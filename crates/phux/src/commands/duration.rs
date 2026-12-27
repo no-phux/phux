@@ -58,11 +58,6 @@ impl<U, const MIN_MS: u64, const MAX_MS: u64> DurationArg<U, MIN_MS, MAX_MS> {
         self.value
     }
 
-    /// Whole seconds, rounded down.
-    pub(crate) const fn secs(self) -> u64 {
-        self.value.as_secs()
-    }
-
     /// Whole seconds, rounded up so a sub-second value never becomes zero.
     pub(crate) const fn secs_ceil(self) -> u64 {
         let whole = self.value.as_secs();
@@ -281,7 +276,7 @@ mod tests {
     fn whole_seconds_round_as_their_names_say() {
         let half: DurationArg = "1.5s".parse().unwrap();
         assert_eq!(
-            (half.secs(), half.secs_ceil(), half.millis()),
+            (half.secs_i64(), half.secs_ceil(), half.millis()),
             (1, 2, 1_500)
         );
         assert_eq!(half.to_string(), "1500ms");

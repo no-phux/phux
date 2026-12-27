@@ -45,7 +45,6 @@ pub(in crate::wire) use event_decode::decode_agent_event;
 use event_decode::decode_asked_event;
 pub(in crate::wire) use event_encode::encode_agent_event;
 use event_encode::{decode_approval_event, encode_asked_fields};
-#[cfg(feature = "line2")]
 pub(crate) use result::write_file_chunk;
 pub(in crate::wire) use result::{
     decode_command_result, decode_optional_i32, encode_command_result, encode_optional_i32,
@@ -59,13 +58,11 @@ pub(in crate::wire) use result::{
 
 /// Write one input event by itself, as protocol 2 carries it
 /// ([`crate::v2::terminal`]).
-#[cfg(feature = "line2")]
 pub(crate) fn write_input_event(event: &InputEvent, out: &mut BytesMut) {
     command_encode::encode_input_event_body(event, &mut Encoder::new(out));
 }
 
 /// Read what [`write_input_event`] wrote, and nothing after it.
-#[cfg(feature = "line2")]
 pub(crate) fn read_input_event(bytes: &[u8]) -> Option<InputEvent> {
     let mut from = Decoder::new(bytes);
     let event = command_decode::decode_input_event_body(&mut from).ok()?;

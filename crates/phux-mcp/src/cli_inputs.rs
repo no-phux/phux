@@ -9,8 +9,7 @@
 //! the MCP arguments it takes; each is the CLI argument of the same name,
 //! `_` for `-`, unless [`RENAMES`] says otherwise, and is required when the
 //! CLI requires it. `action` names the subcommand of a verb that is only a
-//! group (`archive export`). Free strings and lists get the bounds the
-//! residue handlers enforce ([`crate::cli_adapter::bounded_string`]). The
+//! group (`archive export`). Free strings and lists get [`bound`]s. The
 //! tool's overlay patches what only MCP has, such as an integer
 //! `timeout_secs` where the CLI takes a duration; a `null` in it removes the
 //! key, and `"required": true` requires the argument. [`strict`] checks a
@@ -43,21 +42,13 @@ const RENAMES: &[(&str, &str, &str)] = &[
     ("phux_insert_pane", "direction", "split"),
     ("phux_move_pane", "direction", "split"),
     ("phux_move_pane", "target", "dest"),
-    ("phux_share_grep", "path", "prefix"),
-    ("phux_share_changes", "since_seq", "after"),
     ("phux_app_open", "name", "app"),
     ("phux_app_close", "pane", "target"),
 ];
 
 /// Tools that run their verb without `--json`, which it does not have: it
 /// prints a document always.
-const PLAIN: &[&str] = &[
-    "phux_archive",
-    "phux_agent_questions",
-    "phux_execution_result",
-    "phux_terminal_create",
-    "phux_terminal_operation",
-];
+const PLAIN: &[&str] = &["phux_archive", "phux_agent_questions"];
 
 static CLI: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("cli_inputs.json")).unwrap_or_default());
@@ -251,8 +242,8 @@ fn words(value: &Value) -> Vec<String> {
     }
 }
 
-/// The bounds `bounded_string` and `bounded_strings` enforce, on a free
-/// string or a list.
+/// The bounds of a free string or a list, those of
+/// [`crate::cli_adapter::bounded_strings`].
 pub(crate) fn bound(property: &mut Value) {
     match property["type"].as_str() {
         Some("string") if property.get("enum").is_none() => {
@@ -394,8 +385,7 @@ fn rule(property: &Value) -> Option<String> {
 }
 
 /// Whether `property` admits `value`: its type, `enum`, and the length,
-/// count, and numeric bounds the tools declare. Lengths are bytes, as
-/// [`crate::cli_adapter::bounded_string`] counts them.
+/// count, and numeric bounds the tools declare. Lengths are bytes.
 fn admits(property: &Value, value: &Value) -> bool {
     let count = |n: usize, min: &str, max: &str| {
         let n = u64::try_from(n).unwrap_or(u64::MAX);

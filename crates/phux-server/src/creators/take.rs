@@ -377,9 +377,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             Report::BlockKeep { saved } => self.keep(id, at, saved, now),
             Report::BlockStatus(status) => {
                 status.check()?;
-                let live = self.live.entry(block).or_default();
-                if live.status != *status {
-                    live.status = status.clone();
+                if self.live.entry(block).or_default().says(status) {
                     self.around.news(News::Live(block));
                 }
                 Ok(())

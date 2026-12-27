@@ -13,14 +13,12 @@ const PUBLISHED = new Set(["phux-protocol"]);
 const UNSAFE_ALLOWED = new Set([
   "phux-agent-session",
   "phux-beneath",
-  "phux-client-ffi",
   "phux-design",
   "phux-frozen",
   "phux-git",
   "phux-plugin",
   "phux-resource",
   "phux-server",
-  "phux-server-testkit",
   "phux-terminal",
   "phux-terminal-api",
   "phux-usage",
@@ -30,10 +28,8 @@ const UNSAFE_ALLOWED = new Set([
 /** Crates that do not `deny(missing_docs)` at the crate root yet. */
 const DOCS_OPTIONAL = new Set([
   "phux",
-  "phux-agent-host",
   "phux-agent-session",
   "phux-client-core",
-  "phux-client-ffi",
   "phux-design",
   "phux-frozen",
   "phux-git",
@@ -41,7 +37,6 @@ const DOCS_OPTIONAL = new Set([
   "phux-plugin",
   "phux-producer",
   "phux-resource",
-  "phux-server-testkit",
   "phux-terminal",
   "phux-terminal-api",
   "phux-usage",

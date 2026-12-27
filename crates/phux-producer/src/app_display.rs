@@ -1,6 +1,5 @@
 //! The private display `phux agent app run --headless` gives a Linux app:
-//! a headless sway of its own, started before the app and ended after it
-//! (`docs/resource-kinds.md#applications`).
+//! a headless sway of its own, started before the app and ended after it.
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};

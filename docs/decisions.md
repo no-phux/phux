@@ -93,9 +93,8 @@ When changing a decision, update its tests and documentation.
 
 ## Clients
 
-- `phux-client-core` is sans-IO and compiles to wasm. `phux-client-runtime`
-  owns client orchestration. `phux-client-ffi` is the one binding crate,
-  until 2.0 removes it.
+- `phux-client-core` is sans-IO. `phux-client-runtime`
+  owns client orchestration.
 - Pane interiors are libghostty's; chrome is the client's. They never paint
   the same cell.
 

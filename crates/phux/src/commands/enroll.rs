@@ -46,8 +46,6 @@ pub(crate) use pair::{
     PairReport, probe, probe_deadline, probe_within, satellite_token_path, token_path, write_token,
 };
 pub(crate) use provision::provision_remote_phux;
-pub(crate) use server::ensure_remote_server;
-#[cfg(feature = "line2")]
 pub(crate) use server::start_remote_server;
 pub(crate) use ssh::{
     accept_new_host_keys, authority, destination_host, login, ssh_hostname, ssh_program,

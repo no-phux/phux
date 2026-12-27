@@ -30,9 +30,6 @@ pub fn Screen.new(layers: Vec<str>, outer: Outer) -> Screen {
 /// Takes a changed config, or a terminal that has said more about its colors.
 pub fn Screen.restyle(mut s: Screen, layers: Vec<str>, outer: Outer) { s.look = Look.read(layers, outer) }
 
-/// Forgets what the terminal shows, so that the next draw clears it and draws everything.
-pub fn Screen.reset(mut s: Screen) { s.fresh = true }
-
 pub fn Screen.areas(s: Screen, c: bphux.state.Client) -> Areas {
     let w = strip_width(c.cols, s.look, c.sidebar_open(), c.sidebar_from > 0)
     share_out(c.cols, c.rows, s.look.edge, w, s.look.side)
@@ -53,7 +50,7 @@ pub fn Screen.placed(s: Screen, c: bphux.state.Client) -> Vec<Placed> { s.tiling
 /// is the time in seconds since 1970, moved to the person's time zone.
 pub fn Screen.draw(mut s: Screen, c: bphux.state.Client, local_secs: i64, mut out: std.bytes.Bytes) {
     s.compose(c, local_secs)
-    if !s.shapes { if s.next.cursor is .Some(at) { s.next.cursor = .Some(Cursor { x: at.x, y: at.y, code: 0 }) } }
+    s.shape_cursor()
     let from = out.len()
     paint(mut s.shown, mut s.next, s.fresh, mut out)
     if s.pictures.ties && !s.fresh && out.len() > from && s.pictures.shows_any() {
@@ -72,6 +69,11 @@ pub fn Screen.draw(mut s: Screen, c: bphux.state.Client, local_secs: i64, mut ou
     if open { out.push_bytes(shut) }
     let old = std.mem.replace(mut s.shown, Frame.new(0, 0))
     s.shown = std.mem.replace(mut s.next, move old)
+}
+
+pub fn Screen.shape_cursor(mut s: Screen) {
+    if s.shapes { return }
+    if s.next.cursor is .Some(at) { s.next.cursor = .Some(Cursor { x: at.x, y: at.y, code: 0 }) }
 }
 
 pub fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {

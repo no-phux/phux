@@ -13,8 +13,6 @@ Use separate OS accounts when programs must be isolated from each other.
 | --- | --- |
 | Your own device | [Pair it](./remote-reference.md#pairing-with-a-link). Treat the credential as full access. |
 | A script or collaborator | Issue a [read-only key](#read-only-keys). Grant only the actions needed. |
-| A browser viewer | A [share link](#share-links); it expires. |
-| Someone exchanging files or messages | Use a [share grant](#share-grants) or [chat](./chat.md). |
 | Managed devices | Check `phux policy --json` on a [pilot machine](./enterprise-security.md). |
 
 Review [outbound connections](./privacy.md) and test [network plugins](./network-plugins.md)
@@ -81,28 +79,13 @@ scopes and `--expires-in`. Require `replaced: true` in the output: an unknown
 id is accepted with `replaced: false` and revokes nothing. The predecessor and
 its live connections end at once, with no overlap.
 
-## Share links
+## Web pages
 
-A [share link](./remote-reference.md#sharing-a-session-read-only) is a pairing-store
-bearer granting only `inventory,observe@session:KEY`, rebuilt from the key
-at each connection. Only WSS admits it, with no certificate. Each attach
-becomes a `VIEWER` with no viewport; the server refuses input, leases,
-resize, other sessions, forwards and files. Expiry and `phux pair revoke`
-end open views. Its holder sees all the session shows.
-
-## Pages, windows, and displays
-
-Even `*@global` on terminals excludes mirror input and observation of
-app windows and displays. Grant the [specific class](./authority.md):
-
-- **Input:** `input@page`, `input@window` or `input@display`. Unclassified
-  mirrors accept input only on the local socket.
-- **Viewing:** `observe@window` or `observe@display`. Pairing and `phux host add`
-  include both for personal devices. Automation needs explicit grants.
-
-Append `:HOST` for a satellite or use `@resource:KEY` for one document.
-Through a hub, both connections need the grant. A refused attach shows
-the missing permission and the command to add it.
+A grant on a session, a computer or everything includes no web pages. Name them:
+`observe@page` to watch, `input@page` to type and click, `create@page` to open one.
+Append `:HOST` for those on another computer, or name one block with
+`@resource:KEY`. A refusal says which permission is missing.
+[More on pages](./authority.md).
 
 ## Held actions
 
@@ -113,7 +96,7 @@ until someone approves or denies them:
 | --- | --- |
 | `?signal@SEL` | Killing panes, signals, and forced detaches |
 | `?terminate@SEL` | Ending or removing a session, even undoably; ending a pane by `RESOURCE_TERMINATE` |
-| `?input@page`, `?input@window`, `?input@display` (optionally `:HOST`) | Input to mirrors of that class |
+| `?input@page`, `?input@page:HOST` | Typing, clicking, pasting and copying in web pages |
 
 ```text
 key sends ?verb ──► server holds ──► phux approvals (or Inbox / push)
@@ -167,8 +150,8 @@ Each line is a `phux.audit/v1` record. `hash` is lowercase hex SHA-256 of the
 record without `hash` and `sig`, as compact JSON with keys sorted at every
 level and strings escaped as serde_json does. `prev` is the previous record's
 hash (64 zeros first). `sig` is padded base64 ed25519 over the 32 raw hash
-bytes. A failed write never fails a command; `phux doctor` warns and
-`phux perf` counts `audit.write_failures`. A second server on the same state
+bytes. A failed write never fails a command; `phux logs --server`
+has `audit record not written` and why. A second server on the same state
 directory runs without a log rather than fork the chain.
 
 Classes:
@@ -223,10 +206,9 @@ still unauthenticated; new programs should use OSC 7577.
 
 Off by default. With [`[restore] scrollback`](./recovery.md#kept-scrollback)
 the server writes what each pane last printed to disk, and that can hold
-secrets. `org/v1.scrollback/` in the [state directory](./reference/files.md#state)
+secrets. `scrollback/` beside the server's [store](./reference/files.md#state)
 (0700, one 0600 file per pane) holds the last lines of each pane's main screen,
-as text and colors. A 2.0 server and one on another socket have their own beside
-their store.
+as text and colors.
 
 - The files are not encrypted; use full-disk encryption. Your own backups of
   the state directory include them; phux's reports, archives and logs do not.
@@ -241,94 +223,12 @@ their store.
   read, and goes only into the pane's history: never to a program, agent
   detection, or `phux wait` on the screen.
 
-## 1Password credentials
+## Secrets
 
-Supply 1Password secrets to a program only when you approve each request.
-phux stores references, never a vault password, token, or copy of a value.
-On the device with the 1Password desktop app and CLI (enable **Settings →
-Developer → Integrate with 1Password CLI**):
+phux hands no secrets to programs. Use the command of your password manager in
+the pane, such as `op run`.
 
-```sh
-phux credentials serve --name laptop --account my.1password.com
-phux credentials serve --name laptop --remote build-box   # broker on another server
-```
-
-Where the program should run:
-
-```sh
-phux credentials run --provider laptop \
-  --env OPENAI_API_KEY=op://Development/OpenAI/credential \
-  --purpose 'Coding agent for the API project' -- codex
-```
-
-`run` always executes locally; `--remote` picks the broker. The request waits
-for approval with `phux approve ID` on a terminal, after you check the exact
-references, provider, and requester. The purpose is the requester's claim,
-not verified identity. Approval covers one request. The provider then runs
-`op read`, 1Password handles its own unlock, and the values enter the
-program's environment, never its arguments.
-
-- Every request needs approval, even on the owner socket. `approve --yes`
-  and MCP cannot approve credentials; they can deny. A client approves only
-  if it declares it shows the exact request (HELLO field 13,
-  `CREDENTIAL_APPROVALS`).
-- Requesting, providing, and deciding need `bind` and `input` on global, so
-  a delegated agent key cannot.
-- The broker server sees the values in memory. Do not broker through a server
-  you do not trust.
-- The program can leak its environment and keeps the values until it exits.
-- A request expires within 120 s or the approval TTL, unlock included; any
-  failure releases nothing.
-- One request names at most 16 fields, each at most 64 KiB of UTF-8 with no
-  NUL, 128 KiB in all. The wire exchange is specified in
-  [`credentials.rs`](../crates/phux-protocol/src/credentials.rs).
-
-For SSH keys use [1Password's agent](./ssh.md#keys-in-an-agent), not this.
-
-## Share grants
-
-A share grant is a credential of its own. It names one share folder, an
-optional prefix inside that folder, and read or read-write access:
-
-```sh
-phux share grant notes/docs --access ro
-phux share grant notes --access rw --ttl 2h
-phux share grant notes/docs --access ro --ticket
-phux share grants
-phux share revoke sha256:ID
-```
-
-The registry spelling is `read@share:NAME[/prefix]` or
-`rw@share:NAME[/prefix]`. `NAME` is 1 to 64 bytes of `a-z`, `0-9`, and `-`.
-The prefix is a relative path inside that folder: `..`, an absolute path, a
-`.git` component in any spelling, a control character, and a non-canonical
-spelling (`a//b`, `a/./b`, trailing `/`) are refused rather than rewritten.
-
-Once any share grant exists, an older binary refuses the registry and the
-ticket store (`deny_unknown_fields`). That fails closed and takes every
-remote credential down with it.
-
-This is not a full join. `phux pair` and `phux host add` enroll a device with
-a terminal scope ceiling: inventory, observe, input, and the rest, on sessions
-and panes. A share grant carries none of those verbs. It is not a
-`TerminalScopeSet`, and the server will not admit it as a terminal client, a
-satellite, or a coordination client. A terminal credential cannot hold a share
-grant either; `phux workload grant` refuses one. `--no-expiry` is refused here:
-the default lifetime is one hour and the longest is twelve. When that time
-passes, or the grant is revoked, lookup no longer returns it. Full join
-implies read-write on configured shares; share keys imply nothing else.
-
-`phux share grant` enrolls a certificate or CSR the same way
-`phux workload add-key` does, or `--ticket` prints a single-use enrollment
-secret that enrolls only this grant. `phux share grants` and `phux share
-revoke` list and retire share credentials; a terminal or satellite credential
-is left to `phux workload revoke`. Minting and revoking a grant are audit-log
-credential rows, on the same chain as any other registry change, and the row
-names the share grant. Revocation is the registry write: a later connection
-presenting that key is refused, and no terminal path ever accepted it.
-
-Creating a grant does not open a listener. Check the
-[share channel limits](./share.md#remote-access) before issuing credentials.
+For SSH keys use [an agent](./ssh.md#keys-in-an-agent).
 
 ## Agent provider endpoints
 

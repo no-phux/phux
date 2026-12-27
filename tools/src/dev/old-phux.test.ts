@@ -16,8 +16,13 @@ beforeAll(() => {
   scratch = mkdtempSync(join(tmpdir(), "old-phux-"));
   mkdirSync(join(scratch, NAME));
   mkdirSync(join(scratch, "bin"));
-  writeFileSync(join(scratch, NAME, "phux"), "#!/bin/sh\necho old\n");
-  chmodSync(join(scratch, NAME, "phux"), 0o755);
+  for (const [name, says] of [
+    ["phux", "old"],
+    ["phux-mcp", "tools"],
+  ] as const) {
+    writeFileSync(join(scratch, NAME, name), `#!/bin/sh\necho ${says}\n`);
+    chmodSync(join(scratch, NAME, name), 0o755);
+  }
   const archive = join(scratch, `${NAME}.tar.gz`);
   Bun.spawnSync(["tar", "-czf", archive, "-C", scratch, NAME]);
   // The gh that is found first: it gives what this test packed, and counts.
@@ -27,7 +32,11 @@ beforeAll(() => {
   );
   chmodSync(join(scratch, "bin/gh"), 0o755);
   process.env["PATH"] = `${join(scratch, "bin")}:${path}`;
-  const sums = { archive: sha256(archive), phux: sha256(join(scratch, NAME, "phux")) };
+  const sums = {
+    archive: sha256(archive),
+    phux: sha256(join(scratch, NAME, "phux")),
+    "phux-mcp": sha256(join(scratch, NAME, "phux-mcp")),
+  };
   pin = { version: "1.2.3", archives: { [HOST]: sums } };
 });
 
@@ -43,6 +52,10 @@ test("the program is downloaded once and is ready to run", () => {
   expect(Bun.spawnSync([program]).stdout.toString()).toBe("old\n");
   expect(oldPhux(pin, cache, HOST)).toBe(program);
   expect(readFileSync(join(scratch, "calls"), "utf8")).toBe(".\n");
+  // As a folder from before the tools were asked for.
+  rmSync(`${program}-mcp`);
+  oldPhux(pin, cache, HOST);
+  expect(Bun.spawnSync([`${program}-mcp`]).stdout.toString()).toBe("tools\n");
 });
 
 test("another archive, another program and an unknown machine are refused", () => {
@@ -57,7 +70,7 @@ test("another archive, another program and an unknown machine are refused", () =
   expect(() => oldPhux(wrong({ archive: other }), cache, HOST)).toThrow("checksum mismatch");
   expect(() => oldPhux(wrong({ phux: other }), cache, HOST)).toThrow("not the pinned one");
   oldPhux(pin, cache, HOST);
-  expect(() => oldPhux(wrong({ phux: other }), cache, HOST)).toThrow("is not the pinned phux");
+  expect(() => oldPhux(wrong({ phux: other }), cache, HOST)).toThrow("is not the pinned one");
   expect(() => oldPhux(pin, cache, "x86_64-apple-darwin")).toThrow("was not released for");
 });
 

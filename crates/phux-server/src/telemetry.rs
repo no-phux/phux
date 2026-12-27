@@ -10,7 +10,7 @@
 //! `RUST_LOG` filters (default `phux=info,quictun=info,warn`); `PHUX_LOG_FORMAT` picks
 //! `text` or `json`. Both layers report span-close timing. Call either at
 //! most once per process. The canonical server log is also rotated while
-//! the server runs ([`run_log_rotation_task`]).
+//! the server runs.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,10 +52,6 @@ pub fn configure_resync_logs(config: &phux_config::Config) {
     if RESYNC_LOGS.swap(enabled, Ordering::Relaxed) != enabled {
         tracing::info!(enabled, "terminal resync logging changed");
     }
-}
-
-pub(crate) fn resync_logs_enabled() -> bool {
-    RESYNC_LOGS.load(Ordering::Relaxed)
 }
 
 /// Output encoding for a fmt layer.
@@ -107,7 +103,7 @@ mod crash;
 pub use crash::install_server_panic_hook;
 mod rotation;
 use rotation::rotate_server_log_if_needed;
-pub use rotation::run_log_rotation_task;
+pub(crate) use rotation::run_log_rotation_task;
 
 /// Roll `path` aside at or above `threshold`, keeping up to `max_generations`
 /// generations. Copy the live file to `.1` and let the caller harden the copy

@@ -31,7 +31,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
 use super::super::Incoming as _;
 use super::super::tls::{QUIC_ALPN, ensure_self_signed};
-use super::{QuicAdmission, QuicListener};
+use super::QuicListener;
 use crate::workload::{
     ClientRoots, RegisteredCredential, ReloadingWorkloadRegistry, TestOrg, WorkloadPaths,
     WorkloadRegistry, managed_entry,
@@ -63,7 +63,7 @@ impl Authority {
     /// A listener with no bearer preamble, a client certificate verified
     /// against this CA and mapped through this registry.
     fn listener(&self, server: &ServerCert) -> (QuicListener, SocketAddr) {
-        self.listener_admitting(server, QuicAdmission::Open)
+        self.listener_admitting(server, None)
     }
 
     /// The `paired` listener: a pairing bearer from a store holding
@@ -73,23 +73,25 @@ impl Authority {
         let tokens = self.paths.registry.with_file_name("remote-tokens");
         crate::auth::write_test_credential(&tokens, &TOKEN);
         let store = crate::auth::ReloadingTokenStore::load(tokens).unwrap();
-        self.listener_admitting(server, QuicAdmission::Store(Arc::new(store)))
+        self.listener_admitting(server, Some(Arc::new(store)))
     }
 
     fn listener_admitting(
         &self,
         server: &ServerCert,
-        admission: QuicAdmission,
+        tokens: Option<Arc<crate::auth::ReloadingTokenStore>>,
     ) -> (QuicListener, SocketAddr) {
         let ca = crate::workload::authority_certificate(&self.paths.ca_cert).unwrap();
         let registry =
             Arc::new(ReloadingWorkloadRegistry::load(self.paths.registry.clone()).unwrap());
-        let listener = QuicListener::with_admission(
+        let listener = QuicListener::from_pem_with_client_ca_and_registry(
             "127.0.0.1:0".parse().unwrap(),
             &server.cert,
             &server.key,
-            admission,
-            Some((&ClientRoots::new(ca, &self.paths.registry), registry)),
+            tokens,
+            Some(&ClientRoots::new(ca, &self.paths.registry)),
+            Some(registry),
+            None,
         )
         .unwrap();
         let addr = listener.local_addr().unwrap();

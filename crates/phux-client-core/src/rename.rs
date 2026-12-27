@@ -16,8 +16,8 @@
 //!
 //! Either way the request is judged first with [`plan_rename`].
 //!
-//! The module is synchronous so the full-duplex TUI loop and the FFI bridge
-//! can correlate the barrier themselves; `phux-client` re-exports it.
+//! The module is synchronous so a full-duplex client loop can
+//! correlate the barrier themselves; `phux-client` re-exports it.
 
 pub use phux_core::session_name::{MAX_SESSION_NAME_BYTES, SessionNameError, check_session_name};
 use phux_protocol::ids::{OperationId, SessionId, SessionKey};

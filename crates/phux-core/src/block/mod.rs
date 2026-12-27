@@ -77,10 +77,7 @@ pub use record::{
     Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, MAX_TAGS,
     OnEnd, Payload, Place, Why, unknown_needs,
 };
-pub use request::{
-    Apart, ArrangedTab, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, RemoteEntry, StartNow,
-    Withdrawn,
-};
+pub use request::{Apart, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow, Withdrawn};
 pub use rule::{Broken, Record, Rule};
 pub use run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, Run, RunState, StopBy};
 pub use session::{Session, Tab};

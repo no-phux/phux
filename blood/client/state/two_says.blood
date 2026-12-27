@@ -84,7 +84,8 @@ pub fn Core.is_here_two(c: Core, pane: PaneId) -> bool {
 }
 
 pub fn Core.close_box_two(mut c: Core) {
-    let .Some(p) = c.client.popup else { return }
+    // At once, whatever becomes of its pane: a key that waits for the box to go is tried until it has.
+    let .Some(p) = std.mem.take(mut c.client.popup) else { return }
     let .Some(k) = c.block_of(p.pane) else { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let _ = l.shut_popup(mut c.out, c.seed, k)

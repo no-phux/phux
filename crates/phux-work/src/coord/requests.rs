@@ -12,11 +12,6 @@ const ADDRESS: &str = "Speak as this address instead of this pane. An address is
     (`@749`), a labelled pane (`pi@749`), or a bare name for something outside a pane. On a host \
     joined to a hub, `hub/@749` is the hub's pane; on a hub, `min-api/@3` is a satellite's.";
 
-/// What a `conversation_record` argument does.
-const CONVERSATION_RECORD: &str = "Exact private conversation.json from phux chat invite/join. \
-    Pins this call's hub and identity independently of the MCP host's HOME/profile; defaults the \
-    sender/reader to that conversation's inbox. Does not redirect claims.";
-
 /// `phux_mail_send`: one message to one or more agents.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -42,9 +37,6 @@ pub struct MailSendRequest {
     /// Who to speak as.
     #[schemars(length(min = 1, max = 128), description = ADDRESS)]
     pub r#as: Option<String>,
-    /// The conversation to send in.
-    #[schemars(length(min = 2, max = 4096), pattern("^/"), description = CONVERSATION_RECORD)]
-    pub conversation_record: Option<String>,
 }
 
 /// `phux_mail_read`: the caller's mail.
@@ -63,9 +55,6 @@ pub struct MailReadRequest {
     /// Who to read as.
     #[schemars(length(min = 1, max = 128), description = ADDRESS)]
     pub r#as: Option<String>,
-    /// The conversation to read.
-    #[schemars(length(min = 2, max = 4096), pattern("^/"), description = CONVERSATION_RECORD)]
-    pub conversation_record: Option<String>,
 }
 
 /// `phux_mail_ack`: mark one message handled.
@@ -78,9 +67,6 @@ pub struct MailAckRequest {
     /// Who to acknowledge as.
     #[schemars(length(min = 1, max = 128), description = ADDRESS)]
     pub r#as: Option<String>,
-    /// The conversation the message is in.
-    #[schemars(length(min = 2, max = 4096), pattern("^/"), description = CONVERSATION_RECORD)]
-    pub conversation_record: Option<String>,
 }
 
 /// `phux_claim_take`: one acquisition of absolute paths.

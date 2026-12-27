@@ -136,11 +136,11 @@ perf-icount *ARGS:
     # 1.100, build/<package>/<hash>/out/ since) is not ours to guess.
     executables="$(
       cargo build --locked --profile icount --message-format=json-render-diagnostics \
-        --features phux-server/line2,phux-server/testing \
-        -p phux-server --bench icount --bench icount2 -p phux-terminal --bench terminal_icount \
+        --features phux-server/testing \
+        -p phux-server --bench icount2 -p phux-terminal --bench terminal_icount \
         | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | "\(.target.name)\t\(.executable)"'
     )"
-    for bench in icount icount2 terminal_icount; do
+    for bench in icount2 terminal_icount; do
       executable="$(awk -F '\t' -v bench="$bench" '$1 == bench { print $2 }' <<<"$executables" | tail -1)"
       if [[ -z ${executable} || ! -x ${executable} ]]; then
         echo "perf-icount: cargo reported no ${bench} bench executable" >&2

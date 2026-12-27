@@ -33,7 +33,6 @@ use super::within;
 use crate::auth::ConnectionIdentity;
 use crate::policy::WatchedConnection;
 use crate::runtime::note_accept_error;
-use crate::state::ClientId;
 use crate::transport::{FrameReader, FrameWriter, Incoming, UdsWriter, peer_identity_from_uds};
 
 /// Most bytes of a picture in one message.
@@ -461,11 +460,8 @@ impl super::host::Server {
             calls: 0,
             listens: 0,
             kind,
-            proof: (!grant.is_owner() || bearer.is_some()).then(|| WatchedConnection {
-                client: ClientId(id.into()),
-                grant,
-                bearer,
-            }),
+            proof: (!grant.is_owner() || bearer.is_some())
+                .then_some(WatchedConnection { grant, bearer }),
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
             shown: Drawn::default(),

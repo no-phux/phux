@@ -279,7 +279,7 @@ pub fn phux(args: &[&str]) -> Out {
 
 /// Invalid transfer arguments must fail before contacting the missing server.
 pub fn reject_before_connect(command: &str, args: &[&str], options: &[&str]) -> Out {
-    let socket = format!("/nonexistent/{command}-test.sock");
+    let socket = format!("/nonexistent/{command}-test/phux2.sock");
     let out = Out::of(
         phux_cmd(crate::runner::phux_bin())
             .args(["--socket", &socket, command])

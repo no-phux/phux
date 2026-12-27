@@ -1,55 +1,10 @@
 //! Thin headless download consumer: `GET_FILE` chunks into a local file.
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
 
 use phux_client::download::{DownloadOutcome, DownloadReceipt, DownloadRequest};
 
 use super::json_err::{self, codes};
-
-/// Run `phux download` as parsed.
-pub(crate) fn run(
-    args: crate::commands::DownloadArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
-    let start = Instant::now();
-    let crate::commands::DownloadArgs {
-        source,
-        local,
-        force,
-        timeout,
-        json,
-        remote,
-    } = args;
-    let request = match request(&source, local, force, json) {
-        Ok(request) => request,
-        Err(code) => return code,
-    };
-    let deadline = start + timeout.get();
-    let (rt, server, budget) = match remote.with_socket(socket).prepare_transfer(
-        "download",
-        json,
-        deadline,
-        "download deadline elapsed during server resolution; nothing written",
-        |message| fail(json, message, 1),
-    ) {
-        Ok(prepared) => prepared,
-        Err(code) => return code,
-    };
-    let status = rt.block_on(async {
-        let deadline = tokio::time::Instant::now() + budget;
-        let mut conn = match server.connect().await {
-            Ok(conn) => conn,
-            Err(err) => return server.report_unreachable(json, &err, "download"),
-        };
-        match phux_client::download::download_on(&mut conn, request, deadline).await {
-            Ok(receipt) => print_receipt(&receipt, json),
-            Err(err) => fail(json, &err.to_string(), 1),
-        }
-    });
-    rt.shutdown_background();
-    status
-}
 
 /// What to read and where to put it, or a refusal that needs no server.
 pub(crate) fn request(

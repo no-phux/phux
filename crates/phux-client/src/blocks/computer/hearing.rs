@@ -36,7 +36,7 @@ pub(super) struct Hearing {
 enum Reading {
     /// It only listens from then on.
     Listens,
-    Host(Option<wire::HostView>),
+    Host(Option<Box<wire::HostView>>),
     Session(SessionKey, Option<Box<wire::SessionView>>),
 }
 
@@ -220,9 +220,9 @@ impl Hearing {
         };
         let (is_last, view) = (part.more != Some(true), *part.view);
         let whole = match whole.take() {
-            Some(before) if !is_last => return Ok(keep(whole, joined(before, view))),
-            None if !is_last => return Ok(keep(whole, view)),
-            Some(before) => joined(before, view),
+            Some(before) if !is_last => return Ok(keep(whole, Box::new(joined(*before, view)))),
+            None if !is_last => return Ok(keep(whole, Box::new(view))),
+            Some(before) => joined(*before, view),
             None => view,
         };
         self.reads.remove(&part.request_id);

@@ -12,23 +12,17 @@ const MAIN = "refs/heads/main";
 
 /**
  * One series each. ios-native and ios-device are the Rune simulator and device
- * legs' rust-cache keys; web-vt and web-client are the browser lane's rust-cache
- * keys.
+ * legs' rust-cache keys.
  */
 export const SWEEP = [
   "linux-arm64-mbx-phux-check-",
   "linux-arm64-mbx-phux-builds-",
   "linux-arm64-mbx-phux-test-",
-  "v0-rust-phux-uniffi-",
-  "v0-rust-phux-web-vt-",
-  "v0-rust-phux-web-client-",
   "linux-x64-mbx-phux-icount-",
-  "v0-rust-ffi-android-Linux-x64-",
   "v0-rust-release-deps-Linux-x64-",
   "v0-rust-release-deps-Linux-arm64-",
   "v0-rust-release-deps-Darwin-arm64-",
   "v0-rust-mini-v1-desktop-release-",
-  "mini-v1-ffi-xcframework-zig-",
   "v0-rust-windows-desktop-wsl-server-Linux-x64-",
   "v0-rust-windows-desktop-msvc-Windows_NT-x64-",
   "v0-rust-desktop-macOS-Darwin-",

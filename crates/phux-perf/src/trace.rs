@@ -563,16 +563,10 @@ fn create_trace_file_at(
     ))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn unix_us_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))
-}
-
-#[cfg(target_arch = "wasm32")]
-const fn unix_us_now() -> u64 {
-    0
 }
 
 #[cfg(test)]

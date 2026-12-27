@@ -5,12 +5,14 @@ use std::collections::BTreeSet;
 use std::io::IsTerminal as _;
 use std::path::Path;
 
-use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_two};
+use phux_client::blocks::Runs;
+use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path};
 use phux_protocol::text::is_unseen;
 use phux_server::migrate::{Along, Newer};
 use phux_server::server2::{Came, Old, is_begun, newer, session_names};
 use serde_json::{Value, json};
 
+use crate::commands::attach::far;
 use crate::commands::diagnostics::server_pid;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::sh_quote;
@@ -97,6 +99,15 @@ fn on_card(old: &Old, came: Option<&Came>) -> String {
     )
 }
 
+/// `socket` is the place of a 1.x server, and none runs.
+pub(super) fn no_line_two(socket: &Path) -> Refusal {
+    let message = format!("no server running at {}", socket.display());
+    let remedy = format!(
+        "a socket called `{LINE_ONE_SOCKET}` is one of phux 1.x; leave it out, or name another"
+    );
+    Refusal::new(codes::NO_SERVER, message, remedy, EXIT_FAILURE)
+}
+
 /// The server on that computer speaks 1.x.
 pub(super) fn there(computer: Option<&str>) -> Refusal {
     let whose = computer.map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
@@ -121,7 +132,11 @@ pub(super) fn none_answers(socket: &Path) -> Refusal {
     let ensure = typed_at(socket, "server --ensure");
     let starts = format!("`{ensure}` starts a 2.0 server");
     let (message, remedy) = match Old::beside(socket) {
-        None => (format!("no server running at {}", socket.display()), starts),
+        None => {
+            let message = format!("no server running at {}", socket.display());
+            let remedy = far::by_number().map_or(starts, str::to_owned);
+            (message, remedy)
+        }
         Some(old) => {
             let ls = typed_at(&old.socket, "ls");
             let remedy = format!("`{ls}` lists what runs there; {starts}");
@@ -134,7 +149,7 @@ pub(super) fn none_answers(socket: &Path) -> Refusal {
 /// After an update, while a 1.x server runs.
 pub(crate) fn after_update() -> Option<String> {
     let socket = default_socket_path();
-    if !is_line_two(&socket) {
+    if Runs::at(&socket).is_other() {
         return None;
     }
     let old = Old::beside(&socket)?;

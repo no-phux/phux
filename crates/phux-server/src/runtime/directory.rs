@@ -1,24 +1,17 @@
 //! `LIST_DIRECTORY` host query (`docs/protocol.md`): child directories of a
 //! path, as the server's user, walked on the blocking pool under a deadline,
-//! an in-flight cap, and entry bounds. Satellite requests are relayed by a
-//! hub. Nothing here exceeds what a shell as the same user could learn.
+//! an in-flight cap, and entry bounds. Nothing here exceeds what a shell as the
+//! same user could learn.
 
-use std::collections::BTreeMap;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use phux_protocol::ids::SatelliteHost;
 use phux_protocol::wire::frame::{
     DirectoryEntry, DirectoryErrorCode, DirectoryListing, DirectoryListingError,
-    DirectoryListingResult, FrameKind, MAX_DIRECTORY_ENTRIES,
+    DirectoryListingResult, MAX_DIRECTORY_ENTRIES,
 };
 use tokio::sync::Semaphore;
-use tracing::{debug, trace};
-
-use crate::hub::relay::{RelayHandle, listing_refusal};
-use crate::state::{ClientId, Outbound, SharedState};
 
 /// Most raw directory entries one listing reads before reporting truncation.
 const MAX_SCANNED_ENTRIES: usize = 16 * 1024;
@@ -26,70 +19,6 @@ const MAX_SCANNED_ENTRIES: usize = 16 * 1024;
 /// How long the handler waits for the blocking walk before refusing with
 /// [`DirectoryErrorCode::Other`].
 const LIST_DEADLINE: Duration = Duration::from_secs(5);
-
-/// One decoded `LIST_DIRECTORY`.
-pub(super) struct ListRequest {
-    pub(super) request_id: u32,
-    /// The requested path, verbatim.
-    pub(super) path: String,
-    /// The satellite to list on, or `None` for this server's own host.
-    pub(super) host: Option<SatelliteHost>,
-}
-
-/// Where a request is answered: this host's filesystem, a satellite over its
-/// hub link, or nowhere (the refusal message says why).
-enum ListingRoute {
-    Local,
-    Relay(RelayHandle),
-    Refused(String),
-}
-
-/// Dispatch one `LIST_DIRECTORY` for an L3 consumer (`docs/protocol.md#commands-events-resources`),
-/// answering from a spawned task so the frame loop keeps running.
-pub(super) fn handle_list_directory(
-    state: &SharedState,
-    client_id: ClientId,
-    request: ListRequest,
-    out_tx: &tokio::sync::mpsc::Sender<Outbound>,
-) {
-    let ListRequest {
-        request_id,
-        path,
-        host,
-    } = request;
-    let speaks_l3 = state.with(|s| s.clients().speaks_l3(client_id));
-    debug!(
-        ?client_id,
-        request_id,
-        path = log_prefix(&path),
-        path_bytes = path.len(),
-        host = ?host,
-        speaks_l3,
-        "LIST_DIRECTORY"
-    );
-    if !speaks_l3 {
-        return;
-    }
-    let route = listing_route(state, host);
-    let out_tx = out_tx.clone();
-    tokio::spawn(async move {
-        // Dropping the answer when the client leaves releases its permits.
-        let result = tokio::select! {
-            result = answer(route, path) => result,
-            () = out_tx.closed() => {
-                trace!(?client_id, request_id, "LIST_DIRECTORY abandoned: client gone");
-                return;
-            }
-        };
-        let reply = FrameKind::DirectoryListing { request_id, result };
-        if out_tx.send(Outbound::Frame(reply)).await.is_err() {
-            trace!(
-                ?client_id,
-                request_id, "DIRECTORY_LISTING send dropped: writer gone"
-            );
-        }
-    });
-}
 
 /// Longest request `path` accepted, in bytes; refused before any use.
 const MAX_REQUEST_PATH_BYTES: usize = 4096;
@@ -104,100 +33,6 @@ const MAX_LISTINGS_IN_FLIGHT: usize = 8;
 /// Permits for [`MAX_LISTINGS_IN_FLIGHT`], server-wide across connections.
 static LISTINGS: Semaphore = Semaphore::const_new(MAX_LISTINGS_IN_FLIGHT);
 
-/// Most relayed listings waiting on satellites at once, server-wide.
-const MAX_RELAYED_LISTINGS_IN_FLIGHT: usize = 8;
-
-/// Permits for [`MAX_RELAYED_LISTINGS_IN_FLIGHT`].
-pub(super) static RELAYED_LISTINGS: Semaphore =
-    Semaphore::const_new(MAX_RELAYED_LISTINGS_IN_FLIGHT);
-
-/// Most relayed listings one satellite may hold, so a silent satellite cannot
-/// starve healthy ones of the server-wide pool.
-const MAX_RELAYED_LISTINGS_PER_HOST: usize = 2;
-
-/// Per-satellite counts for [`MAX_RELAYED_LISTINGS_PER_HOST`].
-pub(super) static RELAYED_PER_HOST: HostSlots = HostSlots::new(MAX_RELAYED_LISTINGS_PER_HOST);
-
-/// In-flight relayed listings per satellite, capped at `per_host` each.
-pub(super) struct HostSlots {
-    per_host: usize,
-    in_flight: Mutex<BTreeMap<SatelliteHost, usize>>,
-}
-
-impl HostSlots {
-    const fn new(per_host: usize) -> Self {
-        Self {
-            per_host,
-            in_flight: Mutex::new(BTreeMap::new()),
-        }
-    }
-
-    /// Take one of `host`'s slots, or `None` when it already holds all of
-    /// them. The slot returns when the permit drops.
-    pub(super) fn try_acquire(&'static self, host: &SatelliteHost) -> Option<HostPermit> {
-        let mut in_flight = self.lock();
-        let held = in_flight.get(host).copied().unwrap_or(0);
-        if held >= self.per_host {
-            return None;
-        }
-        in_flight.insert(host.clone(), held + 1);
-        drop(in_flight);
-        Some(HostPermit {
-            slots: self,
-            host: host.clone(),
-        })
-    }
-
-    fn lock(&self) -> MutexGuard<'_, BTreeMap<SatelliteHost, usize>> {
-        self.in_flight
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// One held per-satellite slot; dropping it returns the slot and forgets a
-/// host with none left.
-pub(super) struct HostPermit {
-    slots: &'static HostSlots,
-    host: SatelliteHost,
-}
-
-impl Drop for HostPermit {
-    fn drop(&mut self) {
-        let mut in_flight = self.slots.lock();
-        let remaining = in_flight.get_mut(&self.host).map(|held| {
-            *held = held.saturating_sub(1);
-            *held
-        });
-        if remaining == Some(0) {
-            in_flight.remove(&self.host);
-        }
-    }
-}
-
-/// Resolve where a request is answered (`docs/protocol.md#commands-events-resources`).
-fn listing_route(state: &SharedState, host: Option<SatelliteHost>) -> ListingRoute {
-    let Some(host) = host else {
-        return ListingRoute::Local;
-    };
-    match state.with(|s| s.federation().relay_route(&host)) {
-        Ok(relay) => ListingRoute::Relay(relay),
-        Err(refusal) => ListingRoute::Refused(refusal),
-    }
-}
-
-/// Produce the reply for one request along its route.
-async fn answer(route: ListingRoute, path: String) -> DirectoryListingResult {
-    match route {
-        ListingRoute::Local => list_request(path).await,
-        ListingRoute::Relay(relay) => {
-            relay_request(&RELAYED_LISTINGS, &RELAYED_PER_HOST, &relay, path).await
-        }
-        // A refusal carries the full requested path.
-        ListingRoute::Refused(message) => Err(listing_refusal(&path, message)),
-    }
-}
-
 /// Refuse a path over [`MAX_REQUEST_PATH_BYTES`].
 fn check_path_len(path: &str) -> Result<(), DirectoryListingError> {
     if path.len() > MAX_REQUEST_PATH_BYTES {
@@ -207,37 +42,6 @@ fn check_path_len(path: &str) -> Result<(), DirectoryListingError> {
         ));
     }
     Ok(())
-}
-
-/// Refuse an oversized path, then relay under the per-satellite and
-/// server-wide caps, holding the permits until the relay settles.
-async fn relay_request(
-    slots: &'static Semaphore,
-    hosts: &'static HostSlots,
-    relay: &RelayHandle,
-    path: String,
-) -> DirectoryListingResult {
-    check_path_len(&path)?;
-    let Some(_host_permit) = hosts.try_acquire(relay.host()) else {
-        return Err(listing_refusal(
-            &path,
-            format!(
-                "satellite {} already has {} directory listings in flight; retry",
-                relay.host(),
-                hosts.per_host
-            ),
-        ));
-    };
-    let Ok(_permit) = slots.try_acquire() else {
-        return Err(listing_refusal(
-            &path,
-            format!(
-                "too many relayed directory listings in flight; satellite {} was not asked",
-                relay.host()
-            ),
-        ));
-    };
-    relay.list_directory(path).await
 }
 
 /// The folders in one of this host's. Refuses an oversized path, then lists under the server-wide cap.

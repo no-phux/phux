@@ -314,8 +314,7 @@ macro_rules! supervisory_commands {
     /// resource, as an unjournaled `document_input` event. Refused with
     /// [`ErrorCode::WrongResourceKind`] for a non-document, and
     /// [`ErrorCode::NotProducer`] when no producer is connected. The owner
-    /// socket, or a grant naming the document's control class
-    /// (`docs/resource-kinds.md#authority`).
+    /// socket, or a grant naming the document's control class.
     SendDocumentInput {
         /// The document (a page's tree or surface) whose producer acts.
         terminal_id: ResourceId,
@@ -331,7 +330,7 @@ macro_rules! supervisory_commands {
     },
     /// A host's screen mirrors: list what it can mirror, start or stop one
     /// in its `mirror-<target>` session, on this server or the named
-    /// satellite (`docs/resource-kinds.md#standing-mirrors`). Gated on
+    /// satellite. Gated on
     /// [`ServerFeatureExt::Mirrors`](crate::caps::ServerFeatureExt::Mirrors).
     Mirror {
         /// A satellite of the serving hub whose screens are meant; `None`

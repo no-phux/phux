@@ -5,7 +5,7 @@ import { describe, Failure } from "../lib/command.ts";
 import { list, str, table } from "../lib/value.ts";
 
 const RELEASES = "https://api.github.com/repos/no-phux/phux/releases/tags/";
-/** How much larger one build may be than the one before. A 2.0 server beside the 1.x one costs most of it. */
+/** How much larger one build may be than the one before. */
 export const MOST = 1.15;
 const mib = (bytes: number): string => (bytes / 2 ** 20).toFixed(1);
 

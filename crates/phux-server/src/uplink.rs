@@ -48,7 +48,7 @@ use crate::transport::quic::AUTH_FAILED_CODE;
     phux_protocol::text::quoted(name),
     phux_protocol::text::quoted(hub)
 )]
-pub struct UplinkError {
+pub(crate) struct UplinkError {
     /// The entry's satellite name.
     pub name: String,
     /// The entry's hub endpoint.
@@ -60,7 +60,7 @@ pub struct UplinkError {
 /// A validated uplink dial plan. The identity stays on disk, re-read every
 /// attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UplinkSpec {
+pub(crate) struct UplinkSpec {
     name: String,
     hub: String,
     host: String,
@@ -85,7 +85,7 @@ impl UplinkSpec {
 /// # Errors
 ///
 /// The first entry that cannot be dialed safely.
-pub fn plan_uplinks(entries: &[UplinkConfigEntry]) -> Result<Vec<UplinkSpec>, UplinkError> {
+pub(crate) fn plan_uplinks(entries: &[UplinkConfigEntry]) -> Result<Vec<UplinkSpec>, UplinkError> {
     entries
         .iter()
         .filter(|entry| entry.enabled && entry.link.is_full())

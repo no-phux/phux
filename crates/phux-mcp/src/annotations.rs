@@ -157,26 +157,11 @@ pub(crate) fn annotate(tools: &mut Value) {
     for entry in entries {
         let name = entry.get("name").and_then(Value::as_str);
         let hints = name.and_then(tool_table::hints_for).unwrap_or(UNMAPPED);
-        let mut annotations = json!({
+        let annotations = json!({
             "readOnlyHint": hints.read_only,
             "destructiveHint": hints.destructive,
         });
-        if let Some(idempotent) = name.and_then(share_idempotent) {
-            annotations["idempotentHint"] = json!(idempotent);
-        }
         entry["annotations"] = annotations;
-    }
-}
-
-/// `idempotentHint` for the share tools. Reads repeat without effect.
-/// Write, edit, and remove do not: a second call is another revision.
-fn share_idempotent(tool: &str) -> Option<bool> {
-    match tool {
-        "phux_share_ls" | "phux_share_read" | "phux_share_grep" | "phux_share_changes" => {
-            Some(true)
-        }
-        "phux_share_write" | "phux_share_edit" | "phux_share_rm" => Some(false),
-        _ => None,
     }
 }
 
@@ -231,11 +216,10 @@ mod tests {
     ];
 
     /// Each dangerous method and the CLI verb that asks before sending it.
-    const CLI_GATES: [(&str, &str); 11] = [
+    const CLI_GATES: [(&str, &str); 10] = [
         ("KILL_RESOURCE", "kill"),
         ("KILL_RESOURCE_IF", "kill"),
         ("KILL_RESOURCES", "kill"),
-        ("PROCESS_STOP", "process stop"),
         ("SESSION_KILL", "kill"),
         ("RESOURCE_TERMINATE", "kill"),
         ("RESOURCE_REMOVE", "rm"),
@@ -246,10 +230,14 @@ mod tests {
     ];
 
     /// The dangerous methods no CLI verb asks before, and why.
-    const CLI_UNGATED: [(&str, &str); 7] = [
+    const CLI_UNGATED: [(&str, &str); 8] = [
         (
             "CREDENTIALS",
             "every request is held by the server for separate, exact approval; no MCP tool requests or provides values",
+        ),
+        (
+            "PROCESS_STOP",
+            "of the 1.x wire, which the iPhone app still speaks; nothing here sends it",
         ),
         (
             "CLOSE_TAB_RESOURCES",

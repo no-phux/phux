@@ -264,7 +264,7 @@ pub(crate) struct RmArgs {
 #[usage(
     example = "phux relaunch @7",
     example = "phux relaunch --approve-raw ^3f9a2c",
-    after_help = "See also: `phux restore` relaunches every pane a server restart ended, and `phux mission restore` brings back an archived task."
+    after_help = "See also: `phux restore` relaunches every pane a server restart ended."
 )]
 pub(crate) struct RelaunchArgs {
     /// The pane to start again.
@@ -290,7 +290,7 @@ pub(crate) struct RelaunchArgs {
 #[usage(
     example = "phux restore",
     example = "phux restore --dry-run work",
-    after_help = "See also: `phux relaunch` starts one stopped pane, and `phux mission restore` brings back an archived task."
+    after_help = "See also: `phux relaunch` starts one stopped pane."
 )]
 pub(crate) struct RestoreArgs {
     /// Only this session's panes.
@@ -301,51 +301,6 @@ pub(crate) struct RestoreArgs {
     /// Print what each pane would run, including an escaped OSC 7577 command, and change nothing.
     #[usage(long)]
     pub(crate) dry_run: bool,
-    /// Print JSON instead of text (`phux help json`).
-    #[usage(long)]
-    pub(crate) json: bool,
-}
-
-/// Put every pane in the session it belongs in
-///
-/// Sorts panes into sessions by repository and task. Repository matching
-/// decides unless `organize.jev = true`; then the Jev model judges each
-/// pane with the key from `TYPESAFE_API_KEY` or `organize.jev-key-command`
-/// (names, titles, directories, and repositories are sent, never screen
-/// contents). `--offline` keeps it local either way. A move changes only which session a pane is in;
-/// every process keeps running. `--undo` reverses the last run.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "one independent CLI flag per bool, as the verb declares them"
-)]
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux organize --dry-run",
-    example = "phux organize --offline work",
-    example = "phux organize --undo"
-)]
-pub(crate) struct OrganizeArgs {
-    /// Only this session's panes may move.
-    pub(crate) session: Option<String>,
-    /// Print the plan without changing anything.
-    #[usage(short = 'n', long)]
-    pub(crate) dry_run: bool,
-    /// Decide by repository matching only; send nothing off the machine.
-    #[usage(long)]
-    pub(crate) offline: bool,
-    /// Confidence (0 to 1) a judgment needs to move a pane.
-    #[usage(
-        long,
-        value_name = "P",
-        default = "0.6",
-        default_value_t = 0.6,
-        validate = "float(value) >= 0 && float(value) <= 1",
-        validate_error = "confidence must be between 0 and 1"
-    )]
-    pub(crate) min_confidence: f64,
-    /// Reverse the last organize run.
-    #[usage(long, conflicts("--dry-run", "--offline"))]
-    pub(crate) undo: bool,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,

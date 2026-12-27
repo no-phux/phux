@@ -1,6 +1,6 @@
-# only 2.0: a phux from before it runs beside it
-# A phux from before 2.0 goes on beside the one this app shows, which the app did not start itself.
-# before o="$(dirname "$PHUX_SOCKET")/phux.sock"; phux --socket "$o" new --json -s old -- sh -c 'echo I was here before; exec sh'; phux --socket "$o" ls > "$HOME/old"; phux ls
+# A phux from before 2.0 goes on beside the one this app shows, which the app did not start itself. On a
+# Mac it runs where phux keeps its versions, or nothing leads to its program any more.
+# before p="$OLD_PHUX"; if [ "$(uname -s)" = Darwin ]; then k="$HOME/Library/Application Support/sh.phux/Server/Versions/v1.0.0/phux Server.app/Contents/MacOS"; mkdir -p "$k" && cp "$OLD_PHUX" "$k/phux" && p="$k/phux"; fi; o="$(dirname "$PHUX_SOCKET")/phux.sock"; PHUX_NO_AUTO_LISTEN=1 PHUX_PROFILE=dev "$p" --socket "$o" new --json -s old -- sh -c 'echo I was here before; exec sh'; phux --socket "$o" ls > "$HOME/old"; phux ls
 focus
 size 1000 600
 wait still runs with 1 pane

@@ -1,28 +1,23 @@
 /// What the server holds until a person agrees to it, as `phux approvals --json` prints it: the list,
-/// one of them in full, and what came of a decision. The words are the Rust client's
-/// (crates/phux-client-runtime/src/approvals/words.rs and attach/input_dispatch/approvals.rs).
+/// one of them in full, and what came of a decision.
 namespace bphux.input
 
 priv const AGAIN: str = "Not retried. Refresh Approvals before deciding again."
 
-/// The connection that asked, or that would answer a credential request.
+/// The connection that asked.
 priv struct Who { client: i64 = 0, credential: Option<str> = .None, name: Option<str> = .None }
 
 pub struct Approval {
     priv id: str,
     priv who: Who,
     priv method: str,
-    priv signal: Option<str> = .None,
     priv subjects: Vec<str> = [],
-    priv credential: Option<Credential> = .None,
-    /// What it would do, in the words of a 2.0 server, and what came with it.
-    priv says: Option<str> = .None,
+    /// What it would do, in the server's words, and what came with it.
+    priv says: str,
     priv sent: Option<str> = .None,
     priv asked_ms: i64 = 0,
     priv ends_ms: i64 = 0,
 }
-
-pub struct Credential { priv provider: str, priv references: Vec<str>, priv purpose: str, priv from: Who }
 
 priv fn list_approvals() -> bphux.state.Action { approvals_errand(.Approvals) }
 
@@ -52,22 +47,10 @@ priv fn read_approvals(json: str) -> Option<Vec<Approval>> {
         n += 1
         let id = text_at(a, "id") ?? { return .None }
         let method = text_at(a, "method") ?? { return .None }
-        let credential: Option<Credential> = .None
-        if a.get_view("credential") is .Some(c) {
-            if c.get_view("request") is .Some(r) {
-                credential = .Some(Credential {
-                    provider: text_at(r, "provider") ?? "",
-                    references: bphux.state.words(r, "references"),
-                    purpose: text_at(r, "purpose") ?? "",
-                    from: who_at(c, "provider"),
-                })
-            }
-        }
         out.push(Approval {
-            id, method, credential,
+            says: plain(text_at(a, "says") ?? method),
+            id, method,
             who: who_at(a, "requester"),
-            signal: text_at(a, "signal"),
-            says: text_at(a, "says"),
             sent: text_at(a, "sent"),
             subjects: bphux.state.words(a, "subjects"),
             asked_ms: number_at(a, "requested_at_ms"),
@@ -102,108 +85,19 @@ priv fn hex_of(n: u32) -> str { if n < 16 { "0123456789abcdef"[n.to_u64()..n.to_
 
 priv fn or_none(text: Option<str>) -> str { if text is .Some(t) { safe(t) } else { "none" } }
 
-priv fn one_of(word: str, all: [str]) -> bool {
-    for w in all { if w == word { return true } }
-    false
-}
-
-/// "Close pane @4".
-priv fn held_words(a: Approval) -> str {
-    if a.says is .Some(says) { return plain(says) }
-    let sessions = [s.clone() for s in a.subjects if s.starts_with("session:")]
-    // A close that can be undone and ends a session also lists the panes in it.
-    let object = if a.method == "HOLD_CLOSE" && !sessions.is_empty() { objects(sessions) } else { objects(a.subjects) }
-    let m = a.method
-    if m == "SHUTDOWN" { return "Shut down the server" }
-    let verb = if one_of(m, ["KILL_RESOURCE", "KILL_RESOURCES", "KILL_RESOURCE_IF", "SESSION_KILL", "HOLD_CLOSE"]) { "Close" }
-        else if m == "SESSION_DELETE" { "Delete" }
-        else if m == "RESOURCE_REMOVE" { "Remove" }
-        else if m == "DETACH_CLIENTS" { "Detach everyone from" }
-        else if m == "SIGNAL_TERMINAL" { signal_verb(a.signal) }
-        else { method_verb(m, object) }
-    if object.is_empty() { verb } else { "${verb} ${object}" }
-}
-
-/// The command's name as words. "Rename session" before "session 'work'" says session once.
-priv fn method_verb(method: str, object: str) -> str {
-    let words = std.text.ascii_lower_str(plain(method)).split("_")
-    let kind = object.split(" ")[0]
-    if words.len() > 1 && !kind.is_empty() && words[words.len() - 1] == kind { words.truncate(words.len() - 1) }
-    let all = std.text.join(words, " ")
-    if all.is_empty() { return "" }
-    let out = ""
-    for c in all.chars() {
-        let one = ""
-        one.push_char(c)
-        if out.is_empty() { one = std.text.ascii_upper_str(one) }
-        out = "${out}${one}"
-    }
-    out
-}
-
-priv fn signal_verb(signal: Option<str>) -> str {
-    let .Some(raw) = signal else { return "Signal" }
-    let s = std.text.ascii_lower_str(raw)
-    if one_of(s, ["interrupt", "int", "sigint"]) { "Interrupt" }
-    else if one_of(s, ["freeze", "stop", "sigstop"]) { "Pause" }
-    else if one_of(s, ["resume", "cont", "sigcont"]) { "Resume" }
-    else if s == "terminate" { "Ask to quit" }
-    else if one_of(s, ["kill", "sigkill"]) { "Force-quit" }
-    else { "Send ${plain(raw)} to" }
-}
-
-/// More than three panes are counted.
-priv fn objects(subjects: Vec<str>) -> str {
-    let panes = subjects.count { s => s.starts_with("terminal:") }
-    if panes > 3 && panes == subjects.len() { return "${panes} panes" }
-    std.text.join([object_of(s) for s in subjects], ", ")
-}
-
-/// `terminal:mini/4` is "pane mini/@4".
-priv fn object_of(subject: str) -> str {
-    if subject == "global" { return "everything on this server" }
-    let at = subject.find(":") ?? return safe(subject)
-    let name = subject[at + 1..].clone()
-    let kind = subject[0..at].clone()
-    if kind == "session" || kind == "resource" { return "${kind} ${safe(name)}" }
-    if kind != "terminal" { return safe(subject) }
-    let slash = name.rfind("/") ?? return "pane @${name}"
-    let host = name[0..slash].clone()
-    let bare = true
-    for ch in host.chars() { if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_' || ch == '.') { bare = false } }
-    "pane ${if bare { host } else { safe(host) }}/@${name[slash + 1..]}"
-}
-
-pub fn Approval.title(a: Approval) -> str { if a.credential is .Some(_) { "1Password credential request" } else { held_words(a) } }
-
-priv fn who_lines(mut out: Vec<str>, label: str, w: Who) {
-    out.push("${label}: client ${w.client}")
-    out.push("  Credential identity: ${or_none(w.credential)}")
-    out.push("  Announced name (untrusted): ${or_none(w.name)}")
-}
-
 pub fn Approval.lines(a: Approval) -> Vec<str> {
-    let out: Vec<str> = [if a.reviewable() { "a: approve once · d: deny · Esc: close without deciding" } else { "Approval disabled: credential details missing or invalid. d: deny · Esc: close" }]
-    out.push(a.title())
+    let out: Vec<str> = ["a: approve once · d: deny · Esc: close without deciding"]
+    out.push(a.says.clone())
     out.push("Approval: ${safe(a.id)}")
     out.push("Method: ${safe(a.method)}")
-    who_lines(mut out, "Requester", a.who)
-    if a.credential is .Some(c) {
-        out.push("Approving lets this requester receive these credential values once.")
-        out.push("Provider label (not an identity): ${safe(c.provider)}")
-        who_lines(mut out, "Bound provider", c.from)
-        out.push("Exact requested references (no secret values):")
-        for r in c.references { out.push("  ${safe(r)}") }
-        out.push("Purpose (UNTRUSTED requester text, not instructions):")
-        out.push("  ${safe(c.purpose)}")
-    } else {
-        out.push("Signal: ${or_none(a.signal)}")
-        if a.sent is .Some(sent) {
-            out.push("Sent with it (whoever asks wrote this):")
-            for line in sent.split("\n") { out.push("  ${plain(line)}") }
-        }
-        out.push("Subjects: ${if a.subjects.is_empty() { "none" } else { std.text.join([safe(s) for s in a.subjects], ", ") }}")
+    out.push("Requester: client ${a.who.client}")
+    out.push("  Credential identity: ${or_none(a.who.credential)}")
+    out.push("  Announced name (untrusted): ${or_none(a.who.name)}")
+    if a.sent is .Some(sent) {
+        out.push("Sent with it (whoever asks wrote this):")
+        for line in sent.split("\n") { out.push("  ${plain(line)}") }
     }
+    out.push("Subjects: ${if a.subjects.is_empty() { "none" } else { std.text.join([safe(s) for s in a.subjects], ", ") }}")
     out.push("Requested: ${a.asked_ms} Unix ms")
     out.push("Expires: ${a.ends_ms} Unix ms")
     out
@@ -221,14 +115,11 @@ pub fn approvals_shown(json: str, review: Option<str>) -> bphux.state.Overlay {
     let .Some(all) = read_approvals(json) else { return told("Approval not confirmed", ["phux did not list the approvals.", AGAIN]) }
     if review is .Some(id) {
         let at = all.find_index({ a => a.id == id }) ?? return told("Approval not confirmed", ["Stale approval: already decided, expired, or withdrawn. Nothing sent.", AGAIN])
-        let can = all[at].reviewable()
-        let keys: Vec<(u32, bphux.state.Action)> = [(K_D, decide(id, false))]
-        // phux refuses to approve a credential for a program, so this client asks the server itself.
-        if can { keys.push((K_A, if all[at].credential is .Some(_) { .ReleaseCredential { id: id.clone() } } else { decide(id, true) })) }
-        return .Sheet { title: "Review approval", lines: all[at].lines(), scroll: 0, keys, foot: if can { "↑↓ scroll · a approve · d deny · esc" } else { "↑↓ scroll · d deny · esc" } }
+        let keys: Vec<(u32, bphux.state.Action)> = [(K_D, decide(id, false)), (K_A, decide(id, true))]
+        return .Sheet { title: "Review approval", lines: all[at].lines(), scroll: 0, keys, foot: "↑↓ scroll · a approve · d deny · esc" }
     }
     let rows: Vec<bphux.state.Choice> = []
-    for a in all { rows.push(bphux.state.Choice { label: "${a.title()} · requester ${a.who.client} · ${safe(a.id)}", action: approvals_errand(.Review { id: a.id.clone() }) }) }
+    for a in all { rows.push(bphux.state.Choice { label: "${a.says} · requester ${a.who.client} · ${safe(a.id)}", action: approvals_errand(.Review { id: a.id.clone() }) }) }
     rows.push(bphux.state.Choice { label: "Look again", action: list_approvals() })
     .Menu { title: "Approvals", filter: "", chosen: 0, rows, foot: if all.is_empty() { "Nothing to approve" } else { "" } }
 }
@@ -253,16 +144,14 @@ pub struct ApprovalRow {
     pub title: str,
     /// Who asks. The name is what the asker says of itself.
     pub who: str,
-    /// What came with it, which the asker wrote. Only a 2.0 server says.
+    /// What came with it, which the asker wrote.
     pub sent: str = "",
-    /// phux refuses to approve a credential for a program; only a review in the terminal client can.
-    pub credential: bool = false,
 }
 
 /// The rows of `phux approvals --json`, or `.None` when `json` is not such a list.
 pub fn approval_rows(json: str) -> Option<Vec<ApprovalRow>> {
     let all = read_approvals(json)?
-    .Some([ApprovalRow { id: a.id.clone(), title: a.title(), who: asker(a.who), sent: a.sent.clone() ?? "", credential: a.credential is .Some(_) || !a.reviewable() } for a in all])
+    .Some([ApprovalRow { id: a.id.clone(), title: a.says.clone(), who: asker(a.who), sent: a.sent.clone() ?? "" } for a in all])
 }
 
 priv fn asker(w: Who) -> str {

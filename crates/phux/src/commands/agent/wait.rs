@@ -5,28 +5,18 @@
 //! `idle` is the detector's fail-safe and a level match would pass a crashed
 //! agent. The predicate lives in [`phux_client::agent_wait`].
 
-use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
 
 use phux_client::agent_meta::{AgentMetaState, AgentRecord};
 use phux_client::agent_wait::{
-    AgentWaitError, AgentWaitResult, DEFAULT_UNTIL, DepartureReason, FleetAgentWaitResult,
-    parse_until, wait_for_agent_state, wait_for_any_agent_state,
+    AgentWaitResult, DEFAULT_UNTIL, DepartureReason, FleetAgentWaitResult, parse_until,
 };
-use phux_client::attach::AttachError;
-use phux_config::socket::default_socket_path;
 use phux_protocol::ids::ResourceId;
 
-use crate::commands::{json_err, parse_selector, resolve_target};
+use crate::commands::json_err;
 
-use phux_client::agent::detect::{
-    AgentStateReport, configured_agents, infer_agent_state, pane_evidence,
-};
+use phux_client::agent::detect::AgentStateReport;
 use phux_client::agent::document::{AgentWaitDocument, V1, WaitAgent, WaitObservations};
-
-/// Poll-floor cadence for the `GET_METADATA` re-read (same as `phux wait`).
-const POLL_INTERVAL: Duration = phux_client::wait::DEFAULT_POLL_INTERVAL;
 
 /// Resolve `--until` words into the target set (shared with `agent prompt`),
 /// or the refusal that replaces the wait.
@@ -49,86 +39,6 @@ pub(crate) fn resolve_until(until: &[String]) -> Result<Vec<AgentMetaState>, jso
         targets.extend_from_slice(DEFAULT_UNTIL);
     }
     Ok(targets)
-}
-
-/// The refusal for a satellite target, or `None` for a local pane.
-/// `phux.agent/v1` does not federate, so a hub would otherwise misreport a
-/// live remote agent as `no_agent_record`.
-fn satellite_refusal(terminal: &ResourceId) -> Option<json_err::CliError> {
-    if terminal.is_local() {
-        return None;
-    }
-    Some(json_err::CliError::new(
-        json_err::codes::SATELLITE_TARGET,
-        format!(
-            "{} is on a federation satellite; phux.agent/v1 records are hub-local \
-             and do not federate, so this hub can never observe its lifecycle",
-            crate::commands::attach::far::address(terminal)
-        ),
-        "run `phux agent wait` against the satellite's own server. \
-         `phux watch <TARGET>` still streams that pane's agent events across the \
-         hub — it is the metadata half that does not cross, not the event half",
-    ))
-}
-
-/// `phux agent wait [TARGET] [--until STATE]... [--timeout DURATION] [--json]`.
-pub(super) fn run_agent_wait(
-    target: Option<&str>,
-    flags: &super::action_flags::WaitFlags,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let (any, json) = (flags.any, flags.json);
-    let targets = match resolve_until(&flags.until) {
-        Ok(targets) => targets,
-        Err(err) => return json_err::emit(json, &err, crate::exit_codes::EXIT_USAGE),
-    };
-
-    let selector = match parse_selector(target, json) {
-        Ok(selector) => selector,
-        Err(code) => return code,
-    };
-    let timeout = flags
-        .timeout
-        .map(crate::commands::duration::DurationArg::get);
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-
-    super::block_on(async move {
-        if any {
-            let outcome =
-                wait_for_any_agent_state(&socket_path, &targets, timeout, POLL_INTERVAL).await;
-            return match outcome {
-                Ok(result) => report_any(&socket_path, &result, json).await,
-                Err(err) => report_wait_error(err, &socket_path, json),
-            };
-        }
-        let terminal = match resolve_target(&socket_path, &selector, "agent wait").await {
-            Ok(id) => id,
-            Err(refusal) => return refusal.emit(json),
-        };
-        if let Some(err) = satellite_refusal(&terminal) {
-            return json_err::emit(json, &err, crate::exit_codes::EXIT_USAGE);
-        }
-        let outcome =
-            wait_for_agent_state(&socket_path, &terminal, &targets, timeout, POLL_INTERVAL).await;
-        let result = match outcome {
-            Ok(result) => result,
-            Err(AgentWaitError::NoRecord) => {
-                return no_record(&crate::commands::attach::far::address(&terminal)).emit(json);
-            }
-            Err(AgentWaitError::Departed {
-                from,
-                reason,
-                last_record,
-            }) => {
-                return departed(last_record.as_ref(), from, reason).emit(json);
-            }
-            Err(err) => return report_wait_error(err, &socket_path, json),
-        };
-
-        // Detection provenance: which sources agreed, and how strongly.
-        let provenance = provenance(&socket_path, &terminal, result.record.clone()).await;
-        report(&terminal, &result, provenance.as_ref(), json)
-    })
 }
 
 /// The pane has no agent.
@@ -165,50 +75,6 @@ pub(crate) fn departed(
              `phux snapshot`",
         crate::exit_codes::EXIT_FAILURE,
     )
-}
-
-fn report_wait_error(err: AgentWaitError, socket_path: &Path, json: bool) -> ExitCode {
-    match err {
-        AgentWaitError::Transport(err @ AttachError::Io(_)) => {
-            json_err::report_no_server(json, &err, socket_path, "agent wait")
-        }
-        AgentWaitError::Transport(err) => json_err::Refusal::new(
-            json_err::codes::TRANSPORT,
-            format!("agent wait failed: {err}"),
-            "run `phux doctor` for a health check",
-            crate::exit_codes::EXIT_FAILURE,
-        )
-        .emit(json),
-        AgentWaitError::NoRecord => json_err::Refusal::new(
-            json_err::codes::NO_AGENT_RECORD,
-            "the selected pane declares no phux.agent/v1 record",
-            "declare an agent record before waiting",
-            crate::exit_codes::EXIT_USAGE,
-        )
-        .emit(json),
-        AgentWaitError::Departed { from, reason, .. } => json_err::Refusal::new(
-            json_err::codes::AGENT_DEPARTED,
-            format!(
-                "agent departed from '{}' while waiting: {}",
-                from.as_str(),
-                reason.as_str()
-            ),
-            "a departure is not a completion",
-            crate::exit_codes::EXIT_FAILURE,
-        )
-        .emit(json),
-    }
-}
-
-async fn report_any(socket_path: &Path, result: &FleetAgentWaitResult, json: bool) -> ExitCode {
-    let matched = result.matched.as_ref();
-    let provenance = match matched {
-        Some(matched) => {
-            provenance(socket_path, &matched.terminal, Some(matched.record.clone())).await
-        }
-        None => None,
-    };
-    report_any_agent(result, provenance, json)
 }
 
 /// Render what `--any` came to and pick the exit code.
@@ -350,25 +216,6 @@ pub(super) fn timed_out(json: bool, message: String, remedy: &str) -> ExitCode {
     .emit(json)
 }
 
-/// The detector's report for `terminal`, with `record` folded in as the
-/// highest-ranked source. Best effort: runs after the answer.
-async fn provenance(
-    socket_path: &Path,
-    terminal: &ResourceId,
-    record: Option<AgentRecord>,
-) -> Option<AgentStateReport> {
-    let (snapshot, _degradation) = super::fetch_snapshot(socket_path, "agent wait")
-        .await
-        .ok()?;
-    let pane = snapshot
-        .resources
-        .iter()
-        .find(|pane| pane.id == *terminal)?;
-    let mut evidence = pane_evidence(socket_path, &snapshot, pane).await;
-    evidence.record = record;
-    Some(infer_agent_state(&evidence, &configured_agents()))
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -399,22 +246,5 @@ mod tests {
             crate::parse_cli(["phux", "agent", "wait", "@7", "--any"]).is_err(),
             "a fleet wait and one resolved target are different ownership scopes"
         );
-    }
-
-    /// A satellite target is refused up front, never read back from the hub's
-    /// empty store as `no_agent_record`.
-    #[test]
-    fn a_satellite_target_is_refused_and_a_local_one_is_not() {
-        assert!(satellite_refusal(&ResourceId::local(3)).is_none());
-
-        let err = satellite_refusal(&ResourceId::Satellite {
-            host: phux_protocol::ids::SatelliteHost::new("gpubox"),
-            id: 7,
-        })
-        .expect("a satellite target is refused");
-        assert_eq!(err.code, json_err::codes::SATELLITE_TARGET);
-        let doc = json_err::error_document(&err, crate::exit_codes::EXIT_USAGE);
-        assert_eq!(doc["exit_code"], 2);
-        assert_eq!(doc["error"]["code"], "satellite_target");
     }
 }

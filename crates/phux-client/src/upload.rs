@@ -5,18 +5,11 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
 
-use phux_client_runtime::control::{ControlOptions, FileUploadOutcome, FileUploadReceipt};
-use phux_client_runtime::runtime::{
-    Client, ClientOptions, Listener, Runtime, RuntimeError, Target,
-};
+use phux_client_runtime::runtime::RuntimeError;
 use phux_protocol::ResourceId;
 use phux_protocol::wire::frame::MAX_FILE_UPLOAD_SIZE;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Notify;
-use tokio::time::{Instant, timeout_at};
 
 /// The `phux upload --json` document and `phux_upload`'s output.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -55,23 +48,6 @@ pub struct UploadReceipt {
     pub code: Option<u16>,
     /// Display-only diagnostic detail.
     pub message: String,
-}
-
-impl UploadReceipt {
-    fn from_runtime(terminal_id: ResourceId, receipt: FileUploadReceipt) -> Self {
-        Self {
-            terminal_id,
-            transfer_id: receipt.transfer_id,
-            outcome: match receipt.outcome {
-                FileUploadOutcome::Completed => UploadOutcome::Completed,
-                FileUploadOutcome::Refused => UploadOutcome::Refused,
-                FileUploadOutcome::Unknown => UploadOutcome::Unknown,
-            },
-            path: receipt.path,
-            code: receipt.code,
-            message: receipt.message,
-        }
-    }
 }
 
 /// Failure before a runtime-managed transfer was started.
@@ -139,117 +115,4 @@ fn check_file(metadata: &std::fs::Metadata) -> Result<(), UploadError> {
         return Err(UploadError::TooLarge);
     }
     Ok(())
-}
-
-/// Upload a local file, including loading in the overall time budget.
-///
-/// `extension` overrides inference; invalid explicit values produce a refusal
-/// receipt through runtime validation. No local filename is sent to the server.
-pub async fn upload_file(
-    target: Target,
-    terminal_id: ResourceId,
-    path: PathBuf,
-    extension: Option<String>,
-    budget: Duration,
-) -> Result<UploadReceipt, UploadError> {
-    let deadline = deadline(budget)?;
-    if Instant::now() >= deadline {
-        return Err(UploadError::Deadline);
-    }
-    let extension = extension.unwrap_or_else(|| infer_extension(&path));
-    let data = timeout_at(deadline, load_file(path))
-        .await
-        .map_err(|_| UploadError::Deadline)??;
-    upload_until(target, terminal_id, extension, data, deadline).await
-}
-
-/// Upload bytes with a bounded overall wait, preserving runtime chunking,
-/// capability checks and reconnect replay.
-///
-/// The exact `terminal_id` is forwarded. On timeout the runtime closes and
-/// reports `Refused` if never attempted, or `Unknown` otherwise.
-/// Dropping/cancelling the future always closes its client.
-pub async fn upload_bytes(
-    target: Target,
-    terminal_id: ResourceId,
-    extension: String,
-    data: Vec<u8>,
-    budget: Duration,
-) -> Result<UploadReceipt, UploadError> {
-    upload_until(target, terminal_id, extension, data, deadline(budget)?).await
-}
-
-fn deadline(budget: Duration) -> Result<Instant, UploadError> {
-    Instant::now()
-        .checked_add(budget)
-        .ok_or(UploadError::Deadline)
-}
-
-struct Activity(Notify);
-
-impl Listener for Activity {
-    fn on_activity(&self) {
-        self.0.notify_one();
-    }
-}
-
-struct UploadClient(Client);
-
-impl Drop for UploadClient {
-    fn drop(&mut self) {
-        self.0.close();
-    }
-}
-
-async fn upload_until(
-    target: Target,
-    terminal_id: ResourceId,
-    extension: String,
-    data: Vec<u8>,
-    deadline: Instant,
-) -> Result<UploadReceipt, UploadError> {
-    if Instant::now() >= deadline {
-        return Err(UploadError::Deadline);
-    }
-    let client = UploadClient(Runtime::connect(
-        target,
-        ClientOptions {
-            control: ControlOptions {
-                client_name: "phux-client-upload".to_owned(),
-                attach: None,
-                viewport: (0, 0),
-                auto_attach_foreign_spawns: false,
-                subscribe_agent_sessions: false,
-                ..ControlOptions::default()
-            },
-            ..ClientOptions::default()
-        },
-    )?);
-    let activity = Arc::new(Activity(Notify::new()));
-    client.0.set_listener(activity.clone());
-    let transfer_id = client.0.put_file(terminal_id.clone(), extension, data);
-    let mut timed_out = false;
-    loop {
-        // Re-arm BEFORE reading receipts. notify_one retains a permit if an
-        // edge arrives between these drains and registering the next waiter.
-        let _ = client.0.take_events();
-        if let Some(mut receipt) = client
-            .0
-            .with_control(phux_client_runtime::control::ControlPlane::take_file_upload_receipts)
-            .into_iter()
-            .find(|receipt| receipt.transfer_id == transfer_id)
-        {
-            if timed_out && receipt.outcome != FileUploadOutcome::Completed {
-                receipt.message = format!("upload deadline elapsed; {}", receipt.message);
-            }
-            return Ok(UploadReceipt::from_runtime(terminal_id, receipt));
-        }
-        if Instant::now() >= deadline || timeout_at(deadline, activity.0.notified()).await.is_err()
-        {
-            // close synchronously strands pending uploads with the runtime's
-            // attempted/unattempted distinction; drain that receipt next turn.
-            client.0.close();
-            timed_out = true;
-        }
-    }
 }

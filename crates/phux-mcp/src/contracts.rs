@@ -161,19 +161,7 @@ pub(crate) fn output_schemas() -> Value {
     host_schemas(&mut schemas, &resource_id);
     workspace_outputs::workspace_schemas(&mut schemas, &resource_id);
     workspace_outputs::pane_schemas(&mut schemas, &resource_id);
-    for name in ["phux_terminal_operation", "phux_terminal_create"] {
-        let schema = phux_protocol::api::terminal_created_schema();
-        schemas.insert(name.into(), schema);
-    }
-    schemas.insert(
-        "phux_execution_result".into(),
-        phux_protocol::api::execution_result_schema(),
-    );
     schemas.insert("phux_git".into(), crate::git_tool::output_schema());
-    schemas.insert(
-        "phux_api_describe".into(),
-        crate::terminal_tools::description_schema(),
-    );
     schemas.insert(
         "phux_agent_questions".into(),
         phux_protocol::native_agent::questions::current_questions_schema(),
@@ -273,7 +261,7 @@ fn document_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
     schemas.insert("phux_app_close".into(), kill);
 }
 
-/// The host tools' schemas: diagnostics, resources, approvals and perf.
+/// The host tools' schemas: diagnostics, resources and approvals.
 fn host_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
     use phux_client::resource::document as resource;
     for (name, schema) in [
@@ -299,8 +287,6 @@ fn host_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
             "phux_approve",
             typed::<phux_client::approvals::ApprovalDecidedDocument>(),
         ),
-        ("phux_perf", typed::<phux_perf::PerfReport>()),
-        ("phux_perf_trace", typed::<phux_perf::trace::Written>()),
     ] {
         schemas.insert(name.into(), schema);
     }

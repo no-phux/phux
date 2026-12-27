@@ -8,45 +8,22 @@ on:
       parts:
         type: string
         required: true
-    secrets:
-      CACHIX_AUTH_TOKEN:
-        required: false
 
 permissions:
   actions: read
   contents: read
 
 jobs:
-  # The Swift and Kotlin library with the features it ships with.
-  ffi:
-    name: phone library
-    if: contains(inputs.parts, 'ffi')
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - &linked
-        uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-          compiler: "false"
-      - uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: uniffi
-          build-cache: deps
-      - run: nix develop -c just binding-uniffi-test
-
   integrations:
     name: agent integrations
     if: contains(inputs.parts, 'integrations')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - *checkout
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-jdix
       # The versions are ci.yml's, which says why.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -85,10 +62,11 @@ jobs:
           tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
       # A phux built from source holds no terminal client, so the test is given this run's.
-      - *linked
-      # On a server of 1.x and on one of 2.0, which the socket's name asks for.
-      - run: cargo build --locked -p phux --features phux/line2 --bin phux --bin phux2-server
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+          compiler: "false"
+      - run: cargo build --locked -p phux --bin phux
       - run: |
           export PHUX_BLOOD_TUI="$GHOSTTY_DIR/bin/bphux"
           bash plugins/nvim/tests/check.sh target/debug/phux
-          bash plugins/nvim/tests/check.sh target/debug/phux phux2.sock

@@ -1,0 +1,23 @@
+namespace bphux.input
+
+priv fn labels_of(a: bphux.state.Action) -> Vec<str> {
+    let out: Vec<str> = []
+    if a is .Show { overlay } { if overlay is .Menu { rows, .. } { for r in rows { out.push(r.label.clone()) } } }
+    out
+}
+
+test "what phux does no longer is in no list, and is said to be missing by name" {
+    let c = bphux.state.Client.new(80, 24)
+    let pane = bphux.state.PaneId.local(1)
+    c.tabs.push(bphux.state.Tab { id: [], root: .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane: pane.clone() }], shown: 0 } }, focus: pane.clone() })
+    c.plugins.push(bphux.state.Plugin { id: "a", name: "A", root: "", actions: [bphux.state.PluginAction { id: "b", title: "B" }] })
+    let map = Keymap.read([])
+    let all = labels_of(palette(c, .Some(pane.clone()), map, .None))
+    for l in ["Split right", "New session…", "Take the wheel", "Detach", "Find in all panes…", "Fork agent conversation", "plugin: A: B"] { assert all.contains(l) }
+    assert !SHIPPED_KEYS.contains("rganize")
+    assert !map.hints().any({ h => h.label.contains("rganize") })
+    for name in GONE {
+        assert ACTION_NAMES.any({ n => n == name })
+        assert perform(c, .Some(pane.clone()), map, .None, Named.bare(name)) is .Some(a) && a is .Unsupported { name: said } && said == name
+    }
+}

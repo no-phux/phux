@@ -88,14 +88,10 @@ default = ["opencode-view"]
 # timeline while `[labs] opencode-timeline` is on (OPENCODE.md).
 opencode-view = ["dep:session-view", "dep:opencode-kit", "dep:opencode-pickers", "dep:rune-knobs"]
 # The phone shows a computer with a 2.0 server over protocol 2 (src/two). No
-# other feature turns it on (tools/src/policy/line2.test.ts).
+# other feature turns it on (tools/src/policy/phone-name.test.ts).
 line2 = [
     "dep:phux-client",
     "dep:phux-core",
-    "phux-client/line2",
-    "phux-client-core/line2",
-    "phux-client-runtime/line2",
-    "phux-protocol/line2",
 ]
 
 [dev-dependencies]

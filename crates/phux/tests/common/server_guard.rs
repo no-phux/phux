@@ -17,6 +17,7 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{POLL, SERVER_DEADLINE, SERVER_IDLE_LIMIT_SECS, ServerProcess};
@@ -37,7 +38,7 @@ pub fn socket_dir() -> tempfile::TempDir {
 pub struct ServerGuard {
     process: ServerProcess,
     // Fields drop in order: reap the process before removing its lock.
-    _socket_dir: tempfile::TempDir,
+    socket_dir: Arc<tempfile::TempDir>,
     pub socket: PathBuf,
     /// The server's private `XDG_STATE_HOME` and `XDG_CONFIG_HOME`, which
     /// [`Self::cmd`] and [`Self::cmd_global`] reuse so a client verb sees the
@@ -95,8 +96,7 @@ impl fmt::Debug for ServerGuard {
     }
 }
 
-/// A verb run against this server may have started a work-store keeper
-/// that watches it (`phux mission`); stop it with the server so it cannot
+/// A verb may have started a work-store keeper (`phux mail`); stop it with the server so it cannot
 /// idle on past the test.
 impl Drop for ServerGuard {
     fn drop(&mut self) {
@@ -259,7 +259,7 @@ pub struct ServerSpawn {
     env_clear: bool,
     extra_env: Vec<(OsString, OsString)>,
     home: Option<IsolatedHome>,
-    socket: &'static str,
+    socket_dir: Option<Arc<tempfile::TempDir>>,
 }
 
 impl ServerSpawn {
@@ -273,14 +273,15 @@ impl ServerSpawn {
             env_clear: false,
             extra_env: Vec::new(),
             home: None,
-            socket: "phux.sock",
+            socket_dir: None,
         }
     }
 
-    /// Start a 2.0 server, as its socket says.
+    /// Listen where `gone`, which has ended, did: what a 2.0 server keeps is
+    /// that of its socket.
     #[must_use]
-    pub const fn two(mut self) -> Self {
-        self.socket = "phux2.sock";
+    pub fn in_place_of(mut self, gone: &ServerGuard) -> Self {
+        self.socket_dir = Some(Arc::clone(&gone.socket_dir));
         self
     }
 
@@ -311,16 +312,6 @@ impl ServerSpawn {
         self
     }
 
-    /// The private home [`Self::isolated_home`] made, for preparing config
-    /// before [`Self::start`].
-    ///
-    /// # Panics
-    ///
-    /// When [`Self::isolated_home`] was not called.
-    pub fn home(&self) -> &IsolatedHome {
-        self.home.as_ref().expect("isolated_home() before home()")
-    }
-
     #[must_use]
     pub fn env_clear(mut self) -> Self {
         self.env_clear = true;
@@ -334,19 +325,6 @@ impl ServerSpawn {
         self
     }
 
-    #[must_use]
-    pub fn envs<K, V>(mut self, envs: impl IntoIterator<Item = (K, V)>) -> Self
-    where
-        K: AsRef<OsStr>,
-        V: AsRef<OsStr>,
-    {
-        self.extra_env.extend(
-            envs.into_iter()
-                .map(|(key, value)| (key.as_ref().to_os_string(), value.as_ref().to_os_string())),
-        );
-        self
-    }
-
     /// Spawn the server and block until the socket file exists.
     #[must_use]
     pub fn start(self) -> ServerGuard {
@@ -357,14 +335,15 @@ impl ServerSpawn {
     /// `Command` (isolation tables, extra flags).
     #[must_use]
     pub fn start_with(self, configure: impl FnOnce(&mut Command)) -> ServerGuard {
-        let socket_dir = socket_dir();
-        let socket = socket_dir.path().join(self.socket);
+        let shared = self.socket_dir.clone();
+        let socket_dir = shared.unwrap_or_else(|| Arc::new(socket_dir()));
+        let socket = socket_dir.path().join("phux2.sock");
         let (mut cmd, xdg, home) = self.into_command(&socket, configure);
         let child = cmd.spawn().expect("spawn phux server");
         let spawned_at = Instant::now();
         let guard = ServerGuard {
             process: ServerProcess::from_child(child, socket.clone()),
-            _socket_dir: socket_dir,
+            socket_dir,
             socket,
             xdg,
             spawned_at,

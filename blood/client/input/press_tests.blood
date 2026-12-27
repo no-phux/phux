@@ -108,7 +108,7 @@ test "a right press beside the tabs offers what can be done with the session" {
     let r = Rig.tabs()
     let at = r.cell("the bar", beside)
     r.press_at(2, at)
-    assert r.menu().contains("Sessions, Rename…, Organize, Kill session…") && r.menu().ends_with("Sidebar, Detach,")
+    assert r.menu().contains("Sessions, Rename…, Kill session…") && r.menu().ends_with("Sidebar, Detach,")
     r.send("rename\r")
     assert r.core.client.overlay is .Some(.Prompt { ask, .. }) && ask == .RenameSession
 }

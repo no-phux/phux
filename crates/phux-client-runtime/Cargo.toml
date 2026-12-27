@@ -20,21 +20,11 @@ default = ["engine"]
 # control-plane lanes buildable and testable with no Zig toolchain, the way
 # phux-mobile's headless `wire` lane does.
 engine = ["dep:libghostty-vt", "dep:phux-design", "dep:phux-vt", "phux-client-core/native-engine"]
-# Test-only hooks a consumer's tests need to drive session and publication
-# state without a network, the way phux-dial's `testing` feature exposes its fixtures.
-testing = []
 # Direct device-to-device connections dialed by iroh endpoint id
 # (`iroh://ID` hosts). The CLI and Rune, phones included, turn it on.
 iroh = ["phux-dial/iroh", "dep:iroh"]
-# Computers that a 2.0 server here has linked (docs/spec). Nothing turns it on
-# by itself (tools/src/policy/line2.test.ts).
-line2 = ["phux-client-core/line2", "phux-protocol/line2"]
 
 [dependencies]
-# Every dependency below was already carried by phux-client-ffi or the
-# phux-mobile bridge at these exact specs (ADR-0133 moves that code here);
-# nothing new enters Cargo.lock.
-#
 # The `[[remote]]` registry and `[organize]` are read through the CLI's own
 # schema and layer merge, so an entry means one thing to the CLI and to
 # every embedder. The client-neutral crate only: the TUI's schema, defaults
@@ -75,8 +65,7 @@ bytes.workspace = true
 tracing.workspace = true
 # Typed errors for the control plane and the engine host.
 thiserror.workspace = true
-# Fresh 128-bit acknowledged-input operation ids (`InputOperationId`), the
-# same source phux-client-ffi already draws its session-create tokens from.
+# Fresh 128-bit acknowledged-input operation ids (`InputOperationId`).
 uuid.workspace = true
 # Runtime-owned file upload hashes complete payloads before chunking so every
 # binding shares the same reconnect-safe transfer state machine.

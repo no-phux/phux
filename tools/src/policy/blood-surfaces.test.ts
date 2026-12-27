@@ -17,12 +17,11 @@ const JUDGES = [
   "app-tests",
   "desktop",
   "windows",
-  "browser",
   "rune",
   "rest",
 ];
 /** Those that go on after phux and its app are out. What is red there opens the issue. */
-const AFTER = ["browser", "rune", "rest", "desktop"];
+const AFTER = ["rune", "rest", "desktop"];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
@@ -59,9 +58,6 @@ test("every caller of the phone build may find an earlier run's compiler", () =>
 });
 
 test("Android links libghostty by name, never an engine meant for the host", () => {
-  const script = read("packaging/build-mobile-ffi-android.sh");
-  expect(script).toContain("unset GHOSTTY_DIR GHOSTTY_LIB_DIR GHOSTTY_INCLUDE_DIR");
-  expect(script).toContain('echo "engine=libghostty"');
   expect(read("clients/rune/xtask/src/android.rs")).toContain(".env_remove(crate::engine::PREFIX)");
 });
 
@@ -117,7 +113,7 @@ test("the blood channel is built beside the tests and published after those that
   expect([...judges, "cli", "cli-mac"].filter((id) => !waits.includes(id))).toEqual([]);
   // The issue names those that come later.
   const about = str(table(job(blood, "report")["with"])["about"]) ?? "";
-  for (const name of ["browser", "rune", "rest", "scripts"]) expect(about).toContain(name);
+  for (const name of ["rune", "rest", "scripts"]) expect(about).toContain(name);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   expect(publish["if"]).toBe(
     "${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/BLOOD' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",
@@ -247,7 +243,37 @@ test("a job that was cancelled or ran out of time holds back whoever publishes",
   }
 });
 
-test("a downloaded phux never runs in a job that has Apple's keys", () => {
+test("a phux with the same Rust is taken in the place of compiling, and all else is done to it again", () => {
+  const build = workflow("build-cli.yml");
+  for (const name of ["build", "mac"]) {
+    const all = steps(job(build, name));
+    const at = (what: string): number => {
+      const found = all.flatMap((step, n) => (run(step).includes(what) ? [n] : []));
+      expect([name, what, found.length > 0]).toEqual([name, what, true]);
+      return found[0] ?? -1;
+    };
+    const taking = at("blood-same-rust take");
+    expect(all[taking]?.["if"]).toBe(
+      "inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''",
+    );
+    const compiling = at("build-release-binaries.sh");
+    expect(all[compiling]?.["if"]).toBe("${{ !inputs.built && !env.SAME_RUST }}");
+    // It is kept as it was compiled: before Apple's signature, and only when it was compiled here.
+    const kept = all[at("blood-same-rust keep")];
+    expect(kept?.["if"]).toBe("steps.same.outcome == 'success' && steps.same.outputs.run == ''");
+    const after = ["check-binary-portability.sh", "pack-release.sh", "blood-packed"];
+    if (name === "mac") after.unshift("blood-carried take", "sign-macos-desktop.sh --binaries");
+    const order = [taking, compiling, at("blood-same-rust keep"), ...after.map(at)];
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    // Nothing that comes after asks where phux is from.
+    for (const step of all.slice(at(after[0] ?? ""))) {
+      expect(JSON.stringify(step)).not.toMatch(/SAME_RUST|steps\.same/);
+    }
+  }
+});
+
+// One that this run compiled or took does: the packer asks it, and an attach is tried with it.
+test("a published phux never runs in a job that has Apple's keys", () => {
   const build = workflow("build-cli.yml");
   const upgrades = Object.entries(jobs(build)).flatMap(([name, lane]) =>
     steps(lane)

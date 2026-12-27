@@ -9,14 +9,11 @@
 //! urxvt-1015 mouse reports (0-indexed cells as integer `f64`, re-quantised
 //! by the server's encoder), focus reports, and bracketed paste. DCS / OSC /
 //! SOS / PM / APC strings are absorbed and dropped, except that the host
-//! terminal's OSC 52 clipboard answer is kept for
-//! [`StdinParser::take_clipboard_reply`], its OSC 10/11 colour answers for
-//! [`StdinParser::take_default_colors`], and its cursor's shape for
-//! [`StdinParser::take_cursor_shape`].
+//! terminal's answers about its clipboard (OSC 52), its colours (OSC 10/11) and
+//! its cursor are kept for whoever asked.
 //!
 //! A bare ESC is ambiguous with the start of a sequence, so the parser stays
-//! timer-free: the driver arms an idle timer for [`StdinParser::flush_after`]
-//! and calls [`StdinParser::flush`] when it fires. Partial sequences resume
+//! timer-free: the driver arms an idle timer and calls [`StdinParser::flush`] when it fires. Partial sequences resume
 //! across [`StdinParser::feed`] calls.
 
 use phux_protocol::input::InputEvent;
@@ -31,12 +28,10 @@ mod osc_color;
 mod shape;
 mod silence;
 
-pub use osc_color::note_osc_color;
-
 use self::csi::{dispatch_csi, dispatch_legacy_mouse};
 use self::key::{alt_key, c0_or_ascii_to_key, utf8_continuation_count};
 use self::silence::begins_answer;
-pub use key::make_named_key;
+pub(crate) use key::make_named_key;
 
 /// Internal parser state machine.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -82,7 +77,6 @@ pub struct StdinParser {
     colors: osc_color::ColorCapture,
     shape: shape::ShapeCapture,
     held: held::HeldButton,
-    silence: silence::Silence,
 }
 
 impl Default for StdinParser {
@@ -94,7 +88,7 @@ impl Default for StdinParser {
 impl StdinParser {
     /// New parser in the ground state.
     #[must_use]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             state: State::Ground,
             buf: Vec::new(),
@@ -103,48 +97,7 @@ impl StdinParser {
             colors: osc_color::ColorCapture::new(),
             shape: shape::ShapeCapture::new(),
             held: held::HeldButton::new(),
-            silence: silence::Silence::new(),
         }
-    }
-
-    /// The same, for a terminal at the other end of a link when `link` is set.
-    #[must_use]
-    pub const fn over_link(mut self, link: bool) -> Self {
-        self.silence.set_link(link);
-        self
-    }
-
-    /// The same, for a client that pushed kitty flags and asked with `CSI ? u`.
-    #[must_use]
-    pub const fn asked_kitty(mut self) -> Self {
-        self.silence.set_asked();
-        self
-    }
-
-    /// The base64 payload of the last OSC 52 clipboard answer the host
-    /// terminal sent (`ESC ] 52 ; c ; <base64> ST`), once.
-    pub const fn take_clipboard_reply(&mut self) -> Option<Vec<u8>> {
-        self.osc52.take()
-    }
-
-    /// The host's default colours, once both its OSC 10 and 11 answers
-    /// have arrived.
-    pub const fn take_default_colors(
-        &mut self,
-    ) -> Option<phux_protocol::caps::TerminalDefaultColors> {
-        self.colors.take_colors()
-    }
-
-    /// The shape of the host's cursor (a DECSCUSR number), once, after the
-    /// host answered a DECRQSS for it.
-    pub const fn take_cursor_shape(&mut self) -> Option<u8> {
-        self.shape.take()
-    }
-
-    /// Whether the host reported a colour-scheme change (DEC 2031) since the
-    /// last call.
-    pub const fn take_color_scheme_change(&mut self) -> bool {
-        self.colors.take_scheme_change()
     }
 
     /// Feed `bytes` and return any complete events.
@@ -156,7 +109,7 @@ impl StdinParser {
 
     /// [`feed`](Self::feed), appending into a caller-owned buffer so the
     /// attach loop allocates nothing per keystroke.
-    pub fn feed_into(&mut self, bytes: &[u8], out: &mut Vec<InputEvent>) {
+    pub(crate) fn feed_into(&mut self, bytes: &[u8], out: &mut Vec<InputEvent>) {
         for &b in bytes {
             self.feed_byte(b, out);
         }
@@ -281,7 +234,8 @@ impl StdinParser {
                 self.state = State::X10Mouse { bytes_seen: 0 };
                 return;
             }
-            if final_byte == b'u' && self.silence.hear(&params) {
+            // An answer about the kitty keyboard.
+            if final_byte == b'u' && params.starts_with(b"?") {
                 return;
             }
             // DEC 2031: `CSI ? 997 ; 1|2 n`, the host's scheme changed.

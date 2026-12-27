@@ -205,14 +205,13 @@ jobs:
           test -n "$channel"
           rustup toolchain install "$channel" --profile minimal
 
-      # A candidate without a change to Rust takes the phux of a candidate that landed, and compiles nothing. A
-      # landing that has no phux to take builds from nothing.
+      # Without a change to Rust, the phux that a green run on one of BLOOD's commits compiled is taken: as it was
+      # before Apple's signature, and never a signed one. What follows is done to it here again.
       - &same
         name: Take the phux of a commit on BLOOD with the same Rust
         id: same
         if: >-
-          inputs.channel == 'blood' && !inputs.built && !inputs.sign && github.ref != 'refs/heads/BLOOD' &&
-          hashFiles('tools/src/blood/same-rust.ts') != ''
+          inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun tools/main.ts blood-same-rust take "$TARGET" target/release/phux "$GHOSTTY_DIR/bin/bphux"
@@ -301,8 +300,7 @@ jobs:
           again git fetch -q --no-tags --depth=513 origin BLOOD
           if ! git merge-base "${build##*.}" HEAD; then echo "::error::the history here does not reach back to $build"; exit 1; fi
           if ! git merge-base --is-ancestor "${build##*.}" HEAD~1; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
-          bun tools/main.ts blood-upgrades 1.x "$out" "$own"
-          if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade from one is shown"; exit 0; fi
+          if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade is shown"; exit 0; fi
           bun tools/main.ts blood-upgrades 2.0 "$out" "$own"
           bun tools/main.ts blood-upgrades all "$out" "$own"
 
@@ -315,6 +313,14 @@ jobs:
             phux-*.tar.gz.sha256
           if-no-files-found: error
           overwrite: true
+
+      # Next to the last phux 1.x, on the same machine at the same time. After the upload, so that a phux
+      # that is too slow can be fetched and timed by hand. A landing takes what a candidate has passed here.
+      - name: Compare how soon a typed letter is seen
+        if: >-
+          inputs.channel == 'blood' && !inputs.built && env.TARGET == 'x86_64-unknown-linux-gnu' &&
+          hashFiles('tools/src/blood/echo.ts') != ''
+        run: bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "$(bun tools/main.ts old-phux)" target/release/phux
 
   # Waits for no engine: it needs one of its own, and Macs are the slowest.
   mac:

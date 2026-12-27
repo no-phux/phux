@@ -228,7 +228,7 @@ pub fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) 
     let .Some(i) = p.actions.find_index({ a => a.id == action }) else { c.say(.Warning, "${plugin} has no action ${action}"); return }
     let target = c.target_json(c.focused(), true)
     let source = match c.kind { .App => "rune_palette", .Terminal => match from { .Key => "tui_key", .Palette => "tui_palette" } }
-    let context = "{\"schema_version\":1,\"source\":\"${source}\",\"client\":${c.me},\"observed\":true,\"executor\":\"invoking_machine\",\"target\":${target},\"input\":null}"
+    let context = "{\"schema_version\":1,\"source\":\"${source}\",\"client\":0,\"observed\":true,\"executor\":\"invoking_machine\",\"target\":${target},\"input\":null}"
     let run = PluginRun { plugin: plugin.clone(), action: action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context, can: p.actions[i].can.clone(), on: c.focused() }
     if p.actions[i].talks { run.talk = .Some(c.begin_talk(plugin)) }
     c.running.push(run)
@@ -238,44 +238,21 @@ pub fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) 
 /// it is in.
 pub fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
     let out: Vec<str> = []
-    if !c.machine.is_empty() { out.push("\"host\":${std.json.encode(c.machine)}") }
     out.push("\"route\":${std.json.encode(if c.client.away.is_empty() { "local" } else { c.client.away })},\"transport\":${std.json.encode(c.client.transport)}")
-    if !c.authority.is_empty() { out.push("\"authority\":\"${bphux.key_text(c.authority)}\"") }
-    if !c.session.is_empty() { out.push("\"session\":\"${bphux.key_text(c.session)}\"") }
     if c.session_two() is .Some(s) { out.push("\"session\":\"${s.text()}\"") }
     out.push("\"session_handle\":${c.client.session.id},\"session_name\":${std.json.encode(c.client.session.name)}")
-    if !c.layout.is_empty() { out.push("\"arrangement\":\"${bphux.key_text(c.layout)}\"") }
     if id is .Some(p) {
         out.push("\"resource_handle\":${std.json.encode(p.address())}")
         if !p.host.is_empty() { out.push("\"satellite\":${std.json.encode(p.host)}") }
-        if c.member_of(p) is .Some(m) {
-            out.push("\"resource\":\"${bphux.key_text(m.key)}\"")
-            if !m.instance.is_empty() { out.push("\"activation\":${m.activation},\"instance\":\"${std.enc.hex_str(m.instance)}\"") }
-        }
-        if c.two is .Some(_) { if c.block_of(p) is .Some(k) {
+        if c.block_of(p) is .Some(k) {
             out.push("\"resource\":\"${k.text()}\"")
             if c.held_run(p) is .Some((server, run)) { out.push("\"activation\":${run},\"instance\":\"${std.enc.hex_str(server)}\"") }
-        } }
+        }
         if placed { if c.entry_of(p) is .Some(entry) { for t in c.client.tabs { if t.root.holds(p) {
             out.push("\"group\":\"${std.enc.hex_str(t.id)}\",\"entry\":\"${std.enc.hex_str(entry)}\"")
         } } } }
     }
     "{${std.text.join(out, ",")}}"
-}
-
-
-/// Opens one of a plugin's own programs, in the plugin's directory.
-pub fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
-    let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
-    let .Some(i) = p.panes.find_index({ x => x.id == pane }) else { c.say(.Warning, "${plugin} has no pane ${pane}"); return }
-    if !c.client.away.is_empty() { c.say(.Warning, "${plugin} is installed here, and this session is on ${c.client.away}: its pane cannot run there"); return }
-    let entry = p.panes[i].clone()
-    let launch = plugin_launch(c.state_dir, p, entry)
-    match c.placed_as(entry.place) {
-        .Overlay => c.open_box(launch, entry.title, false, ""),
-        .Tab => c.create(launch, c.area.w, c.area.h, .Tab, entry.title, false),
-        .Split | .Zoomed => { if c.focused() is .Some(id) { c.split(id, .Horizontal, launch, entry.place is .Zoomed) } },
-    }
 }
 
 pub fn Core.placed_as(c: Core, place: PluginPlace) -> PluginPlace { if place is .Overlay | .Zoomed && c.kind is .App { .Tab } else { place } }

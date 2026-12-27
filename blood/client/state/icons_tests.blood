@@ -19,12 +19,8 @@ priv fn iconed(rules: Vec<IconRule>, runs: str, cwd: str, own: str) -> str {
     c.client.home = "/home/me"
     c.client.icons = rules.clone()
     c.client.panes[0].cwd = cwd.clone()
-    let occupant = std.json.Writer.new()
-    occupant.begin_object()
-    occupant.field_str("foreground", runs)
-    if !own.is_empty() { occupant.field_str("icon", own) }
-    occupant.end_object()
-    c.record(c.client.panes[0].id, OCCUPANT_KEY, std.bytes.of_str(occupant.finish()))
+    c.client.panes[0].foreground = runs.clone()
+    c.client.panes[0].icon = own.clone()
     icon_of(c.client, c.client.panes[0])
 }
 

@@ -25,7 +25,6 @@ const RETIRED_AGENT_DOCS = [
   "clients/rune/FEATURES.md",
   "clients/rune/MOBILE_NAVIGATION.md",
   "clients/rune/ios/COMPOSER_QUALIFICATION.md",
-  "crates/phux-server-testkit/README.md",
   "tools/README.md",
 ] as const;
 

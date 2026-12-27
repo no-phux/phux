@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::commands::json_err::{self, CliError, codes};
 use crate::commands::published::{self, NotKept};
-use crate::commands::server_target::ServerTarget;
 
 /// The Global key the document is published under.
 const STATS_KEY: &str = "phux.agent-stats/v1";
@@ -298,11 +297,10 @@ pub(crate) fn run(publish: bool, socket: Option<PathBuf>) -> ExitCode {
         Ok(rt) => rt,
         Err(code) => return code,
     };
-    let target = ServerTarget::local(&socket);
-    match rt.block_on(published::read(&target, &[STATS_KEY])) {
+    match rt.block_on(published::read(&socket, &[STATS_KEY])) {
         Ok(values) if values.iter().any(Option::is_some) => {}
         Ok(_) => state = State::default(),
-        Err(err) => return target.report_unreachable(false, &err, "agent stats"),
+        Err(err) => return json_err::report_no_server(false, &err, &socket, "agent stats"),
     }
     state.apply(event, now_ms);
     let bytes = state.bounded_document(now_ms);
@@ -312,7 +310,7 @@ pub(crate) fn run(publish: bool, socket: Option<PathBuf>) -> ExitCode {
             store.path.display()
         );
     }
-    match rt.block_on(published::write(&target, STATS_KEY, bytes)) {
+    match rt.block_on(published::write(&socket, STATS_KEY, bytes)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(NotKept::Refused(refusal)) => {
             let err = CliError::new(
@@ -322,7 +320,9 @@ pub(crate) fn run(publish: bool, socket: Option<PathBuf>) -> ExitCode {
             );
             json_err::emit(false, &err, 1)
         }
-        Err(NotKept::Unreachable(err)) => target.report_unreachable(false, &err, "agent stats"),
+        Err(NotKept::Unreachable(err)) => {
+            json_err::report_no_server(false, &err, &socket, "agent stats")
+        }
     }
 }
 

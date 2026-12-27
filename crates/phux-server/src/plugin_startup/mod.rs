@@ -4,7 +4,7 @@
 //! process-group leader. The task starts after the accept loop is polling,
 //! including on an upgrade resume, and it is stopped before the `LocalSet`
 //! drops, before `execve` in an upgrade, and when a plugin is disabled.
-//! Sidecars are not part of the upgrade `StateBlob`.
+//! Sidecars are not part of what an upgrade hands over.
 
 mod backoff;
 mod cloexec;
@@ -12,13 +12,11 @@ mod exit_watch;
 pub(crate) use exit_watch::watch_exit;
 mod gate;
 mod observation;
-pub(crate) use observation::bounded_reason;
 mod plan;
 mod reap;
 mod rotate;
 mod spawn;
 mod stop;
-pub(crate) use stop::STOP_GRACE;
 mod supervise;
 
 use std::path::{Path, PathBuf};
@@ -30,8 +28,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::hooks::HookDispatcher;
 
+pub(crate) use plan::StartupCatalog;
 pub(crate) use plan::catalog_from_plugins;
-pub use plan::{StartupCatalog, StartupSpec};
 use supervise::Cmd;
 
 /// How the supervisor re-reads `[[plugins]]` on a config-reload doorbell.
@@ -97,7 +95,7 @@ impl PluginStartupConfig {
 ///
 /// The reload closure re-reads `config_path` the same way startup did.
 #[must_use]
-pub fn config_from(
+pub(crate) fn config_from(
     config_path: &Path,
     plugins: &[phux_config::plugin::PluginConfigEntry],
     state_dir: &Path,

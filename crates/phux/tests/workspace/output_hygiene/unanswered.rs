@@ -1,7 +1,7 @@
 /// A socket that accepts every connection and never writes a byte: the
 /// field repro for a CLI that waited forever on `HELLO` (#2786).
 fn silent_socket(dir: &std::path::Path) -> String {
-    let path = dir.join("silent.sock");
+    let path = dir.join("phux2.sock");
     let listener = std::os::unix::net::UnixListener::bind(&path).expect("bind silent socket");
     std::thread::spawn(move || {
         // Hold every accepted stream open, unread, until the test exits.
@@ -32,7 +32,7 @@ fn a_server_that_never_answers_times_out_with_exit_four() {
             "{args:?} took {elapsed:?}"
         );
         assert!(
-            stderr.contains(sock.as_str()) && stderr.contains("timed out after 1s"),
+            stderr.contains(sock.as_str()) && stderr.contains("did not answer within 1 s"),
             "{args:?}: the message names the socket and the deadline: {stderr}"
         );
         if args.contains(&"--json") {

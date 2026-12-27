@@ -6,7 +6,7 @@ lands() {
   act type "echo $word"
   act chord return
   for _ in $(seq 25); do
-    for pane in $("$phux" ls --json | jq -r '.terminals[]'); do
+    for pane in $("$phux" ls --json | jq -r '.blocks[].at'); do
       "$phux" snapshot "$pane" 2>/dev/null | grep -E "^(echo )?$word" >/dev/null && { result 0 "typed right after $2"; return; }
     done
     sleep 0.2

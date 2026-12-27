@@ -18,7 +18,7 @@ pub struct Ask {
     pub surface: Option<ResourceId>,
 }
 
-/// How ACP question ids start (`phux-agent-host`): the agent runs behind the
+/// How ACP question ids start: the agent runs behind the
 /// protocol, not at a shell, and the terminal refuses typing.
 const ACP_QUESTION: &str = "acp-question:";
 

@@ -82,13 +82,6 @@ impl WsListener {
         }
     }
 
-    /// This listener with its live-connection cap at `cap` (tests).
-    #[cfg(test)]
-    pub(crate) const fn with_connection_cap(mut self, cap: usize) -> Self {
-        self.connection_cap = Some(cap);
-        self
-    }
-
     /// This listener admitting browser pages only from `origins` (tests).
     #[cfg(test)]
     pub(crate) fn with_origins(mut self, origins: AllowedOrigins) -> Self {
@@ -277,10 +270,6 @@ impl Incoming for WsListener {
             source_ip: rejection.source_ip,
             warn_suppressed: self.rejection_warnings.due(),
         }
-    }
-
-    fn max_connections(&self) -> Option<usize> {
-        self.connection_cap
     }
 
     fn kind(&self) -> &'static str {

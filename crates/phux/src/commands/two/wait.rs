@@ -20,9 +20,7 @@ use phux_protocol::v2::terminal::{Detail, ScreenAsked};
 use super::{Done, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::duration::DurationArg;
 use crate::commands::run::{patience, report, run_nonce};
-use crate::commands::wait::{
-    NO_MARKS_NOTE, WaitArgs as Asked, condition_for, missed, report_result,
-};
+use crate::commands::wait::{NO_MARKS_NOTE, condition_for, missed, report_result};
 use crate::commands::{RunArgs, WaitArgs};
 
 pub(super) async fn wait(mut two: Two, args: WaitArgs) -> Done {
@@ -37,18 +35,8 @@ pub(super) async fn wait(mut two: Two, args: WaitArgs) -> Done {
         tail: args.tail,
         output_only: args.output_only,
     };
-    let mut asked = Asked {
-        session: None,
-        until: args.until,
-        regex: args.regex,
-        idle: args.idle.map(DurationArg::millis),
-        tail: args.tail,
-        output_only: args.output_only,
-        timeout: None,
-        json: two.json,
-        socket: None,
-    };
-    let condition = condition_for(&mut asked);
+    let idle = args.idle.map(DurationArg::millis);
+    let condition = condition_for(args.until, args.regex, idle);
     if scope.output_only {
         let screen = two.read(&found, scope.history_request(), true).await?;
         if !has_semantic_marks(&screen) {

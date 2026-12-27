@@ -167,8 +167,7 @@ fn a_computer_with_another_key_is_not_shown() -> Tested {
     Ok(())
 }
 
-/// By its address, over QUIC. `terminal_e2e::quic_restore_e2e` does so with a 1.x
-/// server, which is greeted another way.
+/// By its address, over QUIC.
 #[test]
 #[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn a_server_is_shown_by_its_address() -> Tested {

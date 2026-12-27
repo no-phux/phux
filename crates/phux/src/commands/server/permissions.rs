@@ -5,11 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_client::org::OrgError;
 use phux_config::server_bundle;
 use phux_config::socket::default_socket_path;
-#[cfg(feature = "line2")]
-use phux_config::socket::is_line_two;
 
 use crate::commands::build_cli_runtime;
 use crate::commands::json_err::{Refusal, codes};
@@ -51,6 +48,15 @@ impl PrivacyService {
         }
     }
 
+    /// The `--open` value that shows this service's pane.
+    const fn cli_name(self) -> &'static str {
+        match self {
+            Self::FullDiskAccess => "full-disk-access",
+            Self::ScreenRecording => "screen-recording",
+            Self::Accessibility => "accessibility",
+        }
+    }
+
     /// The service a row names (`full_disk_access`).
     fn from_wire(name: &str) -> Option<Self> {
         match name {
@@ -58,15 +64,6 @@ impl PrivacyService {
             "screen_recording" => Some(Self::ScreenRecording),
             "accessibility" => Some(Self::Accessibility),
             _ => None,
-        }
-    }
-
-    /// The `--open` value that shows this service's pane.
-    const fn cli_name(self) -> &'static str {
-        match self {
-            Self::FullDiskAccess => "full-disk-access",
-            Self::ScreenRecording => "screen-recording",
-            Self::Accessibility => "accessibility",
         }
     }
 }
@@ -120,21 +117,7 @@ pub(crate) fn held(socket: &Path) -> Result<serde_json::Value, Refusal> {
         let message = format!("no connection can be made: {why}");
         Refusal::new(codes::CLI_ERROR, message, "", 1)
     })?;
-    #[cfg(feature = "line2")]
-    if is_line_two(socket) {
-        return runtime.block_on(crate::commands::two::permissions(socket));
-    }
-    let status = runtime.block_on(phux_client::privacy::privacy_status(socket));
-    status.map_err(|why| match why {
-        OrgError::Attach(why) => Refusal::no_server(&why, socket, "server permissions"),
-        OrgError::Unsupported => too_old(),
-        other => Refusal::new(
-            codes::TRANSPORT,
-            format!("the server did not report its permissions: {other}"),
-            "retry; `phux doctor` checks the server",
-            1,
-        ),
-    })
+    runtime.block_on(crate::commands::two::permissions(socket))
 }
 
 /// A server that was started before it could say.

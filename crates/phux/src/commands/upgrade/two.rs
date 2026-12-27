@@ -1,4 +1,4 @@
-//! The same for a 2.0 server.
+//! What is asked of the server.
 
 use std::time::Duration;
 
@@ -6,7 +6,7 @@ use phux_client::attach::AttachError;
 use phux_client::blocks::{Link, LinkError, Upgraded, upgrade};
 use phux_protocol::v2::host::Ends;
 
-use super::{LiveUpgrade, UpgradeAck, UpgradeEnv as _};
+use super::{LiveUpgrade, UpgradeAck};
 
 /// How long a server has for its welcome.
 const WELCOME: Duration = Duration::from_secs(5);
@@ -16,7 +16,7 @@ const LONG: Duration = Duration::from_secs(5);
 
 impl LiveUpgrade<'_> {
     /// What can't go on is named first, and ends only with the person's word.
-    pub(super) fn send_two(&mut self) -> Result<UpgradeAck, AttachError> {
+    pub(super) fn send_two(&self) -> Result<UpgradeAck, AttachError> {
         let mut may_end = Vec::new();
         loop {
             let asked = told(upgrade(self.socket, &may_end));
@@ -40,7 +40,7 @@ impl LiveUpgrade<'_> {
         }
     }
 
-    pub(super) fn version_of_two(&self) -> Option<String> {
+    pub(super) fn version(&self) -> Option<String> {
         let link =
             async { tokio::time::timeout(WELCOME, Link::connect(self.socket, "phux")).await };
         let link = self.runtime.block_on(link).ok()?.ok()?;

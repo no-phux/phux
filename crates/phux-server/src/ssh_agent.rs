@@ -114,7 +114,6 @@ impl<O: Offers> Broker<O> {
     }
 
     /// What `client` offered.
-    #[cfg(feature = "line2")]
     pub(crate) fn offer_of(&self, client: O::Client) -> Option<&O> {
         self.offers.iter().find(|offer| offer.client() == client)
     }
@@ -170,11 +169,6 @@ impl<O: Offers> Broker<O> {
                 true
             }
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn waiting(&self) -> usize {
-        self.pending.len()
     }
 }
 

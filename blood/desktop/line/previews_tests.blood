@@ -31,27 +31,32 @@ test "the directory of another session allows only its current non-secret termin
     assert std.text.from_utf8_lossy(l.core.out.view_of()).contains(block.text())
 }
 
-test "legacy reads include colours and rapid hovers bound outstanding requests" {
+test "reads come with colours, and rapid hovers bound outstanding requests" {
     let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
     l.core.placed = true
     l.core.client.connection = .Attached
+    let link = bphux.two.Link.new("work", .Joins)
+    let session = bphux.two.Key { lo: 10 }
+    let block = bphux.two.Key { lo: 11 }
+    let v = bphux.two.View { host: link.host, server: link.host, view: 1, live: 1, session: bphux.two.Session { key: session, name: "work" } }
+    v.put_row(bphux.two.Row { block: bphux.two.Block { session, key: block, alias: 9, creator: bphux.two.TERMINAL } })
+    link.mirror.current = true
+    link.mirror.view = .Some(move v)
+    l.core.two = .Some(move link)
     let id = bphux.state.PaneId.local(9)
-    l.core.client.panes.push(bphux.state.Pane { id: id.clone(), replica: bphux.Replica.new(80, 24) })
+    l.core.client.panes.push(bphux.state.Pane { id: id.clone(), key: block.bytes().view_of().to_vec(), replica: bphux.Replica.new(80, 24) })
     l.preview([id.clone()], 1)
     let sent = l.core.out.view_of()
-    assert sent[4] == bphux.COMMAND
-    let command = bphux.field(sent[5..], 2) ?? b""
-    assert command[0] == bphux.DO_GET_SCREEN && command[command.len() - 3..] == b"\x00\x00\x02"
-    let n = bphux.uint(sent[5..], 1)
-    let json = "{\"cols\":40,\"rows\":23,\"rendered\":{\"format\":\"vt\",\"data\":\"eA==\"}}"
+    assert sent[4] == bphux.two.BLOCK_READ
+    assert std.text.from_utf8_lossy(bphux.field(sent[5..], 6) ?? b"").ends_with("\"format\":2}")
     let result = std.bytes.Bytes.new()
-    result.push_bytes([1, 3])
-    result.push_u32_be(json.len().to_u32())
-    result.push_str(json)
+    result.push_u16_be(SCREEN.len().to_u16())
+    result.push_str(SCREEN)
+    result.push_str("{\"cols\":40,\"rows\":23,\"rendered\":{\"format\":\"vt\",\"data\":\"eA==\"}}")
     let body = std.bytes.Bytes.new()
-    bphux.put_field(mut body, 1, bphux.be(n, 4))
-    bphux.put_field(mut body, 2, result)
-    bphux.put_frame(mut l.server.rx, bphux.COMMAND_RESULT, body)
+    bphux.put_field(mut body, 1, bphux.be(bphux.uint(sent[5..], 1), 4))
+    bphux.put_field(mut body, 4, result)
+    bphux.put_frame(mut l.server.rx, bphux.two.BLOCK_RESULT, body)
     l.server.frames(mut l.core)?
     assert l.server.reads[0].picture is .Some(p) && p.bytes == [120u8]
     for i in 0..20u64 {

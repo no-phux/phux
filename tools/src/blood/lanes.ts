@@ -15,7 +15,7 @@ import { matchesAny } from "../routing/routes.ts";
 /** The engine is below everything, and these decide how it is built or tested. */
 const ENGINE = [
   ".github/workflows/blood.yml",
-  ".github/actions/{blood-engine,setup-rust-lane}/**",
+  ".github/actions/{blood-engine,setup-rust-lane,test-build}/**",
   ".config/blood-toolchain.json",
   "blood/{ghostty,engine}/**",
   "tools/src/dev/blood.ts",
@@ -64,7 +64,6 @@ export interface Lanes {
   readonly desktop: boolean;
   /** Blood's own tests of its windows, with our patches and without. */
   readonly windows: boolean;
-  readonly browser: boolean;
   readonly rune: boolean;
   /** What only ci.yml tries else, by the names of the jobs in blood-rest.yml. */
   readonly rest: string;
@@ -82,15 +81,11 @@ export interface Lanes {
 const REST = ".github/workflows/blood-rest.yml";
 /** The jobs of phux's own tests. */
 const POOL = ".github/workflows/blood-pool.yml";
-/** The browser job itself. ENGINE has the workflow that calls it. */
-const BROWSER = ".github/workflows/blood-browser.yml";
 
 /** `paths` is undefined when everything has to run. `released` has the release archives built too. */
 export function lanes(paths: readonly string[] | undefined, released: boolean): Lanes {
   const all = paths === undefined || paths.some((path) => matchesAny(path, ENGINE));
-  const { needed, unitMode, unitTargets, e2eNeeded, uniffiNeeded } = new Classifier().classify(
-    paths ?? [],
-  );
+  const { needed, unitMode, unitTargets, e2eNeeded } = new Classifier().classify(paths ?? []);
   const isPool = all || paths.includes(POOL);
   const isNarrow = !isPool && unitMode === "narrow";
   const pool = isPool || (needed.has("phux") && unitMode !== "skip");
@@ -100,14 +95,9 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
     all || own || (pool && !isNarrow) || /terminal_e2e|lifecycle_e2e/.test(unitTargets);
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
-  const browser = all || needed.has("web") || paths.includes(BROWSER);
   const rune = all || needed.has("rune");
   const isWhole = paths === undefined || paths.includes(REST);
   const rest = Object.entries({
-    ffi:
-      all ||
-      isWhole ||
-      (needed.has("phux") && uniffiNeeded && !["narrow", "skip"].includes(unitMode)),
     integrations: isWhole || needed.has("integrations"),
     native: isWhole || paths.some((path) => matchesAny(path, NATIVE)),
   })
@@ -123,12 +113,11 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
     client,
     desktop,
     windows,
-    browser,
     rune,
     rest,
     counts: paths === undefined,
     e2e: isPool || (pool && e2eNeeded),
-    engine: pool || client || desktop || windows || browser || rune || rest !== "" || released,
+    engine: pool || client || desktop || windows || rune || rest !== "" || released,
     ...archive,
   };
 }
@@ -158,7 +147,6 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     client: chosen.client && wants("client"),
     desktop: chosen.desktop && wants("desktop"),
     windows: chosen.windows && wants("windows"),
-    browser: chosen.browser && wants("browser"),
     rune: chosen.rune && wants("rune"),
     rest: wants("rest") ? chosen.rest : "",
     counts: chosen.counts && wants("counts"),
@@ -223,7 +211,7 @@ export interface Options {
   /** phux's tests on x86_64 and no more, tried once for a commit though its push did not need them. */
   readonly x86: boolean;
   readonly released: boolean;
-  /** Not chosen by what changed, but these: pool, client, desktop, windows, browser, rune, rest. */
+  /** Not chosen by what changed, but these: pool, client, desktop, windows, rune, rest. */
   readonly names: readonly string[];
 }
 

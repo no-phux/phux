@@ -48,12 +48,12 @@ priv fn watched(c: bphux.state.Client) -> Vec<Watched> {
         for s in t.root.slots() {
             for e in s.entries {
                 let .Some(p) = c.pane(e.pane) else { continue }
-                let asks = p.urgent || (p.ask is .Some(_) && p.ended is .None)
+                let asks = p.ask is .Some(_) && p.ended is .None
                 if p.agent.is_empty() && !asks { continue }
                 let at = bphux.screen.whereabouts(t, p, c.home)
                 let place = if at.is_empty() || at == c.session.name { c.session.name.clone() } else { "${at} in ${c.session.name}" }
                 if !p.id.host.is_empty() { place = "${place} on ${p.id.host}" }
-                out.push(Watched { pane: p.id.clone(), name: if p.agent.is_empty() { p.foreground.clone() } else { bphux.screen.agent_label(p.program_title, p.agent, p.cwd) }, phase: phase_of(p.agent_state, asks), place, viewed: focus == .Some(p.id.clone()) })
+                out.push(Watched { pane: p.id.clone(), name: if p.agent.is_empty() { p.foreground.clone() } else { bphux.screen.agent_in(p) }, phase: phase_of(p.agent_state, asks), place, viewed: focus == .Some(p.id.clone()) })
             }
         }
     }
@@ -68,7 +68,7 @@ priv fn watched(c: bphux.state.Client) -> Vec<Watched> {
 priv fn holds(news: News, phase: Phase) -> bool { (news == .Waits && phase == .Waits) || (news == .Done && phase == .Settled) }
 
 /// Compares the panes with the last look. One that is gone from the list keeps what is known of it.
-pub fn Notifier.look(mut n: Notifier, all: [Watched], focused: bool, muted: [bphux.state.PaneId], s: Settings, now_ns: u64) {
+pub fn Notifier.look(mut n: Notifier, all: [Watched], focused: bool, s: Settings, now_ns: u64) {
     for w in all {
         let at = n.tracks.find_index { t => t.pane == w.pane }
         let was: Option<Track> = match at { .Some(i) => .Some(n.tracks[i].clone()), .None => .None }
@@ -81,14 +81,13 @@ pub fn Notifier.look(mut n: Notifier, all: [Watched], focused: bool, muted: [bph
         let t = Track { pane: w.pane.clone(), phase: w.phase, worked: w.phase == .Working || (worked && w.phase != .Settled), viewed: w.viewed }
         match at { .Some(i) => { n.tracks[i] = t }, .None => n.tracks.push(t) }
         let .Some(k) = news else { continue }
-        if s.mode == .Off || (s.quiet_in_view && w.viewed && focused) || muted.any({ m => m == w.pane }) { continue }
+        if s.mode == .Off || (s.quiet_in_view && w.viewed && focused) { continue }
         if n.pending.any({ p => p.pane == w.pane && p.news == k }) { continue }
         n.pending.push(Pending { due_ns: now_ns + GATHER_NS, pane: w.pane.clone(), news: k, name: if w.name.is_empty() { "agent" } else { w.name.clone() }, place: w.place.clone() })
     }
     // What has passed, or what the person has looked at meanwhile, is not told.
     let left: Vec<Pending> = []
     for p in n.pending {
-        if muted.any({ m => m == p.pane }) { continue }
         if n.tracks.find_index({ t => t.pane == p.pane }) is .Some(i) {
             if !holds(p.news, n.tracks[i].phase) || (s.quiet_in_view && n.tracks[i].viewed && focused) { continue }
         }
@@ -146,6 +145,6 @@ pub fn Ui.announce(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, 
         if ui.notifier.takes_note(x.pane, shown, s, now) { ui.deliver(Alert { title: if x.from.is_empty() { x.title.clone() } else { "${x.from}: ${x.title}" }, body: x.body.clone() }, mut core) }
     }
     if !(core.client.connection is .Attached) { ui.notifier.pending.clear(); return }
-    ui.notifier.look(watched(core.client), core.client.focused, core.muted, s, now)
+    ui.notifier.look(watched(core.client), core.client.focused, s, now)
     if ui.notifier.due(s, now) is .Some(a) { ui.deliver(a, mut core) }
 }

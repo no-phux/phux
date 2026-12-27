@@ -37,7 +37,7 @@ priv fn look_after(now_ns: u64, active_ns: u64, wall_ns: u64) -> u64 {
 /// When to look again if nothing happens until then. `active_ns` is when something last did.
 pub fn Ui.wait_until(ui: Ui, core: bphux.state.Core, far: FarWays, now: u64, active_ns: u64, until: Option<u64>) -> u64 needs { std.sys.Clock } {
     let wait = now + look_after(now, active_ns, std.sys.Clock.wall().ns.to_u64())
-    if ui.dirty { wait = std.num.min(wait, ui.pace.at()) }
+    if ui.owes() { wait = std.num.min(wait, ui.pace.at()) }
     if ui.look.screen.pictures.busy() { wait = now }
     if ui.look.screen.pictures.heal_at(core.client.focused) is .Some(t) { wait = std.num.min(wait, t) }
     if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }

@@ -11,13 +11,6 @@ test "a pane is called by what runs in it, and by its folder when that is not th
     assert placed_name("", "/w/api", "api") == "shell"
 }
 
-test "a saved command is called by its script, and code by itself" {
-    assert command_name(["bash", "-eu", "/w/build.sh", "all"]) == "build.sh"
-    assert command_name(["/usr/bin/vim", "notes"]) == "vim"
-    assert command_name(["sh", "-c", "npm run dev"]) == "npm run dev"
-    assert command_name([]) == "shell"
-}
-
 test "panes of one name say their number, and a name that a person gave is left alone" {
     let given = Called { given: true, ..shell(3, "claude") }
     let all: Vec<Called> = [shell(1, "claude"), given, shell(12, "claude"), shell(4, "vim · src")]
@@ -62,7 +55,7 @@ test "nothing is drawn again while nothing changes" {
     let a = app_with("")
     attached(mut a, 0, [1, 2])
     a.lines[0].core.client.sessions = [bphux.state.SessionRow { id: 1, name: a.lines[0].core.client.session.name.clone() }]
-    for p in mut a.lines[0].core.client.panes { p.agent = "claude"; p.cwd = "/work/deep/${p.id.id}" }
+    for p in mut a.lines[0].core.client.panes { p.title = ""; p.agent = "claude"; p.cwd = "/work/deep/${p.id.id}" }
     for _ in 0..4 { let _ = a.settle() }
     assert a.windows[0].facts.frames[0].tiles[0].name != called(a.lines[0].core.client.panes[0])
     assert !a.settle()

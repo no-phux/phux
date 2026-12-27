@@ -10,14 +10,14 @@ use super::retry::until_alone;
 use super::{ConfiguredListeners, Home, drive_accept_loops, serve_auto_overlay_listeners};
 use crate::auth::ReloadingTokenStore;
 use crate::connector::{ConnectorSpec, plan_connectors};
-use crate::policy::{PolicyEngine, PolicyPosture, ScopedPolicy};
+use crate::policy::{PolicyEngine, PolicyPosture};
 use crate::runtime::posture::{
     auto_overlay_allowed, refused_iroh, refused_listener, remote_listener_configured,
     startup_policy,
 };
 use crate::runtime::services::{spawn_connector_supervisors, spawn_iroh_listener};
 use crate::runtime::startup::{iroh_consumer_tokens, load_connector_consumer_tokens};
-use crate::runtime::{ServerConfig, ServerEnv, ServerError};
+use crate::runtime::{ServerEnv, ServerError};
 use crate::server2::Listen;
 use crate::transport::iroh::IrohListen;
 
@@ -54,28 +54,21 @@ impl Listening {
             iroh,
         } = listen;
         let mut connectors = plan_connectors(&connectors)?;
-        let config = ServerConfig {
-            env,
-            policy_mode: policy.mode,
-            tailnet_owner: policy.tailnet_owner,
-            ..ServerConfig::with_default_socket()
-        };
         let is_asked = remote_listener_configured(
-            config.env.ws_addr,
-            config.env.quic_addr,
+            env.ws_addr,
+            env.quic_addr,
             !connectors.is_empty() || iroh.is_some(),
         );
-        let (posture, engine, fallback) = startup_policy(&config, is_asked, resuming)?;
-        let engine = engine.unwrap_or_else(|| Arc::new(ScopedPolicy::local()));
+        let (posture, engine, fallback) = startup_policy(&env, policy, is_asked, resuming)?;
         let is_refused = fallback.is_some_and(|fallback| fallback.remote_dropped);
         if is_refused {
             connectors.clear();
         }
-        let relayed = load_connector_consumer_tokens(!connectors.is_empty(), &config.env)?;
+        let relayed = load_connector_consumer_tokens(!connectors.is_empty(), &env)?;
         let has_iroh = iroh.is_some() && !is_refused;
-        let tokens = iroh_consumer_tokens(has_iroh, relayed.as_ref(), &config.env);
+        let tokens = iroh_consumer_tokens(has_iroh, relayed.as_ref(), &env);
         let listening = Self {
-            env: Arc::new(config.env),
+            env: Arc::new(env),
             tailnet_owner: policy.tailnet_owner,
             is_refused,
             posture,
@@ -152,10 +145,10 @@ impl Ways {
         if self.connectors.is_empty() && self.iroh.is_none() {
             return;
         }
-        if home.waits().is_behind() {
+        if home.comes_first()() {
             tracing::info!("phux 1.x has the relays and iroh; waiting until it is gone");
         }
-        if !until_alone(|| home.waits(), home.stops()).await {
+        if !until_alone(|| home.comes_first(), home.stops()).await {
             return;
         }
         spawn_connector_supervisors(self.connectors, self.tokens.as_ref(), &home);

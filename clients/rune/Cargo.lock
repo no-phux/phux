@@ -3323,6 +3323,8 @@ version = "0.192.4"
 dependencies = [
  "bytes",
  "phux-protocol",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

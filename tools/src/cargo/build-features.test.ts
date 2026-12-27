@@ -70,7 +70,7 @@ test("phux-protocol rejects VT crates and optional features, and every productio
   const clean = parseTree(CLEAN);
   expect(
     violations({
-      full: new Map(parseTree(CLEAN)).set("phux-server-testkit", new Set()),
+      full: new Map(parseTree(CLEAN)).set("phux-old-server", new Set()),
       mcp: new Map(clean).set("phux-creator-kit", new Set<string>()),
       ...HOST,
       protocol: parseTree("phux-protocol v0.120.1|extra\nphux-vt v0.120.1|\n"),
@@ -78,7 +78,7 @@ test("phux-protocol rejects VT crates and optional features, and every productio
   ).toEqual([
     "phux-protocol must not compile phux-vt",
     "phux-protocol must keep no optional Cargo features",
-    "full: production graph reaches dev-only phux-server-testkit",
+    "full: production graph reaches dev-only phux-old-server",
     "mcp: production graph reaches dev-only phux-creator-kit",
   ]);
 });

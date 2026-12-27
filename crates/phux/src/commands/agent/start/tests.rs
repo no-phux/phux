@@ -1,5 +1,3 @@
-use phux_protocol::input::paste::PasteTrust;
-
 use super::*;
 
 fn argv(words: &[&str]) -> Vec<String> {
@@ -57,134 +55,13 @@ fn shell_line_quotes_every_word_and_refuses_what_quoting_cannot_contain() {
     );
 }
 
-/// The kind comparison is what turns "something started" into "the thing
-/// I asked for started". An absent kind is reported, not failed: an
-/// explicit hook writer may own the record and stand the detector down.
-/// The typed line exports the delegated socket through `env`, quoted like
-/// every other word.
-#[test]
-fn the_typed_line_points_the_agent_at_its_delegated_socket() {
-    let plan = Plan {
-        kind: "codex".to_owned(),
-        argv: argv(&["codex", "--x"]),
-        env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
-        resolved_cwd: PathBuf::from("/"),
-        integration_id: "codex".to_owned(),
-        timeout: Duration::from_secs(1),
-    };
-    let delegation = |socket: &str| {
-        phux_client::delegation::Delegation::new(
-            "delegated:1".to_owned(),
-            phux_protocol::ids::SessionKey::new([1; 16]).expect("non-zero"),
-            socket.to_owned(),
-            0,
-        )
-    };
-    assert_eq!(
-        delegated_line(&plan, &delegation("/tmp/phux d/agent's.sock")).unwrap(),
-        r"env 'A=1' 'PHUX_SOCKET=/tmp/phux d/agent'\''s.sock' 'codex' '--x'"
-    );
-    assert!(delegated_line(&plan, &delegation("/tmp/a\nb")).is_err());
-}
-
-#[test]
-fn kind_verdict_separates_confirmed_absent_and_wrong() {
-    let with = |kind: Option<&str>| AgentRecord {
-        name: "build".to_owned(),
-        kind: kind.map(str::to_owned),
-        ..AgentRecord::default()
-    };
-    assert_eq!(
-        kind_verdict(Some(&with(Some("claude"))), "claude"),
-        KindVerdict::Confirmed
-    );
-    assert_eq!(
-        kind_verdict(Some(&with(Some("CLAUDE"))), " claude "),
-        KindVerdict::Confirmed
-    );
-    assert_eq!(
-        kind_verdict(Some(&with(None)), "claude"),
-        KindVerdict::Unconfirmed
-    );
-    assert_eq!(kind_verdict(None, "claude"), KindVerdict::Unconfirmed);
-    assert_eq!(
-        kind_verdict(Some(&with(Some("codex"))), "claude"),
-        KindVerdict::Mismatch
-    );
-}
-
-/// The submitted batch is exactly ADR-0076 point 3's shape: one trusted
-/// paste carrying the whole line, then the real Enter key, in that order.
-/// Enter last means a partial delivery loses the submission rather than
-/// truncating the command.
-#[test]
-fn the_submit_batch_is_one_trusted_paste_then_enter() {
-    let events = submit_events("'claude' '--resume' 'x'");
-    assert_eq!(events.len(), 2, "{events:?}");
-    match &events[0] {
-        InputEvent::Paste(paste) => {
-            assert_eq!(paste.trust, PasteTrust::Trusted);
-            assert_eq!(paste.data, b"'claude' '--resume' 'x'");
-        }
-        other => panic!("first event must be the paste, got {other:?}"),
-    }
-    assert!(
-        matches!(events[1], InputEvent::Key(_)),
-        "second event must be Enter, got {:?}",
-        events[1]
-    );
-}
-
-/// The shared verdicts retain their proof boundary when projected onto
-/// start-specific errors. `NotWritten` must roll the provisional name
-/// back; `Unknown` must retain it.
-#[test]
-fn submit_verdicts_map_to_their_unwind_safety_and_exit() {
-    let unknown = submit_verdict(ApplyVerdict::Unknown("lost".to_owned()));
-    assert!(!unknown.wrote_nothing);
-    assert_eq!(unknown.refusal.err.code, codes::AGENT_START_UNKNOWN);
-    // NOT exit 3: 3 means "retry is correct", and retrying this under a
-    // new id produces the duplicate the acknowledged lane prevents.
-    assert_eq!(unknown.refusal.exit, EXIT_FAILURE);
-
-    for verdict in [
-        ApplyVerdict::Busy("no".to_owned()),
-        ApplyVerdict::NotWritten("no PTY".to_owned()),
-        ApplyVerdict::NotFound("gone".to_owned()),
-        ApplyVerdict::Refused(ApplyRefusal::InputLeaseHeld("no".to_owned())),
-        ApplyVerdict::Refused(ApplyRefusal::CanonicalLimitExceeded("no".to_owned())),
-    ] {
-        let failure = submit_verdict(verdict);
-        assert!(
-            failure.wrote_nothing,
-            "a proven non-delivery must be unwindable: {failure:?}"
-        );
-    }
-    assert_eq!(
-        submit_verdict(ApplyVerdict::Refused(ApplyRefusal::InputLeaseHeld(
-            "no".to_owned()
-        )))
-        .refusal
-        .exit,
-        EXIT_USAGE
-    );
-    assert_eq!(
-        submit_verdict(ApplyVerdict::Busy("no".to_owned()))
-            .refusal
-            .exit,
-        EXIT_FAILURE
-    );
-}
-
 fn request<'a>(name: &'a str, kind: &'a str) -> StartRequest<'a> {
     StartRequest {
         name,
         kind,
-        target: "@7",
         integration: None,
         timeout: None,
         no_wait: false,
-        force: false,
         json: false,
         args: &[],
     }

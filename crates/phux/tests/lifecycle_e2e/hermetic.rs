@@ -11,9 +11,7 @@ use crate::common;
 
 pub const READY_DEADLINE: Duration = Duration::from_secs(30);
 
-/// The socket of a server that runs 1.x, and that of one that runs 2.0.
-pub const ONE: &str = "s.sock";
-pub const TWO: &str = "phux2.sock";
+pub const SOCKET: &str = "phux2.sock";
 
 pub const NO_ENV: &[(&str, &Path)] = &[];
 
@@ -78,7 +76,7 @@ pub fn json_doc(out: &Output) -> serde_json::Value {
     })
 }
 
-pub fn server_command(dir: &Path, socket: &str, extra: &[&str], env: &[(&str, &str)]) -> Command {
+pub fn server_command(dir: &Path, extra: &[&str], env: &[(&str, &str)]) -> Command {
     let mut command = common::phux_cmd(crate::runner::phux_bin());
     command
         .envs(hermetic_env(dir))
@@ -86,7 +84,7 @@ pub fn server_command(dir: &Path, socket: &str, extra: &[&str], env: &[(&str, &s
         .current_dir(dir)
         .arg("server")
         .arg("--socket")
-        .arg(dir.join(socket))
+        .arg(dir.join(SOCKET))
         .args(extra)
         .stdin(Stdio::null());
     command
@@ -95,16 +93,7 @@ pub fn server_command(dir: &Path, socket: &str, extra: &[&str], env: &[(&str, &s
 /// Spawn [`server_command`]. The idle exit is a backstop only: Drop kills the
 /// server, but a panic that skips it must not leave a daemon for long.
 pub fn start_server(dir: &Path, extra: &[&str], env: &[(&str, &str)]) -> Server {
-    start_on(dir, ONE, extra, env)
-}
-
-/// [`start_server`] for one that runs 2.0, on [`TWO`].
-pub fn start_two(dir: &Path, extra: &[&str], env: &[(&str, &str)]) -> Server {
-    start_on(dir, TWO, extra, env)
-}
-
-fn start_on(dir: &Path, socket: &str, extra: &[&str], env: &[(&str, &str)]) -> Server {
-    let child = server_command(dir, socket, extra, env)
+    let child = server_command(dir, extra, env)
         .args(["--exit-after-idle", "120"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -112,7 +101,7 @@ fn start_on(dir: &Path, socket: &str, extra: &[&str], env: &[(&str, &str)]) -> S
         .expect("spawn phux server");
     // A first command like `new` can otherwise auto-spawn a second server
     // before this one binds. Only the child below belongs to the guard.
-    let socket = dir.join(socket);
+    let socket = dir.join(SOCKET);
     let server = Server::from_child(child, socket.clone());
     assert!(
         common::wait_until_accepting(&socket),

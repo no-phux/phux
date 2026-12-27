@@ -162,8 +162,8 @@ pub struct SpawnResource {
     /// [`SpawnResult::Replayed`]. Needs
     /// [`ServerFeature::SpawnIdempotency`](crate::caps::ServerFeature::SpawnIdempotency).
     pub idempotency_key: Option<IdempotencyKey>,
-    /// What input to a document controls (field 18,
-    /// `docs/resource-kinds.md#authority`); `None` takes input from the
+    /// What input to a document controls (field 18); `None`
+    /// takes input from the
     /// owner socket only. An older server ignores it, which is `None`.
     pub control: Option<super::ControlClass>,
 }

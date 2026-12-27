@@ -162,11 +162,9 @@ fn names(text: &str) -> String {
 
 /// What a normal run must have met, or the test says nothing about it:
 /// requests carried out, refusals, and things that happened.
-const REACHED: [&str; 43] = [
-    "SessionArrange",
+const REACHED: [&str; 41] = [
     "RunSaved",
     "Withdraw",
-    "an old entry came in",
     "a run was taken over",
     "! HeldElsewhere ",
     "! Breaks BoundTooDeep",

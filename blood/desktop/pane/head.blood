@@ -102,7 +102,6 @@ priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View
     // It gives way where Close would be cut off. The wheel gets there too.
     let lasting = lasting_take(f, t)
     if t.below > 0 && (lasting == 0.0 || lasting + news_take(t, room) <= room) { news(f, t, room, mut v) }
-    shares(f, t, mut v)
     if waits(f, t) {
         desk.base.small_button(f, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
         v.describe_label("Answer what this pane asks")
@@ -124,7 +123,6 @@ priv fn lasting_take(f: desk.base.Facts, t: desk.base.Tile) -> f32 {
     let wide: f32 = 0.0
     if waits(f, t) { wide += 66.0 }
     if t.over is .Some(over) { wide += over.len().to_f32() * desk.base.LETTER + if t.ended { 146.0 } else { 67.0 } }
-    if !f.shares_of(t.pane).is_empty() { wide += 80.0 }
     wide
 }
 
@@ -135,15 +133,6 @@ priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Ms
     let label = if room > 150.0 { "New output below" } else { "Below" }
     desk.base.small_button(f, "below", label, .Calm, mut v, .Bottom { on: t.pane.clone() })
     v.describe_label("New output below")
-}
-
-/// A button for what its program publishes, whoever has the keyboard.
-priv fn shares(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
-    let all = f.shares_of(t.pane)
-    if all.is_empty() { return }
-    let label = if all.len() > 1 { "${all.len()} pages" } else if all[0].picture { "Page" } else { "Document" }
-    desk.base.small_button(f, "shares", label, .Bare, mut v, .Shares { on: t.pane.clone() })
-    v.describe_label("Show what the program in this pane publishes")
 }
 
 /// Drag, rename and the context menu belong to the name alone.

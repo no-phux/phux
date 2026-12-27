@@ -14,12 +14,12 @@ use crate::auth::AuthenticatedCredential;
 use crate::workload::{ReloadingWorkloadRegistry, WorkloadCredential, WorkloadRegistry};
 
 /// The boxed future [`PolicyEngine::authorize_hello`] returns.
-pub type GrantFuture<'a> =
+pub(crate) type GrantFuture<'a> =
     Pin<Box<dyn Future<Output = Result<ConnectionGrant, PolicyError>> + Send + 'a>>;
 
 /// The HELLO authorization decision, consulted once per connection after
 /// transport authentication. Object-safe (`Arc<dyn PolicyEngine>`).
-pub trait PolicyEngine: Send + Sync + std::fmt::Debug {
+pub(crate) trait PolicyEngine: Send + Sync + std::fmt::Debug {
     /// Mint the grant for a connection from its transport identity and the
     /// credential the transport verified, if any.
     fn authorize_hello<'a>(
@@ -39,7 +39,7 @@ pub trait PolicyEngine: Send + Sync + std::fmt::Debug {
 /// `local` refuses everything else; `paired` admits TLS connections with an
 /// active registry credential and mints its ceiling.
 #[derive(Debug, Clone)]
-pub struct ScopedPolicy {
+pub(crate) struct ScopedPolicy {
     registry: Option<Arc<ReloadingWorkloadRegistry>>,
     /// `[policy] tailnet-owner`: grant the owner's own tailnet devices a
     /// paired person's device ceiling.
@@ -49,7 +49,7 @@ pub struct ScopedPolicy {
 impl ScopedPolicy {
     /// The `local` mode: the owner's socket only.
     #[must_use]
-    pub const fn local() -> Self {
+    pub(crate) const fn local() -> Self {
         Self {
             registry: None,
             tailnet_owner: false,
@@ -58,7 +58,7 @@ impl ScopedPolicy {
 
     /// The `paired` mode, minting scoped grants from `registry`.
     #[must_use]
-    pub const fn paired(registry: Arc<ReloadingWorkloadRegistry>) -> Self {
+    pub(crate) const fn paired(registry: Arc<ReloadingWorkloadRegistry>) -> Self {
         Self {
             registry: Some(registry),
             tailnet_owner: false,
@@ -147,7 +147,7 @@ fn is_owner_socket(peer: &PeerIdentity) -> bool {
         && peer.uid == nix::unistd::geteuid().as_raw()
 }
 
-/// A share link's grant (`docs/remote.md#sharing-a-session-read-only`): list
+/// A share link's grant: list
 /// and read its one session, view-only, until the link expires. Only over a
 /// WebSocket, the one transport that admits a share link. It names no
 /// registry record: the pairing store's verdict on the bearer ends it live.
@@ -217,7 +217,7 @@ impl ConnectionGrant {
 
 /// Errors from the policy seam. An `Err` at HELLO is a refusal.
 #[derive(Debug, thiserror::Error)]
-pub enum PolicyError {
+pub(crate) enum PolicyError {
     /// The consumer is not permitted to connect.
     #[error("unauthorized: {0}")]
     Unauthorized(String),

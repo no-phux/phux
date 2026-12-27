@@ -1,5 +1,5 @@
 //! `phux agent app run NAME`: launch an application and mirror it from the
-//! pane this runs in, until it quits (`docs/resource-kinds.md#applications`).
+//! pane this runs in, until it quits.
 //!
 //! The pane is the supervisor, as the ACP guardian's is: the helper keeps
 //! running in a Terminal, so it inherits supervision, logs and upgrade

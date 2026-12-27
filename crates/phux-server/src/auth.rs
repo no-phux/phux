@@ -25,18 +25,16 @@ pub use self::reloading::*;
 pub use self::share_link::*;
 pub use self::store::*;
 pub(crate) use self::tailnet_owner::admit as admit_tailnet_owner;
-#[cfg(feature = "line2")]
 pub(crate) use self::tailnet_owner::is_id as is_tailnet_owner_id;
 pub(crate) use self::tailnet_owner::is_tailnet_owner;
 #[cfg(test)]
 pub(crate) use self::tailnet_owner::test_credential as tailnet_owner_test_credential;
-pub use crate::secure_file::CommitOutcome;
+pub(crate) use crate::secure_file::CommitOutcome;
 
 #[cfg(test)]
 mod tests;
 
-/// The bearer secret an on-demand listener admits (`OPEN_LISTENER`,
-/// ADR-0120): in memory only, as a SHA-256 verifier compared in constant
+/// The bearer secret an on-demand listener admits (ADR-0120): in memory only, as a SHA-256 verifier compared in constant
 /// time, and revoked by closing the listener.
 pub(crate) struct ListenerToken {
     verifier: [u8; 32],

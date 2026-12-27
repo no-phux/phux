@@ -29,18 +29,9 @@ fn a_row_under_a_wrong_key_is_said_and_read_as_1x_reads_it() -> Checked {
     copy("second", 0)?;
     let read = || Old::read(&path, source("t"));
     let new = convert(&read()?, &Standing::new())?;
-    // A server writes ahead, so it gets a file of its own.
-    let used = dir.path().join("used.sqlite3");
-    std::fs::copy(&path, &used)?;
-    let mut server = SqliteOrgStore::open(&used)?;
-    let loaded = server.load()?.ok_or("nothing")?;
-    let theirs = loaded.restore(InstanceId::from_bytes([0; 16]))?;
-    let name = block(&new.seed.rows, key(0))?.name.clone();
+    // As in 1.x, the last of them counts.
+    let name = &block(&new.seed.rows, key(0))?.name;
     assert_eq!(name.as_deref(), Some("second"));
-    assert_eq!(
-        theirs.resource(&key(0)).and_then(|row| row.name.clone()),
-        name
-    );
     let said = |note: &&Note| {
         matches!(
             note,
@@ -154,7 +145,7 @@ fn what_is_no_snapshot_of_a_1x_store_is_refused() -> Checked {
     assert!(matches!(read(), Err(Error::Io(_))));
     assert!(!path.exists());
     // A server's own file, which may lack what it wrote last.
-    let store = SqliteOrgStore::open(&path)?;
+    let store = OneStore::open(&path)?;
     assert!(matches!(read(), Err(Error::NotACopy)));
     drop(store);
     assert!(matches!(read(), Err(Error::NotACopy)));

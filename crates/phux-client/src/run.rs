@@ -18,23 +18,16 @@
 //! otherwise never match (ADR-0077 §2).
 //!
 //! Because this is a typed command line, `run` first checks that a shell is
-//! in the foreground ([`crate::agent_meta::pane_shell_availability`]) and
-//! refuses fail-closed otherwise; `force` opts out.
+//! in the foreground and refuses otherwise; `force` opts out.
 
-use std::path::Path;
 use std::time::Duration;
 
 use phux_core::screen::{ROW_WINDOW_ALL, ScreenState};
-use phux_protocol::ResourceId;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::agent_meta::{ShellAvailability, pane_shell_reading};
-use crate::attach::AttachError;
-use crate::attach::connection::Connection;
+use crate::agent_meta::ShellAvailability;
 use crate::deadline::Deadline;
-use crate::send_keys;
-use crate::snapshot::{get_screen, get_screen_scrollback};
 use crate::wait::{DEFAULT_POLL_INTERVAL, Screens};
 
 /// A completed command's result — the agent-facing contract for `run`
@@ -67,7 +60,7 @@ pub struct RunDocument<'a> {
     pub schema_version: crate::agent::document::V1,
 }
 
-/// Why [`run_in_with_deadline`] returned.
+/// What came of one run.
 #[derive(Debug, Clone)]
 pub enum RunOutcome {
     /// The sentinel was seen; the command finished.
@@ -185,133 +178,6 @@ fn extract_output(lines: &[String], rc_idx: usize, nonce: &str) -> (String, bool
     )
 }
 
-/// Run `cmd` in `pane` via `ROUTE_INPUT` (no attach, no resize), then poll
-/// the screen until the `RC` sentinel appears or `deadline` expires.
-///
-/// The deadline bounds every connect and read; input is never started after
-/// it, and once started gets [`SUBMIT_GRACE`]. Expiry neither kills the
-/// command nor retracts delivered input. `force` skips the available-shell
-/// precondition.
-///
-/// # Errors
-///
-/// [`AttachError`] from the input send or the screen reads.
-pub async fn run_in_with_deadline(
-    socket: &Path,
-    pane: ResourceId,
-    cmd: &str,
-    nonce: &str,
-    deadline: Deadline,
-    force: bool,
-) -> Result<RunOutcome, AttachError> {
-    let Some(conn) = deadline.run(Connection::connect(socket)).await else {
-        return Ok(not_sent(cmd, deadline));
-    };
-    submit_and_poll(conn?, socket, pane, cmd, nonce, deadline, force).await
-}
-
-/// Submit the sentinel-bracketed command over `conn`, then poll for its
-/// `RC` sentinel.
-async fn submit_and_poll(
-    mut conn: Connection,
-    socket: &Path,
-    pane: ResourceId,
-    cmd: &str,
-    nonce: &str,
-    deadline: Deadline,
-    force: bool,
-) -> Result<RunOutcome, AttachError> {
-    let shell = match check_shell(socket, &pane, cmd, deadline, force).await {
-        Ok(shell) => shell,
-        Err(refusal) => {
-            drop(conn);
-            return Ok(refusal);
-        }
-    };
-    let keys = [
-        command_line(cmd, nonce, shell.as_deref()),
-        "Enter".to_owned(),
-    ];
-    let submission = submit(&mut conn, &pane, &keys, deadline).await?;
-    drop(conn);
-    if submission != Submission::Complete {
-        return Ok(timed_out(cmd, deadline, submission, ScreenState::default()));
-    }
-    watch_for_end(cmd, nonce, deadline, Pane { socket, pane }).await
-}
-
-/// A pane of a 1.x server, with a connection for each read.
-struct Pane<'a> {
-    socket: &'a Path,
-    pane: ResourceId,
-}
-
-impl Screens for Pane<'_> {
-    type Error = AttachError;
-
-    async fn read(
-        &mut self,
-        history: Option<u32>,
-        cells: bool,
-    ) -> Result<ScreenState, AttachError> {
-        let pane = self.pane.clone();
-        match history {
-            None => get_screen(self.socket, pane).await,
-            some => get_screen_scrollback(self.socket, pane, some, cells).await,
-        }
-    }
-}
-
-/// The available-shell precondition: the shell that will read the line,
-/// or an outcome to return instead of typing. Fails closed: an
-/// unevaluable check or an expired budget never lets the line through.
-/// `force` reads nothing and assumes a POSIX shell.
-async fn check_shell(
-    socket: &Path,
-    pane: &ResourceId,
-    cmd: &str,
-    deadline: Deadline,
-    force: bool,
-) -> Result<Option<String>, RunOutcome> {
-    if force {
-        return Ok(None);
-    }
-    let Some((occupant, availability)) = deadline.run(pane_shell_reading(socket, pane)).await
-    else {
-        return Err(not_sent(cmd, deadline));
-    };
-    match availability {
-        ShellAvailability::Available => Ok(occupant.map(|o| o.foreground)),
-        availability => Err(RunOutcome::Refused {
-            command: cmd.to_owned(),
-            availability,
-        }),
-    }
-}
-
-/// Deliver `keys` unless the budget has already run out; once delivery has
-/// started, let it finish within [`SUBMIT_GRACE`] past the deadline.
-async fn submit(
-    conn: &mut Connection,
-    pane: &ResourceId,
-    keys: &[String],
-    deadline: Deadline,
-) -> Result<Submission, AttachError> {
-    if deadline.expired() {
-        return Ok(Submission::NotSent);
-    }
-    let delivery = send_keys::route_keys(conn, pane, keys);
-    // `None` is the grace running out mid-delivery: part of the line may be
-    // at the prompt, unsubmitted.
-    deadline
-        .extended(SUBMIT_GRACE)
-        .run(delivery)
-        .await
-        .map_or(Ok(Submission::Partial), |delivered| {
-            delivered.map(|()| Submission::Complete)
-        })
-}
-
 /// Read the screen until the `RC` sentinel for `nonce` appears or the
 /// absolute deadline elapses.
 ///
@@ -374,11 +240,6 @@ async fn capture_span(
     let rows = screen.unwrapped_rows();
     let (rc_idx, _) = parse_rc(&rows, nonce)?;
     Some(extract_output(&rows, rc_idx, nonce))
-}
-
-/// The budget ran out before any input was sent.
-fn not_sent(cmd: &str, deadline: Deadline) -> RunOutcome {
-    timed_out(cmd, deadline, Submission::NotSent, ScreenState::default())
 }
 
 /// Giving up, with what of the line got there.
@@ -457,12 +318,3 @@ mod tests {
         );
     }
 }
-
-/// A stalled peer ends the run at the deadline, not never.
-#[cfg(test)]
-mod deadline_tests;
-
-/// The available-shell precondition and the scrollback-aware capture, end
-/// to end against the scripted server.
-#[cfg(test)]
-mod precondition_tests;

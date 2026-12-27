@@ -50,9 +50,14 @@ priv fn plain_tab_name(c: bphux.state.Client, t: bphux.state.Tab) -> str {
     if !numbered(t.name) { return t.name.clone() }
     let place = if !t.name.is_empty() { t.name.clone() } else { match c.tabs.find_index({ x => x.id == t.id }) { .Some(i) => "${i + 1}", .None => "" } }
     let .Some(p) = c.pane(t.focus) else { return place }
-    if p.title.trim().is_empty() && !p.agent.is_empty() { return agent_label(p.program_title, p.agent, p.cwd) }
-    let name = pane_name(p)
+    let name = if p.agent.is_empty() { pane_name(p) } else { agent_in(p) }
     if name.is_empty() { place } else { name }
+}
+
+/// The agent of a pane: by the name a person gave it, else by its work.
+pub fn agent_in(p: bphux.state.Pane) -> str {
+    let name = p.title.trim()
+    if name.is_empty() { agent_label(p.program_title, p.agent, p.cwd) } else { name }
 }
 
 /// An agent names its work in the terminal title. Until then, show the agent itself.
@@ -238,7 +243,6 @@ pub fn standing(p: bphux.state.Pane) -> str {
     if !host.is_empty() { out.push(" ${host}") }
     if p.frozen { out.push(" frozen") }
     if p.holder is .Some(own) { out.push(if own { " wheel" } else { " wheel:other" }) }
-    if p.history_lost { out.push(" no-scrollback") }
     if !out.is_empty() { out.push(" ") }
     out
 }

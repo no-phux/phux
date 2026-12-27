@@ -5,19 +5,16 @@ import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskLive } from "./desk-live.ts";
 import { deskRun } from "./desk-run.ts";
-import { echoCheck } from "./echo.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { put, take } from "./carried.ts";
-import { keep as keepPhux, take as takePhux } from "./same-rust.ts";
-import { liveCheck, Server } from "./live.ts";
+import { keep as keepPhux, take as takePhux, takeCompiler, takeTests } from "./same-rust.ts";
+import { check as checkArchive } from "./test-archive.ts";
+import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
-import { linkedCheck } from "./live-linked.ts";
 import { olderCheck } from "./live-older.ts";
-import { harmCheck } from "./live-harm.ts";
-import { gapCheck } from "./live-gap.ts";
 import { idleCheck } from "./live-idle.ts";
 import { luaCheck, luaTwoCheck } from "./live-lua.ts";
 import { showsCheck } from "./live-shows.ts";
@@ -26,6 +23,7 @@ import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from ".
 import { twoCheck } from "./live-two.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { twoTilesCheck } from "./live-two-tiles.ts";
+import { echoCheck, echoGate, parseSide } from "./echo.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { packedTwoCheck } from "./packed-two.ts";
 import { sizeCheck } from "./size.ts";
@@ -72,14 +70,13 @@ export const commands: Record<string, Command> = {
   },
   "blood-client-live": {
     summary: "Drive the Blood client against a throwaway server and compare it with phux snapshot",
-    usage: "CLIENT PHUX [--two]",
-    help: "CLIENT is a built blood/client, PHUX a phux binary. Neither touches the running server. --two: against a 2.0 server, which a PHUX with `--features line2` has; without the checks that change what 1.x sends or link computers its way.",
+    usage: "CLIENT PHUX",
+    help: "CLIENT is a built blood/client, PHUX a phux binary. Neither touches the running server.",
     async run(args) {
-      const two = args.includes("--two");
-      const [client, phux, ...rest] = args.filter((word) => word !== "--two");
+      const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      if (two) Server.socketName = "phux2.sock";
-      const both = [
+      const checks = [
+        showsCheck,
         besideCheck,
         talkCheck,
         luaCheck,
@@ -88,7 +85,7 @@ export const commands: Record<string, Command> = {
         pointerCheck,
         liveCheck,
       ];
-      for (const one of two ? [showsCheck, ...both] : [...both, linkedCheck, harmCheck, gapCheck]) {
+      for (const one of checks) {
         await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -99,7 +96,6 @@ export const commands: Record<string, Command> = {
   "blood-client-two": {
     summary: "Drive the Blood client against a throwaway server of protocol 2.0",
     usage: "CLIENT PHUX PHUX2-SERVER",
-    help: "PHUX2-SERVER is built with `--features line2`.",
     async run(args) {
       const [client, phux, server, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
@@ -118,7 +114,7 @@ export const commands: Record<string, Command> = {
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
     usage: "BRANCH [--everything] [--x86] [--released] [--only NAMES]",
-    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, browser, rune and rest, with spaces.",
+    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, rune and rest, with spaces.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -165,14 +161,30 @@ export const commands: Record<string, Command> = {
   },
   "blood-same-rust": {
     summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
-    usage: "take TARGET PHUX CLIENT | keep TARGET",
-    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called.",
-    run([action, target, phux, client]) {
+    usage: "take TARGET PHUX CLIENT | keep TARGET | tests CPU FILE [TARGETS E2E]",
+    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
+    run([action, target, phux, client = "", e2e]) {
       const cpu = required(target, "TARGET");
       if (action === "keep") return keepPhux(cpu);
+      if (action === "tests") return takeTests(cpu, required(phux, "FILE"), client, e2e === "true");
       if (action === "take")
         return takePhux(cpu, required(phux, "PHUX"), required(client, "CLIENT"));
-      throw new UsageError("take or keep");
+      throw new UsageError("take, keep or tests");
+    },
+  },
+  "blood-test-archive": {
+    summary: "Fail unless an archive of compiled tests has every program that is to run (CI).",
+    usage: "FILE TARGETS E2E",
+    run([file, targets = "", e2e]) {
+      return checkArchive(required(file, "FILE"), targets, e2e === "true");
+    },
+  },
+  "blood-compiler": {
+    summary: "Take the Blood compiler that an earlier run kept (CI).",
+    usage: "NAME FILE [--trial]",
+    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, or from a green package run whose commit is on origin/BLOOD. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
+    run([name, file, trial]) {
+      return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
     },
   },
   "blood-carried": {
@@ -211,32 +223,58 @@ export const commands: Record<string, Command> = {
   },
   "blood-upgrades": {
     summary: "Upgrade a server from one phux to a later one, and that one nine times to itself",
-    usage: "1.x|2.0|all OLDER NEWER",
+    usage: "2.0|all OLDER NEWER",
     help:
       "OLDER and NEWER are programs of the blood channel, as its archives have them.\n" +
-      "`all` upgrades a server of each kind, side by side, by one command.",
+      "`all` upgrades a 2.0 server beside a 1.x one, which goes on with its own program.",
     async run(args) {
       const [line, older, newer, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      const which = required(line, "1.x, 2.0 or all");
+      const which = required(line, "2.0 or all");
+      if (which !== "2.0" && which !== "all")
+        throw new UsageError(`${which} is neither 2.0 nor all`);
       const programs = [required(older, "OLDER"), required(newer, "NEWER")] as const;
       const say = (said: string) => {
         console.log(said);
       };
-      await (which === "all" ? allCheck(...programs, say) : upgradesCheck(which, ...programs, say));
+      await (which === "all" ? allCheck(...programs, say) : upgradesCheck(...programs, say));
       return 0;
     },
   },
   "blood-echo": {
-    summary: "Time typed letters and count frames in the Blood client, or in builds of it in turn",
-    usage: "PHUX CLIENT...",
-    help: "All must be release builds. One line for each scene and client.",
-    async run([phux, ...clients]) {
-      required(clients[0], "CLIENT");
-      await echoCheck(clients, required(phux, "PHUX"), 8, 60, (line) => {
-        console.log(line);
+    summary:
+      "Time typed letters until they are drawn, and count frames, for one phux or several in turn",
+    usage: "SIDE... | --gate [--late MS] [--rounds N] [--letters N] BEFORE AFTER",
+    help:
+      "A side is PHUX, which attaches with the client that it carries, or PHUX=CLIENT. All must be\n" +
+      "release builds. The sides are open at once and get a letter in turn. --gate has BEFORE twice, to\n" +
+      "learn how much it differs from itself, and fails when AFTER is slower. --late has AFTER answer so\n" +
+      "much later, which must fail: that is how to tell that the gate sees it.",
+    async run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: {
+          gate: { type: "boolean", default: false },
+          late: { type: "string" },
+          rounds: { type: "string", default: "3" },
+          letters: { type: "string", default: "200" },
+        },
       });
-      return 0;
+      const say = (line: string) => {
+        console.log(line);
+      };
+      const [rounds, letters] = [Number(values.rounds), Number(values.letters)];
+      if (!values.gate) {
+        required(positionals[0], "SIDE");
+        await echoCheck(positionals, rounds, letters, say);
+        return 0;
+      }
+      const [before, after, ...rest] = positionals;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      const slow = { ...parseSide(required(after, "AFTER")), late: Number(values.late ?? 0) };
+      const was = parseSide(required(before, "BEFORE"));
+      return (await echoGate(was, slow, { rounds, letters }, say)) ? 1 : 0;
     },
   },
   "blood-exits": {

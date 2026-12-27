@@ -91,35 +91,6 @@ pub(in crate::commands) async fn observe(
     socket: &Path,
     source: &CatalogSnapshot,
 ) -> Observation {
-    #[cfg(feature = "line2")]
-    if phux_config::socket::is_line_two(socket) {
-        return observe_two(state, socket, source).await;
-    }
-    let connection = tokio::time::timeout(
-        Duration::from_secs(2),
-        phux_client::attach::connection::Connection::connect(socket),
-    )
-    .await;
-    let Ok(Ok(connection)) = connection else {
-        return activation::read_observation(state, None);
-    };
-    let Some(incarnation) = connection.server_id() else {
-        return activation::read_observation(state, None);
-    };
-    // The negotiated local connection remains alive throughout the shared read.
-    activation::read_observation(
-        state,
-        Some(&LiveObserver {
-            socket,
-            server_incarnation: incarnation,
-            peer_pid: connection.peer_pid(),
-            source,
-        }),
-    )
-}
-/// The same of a 2.0 server.
-#[cfg(feature = "line2")]
-async fn observe_two(state: &Path, socket: &Path, source: &CatalogSnapshot) -> Observation {
     let link = phux_client::blocks::Link::connect(socket, "phux");
     let Ok(Ok(link)) = tokio::time::timeout(Duration::from_secs(2), link).await else {
         return activation::read_observation(state, None);

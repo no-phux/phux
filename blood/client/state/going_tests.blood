@@ -2,7 +2,7 @@ namespace bphux.state
 
 /// A pane that is asked to close has the keyboard: 2, beside 1. `then` is what the person types meanwhile.
 priv fn closing(then: [str]) -> Core {
-    let c = a_core()
+    let c = a_typed_core()
     let _ = c.focus_pane(at(2))
     c.act(.ClosePanes { panes: [at(2)], undo: true })
     c.out.clear()
@@ -16,32 +16,25 @@ priv fn went_to(c: Core) -> str {
     let out = ""
     let from: u64 = 0
     while (bphux.frame_len(frames, from) ?? .None) is .Some(len) {
-        let frame: Vec<u8> = frames[from..from + 4 + len].to_vec()
-        for id in [1u32, 2, 3, 4] { for text in ["a", "b", "\r"] {
-            let one = std.bytes.Bytes.new()
+        let body: Vec<u8> = frames[from + 5..from + 4 + len].to_vec()
+        if frames[from + 4] == bphux.two.INPUT { for text in ["a", "b", "\r"] {
             let .SendKey { key } = key_of(text) else { continue }
-            bphux.send_key(mut one, at(id), key)
-            if one.view_of() == frame { out.push("${id}:${text} ") }
+            if bphux.field(body, 7) == .Some(bphux.Typed.Key { key }.bytes(.None).view_of()) { out.push("${bphux.uint(body, 2) - 100}:${text} ") }
         } }
         from += 4 + len
     }
     out
 }
 
-/// The server's word that a request was refused.
-priv fn refuse(mut c: Core, request: u32) {
-    let r = std.bytes.Bytes.new()
-    r.push_byte(2)
-    r.push_u16_be(1)
-    r.push_u32_be(2)
-    r.push_str("no")
-    try { c.answer(request, r.view_of())? } catch { std.Malformed { .. } => { assert false } }
-}
-
-/// The server has taken the pane out of the session.
-priv fn taken(mut c: Core, id: u32) {
-    c.members.retain { m => m.live != .Some(at(id)) }
-    c.place()
+/// The server has taken the panes out of the session.
+priv fn taken(mut c: Core, gone: [u64]) {
+    let left = [n for n in 1..5u64 if !gone.any({ g => g == n })]
+    let tabs: Vec<(bphux.two.Key, str)> = []
+    let first = ""
+    for n in left { if n < 4 { first = if first.is_empty() { leaf_json(block(n)) } else { split_json("row", first, leaf_json(block(n))) } } }
+    if !first.is_empty() { tabs.push((T, first)) }
+    if left.contains(4) { tabs.push((SECOND, leaf_json(block(4)))) }
+    becomes(mut c, 5 + gone.len(), tabs, left)
     c.settle()
 }
 
@@ -49,7 +42,7 @@ test "what is typed after a pane was asked to close goes to the next one, once a
     let c = closing(["a", "b", "\r"])
     c.settle()
     assert went_to(c) == "" && c.awaits() is .Some(_) && c.left_behind() == 3
-    taken(mut c, 2)
+    taken(mut c, [2])
     std.test.assert_eq("after", went_to(c), "1:a 1:b 1:\r ")
     c.settle()
     c.act(key_of("a"))
@@ -58,10 +51,14 @@ test "what is typed after a pane was asked to close goes to the next one, once a
 }
 
 test "a refused close gives the keys to the pane that is still there" {
-    let c = closing(["a", "\r"])
-    refuse(mut c, c.request)
+    let c = a_typed_core()
+    let _ = c.focus_pane(at(2))
+    c.act(.ClosePanes { panes: [at(2)], undo: true })
+    let close = gone_out(mut c)
+    for text in ["a", "\r"] { c.act(key_of(text)) }
+    told(mut c, bphux.ERROR, frame([(1, (bphux.field(close[0].1, 1) ?? b"").to_vec()), (2, num(9, 2)), (3, b"no".to_vec())]))
     std.test.assert_eq("there", went_to(c), "2:a 2:\r ")
-    assert c.closed.is_empty() && c.awaits() is .None
+    assert c.awaits() is .None
     c.act(key_of("b"))
     std.test.assert_eq("then", went_to(c), "2:a 2:\r 2:b ")
 }
@@ -79,6 +76,7 @@ test "a close that nobody answers drops the keys and says so" {
 test "keys typed before the person went elsewhere do not go there" {
     let c = closing(["a"])
     c.act(.SelectTab { index: 1 })
+    opens_views(mut c, [4])
     c.act(key_of("b"))
     c.settle()
     assert !went_to(c).contains(":a") && went_to(c).ends_with(":b ")
@@ -87,7 +85,7 @@ test "keys typed before the person went elsewhere do not go there" {
 
 test "every way to close the pane that has the keyboard keeps the keys from it" {
     for how in [Action.ClosePane { pane: at(2) }, .CloseTab { index: 0 }, .KillSession] {
-        let c = a_core()
+        let c = a_typed_core()
         let _ = c.focus_pane(at(2))
         c.act(how)
         c.out.clear()
@@ -97,7 +95,7 @@ test "every way to close the pane that has the keyboard keeps the keys from it" 
 }
 
 test "a pane beside the one that closes is typed into as ever" {
-    let c = a_core()
+    let c = a_typed_core()
     let _ = c.focus_pane(at(1))
     c.act(.ClosePane { pane: at(2) })
     c.out.clear()
@@ -110,7 +108,7 @@ test "a close and a new pane that are both on their way keep their keys apart" {
     c.act(.NewTab)
     c.act(key_of("b"))
     // Its order stays: the first for the pane beside, and the second for the new one.
-    taken(mut c, 2)
+    taken(mut c, [2])
     std.test.assert_eq("beside", went_to(c), "1:a ")
     assert c.ahead is .Some(_) && c.left_behind() == 1
     c.landed()
@@ -119,7 +117,8 @@ test "a close and a new pane that are both on their way keep their keys apart" {
 
 test "the last pane that closes leaves its keys to none" {
     let c = closing(["a"])
-    for id in [1u32, 3, 4, 2] { taken(mut c, id) }
+    let gone: Vec<u64> = []
+    for n in [1u64, 3, 4, 2] { gone.push(n); taken(mut c, gone) }
     assert c.client.tabs.is_empty() && went_to(c) == "" && c.left_behind() == 1
     c.now_ns += 6_000_000_000
     c.settle()
@@ -127,12 +126,12 @@ test "the last pane that closes leaves its keys to none" {
 }
 
 test "a pane whose program ended is typed into no more" {
-    let c = a_core()
+    let c = a_typed_core()
     let _ = c.focus_pane(at(2))
     c.sends_away([at(2)], ENDED)
     c.act(key_of("a"))
     assert went_to(c) == ""
-    taken(mut c, 2)
+    taken(mut c, [2])
     std.test.assert_eq("next", went_to(c), "1:a ")
 }
 
@@ -144,7 +143,7 @@ priv fn prints(mut c: Core, id: u32, text: str) {
 
 test "a kept paste is asked about when the next pane would run it, and no key typed before answers" {
     for (whole, asked) in [(false, true), (true, false)] {
-        let c = a_core()
+        let c = a_typed_core()
         let _ = c.focus_pane(at(2))
         if whole { prints(mut c, 1, "\x1b[?2004h") }
         c.act(.ClosePane { pane: at(2) })
@@ -152,7 +151,7 @@ test "a kept paste is asked about when the next pane would run it, and no key ty
         c.act(.Paste { text: b"rm x\nls\n".to_vec() })
         c.act(key_of("y"))
         assert c.client.overlay is .None && bphux.net.typed_in(c.out) == 0
-        taken(mut c, 2)
+        taken(mut c, [2])
         assert (c.client.overlay is .Some(.Confirm { .. })) == asked
         assert bphux.net.typed_in(c.out) == (if asked { 0u64 } else { 2 })
         assert c.client.notices.any({ n => n.text.contains("left out") }) == asked
@@ -163,7 +162,7 @@ test "a paste that nobody can be asked about is left out, and that is said" {
     let c = closing([])
     c.act(.Paste { text: b"ls\n".to_vec() })
     c.client.overlay = .Some(.Help { scroll: 0 })
-    taken(mut c, 2)
+    taken(mut c, [2])
     assert c.client.overlay is .Some(.Help { .. }) && bphux.net.typed_in(c.out) == 0
     assert c.client.notices.any({ n => n.text.contains("left out") })
 }
@@ -172,7 +171,7 @@ test "a switch to another computer waits for what was typed" {
     let c = closing(["a"])
     c.act(.SwitchHost { host: "elsewhere", name: "main" })
     assert c.takes_leave() is .None && c.wake() is .Some(_)
-    taken(mut c, 2)
+    taken(mut c, [2])
     std.test.assert_eq("first", went_to(c), "1:a ")
     assert c.takes_leave() is .Some(_) && c.takes_leave() is .None
 }

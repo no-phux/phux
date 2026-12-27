@@ -5,11 +5,10 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 
-use tempfile::TempDir;
+use phux_old_server::OldServer;
 
 use crate::cli::Said;
 use crate::common::PtyAttach;
@@ -20,7 +19,7 @@ use crate::server::{SOON, Server, built, until};
 
 /// A server of either protocol.
 pub enum Any {
-    One { home: TempDir, child: Child },
+    One { server: OldServer, home: PathBuf },
     Two(Server),
 }
 
@@ -29,29 +28,21 @@ impl Any {
         if protocol == 2 {
             return Self::Two(Server::new());
         }
-        let home = tempfile::tempdir().unwrap();
-        let socket = home.path().join("phux.sock");
-        let child = command(home.path(), &socket)
-            .args(["server", "--no-seed"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        until("a socket", || UnixStream::connect(&socket).ok());
-        Self::One { home, child }
+        let server = OldServer::start().unwrap();
+        let home = server.dir().join("home");
+        Self::One { server, home }
     }
 
     pub fn home(&self) -> &Path {
         match self {
-            Self::One { home, .. } => home.path(),
+            Self::One { home, .. } => home,
             Self::Two(server) => server.home.path(),
         }
     }
 
     pub fn socket(&self) -> PathBuf {
         match self {
-            Self::One { home, .. } => home.path().join("phux.sock"),
+            Self::One { server, .. } => server.socket.clone(),
             Self::Two(server) => server.socket(),
         }
     }
@@ -121,15 +112,6 @@ pub fn adds_up(person: &mut PtyAttach, sum: &str, is: &str) {
     person.await_painted(&[&is.repeat(3)], SOON);
     person.send(b"\x01d");
     assert!(person.wait_exit(SOON).success());
-}
-
-impl Drop for Any {
-    fn drop(&mut self) {
-        if let Self::One { child, .. } = self {
-            drop(child.kill());
-            drop(child.wait());
-        }
-    }
 }
 
 fn command(home: &Path, socket: &Path) -> Command {
@@ -241,8 +223,8 @@ fn over_quic_a_computer_that_runs_1x_is_to_be_updated() -> Result<(), Box<dyn Er
     std::fs::write(&config, "")?;
     dials(&config, "box", &format!("quic://{}", far.quic), &far.trust)?;
     refuses_all(&near);
-    let mut stop = far.here.command(&["server", "stop", "--yes"]);
-    assert!(stop.env("PHUX_SOCKET", far.here.old()).status()?.success());
+    let mut stop = far.here.in_1x(&["kill", "--server"]);
+    assert!(stop.status()?.success());
     far.server.wait()?;
     Ok(())
 }

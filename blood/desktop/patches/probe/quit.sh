@@ -6,7 +6,7 @@ by_system() { osascript -e 'tell application "'"$app"'" to quit' 2>&1; }
 waits_in_shell() {
   local pane
   for _ in $(seq 25); do
-    for pane in $("$phux" ls --json | jq -r '.terminals[]'); do
+    for pane in $("$phux" ls --json | jq -r '.blocks[].at'); do
       "$phux" snapshot "$pane" 2>/dev/null | grep -E "$1 *\$" >/dev/null && return
     done
     sleep 0.2

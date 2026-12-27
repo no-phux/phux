@@ -17,23 +17,6 @@ pub struct Generation {
     pub bootstrap: u64 = 0,
 }
 
-/// The history that a native bootstrap leaves for later, fetched a page at a time.
-pub struct Older {
-    priv past: bphux.snap.Past,
-    pub cursor: Vec<u8>,
-    /// A page was asked for and has not come.
-    pub asked: bool = false,
-    /// Not to be asked for before this.
-    pub due_ns: u64 = 0,
-    pub bytes: u64 = 1_048_576,
-    pub rows: u64 = 1024,
-}
-
-/// The largest page worth asking for.
-/// As much as HELLO says.
-priv const MOST_PAGE_BYTES: u64 = 8 * 1024 * 1024
-priv const MOST_PAGE_ROWS: u64 = 4096
-
 pub struct Replica {
     /// A program rang the bell since someone last asked.
     pub rang: bool = false,
@@ -46,26 +29,16 @@ pub struct Replica {
     /// This one replaced another.
     pub again: bool = false,
     pub phase: Phase,
-    pub id: Vec<u8>,
     pub gen: Generation,
     pub seq: u64,
-    pub failure: str,
-    /// The bytes sent are the server's own state and not a replay.
-    priv native: bool = false,
-    /// The server's state or a page of its history could not be read. The screen is as it was before.
-    pub unreadable: bool = false,
-    pub older: Option<Older> = .None,
     /// Of a 2.0 view: whether its next picture leaves older lines out, whether they are not here, and
     /// whether they were asked for.
     priv short: bool = false,
     pub left_out: bool = false,
     pub asked_older: bool = false,
-    pub closed: bool,
     pub stale_frames: u64,
     /// The pixels of a cell that the server was told last.
     priv cell: (u64, u64),
-    /// Those whose pixels are on their way.
-    priv pictures: bphux.snap.Pictures,
 }
 
 pub fn Replica.new(cols: u64, rows: u64) -> Replica {
@@ -74,74 +47,10 @@ pub fn Replica.new(cols: u64, rows: u64) -> Replica {
         sent: std.bytes.Bytes.new(),
         size: (rows, cols),
         phase: .Waiting,
-        id: [],
         gen: Generation {},
         seq: 0,
-        failure: "",
-        closed: false,
         stale_frames: 0,
         cell: (8, 16),
-        pictures: bphux.snap.Pictures.new(),
-    }
-}
-
-priv fn generation(body: [u8], stream: u64, bootstrap: u64) -> Generation {
-    Generation { stream: uint(body, stream), bootstrap: uint(body, bootstrap) }
-}
-
-/// Applies one server frame. The first terminal bootstrapped is the one this client follows.
-pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
-    if kind == ERROR {
-        r.failure = std.text.from_utf8_lossy(field(body, 3) ?? b"")
-        return
-    }
-    let id = field(body, 1) ?? b""
-    if kind == BOOTSTRAP_BEGIN {
-        if r.id.len() == 0 { r.id = id.to_vec() }
-        if id != r.id.view_of() { return }
-        r.gen = generation(body, 2, 3)
-        r.seq = uint(body, 8)
-        r.size = (uint(body, 6), uint(body, 5))
-        r.sent.clear()
-        r.older = .None
-        let codec = field(body, 4) ?? b""
-        r.native = codec.len() > 0 && codec[0] != 0
-        r.phase = .Staging
-        return
-    }
-    if r.id.len() == 0 || id != r.id.view_of() { return }
-    if kind == BOOTSTRAP_CHUNK {
-        if generation(body, 2, 3) != r.gen { r.stale_frames += 1; return }
-        r.sent.push_bytes(field(body, 5) ?? b"")
-    } else if kind == BOOTSTRAP_READY {
-        if generation(body, 2, 3) != r.gen { r.stale_frames += 1; return }
-        // Publish only a complete screen.
-        let sent = std.mem.take(mut r.sent)
-        if r.native { r.restore(sent, field(body, 4)) } else { let _ = r.replay(unpadded(sent, r.size.1)) }
-        if r.unreadable { r.phase = .Waiting; return }
-        r.published()
-    } else if kind == RESOURCE_OUTPUT {
-        if !(r.phase is .Live) || generation(body, 4, 5) != r.gen { r.stale_frames += 1; return }
-        let seq = uint(body, 2)
-        if seq != r.seq + 1 {
-            // Skipping bytes would corrupt the screen silently.
-            r.failure = "output gap: expected ${r.seq + 1}, got ${seq}"
-            return
-        }
-        r.seq = seq
-        r.screen.feed(field(body, 3) ?? b"")
-        if std.mem.take(mut r.older) is .Some(o) {
-            o.past.hear(field(body, 3) ?? b"")
-            r.older = .Some(move o)
-        }
-        r.drop_replies()
-    } else if kind == BOOTSTRAP_TOMBSTONE {
-        if generation(body, 2, 3) == r.gen { r.phase = .Waiting; r.older = .None }
-    } else if kind == HISTORY_TOMBSTONE {
-        // Those rows are gone, or a resize is about to send everything again.
-        if generation(body, 2, 3) == r.gen { r.older = .None }
-    } else if kind == RESOURCE_CLOSED {
-        r.closed = true
     }
 }
 
@@ -175,60 +84,6 @@ pub fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
     true
 }
 
-/// Shows the terminal whose state `sent` is, or marks it unreadable. `cursor` is where its older rows
-/// go on.
-pub fn Replica.restore(mut r: Replica, sent: [u8], cursor: Option<[u8]>) {
-    match move (try bphux.snap.decode(sent, blank(r.size.0, r.size.1))) {
-        .Ok(got) => {
-            let bphux.snap.Restored { term, past, pictures } = move got
-            r.screen = move term
-            r.pictures = move pictures
-            if cursor is .Some(at) { r.older = .Some(Older { past, cursor: at.to_vec() }) }
-        },
-        .Err(_) => r.unreadable = true,
-    }
-}
-
-/// Puts a page of older rows, or the refusal of one, in its place. Returns how many rows came in front
-/// of those there were.
-pub fn Replica.page(mut r: Replica, kind: u8, body: [u8], now: u64) -> u64 {
-    if (field(body, 1) ?? b"") != r.id.view_of() || generation(body, 2, 3) != r.gen { r.stale_frames += 1; return 0 }
-    let .Some(o) = std.mem.take(mut r.older) else { return 0 }
-    if (field(body, 4) ?? b"") != o.cursor.view_of() || !o.asked { r.older = .Some(move o); return 0 }
-    o.asked = false
-    if kind == HISTORY_REJECTED {
-        let bytes = uint(body, 6)
-        let rows = uint(body, 7)
-        let reason = uint(body, 5)
-        // Too small for the next piece, or the server is busy with another client's.
-        if reason == 1 && (bytes > o.bytes || rows > o.rows) && bytes <= MOST_PAGE_BYTES && rows <= MOST_PAGE_ROWS {
-            o.bytes = std.num.max(bytes, o.bytes)
-            o.rows = std.num.max(rows, o.rows)
-        } else if reason == 2 { o.due_ns = now + BUSY_NS } else { return 0 }
-        r.older = .Some(move o)
-        return 0
-    }
-    // Rows that cannot be read end the history there. The screen itself is sound.
-    let added = o.past.add(mut r.screen, mut r.pictures, field(body, 6) ?? b"") ?? { r.unreadable = true; return 0 }
-    let .Some(next) = field(body, 5) else { return added }
-    // Pictures' pixels come the same way, and are wanted even where the rows no longer fit.
-    if !o.past.fits(r.screen) && !r.pictures.awaits_any(r.screen.sink.kitty) { return added }
-    o.cursor = next.to_vec()
-    r.older = .Some(move o)
-    added
-}
-
-priv const BUSY_NS: u64 = 100_000_000
-
-pub fn Replica.text(r: Replica) -> str {
-    let out = ""
-    for row in 0..r.screen.rows() {
-        out.push(r.screen.row_text(row))
-        out.push("\n")
-    }
-    out
-}
-
 /// The server was told that a cell has so many pixels.
 pub fn Replica.set_cell(mut r: Replica, cell: (u64, u64)) {
     r.cell = cell
@@ -242,12 +97,6 @@ pub fn Replica.drop_picture(mut r: Replica) {
     let id = store.images[0].id
     let _ = r.screen.sink.kitty.execute(std.bytes.of_str("a=d,d=I,i=$id,q=2"), 0, 0, 0, vt.RowId.new(0), r.screen.is_alt_screen(), r.screen.size(), .None)
 }
-
-/// Whether older rows were asked for and have not come.
-pub fn Replica.asks_older(r: Replica) -> bool { if r.older is .Some(o) { o.asked } else { false } }
-
-/// Whether the pixels of a picture are still to come.
-pub fn Replica.awaits(r: Replica, image: u32) -> bool { r.pictures.awaits(r.screen.sink.kitty, image) }
 
 /// Whether `screen` holds something to draw. After a resize the last whole screen stands until the
 /// next one is there, so that the pane does not go blank in between.

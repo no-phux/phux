@@ -2,7 +2,7 @@
 //! client has from [`phux_client_core::blocks`].
 
 use std::collections::{BTreeMap, VecDeque};
-use std::io::{Read as _, Write as _};
+use std::io::{ErrorKind, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Instant;
@@ -171,7 +171,12 @@ impl Client {
                 return frame.freeze();
             }
             let mut some = [0; 16 * 1024];
-            let n = self.stream.read(&mut some).unwrap_or_else(|why| {
+            let read = self.stream.read(&mut some);
+            // This process was stopped, and goes on.
+            if matches!(&read, Err(why) if why.kind() == ErrorKind::Interrupted) {
+                continue;
+            }
+            let n = read.unwrap_or_else(|why| {
                 let views = self.views.iter().map(|(id, view)| (id, view.brief()));
                 panic!(
                     "nothing more comes: {why}\n{:#?}",

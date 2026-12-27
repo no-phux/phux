@@ -2,8 +2,7 @@
 //!
 //! Static [`phux_perf`] metrics are recorded at each hop, grouped by pipeline
 //! stage (`pty.*`, `echo.*`, `input.*`, `tick.*`, `consumer.*`,
-//! `bootstrap.*`). Names are diagnostic, not a wire contract; see
-//! `docs/troubleshooting.md#lag`.
+//! `bootstrap.*`). Names are diagnostic, not a wire contract.
 
 use phux_perf::{Counter, Histogram, Metric, Unit};
 

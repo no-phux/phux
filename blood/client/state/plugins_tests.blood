@@ -1,11 +1,5 @@
 namespace bphux.state
 
-test "a pane of a session gets its variables from env" {
-    let l = by_env(bphux.Launch { argv: ["board", "-x"], cwd: "/p", env: [("PHUX_PLUGIN_ID", "a b")] })
-    assert l.argv == ["/usr/bin/env", "PHUX_PLUGIN_ID=a b", "board", "-x"] && l.env.is_empty() && l.cwd == "/p"
-    assert by_env(bphux.Launch { argv: ["board"] }).argv == ["board"]
-}
-
 priv const LIST: str = "{\"schema_version\":1,\"plugins\":[{\"id\":\"e2e.surfaces\",\"name\":\"E2E\",\"enabled\":true,\"catalog_status\":\"ready\",\"plugin_root\":\"/p\",\"platforms\":null,\"actions\":[{\"id\":\"capture\",\"title\":\"Context Evidence\",\"platforms\":null,\"command\":[\"sh\",\"-c\",\"true\"],\"keys\":\"Y\",\"protocol\":\"legacy\"},{\"id\":\"win\",\"title\":\"No\",\"platforms\":[\"windows\"],\"command\":[\"x\"],\"keys\":null,\"protocol\":\"legacy\"},{\"id\":\"live\",\"title\":\"Live\",\"command\":[\"x\"],\"protocol\":\"stdio-v1\"}],\"panes\":[{\"id\":\"stay\",\"title\":\"Stay Board\",\"placement\":\"overlay\",\"command\":[\"sh\"]},{\"id\":\"side\",\"title\":\"Side\",\"placement\":\"tab\",\"command\":[\"top\"]}],\"sidebar\":[{\"title\":\"Panes\",\"format\":\"{index}:{window}\",\"rows\":2}]},{\"id\":\"off\",\"enabled\":false,\"catalog_status\":\"ready\"},{\"id\":\"bad\",\"enabled\":true,\"catalog_status\":\"invalid\"}]}"
 
 priv fn plugged() -> Core {
@@ -37,18 +31,6 @@ test "an action goes to the event loop with what it is about" {
     assert c.running.len() == 2 && c.running[0].talk is .None && c.running[1].talk == .Some(1) && c.client.notices.len() == 1
 }
 
-test "a plugin's overlay goes however its program ends" {
-    let c = plugged()
-    c.act(.OpenPluginPane { plugin: "e2e.surfaces", pane: "stay" })
-    let r = std.bytes.Bytes.new()
-    r.push_byte(0)
-    r.push_bytes(bphux.pane_bytes(at(9)))
-    answer_spawn(mut c, r)
-    assert c.client.popup is .Some { value } && value.title == "Stay Board"
-    c.popup_ended(.Some(3), .None)
-    assert c.client.popup is .None
-}
-
 test "a section has a row for each pane that has all of its facts" {
     let c = plugged()
     c.lay_sections(["one", "two"])
@@ -60,18 +42,6 @@ test "a section has a row for each pane that has all of its facts" {
     assert section_row("{a}\x1b!", [("a", " x\x07y ")]) == .Some("xy!")
     assert short_home("/home/me/x", "/home/me") == "~/x" && short_home("/home/men", "/home/me") == "/home/men"
     assert plugin_state("/s", "a.B") == "/s/plugin-state/id-612e42"
-}
-
-test "somebody's config reload is heard" {
-    let c = a_core()
-    let body = std.bytes.Bytes.new()
-    bphux.put_field(mut body, 1, [2])
-    bphux.put_field(mut body, 2, b"phux.config.reload/v1")
-    let gone = body.clone()
-    bphux.put_field(mut body, 3, b"1")
-    let ok: Option<bool> = try { c.metadata_changed(gone)?; !c.reload }
-    let yes: Option<bool> = try { c.metadata_changed(body)?; c.reload }
-    assert ok == .Some(true) && yes == .Some(true)
 }
 
 test "what a plugin puts on the bar is config of its own" {

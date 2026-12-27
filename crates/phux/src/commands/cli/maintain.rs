@@ -81,20 +81,17 @@ pub(crate) struct ChannelArgs {
 #[derive(Debug, Args)]
 #[usage(
     example = "phux upgrade",
-    example = "phux upgrade --close-agent-sessions",
     after_help = "See also: `phux update` downloads a new release and upgrades the server for you."
 )]
 pub(crate) struct UpgradeArgs {
-    /// Upgrade every server of yours that runs from this installation: those
-    /// of phux 1.x and 2.0, and of each profile. One on a socket elsewhere is
+    /// Upgrade every server of yours that runs from this installation, of each
+    /// profile. One on a socket elsewhere is
     /// found only when `--socket` names it.
     #[usage(long)]
     pub(crate) all: bool,
 
-    /// When an older server refuses because agent sessions exist, close
-    /// them and retry without asking. Panes and agent processes keep
-    /// running.
-    #[usage(long)]
+    /// Nothing: closing them was for a 1.x server.
+    #[usage(long, hide)]
     pub(crate) close_agent_sessions: bool,
 
     #[usage(flatten)]
@@ -215,7 +212,6 @@ pub(crate) struct AuditArgs {
 /// here, from private copies it removes again, and says what would become of
 /// each. A running server is not asked and not touched. Exits 0 when there is
 /// nothing to look at, 10 when there is, and 1 when nothing can be said.
-#[cfg(feature = "line2")]
 #[derive(Debug, Args)]
 #[usage(
     example = "phux preview-upgrade",

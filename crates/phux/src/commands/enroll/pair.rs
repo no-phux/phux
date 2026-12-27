@@ -309,17 +309,9 @@ pub(crate) fn probe_within(
 }
 
 /// Whether the server there lets this computer in.
-#[cfg(feature = "line2")]
 async fn answers(server: &Target) -> Result<(), String> {
     let answers = phux_client::blocks::Link::answers(server, "phux").await;
     answers.map_err(|why| why.to_string())
-}
-
-#[cfg(not(feature = "line2"))]
-async fn answers(server: &Target) -> Result<(), String> {
-    let dial = server.plan().await?;
-    let connected = phux_client::attach::connection::Connection::connect_dial(&dial).await;
-    connected.map(drop).map_err(|why| why.to_string())
 }
 
 /// The default QUIC port, exposed for the CLI's `default_value_t`.

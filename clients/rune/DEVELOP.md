@@ -69,11 +69,11 @@ among the review frames, with no server involved.
 
 ## Keystroke latency
 
-Rune writes hops into the server echo trace (`PHUX_ECHO_HOPS=FILE`, lines
+Rune writes hops into a trace (`PHUX_ECHO_HOPS=FILE`, lines
 `pid TAB hop TAB unix_nanos TAB thread`):
 
 ```text
-stdin ──▶ send ──[server hops]─▶ client_recv ──▶ build ──▶ stdout
+stdin ──▶ send ────[server]────▶ client_recv ──▶ build ──▶ stdout
 key      handed to               runtime wakes   new frame  first frame drawn
 arrives  runtime                 window          publication (present; headless submit)
 ```

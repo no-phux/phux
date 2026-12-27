@@ -1,8 +1,9 @@
 //! `phux server` on a 2.0 server's socket, and a 1.x one beside it.
 
 use std::error::Error;
+use std::os::unix::fs::DirBuilderExt as _;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -18,6 +19,8 @@ use crate::common::PtyAttach;
 use crate::life::{made, session, shell, state};
 use crate::server::{built, in_this_thread, plain, until};
 
+mod old;
+
 type Tested = Result<(), Box<dyn Error>>;
 
 /// A computer on which nothing of phux was there yet.
@@ -29,6 +32,9 @@ impl Computer {
     pub fn new() -> Result<Self, Box<dyn Error>> {
         let home = tempfile::tempdir()?;
         std::fs::create_dir(home.path().join("run"))?;
+        // No server puts its socket where others may look.
+        let own = home.path().join("own");
+        std::fs::DirBuilder::new().mode(0o700).create(own)?;
         // Not the shell of whoever runs this, which may ask something first.
         crate::person::configure(home.path(), "[defaults]\nshell = \"/bin/sh\"\n")?;
         Ok(Self { home })
@@ -49,6 +55,71 @@ impl Computer {
             .stdin(Stdio::null())
             .args(args);
         command
+    }
+
+    /// The phux of a person who has not updated: a released 1.x, on the socket
+    /// that it has here.
+    pub fn in_1x(&self, args: &[&str]) -> Command {
+        self.runs_1x(&self.program_1x().unwrap(), args)
+    }
+
+    /// On a Mac it is where phux keeps its versions, or this one would not
+    /// start it.
+    fn program_1x(&self) -> Result<PathBuf, Box<dyn Error + Send + Sync>> {
+        let program = phux_old_server::program()?;
+        if !cfg!(target_os = "macos") {
+            return Ok(program);
+        }
+        let version = "Library/Application Support/sh.phux/Server/Versions/v0";
+        let folder = self
+            .home
+            .path()
+            .join(version)
+            .join("phux Server.app/Contents/MacOS");
+        let kept = folder.join("phux");
+        if !kept.exists() {
+            std::fs::create_dir_all(folder)?;
+            let tools = program.with_file_name("phux-mcp");
+            std::fs::copy(tools, kept.with_file_name("phux-mcp"))?;
+            std::fs::copy(program, &kept)?;
+        }
+        Ok(kept)
+    }
+
+    fn runs_1x(&self, program: &Path, args: &[&str]) -> Command {
+        let mut old = Command::new(program);
+        let environment = self.command(&[]);
+        let set = environment
+            .get_envs()
+            .filter_map(|(name, value)| Some((name, value?)));
+        old.env_clear()
+            .envs(set)
+            .env("PHUX_SOCKET", self.old())
+            // Where this phux, a dev build, looks for what it left.
+            .env("PHUX_PROFILE", "dev")
+            // Else it takes fixed ports, which are others'.
+            .env("PHUX_NO_AUTO_LISTEN", "1")
+            .env("PHUX_NO_UPDATE_CHECK", "1")
+            .current_dir(self.home.path())
+            .stdin(Stdio::null())
+            .args(args);
+        old
+    }
+
+    /// `phux ARGS` of whoever has the server on `socket`.
+    pub fn command_at(&self, socket: &Path, args: &[&str]) -> Command {
+        if socket == self.old() {
+            return self.in_1x(args);
+        }
+        let mut command = self.command(args);
+        command.env("PHUX_SOCKET", socket);
+        command
+    }
+
+    pub fn starts_1x(&self) -> Tested {
+        let started = self.in_1x(&["server", "--ensure", "--no-seed"]).output()?;
+        assert!(started.status.success(), "{started:?}");
+        Ok(())
     }
 
     pub fn phux(&self, args: &[&str]) -> Result<Said, Box<dyn Error>> {
@@ -111,6 +182,11 @@ impl Computer {
         self.socket().with_file_name("phux.sock")
     }
 
+    /// One that its person gave a name.
+    pub fn own(&self) -> PathBuf {
+        self.home.path().join("own/s")
+    }
+
     pub fn blocks(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let listed = self.phux(&["ls", "--json"])?.json();
         let blocks = listed["blocks"].as_array().ok_or("no blocks")?;
@@ -120,7 +196,7 @@ impl Computer {
 
 impl Drop for Computer {
     fn drop(&mut self) {
-        for socket in [self.socket(), self.old()] {
+        for socket in [self.socket(), self.old(), self.own()] {
             if socket.exists() {
                 let stop = ["server", "stop", "--yes"];
                 drop(self.command(&stop).env("PHUX_SOCKET", socket).output());
@@ -158,6 +234,31 @@ fn its_audit_log_is_found() -> Tested {
     here.does(&["audit", "verify"])?;
     let told = here.phux(&["audit", "tail"])?;
     assert_ne!(told.out, "", "{told:?}");
+    Ok(())
+}
+
+/// A command goes on without its record, so doctor has to say it.
+#[test]
+fn an_audit_log_that_is_not_written_is_named() -> Tested {
+    let here = Computer::new()?;
+    here.starts(&["--session", "work"])?;
+    let log = || -> Result<Value, Box<dyn Error>> {
+        // It fails when any check does.
+        let said = serde_json::from_str::<Value>(&here.phux(&["doctor", "--json"])?.out)?;
+        let checks = said["checks"].as_array().ok_or("no checks")?;
+        let check = checks.iter().find(|check| check["name"] == "audit");
+        Ok(check.ok_or("no check")?.clone())
+    };
+    let good = log()?;
+    assert_eq!(good["status"], "pass", "{good}");
+    here.stops()?;
+    let file = PathBuf::from(good["detail"].as_str().ok_or("no path")?);
+    let dir = file.parent().ok_or("no folder")?;
+    std::fs::remove_dir_all(dir)?;
+    std::fs::write(dir, "in the way")?;
+    here.does(&["server", "--ensure"])?;
+    let bad = log()?;
+    assert_eq!(bad["status"], "warn", "{bad}");
     Ok(())
 }
 
@@ -205,62 +306,6 @@ fn kill_server_waits_for_the_end() -> Tested {
     here.does(&["kill", "--server"])?;
     assert!(UnixStream::connect(here.socket()).is_err());
     assert!(server.wait()?.success());
-    Ok(())
-}
-
-/// Its programs go on, the person hears of them, and only the person ends
-/// them.
-#[test]
-fn a_1x_server_is_left_alone_and_named() -> Tested {
-    let here = Computer::new()?;
-    let old = here.old();
-    let old = old.to_str().ok_or("no text")?;
-    let counts = "i=0; while :; do i=$((i+1)); echo $i > count; sleep 0.05; done";
-    here.does(&["--socket", old, "server", "--ensure", "--no-seed"])?;
-    here.does(&["--socket", old, "new", "--json", "-s", "old"])?;
-    here.does(&["--socket", old, "send-keys", "old", counts, "Enter"])?;
-    let count = || -> Option<u32> {
-        let text = std::fs::read_to_string(here.home.path().join("count"));
-        text.ok()?.trim().parse().ok()
-    };
-    let first = until("it counts", count);
-
-    // Before there is one of 2.0 they are not to think that all is gone.
-    let said = here.phux(&["ls"])?;
-    assert_eq!(said.code, Some(1), "{said:?}");
-    assert!(said.err.contains("1 pane in 1 session"), "{said:?}");
-    assert!(said.err.contains(&format!("phux --socket {old} ls")));
-    let said = here.phux(&["update", "--after"])?;
-    assert!(said.out.contains("1 pane in 1 session"), "{said:?}");
-    assert!(said.out.contains(&format!("phux --socket {old} attach")));
-    assert!(said.out.contains("phux channel stable"), "{said:?}");
-
-    here.does(&["server", "--ensure"])?;
-    let said = here.phux(&["update", "--after"])?.out;
-    assert!(said.contains("the 2.0 server that you have"), "{said}");
-    assert!(!said.contains("Only in phux 1.x"), "it has it all: {said}");
-    let said = here.phux(&["ls"])?;
-    assert!(
-        said.err.contains("1.x") && said.err.contains("1 pane in 1 session"),
-        "{said:?}"
-    );
-    assert!(
-        said.err
-            .contains(&format!("phux --socket {old} server stop"))
-    );
-    let said = here.phux(&["status"])?.out;
-    assert!(said.contains("Sessions:  1\n"), "{said}");
-    let listed = here.phux(&["status", "--json"])?.json();
-    assert_eq!(listed["old_server"]["socket"], old);
-    assert_eq!(listed["old_server"]["panes"], 1);
-    here.stops()?;
-    here.does(&["server", "--ensure"])?;
-    until("it still counts", || count().filter(|now| *now > first + 5));
-
-    here.does(&["--socket", old, "server", "stop", "--yes"])?;
-    let listed = here.phux(&["status", "--json"])?.json();
-    assert!(listed["old_server"].is_null(), "{listed}");
-    assert!(here.phux(&["ls"])?.err.is_empty());
     Ok(())
 }
 

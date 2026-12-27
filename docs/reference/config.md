@@ -42,7 +42,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[audit]` | How the server writes its signed audit log: `reads` is `summary` (default, folds local owner reads into one `command.summary` record per minute) or `full` (one record per read). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
 | `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`); `relays` names your own iroh relays in place of n0's. |
-| `[organize]` | Who judges where panes belong for `phux organize`: repository matching, or `TypeSafe`'s Jev with `jev = true`. |
+| `[organize]` | Who judges where panes belong, on a 1.x server: repository matching, or `TypeSafe`'s Jev with `jev = true`. |
 | `[update]` | The terminal UI's background release check: `check = false` stops it looking for a newer phux while a client is attached, and the Blood desktop app from looking once a day. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
 | `[forward]` | What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes. |
@@ -150,7 +150,6 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 |---|---|
 | `defaults.cwd-inheritance` | a new pane begins in the folder of the one in front; `phux spawn --cwd` and `phux new --cwd` name another |
 | `defaults.fixed-cwd` | `phux spawn --cwd` and `phux new --cwd` name a folder |
-| `defaults.attach-session` | `phux` opens the session that you saw last; `phux attach NAME` opens another |
 | `defaults.window-size` | whoever types in a pane sizes it; `defaults.lock-size` and `phux attach --lock-size` keep yours |
 | `defaults.retain-on-exit` | `phux spawn --retain` keeps a pane after its program ended |
 | `defaults.retain-on-exit-secs` | `phux spawn --retain` keeps a pane after its program ended |
@@ -165,12 +164,12 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 | `sidebar.view` | the sidebar has one view |
 | `sidebar.views` | the sidebar has one view |
 | `sessions` | the terminal UI draws no colour for it |
-| `host.color` | the terminal UI draws no colour for it |
-| `remote[].color` | the terminal UI draws no colour for it |
-| `satellites[].color` | the terminal UI draws no colour for it |
-| `projects` | `phux project` does not run there; `phux new --cwd` begins a session in a folder |
-| `organize` | `phux organize` does not run there; `phux mv` moves a pane |
-| `share` | `phux share` does not run there |
+| `host.color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
+| `remote[].color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
+| `satellites[].color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
+| `projects` | `phux project` is not in phux 2.0 yet; `phux new --cwd` begins a session in a folder |
+| `organize` | nothing there sorts panes into sessions; `phux mv` moves one |
+| `share` | `phux share` is not in phux 2.0 yet |
 | `voice` | nothing there turns speech into text |
 | `mirrors` | nothing there mirrors a display or a window; keep it until your 1.x sessions have come over |
 | `producers` | none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over |
@@ -487,10 +486,6 @@ copy-mode-stay = false
 # Settings page.
 "S" = "settings"
 
-# Move every pane into the session for its repository (`phux organize`).
-# Nothing is closed, and organize-undo reverses it.
-"O" = "organize"
-
 # Write a bug report bundle (`phux report show` opens it).
 "B" = "report-bug"
 
@@ -707,7 +702,7 @@ usage = false
 # interval-ms = 1000
 
 # Standing producers: any command this server keeps running as a document
-# producer (`docs/resource-kinds.md#standing-producers`), in its own session
+# producer, in its own session
 # `producer-<name>`, restarted and reloaded like the mirrors above. A first
 # word `phux` is this server's own binary.
 #

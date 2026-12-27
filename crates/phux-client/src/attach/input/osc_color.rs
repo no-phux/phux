@@ -2,13 +2,13 @@
 //! parsed for the attach probe and kept by the input parser when the host
 //! answers a re-query mid-attach, plus its DEC 2031 colour-scheme reports.
 
-use phux_protocol::caps::{TerminalColor, TerminalDefaultColors};
+use phux_protocol::caps::TerminalColor;
 
 /// The longest OSC 10/11 answer kept (`11;rgb:ffff/ffff/ffff` is 21 bytes).
 const MAX_BODY: usize = 64;
 
 /// Record an OSC 10 (foreground) or 11 (background) answer's colour.
-pub fn note_osc_color(
+pub(crate) fn note_osc_color(
     payload: &[u8],
     foreground: &mut Option<TerminalColor>,
     background: &mut Option<TerminalColor>,
@@ -113,68 +113,5 @@ impl ColorCapture {
     /// A `CSI ? 997 ; Ps n` report: the host's light/dark scheme changed.
     pub(super) const fn note_scheme_change(&mut self) {
         self.scheme_changed = true;
-    }
-
-    pub(super) const fn take_scheme_change(&mut self) -> bool {
-        std::mem::replace(&mut self.scheme_changed, false)
-    }
-
-    /// Both colours, once both answers are in.
-    pub(super) const fn take_colors(&mut self) -> Option<TerminalDefaultColors> {
-        let (Some(foreground), Some(background)) = (self.foreground, self.background) else {
-            return None;
-        };
-        self.foreground = None;
-        self.background = None;
-        Some(TerminalDefaultColors {
-            foreground,
-            background,
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::StdinParser;
-    use super::*;
-
-    /// Both answers, split across reads and with either terminator, come
-    /// back once as one palette; keys around them still arrive.
-    #[test]
-    fn a_split_pair_of_answers_is_one_palette() {
-        let mut parser = StdinParser::new();
-        let mut events = parser.feed(b"a\x1b]10;rgb:ffff/8080/0000\x1b\\\x1b]1");
-        assert_eq!(parser.take_default_colors(), None);
-        events.extend(parser.feed(b"1;#102030\x07b"));
-        assert_eq!(events.len(), 2);
-        let colors = parser.take_default_colors().expect("palette");
-        assert_eq!(
-            colors.foreground,
-            TerminalColor {
-                r: 255,
-                g: 128,
-                b: 0
-            }
-        );
-        assert_eq!(
-            colors.background,
-            TerminalColor {
-                r: 16,
-                g: 32,
-                b: 48
-            }
-        );
-        assert_eq!(parser.take_default_colors(), None);
-    }
-
-    /// A DEC 2031 report is noted, not typed; other OSC strings are not
-    /// colours.
-    #[test]
-    fn a_scheme_report_is_noted_and_produces_no_key() {
-        let mut parser = StdinParser::new();
-        assert!(parser.feed(b"\x1b[?997;1n\x1b]12;rgb:0/0/0\x07").is_empty());
-        assert!(parser.take_color_scheme_change());
-        assert!(!parser.take_color_scheme_change());
-        assert_eq!(parser.take_default_colors(), None);
     }
 }

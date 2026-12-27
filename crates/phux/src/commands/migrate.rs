@@ -8,20 +8,16 @@ mod sources;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
 use std::io::{BufRead as _, IsTerminal as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_config::socket::default_socket_path;
 use phux_config::theme::ThemeSelection;
-use phux_protocol::ids::GroupId;
-use phux_protocol::wire::frame::{FrameKind, SessionLifetime, SpawnResult};
 use serde_json::{Value, json};
 
 use crate::commands::json_err::{self, CliError, codes};
-use crate::commands::server_target::ServerSpec;
-use crate::commands::{MigrateAgent, MigrateArgs, SpawnSplit, new, sh_quote, spawn};
+use crate::commands::{MigrateAgent, MigrateArgs, sh_quote};
 use crate::exit_codes::EXIT_USAGE;
 
 /// Version of the `phux migrate --json` document.
@@ -125,7 +121,7 @@ pub(crate) fn run(args: MigrateArgs, socket: Option<PathBuf>) -> ExitCode {
         .emit(json);
     }
     let command = agent_argv(agent, &program, text.clone());
-    let launched = match launch(command, &dir, socket, json) {
+    let launched = match launch(command, &dir, socket) {
         Ok(launched) => launched,
         Err(code) => return code,
     };
@@ -405,107 +401,13 @@ fn ask(installed: &[(MigrateAgent, PathBuf)]) -> Option<(MigrateAgent, PathBuf)>
         .map(|(_, choice)| choice.clone())
 }
 
-/// The pane this process runs in, when it belongs to the server `socket`
-/// resolves to: the agent then opens in a split beside it.
-fn own_pane(socket: Option<&Path>) -> Option<u32> {
-    let target = socket.map_or_else(default_socket_path, Path::to_path_buf);
-    crate::environment::own_terminal_id_on(&target)
-}
-
-/// Side by side with this pane, so the agent opens to the right.
-const OPEN_TO_THE_RIGHT: SpawnSplit = SpawnSplit::Vertical;
-
 /// Start `argv` in a split to the right of this pane, or in a new session
 /// named `migrate` (attached on a terminal). Returns the `launched` JSON.
 fn launch(
     argv: Vec<String>,
     dir: &Path,
     socket: Option<PathBuf>,
-    json: bool,
 ) -> Result<Option<Value>, ExitCode> {
-    #[cfg(feature = "line2")]
-    let argv = {
-        let at = socket.clone().unwrap_or_else(default_socket_path);
-        if phux_config::socket::is_line_two(&at) {
-            return crate::commands::two::migrate(argv, dir.to_owned(), at)
-                .unwrap_or(Err(ExitCode::FAILURE))
-                .map(Some);
-        }
-        argv
-    };
-    let cwd = dir.to_string_lossy().into_owned();
-    if let Some(pane) = own_pane(socket.as_deref()) {
-        let socket_path = socket.unwrap_or_else(default_socket_path);
-        let frame = FrameKind::SpawnResource {
-            request_id: 1,
-            group: GroupId::new(1),
-            command: Some(argv),
-            cwd: Some(cwd),
-            env: None,
-            term: None,
-            satellite: None,
-            owner_terminal: None,
-            agent_session: None,
-            initial_size: None,
-            resource: None,
-        };
-        let result = spawn::dispatch_spawn_placed(
-            &socket_path,
-            frame,
-            1,
-            "migrate",
-            &format!("@{pane}"),
-            OPEN_TO_THE_RIGHT,
-            0.5,
-            None,
-            json,
-        )?;
-        let SpawnResult::Ok(id) = result else {
-            return Err(match result {
-                SpawnResult::Err(err) => spawn::report_spawn_error(json, &err),
-                _ => ExitCode::FAILURE,
-            });
-        };
-        let pane = phux_client::selector::format_terminal_id(&id);
-        if !json {
-            outln!("Your agent is migrating your config in {pane}, to the right.");
-        }
-        return Ok(Some(json!({ "pane": pane })));
-    }
-
-    let spec = ServerSpec::local(socket);
-    let (rt, target) = spec.prepare("migrate", json)?;
-    new::ensure_local_unseeded_server(&target, true);
-    let name = new::unique_session_name(&new::existing_session_names(&rt, &target), "migrate");
-    if !json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-        drop(rt);
-        let code = new::run_new(
-            None,
-            Some(name),
-            Some(dir.to_path_buf()),
-            ServerSpec::local(target.socket_path().map(Path::to_path_buf)),
-            new::NewMode::default(),
-            argv,
-            Vec::new(),
-        );
-        // Attached: the session's end is the verb's end, whatever its code.
-        return Err(code);
-    }
-    let id = rt.block_on(new::create_seeded_session(
-        &target,
-        &name,
-        Some(argv),
-        Some(cwd),
-        BTreeMap::new(),
-        None,
-        json,
-        None,
-        SessionLifetime::Persistent,
-        &[],
-    ))?;
-    if !json {
-        outln!("Your agent is migrating your config in session {name}. Watch it with:");
-        outln!("  phux attach {name}");
-    }
-    Ok(Some(json!({ "session": name, "pane": format!("@{id}") })))
+    let socket = socket.unwrap_or_else(default_socket_path);
+    crate::commands::two::migrate(argv, dir.to_owned(), socket).map(Some)
 }

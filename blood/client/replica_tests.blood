@@ -1,0 +1,11 @@
+namespace bphux
+
+/// What it shows, a line for each row.
+pub fn Replica.text(r: Replica) -> str {
+    let out = ""
+    for row in 0..r.screen.rows() {
+        out.push(r.screen.row_text(row))
+        out.push("\n")
+    }
+    out
+}

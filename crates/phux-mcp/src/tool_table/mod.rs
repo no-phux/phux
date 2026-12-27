@@ -73,17 +73,6 @@ const RESOLVE: &str = "GET_STATE";
 /// come from the row the classifier gives one ([`phux_protocol::kinds::frame_rule`]).
 pub const METADATA_WRITE: &str = "SET_METADATA (ordinary key)";
 
-/// A `GET_PERF` that resets nothing: the report read alone.
-///
-/// Named apart from `GET_PERF` because that method's rows include
-/// `{ reset: true }`, which needs `BIND`; a plain read's hints come from the
-/// row the classifier gives one ([`phux_protocol::kinds::command_rule`]).
-pub const PERF_READ: &str = "GET_PERF (no reset)";
-
-/// A `SHARE` read or list. The command's grant is `INPUT` because a write
-/// uses the same verb; the read or list payload does not change share bytes.
-pub const SHARE_READ: &str = "SHARE (read)";
-
 /// A `NATIVE_AGENT` that reads the questions that are open.
 pub const CURRENT_QUESTIONS: &str = "NATIVE_AGENT (current questions)";
 
@@ -92,7 +81,6 @@ const READ_SCREEN: Touches = Touches::Wire(&[RESOLVE, "GET_METADATA", "GET_SCREE
 const UPDATE_METADATA: Touches = Touches::Wire(&[RESOLVE, "GET_METADATA", METADATA_WRITE]);
 const ATTACH_DETACH: Touches = Touches::Wire(&[RESOLVE, "ATTACH_RESOURCE", "DETACH_RESOURCE"]);
 const TERMINAL_INPUT: Touches = Touches::Wire(&[RESOLVE, "ROUTE_INPUT", "APPLY_INPUT"]);
-const READ_SHARE: Touches = Touches::Wire(&[SHARE_READ]);
 
 /// Why the `AgentSession` verbs stay on the CLI.
 const AGENT_SESSION: &str = "the Terminal-to-AgentSession resolution and the result documents \
@@ -132,26 +120,6 @@ pub const TOOLS: &[Row] = &[
         touches: Touches::LocalRead,
     },
     cli(
-        "phux_terminal_operation",
-        "terminal operation",
-        Touches::Wire(&["GET_CREATION"]),
-    ),
-    cli(
-        "phux_terminal_create",
-        "terminal create",
-        Touches::Wire(&["RESOURCE_CREATE"]),
-    ),
-    cli(
-        "phux_execution_result",
-        "resource execution",
-        Touches::Wire(&["GET_ORGANIZATION"]),
-    ),
-    cli(
-        "phux_api_describe",
-        "api list",
-        Touches::Wire(&["DESCRIBE_API"]),
-    ),
-    cli(
         "phux_ls",
         "ls",
         Touches::Wire(&[RESOLVE, "GET_TERMINAL_STATE"]),
@@ -162,13 +130,6 @@ pub const TOOLS: &[Row] = &[
         Touches::Wire(&[RESOLVE, "PUT_FILE"]),
     ),
     cli("phux_git", "git", Touches::Wire(&[RESOLVE, "CHECKOUT"])),
-    cli("phux_share_ls", "share ls", READ_SHARE),
-    cli("phux_share_read", "share read", READ_SHARE),
-    cli("phux_share_write", "share write", Touches::Wire(&["SHARE"])),
-    cli("phux_share_edit", "share edit", Touches::Wire(&["SHARE"])),
-    cli("phux_share_grep", "share grep", READ_SHARE),
-    cli("phux_share_changes", "share changes", READ_SHARE),
-    cli("phux_share_rm", "share rm", Touches::Wire(&["SHARE"])),
     cli("phux_snapshot", "snapshot", READ_SCREEN),
     cli("phux_send_keys", "send-keys", TERMINAL_INPUT),
     cli("phux_paste", "paste", TERMINAL_INPUT),
@@ -222,18 +183,6 @@ pub const TOOLS: &[Row] = &[
         "phux_relaunch",
         "relaunch",
         Touches::Wire(&[RESOLVE, "GET_ORGANIZATION", "RESOURCE_RELAUNCH"]),
-    ),
-    cli(
-        "phux_organize",
-        "organize",
-        Touches::Wire(&[
-            RESOLVE,
-            "GET_METADATA",
-            "GET_ORGANIZATION",
-            "SESSION_CREATE",
-            "RESOURCE_MOVE_MANY",
-            "SESSION_RENAME",
-        ]),
     ),
     cli("phux_detach", "detach", Touches::Wire(&["DETACH_CLIENTS"])),
     cli(
@@ -299,12 +248,6 @@ pub const TOOLS: &[Row] = &[
             "GET_ORGANIZATION",
             "SESSION_CREATE",
         ]),
-    ),
-    residue(
-        "phux_project_inspect",
-        "project inspect",
-        "git worktree inspection runs `git` from the CLI command; phux-client has no git",
-        Touches::LocalRead,
     ),
     cli("phux_plugin_action", "config run", Touches::LocalExec),
     Row {
@@ -425,18 +368,6 @@ pub const TOOLS: &[Row] = &[
         Touches::Wire(&[RESOLVE]),
     ),
     cli("phux_whoami", "whoami", Touches::Wire(&[WHOAMI_KEY])),
-    residue(
-        "phux_perf",
-        "perf",
-        "the report document is the CLI command's",
-        Touches::Wire(&[PERF_READ]),
-    ),
-    residue(
-        "phux_perf_trace",
-        "perf trace",
-        "the capture window and the trace file are the CLI command's",
-        Touches::Wire(&["PERF_CONTROL"]),
-    ),
     cli(
         "phux_resource_show",
         "resource show",

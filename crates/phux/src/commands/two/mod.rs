@@ -1,8 +1,8 @@
 //! The verbs on a 2.0 server.
 //!
-//! What the socket is called says which kind of server there is
-//! ([`is_line_two`]). On a 1.x one the verb goes on as ever. A 2.0 one gets it
-//! from here, from the one table in [`verb`]. All of them have a [`Two`] and
+//! A 1.x server is asked by its own program, before anything here
+//! ([`super::own_program`]). A 2.0 one gets the verb from here, from the one
+//! table in [`verb`]. All of them have a [`Two`] and
 //! give an exit code or a [`Refusal`], which carries what the server said:
 //! its reason is `error.cause_code`.
 //!
@@ -63,8 +63,13 @@ mod watch;
 mod wheel;
 pub(crate) mod worktree;
 
-use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
+pub(crate) use refusals::only_in_one;
+use refusals::{
+    LIST, no_agent_command, no_command, no_execution, no_tree_command, not_yet, without,
+};
 
+pub(crate) use agents::agents_there;
+pub(crate) use attach::no_session;
 pub(crate) use doctor::doctor;
 pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
@@ -75,15 +80,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use phux_client::attach::AttachError;
 use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_config::socket::{default_socket_path, is_line_one};
 use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
 
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
+use crate::commands::approvals::read_id;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::new::check_name;
 use crate::commands::status::not_running;
@@ -94,7 +101,7 @@ use crate::commands::{
 };
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-pub(crate) use doctor::{checklist_of, permissions};
+pub(crate) use doctor::{audit_failures, checklist_of, permissions};
 pub(crate) use enter::{attach_there, begin_there};
 
 /// A verb's connection to a 2.0 server, and how it answers.
@@ -107,8 +114,8 @@ pub(crate) struct Two {
 
 type Done = Result<ExitCode, Refusal>;
 
-/// Run `command` if `socket` is one of a 2.0 server. `Err` gives it
-/// back: it is not, or this is nothing a server is asked for.
+/// Run `command` on the server at `socket`. `Err` gives it back: this is
+/// nothing a server is asked for.
 pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, Box<Command>> {
     if socketless_verb(&command).is_some()
         || verb_remote(&command).is_some()
@@ -118,22 +125,19 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
     {
         return Err(Box::new(command));
     }
-    let socket = socket.map_or_else(default_socket_path, Path::to_owned);
-    if let Command::New(args) = &command
-        && let Some(name) = args.name.as_ref().or(args.session.as_ref())
-        && let Err(why) = check_name(name)
-    {
-        // Before a server is started for it.
-        return Ok(why.emit(args.json));
+    if let Some(code) = misused(&command) {
+        return Ok(code);
     }
+    let socket = socket.map_or_else(default_socket_path, Path::to_owned);
     // Who only looks begins nothing, so a server would have nothing to show.
     let starts = match &command {
         Command::Attach(args) => !args.viewer,
         Command::New(_) => true,
         _ => false,
     };
-    let Some((runtime, two)) = there(socket.clone(), starts) else {
-        return Err(Box::new(command));
+    let (runtime, two) = match there(socket.clone(), starts) {
+        Ok(there) => there,
+        Err(code) => return Ok(code),
     };
     if two.is_err() && matches!(command, Command::Version(_)) {
         about::client_version();
@@ -142,38 +146,60 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
         && json.json
         && why.err.code == codes::NO_SERVER
     {
-        return Ok(not_running((*why.err).clone(), &socket));
+        return Ok(not_running(&why.err, &socket));
     }
     Ok(done(runtime, two, |two| verb(two, command)))
 }
 
-/// `phux` alone, which shows a session. `None` when `socket` is not one of a
-/// 2.0 server.
-pub(crate) fn alone(socket: Option<&Path>, rec: &RecOpts) -> Option<ExitCode> {
-    let socket = socket.map_or_else(default_socket_path, Path::to_owned);
-    let (runtime, two) = there(socket, true)?;
-    Some(done(runtime, two, |two| attach::alone(two, rec)))
+/// Refuse what is wrong as it was typed, before a server is asked or started.
+fn misused(command: &Command) -> Option<ExitCode> {
+    let json = crate::json_output_requested();
+    let why = match command {
+        Command::New(args) => check_name(args.name.as_ref().or(args.session.as_ref())?).err()?,
+        Command::Upload(args) => upload::check(args).err()?,
+        Command::Cp(args) => cp::ends(args).err()?,
+        Command::Download(args) => return download::asked(args, json).err(),
+        Command::Approve(args) => read_id("approve", &args.id).err()?,
+        Command::Deny(args) => read_id("deny", &args.id).err()?,
+        _ => return None,
+    };
+    Some(why.emit(json))
 }
 
-/// The 2.0 server on `socket`, or why it can't be asked. `None` when it is
-/// none. Whoever wants to see or make a session (`starts`) is not told to start
-/// the server of this computer first, as on a 1.x one.
-fn there(socket: PathBuf, starts: bool) -> Option<(Runtime, Result<Two, Refusal>)> {
+/// `phux` alone, which shows a session.
+pub(crate) fn alone(socket: Option<&Path>, rec: &RecOpts) -> ExitCode {
+    let socket = socket.map_or_else(default_socket_path, Path::to_owned);
+    match there(socket, true) {
+        Ok((runtime, two)) => done(runtime, two, |two| attach::alone(two, rec)),
+        Err(code) => code,
+    }
+}
+
+/// Say that `command` can't be done here.
+pub(crate) fn refused(command: &Command) -> ExitCode {
+    no_command(command).emit(crate::json_output_requested())
+}
+
+/// The server on `socket`, or why it can't be asked. Whoever wants to see or
+/// make a session (`starts`) is not told to start the server of this computer
+/// first.
+fn there(socket: PathBuf, starts: bool) -> Result<(Runtime, Result<Two, Refusal>), ExitCode> {
     let json = crate::json_output_requested();
-    // The verb says so itself when there is none.
-    let runtime = super::build_cli_runtime().ok()?;
-    let is_here = is_line_two(&socket) && !super::attach::far::is_way(&socket);
-    let link = if starts && is_here {
+    let runtime = super::cli_runtime()?;
+    let is_way = super::attach::far::is_way(&socket);
+    let link = if !is_way && is_line_one(&socket) {
+        Err(old::no_line_two(&socket))
+    } else if starts && !is_way {
         let link = started::started(&runtime, &socket, json);
         if link.is_ok() && !json {
             old::say(&socket);
         }
         link
     } else {
-        runtime.block_on(reach(&socket)).transpose()?
+        runtime.block_on(connect(&socket))
     };
     let two = link.map(|link| Two { link, json, socket });
-    Some((runtime, two))
+    Ok((runtime, two))
 }
 
 fn done<F: Future<Output = Done>>(
@@ -214,6 +240,7 @@ const fn stays(command: &Command) -> bool {
         command,
         Command::Server(_)
             | Command::AgentStatsWorker { .. }
+            | Command::Keeper { .. }
             // Git's own, but for the session a worktree has.
             | Command::Worktree(_)
             // None that runs is as good as one that was ended.
@@ -231,8 +258,7 @@ const fn stays(command: &Command) -> bool {
             // Asks only where the server listens.
             | Command::Pair(_)
             | Command::Relay(_)
-            // Tasks, mail and claims are in a store of their own.
-            | Command::Mission(_)
+            // Mail and claims are in a store of their own.
             | Command::PreviewUpgrade(_)
             // A script asks what server there is once it runs.
             | Command::Lua(_)
@@ -256,25 +282,16 @@ const fn stays(command: &Command) -> bool {
     )
 }
 
-/// The 2.0 server on `socket`. `None` when it is none.
-async fn reach(socket: &Path) -> Result<Option<Link>, Refusal> {
-    // What a way to another computer is called says nothing of the server there.
-    let is_way = super::attach::far::is_way(socket);
-    if !is_way && !is_line_two(socket) {
-        return Ok(None);
-    }
-    match connect(socket).await {
-        Ok(link) => Ok(Some(link)),
-        // The verb says what is wrong with the way. A 1.x server here has the
-        // verbs for one there.
-        Err(why)
-            if is_way
-                && (why.err.code != codes::UNSUPPORTED_SERVER
-                    || !is_line_two(&default_socket_path())) =>
-        {
-            Ok(None)
-        }
-        Err(why) => Err(why),
+/// What is wrong with a way to another computer, which said `why`.
+fn no_way(socket: &Path, why: Refusal) -> Refusal {
+    use super::attach::far::{asked_at, failed};
+    match asked_at(socket) {
+        // Here it only hung up. Whoever carries it there knows more.
+        Some(computer) if why.err.code == codes::NO_SERVER => failed(
+            &computer,
+            &AttachError::Io(io::Error::other(why.err.message)),
+        ),
+        _ => why,
     }
 }
 
@@ -326,7 +343,8 @@ fn answers_within() -> Duration {
 }
 
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
-    connect_within(socket, answers_within()).await
+    let met = connect_within(socket, answers_within()).await;
+    met.map_err(|why| no_way(socket, why))
 }
 
 async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
@@ -466,7 +484,6 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::OpenUrl(args) => open_url::run(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,
         Command::Watch(args) => watch::watch(two, args).await,
-        Command::Api(_) | Command::Terminal(_) => Err(replaced()),
         other => to_keep(two, other).await,
     }
 }

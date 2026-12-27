@@ -1,6 +1,5 @@
-# A page of a real Chrome in the desktop app, through `phux agent page mirror`: a link, a field, the wheel and
-# giving it back (blood/desktop/scripts/page). By hand, or when the code between the two changes. The picture is
-# an artifact.
+# A page of a real Chrome as a tile of the desktop app: a link, a field, the wheel and going to an address
+# (blood/desktop/scripts/page). By hand, or when the code between the two changes. The picture is an artifact.
 name: desk-page
 
 on:
@@ -15,7 +14,6 @@ on:
       - blood/desktop/studio.blood
       - blood/desktop/app/shares.blood
       - blood/client/state/mirrors.blood
-      - crates/phux-producer/src/page_mirror.rs
 
 permissions:
   contents: read
@@ -50,7 +48,7 @@ jobs:
           build-cache: none
       - name: Build phux
         run: |
-          nix develop -c cargo build --locked -p phux --features phux/line2
+          nix develop -c cargo build --locked -p phux
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
       # Its first start on a new machine takes longer than the script waits for a picture.
       - name: Start Chrome once

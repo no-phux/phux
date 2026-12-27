@@ -23,47 +23,10 @@ phux-rune's phone"; Lock view size takes the size back.
 
 ## In the terminal UI
 
-A document, mirrored window, accessibility tree, or agent pane another client
-placed in the arrangement ([resource kinds](./resource-kinds.md)) shows as a
-tile naming its kind and title. Typing there does nothing. Killing such a
-pane only closes the view; `reopen-views` shows a hidden document again.
+Every kind of [block](./resource-kinds.md) is a tile, with its title.
 
 `phux rec` records a pane to a cast, GIF, or APNG; `phux play` plays one in a
 new pane.
-
-## terminal-browser
-
-[terminal-browser](https://terminal-browser.com/) runs Chromium inside a
-terminal pane. Install it separately, then run it from a new phux pane:
-
-```sh
-terminal-browser open localhost:3000
-terminal-browser open ./plan.html --split right --size 0.4
-terminal-browser ls
-terminal-browser action -- snapshot
-```
-
-The desktop app supports pixel-accurate clicks. In the terminal UI, use a
-terminal with Kitty graphics support. Clicks land on cells. If images fail,
-try `TERMINAL_BROWSER_FRAMES=inline`.
-
-Use a terminal-browser release with the terminal socket API.
-`TERMINAL_BROWSER_TERMINAL_SOCKET` is local to your user and stays off
-SSH. The browser can split panes in the current tab but can't move your
-focus. If a left or upward split fails after creating a pane, check the
-pane named in the error before retrying.
-
-On a 2.0 server that socket isn't there, so `--split` opens no pane. Use phux's
-own [web page](./creator-tiles.md#web-pages) instead, which needs Chrome or
-Chromium on the server's computer:
-
-```sh
-phux spawn --app chrome --browser http://localhost:3000
-```
-
-It takes `http` and `https` addresses, not local files. To go on with
-terminal-browser's splits, start it from a pane of a 1.x server:
-`phux --socket OLD attach`, where OLD is the path of its `phux.sock`.
 
 <a id="phux-rune"></a>
 
@@ -75,12 +38,6 @@ command palette and choose **Split on Another Host…**. Choose your host's
 **Split Right** row for side-by-side panes or **Split Down** to stack them.
 Each pane shows its host, the new shell uses that host's working-directory
 defaults, and the split is saved in your workspace.
-
-## Browser
-
-[Try the browser demo](https://phux.sh) or [build the web client](../clients/phux-web/README.md).
-The server's WebSocket listener is off by default. A paired server requires
-an enrolled client certificate.
 
 ## Host colours
 

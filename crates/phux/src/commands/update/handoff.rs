@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
+use phux_client::blocks::Runs;
 use phux_client_runtime::release::Channel;
-use phux_config::socket::is_line_two;
-use phux_server::upgrade::blob::NO_LINE_ONE;
+use phux_server::upgrade::NO_LINE_ONE;
 
 use crate::commands::upgrade::{RefusalClass, classify};
 
@@ -23,6 +23,8 @@ pub(crate) enum Handoff {
     Elsewhere(Option<PathBuf>),
     /// No server was running, so there was nothing to hand off.
     NoServer,
+    /// A 1.x server, which goes on with its own program.
+    LeftAlone,
     /// The server refused.
     Refused(String),
     /// The handoff was not attempted (`--no-restart`).
@@ -40,6 +42,7 @@ impl Handoff {
             Self::Behind(_) => "behind",
             Self::Elsewhere(_) => "other_installation",
             Self::NoServer => "no_server",
+            Self::LeftAlone => "left_alone",
             Self::Refused(_) => "refused",
             Self::Skipped => "skipped",
             Self::Failed(_) => "failed",
@@ -67,7 +70,7 @@ impl Handoff {
 const LEFT_IN_TWO: &str = "what you made in phux 2.0 goes on in its own server; \
                            `phux channel blood` brings you back to it";
 
-const LEFT_IN_ONE: &str =
+pub(crate) const LEFT_IN_ONE: &str =
     "a phux 1.x server goes on with its own program, and everything in it too";
 
 /// A server, and what became of it.
@@ -84,7 +87,7 @@ impl Served {
     /// can take it over.
     fn is_left_in_two(&self, channel: Channel) -> bool {
         let is_refused = matches!(self.went, Handoff::Refused(_));
-        channel != Channel::Blood && is_refused && is_line_two(&self.socket)
+        channel != Channel::Blood && is_refused && Runs::at(&self.socket) == Runs::Two
     }
 
     /// A 1.x server, of whoever has a phux without one now.
@@ -126,16 +129,13 @@ impl Served {
             Handoff::NoServer => {
                 "no server was running; the next `phux` starts the new binary".to_owned()
             }
+            Handoff::LeftAlone => LEFT_IN_ONE.to_owned(),
             Handoff::Skipped => {
                 format!("server left alone (--no-restart); run {upgrade} when ready")
             }
             Handoff::Refused(message) => {
                 let next = match classify(message) {
                     RefusalClass::Transient => format!("run {upgrade} to retry"),
-                    RefusalClass::LegacyAgentSessions => format!(
-                        "`{} --close-agent-sessions` closes its agent sessions and retries",
-                        command(&self.socket, self.is_usual)
-                    ),
                     RefusalClass::Fatal => format!("fix the cause, then run {upgrade}"),
                 };
                 format!(
@@ -172,14 +172,12 @@ pub(crate) fn typed(socket: &Path, is_usual: bool, words: &str) -> String {
 }
 
 /// The same for whoever knows only the socket.
-#[cfg(feature = "line2")]
 pub(crate) fn command_at(socket: &Path) -> String {
     typed_at(socket, "upgrade")
 }
 
 /// `phux` with `words` for the server at `socket`. Without a name it takes the
 /// usual one.
-#[cfg(feature = "line2")]
 pub(crate) fn typed_at(socket: &Path, words: &str) -> String {
     use phux_config::socket::{default_socket_path, same_socket};
     typed(socket, same_socket(socket, &default_socket_path()), words)

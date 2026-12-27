@@ -93,7 +93,6 @@ pub enum Msg {
     Go { to: desk.base.Place, put: desk.base.Put },
     Run { name: str },
     Close { on: desk.base.PaneRef },
-    Lost { key: str },
     Scroll { by: i64 },
     /// Double-click: the same naming as `rename-pane`, in this row.
     Rename { row: u64 },
@@ -192,11 +191,6 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         },
         .Run { name } => out.run(name),
         .Close { on } => out.run_on("close-pane", .Some(on)),
-        .Lost { key } => {
-            let act = desk.base.named("not-back")
-            act.args.push(toml.Entry { key: "key", value: .Str(key) })
-            out.asks.push(.Run { act, on: .None })
-        },
         .Scroll { by } => scroll(mut s, f, all, by),
         .Rename { row } => name_pane(s, f, all, row, mut out),
         .Sign { computer } => sign_in(computer, mut out),

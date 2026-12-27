@@ -24,9 +24,8 @@ impl LaunchCommand {
             argv: vec![program.as_ref().to_owned()],
             env: inherited_env()
                 .into_iter()
-                // A nested coordinator must not advertise the outer terminal's
-                // pane-control socket, nor pass on its OSC 7577 token (the spec
-                // forbids it). Only this server installs its own.
+                // Not the socket by which terminal-browser splits the outer
+                // terminal, nor its OSC 7577 token (the spec forbids it).
                 .filter(|(key, _)| key != TERMINAL_BROWSER_SOCKET_ENV && key != OSC7577_TOKEN)
                 // The server's own terminal is not the pane's: panes run in phux.
                 .filter(|(key, _)| !identity::is_outer_terminal_key(key))
@@ -144,7 +143,7 @@ pub const DEFAULT_TERM: &str = "xterm-256color";
 /// and strips it from the child's environment.
 pub const STRICT_CWD_KEY: &str = "PHUX_FD_SHRINK_STRICT_CWD";
 
-/// Discovery endpoint for terminal-browser's optional local pane controls.
+/// Where terminal-browser finds the terminal that it runs in. phux has none for it.
 pub const TERMINAL_BROWSER_SOCKET_ENV: &str = "TERMINAL_BROWSER_TERMINAL_SOCKET";
 
 /// A plain interactive `shell`. With `login`, a known shell gets its login

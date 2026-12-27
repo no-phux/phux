@@ -33,16 +33,6 @@ pub(crate) async fn ask(
     answer.map_err(|_| internal(format!("pane actor dropped the {verb} reply")))
 }
 
-/// The answer as JSON, a [`ScreenState`].
-pub(crate) fn json(reply: ScreenReply) -> Result<String, Refused> {
-    serde_json::to_string(&projected(reply)?).map_err(|err| {
-        (
-            ErrorCode::InternalError,
-            format!("screen serialization failed: {err}"),
-        )
-    })
-}
-
 /// The screen in the answer, if there is one.
 pub(crate) fn projected(reply: ScreenReply) -> Result<ScreenState, Refused> {
     match reply {

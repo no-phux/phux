@@ -35,16 +35,10 @@ pub fn dir_of(socket: &Path) -> PathBuf {
     with_store(socket).unwrap_or_else(default_dir)
 }
 
-#[cfg(feature = "line2")]
 fn with_store(socket: &Path) -> Option<PathBuf> {
-    let two = Some(socket).filter(|socket| phux_config::socket::is_line_two(socket))?;
+    let two = Some(socket).filter(|socket| !phux_config::socket::is_line_one(socket))?;
     let store = crate::server2::dir_seen(two).ok()?;
     Some(store.join(DIR))
-}
-
-#[cfg(not(feature = "line2"))]
-const fn with_store(_: &Path) -> Option<PathBuf> {
-    None
 }
 
 /// Start recording for this process (the server, once at startup) using the
@@ -56,7 +50,7 @@ pub fn init(dir: &Path) {
 
 /// Start recording for this process with `reads` controlling whether local
 /// owner reads fold into `command.summary` records.
-pub fn init_with_reads(dir: &Path, reads: AuditReads) {
+pub(crate) fn init_with_reads(dir: &Path, reads: AuditReads) {
     match AuditLog::open_with_reads(dir, reads) {
         Ok(log) => {
             *LOG.lock()
@@ -83,13 +77,12 @@ impl Recording {
     /// Start recording to [`default_dir`] with `reads` controlling whether
     /// local owner reads fold into `command.summary` records.
     #[must_use]
-    pub fn start_with_reads(reads: AuditReads) -> Self {
+    pub(crate) fn start_with_reads(reads: AuditReads) -> Self {
         init_with_reads(&default_dir(), reads);
         Self(())
     }
 
     /// Start recording in `store`, a server's own directory.
-    #[cfg(feature = "line2")]
     #[must_use]
     pub(crate) fn start_in(store: &Path, reads: AuditReads) -> Self {
         init_with_reads(&store.join(DIR), reads);
@@ -117,7 +110,6 @@ pub fn shutdown() {
 
 /// Write what is still only counted, and go on: this process is about to
 /// become another program.
-#[cfg(feature = "line2")]
 pub(crate) fn write_out() {
     let mut log = LOG
         .lock()
@@ -136,7 +128,7 @@ fn settle(log: &mut AuditLog) {
 }
 
 /// Flush any folded local-read summaries whose minute window has closed.
-pub fn flush_due() {
+pub(crate) fn flush_due() {
     if !ENABLED.load(Ordering::Relaxed) {
         return;
     }
@@ -311,6 +303,11 @@ pub fn emit(
             detail,
         });
     }
+}
+
+/// Records this process could not write.
+pub(crate) fn write_failures() -> u64 {
+    crate::perf::AUDIT_WRITE_FAILURES.get()
 }
 
 fn failed(error: &io::Error) {

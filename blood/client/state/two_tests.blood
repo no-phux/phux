@@ -46,11 +46,15 @@ priv fn met() -> Core fails { std.Malformed } { met_as(0)? }
 priv fn met_as(role: u8) -> Core fails { std.Malformed } {
     let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     c.role = role
+    greeted(mut c)?
+    c
+}
+
+priv fn greeted(mut c: Core) fails { std.Malformed } {
     c.meet(bphux.two.Link.new("work", .Makes { what: bphux.Launch {} }))
     c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
-    c
 }
 
 /// Both panes are drawn, and the view of the first is open on stream 9.
@@ -195,16 +199,19 @@ test "a tile whose program was gone before anybody looked is no terminal, and sa
     assert !c.contents[k].gone
 }
 
-test "a server that refuses the version is greeted with the other" {
+test "a server that refuses the version ends the client, and says so" {
     let refusal = frame([(2, num(1, 2)), (3, std.bytes.of_str("incompatible protocol: client offered 1.1.0"))])
     let old = Core.new(80, 24, [])
     old.apply(bphux.ERROR, refusal)?
     old.apply(bphux.DETACHED, frame([(1, num(5, 1))]))?
-    assert old.other_version && !(old.client.connection is .Ended { .. })
+    assert old.other_version is .Some(.Older) && !(old.client.connection is .Ended { .. })
     let new = Core.new(80, 24, [])
     new.meet(bphux.two.Link.new("work", .Makes { what: bphux.Launch {} }))
     new.apply(bphux.ERROR, refusal)?
-    assert new.other_version
+    assert new.other_version is .Some(.Older)
+    for (said, newer) in [("server requires 1.x", false), ("server requires 2.x", false), ("server requires 12.x; update", true), ("server requires more.x", false)] {
+        assert (other_version(said) is .Newer) == newer
+    }
 }
 
 test "a computer that cannot be reached now has not ended the session" {

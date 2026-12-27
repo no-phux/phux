@@ -13,7 +13,6 @@ authors.workspace = true
 workspace = true
 
 [features]
-decision-inbox = []
 
 [dependencies]
 jiff.workspace = true

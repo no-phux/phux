@@ -7,8 +7,10 @@
 use std::error::Error;
 use std::path::PathBuf;
 
+use phux_core::arrangement::{Group, LayoutNode, SplitDir};
 use phux_core::{
-    Arrangement, Delta, LayoutNode, Receipt, Resource, Session, Stamp, TerminalLaunch, Transition,
+    Arrangement, ArrangementKey, ArrangementOwner, EntryRef, Receipt, Resource, ResourceKey,
+    Revision, Session, SessionKey, TerminalLaunch,
 };
 use phux_frozen::sqlite::Store;
 use proptest::prelude::*;
@@ -16,7 +18,6 @@ use proptest::test_runner::TestCaseError;
 use rusqlite::Connection;
 
 use super::*;
-use crate::org_store::{OrgStore as _, SqliteOrgStore};
 use mutate::{Edit, edits, mutated, same_as_before};
 
 pub(crate) mod mutate;
@@ -102,7 +103,7 @@ fn core_type_names_do_not_reach_the_store() -> Checked {
     for file in ["key", "launch", "receipts", "records"] {
         names_no_other_crate(&format!("src/org_store/v1/{file}.rs"))?;
     }
-    names_no_other_crate("src/upgrade/blob/v1.rs")
+    Ok(())
 }
 
 /// The definitions in `file` use only std, serde and each other.
@@ -164,31 +165,31 @@ fn a_ratio_json_cannot_hold_is_refused_as_before() -> Checked {
     Ok(())
 }
 
-/// The store reads such a row back before it commits, so nothing is stored.
 #[test]
-fn a_layout_that_would_not_load_is_not_committed() -> Checked {
-    let dir = tempfile::tempdir()?;
-    let mut store = SqliteOrgStore::open(&dir.path().join("v1.sqlite3"))?;
-    let samples = frozen_rows("arrangements", "record")?;
-    let split = samples.iter().find(|text| text.contains("ratio"));
-    let mut arrangement: Arrangement = serde_json::from_str(split.ok_or("no split")?)?;
-    for group in &mut arrangement.groups {
-        group
-            .tree
-            .for_each_ratio_mut(&mut |ratio| *ratio = f32::NAN);
+fn a_window_past_the_json_recursion_limit_is_read() {
+    let leaf = |n| LayoutNode::Leaf(EntryRef::member([n; 16], ResourceKey::from_bytes([n; 16])));
+    let mut tree = leaf(0);
+    for n in 1..200 {
+        tree = LayoutNode::Split {
+            dir: SplitDir::Horizontal,
+            ratio: 0.5,
+            left: Box::new(leaf(n)),
+            right: Box::new(tree),
+        };
     }
-    let put = Transition {
-        deltas: vec![Delta::PutArrangement(arrangement)],
-        ..Transition::default()
+    let deep = Arrangement {
+        key: ArrangementKey::from_bytes([1; 16]),
+        owner: ArrangementOwner::Session(SessionKey::from_bytes([2; 16])),
+        groups: vec![Group {
+            id: [3; 16],
+            name: None,
+            tree,
+            locked: false,
+        }],
+        revision: Revision::FIRST,
     };
-    let refused = store
-        .commit(&put, 1, Stamp(1))
-        .map_err(|error| error.to_string());
-    let refused = refused.err().unwrap_or_default();
-    let reason = "org store record codec: invalid type: null, expected f32 at line 1 column ";
-    assert!(refused.starts_with(reason), "{refused}");
-    assert_eq!(store.count("arrangements")?, 0);
-    Ok(())
+    let encoded = serde_json::to_string(&deep.to_row()).unwrap();
+    assert_eq!(Arrangement::from_row(decode_row(&encoded).unwrap()), deep);
 }
 
 /// A launch only `phux-core` knows fails the commit; it is not stored as

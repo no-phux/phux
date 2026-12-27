@@ -1,10 +1,4 @@
 {
-  "phux-agent-host": {
-    "allow": 0,
-    "unwrap": 60,
-    "expect": 2,
-    "sleep": 0
-  },
   "phux-agent-rules": {
     "allow": 5,
     "unwrap": 0,
@@ -29,12 +23,6 @@
     "expect": 228,
     "sleep": 0
   },
-  "phux-client-ffi": {
-    "allow": 15,
-    "unwrap": 142,
-    "expect": 167,
-    "sleep": 7
-  },
   "phux-client-runtime": {
     "allow": 21,
     "unwrap": 675,
@@ -42,10 +30,10 @@
     "sleep": 27
   },
   "phux-client": {
-    "allow": 18,
-    "unwrap": 365,
-    "expect": 387,
-    "sleep": 27
+    "allow": 6,
+    "unwrap": 23,
+    "expect": 35,
+    "sleep": 4
   },
   "phux-config-core": {
     "allow": 3,
@@ -102,16 +90,16 @@
     "sleep": 1
   },
   "phux-lua": {
-    "allow": 14,
-    "unwrap": 48,
+    "allow": 12,
+    "unwrap": 21,
     "expect": 6,
-    "sleep": 2
+    "sleep": 0
   },
   "phux-mcp": {
-    "allow": 10,
-    "unwrap": 189,
-    "expect": 69,
-    "sleep": 5
+    "allow": 8,
+    "unwrap": 58,
+    "expect": 19,
+    "sleep": 2
   },
   "phux-old-server": {
     "allow": 0,
@@ -161,17 +149,11 @@
     "expect": 47,
     "sleep": 1
   },
-  "phux-server-testkit": {
-    "allow": 6,
-    "unwrap": 11,
-    "expect": 34,
-    "sleep": 1
-  },
   "phux-server": {
-    "allow": 86,
-    "unwrap": 3021,
-    "expect": 1188,
-    "sleep": 155
+    "allow": 15,
+    "unwrap": 1059,
+    "expect": 188,
+    "sleep": 20
   },
   "phux-terminal-api": {
     "allow": 2,
@@ -182,7 +164,7 @@
   "phux-terminal": {
     "allow": 41,
     "unwrap": 287,
-    "expect": 864,
+    "expect": 833,
     "sleep": 23
   },
   "phux-usage": {
@@ -210,9 +192,9 @@
     "sleep": 12
   },
   "phux": {
-    "allow": 60,
-    "unwrap": 837,
-    "expect": 776,
-    "sleep": 147
+    "allow": 47,
+    "unwrap": 675,
+    "expect": 574,
+    "sleep": 56
   }
 }

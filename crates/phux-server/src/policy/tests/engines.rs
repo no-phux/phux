@@ -121,36 +121,26 @@ fn paired_mode_without_registry_denies_everything() {
 #[test]
 fn posture_follows_the_mode_and_the_listeners() {
     use phux_config::PolicyMode::{Local, Paired};
-    // (mode, remote listener, workload location named, embedder engine)
+    // (mode, remote listener, workload location named)
     let cases = [
         // No mode and nothing past the owner's socket is `local`.
-        (None, false, false, false, Ok(PolicyPosture::Local)),
+        (None, false, false, Ok(PolicyPosture::Local)),
         // No mode beside a remote door is refused, never an owner grant for
         // whoever reaches it (ADR-0179).
         (
             None,
             true,
             false,
-            false,
             Err(PostureError::UnsetWithRemoteListener),
         ),
-        (Some(Paired), true, false, false, Ok(PolicyPosture::Paired)),
-        (Some(Paired), false, true, false, Ok(PolicyPosture::Paired)),
-        (Some(Paired), true, false, true, Ok(PolicyPosture::Paired)),
-        (Some(Local), false, false, false, Ok(PolicyPosture::Local)),
-        (Some(Local), false, true, false, Ok(PolicyPosture::Local)),
+        (Some(Paired), true, false, Ok(PolicyPosture::Paired)),
+        (Some(Paired), false, true, Ok(PolicyPosture::Paired)),
+        (Some(Local), false, false, Ok(PolicyPosture::Local)),
+        (Some(Local), false, true, Ok(PolicyPosture::Local)),
         (
             Some(Local),
             true,
             false,
-            false,
-            Err(PostureError::LocalWithRemoteListener),
-        ),
-        (
-            Some(Local),
-            true,
-            false,
-            true,
             Err(PostureError::LocalWithRemoteListener),
         ),
         // A named CA or registry location with no mode is refused, with or
@@ -159,36 +149,26 @@ fn posture_follows_the_mode_and_the_listeners() {
             None,
             false,
             true,
-            false,
             Err(PostureError::UnsetWithWorkloadAuthority),
         ),
         (
             None,
             true,
             true,
-            false,
             Err(PostureError::UnsetWithWorkloadAuthority),
         ),
-        // An embedder's own engine with no mode owns the decision.
-        (None, true, false, true, Ok(PolicyPosture::Embedded)),
-        (None, false, true, true, Ok(PolicyPosture::Embedded)),
-        // A mode wins over an embedder's engine: the posture follows the
-        // mode, and the runtime keeps the injected engine authorizing.
-        (Some(Paired), false, false, true, Ok(PolicyPosture::Paired)),
-        (Some(Local), false, false, true, Ok(PolicyPosture::Local)),
     ];
-    for (mode, remote, located, embedded, want) in cases {
+    for (mode, remote, located, want) in cases {
         let inputs = PostureInputs {
             mode,
             retired_workload_mtls_env: false,
             remote_listener: remote,
             workload_authority_configured: located,
-            embedder_engine: embedded,
         };
         assert_eq!(
             PolicyPosture::resolve(inputs),
             want,
-            "{mode:?} remote={remote} located={located} embedded={embedded}"
+            "{mode:?} remote={remote} located={located}"
         );
     }
     for message in [
@@ -201,10 +181,6 @@ fn posture_follows_the_mode_and_the_listeners() {
             "the refusal names the remedy: {message}"
         );
     }
-    assert!(PolicyPosture::Paired.requires_workload_mtls());
-    assert!(!PolicyPosture::Local.requires_workload_mtls());
-    assert!(!PolicyPosture::Embedded.requires_workload_mtls());
-    assert!(!PolicyPosture::Embedded.is_local());
 }
 
 /// A resumed image never exits on its posture (ADR-0032): the retired
@@ -236,7 +212,6 @@ fn a_resume_falls_back_instead_of_refusing() {
             retired_workload_mtls_env: retired,
             remote_listener: remote,
             workload_authority_configured: located,
-            embedder_engine: false,
         };
         let refusal = PolicyPosture::resolve(inputs).expect_err("a cold start refuses");
         let fallback = PolicyPosture::resume_fallback(inputs, refusal);
@@ -252,29 +227,17 @@ fn a_resume_falls_back_instead_of_refusing() {
 fn retired_workload_mtls_variable_refuses_every_mode() {
     use phux_config::PolicyMode::{Local, Paired};
     for mode in [None, Some(Local), Some(Paired)] {
-        for embedder_engine in [false, true] {
-            let inputs = PostureInputs {
-                mode,
-                retired_workload_mtls_env: true,
-                embedder_engine,
-                ..PostureInputs::default()
-            };
-            assert_eq!(
-                PolicyPosture::resolve(inputs),
-                Err(PostureError::RetiredWorkloadMtlsEnv),
-                "{mode:?} embedded={embedder_engine}"
-            );
-        }
+        let inputs = PostureInputs {
+            mode,
+            retired_workload_mtls_env: true,
+            ..PostureInputs::default()
+        };
+        assert_eq!(
+            PolicyPosture::resolve(inputs),
+            Err(PostureError::RetiredWorkloadMtlsEnv),
+            "{mode:?}"
+        );
     }
-}
-
-#[test]
-fn denial_errors_are_limited_to_one_per_interval() {
-    let mut grant = scoped(&["observe@global"]);
-    let start = Instant::now();
-    assert!(grant.admit_denial_error(start));
-    assert!(!grant.admit_denial_error(start + Duration::from_millis(999)));
-    assert!(grant.admit_denial_error(start + Duration::from_secs(1)));
 }
 
 /// `[policy] tailnet-owner`: the admission's owner-device credential gets a

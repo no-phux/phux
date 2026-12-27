@@ -20,10 +20,7 @@ pub struct Card {
     /// Who asks for an approval, and what they sent with it.
     pub who: str = "",
     pub sent: str = "",
-    /// Can be denied here, and approved only in the terminal client.
-    pub credential: bool = false,
 }
-
 
 pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     let out: Vec<Card> = []
@@ -34,7 +31,7 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     }
     for h in s.held {
         let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }
-        out.push(Card { about: .Approval, name: "Approval", text: with_names(f, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), credential: h.credential, note })
+        out.push(Card { about: .Approval, name: "Approval", text: with_names(f, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), note })
     }
     for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
     out

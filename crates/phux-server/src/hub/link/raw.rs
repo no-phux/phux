@@ -1,8 +1,8 @@
 //! A connection to a satellite on which this server says nothing itself.
 
 use super::{
-    DialSpec, HubEntry, LINK_KEEPALIVE_INTERVAL, LinkConn, LinkReader, LinkWriter, NetLinkReader,
-    NetLinkTransport, NetLinkWriter, SatelliteHost, plan_link, read_link_token, send_bounded,
+    DialSpec, HubEntry, LINK_KEEPALIVE_INTERVAL, NetLinkReader, NetLinkTransport, NetLinkWriter,
+    SatelliteHost, plan_link, read_link_token, send_bounded,
 };
 
 /// Dial `host` under the same rules as its link, or use the connection that it

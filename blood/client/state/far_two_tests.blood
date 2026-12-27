@@ -109,7 +109,7 @@ test "what is typed into it goes there" {
     let c = with_guest()?
     answers(mut c, YONDER, RUNS)?
     shows_there(mut c, "$")?
-    let _ = c.focus_two(PaneId { host: "box", id: 3 })
+    let _ = c.focus_pane(PaneId { host: "box", id: 3 })
     let _ = gone_out(mut c)
     c.act(.SendKey { key: Key { code: 20, text: "a" } })
     assert gone_out(mut c).all { f => f.0 != bphux.two.INPUT }
@@ -133,7 +133,7 @@ test "a computer that goes away leaves its picture, takes no keys, and shows a n
     let c = with_guest()?
     answers(mut c, YONDER, RUNS)?
     shows_there(mut c, "$ old")?
-    let _ = c.focus_two(PaneId { host: "box", id: 3 })
+    let _ = c.focus_pane(PaneId { host: "box", id: 3 })
     c.act(.SendKey { key: Key { code: 20, text: "a" } })
     c.lose_far(0, "box went away")
     assert c.client.notices.any { n => n.text.contains("may not have arrived") }
@@ -164,7 +164,7 @@ test "a computer that cannot be reached says why in its tile" {
 test "what ended there is started again there" {
     let c = with_guest()?
     answers(mut c, YONDER, ",\"run\":{\"id\":1,\"state\":\"ended\",\"outcome\":{\"exited\":{\"code\":3}}}")?
-    let _ = c.focus_two(PaneId { host: "box", id: 3 })
+    let _ = c.focus_pane(PaneId { host: "box", id: 3 })
     assert text_there(c).contains("This ended with code 3")
     let _ = gone_out(mut c)
     let _ = sent_there(mut c)
@@ -206,7 +206,7 @@ pub fn with_unlinked() -> Core fails { std.Malformed } {
 }
 
 priv fn types_into(mut c: Core, pane: PaneId) {
-    let _ = c.focus_two(pane)
+    let _ = c.focus_pane(pane)
     c.act(.SendKey { key: Key { code: 20, text: "a" } })
 }
 
@@ -250,7 +250,7 @@ test "a key typed before that computer has said what runs is not for the next pr
     let c = with_guest()?
     answers(mut c, YONDER, RUNS)?
     shows_there(mut c, "$ old")?
-    let _ = c.focus_two(PaneId { host: "box", id: 3 })
+    let _ = c.focus_pane(PaneId { host: "box", id: 3 })
     c.lose_far(0, "box went away")
     c.call_far(0)
     let _ = sent_there(mut c)

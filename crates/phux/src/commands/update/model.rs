@@ -211,10 +211,8 @@ pub(crate) struct UpdateOpts {
     #[usage(long)]
     pub(crate) no_restart: bool,
 
-    /// When the running server is too old to hand off while agent sessions
-    /// exist, close them and retry without asking (see `phux upgrade
-    /// --close-agent-sessions`). Panes and agent processes keep running.
-    #[usage(long, conflicts("--check", "--dry-run", "--no-restart"))]
+    /// Nothing: closing them was for a 1.x server.
+    #[usage(long, hide, conflicts("--check", "--dry-run", "--no-restart"))]
     pub(crate) close_agent_sessions: bool,
 
     /// Say what a person should know now that this build is installed. An

@@ -36,9 +36,6 @@
 //! ([`Registry::connect`]). This module believes that name. Checking it is
 //! the work of the server's credentials, before it calls here.
 //!
-//! Only the unfinished 2.0 server uses this (`server2`): it is compiled only
-//! for tests and with the `line2` feature.
-//!
 //! [`Model`]: phux_core::block::Model
 
 mod about;
@@ -48,7 +45,6 @@ mod behind;
 mod catalog;
 mod commit;
 mod conn;
-#[cfg(feature = "line2")]
 mod edge;
 mod leave;
 mod live;
@@ -78,14 +74,12 @@ use phux_resource::creator::{
 pub use ask::Method;
 pub use catalog::Known;
 pub use conn::{BAD_LINES, Line, Outgoing, QUEUED_BYTES, QUEUED_MESSAGES};
-#[cfg(feature = "line2")]
 pub use edge::{Apply, MayGo, MayOpen, Starts};
 pub use live::{MAX_IDS, MAX_SAVED_TOTAL, SETTLED_ASKS};
 pub use log::{Added, LogKept, LogRead, Logs, LogsKept, MAX_BLOCK_LOG_BYTES, RunKept, RunsDropped};
 pub use pace::{BURST, WRITES_PER_SECOND};
 pub use port::{HandedOver, Linked};
 pub use registry::{ConnId, Failed, Registry};
-#[cfg(feature = "line2")]
 pub(crate) use request::new_blocks;
 pub use request::{Asked, May};
 pub use said::{STREAM_BYTES, STREAM_CHUNKS, Said};

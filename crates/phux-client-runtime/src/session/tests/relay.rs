@@ -2,7 +2,6 @@
 
 use std::io;
 
-#[cfg(feature = "line2")]
 use phux_protocol::v2::server::{Failed, ToClient};
 use tokio::task::JoinHandle;
 
@@ -100,7 +99,6 @@ fn a_flood_against_a_large_paste_does_not_stand_still() -> io::Result<()> {
 }
 
 /// The server here passed it on, and could not get there.
-#[cfg(feature = "line2")]
 fn unreached() -> Result<BytesMut, Box<dyn std::error::Error>> {
     let failed = Failed {
         request_id: None,
@@ -116,7 +114,6 @@ fn unreached() -> Result<BytesMut, Box<dyn std::error::Error>> {
 }
 
 /// To the client it is a connection that broke, which it opens again.
-#[cfg(feature = "line2")]
 #[test]
 fn a_linked_computer_that_is_not_reached_is_no_answer() -> Result<(), Box<dyn std::error::Error>> {
     block_on(async {

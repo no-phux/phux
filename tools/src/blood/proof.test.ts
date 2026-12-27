@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lanes } from "./lanes.ts";
-import { counts, sum, underWay, without, type Proof } from "./proof.ts";
+import { counts, enginesOf, sum, underWay, without, type Proof } from "./proof.ts";
 
 const own = { id: 1 };
 const run = {
@@ -47,17 +47,17 @@ const left = (...proofs: Proof[]): string =>
     .join(" ");
 
 test("a job that was skipped, or tried less, is run again", () => {
-  const rest = "pool pool_x86 client desktop windows browser rune counts e2e engine";
+  const rest = "pool pool_x86 client desktop windows rune counts e2e engine";
   expect(left()).toBe(rest);
   expect(left(proof({ tests: { result: "skipped" }, client: green }))).toBe(rest);
   expect(left(proof({ tests: green }, "narrow", "phux:far_links"))).toBe(rest);
   expect(left(proof({ tests: green, client: green, terminal: green }))).toBe(
-    "pool_x86 desktop windows browser rune counts e2e engine",
+    "pool_x86 desktop windows rune counts e2e engine",
   );
   // Two runs together.
   expect(
     left(proof({ tests: green }), proof({ "tests-x86": green, rune: green, counts: green })),
-  ).toBe("client desktop windows browser engine");
+  ).toBe("client desktop windows engine");
 });
 
 test("the same few tests count for the same few", () => {
@@ -84,9 +84,9 @@ test("tests without phux's programs, or a part of the rest, do not stand for all
   const rest = (tried: string, needed = all.rest): string =>
     without({ ...all, rest: needed }, [proof({ rest: green }, "workspace", "", { rest: tried })])
       .rest;
-  expect(rest("ffi integrations native")).toBe("");
+  expect(rest("integrations native")).toBe("");
   expect(rest("native")).toBe(all.rest);
-  expect(rest("ffi native", "native")).toBe("");
+  expect(rest("integrations native", "native")).toBe("");
 });
 
 test("an engine with another byte or another name has another sum", () => {
@@ -103,6 +103,13 @@ test("an engine with another byte or another name has another sum", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a run with chosen jobs leaves no engine for one that publishes", () => {
+  const engines = { "engine-x": "sum" };
+  expect(enginesOf({ display_title: "blood" }, engines)).toBe(engines);
+  expect(enginesOf({ display_title: "only pool" }, engines)).toEqual({});
+  expect(enginesOf({}, engines)).toEqual({});
 });
 
 test("the clock leaves a commit to the run of its push while that goes on", () => {

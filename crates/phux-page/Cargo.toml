@@ -12,11 +12,6 @@ authors.workspace = true
 [lints]
 workspace = true
 
-[features]
-# As everything of 2.0, it is built only when that is asked for.
-default = []
-line2 = ["phux-client/line2", "phux-protocol/line2"]
-
 [dependencies]
 phux-core.workspace = true
 phux-client.workspace = true

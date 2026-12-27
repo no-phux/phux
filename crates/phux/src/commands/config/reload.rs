@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_config::loader as config_loader;
+use phux_protocol::v2::host::Reloaded;
 
 /// What `phux config check` and `phux lua check` have against `path` and the
 /// Lua file beside it: such a file is not handed to anybody.
@@ -41,9 +42,8 @@ fn lua_refusal(config: &Path) -> Option<String> {
 }
 
 /// `phux config reload`: validate the config locally (a broken file fails
-/// here and signals nothing), then ring the `phux.config.reload/v1` doorbell
-/// with a fresh nonce; each client re-reads its own file, and a server that
-/// can say so reports whether it applied its own re-read.
+/// here and signals nothing), then ask the server to read it
+/// again; each client re-reads its own file.
 pub(super) fn run_config_reload(socket: Option<PathBuf>, json: bool) -> ExitCode {
     // 1. Validate locally.
     let config_path = config_loader::config_path();
@@ -76,20 +76,17 @@ pub(super) fn run_config_reload(socket: Option<PathBuf>, json: bool) -> ExitCode
 }
 
 fn print_reload_applied(reloaded: Reloaded, json: bool) -> ExitCode {
-    let (applied, changed, not_applied) = match reloaded {
-        Reloaded::Signalled => (None, None, Vec::new()),
-        Reloaded::Applied {
-            changed,
-            not_applied,
-        } => (Some(not_applied.is_empty()), changed, not_applied),
-    };
-    let lines = reload_lines(applied, changed.as_deref(), &not_applied);
+    let Reloaded {
+        changed,
+        waiting: not_applied,
+    } = reloaded;
+    let lines = reload_lines(&changed, &not_applied);
     if json {
         return crate::output::json(&serde_json::json!({
             "schema_version": 1,
             "command": "config reload",
             "ok": true,
-            "applied": applied,
+            "applied": not_applied.is_empty(),
             "changed": changed,
             "not_applied": not_applied,
             "lines": lines,
@@ -102,18 +99,11 @@ fn print_reload_applied(reloaded: Reloaded, json: bool) -> ExitCode {
 }
 
 /// What the server did with the config, never claiming more than it said.
-fn reload_lines(
-    applied: Option<bool>,
-    changed: Option<&[String]>,
-    not_applied: &[String],
-) -> Vec<String> {
-    if applied.is_none() {
-        return vec!["config OK; reload signalled to the server and attached clients".to_owned()];
-    }
-    let what = match changed {
-        Some([]) => " (no section changed)".to_owned(),
-        Some(changed) => format!(" (changed: {})", changed.join(", ")),
-        None => String::new(),
+fn reload_lines(changed: &[String], not_applied: &[String]) -> Vec<String> {
+    let what = if changed.is_empty() {
+        " (no section changed)".to_owned()
+    } else {
+        format!(" (changed: {})", changed.join(", "))
     };
     let except = if not_applied.is_empty() {
         ""
@@ -127,21 +117,6 @@ fn reload_lines(
     std::iter::once(first).chain(kept).collect()
 }
 
-/// What a confirmed [`ring_config_reload`] learned.
-#[derive(Debug)]
-pub(crate) enum Reloaded {
-    /// The server is too old to say whether it applied its re-read.
-    Signalled,
-    /// The server applied its re-read. `changed` names the top-level
-    /// sections that differ from its last applied config, `None` from a
-    /// server too old to say. `not_applied` says which standing entries do
-    /// not run as configured.
-    Applied {
-        changed: Option<Vec<String>>,
-        not_applied: Vec<String>,
-    },
-}
-
 /// Why [`ring_config_reload`] did not confirm the doorbell.
 #[derive(Debug)]
 pub(crate) enum ReloadRingError {
@@ -153,68 +128,11 @@ pub(crate) enum ReloadRingError {
     Refused(String),
 }
 
-/// Ring the `phux.config.reload/v1` doorbell on the server at `socket_path`
-/// with a fresh nonce and wait for the read-back. The server handles a
-/// connection's frames in order, so `Ok` also means a hub has already
-/// re-read its `[[satellites]]`, and [`Reloaded`] says whether the server
-/// reported applying it.
+/// Ask the server at `socket_path` to read its config again. It answers for
+/// itself alone.
 pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<Reloaded, ReloadRingError> {
-    use phux_client::attach::connection::Connection;
-    use phux_protocol::caps::ServerFeatureExt2;
-    use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, FrameKind, Scope};
-
-    #[cfg(feature = "line2")]
-    if phux_config::socket::is_line_two(socket_path) {
-        return reload_two(socket_path).await;
-    }
-    let mut conn = Connection::connect(socket_path)
-        .await
-        .map_err(ReloadRingError::NoServer)?;
-    // The nonce only has to differ from the previous value (the server
-    // dedups equal-bytes SETs).
-    let nonce = format!(
-        "{}-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos()),
-        std::process::id(),
-    );
-    conn.send(&FrameKind::SetMetadata {
-        request_id: 1,
-        scope: Scope::Global,
-        key: CONFIG_RELOAD_KEY.to_owned(),
-        value: nonce.clone().into_bytes(),
-    })
-    .await
-    .map_err(ReloadRingError::NoServer)?;
-    // Read-back as a flush barrier (`SET_METADATA` has no reply), via
-    // `request_metadata` so a correlated ERROR cannot hang it.
-    let reply = conn
-        .request_metadata(2, Scope::Global, CONFIG_RELOAD_KEY.to_owned())
-        .await
-        .map_err(ReloadRingError::NoServer)?;
-    let reports = conn
-        .server_features_ext2()
-        .contains(ServerFeatureExt2::ConfigReloadOutcome);
-    drop(conn);
-    // `handle_get_metadata` (`crates/phux-server/src/runtime/client.rs`)
-    // answers with METADATA_VALUE and pushes nothing of its own, and this
-    // connection is a fresh one-shot that never attached or subscribed —
-    // nothing can fan out onto it. A non-empty discard is logged.
-    let value = reply
-        .into_result_ignoring_interleaved()
-        .map_err(|refusal| ReloadRingError::Unconfirmed(refusal.to_string()))?;
-    if !reports {
-        return Ok(Reloaded::Signalled);
-    }
-    reload_outcome(value.as_deref(), &nonce)
-}
-
-/// The same of a 2.0 server, which answers for itself alone.
-#[cfg(feature = "line2")]
-async fn reload_two(socket_path: &Path) -> Result<Reloaded, ReloadRingError> {
     use phux_client::blocks::{Link, LinkError};
-    use phux_protocol::v2::host::{RELOAD, Reloaded as Answer};
+    use phux_protocol::v2::host::RELOAD;
 
     let failed = |why| match why {
         LinkError::Io(why) => ReloadRingError::NoServer(phux_client::attach::AttachError::Io(why)),
@@ -223,29 +141,8 @@ async fn reload_two(socket_path: &Path) -> Result<Reloaded, ReloadRingError> {
     };
     let mut link = Link::connect(socket_path, "phux").await.map_err(failed)?;
     let answer = link.call_host(RELOAD, &serde_json::json!({})).await;
-    let answer: Answer = serde_json::from_value(answer.map_err(failed)?)
-        .map_err(|why| ReloadRingError::Unconfirmed(why.to_string()))?;
-    Ok(Reloaded::Applied {
-        changed: Some(answer.changed),
-        not_applied: answer.waiting,
-    })
-}
-
-/// Read a `CONFIG_RELOAD_OUTCOME` server's stored outcome. Another nonce
-/// means the write was not stored yet (held for approval, or a later ring
-/// won), so it says nothing about this one.
-fn reload_outcome(value: Option<&[u8]>, nonce: &str) -> Result<Reloaded, ReloadRingError> {
-    use phux_protocol::wire::frame::ConfigReloadOutcome;
-    match value.and_then(|value| serde_json::from_slice::<ConfigReloadOutcome>(value).ok()) {
-        Some(outcome) if outcome.nonce == nonce => match outcome.refused {
-            Some(reason) => Err(ReloadRingError::Refused(reason)),
-            None => Ok(Reloaded::Applied {
-                changed: outcome.changed,
-                not_applied: outcome.not_applied,
-            }),
-        },
-        _ => Ok(Reloaded::Signalled),
-    }
+    serde_json::from_value(answer.map_err(failed)?)
+        .map_err(|why| ReloadRingError::Unconfirmed(why.to_string()))
 }
 
 #[cfg(test)]
@@ -279,52 +176,17 @@ mod tests {
         use super::reload_lines;
         let changed = ["producers".to_owned()];
         assert_eq!(
-            reload_lines(Some(false), Some(&changed), &["producer-a: no".to_owned()],),
+            reload_lines(&changed, &["producer-a: no".to_owned()]),
             [
                 "config OK; the server applied it (changed: producers), except as listed below and attached clients are reloading",
                 "not applied: producer-a: no",
             ]
         );
         assert_eq!(
-            reload_lines(Some(true), Some(&[]), &[]),
+            reload_lines(&[], &[]),
             [
                 "config OK; the server applied it (no section changed) and attached clients are reloading"
             ]
         );
-        assert!(!reload_lines(None, None, &[]).concat().contains("applied"));
-    }
-
-    /// The read-back of a server that reports its reload: applied, refused
-    /// with the reason, or another ring's outcome (says nothing about ours).
-    #[test]
-    fn reload_outcome_reports_applied_or_refused_for_this_nonce() {
-        use super::{ReloadRingError, Reloaded, reload_outcome};
-        let applied = br#"{"nonce":"n1"}"#;
-        let named = br#"{"nonce":"n1","changed":["theme"]}"#;
-        let refused = br#"{"nonce":"n1","refused":"duplicate satellite `sat`"}"#;
-        assert!(matches!(
-            reload_outcome(Some(applied), "n1"),
-            Ok(Reloaded::Applied { changed: None, .. })
-        ));
-        assert!(matches!(
-            reload_outcome(Some(named), "n1"),
-            Ok(Reloaded::Applied { changed: Some(changed), .. }) if changed == ["theme"]
-        ));
-        assert!(matches!(
-            reload_outcome(Some(refused), "n1"),
-            Err(ReloadRingError::Refused(reason)) if reason == "duplicate satellite `sat`"
-        ));
-        assert!(matches!(
-            reload_outcome(Some(refused), "n2"),
-            Ok(Reloaded::Signalled)
-        ));
-        assert!(matches!(
-            reload_outcome(Some(b"n1"), "n1"),
-            Ok(Reloaded::Signalled)
-        ));
-        assert!(matches!(
-            reload_outcome(None, "n1"),
-            Ok(Reloaded::Signalled)
-        ));
     }
 }

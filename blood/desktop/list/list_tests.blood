@@ -166,10 +166,9 @@ test "single-pane sessions keep their own heading and tab" {
     f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [
         desk.base.Session { name: "a", line, key: .Some("a"), tabs: only(line, 1) },
         desk.base.Session { name: "b", line, key: .Some("b"), tabs: only(line, 2) },
-        desk.base.Session { name: "c", line, key: .Some("c"), tabs: only(line, 3), lost: [desk.base.Lost { key: "x", name: "vim" }] },
     ] }]
     let all = rows(f)
-    std.test.assert_eq("rows", ["${r.depth}${r.text}${r.also}" for r in all], ["0This computer", "1a", "2p1", "1b", "2p2", "1c", "2p3", "2vim"])
+    std.test.assert_eq("rows", ["${r.depth}${r.text}${r.also}" for r in all], ["0This computer", "1a", "2p1", "1b", "2p2"])
     assert all[1].drag && all[4].to is .Some(to) && to.tab == .Some(0) && to.session == "b"
     assert all[1].apart && !all[2].apart && all[3].apart
     f.computers[0].sessions[0].tabs[0].panes[0].agent = .Some("claude")

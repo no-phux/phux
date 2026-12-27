@@ -1,6 +1,6 @@
 //! Shared `HELLO_OK` acceptance for every frontend.
 //!
-//! The TUI attach path, the native FFI bridge, and other tokio-free hosts
+//! The TUI attach path and tokio-free hosts
 //! must refuse the same handshakes: a protocol outside the client's major
 //! line, a bootstrap profile outside the client's offer (native feature
 //! intersection included), and payload limits that exceed the offer.

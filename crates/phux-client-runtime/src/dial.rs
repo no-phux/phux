@@ -50,7 +50,7 @@ pub enum Dial {
     },
     /// A computer that a 2.0 server has linked. The server passes the
     /// connection on to it.
-    #[cfg(all(unix, feature = "line2"))]
+    #[cfg(unix)]
     Linked {
         /// The way to that server.
         through: Box<Self>,
@@ -100,7 +100,7 @@ impl Dial {
             #[cfg(windows)]
             Self::Wsl { socket, .. } => socket.display().to_string(),
             Self::Ssh { destination, .. } => destination.clone(),
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             Self::Linked { computer, .. } => computer.clone(),
             Self::Quic(quic) => quic.addr.to_string(),
             Self::Ws(ws) => ws.url.clone(),
@@ -118,7 +118,7 @@ impl Dial {
             #[cfg(windows)]
             Self::Wsl { .. } => "wsl",
             Self::Ssh { .. } => "ssh",
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             Self::Linked { .. } => "linked",
             Self::Quic(_) => "quic",
             Self::Ws(_) => "websocket",
@@ -281,7 +281,7 @@ pub fn tailnet_authority_blocking(authority: &str) -> Result<String, String> {
 
 /// Why a relay route without the server's CA is not dialed, and the fix.
 ///
-/// Transport-neutral: native embedders (phux-mobile through the FFI) get
+/// Transport-neutral: native embedders get
 /// this text too, so it names no CLI command; the CLI appends its own.
 #[must_use]
 pub fn unpinned_relay_route(name: &str, route: &str) -> String {

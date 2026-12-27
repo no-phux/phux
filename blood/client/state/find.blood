@@ -43,7 +43,6 @@ pub fn Core.hunt_in(mut c: Core, move h: Hunt, panes: [PaneId]) {
         let i = h.todo.find_index({ g => g[0].host == p.host && g.len() < MOST_PANES })
         if i is .Some(i) { h.todo[i].push(p.clone()) } else { h.todo.push([p.clone()]) }
     }
-    if !c.can.search { h.refused = c.needs_newer("Searching in panes"); h.todo.clear() }
     c.hunting += 1
     c.hunt = .Some(move h)
     c.hunt_on()
@@ -65,7 +64,7 @@ priv fn Core.hunt_on(mut c: Core) {
     if h.lines.len() >= h.most { h.todo.clear() }
     if !h.todo.is_empty() {
         let n = c.ask(.Hunt { run: c.hunting })
-        if c.two is .Some(_) { c.hunt_two(n, h) } else { bphux.search(mut c.out, n, h, h.todo[0], h.after) }
+        c.hunt_two(n, h)
     }
     c.hunt = .Some(move h)
 }
@@ -91,22 +90,9 @@ pub fn Core.hunted(mut c: Core, run: u64, json: str, refused: str) {
 /// Looks in every pane of the server for the person, who is shown a menu of them.
 pub fn Core.find(mut c: Core, text: str) {
     c.end_hunt()
-    if c.two is .Some(_) { c.look_everywhere(); c.to_find = .Some(text.clone()); c.find_due(); return }
-    let n = c.ask(.FindPanes { run: c.hunting, text: text.clone() })
-    bphux.get_state(mut c.out, n)
-}
-
-pub fn Core.find_panes(mut c: Core, text: str, s: bphux.Snapshot) {
-    let panes: Vec<PaneId> = []
-    c.find_in.clear()
-    for p in s.panes {
-        // What is part of another pane is no pane.
-        if p.parent is .Some(_) { continue }
-        let i = if p.session is .Some(id) { s.sessions.find_index({ x => x.id == id }) } else { Option<u64>.None }
-        c.find_in.push((p.id.clone(), if i is .Some(i) { s.sessions[i].name.clone() } else { "" }))
-        panes.push(p.id.clone())
-    }
-    c.hunt_in(Hunt { text: text.clone(), exact: is_exact(text), each: 20, most: 500 }, panes)
+    c.look_everywhere()
+    c.to_find = .Some(text.clone())
+    c.find_due()
 }
 
 /// Capitals count only when some are typed.

@@ -467,7 +467,7 @@ export const MCP_INPUTS = {
       "type": "boolean"
     },
     "idempotency_key": {
-      "description": "Deduplicate an identical spawn. For an unknown placed spawn result, read the receipt with `phux_terminal_operation` rather than resolving the selector again.",
+      "description": "Deduplicate an identical spawn: with the same key it makes no second pane, and answers with the first.",
       "maxLength": 32,
       "minLength": 32,
       "pattern": "^[0-9a-fA-F]{32}$",

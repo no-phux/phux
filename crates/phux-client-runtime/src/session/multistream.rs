@@ -105,8 +105,6 @@ pub(super) struct Multistream {
     frame_bytes: Arc<Semaphore>,
     /// Terminals whose stream ended or whose resource closed on control.
     ended: HashSet<ResourceId>,
-    /// Maximum time from a Terminal frame's first byte to its complete body.
-    terminal_frame_deadline: Duration,
 }
 
 impl Multistream {
@@ -120,13 +118,7 @@ impl Multistream {
             items_tx,
             frame_bytes: Arc::new(Semaphore::new(MUX_FRAME_BYTES)),
             ended: HashSet::new(),
-            terminal_frame_deadline: TERMINAL_FRAME_DEADLINE,
         }
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub(super) const fn set_terminal_frame_deadline(&mut self, deadline: Duration) {
-        self.terminal_frame_deadline = deadline;
     }
 
     /// Whether a frame for `terminal_id` has somewhere to go: a live stream,
@@ -197,7 +189,7 @@ impl Multistream {
             origin.clone(),
             self.items_tx.clone(),
             Arc::clone(&self.frame_bytes),
-            self.terminal_frame_deadline,
+            TERMINAL_FRAME_DEADLINE,
         ));
         let binding = MuxBinding {
             origin,

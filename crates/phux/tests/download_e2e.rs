@@ -131,17 +131,16 @@ fn download_pulls_multichunk_files_verifies_them_and_respects_force() {
     );
     assert!(!missing_dest.exists());
 
-    // A host prefix on a server that is not a hub is refused, not read locally.
-    let (status, output, warning) = server.run(&[
+    // A computer nobody knows is refused, and nothing is read here for it.
+    let (status, output, refusal) = server.run(&[
         "download",
         &format!("mini:{}", source.display()),
         dir.path().join("hub-only").to_str().unwrap(),
         "--json",
     ]);
-    assert_eq!(status, 1, "{warning}");
-    let doc: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(doc["receipt"]["outcome"], "refused");
-    assert_eq!(doc["receipt"]["host"], "mini");
+    assert_eq!((status, output.as_str()), (1, ""), "{refusal}");
+    let doc: Value = serde_json::from_str(&refusal).unwrap();
+    assert_eq!(doc["error"]["code"], "no_such_target", "{doc}");
     assert!(!dir.path().join("hub-only").exists());
 
     let after: Value = serde_json::from_str(&server.success(&["ls", "--json"])).unwrap();

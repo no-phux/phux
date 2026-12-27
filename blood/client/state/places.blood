@@ -7,12 +7,12 @@ priv const ANSWER_NS: u64 = 10000000000
 priv struct Looking { request: u32, until_ns: u64, host: str, paths: bool }
 
 /// Whether the server can say. When not, the list that waits for it is put away.
-priv fn Core.can_look(mut c: Core, able: bool, host: str) -> bool {
+priv fn Core.can_look(mut c: Core, host: str) -> bool {
     let pane: Option<PaneId> = if c.client.overlay is .Some(.Paths { pane, .. }) { .Some(pane.clone()) } else { .None }
     let why = c.host_cannot(pane)
-    if why.is_empty() && able && (host.is_empty() || c.can.list_far) { return true }
+    if why.is_empty() && host.is_empty() { return true }
     c.client.overlay = .None
-    c.say(.Warning, if !why.is_empty() { why } else if able { "this server cannot list folders on ${host}" } else { c.needs_newer("Listing folders") })
+    c.say(.Warning, if why.is_empty() { "this server cannot list folders on ${host}" } else { why })
     false
 }
 
@@ -22,18 +22,16 @@ priv fn Core.look_for(mut c: Core, host: str, paths: bool) -> u32 {
     n
 }
 
-priv fn Core.ask_folder(mut c: Core, n: u32, path: str, host: str) {
-    if c.two is .None { bphux.list_directory(mut c.out, n, path, host); return }
+priv fn Core.ask_folder(mut c: Core, n: u32, path: str) {
     bphux.two.ask_host(mut c.out, n, "host.folder", "{\"path\":${std.json.encode(path)}}")
 }
 
 /// What is in `root`, or with a `query` what matches it anywhere beneath.
-pub fn Core.ask_paths(mut c: Core, n: u32, root: str, query: str, host: str) {
-    if c.two is .None { bphux.query_paths(mut c.out, n, root, query, host); return }
+pub fn Core.ask_paths(mut c: Core, n: u32, root: str, query: str) {
     bphux.two.ask_host(mut c.out, n, "host.paths", "{\"root\":${std.json.encode(root)},\"query\":${std.json.encode(query)},\"recursive\":${!query.is_empty()}}")
 }
 
-/// Takes the answer of a 2.0 server to one of them. False when it answers something else.
+/// Takes the server's answer to one of them. False when it answers something else.
 pub fn Core.looked_two(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
     let n = bphux.uint(body, 1).to_u32()
     let browses = if c.browsing is .Some(b) { b.0 == n } else { false }
@@ -57,32 +55,30 @@ priv fn Core.not_browsed(mut c: Core, why: str) {
 }
 
 pub fn Core.list_folder(mut c: Core, path: str, host: str) {
-    if !c.can_look(c.can.list, host) { return }
+    if !c.can_look(host) { return }
     let n = c.look_for(host, false)
-    c.ask_folder(n, path, host)
+    c.ask_folder(n, path)
 }
 
 pub fn Core.find_paths(mut c: Core, root: str, query: str, host: str) {
-    if !c.can_look(c.can.paths, host) { return }
+    if !c.can_look(host) { return }
     let n = c.look_for(host, true)
-    c.ask_paths(n, root, query, host)
+    c.ask_paths(n, root, query)
 }
 
 /// For a client that has its own list. A server that cannot look gives an answer that says so.
 pub fn Core.browse(mut c: Core, path: str) {
-    let why = if c.can.list { c.host_cannot(.None) } else { c.needs_newer("Listing folders") }
+    let why = c.host_cannot(.None)
     if !why.is_empty() { c.browsed = .Some((path.clone(), Folder { path: path.clone(), refused: .Some((3, why.clone())) })); return }
     let n = c.number()
     c.browsing = .Some((n, path.clone()))
-    c.ask_folder(n, path, "")
+    c.ask_folder(n, path)
 }
 
-/// The server looks anew when this is asked, and tells what it finds. An older one has no answer.
+/// The server looks anew when this is asked, and tells what it finds.
 pub fn Core.find_agents(mut c: Core) {
     let n = c.ask(.Installed)
-    if c.two is .Some(_) { bphux.two.ask_host(mut c.out, n, "host.agents", "{}"); return }
-    bphux.watch_global(mut c.out, INSTALLED_KEY)
-    bphux.get_global(mut c.out, n, INSTALLED_KEY)
+    bphux.two.ask_host(mut c.out, n, "host.agents", "{}")
 }
 
 pub fn Core.agents_there(mut c: Core, json: [u8]) {
@@ -141,26 +137,4 @@ pub fn Core.settle_looking(mut c: Core) {
     let due = match c.looking { .Some(l) => c.now_ns >= l.until_ns, .None => false }
     if !due { return }
     if std.mem.take(mut c.looking) is .Some(l) { c.look_failed(l, "the server did not answer") }
-}
-
-/// The durable key of the session with that live number.
-pub fn Core.key_of(c: Core, id: u32) -> Option<Vec<u8>> {
-    let i = c.keys.find_index({ k => k.0 == id }) ?? { return .None }
-    .Some(c.keys[i].1.clone())
-}
-
-pub fn Core.end_session(mut c: Core, id: u32, empty: bool) {
-    let key = c.key_of(id) ?? { c.say(.Warning, "that session no longer exists; nothing changed"); return }
-    let n = c.ask(.Plain { what: if empty { "Could not delete the session" } else { "Could not end the session" } })
-    let op = c.operation(n)
-    if empty { bphux.delete_session(mut c.out, n, op, key) } else { bphux.kill_session(mut c.out, n, op, key) }
-    if id == c.client.session.id { c.sends_away([p.id.clone() for p in c.client.panes], n) }
-}
-
-priv const LOCK_KEY: str = "phux.view.size-lock/v1"
-
-pub fn Core.lock_size(mut c: Core, locked: bool) {
-    c.locked = locked
-    bphux.set_metadata(mut c.out, .None, LOCK_KEY, std.bytes.of_str("${locked}"))
-    c.say(.Info, if locked { "view size locked; other clients see these panes letterboxed or cropped" } else { "view size unlocked; defaults.window-size sizes the panes again" })
 }
