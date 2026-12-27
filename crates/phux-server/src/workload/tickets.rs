@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use super::{EnrolledFor, WorkloadError, validate_scopes};
+use super::{WorkloadError, validate_scopes};
 use crate::secure_file::{self, FileRole};
 
 mod confirm;
