@@ -1,0 +1,43 @@
+/// The line at the end of what converses, as it is typed on, over which stands what has no answer yet.
+namespace desk.pages
+
+/// Rows of it that are shown, those that wait first. `waits` is how many wait.
+pub struct Typing { rows: Vec<str> = [], waits: u64 = 0, row: u64 = 0, col: u64 = 0 }
+
+/// More rows than this are not shown at a time, nor more than half of the tile.
+priv const MOST_ROWS: u64 = 8
+priv const ABOVE: f32 = 6.0
+
+/// None where there is no such line.
+pub fn typing(f: desk.base.Facts, x: desk.base.Share, wide: f32, high: f32) -> Option<Typing> {
+    let .Some((text, at)) = x.line else { return .None }
+    let cols = std.num.max((std.num.max(wide - 2.0 * EDGE, 0.0) / std.num.max(f.cell.w, 1.0)).to_u64(), 4)
+    let out = Typing {}
+    for t in x.tells { let told = bphux.state.line_rows(t, 0, cols); out.rows.append_move(move told.rows) }
+    let waits = out.rows.len()
+    let line = bphux.state.line_rows(text, at, cols)
+    let row = waits + line.row
+    let col = line.col
+    out.rows.append_move(move line.rows)
+    // The row of the cursor is always among them.
+    let most = std.num.clamp((high / 2.0 / std.num.max(f.cell.h, 1.0)).to_u64(), 1, MOST_ROWS)
+    let first = std.num.min(out.rows.len().saturating_sub(most), row)
+    let end = std.num.min(first + most, out.rows.len())
+    .Some(Typing { rows: out.rows[first..end].to_vec(), waits: waits.saturating_sub(first), row: row - first, col })
+}
+
+pub fn Typing.high(t: Typing, f: desk.base.Facts) -> f32 { t.rows.len().to_f32() * f.cell.h + 2.0 * ABOVE }
+
+pub fn line(t: Typing, f: desk.base.Facts, here: bool, wide: f32, mut v: ui.View<Msg>) {
+    v.stack("line", ui.Box.fixed(wide, t.high(f))) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, wide, 1.0), fill: f.look.line })
+        let cursor = ui.Rect.new(EDGE + t.col.to_f32() * f.cell.w, ABOVE + t.row.to_f32() * f.cell.h, 2.0, f.cell.h)
+        let _ = v.paint_rect(ui.PaintRect { at: cursor, fill: if here { f.look.accent } else { f.look.line } })
+        for i in 0..t.rows.len() {
+            v.row_at("row", i, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: EDGE, top: ABOVE + i.to_f32() * f.cell.h, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+                let ink = if i < t.waits { f.look.quiet } else { f.look.text }
+                v.text_box("text", t.rows[i], .Fixed { pt: wide - EDGE }, .Fixed { pt: f.cell.h }, v.style(ui.Style { font: ui.Font.sized(f.look.size, f.faces.plain), color: .Some(ink), skip_text_measure: true }))
+            }
+        }
+    }
+}

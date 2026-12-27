@@ -24,6 +24,8 @@ pub struct Page {
     /// Why there is no text.
     pub note: str = "",
     pub reader: desk.paper.Reader = desk.paper.Reader.new(),
+    /// What stood on its line last. Who types there is at the end.
+    priv typed: str = "",
 }
 
 pub struct State {
@@ -82,12 +84,23 @@ priv fn State.look_at_tiles(mut s: State, f: desk.base.Facts) {
         s.add(t.pane)
         let i = s.index(t.pane) ?? { continue }
         s.pages[i].tile = true
-        s.pages[i].room = ui.Size { w: t.at.w, h: std.num.max(t.at.h - if has_words(share) { FOOT } else { 0.0 }, 1.0) }
+        let foot = (if has_words(share) { FOOT } else { 0.0 }) + (if typing(f, share, t.at.w, t.at.h) is .Some(line) { line.high(f) } else { 0.0 })
+        s.pages[i].room = ui.Size { w: t.at.w, h: std.num.max(t.at.h - foot, 1.0) }
+        s.pages[i].reader.follows = share.line is .Some(_)
         s.pages[i].fit(f)
+        s.pages[i].goes_on(f, share)
     } } }
 }
 
 priv fn Page.fit(mut p: Page, f: desk.base.Facts) { p.reader.fit(f, p.room) }
+
+/// Someone types, so the end comes into view.
+priv fn Page.goes_on(mut p: Page, f: desk.base.Facts, x: desk.base.Share) {
+    let text = if x.line is .Some((text, _)) { text.clone() } else { "" }
+    if text == p.typed { return }
+    p.typed = text
+    let _ = desk.paper.update(mut p.reader, f, p.room, .End { last: .Bottom }, mut desk.base.Out {})
+}
 
 priv fn State.is_tile(s: State, on: desk.base.PaneRef) -> bool { s.pages.any({ p => p.tile && p.on == on }) }
 
@@ -182,8 +195,12 @@ pub fn State.selected(s: State, f: desk.base.Facts, on: desk.base.PaneRef, here:
 /// no use for is said by the pane.
 pub fn key(s: State, f: desk.base.Facts, e: ui.InputEvent) -> Option<desk.paper.Reading> {
     let on = f.focus.clone()?
-    if !s.is_tile(on) || (f.share(on)?).picture { return .None }
+    let x = f.share(on)?
+    if !s.is_tile(on) || x.picture { return .None }
     match e.kind {
+        // On a line that has something these are for the line.
+        .Text { .. } if x.line is .Some(_) => .None,
+        .Key { key: .Home | .End, .. } if (if x.line is .Some((text, _)) { !text.is_empty() } else { false }) => .None,
         .Key { key, .. } => {
             let chord = desk.base.Chord.of(key, e.mods)
             if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .None } else { desk.paper.key(f, key, e.mods) }

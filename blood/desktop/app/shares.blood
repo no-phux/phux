@@ -30,7 +30,8 @@ priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
         for m in a.lines[n].core.contents {
             let on = desk.base.PaneRef { line, pane: m.id.clone() }
             if out.any({ x => x.on == on }) { continue }
-            out.push(desk.base.Share { on, picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), note: m.note.clone(), version: m.version })
+            let line: Option<(str, u64)> = if a.lines[n].core.has_line(m.id) { .Some((m.line.text.clone(), m.line.at)) } else { .None }
+            out.push(desk.base.Share { on, line, tells: [t.text.clone() for t in m.tells], picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), note: m.note.clone(), version: m.version })
         }
     }
     out
