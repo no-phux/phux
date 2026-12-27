@@ -75,10 +75,11 @@ fn over_ssh() -> Result<(Any, Any), Box<dyn Error>> {
     Ok((near, far))
 }
 
-fn cuts(near: &Any) -> Tested {
+/// Sends every link that still runs this signal.
+fn to_links(near: &Any, signal: Signal) -> Tested {
     let links = std::fs::read_to_string(near.home().join("links"))?;
     let links: Result<Vec<u32>, _> = links.lines().map(str::parse).collect();
-    let mut cut = 0;
+    let mut reached = 0;
     for link in links? {
         // One that ended may have left its number to someone else.
         let args = Command::new("ps")
@@ -86,11 +87,11 @@ fn cuts(near: &Any) -> Tested {
             .output()?;
         if runs(link) && String::from_utf8(args.stdout)?.contains("phux") {
             let link = Pid::from_raw(link.try_into()?).ok_or("no process")?;
-            kill_process(link, Signal::KILL)?;
-            cut += 1;
+            kill_process(link, signal)?;
+            reached += 1;
         }
     }
-    assert!(cut > 0, "there is no link: {}", near.ran_there());
+    assert!(reached > 0, "there is no link: {}", near.ran_there());
     Ok(())
 }
 
@@ -103,9 +104,13 @@ fn a_link_that_breaks_is_made_again() -> Tested {
     let mut person = near.at_a_terminal("attach", &["box/work"]);
     person.send(b"kept=$((30+7)); clear; echo $((kept*3003))\r");
     person.await_painted(&["111111"], SOON);
-    cuts(&near)?;
-    // Lost with the link, which is said once there is another.
+    // Were it cut at once, the client could know before it is typed into, and keep the keys for the
+    // next link.
+    to_links(&near, Signal::STOP)?;
     person.send(b"exit\r");
+    person.await_painted(&["no answer from box"], SOON);
+    // Lost with the link, which is said once there is another.
+    to_links(&near, Signal::KILL)?;
     person.await_painted(&["Keys typed as the link dropped"], SOON);
     // The end of a command is not to run without its start, so typing goes on
     // after a pause (`PAUSE_NS` in blood/client/input/input.blood).
