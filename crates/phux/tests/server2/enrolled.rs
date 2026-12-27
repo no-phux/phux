@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::net::UdpSocket;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Child;
 
 use serde_json::Value;
@@ -79,8 +79,13 @@ impl Enrolled {
     }
 
     fn phux(&self, args: &[&str]) -> Tested<Said> {
+        self.phux_with(&[], args)
+    }
+
+    fn phux_with(&self, env: &[(&str, &Path)], args: &[&str]) -> Tested<Said> {
         let mut command = self.near.command(args);
         let output = command
+            .envs(env.iter().copied())
             .env("PHUX_SSH", self.near.home.path().join("ssh"))
             .output()?;
         Ok(Said {
@@ -217,6 +222,35 @@ fn another_one_takes_its_place_once_it_works() -> Tested {
     }
     let missing = both.phux(&["host", "renew", "nosuch", "--json"])?;
     assert_ne!(missing.code, Some(0));
+    both.ends()
+}
+
+/// An entry without one is shown that of the environment, when it is tried and
+/// when it is used.
+#[test]
+fn the_one_of_the_environment_is_shown() -> Tested {
+    let both = Enrolled::new()?;
+    let first = both.adds()?["credential_id"].clone();
+    let (cert, key) = (both.path("client-cert")?, both.path("client-key")?);
+    let config = both.near.home.path().join(".config/phux/config.toml");
+    let text = fs::read_to_string(&config)?;
+    let bare = text.lines().filter(|line| !line.starts_with("client-"));
+    fs::write(&config, bare.collect::<Vec<_>>().join("\n"))?;
+    let whoami = ["whoami", "--remote", "box", "--json"];
+    let (cert, key) = (("PHUX_WORKLOAD_CERT", &*cert), ("PHUX_WORKLOAD_KEY", &*key));
+    let said = both.phux_with(&[cert, key], &whoami)?;
+    assert_eq!(said.json()["credential_id"], first);
+    assert_eq!(both.phux(&whoami)?.code, Some(1));
+
+    // No new one comes, so only that one opens the direct way.
+    fs::write(both.near.home.path().join("spoils"), "")?;
+    let add: Vec<_> = both.add.iter().map(String::as_str).collect();
+    for (env, way) in [(&[][..], "ssh://"), (&[cert, key], "quic://")] {
+        let said = both.phux_with(env, &add)?;
+        let endpoint = both.entry()?["endpoint"].clone();
+        let endpoint = endpoint.as_str().ok_or("no text")?;
+        assert!(endpoint.starts_with(way), "{endpoint} {said:?}");
+    }
     both.ends()
 }
 
