@@ -28,6 +28,7 @@ Sessions:
   rename        Rename a session, a tab or a pane
   restore       Relaunch every pane a server restart ended
   relaunch      Start a stopped pane again
+  organize      Put each tab in the session of its repository
   worktree      Manage git worktrees and their bound sessions
   archive       Export sessions to an archive file, or import one
 
@@ -4498,6 +4499,41 @@ Examples:
     $ phux open-url https://phux.sh
 
     $ phux open-url http://localhost:3000
+```
+
+## `phux organize`
+
+```text
+Put each tab in the session of its repository
+
+Sorts by the repository that the folders of a tab's panes are in, whatever runs
+in them, and makes a session for one that has none yet. A tab moves whole, with
+its splits, to where most of its panes belong; when no session has the most, it
+stays. A pane with no folder, outside a repository, or on another computer
+counts for staying. Every program keeps running, and nothing is sent off this
+computer. `--undo` takes the last run back, for a day.
+
+Usage: phux organize [FLAGS] [SESSION]
+
+Arguments:
+  [SESSION]  Move only the tabs of this session.
+
+Flags:
+  -n, --dry-run        Print what would move, and why, and change nothing.
+      --undo           Take the last run back.
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux organize --dry-run
+
+    $ phux organize work
+
+    $ phux organize --undo
 ```
 
 ## `phux pair`

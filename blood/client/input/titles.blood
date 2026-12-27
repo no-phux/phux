@@ -6,7 +6,7 @@ namespace bphux.input
 /// argument (`direction=left`, or empty), and the title.
 priv struct Title { group: u64, action: str, args: str, text: str }
 
-pub const TITLES: [(u64, str, str, str); 77] = [
+pub const TITLES: [(u64, str, str, str); 80] = [
     (0, "split-pane", "direction=vertical", "Split right"), (0, "split-pane", "direction=horizontal", "Split below"),
     (0, "move-pane", "", "Move pane…"), (0, "kill-pane", "", "Kill pane…"), (0, "close-view", "", "Hide pane (keeps running)"),
     (0, "focus-direction", "direction=left", "Focus pane on the left"), (0, "focus-direction", "direction=right", "Focus pane on the right"),
@@ -33,8 +33,8 @@ pub const TITLES: [(u64, str, str, str); 77] = [
     (2, "new-session", "", "New session…"),
     (2, "new-worktree", "", "New worktree…"), (2, "last-session", "", "Last session"), (2, "next-session", "", "Next session"),
     (2, "previous-session", "", "Previous session"), (2, "rename-session", "", "Rename session…"),
-    (2, "restore-sessions", "", "Restore sessions"),
-    (2, "approvals", "", "Approvals…"),
+    (2, "restore-sessions", "", "Restore sessions"), (2, "organize", "", "Organize everything"),
+    (2, "organize-session", "", "Organize this session"), (2, "organize-undo", "", "Undo organize"), (2, "approvals", "", "Approvals…"),
     (3, "toggle-sidebar", "", "Toggle sidebar"), (3, "focus-sidebar", "", "Focus sidebar"), (3, "agents-filter", "", "Cycle agents filter"),
     (3, "agent-fleet", "", "Agents"), (3, "extension-health", "", "Extensions: health and registrations"), (3, "settings", "", "Settings"),
     (3, "rec-mark", "", "Mark recording"), (3, "lock-size", "", "Lock view size"), (3, "unlock-size", "", "Unlock view size"), (3, "report-bug", "", "Report a bug"), (3, "getting-started", "", "Getting started"), (3, "detach", "", "Detach"),
@@ -115,7 +115,7 @@ pub fn Keymap.hints(k: Keymap) -> Vec<Hint> {
     let first = if k.pressed.is_empty() { [k.prefix].to_vec() } else { k.pressed.clone() }
     let found: Vec<(str, Named)> = []
     for b in k.root {
-        if b.keys.len() <= first.len() || !starts_with(b.keys, first) || !is_there(b.act.name) { continue }
+        if b.keys.len() <= first.len() || !starts_with(b.keys, first) { continue }
         let names = [c.name() for c in b.keys[first.len()..]]
         found.push((std.text.join(names, " "), b.act.clone()))
     }

@@ -168,7 +168,7 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 | `remote[].color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
 | `satellites[].color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
 | `projects` | `phux project` is not in phux 2.0 yet; `phux new --cwd` begins a session in a folder |
-| `organize` | nothing there sorts panes into sessions; `phux mv` moves one |
+| `organize` | `phux organize` sorts by repository alone, and asks nobody |
 | `share` | `phux share` is not in phux 2.0 yet |
 | `voice` | nothing there turns speech into text |
 | `mirrors` | nothing there mirrors a display or a window; keep it until your 1.x sessions have come over |
@@ -485,6 +485,10 @@ copy-mode-stay = false
 
 # Settings page.
 "S" = "settings"
+
+# Move every tab, whole, into the session for its repository (`phux organize`).
+# Nothing is closed, and organize-undo reverses it.
+"O" = "organize"
 
 # Write a bug report bundle (`phux report show` opens it).
 "B" = "report-bug"

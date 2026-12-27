@@ -23,11 +23,6 @@ pub const ACTION_NAMES: [str; 99] = [
     "report-bug", "rec-mark", "enter-mode", "exit-mode",
 ]
 
-/// What a config may still name, and phux does no longer. A key of one says so, and no list has it.
-priv const GONE: [str; 3] = ["organize", "organize-session", "organize-undo"]
-
-priv fn is_there(action: str) -> bool { !GONE.any({ n => n == action }) }
-
 /// tmux's word "window" for a tab, and "slot tab" for a split's tab.
 priv const OLD_NAMES: [(str, str); 13] = [
     ("new-window", "new-tab"),

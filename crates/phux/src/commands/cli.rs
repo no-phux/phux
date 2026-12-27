@@ -211,9 +211,8 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 52)]
     Reopen(ReopenArgs),
 
-    /// Sort panes into sessions
-    #[usage(hide)]
-    Organize(Refused),
+    #[usage(help_heading = "Sessions", display_order = 21)]
+    Organize(OrganizeArgs),
 
     #[usage(help_heading = "Tabs and panes", display_order = 31)]
     Snapshot(SnapshotArgs),

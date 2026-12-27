@@ -76,7 +76,7 @@ priv fn tab_actions(c: bphux.state.Client, index: u64, map: Keymap) -> bphux.sta
 /// What a right press on the bar or the sidebar offers beside a tab or a session.
 priv fn chrome_actions(c: bphux.state.Client, map: Keymap) -> bphux.state.Action {
     chrome_menu(if c.session.name.is_empty() { "session" } else { c.session.name }, map, [
-        ("New tab", "new-tab", ""), ("Sessions", "session-picker", ""), ("Rename…", "rename-session", ""),
+        ("New tab", "new-tab", ""), ("Sessions", "session-picker", ""), ("Rename…", "rename-session", ""), ("Organize", "organize", ""),
         ("Kill session…", "kill-session", ""), ("Delete empty session…", "delete-empty-session", ""), ("Agents", "agent-fleet", ""),
         ("Commands", "command-palette", ""), ("Sidebar", "toggle-sidebar", ""), ("Detach", "detach", ""),
     ])

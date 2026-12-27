@@ -307,3 +307,34 @@ pub(crate) struct RestoreArgs {
     #[usage(long)]
     pub(crate) json: bool,
 }
+
+/// Put each tab in the session of its repository
+///
+/// Sorts by the repository that the folders of a tab's panes are in, whatever
+/// runs in them, and makes a session for one that has none yet. A tab moves
+/// whole, with its splits, to where most of its panes belong; when no session
+/// has the most, it stays. A pane with no folder, outside a repository, or on
+/// another computer counts for staying. Every program keeps running, and
+/// nothing is sent off this computer. `--undo` takes the last run back, for a
+/// day.
+#[derive(Debug, Args)]
+#[usage(
+    example = "phux organize --dry-run",
+    example = "phux organize work",
+    example = "phux organize --undo"
+)]
+pub(crate) struct OrganizeArgs {
+    /// Move only the tabs of this session.
+    pub(crate) session: Option<String>,
+
+    /// Print what would move, and why, and change nothing.
+    #[usage(short = 'n', long)]
+    pub(crate) dry_run: bool,
+
+    /// Take the last run back.
+    #[usage(long, conflicts("--dry-run"))]
+    pub(crate) undo: bool,
+
+    #[usage(flatten)]
+    pub(crate) json: JsonOpt,
+}

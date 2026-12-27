@@ -43,7 +43,7 @@ const COLOR: &str = "the terminal UI draws no colour for it";
 const HOST_COLOR: &str =
     "the terminal UI draws no colour for it; `phux host ls --json` still names it";
 const HOSTS: &str = "the sidebar asks no command for other computers";
-const JUDGE: &str = "nothing there sorts panes into sessions; `phux mv` moves one";
+const JUDGE: &str = "`phux organize` sorts by repository alone, and asks nobody";
 
 /// Every such key, in the order of the reference.
 pub const UNUSED: &[Unused] = &[

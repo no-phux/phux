@@ -219,6 +219,7 @@ priv fn on_session(c: bphux.state.Client, last: Option<str>, a: Named) -> Option
         "delete-empty-session" => .Some(delete_session(c, a)),
         "session-actions" => .Some(session_actions(c, a)),
         "restore-sessions" => .Some(restore_sessions(c)),
+        "organize" | "organize-session" | "organize-undo" => .Some(organize(c, a.name)),
         "approvals" => .Some(list_approvals()),
         "settings" => .Some(open_settings()),
         "lock-size" => .Some(.LockSize { locked: true }),

@@ -191,6 +191,7 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
     const SESSION: &str = "this takes the name of a session of this computer";
     let (target, why, json) = match command {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
+        C::Organize(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
         C::Play(args) => (args.target.as_ref(), SHOWS, args.json.json),
         C::Launch(args) => (
