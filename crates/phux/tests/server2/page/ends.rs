@@ -115,6 +115,8 @@ fn pages_that_are_opened_at_once_all_stay() {
 #[ignore = "needs a browser, named by CHROME"]
 fn a_page_that_ended_runs_again_when_its_program_is_gone() {
     let mut here = Here::new();
+    let left_ended = format!("{}[restore]\non-start = false\n", shown_by_chrome());
+    configure(here.server.home.path(), &left_ended).unwrap();
     let page = here.open("one");
     says(&mut here.client, page, "empty");
     for by_command in [false, true] {
