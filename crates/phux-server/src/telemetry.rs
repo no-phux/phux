@@ -54,10 +54,6 @@ pub fn configure_resync_logs(config: &phux_config::Config) {
     }
 }
 
-pub(crate) fn resync_logs_enabled() -> bool {
-    RESYNC_LOGS.load(Ordering::Relaxed)
-}
-
 /// Output encoding for a fmt layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LogFormat {
@@ -107,7 +103,6 @@ mod crash;
 pub use crash::install_server_panic_hook;
 mod rotation;
 use rotation::rotate_server_log_if_needed;
-pub use rotation::run_log_rotation_task;
 
 /// Roll `path` aside at or above `threshold`, keeping up to `max_generations`
 /// generations. Copy the live file to `.1` and let the caller harden the copy

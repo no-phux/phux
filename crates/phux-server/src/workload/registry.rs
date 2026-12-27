@@ -21,13 +21,11 @@ mod managed;
 mod paired;
 mod registration;
 
-pub use grants::ScopeChange;
-pub use managed::ManagedSync;
 pub use paired::enrolled_scopes;
 
 /// Result of an explicit legacy paired-device permission repair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PairedDeviceRepair {
+pub(crate) struct PairedDeviceRepair {
     /// Registry generation after the operation.
     pub generation: u64,
     /// Whether the legacy ceiling was replaced; false on a repeat.
@@ -88,7 +86,7 @@ pub struct WorkloadRegistry {
 
 /// A credential committed by [`WorkloadRegistry::register`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RegisteredCredential {
+pub(crate) struct RegisteredCredential {
     /// Its public-key-derived id.
     pub id: String,
     /// The registry generation the commit produced.
@@ -233,7 +231,7 @@ impl WorkloadRegistry {
 
     /// Find an active satellite credential by its id (ADR-0182).
     #[must_use]
-    pub fn lookup_satellite(&self, id: &str) -> Option<&WorkloadCredential> {
+    pub(crate) fn lookup_satellite(&self, id: &str) -> Option<&WorkloadCredential> {
         self.find_active(id)
             .filter(|credential| matches!(credential.kind(), CredentialKind::Satellite { .. }))
     }

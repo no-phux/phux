@@ -20,8 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use phux_config::socket::LINE_ONE_SOCKET;
 use phux_core::{
-    Arrangement, Authority, InstanceId, InvariantViolation, OperationId, Org, Receipt, Resource,
-    Session, Stamp, Transition,
+    Arrangement, Authority, OperationId, Org, Receipt, Resource, Session, Stamp, Transition,
 };
 
 mod sqlite;
@@ -41,41 +40,13 @@ pub(crate) const TOMBSTONE_HORIZON_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Where a server keeps its organization store.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum OrgStoreLocation {
+pub(crate) enum OrgStoreLocation {
     /// A SQLite file at this path.
     Path(PathBuf),
     /// Process memory only: records die with the server. In-process tests
     /// and embedders that persist nothing use it.
     #[default]
     Memory,
-}
-
-impl OrgStoreLocation {
-    /// The production location for the server listening on `socket`.
-    ///
-    /// The profile's own socket (`<runtime_dir>/phux.sock`) keeps
-    /// `<state_dir>/org/v1.sqlite3`. Any other socket gets a store of its
-    /// own under `<state_dir>/org/sockets/`, named by the escaped socket
-    /// path, so two servers of one profile never share records: each would
-    /// otherwise write its own sessions into the other's store, and a
-    /// session name both used would make the next start refuse the store.
-    #[must_use]
-    pub fn for_socket(socket: &Path) -> Self {
-        Self::Path(store_in(&phux_config::instance::state_dir(), socket))
-    }
-
-    /// Open the store this location names.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError`] when the file cannot be opened, migrated, or is a
-    /// newer schema than this binary reads.
-    pub fn open(&self) -> Result<Box<dyn OrgStore>, StoreError> {
-        Ok(match self {
-            Self::Path(path) => Box::new(SqliteOrgStore::open(path)?),
-            Self::Memory => Box::new(MemOrgStore::default()),
-        })
-    }
 }
 
 /// Where in the state directory `state` the server on `socket` keeps its store.
@@ -108,7 +79,7 @@ pub(crate) fn escape_socket(socket: &Path) -> String {
 /// Why a store operation failed. A failed commit leaves the store as it
 /// was.
 #[derive(Debug, thiserror::Error)]
-pub enum StoreError {
+pub(crate) enum StoreError {
     /// SQLite reported an error.
     #[error("org store: {0}")]
     Sqlite(#[from] rusqlite::Error),
@@ -159,7 +130,7 @@ pub enum StoreError {
 
 /// Everything a store holds, as loaded at startup.
 #[derive(Debug, Clone)]
-pub struct StoredOrg {
+pub(crate) struct StoredOrg {
     /// The authority record and its designated Intake.
     pub authority: Authority,
     /// Every session record.
@@ -187,29 +158,11 @@ pub struct StoredOrg {
 /// still move the start past themselves; the numbers of those it also closed
 /// are not known here, and may be given again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FirstFree {
+pub(crate) struct FirstFree {
     /// The next pane's `@N`.
     pub pane: u32,
     /// The next session's wire id.
     pub session: u32,
-}
-
-impl StoredOrg {
-    /// Rebuild the organization these records describe for `instance`.
-    ///
-    /// # Errors
-    ///
-    /// [`InvariantViolation`] when the records do not form a valid org.
-    pub fn restore(self, instance: InstanceId) -> Result<Org, InvariantViolation> {
-        Org::restore(
-            self.authority,
-            instance,
-            self.sessions,
-            self.resources,
-            self.arrangements,
-            self.receipts,
-        )
-    }
 }
 
 /// A stored receipt whose row this binary cannot decode, typically one a newer
@@ -220,7 +173,7 @@ impl StoredOrg {
 /// would let a retry of that operation run a second time, so the server
 /// refuses the id until the row would have expired anyway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UnreadableReceipt {
+pub(crate) struct UnreadableReceipt {
     /// The operation the row answers for, from its indexed column.
     pub operation: OperationId,
     /// When the operation committed, from its indexed column.

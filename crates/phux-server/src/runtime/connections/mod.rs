@@ -24,31 +24,16 @@ mod typed;
 mod unsupported;
 mod writer;
 
-pub mod pane_events;
+pub(crate) mod pane_events;
 pub mod pane_exit;
 pub mod socket;
 mod socket_heal;
 
-pub(super) use commands::{Route, route};
 #[cfg(test)]
 pub(super) use dispatch::handle_client;
 pub(crate) use lifecycle::note_accept_error;
-pub(crate) use lifecycle::{
-    accept_loop, announce_lease_release, detach_and_release_consumer_state, detach_consumer_state,
-    fire_client_detached, release_revoked_consumer_state,
-};
-pub(crate) use metadata_subscriptions::broadcast_event;
-pub(crate) use pane_events::{PaneEvents, ensure_event_pump, reap_pane_journaling_close};
-pub(super) use pane_exit::journal_pane_closed;
-pub(crate) use pane_exit::spawn_resource_exit_watcher;
 #[cfg(test)]
 pub(crate) use plumbing::abort_output_pumps;
-pub(crate) use session_create::detach_clients_of_killed_session;
-pub(crate) use socket::{
-    SocketLock, handle_existing_socket, prepare_socket_dir, secure_socket_file,
-};
-pub(crate) use socket_heal::{BoundSocket, SocketGuard};
-pub(crate) use typed::TypedStreams;
 
 #[cfg(test)]
 mod fatal_preflight_close_tests;

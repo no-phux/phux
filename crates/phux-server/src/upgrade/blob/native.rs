@@ -14,7 +14,7 @@ use crate::org_store::v1::as_row;
 
 /// One reserved controller operation and its receipt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NativeOperation {
+pub(crate) struct NativeOperation {
     /// The command as its requester sent it.
     #[serde(with = "as_row")]
     pub command: NativeCommand,
@@ -36,7 +36,7 @@ const fn assume_submitted() -> bool {
 
 /// One view publication and its stream receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NativePublication {
+pub(crate) struct NativePublication {
     /// The publication id, increasing per binding.
     pub id: u64,
     /// The published content's fingerprint.
@@ -49,7 +49,7 @@ pub struct NativePublication {
 
 /// Private upgrade state; never exported as organization launch intent.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NativeBinding {
+pub(crate) struct NativeBinding {
     /// The recipe the guardian launched.
     #[serde(with = "as_row")]
     pub launch: SpawnNativeAgent,

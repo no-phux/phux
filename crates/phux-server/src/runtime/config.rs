@@ -9,7 +9,7 @@ use std::time::Duration;
 
 /// Configuration for [`crate::runtime::ServerRuntime`].
 #[derive(Debug, Clone)]
-pub struct ServerConfig {
+pub(crate) struct ServerConfig {
     /// Filesystem path to bind the Unix domain socket at.
     pub socket_path: PathBuf,
     /// Session to create (one window, one pane) at startup, so a client can
@@ -132,7 +132,7 @@ pub struct ServerConfig {
 /// same surface. Taken from the builder fields, not argv; environment
 /// fallbacks (`PHUX_*_ADDR`) survive `execve` on their own.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RuntimeFlags {
+pub(crate) struct RuntimeFlags {
     /// `--listen` address.
     pub ws_addr: Option<SocketAddr>,
     /// `--quic` address.
@@ -160,7 +160,7 @@ impl ServerConfig {
     /// Build a config with `socket_path` resolved via [`default_socket_path`]
     /// and no pre-seeded session.
     #[must_use]
-    pub fn with_default_socket() -> Self {
+    pub(crate) fn with_default_socket() -> Self {
         Self {
             socket_path: default_socket_path(),
             pre_seeded_session: None,
@@ -204,7 +204,7 @@ impl ServerConfig {
 
 /// Maximum byte length of a Unix-domain-socket path: `sun_path` (108 bytes on
 /// Linux, 104 elsewhere) minus the trailing NUL. Clients check the same one.
-pub const MAX_SOCKET_PATH_LEN: usize = phux_config::socket::MAX_SOCKET_PATH_LEN;
+pub(crate) const MAX_SOCKET_PATH_LEN: usize = phux_config::socket::MAX_SOCKET_PATH_LEN;
 
 /// Check that `path` fits in a `sockaddr_un`, so bind and connect fail with a
 /// readable [`ServerError::SocketPathTooLong`] instead of the kernel's

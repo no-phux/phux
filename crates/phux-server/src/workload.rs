@@ -35,14 +35,13 @@ pub(crate) use kind::CredentialId;
 pub use kind::{CredentialKind, WorkloadCredential};
 
 pub use material::{ClientMaterial, MAX_MATERIAL_BYTES, MaterialError};
-pub use org_roots::ClientRoots;
+pub(crate) use org_roots::ClientRoots;
 #[cfg(test)]
 use org_roots::org_roots_dir;
-pub use phux_protocol::scope::ScopeGrammarError;
-pub use reload::{BrokenRegistry, RegistryObservation, ReloadingWorkloadRegistry};
-pub use server_identity::{
-    IssuedServerIdentity, Rotation, ServerPair, issue_server_identity, rotate_authority,
-};
+pub(crate) use phux_protocol::scope::ScopeGrammarError;
+pub(crate) use reload::BrokenRegistry;
+pub use reload::{RegistryObservation, ReloadingWorkloadRegistry};
+pub use server_identity::{Rotation, ServerPair, issue_server_identity, rotate_authority};
 
 use std::io;
 use std::path::PathBuf;

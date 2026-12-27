@@ -12,13 +12,11 @@ mod exit_watch;
 pub(crate) use exit_watch::watch_exit;
 mod gate;
 mod observation;
-pub(crate) use observation::bounded_reason;
 mod plan;
 mod reap;
 mod rotate;
 mod spawn;
 mod stop;
-pub(crate) use stop::STOP_GRACE;
 mod supervise;
 
 use std::path::{Path, PathBuf};
@@ -30,13 +28,15 @@ use tokio_util::sync::CancellationToken;
 
 use crate::hooks::HookDispatcher;
 
+pub(crate) use plan::StartupCatalog;
 pub(crate) use plan::catalog_from_plugins;
-pub use plan::{StartupCatalog, StartupSpec};
 use supervise::Cmd;
 
 /// How the supervisor re-reads `[[plugins]]` on a config-reload doorbell.
 #[derive(Clone)]
-pub struct PluginStartupSource(Arc<dyn Fn() -> Result<StartupCatalog, String> + Send + Sync>);
+pub(crate) struct PluginStartupSource(
+    Arc<dyn Fn() -> Result<StartupCatalog, String> + Send + Sync>,
+);
 
 impl std::fmt::Debug for PluginStartupSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

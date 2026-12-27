@@ -371,8 +371,8 @@ fn open_and_read(
 }
 
 /// Start the external-change scan. It looks every 30 seconds.
-pub(crate) fn spawn_scan(state: &crate::state::SharedState, token: &CancellationToken) {
-    scan::spawn(state.clone(), token.clone());
+pub(crate) fn spawn_scan(door: &crate::hub::adopt::share::ShareDoor, token: &CancellationToken) {
+    scan::spawn(door.clone(), token.clone());
 }
 
 /// `changes`, including a wait of zero. `viewer` is the credential id and

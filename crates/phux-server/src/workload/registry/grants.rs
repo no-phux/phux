@@ -12,7 +12,7 @@ use crate::workload::{WorkloadError, is_canonical_credential_id, parse_ceiling};
 
 /// Result of a scope grant or ungrant.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScopeChange {
+pub(crate) struct ScopeChange {
     /// Registry generation after the operation.
     pub generation: u64,
     /// Whether the ceiling changed; false when it already held (or lacked)

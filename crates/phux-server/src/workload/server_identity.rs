@@ -32,7 +32,7 @@ const SERVER_COMMON_NAME: &str = "phux server";
 
 /// A server certificate chain and its private key, as PEM. The key is
 /// withheld from `Debug` and scrubbed (best effort) on drop.
-pub struct IssuedServerIdentity {
+pub(crate) struct IssuedServerIdentity {
     chain_pem: String,
     key_pem: String,
 }
@@ -46,7 +46,7 @@ impl IssuedServerIdentity {
 
     /// The leaf's private key. Secret: write it owner-only, never log it.
     #[must_use]
-    pub fn key_pem(&self) -> &str {
+    pub(crate) fn key_pem(&self) -> &str {
         &self.key_pem
     }
 }

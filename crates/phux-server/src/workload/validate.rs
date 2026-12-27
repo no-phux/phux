@@ -88,7 +88,7 @@ pub fn validate_scopes(scopes: &[String]) -> Result<(), WorkloadError> {
 /// # Errors
 ///
 /// [`WorkloadError::InvalidShareExpiry`].
-pub fn validate_share_expiry(expires_at: i64) -> Result<(), WorkloadError> {
+pub(crate) fn validate_share_expiry(expires_at: i64) -> Result<(), WorkloadError> {
     let now = Timestamp::now().as_second();
     match expires_at.checked_sub(now) {
         Some(ttl) if (1..=MAX_SHARE_TTL_SECONDS).contains(&ttl) => Ok(()),

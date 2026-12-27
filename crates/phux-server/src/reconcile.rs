@@ -12,7 +12,7 @@ pub use phux_resource::proc_query::{boot_id, proc_identity};
 
 /// What the OS reports about a recorded pid right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Observed {
+pub(crate) struct Observed {
     /// The pid names a live process (signal 0 succeeded or was refused for
     /// permission).
     pub alive: bool,
@@ -98,11 +98,6 @@ fn recorded_process(
             start_raw: None, ..
         } => ProcessPresence::Uncertain,
     }
-}
-
-/// Whether the recorded process still exists under its original identity.
-pub(crate) fn process_presence(recorded: ProcIdentity) -> ProcessPresence {
-    recorded_process(recorded, boot_id(), observe)
 }
 
 /// Ask the OS about `pid`.

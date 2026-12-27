@@ -20,40 +20,16 @@ use phux_protocol::ids::{
 };
 
 /// A wire id an [`IdBridge`] can mint from a raw `u32` (one impl per space).
-pub(crate) trait WireId: Clone + Eq + Hash + Debug {
-    /// Name of the id space, for the exhaustion panic.
-    const SPACE: &'static str;
+pub(crate) trait WireId: Clone + Eq + Hash + Debug {}
 
-    /// Mint the wire id for allocator value `raw`.
-    fn from_raw(raw: u32) -> Self;
-}
+impl WireId for WireSessionId {}
 
-impl WireId for WireSessionId {
-    const SPACE: &'static str = "session";
-
-    fn from_raw(raw: u32) -> Self {
-        Self::new(raw)
-    }
-}
-
-impl WireId for WireWindowId {
-    const SPACE: &'static str = "window";
-
-    fn from_raw(raw: u32) -> Self {
-        Self::new(raw)
-    }
-}
+impl WireId for WireWindowId {}
 
 /// Mints only `ResourceId::Local`: satellite terminals are routed off the
 /// wire id and never enter a bridge, so [`IdBridge::resolve`] returns
 /// `None` for them by design.
-impl WireId for WireResourceId {
-    const SPACE: &'static str = "terminal";
-
-    fn from_raw(raw: u32) -> Self {
-        Self::local(raw)
-    }
-}
+impl WireId for WireResourceId {}
 
 /// Bidirectional core ↔ wire map with a monotonic allocator, reached
 /// through [`IdSpace`](crate::state::IdSpace).
@@ -94,44 +70,11 @@ where
         }
     }
 
-    /// The wire id for `core`, allocating on first call (idempotent,
-    /// monotonic from 1).
-    #[allow(
-        clippy::panic,
-        reason = "u32 exhaustion is operationally unreachable; fail-fast beats aliasing wire ids"
-    )]
-    pub(crate) fn intern(&mut self, core: C) -> W {
-        if let Some(wire) = self.forward.get(&core) {
-            return wire.clone();
-        }
-        let raw = self.next;
-        let Some(next) = self.next.checked_add(1) else {
-            panic!("{} wire-id space exhausted at u32::MAX", W::SPACE)
-        };
-        self.next = next;
-        let wire = W::from_raw(raw);
-        self.forward.insert(core, wire.clone());
-        self.reverse.insert(wire.clone(), core);
-        wire
-    }
-
     /// Forward lookup without allocating (borrowed: not every wire id is
     /// `Copy`).
     #[must_use]
     pub(crate) fn wire(&self, core: C) -> Option<&W> {
         self.forward.get(&core)
-    }
-
-    /// Bind a mapping from an upgrade blob (ADR-0032); pair with
-    /// [`Self::set_next`].
-    pub(crate) fn bind(&mut self, core: C, wire: W) {
-        self.forward.insert(core, wire.clone());
-        self.reverse.insert(wire, core);
-    }
-
-    /// Restore the next-wire-id allocator after a graceful upgrade.
-    pub(crate) const fn set_next(&mut self, next: u32) {
-        self.next = next;
     }
 
     /// Reverse lookup; `None` for ids never allocated or since retired.
@@ -140,25 +83,11 @@ where
         self.reverse.get(wire).copied()
     }
 
-    /// Drop both directions for `core`, returning the retired wire id (never
-    /// reused). Idempotent.
-    pub(crate) fn forget(&mut self, core: C) -> Option<W> {
-        let wire = self.forward.remove(&core)?;
-        self.reverse.remove(&wire);
-        Some(wire)
-    }
-
     /// Number of currently interned mappings.
     #[must_use]
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.forward.len()
-    }
-
-    /// The next wire id to allocate (carried in the upgrade blob).
-    #[must_use]
-    pub(crate) const fn next_wire(&self) -> u32 {
-        self.next
     }
 }
 
@@ -196,16 +125,6 @@ pub(crate) const fn core_kind(
         phux_protocol::ids::ResourceKind::Document => Some(ResourceKind::Document),
         _ => None,
     }
-}
-
-/// Whether a client whose `HELLO` advertised `caps` decodes `kind`: the
-/// server streams it no other (`docs/compatibility.md`).
-#[must_use]
-pub(crate) const fn client_decodes(
-    caps: &phux_protocol::caps::ClientCapabilities,
-    kind: phux_core::resource::ResourceKind,
-) -> bool {
-    caps.resource_kinds.contains(wire_kind(kind))
 }
 
 #[cfg(test)]

@@ -17,7 +17,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use phux_core::ids::SessionId;
 use phux_protocol::caps::{Layer, LayerSet};
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{ActorRef, FrameKind, Scope};
@@ -25,8 +24,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::client::{AttachedClient, ClientId};
-use super::events::{EventScope, EventSubscription};
-use super::journal::JournalEntry;
+use super::events::EventSubscription;
 use crate::mailbox::Outbound;
 
 /// Every client-keyed table plus the [`ClientId`] allocator; synchronized
@@ -129,100 +127,11 @@ impl ClientTable {
         }
     }
 
-    /// The connection that last typed into `terminal`.
-    #[must_use]
-    pub(crate) fn controller(&self, terminal: &WireResourceId) -> Option<ClientId> {
-        self.controllers.get(terminal).copied()
-    }
-
     // -- attach roles (ADR-0127) ---------------------------------------
-
-    /// Whether `client` subscribed `terminal` as a `VIEWER`.
-    #[must_use]
-    pub(crate) fn is_viewer(&self, client: ClientId, terminal: &WireResourceId) -> bool {
-        self.viewers
-            .get(&client)
-            .is_some_and(|terminals| terminals.contains(terminal))
-    }
-
-    /// Mark or unmark `client` as a viewer of `terminal`; returns whether it
-    /// changed. Empty sets are dropped.
-    pub(crate) fn mark_viewer(
-        &mut self,
-        client: ClientId,
-        terminal: &WireResourceId,
-        viewer: bool,
-    ) -> bool {
-        if viewer {
-            return self
-                .viewers
-                .entry(client)
-                .or_default()
-                .insert(terminal.clone());
-        }
-        let Some(terminals) = self.viewers.get_mut(&client) else {
-            return false;
-        };
-        let removed = terminals.remove(terminal);
-        if terminals.is_empty() {
-            self.viewers.remove(&client);
-        }
-        removed
-    }
-
-    /// Drop every per-pane entry naming a removed resource (`pane` and its
-    /// retired `wire` id): sizing, typing/controller, explicit sizes, in-view
-    /// marks, and `VIEWER` marks (ADR-0127).
-    pub(super) fn forget_resource(
-        &mut self,
-        pane: phux_core::ids::ResourceId,
-        wire: Option<&WireResourceId>,
-    ) {
-        self.sized_by.remove(&pane);
-        for attached in self.attached.values_mut() {
-            attached.explicit_sizes.remove(&pane);
-            if let Some(wire) = wire {
-                attached.in_view.remove(wire);
-            }
-        }
-        if let Some(wire) = wire {
-            self.controllers.remove(wire);
-            self.typing.remove(wire);
-            self.viewers.retain(|_, terminals| {
-                terminals.remove(wire);
-                !terminals.is_empty()
-            });
-        }
-    }
-
-    /// Every connection that subscribed `terminal` as a `VIEWER`, ascending.
-    #[must_use]
-    pub(crate) fn viewers_of(&self, terminal: &WireResourceId) -> Vec<ClientId> {
-        let mut viewers: Vec<ClientId> = self
-            .viewers
-            .iter()
-            .filter(|(_, terminals)| terminals.contains(terminal))
-            .map(|(client, _)| *client)
-            .collect();
-        viewers.sort_unstable_by_key(|client| client.0);
-        viewers
-    }
 
     // -- identity ------------------------------------------------------
 
-    /// Allocate the next monotonic [`ClientId`].
-    pub(crate) const fn new_client_id(&mut self) -> ClientId {
-        let id = ClientId(self.next_id);
-        self.next_id = self.next_id.saturating_add(1);
-        id
-    }
-
     // -- negotiated layers ---------------------------------------------
-
-    /// Record the HELLO layer set (latest wins).
-    pub(crate) fn set_layers(&mut self, client: ClientId, layers: LayerSet) {
-        self.layers.insert(client, layers);
-    }
 
     /// The HELLO layer set, [`LayerSet::all`] if none was seen.
     #[must_use]
@@ -241,68 +150,9 @@ impl ClientTable {
 
     // -- attached clients ----------------------------------------------
 
-    /// `(client, mailbox)` for every client attached to `session`
-    /// (per-terminal consumers excluded).
-    #[must_use]
-    pub(crate) fn attached_in_session(
-        &self,
-        session: SessionId,
-    ) -> Vec<(ClientId, mpsc::Sender<Outbound>)> {
-        self.attached
-            .values()
-            .filter(|client| client.session == session)
-            .map(|client| (client.id, client.tx.clone()))
-            .collect()
-    }
-
     // -- per-Terminal subscription mailboxes ---------------------------
 
-    /// Remember `client`'s mailbox for terminal-scoped fanout, in the same
-    /// critical section that subscribes it.
-    pub(super) fn remember_terminal_mailbox(
-        &mut self,
-        client: ClientId,
-        tx: mpsc::Sender<Outbound>,
-    ) {
-        self.terminal_mailboxes.insert(client, tx);
-    }
-
-    /// `client`'s mailbox for terminal-scoped fanout (`attached` first);
-    /// `None` means the connection is already going away.
-    #[must_use]
-    pub(super) fn terminal_fanout_mailbox(
-        &self,
-        client: ClientId,
-    ) -> Option<&mpsc::Sender<Outbound>> {
-        self.attached
-            .get(&client)
-            .map(|attached| &attached.tx)
-            .or_else(|| self.terminal_mailboxes.get(&client))
-    }
-
     // -- agent-event subscriptions -------------------------------------
-
-    /// `client`'s event subscription, created on first use; one per client
-    /// whichever verb installed its scopes (ADR-0123).
-    pub(super) fn event_subscription(
-        &mut self,
-        client: ClientId,
-        tx: mpsc::Sender<Outbound>,
-    ) -> &mut EventSubscription {
-        let epoch = &mut self.next_subscription_epoch;
-        let grants = &self.grants;
-        self.event_subscriptions.entry(client).or_insert_with(|| {
-            *epoch += 1;
-            // A scoped grant's subscription is filtered.
-            let observe = crate::policy::filter::event_filter(grants.get(&client));
-            EventSubscription::new(tx, *epoch, observe)
-        })
-    }
-
-    /// Offer one journaled event to every subscription.
-    pub(super) fn offer_event(&mut self, entry: &JournalEntry) {
-        super::events::offer_to_all(self.event_subscriptions.values_mut(), entry);
-    }
 
     /// The `ActorRef` naming `client`: wire id, credential, HELLO name, and
     /// the principal pair its grant authenticated (ADR-0163).
@@ -328,21 +178,6 @@ impl ClientTable {
             )
     }
 
-    /// Drop `client`'s per-terminal event scope for `wire`; an empty
-    /// subscription is dropped.
-    pub(super) fn unsubscribe_resource_events(&mut self, client: ClientId, wire: &WireResourceId) {
-        if let Some(sub) = self.event_subscriptions.get_mut(&client) {
-            sub.scopes.remove(&EventScope::Terminal(wire.clone()));
-            // A subscription still owed a gap stays until its pump delivers it.
-            if sub.scopes.is_empty()
-                && !sub.is_owed_work()
-                && let Some(sub) = self.event_subscriptions.remove(&client)
-            {
-                sub.retire();
-            }
-        }
-    }
-
     // -- peer identities -----------------------------------------------
 
     /// Store a peer identity for a client.
@@ -355,26 +190,6 @@ impl ClientTable {
         self.peer_identities.insert(client, identity.into());
     }
 
-    /// Store transport identity and credential attestation for a client.
-    pub(crate) fn set_connection_identity(
-        &mut self,
-        client: ClientId,
-        identity: crate::auth::ConnectionIdentity,
-    ) {
-        self.peer_identities.insert(client, identity);
-    }
-
-    /// Look up a peer identity by client id.
-    #[must_use]
-    pub(crate) fn peer_identity(
-        &self,
-        client: ClientId,
-    ) -> Option<&phux_protocol::policy::PeerIdentity> {
-        self.peer_identities
-            .get(&client)
-            .map(|identity| &identity.peer)
-    }
-
     /// The whole identity captured for this connection.
     #[must_use]
     pub(super) fn connection_identity(
@@ -384,73 +199,9 @@ impl ClientTable {
         self.peer_identities.get(&client)
     }
 
-    /// Look up the credential captured for this connection.
-    #[must_use]
-    pub(crate) fn authenticated_credential(
-        &self,
-        client: ClientId,
-    ) -> Option<&crate::auth::AuthenticatedCredential> {
-        self.peer_identities
-            .get(&client)
-            .and_then(|identity| identity.credential.as_ref())
-    }
-
-    /// Record the ssh origin a same-uid bridge announced (no-op without an
-    /// identity).
-    pub(crate) fn set_ssh_origin(
-        &mut self,
-        client: ClientId,
-        origin: phux_protocol::wire::ssh_origin::SshOrigin,
-    ) {
-        if let Some(identity) = self.peer_identities.get_mut(&client) {
-            identity.ssh_origin = Some(origin);
-        }
-    }
-
-    /// The ssh origin recorded for this connection, if any.
-    #[must_use]
-    pub(crate) fn ssh_origin(
-        &self,
-        client: ClientId,
-    ) -> Option<phux_protocol::wire::ssh_origin::SshOrigin> {
-        self.peer_identities
-            .get(&client)
-            .and_then(|identity| identity.ssh_origin)
-    }
-
-    /// Remove a peer identity when a client disconnects.
-    pub(super) fn remove_peer_identity(&mut self, client: ClientId) {
-        self.peer_identities.remove(&client);
-    }
-
     // -- one-shot session-create results -------------------------------
 
-    /// Whether any live connection owns an unread result at `key`.
-    #[must_use]
-    pub(crate) fn session_create_result_is_pending(&self, key: &str) -> bool {
-        self.session_create_results
-            .values()
-            .any(|keys| keys.iter().any(|candidate| candidate == key))
-    }
-
-    /// Whether `client` owns the unread nonce-bearing result at `key`.
-    #[must_use]
-    pub(crate) fn owns_session_create_result(&self, client: ClientId, key: &str) -> bool {
-        self.session_create_results
-            .get(&client)
-            .is_some_and(|keys| keys.iter().any(|candidate| candidate == key))
-    }
-
     // -- L3 metadata fanout --------------------------------------------
-
-    /// Remember `client`'s mailbox for `METADATA_CHANGED` fanout.
-    pub(super) fn remember_metadata_mailbox(
-        &mut self,
-        client: ClientId,
-        tx: mpsc::Sender<Outbound>,
-    ) {
-        self.metadata_mailboxes.insert(client, tx);
-    }
 
     /// Fan `MetadataChanged` out to every L3-capable, open subscriber,
     /// resolving mailboxes from `attached` or the metadata mailboxes (so

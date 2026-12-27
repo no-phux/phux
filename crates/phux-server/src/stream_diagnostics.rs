@@ -19,7 +19,7 @@ const MAX_ACTIVE_WRITES: usize = 8;
 /// The fixed traffic class carried by a stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum StreamLane {
+pub(crate) enum StreamLane {
     /// Connection-level commands and lifecycle traffic.
     Control,
     /// Terminal output or other per-terminal traffic.
@@ -28,7 +28,7 @@ pub enum StreamLane {
 
 /// Fixed identity and traffic class for a registered stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct StreamContext {
+pub(crate) struct StreamContext {
     /// Runtime connection identity. This is an opaque number, not a label.
     pub connection_id: u64,
     /// Transport stream identity.
@@ -40,7 +40,7 @@ pub struct StreamContext {
 /// The lifecycle event whose READY latency was measured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ReadyKind {
+pub(crate) enum ReadyKind {
     /// The stream's first READY after binding.
     Initial,
     /// READY completing an in-band resynchronization.
@@ -69,7 +69,7 @@ pub enum ResyncReason {
 
 /// Latest READY observation for a stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct ReadySnapshot {
+pub(crate) struct ReadySnapshot {
     /// Bounded READY category.
     pub kind: ReadyKind,
     /// READY latency in microseconds.
@@ -78,7 +78,7 @@ pub struct ReadySnapshot {
 
 /// A serializable, point-in-time view of one registered stream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct StreamSnapshot {
+pub(crate) struct StreamSnapshot {
     /// Fixed stream identity and lane.
     pub context: StreamContext,
     /// Whether the runtime currently considers the binding active.
@@ -107,7 +107,7 @@ pub struct StreamSnapshot {
 
 /// Bounded global diagnostic view returned to a reporting caller.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct StreamDiagnosticsSnapshot {
+pub(crate) struct StreamDiagnosticsSnapshot {
     /// Registered streams, capped at `MAX_STREAMS`.
     pub streams: Vec<StreamSnapshot>,
     /// Registration attempts suppressed while all stream slots were occupied.
@@ -138,7 +138,7 @@ struct RegistryEntry {
 
 /// RAII registration whose drop removes the stream from its registry.
 #[derive(Debug)]
-pub struct StreamRegistration {
+pub(crate) struct StreamRegistration {
     registry: Weak<RegistryInner>,
     slot: Option<RegistrationSlot>,
     tracker: StreamTracker,
@@ -152,7 +152,7 @@ struct RegistrationSlot {
 
 /// Cloneable handle used by queue, writer, and lifecycle production paths.
 #[derive(Clone)]
-pub struct StreamTracker {
+pub(crate) struct StreamTracker {
     context: StreamContext,
     inner: Option<Arc<TrackerInner>>,
 }
@@ -206,7 +206,7 @@ struct WriteItem {
 
 /// RAII metadata for one admitted ingress item.
 #[derive(Debug)]
-pub struct QueueTicket {
+pub(crate) struct QueueTicket {
     tracker: Weak<TrackerInner>,
     slot: Option<usize>,
     id: u64,
@@ -361,27 +361,6 @@ impl StreamRegistration {
 }
 
 impl StreamTracker {
-    /// Attribute an admitted bootstrap tombstone using a fixed wire vocabulary.
-    pub(crate) fn record_tombstone(&self, reason: phux_protocol::wire::frame::TombstoneReason) {
-        use phux_protocol::wire::frame::TombstoneReason;
-        let reason = match reason {
-            TombstoneReason::RawReplayOverflow => ResyncReason::Lagged,
-            TombstoneReason::OutboundGap => ResyncReason::SequenceGap,
-            TombstoneReason::Resize => ResyncReason::Resize,
-            TombstoneReason::RelayReconnect => ResyncReason::LifecycleRecovery,
-            TombstoneReason::ExplicitReattach => ResyncReason::PeerRequested,
-            TombstoneReason::CodecFailure => ResyncReason::CodecFailure,
-            _ => ResyncReason::Other,
-        };
-        self.record_resync(reason);
-    }
-
-    /// Fixed correlation identity assigned at registration.
-    #[must_use]
-    pub const fn context(&self) -> StreamContext {
-        self.context
-    }
-
     fn new(context: StreamContext) -> Self {
         Self {
             context,
@@ -406,19 +385,10 @@ impl StreamTracker {
     }
 
     /// Bind or unbind this tracker from the runtime's active stream lifecycle.
-    pub fn set_active(&self, active: bool) {
+    pub(crate) fn set_active(&self, active: bool) {
         if let Some(inner) = &self.inner {
             lock(&inner.state).active = active;
         }
-    }
-
-    /// Track bytes admitted to the stream's ingress queue.
-    ///
-    /// Dropping the returned ticket removes the exact item even when work is
-    /// cancelled or tickets complete out of enqueue order.
-    #[must_use]
-    pub fn enqueue(&self, bytes: u64) -> QueueTicket {
-        self.enqueue_at(bytes, Instant::now())
     }
 
     /// Begin measuring a potentially blocked transport write.
@@ -428,50 +398,6 @@ impl StreamTracker {
     #[must_use]
     pub(crate) fn begin_write(&self) -> WriteGuard {
         self.begin_write_at(Instant::now())
-    }
-
-    /// Record the latest READY latency using a bounded lifecycle category.
-    pub(crate) fn record_ready_latency(&self, kind: ReadyKind, latency: Duration) {
-        if let Some(inner) = &self.inner {
-            lock(&inner.state).ready = Some((kind, latency));
-        }
-    }
-
-    /// Record the latest resynchronization reason from a bounded vocabulary.
-    pub(crate) fn record_resync(&self, reason: ResyncReason) {
-        if let Some(inner) = &self.inner {
-            lock(&inner.state).resync_reason = Some(reason);
-        }
-    }
-
-    fn enqueue_at(&self, bytes: u64, now: Instant) -> QueueTicket {
-        let Some(inner) = &self.inner else {
-            return QueueTicket {
-                tracker: Weak::new(),
-                slot: None,
-                id: 0,
-            };
-        };
-        let mut state = lock(&inner.state);
-        let id = state.next_queue_id;
-        state.next_queue_id = state.next_queue_id.wrapping_add(1).max(1);
-        let slot = state.queue.iter().position(Option::is_none);
-        if let Some(index) = slot {
-            state.queue[index] = Some(QueueItem {
-                id,
-                bytes,
-                enqueued_at: now,
-            });
-            state.queue_bytes = state.queue_bytes.saturating_add(bytes);
-        } else {
-            state.queue_overflow = state.queue_overflow.saturating_add(1);
-        }
-        drop(state);
-        QueueTicket {
-            tracker: Arc::downgrade(inner),
-            slot,
-            id,
-        }
     }
 
     fn begin_write_at(&self, now: Instant) -> WriteGuard {

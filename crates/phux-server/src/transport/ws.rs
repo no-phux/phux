@@ -279,10 +279,6 @@ impl Incoming for WsListener {
         }
     }
 
-    fn max_connections(&self) -> Option<usize> {
-        self.connection_cap
-    }
-
     fn kind(&self) -> &'static str {
         "ws"
     }

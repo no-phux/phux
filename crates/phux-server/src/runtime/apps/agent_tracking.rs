@@ -3,14 +3,10 @@
 //! `phux.agent/v1` record arbiter (§E), keyed by wire id. They live in an
 //! app slot of [`ServerState`], which drops both when a resource is reaped.
 
-use std::sync::LazyLock;
-
 use phux_core::ids::ResourceId;
 use phux_protocol::ids::ResourceId as WireResourceId;
 
-use phux_agent_session::asked::{
-    AskedDetector, AskedPayload, AskedSource, AskedState, AskedTransition,
-};
+use phux_agent_session::asked::{AskedDetector, AskedPayload, AskedSource};
 use phux_agent_session::state::AgentRecordArbiter;
 
 use crate::state::{AppSlot, ServerState};
@@ -24,43 +20,9 @@ struct AgentState {
     records: AgentRecordArbiter,
 }
 
-impl AppSlot for AgentState {
-    fn forget_resource(&mut self, resource: ResourceId, wire: Option<&WireResourceId>) {
-        self.asked.clear_terminal(resource);
-        // A recycled wire id must not inherit a stale declaration.
-        if let Some(wire) = wire {
-            self.records.forget(wire);
-        }
-    }
-}
-
-/// The arbiter before any record had an owner.
-static NO_RECORDS: LazyLock<AgentRecordArbiter> = LazyLock::new(AgentRecordArbiter::default);
+impl AppSlot for AgentState {}
 
 impl ServerState {
-    pub(crate) fn report_agent_asked(
-        &mut self,
-        terminal: ResourceId,
-        source: AskedSource,
-        mut payload: AskedPayload,
-    ) -> AskedTransition {
-        // Every source comes through here, so no client is offered less than it sends.
-        payload.suggestions = phux_protocol::text::plain_answers(payload.suggestions);
-        self.app_slot_mut::<AgentState>()
-            .asked
-            .report(terminal, source, payload)
-    }
-
-    /// Report a question from an `AgentSession` child's stream (ADR-0103 §5),
-    /// named so callers cannot pass the wrong source.
-    pub(crate) fn report_stream_ask(
-        &mut self,
-        terminal: ResourceId,
-        payload: AskedPayload,
-    ) -> AskedTransition {
-        self.report_agent_asked(terminal, AskedSource::Stream, payload)
-    }
-
     /// Retract `source`'s question for `terminal` (only its own). A phone
     /// is pushed the next ask on the pane even if it reuses the id.
     pub(crate) fn retract_agent_asked(
@@ -117,24 +79,9 @@ impl ServerState {
         self.app_slot::<AgentState>()?.asked.current(terminal)
     }
 
-    pub(crate) fn asked_observation(&self, terminal: ResourceId) -> Option<&AskedState> {
-        self.app_slot::<AgentState>()?.asked.observation(terminal)
-    }
-
     /// Whether any ask source still holds on `terminal` (ADR-0136).
     pub(crate) fn agent_is_asked(&self, terminal: ResourceId) -> bool {
         self.app_slot::<AgentState>()
             .is_some_and(|agent| agent.asked.is_pending(terminal))
-    }
-
-    /// Read the `phux.agent/v1` record arbiter (ADR-0046 §E).
-    pub(crate) fn agent_records(&self) -> &AgentRecordArbiter {
-        self.app_slot::<AgentState>()
-            .map_or(&*NO_RECORDS, |agent| &agent.records)
-    }
-
-    /// Mutate the `phux.agent/v1` record arbiter (ADR-0046 §E).
-    pub(crate) fn agent_records_mut(&mut self) -> &mut AgentRecordArbiter {
-        &mut self.app_slot_mut::<AgentState>().records
     }
 }

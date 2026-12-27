@@ -11,7 +11,7 @@ use super::{
 /// name and context keys plus this dispatcher's "fires when" prose. A test
 /// pins it to the real constructors.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HookEventSpec {
+pub(crate) struct HookEventSpec {
     /// Canonical event name, a member of [`phux_config::vocab::HOOK_EVENTS`].
     pub name: &'static str,
     /// When the server fires the event — one sentence of prose.

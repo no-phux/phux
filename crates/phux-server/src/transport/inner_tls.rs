@@ -27,12 +27,12 @@ use crate::workload::{ReloadingWorkloadRegistry, WorkloadPaths};
 pub(crate) const TLS_HANDSHAKE: u8 = 0x16;
 
 /// A byte stream the inner session runs over and yields.
-pub trait InnerIo: AsyncRead + AsyncWrite + Unpin + Send {}
+pub(crate) trait InnerIo: AsyncRead + AsyncWrite + Unpin + Send {}
 
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> InnerIo for T {}
 
 /// What this server accepts inside a relayed stream.
-pub struct InnerTls {
+pub(crate) struct InnerTls {
     acceptor: tokio_rustls::TlsAcceptor,
     /// Under `paired`: the registry every inner certificate must be active
     /// in. `None` admits an inner session with or without a certificate,
@@ -51,7 +51,7 @@ impl std::fmt::Debug for InnerTls {
 }
 
 /// One inner session's outcome.
-pub enum InnerAccepted {
+pub(crate) enum InnerAccepted {
     /// A terminal session: the stream, and the workload credential its
     /// certificate maps to (always `Some` under `paired`).
     Terminal {

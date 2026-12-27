@@ -1,6 +1,6 @@
 /// Why a request was refused: verbs and subject kind, never the subject.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Denial {
+pub(crate) struct Denial {
     /// The verbs the refused operation needed; empty for a default-deny row.
     pub verbs: Verbs,
     /// `terminal`, `group`, `host`, `global`, `control`, `approval`, `unclassified`,
@@ -18,12 +18,6 @@ impl Denial {
         subject: "unclassified",
     };
 
-    /// A connection with no minted grant. Fails closed.
-    const UNGRANTED: Self = Self {
-        verbs: Verbs::EMPTY,
-        subject: "ungranted",
-    };
-
     /// A grant past its credential's expiry.
     const EXPIRED: Self = Self {
         verbs: Verbs::EMPTY,
@@ -34,13 +28,6 @@ impl Denial {
     const REVOKED: Self = Self {
         verbs: Verbs::EMPTY,
         subject: "revoked",
-    };
-
-    /// Input to a Terminal the connection subscribed as a `VIEWER`
-    /// (ADR-0127).
-    const VIEWER: Self = Self {
-        verbs: Verbs::of(&[Verb::Input]),
-        subject: "viewer",
     };
 }
 
@@ -53,94 +40,6 @@ pub enum Request<'a> {
     Command(&'a Command),
     /// A QUIC `STREAM_BIND` for a Terminal: `OBSERVE` on it.
     StreamBind(&'a WireResourceId),
-}
-
-/// Guard one decoded frame for `client`. A frame is never held: a held
-/// `SIGNAL` on one is refused (ADR-0128).
-pub(crate) fn authorize_frame(s: &ServerState, client: ClientId, frame: &FrameKind) -> Result<(), Denial> {
-    authorize(s, client, Request::Frame(frame)).map(drop)
-}
-
-/// Guard one nested command before any handler or relay: run it, or hold
-/// it for a decision (ADR-0128).
-pub(crate) fn authorize_command(
-    s: &ServerState,
-    client: ClientId,
-    command: &Command,
-) -> Result<Admission, Denial> {
-    authorize(s, client, Request::Command(command))
-}
-
-/// Guard one QUIC Terminal-stream bind for `client`.
-pub(crate) fn authorize_stream_bind(
-    s: &ServerState,
-    client: ClientId,
-    terminal: &WireResourceId,
-) -> Result<(), Denial> {
-    authorize(s, client, Request::StreamBind(terminal)).map(drop)
-}
-
-fn authorize(s: &ServerState, client: ClientId, request: Request<'_>) -> Result<Admission, Denial> {
-    let Some(grant) = s.connection_grant(client) else {
-        tracing::debug!(target: POLICY_TARGET, ?client, "operation denied: no grant was minted");
-        return Err(Denial::UNGRANTED);
-    };
-    enforce(s, client, grant, request)
-        .and_then(|()| refuse_viewer_input(s, client, request))
-        .and_then(|()| super::hold::refuse_viewer_decision(s, client, request))
-        .and_then(|()| super::hold::admission(s, client, grant, request))
-        .inspect_err(|denial| trace_denial(grant, *denial))
-}
-
-/// A `VIEWER` subscription is observe-only (ADR-0127): input or lease
-/// requests on such a Terminal are refused whatever the grant admits.
-fn refuse_viewer_input(
-    s: &ServerState,
-    client: ClientId,
-    request: Request<'_>,
-) -> Result<(), Denial> {
-    let request = unwrap_command(request);
-    if matches!(request, Request::Command(Command::NativeAgent { request })
-        if matches!(request.request(), phux_protocol::native_agent::NativeRequest::LaunchIntegration { .. }))
-        && s.is_attached_viewer(client)
-    {
-        return Err(Denial::VIEWER);
-    }
-    let Some(terminal) = named_terminal(request) else {
-        return Ok(());
-    };
-    if is_input_request(request)
-        && s.clients().is_viewer(client, terminal)
-        && !document_lease(s, request, terminal)
-    {
-        return Err(Denial::VIEWER);
-    }
-    Ok(())
-}
-
-/// Taking an app's tree or surface from a person's screen: clients watch
-/// documents as a `VIEWER` so they size nothing, and a lease still needs
-/// `BIND`, so a view-only grant cannot take one.
-fn document_lease(s: &ServerState, request: Request<'_>, id: &WireResourceId) -> bool {
-    use phux_core::ResourceKind::{AccessibilityTree, PixelSurface};
-    matches!(request, Request::Command(Command::AcquireInput { .. }))
-        && s.idspace
-            .resource_from_wire(id)
-            .and_then(|core| s.resources().handle(core))
-            .is_some_and(|handle| matches!(handle.kind, AccessibilityTree | PixelSurface))
-}
-
-/// `ACQUIRE_INPUT`, or any row that needs `INPUT` on a named Terminal:
-/// `INPUT_*`, `ROUTE_INPUT`, `APPLY_INPUT`, `PUT_FILE`, `TRANSCRIBE`.
-fn is_input_request(request: Request<'_>) -> bool {
-    if matches!(request, Request::Command(Command::AcquireInput { .. })) {
-        return true;
-    }
-    matches!(
-        classify(request),
-        Classification::Allow { verbs, subject: Subject::NamedTerminal }
-            if verbs.iter().any(|verb| verb == Verb::Input)
-    )
 }
 
 /// Decide `request` for `client` under `grant` against the handler's state
@@ -240,17 +139,6 @@ pub(super) fn classify(request: Request<'_>) -> Classification {
     }
 }
 
-fn trace_denial(grant: &ConnectionGrant, denial: Denial) {
-    let verbs: Vec<&str> = denial.verbs.iter().map(Verb::name).collect();
-    tracing::debug!(
-        target: POLICY_TARGET,
-        credential = grant.credential_id.as_deref().unwrap_or("-"),
-        verbs = %verbs.join("+"),
-        subject = denial.subject,
-        "operation denied",
-    );
-}
-
 // --- Needs: one verb set on one subject; all must pass ---
 
 pub(super) struct Need {
@@ -279,7 +167,14 @@ pub(super) fn covers_all(effective: &EffectiveScopeSet, needs: &[Need]) -> bool 
 /// existed: named by class, so the reply can say which grant is missing.
 /// A caller with no such reach gets the row's anonymous refusal.
 fn watch_denial(effective: &EffectiveScopeSet, needs: &[Need]) -> Option<Denial> {
-    let [rest, Need { point: Point::Control(document), .. }] = needs else {
+    let [
+        rest,
+        Need {
+            point: Point::Control(document),
+            ..
+        },
+    ] = needs
+    else {
         return None;
     };
     let inherited = Need::new(OBSERVE, rest.point.clone());
@@ -394,6 +289,7 @@ fn frame_ack_is_current(s: &ServerState, client: ClientId, request: Request<'_>)
     if !terminal_id.is_local() {
         return true;
     }
-    s.idspace.resource_from_wire(terminal_id)
+    s.idspace
+        .resource_from_wire(terminal_id)
         .is_some_and(|core| s.resources().subscribers_for(core).contains(&client))
 }

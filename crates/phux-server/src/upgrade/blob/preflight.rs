@@ -22,7 +22,7 @@ pub const READS_ENGINES: &str = "upgrade-engines-readable";
 /// Said by a build without a 1.x server of what a 1.x one wrote. That server
 /// goes on with its own program, and whoever updated hears no more of it than
 /// that.
-pub const NO_LINE_ONE: &str = "this build has no phux 1.x server";
+pub(crate) const NO_LINE_ONE: &str = "this build has no phux 1.x server";
 
 /// Whether this image could rebuild its records from `file`, read from its
 /// start.

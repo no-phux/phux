@@ -21,7 +21,7 @@ use crate::workload::ClientRoots;
 
 /// Errors from loading TLS material or building the acceptor.
 #[derive(Debug, thiserror::Error)]
-pub enum TlsError {
+pub(crate) enum TlsError {
     /// A certificate or key file could not be read.
     #[error("tls io: {0}")]
     Io(#[from] io::Error),
@@ -130,7 +130,7 @@ pub fn ensure_self_signed(cert_path: &Path, key_path: &Path) -> Result<(), TlsEr
 /// file is missing. The key is written owner-only. A complete pair is left untouched, so the
 /// pinned fingerprint is stable; coverage gaps are reported by
 /// [`covers_name`] instead of repaired (ADR-0091).
-pub fn ensure_self_signed_for(
+pub(crate) fn ensure_self_signed_for(
     cert_path: &Path,
     key_path: &Path,
     advertised: &[String],
@@ -242,7 +242,7 @@ pub fn san_name(addr: IpAddr) -> String {
 /// consumers pin the fingerprint and ignore the name, so this reports the
 /// third-party path. `Err` means the certificate could not be read; an
 /// uncovered or unparseable name is `Ok(false)`.
-pub fn covers_name(cert_path: &Path, name: &str) -> Result<bool, TlsError> {
+pub(crate) fn covers_name(cert_path: &Path, name: &str) -> Result<bool, TlsError> {
     let certs = cert::load_certs(cert_path)?;
     let leaf = certs
         .first()
@@ -269,11 +269,6 @@ pub fn uncovered_names(cert_path: &Path, names: &[String]) -> Result<Vec<String>
 /// ALPN protocol id advertised on the QUIC listener, owned by the wire crate
 /// so listener and dialer cannot drift.
 pub(crate) use phux_protocol::policy::QUIC_ALPN;
-
-/// Build a [`TlsAcceptor`] for the WebSocket listener from a PEM cert + key.
-pub fn acceptor_from_pem(cert_path: &Path, key_path: &Path) -> Result<TlsAcceptor, TlsError> {
-    acceptor_from_pem_with_client_ca(cert_path, key_path, None)
-}
 
 /// A WebSocket TLS acceptor that, with `client_ca`, asks for a client
 /// certificate and verifies any presented against those roots. The upgrade

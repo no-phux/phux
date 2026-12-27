@@ -118,27 +118,6 @@ impl QuicListener {
         })
     }
 
-    /// Bind a listener that admits whoever `admission` names, with the same
-    /// workload-CA verification as the configured listener when `workload`
-    /// is given.
-    pub(crate) fn with_admission(
-        addr: SocketAddr,
-        cert_path: &std::path::Path,
-        key_path: &std::path::Path,
-        admission: QuicAdmission,
-        workload: Option<(
-            &crate::workload::ClientRoots,
-            Arc<crate::workload::ReloadingWorkloadRegistry>,
-        )>,
-    ) -> Result<Self, QuicBindError> {
-        let (client_ca, registry) = workload.unzip();
-        let mut listener = Self::from_pem_with_client_ca_and_registry(
-            addr, cert_path, key_path, None, client_ca, registry, None,
-        )?;
-        listener.admission = admission;
-        Ok(listener)
-    }
-
     pub(crate) fn local_addr(&self) -> io::Result<SocketAddr> {
         self.endpoint.local_addr()
     }
@@ -263,10 +242,6 @@ impl FrameReader for QuicReader {
         let mut lost = [0; 4096];
         while let Ok(Some(_)) = self.recv.read(&mut lost).await {}
     }
-
-    fn frame_waiting(&self) -> bool {
-        self.frames.frame_waiting()
-    }
 }
 
 /// QUIC write half. Writes go through [`TrackedSend`], which holds quinn's
@@ -283,14 +258,6 @@ impl QuicWriter {
     /// connection: build it once and clone it per stream.
     pub(crate) fn from_stream(send: quinn::SendStream, window: SendWindow) -> Self {
         Self::with_lane(send, window, crate::stream_diagnostics::StreamLane::Control)
-    }
-
-    pub(crate) fn from_terminal_stream(send: quinn::SendStream, window: SendWindow) -> Self {
-        Self::with_lane(
-            send,
-            window,
-            crate::stream_diagnostics::StreamLane::Terminal,
-        )
     }
 
     fn with_lane(
@@ -326,10 +293,6 @@ impl QuicWriter {
 }
 
 impl FrameWriter for QuicWriter {
-    fn stream_tracker(&self) -> Option<crate::stream_diagnostics::StreamTracker> {
-        Some(self.diagnostic_tracker())
-    }
-
     async fn write_frame(&mut self, frame: &[u8]) -> io::Result<()> {
         let _write = self.diagnostics.tracker().begin_write();
         self.send.write_all(frame).await
@@ -372,10 +335,6 @@ impl Incoming for QuicListener {
         TransportType::Quic
     }
 
-    fn supports_quic_streams(&self) -> bool {
-        true
-    }
-
     /// One endpoint multiplexes many connections, so a failed or refused
     /// connection is logged and skipped; only endpoint closure ends the loop.
     async fn accept(&self) -> io::Result<QuicAccepted> {
@@ -409,17 +368,13 @@ impl Incoming for QuicListener {
             .await
     }
 
-    fn max_connections(&self) -> Option<usize> {
-        matches!(self.admission, QuicAdmission::Open).then_some(super::ANONYMOUS_MAX_CONNECTIONS)
-    }
-
     fn kind(&self) -> &'static str {
         "quic"
     }
 }
 
 pub mod admission;
-pub mod mux;
+pub(crate) mod mux;
 pub mod streams;
 
 use admission::admit_connection;

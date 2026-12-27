@@ -22,7 +22,7 @@ pub(crate) type GrantFn = dyn Fn(&PeerIdentity, Option<&AuthenticatedCredential>
 /// that changes its grants mid-run captures shared state (an atomic, a
 /// mutex) in the closure and flips it. Exposes no workload registry.
 #[derive(Clone)]
-pub struct FnPolicy(Arc<GrantFn>);
+pub(crate) struct FnPolicy(Arc<GrantFn>);
 
 impl fmt::Debug for FnPolicy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

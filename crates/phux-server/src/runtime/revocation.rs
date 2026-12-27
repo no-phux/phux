@@ -11,17 +11,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use phux_core::PrincipalId;
 use phux_protocol::kinds::Verbs;
 use phux_protocol::scope::{EffectiveClause, Selector, TerminalScopeSet};
-use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
+use tracing::warn;
 
 use crate::auth::{BearerAdmission, ReloadingTokenStore, Standing, TokenStore};
 use crate::policy::{
     Authority, ConnectionGrant, POLICY_TARGET, RegistryStamp, Revocation, WatchedConnection,
 };
-use crate::state::{ClientId, ServerState, SharedState};
 use crate::workload::{
     BrokenRegistry, RegistryObservation, ReloadingWorkloadRegistry, WorkloadCredential,
     WorkloadRegistry,
@@ -37,30 +34,6 @@ pub(crate) const POLL: Duration = Duration::from_millis(250);
 /// How long one broken registry state must persist before its empty
 /// snapshot revokes the workload connections it stood behind.
 pub(crate) const REGISTRY_GRACE: Duration = Duration::from_secs(5);
-
-/// Spawn the watcher on the current `LocalSet`. It runs until `root` fires.
-pub(crate) fn spawn_revocation_watcher(state: &SharedState, root: &CancellationToken) {
-    tokio::task::spawn_local(watch(state.clone(), root.clone()));
-}
-
-async fn watch(state: SharedState, root: CancellationToken) {
-    let wake = state.with(ServerState::revocation_wake);
-    let mut watcher = Watcher::new();
-    loop {
-        let pause = watcher.sweep(&state);
-        let rest = async move {
-            match pause {
-                Some(pause) => tokio::time::sleep(pause).await,
-                None => std::future::pending().await,
-            }
-        };
-        tokio::select! {
-            () = root.cancelled() => return,
-            () = wake.notified() => {}
-            () = rest => {}
-        }
-    }
-}
 
 /// The watcher's memory across sweeps.
 pub(crate) struct Watcher {
@@ -85,35 +58,6 @@ impl Watcher {
             broken_since: None,
             confirmed: None,
         }
-    }
-
-    /// Re-judge every watched connection now and revoke each whose
-    /// authority is gone. Returns how long until the next judgement is due,
-    /// or `None` when nothing is watched.
-    pub(crate) fn sweep(&mut self, state: &SharedState) -> Option<Duration> {
-        let mut watched = state.with(ServerState::watched_connections);
-        let connections = watched.len();
-        // A `--ttl` lease outlives its taker's connection, so its grant is
-        // judged here too.
-        watched.extend(state.with(ServerState::watched_leases));
-        if watched.is_empty() {
-            return None;
-        }
-        let registry = state.with(|s| s.config().policy_engine.workload_registry());
-        let (verdicts, pause) = self.judge(registry.as_ref(), &watched);
-        for (nth, (one, verdict)) in watched.iter().zip(verdicts).enumerate() {
-            match verdict {
-                Err(revocation) if nth < connections => {
-                    revoke_connection(state, one.client, revocation);
-                }
-                Err(_) => release_principal_leases(state, one.grant.principal()),
-                Ok(Some(stamp)) if nth < connections => {
-                    state.with_mut(|s| s.refresh_connection_grant(one.client, stamp));
-                }
-                Ok(_) => {}
-            }
-        }
-        Some(pause)
     }
 
     /// Judge each of `watched` now: whether its authority stands, with the
@@ -247,40 +191,6 @@ impl Kept {
             refresh: None,
         }
     }
-}
-
-/// Withdraw `client`'s authority while it is live (`docs/remote.md#managing-credentials`).
-/// Idempotent: a connection already revoked is left alone.
-pub(crate) fn revoke_connection(state: &SharedState, client: ClientId, revocation: Revocation) {
-    let mut revoked_now = false;
-    let detached_from = state.with_mut(|s| {
-        if s.connection_revoked(client) {
-            return None;
-        }
-        revoked_now = true;
-        s.mark_connection_revoked(client, revocation);
-        let detached_from = crate::runtime::connections::release_revoked_consumer_state(s, client);
-        if let Some(token) = s.client_connection_cancellation(client) {
-            token.cancel();
-        }
-        detached_from
-    });
-    if !revoked_now {
-        return;
-    }
-    info!(target: POLICY_TARGET, ?client, ?revocation, "authority withdrawn; closing the connection");
-    crate::runtime::connections::fire_client_detached(state, client, detached_from);
-}
-
-/// Release every input lease `principal` holds past its connections, its
-/// credential gone, announced as a revoked connection's own leases are.
-pub(crate) fn release_principal_leases(state: &SharedState, principal: &PrincipalId) {
-    state.with_mut(|s| {
-        for pane in s.release_principal_leases(principal) {
-            info!(target: POLICY_TARGET, ?principal, ?pane, "authority withdrawn; input lease released");
-            crate::runtime::connections::announce_lease_release(s, pane, None);
-        }
-    });
 }
 
 /// Whether `connection`'s authority still stands at `now`, and until when.

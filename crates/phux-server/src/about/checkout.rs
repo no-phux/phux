@@ -13,42 +13,15 @@ use phux_protocol::checkout::{
     CheckoutEntryKind, CheckoutFile, CheckoutRefusal, CheckoutRefusalCode, CheckoutRequest,
     CheckoutStatus, CheckoutTree, CheckoutTreeEntry, MAX_CHECKOUT_ANSWER_BYTES, encoded_answer_len,
 };
-use phux_terminal_api::actor::TerminalHandle;
 use tokio::sync::Semaphore;
-
-use crate::runtime::apps::terminal::attach::directory;
 
 mod wait;
 
 /// Checkout operations running at once across every connection.
 static CHECKOUT_WORKERS: Semaphore = Semaphore::const_new(8);
-/// How long the Terminal actor has to report its working directory.
-const CWD_DEADLINE: Duration = Duration::from_secs(2);
 /// An outer bound past the children's own deadlines: a stage is one write
 /// (30 s plus its `SIGTERM` grace) and then a full status read.
 const WORK_DEADLINE: Duration = Duration::from_secs(90);
-
-/// Answer one request about the checkout that this terminal's child is in.
-pub(crate) async fn of_terminal(
-    terminal: &TerminalHandle,
-    request: CheckoutRequest,
-) -> CheckoutAnswer {
-    if let CheckoutRequest::Wait { seen, path } = request {
-        return wait::wait(
-            async || folder(terminal).await,
-            &seen,
-            path.map(PathBuf::from),
-        )
-        .await;
-    }
-    match folder(terminal).await {
-        Some(cwd) => run_bounded(cwd, request).await,
-        None => refused(
-            CheckoutRefusalCode::CwdUnknown,
-            "this terminal's working directory is not known",
-        ),
-    }
-}
 
 /// Answer one request about the checkout that this folder is in.
 pub(crate) async fn of_folder(cwd: PathBuf, request: CheckoutRequest) -> CheckoutAnswer {
@@ -57,11 +30,6 @@ pub(crate) async fn of_folder(cwd: PathBuf, request: CheckoutRequest) -> Checkou
         return wait::wait(folder, &seen, path.map(PathBuf::from)).await;
     }
     run_bounded(cwd, request).await
-}
-
-async fn folder(terminal: &TerminalHandle) -> Option<PathBuf> {
-    let asked = tokio::time::timeout(CWD_DEADLINE, directory(terminal)).await;
-    asked.ok().flatten().map(PathBuf::from)
 }
 
 async fn run_bounded(cwd: PathBuf, request: CheckoutRequest) -> CheckoutAnswer {

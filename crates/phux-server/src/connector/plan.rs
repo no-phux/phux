@@ -9,7 +9,7 @@ use phux_dial::CertTrust;
 /// A validated outbound relay dial plan. Credential contents remain on disk
 /// and are re-read for every attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConnectorSpec {
+pub(crate) struct ConnectorSpec {
     pub(super) host: String,
     pub(super) port: u16,
     pub(super) trust: CertTrust,
@@ -28,7 +28,7 @@ impl core::fmt::Display for ConnectorSpec {
 
 /// Fail-closed connector configuration errors detected before server bind.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
-pub enum ConnectorError {
+pub(crate) enum ConnectorError {
     /// The relay was not a valid `HOST:PORT` endpoint.
     #[error(
         "connector relay {} is malformed: {reason}",
@@ -58,7 +58,7 @@ pub enum ConnectorError {
 ///
 /// No DNS or file I/O occurs here. That keeps startup deterministic while the
 /// supervisor still re-reads rotating token files on every attempt.
-pub fn plan_connectors(
+pub(crate) fn plan_connectors(
     entries: &[phux_config::ConnectorConfigEntry],
 ) -> Result<Vec<ConnectorSpec>, ConnectorError> {
     entries.iter().map(plan_connector).collect()

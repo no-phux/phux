@@ -16,8 +16,7 @@ use phux_protocol::wire::frame::{
     AttachTarget, Command, FrameKind, Scope, decode_session_keep_empty,
 };
 
-use super::hold::Admission;
-use super::{Authority, ConnectionGrant, GroupPoint, POLICY_TARGET};
+use super::{Authority, ConnectionGrant, GroupPoint};
 use crate::state::{ClientId, ServerState};
 
 const OBSERVE: Verbs = Verbs::of(&[Verb::Observe]);

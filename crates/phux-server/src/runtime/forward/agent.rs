@@ -2,16 +2,10 @@
 //! `features_ext.FORWARD_AGENT`), brokered by [`crate::ssh_agent`]: a client is
 //! asked with unjournaled `agent_request` events.
 
-use std::path::Path;
-
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{
-    AgentEvent, CommandResult, ErrorCode, FrameKind, RESOURCE_NOTE_KEY, Scope,
-};
+use phux_protocol::wire::frame::{AgentEvent, FrameKind, RESOURCE_NOTE_KEY, Scope};
 use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 
-use crate::runtime::commands::CommandContext;
 use crate::runtime::peer_pane::{PeerPane, pane_of_process};
 use crate::ssh_agent::{self, Brokers, Offers};
 use crate::state::{ClientId, Outbound, SharedState};
@@ -77,60 +71,6 @@ impl Brokers for SharedState {
 
     fn who(&self, client: ClientId) -> (crate::audit::AuditActor, u64, Option<String>) {
         (self.with(|s| s.audit_actor(client)), client.0, None)
-    }
-}
-
-/// `client`'s connection ended.
-pub(super) fn withdraw(state: &SharedState, client: ClientId) {
-    state.with_mut(|s| s.forward_agent_mut().withdraw(client));
-}
-
-/// `AGENT_OFFER` and `AGENT_REPLY`, answered on the dispatcher.
-pub(super) fn admit(ctx: &CommandContext, op: phux_protocol::forward::ForwardOp) -> CommandResult {
-    use phux_protocol::forward::ForwardOp;
-    if ctx.state.with(|s| s.forward_agent().socket.is_none()) {
-        return CommandResult::error(
-            ErrorCode::Unsupported,
-            "ssh-agent forwarding is turned off on this server (`[forward] agent = false`)",
-        );
-    }
-    match op {
-        ForwardOp::AgentOffer => {
-            ctx.state.with_mut(|s| {
-                s.forward_agent_mut().offer(Offer {
-                    client: ctx.client_id,
-                    out_tx: ctx.out_tx.clone(),
-                });
-            });
-            ssh_agent::offered(&ctx.state, ctx.client_id);
-            CommandResult::Ok
-        }
-        ForwardOp::AgentReply { id, message } => {
-            if ctx
-                .state
-                .with_mut(|s| s.forward_agent_mut().reply(ctx.client_id, id, message))
-            {
-                CommandResult::Ok
-            } else {
-                CommandResult::error(
-                    ErrorCode::NotFound,
-                    format!("no ssh-agent request {id} is waiting on this connection"),
-                )
-            }
-        }
-        _ => CommandResult::error(ErrorCode::InternalError, "not an ssh-agent command"),
-    }
-}
-
-/// Serve the broker socket when `[forward] agent` is on. Without it there is no
-/// bit and no `SSH_AUTH_SOCK`.
-pub(in crate::runtime) fn start(state: &SharedState, root: &CancellationToken) {
-    let server_socket = state.with(|s| {
-        let socket = s.config().server_socket_path().map(Path::to_path_buf);
-        socket.filter(|_| s.config().forward.agent)
-    });
-    if let Some(server_socket) = server_socket {
-        ssh_agent::start(state, &server_socket, root);
     }
 }
 

@@ -15,17 +15,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use phux_protocol::ids::ResourceId as WireResourceId;
-use phux_protocol::wire::frame::{LIVE_GRANT_KEY_PREFIX, PUSH_GRANT_KEY_PREFIX, Scope};
+use phux_protocol::wire::frame::{PUSH_GRANT_KEY_PREFIX, Scope};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tracing::{debug, warn};
 
-use crate::state::{ClientId, ServerState, SharedState};
+use crate::state::{ClientId, ServerState};
 
 /// One round trip to the gateway, connect included.
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
-/// Registered devices per server. More is a misbehaving client, not a fleet.
-const MAX_GRANTS: usize = 32;
 const MIN_GRANT_BYTES: usize = 16;
 const MAX_GRANT_BYTES: usize = 256;
 const MAX_HOST_BYTES: usize = 128;
@@ -44,12 +42,6 @@ pub(crate) struct GrantValue {
     /// grant written before the field existed still parses.
     #[serde(default)]
     pub(crate) finished: bool,
-}
-
-/// Whether a metadata write names a push grant or a Live Activity grant.
-pub(crate) fn is_grant_key(scope: &Scope, key: &str) -> bool {
-    matches!(scope, Scope::Global)
-        && (key.starts_with(PUSH_GRANT_KEY_PREFIX) || key.starts_with(LIVE_GRANT_KEY_PREFIX))
 }
 
 /// Parse and bound a grant value; a refusal names what is wrong.
@@ -154,23 +146,6 @@ pub(crate) struct PushGrants {
 }
 
 impl PushGrants {
-    /// Record who wrote `key`. False when the registry is full and `key`
-    /// is new; a rewrite of an existing key always lands.
-    pub(crate) fn register(&mut self, key: &str, client: ClientId) -> bool {
-        if !self.setters.contains_key(key) && self.setters.len() >= MAX_GRANTS {
-            return false;
-        }
-        self.setters.insert(key.to_owned(), client);
-        true
-    }
-
-    /// The key was deleted.
-    pub(crate) fn forget(&mut self, key: &str) {
-        self.setters.remove(key);
-        self.last_ask.retain(|(grant, _), _| grant != key);
-        self.synced.remove(key);
-    }
-
     /// Whether `ask_id` on `pane` has not been pushed to `key` yet; records it.
     fn claim(&mut self, key: &str, pane: &WireResourceId, ask_id: &str) -> bool {
         let slot = (key.to_owned(), pane.clone());
@@ -210,9 +185,6 @@ pub(crate) enum Notice<'a> {
 /// refused by the phone (no question has this id), which then opens the pane.
 pub(crate) const BLOCKED_QUESTION: &str = "blocked";
 
-/// The `pane` an approval that names no single Terminal carries.
-pub(crate) const SERVER_PANE: &str = "server";
-
 /// Every grant under `prefix` that parses, with its key and whether the
 /// connection that wrote it is still here. A key whose value no longer
 /// parses (rewritten by hand) is skipped, not refused.
@@ -251,19 +223,6 @@ pub(crate) fn targets(s: &mut ServerState, notice: Notice<'_>) -> Vec<GrantValue
         }
     }
     out
-}
-
-/// An ask was broadcast for `pane`: post it to every absent device.
-pub(crate) fn on_asked(state: &SharedState, pane: &WireResourceId, ask_id: &str) {
-    let notice = Notice::Ask(pane, ask_id);
-    let targets = state.with_mut(|s| targets(s, notice));
-    post(targets, &encode_pane(pane), notice);
-}
-
-pub(crate) fn on_approval(s: &mut ServerState, pane: Option<&WireResourceId>, id: &str) {
-    let targets = targets(s, Notice::Approve(id));
-    let pane = pane.map_or_else(|| SERVER_PANE.to_owned(), encode_pane);
-    post(targets, &pane, Notice::Approve(id));
 }
 
 /// The pane's agent record is about to change from `before` to `after`.

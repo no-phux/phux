@@ -67,14 +67,6 @@ impl SatelliteAdopter {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Answer satellites' mail and claims from `store`, or refuse them.
-    pub(crate) fn set_work_store(&self, store: Option<phux_work::Client>) {
-        *self
-            .work_store
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = store;
-    }
-
     /// The store satellites' mail and claims go to, if any.
     pub(crate) fn work_store(&self) -> Option<phux_work::Client> {
         self.work_store
@@ -86,14 +78,6 @@ impl SatelliteAdopter {
     /// The share channel this adopter serves.
     pub(crate) const fn share(&self) -> &share::ShareDoor {
         &self.share
-    }
-
-    /// Accept connections for `host` from now on (its supervisor started).
-    pub(crate) fn register(&self, host: &SatelliteHost) {
-        let previous = self.lock().insert(host.clone(), Slot::default());
-        if let Some(previous) = previous {
-            close_slot(previous, b"satellite link restarted");
-        }
     }
 
     /// Accept exactly `hosts` from now on. One that was accepted already keeps
@@ -118,15 +102,6 @@ impl SatelliteAdopter {
     pub(crate) fn current(&self, host: &SatelliteHost) -> Option<Adopted> {
         self.with_slot(host, |slot| slot.waiting.clone())?
             .filter(|adopted| adopted.connection.close_reason().is_none())
-    }
-
-    /// Stop accepting `host` and close whatever it had (its supervisor
-    /// stopped: the entry was removed or disabled).
-    pub(crate) fn unregister(&self, host: &SatelliteHost) {
-        let removed = self.lock().remove(host);
-        if let Some(removed) = removed {
-            close_slot(removed, b"satellite link stopped");
-        }
     }
 
     /// Hand `arrival` to `host`'s supervisor, closing any older connection of

@@ -119,28 +119,11 @@ pub(crate) struct HubLinkStatuses {
 }
 
 impl HubLinkStatuses {
-    /// Publish `status` for `host`.
-    pub(crate) fn set(&self, host: &SatelliteHost, status: LinkStatus) {
-        self.lock().insert(host.clone(), status);
-    }
-
     /// The current status for `host`, if its supervisor has reported yet.
     #[must_use]
     #[cfg(test)]
     pub(crate) fn get(&self, host: &SatelliteHost) -> Option<LinkStatus> {
         self.lock().get(host).cloned()
-    }
-
-    /// Forget `host` (its link was stopped).
-    pub(crate) fn remove(&self, host: &SatelliteHost) {
-        self.lock().remove(host);
-    }
-
-    pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<SatelliteHost, LinkStatus>> {
-        // Poison only means a panic mid-insert; the map stays consistent.
-        self.inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

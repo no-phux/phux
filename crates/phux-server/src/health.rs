@@ -4,21 +4,14 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Records retained.
 const MAX_RECORDS: usize = 64;
 
-/// Starts within the window that mean a crash-loop (a healthy supervised
-/// server starts once).
-pub(crate) const CRASH_LOOP_THRESHOLD: usize = 5;
-
-/// The window over which restarts are counted.
-pub const CRASH_LOOP_WINDOW: Duration = Duration::from_hours(1);
-
 /// One server generation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StartRecord {
+pub(crate) struct StartRecord {
     /// Seconds since the Unix epoch.
     pub at: u64,
     /// The server process's pid, matching the `server.log` startup line.
@@ -49,19 +42,6 @@ pub fn record_start(pid: u32, version: &str) {
     write_records(&path, &records[start..]);
 }
 
-/// Records written within `window` of now, oldest first.
-#[must_use]
-pub fn recent_starts(window: Duration) -> Vec<StartRecord> {
-    let Some(now) = epoch_secs() else {
-        return Vec::new();
-    };
-    let cutoff = now.saturating_sub(window.as_secs());
-    read_records(&history_path())
-        .into_iter()
-        .filter(|record| record.at >= cutoff)
-        .collect()
-}
-
 /// The version of the most recently started server: the only way a client
 /// learns the running build, which a package upgrade leaves running.
 #[must_use]
@@ -69,23 +49,6 @@ pub fn running_version() -> Option<String> {
     read_records(&history_path())
         .pop()
         .map(|record| record.version)
-}
-
-/// Whether recent restarts look like a crash-loop, and the count.
-#[must_use]
-pub fn crash_loop() -> Option<usize> {
-    let count = distinct_processes(&recent_starts(CRASH_LOOP_WINDOW));
-    (count >= CRASH_LOOP_THRESHOLD).then_some(count)
-}
-
-/// How many server processes `records` started. A `phux upgrade` re-execs
-/// in place under the same pid and records a start too, but it is a
-/// hand-over, not a restart.
-fn distinct_processes(records: &[StartRecord]) -> usize {
-    let mut pids: Vec<u32> = records.iter().map(|record| record.pid).collect();
-    pids.sort_unstable();
-    pids.dedup();
-    pids.len()
 }
 
 /// Seconds since the Unix epoch, or `None` on a clock before 1970.

@@ -13,8 +13,6 @@
 use std::cell::Cell;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use phux_protocol::ids::GroupId;
-
 mod app_slots;
 mod approvals;
 mod bindings;
@@ -60,52 +58,29 @@ pub(crate) mod upgrade_blob;
 mod viewport;
 
 pub(crate) use app_slots::AppSlot;
-pub use approvals::{Decision, PendingApproval};
-pub(crate) use approvals::{HoldRefusal, OpenedApproval};
-pub(crate) use bindings::ClosePlan;
-pub(crate) use client::AttachSnapshotPane;
-pub use client::{AttachError, AttachedClient, ClientId};
+pub use approvals::Decision;
+pub(crate) use approvals::PendingApproval;
+pub use client::{AttachError, ClientId};
 use client_table::ClientTable;
-pub(crate) use conditional_kill::KillIfRefusal;
 pub use config::ApprovalLimits;
 pub(crate) use config::StateConfig;
-pub(crate) use controller::Line;
-pub(crate) use delegations::UnrestoredDelegation;
-pub use events::EventFilter;
-pub(crate) use events::{PumpStep, SatelliteScopeChange};
-pub(crate) use federation::{Federation, SatelliteLease};
-pub use id_space::IdSpace;
-pub(crate) use journal::EventRecord;
+pub(crate) use federation::Federation;
+pub(crate) use id_space::IdSpace;
 pub(crate) use journal::now_unix_ms;
-pub(crate) use org::launch::execute_terminal as execute_admitted_terminal;
-pub(crate) use org::operation as org_operation;
-pub(crate) use retained::Retention;
-pub use retained::{RetainPolicy, close_reason_name, process_exit};
-pub(crate) use roles::RoleEffects;
+pub(crate) use retained::RetainPolicy;
 // The mailbox payloads live in `crate::mailbox` so `state` and the actor
 // share them without depending on each other.
 pub use crate::mailbox::{DEFAULT_CLIENT_MAILBOX, Outbound};
 use lease_table::LeaseTable;
 use lifecycle_state::Lifecycle;
-pub(crate) use metadata::{KeepEmptyOutcome, ServerInterceptedKey};
-pub use metadata::{MetadataSetOutcome, MetadataStore, RenameOutcome};
+pub(crate) use metadata::MetadataStore;
+pub(crate) use org::ActivationToken;
 pub(crate) use org::OsKeys;
-pub(crate) use org::ensure_arrangements;
-pub use org::{ActivationToken, OrgCommit, Reconciled, TerminalTarget, fresh_org, now_stamp};
-pub use registration::ResourceRegistrationError;
-pub(crate) use resolve::{RelayRoute, Resolved, ResolvedOwned};
-pub(crate) use resource_table::ExecutionStop;
+pub use org::now_stamp;
+pub(crate) use registration::ResourceRegistrationError;
 use resource_table::ResourceTable;
 use session_table::SessionTable;
-pub use upgrade_blob::RebuildError;
-
-/// The single static Group every `Scope::Group` metadata op lands in
-/// (ADR-0019).
-pub const DEFAULT_GROUP_ID: GroupId = GroupId::new(1);
-
-/// Terminal size when no attached view contributes a viewport (seeds, and
-/// automatic size policies after the last view leaves).
-pub(crate) const HEADLESS_TERMINAL_DIMS: (u16, u16) = (80, 24);
+pub(crate) use upgrade_blob::RebuildError;
 
 /// Opaque process-incarnation id advertised in `HELLO_OK`; `Debug` is
 /// redacted so traces do not leak a stable correlation token.
@@ -121,12 +96,6 @@ impl ServerIncarnation {
         let mut bytes = [0; 16];
         getrandom::fill(&mut bytes).expect("OS CSPRNG unavailable for server incarnation");
         Self(bytes)
-    }
-
-    /// Borrow the opaque bytes for `HELLO_OK.server_id`.
-    #[must_use]
-    pub(crate) const fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
     }
 }
 
@@ -148,7 +117,7 @@ pub(crate) struct CloseAttribution {
 
 /// Single owner of all server-side state; share it as [`SharedState`].
 #[derive(Debug)]
-pub struct ServerState {
+pub(crate) struct ServerState {
     /// The organization registry plus per-session ledgers (last touch,
     /// frozen roots, last cwd); see [`session_table`].
     sessions: SessionTable,
@@ -194,7 +163,6 @@ pub struct ServerState {
     /// Closes waiting out their Undo Close grace.
     held_closes: crate::runtime::undo_close::Held,
     /// Holds client frames while an upgrade carries the state across.
-    upgrade_gate: crate::runtime::upgrade::gate::Gate,
     /// Event-hook dispatcher; `None` when no hooks are configured (firing
     /// is then a no-op).
     hook_dispatcher: Option<crate::hooks::HookDispatcher>,
@@ -228,9 +196,7 @@ pub struct ServerState {
     remote_listeners: remote_listeners::ListenerReport,
     /// The operation dedupe record (ADR-0053, ADR-0126), with its own lock
     /// so the input lane need not take this one.
-    operation_dedupe: crate::runtime::operation_dedupe::OperationDedupe,
     /// Each connection's typed-input count, by token, with its own lock.
-    typed_streams: crate::runtime::connections::TypedStreams,
     /// Held `SIGNAL` actions awaiting a decision (ADR-0128).
     approvals: approvals::ApprovalTable,
     pub(crate) credentials: credentials::CredentialBroker,
@@ -262,21 +228,6 @@ impl ServerState {
         &self.config
     }
 
-    /// Mutable configuration, for a reload and for tests.
-    pub(crate) const fn config_mut(&mut self) -> &mut StateConfig {
-        &mut self.config
-    }
-
-    /// Hub-only state; empty on a non-hub server.
-    #[must_use]
-    pub(crate) const fn federation(&self) -> &Federation {
-        &self.federation
-    }
-
-    pub(crate) const fn federation_mut(&mut self) -> &mut Federation {
-        &mut self.federation
-    }
-
     /// The uplinks this server keeps to hubs as a satellite (ADR-0182).
     #[cfg(test)]
     #[must_use]
@@ -284,72 +235,10 @@ impl ServerState {
         &self.uplinks
     }
 
-    /// The uplinks this server keeps, to arm, start, and stop them.
-    pub(crate) const fn uplinks_mut(&mut self) -> &mut crate::uplink::Uplinks {
-        &mut self.uplinks
-    }
-
-    /// The forward listener registry.
-    pub(crate) const fn forward_registry(&self) -> &crate::runtime::forward::registry::Registry {
-        &self.forward_registry
-    }
-
-    pub(crate) const fn forward_registry_mut(
-        &mut self,
-    ) -> &mut crate::runtime::forward::registry::Registry {
-        &mut self.forward_registry
-    }
-
-    /// The ssh-agent broker.
-    pub(crate) const fn forward_agent(&self) -> &crate::runtime::forward::agent::Broker {
-        &self.forward_agent
-    }
-
     pub(crate) const fn forward_agent_mut(
         &mut self,
     ) -> &mut crate::runtime::forward::agent::Broker {
         &mut self.forward_agent
-    }
-
-    /// The links waiting on a client's answer.
-    pub(crate) const fn open_urls_mut(&mut self) -> &mut crate::runtime::open_url::OpenUrls {
-        &mut self.open_urls
-    }
-
-    /// What holds client frames while an upgrade carries the state across.
-    pub(crate) const fn upgrade_gate(&self) -> &crate::runtime::upgrade::gate::Gate {
-        &self.upgrade_gate
-    }
-
-    /// Whether `resource` was closed and only waits out its undo time.
-    pub(crate) fn is_closed_away(&self, resource: phux_core::ids::ResourceId) -> bool {
-        (self.registry().resource_key(resource)).is_some_and(|key| self.held_closes.is_away(&key))
-    }
-
-    /// The closes waiting out their undo time.
-    pub(crate) const fn held_closes(&self) -> &crate::runtime::undo_close::Held {
-        &self.held_closes
-    }
-
-    /// The same, to change.
-    pub(crate) const fn held_closes_mut(&mut self) -> &mut crate::runtime::undo_close::Held {
-        &mut self.held_closes
-    }
-
-    pub(crate) const fn clipboard_pastes_mut(&mut self) -> &mut crate::runtime::clipboard::Pastes {
-        &mut self.clipboard_pastes
-    }
-
-    /// The shared operation dedupe record. Cloning the handle shares it.
-    pub(crate) const fn operation_dedupe(
-        &self,
-    ) -> &crate::runtime::operation_dedupe::OperationDedupe {
-        &self.operation_dedupe
-    }
-
-    /// Every connection's typed-input count. Cloning the handle shares it.
-    pub(crate) const fn typed_streams(&self) -> &crate::runtime::connections::TypedStreams {
-        &self.typed_streams
     }
 }
 
@@ -398,17 +287,6 @@ impl SharedState {
             reason = "single-threaded current-thread runtime; Mutex+Arc safety not required"
         )]
         let state = Arc::new(Mutex::new(ServerState::new()));
-        Self(state)
-    }
-
-    /// Wrap a fresh [`ServerState`] built with `config`.
-    #[must_use]
-    pub(crate) fn with_config(config: StateConfig) -> Self {
-        #[allow(
-            clippy::arc_with_non_send_sync,
-            reason = "single-threaded current-thread runtime; Mutex+Arc safety not required"
-        )]
-        let state = Arc::new(Mutex::new(ServerState::with_config(config)));
         Self(state)
     }
 

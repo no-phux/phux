@@ -4,10 +4,7 @@
 //! Metric names are diagnostic, not a wire contract; see
 //! `docs/troubleshooting.md#lag`.
 
-use std::sync::OnceLock;
-use std::time::Instant;
-
-use phux_perf::{Counter, Gauge, Histogram, Metric, PerfReport, Unit};
+use phux_perf::{Counter, Gauge, Histogram, Metric, Unit};
 
 // --- pump: raw broadcast fanout -------------------------------------------
 
@@ -71,7 +68,7 @@ pub static PANES: Gauge = Gauge::new();
 /// Sessions.
 pub static SESSIONS: Gauge = Gauge::new();
 /// `1` when the runtime thread got user-interactive scheduling.
-pub static SCHED_INTERACTIVE: Gauge = Gauge::new();
+pub(crate) static SCHED_INTERACTIVE: Gauge = Gauge::new();
 
 /// The host's rows of the `GET_PERF` report, in render order.
 pub static TABLE: &[Metric] = &[
@@ -96,49 +93,6 @@ pub static TABLE: &[Metric] = &[
     Metric::gauge("proc.sessions", Unit::Count, &SESSIONS),
     Metric::gauge("proc.sched_interactive", Unit::Count, &SCHED_INTERACTIVE),
 ];
-
-/// The injected engine's metrics, followed by the host's.
-pub(crate) fn tables(state: &crate::state::SharedState) -> Vec<&'static [Metric]> {
-    crate::runtime::apps::terminal::metric_table(state)
-        .into_iter()
-        .chain([TABLE])
-        .collect()
-}
-
-pub(crate) fn promote_helper_thread(name: &str) {
-    if !phux_perf::promote_current_thread() {
-        tracing::debug!(thread = name, "interactive scheduling not granted");
-    }
-}
-
-/// Uptime epoch and the rusage read with it (the epoch restarts on upgrade
-/// re-exec while the pid's rusage survives).
-fn started() -> &'static (Instant, Option<phux_perf::ProcessStats>) {
-    static STARTED: OnceLock<(Instant, Option<phux_perf::ProcessStats>)> = OnceLock::new();
-    STARTED.get_or_init(|| (Instant::now(), phux_perf::ProcessStats::capture()))
-}
-
-/// Pin the uptime epoch and promote the runtime thread to interactive
-/// scheduling (idempotent).
-pub fn mark_started() {
-    let _ = started();
-    SCHED_INTERACTIVE.set(u64::from(phux_perf::promote_current_thread()));
-}
-
-/// Take a report. The gauges are the caller's to refresh first (they are
-/// derived from registry state this module cannot see).
-#[must_use]
-pub(crate) fn report(state: &crate::state::SharedState) -> PerfReport {
-    let (epoch, baseline) = started();
-    phux_perf::snapshot_since("server", &tables(state), epoch.elapsed(), baseline.as_ref())
-}
-
-/// Zero every metric after a `GET_PERF { reset: true }`.
-pub(crate) fn reset(state: &crate::state::SharedState) {
-    for table in tables(state) {
-        phux_perf::reset(table);
-    }
-}
 
 #[cfg(test)]
 mod tests {

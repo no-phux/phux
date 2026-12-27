@@ -8,29 +8,13 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 
-use phux_core::ids::ResourceId;
-use phux_protocol::ids::ResourceId as WireResourceId;
-
 use super::ServerState;
 
 /// One app's state in [`ServerState`].
-pub(crate) trait AppSlot: Any + Send + std::fmt::Debug {
-    /// Drop what this slot keys on a reaped resource; `wire` is its retired
-    /// wire id, when it had one.
-    fn forget_resource(&mut self, resource: ResourceId, wire: Option<&WireResourceId>);
-}
+pub(crate) trait AppSlot: Any + Send + std::fmt::Debug {}
 
 #[derive(Debug, Default)]
 pub(super) struct AppSlots(HashMap<TypeId, Box<dyn AppSlot>>);
-
-impl AppSlots {
-    /// Tell every slot a resource was reaped.
-    pub(super) fn forget_resource(&mut self, resource: ResourceId, wire: Option<&WireResourceId>) {
-        for slot in self.0.values_mut() {
-            slot.forget_resource(resource, wire);
-        }
-    }
-}
 
 impl ServerState {
     /// The app slot of type `T`; `None` until it is first written.

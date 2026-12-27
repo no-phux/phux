@@ -12,15 +12,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use phux_protocol::ids::SatelliteHost;
 use phux_protocol::wire::frame::{
-    FrameKind, PathErrorCode, PathKind, PathQueryError, PathQueryResult, PathResults, PathRow,
-    PathStatus,
+    PathErrorCode, PathKind, PathQueryError, PathQueryResult, PathResults, PathRow, PathStatus,
 };
 use tokio::sync::Semaphore;
 
 use crate::hub::relay::RelayHandle;
-use crate::state::{ClientId, Outbound, SharedState};
 
 use super::directory;
 
@@ -37,57 +34,10 @@ const QUERY_DEADLINE: Duration = Duration::from_secs(5);
 static PATH_WORKERS: Semaphore = Semaphore::const_new(8);
 static INDEX: OnceLock<PathIndex> = OnceLock::new();
 
-/// The wire query, including the intended satellite (when routed by a hub).
-pub(super) struct PathRequest {
-    pub(super) request_id: u32,
-    pub(super) root: String,
-    pub(super) query: String,
-    pub(super) recursive: bool,
-    pub(super) host: Option<SatelliteHost>,
-}
-
 enum PathRoute {
     Local,
     Relay(RelayHandle),
     Refused(String),
-}
-
-fn path_route(state: &SharedState, host: Option<SatelliteHost>) -> PathRoute {
-    let Some(host) = host else {
-        return PathRoute::Local;
-    };
-    match state.with(|s| s.federation().relay_route(&host)) {
-        Ok(relay) => PathRoute::Relay(relay),
-        Err(refusal) => PathRoute::Refused(refusal),
-    }
-}
-
-/// Dispatch without holding up the connection's frame loop. Closing the
-/// outbound mailbox cancels the wait, while a blocked worker retains its
-/// permit until it actually returns from the filesystem.
-pub(super) fn handle_path_query(
-    state: &SharedState,
-    client_id: ClientId,
-    request: PathRequest,
-    out_tx: &tokio::sync::mpsc::Sender<Outbound>,
-) {
-    if !state.with(|s| s.clients().speaks_l3(client_id)) {
-        return;
-    }
-    let route = path_route(state, request.host);
-    let out_tx = out_tx.clone();
-    tokio::spawn(async move {
-        let result = tokio::select! {
-            result = answer(route, request.root, request.query, request.recursive) => result,
-            () = out_tx.closed() => return,
-        };
-        let _ = out_tx
-            .send(Outbound::Frame(FrameKind::PathResults {
-                request_id: request.request_id,
-                result,
-            }))
-            .await;
-    });
 }
 
 /// What matches on this host.

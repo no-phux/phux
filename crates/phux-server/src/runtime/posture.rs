@@ -3,7 +3,6 @@
 use crate::runtime::config::{ServerConfig, ServerError};
 use crate::runtime::listeners::{AutoOverlayPorts, auto_overlay_gate_open};
 use crate::runtime::workload_auth;
-use crate::state::SharedState;
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot, RemoteListenerTransport};
 use std::net::SocketAddr;
 use tracing::{error, info};
@@ -54,19 +53,6 @@ pub(in crate::runtime) fn startup_policy(
     Ok((posture, engine, fallback))
 }
 
-/// Report each remote listener a resume left unbound for its posture in
-/// `GET_STATE`, so `phux doctor` and `phux pair` name the cause.
-pub(in crate::runtime) fn record_refused_listeners(
-    state: &SharedState,
-    refused: &[(RemoteListenerTransport, SocketAddr)],
-) {
-    state.with_mut(|s| {
-        for &(transport, addr) in refused {
-            s.record_remote_listener(refused_listener(transport, addr));
-        }
-    });
-}
-
 /// The listener on `addr`, which the policy mode has no place for.
 pub(in crate::runtime) fn refused_listener(
     transport: RemoteListenerTransport,
@@ -77,14 +63,6 @@ pub(in crate::runtime) fn refused_listener(
         Some(addr.to_string()),
         ListenerDisabledReason::PolicyModeRefused,
     )
-}
-
-/// Record the iroh endpoint as refused by the policy mode. It has no
-/// address of its own to report.
-pub(in crate::runtime) fn record_refused_iroh(state: &SharedState) {
-    state.with_mut(|s| {
-        s.record_remote_listener(refused_iroh());
-    });
 }
 
 pub(in crate::runtime) const fn refused_iroh() -> RemoteListenerSlot {

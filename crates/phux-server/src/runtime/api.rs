@@ -1,37 +1,8 @@
 //! Connected-server self-description, not a generic invocation dispatcher.
-use crate::state::SharedState;
 use phux_protocol::{
     api::{self, PublicOperation},
     native_agent::questions,
-    wire::frame::{CommandResult, CommandValue},
 };
-
-pub(super) fn describe(state: &SharedState) -> CommandResult {
-    let (authority, instance) = state.with(|s| {
-        (
-            phux_protocol::ids::AuthorityId::new(*s.org().authority().id.as_bytes()),
-            phux_protocol::ids::hex16(s.idspace.instance().as_bytes()),
-        )
-    });
-    let document = serde_json::json!({
-        "schema_version": 1,
-        "source": "connected_server",
-        "authority": authority.map(|key| key.to_string()),
-        "instance": instance,
-        "authorization": "support is not authorization; every invocation is checked at dispatch",
-        "operations": public_api_operations(),
-        "error_outcomes": api::outcome_schema(),
-        "execution_contracts": {
-            "terminal.create": "execute argv in a new process; empty argv selects the default shell",
-            "run": "submit a POSIX command to an existing shell; input acknowledgement is not execution completion",
-            "input": "deliver terminal input; never implies a program or agent accepted it",
-            "agent.prompt": "submit an agent turn; acknowledgement and lifecycle completion are separate",
-            "resource.wait": "observe execution exit",
-            "agent.wait": "observe a lifecycle transition, not proof of task success" },
-        "events": "organization events follow durable commit; bounded journal gaps require a level-state reread"
-    });
-    CommandResult::OkWith(CommandValue::Json(document.to_string()))
-}
 
 /// The operation contracts reported by `phux api list`, without server identity.
 #[must_use]

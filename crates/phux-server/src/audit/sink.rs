@@ -50,7 +50,7 @@ pub fn init(dir: &Path) {
 
 /// Start recording for this process with `reads` controlling whether local
 /// owner reads fold into `command.summary` records.
-pub fn init_with_reads(dir: &Path, reads: AuditReads) {
+pub(crate) fn init_with_reads(dir: &Path, reads: AuditReads) {
     match AuditLog::open_with_reads(dir, reads) {
         Ok(log) => {
             *LOG.lock()
@@ -77,7 +77,7 @@ impl Recording {
     /// Start recording to [`default_dir`] with `reads` controlling whether
     /// local owner reads fold into `command.summary` records.
     #[must_use]
-    pub fn start_with_reads(reads: AuditReads) -> Self {
+    pub(crate) fn start_with_reads(reads: AuditReads) -> Self {
         init_with_reads(&default_dir(), reads);
         Self(())
     }
@@ -128,7 +128,7 @@ fn settle(log: &mut AuditLog) {
 }
 
 /// Flush any folded local-read summaries whose minute window has closed.
-pub fn flush_due() {
+pub(crate) fn flush_due() {
     if !ENABLED.load(Ordering::Relaxed) {
         return;
     }

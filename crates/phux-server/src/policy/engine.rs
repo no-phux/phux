@@ -14,7 +14,7 @@ use crate::auth::AuthenticatedCredential;
 use crate::workload::{ReloadingWorkloadRegistry, WorkloadCredential, WorkloadRegistry};
 
 /// The boxed future [`PolicyEngine::authorize_hello`] returns.
-pub type GrantFuture<'a> =
+pub(crate) type GrantFuture<'a> =
     Pin<Box<dyn Future<Output = Result<ConnectionGrant, PolicyError>> + Send + 'a>>;
 
 /// The HELLO authorization decision, consulted once per connection after
@@ -217,7 +217,7 @@ impl ConnectionGrant {
 
 /// Errors from the policy seam. An `Err` at HELLO is a refusal.
 #[derive(Debug, thiserror::Error)]
-pub enum PolicyError {
+pub(crate) enum PolicyError {
     /// The consumer is not permitted to connect.
     #[error("unauthorized: {0}")]
     Unauthorized(String),

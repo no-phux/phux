@@ -1,78 +1,8 @@
-use super::commands::Undispatched;
-use super::plumbing::ConnectionClose;
-use phux_protocol::wire::DecodeError;
-use phux_protocol::wire::decode::frame_request_id;
-use phux_protocol::wire::frame::{CommandResult, DetachReason, ErrorCode, FrameKind, TYPE_COMMAND};
-use tracing::{debug, warn};
-
 // Refusing a well-framed client frame newer than this build, in place: after
 // HELLO, an unknown type, tag, enum value, or JSON field is answered
 // `Unsupported` and nothing in it is applied (`docs/protocol.md`
 // "Compatibility"); malformed bytes still close. It reads no server state,
 // so it may precede the frame guard.
-
-/// A frame that did not decode. After HELLO, one a newer 1.x client may
-/// send is refused in place; anything else is malformed and closes the
-/// connection.
-pub(super) fn undecodable(err: &DecodeError, framed: &[u8], negotiated: bool) -> Undispatched {
-    if let Some(refusal) = negotiated
-        .then(|| unsupported_refusal(err, framed))
-        .flatten()
-    {
-        debug!(error = %err, "client sent a frame this server does not support");
-        return Undispatched::Refuse(Box::new(refusal));
-    }
-    warn!(error = ?err, "client sent undecodable frame; closing");
-    Undispatched::Close(ConnectionClose {
-        attached_reason: Some("undecodable frame"),
-        detach_reason: DetachReason::ProtocolError,
-        code: ErrorCode::MalformedMessage,
-        message: format!("could not decode client frame: {err}"),
-    })
-}
-
-/// The `Unsupported` answer to a well-framed message newer than this build,
-/// correlated where the frame carries a request id: a `COMMAND_RESULT` for
-/// a `COMMAND`, a correlated `ERROR` for another request frame, and an
-/// uncorrelated `ERROR` otherwise. `None` for a malformed frame.
-fn unsupported_refusal(err: &DecodeError, framed: &[u8]) -> Option<FrameKind> {
-    if !err.is_unsupported() {
-        return None;
-    }
-    let message = match *err {
-        DecodeError::UnknownFrameKind { tag } => {
-            // An unknown type has no known body, so no request id either.
-            return Some(FrameKind::Error {
-                request_id: None,
-                code: ErrorCode::Unsupported,
-                message: format!("unsupported frame type 0x{tag:02x}"),
-            });
-        }
-        DecodeError::UnsupportedCommand { field, value, .. } => {
-            format!("unsupported command: unknown {field} value {value}")
-        }
-        _ => format!("unsupported: {err}"),
-    };
-    let request_id = match *err {
-        DecodeError::UnsupportedCommand { request_id, .. } => Some(request_id),
-        _ => frame_request_id(framed),
-    };
-    let is_command = framed.get(phux_protocol::wire::LENGTH_PREFIX_LEN) == Some(&TYPE_COMMAND);
-    Some(match request_id {
-        Some(request_id) if is_command => FrameKind::CommandResult {
-            request_id,
-            result: CommandResult::Error {
-                code: ErrorCode::Unsupported,
-                message,
-            },
-        },
-        request_id => FrameKind::Error {
-            request_id,
-            code: ErrorCode::Unsupported,
-            message,
-        },
-    })
-}
 
 #[cfg(test)]
 mod unsupported_tests {

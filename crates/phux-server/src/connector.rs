@@ -32,7 +32,8 @@ use crate::hub::link::{BACKOFF_BASE, BACKOFF_CAP};
 use crate::transport::quic::{AUTH_FAILED_CODE, MAX_TOKEN_PREAMBLE};
 
 mod plan;
-pub use plan::{ConnectorError, ConnectorSpec, plan_connector, plan_connectors};
+pub use plan::plan_connector;
+pub(crate) use plan::{ConnectorError, ConnectorSpec, plan_connectors};
 
 /// Read one enrollment token and enforce the owner-only secret-file contract.
 fn read_connector_token(path: Option<&Path>) -> Result<Option<Vec<u8>>, String> {
@@ -123,17 +124,9 @@ impl crate::transport::FrameReader for BridgedReader {
         let mut lost = [0; 4096];
         while matches!(self.stream.read(&mut lost).await, Ok(1..)) {}
     }
-
-    fn frame_waiting(&self) -> bool {
-        self.frames.frame_waiting()
-    }
 }
 
 impl crate::transport::FrameWriter for BridgedWriter {
-    fn stream_tracker(&self) -> Option<crate::stream_diagnostics::StreamTracker> {
-        None
-    }
-
     async fn write_frame(&mut self, frame: &[u8]) -> io::Result<()> {
         self.0.write_all(frame).await
     }

@@ -21,20 +21,20 @@ use serde::{Deserialize, Serialize};
 use crate::org_store::v1::as_row;
 
 mod native;
-pub(crate) use native::{NativeBinding, NativeOperation, NativePublication};
+pub(crate) use native::{NativeBinding, NativePublication};
 mod preflight;
-pub use preflight::{NO_LINE_ONE, PREFLIGHT_PASSED, READS_ENGINES, preflight};
+pub use preflight::{PREFLIGHT_PASSED, READS_ENGINES, preflight};
 mod server;
-pub use server::{DelegationBlob, HeldCloseBlob, MetadataBlob};
+pub(crate) use server::{DelegationBlob, HeldCloseBlob, MetadataBlob};
 mod v1;
 
 /// The blob shape version. Bump on any incompatible change; add new fields
 /// with `#[serde(default)]` instead when the change is additive.
-pub const BLOB_VERSION: u32 = 1;
+pub(crate) const BLOB_VERSION: u32 = 1;
 
 /// Errors serializing or deserializing a [`StateBlob`].
 #[derive(Debug, thiserror::Error)]
-pub enum BlobError {
+pub(crate) enum BlobError {
     /// `serde_json` failed to encode the blob.
     #[error("serialize upgrade state blob: {0}")]
     Serialize(serde_json::Error),
@@ -105,7 +105,7 @@ pub struct StateBlob {
 /// A document resource in the blob; its kind and target are its record's
 /// launch spec. It crosses with no producer until one publishes to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DocumentBlob {
+pub(crate) struct DocumentBlob {
     /// Stable wire id, in the pane wire-id space.
     pub wire_id: u32,
     /// Wire id of the parent pane, which must be in [`StateBlob::panes`].
@@ -189,7 +189,7 @@ struct VersionProbe {
 /// Monotonic id allocators that must survive the restart so post-upgrade
 /// allocations never collide with restored wire ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Counters {
+pub(crate) struct Counters {
     /// Next session wire id (`IdBridge`'s allocator).
     pub next_session_wire_id: u32,
     /// Next terminal/pane wire id.
@@ -207,7 +207,7 @@ pub struct Counters {
 
 /// A session in the blob.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SessionBlob {
+pub(crate) struct SessionBlob {
     /// Stable wire id.
     pub wire_id: u32,
     /// User-facing session name.
@@ -237,7 +237,7 @@ pub struct SessionBlob {
 
 /// A window in the blob.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct WindowBlob {
+pub(crate) struct WindowBlob {
     /// Stable wire id.
     pub wire_id: u32,
     /// Owning session's wire id.
@@ -257,7 +257,7 @@ pub struct WindowBlob {
 
 /// A pane in the blob: its metadata plus the PTY handoff and rebuild snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PaneBlob {
+pub(crate) struct PaneBlob {
     /// Stable wire id.
     pub wire_id: u32,
     /// Owning window's wire id.
@@ -329,7 +329,7 @@ pub struct PaneBlob {
 
 /// A pane's carried `phux.agent/v1` value and its arbiter marks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AgentRecordBlob {
+pub(crate) struct AgentRecordBlob {
     /// The stored record bytes.
     pub value: Vec<u8>,
     /// Who owns which of its fields.
@@ -340,7 +340,7 @@ pub struct AgentRecordBlob {
 /// An `AgentSession` in the blob (ADR-0103): its identity, derived state,
 /// and the record stream a resumed engine continues from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AgentSessionBlob {
+pub(crate) struct AgentSessionBlob {
     /// Stable wire id, from the same allocator as pane wire ids, so an
     /// integration's `@N` handle keeps naming the session.
     pub wire_id: u32,
@@ -379,27 +379,9 @@ pub struct AgentSessionBlob {
     pub key: Option<phux_core::ResourceKey>,
 }
 
-/// One agent session's record stream at its upgrade cut: the part of an
-/// [`AgentSessionBlob`] only the engine knows. Not serialized.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct AgentStreamCut {
-    /// See [`AgentSessionBlob::base_seq`].
-    pub(crate) base_seq: u64,
-    /// See [`AgentSessionBlob::dropped`].
-    pub(crate) dropped: u64,
-    /// See [`AgentSessionBlob::ended`].
-    pub(crate) ended: bool,
-    /// See [`AgentSessionBlob::records`].
-    pub(crate) records: Vec<String>,
-    /// See [`AgentSessionBlob::native_publications`].
-    pub(crate) native_publications: Vec<phux_agent_session::session::NativeAppendAccepted>,
-    /// See [`AgentSessionBlob::native_publication_high_water`].
-    pub(crate) native_publication_high_water: u64,
-}
-
 /// A retained pane's exit record (ADR-0124), as the upgrade blob carries it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RetainedExitBlob {
+pub(crate) struct RetainedExitBlob {
     /// `_exit(n)` status, when known.
     #[serde(default)]
     pub exit_status: Option<i32>,
@@ -415,7 +397,7 @@ pub struct RetainedExitBlob {
 /// A serializable mirror of [`LayoutNode`](phux_core::LayoutNode),
 /// with panes referenced by wire id instead of core `ResourceId`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum LayoutBlob {
+pub(crate) enum LayoutBlob {
     /// A single pane, by wire id.
     Leaf(u32),
     /// An interior split between two children.
@@ -435,7 +417,7 @@ pub enum LayoutBlob {
 /// Serializable mirror of
 /// [`SplitDir`](phux_core::SplitDir).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SplitDirBlob {
+pub(crate) enum SplitDirBlob {
     /// Side-by-side.
     Horizontal,
     /// Stacked.

@@ -9,19 +9,13 @@
 //! the descriptor under the same id.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::Duration;
 
 use phux_core::ids::ResourceId;
-use phux_core::process::{ExitOutcome, ProcessExit};
-use phux_protocol::wire::frame::CloseReason;
 use phux_protocol::wire::info::ExitFacet;
-use tokio_util::sync::CancellationToken;
-
-use super::{CloseAttribution, ServerState};
 
 /// The operator's retention settings (`defaults.retain-on-exit*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RetainPolicy {
+pub(crate) struct RetainPolicy {
     /// Retain spawns that omit `retain_secs` (`defaults.retain-on-exit`).
     pub by_default: bool,
     /// What `retain_secs = 0` and a defaulted spawn get
@@ -45,32 +39,6 @@ impl Default for RetainPolicy {
     }
 }
 
-impl RetainPolicy {
-    /// How long a Terminal spawned with `requested` is retained after exit,
-    /// or `None`. Absent means the operator default; `0` asks for the server
-    /// default; all values are capped.
-    #[must_use]
-    pub fn resolve(self, requested: Option<u32>) -> Option<u32> {
-        let requested = requested.or_else(|| self.by_default.then_some(0))?;
-        let secs = if requested == 0 {
-            self.default_secs
-        } else {
-            requested
-        };
-        Some(secs.min(self.max_secs))
-    }
-}
-
-/// What a retained pane's exit watcher holds until the purge.
-#[derive(Debug)]
-pub(crate) struct Retention {
-    /// The pane's engine token. A kill, an eviction, and a shutdown all
-    /// purge by cancelling it.
-    pub(crate) token: CancellationToken,
-    /// How long after the exit the pane expires.
-    pub(crate) hold: Duration,
-}
-
 /// Per-pane retention bookkeeping. Every entry is keyed by a registry id and
 /// forgotten by the reap that retires it.
 #[derive(Debug, Default)]
@@ -82,146 +50,6 @@ pub(crate) struct RetainedTable {
     /// Retained panes not yet asked to leave, oldest first: the count
     /// bound's eviction order.
     order: VecDeque<ResourceId>,
-}
-
-impl RetainedTable {
-    /// Record that `pane` is retained for `secs` after its process exits.
-    /// Called in the lock that registers the pane.
-    pub(crate) fn note_request(&mut self, pane: ResourceId, secs: u32) {
-        self.requested.insert(pane, secs);
-    }
-
-    /// Seconds `pane` asked to be retained after its process exits, while
-    /// it has not exited yet.
-    #[must_use]
-    pub(crate) fn request(&self, pane: ResourceId) -> Option<u32> {
-        if self.exited.contains_key(&pane) {
-            return None;
-        }
-        self.requested.get(&pane).copied()
-    }
-
-    /// Restore a retained pane's exit record in a resumed image (ADR-0124
-    /// §6), so the close that reports it carries how its process ended.
-    pub(crate) fn restore_exit(&mut self, pane: ResourceId, facet: ExitFacet) {
-        self.exited.insert(pane, facet);
-    }
-
-    /// The exit facet of a retained pane whose process has exited; `None`
-    /// for a live pane and for one that is not retained.
-    #[must_use]
-    pub(crate) fn exit(&self, pane: ResourceId) -> Option<ExitFacet> {
-        self.exited.get(&pane).copied()
-    }
-
-    /// How a retained pane's process ended, as an exit outcome for the
-    /// `RESOURCE_CLOSED` and `pane_closed` that purge it.
-    #[must_use]
-    pub(crate) fn outcome(&self, pane: ResourceId) -> Option<ExitOutcome> {
-        self.exit(pane).map(|facet| ExitOutcome {
-            status: facet.exit_status,
-            signal: facet.signal,
-        })
-    }
-
-    /// A retained pane's exit facet, for `GET_TERMINAL_STATE`.
-    #[must_use]
-    pub(crate) fn process_exit(&self, pane: ResourceId) -> Option<ProcessExit> {
-        self.exit(pane).map(|facet| process_exit(&facet))
-    }
-
-    /// Drop every entry for a reaped pane.
-    pub(super) fn forget(&mut self, pane: ResourceId) {
-        self.requested.remove(&pane);
-        self.exited.remove(&pane);
-        self.order.retain(|retained| *retained != pane);
-    }
-}
-
-impl ServerState {
-    /// Retain-on-exit bookkeeping (ADR-0124). Retaining an exited pane
-    /// reads other tables, so [`Self::retain_exited`] stays here.
-    #[must_use]
-    pub(crate) const fn retained(&self) -> &RetainedTable {
-        &self.retained
-    }
-
-    pub(crate) const fn retained_mut(&mut self) -> &mut RetainedTable {
-        &mut self.retained
-    }
-
-    /// Whether engine retirement must preserve this durable record. Explicit purge is separate.
-    pub(crate) fn record_survives_exit(&self, pane: ResourceId) -> bool {
-        self.registry()
-            .record(pane)
-            .is_some_and(|record| record.durable_result)
-    }
-
-    /// Keep `pane` as `Exited` unless something is already closing it (then
-    /// exactly one `RESOURCE_CLOSED` follows). Exceeding the count bound
-    /// evicts the oldest in the same lock.
-    pub(crate) fn retain_exited(
-        &mut self,
-        pane: ResourceId,
-        outcome: ExitOutcome,
-        now_ms: u64,
-    ) -> Option<Retention> {
-        let secs = *self.retained.requested.get(&pane)?;
-        let closing = self.pending_close_reason(pane).is_some();
-        if closing || self.config.retain.max_count == 0 {
-            return None;
-        }
-        self.sessions.registry.resource(pane)?;
-        let token = self.resources.token(pane)?;
-        let facet = ExitFacet::new(now_ms, now_ms.saturating_add(u64::from(secs) * 1000))
-            .with_exit_status(outcome.status)
-            .with_signal(outcome.signal);
-        self.retained.exited.insert(pane, facet);
-        self.retained.order.push_back(pane);
-        self.evict_retained_over_bound();
-        Some(Retention {
-            token,
-            hold: Duration::from_secs(u64::from(secs)),
-        })
-    }
-
-    /// Purge the oldest retained panes until the count bound holds. Each
-    /// closes through its own watcher, as `EXITED`.
-    fn evict_retained_over_bound(&mut self) {
-        let bound = usize::try_from(self.config.retain.max_count).unwrap_or(usize::MAX);
-        while self.retained.order.len() > bound {
-            let Some(oldest) = self.retained.order.pop_front() else {
-                return;
-            };
-            self.mark_resource_closing(oldest, CloseReason::Exited, CloseAttribution::default());
-            self.resources_mut().detach_actor(oldest);
-        }
-    }
-}
-
-/// The `GET_TERMINAL_STATE` `process.exit` record for an exit facet: the
-/// same status, signal, reason, and time the snapshot reports.
-#[must_use]
-pub fn process_exit(facet: &ExitFacet) -> ProcessExit {
-    ProcessExit {
-        status: facet.exit_status,
-        signal: facet.signal,
-        reason: close_reason_name(facet.reason).to_owned(),
-        exited_at_ms: Some(facet.exited_at_ms),
-    }
-}
-
-/// A close reason in the snake-case vocabulary `process.exit.reason` uses
-///.
-#[must_use]
-pub const fn close_reason_name(reason: CloseReason) -> &'static str {
-    match reason {
-        CloseReason::Exited => "exited",
-        CloseReason::Killed => "killed",
-        CloseReason::ParentClosed => "parent_closed",
-        CloseReason::ServerShutdown => "server_shutdown",
-        _ => "unknown",
-    }
 }
 
 #[cfg(test)]

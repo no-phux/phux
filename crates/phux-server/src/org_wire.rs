@@ -25,7 +25,7 @@ pub fn resource_key(key: phux_core::ResourceKey) -> Option<wire::ResourceKey> {
 
 /// A core arrangement key on the wire.
 #[must_use]
-pub fn arrangement_key(key: phux_core::ArrangementKey) -> Option<wire::ArrangementKey> {
+pub(crate) fn arrangement_key(key: phux_core::ArrangementKey) -> Option<wire::ArrangementKey> {
     wire::ArrangementKey::new(key.to_bytes())
 }
 
@@ -62,18 +62,8 @@ pub const fn revision(r: phux_core::Revision) -> wire::Revision {
 }
 
 #[must_use]
-pub(crate) const fn core_revision(r: wire::Revision) -> phux_core::Revision {
-    phux_core::Revision(r.get())
-}
-
-#[must_use]
 pub(crate) const fn activation_id(a: phux_core::ActivationId) -> wire::ActivationId {
     wire::ActivationId::new(a.get())
-}
-
-#[must_use]
-pub(crate) const fn core_activation_id(a: wire::ActivationId) -> phux_core::ActivationId {
-    phux_core::ActivationId(a.get())
 }
 
 /// A lifetime on the wire.
@@ -82,46 +72,6 @@ pub const fn lifetime(l: phux_core::SessionLifetime) -> frame::SessionLifetime {
     match l {
         phux_core::SessionLifetime::Persistent => frame::SessionLifetime::Persistent,
         phux_core::SessionLifetime::Ephemeral => frame::SessionLifetime::Ephemeral,
-    }
-}
-
-/// A wire lifetime in core; `None` for one this build does not define,
-/// which the decoder already refuses.
-#[must_use]
-pub const fn core_lifetime(l: frame::SessionLifetime) -> Option<phux_core::SessionLifetime> {
-    Some(match l {
-        frame::SessionLifetime::Persistent => phux_core::SessionLifetime::Persistent,
-        frame::SessionLifetime::Ephemeral => phux_core::SessionLifetime::Ephemeral,
-        frame::SessionLifetime::Unknown(_) => return None,
-    })
-}
-
-/// An exit policy on the wire.
-#[must_use]
-pub(crate) const fn exit_policy(p: phux_core::ExitPolicy) -> frame::ExitPolicy {
-    match p {
-        phux_core::ExitPolicy::Remove => frame::ExitPolicy::Remove,
-        phux_core::ExitPolicy::Retain => frame::ExitPolicy::Retain,
-    }
-}
-
-/// A wire exit policy in core; `None` for one this build does not define,
-/// which the decoder already refuses.
-#[must_use]
-pub(crate) const fn core_exit_policy(p: frame::ExitPolicy) -> Option<phux_core::ExitPolicy> {
-    Some(match p {
-        frame::ExitPolicy::Remove => phux_core::ExitPolicy::Remove,
-        frame::ExitPolicy::Retain => phux_core::ExitPolicy::Retain,
-        frame::ExitPolicy::Unknown(_) => return None,
-    })
-}
-
-/// A wire launch mode in core.
-#[must_use]
-pub(crate) const fn core_launch_mode(m: frame::LaunchMode) -> phux_core::LaunchMode {
-    match m {
-        frame::LaunchMode::Immediate => phux_core::LaunchMode::Immediate,
-        frame::LaunchMode::Deferred => phux_core::LaunchMode::Deferred,
     }
 }
 
@@ -187,14 +137,6 @@ const fn launch_diagnostic(d: phux_core::LaunchDiagnostic) -> phux_protocol::api
     }
 }
 
-#[must_use]
-pub(crate) const fn core_terminate_mode(m: frame::TerminateMode) -> phux_core::TerminateMode {
-    match m {
-        frame::TerminateMode::Graceful => phux_core::TerminateMode::Graceful,
-        frame::TerminateMode::Force => phux_core::TerminateMode::Force,
-    }
-}
-
 /// A core verb on the wire.
 #[must_use]
 pub const fn verb(v: phux_core::Verb) -> phux_protocol::kinds::Verb {
@@ -256,66 +198,6 @@ pub fn launch(spec: &phux_core::LaunchSpec) -> frame::LaunchSpec {
     }
 }
 
-/// The most columns or rows a launch's start size may ask for: the largest
-/// grid a window fits a pane to. The size is stored with the launch record,
-/// so one a client made up never reaches the journal or the engine.
-pub(crate) const START_SIZE_MAX: u16 = 500;
-
-/// A wire start size as the host keeps it: none when either side is zero,
-/// and no side above [`START_SIZE_MAX`].
-fn start_size(size: Option<(u16, u16)>) -> Option<(u16, u16)> {
-    let (cols, rows) = size.filter(|&(cols, rows)| cols > 0 && rows > 0)?;
-    Some((cols.min(START_SIZE_MAX), rows.min(START_SIZE_MAX)))
-}
-
-/// A wire launch spec for `kind` in core, `None` for a kind no launch spec
-/// describes.
-#[must_use]
-pub(crate) fn core_launch(
-    kind: phux_core::ResourceKind,
-    spec: &frame::LaunchSpec,
-) -> Option<phux_core::LaunchSpec> {
-    match kind {
-        phux_core::ResourceKind::Terminal => {
-            Some(phux_core::LaunchSpec::Terminal(phux_core::TerminalLaunch {
-                argv: spec.command.clone(),
-                cwd: spec.cwd.as_ref().map(std::path::PathBuf::from),
-                env: spec.env.clone(),
-                restore: spec.restore.clone(),
-                // Not organization wire fields: PTY reports set `resume`,
-                // `phux.notify/v1` writes set `notify`.
-                resume: None,
-                notify: None,
-                last_cwd: None,
-                pane_id: None,
-                parent: None,
-                program_resume: None,
-                size: start_size(spec.size),
-            }))
-        }
-        phux_core::ResourceKind::Process => {
-            Some(phux_core::LaunchSpec::Process(phux_core::ProcessLaunch {
-                argv: spec.command.clone(),
-                cwd: spec.cwd.as_ref().map(std::path::PathBuf::from),
-                env: spec.env.clone(),
-            }))
-        }
-        phux_core::ResourceKind::AgentSession => {
-            Some(phux_core::LaunchSpec::Agent(phux_core::AgentLaunch {
-                provider: spec.command.first().cloned().unwrap_or_default(),
-                native_id: spec
-                    .restore
-                    .as_ref()
-                    .map(|bytes| String::from_utf8_lossy(bytes).into_owned()),
-            }))
-        }
-        // A tree names its application at SPAWN_RESOURCE, not in a launch.
-        phux_core::ResourceKind::AccessibilityTree
-        | phux_core::ResourceKind::PixelSurface
-        | phux_core::ResourceKind::Document => None,
-    }
-}
-
 /// Attributes on the wire, as `(name, value)` pairs.
 #[must_use]
 pub fn attrs(a: &phux_core::Attrs) -> Vec<(String, String)> {
@@ -342,35 +224,6 @@ pub fn attrs(a: &phux_core::Attrs) -> Vec<(String, String)> {
 }
 
 const LINK: &str = phux_core::project_identity::attr::LINK;
-
-/// Wire attribute pairs in core; the `project.*` names (ADR-0168) are one
-/// typed repository identity, `project.link` is the separate explicit link,
-/// and unknown names are ignored.
-#[must_use]
-pub(crate) fn core_attrs(pairs: &[(String, String)]) -> phux_core::Attrs {
-    let mut a = phux_core::Attrs::default();
-    for (name, value) in pairs {
-        match name.as_str() {
-            "project" => a.project = Some(value.clone()),
-            // `SESSION_SET_PROJECT`'s rules, except that a bad link at
-            // create is dropped rather than refused: attributes describe.
-            LINK if !value.is_empty() && value.trim() == value => {
-                a.project_link = Some(value.clone());
-            }
-            "directory" => a.directory = Some(std::path::PathBuf::from(value)),
-            "host" => a.host_label = Some(value.clone()),
-            "mission.task" => a.mission_task = Some(value.clone()),
-            _ => {}
-        }
-    }
-    a.repository = phux_core::project_identity::SessionProject::from_attrs(
-        pairs
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_str())),
-    )
-    .map(Box::new);
-    a
-}
 
 /// An arrangement owner on the wire.
 #[must_use]
@@ -420,42 +273,6 @@ fn wire_entry(entry: &phux_core::EntryRef) -> Option<frame::EntryRef> {
     Some(wire)
 }
 
-/// A wire entry, slot tabs included, as its core form.
-fn core_entry(entry: &frame::EntryRef) -> Option<phux_core::EntryRef> {
-    let target = match &entry.target {
-        frame::EntryTarget::Member(k) => phux_core::EntryTarget::Member(core_resource_key(k)),
-        frame::EntryTarget::Satellite { host, id } => phux_core::EntryTarget::Satellite {
-            host: host.as_str().to_owned(),
-            id: *id,
-        },
-        _ => return None,
-    };
-    let mut core = phux_core::EntryRef::new(entry.entry, target);
-    core.tabs = entry.tabs.iter().map(core_entry).collect::<Option<_>>()?;
-    core.shown_at = entry.shown_at;
-    Some(core)
-}
-
-fn core_node(n: &frame::ArrangementNode) -> Option<phux_core::LayoutNode<phux_core::EntryRef>> {
-    Some(match n {
-        frame::ArrangementNode::Leaf(entry) => phux_core::LayoutNode::Leaf(core_entry(entry)?),
-        frame::ArrangementNode::Split {
-            dir,
-            ratio,
-            first,
-            second,
-        } => phux_core::LayoutNode::Split {
-            dir: match dir {
-                frame::SplitDirection::Horizontal => phux_core::SplitDir::Horizontal,
-                frame::SplitDirection::Vertical => phux_core::SplitDir::Vertical,
-            },
-            ratio: *ratio,
-            left: Box::new(core_node(first)?),
-            right: Box::new(core_node(second)?),
-        },
-    })
-}
-
 /// Core groups as a wire document. Entries the wire cannot carry (a zero
 /// key) drop their group.
 #[must_use]
@@ -473,34 +290,6 @@ pub fn document(groups: &[phux_core::Group]) -> frame::ArrangementDoc {
             })
             .collect(),
     }
-}
-
-/// A wire document as core groups; `None` when a target kind is unknown.
-#[must_use]
-pub(crate) fn core_groups(doc: &frame::ArrangementDoc) -> Option<Vec<phux_core::Group>> {
-    doc.groups
-        .iter()
-        .map(|g| {
-            Some(phux_core::Group {
-                id: g.id,
-                name: g.name.clone(),
-                tree: core_node(&g.tree)?,
-                locked: g.locked,
-            })
-        })
-        .collect()
-}
-
-/// A core actor as the event stamp's `ActorRef`, with its principal.
-#[must_use]
-pub(crate) fn actor_ref(
-    actor: &phux_core::Actor,
-    client: Option<wire::ClientId>,
-) -> frame::ActorRef {
-    frame::ActorRef::new(client.unwrap_or(wire::ClientId::new(0)))
-        .with_client_name(actor.client.clone())
-        .with_principal(principal_id(&actor.principal))
-        .with_on_behalf_of(actor.on_behalf_of.as_ref().and_then(principal_id))
 }
 
 /// A principal's stable wire id: the first 16 bytes of the SHA-256 of its

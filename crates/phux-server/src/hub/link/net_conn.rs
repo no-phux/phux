@@ -1,29 +1,10 @@
 //! Dialing the network transport and the connection's writer half.
 
 use super::{
-    AbortOnDrop, Arc, BootstrapLimits, BootstrapProfile, DialSpec, LinkConn, LinkTransport,
-    LinkWriter, Mutex, NetLinkConn, NetLinkReader, NetLinkTransport, NetLinkWriter, QuicDial,
-    SSH_STDERR_TAIL_MAX, SatelliteHost, ServerFeatureExtSet, WsDial, negotiate_link, read_tail,
-    ssh_argv, ws_idle_error,
+    AbortOnDrop, Arc, DialSpec, LinkConn, LinkWriter, Mutex, NetLinkConn, NetLinkReader,
+    NetLinkTransport, NetLinkWriter, QuicDial, SSH_STDERR_TAIL_MAX, SatelliteHost, WsDial,
+    read_tail, ssh_argv, ws_idle_error,
 };
-
-impl LinkTransport for NetLinkTransport {
-    type Conn = NetLinkConn;
-
-    async fn connect(
-        &self,
-        host: &SatelliteHost,
-        spec: &DialSpec,
-        token: Option<String>,
-    ) -> Result<NetLinkConn, String> {
-        let mut conn = self.dial(host, spec, token).await?;
-        // HELLO/profile negotiation is mandatory on every transport,
-        // including the SSH bridge.
-        let selection = negotiate_link(&mut conn, self.bootstrap).await?;
-        conn.install_negotiated(selection)?;
-        Ok(conn)
-    }
-}
 
 impl NetLinkTransport {
     /// A connection on which nothing was said yet.
@@ -188,34 +169,6 @@ impl LinkConn for NetLinkConn {
                 NetLinkWriter::Ssh { stdin },
             ),
         }
-    }
-
-    fn bootstrap_limits(&self) -> Result<BootstrapLimits, String> {
-        self.negotiated().map(|selection| selection.limits)
-    }
-
-    fn bootstrap_profile(&self) -> Result<BootstrapProfile, String> {
-        self.negotiated().map(|selection| selection.profile)
-    }
-
-    fn server_features(&self) -> Result<phux_protocol::caps::ServerFeatureSet, String> {
-        self.negotiated().map(|selection| selection.server_features)
-    }
-
-    fn server_features_ext(&self) -> Result<ServerFeatureExtSet, String> {
-        self.negotiated()
-            .map(|selection| selection.server_features_ext)
-    }
-
-    fn server_features_ext2(&self) -> Result<phux_protocol::caps::ServerFeatureExt2Set, String> {
-        self.negotiated()
-            .map(|selection| selection.server_features_ext2)
-    }
-
-    fn satellite_incarnation(&self) -> Option<[u8; 16]> {
-        self.negotiated()
-            .ok()
-            .and_then(|selection| selection.server_id)
     }
 }
 

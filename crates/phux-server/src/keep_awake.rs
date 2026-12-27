@@ -25,7 +25,7 @@ use crate::state::SharedState;
 const TICK: Duration = Duration::from_secs(15);
 
 /// Global metadata key of the keep-awake state ([`KeepAwake::STATUS_KEY`]).
-pub const STATUS_KEY: &str = KeepAwake::STATUS_KEY;
+pub(crate) const STATUS_KEY: &str = KeepAwake::STATUS_KEY;
 
 /// Wakes the ticker when a client writes [`KeepAwake::MODE_KEY`].
 static NUDGE: Notify = Notify::const_new();

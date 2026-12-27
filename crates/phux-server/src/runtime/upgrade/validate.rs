@@ -5,16 +5,14 @@
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{Read as _, Seek as _};
-use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use phux_config::instance::{BuildKind, PROBE_BUILD_KIND_ENV, PROBE_UPGRADE_BLOB_ENV, build_kind};
 
-use super::{FdFlagsGuard, UPGRADE_SNAPSHOT_DIR, UPGRADE_SOURCE_EXE, UpgradeError};
-use crate::runtime::delegation;
-use crate::upgrade::blob::{PREFLIGHT_PASSED, StateBlob};
+use super::{UPGRADE_SNAPSHOT_DIR, UPGRADE_SOURCE_EXE, UpgradeError};
+use crate::upgrade::blob::PREFLIGHT_PASSED;
 
 /// The most one probe may take. The server's runtime waits on it, so a hung
 /// candidate costs this much; a healthy one answers in moments, and only the
@@ -70,20 +68,6 @@ impl PinnedExecutable {
             source_path: path.to_path_buf(),
             dir,
         })
-    }
-
-    /// Path to `execve`: the installed source, so the running image is a
-    /// path operators can allowlist. The snapshot stays for validation; if
-    /// the source no longer matches, refuse rather than exec the tempfile.
-    pub(crate) fn exec_path(&self) -> std::io::Result<&Path> {
-        if files_have_same_bytes(&self.source_path, &self.path)? {
-            Ok(self.source_path.as_path())
-        } else {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "installed binary changed after validation; aborting upgrade so the old image keeps serving",
-            ))
-        }
     }
 }
 
@@ -197,27 +181,6 @@ impl InheritedUpgradeEnv {
         }
         inherited
     }
-}
-
-/// Everything the re-exec'd image must inherit needs `FD_CLOEXEC` cleared: the
-/// blob, the listener, every descriptor a kind's cut carries (a Terminal's
-/// PTY master), and every delegated socket.
-pub(super) fn clear_inherited_cloexec(
-    blob_fd: RawFd,
-    listener_fd: RawFd,
-    blob: &StateBlob,
-    cuts: &[Box<dyn crate::runtime::upgrade::kinds::UpgradeCut>],
-) -> Result<FdFlagsGuard, UpgradeError> {
-    let mut fd_flags = FdFlagsGuard::new();
-    fd_flags.clear_cloexec(blob_fd)?;
-    fd_flags.clear_cloexec(listener_fd)?;
-    for fd in cuts.iter().flat_map(|cut| cut.inherited_fds(blob)) {
-        fd_flags.clear_cloexec(fd)?;
-    }
-    for delegation in &blob.delegations {
-        fd_flags.clear_cloexec(delegation::carried_fd(delegation))?;
-    }
-    Ok(fd_flags)
 }
 
 pub(super) fn validate_binary(exe: &Path) -> Result<(), UpgradeError> {
@@ -471,10 +434,6 @@ fn probe_binary(exe: &Path, args: &[&str]) -> Result<(), UpgradeError> {
     } else {
         format!("`{} {}` failed: {detail}", exe.display(), args.join(" "))
     }))
-}
-
-fn files_have_same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
-    have_same_bytes(&std::fs::File::open(a)?, &std::fs::File::open(b)?)
 }
 
 /// Whether two files that were just opened are the same to the end.

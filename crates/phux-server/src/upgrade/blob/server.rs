@@ -8,7 +8,7 @@ use crate::org_store::v1::as_row;
 
 /// One carried delegated agent credential.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DelegationBlob {
+pub(crate) struct DelegationBlob {
     /// The credential id, `delegated:` then 32 hex digits.
     pub id: String,
     /// Its session's wire id: the `group:` selector of its grant.
@@ -32,7 +32,7 @@ pub struct DelegationBlob {
 
 /// One carried L3 metadata entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MetadataBlob {
+pub(crate) struct MetadataBlob {
     /// The Group's wire id, or `None` for Global scope.
     pub group: Option<u32>,
     /// The pane's wire id, for pane metadata (an unseen mark, a tag). Additive: an
@@ -47,7 +47,7 @@ pub struct MetadataBlob {
 
 /// One close waiting out its grace (`HOLD_CLOSE`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HeldCloseBlob {
+pub(crate) struct HeldCloseBlob {
     /// The session.
     #[serde(with = "as_row")]
     pub session: phux_core::SessionKey,

@@ -130,7 +130,7 @@ impl WorkloadRegistry {
     ///
     /// An invalid name or expiry, a key that is already enrolled, or any
     /// failure to read or atomically replace the registry.
-    pub fn register_satellite(
+    pub(crate) fn register_satellite(
         path: &Path,
         public_key: &[u8],
         name: &str,

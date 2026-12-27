@@ -5,27 +5,13 @@
 //! `Local` scope into its own store under `Satellite { host, id }`. Every
 //! other key, and any already-satellite-tagged scope, is ignored.
 
-use phux_protocol::ids::{ResourceId, SatelliteHost};
-use phux_protocol::wire::frame::{
-    RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_PANE_OCCUPANT_KEY, Scope,
-};
+use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::{RESOURCE_ASKED_KEY, Scope};
 
 use crate::state::ServerState;
 
-/// The allowlist. Order is the order the link subscribes and reads them.
-pub(crate) const MIRROR_KEYS: [&str; 3] = [
-    RESOURCE_AGENT_KEY,
-    RESOURCE_ASKED_KEY,
-    RESOURCE_PANE_OCCUPANT_KEY,
-];
-
 /// Byte the owning server stores while an ask is pending.
 pub(crate) const ASKED_PRESENT: &[u8] = b"1";
-
-/// Whether `key` is one of the mirrored keys.
-pub(crate) fn is_mirrored_key(key: &str) -> bool {
-    MIRROR_KEYS.contains(&key)
-}
 
 /// Write or tombstone the asked flag for a terminal this server owns.
 ///
@@ -37,59 +23,6 @@ pub(crate) fn publish_asked_flag(state: &mut ServerState, wire: &ResourceId, ask
         state.metadata_set(&scope, RESOURCE_ASKED_KEY, ASKED_PRESENT.to_vec());
     } else {
         state.metadata_delete(&scope, RESOURCE_ASKED_KEY);
-    }
-}
-
-/// Retag a satellite-local metadata scope and store it on the hub.
-///
-/// `value: None` is a tombstone, and so is a value over the hub's
-/// `metadata_value_bytes`, the cap a client write is held to. Returns
-/// `false` when `key` is not allowlisted or `scope` is not a `Local`
-/// terminal (including a `Satellite` scope, which would chain).
-pub(crate) fn apply_mirrored(
-    state: &mut ServerState,
-    host: &SatelliteHost,
-    scope: &Scope,
-    key: &str,
-    value: Option<Vec<u8>>,
-) -> bool {
-    if !is_mirrored_key(key) {
-        return false;
-    }
-    let Some(retagged) = retag_local_scope(host, scope) else {
-        return false;
-    };
-    let cap = usize::try_from(state.config().metadata_value_bytes).unwrap_or(usize::MAX);
-    let value = value.filter(|bytes| bytes.len() <= cap);
-    match value {
-        Some(bytes) => {
-            state.metadata_set(&retagged, key, bytes);
-        }
-        None => {
-            state.metadata_delete(&retagged, key);
-        }
-    }
-    true
-}
-
-/// Tombstone the mirrored keys and drop subscriptions for a closed
-/// satellite terminal.
-pub(crate) fn forget_mirrored_terminal(state: &mut ServerState, host: &SatelliteHost, id: u32) {
-    let wire = ResourceId::satellite(host.clone(), id);
-    let scope = Scope::Resource(wire.clone());
-    for key in MIRROR_KEYS {
-        state.metadata_delete(&scope, key);
-    }
-    state.drop_terminal_metadata(&wire);
-}
-
-/// `Local { id }` becomes `Satellite { host, id }`. Anything else is `None`.
-fn retag_local_scope(host: &SatelliteHost, scope: &Scope) -> Option<Scope> {
-    match scope {
-        Scope::Resource(ResourceId::Local { id }) => {
-            Some(Scope::Resource(ResourceId::satellite(host.clone(), *id)))
-        }
-        _ => None,
     }
 }
 

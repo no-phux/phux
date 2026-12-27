@@ -6,28 +6,23 @@
 //! principal that created it. The directory is held to [`UploadLimits`];
 //! stale partials ([`PARTIAL_UPLOAD_TTL`]) are swept, completed files never.
 
-use phux_terminal_api::actor::TerminalResource as _;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use phux_protocol::ids::{FileUploadId, ResourceId};
+use phux_protocol::ids::FileUploadId;
 use phux_protocol::wire::frame::{
     CommandResult, CommandValue, ErrorCode, MAX_FILE_UPLOAD_SIZE, UPLOAD_CHUNK_RETRY_TEXT,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
-use crate::state::{ClientId, ServerState, SharedState};
-
 mod chunk;
 mod quota;
 
 use chunk::write_chunk;
-use quota::read_metadata;
-pub(in crate::runtime) use quota::sweep_stale_partials_at_startup;
 
 /// The server is single-threaded, but per-client async tasks may interleave.
 /// File operations contain no await, so one process-wide lock makes offset
@@ -70,26 +65,6 @@ impl UploadLimits {
             partial_ttl: PARTIAL_UPLOAD_TTL,
         }
     }
-}
-
-/// The principal tag an upload id is bound to: a hash of the connection's
-/// credential id, else of its kernel peer uid on the owner socket, else of
-/// `anonymous` (an uncredentialed network listener). Hashed so the sidecar
-/// names no credential. Every hub consumer reaches a satellite as the link's
-/// one credential, so they share one principal there.
-pub(in crate::runtime) fn upload_principal(server: &ServerState, client_id: ClientId) -> String {
-    use phux_protocol::policy::TransportType;
-    let socket_peer = || match server.clients().peer_identity(client_id) {
-        Some(peer) if peer.transport == TransportType::UnixSocket => format!("uid:{}", peer.uid),
-        _ => "anonymous".to_owned(),
-    };
-    let principal = server
-        .clients()
-        .authenticated_credential(client_id)
-        .map_or_else(socket_peer, |credential| {
-            format!("credential:{}", credential.id)
-        });
-    hex::encode(&Sha256::digest(principal.as_bytes())[..16])
 }
 
 struct UploadBudget {
@@ -144,45 +119,6 @@ pub(crate) struct PutFileChunk {
     pub sha256: Option<[u8; 32]>,
     /// [`upload_principal`] of the sender.
     pub principal: String,
-}
-
-pub(in crate::runtime) async fn handle_put_file(
-    state: &SharedState,
-    terminal_id: &ResourceId,
-    chunk: PutFileChunk,
-) -> CommandResult {
-    // docs/protocol.md#commands-events-resources: PUT_FILE is a Terminal-facet command — the
-    // upload lands beside a PTY's working directory, which an
-    // `AgentSession` does not have.
-    match state.with(|server| {
-        server.idspace.resource_from_wire(terminal_id).map(|core| {
-            server
-                .resources()
-                .handle(core)
-                .is_some_and(|h| h.terminal().is_ok())
-        })
-    }) {
-        None => {
-            return CommandResult::error(
-                ErrorCode::TerminalNotFound,
-                format!("no such terminal: {terminal_id}"),
-            );
-        }
-        Some(false) => {
-            return CommandResult::error(
-                ErrorCode::WrongResourceKind,
-                format!("not a Terminal: {terminal_id}"),
-            );
-        }
-        Some(true) => {}
-    }
-
-    let env = state.with(|s| s.config().server_env.clone());
-    let root = match upload_dir(&env) {
-        Ok(root) => root,
-        Err(message) => return CommandResult::error(ErrorCode::InternalError, message),
-    };
-    run_upload(root, UploadLimits::from_env(&env), chunk).await
 }
 
 pub(crate) async fn run_upload(
@@ -273,40 +209,6 @@ fn hold_admitted_upload_for_tests() {
     while !release.exists() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-}
-
-/// The landed file of a finished upload, if `PUT_FILE` completed it.
-///
-/// Looked up by id rather than by a client-supplied path so a caller can
-/// never name a file outside the sandbox: the id is hex-encoded server-side
-/// and matched against `phux-upload-<hex>.<ext>` in the upload root. An
-/// upload another principal created reads as absent, so its existence is not
-/// disclosed.
-pub(in crate::runtime) fn completed_upload_path(
-    env: &crate::runtime::ServerEnv,
-    upload_id: FileUploadId,
-    principal: &str,
-) -> Result<Option<PathBuf>, String> {
-    let root = upload_dir(env)?;
-    let id = hex::encode(upload_id.as_bytes());
-    match read_metadata(&root.join(format!(".phux-upload-{id}.meta"))) {
-        Ok(Some(meta)) if !meta.admits(principal) => return Ok(None),
-        Ok(_) => {}
-        Err((_, message)) => return Err(message),
-    }
-    let prefix = format!("phux-upload-{id}.");
-    let entries = match fs::read_dir(&root) {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(format!("cannot read upload directory: {err}")),
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if name.to_string_lossy().starts_with(&prefix) {
-            return Ok(Some(entry.path()));
-        }
-    }
-    Ok(None)
 }
 
 /// The upload directory, refused to a development build when it is the

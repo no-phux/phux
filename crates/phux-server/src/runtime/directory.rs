@@ -12,13 +12,9 @@ use std::time::Duration;
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::wire::frame::{
     DirectoryEntry, DirectoryErrorCode, DirectoryListing, DirectoryListingError,
-    DirectoryListingResult, FrameKind, MAX_DIRECTORY_ENTRIES,
+    DirectoryListingResult, MAX_DIRECTORY_ENTRIES,
 };
 use tokio::sync::Semaphore;
-use tracing::{debug, trace};
-
-use crate::hub::relay::{RelayHandle, listing_refusal};
-use crate::state::{ClientId, Outbound, SharedState};
 
 /// Most raw directory entries one listing reads before reporting truncation.
 const MAX_SCANNED_ENTRIES: usize = 16 * 1024;
@@ -26,70 +22,6 @@ const MAX_SCANNED_ENTRIES: usize = 16 * 1024;
 /// How long the handler waits for the blocking walk before refusing with
 /// [`DirectoryErrorCode::Other`].
 const LIST_DEADLINE: Duration = Duration::from_secs(5);
-
-/// One decoded `LIST_DIRECTORY`.
-pub(super) struct ListRequest {
-    pub(super) request_id: u32,
-    /// The requested path, verbatim.
-    pub(super) path: String,
-    /// The satellite to list on, or `None` for this server's own host.
-    pub(super) host: Option<SatelliteHost>,
-}
-
-/// Where a request is answered: this host's filesystem, a satellite over its
-/// hub link, or nowhere (the refusal message says why).
-enum ListingRoute {
-    Local,
-    Relay(RelayHandle),
-    Refused(String),
-}
-
-/// Dispatch one `LIST_DIRECTORY` for an L3 consumer (`docs/protocol.md#commands-events-resources`),
-/// answering from a spawned task so the frame loop keeps running.
-pub(super) fn handle_list_directory(
-    state: &SharedState,
-    client_id: ClientId,
-    request: ListRequest,
-    out_tx: &tokio::sync::mpsc::Sender<Outbound>,
-) {
-    let ListRequest {
-        request_id,
-        path,
-        host,
-    } = request;
-    let speaks_l3 = state.with(|s| s.clients().speaks_l3(client_id));
-    debug!(
-        ?client_id,
-        request_id,
-        path = log_prefix(&path),
-        path_bytes = path.len(),
-        host = ?host,
-        speaks_l3,
-        "LIST_DIRECTORY"
-    );
-    if !speaks_l3 {
-        return;
-    }
-    let route = listing_route(state, host);
-    let out_tx = out_tx.clone();
-    tokio::spawn(async move {
-        // Dropping the answer when the client leaves releases its permits.
-        let result = tokio::select! {
-            result = answer(route, path) => result,
-            () = out_tx.closed() => {
-                trace!(?client_id, request_id, "LIST_DIRECTORY abandoned: client gone");
-                return;
-            }
-        };
-        let reply = FrameKind::DirectoryListing { request_id, result };
-        if out_tx.send(Outbound::Frame(reply)).await.is_err() {
-            trace!(
-                ?client_id,
-                request_id, "DIRECTORY_LISTING send dropped: writer gone"
-            );
-        }
-    });
-}
 
 /// Longest request `path` accepted, in bytes; refused before any use.
 const MAX_REQUEST_PATH_BYTES: usize = 4096;
@@ -175,29 +107,6 @@ impl Drop for HostPermit {
     }
 }
 
-/// Resolve where a request is answered (`docs/protocol.md#commands-events-resources`).
-fn listing_route(state: &SharedState, host: Option<SatelliteHost>) -> ListingRoute {
-    let Some(host) = host else {
-        return ListingRoute::Local;
-    };
-    match state.with(|s| s.federation().relay_route(&host)) {
-        Ok(relay) => ListingRoute::Relay(relay),
-        Err(refusal) => ListingRoute::Refused(refusal),
-    }
-}
-
-/// Produce the reply for one request along its route.
-async fn answer(route: ListingRoute, path: String) -> DirectoryListingResult {
-    match route {
-        ListingRoute::Local => list_request(path).await,
-        ListingRoute::Relay(relay) => {
-            relay_request(&RELAYED_LISTINGS, &RELAYED_PER_HOST, &relay, path).await
-        }
-        // A refusal carries the full requested path.
-        ListingRoute::Refused(message) => Err(listing_refusal(&path, message)),
-    }
-}
-
 /// Refuse a path over [`MAX_REQUEST_PATH_BYTES`].
 fn check_path_len(path: &str) -> Result<(), DirectoryListingError> {
     if path.len() > MAX_REQUEST_PATH_BYTES {
@@ -207,37 +116,6 @@ fn check_path_len(path: &str) -> Result<(), DirectoryListingError> {
         ));
     }
     Ok(())
-}
-
-/// Refuse an oversized path, then relay under the per-satellite and
-/// server-wide caps, holding the permits until the relay settles.
-async fn relay_request(
-    slots: &'static Semaphore,
-    hosts: &'static HostSlots,
-    relay: &RelayHandle,
-    path: String,
-) -> DirectoryListingResult {
-    check_path_len(&path)?;
-    let Some(_host_permit) = hosts.try_acquire(relay.host()) else {
-        return Err(listing_refusal(
-            &path,
-            format!(
-                "satellite {} already has {} directory listings in flight; retry",
-                relay.host(),
-                hosts.per_host
-            ),
-        ));
-    };
-    let Ok(_permit) = slots.try_acquire() else {
-        return Err(listing_refusal(
-            &path,
-            format!(
-                "too many relayed directory listings in flight; satellite {} was not asked",
-                relay.host()
-            ),
-        ));
-    };
-    relay.list_directory(path).await
 }
 
 /// The folders in one of this host's. Refuses an oversized path, then lists under the server-wide cap.

@@ -19,7 +19,7 @@ use crate::state::ServerState;
 
 /// The shape [`seed`] builds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScaleSpec {
+pub(crate) struct ScaleSpec {
     /// Ordinary sessions besides Intake.
     pub sessions: usize,
     /// Resources spread round-robin over those sessions.
@@ -32,20 +32,9 @@ pub struct ScaleSpec {
     pub receipts: usize,
 }
 
-impl ScaleSpec {
-    /// The scale the contract names: 5,000 resources in 200 sessions, 500
-    /// more in Intake, and a receipt window at its cap.
-    pub const CONTRACT: Self = Self {
-        sessions: 200,
-        resources: 5_000,
-        inbox_resources: 500,
-        receipts: crate::org_store::RECEIPT_CAP,
-    };
-}
-
 /// A seeded server and the keys a caller needs to drive it.
 #[derive(Debug)]
-pub struct ScaleOrg {
+pub(crate) struct ScaleOrg {
     /// The server, with the store installed as already loaded.
     pub state: ServerState,
     /// The ordinary sessions, in creation order.

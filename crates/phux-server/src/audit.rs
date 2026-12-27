@@ -25,13 +25,13 @@ mod sink;
 mod writer;
 
 pub use phux_config::AuditReads;
-pub use reader::{Unreadable, VerifyFailure, VerifyReport, tail, verify_dir};
+pub use reader::{Unreadable, tail, verify_dir};
 #[cfg(test)]
 pub(crate) use reader::{log_files, read_records};
 pub(crate) use sink::write_out;
 pub use sink::{
-    Recording, default_dir, dir_of, emit, enabled, flush_due, init, init_with_reads, record,
-    refused, run_summary_flush_task, shutdown,
+    Recording, default_dir, dir_of, emit, enabled, init, record, refused, run_summary_flush_task,
+    shutdown,
 };
 #[cfg(test)]
 pub(crate) use sink::{capture_for_test, capture_for_test_with_reads, release_test_capture};
@@ -44,7 +44,7 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// The live file's name inside the audit directory.
 pub const LOG_FILE: &str = "audit.jsonl";
 /// The private signing key (PKCS#8 DER, owner-only).
-pub const KEY_FILE: &str = "audit-key";
+pub(crate) const KEY_FILE: &str = "audit-key";
 /// The public key, lowercase hex of the 32 raw bytes.
 pub(crate) const PUBLIC_KEY_FILE: &str = "audit-key.pub";
 /// The live file rotates once it would pass this size.
@@ -130,7 +130,7 @@ pub enum Kind {
 /// High-level class of an audit record (`docs/security.md#audit-log`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum RecordClass {
+pub(crate) enum RecordClass {
     /// Refusals, approvals, and credential changes.
     Security,
     /// State-changing commands, transfers, forwards, and remote activity.
@@ -142,7 +142,7 @@ pub enum RecordClass {
 /// Whether `actor` is the local owner (local transport with no workload
 /// credential or delegation).
 #[must_use]
-pub const fn is_local_owner(actor: &AuditActor) -> bool {
+pub(crate) const fn is_local_owner(actor: &AuditActor) -> bool {
     matches!(actor.transport, Transport::Local)
         && actor.credential.is_none()
         && actor.principal.is_none()
@@ -152,7 +152,7 @@ pub const fn is_local_owner(actor: &AuditActor) -> bool {
 
 /// Whether `action` is a read-only command action name.
 #[must_use]
-pub fn is_read_action(action: &str) -> bool {
+pub(crate) fn is_read_action(action: &str) -> bool {
     // 2.0 says after `BLOCK_READ` which method was read with.
     let action = action.split(' ').next().unwrap_or(action);
     action.starts_with("GET_")
@@ -180,7 +180,7 @@ pub fn is_read_action(action: &str) -> bool {
 
 /// Classify an audit record by kind, action, and actor.
 #[must_use]
-pub fn record_class(kind: Kind, action: &str, actor: &AuditActor) -> RecordClass {
+pub(crate) fn record_class(kind: Kind, action: &str, actor: &AuditActor) -> RecordClass {
     match kind {
         Kind::ConnectionRefused
         | Kind::CommandRefused
@@ -412,44 +412,6 @@ fn write_sorted(value: &Value, out: &mut String) {
 }
 
 // --- names ------------------------------------------------------------------
-
-/// The catalog name of `command`, e.g. `KILL_RESOURCE`.
-#[must_use]
-pub(crate) fn command_name(command: &phux_protocol::wire::frame::Command) -> &'static str {
-    use phux_protocol::kinds::{self, Carrier};
-    // `SESSION_KILL` shares `SESSION_DELETE`'s row, so the row cannot tell them apart.
-    if matches!(
-        command,
-        phux_protocol::wire::frame::Command::SessionKill { .. }
-    ) {
-        return "SESSION_KILL";
-    }
-    let rule = kinds::command_rule(command);
-    kinds::methods()
-        .filter(|method| matches!(method.carrier, Carrier::Command(_)))
-        .find(|method| method.rules.iter().any(|row| std::ptr::eq(*row, rule)))
-        .map_or("COMMAND", |method| method.name)
-}
-
-/// A Terminal in the registry selector grammar: `terminal:3`, or
-/// `terminal:<host>/3` on a satellite.
-#[must_use]
-pub(crate) fn terminal_selector(terminal: &phux_protocol::ids::ResourceId) -> String {
-    use phux_protocol::ids::ResourceId;
-    match terminal {
-        ResourceId::Local { id } => format!("terminal:{id}"),
-        ResourceId::Satellite { host, id } => format!("terminal:{}/{id}", host.as_str()),
-    }
-}
-
-/// The Terminals `command` names, comma-separated, or `None`.
-#[must_use]
-pub(crate) fn command_target(command: &phux_protocol::wire::frame::Command) -> Option<String> {
-    let named: Vec<String> = crate::policy::held_terminals(command)
-        .map(terminal_selector)
-        .collect();
-    (!named.is_empty()).then(|| named.join(","))
-}
 
 #[cfg(test)]
 mod fold_tests;

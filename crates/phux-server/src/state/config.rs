@@ -179,105 +179,10 @@ impl Default for StateConfig {
 }
 
 impl StateConfig {
-    /// Take what a reload may change under a running server: how the next
-    /// pane opens, how a shared one is sized, and when the machine stays awake.
-    pub(crate) fn take_defaults(&mut self, defaults: &phux_config::DefaultsCfg) {
-        self.shell = phux_config::shell::resolve_shell(defaults.shell.as_deref());
-        self.term.clone_from(&defaults.term);
-        self.scrollback = defaults.scrollback_limits();
-        self.agent_log_bytes = defaults.agent_log_bytes;
-        self.cwd_inheritance = defaults.cwd_inheritance;
-        self.fixed_cwd = defaults
-            .fixed_start_dir()
-            .map(|dir| dir.to_string_lossy().into_owned());
-        self.first = phux_config::FirstSession::of(defaults);
-        self.window_size = defaults.window_size;
-        self.keep_awake = defaults.keep_awake;
-    }
-
-    /// Build the state's configuration from the runtime configuration and
-    /// the resolved policy posture. `engine` is the posture's engine; `None`
-    /// keeps the embedder's injected engine, else the `local` default.
-    pub(crate) fn from_runtime(
-        cfg: &crate::runtime::ServerConfig,
-        socket_path: &std::path::Path,
-        posture: crate::policy::PolicyPosture,
-        engine: Option<std::sync::Arc<dyn crate::policy::PolicyEngine>>,
-    ) -> Self {
-        let defaults = Self::default();
-        let policy_engine = engine
-            .or_else(|| cfg.policy_engine.clone())
-            .unwrap_or(defaults.policy_engine);
-        Self {
-            scrollback: cfg.scrollback,
-            agent_log_bytes: cfg.agent_log_bytes,
-            voice: cfg.voice.clone(),
-            restore: cfg.restore.clone(),
-            forward: cfg.forward.clone(),
-            from_programs: cfg.from_programs,
-            metadata_value_bytes: cfg.metadata_value_bytes,
-            cwd_inheritance: cfg.cwd_inheritance,
-            fixed_cwd: cfg.fixed_cwd.clone(),
-            first: cfg.first.clone(),
-            term: cfg.term.clone(),
-            shell: cfg.shell.clone(),
-            login_shell: cfg.login_shell,
-            // Injected as `PHUX_SOCKET` into every pane.
-            server_socket_path: Some(socket_path.to_path_buf()),
-            native_host_executable: cfg.native_host_executable.clone(),
-            window_size: cfg.window_size,
-            keep_awake: cfg.keep_awake,
-            policy_engine,
-            policy_posture: posture,
-            tailnet_owner: cfg.tailnet_owner && posture.requires_workload_mtls(),
-            // Only the PTY mode is taken: a `CreateIfMissing` session runs
-            // its own wire command, never the pre-seeded session's
-            // `seed_command`.
-            attach_create_seeds_pty: cfg.seed_with_pty,
-            pre_seeded_session: cfg.pre_seeded_session.clone(),
-            retain: cfg.retain,
-            server_env: std::sync::Arc::new(cfg.env.clone()),
-            journal_bounds: JournalBounds::from_config(
-                cfg.event_journal_entries,
-                cfg.event_journal_bytes,
-            ),
-            approval_limits: ApprovalLimits {
-                // A zero TTL would expire every hold before anyone could
-                // see it.
-                ttl: Duration::from_secs(u64::from(cfg.approval_ttl_secs.max(1))),
-                max_pending: cfg.approval_max_pending,
-                max_total: cfg.approval_max_pending_total,
-            },
-            #[cfg(test)]
-            detached_command_slots: None,
-        }
-    }
-
     /// The configured seed name used as `AttachTarget::Last`'s no-touch
     /// fallback. `None` means this server was not configured with a seed.
     #[must_use]
     pub(crate) fn pre_seeded_session(&self) -> Option<&str> {
         self.pre_seeded_session.as_deref()
-    }
-
-    /// The UDS path injected into panes as `PHUX_SOCKET`; `None` in
-    /// state-only tests.
-    #[must_use]
-    pub(crate) fn server_socket_path(&self) -> Option<&std::path::Path> {
-        self.server_socket_path.as_deref()
-    }
-
-    /// [`Self::native_host_executable`], else the running binary's path
-    /// (the installed file, after `phux update` replaced it).
-    pub(crate) fn native_host_executable(&self) -> Result<std::path::PathBuf, std::io::Error> {
-        self.native_host_executable
-            .clone()
-            .map_or_else(phux_config::instance::running_executable, Ok)
-    }
-
-    /// Whether TLS listeners must require a workload client certificate.
-    #[must_use]
-    pub(crate) const fn workload_mtls_required(&self) -> bool {
-        self.policy_posture.requires_workload_mtls()
     }
 }

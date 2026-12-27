@@ -2,62 +2,6 @@
 //! from a pane become its `phux.note/v1` record, the one `phux notify`
 //! writes, marked `notify` because the program asked for a notification.
 
-use std::time::Duration;
-
-use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{RESOURCE_NOTE_KEY, Scope};
-use phux_terminal_api::agent_detect::ProgramNote;
-use tokio::sync::watch;
-
-use crate::state::SharedState;
-
-/// At most one note per pane this often. The engine keeps only the newest
-/// notification, so a burst lands as its last word, not as a queue.
-const MIN_GAP: Duration = Duration::from_secs(1);
-
-/// Write each notification the pane's engine reports as its note, while
-/// the server was started with `from-programs = "notes"`.
-pub(in crate::runtime) fn spawn_drain(
-    state: SharedState,
-    terminal: ResourceId,
-    mut rx: watch::Receiver<Option<ProgramNote>>,
-) {
-    tokio::task::spawn_local(async move {
-        while rx.changed().await.is_ok() {
-            let note = rx.borrow_and_update().clone();
-            let wrote = state.with_mut(|s| {
-                if s.config().from_programs != phux_config::FromPrograms::Notes {
-                    return false;
-                }
-                let Some(value) = note
-                    .as_ref()
-                    .and_then(|n| note_json(n, phux_resource::now_unix_ms()))
-                else {
-                    return false;
-                };
-                s.metadata_set(&Scope::Resource(terminal.clone()), RESOURCE_NOTE_KEY, value);
-                true
-            });
-            if wrote {
-                tokio::time::sleep(MIN_GAP).await;
-            }
-        }
-    });
-}
-
-/// The `phux.note/v1` value for `note`, level `info` and `notify`. `None` when there
-/// is nothing to show. The engine's limits keep it under
-/// `phux_client_core::note::MAX_NOTE_BYTES` even when every character is escaped.
-fn note_json(note: &ProgramNote, at: u64) -> Option<Vec<u8>> {
-    let (title, body) = note.plain()?;
-    let mut value =
-        serde_json::json!({ "level": "info", "title": title, "at": at, "notify": true });
-    if let Some(body) = body {
-        value["body"] = body.into();
-    }
-    serde_json::to_vec(&value).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use phux_client_core::note::{MAX_NOTE_BYTES, NoteLevel, parse_note};

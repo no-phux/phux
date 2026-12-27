@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use phux_protocol::wire::frame::ErrorCode;
 
 use super::chunk::chunk_end;
-use super::{PutFileChunk, UPLOAD_LOCK, UploadLimits, io_error, upload_dir};
+use super::{PutFileChunk, UploadLimits, io_error};
 
 /// An upload's sidecar: its extension, then (since the principal binding)
 /// the principal tag on a second line. A sidecar written before the binding
@@ -235,25 +235,4 @@ fn is_stale(metadata: &fs::Metadata, now: SystemTime, ttl: Duration) -> bool {
         .ok()
         .and_then(|modified| now.duration_since(modified).ok())
         .is_some_and(|age| age >= ttl)
-}
-
-/// Sweep stale partial uploads once at server start, so a crash or an
-/// abandoned client does not leave them until the next upload. A missing
-/// directory is left uncreated; a refused (production, from a dev build) or
-/// unreadable one is skipped.
-pub(in crate::runtime) fn sweep_stale_partials_at_startup(env: &crate::runtime::ServerEnv) {
-    let Ok(root) = upload_dir(env) else {
-        return;
-    };
-    if !root.is_dir() {
-        return;
-    }
-    let Ok(_guard) = UPLOAD_LOCK.lock() else {
-        return;
-    };
-    if let Err((_, message)) =
-        sweep_and_measure(&root, UploadLimits::from_env(env).partial_ttl, None)
-    {
-        tracing::debug!(%message, "stale upload sweep failed");
-    }
 }

@@ -20,6 +20,8 @@ use tokio_util::sync::CancellationToken;
 
 use phux_protocol::share::ShareChangeOp;
 
+use crate::hub::adopt::share::ShareDoor;
+
 use super::journal::{self, Tracked};
 use super::store::ShareStore;
 
@@ -83,14 +85,14 @@ struct Walk {
 }
 
 /// Whether the scanner should arm its timer. Zero shares means no timer.
-pub(super) fn should_tick(state: &crate::state::SharedState) -> bool {
-    !jobs(state).is_empty()
+pub(super) fn should_tick(door: &ShareDoor) -> bool {
+    !jobs(door).is_empty()
 }
 
 /// Start the scanner on this server's `LocalSet`. A disabled share, or a
 /// server with no folders, does not start the timer.
-pub(super) fn spawn(state: crate::state::SharedState, token: CancellationToken) {
-    if !should_tick(&state) {
+pub(super) fn spawn(door: ShareDoor, token: CancellationToken) {
+    if !should_tick(&door) {
         return;
     }
     tokio::task::spawn_local(async move {
@@ -101,7 +103,7 @@ pub(super) fn spawn(state: crate::state::SharedState, token: CancellationToken) 
                 biased;
                 () = token.cancelled() => break,
                 _ = tick.tick() => {
-                    let jobs = jobs(&state);
+                    let jobs = jobs(&door);
                     if jobs.is_empty() {
                         continue;
                     }
@@ -635,8 +637,7 @@ struct Job {
     excludes: Vec<String>,
 }
 
-fn jobs(state: &crate::state::SharedState) -> Vec<Job> {
-    let door = state.with(|server| server.federation().adopter().share().clone());
+fn jobs(door: &ShareDoor) -> Vec<Job> {
     let cfg = match door.share_cfg() {
         Ok(cfg) => cfg,
         Err(error) => {

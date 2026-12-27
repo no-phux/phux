@@ -15,9 +15,6 @@ use phux_protocol::ids::{SatelliteHost, ServerInstance};
 
 use crate::state::ClientId;
 
-/// Most satellite spawns the ledger remembers.
-pub(super) const MAX_SATELLITE_SPAWNS: usize = 1024;
-
 /// A satellite resource, by host and satellite-local id.
 type Key = (SatelliteHost, u32);
 
@@ -43,74 +40,6 @@ pub(super) struct SatelliteSpawnLedger {
     /// entries, so `records` never holds more.
     order: VecDeque<(u64, Key)>,
     next_seq: u64,
-}
-
-impl SatelliteSpawnLedger {
-    /// Record that `spawner` spawned `host`'s `id` bound to `instance`
-    /// (replacing a reused id's record).
-    pub(super) fn record_spawn(
-        &mut self,
-        host: SatelliteHost,
-        id: u32,
-        instance: Option<ServerInstance>,
-        spawner: ClientId,
-    ) {
-        let seq = self.next_seq;
-        self.next_seq += 1;
-        let key = (host, id);
-        self.records.insert(
-            key.clone(),
-            Record {
-                seq,
-                spawner,
-                instance,
-                used_by_other: false,
-            },
-        );
-        self.order.push_back((seq, key));
-        self.evict_oldest();
-    }
-
-    /// Drop the oldest queue entries past the cap, and each one's record if
-    /// the entry is still the live one for its key.
-    fn evict_oldest(&mut self) {
-        while self.order.len() > MAX_SATELLITE_SPAWNS {
-            let Some((seq, key)) = self.order.pop_front() else {
-                return;
-            };
-            if self
-                .records
-                .get(&key)
-                .is_some_and(|record| record.seq == seq)
-            {
-                self.records.remove(&key);
-            }
-        }
-    }
-
-    /// Note that `client` is attaching or using `host`'s resource `id`
-    /// through this hub. Only a consumer other than the spawner counts.
-    pub(super) fn note_use(&mut self, host: &SatelliteHost, id: u32, client: ClientId) {
-        if let Some(record) = self.records.get_mut(&(host.clone(), id))
-            && record.spawner != client
-        {
-            record.used_by_other = true;
-        }
-    }
-
-    /// Whether this hub spawned it under `instance` and only the spawner has
-    /// used it since.
-    #[must_use]
-    pub(super) fn vouches_unattached(
-        &self,
-        host: &SatelliteHost,
-        id: u32,
-        instance: ServerInstance,
-    ) -> bool {
-        self.records
-            .get(&(host.clone(), id))
-            .is_some_and(|record| record.instance == Some(instance) && !record.used_by_other)
-    }
 }
 
 #[cfg(test)]

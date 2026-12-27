@@ -75,17 +75,6 @@ impl ConfiguredListeners {
             quic: free(self.quic_addr, DEFAULT_QUIC_PORT),
         }
     }
-
-    /// The always-on UDS loop plus the additive remote ones.
-    pub(in crate::runtime) fn accept_loops<'a>(
-        &'a self,
-        uds: &'a crate::transport::UdsListener,
-        home: &'a impl Home,
-    ) -> Vec<AcceptLoopFuture<'a>> {
-        let mut accepts: Vec<AcceptLoopFuture<'a>> = vec![Box::pin(home.accept(uds))];
-        accepts.extend(self.remote.accept_loops(home));
-        accepts
-    }
 }
 
 /// Bound WebSocket and QUIC listeners; each bind outcome is recorded for

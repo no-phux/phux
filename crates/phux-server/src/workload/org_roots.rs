@@ -53,7 +53,7 @@ pub(super) fn replace_org_roots(
 /// What a workload client certificate may chain to: this host's CA and,
 /// for a listener, every organization's roots, as they are now.
 #[derive(Debug, Clone)]
-pub struct ClientRoots {
+pub(crate) struct ClientRoots {
     host: Arc<[CertificateDer<'static>]>,
     org: Option<Arc<OrgRoots>>,
 }

@@ -5,10 +5,7 @@
 //! (`docs/protocol.md#transports`) plus any configured remote listeners, and
 //! unlinks the socket it bound on shutdown.
 
-use crate::state::Outbound;
-use phux_protocol::wire::frame::{ErrorCode, FrameKind};
 use std::time::Duration;
-use tracing::trace;
 
 #[cfg(test)]
 mod actor_conformance;
@@ -28,15 +25,15 @@ pub mod delegation;
 pub(crate) mod directory;
 mod ephemeral_listener;
 pub(crate) mod forward;
-pub mod idempotent_create;
+pub(crate) mod idempotent_create;
 mod installed_agents;
-pub mod keyed_ops;
+pub(crate) mod keyed_ops;
 pub(crate) mod open_url;
-pub mod operation_dedupe;
+pub(crate) mod operation_dedupe;
 pub(crate) mod organization;
 pub(crate) mod path_search;
 mod peer_pane;
-pub mod perf_control;
+pub(crate) mod perf_control;
 /// Shared per-generation state both pane output pumps enforce.
 mod privacy;
 mod process_env;
@@ -54,7 +51,6 @@ pub(crate) use session_attach::prepare::prepare_attach;
 pub(crate) mod undo_close;
 pub(crate) mod upgrade;
 mod whoami;
-pub(crate) use whoami::route_for;
 
 #[cfg(test)]
 mod approval_matrix;
@@ -68,11 +64,10 @@ mod scope_matrix;
 pub(crate) mod test_support;
 mod workload_auth;
 
-pub(crate) use commands::*;
 pub use config_sections::ConfigSections;
 pub(crate) use connections::*;
 pub use process_env::ServerEnv;
-pub use standing::{MirrorSource, Slot as MirrorSlot, StandingEntries};
+pub use standing::Slot as MirrorSlot;
 
 /// Timeout for the "is the socket still live?" liveness probe used when an
 /// existing socket file is encountered during bind.
@@ -87,15 +82,13 @@ pub(crate) mod spawn_reply;
 pub(crate) mod standing;
 mod startup;
 
-pub use config::{
-    MAX_SOCKET_PATH_LEN, RuntimeFlags, ServerConfig, ServerError, validate_socket_path_len,
-};
+pub(crate) use config::{RuntimeFlags, ServerConfig};
+pub use config::{ServerError, validate_socket_path_len};
 use listeners::DISABLE_AUTO_LISTEN_ENV;
 pub(crate) use listeners::Home;
 pub(crate) use listeners::Waits;
 #[cfg(test)]
 use listeners::remote::build_quic_listener_for;
-use listeners::remote::remote_certificate;
 pub(crate) use listeners::two::Listening;
 #[cfg(test)]
 pub(crate) use listeners::{AutoOverlayPorts, serve_auto_overlay_listeners};
@@ -105,39 +98,6 @@ use phux_protocol::wire::ListenerDisabledReason;
 #[cfg(test)]
 pub(crate) use posture::auto_overlay_allowed;
 pub(crate) use revocation::Watcher;
-pub use server::ServerRuntime;
-
-/// The wire form of a server-local client id, saturating at `u32::MAX`.
-pub(crate) fn wire_client(client_id: crate::state::ClientId) -> phux_protocol::ids::ClientId {
-    phux_protocol::ids::ClientId::new(u32::try_from(client_id.0).unwrap_or(u32::MAX))
-}
-
-/// The content stream a client's frames ride when it negotiated none.
-pub(crate) const fn stream_id_from(raw: u64) -> phux_protocol::ids::StreamId {
-    match phux_protocol::ids::StreamId::new(raw.saturating_add(1)) {
-        Some(id) => id,
-        None => unreachable!(),
-    }
-}
-
-/// Queue an `ERROR` frame on `out_tx`.
-pub(crate) async fn send_error(
-    out_tx: &tokio::sync::mpsc::Sender<Outbound>,
-    code: ErrorCode,
-    message: &str,
-) {
-    if out_tx
-        .send(Outbound::Frame(FrameKind::Error {
-            request_id: None,
-            code,
-            message: message.to_owned(),
-        }))
-        .await
-        .is_err()
-    {
-        trace!(?code, "ERROR send dropped: writer gone");
-    }
-}
 
 #[cfg(test)]
 mod tests;

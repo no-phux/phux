@@ -10,7 +10,7 @@ use tracing::{debug, warn};
 
 /// One `[[events]]` entry resolved from an **enabled** plugin manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PluginEventHook {
+pub(crate) struct PluginEventHook {
     /// Manifest-global plugin id.
     pub plugin_id: String,
     /// Plugin-local event hook id.
@@ -41,7 +41,7 @@ impl HookCatalog {
 
     /// Build hooks from the same validated catalog used by activation.
     #[must_use]
-    pub fn from_snapshot(
+    pub(crate) fn from_snapshot(
         hooks: &BTreeMap<String, Vec<HookEntry>>,
         snapshot: &phux_plugin::catalog::CatalogSnapshot,
     ) -> Self {

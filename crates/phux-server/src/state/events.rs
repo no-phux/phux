@@ -15,13 +15,11 @@ use std::sync::Arc;
 
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::scope::EffectiveScopeSet;
-use phux_protocol::wire::frame::{AgentEvent, FrameKind, ResourceEventType};
+use phux_protocol::wire::frame::ResourceEventType;
 use tokio::sync::{Notify, mpsc};
 
 #[cfg(doc)]
 use super::ServerState;
-use super::client::ClientId;
-use super::journal::JournalEntry;
 use crate::mailbox::Outbound;
 
 mod fanout;
@@ -40,72 +38,10 @@ pub(crate) enum EventScope {
     Terminal(WireResourceId),
 }
 
-impl EventScope {
-    fn of(terminal: Option<WireResourceId>) -> Self {
-        terminal.map_or(Self::Server, Self::Terminal)
-    }
-
-    /// Whether `entry` is in this scope (a relayed satellite event is never
-    /// server-wide).
-    fn covers(&self, entry: &JournalEntry) -> bool {
-        match self {
-            Self::Server => !entry.is_relayed(),
-            Self::Terminal(id) => {
-                entry.terminal.as_ref() == Some(id) || entry.parent.as_ref() == Some(id)
-            }
-        }
-    }
-}
-
 /// A `SUBSCRIBE_RESOURCE_EVENTS` type filter; empty admits all. Lifecycle,
 /// supervisory control, and `source_gap` always pass.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EventFilter(Vec<ResourceEventType>);
-
-impl EventFilter {
-    /// The filter that admits every event.
-    #[must_use]
-    pub const fn all() -> Self {
-        Self(Vec::new())
-    }
-
-    /// The filter that admits `types` (every event when empty).
-    #[must_use]
-    pub const fn of(types: Vec<ResourceEventType>) -> Self {
-        Self(types)
-    }
-
-    fn admits(&self, event: &AgentEvent) -> bool {
-        if self.0.is_empty() || bypasses_type_filter(event) {
-            return true;
-        }
-        filter_type(event).is_some_and(|ty| self.0.contains(&ty))
-    }
-}
-
-const fn bypasses_type_filter(event: &AgentEvent) -> bool {
-    matches!(
-        event,
-        AgentEvent::TerminalControl { .. }
-            | AgentEvent::ResourceSpawned { .. }
-            | AgentEvent::ResourceClosed { .. }
-            | AgentEvent::SourceGap { .. }
-            | AgentEvent::ApprovalRequested { .. }
-            | AgentEvent::ApprovalDecided { .. }
-    )
-}
-
-/// The `SUBSCRIBE_RESOURCE_EVENTS` type an event is filtered as, if any.
-const fn filter_type(event: &AgentEvent) -> Option<ResourceEventType> {
-    match event {
-        AgentEvent::CommandStarted => Some(ResourceEventType::CommandStarted),
-        AgentEvent::CommandFinished { .. } => Some(ResourceEventType::CommandEnded),
-        AgentEvent::CwdChanged { .. } => Some(ResourceEventType::CwdChanged),
-        AgentEvent::Dirty => Some(ResourceEventType::GridChanged),
-        AgentEvent::Idle => Some(ResourceEventType::OutputReceived),
-        _ => None,
-    }
-}
+pub(crate) struct EventFilter(Vec<ResourceEventType>);
 
 /// A cursor replay still being pulled from the ring.
 #[derive(Debug, Clone, Copy)]
@@ -114,39 +50,6 @@ struct PendingReplay {
     cursor: u64,
     /// A gap owed before the replay's first entry.
     leading_gap: Option<(u64, u64)>,
-}
-
-/// What a connection's event pump does next.
-#[derive(Debug)]
-pub(crate) enum PumpStep {
-    /// Send this frame with the mailbox slot the pump holds.
-    Frame(FrameKind),
-    /// Nothing is owed; wait to be woken.
-    Idle,
-    /// The subscription is gone (detach); the pump exits.
-    Gone,
-}
-
-/// The wake and mailbox a connection's event pump runs on.
-#[derive(Debug)]
-pub(crate) struct EventPump {
-    /// Notified whenever the subscription is owed a gap or replay frames.
-    pub wake: Arc<Notify>,
-    /// The connection's outbound mailbox.
-    pub tx: mpsc::Sender<Outbound>,
-    /// The subscription served; a later one for the same client has a new
-    /// epoch, so an outlived pump is told it is gone.
-    pub epoch: u64,
-}
-
-/// A hub consumer's satellite scope before a subscribe, so a refused
-/// subscribe can restore it ([`ServerState::restore_satellite_scope`]).
-#[derive(Debug)]
-pub(crate) struct SatelliteScopeChange {
-    terminal: WireResourceId,
-    prior: Option<EventFilter>,
-    subscription_epoch: u64,
-    link_epoch: Option<u64>,
 }
 
 /// One client's event subscription: mailbox (a `watch` client never
@@ -175,29 +78,6 @@ pub(crate) struct EventSubscription {
     /// A scoped grant's clauses: only events it may `OBSERVE` are delivered
     /// or replayed. `None` for the owner's grant.
     observe: Option<EffectiveScopeSet>,
-}
-
-/// The per-subscription `journal_gap` notice (never journaled).
-#[must_use]
-pub(crate) const fn journal_gap_frame(first_missing: u64, last_missing: u64) -> FrameKind {
-    FrameKind::Event {
-        terminal: None,
-        event: AgentEvent::JournalGap {
-            first_missing,
-            last_missing,
-        },
-        stamp: None,
-    }
-}
-
-/// Deliver a journaled entry to every subscription.
-pub(super) fn offer_to_all<'a>(
-    subscriptions: impl Iterator<Item = &'a mut EventSubscription>,
-    entry: &JournalEntry,
-) {
-    for sub in subscriptions {
-        sub.offer(entry);
-    }
 }
 
 #[cfg(test)]

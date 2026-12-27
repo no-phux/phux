@@ -29,7 +29,7 @@ pub(crate) use self::tailnet_owner::is_id as is_tailnet_owner_id;
 pub(crate) use self::tailnet_owner::is_tailnet_owner;
 #[cfg(test)]
 pub(crate) use self::tailnet_owner::test_credential as tailnet_owner_test_credential;
-pub use crate::secure_file::CommitOutcome;
+pub(crate) use crate::secure_file::CommitOutcome;
 
 #[cfg(test)]
 mod tests;
@@ -55,25 +55,6 @@ impl ListenerToken {
     /// The principal a listener token authenticates as, which is what
     /// `phux whoami` reports for such a connection.
     pub(crate) const PRINCIPAL: &'static str = "ssh-bootstrap";
-
-    /// Mint a token and its one-time secret.
-    pub(crate) fn mint() -> Result<(Self, [u8; TOKEN_LEN]), AuthError> {
-        let (id, secret) = random_identity_and_secret()?;
-        let mut verifier = [0u8; 32];
-        verifier.copy_from_slice(&Sha256::digest(secret));
-        let token = Self {
-            verifier,
-            id: format!("listener:{id}"),
-            issued_at: Timestamp::now(),
-        };
-        Ok((token, secret))
-    }
-
-    /// The credential id, stable for the listener's life.
-    #[must_use]
-    pub(crate) fn id(&self) -> &str {
-        &self.id
-    }
 
     /// Authenticate a presented secret. Grants what a pairing-store
     /// credential grants, so a bootstrapped attach can drive its panes.

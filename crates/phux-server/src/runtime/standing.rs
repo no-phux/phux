@@ -6,38 +6,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use phux_config::{MirrorConfigEntry, ProducerConfigEntry};
 use tokio::sync::Notify;
 
 use crate::hub::link::Backoff;
 use crate::state::SharedState;
-
-/// What the supervisor keeps: `[[mirrors]]` and `[[producers]]`.
-pub type StandingEntries = (Vec<MirrorConfigEntry>, Vec<ProducerConfigEntry>);
-
-/// How the supervisor reads its entries, at start and on every reload.
-#[derive(Clone)]
-pub struct MirrorSource(Arc<dyn Fn() -> Result<StandingEntries, String> + Send + Sync>);
-
-impl std::fmt::Debug for MirrorSource {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("MirrorSource(..)")
-    }
-}
-
-impl MirrorSource {
-    /// Wrap the function a start and a reload call. A reload error keeps
-    /// the running mirrors.
-    #[must_use]
-    pub fn new(read: impl Fn() -> Result<StandingEntries, String> + Send + Sync + 'static) -> Self {
-        Self(Arc::new(read))
-    }
-
-    /// The entries it names now.
-    pub(crate) fn read(&self) -> Result<StandingEntries, String> {
-        (self.0)()
-    }
-}
 
 /// The running supervisor, as the rest of the server reaches it.
 #[derive(Clone)]
@@ -54,31 +26,6 @@ impl std::fmt::Debug for StandingHandle {
     }
 }
 
-impl StandingHandle {
-    pub(crate) fn new(
-        wake: Arc<Notify>,
-        reload: impl Fn(&SharedState) -> Vec<String> + Send + Sync + 'static,
-    ) -> Self {
-        Self {
-            wake,
-            reload: Arc::new(reload),
-        }
-    }
-
-    /// Have the supervisor look at once, for a mirror a client asked for.
-    pub(crate) fn wake(&self) {
-        self.wake.notify_one();
-    }
-
-    /// Read the entries again and apply them now. Returns every entry left
-    /// unapplied, with the reason.
-    pub(crate) fn reload(&self, state: &SharedState) -> Vec<String> {
-        (self.reload)(state)
-    }
-}
-
-/// How often the supervisor looks for a mirror that exited.
-pub(super) const TICK: Duration = Duration::from_secs(2);
 /// A mirror that ran this long clears its failure streak.
 const HEALTHY_AFTER: Duration = Duration::from_secs(60);
 const BACKOFF_BASE: Duration = Duration::from_secs(1);
@@ -115,12 +62,6 @@ impl Slot {
     pub fn started(&mut self, now: Instant, args: Vec<String>) {
         self.started = Some(now);
         self.args = Some(args);
-    }
-
-    /// Whether this supervisor started it, rather than adopting it.
-    #[must_use]
-    pub const fn was_started(&self) -> bool {
-        self.args.is_some()
     }
 
     /// Whether a running mirror was started with other arguments than

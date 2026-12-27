@@ -28,16 +28,6 @@ impl NetLinkTransport {
             bootstrap: phux_protocol::caps::BootstrapCapabilities::new(),
         }
     }
-
-    /// Offer satellites the hub's own Terminal profiles (see
-    /// [`super::negotiate::hub_link_capabilities`]).
-    pub(crate) const fn with_bootstrap(
-        mut self,
-        bootstrap: phux_protocol::caps::BootstrapCapabilities,
-    ) -> Self {
-        self.bootstrap = bootstrap;
-        self
-    }
 }
 
 /// An established production link.
@@ -123,33 +113,6 @@ pub(crate) enum NetLinkWriter {
     Ssh {
         stdin: tokio::process::ChildStdin,
     },
-}
-
-impl NetLinkConn {
-    pub(super) fn install_negotiated(
-        &mut self,
-        selection: NegotiatedBootstrap,
-    ) -> Result<(), String> {
-        let slot = match self {
-            Self::Quic { negotiated, .. }
-            | Self::Ws { negotiated, .. }
-            | Self::Ssh { negotiated, .. } => negotiated,
-        };
-        if slot.replace(selection).is_some() {
-            return Err("satellite HELLO negotiation completed twice".to_owned());
-        }
-        Ok(())
-    }
-
-    pub(super) fn negotiated(&self) -> Result<NegotiatedBootstrap, String> {
-        match self {
-            Self::Quic { negotiated, .. }
-            | Self::Ws { negotiated, .. }
-            | Self::Ssh { negotiated, .. } => negotiated.ok_or_else(|| {
-                "satellite connection returned before HELLO negotiation completed".to_owned()
-            }),
-        }
-    }
 }
 
 impl NetLinkTransport {

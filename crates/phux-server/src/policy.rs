@@ -25,8 +25,6 @@ pub mod testing;
 #[cfg(test)]
 mod tests;
 
-use std::time::Duration;
-
 use jiff::Timestamp;
 #[cfg(test)]
 use phux_protocol::policy::PeerIdentity;
@@ -35,15 +33,12 @@ use phux_protocol::wire::frame::DetachReason;
 #[cfg(test)]
 use crate::auth::AuthenticatedCredential;
 
-pub use enforce::{Denial, Request, enforce};
-pub(crate) use enforce::{
-    authorize_command, authorize_frame, authorize_stream_bind, resolve_attach_session,
-};
-pub use engine::{GrantFuture, PolicyEngine, PolicyError, ScopedPolicy};
+pub use enforce::{Request, enforce};
+pub use engine::{PolicyEngine, ScopedPolicy};
 pub use grant::{Authority, ConnectionGrant};
 pub(crate) use grant::{GroupPoint, principal_name};
 pub use hold::Admission;
-pub use posture::PostureError;
+pub(crate) use posture::PostureError;
 pub(crate) use posture::{PolicyPosture, PostureInputs, ResumeFallback};
 
 /// The Terminals a batch command (`KILL_RESOURCES`, `CLOSE_TAB_RESOURCES`)
@@ -62,54 +57,8 @@ pub(crate) fn batch_terminals(
     }
 }
 
-/// Every Terminal (or document, for held document input) a held command
-/// names (ADR-0128).
-pub(crate) fn held_terminals(
-    command: &phux_protocol::wire::frame::Command,
-) -> impl Iterator<Item = &phux_protocol::ids::ResourceId> {
-    use phux_protocol::wire::frame::Command;
-    let document = match command {
-        Command::SendDocumentInput { terminal_id, .. } => Some(terminal_id),
-        _ => None,
-    };
-    batch_terminals(command)
-        .iter()
-        .chain(enforce::named_terminal(Request::Command(command)))
-        .chain(document)
-}
-
-/// The sessions `command` ends through the panes it names, sorted: a
-/// `HOLD_CLOSE` with `end_session`. Which they are changes when a pane moves,
-/// so an approval keeps the ones it was opened for.
-pub(crate) fn sessions_ended_through_panes(
-    s: &crate::state::ServerState,
-    command: &phux_protocol::wire::frame::Command,
-) -> Vec<phux_core::SessionKey> {
-    use phux_protocol::wire::frame::Command;
-    let Command::HoldClose {
-        ids,
-        end_session: true,
-        ..
-    } = command
-    else {
-        return Vec::new();
-    };
-    let registry = s.registry();
-    let mut sessions: Vec<_> = (ids.iter())
-        .filter_map(|id| registry.session_of(s.idspace.resource_from_wire(id)?))
-        .filter_map(|session| registry.session_key(session))
-        .collect();
-    sessions.sort_unstable();
-    sessions.dedup();
-    sessions
-}
-
 /// The tracing target every authorization decision logs under.
 pub(crate) const POLICY_TARGET: &str = "phux_server::policy";
-
-/// At most one uncorrelated `PERMISSION_DENIED` per connection per interval
-///; denied frames are still dropped.
-pub(crate) const DENIAL_ERROR_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Why a live connection's authority was withdrawn (`docs/remote.md#managing-credentials`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

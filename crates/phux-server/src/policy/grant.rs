@@ -6,10 +6,9 @@ use std::time::Instant;
 use jiff::Timestamp;
 use phux_core::PrincipalId;
 use phux_core::actor::PrincipalKind;
-use phux_protocol::kinds::Verb;
-use phux_protocol::scope::{EffectiveScopeSet, ScopeError, ScopeGrant, Selector, TerminalScopeSet};
+use phux_protocol::scope::{EffectiveScopeSet, ScopeError, Selector, TerminalScopeSet};
 
-use super::{DENIAL_ERROR_INTERVAL, RegistryStamp, Revocation};
+use super::{RegistryStamp, Revocation};
 
 /// What a connection may do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,18 +24,6 @@ pub enum Authority {
         /// `granted` intersected with the ceiling, as conjunctive clauses.
         effective: EffectiveScopeSet,
     },
-}
-
-impl Authority {
-    /// The grants to report for this authority: all six verbs at Global for
-    /// the owner, the minted set otherwise.
-    #[must_use]
-    pub(crate) fn reported_grants(&self) -> Vec<ScopeGrant> {
-        match self {
-            Self::Owner => TerminalScopeSet::all_global().grants().to_vec(),
-            Self::Scoped { granted, .. } => granted.grants().to_vec(),
-        }
-    }
 }
 
 /// The authority minted for one connection at HELLO: its credential,
@@ -140,7 +127,7 @@ impl ConnectionGrant {
     /// This grant, attributed to `principal`: a tailnet owner device's
     /// `tailnet:` credential, which names no registry record.
     #[must_use]
-    pub fn with_principal(mut self, principal: PrincipalId) -> Self {
+    pub(crate) fn with_principal(mut self, principal: PrincipalId) -> Self {
         self.principal = principal;
         self
     }
@@ -193,37 +180,6 @@ impl ConnectionGrant {
         self.on_behalf_of.as_ref()
     }
 
-    /// The human this connection ultimately answers to: the delegator for a
-    /// delegated principal, else the principal itself.
-    #[must_use]
-    pub(crate) const fn answering_principal(&self) -> &PrincipalId {
-        match &self.on_behalf_of {
-            Some(human) => human,
-            None => &self.principal,
-        }
-    }
-
-    /// Whether this grant admits `verb` on every resource of the local
-    /// session `group`: the owner always does; a scoped grant needs an
-    /// un-held clause carrying `verb` on a selector that contains the whole
-    /// session (Global, the local host, or that Group by id or key).
-    #[must_use]
-    pub(crate) fn admits_session(&self, verb: Verb, group: GroupPoint) -> bool {
-        if self.revoked.is_some() {
-            return false;
-        }
-        match &self.authority {
-            Authority::Owner => true,
-            Authority::Scoped { effective, .. } => effective.clauses().iter().any(|clause| {
-                clause.verbs.contains(verb)
-                    && !clause.held.contains(verb)
-                    && [&clause.ceiling, &clause.requested]
-                        .into_iter()
-                        .all(|selector| contains_session(selector, group))
-            }),
-        }
-    }
-
     /// Whether this is the owner's grant.
     #[must_use]
     pub(crate) const fn is_owner(&self) -> bool {
@@ -236,39 +192,10 @@ impl ConnectionGrant {
         self.expires_at.is_some_and(|expiry| expiry <= now)
     }
 
-    /// Whether an uncorrelated denial error may be sent now; records the
-    /// send when it may. At most one per [`DENIAL_ERROR_INTERVAL`].
-    pub(crate) fn admit_denial_error(&mut self, now: Instant) -> bool {
-        let recent = self
-            .last_denial_error
-            .is_some_and(|last| now.saturating_duration_since(last) < DENIAL_ERROR_INTERVAL);
-        if recent {
-            return false;
-        }
-        self.last_denial_error = Some(now);
-        true
-    }
-
-    /// The placeholder for a connection revoked before its HELLO minted
-    /// anything: admits nothing and is never replaced.
-    #[must_use]
-    pub(crate) const fn revoked_placeholder(revocation: Revocation) -> Self {
-        let mut grant = Self::owner();
-        grant.revoked = Some(revocation);
-        grant
-    }
-
     /// Why the connection's authority was withdrawn, once it was.
     #[must_use]
     pub const fn revocation(&self) -> Option<Revocation> {
         self.revoked
-    }
-
-    /// Withdraw the grant. The first cause sticks.
-    pub(crate) const fn revoke(&mut self, revocation: Revocation) {
-        if self.revoked.is_none() {
-            self.revoked = Some(revocation);
-        }
     }
 
     /// Adopt a newer registry state that keeps every minted clause (stamp and
@@ -292,11 +219,6 @@ pub(crate) fn principal_name(principal: &PrincipalId) -> &str {
         PrincipalId::System => "system",
         PrincipalId::Credential(id) => id,
     }
-}
-
-/// Whether `selector` covers every resource of the session `group`.
-fn contains_session(selector: &Selector, group: GroupPoint) -> bool {
-    matches!(selector, Selector::Global | Selector::HostLocal) || group.is_in(selector)
 }
 
 /// The persistent key of `session`'s record, as the wire spells it.
@@ -340,35 +262,6 @@ impl GroupPoint {
             key: session_key(s, session),
         };
         (point.id.is_some() || point.key.is_some()).then_some(point)
-    }
-
-    /// The session `session` under the wire id `id` already interned for it.
-    #[must_use]
-    pub(crate) fn with_id(
-        s: &crate::state::ServerState,
-        session: phux_core::ids::SessionId,
-        id: u32,
-    ) -> Self {
-        Self {
-            id: Some(id),
-            key: session_key(s, session),
-        }
-    }
-
-    /// The session a snapshot names by wire id; its key is absent when no
-    /// live session holds that id.
-    #[must_use]
-    pub(crate) fn of_wire(
-        s: &crate::state::ServerState,
-        id: phux_protocol::ids::SessionId,
-    ) -> Self {
-        Self {
-            id: Some(id.get()),
-            key: s
-                .idspace
-                .resolve_session(id)
-                .and_then(|session| session_key(s, session)),
-        }
     }
 
     /// Whether the `group:` or `session:` selector `selector` names this

@@ -14,10 +14,9 @@ use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use phux_core::{Op, Org, Stamp, Transition};
+use phux_core::Org;
 
-use super::session_table::SessionTable;
-use crate::legacy1::{Compare, Followed, Kept, Step};
+use crate::legacy1::Kept;
 
 /// Set by `dev/test-env-runner.sh` for every test process, and inherited by
 /// the servers tests start. It names a file that collects the differences: what
@@ -27,21 +26,6 @@ const FAIL: &str = "BLOCK_MODEL_DIFFERENCES";
 
 /// What its log lines are from.
 const TARGET: &str = "phux::block_model";
-
-/// Whether to compare every record or only those a request touched. The first
-/// takes longer the more there are, so a debug build does it always while
-/// there are few, as core's own checks do, and then now and then.
-fn compared(org: &Org) -> Compare {
-    let records = org.resources().count();
-    if cfg!(debug_assertions) && (records <= 64 || records.is_multiple_of(64)) {
-        Compare::All
-    } else {
-        Compare::Touched
-    }
-}
-
-/// After how many changes the log says that nothing has differed.
-const SAY_EVERY: u64 = 1000;
 
 /// Whether the `block-model` lab is on.
 static LAB: AtomicBool = AtomicBool::new(false);
@@ -128,64 +112,6 @@ impl super::ServerState {
     /// Whether nothing has differed so far.
     pub(crate) const fn block_model_is_followed(&self) -> bool {
         !matches!(self.sessions.blocks, Beside::Ended(_))
-    }
-}
-
-impl SessionTable {
-    /// Repeat in the model what was just stored and mirrored. `op` is there
-    /// when changes were followed as it was prepared.
-    pub(super) fn follow(&mut self, op: Option<&Op>, transition: &Transition, now: Stamp) {
-        if !follows() {
-            self.blocks = Beside::Off;
-            return;
-        }
-        let org = self.registry.org();
-        let following = match &mut self.blocks {
-            Beside::On(following) => following,
-            Beside::Ended(turned_on) if *turned_on == TURNED_ON.load(Ordering::Relaxed) => return,
-            // It was turned on since. These records have this change.
-            Beside::Off | Beside::Ended(_) => {
-                self.blocks = Beside::start(org);
-                return;
-            }
-        };
-        let Some(op) = op else {
-            return;
-        };
-        let step = Step {
-            op,
-            transition,
-            org,
-            now,
-        };
-        let compare = compared(org);
-        let followed = catch_unwind(AssertUnwindSafe(|| following.kept.follow(&step, compare)));
-        let (what, goes_on) = match followed {
-            Ok(Followed::InStep | Followed::OutOfStep) => {
-                following.changes += 1;
-                let Following {
-                    changes, differed, ..
-                } = **following;
-                if !cfg!(debug_assertions) && changes.is_multiple_of(SAY_EVERY) {
-                    tracing::info!(target: TARGET, changes, differed, "the block model is in step");
-                }
-                return;
-            }
-            // In a debug build, reading again would hide what comes of it.
-            Ok(Followed::ReadAgain(off)) => (off.describe(op), !cfg!(debug_assertions)),
-            Ok(Followed::GaveUp(off)) => (off.describe(op), false),
-            Err(_) => (
-                format!("after {}: core failed", crate::legacy1::word(op)),
-                false,
-            ),
-        };
-        following.differed += 1;
-        if goes_on {
-            differs(&format!("{what}; it was read again"));
-        } else {
-            self.blocks = Beside::ended();
-            differs(&format!("{what}; it is no longer followed"));
-        }
     }
 }
 

@@ -20,7 +20,7 @@ pub(crate) enum PolicyPosture {
 
 /// A `[policy]` setting the server refuses to start with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum PostureError {
+pub(crate) enum PostureError {
     /// `PHUX_WORKLOAD_MTLS` is set. It was the opt-in before `[policy] mode`
     /// existed and is retired (ADR-0179); a server that still sees it says
     /// so rather than quietly choosing a mode for it.
@@ -130,12 +130,6 @@ impl PolicyPosture {
             refusal,
             remote_dropped: inputs.remote_listener,
         }
-    }
-
-    /// Whether TLS listeners must require a workload client certificate.
-    #[must_use]
-    pub(crate) const fn requires_workload_mtls(self) -> bool {
-        matches!(self, Self::Paired)
     }
 
     /// Whether the server admits the owner's socket only: no remote door,

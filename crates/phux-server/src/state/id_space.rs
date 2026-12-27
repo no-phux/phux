@@ -19,14 +19,10 @@ use phux_protocol::ids::{
 
 use crate::id_bridge::IdBridge;
 
-/// The highest number a store is believed on. Nobody makes that many panes, so
-/// a higher one is damage, and to go on from it would run out of numbers.
-const BELIEVED: u32 = u32::MAX / 2;
-
 /// Every core-id ↔ wire-id mapping and the monotonic allocators. Wire ids
 /// start at 1 and are never reused.
 #[derive(Debug)]
-pub struct IdSpace {
+pub(crate) struct IdSpace {
     /// Session bridge.
     sessions: IdBridge<SessionId, WireSessionId>,
     /// Terminal bridge; its reverse map is the existence check for every
@@ -83,17 +79,7 @@ impl IdSpace {
         self.instance
     }
 
-    /// Adopt `instance` after an upgrade restored its allocators.
-    pub(super) const fn set_instance(&mut self, instance: phux_protocol::ids::ServerInstance) {
-        self.instance = instance;
-    }
-
     // -- sessions -----------------------------------------------------
-
-    /// Wire session id for `core`, allocating if needed.
-    pub(crate) fn intern_session(&mut self, core: SessionId) -> WireSessionId {
-        self.sessions.intern(core)
-    }
 
     /// Forward lookup without allocating.
     #[must_use]
@@ -107,83 +93,7 @@ impl IdSpace {
         self.sessions.resolve(&wire)
     }
 
-    /// Bind a session mapping from an upgrade blob (ADR-0032).
-    pub fn bind_session(&mut self, core: SessionId, wire: WireSessionId) {
-        self.sessions.bind(core, wire);
-    }
-
-    /// Drop `core`'s session mapping and its synthetic window's (neither id
-    /// is reused).
-    pub(crate) fn forget_session(&mut self, core: SessionId) {
-        let _ = self.sessions.forget(core);
-        let _ = self.windows.forget(core);
-    }
-
-    /// The next session wire id this space would allocate.
-    #[must_use]
-    pub(crate) const fn next_session_wire(&self) -> u32 {
-        self.sessions.next_wire()
-    }
-
-    /// Restore the session allocator after a graceful upgrade.
-    pub(crate) const fn set_next_session_wire(&mut self, next: u32) {
-        self.sessions.set_next(next);
-    }
-
     // -- terminals ----------------------------------------------------
-
-    /// Wire terminal id, allocating if needed; idempotent (callers rely on
-    /// re-interning).
-    pub(crate) fn intern_resource(&mut self, terminal: ResourceId) -> WireResourceId {
-        self.finished.remove(&terminal);
-        if self.terminals.wire(terminal).is_none()
-            && let Some(raw) = self.reserved.remove(&terminal)
-        {
-            let wire = WireResourceId::local(raw);
-            if self.terminals.resolve(&wire).is_none() {
-                self.terminals.bind(terminal, wire.clone());
-                return wire;
-            }
-        }
-        self.terminals.intern(terminal)
-    }
-
-    /// Set each pane's saved id aside for its next launch, before anything
-    /// else allocates: fresh ids then start past all of them, so none is
-    /// handed to another pane first. Only for panes without a bound id; a
-    /// duplicate or out-of-range id is dropped.
-    pub(crate) fn reserve_terminals(&mut self, saved: impl IntoIterator<Item = (ResourceId, u32)>) {
-        let mut taken = std::collections::HashSet::new();
-        for (terminal, raw) in saved {
-            if raw == 0 || raw > BELIEVED || !taken.insert(raw) {
-                continue;
-            }
-            if raw >= self.terminals.next_wire() {
-                self.terminals.set_next(raw + 1);
-            }
-            self.reserved.insert(terminal, raw);
-        }
-    }
-
-    /// Start after the ids an earlier run may have given out.
-    pub(crate) fn skip_to(&mut self, first: crate::org_store::FirstFree) {
-        let later = |stored: u32, now: u32| {
-            if stored > BELIEVED {
-                tracing::warn!(stored, "the store's next number is damaged; ignored");
-                return now;
-            }
-            stored.max(now)
-        };
-        self.terminals
-            .set_next(later(first.pane, self.terminals.next_wire()));
-        self.sessions
-            .set_next(later(first.session, self.sessions.next_wire()));
-    }
-
-    /// Whether `terminal`'s next launch takes a fresh id.
-    pub(crate) fn takes_fresh_id(&self, terminal: ResourceId) -> bool {
-        self.terminals.wire(terminal).is_none() && !self.reserved.contains_key(&terminal)
-    }
 
     /// Reverse lookup; `None` for satellite ids by design.
     #[must_use]
@@ -197,67 +107,7 @@ impl IdSpace {
         self.terminals.wire(terminal)
     }
 
-    /// Bind a terminal mapping from an upgrade blob so the later intern is a
-    /// no-op.
-    pub(super) fn bind_resource(&mut self, terminal: ResourceId, wire: WireResourceId) {
-        self.terminals.bind(terminal, wire);
-    }
-
-    /// Drop `terminal`'s mapping and return the retired wire id (the
-    /// metadata scope and arbiter are keyed by it). Not reused.
-    pub(super) fn retire_terminal(&mut self, terminal: ResourceId) -> Option<WireResourceId> {
-        self.finished.remove(&terminal);
-        self.terminals.forget(terminal)
-    }
-
-    /// Keep the old handle for organization lookups after its live route was removed.
-    pub(super) fn remember_finished(&mut self, terminal: ResourceId, wire: WireResourceId) {
-        self.finished.insert(terminal, wire);
-    }
-
-    pub(crate) fn finished_wire(&self, terminal: ResourceId) -> Option<&WireResourceId> {
-        self.finished.get(&terminal)
-    }
-
-    /// The next pane wire id this space would allocate.
-    #[must_use]
-    pub(super) const fn next_terminal_wire(&self) -> u32 {
-        self.terminals.next_wire()
-    }
-
-    /// Restore the pane allocator after a graceful upgrade.
-    pub(super) const fn set_next_terminal_wire(&mut self, next: u32) {
-        self.terminals.set_next(next);
-    }
-
     // -- windows ------------------------------------------------------
-
-    /// Wire id of `session`'s synthetic window, allocating if needed.
-    pub(crate) fn intern_window(&mut self, session: SessionId) -> WireWindowId {
-        self.windows.intern(session)
-    }
-
-    /// Forward lookup without allocating.
-    #[must_use]
-    pub(super) fn window_wire(&self, session: SessionId) -> Option<WireWindowId> {
-        self.windows.wire(session).copied()
-    }
-
-    /// Bind a synthetic window mapping from an upgrade blob.
-    pub(super) fn bind_window(&mut self, session: SessionId, wire: WireWindowId) {
-        self.windows.bind(session, wire);
-    }
-
-    /// The next window wire id this space would allocate.
-    #[must_use]
-    pub(super) const fn next_window_wire(&self) -> u32 {
-        self.windows.next_wire()
-    }
-
-    /// Restore the window allocator after a graceful upgrade.
-    pub(super) const fn set_next_window_wire(&mut self, next: u32) {
-        self.windows.set_next(next);
-    }
 }
 
 #[cfg(test)]

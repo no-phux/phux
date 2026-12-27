@@ -1,9 +1,8 @@
 //! Reading frames from a network link, and the split reader and writer halves.
 
 use super::{
-    FramingError, LinkReader, LinkWriter, NetLinkConn, NetLinkReader, NetLinkWriter,
-    encode_frame_too_large, framing_loss_reason, read_length_prefixed, send_bounded,
-    ssh_exit_reason, ws_idle_error,
+    LinkReader, LinkWriter, NetLinkConn, NetLinkReader, NetLinkWriter, encode_frame_too_large,
+    framing_loss_reason, read_length_prefixed, send_bounded, ssh_exit_reason, ws_idle_error,
 };
 
 impl LinkReader for NetLinkConn {
@@ -187,20 +186,6 @@ impl LinkReader for NetLinkReader {
                     other => other,
                 }
             }
-        }
-    }
-
-    fn take_framing_violation(&mut self) -> Option<FramingError> {
-        match self {
-            Self::Quic {
-                framing_violation, ..
-            }
-            | Self::Ws {
-                framing_violation, ..
-            }
-            | Self::Ssh {
-                framing_violation, ..
-            } => framing_violation.take(),
         }
     }
 }

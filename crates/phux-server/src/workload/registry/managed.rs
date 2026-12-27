@@ -45,7 +45,7 @@ struct Entry {
 
 /// What [`WorkloadRegistry::sync_managed`] changed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ManagedSync {
+pub(crate) struct ManagedSync {
     /// Records the organization added.
     pub added: usize,
     /// Records kept by id whose scopes, principal, subject, or expiry changed.
