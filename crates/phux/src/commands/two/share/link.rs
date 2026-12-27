@@ -75,6 +75,10 @@ pub(super) async fn link(
              let nothing pass others on to it, but have phux listen on another address"
         );
     }
+    info!(
+        "their browser may ask whether phux.sh may reach devices on their network: without a yes \
+         it does not get here"
+    );
     info!("whoever has this link sees {name} until {ends}, and can change nothing");
     info!("`phux pair revoke {}` ends it before", made.id);
     Ok(ExitCode::SUCCESS)

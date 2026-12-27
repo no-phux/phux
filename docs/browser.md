@@ -41,6 +41,9 @@ unused.
 A browser connects only to a computer whose certificate it trusts. The one that phux makes for itself is not enough: put the
 server behind a name with a certificate, such as the one that Tailscale gives.
 
+Some browsers ask first whether phux.sh may reach devices on your network, and your computer can be one of them, also over
+Tailscale. Allow it, or there is no connection. The page says so when that was refused.
+
 ## Keys, touch and pictures
 
 - Keys go to phux as in a terminal, `C-a` first ([Keys](./keys.md)). Some belong to the browser, such as Ctrl-W and Ctrl-T; use the

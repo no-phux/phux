@@ -6,6 +6,7 @@ import { Link, type Line } from "./link.ts";
 import { ELSEWHERE, ENDED, GREETED, load, MORE, WATCHES, type Client } from "./module.ts";
 import { Pictures } from "./pictures.ts";
 import { listen } from "./pointer.ts";
+import { mayReachLocal, whyNot } from "./refused.ts";
 import { toldIn } from "./told.ts";
 import { typing } from "./typing.ts";
 
@@ -113,11 +114,8 @@ function start(aim: Aim, client: Client): void {
     },
     refused() {
       over = true;
-      say(
-        "No connection. The link may be over, the computer may be off, or its certificate is not one that this browser trusts.",
-        "Try again",
-        dial,
-      );
+      const tell = (local?: PermissionState) => say(whyNot(local), "Try again", dial);
+      mayReachLocal().then(tell, () => tell());
     },
   };
   let link: Link;
