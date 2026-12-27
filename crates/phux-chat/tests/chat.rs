@@ -149,7 +149,8 @@ impl Room {
         host.connect_linked(&name, linked.connect());
         until("the creator is there", || host.listed(&name)).await;
         let options = json(OPTIONS, &serde_json::json!({}));
-        let opened = host.open(&name, &CHAT.parse().unwrap(), options, saved);
+        let chat = CHAT.parse().unwrap();
+        let opened = host.open(&name, &chat, options, saved);
         let (block, _) = opened.await.unwrap();
         Self {
             host,
@@ -200,7 +201,7 @@ impl Room {
 
     fn shown(&self) -> String {
         let shown = self.host.snapshot(self.block, "page").unwrap();
-        String::from_utf8(shown.body.to_vec()).unwrap()
+        String::from_utf8(shown.value.body.to_vec()).unwrap()
     }
 }
 

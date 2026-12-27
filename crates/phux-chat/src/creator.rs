@@ -132,7 +132,7 @@ fn read<T: DeserializeOwned>(from: &Opaque, format: &str) -> Result<T, Refused> 
     serde_json::from_slice(&from.bytes).map_err(|why| Refused::new(why.to_string()))
 }
 
-fn failed(stage: &str, why: impl ToString) -> StartFailed {
+fn failed(stage: &str, why: &impl ToString) -> StartFailed {
     StartFailed {
         stage: stage.to_owned(),
         errno: None,
@@ -225,8 +225,8 @@ impl Chats {
             return Ok(started(room));
         }
         let opened = Log::open(&self.dir, me, before);
-        let (log, old) = opened.map_err(|why| failed("its file can't be read", why))?;
-        let kept = json(KEPT, &Kept { log: me }).map_err(|why| failed("options", why.why))?;
+        let (log, old) = opened.map_err(|why| failed("its file can't be read", &why))?;
+        let kept = json(KEPT, &Kept { log: me }).map_err(|why| failed("options", &why.why))?;
         port.keep(kept);
         let at = start
             .alias
@@ -344,9 +344,11 @@ impl Creator for Chats {
 impl Chats {
     fn start_now(&self, start: &Start, core: BlockPort) -> Result<Started, StartFailed> {
         let options = read::<serde_json::Map<_, _>>(&start.options, OPTIONS);
-        options.map_err(|why| failed("options", why.why))?;
+        options.map_err(|why| failed("options", &why.why))?;
         let kept = start.saved.as_ref().map(|saved| read::<Kept>(saved, KEPT));
-        let kept = kept.transpose().map_err(|why| failed("options", why.why))?;
+        let kept = kept
+            .transpose()
+            .map_err(|why| failed("options", &why.why))?;
         self.begin(start, kept.map(|kept| kept.log), core)
     }
 }
@@ -399,7 +401,7 @@ impl Room {
         let what = match call.method.as_str() {
             TELL => What::Said(said(&call.args)?),
             ADD => What::Added(self.member(log, &call.args)?),
-            REMOVE => What::Removed(is_in(log, read(&call.args, MEMBER)?)?),
+            REMOVE => What::Removed(is_in(log, &read(&call.args, MEMBER)?)?),
             _ => return Err(no_such_method(call)),
         };
         let (by, from) = self.name_of(&call.from, log.members());
@@ -467,7 +469,7 @@ fn said(args: &Opaque) -> Result<String, Refused> {
 }
 
 /// The member that is there, by what it was called when it was added.
-fn is_in(log: &Log, named: Member) -> Result<Member, Refused> {
+fn is_in(log: &Log, named: &Member) -> Result<Member, Refused> {
     let mut members = log.members().iter();
     let member = members.find(|one| one.block == named.block).cloned();
     member.ok_or_else(|| Refused::new(format!("{} is not in it", plain(&named.at))))

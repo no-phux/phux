@@ -9,6 +9,9 @@
 //! What is said is in a file before anybody hears that it was said. Agents that
 //! were added get it as mail from the chat.
 
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+
 mod creator;
 mod log;
 mod page;
