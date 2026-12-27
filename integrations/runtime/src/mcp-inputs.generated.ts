@@ -463,7 +463,7 @@ export const MCP_INPUTS = {
       "type": "string"
     },
     "display": {
-      "description": "Linux: put a screen of its own beside the new terminal. Programs that are started in the terminal open their windows there, not on the person's screen.",
+      "description": "Linux: put a screen of its own beside the new terminal. Desktop apps that are started in the terminal open there, not on the person's screen.",
       "type": "boolean"
     },
     "idempotency_key": {

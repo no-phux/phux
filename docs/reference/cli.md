@@ -556,7 +556,7 @@ Commands:
   copy      Print the host clipboard's text, read by a mirrored page's or
             screen's producer
   drag      Drag across a mirrored page or screen with the left button
-  key       Press one key in a page or window, alone or with others held
+  key       Press one key in a page or an app, alone or with others held
   navigate  Load a URL in a mirrored page
   paste     Paste text into a mirrored page or screen
   scroll    Scroll a mirrored page or screen by a delta in surface image pixels
@@ -639,7 +639,7 @@ Global flags:
 ## `phux agent page key`
 
 ```text
-Press one key in a page or window, alone or with others held
+Press one key in a page or an app, alone or with others held
 
 Usage: phux agent page key [--json] <TARGET> <KEY>
 
@@ -6829,12 +6829,12 @@ Flags:
       --parent <PANE>            The pane the new one is a child of, folded
                                  under it in lists; `none` for no parent.
                                  Default: the pane this runs in.
-      --app <NAME>               Open a program with windows as a tile; its
-                                 arguments follow `--`. On Linux it has a screen
-                                 of its own, on a Mac it is also on yours.
+      --app <NAME>               Open a desktop app as a tile; its arguments
+                                 follow `--`. On Linux it has a screen of its
+                                 own, on a Mac it is also on yours.
       --window <WINDOW>          Show and use what is on the screen of that
                                  computer already: `screen`, `screen:DP-1` for
-                                 one of several, or on a Mac a window, as
+                                 one of several, or on a Mac an app window, as
                                  `Notes` or `Notes:Shopping`. A notice there
                                  says so while it is used.
       --browser [URL]            With `--app`, open the web page at URL (default
@@ -6843,8 +6843,8 @@ Flags:
       --headless                 With `--app`, keep it off your screen. On Linux
                                  it always is.
       --display                  Put a screen of its own beside the new terminal
-                                 (Linux): programs that are started in it open
-                                 their windows there, not on your screen.
+                                 (Linux): desktop apps that are started in it
+                                 open there, not on your screen.
       --json                     Print JSON instead of text (`phux help json`).
   -h, --help                     Print help
 
