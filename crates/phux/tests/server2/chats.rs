@@ -189,3 +189,33 @@ fn an_agent_is_in_it_by_mail() -> Tested {
     assert_eq!(read().ok_or("no mail")?.len(), 1);
     Ok(())
 }
+
+/// One letter to two chats is said in both, and once in each when it is sent
+/// again.
+#[test]
+fn a_letter_to_two_chats_is_said_in_both() -> Tested {
+    let host = Host::new()?;
+    let chats = [made(&host, "plan-a")?, made(&host, "plan-b")?];
+    let operation = "0123456789abcdef0123456789abcdef";
+    let [one, other] = &chats;
+    let letter = [
+        "mail",
+        "send",
+        one,
+        other,
+        "-t",
+        "chat",
+        "-m",
+        "merged",
+        "--operation-id",
+        operation,
+    ];
+    host.here.does(&letter)?;
+    host.here.does(&letter)?;
+    for chat in &chats {
+        let said = said(&host.here, chat, 0)?;
+        let texts: Vec<_> = said.iter().map(|(_, _, text)| &**text).collect();
+        assert_eq!(texts, ["merged"], "{chat}");
+    }
+    Ok(())
+}
