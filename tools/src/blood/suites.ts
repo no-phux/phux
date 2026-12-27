@@ -43,12 +43,7 @@ export function outcomes(text: string): Map<string, boolean> {
 }
 
 const BUILD = ["-p", "phux"];
-for (const test of [
-  "terminal_e2e",
-  "automation_e2e",
-  "lifecycle_e2e",
-  "server2",
-]) {
+for (const test of ["terminal_e2e", "automation_e2e", "lifecycle_e2e", "server2"]) {
   BUILD.push("--test", test);
 }
 
