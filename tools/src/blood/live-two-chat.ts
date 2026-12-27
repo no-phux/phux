@@ -49,7 +49,8 @@ export async function twoChatCheck(
     await step("what somebody says comes in", () => text().includes("tests pass"));
     // Each row of it is a quote, and the name above is phux's.
     const forged = rows().find((row) => row.includes("me, 09:00"));
-    if (!forged?.trimStart().startsWith("▎ ")) throw new Failure(`a heading of their own\n${text()}`);
+    if (!forged?.trimStart().startsWith("▎ "))
+      throw new Failure(`a heading of their own\n${text()}`);
     if (text().includes("\u202e")) throw new Failure(`a mark that turns the text\n${text()}`);
     say("ok  chat: a line can not pass for somebody else's");
 
