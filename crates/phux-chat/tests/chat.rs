@@ -1,5 +1,7 @@
 //! A chat, as the server and those in it know it.
 
+#![allow(clippy::unwrap_used, clippy::panic, reason = "test assertions")]
+
 use std::future::Future;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -15,7 +17,8 @@ use phux_core::block::{
 };
 use phux_creator_kit::conformance::{Clock, check};
 use phux_creator_kit::{
-    Form, Host, Link, Linked, MethodSample, On, Opens, Samples, Subject, Use, owner, tell,
+    Connected, Form, Host, Link, Linked, MethodSample, On, Opens, Samples, Subject, Use, owner,
+    tell,
 };
 use phux_resource::creator::{CallFailed, Local, TELL};
 
@@ -120,6 +123,7 @@ struct Room {
     host: Host,
     block: BlockKey,
     posted: Arc<Posted>,
+    _connected: Connected,
 }
 
 fn run(test: impl Future<Output = ()>) {
@@ -146,7 +150,7 @@ impl Room {
         let post: Arc<dyn Post> = Arc::<Posted>::clone(&posted);
         let linked = Linked::new(Arc::new(Chats::new(dir.to_owned(), "phux", post)));
         let (host, name) = (Host::new(), CREATOR.parse::<CreatorName>().unwrap());
-        host.connect_linked(&name, linked.connect());
+        let connected = host.connect_linked(&name, linked.connect());
         until("the creator is there", || host.listed(&name)).await;
         let options = json(OPTIONS, &serde_json::json!({}));
         let chat = CHAT.parse().unwrap();
@@ -156,6 +160,7 @@ impl Room {
             host,
             block,
             posted,
+            _connected: connected,
         }
     }
 

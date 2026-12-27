@@ -47,6 +47,8 @@ pub(crate) use self::worktree::*;
 
 use usage::Subcommands;
 
+use super::chat::ChatArgs;
+
 #[derive(Debug, Subcommands)]
 pub(crate) enum Command {
     /// Run the bundled agent-stats plugin's native worker.

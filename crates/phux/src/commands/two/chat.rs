@@ -184,7 +184,7 @@ async fn read(mut two: Two, args: &ReadArgs) -> Done {
     if args.wait {
         two.keep(session).await?;
     }
-    let mut page = two.page(found.block, args.after).await?;
+    let mut page = two.lines(found.block, args.after).await?;
     if args.wait && (args.after.is_none() || page.lines.is_empty()) {
         let after = args.after.unwrap_or(page.last);
         let more = two.waits(found.block, after);
@@ -260,7 +260,7 @@ impl Two {
 
     /// The same of one that is in the chat, and whose block may be gone.
     async fn member_of(&mut self, chat: &wire::Match, target: &str) -> Result<Member, Refusal> {
-        let page = self.page(chat.block, None).await?;
+        let page = self.lines(chat.block, None).await?;
         let mut members = page.members.into_iter();
         match members.find(|member| member.at == target) {
             Some(member) => Ok(member),
@@ -305,7 +305,7 @@ impl Two {
         Ok(call.await?)
     }
 
-    async fn page(&mut self, chat: wire::BlockRef, after: Option<u64>) -> Result<Page, Refusal> {
+    async fn lines(&mut self, chat: wire::BlockRef, after: Option<u64>) -> Result<Page, Refusal> {
         let mut page: Page = self.part(chat, after).await?;
         // All of it, when a number was named.
         while after.is_some()
@@ -343,7 +343,7 @@ impl Two {
     /// Wait for a line after that one.
     async fn waits(&mut self, chat: wire::BlockRef, after: u64) -> Result<Page, Refusal> {
         loop {
-            let page = self.page(chat, Some(after)).await?;
+            let page = self.lines(chat, Some(after)).await?;
             if !page.lines.is_empty() {
                 return Ok(page);
             }

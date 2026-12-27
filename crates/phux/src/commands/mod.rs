@@ -7,6 +7,7 @@ mod cli;
 mod diagnostics;
 mod targets;
 
+pub(crate) use chat::ChatArgs;
 pub(crate) use cli::*;
 pub(crate) use diagnostics::report_no_server;
 

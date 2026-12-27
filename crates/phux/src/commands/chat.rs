@@ -194,8 +194,7 @@ fn join(link: &str, name: Option<&str>) -> Result<ExitCode, Refusal> {
     let (entry, _) =
         remote_target::pair_from_code(&target, &link, false).map_err(|why| refused(why, again))?;
     hint!("next time, `phux attach {}`", entry.name);
-    let name = entry.name.clone();
-    Ok(remote_target::run_registered(&name, entry, None))
+    Ok(remote_target::run_registered(&entry.name, &entry, None))
 }
 
 /// `said` as a name for a host, and one that is not taken: to pair with a link
