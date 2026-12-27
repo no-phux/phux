@@ -4,7 +4,7 @@ namespace desk.edge
 /// Starts the same program with the same arguments, on its own from here on. False when it cannot be.
 pub fn start_again(args: [str]) -> bool needs { std.sys.Process } {
     let program = own_path()
-    !program.is_empty() && start_alone(program, args.to_vec())
+    !program.is_empty() && start_alone([program], args, .Null)
 }
 
 /// An app that was started from a pane is the person's all the same, but the server takes what runs in a pane for a
@@ -15,17 +15,23 @@ pub fn left_pane(args: [str]) -> bool needs { std.sys.Process, std.sys.Env } {
     if ui.terminal.HostPlatform.current() is .MacOs || (std.sys.Env.var(PANE) ?? "").is_empty() { return false }
     let program = own_path()
     if program.is_empty() { return false }
-    let words: Vec<str> = ["--fork", "env", "-u", PANE, program]
-    words.append_move(args.to_vec())
-    start_alone("setsid", words)
+    // What it says still goes to the terminal where it was typed.
+    start_alone(without_pane(move program), args, .Inherit)
 }
+
+/// As the test of the server has it, which sees that this counts as the person's
+/// (`an_app_that_starts_itself_outside_of_the_block_is_the_persons`).
+priv fn without_pane(move program: str) -> Vec<str> { ["env", "-u", PANE, program] }
 
 /// What a program in a pane finds the number of that pane in.
 priv const PANE: str = "PHUX_TERMINAL_ID"
 
-priv fn start_alone(program: str, move args: Vec<str>) -> bool needs { std.sys.Process } {
-    let cmd = std.sys.Command { program: program.clone(), args, cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
-    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+/// `detached` gives it a process session of its own.
+priv fn start_alone(words: [str], args: [str], move stderr: std.sys.Stream) -> bool needs { std.sys.Process } {
+    let all = words[1..].to_vec()
+    all.append_move(args.to_vec())
+    let cmd = std.sys.Command { program: words[0].clone(), args: all, cwd: "", env: .None, stdout: .Null, stderr: stderr.clone(), timeout_ns: 0 }
+    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr, own_group: true, reset_sigpipe: true, detached: true }
     let c = try { std.sys.spawn_io(cmd, opts)? } catch { std.sys.IoError { .. } => return false }
     match move c.detach() {
         .Ok(_) => true,

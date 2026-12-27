@@ -133,12 +133,13 @@ fn a_daemon_from_a_block_is_not_the_person() -> Tested {
     Ok(())
 }
 
-/// The desktop app does this at its start (`left_pane` in blood/desktop).
+/// The desktop app does this at its start (`left_pane` in blood/desktop), in a
+/// process session of its own.
 #[cfg(target_os = "linux")]
 #[test]
 fn an_app_that_starts_itself_outside_of_the_block_is_the_persons() -> Tested {
     let asking = Asking::new()?;
-    let app = asking.line("setsid --fork env -u PHUX_TERMINAL_ID");
+    let app = asking.line(&format!("{DAEMON} env -u PHUX_TERMINAL_ID"));
     let said = asking.in_the_block(&app)?;
     assert!(said.contains(IS_A_PERSON), "{said}");
     Ok(())
