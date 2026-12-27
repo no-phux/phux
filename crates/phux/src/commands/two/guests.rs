@@ -4,20 +4,25 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use phux_client::blocks::{LinkError, same};
-use phux_core::block::{BlockKey, Reach};
+use phux_core::block::{Block, BlockKey, OnEnd, Reach};
 
 use super::{EXIT_USAGE, Refusal, Two, codes};
 
 /// The block that `target` means on the server at `socket`, and what a person
-/// calls it. It has to be one that others can be let into from here.
-pub(crate) fn guests_block(target: &str, socket: &Path) -> Result<(BlockKey, String), ExitCode> {
+/// calls it. It has to be one that others can be let into from here, and with
+/// `starts` one that is still there when its program has ended.
+pub(crate) fn guests_block(
+    target: &str,
+    starts: bool,
+    socket: &Path,
+) -> Result<(BlockKey, String), ExitCode> {
     let (runtime, two) = super::there(socket.to_owned(), false)?;
-    let found = two.and_then(|mut two| runtime.block_on(block(&mut two, target)));
+    let found = two.and_then(|mut two| runtime.block_on(block(&mut two, target, starts)));
     runtime.shutdown_background();
     found.map_err(|refusal| refusal.emit(crate::json_output_requested()))
 }
 
-async fn block(two: &mut Two, target: &str) -> Result<(BlockKey, String), Refusal> {
+async fn block(two: &mut Two, target: &str, starts: bool) -> Result<(BlockKey, String), Refusal> {
     let refused = |message: String, remedy: &str| {
         Refusal::new(codes::USAGE_ERROR, message, remedy, EXIT_USAGE)
     };
@@ -34,12 +39,16 @@ async fn block(two: &mut Two, target: &str) -> Result<(BlockKey, String), Refusa
     let session = same(&found.session).map_err(LinkError::from)?;
     two.link.watch(session).await?;
     let view = two.link.mirror().view();
-    let reach = view
-        .and_then(|view| view.block(key))
-        .map(|block| block.reach);
-    if reach != Some(Reach::Granted) {
+    let row = view.and_then(|view| view.block(key));
+    if row.map(|row| row.reach) != Some(Reach::Granted) {
         let message = format!("{called} is only for you, so nobody can be invited to it");
         return Err(refused(message, ""));
+    }
+    let can_start = |row: &Block| row.on_end == OnEnd::Keep && row.facts.can_run_again;
+    if starts && !row.is_some_and(can_start) {
+        let message = format!("{called} can't be started again once its program has ended");
+        let remedy = "`phux spawn --retain -- COMMAND` makes one that stays";
+        return Err(refused(message, remedy));
     }
     Ok((key, called))
 }

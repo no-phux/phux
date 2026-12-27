@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Enrolls, MintedTicket, TicketRecord, WorkloadError, commit, load};
 use crate::secure_file;
-use crate::workload::WorkloadRegistry;
+use crate::workload::{EnrolledFor, WorkloadRegistry};
 
 /// File name beside the workload registry.
 const GUESTS_FILE: &str = "guests";
@@ -39,6 +39,8 @@ pub enum May {
     Look,
     /// Also type into it, and use what it offers to who types.
     Type,
+    /// See it, and start what the owner left in it once that has ended.
+    Start,
 }
 
 impl May {
@@ -48,6 +50,7 @@ impl May {
         let verbs = match self {
             Self::Look => "observe",
             Self::Type => "observe,input",
+            Self::Start => "create,observe",
         };
         format!("{verbs}@resource:{block}")
     }
@@ -58,6 +61,15 @@ impl May {
         match self {
             Self::Look => "look",
             Self::Type => "type",
+            Self::Start => "start",
+        }
+    }
+
+    /// Whom a credential for that is recorded for. A program starts things.
+    pub(super) const fn who(self) -> EnrolledFor {
+        match self {
+            Self::Look | Self::Type => EnrolledFor::Human,
+            Self::Start => EnrolledFor::Automation,
         }
     }
 }
@@ -81,7 +93,7 @@ pub struct Invite {
 pub(super) struct GuestPart {
     block: BlockKey,
     called: String,
-    may: May,
+    pub(super) may: May,
     pub(super) subject: String,
     /// The token that was made for the same link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -335,6 +347,21 @@ pub fn guests(registry: &Path) -> Result<Vec<Guest>, WorkloadError> {
         })
     });
     Ok(guests.collect())
+}
+
+/// Who may start `block` by a link, also one that was not used yet: the owner
+/// made it for what is in there now.
+///
+/// # Errors
+///
+/// A store failure.
+pub fn starter_of(registry: &Path, block: BlockKey) -> Result<Option<Guest>, WorkloadError> {
+    let starts = |guest: &Guest| {
+        guest.block == block
+            && guest.may == May::Start
+            && matches!(guest.state, GuestState::Invited | GuestState::Active)
+    };
+    Ok(guests(registry)?.into_iter().find(starts))
 }
 
 /// Whether the ticket `id` is a guest's.

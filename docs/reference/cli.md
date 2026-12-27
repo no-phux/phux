@@ -4553,9 +4553,11 @@ Flags:
                              until the block is closed. `phux pair ls` lists
                              them.
       --may <WHAT>           What they may do there: `look`, or also `type`.
-                             Nobody who was invited answers a question that the
-                             block asks.
-                             [possible values: look, type]
+                             `start` is for a program on another computer: it
+                             sees the block and starts again what is in it now,
+                             for 30 days without `--expires`. Nobody who was
+                             invited answers a question that the block asks.
+                             [possible values: look, type, start]
                              (default: look)
       --as <NAME>            What others read of who they are. It is shown as
                              `NAME (guest)`.
@@ -4575,6 +4577,8 @@ Examples:
     $ phux pair --reusable --name studio
 
     $ phux pair --only plan --may type --as Ana
+
+    $ phux pair --only @7 --may start --as nightly
 
     $ phux pair ls
 ```
@@ -5385,7 +5389,7 @@ archived raw command requires `--approve-raw`: print its exact recipe and
 explicitly confirm it on the local owner socket. Never replaces a running or
 uncertain execution.
 
-Usage: phux relaunch [--approve-raw] [--json] <TARGET>
+Usage: phux relaunch [FLAGS] <TARGET>
 
 Arguments:
   <TARGET>  The pane to start again.
@@ -5394,6 +5398,9 @@ Flags:
       --approve-raw    Review the complete raw archived recipe and explicitly
                        approve this one operation interactively. Local owner
                        only; never implied by --json.
+      --after <RUN>    Start it only if its last run is still this one, the
+                       `run` of `--json`. Whoever got no answer can ask again:
+                       nothing is started twice.
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
@@ -5405,6 +5412,8 @@ Examples:
     $ phux relaunch @7
 
     $ phux relaunch --approve-raw ^3f9a2c
+
+    $ phux relaunch build/@7 --after 3 --json
 
 See also: `phux restore` relaunches every pane a server restart ended.
 ```

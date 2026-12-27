@@ -15,6 +15,7 @@ use crate::commands::two;
 pub(crate) enum MayArg {
     Look,
     Type,
+    Start,
 }
 
 impl From<MayArg> for May {
@@ -22,6 +23,7 @@ impl From<MayArg> for May {
         match may {
             MayArg::Look => Self::Look,
             MayArg::Type => Self::Type,
+            MayArg::Start => Self::Start,
         }
     }
 }
@@ -33,7 +35,7 @@ pub(super) fn invite(
     name: Option<String>,
     socket: &Path,
 ) -> Result<Invite, ExitCode> {
-    let (block, called) = two::guests_block(only, socket)?;
+    let (block, called) = two::guests_block(only, may == MayArg::Start, socket)?;
     Ok(Invite {
         block,
         called,
@@ -42,12 +44,19 @@ pub(super) fn invite(
     })
 }
 
-/// Mint the ticket of a guest, whose credential lasts until `until` or a year.
+/// How long a key that starts things lasts, if nobody says. It is used by
+/// programs, which nobody watches.
+const STARTS_FOR_SECONDS: i64 = 30 * 24 * 60 * 60;
+
+/// Mint the ticket of a guest, whose credential lasts until `until` or a year,
+/// or a month if it starts things.
 pub(super) fn mint(whom: &Invite, until: Option<jiff::Timestamp>) -> Result<MintedTicket, String> {
     let now = jiff::Timestamp::now().as_second();
-    let seconds = until.map_or(tickets::DEFAULT_CREDENTIAL_SECONDS, |until| {
-        until.as_second().saturating_sub(now)
-    });
+    let unsaid = match whom.may {
+        May::Look | May::Type => tickets::DEFAULT_CREDENTIAL_SECONDS,
+        May::Start => STARTS_FOR_SECONDS,
+    };
+    let seconds = until.map_or(unsaid, |until| until.as_second().saturating_sub(now));
     let registry = WorkloadPaths::from_env().registry;
     tickets::invite(&registry, whom, seconds, tickets::DEFAULT_TICKET_SECONDS)
         .map_err(|why| why.to_string())
@@ -64,6 +73,7 @@ pub(super) fn opens(whom: &Invite) -> String {
     let does = match whom.may {
         May::Look => "see it",
         May::Type => "see it and type into it, as you do",
+        May::Start => "see it and start again what is in it now, and nothing else",
     };
     format!("only {}: whoever pairs may {does}", whom.called)
 }
@@ -100,7 +110,7 @@ pub(super) fn list(guests: &[Guest]) {
     }
     outln!();
     outln!(
-        "{:<12}  {:<24}  {:<24}  {:<4}  STATUS",
+        "{:<12}  {:<24}  {:<24}  {:<5}  STATUS",
         "GUEST",
         "NAME",
         "BLOCK",
@@ -112,7 +122,7 @@ pub(super) fn list(guests: &[Guest]) {
             GuestState::Expired | GuestState::Revoked => String::new(),
         };
         outln!(
-            "{:<12}  {:<24}  {:<24}  {:<4}  {}{until}",
+            "{:<12}  {:<24}  {:<24}  {:<5}  {}{until}",
             guest.id,
             guest.name,
             guest.called,

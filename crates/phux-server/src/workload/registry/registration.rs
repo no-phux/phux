@@ -92,21 +92,21 @@ impl WorkloadRegistry {
         )
     }
 
-    /// Register `public_key` for a guest, a person who has `scopes` and
-    /// nothing else. `subject` is what others read of who it is.
+    /// Register `public_key` for a guest, who has `scopes` and nothing else.
+    /// `subject` is what others read of who it is.
     pub(crate) fn register_guest(
         path: &Path,
         public_key: &[u8],
         scopes: Vec<String>,
         expires_at: i64,
-        subject: &str,
+        (subject, who): (&str, EnrolledFor),
     ) -> Result<RegisteredCredential, WorkloadError> {
         validate_scopes(&scopes)?;
         validate_expiry(expires_at)?;
         validate_subject(subject)?;
         let kind = CredentialKind::Terminal { ceiling: scopes };
         let whose = Whose {
-            principal: Some(EnrolledFor::Human),
+            principal: Some(who),
             subject: Some(subject),
         };
         Self::insert(path, public_key, kind, Some(expires_at), whose, |_, _| {

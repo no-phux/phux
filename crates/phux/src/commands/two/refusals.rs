@@ -72,7 +72,10 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "doctor --reboot",
             "after a restart, `phux restore --dry-run` says what waits to be started again",
         ),
-        Command::Fleet(_) => ("fleet", ""),
+        Command::Fleet(_) => (
+            "fleet",
+            "`phux pair --only BLOCK --may start` lets another computer start one command here",
+        ),
         Command::Mission(_) => ("mission", ""),
         Command::NotifyMode(_) => ("notify-mode", ""),
         Command::Organize(_) => (

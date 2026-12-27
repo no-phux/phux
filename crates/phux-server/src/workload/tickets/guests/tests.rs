@@ -53,6 +53,34 @@ impl Place {
     }
 }
 
+/// Who starts what is in a block is a program, and its link counts from when it
+/// was made until it is taken back.
+#[test]
+fn a_link_that_starts_a_block_counts_before_it_is_used() -> Tested {
+    let place = Place::new();
+    let registry = &place.paths.registry;
+    let starter = |block| Ok::<_, WorkloadError>(starter_of(registry, block)?.map(|one| one.id));
+    place.invites(PLAN, None)?;
+    assert_eq!(starter(PLAN)?, None, "who types does not start it");
+    let whom = Invite {
+        block: PLAN,
+        called: "plan (@7)".to_owned(),
+        may: May::Start,
+        name: Some("nightly".to_owned()),
+    };
+    let ticket = invite(registry, &whom, 3600, 600)?;
+    assert_eq!(starter(PLAN)?.as_ref(), Some(&ticket.id));
+    assert_eq!(starter(OTHER)?, None);
+    let credential = place.comes(&ticket)?;
+    let records = WorkloadRegistry::load(registry)?;
+    let record = records.lookup(&credential).ok_or("no record")?;
+    assert_eq!(record.enrolled_for(), EnrolledFor::Automation);
+    assert_eq!(starter(PLAN)?.as_ref(), Some(&ticket.id));
+    end_guest(registry, &ticket.id)?;
+    assert_eq!(starter(PLAN)?, None);
+    Ok(())
+}
+
 /// The link works once, for one block, and says who it was made for.
 #[test]
 fn a_guest_gets_one_block_and_a_name_that_is_marked() -> Tested {

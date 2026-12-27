@@ -20,7 +20,7 @@ These commands of phux 1.x say so and do nothing. New versions are being made.
 | `phux chat` | Messages with somebody else's agent |
 | `phux project` | Opening a checkout with its layout. For its worktrees there is `phux worktree list --json` |
 | `phux mission` | A list of tasks, each started with its own agent |
-| `phux fleet` | Signed counts and signed work between machines |
+| `phux fleet` | Signed counts and signed work between machines. [Another computer can start one command](./remote-reference.md#letting-another-computer-start-one-command) that you chose |
 | `phux organize` | Putting every pane in the session of its repository. `phux mv` moves one |
 | `phux credentials` | Handing 1Password secrets to one local command, once a person approved it |
 | `--share-only` of `phux host ticket` and `phux host join` | Joining a machine for shared files alone |

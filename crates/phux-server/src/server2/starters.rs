@@ -17,7 +17,7 @@ use super::host::Server;
 use super::listeners::paired;
 use super::rights::{On, is_key_to};
 use crate::edge2::No;
-use crate::workload::ReloadingWorkloadRegistry;
+use crate::workload::{ReloadingWorkloadRegistry, tickets};
 
 /// A key that starts a block.
 #[derive(Debug)]
@@ -30,10 +30,17 @@ pub(super) enum Starter {
 
 impl Starter {
     pub(super) fn of(records: &ReloadingWorkloadRegistry, block: BlockKey) -> Option<Self> {
-        let Some(paired) = paired(records) else {
+        // Before the first is paired there is no file, and so no key.
+        let enrolled = paired(records).or_else(|| records.is_missing().then(Vec::new));
+        let Some(enrolled) = enrolled else {
             return Some(Self::Unread);
         };
-        let key = paired.into_iter().find(|grant| is_key_to(grant, block))?;
+        match tickets::starter_of(records.path(), block) {
+            Ok(None) => {}
+            Ok(Some(guest)) => return Some(Self::Key(guest.id)),
+            Err(_) => return Some(Self::Unread),
+        }
+        let key = enrolled.into_iter().find(|grant| is_key_to(grant, block))?;
         Some(Self::Key(key.credential_id.unwrap_or_default()))
     }
 

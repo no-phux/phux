@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use super::{WorkloadError, validate_scopes};
+use super::{EnrolledFor, WorkloadError, validate_scopes};
 use crate::secure_file::{self, FileRole};
 
 mod confirm;
@@ -29,7 +29,7 @@ pub use confirm::{CONFIRM_WAIT, Claim, claims, decide_claim, pairing_code, requi
 use guests::GuestPart;
 pub use guests::{
     Guest, GuestState, Invite, May, end_guest, end_guests, guest_came_with, guests, guests_path,
-    invite, is_guest,
+    invite, is_guest, starter_of,
 };
 
 /// File name beside the workload registry.
@@ -169,7 +169,7 @@ pub struct Redeemed {
     /// Issue only once the person approves the claim.
     pub confirm: bool,
     /// Whom the credential is recorded for, for a guest's ticket.
-    pub subject: Option<String>,
+    pub subject: Option<(String, EnrolledFor)>,
 }
 
 /// The tickets store beside the registry at `registry`.
@@ -379,7 +379,10 @@ fn redeem(path: &Path, secret: &[u8], code: Option<&str>) -> Result<Redeemed, Wo
             share: ticket.share.clone(),
             durable,
             confirm: ticket.confirm_bearer.is_some(),
-            subject: ticket.guest.as_ref().map(|guest| guest.subject.clone()),
+            subject: ticket
+                .guest
+                .as_ref()
+                .map(|guest| (guest.subject.clone(), guest.may.who())),
         };
         commit(path, &file, held)?;
         Ok(redeemed)
@@ -504,13 +507,13 @@ pub fn enroll_with_ticket(
             name,
             redeemed.credential_expires_at,
         )?
-    } else if let Some(subject) = &redeemed.subject {
+    } else if let Some((subject, who)) = &redeemed.subject {
         let registered = super::WorkloadRegistry::register_guest(
             &paths.registry,
             prepared.public_key(),
             redeemed.scopes,
             redeemed.credential_expires_at,
-            subject,
+            (subject, *who),
         )?;
         guests::came(&paths.registry, &redeemed.id, &registered.id)?;
         registered
