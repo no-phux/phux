@@ -344,7 +344,10 @@ fn the_example_event_script_runs_restarts_after_a_crash_and_shows_in_inspect() {
         "{text}"
     );
 
-    let text = home.run_ok(&["plugin", "log", "--startup", "journal"]);
+    let (code, text, error) = home.run_with(&["plugin", "log", "--startup", "journal"], |cmd| {
+        cmd.env("PHUX_SOCKET", &server.socket);
+    });
+    assert_eq!(code, 0, "{error}");
     assert!(text.contains("session created lua-two"), "{text}");
 }
 

@@ -235,7 +235,7 @@ fn json_error_contract_holds_across_registry_verbs() {
     // `tag`'s selector parse error needs no server at all; `config check`
     // keeps its distinct exit 2 for "could not check at all".
     let cases: [(&[&str], Option<&std::path::Path>, &str, i32); 6] = [
-        (&["tag", "ls", "work:1.x", "--json"], None, "invalid_selector", 1),
+        (&["tag", "ls", "work:1.x", "--json", "--socket", "/nowhere/phux.sock"], None, "invalid_selector", 1),
         (&["plugin", "unlink", "no.such.plugin", "--json"], Some(&empty_xdg), "registry", 1),
         (&["host", "ls", "--json"], Some(&broken_xdg), "registry", 1),
         (&["worktree", "list", not_repo, "--json"], None, "workspace", 1),
