@@ -366,6 +366,32 @@ fn a_letter_says_whose_every_line_is_and_fits() {
     });
 }
 
+/// Whoever says something may use one operation for two chats.
+#[test]
+fn what_two_chats_hear_by_one_operation_is_two_letters() {
+    run(async {
+        let mut ids = Vec::new();
+        let operation = OperationId::from_bytes([9; 16]);
+        for _ in 0..2 {
+            let dir = tempfile::tempdir().unwrap();
+            let room = Room::new(dir.path(), None).await;
+            let member = Member {
+                block: BlockKey::from_bytes([7; 16]),
+                at: "@12".to_owned(),
+            };
+            let added = room.asks(owner(), room.host.operation(), ADD, json(MEMBER, &member));
+            added.await.unwrap();
+            let told = room.asks(owner(), operation, TELL, tell("merged"));
+            told.await.unwrap();
+            let posted = || room.posted.0.lock().unwrap().clone();
+            until("the mail", || !posted().is_empty()).await;
+            ids.extend(posted().into_iter().map(|mail| mail.id));
+        }
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+    });
+}
+
 #[test]
 fn an_agent_that_was_added_gets_what_the_others_say() {
     run(async {

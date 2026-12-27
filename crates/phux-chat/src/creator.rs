@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
+use phux_core::PrincipalId;
 use phux_core::block::{
     Attribution, BlockKey, EndsWith, Facts, FlavorName, Opaque, Open, Outcome, Party, RunId,
 };
-use phux_core::{OperationId, PrincipalId};
 use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, CONTRACT, Call, CallFailed, Carried, Creator,
@@ -64,8 +64,10 @@ pub struct Mail {
     /// line begins at the margin, so nobody writes a line that looks like
     /// another one's.
     pub body: String,
-    /// Sent again, it is the same letter.
-    pub operation: OperationId,
+    /// Which letter it is. Sent again, also after a restart, it is the same.
+    /// Whoever says something chooses the operation and may use one twice, so
+    /// the time is in it too.
+    pub id: String,
 }
 
 /// Brings letters to agents. It may take its time.
@@ -298,7 +300,7 @@ async fn bring(mut letters: mpsc::UnboundedReceiver<ToPost>, from: String, post:
             from: from.clone(),
             to: to.into_iter().map(|member| member.at).collect(),
             body: letter(&from, line.seq, &line.by, &text),
-            operation,
+            id: format!("{operation} {}", line.at),
         };
         for tried in 1..=TRIES {
             let (post, mail) = (Arc::clone(&post), mail.clone());

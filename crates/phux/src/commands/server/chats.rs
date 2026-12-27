@@ -30,13 +30,13 @@ impl Post for ByMail {
             from: mail.from,
             to: mail.to,
             body: mail.body,
-            operation_id: OperationId::derive_bytes(mail.operation.as_bytes()),
+            operation_id: OperationId::derive_bytes(mail.id.as_bytes()),
         };
         brought(coord::open_store()?.send_mail(letter))
     }
 }
 
-/// Another letter by the same operation is this one, as the chat wrote it
+/// Another letter by the same id is this one, as the chat wrote it
 /// before it had another number or phux another version. They have it.
 fn brought(sent: Result<Sent, Error>) -> Result<(), String> {
     match sent {
