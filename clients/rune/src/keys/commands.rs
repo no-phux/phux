@@ -10,11 +10,7 @@ mod chord;
 use case::PROPER;
 pub(super) use case::sentence_case;
 pub(crate) use chord::{Cap, Chord};
-#[cfg(test)]
-mod effective_tests;
 mod keycaps;
-#[cfg(test)]
-mod reference;
 
 /// One thing the app can do.
 #[derive(Debug)]
@@ -40,11 +36,6 @@ impl Command {
         sentence_case(self.title)
     }
 
-    /// Its name in `[rune.keys]` and in `AppleScript`: `split-right`.
-    pub(crate) fn id(&self) -> String {
-        id(self.action)
-    }
-
     /// This platform's chords.
     pub(crate) const fn chords(&self) -> &'static [Chord] {
         if cfg!(any(target_os = "macos", target_os = "ios")) {
@@ -52,13 +43,6 @@ impl Command {
         } else {
             self.linux
         }
-    }
-
-    /// Its built-in chords here, as `[rune.keys]` spells them.
-    pub(crate) fn defaults(&self) -> Vec<String> {
-        (self.chords().iter())
-            .map(|chord| canonical(&chord.accelerator()))
-            .collect()
     }
 
     /// Every chord that reaches it, for the shortcut list.
@@ -145,7 +129,6 @@ pub(crate) const COMMANDS: &[Command] = &[
     row!(Shortcut::NewTerminal, "New Tab", [m('t')], [l('t')]),
     // ⌘N is every Mac app's new window; elsewhere Ctrl+Shift+N stays a
     // session, as it always was.
-    row!(Shortcut::NewWindow, "New Window", [m('n')], [l('n').alt()]),
     row!(
         Shortcut::NewSession,
         "New Session",
@@ -160,7 +143,6 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     row!(Shortcut::Inbox, "Open Inbox", [m('i')], [l('i')]),
     row!(Shortcut::Changes, "Show Changes", [], []),
-    row!(Shortcut::Popup, "Run Command in Popup…", [], []),
     row!(Shortcut::CopyConfig, "Copy Settings as TOML", [], []),
     row!(Shortcut::RestoreSessions, "Restore Sessions", [], []),
     row!(Shortcut::ReviewRawRelaunch, "Restart Stopped Pane…", [], []),
@@ -185,21 +167,8 @@ pub(crate) const COMMANDS: &[Command] = &[
         [m('o').shift()],
         [l('o')]
     ),
-    row!(mac Shortcut::QuickLook, "Quick Look", [m('y')]),
-    row!(Shortcut::KeyboardShortcuts, "Keyboard Shortcuts", [], []),
-    row!(
-        Shortcut::EssentialShortcuts,
-        "Keyboard Shortcuts: Essentials",
-        [],
-        []
-    ),
-    row!(Shortcut::GetStarted, "Get Started", [], []),
-    row!(mac Shortcut::ManagePermissions, "Manage Permissions", []),
-    row!(Shortcut::CheckForUpdates, "Check for Updates", [], []),
-    row!(Shortcut::InstallUpdate, "Update Now", [], []),
     row!(Shortcut::Machines, "Switch or Add Host", [], []),
     row!(Shortcut::WhatWorksHere, "Check This Computer", [], []),
-    row!(Shortcut::PairPhone, "Pair a Phone", [], []),
     row!(Shortcut::RetryConnection, "Retry Connection", [], []),
     row!(Shortcut::CopyDiagnostics, "Copy Diagnostics", [], []),
     row!(Shortcut::RenameSession, "Rename Session", [], []),
@@ -342,31 +311,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         [Chord::cmd(Cap::Left).shift()],
         [Chord::ctrl(Cap::Left).shift()]
     ),
-    row!(
-        Shortcut::ToggleSidebar,
-        "Toggle Sidebar",
-        [m('b')],
-        [l('b')]
-    ),
-    row!(
-        Shortcut::FocusSidebar,
-        "Focus Sidebar",
-        [m('b').shift()],
-        [l('b').alt()]
-    ),
-    // The Mac's and Windows' own chords for the next pane of a window.
-    row!(
-        Shortcut::FocusNextRegion,
-        "Focus Next Region",
-        [Chord::ctrl(Cap::Function(6))],
-        [Chord::ctrl(Cap::Function(6))]
-    ),
-    row!(
-        Shortcut::FocusPreviousRegion,
-        "Focus Previous Region",
-        [Chord::ctrl(Cap::Function(6)).shift()],
-        [Chord::ctrl(Cap::Function(6)).shift()]
-    ),
     // Control beside Command+arrows, which walk the tabs and sessions.
     row!(
         Shortcut::MoveTabLeft,
@@ -405,7 +349,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         [m('i').alt()],
         [l('i').alt()]
     ),
-    row!(mac Shortcut::ToggleFullScreen, "Toggle Full Screen", [m('f').and_ctrl()]),
     // Ctrl+Insert and Shift+Insert are what Omarchy's Super+C and Super+V
     // send a window tagged a terminal.
     row!(
@@ -430,24 +373,6 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     row!(Shortcut::ZoomOut, "Smaller Text", [m('-')], [l('-')]),
     row!(Shortcut::ZoomReset, "Default Text Size", [m('0')], [l('0')]),
-    row!(
-        Shortcut::InterfaceBigger,
-        "Bigger Interface",
-        [m('=').alt(), m('=').shift().alt()],
-        [l('=').alt()]
-    ),
-    row!(
-        Shortcut::InterfaceSmaller,
-        "Smaller Interface",
-        [m('-').alt()],
-        [l('-').alt()]
-    ),
-    row!(
-        Shortcut::InterfaceReset,
-        "Default Interface Size",
-        [m('0').alt()],
-        [l('0').alt()]
-    ),
     row!(
         Shortcut::ScrollToTop,
         "Scroll to Top of History",
@@ -481,12 +406,6 @@ pub(crate) const COMMANDS: &[Command] = &[
     row!(hidden Shortcut::Palette, "Command Palette", [m('p'), m('k'), m('p').shift()], [l('p'), l('k')]),
     row!(hidden Shortcut::FindNext, "Find Next", [m('g')], [l('g')]),
     row!(hidden Shortcut::FindPrevious, "Find Previous", [m('g').shift()], [l('g').alt()]),
-    row!(
-        Shortcut::Bare,
-        "Just the Terminal UI",
-        [m('t').shift().alt()],
-        [l('t').alt()]
-    ),
     tab!(0, '1', "Tab 1"),
     tab!(1, '2', "Tab 2"),
     tab!(2, '3', "Tab 3"),
@@ -496,27 +415,6 @@ pub(crate) const COMMANDS: &[Command] = &[
     tab!(6, '7', "Tab 7"),
     tab!(7, '8', "Tab 8"),
     tab!(8, '9', "Tab 9"),
-];
-
-/// The table's row for `action`.
-/// The keys worth learning first, in teaching order: the ones that make a
-/// terminal, move between terminals, and find what needs you. Every one has
-/// a chord on each platform (tested), so the list never shows a bare title.
-pub(crate) const ESSENTIALS: &[Shortcut] = &[
-    Shortcut::NewTerminal,
-    Shortcut::NewSession,
-    Shortcut::Palette,
-    Shortcut::SwitchSession,
-    Shortcut::JumpToAttention,
-    Shortcut::Inbox,
-    Shortcut::SplitRight,
-    Shortcut::SplitDown,
-    Shortcut::NextTab,
-    Shortcut::PreviousTab,
-    Shortcut::CloseTerminal,
-    Shortcut::Find,
-    Shortcut::ToggleSidebar,
-    Shortcut::Settings,
 ];
 
 pub(crate) fn command(action: Shortcut) -> Option<&'static Command> {
@@ -543,7 +441,7 @@ pub(crate) fn id(action: Shortcut) -> String {
 mod user;
 #[cfg(test)]
 pub(crate) use user::action_of;
-pub(crate) use user::{Keymap, bind, canonical, display, named};
+pub(crate) use user::{Keymap, bind, named};
 
 #[cfg(test)]
 mod tests;

@@ -32,11 +32,7 @@ fn name(value: &Value) -> Option<String> {
 }
 
 /// What the sidebar calls the server on this computer.
-pub(crate) const LOCAL: &str = if cfg!(target_os = "macos") {
-    "This Mac"
-} else {
-    "This computer"
-};
+pub(crate) const LOCAL: &str = "This computer";
 
 /// A machine in this computer's registry.
 #[derive(Debug, Clone, PartialEq, Eq)]

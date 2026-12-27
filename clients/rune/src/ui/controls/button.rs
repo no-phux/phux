@@ -137,12 +137,6 @@ impl Button {
         self
     }
 
-    /// The chord that presses it, drawn in it.
-    pub(crate) fn shortcut(mut self, chord: impl Into<String>) -> Self {
-        self.shortcut = Some(chord.into());
-        self
-    }
-
     /// Held: the kit's disabled look, still in place, never hidden.
     pub(crate) const fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;

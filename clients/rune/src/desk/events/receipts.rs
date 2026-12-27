@@ -71,7 +71,7 @@ impl Desk {
         if self.connection.status.is_terminal() {
             self.connection.receipts.waiting = false;
             self.connection.receipts.deferred.clear();
-            return changed | self.retire_session_creation() | self.cancel_old_placements(client);
+            return changed | self.retire_session_creation() | self.cancel_old_placements();
         }
         // server() still reports the old HELLO while Connecting. Attach is
         // the barrier for both the new identity and its organization replica.
@@ -81,7 +81,6 @@ impl Desk {
         let Some(server) = self.connection.view_server.clone() else {
             return changed;
         };
-        changed |= self.retire_stale_popup(client);
         if self.connection.receipts.waiting
             && self
                 .connection
@@ -91,7 +90,7 @@ impl Desk {
                 .is_some_and(|old| *old != server)
         {
             changed |= self.retire_session_creation();
-            changed |= self.cancel_old_placements(client);
+            changed |= self.cancel_old_placements();
             self.connection.receipts.deferred.clear();
         }
         self.connection.receipts.server = Some(server.clone());
@@ -102,13 +101,8 @@ impl Desk {
             } else if matches!(&event, Event::OrganizationOperation { operation, .. } if self.link.creating == Some(*operation))
             {
                 changed |= self.retire_session_creation();
-            } else if let Event::TerminalSpawned { request_id, .. } = &event
-                && self.connection.popup.owns_request(*request_id)
-            {
-                self.close_popup(client, false);
-                changed = true;
             } else if self.owns_placement_receipt(&event) {
-                changed |= self.cancel_old_placements(client);
+                changed |= self.cancel_old_placements();
             }
         }
         changed
@@ -119,12 +113,9 @@ impl Desk {
             Event::TerminalSpawned { request_id, .. } => {
                 self.connection.pending_spawns.contains(request_id)
                     || self.connection.pending_splits.contains_key(request_id)
-                    || self.connection.popup.owns_request(*request_id)
             }
             Event::OrganizationOperation { operation, .. } => {
                 self.connection.layout_ops.contains(operation)
-                    || self.owns_quick_move(*operation)
-                    || self.owns_sidebar_move(*operation)
             }
             _ => false,
         }
@@ -151,8 +142,6 @@ impl Desk {
                     // against the cached identity while HELLO is outstanding.
                     changed |= self
                         .abandon_layout(operation, &crate::desk::outcome::outcome_words(&outcome));
-                    changed |= self.quick_move_outcome(client, operation, &outcome);
-                    changed |= self.sidebar_move_outcome(client, operation, &outcome);
                 }
                 other => self.connection.receipts.deferred.push((server, other)),
             }
@@ -160,10 +149,7 @@ impl Desk {
         changed
     }
 
-    fn cancel_old_placements(&mut self, client: &Client) -> bool {
-        let popup = self.retire_stale_popup(client);
-        let quick = self.cancel_quick_move("the server incarnation could not be verified");
-        let sidebar = self.cancel_sidebar_moves();
+    fn cancel_old_placements(&mut self) -> bool {
         // A divider ratio or session order written ahead goes with them;
         // neither is a placement to report.
         self.connection.divider.forget();
@@ -175,15 +161,13 @@ impl Desk {
         self.connection.pending_spawns.clear();
         self.connection.pending_splits.clear();
         self.connection.resources.starting.clear();
-        self.connection
-            .spawn_servers
-            .retain(|request, _| self.connection.popup.owns_request(*request));
+        self.connection.spawn_servers.clear();
         self.connection.layout_ops.clear();
         self.connection.unplaced_splits.clear();
         self.connection.split_write = None;
         if pending {
             self.say(NoticeKind::Error, "Pending pane and layout changes were cancelled: the server restarted or couldn't be checked. Check the server’s panes in the palette before trying again; a mirror may already be running.");
         }
-        pending | quick | sidebar | popup
+        pending
     }
 }

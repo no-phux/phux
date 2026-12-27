@@ -60,7 +60,7 @@ pub(super) fn paged(desk: &Desk, phone: &Phone, key: &str, content: El, p: &Look
         .min_w(0.0)
         .clip_rounded(0.0)
         .children(peek(desk, phone, p))
-        .child(pages(desk, phone, pager(phone, key, content, p), p))
+        .child(pages(phone, pager(phone, key, content, p), p))
 }
 
 /// The pane picker, while it shows, in `page`'s look: the scrim and the
@@ -133,7 +133,7 @@ fn canvas(
         } else {
             *rect
         };
-        let pane = panes::pane(desk, id, false, ink);
+        let pane = panes::pane(desk, id, ink);
         let pane = if focused { pane } else { pane.inert() };
         zoom = zoom.child(
             el().key(format!("phone-spatial-pane-{id}"))
@@ -180,7 +180,7 @@ fn pager(phone: &Phone, key: &str, content: El, p: &Look) -> El {
 /// goes to, on the terminal's ground, and after a while a quiet word that
 /// it is coming. The page that lands fades in over it, the two one
 /// picture as they cross ([`super::motion::turns`]).
-fn pages(desk: &Desk, phone: &Phone, page: El, p: &Look) -> El {
+fn pages(phone: &Phone, page: El, p: &Look) -> El {
     // Up until the terminal shows at its size: its clockwork
     // (`settle_switch`) takes it down.
     let pending = phone.swipe.switch.covered.as_ref().map(|covered| {
@@ -200,7 +200,7 @@ fn pages(desk: &Desk, phone: &Phone, page: El, p: &Look) -> El {
         col()
             .key(format!("phone-switch-{}", covered.name))
             .cover()
-            .fill(super::panes::bare_ground(desk, p))
+            .fill(p.roles.layer.ground.paint())
             .center()
             .gap(s.s1)
             .px(s.s4)

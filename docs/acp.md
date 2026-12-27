@@ -113,24 +113,6 @@ Only an agent that can load a previous session restores. An archive keeps
 its launch command, so read it before restoring
 ([restore](./organization.md#restore-and-executable-authority)).
 
-## Chief of staff
-
-In the macOS desktop app, tapping the right <kbd>⌘</kbd> alone opens a
-composer for one ACP agent, the chief. <kbd>Return</kbd> sends the draft as
-one typed prompt; it never types into a terminal or reads a screen.
-<kbd>Esc</kbd> hides it and keeps the draft. A dictation app that records
-while you hold the key pastes into it as you release.
-
-```sh
-phux new --json -s chief
-phux launch opencode --acp --session chief
-```
-
-The chief is the ACP agent in the session named by `[rune] chief` (`chief` by
-default, `none` disables; [config](./desktop-settings.md)), and can reach only
-agents in that session. A send shows **Queued** and clears the draft; a
-refusal or unknown outcome keeps the draft and says why, with no resend.
-
 ## Native agent wire
 
 `features_ext.NATIVE_AGENT_LAUNCH` gates native launch inside

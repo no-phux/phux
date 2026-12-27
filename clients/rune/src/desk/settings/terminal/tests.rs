@@ -101,7 +101,9 @@ fn line_height_steps_refit_the_cells() {
     let mut desk = crate::test_support::settings_window();
     let before = desk.metrics().cell_h;
     desk.step_line_height(6);
-    assert!((desk.settings.terminal.line_height - 1.6).abs() < 1e-4);
+    assert!(
+        (desk.settings.terminal.line_height - crate::desk::phone::LINE_HEIGHT - 0.3).abs() < 1e-4
+    );
     assert!(desk.metrics().cell_h > before, "taller cells");
     desk.step_line_height(100);
     assert!(
@@ -140,7 +142,10 @@ fn a_copied_table_names_only_what_changed() {
         Some(CursorBlink::Speed(BlinkSpeed::Off))
     );
     assert_eq!(table.extended_palette, Some(false));
-    assert_eq!(table.line_height, Some(1.4));
+    assert_eq!(
+        table.line_height,
+        Some(crate::desk::phone::LINE_HEIGHT + 0.1)
+    );
     let text = table.to_toml();
     let parsed = phux_config_core::loader::parse_client(&text, std::path::Path::new("c.toml"));
     assert_eq!(parsed.expect("the copy loads").rune, table);

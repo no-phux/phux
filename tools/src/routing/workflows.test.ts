@@ -94,7 +94,7 @@ test("the strict ci aggregate needs every lane and rejects missing plan evidence
   expect(script).toBe("bun tools/main.ts ci-aggregate");
   const baseline: Record<string, { result: string; outputs?: Record<string, string> }> =
     Object.fromEntries(lanes.map((id) => [id, { result: "skipped" }]));
-  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
+  const flags = [...LANES, "release_qualify"];
   baseline["plan"] = {
     result: "success",
     outputs: Object.fromEntries(flags.map((flag) => [flag, "false"])),
@@ -128,7 +128,7 @@ test("the strict ci aggregate needs every lane and rejects missing plan evidence
 
 test("every draft skips qualification and reports only a draft notice, including release heads", () => {
   expect(list(table(table(CI["on"])["pull_request"])["types"])).toContain("converted_to_draft");
-  for (const head of ["topic", "release-please--branches--main", "rune-release/next"]) {
+  for (const head of ["topic", "release-please--branches--main"]) {
     for (const draft of [false, true]) {
       const context = {
         github: { head_ref: head, event: { action: "synchronize", pull_request: { draft } } },
@@ -147,7 +147,7 @@ test("every selected lane, archive build and web half must succeed, not skip", (
   const script = run(
     steps(job(CI, "ci")).find((step) => run(step).includes("tools/main.ts ci-aggregate")) ?? {},
   );
-  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
+  const flags = [...LANES, "release_qualify"];
   const selected: Record<string, string[]> = {
     guards: ["guards"],
     lint: ["lint"],
@@ -219,8 +219,8 @@ test("pull requests write receipts; content publishes after a green push", () =>
   expect(str(content["if"])).toContain("github.event_name == 'push'");
 });
 
-test("strict plan checks retain mandatory native and release packaging", () => {
-  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
+test("strict plan checks retain mandatory native, icount and a release's Rune lane", () => {
+  const flags = [...LANES, "release_qualify"];
   for (const event of ["push", "pull_request"]) {
     const release = event === "pull_request";
     const outputs = Object.fromEntries(flags.map((key) => [key, "false"]));
@@ -228,8 +228,6 @@ test("strict plan checks retain mandatory native and release packaging", () => {
       Object.assign(outputs, {
         release_qualify: "true",
         rune: "true",
-        rune_qualify: "true",
-        rune_release: "true",
       });
     const baseline = {
       ...Object.fromEntries(needs(job(CI, "ci")).map((id) => [id, { result: "success" }])),
@@ -251,14 +249,6 @@ test("strict plan checks retain mandatory native and release packaging", () => {
         id,
         1,
       ]);
-    }
-    if (release) {
-      expect(
-        execute({
-          ...baseline,
-          plan: { result: "success", outputs: { ...outputs, rune_qualify: "false" } },
-        }),
-      ).toBe(1);
     }
   }
 });
@@ -304,32 +294,21 @@ test("both FFI workflows build only on dispatch and tell mobile only about relea
   );
 });
 
-test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
+test("ci runs the phone client's Linux checks, and rune-macos owns the Apple legs", () => {
   const rune = job(CI, "rune");
   expect(withInput(rune, "hosts")).toBe("linux");
-  expect(withInput(rune, "ios")).toBe(false);
   expect(workflowText("ci.yml")).not.toContain("rune_ios");
   const mac = workflow("rune-macos.yml");
   const build = job(mac, "build");
-  expect(withInput(build, "hosts")).toBe(
-    "${{ github.event_name == 'schedule' && 'motion' || 'macos' }}",
-  );
-  expect(withInput(build, "ios")).toBe(
-    "${{ github.event_name != 'schedule' && needs.plan.outputs.ios == 'true' }}",
-  );
+  expect(withInput(build, "hosts")).toBe("macos");
   expect(str(build["if"])).toContain("github.event_name != 'pull_request' &&");
   expect(str(job(mac, "rune-macos")["name"])).toBe("rune-macos");
   expect(steps(job(mac, "plan")).map(run).join("\n")).toContain("rune-macos-plan");
   expect(table(mac["on"])["workflow_call"]).toBeUndefined();
   const reusable = workflow("rune-build.yml");
-  const input = table(table(table(table(reusable["on"])["workflow_call"])["inputs"])["ios"]);
-  // rune-client.yml calls it for a tag without inputs: the release keeps iOS.
-  expect(input).toMatchObject({ type: "boolean", default: true });
   // All required Apple iOS legs share the same selection, and none is advisory.
   for (const id of ["ios-native", "ios-qualify"] as const) {
-    expect(str(job(reusable, id)["if"])).toContain(
-      "inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')",
-    );
+    expect(str(job(reusable, id)["if"])).toBe("inputs.hosts == 'macos'");
     expect([id, job(reusable, id)["continue-on-error"]]).toEqual([id, undefined]);
   }
   expect(table(mac["concurrency"])["cancel-in-progress"]).toBe(
@@ -341,10 +320,8 @@ test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
 });
 
 test("post-merge workflows follow ci on main pushes only", () => {
-  for (const name of ["release.yml", "rune-auto-release.yml"]) {
-    const trigger = table(table(workflow(name)["on"])["workflow_run"]);
-    expect(trigger["workflows"]).toEqual(["ci", "rune-macos"]);
-    expect(trigger["branches"]).toEqual(["main"]);
-    expect(workflowText(name)).toContain("github.event.workflow_run.event == 'push'");
-  }
+  const trigger = table(table(workflow("release.yml")["on"])["workflow_run"]);
+  expect(trigger["workflows"]).toEqual(["ci", "rune-macos"]);
+  expect(trigger["branches"]).toEqual(["main"]);
+  expect(workflowText("release.yml")).toContain("github.event.workflow_run.event == 'push'");
 });

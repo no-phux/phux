@@ -7,7 +7,7 @@ use std::f32::consts::PI;
 use rune::{Color, El};
 use rune_kit::ButtonVariant;
 
-use super::{Paint, Tier, Tokens};
+use super::{Paint, Tokens};
 
 #[cfg(test)]
 mod tests;
@@ -30,29 +30,6 @@ impl Tokens {
 
     fn shade(&self, dark: f32, pale: f32) -> Color {
         self.alpha(Color::BLACK, if self.dark() { dark } else { pale })
-    }
-
-    /// An enamel tile has its own colour, independent of the window's
-    /// light/dark mode. Confine the reflection to the two corners so even
-    /// a small monochrome glyph sits on its original brand colour.
-    pub(crate) fn enamel(&self, face: El) -> El {
-        if !self.relief() {
-            return face;
-        }
-        face.linear_gradient(
-            PI * 0.82,
-            [
-                (0.0, self.alpha(Color::WHITE, 0.38)),
-                (0.26, Color::TRANSPARENT),
-                (0.74, Color::TRANSPARENT),
-                (1.0, self.alpha(Color::BLACK, 0.30)),
-            ],
-        )
-        .border_gradient(
-            self.space.hairline,
-            self.alpha(Color::WHITE, 0.30),
-            self.alpha(Color::BLACK, 0.24),
-        )
     }
 
     /// A satin key. The short bevels stay inside the face, including on
@@ -135,16 +112,6 @@ impl Tokens {
             self.light(0.11, 0.80),
             self.shade(0.26, 0.14),
         )
-    }
-
-    /// Only the contact shadow under a pane. The independently animated
-    /// rim supplies its edge, and the grid paints its own background.
-    pub(crate) fn card_lift(&self, card: El) -> El {
-        if self.relief() {
-            self.elevate_panel(card, Tier::Raised)
-        } else {
-            card
-        }
     }
 
     /// A matte floating panel has a brighter shoulder and a solid lower

@@ -11,7 +11,7 @@ use crate::ui::overlay;
 
 /// Only terminal cards install terminal mouse, drop, and history handlers.
 pub(super) fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
-    if desk.phone.is_some() && !desk.phone_touches(id) {
+    if !desk.phone_touches(id) {
         return host.inert();
     }
     let (wheel, press, moved, left, dropped, menu) = (
@@ -22,8 +22,7 @@ pub(super) fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
         id.clone(),
         id.clone(),
     );
-    let (pinched, tapped) = (id.clone(), id.clone());
-    let pad = terminal_padding(desk);
+    let pad = terminal_padding();
     let linked = desk.pointer.hover.as_ref().is_some_and(|(t, _)| t == id);
     host.cursor(if linked {
         rune::Cursor::Pointer
@@ -64,7 +63,6 @@ pub(super) fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
     })
     .on_wheel(move |d: &mut Desk, event, tx| {
         let at = (event.x - pad, event.y - pad);
-        d.swipe(&wheel, at.0, &event);
         // A notch is a wheel's, whatever the platform calls its deltas.
         if event.precise && !event.notch {
             let history = overlay::in_history(d, &wheel);
@@ -81,8 +79,6 @@ pub(super) fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
         }
         true
     })
-    .on_magnify(move |d: &mut Desk, event, tx| d.magnify_tx(&pinched, event, tx))
-    .on_smart_magnify(move |d: &mut Desk, _, _, _| d.smart_magnify(&tapped))
     // The terminal owns the entire gesture, including stationary word holds.
     // Rune must neither add touch slop nor turn its lift into a context menu.
     .touch_drags_at_once()
@@ -106,11 +102,11 @@ fn terminal_drag(d: &mut Desk, terminal: &ResourceId, drag: &rune::Drag, tx: &mu
         return;
     }
     // Drag points include the padding; the grid starts inside it.
-    let pad = terminal_padding(d);
+    let pad = terminal_padding();
     let y = drag.y - pad + d.glide_points(terminal);
     let (x, mods) = (drag.x - pad, tx.mods());
     // A phone's finger scrolls, holds to select and taps (`phone/touch.rs`).
-    if d.phone.is_some() && tx.button() == PointerButton::Primary {
+    if tx.button() == PointerButton::Primary {
         let step = Press {
             phase: drag.phase,
             x,
@@ -121,11 +117,9 @@ fn terminal_drag(d: &mut Desk, terminal: &ResourceId, drag: &rune::Drag, tx: &mu
         };
         return d.phone_touch(terminal, &step, drag, tx);
     }
-    // Only the primary button opens links; the rest are the program's.
-    let cmd = mods.cmd && tx.button() == PointerButton::Primary;
     // A phone opens links by its finger's tap alone: any other button
     // there is the program's, press and release both.
-    if d.phone.is_some() || !d.press_link(terminal, drag.phase, x, y, cmd, tx) {
+    {
         let step = Press {
             phase: drag.phase,
             x,
@@ -134,11 +128,6 @@ fn terminal_drag(d: &mut Desk, terminal: &ResourceId, drag: &rune::Drag, tx: &mu
             mods,
             button: tx.button(),
         };
-        // A cancelled gesture still releases the program's mouse, but
-        // copies nothing.
         d.pointer(terminal, &step, tx);
-        if drag.phase == Phase::Up && !drag.cancelled() {
-            d.selection_done(tx);
-        }
     }
 }

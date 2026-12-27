@@ -39,11 +39,18 @@ pub(super) fn choose(requested: Option<&str>, topology: &Topology, inbox: Option
     topology
         .sessions
         .iter()
-        .filter(|session| session.name != super::quick::SESSION)
+        .filter(|session| session.name != QUICK)
         .max_by_key(|session| (session.created_at_unix_secs, session.id))
         .map_or(Home::Nothing, |session| {
             Home::Existing(session.name.clone())
         })
+}
+
+/// The session of a desktop's quick terminal, which nothing lists.
+const QUICK: &str = "quick";
+
+pub(crate) fn hidden(session: &str) -> bool {
+    session == QUICK
 }
 
 /// Keys survive renames and server restarts, but belong to one authority.
@@ -122,15 +129,6 @@ impl Desk {
     }
 
     fn save_displayed_place(&mut self, client: &Client) {
-        if self.quick.is_some() || self.bare.is_some() {
-            return;
-        }
-        // A terminal UI's session still on screen after its round trip (a
-        // lost connection ended it early) is no place to come back to.
-        let displayed = self.selected_entry(client).and_then(|entry| entry.key);
-        if self.is_bare_session(displayed) {
-            return;
-        }
         let Some(place) = self.displayed_place(client) else {
             return;
         };
@@ -280,9 +278,6 @@ impl Desk {
         if self.connection.status != Status::Attached {
             return false;
         }
-        if self.settle_bare(client) {
-            return true;
-        }
         if self.link.creating.is_some() || self.link.uncertain_session.is_some() {
             return false;
         }
@@ -307,10 +302,6 @@ impl Desk {
         }
         let selected = client.selected_session();
         if let Some(session) = topology.sessions.iter().find(|s| Some(s.id) == selected) {
-            if self.is_bare_session(session.key) {
-                // Never where a reconnect returns: it ends with its window.
-                return false;
-            }
             self.link.home = Some((session.name.clone(), session.key));
             self.link.home_authority = self.place_authority(client);
             return false;
@@ -326,10 +317,7 @@ impl Desk {
 
     fn choose_home(&mut self, client: &Client) -> bool {
         let resuming = std::mem::take(&mut self.link.prefer_remembered);
-        if (self.launch.session.is_none() || resuming)
-            && self.quick.is_none()
-            && self.restore_place(client, resuming)
-        {
+        if (self.launch.session.is_none() || resuming) && self.restore_place(client, resuming) {
             return true;
         }
         let Some(topology) = &self.connection.topology else {
@@ -348,12 +336,8 @@ impl Desk {
                 |key| self.select_home_key(client, &key, None),
             );
         }
-        // Asked for once: a killed session isn't made again. The quick
-        // terminal's session is made again whenever it ends.
-        let requested = match self.quick {
-            Some(_) => Some(super::quick::SESSION.to_owned()),
-            None => self.launch.session.take(),
-        };
+        // Asked for once: a killed session isn't made again.
+        let requested = self.launch.session.take();
         let home = choose(
             requested.as_deref(),
             topology,

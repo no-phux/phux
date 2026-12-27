@@ -1,12 +1,10 @@
 [package]
 name = "xtask"
 version = "0.0.0"
-description = "The Rune client's release, feed, packaging, qualification, iOS and Android drivers: `cargo xtask`."
+description = "The phone client's iOS and Android drivers: `cargo xtask`."
 edition = "2024"
 publish = false
 license = "Apache-2.0"
-# Test fixtures may add binaries; `cargo xtask` runs this one.
-default-run = "xtask"
 
 [dependencies]
 anyhow = "1"
@@ -14,7 +12,6 @@ clap = { version = "4", features = ["derive"] }
 regex = "1"
 # Info.plist and entitlements, XML or binary.
 plist = "1"
-tar = "0.4"
 # The IPA (ios package-ota).
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # The OTA download site (ios serve-ota).
@@ -22,19 +19,16 @@ tiny_http = "0.12"
 time = { version = "0.3", features = ["formatting"] }
 percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
-# Key order as written: news.json and the feed stay readable in diffs.
+# Key order as written: reports stay readable in diffs.
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "1"
 sha2 = "0.11"
 # The SHA-1 a provisioning profile names its certificates by (ios package-ota).
 sha1 = "0.11"
-# The gzip of tmd archives.
-flate2 = "1"
 # rustc's native-static-libs line, split as POSIX words (ios build).
 shlex = "2"
-# openat-anchored forensic capture and owned-process signals, without unsafe;
-# `time` is CLOCK_MONOTONIC for wayland-pointer's event timestamps.
-nix = { version = "0.31", features = ["fs", "signal", "process", "term", "user", "time"] }
+# openat-anchored forensic capture and owned-process signals, without unsafe.
+nix = { version = "0.31", features = ["fs", "signal", "process", "term", "user"] }
 tempfile = "3"
 
 # Rune's lint policy, copied: tests/policy/lints.rs holds the two equal.

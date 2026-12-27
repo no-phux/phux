@@ -133,7 +133,6 @@ struct Server {
 /// A fixture's window, in points: a phone's, and a desktop's wide enough
 /// to dock its sidebar.
 const NARROW: (f32, f32) = (393.0, 852.0);
-const WIDE: (f32, f32) = (1100.0, 720.0);
 
 /// Boot `client` against `server`; the organization request's id.
 fn boot(client: &Client, server: Server) -> u32 {
@@ -206,50 +205,6 @@ pub(super) fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
         organized: true,
     };
     fixture_with(phone, server, NARROW).0
-}
-
-/// A desktop window whose session has an arrangement the replica does not
-/// hold yet; [`install`] delivers it.
-pub(super) fn fixture_awaiting_arrangement() -> (Arc<Client>, Runtime<Desk>) {
-    let server = Server {
-        arranged: false,
-        metadata: false,
-        organized: true,
-    };
-    fixture_with(false, server, NARROW).0
-}
-
-/// A desktop window on a connection whose server has not answered the
-/// organization request yet, and the request for [`organize`]: all the
-/// window knows of its session is the attach's own list.
-pub(super) fn fixture_awaiting_organization() -> (Arc<Client>, Runtime<Desk>, u32) {
-    let server = Server {
-        arranged: false,
-        metadata: false,
-        organized: false,
-    };
-    let ((client, rt), request) = fixture_with(false, server, NARROW);
-    (client, rt, request)
-}
-
-/// [`fixture_with_sizers`], in a window wide enough to dock its sidebar.
-pub(super) fn fixture_wide() -> (Arc<Client>, Runtime<Desk>) {
-    let server = Server {
-        arranged: true,
-        metadata: true,
-        organized: true,
-    };
-    fixture_with(false, server, WIDE).0
-}
-
-/// A desktop window on a server that says who sized each pane.
-pub(super) fn fixture_with_sizers() -> (Arc<Client>, Runtime<Desk>) {
-    let server = Server {
-        arranged: true,
-        metadata: true,
-        organized: true,
-    };
-    fixture_with(false, server, NARROW).0
 }
 
 /// Server 1's organized hello, serving metadata too.

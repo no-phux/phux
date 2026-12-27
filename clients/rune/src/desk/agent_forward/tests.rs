@@ -155,7 +155,7 @@ fn a_signature_waits_in_the_confirm_bar_and_only_the_chord_signs() {
         let mut event = crate::keys::plain(key);
         if chord {
             event.mods.cmd = true;
-            event.mods.shift = !cfg!(target_os = "macos");
+            event.mods.shift = true;
         }
         desk.agent_sign_key(&event, &tx)
     };

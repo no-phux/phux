@@ -71,12 +71,6 @@ impl Geometry {
         self.owner.is_some()
     }
 
-    /// How many sessions' ratios wait for their session to show again.
-    #[cfg(test)]
-    pub(super) const fn held_away(&self) -> usize {
-        self.away.len()
-    }
-
     pub(super) fn group_token(&self, group: [u8; 16]) -> Option<TopologyToken> {
         self.observation.group_token(group)
     }

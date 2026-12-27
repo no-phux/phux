@@ -1,13 +1,13 @@
 name: rune-macos
 
-# Rune's macOS legs, off the pull-request and main-push `ci` gate.
+# The iPhone app's Apple build, off the pull-request and main-push `ci` gate.
 #
 # A pull request reports a cheap check named `rune-macos` and builds nothing.
-# A main push and a dispatch run macos-arm64, the iOS simulator and the unsigned device bundle through
-# rune-build.yml; the nightly run measures Rune's frame times. A direct push
-# to main can land a red result: it blocks stable/Rune publication, not main.
-# Metadata release commits qualify BOTH legs on their own tree. A parent or
-# an intervening docs commit never stands in for the code that will ship.
+# A main push and a dispatch build the simulator app and the unsigned device
+# bundle and use the app on a simulator (rune-build.yml). A direct push to
+# main can land a red result: it blocks a stable publication, not main.
+# Metadata release commits qualify on their own tree. A parent or an
+# intervening docs commit never stands in for the code that will ship.
 on:
   pull_request:
     # `closed` runs nothing; it joins the pull request's group and cancels
@@ -15,8 +15,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, closed]
   push:
     branches: [main]
-  schedule:
-    - cron: "47 11 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -44,7 +42,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       release_push: ${{ steps.plan.outputs.release_push }}
-      macos: ${{ steps.plan.outputs.macos }}
       ios: ${{ steps.plan.outputs.ios }}
       coverage: ${{ steps.plan.outputs.coverage }}
       receipt: ${{ steps.plan.outputs.receipt }}
@@ -71,12 +68,10 @@ jobs:
       group: rune-apple-build-${{ github.event_name == 'push' && needs.plan.outputs.release_push == 'false' && 'latest' || github.run_id }}
       cancel-in-progress: false
     # A pull request never builds; an exact-tree validated main push can skip too.
-    if: github.event_name != 'pull_request' && needs.plan.outputs.macos == 'true'
+    if: github.event_name != 'pull_request' && needs.plan.outputs.ios == 'true'
     uses: ./.github/workflows/rune-build.yml
     with:
-      # At night only the frame timing: main's pushes have built and run the rest.
-      hosts: ${{ github.event_name == 'schedule' && 'motion' || 'macos' }}
-      ios: ${{ github.event_name != 'schedule' && needs.plan.outputs.ios == 'true' }}
+      hosts: macos
 
   rune-macos:
     name: rune-macos
@@ -85,13 +80,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: plan succeeded; macOS legs passed or were not needed
+      - name: plan succeeded; the iOS app passed or was not needed
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<<"$RESULTS"
           jq -e '.plan.result == "success" and ([.[].result] | all(. == "success" or . == "skipped"))
-            and (.plan.outputs.macos != "true" or .build.result == "success")' \
+            and (.plan.outputs.ios != "true" or .build.result == "success")' \
             <<<"$RESULTS" >/dev/null
       - name: write the validation receipt
         if: github.event_name == 'push' && needs.plan.outputs.coverage != ''
@@ -109,14 +104,14 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: write the content validation receipt
-        if: github.event_name == 'push' && needs.plan.outputs.macos == 'true' && needs.build.result == 'success' && needs.plan.outputs.content_receipt_name != ''
+        if: github.event_name == 'push' && needs.plan.outputs.ios == 'true' && needs.build.result == 'success' && needs.plan.outputs.content_receipt_name != ''
         env:
           CONTENT_RECEIPT: ${{ needs.plan.outputs.content_receipt }}
         run: |
           mkdir -p "$RUNNER_TEMP/content-receipt"
           printf '%s\n' "$CONTENT_RECEIPT" > "$RUNNER_TEMP/content-receipt/receipt.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && needs.plan.outputs.macos == 'true' && needs.build.result == 'success' && needs.plan.outputs.content_receipt_name != ''
+        if: github.event_name == 'push' && needs.plan.outputs.ios == 'true' && needs.build.result == 'success' && needs.plan.outputs.content_receipt_name != ''
         with:
           name: ${{ needs.plan.outputs.content_receipt_name }}
           path: ${{ runner.temp }}/content-receipt/receipt.json

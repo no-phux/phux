@@ -158,11 +158,6 @@ Unrebound built-ins keep working; while typing a search, keys are text.
 
 ## Desktop app shortcuts
 
-The [shortcut table](./reference/app-keys.md) includes commands hidden from
-the palette. `copy-config` and `galaxy` appear in the palette only in
-developer mode; Quick Look, Manage Permissions and Toggle Full Screen are
-macOS-only.
-
 The desktop app has its own chords in `[rune.keys]`, separate from
 `[keybindings]`. The value is a command, or `"none"` to take a built-in
 chord away:
@@ -177,9 +172,8 @@ key-defaults = true   # false: only your chords, plus palette and Settings until
 "cmd+d" = "none"
 ```
 
-Modifiers are `cmd` (Super off macOS), `ctrl`, `alt`, and `shift`. Every
-default key and command name is in
-[Desktop app shortcuts](./reference/app-keys.md); an unknown name reports
+Modifiers are `cmd` (Super off macOS), `ctrl`, `alt`, and `shift`. An
+unknown name reports
 `no command named NAME`. Pane and host commands also answer to their titled
 words: `close-pane`, `next-pane`, `previous-pane`, `next-pane-in-session`,
 `previous-pane-in-session` and `hosts`.

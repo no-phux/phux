@@ -52,22 +52,6 @@ impl Default for Coalesce {
 }
 
 impl Desk {
-    /// [`RESIZE_EVERY`], for the budget's bound.
-    #[cfg(test)]
-    pub(crate) const RESIZE_EVERY: f64 = RESIZE_EVERY;
-
-    /// Fit every pane now, as a poll does.
-    #[cfg(test)]
-    pub(crate) fn fit_now(&mut self) {
-        self.fit();
-    }
-
-    /// The cells last sent for `terminal`.
-    #[cfg(test)]
-    pub(crate) fn last_fit(&self, terminal: &phux_protocol::ids::ResourceId) -> Option<(u16, u16)> {
-        self.connection.fitted.get(terminal).map(|(size, _)| *size)
-    }
-
     /// The window's size changed: a live resize is under way for a moment.
     pub(crate) fn resize_live(&mut self) {
         self.connection.pointer.resize.live_until = self.clock + RESIZE_SETTLE;
@@ -123,7 +107,6 @@ impl Desk {
     pub(in crate::desk) fn wake_fits(&self, tx: &mut Tx) {
         self.wake_phone_fit(tx);
         self.wake_resize(tx);
-        self.wake_arrangement(tx);
     }
 }
 

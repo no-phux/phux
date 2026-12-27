@@ -13,16 +13,11 @@ pub enum Modal {
     Galaxy,
     Machines,
     News,
-    /// The macOS permissions sheet over the panes.
-    Grant,
     /// A feature's sheet over the panes (Changes): it takes its own keys.
     FeatureSheet,
     Settings,
     Rename,
     Palette,
-    /// The chief of staff's composer: its field owns typing and paste.
-    Chief,
-    Onboarding,
     FindField,
     /// A feature's own field inside its pane (the OpenCode composer and its
     /// docks): it owns typing and paste, as the find field does.
@@ -30,8 +25,6 @@ pub enum Modal {
     Confirm,
     /// Full exact-recipe review: owns pointer, typing and paste.
     RawRelaunch,
-    /// A popup's command: typing is its own, and few commands reach past it.
-    Popup,
     PhonePicker,
     PhoneNavigation,
 }
@@ -49,11 +42,6 @@ impl Modal {
                 Shortcut::Copy | Shortcut::Paste | Shortcut::SelectAll | Shortcut::Screenshot
             ),
             Self::Palette => matches!(action, Shortcut::Palette),
-            Self::Popup => matches!(
-                action,
-                Shortcut::Copy | Shortcut::Paste | Shortcut::Screenshot | Shortcut::CloseTerminal
-            ),
-            Self::Onboarding => matches!(action, Shortcut::Palette) || action.works_over_sheets(),
             Self::Settings => {
                 matches!(
                     action,
@@ -64,10 +52,8 @@ impl Modal {
             Self::ContextMenu
             | Self::Machines
             | Self::News
-            | Self::Grant
             | Self::FeatureSheet
             | Self::Rename
-            | Self::Chief
             | Self::Confirm
             | Self::RawRelaunch
             | Self::PhoneNavigation
@@ -76,13 +62,9 @@ impl Modal {
     }
 
     /// Whether this covers the panes as a Rune modal, which drops any held
-    /// press without its release. Find and confirmation live inside a pane,
-    /// and a popup is one.
+    /// press without its release. Find and confirmation live inside a pane.
     pub(in crate::desk) const fn takes_pointer(self) -> bool {
-        !matches!(
-            self,
-            Self::FindField | Self::FeatureField | Self::Confirm | Self::Popup
-        )
+        !matches!(self, Self::FindField | Self::FeatureField | Self::Confirm)
     }
 }
 
@@ -116,11 +98,6 @@ impl Desk {
                 (
                     self.phone.as_ref().is_some_and(|phone| phone.picker),
                     Modal::PhonePicker,
-                ),
-                // The migration's agent pane beside it takes typing.
-                (
-                    self.onboarding.open && !self.onboarding.migrating(),
-                    Modal::Onboarding,
                 ),
                 (self.connection.find_query.focused, Modal::FindField),
                 (crate::features::owns_keys(self), Modal::FeatureField),

@@ -159,7 +159,7 @@ impl Stage {
     /// The phone over a session the server laid out as two panes side by
     /// side, the first on screen: what a sideways swipe moves between.
     fn phone_split() -> Self {
-        let doc = super::tabs_of(&[super::panes::two(0.5)], 0);
+        let doc = super::tabs_of(&[super::two(0.5)], 0);
         Self::arranged_in(&doc, PHONE, as_phone)
     }
 

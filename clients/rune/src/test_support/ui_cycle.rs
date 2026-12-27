@@ -9,20 +9,6 @@ use crate::desk::{Desk, SettingsCategory as Category};
 use crate::mobile;
 use rune::{ElementInfo, Runtime};
 
-/// Keep an in-memory refresh pending so opening the desktop palette never
-/// starts a worker to read the developer's plugin configuration.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn hold_plugin_catalog(
-    desk: &mut Desk,
-) -> Option<std::sync::mpsc::Sender<crate::features::plugins::Catalog>> {
-    if desk.phone.is_some() {
-        return None;
-    }
-    let (sender, receiver) = std::sync::mpsc::channel();
-    assert!(desk.plugins.actions.loading.replace(receiver).is_none());
-    Some(sender)
-}
-
 fn window(phone: bool) -> Runtime<Desk> {
     let mut rt = Scene::new(str::to_owned, false).window(phone);
     settle_ticks(&mut rt);
@@ -82,7 +68,7 @@ fn settings() {
         actual.retain(|key| all.contains(&key.as_str()));
         actual
     };
-    for (phone, count) in [(false, 8), (true, 7)] {
+    for (phone, count) in [(true, 7)] {
         let mut rt = window(phone);
         rt.set_system_reduced_motion(true);
         rt.update(|d, _| {
@@ -90,9 +76,7 @@ fn settings() {
             d.toggle_settings();
         });
         settle(&mut rt);
-        let categories = Category::ALL
-            .into_iter()
-            .filter(|c| !phone || *c != Category::Keyboard);
+        let categories = Category::ALL.into_iter();
         let rows: Vec<_> = categories.clone().map(Category::key).collect();
         assert_eq!(rows.len(), count);
         assert_eq!(destinations(&rt), rows);

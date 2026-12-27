@@ -10,14 +10,14 @@ use std::sync::{Arc, Weak};
 use std::time::Instant;
 
 use phux_client_core::layout::LayoutNode;
-use phux_client_runtime::control::{PrivateUploadDestination, Status, Topology};
+use phux_client_runtime::control::{Status, Topology};
 use phux_client_runtime::publication::Publication;
 use phux_client_runtime::{Client, ViewId};
 use phux_protocol::ids::{ArrangementKey, OperationId, ResourceId, SessionKey};
 
 use super::{
     Desk, Fitted, Painted, Placement, Shown, SplitPath, agent_forward, copy_mode, events, find,
-    local_forward, mouse, palette, popup, quick, reorder, resources, screenshot, splits, tabs,
+    local_forward, mouse, palette, reorder, resources, splits, tabs,
 };
 
 /// One upload on its way from this window to a server.
@@ -25,7 +25,6 @@ use super::{
 pub(super) struct Upload {
     pub transfer: u64,
     pub terminal: ResourceId,
-    pub destination: Option<PrivateUploadDestination>,
     /// The server incarnation whose numeric terminal id this upload names.
     pub origin_server: Option<Vec<u8>>,
 }
@@ -40,9 +39,6 @@ pub struct Connection {
     pub status: Status,
     pub topology: Option<Topology>,
     pub server: Option<String>,
-    /// Transport family of this desktop connection, never an endpoint.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) action_transport: Option<&'static str>,
     pub shown: Option<Shown>,
     pub resources: resources::Resources,
     /// The resource requested by the user, and when its opening began.
@@ -77,24 +73,16 @@ pub struct Connection {
     pub(super) split_picker: Option<(ResourceId, u64)>,
     /// Grid origins in window points, from the last layout.
     pub(crate) origins: HashMap<ResourceId, [f32; 2]>,
-    /// The desktop pane stage's origin, in the same points as the grids.
-    pub(crate) pane_stage_origin: [f32; 2],
     /// Find in the focused pane's leased history.
     pub find: Option<find::Find>,
     pub find_query: rune::TextEdit,
     pub copy_mode: Option<copy_mode::CopyMode>,
     pub changes: crate::features::changes::Changes,
-    pub popup: popup::Popup,
     pub tabs: tabs::Tabs,
     pub reorder: reorder::Reorder,
-    /// The server's keep-awake record; `None` while its mode is `off`.
-    pub keep_awake: Option<super::keep_awake::Awake>,
     /// Last exposed panes. Only local ones are reported (`phux.in-view/v1`).
     pub(super) in_view: HashSet<ResourceId>,
     pub(crate) view_size: super::size_lock::ViewSize,
-    /// A screenshot being taken for a terminal on this client. Replacing the
-    /// connection drops it, which cancels the picker and reaps its worker.
-    pub(super) capture: Option<screenshot::Capture>,
     /// Image uploads on their way, and each upload's destination: a private
     /// image also carries the execution it was captured for.
     pub(super) uploads: Vec<Upload>,
@@ -138,8 +126,6 @@ pub struct Connection {
     pub(super) focus_told: Option<ResourceId>,
     /// One arrangement write at a time, each based on its predecessor.
     pub(super) split_write: Option<splits::SplitWrite>,
-    /// A quick-terminal move awaiting the server's receipt.
-    pub(super) quick_move: Option<quick::Transfer>,
 }
 
 /// A queued platform callback may only address its originating runtime
@@ -160,8 +146,6 @@ pub(crate) struct Pointer {
     pub(super) ease: mouse::Ease,
     /// The pane whose history rail is under the pointer or in its hand.
     pub(super) rail: Option<ResourceId>,
-    /// Trackpad gestures over the panes under way.
-    pub(super) gestures: super::gestures::Gestures,
     /// When the panes' sizes were last sent, while the pointer drags a
     /// divider or the window's edge.
     pub(super) resize: super::frame::coalesce::Coalesce,
@@ -280,15 +264,6 @@ impl CallbackFence {
                 .client
                 .as_ref()
                 .is_some_and(|client| Weak::ptr_eq(&self.client, &Arc::downgrade(client)))
-    }
-
-    pub(super) fn permits_view(&self, view: Option<ViewId>) -> bool {
-        self.client.upgrade().is_some_and(|client| {
-            client.with_control(|control| {
-                control.connection_epoch() == self.epoch
-                    && control.server().map(|server| server.id.as_slice()) == self.server.as_deref()
-            }) && view.is_some_and(|view| client.view_generation(view).is_some())
-        })
     }
 
     pub(super) fn is_current(&self, connection: &Connection) -> bool {

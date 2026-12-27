@@ -159,7 +159,7 @@ worktrees or reach for `cargo clean` as routine maintenance.
 | agent integrations | `just integration-check pi` (or runtime, opencode-v2, opencode-rune, omp, claude, grok, muse, minimal) |
 | one real agent, with no login (Linux, `bwrap`) | `just agent-real claude` (or codex, grok, opencode, pi, omp) |
 | browser client | `just web-check` |
-| desktop and mobile app (Rune) | `just rune-check` |
+| phone client (Rune) | `just rune-check` |
 | everything | `just check` |
 
 Run `just doctor <scope>` for the area first.
@@ -183,10 +183,10 @@ The engine is built from [blood/engine](../blood/engine/README.md). The `blood`
 workflow rebuilds and commits it. To build it yourself, set `BLOOD` to the
 compiler and run `bash clients/phux-web/scripts/build-vt-wasm.sh`.
 
-## Rune desktop
+## Phone client
 
-The [desktop and mobile app](../clients/rune/README.md), code name Rune, is
-its own Cargo workspace in `clients/rune`. It builds on Apple silicon macOS
+The [phone client](../clients/rune/README.md), code name Rune, is its own
+Cargo workspace in `clients/rune`. Its phone window opens on Apple silicon macOS
 and on x86_64/arm64 Linux with X11 or Wayland and a Vulkan driver (lavapipe
 works for tests). Debian-family packages:
 
@@ -196,8 +196,8 @@ sudo apt-get install -y libfontconfig1-dev libfreetype-dev libxkbcommon-dev \
   libvulkan-dev mesa-vulkan-drivers
 ```
 
-Run the app against a disposable dev server on a temp socket, never the
-installed one ([Develop](../clients/rune/README.md#develop)).
+Run it against a disposable dev server on a temp socket, never the
+installed one ([Develop](../clients/rune/DEVELOP.md)).
 
 ## Validating a change
 
@@ -305,8 +305,7 @@ It also fails if any required route or recovery path went untested.
 
 | Add to `just soak-long 24h` | What it tests |
 | --- | --- |
-| `--with-rune BIN` | Headless desktop app. On Linux, point `VK_DRIVER_FILES` at lavapipe's ICD for software Vulkan. |
-| `--with-rune-phone` | Adds the phone layout to the desktop run. |
+| `--with-rune BIN` | The phone client, headless. On Linux, point `VK_DRIVER_FILES` at lavapipe's ICD for software Vulkan. |
 | `--with-browser` | Headless Chrome via `wasm-pack test`. Set `CHROME` and `CHROMEDRIVER` or use `nix develop .#browser`. |
 | `--loopback-posture` | Local plaintext WebSocket without a bearer. QUIC keeps pinned TLS; the relay still requires a bearer. |
 

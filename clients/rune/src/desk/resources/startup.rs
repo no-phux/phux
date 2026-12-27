@@ -127,7 +127,7 @@ impl Desk {
 
     fn mirror_argv(&self, source: Source, target: &str) -> Result<Vec<String>, String> {
         source
-            .supported(self.machines.current.is_some(), cfg!(target_os = "macos"))
+            .supported(self.machines.current.is_some(), false)
             .map_err(str::to_owned)?;
         if target.trim().is_empty() || target.contains('\0') {
             return Err("Name an existing page, app, or window.".to_owned());

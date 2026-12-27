@@ -54,43 +54,6 @@ fn phone_form_groups_related_parts_more_closely_than_fields_and_final_actions() 
 }
 
 #[test]
-fn desktop_form_keeps_its_flat_layout_and_original_spacing() {
-    let s = phux_design::tokens::SPACE;
-    for view in DESKTOPS {
-        let (client, rt) = scene(view, false, false, false);
-        let elements = rt.elements();
-        assert!(!elements.iter().any(|e| {
-            e.key
-                .as_deref()
-                .is_some_and(|key| key.starts_with("acp-form-"))
-        }));
-        let heading = elements
-            .iter()
-            .find(|e| e.text.as_deref() == Some("Review note *"))
-            .unwrap();
-        let description = elements
-            .iter()
-            .find(|e| {
-                e.text.as_deref() == Some("Tell the agent what to verify before it continues.")
-            })
-            .unwrap();
-        assert_eq!(heading.parent, description.parent, "flat panel children");
-        gap(
-            crate::ui::element(&rt, &key(&rt, Widget::Choices("mode"))).rect,
-            heading.rect,
-            s.s2,
-        );
-        gap(heading.rect, description.rect, s.s2);
-        gap(
-            crate::ui::element(&rt, &key(&rt, Widget::Choice("tags", "\"layout\""))).rect,
-            crate::ui::element(&rt, &key(&rt, SUBMIT_KEY)).rect,
-            s.s2,
-        );
-        assert_no_input(&client);
-    }
-}
-
-#[test]
 fn enabled_phone_form_still_reports_a_genuine_validation_error() {
     for view in [PHONES[0], PHONES[1]] {
         let (client, mut rt) = scene(view, false, false, false);

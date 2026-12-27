@@ -8,7 +8,7 @@ import { classifyDetection, detect, type Detection } from "../routing/detect.ts"
 import { artifactName, findValidation, type Receipt, type Source } from "../routing/receipt.ts";
 import { runeMacosPlan } from "../routing/rune-macos.ts";
 import { plan, planOutputs } from "../routing/plan.ts";
-import { applyRuneGate, nativeReleaseProof, releaseRefusal } from "./publish-plan.ts";
+import { applyRuneGate, nativeReleaseProof } from "./publish-plan.ts";
 
 const repo = mkdtempSync(join(tmpdir(), "phux-native-release-"));
 const events = mkdtempSync(join(tmpdir(), "phux-native-events-"));
@@ -76,7 +76,7 @@ function receipt(commit: Commit): Receipt {
     schema: 2,
     tree: commit.tree,
     workflow: ".github/workflows/rune-macos.yml",
-    coverage: "macos,rune_ios",
+    coverage: "rune_ios",
   };
 }
 
@@ -141,9 +141,8 @@ test("metadata C qualifies Apple and preserves main's native/icount policy witho
   });
   const native = classifyDetection(metadataChange, "qualify-rune");
   expect(runeMacosPlan(native, "push")).toEqual({
-    macos: true,
     ios: true,
-    coverage: "macos,rune_ios",
+    coverage: "rune_ios",
   });
   expect(runeMacosPlan(native, "pull_request").coverage).toBe("");
 });
@@ -153,14 +152,13 @@ test.each(["pending", "failure", "cancelled", "absent"])(
   (state) => {
     const native = proof(c, state);
     expect(native.evidence).toBe(c.sha);
-    expect(releaseRefusal("success", c.sha, native.state)).toBeDefined();
     expect(publish(c.sha, native).publish).toEqual([]);
   },
 );
 
 test("a native A..B push qualifies even though head B only changes docs", () => {
   const actualPush = classifyDetection(nativePush, "qualify-rune");
-  expect(runeMacosPlan(actualPush, "push")).toMatchObject({ macos: true, ios: true });
+  expect(runeMacosPlan(actualPush, "push")).toMatchObject({ ios: true });
   // Looking only at B's parent diff would see no Rune inputs.
   expect(classifyDetection(docsPush).needed.has("rune")).toBe(false);
 });
@@ -169,7 +167,6 @@ test.each(["pending", "failure", "cancelled", "absent"])(
   "a docs-only head B cannot erase %s native proof",
   (state) => {
     const native = proof(b, state);
-    expect(releaseRefusal("success", b.sha, native.state)).toBeDefined();
     expect(publish(b.sha, native).publish).toEqual([]);
   },
 );
@@ -177,10 +174,8 @@ test.each(["pending", "failure", "cancelled", "absent"])(
 test("only the fully qualified release SHA, not ancestor proof, can ship", () => {
   for (const head of [b, c]) {
     const native = proof(head, "success");
-    expect(releaseRefusal("success", head.sha, native.state)).toBeUndefined();
     expect(publish(head.sha, native).publish).toEqual(["v1.2.3"]);
     const ancestor = proof(head, "success", a);
-    expect(releaseRefusal("success", head.sha, ancestor.state)).toBeDefined();
     expect(publish(head.sha, ancestor).publish).toEqual([]);
   }
 });

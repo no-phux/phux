@@ -15,30 +15,6 @@ fn opened(open: impl FnOnce(&mut Desk) + 'static) -> Runtime<Desk> {
     rt
 }
 
-/// The terminal under the palette keeps most of its contrast: the scrim a
-/// blocking sheet takes is a third as dark under a picker.
-#[test]
-fn the_palette_dims_the_window_only_lightly() {
-    let gpu = crate::test_support::gpu();
-    let mut rt = window(true, None, true);
-    settle(&mut rt);
-    let bare = paint(gpu, &mut rt, "glance-bare");
-    rt.update(|d, _| d.toggle_palette());
-    settle(&mut rt);
-    let under = paint(gpu, &mut rt, "glance-palette");
-    // The welcome line's text, left of the panel.
-    let text = crate::ui::element(&rt, "palette").rect;
-    let (x, y) = (text[0] - 40.0, 108.0 / 2.0);
-    let ground = (text[0] - 40.0, text[1] + text[3] + 120.0);
-    let contrast = |p: &[u8]| distance(at(p, x, y), at(p, ground.0, ground.1));
-    let (before, after) = (contrast(&bare), contrast(&under));
-    assert!(
-        after * 10 >= before * 7,
-        "the text keeps at least 70% of its contrast: {before} -> {after}"
-    );
-    assert!(rt.find("palette-wash").is_some());
-}
-
 /// The switcher lists the session you were last in first, so Return goes
 /// back to it, and the one you are in last; each says what its terminals
 /// ask, as the sidebar does, with its agents' tiles.

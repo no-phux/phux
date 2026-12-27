@@ -1,6 +1,5 @@
-//! Rendering clients in the run: a headless desktop app window (`--with-rune`,
-//! and the phone form with `--with-rune-phone`) and headless Chrome running
-//! the web client (`--with-browser`). Each is a child process in its own
+//! Rendering clients in the run: the phone client, headless (`--with-rune`), and
+//! headless Chrome running the web client (`--with-browser`). Each is a child process in its own
 //! process group, started once the server announces.
 //!
 //! A rendering client cannot see byte gaps (the wire fleet checks those);
@@ -78,10 +77,7 @@ pub(crate) fn launch(
     let a = &server.announce;
     let dir = &fs::canonicalize(runtime_dir).map_err(|e| e.to_string())?;
     if let Some(bin) = &cfg.rune {
-        all.push(rune(cfg, a, dir, bin, false)?);
-        if cfg.rune_phone {
-            all.push(rune(cfg, a, dir, bin, true)?);
-        }
+        all.push(rune(cfg, a, dir, bin)?);
     }
     if cfg.browser {
         all.push(browser(cfg, a, dir)?);
@@ -104,23 +100,16 @@ fn scrubbed(mut cmd: Command) -> Command {
     cmd
 }
 
-/// A headless Rune window on the server's socket, in a home of its own.
-fn rune(
-    cfg: &RunConfig,
-    a: &Announce,
-    dir: &Path,
-    bin: &Path,
-    phone: bool,
-) -> Result<Participant, String> {
-    let label = if phone { "rune-phone" } else { "rune" };
+/// The phone client, headless, on the server's socket, in a home of its own.
+fn rune(cfg: &RunConfig, a: &Announce, dir: &Path, bin: &Path) -> Result<Participant, String> {
+    let label = "rune-phone";
     let root = dir.join(label);
     for sub in ["home", "prefs"] {
         fs::create_dir_all(root.join(sub)).map_err(|e| e.to_string())?;
     }
     let report = cfg.artifacts.join(format!("{label}.json"));
     let mut cmd = Command::new(bin);
-    // Built from nothing, as `cargo xtask qualify` launches it, plus what a
-    // software Vulkan needs to be found.
+    // Built from nothing, plus what a software Vulkan needs to be found.
     cmd.env_clear()
         .env("HOME", root.join("home"))
         .env("RUNE_PREFS_DIR", root.join("prefs"))
@@ -141,11 +130,7 @@ fn rune(
             cmd.env(key, value);
         }
     }
-    if phone {
-        cmd.arg("--phone");
-    }
-    let size = if phone { "393x852" } else { "1100x720" };
-    cmd.arg("--socket")
+    cmd.args(["--phone", "--socket"])
         .arg(&a.socket)
         .args(["--session", SESSION, "--snap"])
         .arg(cfg.artifacts.join(format!("{label}.png")))
@@ -154,12 +139,11 @@ fn rune(
             "--at",
             &lifetime(cfg).to_string(),
             "--size",
-            size,
+            "393x852",
         ])
         // A headless window draws every frame. On lavapipe at 60 fps and
-        // scale 2 the desktop window took 8.3 cores and the phone 3.7. The
-        // producer writes 20 times a second, so 20 fps at scale 1 still
-        // draws every change, for 1.05 and 0.34 cores.
+        // scale 2 the phone took 3.7 cores. The producer writes 20 times a
+        // second, so 20 fps at scale 1 still draws every change, for 0.34.
         .args(["--fps", "20", "--scale", "1"]);
     let log = cfg.artifacts.join(format!("{label}.log"));
     let child = spawn(cmd, &log, None)?;

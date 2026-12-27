@@ -50,41 +50,9 @@ fn typed(frames: &[FrameKind]) -> bool {
 }
 
 #[test]
-fn an_exited_pane_says_how_it_ended_and_return_closes_it() {
-    let (client, mut rt) = split_with_an_exited_pane(2);
-    assert!(rt.state.exited(&id(1)).is_none(), "a running pane is not");
-    assert_eq!(
-        rt.state
-            .exited(&id(2))
-            .map(crate::desk::exited::Exited::line),
-        Some("exited 3".to_owned())
-    );
-    assert!(
-        rt.find(&format!("pane-exited-{}", id(2))).is_some(),
-        "the line shows on the pane"
-    );
-    assert!(rt.find(&format!("pane-exited-{}", id(1))).is_none());
-    let frames = enter(&client, &mut rt);
-    assert!(!typed(&frames), "Return types nothing into it: {frames:?}");
-    assert!(closes(&frames), "Return closes it: {frames:?}");
-}
-
-#[test]
 fn return_on_a_running_pane_beside_an_exited_one_still_types() {
     let (client, mut rt) = split_with_an_exited_pane(1);
     let frames = enter(&client, &mut rt);
     assert!(typed(&frames), "{frames:?}");
     assert!(!closes(&frames), "{frames:?}");
-}
-
-#[test]
-fn a_click_closes_an_exited_pane() {
-    let (client, mut rt) = split_with_an_exited_pane(1);
-    let card = crate::ui::element_keys::pane_card(&id(2));
-    let (x, y) = rt.find(&card).expect("the exited pane's card");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(1.0);
-    step(&mut rt);
-    assert!(closes(&outbound(&client)), "the click closes it");
 }

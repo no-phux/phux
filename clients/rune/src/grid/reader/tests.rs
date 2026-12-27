@@ -53,50 +53,6 @@ fn terminal(rt: &Runtime<Desk>) -> Value {
     found[0].clone()
 }
 
-/// The node keyed `key`, depth first.
-fn keyed<'a>(tree: &'a Value, key: &str) -> Option<&'a Value> {
-    if tree["key"] == key {
-        return Some(tree);
-    }
-    tree["children"]
-        .as_array()?
-        .iter()
-        .find_map(|child| keyed(child, key))
-}
-
-/// The text area a reader navigates for the shown terminal.
-fn area(rt: &Runtime<Desk>) -> Value {
-    let key = super::reader_key(rt.state.shown_resource().expect("shown"));
-    let tree = rt.accessibility_json();
-    keyed(&tree, &key)
-        .unwrap_or_else(|| panic!("no {key}: {tree}"))
-        .clone()
-}
-
-/// What the shown terminal's card calls it.
-fn card_name(rt: &Runtime<Desk>) -> Value {
-    let key = crate::ui::element_keys::pane_card(rt.state.shown_resource().expect("shown"));
-    let tree = rt.accessibility_json();
-    keyed(&tree, &key).expect("the card")["name"].clone()
-}
-
-/// The vertical bounds of the text area's lines, in points.
-fn line_tops(rt: &Runtime<Desk>) -> Vec<f64> {
-    use rune::a11y::Role;
-    let tree = rt.accessibility_tree();
-    let key = super::reader_key(rt.state.shown_resource().expect("shown"));
-    let (_, field) = (tree.nodes.iter())
-        .find(|(_, n)| n.author_id() == Some(key.as_str()))
-        .expect("the text area");
-    field
-        .children()
-        .iter()
-        .filter_map(|id| tree.nodes.iter().find(|(n, _)| n == id))
-        .filter(|(_, n)| n.role() == Role::TextRun)
-        .filter_map(|(_, n)| n.bounds().map(|b| b.y0))
-        .collect()
-}
-
 #[test]
 fn without_a_reader_the_screen_is_never_flattened() {
     let (mut replica, mut rt) = window("$ ");
@@ -111,51 +67,6 @@ fn without_a_reader_the_screen_is_never_flattened() {
         node["name"].as_str().is_some_and(|n| !n.is_empty()),
         "named: {node}"
     );
-}
-
-#[test]
-fn a_reader_arriving_builds_the_screen_once_with_its_caret_at_the_cursor() {
-    let (mut replica, mut rt) = window("\x1b[2J\x1b[Hhello\r\n$ ");
-    let before = built();
-    rt.update(|d, _| {
-        d.set_assistive_reader(true);
-    });
-    run_frames(&mut rt, 3);
-    assert_eq!(built(), before + 1, "the reader's arrival rebuilds once");
-    let tree = rt.accessibility_json();
-    let mut terminals = Vec::new();
-    with_role(&tree, "terminal", &mut terminals);
-    assert!(
-        terminals.is_empty(),
-        "the text area stands for the terminal"
-    );
-    let node = area(&rt);
-    assert_eq!(node["value"], "hello\n$ ", "{node}");
-    assert_eq!(node["roleDescription"], "terminal", "{node}");
-    assert_eq!(node["name"], card_name(&rt), "named by its pane");
-    assert!(node["states"].to_string().contains("read-only"), "{node}");
-    // `[line, char, line, char]`: collapsed on the second line after `$ `.
-    let selection = node["selection"].as_array().expect("a caret");
-    assert_eq!(selection[0], selection[2], "collapsed: {node}");
-    assert_eq!(
-        (&selection[1], &selection[3]),
-        (&Value::from(2), &Value::from(2))
-    );
-    let tops = line_tops(&rt);
-    assert_eq!(tops.len(), 2, "a line per row: {tops:?}");
-    let cell_h = f64::from(rt.state.metrics().cell_h);
-    for (row, y) in tops.iter().enumerate() {
-        let want = tops[0] + row as f64 * cell_h;
-        assert!((y - want).abs() <= 1.0, "row {row} at {y}, not {want}");
-    }
-    show(&mut replica, &mut rt, "\x1b[3;5H");
-    let moved = area(&rt);
-    assert_ne!(
-        moved["selection"], node["selection"],
-        "the caret follows the cursor"
-    );
-    let value = moved["value"].as_str().expect("a value");
-    assert_eq!(value, "hello\n$\n    ", "the cursor's row is padded to it");
 }
 
 #[test]
@@ -181,42 +92,4 @@ fn typing_still_reaches_the_terminal_while_a_reader_reads() {
     let mut focused = None;
     rt.update(|_, tx| focused = tx.focused().map(str::to_owned));
     assert_eq!(focused, None, "the text area never takes the keyboard");
-}
-
-#[test]
-fn a_drag_over_the_text_area_selects_in_the_terminal() {
-    for reading in [false, true] {
-        let (_replica, mut rt) = window(&"selected words here\r\n".repeat(4));
-        rt.update(|d, _| {
-            d.set_assistive_reader(reading);
-        });
-        run_frames(&mut rt, 3);
-        let terminal = rt.state.shown_resource().expect("shown").clone();
-        let key = super::reader_key(&terminal);
-        let rect = crate::ui::element(&rt, &format!("grid-{terminal}")).rect;
-        let (x, y) = (rect[0] + 4.0, rect[1] + 4.0);
-        rt.pointer_down(x, y);
-        rt.pointer_move(x + 120.0, y + 20.0);
-        rt.frame(0.0);
-        rt.pointer_up(x + 120.0, y + 20.0);
-        run_frames(&mut rt, 2);
-        let mut focused = None;
-        rt.update(|_, tx| focused = tx.focused().map(str::to_owned));
-        assert_ne!(
-            focused.as_deref(),
-            Some(key.as_str()),
-            "the drag never focuses it"
-        );
-        let client = rt.state.connection.client.clone().expect("a client");
-        let view = rt.state.view_of(&terminal).expect("a view");
-        let selected = client
-            .engine()
-            .expect("an engine")
-            .view_selection_text(view);
-        let selected = String::from_utf8(selected.expect("a selection")).expect("text");
-        assert!(
-            !selected.is_empty(),
-            "reading={reading}: the terminal selected nothing"
-        );
-    }
 }

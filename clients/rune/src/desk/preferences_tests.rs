@@ -20,7 +20,6 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             let path = seed.path().unwrap().to_owned();
             assert!(path.starts_with(&root));
             seed.set("font_size", &15.0_f32).unwrap();
-            seed.set("tour_offered", &false).unwrap();
             let before = std::fs::read(&path).unwrap();
             let configured = || {
                 let mut configuration = configuration("quic://localhost:8788");
@@ -52,12 +51,6 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             );
             assert_eq!(native.target.cert_fingerprint, Some("11".repeat(32)));
             assert_eq!(native.target.token, Some("22".repeat(32)));
-            first.offer_tour();
-            assert_eq!(
-                first.prefs.get::<bool>("tour_offered"),
-                Some(false),
-                "a phone offers no keyboard tour"
-            );
             first.zoom(Some(16.0));
             drop(first);
             let mut saved = configured();
@@ -65,7 +58,6 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             let reopened = state_with_identity(saved, None).unwrap();
             assert!(reopened.link.prefer_remembered);
             assert_eq!(reopened.settings.font_size, 16.0);
-            assert_eq!(reopened.prefs.get::<bool>("tour_offered"), Some(false));
             assert_eq!(reopened.prefs.path(), Some(path.as_path()));
         },
     );

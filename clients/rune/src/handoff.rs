@@ -27,7 +27,7 @@ pub(crate) struct Payload {
 }
 
 impl Payload {
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(test)]
     pub(crate) fn entries(&self) -> impl Iterator<Item = (&'static str, &str)> {
         let fp = self.fp.as_deref().map(|fp| ("fp", fp));
         [("host", self.host.as_str()), ("pane", self.pane.as_str())]
@@ -123,52 +123,7 @@ pub(crate) fn offer(wanted: Option<Payload>) {
     if cfg!(debug_assertions) && !cfg!(test) {
         eprintln!("phux-rune: handoff {ACTIVITY} {wanted:?}");
     }
-    #[cfg(all(target_os = "macos", not(test)))]
-    set_current(wanted.as_ref());
     *offered = wanted;
-}
-
-/// Replace the current activity. The system advertises it only from a signed
-/// bundle whose `Info.plist` declares [`ACTIVITY`]; elsewhere this is inert.
-#[cfg(all(target_os = "macos", not(test)))]
-#[allow(unsafe_code)]
-fn set_current(payload: Option<&Payload>) {
-    use std::cell::RefCell;
-
-    use objc2::rc::{Allocated, Retained};
-    use objc2::runtime::AnyObject;
-    use objc2::{class, msg_send};
-    use objc2_foundation::NSString;
-
-    thread_local! {
-        static CURRENT: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
-    }
-    // Safety: plain Foundation calls with objects of the classes each
-    // selector takes, on the main thread (Rune's loop, from `poll` and the
-    // focus callback), which is also the only thread that holds `CURRENT`.
-    let next = payload.map(|payload| unsafe {
-        let activity: Allocated<AnyObject> = msg_send![class!(NSUserActivity), alloc];
-        let activity: Retained<AnyObject> =
-            msg_send![activity, initWithActivityType: &*NSString::from_str(ACTIVITY)];
-        let info: Retained<AnyObject> = msg_send![class!(NSMutableDictionary), new];
-        for (key, value) in payload.entries() {
-            let _: () = msg_send![
-                &info,
-                setObject: &*NSString::from_str(value),
-                forKey: &*NSString::from_str(key)
-            ];
-        }
-        let _: () = msg_send![&activity, setUserInfo: &*info];
-        let _: () = msg_send![&activity, setTitle: &*NSString::from_str(&payload.host)];
-        let _: () = msg_send![&activity, becomeCurrent];
-        activity
-    });
-    if let Some(old) = CURRENT.replace(next) {
-        // Safety: as above; an invalidated activity is never used again.
-        unsafe {
-            let _: () = msg_send![&old, invalidate];
-        }
-    }
 }
 
 #[cfg(test)]

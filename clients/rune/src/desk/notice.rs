@@ -23,9 +23,6 @@ use super::Desk;
 mod voice;
 use crate::alerts::{Alert, Target};
 
-/// Set once the "New here?" tip has been shown, or onboarding taught its keys.
-pub(super) const TOUR_OFFERED: &str = "tour_offered";
-
 /// What kind of thing a notice says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeKind {
@@ -130,8 +127,9 @@ impl Toasts {
         self.stack.front()
     }
 
-    /// The app-clock time the next timer comes due.
-    pub fn next_due(&self) -> Option<f64> {
+    /// When the next one leaves on its own.
+    #[cfg(test)]
+    pub(crate) fn next_due(&self) -> Option<f64> {
         self.stack.next_due()
     }
 
@@ -204,11 +202,6 @@ impl Desk {
         action: fn(&mut Self),
     ) {
         self.post(NoticeKind::Error, text.into(), Some((label, action)), None);
-    }
-
-    /// Something needed the connection, and there isn't one.
-    pub(crate) fn say_not_connected(&mut self) {
-        self.fail(NOT_CONNECTED, "Retry", Self::reconnect);
     }
 
     /// [`Self::offer`] for `secs`: an undo, gone with its time limit. A
@@ -310,22 +303,6 @@ impl Desk {
             .map(|entry| entry.id)
     }
 
-    /// Once per install, on the first connection: point a newcomer at the
-    /// keys worth learning first. The palette lists them; `Keyboard
-    /// Shortcuts: Essentials` reopens the list any time.
-    pub(crate) fn offer_tour(&mut self) {
-        // The tour teaches chords; a phone has the accessory bar instead.
-        if self.phone.is_some() || self.prefs.get::<bool>(TOUR_OFFERED).unwrap_or(false) {
-            return;
-        }
-        let _ = self.prefs.set(TOUR_OFFERED, &true);
-        self.offer(
-            "New here? A few keys do most of the work.",
-            "Show me",
-            Self::show_essentials,
-        );
-    }
-
     fn post(
         &mut self,
         kind: NoticeKind,
@@ -382,7 +359,7 @@ impl Desk {
     /// of sight.
     pub(super) fn note_posted(&mut self, terminal: &ResourceId, note: &Note) -> bool {
         // The main window speaks for both; the quick terminal would repeat it.
-        if self.quick.is_some() || self.recently_closed(terminal) {
+        if self.recently_closed(terminal) {
             return false;
         }
         let pane = self
@@ -432,11 +409,7 @@ impl Desk {
         if self.recently_closed(terminal) {
             return false;
         }
-        if !self.posts_alerts()
-            || !note.alerts()
-            || !self.settings.notifications
-            || !self.pane_alerts(terminal)
-        {
+        if !note.alerts() || !self.settings.notifications || !self.pane_alerts(terminal) {
             return false;
         }
         self.settings.alert_focused || !self.visible_panes().contains(terminal)

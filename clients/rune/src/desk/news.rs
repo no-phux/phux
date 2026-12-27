@@ -23,8 +23,7 @@ pub(crate) struct Note {
 pub(crate) static NOTES: LazyLock<Vec<Note>> = LazyLock::new(|| {
     let notes: Vec<Note> = serde_json::from_str(include_str!("../../news.json"))
         .expect("news.json is a list of notes");
-    let mac = cfg!(target_os = "macos");
-    notes.into_iter().filter(|n| shown_on(n, mac)).collect()
+    notes.into_iter().filter(|n| shown_on(n, false)).collect()
 });
 
 /// Whether a note is for this desktop: one whose title names the Mac
@@ -73,15 +72,6 @@ impl Desk {
         self.news.open = true;
         self.news.unread = false;
         let _ = self.prefs.set(SEEN, &latest());
-    }
-
-    /// A first run has nothing new to tell: the bell starts out, and lights
-    /// for the next release.
-    pub(super) fn first_run_news(&mut self) {
-        if self.prefs.get::<String>(SEEN).is_none() {
-            self.news.unread = false;
-            let _ = self.prefs.set(SEEN, &latest());
-        }
     }
 
     pub fn close_news(&mut self) {

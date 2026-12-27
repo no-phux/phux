@@ -83,12 +83,6 @@ impl Desk {
         self.queue_split(target, dir, spawn, host);
     }
 
-    /// Split `target` along `dir` with `spawn`'s command, cwd and env.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) fn split_with(&mut self, target: ResourceId, dir: SplitDir, spawn: SpawnRequest) {
-        self.queue_split(target, dir, spawn, None);
-    }
-
     fn queue_split(
         &mut self,
         target: ResourceId,
@@ -376,7 +370,6 @@ impl Desk {
         {
             self.connection.split_write = None;
         }
-        self.divider_answered(operation, true);
         self.say(NoticeKind::Error, format!("The layout change didn't finish: {reason}. Check the server’s panes in the palette before trying again."));
         true
     }
@@ -389,7 +382,6 @@ impl Desk {
         operation: OperationId,
         refused: bool,
     ) {
-        self.divider_answered(operation, refused);
         let split = self
             .connection
             .split_write

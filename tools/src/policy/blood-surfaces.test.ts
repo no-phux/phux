@@ -24,7 +24,7 @@ const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
 
-test("the desktop and iOS jobs have the engine before they compile the app", () => {
+test("the Linux and iOS jobs have the engine before they compile the app", () => {
   const build = workflow("rune-build.yml");
   for (const [name, body] of [
     ["rune-host", steps(action("rune-host"))],
@@ -41,7 +41,7 @@ test("the desktop and iOS jobs have the engine before they compile the app", () 
   }
 });
 
-test("every caller of the desktop build may find an earlier run's compiler", () => {
+test("every caller of the phone build may find an earlier run's compiler", () => {
   const granted = { actions: "read", contents: "read" };
   expect(workflow("rune-build.yml")["permissions"]).toEqual(granted);
   const callers = workflowNames().flatMap((file) =>
@@ -49,7 +49,7 @@ test("every caller of the desktop build may find an earlier run's compiler", () 
       .filter((lane) => lane["uses"] === "./.github/workflows/rune-build.yml")
       .map((lane) => [file, lane["permissions"] ?? workflow(file)["permissions"]] as const),
   );
-  expect(callers.length).toBeGreaterThan(2);
+  expect(callers.length).toBeGreaterThan(0);
   for (const [file, permissions] of callers) {
     expect([file, str(table(permissions)["actions"])]).toEqual([file, "read"]);
   }

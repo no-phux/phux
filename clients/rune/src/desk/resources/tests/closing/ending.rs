@@ -1,7 +1,7 @@
 //! A session close the server refuses, or holds for approval: the session
 //! stays listed and on screen, and the window says why.
 
-use super::undo::{reopen_toast, two_tabs_held_on, undo_commands};
+use super::undo::{reopen_toast, two_tabs_held, undo_commands};
 use super::*;
 use phux_client_runtime::approvals::{Approval, Requester};
 use phux_protocol::wire::frame::{CommandResult, ErrorCode, Refusal};
@@ -74,40 +74,38 @@ fn assert_open(rt: &Runtime<Desk>) {
 /// the notice names the command that fixes it.
 #[test]
 fn a_refused_session_close_puts_nothing_away_and_says_how_to_repair() {
-    for phone in [false, true] {
-        let (client, mut rt) = two_tabs_held_on(phone);
-        let sent = close(&client, &mut rt);
-        assert_open(&rt);
-        answer_end(&client, &mut rt, &sent, &refused("permission denied"));
-        assert_open(&rt);
-        let said = said(&rt);
-        assert!(
-            (said.iter())
-                .any(|t| t.contains("not closed") && t.contains("phux workload repair-paired")),
-            "phone {phone}: {said:?}"
-        );
+    let (client, mut rt) = two_tabs_held();
+    let sent = close(&client, &mut rt);
+    assert_open(&rt);
+    answer_end(&client, &mut rt, &sent, &refused("permission denied"));
+    assert_open(&rt);
+    let said = said(&rt);
+    assert!(
+        (said.iter())
+            .any(|t| t.contains("not closed") && t.contains("phux workload repair-paired")),
+        "{said:?}"
+    );
 
-        // It can be asked again.
-        assert_eq!(close(&client, &mut rt).len(), 1, "phone {phone}");
-    }
+    // It can be asked again.
+    assert_eq!(close(&client, &mut rt).len(), 1);
 }
 
 /// The last tab's close that ends the session is refused the same way.
 #[test]
 fn a_refused_last_tab_close_keeps_the_tab() {
-    let (client, mut rt) = two_tabs_held_on(false);
+    let (client, mut rt) = two_tabs_held();
     close_second_tab(&client, &mut rt);
     rt.update(|d, _| {
         d.set_keeps_empty_sessions(false);
-        d.select_tab(0);
-        d.focus_pane(&id(2));
+        d.show(&id(2), "work");
     });
     step(&mut rt);
     outbound(&client);
     rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTab, tx));
     let sent = undo_commands(&client);
     answer_end(&client, &mut rt, &sent, &refused("permission denied"));
-    assert_open(&rt);
+    assert!(listed(&rt));
+    assert_eq!(focus(&rt), Some(id(2)), "still on screen");
 }
 
 /// The close as the server's record shows it held for this connection.
@@ -143,51 +141,49 @@ const WAITING: &str = "Waiting for approval to close 'work'";
 /// the session leaves when it is approved, and stays when it is denied.
 #[test]
 fn a_held_session_close_says_it_waits_until_someone_decides() {
-    for phone in [false, true] {
-        for approved in [true, false] {
-            let (client, mut rt) = two_tabs_held_on(phone);
-            let sent = close(&client, &mut rt);
-            let other = Approval {
-                requester: Requester {
-                    client: 99,
-                    credential_id: None,
-                    client_name: None,
-                },
-                ..held(&rt, "HOLD_CLOSE")
-            };
-            rt.update(|d, _| d.inbox.approvals = vec![other]);
-            poll(&mut rt, 1.1);
-            assert!(!said(&rt).iter().any(|t| t == WAITING), "someone else's");
-            let mine = held(&rt, "HOLD_CLOSE");
-            rt.update(|d, _| d.inbox.approvals = vec![mine]);
-            poll(&mut rt, 1.2);
-            assert!(said(&rt).iter().any(|t| t == WAITING), "{:?}", said(&rt));
-            assert_open(&rt);
-            assert!(close(&client, &mut rt).is_empty(), "asked once");
+    for approved in [true, false] {
+        let (client, mut rt) = two_tabs_held();
+        let sent = close(&client, &mut rt);
+        let other = Approval {
+            requester: Requester {
+                client: 99,
+                credential_id: None,
+                client_name: None,
+            },
+            ..held(&rt, "HOLD_CLOSE")
+        };
+        rt.update(|d, _| d.inbox.approvals = vec![other]);
+        poll(&mut rt, 1.1);
+        assert!(!said(&rt).iter().any(|t| t == WAITING), "someone else's");
+        let mine = held(&rt, "HOLD_CLOSE");
+        rt.update(|d, _| d.inbox.approvals = vec![mine]);
+        poll(&mut rt, 1.2);
+        assert!(said(&rt).iter().any(|t| t == WAITING), "{:?}", said(&rt));
+        assert_open(&rt);
+        assert!(close(&client, &mut rt).is_empty(), "asked once");
 
-            let answer = if approved {
-                CommandResult::Ok
-            } else {
-                refused("approval denied")
-            };
-            answer_end(&client, &mut rt, &sent, &answer);
-            assert!(!said(&rt).iter().any(|t| t == WAITING), "no longer waits");
-            if approved {
-                assert!(!listed(&rt), "held: out of the list");
-                assert!(rt.state.recently_closed(&id(2)), "and can be undone");
-                assert_eq!(reopen_toast(&rt).is_some(), phone);
-            } else {
-                assert_open(&rt);
-                let said = said(&rt);
-                assert!(
-                    said.iter().any(|t| t.contains("approval denied")),
-                    "{said:?}"
-                );
-                assert!(
-                    !said.iter().any(|t| t.contains("repair-paired")),
-                    "{said:?}"
-                );
-            }
+        let answer = if approved {
+            CommandResult::Ok
+        } else {
+            refused("approval denied")
+        };
+        answer_end(&client, &mut rt, &sent, &answer);
+        assert!(!said(&rt).iter().any(|t| t == WAITING), "no longer waits");
+        if approved {
+            assert!(!listed(&rt), "held: out of the list");
+            assert!(rt.state.recently_closed(&id(2)), "and can be undone");
+            assert!(reopen_toast(&rt).is_some());
+        } else {
+            assert_open(&rt);
+            let said = said(&rt);
+            assert!(
+                said.iter().any(|t| t.contains("approval denied")),
+                "{said:?}"
+            );
+            assert!(
+                !said.iter().any(|t| t.contains("repair-paired")),
+                "{said:?}"
+            );
         }
     }
 }
@@ -196,7 +192,7 @@ fn a_held_session_close_says_it_waits_until_someone_decides() {
 /// and a new connection does not wait for an answer that can't come.
 #[test]
 fn an_unanswered_session_close_is_said_and_forgotten_on_reconnect() {
-    let (client, mut rt) = two_tabs_held_on(false);
+    let (client, mut rt) = two_tabs_held();
     close(&client, &mut rt);
     poll(&mut rt, 2.0);
     assert!(said(&rt).is_empty(), "{:?}", said(&rt));
@@ -222,7 +218,7 @@ fn an_unanswered_session_close_is_said_and_forgotten_on_reconnect() {
 #[test]
 fn a_refused_session_kill_is_said_too() {
     use phux_client_core::org_ops::OrgOutcome;
-    let (_client, mut rt) = two_tabs_held_on(false);
+    let (_client, mut rt) = two_tabs_held();
     let operation = phux_protocol::ids::OperationId::new([9; 16]);
     let Some(operation) = operation else {
         panic!("a nonzero operation id");
@@ -243,7 +239,7 @@ fn a_refused_session_kill_is_said_too() {
 /// server says about it: the session is listed again, not just gone.
 #[test]
 fn a_session_the_server_could_not_close_is_listed_again_with_its_reason() {
-    let (client, mut rt) = two_tabs_held_on(false);
+    let (client, mut rt) = two_tabs_held();
     let sent = close(&client, &mut rt);
     answer_end(&client, &mut rt, &sent, &CommandResult::Ok);
     assert!(!listed(&rt), "held, so off the list");

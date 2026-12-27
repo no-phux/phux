@@ -35,8 +35,6 @@ impl Desk {
         self.follow_path(tx);
         let updated = self.waits.tend(clock)
             | self.tick_views(tx)
-            | self.return_keyboard(tx)
-            | self.pump_updates(tx)
             | self.finish_document_images()
             | self.finish_document_viewers(tx)
             | self.pump_machines()
@@ -45,27 +43,20 @@ impl Desk {
             | self.pump_link()
             | self.pump_links()
             | self.pump_forwards()
-            | self.finish_screenshot()
             | self.pump_raw_relaunch()
             | self.pump_settings(tx)
             | self.follow_host_theme()
-            | self.pump_onboarding(tx)
-            | self.follow_accessibility()
             | self.follow_reader(tx)
             | self.phone_return(tx)
-            | self.settle_switcher(tx)
-            | self.settle_landings(tx);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let updated = updated | self.pump_plugins(tx);
+            | self.settle_switcher(tx);
         let updated = updated | crate::features::before_poll(self) | self.demo_settle();
         // Before the client check: keys waiting on a link that lost its
         // client are refused out loud, not kept.
         let updated = updated | self.tend_waiting(tx);
         #[cfg(feature = "line2")]
         let updated = updated | self.poll_two(tx);
-        self.sync_menu();
         // The which-key panel's coming up moves as a notice's going does.
-        let mut arrived = self.expire_notice(tx) | self.which_key_due(clock);
+        let mut arrived = self.expire_notice(tx);
         let updated = updated | arrived;
         let Some(client) = self.connection.client.clone() else {
             self.animate_arrivals(arrived, false, tx);
@@ -83,7 +74,7 @@ impl Desk {
         }
         changed |= self.tend_dictation(tx);
         let rearrange = updated || observed.rearrange;
-        changed |= self.drop_dead_views(&client) | self.tend_popup(&client, tx);
+        changed |= self.drop_dead_views(&client);
         let opened = self.settle_home(&client) | self.open_wanted(&client);
         changed |= opened;
         let unfocused = self.sync_focus(&client);
@@ -129,6 +120,6 @@ impl Desk {
         // Also re-snaps cells after a display-scale change.
         self.fit_polled();
         self.wake_fits(tx);
-        changed | self.blink(&client, tx) | self.glance_size(&client, tx) | self.tend_link(tx)
+        changed | self.blink(&client, tx) | self.tend_link(tx)
     }
 }

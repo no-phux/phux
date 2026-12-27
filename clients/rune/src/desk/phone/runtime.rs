@@ -85,9 +85,6 @@ fn a_tap_on_a_url_opens_it_and_a_drag_across_it_does_not() {
         press(&mut rt, cell(1.0), cell(1.0)).is_empty(),
         "plain text"
     );
-    // Outside the phone form a plain press is a selection, as it always was.
-    rt.state.phone = None;
-    assert!(press(&mut rt, on_url, on_url).is_empty(), "desktop wants ⌘");
 }
 
 fn no_terminal_input(client: &Client) {

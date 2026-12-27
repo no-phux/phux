@@ -23,7 +23,7 @@
 //! `metrics.jsonl`, `checkpoint.json`, and `success.json` or `failure.json`
 //! (the first failure, never overwritten). See `docs/development.md#release-soak`.
 //!
-//! `--with-rune BIN` (and `--with-rune-phone`) and `--with-browser` add
+//! `--with-rune BIN` and `--with-browser` add
 //! rendering clients: a headless desktop app window and headless Chrome
 //! running the web client, judged by what they show (`participant.rs`).
 //! The browser attaches over `wss://`, the certificate pinned.
@@ -48,7 +48,7 @@ mod serve;
 mod stream;
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -66,10 +66,8 @@ pub(crate) struct RunConfig {
     /// `None` starts a local server; `Some` dials an external `serve`.
     pub(crate) connect: Option<Remote>,
     pub(crate) limits: Limits,
-    /// A `phux-rune` binary to run headless beside the fleet.
+    /// The phone client's `phux-rune` binary, run headless beside the fleet.
     pub(crate) rune: Option<PathBuf>,
-    /// A second Rune window in the phone form.
-    pub(crate) rune_phone: bool,
     /// Headless Chrome running the web client.
     pub(crate) browser: bool,
     /// The local server's WebSocket is plaintext loopback `ws://`.
@@ -145,7 +143,7 @@ usage: release_soak [--duration 24h] [--clients 8] [--rate 200] [--stall D]
                     [--reconnect-every D] [--sample-every 10s] [--artifacts DIR]
                     [--resync-limit 15s] [--rss-growth-pct 50]
                     [--connect quic://HOST:PORT --token HEX [--pin SHA256]]
-                    [--with-rune BIN [--with-rune-phone]] [--with-browser] [--loopback-posture]
+                    [--with-rune BIN] [--with-browser] [--loopback-posture]
        release_soak serve --dir DIR [--quic ADDR] [--ws ADDR] [--relay ADDR]
                           [--loopback-posture] [--rate 200]
 durations: 1500ms, 60s, 90m, 24h, or bare seconds";
@@ -161,7 +159,7 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
     let mut sample_every = Duration::from_secs(10);
     let (mut connect, mut token, mut pin) = (None, None, None);
     let mut limits = Limits::default();
-    let (mut rune, mut rune_phone, mut browser, mut loopback) = (None, false, false, false);
+    let (mut rune, mut browser, mut loopback) = (None, false, false);
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         let switch = match flag.as_str() {
@@ -169,7 +167,6 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
                 println!("{USAGE}");
                 std::process::exit(0);
             }
-            "--with-rune-phone" => Some(&mut rune_phone),
             "--with-browser" => Some(&mut browser),
             "--loopback-posture" => Some(&mut loopback),
             _ => None,
@@ -202,8 +199,6 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
     }
     let clients = wire_clients(
         clients,
-        rune.as_deref(),
-        rune_phone,
         rune.is_some() || browser || loopback,
         connect.is_some(),
     )?;
@@ -253,7 +248,6 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
         connect,
         limits,
         rune,
-        rune_phone,
         browser,
         loopback,
     })
@@ -263,16 +257,7 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
 /// most eight native history cuts and a viewer past that waits for a slot,
 /// so rendering clients join on top of the eight wire clients and overfill
 /// the pane, as a phone, a desktop, a browser and agents on one pane do.
-fn wire_clients(
-    clients: Option<usize>,
-    rune: Option<&Path>,
-    rune_phone: bool,
-    needs_local: bool,
-    remote: bool,
-) -> Result<usize, String> {
-    if rune_phone && rune.is_none() {
-        return Err("--with-rune-phone needs --with-rune BIN".to_owned());
-    }
+fn wire_clients(clients: Option<usize>, needs_local: bool, remote: bool) -> Result<usize, String> {
     if remote && needs_local {
         return Err(
             "--with-rune, --with-browser and --loopback-posture need the local server".to_owned(),

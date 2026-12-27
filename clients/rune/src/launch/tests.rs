@@ -20,12 +20,6 @@ fn parses_every_flag() {
     assert_eq!(options.session.as_deref(), Some("work"));
     assert_eq!(options.phux, Some(PathBuf::from("/bin/phux")));
     assert!(options.phone);
-    assert!(!parse(&[]).expect("no flags").phone);
-}
-
-#[test]
-fn ignores_the_finder_serial_number() {
-    assert!(parse(&["-psn_0_12345"]).is_ok());
 }
 
 #[test]
@@ -44,10 +38,7 @@ fn checks_applescript_only_against_a_named_server() {
     let report = std::env::temp_dir().join(format!("phux-check-{}.json", std::process::id()));
     let report = report.display().to_string();
     let checked = parse(&["--socket", "/tmp/s", "--check-applescript", &report]);
-    if cfg!(target_os = "macos") {
-        let options = checked.expect("a check");
-        assert_eq!(options.check_applescript, Some(PathBuf::from(&report)));
-    } else {
+    {
         assert!(checked.is_err(), "macOS only");
     }
     assert!(

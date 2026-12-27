@@ -237,14 +237,6 @@ impl ListRow {
         self
     }
 
-    /// Words after the title on its own line. The title shrinks and
-    /// truncates when they leave it too little room; words that should
-    /// give way first take a zero basis that grows (`w(0).grow(1)`).
-    pub(crate) fn inline(mut self, words: impl Into<Option<El>>) -> Self {
-        self.inline = words.into();
-        self
-    }
-
     /// Secondary words under the title: an age, a path, what it sets.
     pub(crate) fn detail(self, words: impl Into<String>, t: &Tokens) -> Self {
         let m = self.rhythm.metrics(t);
@@ -284,13 +276,6 @@ impl ListRow {
 
     pub(crate) const fn disclosure_mark(mut self, mark: fn(&Tokens) -> El) -> Self {
         self.disclosure = Some(mark);
-        self
-    }
-
-    /// No inset at the row's edges: a sheet that pads its content already
-    /// sets its rows in.
-    pub(crate) const fn flush(mut self) -> Self {
-        self.flush = true;
         self
     }
 
@@ -344,11 +329,6 @@ impl ListRow {
         self
     }
 
-    pub(crate) fn help(mut self, words: impl Into<String>) -> Self {
-        self.help = Some(words.into());
-        self
-    }
-
     /// The row's role, where it is more than a button: `option`, `switch`.
     pub(crate) const fn role(mut self, role: &'static str) -> Self {
         self.role = Some(role);
@@ -366,13 +346,6 @@ impl ListRow {
 
     pub(crate) fn build(self, t: &Tokens) -> El {
         let m = self.rhythm.metrics(t);
-        self.build_with(m, t)
-    }
-
-    /// Keep the focus, hover and selection contours concentric with an inset tile.
-    pub(crate) fn with_radius(self, radius: f32, t: &Tokens) -> El {
-        let mut m = self.rhythm.metrics(t);
-        m.radius = radius;
         self.build_with(m, t)
     }
 

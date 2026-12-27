@@ -187,12 +187,6 @@ fn column_byte(row: &mut String, col: u16) -> usize {
     row.char_indices().nth(col).map_or(row.len(), |(at, _)| at)
 }
 
-/// Screens this thread flattened for a reader.
-#[cfg(test)]
-pub(crate) fn builds() -> u64 {
-    BUILT.with(std::cell::Cell::get)
-}
-
 #[cfg(test)]
 thread_local! {
     /// Screens this thread flattened for a reader; the perf counter is

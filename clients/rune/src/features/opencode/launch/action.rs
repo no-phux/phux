@@ -89,11 +89,7 @@ pub(crate) fn action(desk: &Desk, t: &Tokens) -> Option<El> {
         return None;
     }
     let actions = rune::col().w_full().gap(t.space.s2);
-    let actions = if desk.phone.is_some() {
-        actions.items_center()
-    } else {
-        actions.px(t.space.s2)
-    };
+    let actions = actions.items_center();
     Some(
         actions
             .children((!paired(desk)).then(|| search_action(desk, t)))
@@ -130,19 +126,14 @@ fn status_el(desk: &Desk, t: &Tokens) -> El {
         },
         |status| (status.words().to_owned(), None),
     );
-    let phone = desk.phone.is_some();
-    let font = if phone { t.phone.caption } else { t.ty.caption };
+    let font = t.phone.caption;
     let line = rune::text(words)
         .key("opencode-launch-status")
         .role("status")
         .font(font)
         .color(t.roles.text.dim.paint());
     // A long unbroken leaf must still break on a phone; desktop keeps one line.
-    let line = if phone {
-        line.wrap_anywhere()
-    } else {
-        line.w_full().truncate()
-    };
+    let line = line.wrap_anywhere();
     if let Some(full) = full {
         line.description(full)
     } else {

@@ -218,7 +218,7 @@ pub(super) const DISPLAY_P3: Spec = Spec {
          richer color on wide-gamut displays. Applies the next time Phux opens."
     },
     aliases: "p3 wide gamut color space colorspace saturation display",
-    shown: |_| cfg!(target_os = "macos"),
+    shown: |_| false,
     managed: |d| d.file.display_p3.is_some(),
     row: Row::Switch {
         key: "set-display-p3",

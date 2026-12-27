@@ -69,35 +69,6 @@ fn font_row_opens_a_picker_with_the_current_font_checked() {
 }
 
 #[test]
-fn density_and_glass_pick_any_value_in_one_press() {
-    if !rune::popup_menu_supported() {
-        return;
-    }
-    let mut rt = desktop(Category::Appearance);
-    press(&mut rt, "settings-density");
-    let titles: Vec<_> = items(&rt).iter().map(|i| i.title().to_owned()).collect();
-    assert_eq!(titles, ["Comfortable", "Compact"]);
-    rt.resolve_popup(Some("compact")).expect("an open menu");
-    rt.frame(1.0);
-    assert_eq!(rt.state.density_label(), "Compact");
-
-    // Dismissed, nothing changes.
-    press(&mut rt, "settings-density");
-    rt.resolve_popup(None).expect("an open menu");
-    rt.frame(1.0);
-    assert_eq!(rt.state.density_label(), "Compact");
-
-    if rt.find("settings-glass").is_some() {
-        press(&mut rt, "settings-glass");
-        let titles: Vec<_> = items(&rt).iter().map(|i| i.title().to_owned()).collect();
-        assert_eq!(titles, ["Solid", "40%", "70%", "100%"]);
-        rt.resolve_popup(Some("100")).expect("an open menu");
-        rt.frame(1.0);
-        assert_eq!(rt.state.settings.glass, 100, "the last step, one press");
-    }
-}
-
-#[test]
 fn font_features_pick_by_name() {
     if !rune::popup_menu_supported() {
         return;
@@ -147,34 +118,6 @@ fn without_native_popups_the_kit_menu_picks() {
     }
 }
 
-#[test]
-fn notification_corner_and_hover_switches_change_independently() {
-    use phux_config_core::rune::NoticeCorner;
-
-    let mut rt = desktop(Category::Appearance);
-    rt.update(|_, tx| tx.scroll_into_view("set-tab-previews"));
-    settle_frames(&mut rt, 3, 1.0);
-    let mut expected = rt.state.settings.chrome;
-    assert_eq!(expected.notice_corner, NoticeCorner::BottomRight);
-    assert!(expected.hover_peek && expected.tab_previews);
-    press(&mut rt, "settings-notice-corner");
-    if rune::popup_menu_supported() {
-        assert_eq!(rt.popup_menu().unwrap().selected_id(), Some("bottom-right"));
-        rt.resolve_popup(Some("top-right")).expect("corner menu");
-        rt.frame(1.0);
-    } else {
-        pick_kit(&mut rt, "settings-notice-corner-menu", 4, "Top right");
-    }
-    expected.notice_corner = NoticeCorner::TopRight;
-    assert_eq!(rt.state.settings.chrome, expected);
-    press(&mut rt, "set-hover-peek");
-    expected.hover_peek = false;
-    assert_eq!(rt.state.settings.chrome, expected);
-    press(&mut rt, "set-tab-previews");
-    expected.tab_previews = false;
-    assert_eq!(rt.state.settings.chrome, expected);
-}
-
 /// Auto, Light and Dark are a Settings choice too, not only onboarding's:
 /// Light picks a light theme, Auto follows the system again.
 #[test]
@@ -204,29 +147,5 @@ fn colour_scheme_picks_auto_light_or_dark() -> Result<(), String> {
     if rt.state.settings.theme.is_some() {
         return Err("Auto did not follow the system".to_owned());
     }
-    Ok(())
-}
-
-/// Option as Meta is a choice: Off, Both, Left only or Right only.
-#[cfg(target_os = "macos")]
-#[test]
-fn option_as_meta_picks_a_side() -> Result<(), Box<dyn std::error::Error>> {
-    use phux_config_core::rune::OptionAsMeta;
-
-    let mut rt = desktop(Category::Terminal);
-    rt.update(|_, tx| tx.scroll_into_view("set-option-meta"));
-    settle_frames(&mut rt, 3, 1.0);
-    assert_eq!(rt.state.settings.option_as_meta, OptionAsMeta::Off);
-    press(&mut rt, "set-option-meta");
-    if rune::popup_menu_supported() {
-        let menu = rt.popup_menu().ok_or("the Option menu")?;
-        assert_eq!(menu.selected_id(), Some("Off"));
-        rt.resolve_popup(Some("Left only"))
-            .map_err(|e| format!("{e:?}"))?;
-        rt.frame(1.0);
-    } else {
-        pick_kit(&mut rt, "set-option-meta-menu", 4, "Left only");
-    }
-    assert_eq!(rt.state.settings.option_as_meta, OptionAsMeta::Left);
     Ok(())
 }

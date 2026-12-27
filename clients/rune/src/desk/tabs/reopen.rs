@@ -236,7 +236,6 @@ impl Desk {
         let shown = self
             .shown_resource()
             .is_some_and(|id| closed_slots.contains(id));
-        let next = shown.then(|| self.after_closing(&closed_slots)).flatten();
         // The toast names the tab when it is the only one waiting.
         let name =
             closed
@@ -254,9 +253,6 @@ impl Desk {
         self.retire_closed_views(&client, &closed_slots);
         if shown {
             self.close_shown(&client, &closed_slots);
-            if let Some(next) = next {
-                self.want_automatic(next);
-            }
         }
         self.refresh_layout(&client);
         let text = match found_len {
@@ -270,11 +266,6 @@ impl Desk {
     /// On a phone, offer a touch Undo until the newest close expires.
     /// Desktop closes stay silent; the menu and Cmd+Shift+T reopen them.
     pub(super) fn offer_undo(&mut self, _text: &str) {
-        // Desktop closes are quiet. Undo remains in the menu, palette and
-        // keyboard; a phone still needs its touch-only Undo affordance.
-        if self.phone.is_none() {
-            return;
-        }
         self.retract_reopen();
         let newest = self.connection.tabs.closed.last();
         let secs = newest.map_or(GRACE, |c| c.until - self.clock);

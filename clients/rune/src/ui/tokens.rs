@@ -23,8 +23,6 @@ use crate::theme::Theme;
 mod finish;
 mod form;
 pub(crate) mod glass;
-pub(crate) mod ground;
-pub(crate) mod identity;
 mod kit;
 pub(crate) mod layout;
 mod list;
@@ -129,8 +127,6 @@ pub(crate) struct Inputs {
     pub(crate) dark: bool,
     /// The system's forced colours (Windows contrast themes), when on.
     pub(crate) forced: Option<forced::Forced>,
-    /// `Settings.glass`, 0 to 1.
-    pub(crate) glass: f32,
     pub(crate) type_scale: f32,
     pub(crate) increased_contrast: bool,
     pub(crate) reduce_transparency: bool,
@@ -160,7 +156,6 @@ impl Hash for Inputs {
             theme,
             dark,
             forced,
-            glass,
             type_scale,
             increased_contrast,
             reduce_transparency,
@@ -181,12 +176,12 @@ impl Hash for Inputs {
             active,
         )
             .hash(h);
-        [glass, type_scale].map(f32::to_bits).hash(h);
+        type_scale.to_bits().hash(h);
     }
 }
 
 impl Inputs {
-    /// The inputs a window has with no theme or glass.
+    /// The inputs a window has with no theme.
     pub(crate) const fn system(dark: bool) -> Self {
         Self {
             form: Form::Desktop,
@@ -194,7 +189,6 @@ impl Inputs {
             theme: None,
             dark,
             forced: None,
-            glass: 0.0,
             type_scale: 1.0,
             increased_contrast: false,
             reduce_transparency: false,
@@ -209,6 +203,7 @@ impl Inputs {
 
     /// The version of the tokens these inputs build: the design tokens'
     /// own version and every input, nothing derived.
+    #[cfg(any(test, feature = "opencode-view"))]
     fn version(&self) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         phux_design::DESIGN_VERSION.hash(&mut h);
@@ -247,13 +242,13 @@ pub(crate) struct Tokens {
     pub(crate) tiers: Tiers,
     pub(crate) status: StatusInk,
     pub(crate) type_scale: f32,
-    pub(crate) glass: f32,
     pub(crate) increased_contrast: bool,
     pub(crate) reduce_transparency: bool,
     /// The system's forced colours drew every role.
     pub(crate) forced: bool,
     /// Changes whenever anything a memo reads here does: a hash of the
     /// [`Inputs`] these were built from ([`Inputs::version`]).
+    #[cfg(any(test, feature = "opencode-view"))]
     pub(crate) version: u64,
 }
 
@@ -389,10 +384,10 @@ impl Tokens {
             motion,
             tiers,
             type_scale: scale,
-            glass: inputs.glass,
             increased_contrast: inputs.increased_contrast || forced,
             reduce_transparency: inputs.reduce_transparency,
             forced,
+            #[cfg(any(test, feature = "opencode-view"))]
             version: inputs.version(),
         }
     }
@@ -419,14 +414,13 @@ impl Tokens {
     }
 
     /// The desktop window's tokens: the chosen theme, the system
-    /// appearance and contrast, the glass setting, the density, and the
+    /// appearance and contrast, the density, and the
     /// system accent when Settings follows it.
     pub(crate) fn for_window(desk: &Desk, cx: &Cx<Desk>) -> Rc<Self> {
         ty::set_bold(false);
         let dark = crate::theme::system_dark(cx.system_dark());
         Self::resolve(&Inputs {
             theme: desk.theme().copied(),
-            glass: desk.glass(),
             increased_contrast: cx.system_increased_contrast(),
             forced: cx.system_contrast().map(forced::Forced::from),
             reduce_transparency: desk.reduce_transparency(),
