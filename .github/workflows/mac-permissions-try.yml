@@ -1,0 +1,43 @@
+# Throwaway: what macOS lets a 2.0 server do. Never lands.
+name: mac-permissions-try
+on:
+  push:
+    branches: [bloodtui/mac-permissions-try]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mac-permissions-try
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  mac:
+    if: github.repository == 'no-phux/phux'
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 600
+      - uses: ./.github/actions/setup-bun
+      - run: bun tools/main.ts setup-rust core
+      - name: What macOS lets the server do, asked and after an update
+        run: cargo test -p phux --test server2 --features line2 -- --nocapture it_says_what_macos doctor
+      - name: The probes
+        if: ${{ !cancelled() }}
+        run: cargo test -p phux-server --features line2 --lib privacy
+      - name: What a person reads
+        if: ${{ !cancelled() }}
+        run: |
+          home=$(mktemp -d /tmp/p.XXXX); export HOME=$home XDG_RUNTIME_DIR=$home XDG_CONFIG_HOME=$home/c XDG_STATE_HOME=$home/s
+          phux="$PWD/target/debug/phux --socket $home/phux2.sock"
+          $phux new --json -s work -- cat
+          $phux server permissions
+          $phux upgrade
+          $phux server permissions --json
+          $phux doctor | grep -A8 -i permission || true
+          $phux status || true
+          $phux kill --server
