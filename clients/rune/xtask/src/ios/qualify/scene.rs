@@ -10,8 +10,8 @@ use serde_json::Value;
 
 use super::lane::{Lane, MARKER, QUERY_ATTEMPTS, marker_command, remove};
 use super::reader::{READER_SIGNAL, validate_reader};
-use super::reports::{GLASS_SIGNAL, INPUT_GATE, SESSION, Scene, input_gate_reason};
-use super::reports::{validate_cycle, validate_glass, validate_report, validate_tree};
+use super::reports::{GLASS_SIGNAL, INPUT_GATE, PASTE_SIGNAL, SESSION, Scene, input_gate_reason};
+use super::reports::{require, validate_cycle, validate_glass, validate_report, validate_tree};
 
 /// Tries of bringing the running app forward.
 const FOREGROUND_ATTEMPTS: u32 = 2;
@@ -64,7 +64,7 @@ impl Lane {
         let kept = self.out.join(format!("{prefix}rune-qualification.json"));
         fs::copy(&source, &kept)?;
         let report = json(&kept)?;
-        validate_report(&report, &self.transport, resumed)?;
+        validate_report(&report, &self.transport, resumed, self.line_two)?;
         let tree = self.out.join(format!("{prefix}rune-tree.json"));
         fs::copy(documents.join("rune-tree.json"), &tree)?;
         let marker = if resumed {
@@ -134,6 +134,22 @@ impl Lane {
         Ok(())
     }
 
+    /// Post the paste signal: the app presses the key bar's Paste for one
+    /// line, which the shell runs, then for two, which wait for a yes.
+    pub(crate) fn qualify_paste(&mut self, pid: u32) -> Result<()> {
+        let source = self.documents()?.join("rune-paste.json");
+        remove(&source)?;
+        let udid = self.owned()?;
+        self.simctl(&["spawn", &udid, "notifyutil", "-p", PASTE_SIGNAL])?;
+        let paste = self.await_scene_report(&source, pid, "pasting was not qualified")?;
+        fs::copy(&source, self.out.join("rune-paste.json"))?;
+        let expected = serde_json::json!({"schema": 1, "line": "PASTE_ONE", "question": "Paste 2 lines?",
+            "lines": "PASTE_TWO"});
+        require(&paste, &expected, "paste qualification")?;
+        self.screenshot("ios-paste.png")?;
+        Ok(())
+    }
+
     /// Post the glass signal inside the owned simulator: the app's probe
     /// records the top bar's glass controls, taps the real back button, and
     /// reports once Sessions hid that bar's glass and showed its own dock.
@@ -145,7 +161,7 @@ impl Lane {
         let missing = "native Liquid Glass controls were not qualified";
         let glass = self.await_scene_report(&source, pid, missing)?;
         fs::copy(&source, self.out.join("rune-glass.json"))?;
-        validate_glass(&glass)?;
+        validate_glass(&glass, self.line_two)?;
         // The page's entrance settles before its picture is evidence.
         self.host.clock.sleep(2.0);
         self.require_alive(pid)?;
@@ -165,7 +181,7 @@ impl Lane {
         let missing = "Rune's accessibility elements were not qualified";
         let reader = self.await_scene_report(&source, pid, missing)?;
         fs::copy(&source, self.out.join("rune-reader.json"))?;
-        validate_reader(&reader)?;
+        validate_reader(&reader, self.line_two)?;
         self.require_alive(pid)?;
         self.screenshot("ios-reader-inbox.png")?;
         Ok(reader)

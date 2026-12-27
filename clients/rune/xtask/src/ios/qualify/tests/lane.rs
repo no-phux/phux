@@ -98,7 +98,7 @@ fn entry_refuses_device_bundles_bad_ids_and_stale_output() {
     assert!(simulator_bundle_id(&app).is_err());
     for platforms in [&["iPhoneOS"][..], &[], &["iPhoneSimulator", "iPhoneOS"]] {
         write_app(&app, BUNDLE_ID, platforms);
-        assert!(error(qualify(&app, &phux, &out, "quic")).contains("simulator bundle"));
+        assert!(error(qualify(&app, &phux, &out, "quic", false)).contains("simulator bundle"));
     }
     for id in [
         "",
@@ -120,7 +120,7 @@ fn entry_refuses_device_bundles_bad_ids_and_stale_output() {
     assert_eq!(simulator_bundle_id(&app).unwrap(), "sh.phux-dev.Rune2");
     fs::create_dir(&out).unwrap();
     fs::write(out.join("stale.json"), "{}").unwrap();
-    assert!(error(qualify(&app, &phux, &out, "quic")).contains("must be empty"));
+    assert!(error(qualify(&app, &phux, &out, "quic", false)).contains("must be empty"));
     assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
 }
 

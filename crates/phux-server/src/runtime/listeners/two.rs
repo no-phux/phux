@@ -3,8 +3,10 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use phux_config::instance::is_default_profile;
 use phux_protocol::wire::RemoteListenerTransport::{Quic, Wss};
 
+use super::retry::until_alone;
 use super::{ConfiguredListeners, Home, drive_accept_loops, serve_auto_overlay_listeners};
 use crate::auth::ReloadingTokenStore;
 use crate::connector::{ConnectorSpec, plan_connectors};
@@ -105,15 +107,20 @@ impl Listening {
                 home.record(refused_iroh());
             }
         }
-        spawn_connector_supervisors(self.connectors, self.tokens.as_ref(), home);
+        let ways = Ways {
+            connectors: self.connectors,
+            iroh: self.iroh,
+            tokens: self.tokens,
+        };
+        let ways = tokio::task::spawn_local(ways.serve(home.clone()));
         let configured = ConfiguredListeners::bind(addr(ws), addr(quic), home).await;
-        let iroh = spawn_iroh_listener(self.iroh, self.tokens.as_ref(), home).await;
         let ports = configured.unclaimed_overlay_ports();
         let gate = auto_overlay_allowed(
             ports,
             self.env.no_auto_listen,
             self.posture,
             self.is_mode_unset,
+            is_default_profile(),
         );
         let mut accepts = configured.remote.accept_loops(home);
         let detect = phux_config::overlay::detect;
@@ -121,10 +128,34 @@ impl Listening {
             gate, ports, detect, home,
         )));
         let ended = drive_accept_loops(accepts, home.stops()).await;
-        if let Some(iroh) = iroh {
-            // Devices would wait for one that went without a word.
+        // Devices would wait for one that went without a word.
+        drop(ways.await);
+        ended
+    }
+}
+
+/// The ways to this computer that are no port here.
+struct Ways {
+    connectors: Vec<ConnectorSpec>,
+    iroh: Option<IrohListen>,
+    tokens: Option<Arc<ReloadingTokenStore>>,
+}
+
+impl Ways {
+    /// Open them when no 1.x server has them, until this one stops.
+    async fn serve(self, home: impl Home + 'static) {
+        if self.connectors.is_empty() && self.iroh.is_none() {
+            return;
+        }
+        if home.waits().is_behind() {
+            tracing::info!("phux 1.x has the relays and iroh; waiting until it is gone");
+        }
+        if !until_alone(|| home.waits(), home.stops()).await {
+            return;
+        }
+        spawn_connector_supervisors(self.connectors, self.tokens.as_ref(), &home);
+        if let Some(iroh) = spawn_iroh_listener(self.iroh, self.tokens.as_ref(), &home).await {
             drop(iroh.await);
         }
-        ended
     }
 }

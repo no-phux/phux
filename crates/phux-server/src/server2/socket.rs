@@ -5,6 +5,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bytes::BytesMut;
+use phux_core::PrincipalId;
+use phux_core::block::{Attribution, Evidence, Party};
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello, To};
@@ -30,7 +32,6 @@ use super::shown::Drawn;
 use super::way::{self, Ways};
 use super::within;
 use crate::auth::ConnectionIdentity;
-use crate::creators::ask::is_a_person;
 use crate::policy::WatchedConnection;
 use crate::runtime::note_accept_error;
 use crate::state::ClientId;
@@ -436,7 +437,7 @@ impl super::host::Server {
             client: id,
             you: same::attribution(&caller).map(Box::new),
             features: Some(
-                [wire::FOR_READER, wire::OPEN_LINK]
+                [wire::FOR_READER, wire::FOR_RUN, wire::OPEN_LINK]
                     .map(str::to_owned)
                     .into(),
             ),
@@ -516,4 +517,11 @@ impl super::host::Server {
         let news = self.live.client_gone(id);
         self.announce(&news);
     }
+}
+
+/// Whether core has evidence that `who` is a person. An outside creator's
+/// word for it is not evidence.
+fn is_a_person(who: &Attribution) -> bool {
+    let owner = Party::Principal(PrincipalId::Owner.into());
+    who.party.known() == Some(&owner) && who.evidence.known() == Some(&Evidence::Issued)
 }

@@ -37,6 +37,10 @@ impl Desk {
     pub(crate) fn resume_link(&mut self, away: Option<Duration>) {
         self.link.tries = 0;
         self.link.hello_recovery_used = false;
+        #[cfg(feature = "line2")]
+        if self.resume_two() {
+            return;
+        }
         let alive = self
             .connection
             .client

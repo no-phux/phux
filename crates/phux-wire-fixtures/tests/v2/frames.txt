@@ -80,6 +80,7 @@ VIEW_OPEN
   13 01
   14 00c8
   15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
+  16 01
 VIEW_SHOWN
   2 0000000000000003
   4 00000006
@@ -107,6 +108,7 @@ SEND_INPUT
   7 000861636d652e782f316f7061717565
   8 000003e8
   9 636c61756465
+  10 0000000000000002
   15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 SIZE_CLAIM
   1 0000000b

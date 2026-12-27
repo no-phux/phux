@@ -27,6 +27,8 @@
 //! - [`blocks`] — one session of the 2.0 block model, what this client alone
 //!   chose about it, and what both make a screen.
 //! - [`pane_label`] — what a list calls a pane, shared by every client.
+//! - `shown` (features `native-engine` and `line2`) — a view of one block over
+//!   protocol 2, in the engine that a client draws from.
 //! - [`sized_by`] — the one `phux.sized-by/v1` record reader.
 //! - [`document_view`] — what a document publication draws as, by its
 //!   content type.
@@ -70,4 +72,10 @@ pub mod predict;
 pub mod recap;
 pub mod rename;
 pub mod session;
+#[cfg(all(
+    feature = "native-engine",
+    feature = "line2",
+    not(target_arch = "wasm32")
+))]
+pub mod shown;
 pub mod sized_by;

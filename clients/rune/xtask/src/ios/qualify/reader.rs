@@ -10,6 +10,9 @@ use super::reports::SESSION;
 
 pub(crate) const READER_SIGNAL: &str = "sh.phux.rune.qualification.reader";
 const ROW: &str = "phone-session-pane-";
+/// Over protocol 2: a block, under its session's own line.
+const ROW_TWO: &str = "phone-two-block-row-";
+const HEAD_TWO: &str = "phone-two-session-head-";
 const SESSIONS: &str = "phone-navigation-layer-modal";
 const INBOX: &str = "inbox-scrim";
 
@@ -67,25 +70,30 @@ fn usable(stops: &[Stop], page: &str) -> Result<()> {
 /// Sessions read its rows, one of them this qualification's session; that
 /// row's activation showed the terminal, read as one live element; the
 /// Inbox read as its own screen, under its heading.
-pub(crate) fn validate_reader(value: &Value) -> Result<()> {
+pub(crate) fn validate_reader(value: &Value, line_two: bool) -> Result<()> {
     let reader = Reader::deserialize(value).context("invalid reader qualification")?;
     ensure!(reader.schema == 1, "invalid reader qualification");
     usable(&reader.sessions, "Sessions")?;
     usable(&reader.terminal, "the terminal")?;
     usable(&reader.inbox, "the Inbox")?;
+    let (kind, named) = if line_two {
+        (ROW_TWO, HEAD_TWO)
+    } else {
+        (ROW, ROW)
+    };
     let row =
-        |(key, _, label): &(&str, &str, &str)| key.starts_with(ROW) && label.contains(SESSION);
+        |(key, _, label): &(&str, &str, &str)| key.starts_with(named) && label.contains(SESSION);
     ensure!(
         rune(&reader.sessions).any(|stop| row(&stop)),
         "the reader met no row for {SESSION} on Sessions"
     );
     let activated = rune(&reader.sessions).any(|(key, ..)| key == reader.activated);
     ensure!(
-        reader.activated.starts_with(ROW) && activated,
+        reader.activated.starts_with(kind) && activated,
         "the reader activated no Sessions row"
     );
     let terminal = rune(&reader.terminal).any(|(_, role, _)| role == "terminal");
-    let covered = rune(&reader.terminal).any(|(key, ..)| key.starts_with(ROW));
+    let covered = rune(&reader.terminal).any(|(key, ..)| key.starts_with(kind));
     ensure!(
         terminal && !covered,
         "activating a row did not show the terminal to the reader"

@@ -3,15 +3,15 @@
 
 use phux_client_core::blocks::{Ask, Holder, OpenTab, Request};
 use phux_core::OperationId;
-use phux_core::block::BlockKey;
+use phux_core::block::{BlockKey, OnEnd, RunState};
 use phux_protocol::v2::client::{self as ask, Act, Hold, Target};
-use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, SIGNAL, Signal, TYPED};
 use phux_protocol::v2::{self as wire, Open, Private, Reply, Verdict};
 
 use crate::cli::{claude, phux, with};
 use crate::client::{Client, rand_bytes, same};
-use crate::life::{command, made, session};
+use crate::life::{command, made, session, state};
 use crate::server::{Server, until};
 
 type Tested = Result<(), Box<dyn std::error::Error>>;
@@ -30,8 +30,21 @@ fn at(client: &Client, block: BlockKey) -> wire::BlockRef {
 
 /// What this server says became of a line that is typed.
 fn types(client: &mut Client, block: BlockKey, id: OperationId, line: &str) -> bool {
+    matches!(
+        types_for(client, (block, None), id, line),
+        Ok(ToClient::Done(_))
+    )
+}
+
+/// The same for one run of the block alone.
+fn types_for(
+    client: &mut Client,
+    (block, run): (BlockKey, Option<wire::RunId>),
+    id: OperationId,
+    line: &str,
+) -> Result<ToClient, Failed> {
     let block = at(client, block);
-    let said = client.ask(|request_id| {
+    client.ask(|request_id| {
         let sent = ask::SendInput {
             request_id,
             caller: None,
@@ -41,11 +54,11 @@ fn types(client: &mut Client, block: BlockKey, id: OperationId, line: &str) -> b
             input: wire::Opaque::new(TYPED, line.as_bytes().to_vec()),
             quiet_ms: None,
             for_reader: None,
+            run,
             asked_by: None,
         };
         sent.into()
-    });
-    matches!(said, Ok(ToClient::Done(_)))
+    })
 }
 
 fn answers(client: &mut Client, block: BlockKey, id: OperationId, asked: &Ask) -> bool {
@@ -308,4 +321,47 @@ fn a_wait_goes_on_over_an_upgrade() {
     });
     text.ok();
     assert_eq!(end.json()["exit"]["status"], 7);
+}
+
+/// A client that was away sends what it kept. Another program may be there.
+#[test]
+fn what_was_typed_for_a_run_goes_into_no_other() -> Tested {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    client.watch(session);
+    let mut opening = command(&["/bin/cat"]);
+    opening.block.on_end = OnEnd::Keep;
+    let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(opening))));
+    let seen = |client: &Client| {
+        let block = client.mirror.view().and_then(|view| view.block(block));
+        let block = block.ok_or("no block")?;
+        let run = block.run.as_ref().ok_or("no run")?;
+        Ok::<_, &str>((block.revision, wire::RunId(run.id.0)))
+    };
+    let id = || OperationId::from_bytes(rand_bytes());
+    client.until("it runs", |client| {
+        state(client, block) == Some(RunState::Running)
+    });
+    let (_, first) = seen(&client)?;
+    let said = types_for(&mut client, (block, Some(first)), id(), "one\n\u{4}");
+    assert!(matches!(said, Ok(ToClient::Done(_))), "{said:?}");
+    client.until("its end", |client| {
+        state(client, block) == Some(RunState::Ended)
+    });
+    let (revision, _) = seen(&client)?;
+    client.done(&Request::run_again(block, revision, None));
+    client.until("again", |client| {
+        state(client, block) == Some(RunState::Running)
+    });
+    let (_, now) = seen(&client)?;
+    let no = types_for(&mut client, (block, Some(first)), id(), "lost\n");
+    let no = no.err().and_then(|no| no.refusal).ok_or("it was typed")?;
+    assert_eq!(no.reason, "other_run");
+    let said = types_for(&mut client, (block, Some(now)), id(), "two\n");
+    assert!(matches!(said, Ok(ToClient::Done(_))), "{said:?}");
+    let view = client.open_view(block, Some((80, 24)));
+    client.shows(view, "two");
+    assert!(!client.views[&view].text().contains("lost"));
+    Ok(())
 }

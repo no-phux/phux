@@ -1,15 +1,17 @@
 //! What a block is drawn from, and where in it a person is.
 
-use libghostty_vt::Terminal;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use libghostty_vt::mode::Mode;
 use libghostty_vt::point::{Coordinate, Point};
 use libghostty_vt::screen::Screen;
 use libghostty_vt::terminal::ScrollViewport;
+use libghostty_vt::{Error, Terminal};
 
 use phux_protocol::v2::terminal::USUAL_HISTORY;
 
-use super::says::Copied;
-use crate::attach::outcome::AttachError;
+use super::copied::Copied;
+use crate::engine::ClipboardText;
 
 /// More than any picture has, or it could not be told whether that is all.
 const MOST_LINES: usize = 200_000;
@@ -19,26 +21,35 @@ const MOST_BYTES: usize = 256 * 1024 * 1024;
 /// program wrote while a picture was drawn.
 const MOST_NEW: u64 = 4_000;
 
+/// Counts pictures, so that no two have the same number.
+static PICTURES: AtomicU64 = AtomicU64::new(1);
+
 /// A terminal that is a new one with every starting picture.
-pub(super) struct Picture {
-    pub(super) terminal: Terminal<'static>,
-    /// Tells it from the one before, for the renderer.
-    pub(super) number: u128,
+pub struct Picture {
+    terminal: Terminal<'static>,
+    number: u64,
     /// There are older lines than it came with, or it can't be told.
     pub(super) leaves_out: bool,
     /// It came with more lines than one that nobody asked for.
     pub(super) is_deep: bool,
     /// What its program copied since it is all here.
-    pub(super) copied: Copied,
+    copied: Copied,
     extent: (u16, u16),
+    /// How many lines the person moved down in all, in this picture and those
+    /// before it.
+    pub(super) scrolled: i64,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut shows = f.debug_struct("Picture");
+        shows.field("number", &self.number);
+        shows.field("extent", &self.extent).finish_non_exhaustive()
+    }
 }
 
 impl Picture {
-    pub(super) fn new(
-        (cols, rows): (u16, u16),
-        cell: (u16, u16),
-        number: u128,
-    ) -> Result<Self, AttachError> {
+    pub(super) fn new((cols, rows): (u16, u16), cell: (u16, u16)) -> Result<Self, Error> {
         let mut terminal = Terminal::new(cols, rows)?;
         terminal.set_scrollback_max_lines(Some(MOST_LINES))?;
         terminal.set_scrollback_max_bytes(Some(MOST_BYTES))?;
@@ -46,15 +57,55 @@ impl Picture {
         terminal.resize(cols, rows, cell.0.into(), cell.1.into())?;
         Ok(Self {
             terminal,
-            number,
+            number: PICTURES.fetch_add(1, Ordering::Relaxed),
             leaves_out: false,
             is_deep: false,
             copied: Copied::default(),
             extent: (cols, rows),
+            scrolled: 0,
         })
     }
 
-    pub(super) const fn extent(&self) -> (u16, u16) {
+    /// What draws it: a [`crate::grid::GridProjector`], or a renderer.
+    #[must_use]
+    pub const fn terminal(&self) -> &Terminal<'static> {
+        &self.terminal
+    }
+
+    pub(super) const fn terminal_mut(&mut self) -> &mut Terminal<'static> {
+        &mut self.terminal
+    }
+
+    /// Tells it from every other one, for what draws it.
+    #[must_use]
+    pub fn number(&self) -> u128 {
+        self.number.into()
+    }
+
+    /// There are older lines than it has, or that can't be told.
+    #[must_use]
+    pub const fn leaves_out(&self) -> bool {
+        self.leaves_out
+    }
+
+    pub(super) fn write(&mut self, bytes: &[u8]) {
+        self.terminal.vt_write(bytes);
+    }
+
+    pub(super) fn copied(&self) -> Option<ClipboardText> {
+        self.copied.take()
+    }
+
+    /// How many lines the person moved down in all. What arrives or goes above
+    /// the screen does not count, nor does another picture.
+    #[must_use]
+    pub const fn scrolled(&self) -> i64 {
+        self.scrolled
+    }
+
+    /// How many columns and rows it has.
+    #[must_use]
+    pub const fn extent(&self) -> (u16, u16) {
         self.extent
     }
 
@@ -65,7 +116,8 @@ impl Picture {
     }
 
     /// The first line on screen, counted from the oldest it has.
-    pub(super) fn first(&self) -> i64 {
+    #[must_use]
+    pub fn first(&self) -> i64 {
         i64::try_from(self.at().0).unwrap_or(i64::MAX)
     }
 
@@ -75,50 +127,67 @@ impl Picture {
     }
 
     /// It is all here, and nothing was written since.
-    pub(super) fn complete(&mut self) {
+    pub(super) fn complete(&mut self) -> Result<(), Error> {
         let history = self.lines().saturating_sub(self.extent.1.into());
         // What is behind a program's own screen can't be counted.
         self.leaves_out |= self.is_other_screen();
         self.is_deep = history > USUAL_HISTORY.into();
-        self.copied.listen(&mut self.terminal);
+        self.copied.listen(&mut self.terminal)?;
+        Ok(())
     }
 
     /// How many lines there are below what is on screen.
-    pub(super) fn below(&self) -> u64 {
+    #[must_use]
+    pub fn below(&self) -> u64 {
         let (first, all) = self.at();
         all.saturating_sub(first + u64::from(self.extent.1))
     }
 
-    pub(super) fn is_back(&self) -> bool {
+    /// Whether something else than the newest lines is on screen.
+    #[must_use]
+    pub fn is_back(&self) -> bool {
         self.below() > 0
     }
 
-    pub(super) fn is_at_top(&self) -> bool {
+    /// Whether the oldest line it has is on screen.
+    #[must_use]
+    pub fn is_at_top(&self) -> bool {
         self.at().0 == 0
     }
 
     /// A program such as an editor has the screen to itself. That one has no
     /// history.
-    pub(super) fn is_other_screen(&self) -> bool {
+    #[must_use]
+    pub fn is_other_screen(&self) -> bool {
         self.terminal
             .active_screen()
             .is_ok_and(|screen| screen == Screen::Alternate)
     }
 
+    /// Whether the program tells a paste from typing.
+    #[must_use]
+    pub fn brackets_pastes(&self) -> bool {
+        let mode = self.terminal.mode(Mode::BRACKETED_PASTE);
+        mode.unwrap_or(false)
+    }
+
     /// Whether the program takes the pointer.
-    pub(super) fn takes_pointer(&self) -> bool {
+    #[must_use]
+    pub fn takes_pointer(&self) -> bool {
         self.terminal.is_mouse_tracking().unwrap_or(false)
     }
 
     /// Whether a wheel is arrow keys to its program.
-    pub(super) fn wheel_is_arrows(&self) -> bool {
+    #[must_use]
+    pub fn wheel_is_arrows(&self) -> bool {
         self.is_other_screen() && self.terminal.mode(Mode::ALT_SCROLL).unwrap_or(false)
     }
 
     fn go(&mut self, to: ScrollViewport) {
-        if let Err(why) = self.terminal.scroll_viewport(to) {
-            tracing::debug!(%why, "a pane does not scroll");
-        }
+        let before = self.first();
+        // Refused, it stays where it is.
+        let _ = self.terminal.scroll_viewport(to);
+        self.scrolled += self.first() - before;
     }
 
     pub(super) fn scroll(&mut self, lines: isize) {
@@ -180,11 +249,12 @@ impl Picture {
 
 #[cfg(test)]
 mod tests {
-    use super::Picture;
-    use crate::attach::outcome::AttachError;
+    use libghostty_vt::Error;
 
-    fn lines(from: u32, to: u32) -> Result<Picture, AttachError> {
-        let mut picture = Picture::new((20, 4), (8, 16), 1)?;
+    use super::Picture;
+
+    fn lines(from: u32, to: u32) -> Result<Picture, Error> {
+        let mut picture = Picture::new((20, 4), (8, 16))?;
         for line in from..to {
             let line = format!("line {line}\r\n");
             picture.terminal.vt_write(line.as_bytes());
@@ -197,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn reading_goes_on_in_a_picture_with_more() -> Result<(), AttachError> {
+    fn reading_goes_on_in_a_picture_with_more() -> Result<(), Error> {
         let mut old = lines(50, 100)?;
         assert!(!old.is_back());
         old.scroll(-10);
@@ -219,7 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_read_stays_while_more_is_written() -> Result<(), AttachError> {
+    fn what_is_read_stays_while_more_is_written() -> Result<(), Error> {
         let mut picture = lines(0, 100)?;
         picture.scroll(-20);
         let read = first(&picture);

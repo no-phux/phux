@@ -410,10 +410,15 @@ pub(crate) mod io;
 pub(crate) mod linked;
 mod ssh;
 pub(crate) mod trace;
+#[cfg(all(unix, feature = "line2"))]
+mod way;
+pub use trace::phase;
+#[cfg(all(unix, feature = "line2"))]
+pub use way::{Way, WayError};
 
 /// Shared identity and clock for payload-free consumer and enrollment evidence.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct AttemptTrace {
+pub struct AttemptTrace {
     connection: u64,
     attempt: u32,
     started: tokio::time::Instant,

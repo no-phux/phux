@@ -452,8 +452,8 @@ jobs:
       what: app
     secrets: *minisign
 
-  # For a change of the app alone, tried with the phux that is out. The rest of the list goes on, and a red
-  # end of it closes this way for the pushes after it (tools/src/blood/lanes.ts).
+  # For a change of the app alone, tried with the phux that is out. The rest of the list goes on, and red
+  # there closes this way for the pushes after it (tools/src/blood/lanes.ts).
   publish-quick:
     name: publish the desktop app at once
     needs: [plan, engine, app-tests, desk, desk-proof]

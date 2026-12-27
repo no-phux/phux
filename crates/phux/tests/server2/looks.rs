@@ -65,6 +65,7 @@ fn sent(block: wire::BlockRef, request_id: u32) -> FromClient {
         input: wire::Opaque::new(TYPED, &b"typed"[..]),
         quiet_ms: None,
         for_reader: None,
+        run: None,
         asked_by: None,
     };
     sent.into()

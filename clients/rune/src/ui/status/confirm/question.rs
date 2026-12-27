@@ -135,15 +135,9 @@ pub(in crate::ui) fn question(pending: &Pending, touch: bool, names: &dyn Names)
             )),
             "Start",
         ),
-        Pending::Paste(_, held) => {
-            let lines = held.lines().count().max(1);
-            let plural = if lines == 1 { "" } else { "s" };
-            Question::new(
-                format!("Paste {lines} line{plural}?"),
-                Some("Each line would run as a typed command.".to_owned()),
-                "Paste",
-            )
-        }
+        Pending::Paste(_, held) => paste(held),
+        #[cfg(feature = "line2")]
+        Pending::PasteInto(_, held) => paste(held),
         Pending::SendDraft(owner) => Question::new(
             format!("Send this draft to {}?", names.pane(owner.terminal())),
             Some("Line breaks may run as separate commands.".to_owned()),
@@ -267,4 +261,14 @@ fn close_tab(panes: &[ResourceId], names: &dyn Names) -> Question {
         }
     };
     Question::new(title, Some(body), "Close")
+}
+
+fn paste(held: &str) -> Question {
+    let lines = held.lines().count().max(1);
+    let plural = if lines == 1 { "" } else { "s" };
+    Question::new(
+        format!("Paste {lines} line{plural}?"),
+        Some("Each line would run as a typed command.".to_owned()),
+        "Paste",
+    )
 }

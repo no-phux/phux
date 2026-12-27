@@ -17,12 +17,17 @@ private final class ReaderSignalBox: @unchecked Sendable {
 @MainActor
 final class QualificationReader {
     private enum Step { case idle, sessions, terminal, inbox, done }
+    /// What a row that opens something is called, over protocol 1 and 2.
+    private static let rows = ["phone-session-pane-", "phone-two-block-row-"]
     private let box = ReaderSignalBox()
     private let write: ([String: Any], String) throws -> Void
+    /// A page at rest draws no frame by itself.
+    private let wake: () -> Void
     private var step = Step.idle
     private var evidence: [String: Any] = ["schema": 1]
 
-    init(write: @escaping ([String: Any], String) throws -> Void) {
+    init(wake: @escaping () -> Void, write: @escaping ([String: Any], String) throws -> Void) {
+        self.wake = wake
         self.write = write
         box.reader = self
         let observer = Unmanaged.passRetained(box).toOpaque()
@@ -33,10 +38,12 @@ final class QualificationReader {
     }
 
     fileprivate func requested() {
-        if step == .idle { step = .sessions }
+        guard step == .idle else { return }
+        step = .sessions
+        wake()
     }
 
-    /// One presented frame: take the walk's next step once its page shows.
+    /// One frame, drawn anew or not: take the walk's next step once its page shows.
     func observe(_ surface: RuneView?) throws {
         guard let surface, step != .idle, step != .done else { return }
         let reader = surface.reader
@@ -53,7 +60,7 @@ final class QualificationReader {
     private func sessions(_ reading: RuneAccessibility.Reading, reader: RuneAccessibility) throws {
         guard reading.screens.contains("phone-navigation-layer-modal") else { return }
         let rows = reader.elements.compactMap { $0 as? RuneElement }
-            .filter { $0.item?.key?.hasPrefix("phone-session-pane-") == true }
+            .filter { row in Self.rows.contains { row.item?.key?.hasPrefix($0) == true } }
         guard let row = rows.first else { return }
         evidence["sessions"] = Self.stops(reading)
         evidence["activated"] = row.item?.key

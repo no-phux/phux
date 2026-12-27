@@ -151,9 +151,10 @@ pub(super) async fn read(
     Ok(answer)
 }
 
-/// Whether this is the owner, and not a program that runs in a block of theirs
-/// or may do so.
-fn is_the_owner(one: &Client) -> bool {
+/// Whether this is the owner, and not a program that runs in a block of this
+/// computer or may do so. What runs on another device of theirs can't be told
+/// from them.
+pub(super) fn is_the_owner(one: &Client) -> bool {
     let is_outside = one.caller.block.is_none() && one.caller.evidence == Evidence::Issued;
     one.rights.is_owners() && is_outside && one.kind == PrincipalKind::Human
 }

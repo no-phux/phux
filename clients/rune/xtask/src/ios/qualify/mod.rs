@@ -46,9 +46,12 @@ struct Cli {
     out: PathBuf,
     #[arg(long, default_value = "quic", value_parser = ["quic", "wss"])]
     transport: String,
+    /// Which server of the binary: 1.x or 2.0.
+    #[arg(long, default_value = "1", value_parser = ["1", "2"])]
+    server: String,
     /// An explicit, already-installed `OpenCode` CLI. Selects the independent
     /// native `OpenCode` journey lane; never searched from PATH or HOME.
-    #[arg(long, value_parser = absolute)]
+    #[arg(long, value_parser = absolute, conflicts_with = "server")]
     opencode: Option<PathBuf>,
 }
 
@@ -71,8 +74,14 @@ pub(crate) fn main(args: Vec<String>) -> Result<u8> {
             "native iOS OpenCode journey passed: {out}"
         )?;
     } else {
-        qualify(&cli.app, &cli.phux, &cli.out, &cli.transport)
-            .context("iOS qualification failed")?;
+        qualify(
+            &cli.app,
+            &cli.phux,
+            &cli.out,
+            &cli.transport,
+            cli.server == "2",
+        )
+        .context("iOS qualification failed")?;
         writeln!(std::io::stdout(), "native iOS qualification passed: {out}")?;
     }
     Ok(0)
@@ -102,7 +111,7 @@ pub(crate) fn simulator_bundle_id(app: &Path) -> Result<String> {
     Ok(id.to_owned())
 }
 
-fn qualify(app: &Path, phux: &Path, out: &Path, transport: &str) -> Result<()> {
+fn qualify(app: &Path, phux: &Path, out: &Path, transport: &str, line_two: bool) -> Result<()> {
     let bundle_id = simulator_bundle_id(app)?;
     fs::create_dir_all(out)?;
     if fs::read_dir(out)?.next().is_some() {
@@ -113,6 +122,7 @@ fn qualify(app: &Path, phux: &Path, out: &Path, transport: &str) -> Result<()> {
     let scratch = scratch.prefix("rune-ios-").tempdir_in("/tmp")?;
     let mut lane = Lane::new(app, phux, out, scratch.path(), transport);
     lane.bundle_id = bundle_id;
+    lane.line_two = line_two;
     supervise(&mut lane, Lane::pipeline)
 }
 
@@ -202,7 +212,13 @@ impl Lane {
         self.qualify_glass(pid)?;
         self.qualify_reader(pid)?;
         let resumed = self.resume_identity(&report)?;
-        self.write_evidence(&report, &resumed, pid)
+        self.write_evidence(&report, &resumed, pid)?;
+        // Over 1.x the composer takes a paste, not the terminal.
+        if self.line_two {
+            let resumed = self.diagnostic_pid;
+            self.qualify_paste(resumed.context("no relaunched app to paste into")?)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn write_evidence(&self, report: &Value, resumed: &Value, pid: u32) -> Result<()> {

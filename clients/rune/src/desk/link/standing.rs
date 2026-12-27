@@ -383,12 +383,25 @@ impl Desk {
     /// link reads this, so its tone never disagrees with its word.
     pub fn link_state(&self) -> phux_design::State {
         use phux_design::State;
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return two.link_state();
+        }
         match self.connection.status {
             _ if self.link_is_up() => State::Done,
             Status::Failed | Status::Closed => State::Failed,
             _ if self.connection.client.is_none() && !self.link.finding => State::Failed,
             _ => State::Working,
         }
+    }
+
+    /// Whether a computer is attached, over either protocol.
+    pub(crate) fn is_attached(&self) -> bool {
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return two.is_here();
+        }
+        self.connection.status == Status::Attached
     }
 
     /// A word for the current machine's row.

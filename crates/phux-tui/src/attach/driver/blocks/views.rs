@@ -1,18 +1,19 @@
 //! The view of every block that is drawn, and what goes in and out of them.
 
 use phux_client_core::blocks::Measure;
-use phux_core::block::{BlockKey, RunState};
-use phux_protocol::ids::StreamId;
+use phux_client_core::shown::{Fit, Heard, Of, Put, Typed};
+use phux_core::block::BlockKey;
 use phux_protocol::input::InputEvent;
+use phux_protocol::v2::Size;
 use phux_protocol::v2::client as ask;
-use phux_protocol::v2::server::{EndWhy, Failed, ToClient, ViewOpened};
-use phux_protocol::v2::terminal::{act_of, event_bytes, older_bytes};
-use phux_protocol::v2::{Data, Size};
+use phux_protocol::v2::server::{Failed, ToClient};
 
 use super::face::{Face, Fault};
-use super::pane::{Of, Pane, View};
+use super::pane::Pane;
 use super::{draw, note, pane};
 use crate::attach::driver::viewport::resize_cell_px;
+use crate::attach::outcome::AttachError;
+use crate::render::overlay::copy_mode::FAR;
 
 impl Face {
     /// Fit everything to the session as it is now: which blocks are drawn
@@ -32,11 +33,7 @@ impl Face {
         let mut wanted = Vec::new();
         for tile in &tiles.spots {
             let key = tile.spot.drawn;
-            let run = view.block(key).and_then(|block| block.run.as_ref());
-            // A block that is about to start has nothing to look at.
-            let starts = run.is_none_or(|run| run.state == RunState::Starting);
-            let of = (run.map(|run| run.id), starts);
-            wanted.push((key, tile.area, of, note::note(view, key)));
+            wanted.push((key, tile.area, Of::now(view, key), note::note(view, key)));
         }
         if self.focus != Some(screen.focus) {
             self.focus = Some(screen.focus);
@@ -50,10 +47,10 @@ impl Face {
             .panes
             .extract_if(.., |block, _| !wanted.iter().any(|(key, ..)| key == block))
             .collect();
-        for (_, pane) in gone {
+        for (_, mut pane) in gone {
             // One that is only asked for is closed when it opens.
-            if let View::Open { stream, .. } = pane.view {
-                self.close(stream).await?;
+            if let Some(close) = pane.shown.leave() {
+                self.close(close).await?;
             }
         }
         let cell = resize_cell_px(&self.viewport);
@@ -78,52 +75,69 @@ impl Face {
         if self.away.is_some() {
             return Ok(());
         }
-        match pane.view {
-            View::Open { stream, .. } if pane.size != *size => {
-                pane.size = size.clone();
-                if self.only_looks {
-                    return Ok(());
-                }
-                let size = size.clone();
-                Ok(self
-                    .link
-                    .send(ask::Resize {
-                        stream,
-                        size,
-                        scale: None,
-                    })
-                    .await?)
-            }
-            // A view that is only asked for gets its size when it opens.
-            View::Open { .. } | View::Asked(_) => Ok(()),
-            View::Over if pane.of == of => Ok(()),
-            View::None | View::Over => {
+        match pane.shown.fit(size, of) {
+            Fit::Resize(to) if !self.only_looks => self.link.send(to).await?,
+            Fit::Fits | Fit::Resize(_) => {}
+            Fit::Open => {
                 let request = self.link.number();
-                pane.asked(request, of, size.clone());
-                let block = self.link.block(key)?;
-                let open = pane::open(request, block, size.clone(), self.only_looks);
-                Ok(self.link.send(open).await?)
+                let mut open = pane.shown.open(request, self.link.block(key)?);
+                if self.only_looks {
+                    open.size = None;
+                    open.only_looks = Some(true);
+                }
+                pane.doing = None;
+                pane.trouble = None;
+                self.link.send(open).await?;
             }
         }
+        Ok(())
     }
 
-    async fn close(&mut self, stream: StreamId) -> Result<(), Fault> {
+    async fn close(&mut self, close: ask::ViewClose) -> Result<(), Fault> {
         if self.away.is_some() {
             return Ok(());
         }
-        Ok(self.link.send(ask::ViewClose { stream }).await?)
+        Ok(self.link.send(close).await?)
     }
 
-    fn of_stream(&mut self, on: StreamId) -> Option<&mut Pane> {
-        self.panes
-            .values_mut()
-            .find(|pane| matches!(pane.view, View::Open { stream, .. } if stream == on))
+    /// Give a message to the pane that it is about, if it is about one.
+    async fn show_in(&mut self, message: &ToClient) -> Result<Heard, Fault> {
+        for (key, pane) in &mut self.panes {
+            match pane.shown.hear(message).map_err(AttachError::from)? {
+                Heard::Other => {}
+                Heard::Quiet => return Ok(Heard::Quiet),
+                Heard::Draw => {
+                    self.redraw();
+                    return Ok(Heard::Draw);
+                }
+                Heard::Opened => {
+                    let (key, waiting) = (*key, pane.shown.waiting());
+                    // The size may have changed since it was asked for, and
+                    // what waits was typed after that.
+                    self.settle().await?;
+                    for event in waiting {
+                        self.put(key, event).await?;
+                    }
+                    return Ok(Heard::Opened);
+                }
+            }
+        }
+        Ok(Heard::Other)
     }
 
     pub(super) async fn hear(&mut self, message: ToClient) -> Result<(), Fault> {
+        if self.show_in(&message).await? != Heard::Other {
+            if let ToClient::Output(output) = message {
+                self.program_copied(output.stream)?;
+            }
+            return Ok(());
+        }
         match message {
-            ToClient::ViewOpened(answer) => self.opened(&answer).await?,
-            ToClient::Failed(failed) => self.failed(failed),
+            ToClient::ViewOpened(answer) => {
+                let stream = answer.stream;
+                self.close(ask::ViewClose { stream }).await?;
+            }
+            ToClient::Failed(failed) => self.failed(&failed),
             ToClient::AppliedOk(done) if self.made(&done) || self.changed(&done) => {
                 self.made_session(&done)?;
             }
@@ -135,68 +149,13 @@ impl Face {
                     pane.doing = None;
                 }
             }
-            ToClient::CutBegin(cut) => {
-                self.pictures += 1;
-                let number = self.pictures;
-                if let Some(pane) = self.of_stream(cut.stream) {
-                    pane.begin(&cut, number)?;
-                }
-            }
-            ToClient::CutChunk(part) => {
-                if let Some(pane) = self.of_stream(part.stream) {
-                    pane.part(&part.bytes.0);
-                }
-            }
-            ToClient::CutReady(cut) => {
-                if let Some(pane) = self.of_stream(cut.stream) {
-                    pane.ready();
-                    self.redraw();
-                }
-            }
-            ToClient::Output(output) => {
-                if let Some(pane) = self.of_stream(output.stream) {
-                    pane.output(&output.bytes.0);
-                    self.redraw();
-                }
-                self.program_copied(output.stream)?;
-            }
-            ToClient::ViewRefused(refused) if refused.input.is_some() => {
-                if let Some(pane) = self.of_stream(refused.stream) {
-                    let why = refused.message;
-                    pane.lost = Some(format!("Not all that was typed arrived: {why}."));
-                    self.redraw();
-                }
-            }
-            ToClient::ViewEnd(end) => {
-                if let Some(pane) = self.of_stream(end.stream) {
-                    pane.over(end.message.unwrap_or_else(|| over(end.why).to_owned()));
-                    self.redraw();
-                }
-            }
             ToClient::EventSent(sent) => self.told(&sent)?,
             _ => {}
         }
         Ok(())
     }
 
-    async fn opened(&mut self, answer: &ViewOpened) -> Result<(), Fault> {
-        let mut panes = self.panes.iter_mut();
-        let asked = panes.find(|(_, pane)| pane.view == View::Asked(answer.request_id));
-        let Some((key, pane)) = asked else {
-            return self.close(answer.stream).await;
-        };
-        pane.opened(answer);
-        let (key, waiting) = (*key, std::mem::take(&mut pane.waiting));
-        // The size may have changed since it was asked for, and what waits
-        // was typed after that.
-        self.settle().await?;
-        for event in waiting {
-            self.put(key, event).await?;
-        }
-        Ok(())
-    }
-
-    fn failed(&mut self, failed: Failed) {
+    fn failed(&mut self, failed: &Failed) {
         let Some(id) = failed.request_id else {
             return;
         };
@@ -207,10 +166,6 @@ impl Face {
             return;
         }
         for pane in self.panes.values_mut() {
-            if pane.view == View::Asked(id) {
-                pane.over(failed.message);
-                return self.redraw();
-            }
             if pane.doing == Some(id) {
                 pane.doing = None;
                 pane.trouble = Some(format!("That did not work: {}", failed.message));
@@ -221,21 +176,16 @@ impl Face {
 
     /// Give a block input, or keep it for when its view is open.
     pub(super) async fn put(&mut self, key: BlockKey, event: InputEvent) -> Result<(), Fault> {
-        let Some(pane) = self.panes.get_mut(&key) else {
-            return Ok(());
-        };
-        pane.lost = None;
-        match pane.view {
-            View::Asked(_) => pane.wait(event),
-            View::Open {
+        let pane = self.panes.get_mut(&key);
+        if let Some(Put::Send(typed)) = pane.map(|pane| pane.shown.put(event)) {
+            let Typed {
                 stream,
-                events: Some(format),
-            } if self.away.is_none() => {
-                let bytes = event_bytes(&event);
-                let put = self.link.input(stream, act_of(&event), format, bytes);
-                put.await?;
-            }
-            View::Open { .. } | View::None | View::Over => {}
+                act,
+                format,
+                bytes,
+                ..
+            } = typed;
+            self.link.input(stream, act, format, bytes.0).await?;
         }
         Ok(())
     }
@@ -246,22 +196,14 @@ impl Face {
         let Some(pane) = self.panes.get_mut(&key) else {
             return Ok(());
         };
-        let wants_older = pane.scroll(lines);
+        let older = if lines <= -FAR {
+            pane.shown.scroll_to_top()
+        } else {
+            pane.shown.scroll(lines)
+        };
         self.redraw();
-        if wants_older {
-            self.send_for_older(key).await?;
-        }
-        Ok(())
-    }
-
-    /// Ask for the older lines that a pane wants.
-    pub(super) async fn send_for_older(&mut self, key: BlockKey) -> Result<(), Fault> {
-        let view = self.panes.get(&key).map(|pane| pane.view);
-        if let Some(View::Open { stream, .. }) = view
-            && self.away.is_none()
-        {
-            let bytes = Data(older_bytes(0));
-            self.link.send(ask::ViewUp { stream, bytes }).await?;
+        if let Some(older) = older {
+            self.link.send(older).await?;
         }
         Ok(())
     }
@@ -283,17 +225,5 @@ impl Face {
             pane.doing = Some(self.link.ask(&request).await?);
         }
         Ok(true)
-    }
-}
-
-/// Why a view is over, when the server says no more.
-const fn over(why: EndWhy) -> &'static str {
-    match why {
-        EndWhy::RunEnded => "It ended.",
-        EndWhy::BlockGone => "It is gone.",
-        EndWhy::CreatorAway => "What runs it is away.",
-        EndWhy::HostUnreachable => "Its host can't be reached.",
-        EndWhy::NotAllowed => "You may no longer see it.",
-        _ => "It is no longer shown.",
     }
 }

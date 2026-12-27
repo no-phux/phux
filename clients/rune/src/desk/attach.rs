@@ -36,6 +36,13 @@ impl Desk {
             native.paste_requested = false;
             native.attach_requested = false;
         }
+        #[cfg(feature = "line2")]
+        {
+            self.wait_for_paste(None);
+            if self.two().is_some() {
+                return self.ask_paste_for_two(tx);
+            }
+        }
         if self.refuse_paste_while_switching() {
             return;
         }
@@ -86,7 +93,15 @@ impl Desk {
     /// A native host's answer to `paste_requested`: its pasteboard's text,
     /// under the same confirmation as any other paste.
     pub fn paste_from_host(&mut self, text: &str) {
+        #[cfg(feature = "line2")]
+        if let Some(place) = self.take_paste_place() {
+            return self.paste_into_place(place, text);
+        }
         if !self.pastes_allowed() {
+            return self.say(NoticeKind::Error, "Nothing was pasted.");
+        }
+        // One that nobody here asked for, or a second answer.
+        if self.shows_two() {
             return self.say(NoticeKind::Error, "Nothing was pasted.");
         }
         // An open composer is where the person is typing: the paste is

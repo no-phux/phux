@@ -4,6 +4,12 @@ extension QualificationProbe {
     /// Open input through the visible UIKit controls on the resting canvas.
     func openKeyboard(input: RuneInput, report: [String: Any]) {
         guard let control = keyboardControl else { return }
+        // Over protocol 2 the bar has no menu: a tap on the block opens it.
+        if report["protocol"] as? Int == 2 {
+            keyboardControl = nil
+            surface?.tapStage()
+            return
+        }
         switch tapQualificationControl(control, input: input, report: report) {
         case .queued: keyboardControl = control == "phone-more" ? "phone-show-keyboard" : nil
         case .unavailable: break

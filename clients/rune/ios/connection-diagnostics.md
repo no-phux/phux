@@ -19,6 +19,20 @@ Stages precede their operation within the existing dial budget:
 | `ws_tls_config`, `ws_tls_handshake` | TLS setup and handshake (omitted for plain WS) |
 | `ws_upgrade` | Upgrade sent; only a successful HTTP upgrade adds `ws_upgraded` |
 
+A 2.0 connection writes the same rows, and these besides:
+
+| Label | Meaning |
+| --- | --- |
+| `over_quic`, `over_ws`, `over_iroh`, `over_ssh`, `over_link`, `over_socket` | What carries this dial |
+| `answered_two`, `answered_old` | Whether a 2.0 or a 1.x server answered |
+| `beside_old` | The dial that follows goes to a 2.0 server beside that 1.x one, two ports on |
+| `hello_deadline` | Connected, but no answer to HELLO in time |
+| `end_old`, `end_nonsense` | Only a 1.x server is there; what came is no protocol 2 |
+
+Its `topology_*` rows are the host's first list. `input_injected` is input that
+went out for the first time, and `input_refused` input that was not taken or
+may not have arrived. The address and the reason in words are in the app's message, never here.
+
 A last stage names the interrupted operation, never its cause or a readiness
 guarantee. Held device-key TLS callbacks (`tls_sign_started`, `tls_sign_returned`)
 appear only inside an existing `AttemptTrace` scope, so library-created tasks,

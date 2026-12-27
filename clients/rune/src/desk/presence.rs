@@ -65,6 +65,17 @@ impl Live {
             written: None,
         }
     }
+
+    /// Where to say it, as either protocol takes it.
+    fn to(&self, host: &str) -> serde_json::Value {
+        serde_json::json!({"gateway": self.gateway, "grant": self.grant, "host": host})
+    }
+
+    /// Another computer, which heard nothing yet.
+    #[cfg(feature = "line2")]
+    pub(crate) const fn forget(&mut self) {
+        self.written = None;
+    }
 }
 
 impl Desk {
@@ -90,7 +101,7 @@ impl Desk {
             return;
         }
         live.written = Some(connection);
-        let value = serde_json::json!({"gateway": live.gateway, "grant": live.grant, "host": host});
+        let value = live.to(&host);
         let key = format!("{LIVE_GRANT_KEY_PREFIX}{}", live.device);
         let value = value.to_string().into_bytes();
         client.with_control(|control| control.set_metadata(Scope::Global, key, value));
@@ -99,6 +110,10 @@ impl Desk {
     /// The presence when it may have moved since the host last took it.
     /// `None` while not attached: a dropped link says nothing about agents.
     pub fn take_presence(&mut self) -> Option<Presence> {
+        #[cfg(feature = "line2")]
+        if self.two().is_some() {
+            return self.take_presence_of_two();
+        }
         // The demo's agents are not on any computer to show while closed.
         if self.connection.status != Status::Attached || self.demo() {
             return None;
@@ -122,11 +137,7 @@ impl Desk {
             .flat_map(|t| &t.panes)
             .filter(|pane| self.activities.mark(&pane.terminal_id) == Mark::Working)
             .collect();
-        let headline = match (waiting, working.len()) {
-            (0, 0) => String::new(),
-            (0, n) => format!("{n} {}", Mark::Working.word()),
-            (n, _) => phux_design::plural("count.needs_you", n as u64).unwrap_or_default(),
-        };
+        let headline = headline(waiting, working.len());
         let mut rows: Vec<Row> = items.iter().take(ROWS).map(waiting_row).collect();
         rows.extend(working.iter().take(ROWS - rows.len()).map(|pane| {
             let id = &pane.terminal_id;
@@ -144,6 +155,14 @@ impl Desk {
             host: self.machines.current.clone().unwrap_or_default(),
             rows,
         }
+    }
+}
+
+fn headline(waiting: usize, working: usize) -> String {
+    match (waiting, working) {
+        (0, 0) => String::new(),
+        (0, n) => format!("{n} {}", Mark::Working.word()),
+        (n, _) => phux_design::plural("count.needs_you", n as u64).unwrap_or_default(),
     }
 }
 
@@ -171,6 +190,9 @@ fn detail(agent: Option<&str>, session: &str) -> String {
         None => session.to_owned(),
     }
 }
+
+#[cfg(feature = "line2")]
+mod two;
 
 #[cfg(test)]
 #[path = "presence/tests.rs"]

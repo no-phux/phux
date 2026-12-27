@@ -8,7 +8,6 @@ use phux_client::blocks::{Link, LinkError, same};
 use phux_client_core::blocks::Request;
 use phux_core::block::{BlockKey, PlaceAt, Share, Side, Stack};
 use phux_protocol::v2::words::Target;
-use phux_protocol::wire::frame::ErrorCode;
 use serde_json::json;
 
 use super::aim::read;
@@ -141,7 +140,7 @@ pub(super) async fn linked_there(two: &Two, computer: &str) -> Result<Two, Refus
             let (code, remedy) = (codes::TIMEOUT, "run `phux doctor` there");
             return Err(Refusal::new(code, message, remedy, EXIT_UNREACHABLE));
         }
-        Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
+        Ok(Err(LinkError::Old)) => {
             return Err(old::there(Some(computer)));
         }
         Ok(link) => link?,

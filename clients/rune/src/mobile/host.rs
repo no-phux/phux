@@ -98,7 +98,7 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     let haptics: Vec<_> = haptics.map(crate::desk::phone::haptics::name).collect();
     let state = &mut rt.state;
     let presence = state.take_presence();
-    let attached = state.connection.status == phux_client_runtime::control::Status::Attached;
+    let attached = state.is_attached();
     let native = state.native.as_mut();
     let (connection, paste, attach, attaching, in_app, paste_menu) =
         native.map_or((false, false, false, None, Vec::new(), None), |native| {

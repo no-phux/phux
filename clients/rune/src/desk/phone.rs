@@ -30,6 +30,8 @@ pub(crate) mod swipe;
 mod switcher;
 pub(crate) mod talk;
 pub(crate) mod touch;
+#[cfg(feature = "line2")]
+pub(crate) mod two;
 
 /// The phone's line pitch at its default: 13 pt text on 15 pt lines.
 pub(crate) const LINE_HEIGHT: f32 = 1.15;
@@ -49,7 +51,7 @@ pub enum Soft {
     Key(Key),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts about the phone form, not states of one machine"
@@ -126,6 +128,10 @@ pub struct Phone {
     /// The session whose pane last left the screen, and whether its end
     /// parked the phone on Sessions ([`ended`]).
     pub(crate) ended: ended::Ended,
+    /// The computer over protocol 2 that is here instead of a 1.x one, and
+    /// what those that were left still owe.
+    #[cfg(feature = "line2")]
+    pub(crate) two: two::Slot,
 }
 
 impl Default for Phone {
@@ -171,6 +177,8 @@ impl Default for Phone {
             pinch: pinch::Pinch::default(),
             ride: ride::Ride::default(),
             ended: ended::Ended::default(),
+            #[cfg(feature = "line2")]
+            two: two::Slot::default(),
         }
     }
 }
@@ -285,6 +293,19 @@ impl Phone {
 }
 
 impl Desk {
+    /// Whether a computer over protocol 2 is on the phone.
+    #[cfg(feature = "line2")]
+    pub(crate) fn shows_two(&self) -> bool {
+        self.on_two().is_some()
+    }
+
+    /// Never: this build speaks only 1.x.
+    #[cfg(not(feature = "line2"))]
+    #[expect(clippy::unused_self, reason = "the same as in the other build")]
+    pub(crate) const fn shows_two(&self) -> bool {
+        false
+    }
+
     #[must_use]
     pub fn with_phone(mut self, phone: bool) -> Self {
         self.phone = phone.then(|| Phone {
@@ -389,7 +410,9 @@ impl Desk {
     /// tab strip steps aside for the terminal.
     pub fn phone_typing(&self) -> bool {
         let terminal_keyboard = self.terminal_keyboard_requested()
-            && (self.native.is_none() || self.keyboard().is_some_and(|(_, view)| view.is_some()));
+            && (self.native.is_none()
+                || self.shows_two()
+                || self.keyboard().is_some_and(|(_, view)| view.is_some()));
         terminal_keyboard
             || self.active_composer().is_some()
             || super::native_input::feature_field_focused(self)
@@ -504,49 +527,4 @@ impl Desk {
 mod runtime;
 
 #[cfg(test)]
-mod tests {
-    use phux_protocol::input::key::{ModSet, PhysicalKey};
-
-    use super::*;
-
-    fn atom(typed: Option<Typed>) -> (PhysicalKey, ModSet) {
-        match typed {
-            Some(Typed::Key(event)) => (event.key, event.mods),
-            other => panic!("expected a key atom, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_letter_types_and_the_keyboard_shift_capitalizes_once() {
-        let mut phone = Phone::default();
-        assert_eq!(phone.take(&Soft::Char('a')), Some(Typed::Text("a".into())));
-        phone.capital = true;
-        assert_eq!(phone.take(&Soft::Char('a')), Some(Typed::Text("A".into())));
-        assert_eq!(phone.take(&Soft::Char('a')), Some(Typed::Text("a".into())));
-    }
-
-    #[test]
-    fn a_latched_ctrl_makes_a_chord_and_lets_go() {
-        let mut phone = Phone {
-            ctrl: true,
-            ..Phone::default()
-        };
-        let (key, mods) = atom(phone.take(&Soft::Char('c')));
-        assert_eq!(key, PhysicalKey::C);
-        assert_eq!(mods, ModSet::CTRL);
-        assert!(!phone.ctrl);
-        assert_eq!(phone.take(&Soft::Char('c')), Some(Typed::Text("c".into())));
-    }
-
-    #[test]
-    fn alt_is_meta_and_shift_reaches_named_keys() {
-        let mut phone = Phone {
-            alt: true,
-            ..Phone::default()
-        };
-        assert_eq!(atom(phone.take(&Soft::Char('b'))).1, ModSet::ALT);
-        phone.shift = true;
-        let (key, mods) = atom(phone.take(&Soft::Key(Key::Tab)));
-        assert_eq!((key, mods), (PhysicalKey::Tab, ModSet::SHIFT));
-    }
-}
+mod tests;

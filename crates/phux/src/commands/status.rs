@@ -244,9 +244,13 @@ fn remote_row(slot: &RemoteListenerSlot) -> String {
         other => other.as_str(),
     };
     if slot.bound {
-        return format!("{transport} {addr}");
+        let why = slot.stand_in_label();
+        let why = why.map_or_default(|why| format!(" {why}"));
+        return format!("{transport} {addr}{why}");
     }
-    format!("{transport} {addr} {}", slot.unbound_label())
+    let why = slot.stand_in_label();
+    let why = why.map_or_default(|why| format!("{why} "));
+    format!("{transport} {addr} {why}{}", slot.unbound_label())
 }
 
 /// `on (2 agents working)` / `idle` / `unavailable`, from the server's

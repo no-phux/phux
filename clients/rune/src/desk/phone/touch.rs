@@ -26,7 +26,7 @@ use super::{spatial::Axis, swipe::EDGE};
 use crate::links::Link;
 
 /// How far a finger travels, in points, before its touch is a drag.
-const SLOP: f32 = 8.0;
+pub(super) const SLOP: f32 = 8.0;
 /// A finger held still this long, in seconds, selects instead of scrolling.
 const HOLD: f64 = 0.35;
 
@@ -388,6 +388,8 @@ impl Desk {
                 Mode::Scroll | Mode::Page | Mode::Pull | Mode::Pane
             )
         });
+        #[cfg(feature = "line2")]
+        let dragging = dragging || self.two_moves();
         dragging || phone.fling.is_some()
     }
 

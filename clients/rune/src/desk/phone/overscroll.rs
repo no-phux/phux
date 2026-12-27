@@ -72,7 +72,14 @@ impl Desk {
     /// A coast at `speed` met history's top: the grid carries on past it
     /// a little and springs back.
     pub(super) fn bounce(&self, terminal: &ResourceId, speed: f32) {
-        if speed <= 0.0 || !self.scrolls_history(terminal) {
+        if self.scrolls_history(terminal) {
+            self.bounce_at(speed);
+        }
+    }
+
+    /// The grid carries on past its top at `speed` and springs back.
+    pub(super) fn bounce_at(&self, speed: f32) {
+        if speed <= 0.0 {
             return;
         }
         if let Some(phone) = self.phone.as_ref() {

@@ -165,3 +165,41 @@ fn a_size_is_claimed_pinned_and_given_up() {
         size(two, block) == Some((70, false, false))
     });
 }
+
+/// A phone beside a desk: the desk isn't squeezed, whoever comes or types.
+#[test]
+fn a_view_that_gives_way_sizes_a_block_only_while_it_is_alone() {
+    let server = Server::new();
+    let mut phone = Client::new(&server.socket());
+    let session = session(&mut phone, "work");
+    let cat = command(&["/bin/cat"]);
+    let block = made(&phone.done(&Request::open_tab(session, None, &OpenTab::of(cat))));
+    let typed = phone.open_view_beside(block, Some((40, 50)));
+    let has = |wanted| move |client: &Client| size(client, block) == Some(wanted);
+    phone.until("alone", has((40, true, false)));
+
+    let mut desk = Client::new(&server.socket());
+    let view = desk.open_view(block, Some((90, 30)));
+    phone.until("the desk's", has((90, false, false)));
+    phone.type_in(typed, "from the phone\n");
+    desk.shows(view, "from the phone");
+    phone.shows(typed, "from the phone");
+    assert!(has((90, false, false))(&phone), "typing changes no size");
+
+    phone.claim(block, Hold::Take).unwrap();
+    phone.until("claimed", has((40, true, false)));
+    phone.claim(block, Hold::Release).unwrap();
+    phone.until("the desk's again", has((90, false, false)));
+    // One that says only later how large it is gives way too.
+    let mut late = Client::new(&server.socket());
+    let view = late.open_view_beside(block, None);
+    late.resize(view, 30, 20);
+    late.type_in(view, "from another\n");
+    phone.shows(typed, "from another");
+    assert!(
+        has((90, false, false))(&phone),
+        "nor does a size that comes later"
+    );
+    drop((desk, late));
+    phone.until("alone again", has((40, true, false)));
+}

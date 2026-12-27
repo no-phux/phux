@@ -4,24 +4,22 @@
 
 use crate::ui::controls::Surface;
 use crate::ui::tokens::Voice;
-use phux_client_runtime::approvals::{Approval, Decision};
 use phux_design::Tone;
 use phux_protocol::ids::ResourceId;
 use rune::{El, TextStyle, col, el, row, text};
-use rune_kit::ButtonVariant;
 
 use super::overlay::{EXTENTS, notice_words, shortcut_text};
 use super::tokens::{Paint, Tokens};
-use super::{
-    Button, Cover, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, form_type, icons,
-    lifted,
-};
 use super::{CloseAt, close_button};
+use super::{
+    Cover, MOD, Pressable, Rule, badge, empty_state, footer_hints, form_type, icons, lifted,
+};
 use crate::activity::{Ask, Mark};
-use crate::desk::phone::dismiss::Away;
 use crate::desk::{Desk, NoticeKind};
 use crate::inbox::{self, Item, Waiting};
+use approval::approval_card;
 
+mod approval;
 mod header;
 pub(crate) mod held;
 mod inline;
@@ -306,104 +304,6 @@ fn clear_button(waiting: &Waiting, t: &Tokens) -> El {
     })
 }
 
-/// An approval's subject: one truncated line on the desktop; on a phone,
-/// wrapped, so the whole target is readable.
-fn approval_subject(subject: &str, phone: bool, t: &Tokens) -> El {
-    let line = text(subject.to_owned())
-        .font(t.ty.mono_caption)
-        .color(t.roles.text.text.paint());
-    if phone {
-        line.w_full().wrap()
-    } else {
-        line.truncate().help_when_truncated(subject)
-    }
-}
-
-fn approval_card(desk: &Desk, approval: &Approval, picked: bool, t: &Tokens) -> El {
-    let phone = desk.phone.is_some();
-    let r = &t.roles;
-    let requester = format!("Asked by {}", inbox::approval_requester(approval));
-    let by = text(requester.clone())
-        .font(t.ty.caption)
-        .color(r.text.dim.paint());
-    let mono = t.ty.mono_caption;
-    let mut body = col()
-        .w_full()
-        .gap(t.space.s2)
-        .child(header(
-            Mark::Blocked,
-            inbox::approval_title(approval),
-            inbox::expiry(approval),
-            false,
-            phone,
-            t,
-        ))
-        .child(if phone {
-            by.w_full().wrap()
-        } else {
-            by.truncate().help_when_truncated(requester)
-        });
-    if let Some(credential) = &approval.credential {
-        for detail in inbox::credential_details(approval) {
-            body = body.child(
-                text(detail)
-                    .font(t.ty.caption)
-                    .color(r.text.text.paint())
-                    .wrap(),
-            );
-        }
-        for reference in &credential.request.references {
-            body = body.child(
-                text(reference.clone())
-                    .font(mono)
-                    .color(r.text.text.paint())
-                    .wrap(),
-            );
-        }
-    }
-    for subject in &approval.subjects {
-        body = body.child(approval_subject(subject, phone, t));
-    }
-    // Deny is destructive; Approve is the one primary action. A
-    // phone has no chords to show, and each is a full touch target.
-    let decide = |decision, label: &'static str, chord: &'static str, variant| {
-        let id = approval.id.clone();
-        let key = format!("decide-{label}-{id}");
-        let button = Button::new(key, label, variant, Size::LARGE.touch(phone));
-        let button = if picked && !phone {
-            button.shortcut(format!("{MOD}{chord}"))
-        } else {
-            button
-        };
-        let button = if phone {
-            button.wrapping(format!("decide-label-{label}-{id}"))
-        } else {
-            button
-        };
-        (button.build(t))
-            .on_press(move |d: &mut Desk| d.decide(&id, decision))
-            .grow(1.0)
-    };
-    let held = held::line(
-        desk,
-        |send| matches!(send, crate::desk::HeldSend::Decide { id, .. } if id == &approval.id),
-        t,
-    );
-    body.child(
-        row()
-            .w_full()
-            .gap(t.space.s2)
-            .child(decide(Decision::Deny, "Deny", "⌫", t.danger_button()))
-            .child(decide(
-                Decision::Approve,
-                "Approve",
-                "↩",
-                ButtonVariant::Submit,
-            )),
-    )
-    .children(held)
-}
-
 /// What a screen reader names an Inbox item: the agent or terminal and
 /// its state (`claude, needs you`), or the approval asked for.
 fn item_name(item: &Item, t: &Tokens) -> String {
@@ -502,6 +402,10 @@ fn item_list(desk: &Desk, items: &[Item], picked: Option<usize>, t: &Tokens) -> 
 /// fading up, and back out the same way. A phone's is a sheet that rises
 /// whole and lowers again, its header `top` points down ([`phone::sheet`]).
 pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
+    #[cfg(feature = "line2")]
+    if let Some(sheet) = phone::over_two(desk, top, p) {
+        return sheet;
+    }
     let t = p;
     let s = &t.space;
     let items = desk.inbox_items();
@@ -547,7 +451,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
                 .pb(s.s12)
                 .child(empty())
         } else {
-            super::phone::swipe_list(
+            phone::swiped(
                 desk,
                 col()
                     .key("inbox-scroll")
@@ -558,7 +462,6 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
                         stick_bottom: false,
                     })
                     .child(list),
-                Away::Inbox,
             )
         })
         .children(

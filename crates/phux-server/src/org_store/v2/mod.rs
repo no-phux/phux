@@ -36,6 +36,7 @@
 //! just as a crash leaves it, so the commits in the part that is gone are
 //! missing without a word.
 
+mod absent;
 mod copies;
 mod creators;
 mod data;

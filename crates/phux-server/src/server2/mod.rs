@@ -55,6 +55,7 @@
 //! [`Viewer`]: crate::edge2::Viewer
 //! [`edge2`]: crate::edge2
 
+mod absent;
 mod again;
 mod agents;
 mod answers;
@@ -306,8 +307,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     offer_agent(&host, address.path(), &config.stop);
     let file = before.as_ref().map(Before::file);
     let own = address.path().to_owned();
-    let engine = config.engine;
-    let terminals = Terminals::new(engine, settings, start.login, own, &config.dir, file);
+    let terminals = Terminals::new(config.engine, settings, start.login, own, &config.dir, file);
     let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
     let others = others.into_iter();
     let others = others.map(|creator| hold(&host, creator, before.as_mut()));
@@ -319,6 +319,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
 
     let sums = tokio::task::spawn_local(run_summary_flush_task());
     keep_awake::spawn(host.clone(), &config.stop);
+    tokio::task::spawn_local(absent::posts(host.clone(), config.stop.clone()));
     // What went on in this process did not end with the one before.
     let is_wanted = before.is_none() && start.again;
     // Whose lines are kept is known before anything runs.

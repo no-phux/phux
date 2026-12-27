@@ -143,6 +143,8 @@ impl From<LinkError> for Refusal {
                 Self::new(codes::NO_SUCH_TARGET, message, LIST, EXIT_FAILURE)
             }
             LinkError::NotOne(_) => Self::new(codes::AMBIGUOUS_TARGET, message, "", EXIT_USAGE),
+            LinkError::NotLetIn(_) => Self::new(codes::PERMISSION_DENIED, message, "", EXIT_USAGE),
+            LinkError::Old => super::old::there(None),
             LinkError::Io(_) | LinkError::Over(_) | LinkError::Dismissed => {
                 let remedy = "`phux status` says whether the server still runs";
                 Self::new(codes::SERVER_DISCONNECTED, message, remedy, EXIT_FAILURE)
