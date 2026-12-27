@@ -19,6 +19,7 @@ mod linger;
 mod live_unit;
 mod logs;
 mod policy;
+mod reach;
 mod reconcile;
 mod status_json;
 pub(crate) mod supervision;
@@ -40,6 +41,7 @@ use logs::{count_client_logs, run_logs, run_prune_logs};
 use policy::settle_policy;
 pub(crate) use policy::write_paired_mode;
 
+use reach::{AFTER_UPDATE, report_policy_reach};
 pub(crate) use reconcile::{Reconcile, reconcile_unit};
 use reconcile::{plist_container_end, settled};
 pub(crate) use unit::{ServicePlan, render_launchd_plist, render_systemd_unit};
@@ -589,80 +591,6 @@ pub(crate) fn run_reconcile(print: bool) -> ExitCode {
     }
 }
 
-/// Say, per platform, whether the policy just written is in effect, and what
-/// making it so would cost. Shared by `reconcile` and the post-update path.
-fn report_policy_reach(manager: Manager, unit_path: &Path, live: bool, print: bool) {
-    report_policy_reach_with(manager, unit_path, live, print, run_tool);
-}
-
-fn report_policy_reach_with(
-    manager: Manager,
-    unit_path: &Path,
-    live: bool,
-    print: bool,
-    run_tool: impl FnOnce(&str, &[String]) -> Result<(), String>,
-) {
-    match manager {
-        Manager::Systemd => {
-            let reload = run_tool(
-                "systemctl",
-                &["--user".to_owned(), "daemon-reload".to_owned()],
-            );
-            if !print {
-                return;
-            }
-            match reload {
-                Ok(()) => outln!(
-                    "systemd re-read the unit. The running server kept running, and the corrected\n\
-                 policy governs its next exit."
-                ),
-                Err(err) => {
-                    warn!("service: {err}");
-                    outln!(
-                        "The file is correct, but systemd is still holding the definition it loaded\n\
-                         earlier. Run `systemctl --user daemon-reload` to pick this up; it stops\n\
-                         nothing."
-                    );
-                }
-            }
-        }
-        Manager::Launchd => {
-            if !print {
-                return;
-            }
-            outln!(
-                "The corrected policy is NOT active yet. launchd has no way to re-read a plist\n\
-                 for a job that is already loaded — `bootout` is the only path, and it stops the\n\
-                 job. So the loaded job keeps the old policy for now."
-            );
-            outln!();
-            outln!(
-                "It fixes itself at your next login or reboot, when launchd bootstraps the job\n\
-                 from the file above. No action needed."
-            );
-            outln!();
-            if live {
-                outln!(
-                    "To make it active right now, at the cost of every running pane and its\n\
-                     in-flight shells and agents (`phux ls` shows what would be lost):"
-                );
-            } else {
-                outln!(
-                    "Nothing is listening on this unit's socket, so there are no panes to lose.\n\
-                     To make it active right now:"
-                );
-            }
-            outln!();
-            outln!("    launchctl bootout {}", launchd_target());
-            outln!(
-                "    launchctl bootstrap gui/{} {}",
-                uid(),
-                unit_path.display()
-            );
-        }
-    }
-}
-
 /// Reconcile an installed unit after `phux update` replaced the binary:
 /// patch the restart-policy keys and the supervised binary path. Automatic
 /// because it is non-destructive; silent unless it changed something and
@@ -679,45 +607,23 @@ pub(crate) fn reconcile_after_update(print: bool) {
     };
     reconcile_wrapper(!print);
     let mut body = original.clone();
-    let mut policy_changed = false;
-    let mut binary_changed = false;
 
     if let Reconcile::Patched(patched) = reconcile_unit(manager, &body) {
         body = patched;
-        policy_changed = true;
     }
     if let Ok(exe) = phux_config::server_bundle::server_exe()
         && let Reconcile::Patched(patched) = rewrite_unit_binary(manager, &body, &exe)
     {
         body = patched;
-        binary_changed = true;
     }
-    if !policy_changed && !binary_changed {
-        return;
-    }
-    if std::fs::write(&unit_path, &body).is_err() {
+    if body == original || std::fs::write(&unit_path, &body).is_err() {
         return;
     }
 
+    report_policy_reach(manager, &unit_path, false, false);
     if print {
-        outln!();
-        if policy_changed {
-            outln!(
-                "Your service unit predated the corrected restart policy; phux rewrote it in\n\
-                 place. Nothing was stopped."
-            );
-        }
-        if binary_changed {
-            outln!(
-                "Your service unit still named a different phux binary; phux pointed it at\n\
-                 this install. Nothing was stopped."
-            );
-        }
-        outln!("  unit    {}", unit_path.display());
-        outln!();
+        outln!("\n{AFTER_UPDATE}");
     }
-    let live = print && socket::probe(&unit_socket(manager, &original)) == SocketState::Live;
-    report_policy_reach(manager, &unit_path, live, print);
 }
 
 /// The interpreter a `--restore` unit execs its wrapper with.
