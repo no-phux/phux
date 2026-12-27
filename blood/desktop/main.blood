@@ -126,6 +126,7 @@ pub fn main() -> u8 needs { Io } {
             if front is .Some(win) && !scripted { edge.show_signs(a); if tell_place(mut r, a, win, mut typing) { soon = true } }
             for why in std.mem.take(mut edge.refused) { say(why) }
             if deliver(mut r, mut a, front, waits) { changed = true }
+            for w in mut a.windows { w.areas.places.look_up_zones() }
             attached = tui_turn(move attached, mut a, edge.phux, served, mut changed)
             a.hear_programs()
             a.hear_bells()
