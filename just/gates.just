@@ -141,7 +141,7 @@ deny:
 [group('gates')]
 shellcheck:
     shellcheck --severity=warning .agents/lib/phux-agent.sh dev/*.sh dev/lib/*.sh install/*.sh install/lib/*.sh packaging/*.sh packaging/skills/*.sh scripts/*.sh \
-      clients/rune/upstream/*.sh clients/phux-web/scripts/*.sh \
+      clients/rune/upstream/*.sh \
       examples/agents/*.sh examples/agents/tests/*.sh \
       plugins/*/scripts/*.sh
 

@@ -98,11 +98,11 @@ test("unknown history, unrepresentable paths and explicit events request full va
 
 test("a rename reports both sides", () => {
   const before = commitFiles({ "integrations/pi/fixture.txt": "fixture\n" });
-  mkdirSync(join(repo, "clients/phux-web"), { recursive: true });
-  git(["mv", "integrations/pi/fixture.txt", "clients/phux-web/fixture.txt"], repo);
+  mkdirSync(join(repo, "clients/rune"), { recursive: true });
+  git(["mv", "integrations/pi/fixture.txt", "clients/rune/fixture.txt"], repo);
   expect(push(before, commitFiles({}, "HEAD"))).toEqual({
     kind: "paths",
-    paths: ["clients/phux-web/fixture.txt", "integrations/pi/fixture.txt"],
+    paths: ["clients/rune/fixture.txt", "integrations/pi/fixture.txt"],
   });
 });
 

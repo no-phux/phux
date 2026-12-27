@@ -3,9 +3,8 @@ name: Cache warm
 # Pull requests restore Rust caches but never save them (a PR entry is
 # restorable only from that PR, and it evicts main's).
 #
-#   00:10 UTC — the Linux mbx lanes (check, test, icount) and both browser
-#   dependency caches. The mbx key is
-#   flake + Cargo.lock + the UTC day, so
+#   00:10 UTC — the Linux mbx lanes (check, test, icount).
+#   The mbx key is flake + Cargo.lock + the UTC day, so
 #   the first pull request of a day used to miss. This run restores the
 #   previous day, builds what a main push builds, and on main saves today's
 #   key. A cheap scheduled job dispatches the Linux-only mode on main:
@@ -142,49 +141,13 @@ jobs:
         if: steps.lane.outputs.cache-save-eligible == 'true' && steps.lane.outputs.cache-hit != 'true'
         run: bun tools/main.ts mbx-export-headroom
 
-  web-vt:
-    name: warm web vt
-    if: github.repository == 'no-phux/phux' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-web-cache
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-key: phux-web-vt
-          workspaces: clients/phux-web
-          record-main-cache: "true"
-      - run: nix develop -c just web-vt-check
-
-  web-client:
-    name: warm web client and browser
-    if: github.repository == 'no-phux/phux' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-web-cache
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-key: phux-web-client
-          workspaces: |
-            clients/phux-web
-            . -> target/web-native
-          record-main-cache: "true"
-      - run: nix develop .#browser -c just web-client-check
-
   # Job dependencies include post-step uploads. Only actual current-day
   # caches qualify retiring the last older restore source; a skipped/failed
   # upload must not destroy that fallback. A branch dispatch must not delete:
   # this job's token can remove repository caches, and the ref is the boundary.
   prune-build-cache:
     name: prune superseded build caches
-    needs: [rust-lint, rust-test, rust-icount, web-vt, web-client]
+    needs: [rust-lint, rust-test, rust-icount]
     if: always() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

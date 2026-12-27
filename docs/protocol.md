@@ -10,7 +10,6 @@ Clients exchange binary frames with a phux server and negotiate features when th
 [`phux-protocol`](../crates/phux-protocol) defines the wire format.
 Look up frames and fields in [`wire-schema.json`](./spec/wire-schema.json)
 and permissions in the [kinds reference](./reference/kinds.md).
-The [web client](../clients/phux-web) uses the same Rust codec in WebAssembly.
 
 ## Transports
 

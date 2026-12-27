@@ -92,7 +92,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-producer` | tree, surface, page, and document producers: AT-SPI, macOS Accessibility, `grim`/Wayland, DevTools. Nothing starts it today: it speaks to a 1.x server only |
 | `phux-page` | web pages as blocks of a 2.0 server, through the same door as anybody's [creator](./creators.md) |
 | `phux-frozen` | frozen persisted-format fixtures; test support |
-| `phux-client-core` | sans-IO session kernel, layout, predictive echo; compiles to wasm |
+| `phux-client-core` | sans-IO session kernel, layout, predictive echo |
 | `phux-client-runtime` | native client: dialing, reconnect, engine thread, grid publication |
 | `phux-client` | headless client behind CLI and MCP |
 | `phux-resource` | kind-neutral substrate: stream, lifecycle, facets, companions |
@@ -104,7 +104,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-mcp` | `phux mcp`: MCP over stdio |
 | `phux-old-server` | starts a released 1.x server for the 1.x client's tests; dev-only |
 | `phux-creator-kit` | checks any creator of blocks against the contract in `phux-resource`; dev-only |
-| `phux-wire-fixtures` | client-side frame builders; wasm-safe, dev-only |
+| `phux-wire-fixtures` | client-side frame builders; dev-only |
 | `phux` | the `phux` binary: argument parsing and dispatch |
 
 `phux-core` and `phux-protocol` do not depend on each other. The server
@@ -112,8 +112,7 @@ turns the types of one into those of the other in
 [`edge2`](../crates/phux-server/src/edge2/given.rs). A block keeps its key and
 its number for good, and neither is given to another one.
 
-Outside the root workspace: `clients/rune` (own workspace/lock),
-`clients/phux-web` (browser client, libghostty compiled to wasm), and
+Outside the root workspace: `clients/rune` (own workspace/lock) and
 `plugins/nvim`. `integrations/` holds agent-host packages that run the `phux`
 CLI and never speak the wire.
 
@@ -135,7 +134,6 @@ These hold because a gate fails when they break.
 - Rune's [shape ratchets](../clients/rune/DEVELOP.md#shape): `Desk` and
   `Connection` gain no field, features import no sibling, and shared code
   names phone modules no more often than today.
-- `phux-client-core` builds for wasm in the browser lane (`just/web.just`).
 - `design-gen --check` and generated reference pages fail on hand edits or
   stale exports.
 

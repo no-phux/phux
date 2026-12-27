@@ -41,7 +41,7 @@ defaults, and the split is saved in your workspace.
 
 ## Browser
 
-[Try the browser demo](https://phux.sh) or [build the web client](../clients/phux-web/README.md).
+[Try the browser demo](https://phux.sh).
 The server's WebSocket listener is off by default. A paired server requires
 an enrolled client certificate.
 

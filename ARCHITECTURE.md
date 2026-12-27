@@ -39,10 +39,9 @@ layers, with higher crates allowed as dev dependencies for integration tests.
   `phux-creator-kit` checks any creator against the contract in
   `phux-resource`; `phux-old-server` is runtime test scaffolding.
 
-The desktop/mobile app in `clients/rune` (code name Rune), the browser client
-in `clients/phux-web`, and the Neovim companion in `plugins/nvim` have their
-own Cargo workspaces. The app uses the native client runtime; the browser and
-TUI drive the client kernel in their own loops. Host packages in
+The desktop/mobile app in `clients/rune` (code name Rune) and the Neovim
+companion in `plugins/nvim` have their own Cargo workspaces. The app uses the
+native client runtime; the TUI drives the client kernel in its own loop. Host packages in
 `integrations/` call the CLI.
 
 ## Invariants

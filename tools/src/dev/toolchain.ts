@@ -62,11 +62,6 @@ export function bunPin(root = ROOT): string {
   return field(read(root, "mise.toml"), /^bun = "([^"]*)"/m);
 }
 
-/** The exact wasm-bindgen version the browser client pins, or "". */
-export function wasmBindgenPin(root = ROOT): string {
-  return field(read(root, "clients/phux-web/Cargo.toml"), /^wasm-bindgen = "=([^"]*)"/m);
-}
-
 /**
  * Check before the desktop's Apple normalization changes PATH: otherwise its
  * doctor can pass with rustup while desktop-cli still runs a mixed environment.

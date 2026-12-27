@@ -59,7 +59,6 @@ export interface Lanes {
   readonly desktop: boolean;
   /** Blood's own tests of its windows, with our patches and without. */
   readonly windows: boolean;
-  readonly browser: boolean;
   readonly rune: boolean;
   /** How many instructions the server's hot paths take, against the baseline. Only by the clock. */
   readonly counts: boolean;
@@ -69,9 +68,6 @@ export interface Lanes {
   readonly unit_mode: UnitMode;
   readonly unit_targets: string;
 }
-
-/** The browser job itself. ENGINE has the workflow that calls it. */
-const BROWSER = ".github/workflows/blood-browser.yml";
 
 /** `paths` is undefined when everything has to run. `released` has the release archives built too. */
 export function lanes(paths: readonly string[] | undefined, released: boolean): Lanes {
@@ -85,7 +81,6 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
     all || own || (pool && !isNarrow) || /terminal_e2e|lifecycle_e2e/.test(unitTargets);
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
-  const browser = all || needed.has("web") || paths.includes(BROWSER);
   const rune = all || needed.has("rune");
   const archive: Pick<Lanes, "unit_mode" | "unit_targets"> = pool
     ? {
@@ -99,10 +94,9 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
     client,
     desktop,
     windows,
-    browser,
     rune,
     counts: paths === undefined,
-    engine: pool || client || desktop || windows || browser || rune || released,
+    engine: pool || client || desktop || windows || rune || released,
     ...archive,
   };
 }
@@ -131,7 +125,6 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     client: chosen.client && wants("client"),
     desktop: chosen.desktop && wants("desktop"),
     windows: chosen.windows && wants("windows"),
-    browser: chosen.browser && wants("browser"),
     rune: chosen.rune && wants("rune"),
     counts: chosen.counts && wants("counts"),
   };

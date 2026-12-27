@@ -14,11 +14,9 @@ test("a change runs only the jobs that it can break", () => {
   expect(chosen(["blood/desktop/app/app.blood"])).toBe("desktop engine");
   expect(chosen(["tools/src/blood/live.ts", "docs/install.md"])).toBe("client engine");
   expect(chosen(["docs/install.md"])).toBe("");
-  expect(chosen(["clients/phux-web/src/main.ts"])).toBe("browser engine");
-  expect(chosen([".github/workflows/blood-browser.yml"])).toBe("browser engine");
   expect(chosen([".github/workflows/blood-client.yml"])).toBe("client engine");
   expect(chosen(["clients/rune/src/main.rs"])).toBe("rune engine");
-  expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client browser rune engine");
+  expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client rune engine");
   // The desktop app does not compile the server.
   expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client engine");
 });
@@ -30,12 +28,12 @@ test("Blood's window tests run for another Blood and a changed patch, and for no
 });
 
 test("the engine, an unknown path and no known base run everything", () => {
-  const all = "pool pool_x86 client desktop windows browser rune engine";
+  const all = "pool pool_x86 client desktop windows rune engine";
   // The counts do not hold back a push.
   expect(chosen(undefined)).toBe(all.replace("rune", "rune counts"));
   expect(chosen(["blood/engine/grid/grid.blood"])).toBe(all.replace(" windows", ""));
   expect(chosen([".config/blood-toolchain.json"])).toBe(all);
-  expect(chosen(["nobody/knows.this"])).toBe("pool client browser rune engine");
+  expect(chosen(["nobody/knows.this"])).toBe("pool client rune engine");
   // Another processor passes structs differently.
   expect(chosen(["crates/phux-vt/src/lib.rs"])).toContain("pool_x86");
 });

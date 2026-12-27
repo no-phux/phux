@@ -17,7 +17,6 @@ const JUDGES = [
   "app-tests",
   "desktop",
   "windows",
-  "browser",
   "rune",
 ];
 const needsOf = (lane: Table): string[] =>

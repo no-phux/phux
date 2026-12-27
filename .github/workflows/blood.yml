@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       only:
-        description: On another branch, run no more than these - pool, client, desktop, windows, browser, rune, counts.
+        description: On another branch, run no more than these - pool, client, desktop, windows, rune, counts.
         type: string
         default: ""
       tip:
@@ -58,7 +58,6 @@ jobs:
       client: ${{ steps.lanes.outputs.client }}
       desktop: ${{ steps.lanes.outputs.desktop }}
       windows: ${{ steps.lanes.outputs.windows }}
-      browser: ${{ steps.lanes.outputs.browser }}
       rune: ${{ steps.lanes.outputs.rune }}
       counts: ${{ steps.lanes.outputs.counts }}
       unit_mode: ${{ steps.lanes.outputs.unit_mode }}
@@ -320,13 +319,6 @@ jobs:
     if: needs.plan.outputs.windows == 'true'
     uses: ./.github/workflows/desk-ui-linux.yml
 
-  # Real Chrome against a real server, both on this engine.
-  browser:
-    needs: [plan, engine]
-    if: needs.plan.outputs.browser == 'true'
-    uses: ./.github/workflows/blood-browser.yml
-    secrets: *cachix
-
   # It takes longest, so it builds its own engine and starts with the others.
   rune:
     needs: plan
@@ -345,7 +337,7 @@ jobs:
           phase: test
 
   passed:
-    needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, counts]
+    needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, counts]
     if: ${{ !failure() && !cancelled() && needs.engine.result == 'success' }}
     uses: ./.github/workflows/blood-passed.yml
     with:
@@ -392,7 +384,7 @@ jobs:
   # whoever publishes asks for both, of each job below it.
   publish:
     name: publish blood
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli, cli-mac]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, rune, cli, cli-mac]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref == 'refs/heads/BLOOD' &&
@@ -483,7 +475,7 @@ jobs:
 
   roll:
     name: commit what was tested
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, tip]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, tip]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
@@ -498,7 +490,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, counts, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, publish-quick, tip, roll]
+    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, counts, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, publish-quick, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
