@@ -55,31 +55,32 @@ impl Two {
         } else {
             Request::ensure_session(name.to_owned(), lifetime, attrs, &tabs)
         };
-        self.make(request);
+        self.make(What::Make, request);
     }
 
     /// A tab with a shell in `session`, in the folder of what is looked at
     /// there. The server knows a folder where this does not.
     pub(crate) fn open_tab(&mut self, session: SessionKey) {
-        let folder = self.look(|view, own| {
-            let block = own
-                .focused(view)
-                .filter(|_| view.session().key == session)?;
-            view.live_of(block)?.status.as_ref()?.directory.clone()
-        });
-        for tab in shell(folder.flatten()) {
-            self.make(Request::open_tab(session, None, &tab));
+        let is_here = self.session() == Some(session);
+        let folder = is_here.then(|| self.folder()).flatten();
+        for tab in shell(folder) {
+            self.make(What::Make, Request::open_tab(session, None, &tab));
         }
     }
 
-    fn make(&mut self, request: Request) {
-        let operation = self.once(What::Make, Once::Change(request));
+    pub(super) fn make(&mut self, what: What, request: Request) {
+        let operation = self.once(what, Once::Change(request));
         self.going = Some(Going::Asked(operation));
     }
 
     /// Whether something was asked for that this phone goes to.
     pub(crate) const fn is_making(&self) -> bool {
         matches!(self.going, Some(Going::Asked(_)))
+    }
+
+    /// The same, or it is made and not in the list yet.
+    pub(crate) const fn is_going(&self) -> bool {
+        self.going.is_some()
     }
 
     /// The person goes on here: what they asked for comes without them.
@@ -183,12 +184,16 @@ impl Two {
 
 /// One tab with the person's shell.
 fn shell(folder: Option<String>) -> Vec<OpenTab> {
-    let launch = TerminalLaunch {
+    terminal(TerminalLaunch {
         cwd: folder.map(Into::into),
         ..TerminalLaunch::default()
-    };
-    let shell = phux_client::blocks::terminal(launch);
-    shell.into_iter().map(OpenTab::of).collect()
+    })
+}
+
+/// One tab with a program in a terminal.
+pub(super) fn terminal(launch: TerminalLaunch) -> Vec<OpenTab> {
+    let block = phux_client::blocks::terminal(launch);
+    block.into_iter().map(OpenTab::of).collect()
 }
 
 /// How long a close can still be taken back, in seconds. An answer that comes

@@ -33,12 +33,15 @@ The computer picker still uses the desktop layout with larger touch targets.
 What the phone does with a 1.x computer, and not yet with one that runs
 phux 2.0:
 
-- See the splits of a tab side by side, or its map. The phone shows one
-  pane at a time, with the others as chips above it.
+- See the splits of a tab side by side. The phone shows one pane at a time;
+  a swipe sideways goes through them, with a small map of where they lie.
 - Split a pane, or rename a session or a tab. New sessions and tabs can be
   made, and sessions, tabs and panes closed.
 - Open the command menu from the key bar.
 - See previews of the panes in the switcher.
 - Read an agent's session as a chat. Its terminal shows as usual.
 - Open links from the terminal, or forwarded ports.
-- Start an agent with Talk to Phux. Dictation into a session works.
+
+Talk to Phux starts an agent on a paired 2.0 computer, or on one it has
+linked. What you said waits half a minute for the computer. If the agent
+can't start, a notice keeps your words to copy. Closing the app loses them.

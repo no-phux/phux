@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rune::Tx;
 
-use super::Desk;
+use super::{Desk, NoticeKind};
 
 impl Desk {
     /// A wait the view just mounted under Reduce Motion: it is due `wait`
@@ -16,10 +16,14 @@ impl Desk {
 
     /// Keep on with what is dictated. True when that is over.
     fn tend_dictation(&mut self, tx: &mut Tx) -> bool {
+        if let Some(words) = self.take_copied_words() {
+            tx.copy(words);
+            self.say(NoticeKind::Info, "Copied");
+        }
         let dictating = self
             .phone
             .as_ref()
-            .is_some_and(|p| p.dictation.is_some() || p.agent.is_some());
+            .is_some_and(|p| !p.dictations.is_empty() || !p.agents.is_empty());
         if self.follow_dictation() {
             tx.wake_after(Duration::from_millis(250));
             return false;
@@ -68,6 +72,8 @@ impl Desk {
         let mut arrived = self.expire_notice(tx) | self.which_key_due(clock);
         let updated = updated | arrived;
         let Some(client) = self.connection.client.clone() else {
+            // Words wait for a computer over protocol 2 too, which has none.
+            let updated = updated | self.tend_dictation(tx);
             self.animate_arrivals(arrived, false, tx);
             return updated | self.tend_link(tx);
         };

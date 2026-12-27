@@ -6,7 +6,7 @@
 //! Any other has its card, whatever it is.
 
 use phux_client::blocks::State as Link;
-use phux_client_core::blocks::{Action, Activity, Card, Request, State, card};
+use phux_client_core::blocks::{Action, Activity, Area, Card, Measure, Request, State, card};
 use phux_client_runtime::publication::GridFrame;
 use phux_core::block::{CloseTarget, Open, Outcome};
 use rune::{Color, El, col, el, row, text};
@@ -16,12 +16,17 @@ use super::{Look, icons};
 use crate::activity::Mark;
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
+use crate::desk::phone::spatial::Rect;
+use crate::desk::phone::swipe::{Beside, TabAt};
 use crate::desk::phone::two::OnPhone;
 use crate::grid;
 use crate::two::Two;
 use crate::two::pane::{Lie, Pane};
 use crate::ui::tokens::{Paint, Tokens, Voice};
 use crate::ui::{Button, Size};
+
+/// The units a tab is measured in for its map.
+const WHOLE: u16 = 10_000;
 
 mod bars;
 pub(in crate::ui) mod inbox;
@@ -61,7 +66,39 @@ pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
     let page = col().w_full().h_full().child(standing(desk, p)?);
     let key = desk.page_key();
     let phone = desk.phone.as_ref()?;
-    Some(crate::ui::spatial::paged(desk, phone, &key, page, p))
+    let paged = crate::ui::spatial::paged(desk, phone, &key, page, p);
+    Some(paged.children(map(desk, phone, p)))
+}
+
+/// While a finger goes from one block of a tab to another: where they lie,
+/// and which one a lift goes to.
+fn map(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
+    let swipe = &phone.swipe;
+    let Some(Beside::Tab(TabAt::Block(next))) = swipe.beside.as_ref().filter(|_| swipe.paging)
+    else {
+        return None;
+    };
+    let screen = desk.two()?.look(|view, own| own.screen(view)).flatten()?;
+    let it = if swipe.lit { *next } else { screen.focus };
+    let whole = Area {
+        width: WHOLE.into(),
+        height: WHOLE.into(),
+        ..Area::default()
+    };
+    let part = |units: u32| f32::from(u16::try_from(units).unwrap_or(WHOLE)) / f32::from(WHOLE);
+    let spots = screen.tile(whole, Measure::pixels(0)).spots;
+    let spots = spots.into_iter().map(|tile| {
+        let (at, spot) = (tile.area, tile.spot);
+        let rect = Rect {
+            x: part(at.x),
+            y: part(at.y),
+            w: part(at.width),
+            h: part(at.height),
+        };
+        let is_it = spot.strip.contains(&it) || spot.guests.contains(&it);
+        (spot.member.to_string(), rect, is_it)
+    });
+    Some(crate::ui::spatial::map(spots, p))
 }
 
 /// What stands on it.

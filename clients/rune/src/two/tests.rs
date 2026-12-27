@@ -26,6 +26,7 @@ mod given;
 mod linked;
 mod pinch;
 mod swipe;
+mod talk;
 mod version;
 
 struct Phone {
