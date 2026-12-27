@@ -5,7 +5,7 @@ use phux_protocol::v2::server::{BlockResult, EventSent, Output, ToClient};
 use phux_protocol::v2::{self as wire, Change, Data, Event, Extra, FromServer, Opaque, Open};
 use phux_protocol::wire::framing::split_frame;
 
-use super::super::{About, about};
+use super::super::About;
 use super::{BEHIND_BYTES, Out, WRITE_BYTES, Written};
 
 fn piece(request_id: u32, bytes: usize) -> BlockResult {
@@ -20,7 +20,24 @@ fn view(number: u64) -> StreamId {
     StreamId::new(number).unwrap_or_else(|| unreachable!("0 is no view"))
 }
 
-const BLOCK: BlockKey = BlockKey::from_bytes([2; 16]);
+/// The block that a view shows.
+fn block(of: u64) -> BlockKey {
+    BlockKey::from_bytes([u8::try_from(of).unwrap_or(0); 16])
+}
+
+/// A client with some views.
+fn views() -> (Out, Written) {
+    let (out, written) = Out::new();
+    for of in 1..=4 {
+        out.shows(view(of), block(of));
+    }
+    (out, written)
+}
+
+/// What a view shows is about this.
+fn its(of: u64) -> About {
+    About::View(view(of), wire::BlockKey::from_bytes(*block(of).as_bytes()))
+}
 
 /// Output `seq` of a view.
 fn output(stream: u64, seq: u64, bytes: usize) -> Output {
@@ -71,29 +88,29 @@ fn next(written: &mut Written) -> Vec<(u64, u64)> {
 /// Be it the first letter. Who types elsewhere then finds the same there.
 #[test]
 fn a_letter_goes_before_what_other_views_put_out() {
-    let (out, mut written) = Out::new();
+    let (out, mut written) = views();
     for seq in 1..=12 {
         out.say(output(1, seq, WRITE_BYTES / 4));
     }
-    out.say(event(1, BlockKey::from_bytes([1; 16])));
+    out.say(event(1, block(1)));
     assert_eq!(next(&mut written), [(1, 1), (1, 2), (1, 3), (1, 4)]);
-    out.types_into(view(2), BLOCK);
+    out.types_into(view(2));
     out.say(output(2, 1, 1));
     assert_eq!(next(&mut written)[..2], [(2, 1), (1, 5)]);
-    out.types_into(view(1), BlockKey::from_bytes([1; 16]));
+    out.types_into(view(1));
     out.say(output(2, 2, 1));
     out.say(output(1, 13, 1));
     let rest = [next(&mut written), next(&mut written)].concat();
     assert_eq!(
         rest,
-        [(1, 9), (1, 10), (1, 11), (1, 12), (0, 1), (1, 13), (2, 2)]
+        [(1, 9), (1, 10), (1, 11), (1, 12), (0, 1), (2, 2), (1, 13)]
     );
 }
 
 /// Also where nobody types.
 #[test]
 fn a_view_that_says_little_goes_beside_one_that_says_a_lot() {
-    let (out, mut written) = Out::new();
+    let (out, mut written) = views();
     for seq in 1..=12 {
         out.say(output(1, seq, WRITE_BYTES / 4));
     }
@@ -104,18 +121,23 @@ fn a_view_that_says_little_goes_beside_one_that_says_a_lot() {
 }
 
 /// An answer, a change of the tree and what is told of its own block keep
-/// their place, before it and behind it.
+/// their place, before it and behind it. Only that of its own block goes before
+/// what other views show.
 #[test]
 fn a_letter_stays_in_order_with_what_may_be_about_it() {
-    for about in [ToClient::from(piece(1, 1)), event(1, BLOCK).into()] {
-        let (out, mut written) = Out::new();
-        out.types_into(view(2), BLOCK);
+    let answer = [(2, 1), (1, 1), (0, 1), (2, 2), (1, 2)];
+    let told = [(2, 1), (0, 1), (2, 2), (1, 1), (1, 2)];
+    for (about, all) in [
+        (ToClient::from(piece(1, 1)), answer),
+        (event(1, block(2)).into(), told),
+    ] {
+        let (out, mut written) = views();
+        out.types_into(view(2));
         out.say(output(1, 1, 1));
         out.say(output(2, 1, 1));
         out.say(about);
         out.say(output(2, 2, 1));
         out.say(output(1, 2, 1));
-        let all = [(2, 1), (1, 1), (0, 1), (2, 2), (1, 2)];
         assert_eq!(next(&mut written), all);
     }
 }
@@ -123,25 +145,25 @@ fn a_letter_stays_in_order_with_what_may_be_about_it() {
 /// It would wait for the rest of the picture forever if that began after it.
 #[test]
 fn a_picture_stays_behind_what_came_before_it() {
-    let (out, mut written) = Out::new();
+    let (out, mut written) = views();
     for seq in 1..=5 {
         out.say(output(1, seq, WRITE_BYTES / 4));
     }
-    out.say(event(1, BlockKey::from_bytes([1; 16])));
+    out.say(piece(1, 1));
     out.say(output(3, 1, 1));
     out.say_picture(output(3, 2, 1));
     assert_eq!(next(&mut written).len(), 4);
-    out.types_into(view(2), BLOCK);
+    out.types_into(view(2));
     out.say(output(2, 1, 1));
-    let all = [(2, 1), (1, 5), (0, 1), (3, 1), (3, 2)];
+    let all = [(1, 5), (0, 1), (2, 1), (3, 1), (3, 2)];
     assert_eq!(next(&mut written), all);
 }
 
 /// Also when what is typed into fills more than one batch.
 #[test]
 fn a_full_batch_keeps_the_order_too() {
-    let (out, mut written) = Out::new();
-    out.types_into(view(2), BLOCK);
+    let (out, mut written) = views();
+    out.types_into(view(2));
     for seq in 1..=3 {
         out.say(output(2, seq, WRITE_BYTES));
     }
@@ -192,7 +214,7 @@ impl Line {
                 .said
                 .iter()
                 .filter(|said| !self.had.contains(&said.name));
-            let next = waits.find(|said| said.about.view().is_none_or(|one| one == view(of)));
+            let next = waits.find(|said| said.about.goes_with(its(of)));
             let may = next.filter(|said| said.about.view().is_some() && !said.is_picture);
             let is_out = may.is_some_and(|said| !batch.contains(&said.name));
             *left_out = if is_out { *left_out + 1 } else { 0 };
@@ -204,15 +226,12 @@ impl Line {
     /// Whether the one at `before` may be written after the later `after`.
     fn may_swap(&self, before: usize, after: &Said) -> bool {
         let said = &self.said[before];
-        // View `n` shows block `n`.
-        let shows =
-            |view: StreamId, block: wire::BlockKey| u64::from(block.as_bytes()[0]) == view.get();
         match (said.about, after.about) {
-            (About::View(one), About::View(other)) => one != other,
-            (About::Block(block), About::View(view)) => !shows(view, block),
-            (About::View(view), About::Block(block)) if !shows(view, block) => true,
+            (About::View(one, _), About::View(other, _)) => one != other,
+            (About::Block(block), About::View(_, shown)) => shown != block,
+            (About::View(_, shown), About::Block(block)) if shown != block => true,
             // All else goes before a picture and what its view says after it.
-            (About::View(_), _) => {
+            (About::View(..), _) => {
                 let mut older = self.said[..=before].iter();
                 older.any(|one| one.is_picture && one.about == said.about)
             }
@@ -239,22 +258,21 @@ impl Line {
 /// One of the many ways in which things are said, typed into and written.
 fn goes_on(seed: u64) {
     let mut state = seed;
-    let (out, mut written) = Out::new();
+    let (out, mut written) = views();
     let mut line = Line::default();
     // A view that is behind says nothing. With that little waits, and with it
     // seldom more than fits a batch.
     let heeds = seed.is_multiple_of(2);
     for number in 1..=40 {
         let of = any(&mut state, 3) + 1;
-        let block = BlockKey::from_bytes([u8::try_from(of).unwrap_or(0); 16]);
         let sizes = [1, WRITE_BYTES / 3, WRITE_BYTES];
         let bytes = sizes[usize::try_from(any(&mut state, 3)).unwrap_or(0)];
         let what = any(&mut state, 9);
         let message = match what {
             0 => piece(u32::try_from(number).unwrap_or(0), 1).into(),
-            1 => event(number, block).into(),
+            1 => event(number, block(of)).into(),
             2 => {
-                out.types_into(view(of), block);
+                out.types_into(view(of));
                 continue;
             }
             3 | 4 => {
@@ -264,7 +282,7 @@ fn goes_on(seed: u64) {
             _ if heeds && out.is_behind(view(of)) => continue,
             _ => ToClient::from(output(of, number, bytes)),
         };
-        let about = about(&message);
+        let about = out.about(&message);
         let name = (about.view().map_or(0, StreamId::get), number);
         line.says(name, about, false);
         out.say(message);
@@ -304,8 +322,8 @@ fn nothing_is_lost_or_out_of_order_whatever_happens() {
 /// Whoever types where a lot comes out does not stop the other views.
 #[test]
 fn the_others_go_on_while_someone_types() {
-    let (out, mut written) = Out::new();
-    out.types_into(view(2), BLOCK);
+    let (out, mut written) = views();
+    out.types_into(view(2));
     for seq in 1..=9 {
         out.say(output(1, seq, 1));
     }
@@ -321,16 +339,16 @@ fn the_others_go_on_while_someone_types() {
 /// twice that waits, wherever someone types then.
 #[test]
 fn what_waits_for_a_client_that_does_not_read_is_bounded() {
-    let (out, _written) = Out::new();
+    let (out, _written) = views();
     out.say(output(1, 1, BEHIND_BYTES));
-    out.types_into(view(2), BLOCK);
+    out.types_into(view(2));
     assert!(out.is_behind(view(1)) && !out.is_behind(view(2)));
     assert!(!out.is_behind(view(3)));
     out.say(output(3, 1, BEHIND_BYTES / 16));
     assert!(out.is_behind(view(3)));
     out.say(output(2, 1, BEHIND_BYTES));
     assert!(out.is_behind(view(2)) && out.is_behind(view(4)));
-    out.types_into(view(3), BLOCK);
+    out.types_into(view(3));
     assert!(out.is_behind(view(3)));
 }
 
@@ -349,7 +367,7 @@ fn numbers(batch: &mut BytesMut) -> Vec<u32> {
 /// So a key waits for one piece at most, and no view stops because of a copy.
 #[test]
 fn what_a_forward_carries_waits_for_all_else() {
-    let (out, mut written) = Out::new();
+    let (out, mut written) = views();
     for number in 1..=3 {
         out.say_last(piece(number, BEHIND_BYTES));
     }

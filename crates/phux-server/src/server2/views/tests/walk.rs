@@ -229,7 +229,7 @@ impl Play {
             ending: None,
         };
         self.host.with(|server, _| {
-            server.views.all.insert(id, view);
+            server.add_view(id, view);
             server.draw(id);
         });
         Ok(())
