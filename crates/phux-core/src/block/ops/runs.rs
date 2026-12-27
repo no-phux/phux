@@ -22,9 +22,12 @@ impl Work<'_> {
                 expected,
                 options_digest,
             } => {
-                let options = options_digest.map(|digest| Delta::PutOptions(*block, digest));
-                self.beside.extend(options);
-                self.run_again(*block, *expected)
+                self.run_again(*block, *expected)?;
+                if let Some(digest) = options_digest {
+                    self.may_open_like(*block)?;
+                    self.beside.push(Delta::PutOptions(*block, *digest));
+                }
+                Ok(())
             }
             Op::StartAgain {
                 block,
@@ -156,6 +159,17 @@ impl Work<'_> {
         current
             .filter(|current| current.id == run && current.state.may_be_running())
             .ok_or(stale)
+    }
+
+    /// Refuse who could not open a block in the place of this one. Other options
+    /// make it another one.
+    fn may_open_like(&self, key: BlockKey) -> Result<(), Refusal> {
+        let block = self.block(key)?;
+        self.may(Verb::Create, Record::Session(block.session))?;
+        match block.home {
+            Home::On(host) => self.may(Verb::Create, Record::OtherHost(host)),
+            Home::Here | Home::Unmatched { .. } => Ok(()),
+        }
     }
 
     fn run_again(&mut self, key: BlockKey, expected: Revision) -> Result<(), Refusal> {

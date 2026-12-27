@@ -23,7 +23,7 @@ priv fn off_centre(m: ui.FontMetrics) -> (u64, f32) {
     let n: u64 = 0
     let worst: f32 = 0.0
     for i in 0..v.decl.len() {
-        if !(v.decl.kind[i] is .Text | .Button) { continue }
+        if !(v.decl.kind[i] is .Text | .Button) || v.decl.text_len[i] == 0 { continue }
         n += 1
         let middle = ui.engine.resolved_base(v.decl, laid, i, laid.target[i].h) - m.cap_height / 2.0
         worst = std.num.max(worst, (middle - laid.target[i].h / 2.0).abs())
@@ -35,8 +35,8 @@ test "the letters are in the middle of every button and row, whatever the font" 
     // One with much room below the letters, one with much above.
     for m in [ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 }, ui.FontMetrics { ascent: 15.0, descent: 2.0, leading: 0.0, cap_height: 8.0 }] {
         let (n, worst) = off_centre(m)
-        // Seven action names, the waiting count, computer, session, pane and its state.
-        std.test.assert_eq("texts", n, 12)
+        // The waiting count, computer, session, pane and its state.
+        std.test.assert_eq("texts", n, 5)
         assert worst < 0.01
     }
 }

@@ -45,6 +45,3 @@ pub(crate) fn resolve_resume_owner(provider: &str) -> Result<ResumeOwner, String
         integration_id: resolved.integration_id,
     })
 }
-
-#[cfg(test)]
-mod tests {}

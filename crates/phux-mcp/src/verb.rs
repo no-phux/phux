@@ -11,7 +11,6 @@ use std::time::Duration;
 use phux_client::contract::codes;
 use phux_client::tree::Document;
 use phux_client::tree::replies::TreeWaitDocument;
-use phux_config::socket::{default_socket_path, is_line_two};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
@@ -28,13 +27,9 @@ const UNTIL_CANCELLED: Duration = Duration::MAX;
 /// How a verb exits when its `--timeout` is over: what it saw is the result.
 const TIMED_OUT: i32 = 124;
 
-/// Take the `outputSchema` from the tools that ask the server when it is a 2.0
-/// one: they are of the 1.x documents, and a client may refuse a result that is
-/// not what they say.
+/// Take the `outputSchema` from the tools that ask the server. They are of the
+/// 1.x documents, and a client may refuse a result that is not what they say.
 pub(crate) fn without_outputs(mut catalog: Value) -> Value {
-    if !is_line_two(&default_socket_path()) {
-        return catalog;
-    }
     for tool in catalog.as_array_mut().into_iter().flatten() {
         let row = tool["name"].as_str().and_then(tool_table::row);
         if row.is_some_and(|row| matches!(row.touches, Touches::Wire(_))) {
@@ -65,24 +60,13 @@ pub(crate) async fn call(
         "phux_tree_wait" => return tree_wait(args, adapter).await,
         _ => {}
     }
-    let mut args = args.clone();
-    let input = input(spec.name, &mut args);
-    let words = words(spec.name, &args)?;
-    let (status, stdout, stderr) = adapter.execute_raw(words, input, UNTIL_CANCELLED).await?;
+    let words = words(spec.name, args)?;
+    let (status, stdout, stderr) = adapter.execute_raw(words, UNTIL_CANCELLED).await?;
     match serde_json::from_slice::<Value>(&stdout) {
         Ok(document) if is_result(status) => Ok(document),
         Ok(document) => Err(ToolError::with_document(document.to_string(), document)),
         Err(_) => Err(said(status, &stderr)),
     }
-}
-
-/// The text that a verb reads from its standard input, having no argument for
-/// it.
-fn input(name: &str, args: &mut Value) -> Option<String> {
-    if name != "phux_share_write" {
-        return None;
-    }
-    take(args, "text").as_str().map(str::to_owned)
 }
 
 /// The command line of the tool `name`.
@@ -142,7 +126,7 @@ async fn watch(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     if args.get("target").is_none() {
         args["all"] = json!(true);
     }
-    let (mut child, stdout, stderr) = adapter.spawn_capturing(words("phux_watch", &args)?, None)?;
+    let (mut child, stdout, stderr) = adapter.spawn_capturing(words("phux_watch", &args)?)?;
     let mut events: Vec<Value> = Vec::new();
     let collect = async {
         let mut lines = BufReader::new(stdout).lines();
@@ -174,7 +158,7 @@ async fn watch(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
 /// `phux agent surface snapshot` prints the picture itself.
 async fn surface(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     let words = words("phux_surface_snapshot", args)?;
-    let (status, bytes, stderr) = adapter.execute_raw(words, None, UNTIL_CANCELLED).await?;
+    let (status, bytes, stderr) = adapter.execute_raw(words, UNTIL_CANCELLED).await?;
     if !status.success() {
         return Err(said(status, &stderr));
     }
@@ -187,7 +171,7 @@ async fn surface(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError>
 }
 
 /// `phux agent tree follow --until` prints the tree that matched. That none
-/// did in time is a result here.
+/// did in time, or before it closed, is a result here.
 async fn tree_wait(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     let mut args = args.clone();
     if args.get("timeout_secs").is_none() {
@@ -200,8 +184,12 @@ async fn tree_wait(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolErro
         return Ok(document);
     }
     let why = said(status, &output.stderr);
-    if why.document()["error"]["code"] == codes::TIMED_OUT {
+    let error = &why.document()["error"];
+    if error["code"] == codes::TIMED_OUT {
         return Ok(json!(TreeWaitDocument::unmatched("timed_out")));
+    }
+    if error["cause_code"] == "closed" {
+        return Ok(json!(TreeWaitDocument::unmatched("closed")));
     }
     Err(why)
 }

@@ -53,7 +53,7 @@ priv fn watched(c: bphux.state.Client) -> Vec<Watched> {
                 let at = bphux.screen.whereabouts(t, p, c.home)
                 let place = if at.is_empty() || at == c.session.name { c.session.name.clone() } else { "${at} in ${c.session.name}" }
                 if !p.id.host.is_empty() { place = "${place} on ${p.id.host}" }
-                out.push(Watched { pane: p.id.clone(), name: if p.agent.is_empty() { p.foreground.clone() } else { bphux.screen.agent_label(p.program_title, p.agent, p.cwd) }, phase: phase_of(p.agent_state, asks), place, viewed: focus == .Some(p.id.clone()) })
+                out.push(Watched { pane: p.id.clone(), name: if p.agent.is_empty() { p.foreground.clone() } else { bphux.screen.agent_in(p) }, phase: phase_of(p.agent_state, asks), place, viewed: focus == .Some(p.id.clone()) })
             }
         }
     }

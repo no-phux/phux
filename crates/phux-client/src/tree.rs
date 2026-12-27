@@ -7,9 +7,6 @@
 //! surface's are PNG or JPEG images; a typed document's are of the content type it
 //! was opened with.
 
-use std::collections::VecDeque;
-
-use phux_client_core::session::KernelStatus;
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::{GroupId, ResourceId};
 use phux_protocol::wire::frame::{
@@ -22,10 +19,9 @@ use crate::attach::connection::{Answer, Connection};
 
 pub mod element;
 mod input;
-mod reader;
 pub mod replies;
 pub mod requests;
-pub use input::{DocumentInput, DocumentKey, Intent, activity, answer_copy, intent, send_input};
+pub use input::{DocumentInput, DocumentKey, Intent, activity, answer_copy, intent};
 
 /// Which document kind a call is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +38,7 @@ pub enum Kind {
 impl Kind {
     /// The server feature bit that says the kind is served.
     #[must_use]
-    pub const fn feature(self) -> ServerFeatureExt {
+    pub(crate) const fn feature(self) -> ServerFeatureExt {
         match self {
             Self::Tree => ServerFeatureExt::AccessibilityTree,
             Self::Surface => ServerFeatureExt::PixelSurface,
@@ -52,7 +48,7 @@ impl Kind {
 
     /// How a message names the kind.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Tree => "accessibility tree",
             Self::Surface => "pixel surface",
@@ -71,15 +67,8 @@ impl Kind {
 
 pub use phux_core::image::{ImageFormat, image_size};
 
-use reader::{Absorbed, Reader};
-
 const REQUEST_SPAWN: u32 = 1;
 const REQUEST_PUBLISH: u32 = 3;
-const REQUEST_ATTACH: u32 = 4;
-const REQUEST_DETACH: u32 = 5;
-
-/// How often a stream with a pending deadline is checked for a stall.
-const STALL_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// One document of a tree, at the sequence it carries. `seq` is `0` and
 /// `bytes` empty before the producer's first publish.
@@ -109,17 +98,6 @@ pub struct Opened {
     pub resource: ResourceId,
     /// The Terminal it is bound to.
     pub parent: ResourceId,
-}
-
-/// Why a follow ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FollowEnd {
-    /// The sink asked to stop.
-    Stopped,
-    /// The tree closed.
-    Closed,
-    /// The connection went away.
-    Disconnected,
 }
 
 /// What can go wrong with a tree.
@@ -276,7 +254,7 @@ async fn open_spawn(
         resource: Some(Box::new(spawn)),
     };
     let (answer, interleaved) = conn.request_spawn(&frame).await?.into_parts();
-    crate::state::report_degradation(&interleaved);
+    report_degradation(&interleaved);
     let result = match answer {
         Answer::Ok(result) => result,
         Answer::Err(refusal) => return Err(TreeError::Refused(refusal.to_string())),
@@ -315,16 +293,7 @@ fn validate_target(kind: Kind, target: &str) -> Result<(), TreeError> {
     Ok(())
 }
 
-/// Replace the tree's document.
-pub async fn publish(
-    conn: &mut Connection,
-    tree: &ResourceId,
-    bytes: Vec<u8>,
-) -> Result<Published, TreeError> {
-    publish_collecting(conn, tree, bytes, &mut Vec::new()).await
-}
-
-/// [`publish`], keeping every input intent the server relayed while it
+/// Publish a document, keeping every input intent the server relayed while it
 /// waited for the reply; a producer that takes input publishes this way.
 pub async fn publish_collecting(
     conn: &mut Connection,
@@ -371,142 +340,18 @@ fn check_publish_size(len: usize) -> Result<(), TreeError> {
     Ok(())
 }
 
-/// The tree's newest document.
-pub async fn snapshot(conn: &mut Connection, tree: &ResourceId) -> Result<Document, TreeError> {
-    let mut newest = None;
-    follow_until(conn, tree, false, |document| {
-        newest = Some(document);
-        false
-    })
-    .await?;
-    newest.ok_or_else(|| {
-        AttachError::Protocol("the tree's bootstrap ended without READY".to_owned()).into()
-    })
-}
-
-/// Every document from the newest on, until `sink` returns `false`, the
-/// tree closes, or the connection ends.
-///
-/// A stream that stalls (a cut stops arriving, or a fence is never followed
-/// by a recut) is attached again.
-///
-/// # Errors
-///
-/// The refusal, a connection failure, or a stream still stalled after
-/// every re-attach the kernel allows (three in a row, with backoff).
-pub async fn follow(
-    conn: &mut Connection,
-    tree: &ResourceId,
-    sink: impl FnMut(Document) -> bool,
-) -> Result<FollowEnd, TreeError> {
-    follow_until(conn, tree, true, sink).await
-}
-
-/// Attach `tree`; a repeat attach replaces its stream with a fresh cut.
-async fn attach_document(
-    conn: &mut Connection,
-    tree: &ResourceId,
-) -> Result<Vec<FrameKind>, TreeError> {
-    let (result, primed) = conn
-        .request(
-            REQUEST_ATTACH,
-            Command::attach_terminal(tree.clone(), conn.observer_role_policy()),
-        )
-        .await?
-        .into_parts();
-    if let CommandResult::Error { code, message } = result {
-        return Err(map_refusal(tree, code, message));
-    }
-    Ok(primed)
-}
-
-/// The next primed or received frame; `None` when a stream with a pending
-/// deadline heard nothing for [`STALL_POLL`].
-async fn next_frame(
-    conn: &mut Connection,
-    pending: &mut VecDeque<FrameKind>,
-    reader: &Reader,
-) -> Option<Result<FrameKind, AttachError>> {
-    if let Some(frame) = pending.pop_front() {
-        return Some(Ok(frame));
-    }
-    if reader.has_deadline() {
-        return tokio::time::timeout(STALL_POLL, conn.recv()).await.ok();
-    }
-    Some(conn.recv().await)
-}
-
-/// A stalled stream is attached again for a fresh cut, until the kernel's
-/// re-attach budget runs out.
-async fn reattach_if_stalled(
-    conn: &mut Connection,
-    tree: &ResourceId,
-    reader: &mut Reader,
-    pending: &mut VecDeque<FrameKind>,
-) -> Result<(), TreeError> {
-    match reader.stalled() {
-        None => Ok(()),
-        Some(KernelStatus::DocumentStalled { attempt, .. }) => {
-            tracing::warn!(%tree, attempt, "document stream stalled; attaching again");
-            pending.extend(attach_document(conn, tree).await?);
-            Ok(())
+/// Log what a hub could not reach, which it says ahead of its answer.
+fn report_degradation(interleaved: &[FrameKind]) {
+    for frame in interleaved {
+        if let FrameKind::Error {
+            request_id: None,
+            message,
+            ..
+        } = frame
+        {
+            tracing::warn!(%message, "a linked computer took no part");
         }
-        Some(status) => Err(AttachError::Protocol(format!(
-            "document stream {tree} stalled and every re-attach failed: {status:?}"
-        ))
-        .into()),
     }
-}
-
-async fn follow_until(
-    conn: &mut Connection,
-    tree: &ResourceId,
-    live: bool,
-    mut sink: impl FnMut(Document) -> bool,
-) -> Result<FollowEnd, TreeError> {
-    require_support(conn)?;
-    let mut pending: VecDeque<FrameKind> = attach_document(conn, tree).await?.into();
-    conn.bind_terminal(tree).await?;
-    if live {
-        conn.send(&FrameKind::SubscribeEvents {
-            terminal: Some(tree.clone()),
-            after_seq: None,
-        })
-        .await?;
-    }
-    let mut reader = Reader::new(tree.clone());
-    reader.await_first_cut();
-    let end = loop {
-        let frame = match next_frame(conn, &mut pending, &reader).await {
-            Some(Ok(frame)) => frame,
-            Some(Err(AttachError::Disconnected)) => break FollowEnd::Disconnected,
-            Some(Err(err)) => return Err(err.into()),
-            None => {
-                reattach_if_stalled(conn, tree, &mut reader, &mut pending).await?;
-                continue;
-            }
-        };
-        match reader.absorb(frame)? {
-            Absorbed::Document(document) => {
-                if !sink(document) {
-                    break FollowEnd::Stopped;
-                }
-            }
-            Absorbed::Closed => break FollowEnd::Closed,
-            Absorbed::Nothing => {}
-        }
-        reattach_if_stalled(conn, tree, &mut reader, &mut pending).await?;
-    };
-    let _ = conn
-        .send(&FrameKind::Command {
-            request_id: REQUEST_DETACH,
-            command: Command::DetachResource {
-                terminal_id: tree.clone(),
-            },
-        })
-        .await;
-    conn.unbind_terminal(tree);
-    Ok(end)
 }
 
 #[cfg(test)]

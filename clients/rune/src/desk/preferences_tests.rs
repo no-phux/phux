@@ -28,7 +28,6 @@ fn assert_reopens_as_saved(theme: &'static crate::theme::Theme, path: &std::path
     assert_eq!(reopened.settings.theme, Some(theme));
     assert_eq!(reopened.settings.phone_style.id(), "angular");
     assert!(!reopened.settings.square_phone_corners);
-    assert_eq!(reopened.prefs.get::<bool>("tour_offered"), Some(false));
     assert_eq!(reopened.prefs.path(), Some(path));
 }
 
@@ -42,7 +41,6 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             let path = seed.path().unwrap().to_owned();
             assert!(path.starts_with(&root));
             seed.set("font_size", &15.0_f32).unwrap();
-            seed.set("tour_offered", &false).unwrap();
             let before = std::fs::read(&path).unwrap();
             let mut first = state(configured()).unwrap();
             assert_eq!(first.prefs.path(), Some(path.as_path()));
@@ -66,12 +64,6 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             );
             assert_eq!(native.target.cert_fingerprint, Some("11".repeat(32)));
             assert_eq!(native.target.token, Some("22".repeat(32)));
-            first.offer_tour();
-            assert_eq!(
-                first.prefs.get::<bool>("tour_offered"),
-                Some(false),
-                "a phone offers no keyboard tour"
-            );
             first.zoom(Some(16.0));
             let cyber = crate::theme::find("cyber-terminal").unwrap();
             first.choose_theme(Some(cyber));

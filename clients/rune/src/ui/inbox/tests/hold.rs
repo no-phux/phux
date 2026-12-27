@@ -106,16 +106,14 @@ fn a_held_answer_counts_down_then_sends_once() {
 
 #[test]
 fn undo_and_esc_leave_the_server_untouched() {
-    for phone in [false, true] {
-        let (client, mut rt, chip) = held_fixture(phone, Scene::Question);
-        press_key(&mut rt, &chip);
-        press_key(&mut rt, "answer-undo");
-        assert!(rt.state.inbox.held.is_none());
-        at(&mut rt, 5.0);
-        assert_eq!(sent(&client), 0, "an undone answer never leaves");
-        assert!(rt.state.inbox.answers.is_empty());
-        assert!(rt.state.inbox.open, "Undo keeps the Inbox open");
-    }
+    let (client, mut rt, chip) = held_fixture(true, Scene::Question);
+    press_key(&mut rt, &chip);
+    press_key(&mut rt, "answer-undo");
+    assert!(rt.state.inbox.held.is_none());
+    at(&mut rt, 5.0);
+    assert_eq!(sent(&client), 0, "an undone answer never leaves");
+    assert!(rt.state.inbox.answers.is_empty());
+    assert!(rt.state.inbox.open, "Undo keeps the Inbox open");
     let (client, mut rt, chip) = held_fixture(false, Scene::Question);
     press_key(&mut rt, &chip);
     rt.key(crate::keys::plain(Key::Escape));

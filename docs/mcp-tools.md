@@ -74,7 +74,6 @@ request can still fail if a pane closes or a question changes.
 | `phux_watch` | Set `timeout_secs` even with `max_events`. A quiet feed may never reach the count. The count is checked after each event. |
 | `phux_snapshot` | Omit `scrollback` and `tail` for the viewport. `cells: true` excludes `unwrap: true` and `format`. |
 | `phux_send_keys`, `phux_paste` | `timeout` requires `when_quiet`. Send at least one key. |
-| `phux_share_write` | Supply `base_rev` for an update or `if_absent: true` for a new file. See [share permissions](./share.md#mcp). |
 
 **Confirm the target first.** Killing a pane, sending `interrupt`, `terminate`
 or `kill`, and approving a held action require `confirm: true`.
@@ -127,7 +126,7 @@ See [document and page fields](./json-results.md#document-and-page-results).
 and defaults to `area: "unstaged"`. `log` accepts a path filter. `show`
 needs `sha` (4–64 hex digits).
 
-The [CLI result](./workspace-results.md#projects-and-repositories) and foreground tool result contain
+The [CLI result](./workspace-results.md#repositories) and foreground tool result contain
 `schema_version: 1`, `terminal_id` (selector string) and `answer`.
 For `show`, read `commit`; for `pr`, read `pull_request`.
 

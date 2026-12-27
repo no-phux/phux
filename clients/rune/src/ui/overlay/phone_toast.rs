@@ -365,7 +365,7 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         None => contents,
     };
     let card = toast_column(t).min_h(0.0).shrink().child(contents);
-    notice_card::dress(card, true, notice.kind == NoticeKind::Error, t)
+    notice_card::dress(card, notice.kind == NoticeKind::Error, t)
 }
 
 /// Glass and card share a width and a short entrance from the top.

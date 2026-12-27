@@ -149,20 +149,6 @@ fn osc8_hyperlinks_win_over_their_text() {
 }
 
 #[test]
-fn a_wrapped_path_is_one_word_without_its_punctuation() {
-    let f = frame(
-        &["error at (src/very/lo", "ng/file.rs:120:7). next"],
-        21,
-        None,
-    );
-    let link = word_at(&f, 2, 1).expect("a word");
-    assert_eq!(link.url, "src/very/long/file.rs:120:7");
-    assert_eq!(link.spans, vec![(0, 10, 21), (1, 0, 16)]);
-    assert_eq!(word_at(&f, 6, 0).expect("a word").url, "at");
-    assert_eq!(word_at(&f, 5, 0), None, "a space");
-}
-
-#[test]
 fn a_hard_line_at_the_margin_does_not_join_the_next_row() {
     let mut f = frame(&["see https://phux.sh/do", "cs is unrelated"], 22, None);
     f.buffer.row_wrapped = vec![false, false];

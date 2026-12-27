@@ -39,9 +39,6 @@ impl Desk {
             (_, Some(_)) if !self.palette_pick_shown() => self.palette_selection = Selection::Keyed,
             (_, Some(next)) => {
                 self.palette_picked = next;
-                if self.palette_home() {
-                    self.palette_selection = Selection::Suggestion(rows[next].item.target.clone());
-                }
             }
             (Key::Escape, None) => {
                 self.close_palette();
@@ -59,8 +56,7 @@ impl Desk {
     /// shows none until a query, an arrow or the Themes preview makes one
     /// the row Return runs.
     pub fn palette_pick_shown(&self) -> bool {
-        self.phone.is_none()
-            || matches!(self.palette_selection, Selection::Keyed)
+        matches!(self.palette_selection, Selection::Keyed)
             || self.palette_mode == Mode::Themes
             || !self.palette_query.text.trim().is_empty()
     }
@@ -73,11 +69,6 @@ impl Desk {
     }
 
     pub(crate) fn selected_row(&self, rows: &[crate::palette::Hit]) -> Option<usize> {
-        if self.palette_home()
-            && let Selection::Suggestion(target) = &self.palette_selection
-        {
-            return rows.iter().position(|hit| hit.item.target == *target);
-        }
         self.palette_pick(rows.len())
     }
 
@@ -122,14 +113,16 @@ impl Desk {
             self.theme_before = None;
         }
         let search = self.connection.paths.take();
-        let tab = self.shown_tab();
         self.close_palette();
         tx.blur();
         self.run_palette_target(target, search, tx);
-        self.land_tab_change(tab, tx);
     }
 
     fn run_palette_target(&mut self, target: Target, search: Option<PathSearch>, tx: &mut Tx) {
+        #[cfg(feature = "line2")]
+        let Some(target) = self.run_on_two(target, tx) else {
+            return;
+        };
         match target {
             Target::Mirror(source) => self.open_palette(Mode::Mirror(source)),
             Target::StartMirror(source, target) => self.ask_mirror(source, target),
@@ -144,23 +137,14 @@ impl Desk {
             Target::Terminal { id, session } => self.show(&id, &session),
             Target::Session(name) => self.show_session(&name),
             Target::Action(action) => self.shortcut(action, tx),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Target::Extension(action, generation) => self.run_plugin_action(action, generation),
             Target::Feature(id) => crate::features::palette_run(self, &id, tx),
-            Target::Setting(title) => crate::ui::run_setting(self, title),
-            Target::MoveToTab => self.move_to_tab(),
+            // Only while such a computer is on the screen.
+            #[cfg(feature = "line2")]
+            Target::OnTwo(..) | Target::Page(_) | Target::StopForward(_) => {}
             Target::Theme(id) => self.choose_theme(id.and_then(crate::theme::find)),
             Target::NewSession(name) => self.create_session(name),
             Target::NewWorktree(branch) => self.new_worktree(&branch),
-            Target::Popup(line) => self.open_popup(&line),
-            Target::RunInTab(line) => self.run_in_new_tab(&line, None),
-            Target::KeepAwake(mode) => self.set_keep_awake(mode),
-            Target::SidebarView(name) => self.pick_sidebar_view(&name),
-            Target::PinSession(owner, key, pinned) => self.set_session_pin(owner, key, pinned),
-            Target::SizeLock(locked) => self.set_size_lock(locked),
-            Target::StopForward(local) => self.stop_forward(Some(local)),
-            Target::StopForwards => self.stop_forward(None),
-            Target::ForwardPort(terminal, port) => self.forward_port(&terminal, port),
+            Target::RunInTab(line) => self.run_in_new_tab(&line),
             Target::Path(path) => {
                 if let Some(search) = search {
                     self.insert_path(&path, &search);

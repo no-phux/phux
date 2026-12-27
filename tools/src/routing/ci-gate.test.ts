@@ -17,9 +17,7 @@ const baseline = {
   ...Object.fromEntries(lanes.map((id) => [id, { result: "skipped" }])),
   plan: {
     result: "success",
-    outputs: Object.fromEntries(
-      [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
-    ),
+    outputs: Object.fromEntries([...LANES, "release_qualify"].map((key) => [key, "false"])),
   },
 };
 const aggregate = (results: unknown, event: string, draft = ""): number =>
@@ -53,8 +51,6 @@ test("a push rejects either mandatory lane's non-success", () => {
         ...baseline,
         native: { result: "success" },
         icount: { result: "success" },
-        "web-vt": { result: "success" },
-        "web-client": { result: "success" },
         [id]: { result },
       };
       expect([id, result, aggregate(results, "push")]).toEqual([id, result, 1]);
@@ -66,7 +62,7 @@ test("push receipt reuse keeps all mandatory native proofs", () => {
   const c = classifyDetection({ kind: "release-metadata" });
   const p = reused(plan(c, "push", { scope: { kind: "none" } }));
   const output = planOutputs(p, c);
-  expect(output).toMatchObject({ native: true, icount: true, web: false, rune: false });
+  expect(output).toMatchObject({ native: true, icount: true, rune: false });
   const results = {
     ...baseline,
     native: { result: output["native"] ? "success" : "skipped" },
@@ -77,27 +73,6 @@ test("push receipt reuse keeps all mandatory native proofs", () => {
     expect(aggregate({ ...results, [lane]: { result: "skipped" } }, "push")).toBe(1);
   }
 });
-
-test.each(["pull_request", "push"])(
-  "%s checks both browser jobs even when native and icount pass",
-  (event) => {
-    for (const id of ["web-vt", "web-client"]) {
-      for (const result of ["success", "failure", "cancelled", "skipped"]) {
-        const results = {
-          ...baseline,
-          plan: { result: "success", outputs: { ...baseline.plan.outputs, web: "true" } },
-          native: { result: "success" },
-          icount: { result: "success" },
-          "web-vt": { result: "success" },
-          "web-client": { result: "success" },
-          [id]: { result },
-        };
-        const expected = result === "success" ? 0 : 1;
-        expect([id, result, aggregate(results, event)]).toEqual([id, result, expected]);
-      }
-    }
-  },
-);
 
 test("a skipped plan passes only as a draft, which never reports the required ci", () => {
   // GitHub counts a skipped required check as passing, so the job always runs

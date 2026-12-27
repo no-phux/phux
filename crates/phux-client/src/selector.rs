@@ -3,7 +3,7 @@
 //! The CLI's `TARGET` grammar names sessions, arrangement groups, and panes,
 //! so selectors resolve client-side against a `GET_STATE` snapshot, plus the
 //! session's arrangement for group forms and the organization records for
-//! key prefixes ([`ResolveContext`]), to concrete [`ResourceId`]s.
+//! key prefixes, to concrete [`ResourceId`]s.
 //!
 //! | Form        | Meaning                                             |
 //! |-------------|-----------------------------------------------------|
@@ -16,7 +16,7 @@
 //! | `@N`        | an opaque local Terminal id (`ResourceId::local(N)`) |
 //! | `host/@N`   | an opaque satellite Terminal id owned by `host`      |
 //! | `#tag`      | every Terminal carrying L3 tag `tag` (`phux.tags/v1`) |
-//! | `%name`     | the one agent named `name` (ADR-0075); see [`resolve_agent`] |
+//! | `%name`     | the one agent named `name` (ADR-0075)                |
 //! | `^ab12cd`   | the session or resource whose key starts with `ab12cd` |
 //! | `phux://…`  | a link, which names what the text in it names ([`parse`]) |
 //!
@@ -31,32 +31,15 @@
 //! `host/@N` resolve a resource of any kind; every other form resolves
 //! Terminal-kind resources only, so an `AgentSession` never shifts a pane
 //! index (ADR-0102), and a session-addressed verb reaches the session's
-//! Terminal. [`Resolved`] reports the kind of what a selector named, so the
-//! read, wait and input verbs dispatch on it ([`crate::read`]).
+//! Terminal.
 
 use phux_protocol::ids::{KEY_MIN_PREFIX, KEY_TEXT_LEN, ResourceId};
 
-#[cfg(doc)]
-use crate::org::OrgInventory;
-
-mod agent;
-mod miss;
 mod nearest;
 mod resolve;
-pub(crate) use resolve::group_index;
 
-pub use agent::AgentResolveError;
-pub(crate) use agent::{
-    AgentIndex, AgentTarget, agent_address, resolve_agent, resolve_agent_for_input,
-};
-pub use miss::Miss;
 pub use nearest::nearest;
-pub(crate) use resolve::resolve_label;
-pub(crate) use resolve::{
-    Arrangements, ResolveContext, TagIndex, ambiguous_tag, pick_target_pane, resolve_in,
-    resolve_with_tags, whole_session_name,
-};
-pub use resolve::{Resolved, format_terminal_id, resolve};
+pub use resolve::format_terminal_id;
 
 /// A parsed selector. Resolution happens later against a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,15 +61,12 @@ pub enum Selector {
         /// Terminal id in the satellite server's local id space.
         id: u32,
     },
-    /// `#tag` — every Terminal carrying the L3 tag `tag`; see
-    /// [`resolve_with_tags`].
+    /// `#tag` — every Terminal carrying the L3 tag `tag`.
     Tag(String),
-    /// `%name` — one agent (ADR-0075), resolved only by [`resolve_agent`];
-    /// the set-valued [`resolve_with_tags`] yields nothing for it.
+    /// `%name` — one agent (ADR-0075).
     Agent(String),
     /// `^ab12cd` — the session or resource whose key starts with this
-    /// prefix (lowercase base32, at least six digits); see
-    /// [`OrgInventory::resolve_key_prefix`].
+    /// prefix (lowercase base32, at least six digits).
     Key(String),
 }
 

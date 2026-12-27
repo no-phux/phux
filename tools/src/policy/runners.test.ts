@@ -59,17 +59,10 @@ test.each(["guards", "integrations"])("%s uses cached jdix tools on Linux x64", 
   expect(run(all[command] ?? {})).toContain(".#just ");
 });
 
-test("Rune qualifies and releases on macOS and Linux", () => {
+test("the phone client is checked on Linux and built on macOS", () => {
   const rune = workflow("rune-build.yml");
-  const x86 = job(rune, "linux-x86_64");
-  const arm = job(rune, "linux-aarch64");
-  expect(str(x86["runs-on"])).toBe("ubuntu-24.04");
-  expect(str(arm["runs-on"])).toBe("ubuntu-24.04-arm");
-  expect(str(x86["name"])).toBe("linux-x86_64");
-  expect(str(arm["name"])).toBe("linux-aarch64");
-  expect(str(arm["if"])).toContain("inputs.qualify");
-  expect(str(job(rune, "macos")["runs-on"])).toBe("macos-26");
-  expect(str(job(rune, "macos")["if"])).toContain("inputs.hosts == 'macos'");
+  expect(str(job(rune, "linux-checks")["runs-on"])).toBe("ubuntu-24.04");
+  expect(str(job(rune, "ios-native")["runs-on"])).toBe("macos-26");
 });
 
 test("closing a pull request cancels its in-flight ci run", () => {
@@ -103,7 +96,7 @@ test("pull request lanes never write to the shared cache budget", () => {
     .filter((ref) => ref.startsWith("./.github/workflows/"))
     .map((ref) => workflow(ref.replace("./.github/workflows/", "")));
   const pullRequest = [...triggered, ...called];
-  // Enumerate every local composite, including Rune and both web caches.
+  // Enumerate every local composite, including Rune's.
   const all: Table[] = [
     ...actionNames().flatMap((name) => steps(action(name))),
     ...pullRequest.flatMap((document) => Object.values(jobs(document)).flatMap(steps)),

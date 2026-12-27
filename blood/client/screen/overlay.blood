@@ -127,7 +127,7 @@ priv fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, 
     if r.w < 4 || r.h < 3 { return }
     let found = bphux.input.matching(rows, filter)
     let at = std.num.min(chosen, found.len() - std.num.min(found.len(), 1))
-    let how = terms ?? bphux.state.Terms {}
+    let how = terms.clone() ?? bphux.state.Terms {}
     let typed = how.other && !filter.is_empty()
     let does = if how.confirm.is_empty() { "select" } else { how.confirm }
     let keys = if found.is_empty() && !typed && how.ticked.is_empty() { "Esc close" } else { "↑↓ move · ${if how.several { "Tab tick · " } else { "" }}⏎ ${does} · Esc" }

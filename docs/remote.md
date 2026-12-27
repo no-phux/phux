@@ -74,14 +74,9 @@ The details live in [Remote access in detail](./remote-reference.md):
 - <a id="who-can-do-what"></a>[Who can do what](./remote-reference.md#who-can-do-what)
 - <a id="pairing-with-a-link"></a>[Pair with a link](./remote-reference.md#pairing-with-a-link)
   <a id="confirming-a-pairing"></a>
-- <a id="sharing-a-session-read-only"></a>[Let someone watch a session](./remote-reference.md#sharing-a-session-read-only) (on the `next` channel for now)
 - <a id="relays"></a>[Relays](./remote-reference.md#relays)
 - <a id="direct-device-connections"></a>[Connect without a relay or an open port](./remote-reference.md#direct-device-connections)
 - <a id="linking-machines"></a>[Link machines into a hub](./remote-reference.md#linking-machines)
   <a id="mail-across-a-hub"></a>
   <a id="minimal-boxes"></a>
-- <a id="signed-fleet-reports"></a>[Signed fleet reports](./remote-reference.md#signed-fleet-reports)
-  <a id="set-up-a-reporting-policy"></a>
-  <a id="trust-and-offline-transfer"></a>
-- <a id="signed-work-assignments"></a>[Signed work assignments](./fleet-assignments.md)
 - <a id="managing-credentials"></a>[List and revoke devices](./remote-reference.md#managing-credentials)

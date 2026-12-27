@@ -4,9 +4,7 @@ import { expect, test } from "bun:test";
 import { list, str, table, type Table } from "../lib/value.ts";
 import {
   asStrings,
-  evaluate,
   events,
-  job,
   jobs,
   needs,
   uses,
@@ -19,11 +17,16 @@ import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 // workflow_call does not start a run, so reusable workflows count through each caller.
 const MACOS_BUDGET = [
   "blood.yml cli-mac → build-cli.yml mac on xcode-27 | push branches BLOOD, workflow_dispatch",
+  // After the one above, when it has given its Mac back.
+  "blood.yml cli-mac → build-cli.yml mac-upgrade on xcode-27 | push branches BLOOD, workflow_dispatch",
   // Only when something in the desktop app has changed since the last one.
   "blood.yml desk → desk-build.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
   // Its two halves, when both builds have given their Macs back.
   "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
   "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
+  // Instead of the two above, for a change of the app alone.
+  "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
+  "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
   // Only when Blood's newest commit has passed and is another than the pinned one.
   "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches BLOOD, workflow_dispatch",
   "desk-ui-proof.yml mac on macos-26 | workflow_dispatch",
@@ -31,14 +34,12 @@ const MACOS_BUDGET = [
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
   "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  // Skipped but for the blood channel, in both callers.
+  "next.yml cli → build-cli.yml mac-upgrade on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
-  "rune-client.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push tags rune-v*",
-  "rune-client.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push tags rune-v*",
-  "rune-macos.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-try-macos.yml app on macos-26 | push branches bloodtui/mac-build, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
 ];
 
 test("macOS jobs stay on the budget", () => {
@@ -124,8 +125,8 @@ test("the budget counts shards on fixed and matrix-selected Apple runners", () =
 test("each caller shard schedules the reusable workflow's Apple legs", () => {
   const strategy = { matrix: { shard: [1, 2, 3], exclude: [{ shard: 2 }] } };
   const legs = calledApple("build-cli.yml", { strategy });
-  // The build, for each of the caller's two shards.
-  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27"]);
+  // The build and the upgrade after it, for each of the caller's two shards.
+  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27", "xcode-27", "xcode-27"]);
   expect(calledApple("rune-build.yml", { strategy, with: { hosts: "linux" } })).toEqual([]);
 });
 
@@ -144,46 +145,14 @@ test("dynamic matrices cannot silently reduce the Apple budget", () => {
   }
 });
 
-test("selecting iOS adds two required Apple legs with all four journeys", () => {
+test("a run of rune-build holds one of the five Mac runners, and no job of it is advisory", () => {
   const build = workflow("rune-build.yml");
-  // Every Apple runner an ordinary main-push macOS call can schedule.
-  const selected = (ios: boolean): string[] =>
-    Object.entries(jobs(build))
-      .flatMap(([id, lane]) => {
-        const legs = appleLegs(id, lane);
-        if (legs.length === 0) return [];
-        const gate = str(lane["if"]);
-        const inputs = { ios, hosts: "macos", qualify: true };
-        const github = { workflow: "rune-macos", event_name: "push" };
-        if (
-          gate !== undefined &&
-          evaluate(gate, { inputs, github, cancelled: () => false }) !== true
-        )
-          return [];
-        return legs.map((leg) => leg.leg ?? id);
-      })
-      .toSorted();
-  expect(selected(false)).toEqual(["macos"]);
-  expect(selected(true)).toEqual(["ios-native", "ios-qualify", "macos"]);
-  for (const id of ["ios-native", "ios-qualify"]) {
-    const lane = job(build, id);
-    expect([id, lane["continue-on-error"]]).toEqual([id, undefined]);
-    expect([id, str(lane["runs-on"])]).toEqual([id, "macos-26"]);
-    expect(str(lane["if"])).toContain(
-      "inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')",
-    );
-  }
-});
-
-test("a run of rune-build holds two of the five Mac runners, so a publish finds one", () => {
-  const build = workflow("rune-build.yml");
-  const first = Object.entries(jobs(build))
-    .filter(([id, lane]) => appleLegs(id, lane).length > 0 && needs(lane).length === 0)
-    .map(([id]) => id);
-  expect(first).toEqual(["macos", "ios-native"]);
-  const chain = ["macos-motion", "ios-qualify"].map((id) => needs(job(build, id)));
-  expect(chain).toEqual([["macos"], ["ios-native"]]);
-  expect(job(build, "ios-qualify")["strategy"]).toBeUndefined();
+  const mac = Object.entries(jobs(build)).filter(([id, lane]) => appleLegs(id, lane).length > 0);
+  expect(mac.map(([id, lane]) => [id, needs(lane)])).toEqual([
+    ["ios-native", []],
+    ["ios-qualify", ["ios-native"]],
+  ]);
+  for (const [, lane] of mac) expect(lane["continue-on-error"]).toBeUndefined();
 });
 
 type MacBudget = {

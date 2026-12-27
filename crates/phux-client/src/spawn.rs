@@ -3,51 +3,7 @@
 use std::path::Path;
 
 use phux_protocol::ids::{IdempotencyKey, ResourceId, SessionId};
-use phux_protocol::wire::UnreadableResult;
-use phux_protocol::wire::frame::{ErrorCode, FrameKind, SpawnError, SpawnResult};
 use phux_protocol::wire::info::SessionSnapshot;
-
-use crate::attach::AttachError;
-use crate::attach::connection::Connection;
-use crate::state::Degradation;
-
-mod placed;
-
-/// Send a `SPAWN_RESOURCE` frame over `conn` and return the matching
-/// `RESOURCE_SPAWNED` result with any interleaved notices.
-///
-/// A correlated `ERROR` (a satellite may answer a relayed spawn that way) is
-/// folded into [`SpawnResult::Err`]: a refusal into `SpawnFailed`, but a code
-/// this build does not know (`UNREADABLE_REPLY` included) into
-/// [`SpawnError::Unknown`], since the pane may exist.
-pub async fn spawn(
-    conn: &mut Connection,
-    frame: &FrameKind,
-) -> Result<(SpawnResult, Degradation), AttachError> {
-    let (answer, interleaved) = conn.request_spawn(frame).await?.into_parts();
-    let degradation = Degradation::from_interleaved(&interleaved);
-    let result = answer.unwrap_or_else(|refusal| {
-        if matches!(refusal.code, ErrorCode::Unknown(_)) {
-            // Only matched on, never encoded: no wire bytes to carry.
-            return SpawnResult::Err(SpawnError::Unknown(UnreadableResult::from_wire(Vec::new())));
-        }
-        SpawnResult::Err(SpawnError::SpawnFailed(format!(
-            "server refused the spawn: {refusal}"
-        )))
-    });
-    Ok((result, degradation))
-}
-
-/// [`spawn`] over a fresh connection.
-pub async fn spawn_on(
-    socket_path: &Path,
-    frame: &FrameKind,
-) -> Result<(SpawnResult, Degradation), AttachError> {
-    let mut conn = Connection::connect(socket_path).await?;
-    let outcome = spawn(&mut conn, frame).await?;
-    drop(conn);
-    Ok(outcome)
-}
 
 /// The environment variable the server injects into every pane: that pane's
 /// local wire id, written as bare digits (`5`) so shell hooks can prefix `@`
@@ -60,7 +16,7 @@ pub const TERMINAL_ID_ENV: &str = "PHUX_TERMINAL_ID";
 /// Parse a `PHUX_TERMINAL_ID` value: bare digits (`5`) or the `@5` spelling
 /// older guardians wrote, never the reserved id `0`.
 #[must_use]
-pub fn parse_terminal_id(raw: &str) -> Option<u32> {
+pub(crate) fn parse_terminal_id(raw: &str) -> Option<u32> {
     let digits = raw.strip_prefix('@').unwrap_or(raw);
     digits.parse::<u32>().ok().filter(|id| *id != 0)
 }
@@ -108,12 +64,6 @@ pub struct SpawnedDocument<'a> {
     pub replayed: bool,
 }
 
-/// What a spawn whose outcome is unknown reports: never "refused" or
-/// "failed", since a retry could duplicate the pane.
-pub const SPAWN_OUTCOME_UNKNOWN: &str = "spawn outcome unknown: the server answered, but this \
-     build could not read whether it created the pane; it may exist, so check `phux ls` \
-     before retrying";
-
 /// The session a Terminal belongs to, read out of a `GET_STATE` snapshot
 /// ([`crate::resource::session_of`]).
 #[must_use]
@@ -137,47 +87,4 @@ pub fn session_name_for_terminal(
         .iter()
         .find(|candidate| candidate.id == session)
         .map(|session| session.name.clone())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testkit::agent_spawn_frame;
-    use phux_protocol::wire::frame::ErrorCode;
-
-    /// A spawn refused by a correlated `ERROR` (a satellite) or by its own
-    /// `SpawnFailed` reply (a scoped denial) ends with the refusal instead
-    /// of wedging.
-    #[tokio::test]
-    async fn a_refused_spawn_ends_with_its_refusal() {
-        let refusing = crate::testkit::ScriptSpec::new().refuse_spawn(
-            ErrorCode::UnsupportedSatelliteRoute,
-            "no satellite route to build-box",
-        );
-        let denying = crate::testkit::ScriptSpec::new().spawn_result(SpawnResult::Err(
-            SpawnError::SpawnFailed("permission denied".to_owned()),
-        ));
-        for (spec, expected) in [
-            (refusing, "no satellite route to build-box"),
-            (denying, "permission denied"),
-        ] {
-            let temp = tempfile::TempDir::new().expect("tempdir");
-            let (socket, server) = crate::testkit::serve_one(temp.path(), spec);
-            let (result, _degradation) = tokio::time::timeout(
-                std::time::Duration::from_secs(20),
-                spawn_on(&socket, &agent_spawn_frame()),
-            )
-            .await
-            .expect("a refused spawn must return, not wedge")
-            .expect("transport");
-            assert!(
-                matches!(
-                    &result,
-                    SpawnResult::Err(SpawnError::SpawnFailed(reason)) if reason.contains(expected)
-                ),
-                "got {result:?}"
-            );
-            server.await.expect("scripted server");
-        }
-    }
 }

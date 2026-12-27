@@ -71,22 +71,6 @@ pub(crate) fn play<S: 'static>(rt: &mut Runtime<S>, seconds: f64) {
     }
 }
 
-/// [`play`] from the window's clock `at`, each frame followed by what its
-/// poll does with the clock: the waits Reduce Motion times are retired
-/// once due (`ui::delay`). The clock it reached.
-pub(crate) fn play_polled(rt: &mut Runtime<Desk>, at: f64, seconds: f64) -> f64 {
-    let mut clock = at;
-    for _ in 0..crate::num::sat_u32((seconds * 60.0).ceil()) {
-        rt.frame(1.0 / 60.0);
-        clock += 1.0 / 60.0;
-        rt.update_if(|d, _| {
-            d.set_clock(clock);
-            d.waits.tend(clock)
-        });
-    }
-    clock
-}
-
 /// The app's own view of `desk`, dark, in `viewport` at `scale`.
 pub(crate) fn app(desk: Desk, viewport: (f32, f32), scale: f32) -> Runtime<Desk> {
     runtime(desk, crate::ui::view, viewport, Env::new(true, scale))
@@ -169,7 +153,7 @@ pub(crate) fn window() -> Desk {
     prefs
         .set("theme", &String::new())
         .expect("memory prefs take a theme");
-    Desk::with_preferences(&Resolved::offline("test window"), None, prefs)
+    Desk::with_preferences(&Resolved::offline("test window"), None, prefs).with_phone(true)
 }
 
 pub(crate) fn settings_window() -> Desk {

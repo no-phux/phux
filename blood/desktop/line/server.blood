@@ -165,7 +165,10 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
 }
 
 /// It took the connection and has not answered yet.
-pub fn Server.greets(s: Server, core: bphux.state.Core) -> bool { s.is_open() && !core.placed }
+pub fn Server.greets(s: Server, core: bphux.state.Core) -> bool { s.is_open() && !core.placed && !core.no_session }
+
+/// Nothing is open on that computer, and its server says when something is.
+priv fn Server.stays(s: Server, core: bphux.state.Core) -> bool { core.no_session && !s.host.is_empty() && s.target is .Last }
 
 pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if !s.host.is_empty() { return s.open_door(mut core) }
@@ -175,6 +178,8 @@ pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
         .Ok(fd) => {
             std.os.set_nonblocking(fd) ?? {}
             s.fd = std.os.into_raw(move fd)
+            // That nothing answered is over, and is not to be read until it has greeted.
+            if s.absent { s.stands = .Trying; core.client.connection = .Connecting }
             s.absent = false
         },
         .Err(_) => {
@@ -275,7 +280,7 @@ priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool
     s.forget_keys(mut core)
     // One that ends the attach as it should said so first. The socket may close in the same read.
     if core.stopping { core.client.connection = .Attached }
-    if core.client.connection is .Ended { .. } { return true }
+    if core.client.connection is .Ended { .. } && !s.stays(core) { return true }
     if !core.client.session.name.is_empty() { s.target = .Name { name: core.client.session.name.clone() } }
     if core.placed { s.tries = 0 }
     s.stands = .Lost
@@ -322,13 +327,14 @@ pub fn Server.link(s: Server) -> bphux.two.Link { bphux.net.link_to(s.target, .N
 
 /// Goes where the person or the server says: another session, or away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    if core.placed && s.fd >= 0 { s.starts = false; s.wished = false; s.stands = .Here; }
+    let stays = s.stays(core)
+    if (core.placed || stays) && s.fd >= 0 { s.starts = false; s.wished = false; s.stands = if stays { .Empty } else { .Here } }
     let unreached = std.mem.take(mut core.unreached)
     if !unreached.is_empty() { return s.no_way(mut core, .Lost, unreached) }
     if core.other_version {
         core.other_version = false
         if !s.host.is_empty() { return s.no_way(mut core, .Old, too_old(s.host)) }
-        return s.lose(mut core, "this server does not speak this version of phux's protocol")
+        return s.lose(mut core, "phux 1.x runs at ${s.path}, and this app is for 2.0; in a terminal, phux --socket ${s.path} attach opens it")
     }
     let go = std.mem.take(mut core.go)
     if go is .Some(to) {
@@ -339,6 +345,7 @@ pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { 
     if core.retry { core.retry = false; s.forget_keys(mut core); return s.again(mut core) }
     if core.stopping { return s.lose(mut core, "the server has stopped") }
     if core.client.connection is .Ended { .. } {
+        if stays { return false }
         s.close()
         s.left = true
         return true

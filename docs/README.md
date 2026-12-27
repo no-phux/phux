@@ -44,7 +44,6 @@ Change the keys, the colours and what happens when.
 - [Themes](./themes.md): pick one or write one
 - [Status bar and sidebar](./status-bar.md): show what you care about
 - [Screens, colours and icons](./client-options.md): several screens, one session
-- [Projects](./projects.md): open a project with its layout
 - [Hooks](./hooks.md): run something when something happens
 - [Built-in plugins](./builtin-plugins.md): switch on what ships with phux
 - [Write a plugin](./plugins.md): add commands, panes and themes
@@ -68,26 +67,23 @@ Drive terminals and agents from your own code.
 - [MCP tools](./mcp-tools.md): what each tool accepts
 - [ACP sessions](./acp.md): run an agent without its screen
 - [Pane and session results](./cli-results.md): JSON fields
-- [Workspace results](./workspace-results.md): JSON fields for layout, projects and setup
+- [Workspace results](./workspace-results.md): JSON fields for layout, repositories and setup
 - [Host results](./host-results.md): JSON fields for diagnostics, services and access
-- [Agent and share results](./json-results.md): JSON fields
+- [Agent and plugin results](./json-results.md): JSON fields
 - [Settings results](./config-results.md): JSON fields and limits
 
 ## Machines and access
 
-Connect computers, share things, and decide who gets in.
+Connect computers and decide who gets in.
 
 - [Remote access in detail](./remote-reference.md): routes, relays, hubs, devices
 - [Tailscale](https://docs.phux.sh/tailscale): find and add your machines
 - [SSH](./ssh.md): port forwarding, keys, opening links
-- [Shared files](./share.md): a folder agents can both use
-- [Conversations](./chat.md): message someone without sharing a terminal
 - [Security](./security.md): keys, scopes and approvals
 - [Privacy](./privacy.md): every connection phux makes
 - [Managed devices](./enterprise-security.md): roll phux out at work
 - [Machine policy](./machine-policy.md): switch features off for everyone
 - [Network plugins](./network-plugins.md): go through your own proxy
-- [Signed work assignments](./fleet-assignments.md): start approved jobs elsewhere
 
 ## Reference
 
@@ -96,7 +92,6 @@ Every command, setting and key, generated from phux itself.
 - [Commands](./reference/cli.md): every flag
 - [Settings](./reference/config.md): every default
 - [Keys in a terminal](./reference/keys.md): what's bound out of the box
-- [Keys in the desktop app](./reference/app-keys.md): the app's shortcuts
 - [Actions](./reference/actions.md): everything a key can do
 - [Status bar widgets](./reference/widgets.md): kinds and options
 - [Hook events](./reference/hooks.md): what you can react to
@@ -137,7 +132,6 @@ How phux is made, for people who want to help.
 - [CI](./ci.md): what runs on a change
 - [Releasing](./releasing.md): from main to a release
 - [Recover a desktop release](./runbooks/bad-rune-release.md): when one goes wrong
-- [Decision Inbox](./decision-inbox.md): an experiment, built from source
 
 <a id="get-started"></a>
 <a id="customize"></a>

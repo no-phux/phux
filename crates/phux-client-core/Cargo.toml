@@ -14,19 +14,16 @@ workspace = true
 
 [features]
 default = []
-# Safe native libghostty checkpoint host. The target-qualified optional
-# dependency below keeps wasm builds, including `--all-features`, off the
-# native C/Zig linkage graph.
+# Safe native libghostty checkpoint host.
 native-engine = ["dep:libghostty-vt", "dep:phux-vt"]
 
 [dependencies]
 # Stable IDs, ungated wire/input atoms, bootstrap profiles, and layout records.
-# libghostty conversions live in phux-vt, so the wasm build never links them.
+# libghostty conversions live in phux-vt.
 phux-protocol.workspace = true
-# The generic binary split tree (`LayoutNode<L>`) and its edits; wasm-safe.
+# The generic binary split tree (`LayoutNode<L>`) and its edits.
 phux-core.workspace = true
-# Kernel-side performance telemetry (`perf` module); wasm-safe, no clock on
-# wasm32, always on.
+# Kernel-side performance telemetry (`perf` module), always on.
 phux-perf.workspace = true
 # Cell widths for predictive echo.
 unicode-width = { workspace = true }
@@ -39,8 +36,6 @@ serde = { workspace = true }
 serde_json.workspace = true
 thiserror.workspace = true
 sha2 = "0.11"
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 libghostty-vt = { workspace = true, optional = true }
 # Shared libghostty glue: the GHOSTSNP codec, render pool, bounded Kitty
 # storage and PNG setup. A leaf, so it never depends back on this crate.
@@ -49,7 +44,6 @@ phux-vt = { workspace = true, optional = true, features = ["kitty"] }
 [dev-dependencies]
 phux-frozen.workspace = true
 proptest.workspace = true
-insta.workspace = true
 
 [[test]]
 name = "blocks"

@@ -53,8 +53,6 @@ pub const SPAWN_OUTCOME_UNKNOWN: &str = "spawn_outcome_unknown";
 pub const SELECTOR_NOT_SINGLE: &str = "selector_not_single";
 /// A spatial edit selector resolved to a satellite pane (local-only).
 pub const SATELLITE_TARGET: &str = "satellite_target";
-/// The server rejected a layout mutation for another reason.
-pub(crate) const LAYOUT_REJECTED: &str = "layout_rejected";
 /// The server predates cross-session moves (no `MOVE_RESOURCE` support).
 pub const SERVER_TOO_OLD: &str = "server_too_old";
 /// A local config-registry operation failed: a `[[plugins]]` /
@@ -173,11 +171,6 @@ pub const UNKNOWN_OCCUPANT: &str = "unknown_occupant";
 /// grammar, or it is a per-kind manifest constant (`claude` on every
 /// Claude pane) rather than a name someone chose (ADR-0075 point 4).
 pub const INVALID_AGENT_NAME: &str = "invalid_agent_name";
-/// A `%name` handed to an input verb resolved to a record with the
-/// withdrawn shape (a `kind` and `state: unknown`): its producer gave the
-/// claim up, so who is in the pane is unknown (ADR-0075 point 5). Exit 2;
-/// read-only verbs skip the gate.
-pub(crate) const AGENT_WITHDRAWN: &str = "agent_withdrawn";
 /// The requested agent kind has no loaded detection manifest.
 pub const UNSUPPORTED_AGENT_KIND: &str = "unsupported_agent_kind";
 /// No detection manifests are available, so readiness is unenforceable.
@@ -282,7 +275,7 @@ pub const TIMED_OUT: &str = "timed_out";
 mod spatial;
 pub use spatial::*;
 
-// What `phux mission` refuses with.
+// What the store of mail and claims refuses with.
 mod mission;
 pub use mission::*;
 

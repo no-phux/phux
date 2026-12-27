@@ -16,8 +16,9 @@ use std::os::unix::process::{CommandExt as _, parent_id};
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, ExitCode, Stdio};
 
+use phux_client::blocks::Runs;
 use phux_config::instance::without_deleted_suffix;
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_config::socket::default_socket_path;
 
 use super::attach::far::is_way;
 use super::diagnostics::server_pid;
@@ -41,11 +42,13 @@ pub(crate) fn run(command: Option<&Command>, socket: Option<&Path>) -> Option<Ex
     // A command that is none here takes whatever follows it as its own.
     let socket = socket.or(named.socket.as_deref());
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
-    if is_line_two(&socket) || is_way(&socket) {
+    if is_way(&socket) {
         return None;
     }
-    // Of a process of this user alone, and before a byte is read from it.
-    let pid = server_pid(&socket)?;
+    // Of a process of this user alone.
+    let Runs::Other(pid) = Runs::at(&socket) else {
+        return None;
+    };
     let refuse = |why: No| Some(refusal(&socket, pid, &why).emit(crate::json_output_requested()));
     let kept = match kept_by(&socket, pid) {
         Ok(kept) => kept,
@@ -160,10 +163,10 @@ const OURS: &[&str] = &[
     "completion",
     "config",
     "creator",
-    "fleet",
     "gen-reference-docs",
     "host",
     "host-pipe",
+    "keeper",
     "logs",
     "lua",
     "mail",
@@ -173,7 +176,6 @@ const OURS: &[&str] = &[
     "plugin",
     "policy",
     "preview-upgrade",
-    "project",
     "relay",
     "report",
     "runtime-info",

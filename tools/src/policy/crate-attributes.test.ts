@@ -28,7 +28,6 @@ const UNSAFE_ALLOWED = new Set([
 /** Crates that do not `deny(missing_docs)` at the crate root yet. */
 const DOCS_OPTIONAL = new Set([
   "phux",
-  "phux-agent-host",
   "phux-agent-session",
   "phux-client-core",
   "phux-design",

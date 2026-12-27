@@ -5,7 +5,7 @@ order: 5
 
 # Design language
 
-The contract every phux client (Rune, TUI, phux-web, mobile, website) follows
+The contract every phux client (desktop, terminal, mobile, website) follows
 for colour, type, status and artwork. Values live in the tokens and brand
 bundle; none are restated here.
 
@@ -96,6 +96,6 @@ just brand-restore                        # repair local drift from the public a
 - The wordmark is artwork, not a font; do not recreate it with a monospace
   face. `docs/assets/logo-light.svg` and `logo-dark.svg` back the README's
   `picture`; keep clearspace and alternative text.
-- `clients/rune/packaging/AppIcon.{svg,png}` is the app icon, not a wordmark.
+- `packaging/AppIcon.png` is the app icon, not a wordmark.
   CLI, TUI, JSON and diagnostics output stay plain text: no splash or terminal
   art.

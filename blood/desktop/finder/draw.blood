@@ -66,7 +66,9 @@ priv fn list(f: desk.base.Facts, all: [Row], first: u64, end: u64, at: u64, mut 
 
 priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], move e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
-        .Key { key, .. } => {
+        .Key { key, repeat } => {
+            // Held, it is still the one that opened this or armed the row.
+            if f.is_held(e) || repeat && armed(s, o) { return .Take }
             if armed(s, o) && !(key is .Escape) { return .Send(.Bind { chord: desk.base.Chord.of(key, e.mods) }) }
             if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) {
                 if name == "find" || name == "keys" { return .Send(.Chord { name }) }
@@ -129,9 +131,7 @@ priv fn foot(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], below:
         keys.push(("Esc", "close"))
         let wide = desk.base.dialog_wide(f, FINDER_W) - 2.0 * (desk.base.AROUND + desk.base.PAD)
         v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
-            if !below.is_empty() {
-                desk.base.one_line("says", below, .Fill, desk.base.words(desk.base.TINY, f.look.quiet), mut v)
-            }
+            desk.base.one_line("says", below, .Fill, desk.base.words(desk.base.TINY, f.look.quiet), mut v)
             desk.base.keys_row(f, keys, if below.is_empty() { wide } else { wide / 2.0 }, mut v)
         }
         return
@@ -170,7 +170,8 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
     v.row("row${i}", ui.Box { w: .Fill, h: .Fixed { pt: height(f) }, gap: desk.base.PAD, align: .Center, style: v.style(ground) }) { mut v =>
         if can { v.on_click(.Take { row: .Some(i) }) }
         // One name for a screen reader, which would read each marked piece of the title by itself.
-        v.describe(if picked { ui.SELECTED } else if !can { ui.DISABLED } else { 0 }, spoken(r))
+        v.describe(if picked { ui.SELECTED } else if !can { ui.DISABLED } else { 0 }, "")
+        v.describe_label(spoken(r))
         if finder {
             v.canvas_static("symbol", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(r.go, quiet, mut p) }
         }

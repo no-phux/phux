@@ -141,7 +141,7 @@ deny:
 [group('gates')]
 shellcheck:
     shellcheck --severity=warning .agents/lib/phux-agent.sh dev/*.sh dev/lib/*.sh install/*.sh install/lib/*.sh packaging/*.sh packaging/skills/*.sh scripts/*.sh \
-      clients/rune/upstream/*.sh clients/phux-web/scripts/*.sh \
+      clients/rune/upstream/*.sh \
       examples/agents/*.sh examples/agents/tests/*.sh \
       plugins/*/scripts/*.sh
 
@@ -162,11 +162,9 @@ docs-check *ARGS:
 
 # Regenerate docs/reference/ from the compiled binary after CLI changes.
 [group('gates')]
-[doc('Regenerate reference pages from the CLI, config, action, and app-key catalogs.')]
+[doc('Regenerate reference pages from the CLI, config, and action catalogs.')]
 docs-gen:
     cargo run -q -p phux --bin phux -- gen-reference-docs
-    # docs/reference/app-keys.md, from the desktop app's command table.
-    cd clients/rune && RUNE_APP_KEYS_BLESS=1 cargo test -q --locked --lib app_keys_reference_is_current
 
 
 # Regenerate the design-token exports after editing crates/phux-design/tokens/src

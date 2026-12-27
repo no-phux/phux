@@ -8,12 +8,9 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
         v.spacer("rest", .Fill, .Fill)
         foot(s, f, at, mut v)
     }
-    v.describe(0, if s.doc is .Some(_) { "File" } else { "Changes. Type to look for a file" })
+    v.describe_label(if s.doc is .Some(_) { "File" } else { "Changes. Type to look for a file" })
     v.on_input { move e => match e.kind {
-        .Key { key, .. } => {
-            let chord = desk.base.Chord.of(key, e.mods)
-            if press(s, key, e.mods) is .Some(m) { .Send(m) } else if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .Pass } else { .Take }
-        },
+        .Key { key, .. } => if press(s, key, e.mods) is .Some(m) { .Send(m) } else if f.takes(desk.base.Chord.of(key, e.mods)) { desk.base.left(f, e) } else { .Take },
         .Text { text } => if typed(s, text) is .Some(m) { .Send(m) } else { .Take },
         .KeyUp { .. } | .Composing { .. } => .Take,
         .Down { .. } => .Send(.Take),
@@ -59,7 +56,8 @@ priv fn picture(f: desk.base.Facts, at: ui.Rect, d: Doc, mut v: ui.View<Msg>) {
     let size = desk.pages.fitted(ui.Size { w: at.w, h: at.h - 2.0 * HEAD - FOOT }, p.w, p.h)
     v.row("picture", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: size.h }, justify: .Center }) { mut v =>
         v.image("image", size, p.image)
-        v.describe(0, "${parts(d.path).0}, a picture, ${p.w} by ${p.h}")
+        v.describe(0, "${p.w} by ${p.h}")
+        v.describe_image(parts(d.path).0)
     }
 }
 
@@ -115,7 +113,8 @@ priv fn letter(text: str) -> Option<Msg> {
 
 priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }
 
-priv fn code(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, f.faces.plain), color: .Some(ink) } }
+/// In a row the middle of its capitals counts, as for the letters beside it.
+priv fn code(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { text_trim: .Cap, font: ui.Font.sized(f.look.size, f.faces.plain), color: .Some(ink) } }
 
 priv fn row_box(high: f32, mut v: ui.View<Msg>) -> ui.Box { ui.Box { h: .Fixed { pt: high }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) } }
 
@@ -125,7 +124,7 @@ priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.V
 
 priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
     desk.base.small_button(f, key, label, .Bare, mut v, move msg)
-    v.describe(0, says)
+    v.describe_label(says)
 }
 
 priv fn head(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
@@ -146,7 +145,7 @@ priv fn sought(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.text("query", "${bphux.state.one_line(s.query)}\u{258f}", v.style(face(f, f.look.accent)))
         desk.base.one_line("count", count, .Fill, face(f, f.look.quiet), mut v)
     }
-    v.describe(0, "Looking for ${s.query}, ${count} files")
+    v.describe_label("Looking for ${s.query}, ${count} files")
 }
 
 /// `main, 2 ahead: 3 files +12 −4`
@@ -188,7 +187,8 @@ priv fn file(f: desk.base.Facts, x: bphux.state.ChangedFile, i: u64, picked: boo
         if x.added is .Some(n) { v.text("added", "+${n}", v.style(code(f, f.look.good))) }
         if x.deleted is .Some(n) { v.text("deleted", "\u{2212}${n}", v.style(code(f, f.look.bad))) }
     }
-    v.describe(if picked { ui.SELECTED } else { 0 }, file_words(x))
+    v.describe(if picked { ui.SELECTED } else { 0 }, "")
+    v.describe_label(file_words(x))
 }
 
 priv fn code_ink(f: desk.base.Facts, code: str) -> ui.Color { match code { "A" | "?" => f.look.good, "D" => f.look.bad, "U" => f.look.warn, _ => f.look.quiet } }

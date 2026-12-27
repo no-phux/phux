@@ -27,3 +27,24 @@ test "agents of other sessions are listed in the order of the sessions, with tho
     std.test.assert_eq("rows", std.text.join(said, " "), "first:druid:true there:claude:false there:Go on?:true")
     assert c.client.sessions[0].blocked == 1 && c.client.sessions[2].blocked == 1
 }
+
+test "an agent with a name of its person's goes by that, and else by its work" {
+    let c = a_core()
+    c.client.sessions = [row_of(S, "here"), row_of(OTHER, "there")]
+    c.peers = [peer(8, OTHER, "claude", "working", ""), peer(9, OTHER, "claude", "working", "")]
+    let there = OTHER.bytes().view_of().to_vec()
+    c.elsewhere.panes = [
+        OtherPane { id: at(8), session: there.clone(), title: "wizard", program_title: "Fix the build" },
+        OtherPane { id: at(9), session: there, program_title: "Fix the build" },
+    ]
+    c.count_peers()
+    let said = [bphux.screen.agent_label(a.title, a.name, "") for a in c.client.far_agents]
+    std.test.assert_eq("elsewhere", std.text.join(said, "|"), "wizard|Fix the build")
+    let p = c.client.panes[0].clone()
+    p.title = ""
+    p.agent = "claude"
+    p.program_title = "Fix the build"
+    std.test.assert_eq("here", bphux.screen.agent_in(p), "Fix the build")
+    p.title = "wizard"
+    std.test.assert_eq("here", bphux.screen.agent_in(p), "wizard")
+}

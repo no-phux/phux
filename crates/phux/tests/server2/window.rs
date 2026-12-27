@@ -6,7 +6,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
 
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -118,8 +117,8 @@ impl Here {
             call(client, form, "click", &json!({"x": 300, "y": 100})).unwrap();
             call(client, form, "key", &json!({"key": "Control+a"})).unwrap();
             call(client, form, "type", &json!({"text": text})).unwrap();
-            std::thread::sleep(Duration::from_millis(200));
-            let _ = read(client, form, "env");
+            // A picture of it has what came before.
+            read(client, form, "look");
             let title = title(client, form)?;
             title.starts_with(&format!("{text} at")).then_some(())
         });
@@ -216,8 +215,10 @@ fn what_does_not_change_sends_nothing() {
     let client = &mut here.client;
     let view = look(client, empty, "image/png", pixels(300, 200, 100));
     picture(client, view);
-    std::thread::sleep(Duration::from_secs(1));
-    let _ = read(client, empty, "look");
+    // Each is as much work as one of the film, and they come one by one.
+    for _ in 0..30 {
+        read(client, empty, "look");
+    }
     assert!(!client.newest.iter().any(|newest| newest.stream == view));
 }
 
@@ -451,7 +452,7 @@ fn the_command_line_opens_and_drives_one() {
         )
         .ok();
         phux(&here.server, &["agent", "page", "type", &form, "hello"]).ok();
-        std::thread::sleep(Duration::from_millis(200));
+        phux(&here.server, &["agent", "tree", "snapshot", &form]).ok();
         let all = phux(&here.server, &["ls", "--json"]).out;
         all.contains("hello at 0").then_some(())
     });

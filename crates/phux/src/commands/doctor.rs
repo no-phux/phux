@@ -20,6 +20,7 @@ mod checklist;
 mod credentials;
 pub(crate) mod other_host;
 mod permissions;
+mod plugins;
 mod policy;
 mod remote;
 mod remote_cert;
@@ -35,6 +36,7 @@ use agents::{check_agent_shim, check_skill};
 use audit::check_audit;
 use credentials::{check_client_certs, check_token_store, check_workload_authority};
 use permissions::check_permissions;
+use plugins::check_plugins;
 use policy::{check_machine_policy, respect_policy};
 use remote::{check_remote_listeners, check_remote_reachable, check_remote_replies};
 use remote_cert::{check_remote_cert, check_remote_cert_chain};
@@ -142,6 +144,7 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     checks.extend([
         check_agent_shim(),
         check_skill(),
+        check_plugins(),
         check_remote_cert(),
         check_token_store(),
         check_workload_authority(),
@@ -249,14 +252,16 @@ fn check_instance() -> Check {
 /// Will the socket path fit in a `sockaddr_un`? Otherwise connects time out
 /// with no explanation.
 fn check_socket_path(socket_path: &std::path::Path) -> Check {
-    match phux_config::socket::path_too_long(socket_path) {
-        None => Check::pass("socket-path", socket_path.display().to_string()),
-        Some(why) => Check::fail(
-            "socket-path",
-            why,
-            "set PHUX_SOCKET (or --socket) to a shorter path, e.g. under /tmp",
-        ),
-    }
+    phux_config::socket::path_too_long(socket_path).map_or_else(
+        || Check::pass("socket-path", socket_path.display().to_string()),
+        |why| {
+            Check::fail(
+                "socket-path",
+                why,
+                "set PHUX_SOCKET (or --socket) to a shorter path, e.g. under /tmp",
+            )
+        },
+    )
 }
 
 /// Is a server running, and does it speak a protocol this binary knows? A
@@ -281,7 +286,6 @@ pub(super) fn check_server(socket_path: &std::path::Path) -> Check {
     rt.block_on(super::two::doctor(socket_path))
 }
 
-/// Do the configured plugin manifests load?
 /// A `PHUX_*` variable nothing reads is a typo or another version's name.
 fn check_environment(unknown: &[String]) -> Check {
     crate::environment::reserved::report(unknown).map_or_else(
@@ -466,15 +470,13 @@ pub(crate) fn run(
     let crate::commands::DoctorArgs {
         json,
         remote,
-        reboot,
+        // Refused before it comes here.
+        reboot: _,
     } = args;
-    if reboot {
-        return super::org::run_reboot_check(json, socket);
-    }
-    match remote.remote {
-        Some(host) => other_host::run(json, &host),
-        None => run_doctor(json, socket),
-    }
+    remote.remote.map_or_else(
+        || run_doctor(json, socket),
+        |host| other_host::run(json, &host),
+    )
 }
 
 #[cfg(test)]

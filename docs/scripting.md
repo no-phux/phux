@@ -329,10 +329,7 @@ receipts and retry rules. Keep stdout and stderr separate.
 ## Exit codes
 
 `run` passes through child [exit codes](./reference/exit-codes.md), with
-`run` timeout as 125. Code 3 means a partial fleet lookup in most verbs; for
-`agent answer`, 3 is `answer_delivery_unknown`: read the pane and never resend.
-For structured questions, use `agent question-receipt` with the original
-reference and operation ID.
+`run` timeout as 125.
 
 ## Call phux from a program
 
@@ -369,8 +366,8 @@ from inside it is refused (exit 2) unless `PHUX_ALLOW_NESTED` is set.
 ## On a 2.0 server
 
 On the `blood` channel `phux` starts a 2.0 server. Its socket is called
-`phux2.sock`; one called `phux.sock` belongs to a 1.x server, which `--socket`
-and `PHUX_SOCKET` still reach. A script written for 1.x runs
+`phux2.sock` unless `--socket` or `PHUX_SOCKET` names another. One called
+`phux.sock` belongs to a 1.x server, which the two still reach. A script written for 1.x runs
 there as it is, but for these. A flag that a command does not take there is
 refused by name with `unsupported_server`, exit 2.
 
@@ -391,7 +388,8 @@ refused by name with `unsupported_server`, exit 2.
 | `ask`: the answer is typed into the pane | [`ask --wait`](./building.md#read-and-answer-asks) prints it, and nothing is typed |
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
-| `share`, `mission start`, `project`, `organize`, `chat`, `credentials`, `fleet`, `notify-mode`, `native`, `pane`, `perf`, `process`, `agent doc` | Not there yet |
+| `share`, `chat`, `fleet`, `project`, `mission` | [Not there yet](./compatibility.md#not-in-phux-20-yet) |
+| `organize`, `credentials`, `notify-mode`, `native`, `pane`, `perf`, `process`, `agent doc` | Not there yet |
 | [terminal-browser](./clients.md#terminal-browser) splits | `spawn --app chrome --browser URL` |
 
 [Hooks](./hooks.md), startup sidecars, actions and

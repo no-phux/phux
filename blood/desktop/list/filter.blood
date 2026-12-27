@@ -52,5 +52,6 @@ priv fn filter_control(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.field("field", "Filter", s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: STRIP }, style: v.style(field) }) { move text => .Filter { text } }
         v.on_key(.Escape, ui.Mods {}, .ToggleFilter)
         v.on_key(.Enter, ui.Mods {}, .VisitMatch)
+        v.on_input { move e => desk.base.left(f, e) }
     }
 }

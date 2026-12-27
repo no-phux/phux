@@ -1,5 +1,5 @@
 use super::*;
-use crate::control::ControlOptions;
+use crate::control::{ControlError, ControlOptions};
 
 #[test]
 fn an_offline_upload_expires_with_a_lossless_receipt() {
@@ -51,4 +51,30 @@ fn a_regressing_observation_cannot_extend_a_queued_upload_horizon() {
         !control.expire_uploads(),
         "expiry publishes exactly one receipt"
     );
+}
+
+#[test]
+fn a_waiting_upload_starts_when_the_one_before_it_expires() -> Result<(), ControlError> {
+    use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
+
+    let origin = Instant::now();
+    let mut control = ControlPlane::new(origin, ControlOptions::default());
+    control.connection_opened();
+    let hello = phux_wire_fixtures::HelloOk::new([1; 16], phux_wire_fixtures::l3_caps())
+        .features(ServerFeatureSet::with(&[ServerFeature::FileUpload]));
+    control.feed(hello.build())?;
+    let first = control.put_file(ResourceId::local(7), "png".to_owned(), vec![1]);
+    control.observe_time(origin + std::time::Duration::from_secs(5));
+    let second = control.put_file(ResourceId::local(7), "png".to_owned(), vec![2]);
+    control.take_outbound();
+    assert!(control.extensions.uploads[&second].in_flight.is_none());
+
+    control.observe_time(origin + INPUT_RETRY_HORIZON);
+    assert!(control.expire_uploads());
+    let receipts = control.take_file_upload_receipts();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].transfer_id, first);
+    assert!(control.extensions.uploads[&second].in_flight.is_some());
+    assert_eq!(control.take_outbound().len(), 1, "its first chunk leaves");
+    Ok(())
 }

@@ -18,6 +18,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             if answering(s, all) { how(s, f, all, mut v) }
         }
     }
+    v.describe_label("Waiting")
+    v.on_input { move e => desk.base.left(f, e) }
     bind(s, f, mut v)
 }
 
@@ -122,6 +124,7 @@ priv fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<
     v.on_key(.Escape, ui.Mods {}, .Close)
     v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
     v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
+    v.on_input { move e => desk.base.left(f, e) }
     suggest(mut v)
 }
 

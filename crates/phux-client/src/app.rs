@@ -99,8 +99,3 @@ pub struct DocumentListDocument<'a> {
     pub unreachable: &'a [String],
 }
 
-/// Whether `info` is a document resource: a tree, a surface or a typed document.
-#[must_use]
-pub const fn is_document(info: &ResourceInfo) -> bool {
-    info.kind.is_document()
-}

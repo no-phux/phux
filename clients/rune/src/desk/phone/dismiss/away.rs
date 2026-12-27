@@ -47,8 +47,6 @@ impl Way {
 pub enum Bottom {
     /// The desktop-hosted phone's Machines.
     Machines,
-    /// What's new.
-    News,
     /// Renaming a tab or session.
     Rename,
 }
@@ -58,7 +56,6 @@ impl Bottom {
     pub const fn key(self) -> &'static str {
         match self {
             Self::Machines => "machines",
-            Self::News => "news",
             Self::Rename => "rename",
         }
     }
@@ -67,7 +64,6 @@ impl Bottom {
     pub const fn body(self) -> &'static str {
         match self {
             Self::Machines => "machines-body",
-            Self::News => "news-body",
             Self::Rename => "rename-body",
         }
     }
@@ -75,7 +71,6 @@ impl Bottom {
     const fn field(self) -> &'static [&'static str] {
         match self {
             Self::Machines => &["machine-field"],
-            Self::News => &[],
             Self::Rename => &["rename-field"],
         }
     }
@@ -85,7 +80,6 @@ impl Bottom {
     pub fn typing(self, desk: &Desk) -> Option<&'static str> {
         let focused = match self {
             Self::Machines => desk.machines.field.focused,
-            Self::News => false,
             Self::Rename => desk.connection.tabs.rename_field.focused,
         };
         self.field().first().copied().filter(|_| focused)
@@ -138,8 +132,7 @@ impl Away {
             Self::Palette => 6.0,
             Self::Settings => 7.0,
             Self::Bottom(Bottom::Machines) => 8.0,
-            Self::Bottom(Bottom::News) => 9.0,
-            Self::Bottom(Bottom::Rename) => 10.0,
+            Self::Bottom(Bottom::Rename) => 9.0,
         }
     }
 }

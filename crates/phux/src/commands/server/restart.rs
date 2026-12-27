@@ -7,9 +7,11 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use phux_config::socket::default_socket_path;
+use phux_config::socket::{default_socket_path, probe_settled};
 
-use crate::commands::service::supervision::{restart_command, run_restart_command, supervision};
+use crate::commands::service::supervision::{
+    UnitCommand, restart_command, run_restart_command, start_command, supervision,
+};
 use crate::commands::update::progress::{TerminalProgress, paint};
 
 /// How long a unit start runs before a person at a terminal is told what it
@@ -44,7 +46,43 @@ fn restart(socket_path: &Path, json: bool) -> Result<(), ExitCode> {
     if stopped != ExitCode::SUCCESS {
         return Err(stopped);
     }
-    let started = match unit {
+    start_through(unit, socket_path, json).map_err(|err| {
+        error!("server restart: {}: {err}", socket_path.display());
+        ExitCode::FAILURE
+    })
+}
+
+/// `phux service start`: the start of a [`restart`], where no server runs.
+pub(crate) fn start(socket: Option<PathBuf>) -> ExitCode {
+    let socket_path = socket.unwrap_or_else(default_socket_path);
+    let (done, what) = if probe_settled(&socket_path).needs_server() {
+        let unit = start_command(supervision(&socket_path));
+        (
+            start_through(unit, &socket_path, false),
+            "started the server",
+        )
+    } else {
+        // It may not accept yet, or be too busy to.
+        (
+            super::spawn::wait_for_service(&socket_path),
+            "a server runs",
+        )
+    };
+    match done {
+        Ok(()) => {
+            outln!("phux: {what} at {}", socket_path.display());
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            error!("service start: {}: {err}", socket_path.display());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Through `unit`, else the way any `phux` command starts one.
+fn start_through(unit: Option<UnitCommand>, socket_path: &Path, json: bool) -> std::io::Result<()> {
+    match unit {
         Some(command) => {
             // launchd holds back a job started in the last minute or so;
             // `kickstart` waits that out before it returns.
@@ -59,11 +97,7 @@ fn restart(socket_path: &Path, json: bool) -> Result<(), ExitCode> {
         // Unseeded: the sessions survive in the server's store, and a seed
         // would add one named after wherever this ran.
         None => super::ensure_accepting(socket_path, false).map(drop),
-    };
-    started.map_err(|err| {
-        error!("server restart: {}: {err}", socket_path.display());
-        ExitCode::FAILURE
-    })
+    }
 }
 
 /// How long the restart waits for the server to have passed the ring on.

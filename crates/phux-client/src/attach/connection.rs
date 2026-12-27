@@ -19,10 +19,7 @@ pub use phux_dial::CertTrust;
 pub use phux_dial::quic::QuicDial;
 pub use phux_dial::ws::WsDial;
 use phux_protocol::caps::ClientCapabilities;
-use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, FrameKind, RolePolicy, Scope, SpawnResult};
-#[cfg(any(test, feature = "testkit"))]
-use tokio::net::UnixStream;
+use phux_protocol::wire::frame::{Command, FrameKind, Scope, SpawnResult};
 
 use super::outcome::AttachError;
 use super::reply_deadline;
@@ -37,10 +34,8 @@ pub use super::reply_deadline::{install_deadline, installed as installed_deadlin
 /// bootstrap transcript before its ack, a federation hub pushes one
 /// uncorrelated `ERROR` per unreachable satellite before a `GET_STATE`
 /// reply, and any subscription on the connection can fan events in first.
-/// Those frames are never re-sent, so use [`Connection::request`] (and its
-/// typed siblings), which return them with the answer. Raw
-/// [`Connection::send`] + [`Connection::recv`] is only for a full-duplex loop
-/// that routes every frame kind.
+/// Those frames are never re-sent, so each request returns them
+/// with its answer.
 #[derive(Debug)]
 pub struct Connection {
     session: Session,
@@ -104,7 +99,7 @@ impl Connection {
     }
 
     /// Connect over `dial` and negotiate the control-plane profile.
-    pub async fn connect_dial(dial: &Dial) -> Result<Self, AttachError> {
+    pub(crate) async fn connect_dial(dial: &Dial) -> Result<Self, AttachError> {
         Self::connect_dial_with_hello(dial, default_client_name(), control_caps()).await
     }
 
@@ -134,164 +129,17 @@ impl Connection {
         })
     }
 
-    /// Bound each later request/response exchange on this connection by
-    /// `deadline` (`None` waits forever), replacing the installed one. For a
-    /// long-lived stream after its handshake, or a caller with its own,
-    /// longer budget. After a timeout the connection is out of step; drop it.
-    pub const fn set_reply_deadline(&mut self, deadline: Option<Duration>) {
-        self.reply_deadline = deadline;
-    }
-
-    /// Raise this connection's reply bound to at least `at_least`.
-    ///
-    /// An unbounded connection stays unbounded. A shorter installed bound,
-    /// such as the CLI's `PHUX_TIMEOUT`, is extended so a share change feed
-    /// can wait out its own deadline.
-    pub(crate) fn cover_reply_deadline(&mut self, at_least: Duration) {
-        if self
-            .reply_deadline
-            .is_some_and(|current| current < at_least)
-        {
-            self.reply_deadline = Some(at_least);
-        }
-    }
-
-    /// An unnegotiated connection over an already-connected [`UnixStream`]:
-    /// the in-process test seam.
-    #[cfg(any(test, feature = "testkit"))]
-    #[must_use]
-    pub fn from_stream(stream: UnixStream) -> Self {
-        Self {
-            session: Session::from_stream(stream),
-            peer: "the test stream".to_owned(),
-            reply_deadline: None,
-        }
-    }
-
-    /// Negotiate the protocol once. Production constructors already did; this
-    /// is public for tests driving a `from_stream` connection.
-    pub async fn negotiate(
-        &mut self,
-        client_name: String,
-        client_caps: ClientCapabilities,
-    ) -> Result<(), AttachError> {
-        Ok(self.session.negotiate(client_name, client_caps).await?)
-    }
-
     /// The server's pid, from the UDS peer credentials (an OS fact, not a wire
     /// exchange). `None` on remote transports or when the platform omits it.
     #[must_use]
-    pub const fn peer_pid(&self) -> Option<i32> {
+    pub(crate) const fn peer_pid(&self) -> Option<i32> {
         self.session.peer_pid()
-    }
-
-    /// Close cleanly: finish every Terminal stream, and on QUIC send
-    /// `CONNECTION_CLOSE` and wait for its delivery, so the server reaps the
-    /// consumer at once.
-    pub async fn shutdown(self) {
-        self.session.shutdown().await;
     }
 
     /// What `HELLO_OK` selected; `None` only on the `from_stream` test seam.
     #[must_use]
-    pub fn negotiated_bootstrap(&self) -> Option<NegotiatedBootstrap> {
+    pub(crate) fn negotiated_bootstrap(&self) -> Option<NegotiatedBootstrap> {
         self.session.negotiated_bootstrap()
-    }
-
-    /// The protocol triple the server answered `HELLO_OK` with; `None` only
-    /// on the `from_stream` test seam.
-    ///
-    /// On the same major it may be older or newer than this build's
-    /// [`phux_protocol::PROTOCOL_VERSION`], so a caller can degrade by
-    /// version where no feature bit names the behavior.
-    #[must_use]
-    pub fn server_protocol(&self) -> Option<(u16, u16, u16)> {
-        self.session.server().map(|server| server.protocol)
-    }
-
-    /// The role an observer attaches with (ADR-0127): `VIEWER` when the server
-    /// advertises `ATTACH_ROLES`, so it can never type into what it watches.
-    #[must_use]
-    pub fn observer_role_policy(&self) -> Option<RolePolicy> {
-        self.session.observer_role_policy()
-    }
-
-    /// `HELLO_OK.server_id`, the server-incarnation id (ADR-0053).
-    #[must_use]
-    pub fn server_id(&self) -> Option<&[u8]> {
-        self.session.server_id()
-    }
-
-    /// Allocate a connection-local, non-zero correlation id for an `ATTACH`.
-    pub const fn next_attach_id(&mut self) -> u32 {
-        self.session.next_attach_id()
-    }
-
-    /// Encode `frame` and write it to the server.
-    ///
-    /// # Errors
-    ///
-    /// The write failure; under QUIC multistream also a Terminal frame for a
-    /// Terminal that was never bound.
-    pub async fn send(&mut self, frame: &FrameKind) -> Result<(), AttachError> {
-        Ok(self.session.send(frame).await?)
-    }
-
-    /// Whether a write failed because the server had already closed the
-    /// connection; `recv` then names the ending (see
-    /// [`Session::write_hit_closed_peer`]).
-    #[must_use]
-    pub const fn write_hit_closed_peer(&self) -> bool {
-        self.session.write_hit_closed_peer()
-    }
-
-    /// Whether a Terminal-targeted frame for `terminal_id` can be sent now
-    /// (see [`Session::can_route_terminal`]).
-    #[must_use]
-    pub fn can_route_terminal(&self, terminal_id: &ResourceId) -> bool {
-        self.session.can_route_terminal(terminal_id)
-    }
-
-    /// Whether this negotiated QUIC connection carries per-Terminal streams.
-    #[must_use]
-    pub fn multistream_enabled(&self) -> bool {
-        self.session.multistream_enabled()
-    }
-
-    /// Open and bind a QUIC stream for `terminal_id` (a no-op when multistream
-    /// is off or it is already bound).
-    ///
-    /// # Errors
-    ///
-    /// Past the stream cap, or when the stream cannot be opened or bound.
-    pub async fn bind_terminal(&mut self, terminal_id: &ResourceId) -> Result<(), AttachError> {
-        Ok(self.session.bind_terminal(terminal_id).await?)
-    }
-
-    /// Finish and forget one Terminal stream, if it is bound.
-    pub fn unbind_terminal(&mut self, terminal_id: &ResourceId) {
-        self.session.unbind_terminal(terminal_id);
-    }
-
-    /// Finish all client-opened Terminal streams.
-    pub fn unbind_all_terminals(&mut self) {
-        self.session.unbind_all_terminals();
-    }
-
-    /// Accumulate sends until [`Self::uncork`], so one input batch costs one
-    /// write. Callers MUST uncork on every exit path, errors included.
-    pub fn cork(&mut self) {
-        self.session.cork();
-    }
-
-    /// Ship everything corked since [`Self::cork`], in send order, in one
-    /// write. A no-op if nothing was sent or the transport does not cork.
-    ///
-    /// # Errors
-    ///
-    /// The batch's write failure.
-    pub async fn uncork(&mut self) -> Result<(), AttachError> {
-        Ok(self.session.uncork().await?)
     }
 
     /// Read the next frame from the server (see [`Session::recv`]).
@@ -304,13 +152,6 @@ impl Connection {
         Ok(self.session.recv().await?)
     }
 
-    /// A frame that is already available without waiting, or `Ok(None)`, so
-    /// the attach loop can drain a burst into one paint. A clean close is
-    /// reported by the next [`Self::recv`].
-    pub fn try_recv(&mut self) -> Result<Option<FrameKind>, AttachError> {
-        Ok(self.session.try_recv()?)
-    }
-
     /// Send one `COMMAND` and wait for its reply, keeping every frame the
     /// server interleaved ahead of it (see [`Session::request`]).
     ///
@@ -318,7 +159,7 @@ impl Connection {
     ///
     /// Transport and decode failures; a server that closes without replying
     /// is [`AttachError::Disconnected`].
-    pub async fn request(
+    pub(crate) async fn request(
         &mut self,
         request_id: u32,
         command: Command,
@@ -334,26 +175,16 @@ impl Connection {
     /// The extended server features `HELLO_OK` negotiated; empty before the
     /// handshake.
     #[must_use]
-    pub fn server_features_ext(&self) -> phux_protocol::caps::ServerFeatureExtSet {
+    pub(crate) fn server_features_ext(&self) -> phux_protocol::caps::ServerFeatureExtSet {
         self.negotiated_bootstrap().map_or_else(
             phux_protocol::caps::ServerFeatureExtSet::new,
             |negotiated| negotiated.server_features_ext,
         )
     }
 
-    /// The third-word server features `HELLO_OK` negotiated; empty before the
-    /// handshake.
-    #[must_use]
-    pub fn server_features_ext2(&self) -> phux_protocol::caps::ServerFeatureExt2Set {
-        self.negotiated_bootstrap().map_or_else(
-            phux_protocol::caps::ServerFeatureExt2Set::new,
-            |negotiated| negotiated.server_features_ext2,
-        )
-    }
-
     /// Send one `GET_METADATA` and wait for its `METADATA_VALUE`. A refusal
     /// is an `Err` answer, distinct from an unset key (`Ok(None)`).
-    pub async fn request_metadata(
+    pub(crate) async fn request_metadata(
         &mut self,
         request_id: u32,
         scope: Scope,
@@ -367,68 +198,13 @@ impl Connection {
         .await
     }
 
-    /// Send `SET_METADATA`, which has no reply, then read the key back at
-    /// `request_id + 1`: the caller compares the stored bytes to its own.
-    pub(crate) async fn set_metadata_confirmed(
-        &mut self,
-        request_id: u32,
-        scope: Scope,
-        key: &str,
-        value: Vec<u8>,
-    ) -> Result<Reply<Answer<Option<Vec<u8>>>>, AttachError> {
-        let key = key.to_owned();
-        self.send(&FrameKind::SetMetadata {
-            request_id,
-            scope: scope.clone(),
-            key: key.clone(),
-            value,
-        })
-        .await?;
-        self.request_metadata(request_id.wrapping_add(1), scope, key)
-            .await
-    }
-
-    /// One `GET_METADATA` per `(scope, key)`, pipelined [`METADATA_WINDOW`]
-    /// at a time; answers come back in `reads` order.
-    ///
-    /// # Errors
-    ///
-    /// Transport and decode failures; a server that closes before answering
-    /// every read is [`AttachError::Disconnected`].
-    pub async fn request_metadata_many(
-        &mut self,
-        first_request_id: u32,
-        reads: Vec<(Scope, String)>,
-    ) -> Result<Reply<Vec<Answer<Option<Vec<u8>>>>>, AttachError> {
-        reply_deadline::reply(
-            self.reply_deadline,
-            &self.peer,
-            Box::pin(self.session.request_metadata_many(first_request_id, reads)),
-        )
-        .await
-    }
-
-    /// Send one `LIST_METADATA` and wait for its `METADATA_KEYS`.
-    pub async fn request_metadata_keys(
-        &mut self,
-        request_id: u32,
-        scope: Scope,
-    ) -> Result<Reply<Answer<Vec<String>>>, AttachError> {
-        reply_deadline::reply(
-            self.reply_deadline,
-            &self.peer,
-            Box::pin(self.session.request_metadata_keys(request_id, scope)),
-        )
-        .await
-    }
-
     /// Send one `SPAWN_RESOURCE` and wait for its `RESOURCE_SPAWNED`.
     ///
     /// # Errors
     ///
     /// [`AttachError::Protocol`] when `frame` is not a `SPAWN_RESOURCE`;
     /// otherwise transport and decode failures.
-    pub async fn request_spawn(
+    pub(crate) async fn request_spawn(
         &mut self,
         frame: &FrameKind,
     ) -> Result<Reply<Answer<SpawnResult>>, AttachError> {
@@ -440,6 +216,3 @@ impl Connection {
         .await
     }
 }
-
-#[cfg(test)]
-mod tests {}

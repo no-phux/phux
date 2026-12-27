@@ -7,6 +7,7 @@ use phux_config::shell::resolve_shell;
 use phux_config::{
     Config, FirstSession, ForwardCfg, FromPrograms, KeepAwake, RestoreCfg, ScrollbackLimits, loader,
 };
+use phux_core::SessionKey;
 use phux_protocol::v2::DataAt;
 use phux_protocol::v2::host::Reloaded;
 use phux_protocol::wire::frame::CONFIG_RELOAD_KEY;
@@ -14,7 +15,8 @@ use phux_protocol::wire::frame::CONFIG_RELOAD_KEY;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 
-use super::host::Host;
+use super::client::Client;
+use super::host::{Host, Server};
 use crate::keep_awake;
 use crate::runtime::ConfigSections;
 use crate::state::ApprovalLimits;
@@ -24,6 +26,8 @@ use crate::state::ApprovalLimits;
 pub struct Settings {
     /// What runs in a terminal that was opened with nothing to run.
     pub shell: String,
+    /// What a new terminal is called in `TERM`, or `auto`.
+    pub(super) term: String,
     /// The first session, for a client that leaves it to the server.
     pub(super) first: FirstSession,
     /// When the computer is kept awake, until a client says otherwise.
@@ -51,6 +55,7 @@ impl Settings {
     pub fn fixed(config: &Config) -> Self {
         Self {
             shell: resolve_shell(config.defaults.shell.as_deref()),
+            term: config.defaults.term.clone(),
             first: FirstSession::of(&config.defaults),
             awake: config.defaults.keep_awake,
             forward: config.forward.clone(),
@@ -90,7 +95,7 @@ impl Current {
             .clone()
     }
 
-    fn take(&self, settings: Settings) {
+    pub(super) fn take(&self, settings: Settings) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = settings;
     }
 }
@@ -141,4 +146,26 @@ pub(super) async fn reload(host: &Host) -> Result<Reloaded, String> {
     });
     keep_awake::nudge();
     Ok(answer)
+}
+
+impl Server {
+    /// The session called `name`, or the one for whoever names none. When the
+    /// config has one for that and it is not there, there is none: the client
+    /// asks for it to be made.
+    pub(super) fn meant(&self, one: &Client, name: &str) -> Option<SessionKey> {
+        let always = self.always(one).filter(|_| name.is_empty());
+        let name = always.as_deref().unwrap_or(name);
+        self.moment()
+            .meant(name, &one.viewer(), &self.shown_to(one))
+    }
+
+    /// What the config calls the session for whoever names none. Who does not
+    /// see everything hears of it only when they see that session, and else is
+    /// treated as if the config had none.
+    pub(super) fn always(&self, one: &Client) -> Option<String> {
+        let name = self.settings.now().first.always?;
+        let viewer = one.viewer();
+        let sees = viewer.sees_all() || self.moment().meant(&name, &viewer, &[]).is_some();
+        sees.then_some(name)
+    }
 }

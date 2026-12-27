@@ -139,21 +139,6 @@ fn an_absent_server_leaves_the_pane_unknown_without_a_wait() -> std::io::Result<
 }
 
 #[test]
-fn a_target_is_the_pane_unless_disproved_outside_a_hook() {
-    for (pane, target) in [
-        (OwnPane::Confirmed(5), Some(5)),
-        (doubted(Certainty::Unknown, false), Some(5)),
-        (doubted(Certainty::Hidden, false), Some(5)),
-        (doubted(Certainty::Disproved, true), Some(5)),
-        (doubted(Certainty::Disproved, false), None),
-        (OwnPane::None, None),
-    ] {
-        assert_eq!(pane.target(), target, "{pane:?}");
-        assert_eq!(pane.id().is_some(), pane == OwnPane::Confirmed(5));
-    }
-}
-
-#[test]
 fn only_a_disproved_pane_gives_up_its_name_and_what_is_in_doubt_takes_nothing() {
     let caller = |pane: OwnPane| Caller::new(None, || pane);
     let refused = |caller: Caller| {

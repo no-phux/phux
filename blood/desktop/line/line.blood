@@ -16,7 +16,7 @@ pub struct Line {
     /// Where to go once it is attached.
     priv goal: Option<desk.base.Place> = .None,
     /// The run in each pane, as the server names it. An upgrade in place keeps it.
-    pub runs: Vec<(Vec<u8>, u64)> = [],
+    pub runs: Vec<(bphux.two.Key, u64)> = [],
     pub last: Option<Keyed> = .None,
     /// What copying with the keyboard remembers, and the rows the pane had let go of by then.
     pub copy_keys: bphux.input.CopyKeys = bphux.input.CopyKeys.new(),
@@ -33,7 +33,7 @@ pub struct Line {
 }
 
 /// The pane that had the keyboard, by its lasting name, and the run of its program.
-pub struct Keyed { pub pane: str, pub run: Option<(Vec<u8>, u64)> }
+pub struct Keyed { pub pane: str, pub run: Option<(bphux.two.Key, u64)> }
 
 /// `path` is the socket of this computer's server.
 pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
@@ -116,7 +116,7 @@ pub fn Line.look_for_new(mut l: Line) {
         let .Some(run) = l.core.run_of(p.id) else { continue }
         match l.runs.find_index({ r => r.0 == run.0 }) {
             .Some(i) => if l.runs[i].1 != run.1 { n += 1; l.runs[i].1 = run.1 },
-            .None => l.runs.push(move run),
+            .None => l.runs.push(run),
         }
     }
     if n > 0 { l.say(started_again(n)) }
@@ -141,8 +141,11 @@ pub fn Line.is_up(l: Line) -> bool { l.core.placed && l.core.client.connection i
 
 /// Nothing is left to show of its session.
 pub fn Line.is_over(l: Line) -> bool {
-    l.server.left || l.core.placed && l.core.client.tabs.is_empty()
+    l.is_done() || l.core.placed && l.core.client.tabs.is_empty()
 }
+
+/// It shows nothing, and will not unless a session starts there.
+pub fn Line.is_done(l: Line) -> bool { l.server.left || l.server.stands is .Empty }
 
 /// It asked for whatever is open on its computer, and nothing was.
 pub fn Line.is_empty_there(l: Line) -> bool { l.core.no_session && l.server.goes_to().is_empty() }

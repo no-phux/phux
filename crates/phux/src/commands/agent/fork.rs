@@ -106,6 +106,3 @@ pub(crate) fn print_forked(
     );
     ExitCode::SUCCESS
 }
-
-#[cfg(test)]
-mod tests {}

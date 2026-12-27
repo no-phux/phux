@@ -11,9 +11,9 @@
 #![deny(rustdoc::private_intra_doc_links)]
 
 mod about;
+pub mod atomic;
 pub mod audit;
 pub mod auth;
-pub mod autosave;
 pub mod connector;
 // Unused until lane 3.2 runs the first kind on it.
 pub mod creators;
@@ -41,7 +41,6 @@ pub(crate) mod policy;
 pub(crate) mod push;
 pub mod runtime;
 pub(crate) mod secure_file;
-pub(crate) mod share;
 pub(crate) mod ssh_agent;
 pub mod state;
 pub mod telemetry;

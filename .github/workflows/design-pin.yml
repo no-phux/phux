@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - clients/phux-web/assets/phux-tokens.css
+      - crates/phux-design/tokens/css/phux-tokens.css
       - crates/phux-design/tokens/src/vocabulary.json
   workflow_dispatch:
 permissions:

@@ -39,11 +39,6 @@ pub(crate) struct Held {
     pub(crate) frames: HashMap<ResourceId, Arc<GridFrame>>,
     /// The pane that had the keyboard.
     pub(crate) focus: ResourceId,
-    /// The session the stage showed, so the stage keeps its key while
-    /// the picture stands in.
-    pub(crate) session: Option<u32>,
-    /// Where its grid was, in window points.
-    pub(crate) origin: Option<[f32; 2]>,
     /// Held for a move to another host, not a retry of this one.
     pub(crate) switching: bool,
     /// When (app clock) the new connection began.
@@ -76,13 +71,10 @@ impl Desk {
                 Some((id, frame))
             })
             .collect();
-        let origin = self.connection.origins.get(&focus).copied();
         (!frames.is_empty()).then_some(Held {
             layout,
             frames,
             focus,
-            session: self.displayed_session(),
-            origin,
             switching: false,
             since: self.clock,
             leaving: None,

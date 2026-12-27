@@ -130,6 +130,20 @@ priv fn stands(mut c: Core, live: u64, k: bphux.two.Key, name: str, place: u64) 
     of_list(mut c, live, "{\"line\":${line_json(k, name, 0).replace("\"tabs\"", "\"place\":${place},\"tabs\"")}}")?
 }
 
+test "with recent-first the session shown last is on top, whatever else is said of it" {
+    let c = listed_two()?
+    c.client.recent_first = true
+    let third = bphux.two.Key { hi: 1, lo: 78 }
+    for (live, key, name, at) in [(6u64, OTHER, "side", 4u64), (7u64, third, "third", 5u64), (8u64, S, "work", 3u64)] {
+        of_list(mut c, live, "{\"line\":{\"host\":\"${S.text()}\",\"session\":{\"key\":\"${key.text()}\",\"name\":\"${name}\",\"tabs\":[]},\"blocks\":1,\"shown_at\":${at}}}")?
+    }
+    let shown = [r.name.clone() for r in sidebar_order(c.client)]
+    std.test.assert_eq("work is in front", shown, ["work", "third", "side"])
+    // An event of a session does not say when it was shown.
+    of_list(mut c, 9, "{\"line\":${line_json(third, "third", 1)}}")?
+    assert [r.name.clone() for r in sidebar_order(c.client)] == shown
+}
+
 test "sessions stand where the server says, and a move names the one it goes in front of" {
     let c = listed_two()?
     stands(mut c, 6, S, "work", 9)?

@@ -18,8 +18,7 @@
 //! otherwise never match (ADR-0077 §2).
 //!
 //! Because this is a typed command line, `run` first checks that a shell is
-//! in the foreground ([`crate::agent_meta::pane_shell_availability`]) and
-//! refuses fail-closed otherwise; `force` opts out.
+//! in the foreground and refuses otherwise; `force` opts out.
 
 use std::time::Duration;
 
@@ -61,7 +60,7 @@ pub struct RunDocument<'a> {
     pub schema_version: crate::agent::document::V1,
 }
 
-/// Why [`run_in_with_deadline`] returned.
+/// What came of one run.
 #[derive(Debug, Clone)]
 pub enum RunOutcome {
     /// The sentinel was seen; the command finished.
@@ -319,12 +318,3 @@ mod tests {
         );
     }
 }
-
-/// A stalled peer ends the run at the deadline, not never.
-#[cfg(test)]
-mod deadline_tests;
-
-/// The available-shell precondition and the scrollback-aware capture, end
-/// to end against the scripted server.
-#[cfg(test)]
-mod precondition_tests;

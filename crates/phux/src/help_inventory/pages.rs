@@ -362,11 +362,9 @@ fn overlapping_verbs_say_see_also() {
     const OVERLAPS: &[&[&str]] = &[
         &["kill", "rm"],
         &["update", "upgrade"],
-        &["mail", "chat"],
-        &["restore", "relaunch", "mission restore"],
-        &["archive", "mission archive"],
+        &["restore", "relaunch"],
         &["take", "give", "claim"],
-        &["cp", "upload", "download", "share"],
+        &["cp", "upload", "download"],
         &["server", "service"],
         &["ls", "status"],
     ];

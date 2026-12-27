@@ -51,18 +51,6 @@ pub struct TreeWaitDocument {
 }
 
 impl TreeWaitDocument {
-    /// A wait that saw `document` match.
-    #[must_use]
-    pub fn matched(document: &Document) -> Self {
-        let TreeSnapshotDocument { seq, document, .. } = document.into();
-        Self {
-            schema_version: V1,
-            seq: Some(seq),
-            document: Some(document),
-            outcome: "matched",
-        }
-    }
-
     /// A wait that ended with no match: `closed` or `timed_out`.
     #[must_use]
     pub const fn unmatched(outcome: &'static str) -> Self {
@@ -192,78 +180,4 @@ impl ElementClickedDocument {
 
 fn click_path(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "string", "enum": ["semantic", "pixel"] })
-}
-
-#[cfg(test)]
-mod tests {
-    use phux_protocol::ids::ResourceId;
-
-    use super::*;
-
-    /// Each document prints the keys, in the order, its `json!` literal did.
-    #[test]
-    fn documents_keep_their_keys_in_order() -> serde_json::Result<()> {
-        let tree = Document {
-            seq: 3,
-            bytes: br#"{"title":"hi"}"#.to_vec(),
-            content_type: None,
-        };
-        let empty = Document {
-            seq: 0,
-            bytes: Vec::new(),
-            content_type: Some("text/plain".into()),
-        };
-        let element = |id: &str| Element {
-            id: id.into(),
-            role: "AXButton".into(),
-            name: "Save".into(),
-            frame: None,
-            window: None,
-        };
-        let pixel = Clicked::Pixel {
-            surface: ResourceId::local(4),
-            x: 10,
-            y: 20,
-        };
-        for (document, want) in [
-            (
-                serde_json::to_string(&TreeSnapshotDocument::from(&tree))?,
-                r#"{"schema_version":1,"seq":3,"document":{"title":"hi"}}"#,
-            ),
-            (
-                serde_json::to_string(&TreeSnapshotDocument::from(&empty))?,
-                r#"{"schema_version":1,"seq":0,"document":null}"#,
-            ),
-            (
-                serde_json::to_string(&TreeWaitDocument::matched(&tree))?,
-                r#"{"schema_version":1,"seq":3,"document":{"title":"hi"},"outcome":"matched"}"#,
-            ),
-            (
-                serde_json::to_string(&TreeWaitDocument::unmatched("closed"))?,
-                r#"{"schema_version":1,"outcome":"closed"}"#,
-            ),
-            (
-                serde_json::to_string(&SurfaceSnapshotDocument::new(&empty, Some("f".into())))?,
-                r#"{"schema_version":1,"seq":0,"bytes":0,"format":null,"width":null,"height":null,"content_type":"text/plain","out":"f"}"#,
-            ),
-            (
-                serde_json::to_string(&DocumentSentDocument::new(&ResourceId::local(4)))?,
-                r#"{"schema_version":1,"sent":"@4"}"#,
-            ),
-            (
-                serde_json::to_string(&ElementClickedDocument::new(
-                    element("0.1"),
-                    &Clicked::Semantic,
-                ))?,
-                r#"{"schema_version":1,"node":"0.1","role":"AXButton","name":"Save","path":"semantic","surface":null,"pixel":null}"#,
-            ),
-            (
-                serde_json::to_string(&ElementClickedDocument::new(element("0.2"), &pixel))?,
-                r#"{"schema_version":1,"node":"0.2","role":"AXButton","name":"Save","path":"pixel","surface":"@4","pixel":[10,20]}"#,
-            ),
-        ] {
-            assert_eq!(document, want);
-        }
-        Ok(())
-    }
 }

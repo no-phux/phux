@@ -1,19 +1,10 @@
-//! Acknowledged input delivery to an agent (ADR-0053, ADR-0076): the client
-//! half of `phux agent prompt` and `phux agent send-keys`.
+//! What `phux agent prompt` and `phux agent send-keys` accept, and how they say
+//! what became of it (ADR-0053, ADR-0076).
 //!
-//! `APPLY_INPUT`'s `OK` means every byte was written and flushed into the
-//! pane's tty input queue: more than `ROUTE_INPUT` attests, less
-//! than consumption. Admission is per Terminal and held across a 5 s
-//! completion wait, so the submit deadline and the `RESOURCE_EXHAUSTED`
-//! backoff both outlast it; only a concurrent write to the same pane collides,
-//! and prompts to different panes proceed in parallel.
-//!
-//! Two rules never soften: a retry reuses the caller's operation id (a fresh
-//! id is exactly the duplicate this exists to prevent), and
-//! `INPUT_DELIVERY_UNKNOWN` is terminal (recover by reading the pane). The
-//! `--wait` half reuses [`crate::agent_wait`]'s [`EdgeTracker`], seeded only
-//! after the `APPLY_INPUT` result on the one subscribed connection, so a
-//! pre-write transition cannot satisfy it (ADR-0076 point 6).
+//! That something was delivered means that every byte was written into the
+//! pane's tty input queue, which is less than that the agent read it. One rule
+//! never softens: when delivery is unknown nothing is sent again, as a second
+//! prompt is exactly what this exists to prevent; read the pane instead.
 
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::paste::PasteTrust;
@@ -22,7 +13,7 @@ mod outcome;
 mod verdict;
 
 pub use outcome::{PromptError, PromptOutcome};
-pub use verdict::{Delivery, Refusal, classify};
+pub use verdict::{Delivery, Refusal};
 
 /// Inline prompt-text ceiling, in bytes.
 ///

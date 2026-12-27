@@ -18,10 +18,9 @@ pub(crate) fn catalog() -> Value {
     tools
 }
 
-/// The catalog this process serves. A `PHUX_SHARE_KEY` process serves the
-/// share tools and the adapter ledger, never the owner tool list.
+/// The catalog this process serves.
 pub(crate) fn served_catalog() -> Value {
-    crate::verb::without_outputs(crate::share_tools::served_tools(catalog()))
+    crate::verb::without_outputs(catalog())
 }
 
 /// The core pane tools, first in the catalog.

@@ -33,8 +33,7 @@ fn window(size: (f32, f32), phone: bool, dark: bool, mode: Mode) -> Runtime<Desk
     };
     let mut desk = crate::test_support::settings_window().with_phone(phone);
     desk.settings.theme = None;
-    // The desktop's chrome text size, and the phone's nearest iOS size.
-    desk.set_text_scale(scale);
+    // The nearest iOS size.
     if scale > 1.0 {
         desk.set_accessibility(false, "UICTContentSizeCategoryXXXL");
     }
@@ -63,13 +62,7 @@ fn snap(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, size: (u32, u32), name:
 #[test]
 fn settings_mode_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for (phone, size, name) in [
-        (false, (1100, 720), "desktop"),
-        (false, (640, 360), "desktop-min"),
-        (false, (520, 360), "desktop-narrow"),
-        (true, (393, 852), "phone"),
-        (true, (320, 568), "small"),
-    ] {
+    for (phone, size, name) in [(true, (393, 852), "phone"), (true, (320, 568), "small")] {
         for dark in [false, true] {
             for mode in Mode::ALL {
                 let tag = format!(

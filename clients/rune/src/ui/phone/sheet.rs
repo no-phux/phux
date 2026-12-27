@@ -1,6 +1,6 @@
 //! The one chrome every phone sheet wears, whether it fills the page
 //! (Pane actions, the switcher, the Inbox, the palette) or rests on the
-//! bottom edge (Machines, What's new, rename): a grabber at its top centre
+//! bottom edge (Machines, rename): a grabber at its top centre
 //! that says it pulls down, then a header row of one geometry, its title on
 //! the page margin and its round close on the trailing one. A bottom sheet
 //! sits in the room above the key bar and keyboard, so its field and its

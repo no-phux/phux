@@ -6,11 +6,11 @@
 import { pathClosure, type BuildRoot } from "../lib/cargo.ts";
 import { ROOT } from "../lib/repo.ts";
 
-export const SURFACES = ["phux", "web", "integrations", "native", "rune"] as const;
+export const SURFACES = ["phux", "integrations", "native", "rune"] as const;
 export type Surface = (typeof SURFACES)[number];
 export type Route = readonly [pattern: string, surfaces: readonly Surface[]];
 
-const SHARED: Surface[] = ["phux", "web", "native"];
+const SHARED: Surface[] = ["phux", "native"];
 
 /**
  * Documentation that code or a guard reads: Rust tests byte-compare the spec,
@@ -23,14 +23,10 @@ const DOC_INPUTS: Record<string, Surface[]> = {
   "docs/spec/wire-schema{,-2}.json": ["phux"],
   "docs/spec/{config,plugin}.schema.json": ["phux"],
   "docs/{reference,assets}/**": ["phux"],
-  // Rune's app-keys reference tests compare app-keys.md and check the
-  // desktop shortcuts taught in getting-started.md.
-  "docs/reference/app-keys.md": ["rune"],
-  "docs/getting-started.md": ["rune"],
   "docs/agent-reference.md": ["phux"],
   // examples_e2e runs this page's automation example.
   "docs/scripting.md": ["phux"],
-  // client_contract.rs checks this page's JSON examples.
+  // The tests of server2/building.rs check this page's JSON examples.
   "docs/building.md": ["phux"],
   // phux-creator-kit plays its conversation.
   "docs/creators.md": ["phux"],
@@ -54,8 +50,6 @@ const ROUTES: Record<string, Surface[]> = {
   // Standalone workspace: native CI runs its real Neovim/two-TUI gate.
   "plugins/nvim/**": ["phux", "native"],
   "examples/**": ["phux"],
-  // Rune's plugin UI tests load the agent board example as shipped.
-  "examples/plugins/agent-board/**": ["rune"],
   // Workflow infrastructure is compile-free (guards only), except ci.yml and
   // shared actions: route each action to the lanes that actually consume it.
   ".github/workflows/*.{yml,yaml}": [],
@@ -69,10 +63,7 @@ const ROUTES: Record<string, Surface[]> = {
   // The Rune lane ships this engine. blood.yml and build-cli.yml use it too.
   ".github/actions/blood-engine/**": ["rune"],
   ".github/actions/setup-rust-lane/**": ["phux"],
-  ".github/actions/setup-web-cache/**": ["web"],
   ".github/actions/rune-host/**": ["rune"],
-  // The Rune tag and release-train jobs build the xtask with it.
-  ".github/actions/rune-xtask/**": ["rune"],
   // Also used by release workflows outside the lane model.
   ".github/actions/setup-bun/**": [...SURFACES],
   ".github/actions/setup-jdix/**": ["integrations"],
@@ -92,12 +83,9 @@ const ROUTES: Record<string, Surface[]> = {
   ".beads/**": [],
   // Films about phux. Nothing builds or ships them.
   "film/**": [],
-  "tools/{main.ts,package.json}": ["web"],
-  "tools/src/lib/**": ["web"],
   // The native and Rune lanes provision through these commands.
   "tools/main.ts": ["native", "rune"],
   "tools/src/lib/{command,output,process,repo,value}.ts": ["native", "rune"],
-  "tools/src/web/**": ["web"],
   "tools/src/integrations/**": ["integrations"],
   // Every integration package's gates script runs the npm audit gate.
   "tools/src/policy/npm-audit-*": ["integrations"],
@@ -106,7 +94,6 @@ const ROUTES: Record<string, Surface[]> = {
   ".agents/skills/{using-phux,using-phux-mcp}/**": ["phux"],
   ".agents/skills/using-phux-tools/**": ["integrations"],
   ".agents/lib/**": ["integrations"],
-  "clients/phux-web/**": ["web"],
   // The Rune client has its own workspace, lock and lane (rune-build.yml).
   "clients/rune/**": ["rune"],
   ".github/workflows/rune-build.yml": ["rune"],
@@ -116,8 +103,7 @@ const ROUTES: Record<string, Surface[]> = {
   "packaging/check-binary-portability.sh": ["rune"],
   "{integrations,.claude-plugin,.grok-plugin}/**": ["integrations"],
   ".release-please-manifest.json": ["integrations"],
-  "just/web.just": ["web"],
-  // Root crates reach the web and Rune lanes only through Cargo (see
+  // Root crates reach the Rune lane only through Cargo (see
   // LANE_BUILDS).
   "crates/**": ["phux"],
   // The integration runtime's wire test reads the MCP contract goldens.
@@ -134,8 +120,8 @@ const ROUTES: Record<string, Surface[]> = {
   // setup-bun reads the Bun pin in every lane. The Nix-only bridge follows
   // flake.nix; neither the rustup native setup nor Rune's Apple jobs use Nix.
   "mise.toml": [...SURFACES],
-  "flake.{nix,lock}": ["phux", "web", "integrations"],
-  "nix/toolchain-pins.nix": ["phux", "web", "integrations"],
+  "flake.{nix,lock}": ["phux", "integrations"],
+  "nix/toolchain-pins.nix": ["phux", "integrations"],
   // The native lane; the Rune lane provisions with setup-rust and
   // install-zig too.
   "just/setup.just": ["native"],
@@ -145,7 +131,7 @@ const ROUTES: Record<string, Surface[]> = {
   // use flake.nix's compiler.
   ".config/zig-toolchain.json": [...SHARED, "rune"],
   // The released phux 1.x that the old client's tests start.
-  ".config/old-phux.json": ["phux", "web"],
+  ".config/old-phux.json": ["phux"],
   // The desktop app links the Blood engine. blood.yml runs everything else on it.
   ".config/blood-toolchain.json": ["rune"],
   "blood/engine/**": ["rune"],
@@ -173,12 +159,9 @@ const ROUTES: Record<string, Surface[]> = {
 };
 
 /**
- * What each separately built lane compiles from the Cargo graph. The web lane
- * is the browser workspace alone: the server its tests talk to is a released
- * one (`.config/old-phux.json`). Optional dependencies are followed only when their features are enabled.
+ * What each separately built lane compiles from the Cargo graph. Optional dependencies are followed only when their features are enabled.
  */
 export const LANE_BUILDS: readonly [Surface, readonly BuildRoot[]][] = [
-  ["web", [{ dir: "clients/phux-web", dev: true }]],
   ["rune", [{ dir: "clients/rune", dev: true }]],
 ];
 

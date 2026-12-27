@@ -9,19 +9,15 @@ use crate::activity::Mark;
 use crate::desk::Desk;
 use crate::inbox;
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Button, MOD, Size};
+use crate::ui::{Button, Size};
 
 /// An approval's subject: one truncated line on the desktop; on a phone,
 /// wrapped, so the whole target is readable.
-fn approval_subject(subject: &str, phone: bool, t: &Tokens) -> El {
+fn approval_subject(subject: &str, t: &Tokens) -> El {
     let line = text(subject.to_owned())
         .font(t.ty.mono_caption)
         .color(t.roles.text.text.paint());
-    if phone {
-        line.w_full().wrap()
-    } else {
-        line.truncate().help_when_truncated(subject)
-    }
+    line.w_full().wrap()
 }
 
 /// What came with the request. Its words are of whoever asks, and are shown so.
@@ -49,18 +45,10 @@ const fn is_on_its_way(_: &Desk, _: &Approval) -> bool {
     false
 }
 
-pub(in crate::ui) fn approval_card(
-    desk: &Desk,
-    approval: &Approval,
-    picked: bool,
-    t: &Tokens,
-) -> El {
-    let phone = desk.phone.is_some();
+pub(in crate::ui) fn approval_card(desk: &Desk, approval: &Approval, t: &Tokens) -> El {
     let r = &t.roles;
     let requester = format!("Asked by {}", inbox::approval_requester(approval));
-    let by = text(requester.clone())
-        .font(t.ty.caption)
-        .color(r.text.dim.paint());
+    let by = text(requester).font(t.ty.caption).color(r.text.dim.paint());
     let mono = t.ty.mono_caption;
     let mut body = col()
         .w_full()
@@ -68,16 +56,11 @@ pub(in crate::ui) fn approval_card(
         .child(header(
             Mark::Blocked,
             inbox::approval_title(approval),
-            inbox::expiry(approval),
+            &inbox::expiry(approval),
             false,
-            phone,
             t,
         ))
-        .child(if phone {
-            by.w_full().wrap()
-        } else {
-            by.truncate().help_when_truncated(requester)
-        });
+        .child(by.w_full().wrap());
     if let Some(credential) = &approval.credential {
         for detail in inbox::credential_details(approval) {
             body = body.child(
@@ -99,26 +82,17 @@ pub(in crate::ui) fn approval_card(
     // The server's own words name what it is about, and its keys say no more.
     let subjects = (approval.says.is_none()).then_some(&approval.subjects);
     for subject in subjects.into_iter().flatten() {
-        body = body.child(approval_subject(subject, phone, t));
+        body = body.child(approval_subject(subject, t));
     }
     body = body.children(approval.sent.as_ref().map(|sent| came_with(sent, t)));
     let on_its_way = is_on_its_way(desk, approval);
     // Deny is destructive; Approve is the one primary action. A
     // phone has no chords to show, and each is a full touch target.
-    let decide = |decision, label: &'static str, chord: &'static str, variant| {
+    let decide = |decision, label: &'static str, variant| {
         let id = approval.id.clone();
         let key = format!("decide-{label}-{id}");
-        let button = Button::new(key, label, variant, Size::LARGE.touch(phone));
-        let button = if picked && !phone {
-            button.shortcut(format!("{MOD}{chord}"))
-        } else {
-            button
-        };
-        let button = if phone {
-            button.wrapping(format!("decide-label-{label}-{id}"))
-        } else {
-            button
-        };
+        let button = Button::new(key, label, variant, Size::LARGE.touch(true));
+        let button = button.wrapping(format!("decide-label-{label}-{id}"));
         (button.build(t))
             .on_press(move |d: &mut Desk| d.decide(&id, decision))
             .disabled(on_its_way)
@@ -133,13 +107,8 @@ pub(in crate::ui) fn approval_card(
         row()
             .w_full()
             .gap(t.space.s2)
-            .child(decide(Decision::Deny, "Deny", "⌫", t.danger_button()))
-            .child(decide(
-                Decision::Approve,
-                "Approve",
-                "↩",
-                ButtonVariant::Submit,
-            )),
+            .child(decide(Decision::Deny, "Deny", t.danger_button()))
+            .child(decide(Decision::Approve, "Approve", ButtonVariant::Submit)),
     )
     .children(held)
 }

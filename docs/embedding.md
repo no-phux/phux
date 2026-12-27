@@ -5,20 +5,115 @@ order: 7
 
 # Embed phux
 
-`phux-client-runtime` runs the libghostty replica in your process and returns
-a `draw::DrawList` to paint.
+Show phux blocks in your own Rust program, and draw them your way.
 
-The [desktop app](../clients/rune/README.md) and [phone apps](./clients.md#phones)
-share the Rune client. See the [iOS bridge](../clients/rune/ios/bridge)
-and [Android library](../clients/rune/android) for native entry points.
-Depend on these crates by path or git.
+Two crates do the work: `phux-client` keeps the connection and the lists, and
+`phux-client-runtime` makes a `draw::DrawList` of a terminal for you to paint.
+Depend on them by path or git. The [phone apps](./clients.md#phones) are the
+[Rune client](../clients/rune/README.md), which is built on them. See its
+[iOS bridge](../clients/rune/ios/bridge) and
+[Android library](../clients/rune/android) for native entry points.
 
 ```text
-Runtime::connect ─▶ HELLO_OK ─▶ ATTACH/bootstrap ─▶ engine replicas
-                                                       │
-ViewSource ─▶ create_view ─▶ view id ─▶ acquire_view ─▶ GridFrame ─▶ DrawList
-Event wake ─▶ drain/invalidate ─▶ acquire changed views/documents
+Computer::open ─▶ news ─┬▶ records: hosts, sessions, tabs, blocks
+                        └▶ Shown (one per terminal) ─▶ Frames ─▶ GridFrame ─▶ DrawList
 ```
+
+## Any Rust toolkit
+
+A `Computer` is one server that you look at. It never waits, connects again by
+itself, and calls `wake` from another thread when there is something new.
+
+```rust
+use std::sync::Arc;
+
+use phux_client::blocks::{Computer, News, State, Tries};
+use phux_client_core::shown::{Fit, Heard, Of, Shown};
+use phux_client_runtime::Target;
+use phux_client_runtime::draw::{DrawList, Theme, Visibility};
+use phux_client_runtime::publication::Rgb;
+use phux_client_runtime::shown::Frames;
+use phux_protocol::v2::{BlockRef, Size};
+
+fn connect(socket: std::path::PathBuf, wake: impl Fn() + Send + Sync + 'static) -> std::io::Result<Computer> {
+    Computer::open(Target::uds(socket), "my program", Tries::default(), Arc::new(wake))
+}
+
+// One terminal on the screen.
+struct Pane {
+    block: BlockRef,
+    shown: Shown,
+    frames: Frames,
+}
+
+impl Pane {
+    // Before each frame: see that its view is open, at this size.
+    fn fit(&mut self, computer: &Computer, size: &Size, of: Of) {
+        if !matches!(computer.state(), State::Here(_)) {
+            return;
+        }
+        match self.shown.fit(size, of) {
+            Fit::Fits => {}
+            Fit::Resize(resize) => drop(computer.say(resize)),
+            Fit::Open => drop(computer.say(self.shown.open(computer.number(), self.block))),
+        }
+    }
+
+    // Each of `computer.news()`. Whether there is something to draw.
+    fn hear(&mut self, news: &News) -> bool {
+        match news {
+            News::Said(said) => matches!(self.shown.hear(said), Ok(Heard::Draw)),
+            News::Away => {
+                self.shown.leave();
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn draw(&mut self, theme: &Theme<Rgb>) -> Option<DrawList<Rgb>> {
+        let frame = self.frames.draw(self.shown.seen()?).ok()?;
+        Some(DrawList::build(&frame, theme, Visibility::default()))
+    }
+}
+```
+
+- `computer.show` says which session is on the screen, and `computer.records` has
+  it. `Of::now` reads there which run of the block a view is of.
+- Not every block is a terminal. For one that you can't draw,
+  `phux_client_core::blocks::card` says what to show in its place.
+- Whatever must not be lost and must not happen twice goes through
+  `computer.once`: changes, answers and typing. What became of it comes as
+  `News::Became`. If that is `Unknown`, tell the person and don't ask again.
+- `State::Old` is a server of phux 1.x. This does not speak to it.
+
+`Theme<C>` maps `Rgb` to your colour type. `draw::boxes::pieces` draws box
+drawing, shades, Powerline, sextants/octants, braille, and Legacy Computing in
+device pixels; `draw::boxes::block` snaps block-cell regions;
+`draw::underline::marks` lays out underlines, strikethroughs, and overlines
+from `underline::Lines`.
+
+Build needs `LIBGHOSTTY_VT_SYS_OPTIMIZE = "ReleaseFast"` under `[env]` in
+`.cargo/config.toml` (the only prebuilt archive mode), or Zig on `PATH`.
+
+## The draw list
+
+Positions are cells; you choose cell size. Paint in order: fill grid with
+`background`; background runs; solid cursor cells; text runs (one character
+per column from `col`); block cells (eighths of a cell); decorations across
+`start..end`; any other cursor shape. Faint items paint at half alpha.
+Colours are final: theme, inverse, selection, and hidden/blinked-off text are
+already applied.
+
+## Inline images
+
+Placements arrive in `GridFrame.images`. Filter with `sample_source`, clamped
+to the source crop, so placeholders/fractional sizes do not seam or bleed.
+Layer by z: below `-1073741824` under non-default cell backgrounds (explicit
+background masks it even if equal to default), other negatives under glyphs,
+nonnegative above text. Placeholder glyphs do not paint; backgrounds do.
+Say how large a cell really is in `Size::cell`. File and shared-memory media are
+disabled.
 
 ## The Swift and Kotlin library has ended
 
@@ -27,51 +122,14 @@ phux 2.0 has no `PhuxMobileFFI.xcframework` and no Android archive. The ones in
 to a 2.0 server. This does not affect the phux
 phone apps, which don't use them.
 
-Before you move to 2.0, build your app on `phux-client-runtime` from Rust, as
-below, or [drive phux from a program](./building.md).
+Before you move to 2.0, build your app in Rust as above, or
+[drive phux from a program](./building.md).
 
-## Any Rust toolkit
+## With a 1.x server
 
-The `engine` feature is on by default. `options.control.attach` selects the
-session (`None` browses topology). Keep the client and view alive between
-callbacks.
-
-```rust
-use phux_client_runtime::draw::{DrawList, Theme, Visibility};
-use phux_client_runtime::engine::{EngineError, ViewSource};
-use phux_protocol::ids::ResourceId;
-use phux_client_runtime::publication::Rgb;
-use phux_client_runtime::runtime::RuntimeError;
-use phux_client_runtime::{Client, ClientOptions, Runtime, Target, ViewId};
-
-fn connect(socket: std::path::PathBuf, options: ClientOptions) -> Result<Client, RuntimeError> {
-    Runtime::connect(Target::uds(socket), options)
-}
-
-// Capture with the original server identity and connection epoch.
-fn source_for_intent(
-    client: &Client,
-    terminal: &ResourceId,
-    observed_server: Option<&[u8]>,
-    observed_connection_epoch: u64,
-) -> Result<ViewSource, EngineError> {
-    client.view_source(terminal, observed_server, observed_connection_epoch)
-}
-// Retain source through deferred admission: client.create_view(&source)?.
-// Invalidate/draw:
-fn draw(client: &Client, view: ViewId, theme: &Theme<Rgb>) -> Option<DrawList<Rgb>> {
-    let frame = client.acquire_view(view)?;
-    Some(DrawList::build(&frame, theme, Visibility::default()))
-}
-// Close: client.destroy_view(view)?.
-```
-
-`Theme<C>` maps `Rgb` to your colour type. `draw::boxes::pieces` draws box
-drawing, shades, Powerline, sextants/octants, braille, and Legacy Computing in
-device pixels; `draw::boxes::block` snaps block-cell regions;
-`draw::underline::marks` lays out underlines, strikethroughs, and overlines
-from `underline::Lines`. Send input through `Client::with_control` as Rune's
-`desk/input.rs` does; resize from the size-owning view.
+This part is for the iPhone app, which still reaches a computer with phux 1.x.
+`phux_client_runtime::Runtime` speaks the [1.x protocol](./protocol.md#the-1x-protocol)
+and no other. Don't build anything new on it.
 
 ### Creation and view lifetime
 
@@ -112,37 +170,7 @@ expected server is valid only for an owner with no negotiated HELLO.
 `close_terminals` is execution termination, not view-close: failed creation
 gains no implicit cleanup kill; compensation must fence the exact activation.
 
-Build needs `LIBGHOSTTY_VT_SYS_OPTIMIZE = "ReleaseFast"` under `[env]` in
-`.cargo/config.toml` (the only prebuilt archive mode), or Zig on `PATH`.
-
-## The draw list
-
-Positions are cells; you choose cell size. Paint in order: fill grid with
-`background`; background runs; solid cursor cells; text runs (one character
-per column from `col`); block cells (eighths of a cell); decorations across
-`start..end`; any other cursor shape. Faint items paint at half alpha.
-Colours are final: theme, inverse, selection, and hidden/blinked-off text are
-already applied.
-
-## Inline images
-
-Image protocols default to none; advertise only what you paint:
-
-```rust
-options.control.image_protocols = phux_protocol::caps::ImageProtocolSet::with(&[
-    phux_protocol::caps::ImageProtocol::KittyGraphics,
-]);
-```
-
-Placements arrive in `GridFrame.images`. Filter with `sample_source`, clamped
-to the source crop, so placeholders/fractional sizes do not seam or bleed.
-Layer by z: below `-1073741824` under non-default cell backgrounds (explicit
-background masks it even if equal to default), other negatives under glyphs,
-nonnegative above text. Placeholder glyphs do not paint; backgrounds do.
-Report real cell pixels with `ControlPlane::resize_terminal_with_cell`. File
-and shared-memory media are disabled.
-
-## Frames, wakes, and input
+### Frames, wakes, and input
 
 One listener and one event drain per client: drain, then invalidate only
 affected views. A removed slot clears stale presentation even when its
@@ -153,7 +181,7 @@ carrying that fence was presented on a visible, unclipped terminal. Building
 or painting is not presenting, and a late receipt must not clear a newer fence
 (Rune: `clients/rune/src/desk/frame.rs`).
 
-## Documents, trees, and surfaces
+### Documents, trees, and surfaces
 
 Whole-document [resources](./resource-kinds.md) publish whole into the same
 slot table, newest wins. On `Event::DocumentPublished`, read with
@@ -163,7 +191,7 @@ highest `seq`. One wake per resource waits undrained and is never dropped by
 the queue cap. A slot retires when its resource closes, detaches, is released,
 or the server/engine restarts. Without `engine`, documents are dropped.
 
-## Runtime consumer contract
+### Runtime consumer contract
 
 - Do not build another dialer; the driver decodes every frame. Queues and
   publications are bounded.

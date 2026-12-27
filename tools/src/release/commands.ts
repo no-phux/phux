@@ -1,11 +1,12 @@
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
+import { nameBuild } from "./build-name.ts";
 import { writeSection } from "./changelog-section.ts";
 import { main as dispatchIntegrations } from "./dispatch-integrations.ts";
 import { isCommitChannel } from "./manifest.ts";
 import { main as deskPlan } from "./desk-plan.ts";
 import { main as nextPlan } from "./next-plan.ts";
-import { ciGreen, main as publishPlan } from "./publish-plan.ts";
+import { main as publishPlan } from "./publish-plan.ts";
 import { releaseStatus } from "./status.ts";
 import { releaseDrift } from "./release-drift.ts";
 import { releaseManifest } from "./release-manifest.ts";
@@ -19,15 +20,6 @@ export const commands: Record<string, Command> = {
     summary:
       "Choose the drafts release.yml ships and delete superseded ones (env in, outputs out).",
     run: () => publishPlan(),
-  },
-  "ci-green": {
-    summary: "Fail unless SHA has green main push ci and exact-tree full native proof.",
-    usage: "SHA",
-    run(args) {
-      const [sha, ...extra] = parseArgs({ args, allowPositionals: true }).positionals;
-      if (sha === undefined || extra.length > 0) throw new UsageError("expected one SHA");
-      return ciGreen(sha);
-    },
   },
   "release-manifest": releaseManifest,
   "next-plan": {
@@ -53,6 +45,18 @@ export const commands: Record<string, Command> = {
   "dispatch-integration-publishes": {
     summary: "Dispatch agent-integration-release.yml for each of TAGS and wait for it.",
     run: () => dispatchIntegrations(),
+  },
+  "build-name": {
+    summary: "Write into a finished phux which build it is",
+    usage: "PHUX next|blood COMMIT",
+    run([phux, channel, commit, ...extra]) {
+      if (extra.length > 0) throw new UsageError("expected a program, a channel and a commit");
+      return nameBuild(
+        required(phux, "PHUX"),
+        required(channel, "CHANNEL"),
+        required(commit, "COMMIT"),
+      );
+    },
   },
   "changelog-section": {
     summary: "Print or write one release tag's Keep-a-Changelog section, as of the tag.",

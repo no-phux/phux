@@ -213,34 +213,3 @@ fn a_failed_pairing_says_what_failed() {
     let old = pairing_failure("phux: error: unexpected argument '--code' found");
     assert!(old.contains("phux update"), "{old}");
 }
-
-#[test]
-fn ticked_machines_set_up_one_after_another_and_a_failure_stays_by_its_row() {
-    use ssh::Offered;
-    let mut desk = desk();
-    desk.machines.phux = Some(PathBuf::from("/nonexistent/phux"));
-    desk.machines.ssh.hosts = vec!["a".to_owned(), "b".to_owned()];
-    desk.pick_machine("a");
-    desk.pick_machine("b");
-    desk.set_up_picked();
-    assert!(matches!(
-        desk.machines.offer_state("a"),
-        Offered::Running(_)
-    ));
-    assert_eq!(desk.machines.offer_state("b"), Offered::Waiting);
-    desk.add_ssh_host("b");
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while !matches!(desk.machines.offer_state("a"), Offered::Failed(_)) {
-        assert!(std::time::Instant::now() < deadline, "the add never ended");
-        desk.pump_machines();
-    }
-    // The failure starts the next one; pressing b again didn't queue it twice.
-    assert!(matches!(
-        desk.machines.offer_state("b"),
-        Offered::Running(_)
-    ));
-    assert!(desk.machines.ssh.picked.is_empty());
-    // Ticking a failed one again clears why, ready to retry.
-    desk.pick_machine("a");
-    assert_eq!(desk.machines.offer_state("a"), Offered::Pick(true));
-}

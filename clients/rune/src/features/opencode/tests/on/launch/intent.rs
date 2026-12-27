@@ -13,8 +13,6 @@ fn palette_intent() {
         settle(&mut rt);
         let elapsed = rt.clock - start;
         assert!((elapsed - 2.0).abs() < 1e-6, "eight polls took {elapsed}s");
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.update(|d, _| d.toggle_palette());
         settle_ticks(&mut rt);
         rt.key(crate::keys::plain(rune::Key::Text("opencode".into())));

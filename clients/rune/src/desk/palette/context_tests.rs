@@ -26,16 +26,3 @@ fn copy_is_offered_once_something_is_selected() {
     rt.update(move |d, _| d.open_pane_menu(at));
     assert!(copy_offered(&rt.state), "the selection copies");
 }
-
-#[test]
-fn a_command_s_family_is_its_menu_bar_menu() {
-    let desk = crate::test_support::window();
-    assert_eq!(desk.command_family(Shortcut::NextTab), Some("Window"));
-    assert_eq!(desk.command_family(Shortcut::SplitRight), Some("Terminal"));
-    assert_eq!(desk.command_family(Shortcut::FindNext), Some("Edit"));
-    assert_eq!(
-        desk.command_family(Shortcut::Settings),
-        None,
-        "the app menu"
-    );
-}

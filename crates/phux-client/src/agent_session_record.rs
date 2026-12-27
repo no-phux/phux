@@ -4,10 +4,9 @@
 //! `integration_id`, `native_id`) that `workspace save` archives and
 //! `workspace restore` replays by re-resolving the integration's argv.
 //!
-//! Not `phux.agent/v1` ([`crate::agent_record`]) and not the `AgentSession`
+//! Not `phux.agent/v1` ([`crate::agent_meta`]) and not the `AgentSession`
 //! resource kind ([`crate::agent_session`]).
 
-use phux_protocol::wire::frame::{MAX_AGENT_SESSION_RECORD_BYTES, RESOURCE_AGENT_SESSION_KEY};
 use serde::{Deserialize, Serialize};
 
 const MAX_PROVENANCE_ID_BYTES: usize = 120;
@@ -58,24 +57,6 @@ impl AgentSessionRecord {
         serde_json::to_vec(self)
             .map_err(|err| format!("could not encode agent session record: {err}"))
     }
-
-    /// Parse and re-validate a `phux.agent-session/v1` value, never trusting
-    /// the wire bytes as already-checked.
-    ///
-    /// # Errors
-    ///
-    /// Empty or oversized bytes, malformed JSON, an unknown field, or a
-    /// field that fails [`Self::new`]'s validation.
-    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.is_empty() || bytes.len() > MAX_AGENT_SESSION_RECORD_BYTES {
-            return Err(format!(
-                "invalid {RESOURCE_AGENT_SESSION_KEY}: encoded record must contain 1..={MAX_AGENT_SESSION_RECORD_BYTES} bytes"
-            ));
-        }
-        let raw: Self = serde_json::from_slice(bytes)
-            .map_err(|err| format!("invalid {RESOURCE_AGENT_SESSION_KEY} JSON: {err}"))?;
-        Self::new(&raw.plugin_id, &raw.integration_id, &raw.native_id)
-    }
 }
 
 fn validate_provenance(field: &str, value: &str) -> Result<(), String> {
@@ -95,22 +76,6 @@ fn validate_provenance(field: &str, value: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn record_round_trips_and_rejects_untrusted_shape() {
-        let record =
-            AgentSessionRecord::new("com.phux.agents", "codex", "thread-42").expect("valid record");
-        assert_eq!(
-            AgentSessionRecord::parse(&record.encode().expect("encode")).expect("parse"),
-            record
-        );
-        assert!(
-            AgentSessionRecord::parse(
-                br#"{"plugin_id":"p","integration_id":"i","native_id":"n","argv":["sh"]}"#
-            )
-            .is_err()
-        );
-    }
 
     #[test]
     fn record_rejects_oversized_or_control_bearing_identity() {

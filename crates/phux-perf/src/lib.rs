@@ -86,15 +86,7 @@ pub fn reset(table: &[Metric]) {
     }
 }
 
-/// Wall-clock milliseconds since the Unix epoch; `0` without a wall clock
-/// (wasm).
-#[cfg(target_arch = "wasm32")]
-const fn unix_ms_now() -> u64 {
-    0
-}
-
 /// Wall-clock milliseconds since the Unix epoch; `0` if the clock is before it.
-#[cfg(not(target_arch = "wasm32"))]
 fn unix_ms_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

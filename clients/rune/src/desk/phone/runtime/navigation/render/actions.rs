@@ -82,7 +82,6 @@ fn action_frames(
         ("find", Some("phone-action-Find")),
         ("rename", Some("phone-action-RenameSession")),
         ("machine", Some("phone-action-Machines")),
-        ("news", Some("phone-action-news")),
         ("close", Some("phone-action-CloseTerminal")),
         ("back", Some("phone-navigation-close")),
         ("bottom", None),

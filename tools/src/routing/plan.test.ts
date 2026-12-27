@@ -71,10 +71,10 @@ test("coverage is the pull-request lane set on either event", () => {
 });
 
 test("outputs name every lane", () => {
-  const c = classifier.classify(["clients/phux-web/vendor/ghostty-vt.wasm"]);
+  const c = classifier.classify(["integrations/pi/src/index.ts"]);
   const outputs = planOutputs(plan(c, "pull_request"), c);
   for (const lane of LANES) expect(typeof outputs[lane]).toBe("boolean");
-  expect(outputs).toMatchObject({ web: true });
+  expect(outputs).toMatchObject({ integrations: true });
 });
 
 test("a reused main tree still qualifies native setup and icount", () => {
@@ -88,7 +88,7 @@ test("a reused main tree still qualifies native setup and icount", () => {
   expect(docs.coverage).toBe("guards");
 });
 
-test("the ci receipt separates full Linux qualification and never claims Apple coverage", () => {
+test("the ci receipt never claims Apple coverage", () => {
   // The Linux rune lane still runs. macOS coverage would let a main push
   // reuse a pull request that never started a macOS runner.
   const closure = classifier.classify(["crates/phux-protocol/src/lib.rs"]);
@@ -96,9 +96,8 @@ test("the ci receipt separates full Linux qualification and never claims Apple c
   const main = plan(closure, "push");
   expect(pr.lanes.has("rune")).toBe(true);
   expect(main.lanes.has("rune")).toBe(true);
-  expect(main.coverage).toBe(`${pr.coverage},linux-aarch64,packaging`);
+  expect(main.coverage).toBe(pr.coverage);
   expect(pr.coverage.split(",")).not.toContain("rune_ios");
-  expect(pr.coverage.split(",")).not.toContain("macos");
   expect(planOutputs(pr, closure)).not.toHaveProperty("rune_ios");
   expect(planOutputs(reused(main), closure)).not.toHaveProperty("rune_ios");
   expect([...reused(main).lanes]).not.toContain("rune");
@@ -115,7 +114,6 @@ describe("native setup and rust icount", () => {
       "rust-toolchain.toml",
       "mise.toml",
       ".config/zig-toolchain.json",
-      "clients/phux-web/Cargo.toml",
       "crates/**/build.rs",
       "crates/**/*.c",
       "crates/**/*.h",

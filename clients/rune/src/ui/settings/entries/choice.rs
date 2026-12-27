@@ -6,12 +6,11 @@
 //! phone) the kit's menu opens at the row instead. Before this each press
 //! stepped to the next value.
 
-use phux_config_core::rune::{MotionStyle, OptionAsMeta};
-use phux_config_core::views::Density;
+use phux_config_core::rune::MotionStyle;
 use rune::{El, HasPopup, PopupMenu, Tx};
 use rune_kit::{Menu, MenuItem};
 
-use super::{Category, Desk, Spec, Tokens, always, desktop_only, never};
+use super::{Category, Desk, Spec, Tokens, always, never};
 use crate::desk::PhoneStyle;
 use crate::grid;
 use crate::ui::kit_overlay;
@@ -161,34 +160,6 @@ pub(super) const SCHEME: Spec = Spec {
     }),
 };
 
-const COMFORTABLE: &str = "comfortable";
-const COMPACT: &str = "compact";
-
-pub(super) const DENSITY: Spec = Spec {
-    category: Category::Appearance,
-    title: "Density",
-    detail: |_| {
-        "Comfortable rows show where each pane is; compact rows and pane headers are \
-         tighter."
-    },
-    aliases: "compact comfortable spacing rows tight dense",
-    shown: desktop_only,
-    managed: never,
-    row: super::Row::Choice(Choice {
-        key: "settings-density",
-        value: Desk::density_label,
-        options: |_| titled(&[(COMFORTABLE, "Comfortable"), (COMPACT, "Compact")]),
-        current: |d| match d.density() {
-            Density::Comfortable => COMFORTABLE.to_owned(),
-            Density::Compact => COMPACT.to_owned(),
-        },
-        pick: |d, id| match id {
-            COMPACT => d.set_density(Density::Compact),
-            _ => d.set_density(Density::Comfortable),
-        },
-    }),
-};
-
 /// The id the system's monospace goes by in the menu: its family is empty.
 const SYSTEM_FONT: &str = "system";
 
@@ -266,33 +237,6 @@ pub(super) const FONT_FEATURES: Spec = Spec {
     }),
 };
 
-/// The glass the row offers, in percent; 0 is solid.
-const GLASS_STEPS: [u8; 4] = [0, 40, 70, 100];
-
-fn glass_title(percent: u8) -> String {
-    if percent == 0 {
-        "Solid".to_owned()
-    } else {
-        format!("{percent}%")
-    }
-}
-
-pub(super) const GLASS_CHOICE: Choice = Choice {
-    key: "settings-glass",
-    value: |d| glass_title(d.settings.glass),
-    options: |_| {
-        (GLASS_STEPS.iter())
-            .map(|p| (p.to_string(), glass_title(*p)))
-            .collect()
-    },
-    current: |d| d.settings.glass.to_string(),
-    pick: |d, id| {
-        if let Ok(percent) = id.parse() {
-            d.set_glass(percent);
-        }
-    },
-};
-
 /// Animation's styles, in the order the menu lists them; each id is the
 /// title the row shows.
 const MOTIONS: [MotionStyle; 3] = [MotionStyle::Natural, MotionStyle::Snappy, MotionStyle::Off];
@@ -311,25 +255,6 @@ pub(super) const MOTION_CHOICE: Choice = Choice {
     pick: |d, id| {
         if let Some(style) = MOTIONS.into_iter().find(|s| Desk::motion_title(*s) == id) {
             d.set_motion(style);
-        }
-    },
-};
-
-pub(super) const OPTION_META_CHOICE: Choice = Choice {
-    key: "set-option-meta",
-    value: |d| Desk::option_as_meta_title(d.settings.option_as_meta).to_owned(),
-    options: |_| {
-        (OptionAsMeta::ALL.into_iter())
-            .map(Desk::option_as_meta_title)
-            .map(|name| (name.to_owned(), name.to_owned()))
-            .collect()
-    },
-    current: |d| Desk::option_as_meta_title(d.settings.option_as_meta).to_owned(),
-    pick: |d, id| {
-        if let Some(keys) =
-            (OptionAsMeta::ALL.into_iter()).find(|k| Desk::option_as_meta_title(*k) == id)
-        {
-            d.set_option_as_meta(keys);
         }
     },
 };

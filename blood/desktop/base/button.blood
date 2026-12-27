@@ -29,6 +29,23 @@ pub fn small_button<Msg>(f: Facts, key: str, label: str, weight: Weight, mut v: 
     v.button_box(key, label, .Hug, .Fixed { pt: 20.0 }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), font: ui.Font.sized(SMALL, ui.FACE_REGULAR), ..button_look(f, weight) }), move msg)
 }
 
+/// A cross that is drawn, since the one of a font is small and sits where the font likes.
+pub fn cross_button<Msg>(f: Facts, key: str, says: str, wide: f32, high: f32, mut v: ui.View<Msg>, move msg: Msg) {
+    v.stack(key, ui.Box.fixed(wide, high)) { mut v =>
+        let look = v.style(ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.text.with_alpha(0.12)) })
+        v.button_box("press", "", .Fill, .Fill, look, move msg)
+        v.describe_label(says)
+        let ink = if v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.canvas_static("cross", ui.Size { w: 10.0, h: 10.0 }) { mut p =>
+                let pen = ui.canvas.StrokeStyle { width: 1.35, ink }
+                p.line(ui.canvas.Pt.new(1.0, 1.0), ui.canvas.Pt.new(9.0, 9.0), pen)
+                p.line(ui.canvas.Pt.new(1.0, 9.0), ui.canvas.Pt.new(9.0, 1.0), pen)
+            }
+        }
+    }
+}
+
 pub fn button_look(f: Facts, weight: Weight) -> ui.Style {
     let (ink, ground, under) = match weight {
         .Main => (f.look.ground, f.look.accent, f.look.accent.with_alpha(0.85)),
@@ -67,9 +84,9 @@ pub fn session_icon(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
 /// Shows or hides the list: a window with a column on its left. `name` is what a screen reader says.
 pub fn list_button<Msg>(f: Facts, name: str, mut v: ui.View<Msg>, move msg: Msg) {
     v.stack("list-button", ui.Box.fixed(PICTURE, PICTURE)) { mut v =>
-        // The name lies under the picture and has no colour.
-        let look = v.style(ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap })
-        v.button_box("press", name, .Fill, .Fill, look, move msg)
+        let look = v.style(ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked) })
+        v.button_box("press", "", .Fill, .Fill, look, move msg)
+        v.describe_label(name)
         let at = ui.Insets.xy((PICTURE - 14.0) / 2.0, (PICTURE - 11.0) / 2.0)
         v.row("picture", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: at }) }) { mut v =>
             v.row("frame", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 11.0 }, style: v.style(ui.Style { radius: 2.0, border_w: 1.2, border: .Some(f.look.quiet) }) }) { mut v =>

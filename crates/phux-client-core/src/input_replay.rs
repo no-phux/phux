@@ -19,10 +19,8 @@
 //! [`InputReplayJournal::resolve`].
 
 use std::collections::{HashMap, HashSet, VecDeque};
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 use phux_protocol::ids::{InputOperationId, ResourceId};
@@ -214,7 +212,6 @@ impl InputReplayJournal {
     /// - horizon expired — strands;
     /// - otherwise the operation stays queued and is resent under its
     ///   original id, which the server's dedupe cache makes idempotent.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn begin_connection(
         &mut self,
         server_id: Option<&[u8]>,
@@ -269,7 +266,6 @@ impl InputReplayJournal {
     /// The caller must mint the id once per user action and must not reuse it
     /// for a different payload. The journal stores both id and payload and
     /// reuses them verbatim on every replay.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn submit(
         &mut self,
         operation_id: InputOperationId,
@@ -443,7 +439,6 @@ impl InputReplayJournal {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn monotonic_now_ms() -> u64 {
     static ORIGIN: OnceLock<Instant> = OnceLock::new();
     u64::try_from(ORIGIN.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)

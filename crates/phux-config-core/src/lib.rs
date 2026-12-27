@@ -11,6 +11,7 @@
 #![deny(missing_docs)]
 #![deny(rustdoc::private_intra_doc_links)]
 
+pub mod build_name;
 mod client_tables;
 mod error;
 pub mod guard;

@@ -13,8 +13,6 @@ Use separate OS accounts when programs must be isolated from each other.
 | --- | --- |
 | Your own device | [Pair it](./remote-reference.md#pairing-with-a-link). Treat the credential as full access. |
 | A script or collaborator | Issue a [read-only key](#read-only-keys). Grant only the actions needed. |
-| A browser viewer | A [share link](#share-links); it expires. |
-| Someone exchanging files or messages | Use a [share grant](#share-grants) or [chat](./chat.md). |
 | Managed devices | Check `phux policy --json` on a [pilot machine](./enterprise-security.md). |
 
 Review [outbound connections](./privacy.md) and test [network plugins](./network-plugins.md)
@@ -80,15 +78,6 @@ certificate per runner. The client still needs a pairing token
 scopes and `--expires-in`. Require `replaced: true` in the output: an unknown
 id is accepted with `replaced: false` and revokes nothing. The predecessor and
 its live connections end at once, with no overlap.
-
-## Share links
-
-A [share link](./remote-reference.md#sharing-a-session-read-only) is a pairing-store
-bearer granting only `inventory,observe@session:KEY`, rebuilt from the key
-at each connection. Only WSS admits it, with no certificate. Each attach
-becomes a `VIEWER` with no viewport; the server refuses input, leases,
-resize, other sessions, forwards and files. Expiry and `phux pair revoke`
-end open views. Its holder sees all the session shows.
 
 ## Web pages
 
@@ -217,10 +206,9 @@ still unauthenticated; new programs should use OSC 7577.
 
 Off by default. With [`[restore] scrollback`](./recovery.md#kept-scrollback)
 the server writes what each pane last printed to disk, and that can hold
-secrets. `org/v1.scrollback/` in the [state directory](./reference/files.md#state)
+secrets. `scrollback/` beside the server's [store](./reference/files.md#state)
 (0700, one 0600 file per pane) holds the last lines of each pane's main screen,
-as text and colors. A 2.0 server and one on another socket have their own beside
-their store.
+as text and colors.
 
 - The files are not encrypted; use full-disk encryption. Your own backups of
   the state directory include them; phux's reports, archives and logs do not.
@@ -241,51 +229,6 @@ phux hands no secrets to programs. Use the command of your password manager in
 the pane, such as `op run`.
 
 For SSH keys use [an agent](./ssh.md#keys-in-an-agent).
-
-## Share grants
-
-A share grant is a credential of its own. It names one share folder, an
-optional prefix inside that folder, and read or read-write access:
-
-```sh
-phux share grant notes/docs --access ro
-phux share grant notes --access rw --ttl 2h
-phux share grant notes/docs --access ro --ticket
-phux share grants
-phux share revoke sha256:ID
-```
-
-The registry spelling is `read@share:NAME[/prefix]` or
-`rw@share:NAME[/prefix]`. `NAME` is 1 to 64 bytes of `a-z`, `0-9`, and `-`.
-The prefix is a relative path inside that folder: `..`, an absolute path, a
-`.git` component in any spelling, a control character, and a non-canonical
-spelling (`a//b`, `a/./b`, trailing `/`) are refused rather than rewritten.
-
-Once any share grant exists, an older binary refuses the registry and the
-ticket store (`deny_unknown_fields`). That fails closed and takes every
-remote credential down with it.
-
-This is not a full join. `phux pair` and `phux host add` enroll a device with
-a terminal scope ceiling: inventory, observe, input, and the rest, on sessions
-and panes. A share grant carries none of those verbs. It is not a
-`TerminalScopeSet`, and the server will not admit it as a terminal client, a
-satellite, or a coordination client. A terminal credential cannot hold a share
-grant either; `phux workload grant` refuses one. `--no-expiry` is refused here:
-the default lifetime is one hour and the longest is twelve. When that time
-passes, or the grant is revoked, lookup no longer returns it. Full join
-implies read-write on configured shares; share keys imply nothing else.
-
-`phux share grant` enrolls a certificate or CSR the same way
-`phux workload add-key` does, or `--ticket` prints a single-use enrollment
-secret that enrolls only this grant. `phux share grants` and `phux share
-revoke` list and retire share credentials; a terminal or satellite credential
-is left to `phux workload revoke`. Minting and revoking a grant are audit-log
-credential rows, on the same chain as any other registry change, and the row
-names the share grant. Revocation is the registry write: a later connection
-presenting that key is refused, and no terminal path ever accepted it.
-
-Creating a grant does not open a listener. Check the
-[share channel limits](./share.md#remote-access) before issuing credentials.
 
 ## Agent provider endpoints
 
@@ -359,5 +302,4 @@ open their own panel only when you press something they drew; may keep a small
 store of their own in the app's preferences (`storage`, capped and separate per
 plugin); and never hold the server connection or a token. Nothing runs until
 you allow the exact capabilities a plugin asks for; an installed plugin asks
-again whenever its scripts change. The threat model and the tests that hold it
-are in [clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md#security-model).
+again whenever its scripts change.

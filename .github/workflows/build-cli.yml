@@ -205,10 +205,25 @@ jobs:
           test -n "$channel"
           rustup toolchain install "$channel" --profile minimal
 
+      # A candidate without a change to Rust takes the phux of a candidate that landed, and compiles nothing. A
+      # landing that has no phux to take builds from nothing.
+      - &same
+        name: Take the phux of a commit on BLOOD with the same Rust
+        id: same
+        if: >-
+          inputs.channel == 'blood' && !inputs.built && !inputs.sign && github.ref != 'refs/heads/BLOOD' &&
+          hashFiles('tools/src/blood/same-rust.ts') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun tools/main.ts blood-same-rust take "$TARGET" target/release/phux "$GHOSTTY_DIR/bin/bphux"
+      - &same-rust
+        if: steps.same.outputs.run != ''
+        run: echo "SAME_RUST=true" >> "$GITHUB_ENV"
+
       # Registry only: release binaries always build target/ from scratch.
       - &registry
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ !inputs.built }}
+        if: ${{ !inputs.built && !env.SAME_RUST }}
         with:
           shared-key: release-deps
           cache-targets: "false"
@@ -217,11 +232,26 @@ jobs:
 
       - &compile
         name: Build
-        if: ${{ !inputs.built }}
+        if: ${{ !inputs.built && !env.SAME_RUST }}
         env:
           PHUX_BUILD_CHANNEL: ${{ inputs.channel }}
           PHUX_BUILD_SHA: ${{ inputs.channel != 'stable' && inputs.ref || '' }}
         run: bash packaging/build-release-binaries.sh "$TARGET"
+
+      - &own
+        name: Name the phux for the next commit with the same Rust
+        id: own
+        if: steps.same.outcome == 'success' && steps.same.outputs.run == ''
+        run: bun tools/main.ts blood-same-rust keep "$TARGET"
+      - &keep-own
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.own.outcome == 'success'
+        with:
+          name: ${{ steps.own.outputs.name }}
+          path: target/release/phux
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
 
       - &portable
         name: Check binary portability
@@ -245,23 +275,30 @@ jobs:
         run: bun tools/main.ts blood-packed "phux-$ID-$TARGET.tar.gz"
 
       # As phux update does it, from the build that is out. It never goes back, so that one must be earlier.
-      # On a Mac only where nothing is signed, so before a landing: it runs a downloaded program, and
-      # Apple's keys are in that job. What is published there is that same phux.
+      # It runs a downloaded program, so never in a job that has Apple's keys: after signing, `mac-upgrade` does it.
       - &upgrades
         name: Upgrade the servers that people have
         if: >-
           inputs.channel == 'blood' && env.TARGET != 'aarch64-unknown-linux-gnu' &&
-          !(inputs.sign && runner.os == 'macOS') && hashFiles('tools/src/blood/upgrades.ts') != ''
+          (!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''
         run: |
           set -euo pipefail
           # The verb is only in a phux that has the 2.0 server.
           two() { "$1" preview-upgrade --help >/dev/null 2>&1; }
           own=target/release/phux out="$PWD/.people/bin/phux"
           two "$own" || { echo "::error::this phux has no 2.0 server"; exit 1; }
+          # GitHub may not answer once, and the build would be lost.
+          again() {
+            for pause in 5 15 40; do
+              "$@" && return
+              echo "::warning::$1 failed, once more in $pause s"; sleep "$pause"
+            done
+            "$@"
+          }
           mkdir .people
-          HOME="$PWD/.people" sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
+          HOME="$PWD/.people" again sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
           build="$("$out" --version)"
-          git fetch -q --no-tags --depth=513 origin BLOOD
+          again git fetch -q --no-tags --depth=513 origin BLOOD
           if ! git merge-base "${build##*.}" HEAD; then echo "::error::the history here does not reach back to $build"; exit 1; fi
           if ! git merge-base --is-ancestor "${build##*.}" HEAD~1; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
           if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade is shown"; exit 0; fi
@@ -277,6 +314,14 @@ jobs:
             phux-*.tar.gz.sha256
           if-no-files-found: error
           overwrite: true
+
+      # Next to the last phux 1.x, on the same machine at the same time. After the upload, so that a phux
+      # that is too slow can be fetched and timed by hand. A landing takes what a candidate has passed here.
+      - name: Compare how soon a typed letter is seen
+        if: >-
+          inputs.channel == 'blood' && !inputs.built && env.TARGET == 'x86_64-unknown-linux-gnu' &&
+          hashFiles('tools/src/blood/echo.ts') != ''
+        run: bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "$(bun tools/main.ts old-phux)" target/release/phux
 
   # Waits for no engine: it needs one of its own, and Macs are the slowest.
   mac:
@@ -318,8 +363,12 @@ jobs:
         if: inputs.channel == 'blood' && !inputs.built
         run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
 
+      - *same
+      - *same-rust
       - *registry
       - *compile
+      - *own
+      - *keep-own
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.built
@@ -383,3 +432,29 @@ jobs:
         run: bash packaging/make-server-app.sh --pack "server-app/phux Server.app" . "$ID" "$TARGET"
 
       - *keep
+
+  # The signed phux, before anybody gets it. One that a candidate built has done this there.
+  mac-upgrade:
+    name: upgrade aarch64-apple-darwin
+    needs: mac
+    if: inputs.channel == 'blood' && inputs.sign && !inputs.built
+    runs-on: xcode-27
+    defaults: *bash
+    timeout-minutes: 20
+    env:
+      TARGET: aarch64-apple-darwin
+      KEYLESS: "true"
+    steps:
+      - *harness
+      - *source
+      - *bun
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-${{ env.TARGET }}
+          path: packed
+      - name: Unpack phux
+        run: |
+          mkdir -p target/release
+          (cd packed && shasum -a 256 --check "phux-$ID-$TARGET.tar.gz.sha256")
+          tar -xzf "packed/phux-$ID-$TARGET.tar.gz" -C target/release --strip-components=1 "phux-$ID-$TARGET/phux"
+      - *upgrades

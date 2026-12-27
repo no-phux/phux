@@ -279,11 +279,11 @@ fn land(desk: &mut State) -> bool {
 
 /// `App::on_open_url`: a pairing link stages a review; any other link is
 /// the open Desk's.
-pub(crate) fn open_url(desk: &mut State, url: &str, tx: &mut Tx) {
+pub(crate) fn open_url(desk: &mut State, url: &str, _: &mut Tx) {
     let connected = shell(desk).is_none_or(|shell| shell.current.is_some());
     match shell_mut(desk) {
         Some(shell) if is_pairing_link(url) => shell.receive(url),
-        _ if connected => desk.open_from_system(url, tx),
+        _ if connected => desk.open_system_link(url),
         _ => {}
     }
 }

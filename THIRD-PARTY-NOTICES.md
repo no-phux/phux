@@ -85,7 +85,7 @@ Source: https://www.cambus.net/spleen-monospaced-bitmap-fonts/
 phux's terminal engine (`blood/engine`) is written in Blood. It links Blood's
 runtime, standard library and terminal package, so every build that has the
 engine carries this notice: the command line, the desktop app on Apple silicon
-and Linux, the iOS app, the Apple app library and the engine in the web client.
+and Linux, the iOS app and the Apple app library.
 https://github.com/anomalyco/blood
 
 MIT License

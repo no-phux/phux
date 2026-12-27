@@ -6,7 +6,7 @@
 # by the clock BLOOD does all of the rest, but only x86_64 while the push of its commit still has a run.
 #
 # That run also tries Blood's newest green commit (blood-tip.yml), which `roll` commits when every lane passes.
-# When `tip` fails, pin and result stay: a release must not wait for it. An issue tells.
+# When `tip` fails, the pin stays and none waits. An issue and a mark say so.
 name: blood
 # The next run looks for one about a whole commit.
 run-name: ${{ inputs.only && format('only {0}', inputs.only) || '' }}
@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       only:
-        description: On another branch, run no more than these - pool, client, desktop, windows, browser, rune, counts.
+        description: On another branch, run no more than these - pool, client, desktop, windows, rune, rest, counts.
         type: string
         default: ""
       tip:
@@ -58,9 +58,10 @@ jobs:
       client: ${{ steps.lanes.outputs.client }}
       desktop: ${{ steps.lanes.outputs.desktop }}
       windows: ${{ steps.lanes.outputs.windows }}
-      browser: ${{ steps.lanes.outputs.browser }}
       rune: ${{ steps.lanes.outputs.rune }}
       counts: ${{ steps.lanes.outputs.counts }}
+      e2e: ${{ steps.lanes.outputs.e2e }}
+      rest: ${{ steps.lanes.outputs.rest }}
       unit_mode: ${{ steps.lanes.outputs.unit_mode }}
       unit_targets: ${{ steps.lanes.outputs.unit_targets }}
       release: ${{ steps.release.outputs.phux }}
@@ -95,8 +96,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ inputs.package }}
         run: |
-          if [ "$GITHUB_REF_NAME" = BLOOD ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
-          else echo "phux=${PACKAGE:-false}" >> "$GITHUB_OUTPUT"; fi
+          # A candidate builds what a landing would.
+          if [ "$GITHUB_REF_NAME" = BLOOD ] || [ "$PACKAGE" = true ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
+          else echo phux=false >> "$GITHUB_OUTPUT"; fi
       - id: desk
         if: steps.push.outputs.busy != 'true' && vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/BLOOD' || inputs.package)
         env:
@@ -201,7 +203,7 @@ jobs:
       - env:
           PHUX_UNIT_MODE: ${{ needs.plan.outputs.unit_mode }}
           PHUX_UNIT_TARGETS: ${{ needs.plan.outputs.unit_targets }}
-          PHUX_E2E: "false"
+          PHUX_E2E: ${{ needs.plan.outputs.e2e }}
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
         run: nix develop -c just test-archive
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -223,55 +225,36 @@ jobs:
     steps: *test-build
 
   tests:
-    name: phux's tests (arm64, ${{ matrix.shard }}/3)
+    name: phux's tests (arm64)
     needs: [plan, test-build]
     if: needs.plan.outputs.pool == 'true'
-    strategy: &shards
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    steps: &tests
-      - *checkout
-      - &nix
-        uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          build-cache: none
-      - &archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: phux-tests-${{ runner.arch }}
-          path: ${{ runner.temp }}
-      # Ubuntu lets no program make one. Tests that need it pass without.
-      - name: a sandbox, as agents use it
-        run: |
-          sudo apt-get install -y --no-install-recommends bubblewrap
-          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
-          bwrap --dev-bind / / --unshare-user --unshare-pid --unshare-net --proc /proc true
-      - env: &pool
-          NEXTEST_PROFILE: ci
-          PHUX_UNIT_MODE: ${{ needs.plan.outputs.unit_mode }}
-          PHUX_UNIT_TARGETS: ${{ needs.plan.outputs.unit_targets }}
-          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
-          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/3
-        run: nix develop .#test-archive -c just test
-      # The screen of a program with windows, and what says what is in them.
-      - if: matrix.shard == 1
-        run: sudo apt-get install -y --no-install-recommends sway dbus at-spi2-core
-      - if: matrix.shard == 1
-        env: *pool
-        run: nix develop .#browser -c just page-tests
-
+    uses: ./.github/workflows/blood-pool.yml
+    with:
+      unit_mode: ${{ needs.plan.outputs.unit_mode }}
+      unit_targets: ${{ needs.plan.outputs.unit_targets }}
+      programs: ${{ needs.plan.outputs.e2e == 'true' }}
+    secrets: &cachix
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
   tests-x86:
-    name: phux's tests (x86_64, ${{ matrix.shard }}/3)
+    name: phux's tests (x86_64)
     needs: [plan, test-build-x86]
     if: needs.plan.outputs.pool_x86 == 'true'
-    strategy: *shards
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps: *tests
+    uses: ./.github/workflows/blood-pool.yml
+    with:
+      x86: true
+      unit_mode: ${{ needs.plan.outputs.unit_mode }}
+      unit_targets: ${{ needs.plan.outputs.unit_targets }}
+      programs: ${{ needs.plan.outputs.e2e == 'true' }}
+    secrets: *cachix
+
+  # What else main's CI tries.
+  rest:
+    name: rest
+    needs: [plan, engine]
+    if: needs.plan.outputs.rest != ''
+    uses: ./.github/workflows/blood-rest.yml
+    with:
+      parts: ${{ needs.plan.outputs.rest }}
 
   client:
     needs: [plan, engine]
@@ -292,8 +275,14 @@ jobs:
     steps:
       - *checkout
       - *linked
-      - *nix
-      - *archive
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          build-cache: none
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phux-tests-${{ runner.arch }}
+          path: ${{ runner.temp }}
       - env:
           CHECK: ${{ matrix.check }}
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
@@ -314,21 +303,13 @@ jobs:
     uses: ./.github/workflows/blood-desktop.yml
     with:
       part: scripts
-    secrets: &cachix
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    secrets: *cachix
 
   # After a new Blood or patch. Only the app waits for it.
   windows:
     needs: [plan, engine]
     if: needs.plan.outputs.windows == 'true'
     uses: ./.github/workflows/desk-ui-linux.yml
-
-  # Real Chrome against a real server, both on this engine.
-  browser:
-    needs: [plan, engine]
-    if: needs.plan.outputs.browser == 'true'
-    uses: ./.github/workflows/blood-browser.yml
-    secrets: *cachix
 
   # It takes longest, so it builds its own engine and starts with the others.
   rune:
@@ -343,12 +324,10 @@ jobs:
       - *checkout
       - uses: ./.github/actions/rune-host
         with:
-          name: linux-x86_64
-          qualify: "false"
           phase: test
 
   passed:
-    needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, counts]
+    needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts]
     if: ${{ !failure() && !cancelled() && needs.engine.result == 'success' }}
     uses: ./.github/workflows/blood-passed.yml
     with:
@@ -395,7 +374,8 @@ jobs:
   # whoever publishes asks for both, of each job below it.
   publish:
     name: publish blood
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli, cli-mac]
+    # rune and rest go on after it, and open an issue when they are red.
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, cli, cli-mac]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref == 'refs/heads/BLOOD' &&
@@ -430,21 +410,30 @@ jobs:
   # With the phux of this run, or without one the phux that is out.
   desk-proof:
     needs: [plan, desk, cli, cli-mac]
-    if: ${{ !failure() && !cancelled() && needs.desk.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && needs.desk.result == 'success' && needs.plan.outputs.quick != 'true' }}
     uses: ./.github/workflows/desk-proof.yml
     with:
       ref: ${{ github.sha }}
       phux: ${{ needs.plan.outputs.release == 'true' }}
       signed: ${{ github.ref == 'refs/heads/BLOOD' }}
+  # With the phux that is out.
+  desk-quick:
+    name: desk-proof
+    needs: [plan, desk]
+    if: needs.plan.outputs.quick == 'true'
+    uses: ./.github/workflows/desk-proof.yml
+    with:
+      ref: ${{ github.sha }}
+      phux: false
+      signed: ${{ github.ref == 'refs/heads/BLOOD' }}
 
   # It may be out before phux: `desk-proof` tries the app with the phux that people have as well.
   publish-desk:
     name: publish the desktop app
-    needs: [plan, engine, test-build, client, app-tests, desktop, windows, desk, desk-proof]
+    needs: [plan, engine, client, app-tests, windows, desk, desk-proof]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
-      (needs.plan.outputs.quick != 'true' || needs.plan.outputs.release == 'true') &&
       needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}
     permissions:
       actions: read
@@ -455,16 +444,15 @@ jobs:
       what: app
     secrets: *minisign
 
-  # For a change of the app alone, tried with the phux that is out. The rest of the list goes on, and red
+  # For a change of the app or of colours, tried with the phux that is out. The rest of the list goes on, and red
   # there closes this way for the pushes after it (tools/src/blood/lanes.ts).
   publish-quick:
     name: publish the desktop app at once
-    needs: [plan, engine, app-tests, desk, desk-proof]
+    needs: [plan, engine, app-tests, desk, desk-quick]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
-      needs.plan.outputs.quick == 'true' && needs.plan.outputs.release != 'true' &&
-      needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}
+      needs.desk.result == 'success' && needs.desk-quick.result == 'success' }}
     permissions:
       actions: read
       contents: write
@@ -481,12 +469,13 @@ jobs:
       actions: read
       contents: read
       issues: write
+      statuses: write
     uses: ./.github/workflows/blood-tip.yml
     secrets: *cachix
 
   roll:
     name: commit what was tested
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, tip]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, tip]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
@@ -501,7 +490,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, counts, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, publish-quick, tip, roll]
+    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, desk-quick, publish-desk, publish-quick, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
@@ -511,4 +500,4 @@ jobs:
       title: The blood channel's run failed
       passed: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
       what: ${{ github.sha }}
-      about: What did not pass is not published, or was not proven. Only an app that changed alone may be out already. This issue closes itself after the next green run.
+      about: What rune, rest and the app's scripts on Linux find may be out already. A fault that anything else finds is not published. This issue closes itself after the next green run.

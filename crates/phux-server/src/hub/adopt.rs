@@ -21,7 +21,6 @@ use phux_protocol::ids::SatelliteHost;
 use tokio::sync::Notify;
 
 pub(crate) mod coord;
-pub(crate) mod share;
 use tracing::{debug, info, warn};
 
 /// How often a live adopted connection re-checks its credential.
@@ -57,9 +56,6 @@ pub(crate) struct SatelliteAdopter {
     slots: Arc<Mutex<BTreeMap<SatelliteHost, Slot>>>,
     /// The store satellites' mail and claims go to ([`coord`]).
     work_store: Arc<Mutex<Option<phux_work::Client>>>,
-    /// The share channel: folder config, the full-join marker, and the lock
-    /// a mutation re-checks under ([`share`]).
-    share: share::ShareDoor,
 }
 
 impl SatelliteAdopter {
@@ -73,11 +69,6 @@ impl SatelliteAdopter {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
-    }
-
-    /// The share channel this adopter serves.
-    pub(crate) const fn share(&self) -> &share::ShareDoor {
-        &self.share
     }
 
     /// Accept exactly `hosts` from now on. One that was accepted already keeps
@@ -244,6 +235,3 @@ pub(crate) fn peer_leaf(connection: &quinn::Connection) -> Option<Vec<u8>> {
     let certs = identity.downcast_ref::<Vec<rustls::pki_types::CertificateDer<'static>>>()?;
     certs.first().map(|leaf| leaf.as_ref().to_vec())
 }
-
-#[cfg(test)]
-mod tests {}

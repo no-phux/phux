@@ -158,36 +158,15 @@ worktrees or reach for `cargo clean` as routine maintenance.
 | server, TUI, CLI | `just crate-check phux-server` |
 | agent integrations | `just integration-check pi` (or runtime, opencode-v2, opencode-rune, omp, claude, grok, muse, minimal) |
 | one real agent, with no login (Linux, `bwrap`) | `just agent-real claude` (or codex, grok, opencode, pi, omp) |
-| browser client | `just web-check` |
-| desktop and mobile app (Rune) | `just rune-check` |
+| phone client (Rune) | `just rune-check` |
 | everything | `just check` |
 
 Run `just doctor <scope>` for the area first.
 
-## Browser client
+## Phone client
 
-Client work uses the committed `clients/phux-web/vendor/ghostty-vt.wasm`
-and needs no engine compiler. It needs the Rust wasm target
-(`bun tools/main.ts setup-rust web`), Node, `wasm-pack`, `binaryen`, and
-`wasm-bindgen-cli` at the exact version the client manifests pin;
-`just doctor web` checks all of them.
-
-```sh
-cd clients/phux-web && wasm-pack build --target web --release --out-dir pkg
-wasm-pack test --node
-```
-
-Browser e2e needs Chrome and a matching chromedriver. The client speaks 1.x, so
-`bun tools/main.ts web-browser` builds the demo server of the released phux in
-`.config/old-phux.json` and tests against that.
-The engine is built from [blood/engine](../blood/engine/README.md). The `blood`
-workflow rebuilds and commits it. To build it yourself, set `BLOOD` to the
-compiler and run `bash clients/phux-web/scripts/build-vt-wasm.sh`.
-
-## Rune desktop
-
-The [desktop and mobile app](../clients/rune/README.md), code name Rune, is
-its own Cargo workspace in `clients/rune`. It builds on Apple silicon macOS
+The [phone client](../clients/rune/README.md), code name Rune, is its own
+Cargo workspace in `clients/rune`. Its phone window opens on Apple silicon macOS
 and on x86_64/arm64 Linux with X11 or Wayland and a Vulkan driver (lavapipe
 works for tests). Debian-family packages:
 
@@ -197,8 +176,8 @@ sudo apt-get install -y libfontconfig1-dev libfreetype-dev libxkbcommon-dev \
   libvulkan-dev mesa-vulkan-drivers
 ```
 
-Run the app against a disposable dev server on a temp socket, never the
-installed one ([Develop](../clients/rune/README.md#develop)).
+Run it against a disposable dev server on a temp socket, never the
+installed one ([Develop](../clients/rune/DEVELOP.md)).
 
 ## Validating a change
 
@@ -300,7 +279,14 @@ other platforms' counts are not comparable. To accept a new baseline, run
 it, and add a `Perf-Baseline: update` commit trailer or the `perf-baseline`
 PR label. CI reads the label from the event, so add it before `ci` runs.
 
-They cover a key, output, a picture for 20 viewers, lists of 200 blocks and a
+A letter typed next to the last phux 1.x is timed in `build-cli.yml`, before a
+build of the blood channel is published. For two release builds by hand:
+`bun tools/main.ts blood-echo --gate BEFORE AFTER`. It fails when the middle
+letter takes 1 ms longer to be drawn, or the slowest of twenty 5 ms longer
+while nothing else runs, and always allows as much as BEFORE differs from
+itself. `--late 2` makes AFTER answer 2 ms later, which must fail.
+
+The counts cover a key, output, a picture for 20 viewers, lists of 200 blocks and a
 change among them, each for the owner and for a guest with eight narrow grants.
 
 Build observability: `just timings -p phux` (one package's Cargo timeline;

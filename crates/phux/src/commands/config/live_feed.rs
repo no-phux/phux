@@ -1,9 +1,6 @@
-//! Live agent-state feed for `phux config agents`. Manifest `[[agents]]`
-//! entries are declared baselines; this reads the per-pane
-//! `phux.agent/v1` records and asks from a running server, best-effort, and
-//! overlays them (the record outranks the `phux-ask` title sentinel). One
-//! `GET_STATE`, pipelined `GET_METADATA`, and a `GET_SCREEN` per recorded
-//! pane for its live title; no wire change.
+//! What runs now, for `phux config agents`. Manifest `[[agents]]` entries are
+//! declared baselines; what each agent on a running server does goes over
+//! them.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -13,46 +10,28 @@ use phux_config::plugin::{PluginAgentAttention, PluginAgentState, PluginManifest
 use phux_protocol::ids::ResourceId;
 use serde::Serialize;
 
-use crate::commands::agent::fetch_agent_index;
+use crate::commands::two;
 
 /// Everything the projection can learn from a running server.
 #[derive(Debug, Default)]
 pub(super) struct LiveAgentFeed {
-    /// Decoded `phux.agent/v1` records by pane.
+    /// What each agent says of itself, by its pane.
     pub(super) records: HashMap<ResourceId, AgentRecord>,
-    /// Panes whose title carries an active ADR-0035 `phux-ask` sentinel.
+    /// Panes with an open question.
     pub(super) asked: HashSet<ResourceId>,
 }
 
-/// Best-effort fetch of the live feed; `None` when no server answers, and
-/// transport errors degrade to whatever was collected.
+/// `None` when no server answers.
 pub(super) async fn fetch_live_feed(socket_path: &Path) -> Option<LiveAgentFeed> {
-    // The feed only overlays evidence and never claims absence, so a degraded
-    // view needs no special handling.
-    let Ok(view) = phux_client::state::get_state(socket_path).await else {
-        return None;
-    };
-    let snapshot = view.into_snapshot_ignoring_degradation();
-    let records = fetch_agent_index(socket_path, &snapshot).await;
-    // Only a pane with a record is ever bound, so only those need a title.
-    // The sentinel lives in the live OSC title, which `GET_SCREEN` carries;
-    // the snapshot's `title` is the user-set one.
-    let mut asked = HashSet::new();
-    for pane in records.keys() {
-        let Ok(screen) = phux_client::snapshot::get_screen(socket_path, pane.clone()).await else {
-            continue;
-        };
-        if screen.title.as_deref().is_some_and(is_ask_sentinel) {
-            asked.insert(pane.clone());
+    let mut feed = LiveAgentFeed::default();
+    for agent in two::agents_there(socket_path).await.ok()? {
+        let pane = ResourceId::local(agent.number);
+        if agent.asks {
+            feed.asked.insert(pane.clone());
         }
+        feed.records.insert(pane, agent.record);
     }
-    Some(LiveAgentFeed { records, asked })
-}
-
-/// The ADR-0035 title-sentinel predicate — the same shape the `phux
-/// agent` detector matches (`phux-ask…:…`).
-fn is_ask_sentinel(title: &str) -> bool {
-    title.starts_with("phux-ask") && title.contains(':')
+    Some(feed)
 }
 
 /// One manifest-declared agent entry, flattened for the merge.

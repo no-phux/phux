@@ -185,7 +185,7 @@ async fn serve_other_alpn(
     satellites: Option<(crate::hub::adopt::SatelliteAdopter, quinn::Endpoint)>,
     trace: enroll::Trace,
 ) -> Option<quinn::Connection> {
-    use phux_protocol::policy::{COORD_ALPN, ENROLL_ALPN, QUIC_ALPN, SATELLITE_ALPN, SHARE_ALPN};
+    use phux_protocol::policy::{COORD_ALPN, ENROLL_ALPN, QUIC_ALPN, SATELLITE_ALPN};
     let alpn = negotiated_alpn(&conn);
     match (alpn.as_deref(), enrollment, satellites) {
         // Never a phux connection: one exchange, then closed.
@@ -198,11 +198,6 @@ async fn serve_other_alpn(
         // closed before any stream (ADR-0182).
         (Some(SATELLITE_ALPN), _, Some((adopter, endpoint))) => {
             crate::hub::adopt::admit(conn, endpoint, workload_registry, &adopter);
-        }
-        // Never a consumer: the terminal-free share channel. Share scopes,
-        // or a positive full-join marker, and nothing else.
-        (Some(SHARE_ALPN), _, Some((adopter, _))) => {
-            crate::hub::adopt::share::admit(conn, workload_registry, &adopter);
         }
         // The only connection that becomes a phux terminal.
         (Some(QUIC_ALPN), _, _) => return Some(conn),

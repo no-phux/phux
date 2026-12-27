@@ -3,14 +3,13 @@
 use std::time::Duration;
 
 use phux_client_runtime::connection::phase;
-use phux_core::SessionKey;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::ToClient;
 use tokio::time::{Instant, timeout_at};
 
 use super::hearing::{Hearing, Took};
-use super::inner::Inner;
+use super::inner::{Inner, Shown};
 use super::owed::Owed;
 use super::{News, Tries, Welcome};
 use crate::blocks::line::Line;
@@ -40,7 +39,7 @@ pub(super) struct Serve<'a> {
     line: Line,
     hearing: Hearing,
     owed: &'a mut Owed,
-    shown: Option<SessionKey>,
+    shown: Shown,
     /// When something was heard last.
     heard: Instant,
     /// Since when an answer is waited for that says it is still there.
@@ -66,7 +65,7 @@ impl<'a> Serve<'a> {
             tries,
             line,
             owed,
-            shown: None,
+            shown: Shown::default(),
             heard: Instant::now(),
             asked: None,
             partial: 0,

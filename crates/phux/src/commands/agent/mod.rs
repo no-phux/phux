@@ -3,11 +3,8 @@ pub(crate) mod action_flags;
 pub(crate) mod fork;
 mod hook_payload;
 mod hook_transcript;
-mod list;
 mod offline;
 mod prompt;
-mod record;
-mod report_state;
 // AgentSession resource verbs; unrelated to `session.rs`, the
 // provider-native resume record in L3 metadata.
 pub(crate) mod resource_session;
@@ -23,7 +20,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 pub(crate) use self::action::AgentAction;
-pub(crate) use self::record::fetch_agent_index;
 pub(crate) use self::session::{PreparedAgentSession, prepare_for_launch};
 
 #[allow(
@@ -71,7 +67,3 @@ pub(crate) fn run(args: crate::commands::AgentArgs, socket: Option<PathBuf>) -> 
         }
     }
 }
-
-/// Run `phux agent` as parsed.
-#[cfg(test)]
-mod client_contract;

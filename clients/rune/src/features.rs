@@ -15,37 +15,19 @@ use rune::{Cx, El, KeyEvent, TextEdit, Tx, Waker};
 
 use crate::desk::Desk;
 use crate::keys::Shortcut;
-use crate::palette::Item;
 use crate::ui::tokens::Tokens;
 
 pub(crate) mod changes;
 pub(crate) mod chat;
-pub(crate) mod lua;
 pub(crate) mod opencode;
-pub(crate) mod opened;
-pub(crate) mod plugins;
 mod runtime;
-pub(crate) mod scenes;
-pub(crate) mod secure_input;
-pub(crate) mod status_item;
 
 pub(crate) use runtime::{on_rest, root, set_display_hz, sync_view_env};
 
 /// Every feature, in the order each seam asks them: where one answer is
 /// wanted (a pane, the keyboard, a sheet) the first feature to give one
 /// wins.
-const ALL: &[&dyn Feature] = &[
-    &opencode::Hooks,
-    &plugins::Hooks,
-    &plugins::ui::Hooks,
-    &changes::Hooks,
-    &opened::Hooks,
-    &status_item::Hooks,
-    &lua::Hooks,
-    &secure_input::Hooks,
-    &scenes::Hooks,
-    &chat::Hooks,
-];
+const ALL: &[&dyn Feature] = &[&opencode::Hooks, &changes::Hooks, &chat::Hooks];
 
 /// One feature's hooks into the window. Every method answers as the window
 /// does without the feature, so a feature implements only the seams it
@@ -61,10 +43,6 @@ pub(crate) trait Feature {
     /// A feature may hand its existing owner to non-UI cleanup; never close
     /// unrelated durable resources as a generic window-exit policy.
     fn shutdown(&self, _desk: &mut Desk) {}
-
-    /// The desktop app is made and its loop is about to run: `window` is
-    /// the main window, for handlers the system calls from outside it.
-    fn launch(&self, _window: &rune::AppHandle<Desk>) {}
 
     /// The window is about to open and has a waker for workers.
     fn listen(&self, _desk: &mut Desk, _waker: &Waker) {}
@@ -162,18 +140,8 @@ pub(crate) trait Feature {
         None
     }
 
-    /// A section in the sidebar's band between the list and its footer.
-    fn sidebar(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
-        None
-    }
-
     /// An item in the title bar's trailing group, before the window's own.
     fn titlebar(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
-        None
-    }
-
-    /// A desktop pane's top-right view switch, independent of window chrome.
-    fn pane_control(&self, _desk: &Desk, _id: &ResourceId, _t: &Tokens) -> Option<El> {
         None
     }
 
@@ -189,23 +157,8 @@ pub(crate) trait Feature {
         false
     }
 
-    /// Rows for the palette's full list, each a `Target::Feature` id.
-    fn palette(&self, _desk: &Desk) -> Vec<Item> {
-        Vec::new()
-    }
-
     /// Run the palette row `id` picked; true when it was this feature's.
     fn palette_run(&self, _desk: &mut Desk, _id: &str, _tx: &mut Tx) -> bool {
-        false
-    }
-
-    /// Add the feature's chords to the window's keymap as it is rebuilt.
-    fn keys(&self, _desk: &Desk, _keys: &mut crate::keys::Keymap) {}
-
-    /// The keymap matched a chord bound to the plugin `plugin`'s action
-    /// `id`: true when the feature ran it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn bound(&self, _desk: &mut Desk, _plugin: &str, _id: &str) -> bool {
         false
     }
 
@@ -343,11 +296,6 @@ pub(crate) fn acp_question_host(
         .find_map(|feature| feature.acp_question_host(desk, shown))
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) type CallerFence = Box<dyn Fn(&Desk) -> bool>;
-#[cfg(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos")))]
-pub(crate) type PresentationFence = CallerFence;
-
 pub(crate) fn before_poll(desk: &mut Desk) -> bool {
     ALL.iter().fold(false, |changed, feature| {
         feature.before_poll(desk) | changed
@@ -357,12 +305,6 @@ pub(crate) fn before_poll(desk: &mut Desk) -> bool {
 pub(crate) fn shutdown(desk: &mut Desk) {
     for feature in ALL {
         feature.shutdown(desk);
-    }
-}
-
-pub(crate) fn launch(window: &rune::AppHandle<Desk>) {
-    for feature in ALL {
-        feature.launch(window);
     }
 }
 
@@ -435,39 +377,9 @@ pub(crate) fn session_actions(desk: &Desk, t: &Tokens) -> impl Iterator<Item = E
         .filter_map(move |feature| feature.session_action(desk, t))
 }
 
-pub(crate) fn sidebar(desk: &Desk, t: &Tokens) -> Vec<El> {
-    ALL.iter()
-        .filter_map(|feature| feature.sidebar(desk, t))
-        .collect()
-}
-
-/// Where the tabs are (the title bar's lane, or the tab row), taking
-/// folders dropped from Finder as new tabs there (`opened::drop`).
-pub(crate) fn tab_strip_drop(e: El, desk: &Desk, t: &Tokens) -> El {
-    opened::drop::target(e, desk, opened::At::Tab, t)
-}
-
-/// The sidebar's sessions, taking folders dropped from Finder as new
-/// sessions there.
-pub(crate) fn sessions_drop(e: El, desk: &Desk, t: &Tokens) -> El {
-    opened::drop::target(e, desk, opened::At::Session, t)
-}
-
-pub(crate) fn pane_control(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-    ALL.iter()
-        .find_map(|feature| feature.pane_control(desk, id, t))
-}
-
 pub(crate) fn titlebar(desk: &Desk, t: &Tokens) -> impl Iterator<Item = El> {
     ALL.iter()
         .filter_map(move |feature| feature.titlebar(desk, t))
-}
-
-/// Every feature's palette rows, in the registry's order.
-pub(crate) fn palette(desk: &Desk) -> Vec<Item> {
-    ALL.iter()
-        .flat_map(|feature| feature.palette(desk))
-        .collect()
 }
 
 /// Run the palette row `id` with the feature it belongs to.
@@ -491,12 +403,6 @@ pub(crate) fn command_result(
         .any(|feature| feature.command_result(desk, client, request_id, result))
 }
 
-/// A chord the keymap gave to `plugin`'s `id`: true when a feature ran it.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn bound(desk: &mut Desk, plugin: &str, id: &str) -> bool {
-    ALL.iter().any(|feature| feature.bound(desk, plugin, id))
-}
-
 /// The window's feature state: the one `Desk` field a feature under
 /// `src/features/` keeps window-scoped state in. A feature with state of its
 /// own adds a field here, never to `Desk` (DEVELOP.md, "Shape").
@@ -509,22 +415,6 @@ impl Features {
     }
 }
 
-impl Desk {
-    /// The window's keys from `[rune]` as it now stands, plugins' own
-    /// shortcuts kept where they still fit, and the features' keys.
-    pub(crate) fn reload_keys(&mut self) {
-        let mut keys = crate::keys::Keymap::from_file(&self.file);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let Some(snapshot) = &self.plugins.actions.snapshot {
-            plugins::catalog::plugin_defaults(&mut keys, snapshot);
-        }
-        for feature in ALL {
-            feature.keys(self, &mut keys);
-        }
-        self.features.keys = keys;
-    }
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct Features {
     pub(crate) keys: crate::keys::Keymap,
@@ -533,24 +423,6 @@ pub(crate) struct Features {
     // Keep the timeline, pickers and editor state off the window's stack
     // when constructing or moving a runtime on a small thread.
     pub(crate) opencode: Box<opencode::OpenCode>,
-    #[cfg_attr(
-        not(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos"))),
-        expect(dead_code, reason = "empty without plugin-ui on the desktop")
-    )]
-    pub(crate) plugin_ui: plugins::ui::PluginUi,
-    /// Folders the system opened the app with, and the Dock menu.
-    pub(crate) opened: opened::Opened,
-    /// The macOS menu bar as last handed to Rune: the window's commands
-    /// under the keymap above.
-    pub(crate) menu_bar: crate::desk::MenuBar,
-    /// The menu bar icon and the picks from its menu.
-    pub(crate) status_item: status_item::StatusItem,
-    /// `[lua] init`'s worker and what the file declared.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) lua: lua::Lua,
-    /// This window's hold on secure keyboard entry at a password prompt.
-    pub(crate) secure_input: secure_input::SecureInput,
-    pub(crate) scenes: scenes::Scenes,
     /// Agent transcripts the phone can read as a conversation.
     pub(crate) chat: chat::Chat,
 }

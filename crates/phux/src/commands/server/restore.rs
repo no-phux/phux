@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_client::blocks::Runs;
+use phux_config::socket::{default_socket_path, is_line_one};
 use phux_server::org_store::v2::Error as Store;
 use phux_server::server2::{Error, begin_anew, copies, dir_of, restore, restore_old};
 
@@ -75,7 +76,7 @@ fn refuse(json: bool, why: &str) -> ExitCode {
 }
 
 fn with(socket: &Path, wanted: Wanted) -> Result<With, String> {
-    if !is_line_two(socket) {
+    if is_line_one(socket) || Runs::at(socket).is_other() {
         return Err(format!(
             "the server at {} is not a 2.0 one, and keeps no backups",
             socket.display()

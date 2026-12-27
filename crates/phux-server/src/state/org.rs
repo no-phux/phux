@@ -1,15 +1,4 @@
-//! The organization write path (ADR-0162): [`ServerState::commit`] is the
-//! only way a session, resource, or arrangement record changes.
-//!
-//! Order, all under the state lock: `phux_core::apply` validates the
-//! command against the in-memory [`Org`]; the transition, its receipt, and
-//! the journal position commit to the [`OrgStore`] in one transaction; only
-//! then does the [`phux_core::Registry`] mirror it. A failed store write
-//! refuses the command and leaves memory exactly as it was.
-//!
-//! Executor reports (`ActivationStarted`, `ActivationEnded`,
-//! `ActivationLost`) commit as [`Actor::system`]; core refuses them from
-//! anyone else.
+//! What a new record needs: keys and the time.
 
 use phux_core::{FreshKeys, Stamp};
 

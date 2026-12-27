@@ -18,7 +18,6 @@ export const LANES = [
   "e2e",
   "icount",
   "integrations",
-  "web",
   "native",
   "rune",
 ] as const;
@@ -28,9 +27,8 @@ export type Trigger = "pull_request" | "push";
 /**
  * The just recipes a lane runs, in order. CI gives each its own step:
  * Bun leaves a shared stdout non-blocking, and a Cargo build that follows it
- * in one process panics on EAGAIN (os error 35). The web lane runs its two
- * recipes as parallel jobs; `just web-check` still runs both, in this order.
- * The lint lane does the same with the two halves of `just rust-lint`.
+ * in one process panics on EAGAIN (os error 35).
+ * The lint lane runs the two halves of `just rust-lint`.
  */
 export const LANE_RECIPES: Record<Lane, readonly (readonly [string, ...string[]])[]> = {
   guards: [["guards"]],
@@ -39,16 +37,12 @@ export const LANE_RECIPES: Record<Lane, readonly (readonly [string, ...string[]]
   e2e: [["e2e"]],
   icount: [["perf-icount"]],
   integrations: [["agent-integrations-check"]],
-  web: [["web-vt-check"], ["web-client-check"]],
   native: [["native-smoke"]],
-  rune: [["rune-check"], ["rune-deny"]],
+  rune: [["rune-lint"], ["rune-test"], ["rune-deny"]],
 };
 
 /** Lanes a workstation cannot reproduce: x86_64 valgrind, a clean machine. */
 export const CI_ONLY: ReadonlySet<Lane> = new Set(["icount", "native"]);
-
-/** Full Linux qualification is absent from fast-path PR receipts. */
-export const LINUX_QUALIFY = ["linux-aarch64", "packaging"] as const;
 
 /**
  * The `perf-baseline` label. On a pull request it runs `rust icount`; the job
@@ -57,8 +51,8 @@ export const LINUX_QUALIFY = ["linux-aarch64", "packaging"] as const;
 export const PERF_BASELINE_LABEL = "perf-baseline";
 
 /** Whether a pull_request payload carries `label`. Other events do not. */
-/** Release-bot heads: release-please and the Rune version train (clients/rune/xtask/src/release, `cargo xtask release`). */
-export const RELEASE_HEAD_PREFIXES = ["release-please--", "rune-release/"] as const;
+/** Release-bot heads. */
+export const RELEASE_HEAD_PREFIXES = ["release-please--"] as const;
 
 /**
  * A same-repository release-bot pull request. Its merge commit is what gets
@@ -95,8 +89,7 @@ export function eventHasLabel(event: unknown, label: string): boolean {
  * dependencies. `cargo test` on that machine runs `dev/test-env-runner.sh`
  * through `.cargo/config.toml`. Merge groups and main always run the job.
  *
- * `clients/phux-web/vendor/ghostty-vt.wasm` is not an input: the fixture creates its
- * own empty stand-in. `just/setup.just` is not: the job calls bun, not just.
+ * `just/setup.just` is not an input: the job calls bun, not just.
  * The job also builds and drives the Neovim plugin (`plugins/nvim/tests/check.sh`),
  * so the plugin and its tests are inputs.
  */
@@ -109,7 +102,6 @@ export const NATIVE_SETUP_PATHS = [
   "rust-toolchain.toml",
   "mise.toml",
   ".config/zig-toolchain.json",
-  "clients/phux-web/Cargo.toml",
   "crates/**/build.rs",
   "crates/**/*.c",
   "crates/**/*.h",
@@ -143,25 +135,6 @@ export const ICOUNT_PR_PATHS = [
   ".github/workflows/ci.yml",
 ] as const;
 
-/**
- * What decides how a Linux package of Rune is built, a version bump included.
- * A main commit that touches none of it packages and launches an unoptimized
- * build; the release PR and the tag always build what ships.
- */
-export const RUNE_PACKAGE_PATHS = [
-  ".github/actions/rune-host/**",
-  ".github/workflows/ci.yml",
-  ".github/workflows/rune-build.yml",
-  "clients/rune/.cargo/**",
-  "clients/rune/Cargo.lock",
-  "clients/rune/Cargo.toml",
-  "clients/rune/packaging/**",
-  "clients/rune/scripts/notice*",
-  "clients/rune/xtask/**",
-  "rust-toolchain.toml",
-  "tools/src/routing/plan.ts",
-] as const;
-
 /** What the diff is, for the two lanes a pull request may deliberately skip. */
 export type PathScope =
   | { readonly kind: "diff"; readonly paths: readonly string[] }
@@ -171,11 +144,9 @@ export type PathScope =
 export interface PlanOptions {
   /**
    * The pull-request fast path ci-plan always takes: path-scoped native and
-   * icount, no Linux packaging. Omitted defaults to full qualification.
+   * icount. Omitted defaults to full qualification.
    */
   readonly pullRequestFast?: boolean;
-  /** Request Linux qualification; only fast-path PRs may default it off. */
-  readonly runeQualify?: boolean;
   /**
    * Omitted and `full` fail closed (every pull-request lane). `none` is a
    * release-metadata diff: these two lanes are not selected by paths.
@@ -187,11 +158,8 @@ export interface PlanOptions {
 
 export interface Plan {
   readonly lanes: ReadonlySet<Lane>;
-  readonly runeQualify: boolean;
-  /** Package Rune as it ships, not unoptimized. */
-  readonly runeRelease: boolean;
   /**
-   * PR lanes plus linux-aarch64 and packaging when Linux qualified.
+   * PR lanes.
    * Apple coverage belongs to its own workflow receipt.
    */
   readonly coverage: string;
@@ -238,7 +206,6 @@ function needed(c: Classification, trigger: Trigger, options: PlanOptions): Reco
     e2e: rust && (push || c.e2eNeeded),
     icount,
     integrations: c.needed.has("integrations"),
-    web: c.needed.has("web"),
     native,
     rune: c.needed.has("rune"),
   };
@@ -257,15 +224,9 @@ export function plan(c: Classification, trigger: Trigger, options: PlanOptions =
     // Main's receipt contract stays path-scoped; its mandatory lanes run again.
     pullRequestFast: push || options.pullRequestFast === true,
   });
-  const runeQualify =
-    (push || options.pullRequestFast !== true || options.runeQualify === true) && covered.rune;
   return {
     lanes: chosen(needed(c, trigger, options)),
-    runeQualify,
-    runeRelease:
-      runeQualify &&
-      ((!push && options.pullRequestFast !== true) || touches(options.scope, RUNE_PACKAGE_PATHS)),
-    coverage: [...chosen(covered), ...(runeQualify ? LINUX_QUALIFY : [])].join(","),
+    coverage: [...chosen(covered)].join(","),
     unitMode: push ? "workspace" : c.unitMode,
     unitTargets: push ? "" : c.unitTargets,
     testFilterset: !push && c.unitMode === "rdeps" ? c.testFilterset : "",
@@ -290,8 +251,6 @@ export function reused(p: Plan): Plan {
 export function planOutputs(p: Plan, c: Classification): Record<string, string | boolean> {
   return {
     ...Object.fromEntries(LANES.map((lane) => [lane, p.lanes.has(lane)])),
-    rune_qualify: p.lanes.has("rune") && p.runeQualify,
-    rune_release: p.lanes.has("rune") && p.runeRelease,
     docs_only: c.docsOnly,
     content: c.contentNeeded,
     unit_mode: p.unitMode,

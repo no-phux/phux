@@ -1,11 +1,11 @@
 // Holds a packed archive against the one that people have of the same channel and system.
 import { statSync } from "node:fs";
 import { basename } from "node:path";
-import { Failure } from "../lib/command.ts";
+import { describe, Failure } from "../lib/command.ts";
 import { list, str, table } from "../lib/value.ts";
 
 const RELEASES = "https://api.github.com/repos/no-phux/phux/releases/tags/";
-/** How much larger one build may be than the one before. A 2.0 server beside the 1.x one costs most of it. */
+/** How much larger one build may be than the one before. */
 export const MOST = 1.15;
 const mib = (bytes: number): string => (bytes / 2 ** 20).toFixed(1);
 
@@ -40,12 +40,41 @@ export function compared(size: number, before: { name: string; size: number }): 
   return said;
 }
 
+/** Seconds before GitHub is asked again. A Mac's build of 25 minutes is lost when it does not answer. */
+const PAUSES = [5, 15, 40];
+type Ask = (url: string) => Promise<Response>;
+
+/** What URL answers, asked again while the network or GitHub itself fails. Any other refusal is final. */
+export async function asked(
+  url: string,
+  ask: Ask,
+  sleep: (ms: number) => Promise<void> = Bun.sleep,
+): Promise<unknown> {
+  for (let tries = 0; ; tries++) {
+    let why: string;
+    try {
+      const answer = await ask(url);
+      if (answer.ok) return await answer.json();
+      why = `GitHub answers ${String(answer.status)} for ${url}`;
+      if (answer.status < 500 && answer.status !== 429) throw new Failure(why);
+    } catch (error) {
+      if (error instanceof Failure) throw error;
+      why = describe(error);
+    }
+    const pause = PAUSES[tries];
+    if (pause === undefined) throw new Failure(why);
+    console.error(`${why}; asked again in ${String(pause)} s`);
+    await sleep(pause * 1000);
+  }
+}
+
 export async function sizeCheck(archive: string, token: string | undefined): Promise<string> {
   const name = basename(archive);
   const channel = /^phux-([a-z]+)\./.exec(name)?.[1] ?? "";
   const headers: Record<string, string> =
     token === undefined || token === "" ? {} : { Authorization: `Bearer ${token}` };
-  const answer = await fetch(`${RELEASES}${channel}`, { headers });
-  if (!answer.ok) throw new Failure(`GitHub answers ${String(answer.status)} for ${channel}`);
-  return compared(statSync(archive).size, published(await answer.json(), name));
+  const release = await asked(`${RELEASES}${channel}`, (url) =>
+    fetch(url, { headers, signal: AbortSignal.timeout(30_000) }),
+  );
+  return compared(statSync(archive).size, published(release, name));
 }
