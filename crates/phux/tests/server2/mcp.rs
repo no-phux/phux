@@ -275,7 +275,7 @@ fn a_refusal_says_what_and_why() {
     assert_eq!(code, verb.0);
     let (code, words) = mcp.refuses("phux_documents", &json!({}));
     assert_eq!(code, "unsupported_server", "{words}");
-    assert!(words.contains("2.0 server yet"), "{words}");
+    assert!(words.contains("on a phux 2.0 server"), "{words}");
 }
 
 /// An agent may type a password, and everybody can read `ps`.

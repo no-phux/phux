@@ -52,7 +52,7 @@ pub(crate) async fn call(
     cli_inputs::strict(args, &(spec.schema)())?;
     socket_arg(args)?;
     if cli_inputs::verb(spec.name).is_empty() {
-        return Err(not_yet(spec.name));
+        return Err(not_here(spec.name));
     }
     match spec.name {
         "phux_watch" => return watch(args, adapter).await,
@@ -102,7 +102,7 @@ fn words(name: &str, args: &Value) -> Result<Vec<String>, ToolError> {
         _ => {}
     }
     if let Some(argument) = cli_inputs::without_flag(name, &args) {
-        return Err(not_yet(&format!("`{argument}` of {name}")));
+        return Err(not_here(&format!("`{argument}` of {name}")));
     }
     let mut words = cli_inputs::argv(name, &args);
     if is_denial {
@@ -212,8 +212,8 @@ fn said(status: ExitStatus, stderr: &str) -> ToolError {
     ToolError::new(words)
 }
 
-fn not_yet(what: &str) -> ToolError {
-    let message = format!("{what} does not work on a phux 2.0 server yet");
+fn not_here(what: &str) -> ToolError {
+    let message = format!("{what} does not work on a phux 2.0 server");
     contract_error(codes::UNSUPPORTED_SERVER, message, "", 2)
 }
 

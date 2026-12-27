@@ -122,8 +122,9 @@ fn what_runs_is_only_ended_on_purpose() {
     let second = another(&server, "work");
     let asks = phux(&server, &["kill", "--json", &second]).refusal();
     assert_eq!(asks.0, "confirmation_required");
-    let runs = phux(&server, &["rm", "--yes", "--json", &second]).refusal();
-    assert_eq!(runs.1.as_deref(), Some("still_running"));
+    let runs = phux(&server, &["rm", "--yes", "--json", &second]);
+    assert_eq!(runs.refusal().1.as_deref(), Some("still_running"));
+    assert!(runs.err.contains("phux kill "), "{runs:?}");
 
     done(&server, &["lock", &second]);
     let locked = phux(&server, &["kill", "--yes", "--json", &second]);
@@ -382,9 +383,19 @@ fn the_server_says_what_it_is_and_ends_when_asked() {
     });
 }
 
-/// Only 1.x has these. Each says so, and where to have it, whatever follows.
+/// 2.0 has nothing for these. Only they send a person back to 1.x.
+const GAPS: [&str; 6] = [
+    "phux agent display",
+    "phux agent surface mirror",
+    "phux agent surface standing",
+    "phux agent surface targets",
+    "phux agent tree mirror",
+    "phux credentials",
+];
+
+/// Each says that it is gone and what does the same, whatever follows.
 #[test]
-fn what_1x_alone_has_is_refused_with_the_way_back_to_it() {
+fn what_1x_had_is_refused_with_what_to_do_instead() {
     let server = Server::new();
     // The same list says what `--help` leaves out.
     for line in include_str!("../../src/tests/refused.txt").lines() {
@@ -396,20 +407,32 @@ fn what_1x_alone_has_is_refused_with_the_way_back_to_it() {
         let said = phux(&server, &args);
         assert_eq!(said.refusal().0, "unsupported_server", "{line}: {said:?}");
         let named = line.strip_prefix("phux host ticket ").unwrap_or(line);
-        let sentence = format!("`{named}` is not in phux 2.0 yet");
-        assert!(said.err.contains(&sentence), "{line}: {said:?}");
-        assert!(said.err.contains("phux channel stable"), "{line}: {said:?}");
+        let is_gap = GAPS.contains(&line);
+        let how = if is_gap {
+            "is not in phux 2.0 yet"
+        } else {
+            "is gone in phux 2.0"
+        };
+        assert!(
+            said.err.contains(&format!("`{named}` {how}")),
+            "{line}: {said:?}"
+        );
+        assert_eq!(
+            said.err.contains("phux channel stable"),
+            is_gap,
+            "{line}: {said:?}"
+        );
+        assert!(said.err.contains("\"remedy\":\""), "{line}: {said:?}");
     }
-    for line in ["agent app run xterm", "agent tree follow @1 --json"] {
-        let args: Vec<&str> = line.split(' ').collect();
-        let said = phux(&server, &args);
-        assert!(said.err.contains("phux channel stable"), "{line}: {said:?}");
-    }
+    let app = phux(&server, &["agent", "app", "run", "xterm"]);
+    assert!(app.err.contains("phux channel stable"), "{app:?}");
+    let follow = phux(&server, &["agent", "tree", "follow", "@1", "--json"]);
+    assert!(follow.err.contains("`--until TEXT`"), "{follow:?}");
 }
 
-/// It reads a plan that only a 1.x server has.
+/// It read a plan of 1.x. `restore` has the one of 2.0.
 #[test]
-fn what_a_restart_would_bring_back_is_not_looked_into_yet() {
+fn doctor_says_who_knows_what_a_restart_brings_back() {
     let server = Server::new();
     let said = phux(&server, &["doctor", "--reboot", "--json"]);
     assert_eq!(said.refusal().0, "unsupported_server");

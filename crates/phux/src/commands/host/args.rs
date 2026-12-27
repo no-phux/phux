@@ -332,7 +332,7 @@ pub(crate) enum HostAction {
         #[usage(long)]
         mail_only: bool,
 
-        /// Refused: shares are not in phux 2.0 yet.
+        /// Refused: `phux pair --only` gives somebody one share.
         #[usage(long, hide)]
         share_only: bool,
 
@@ -356,7 +356,7 @@ pub(crate) enum HostAction {
         #[usage(long)]
         mail_only: bool,
 
-        /// Refused: shares are not in phux 2.0 yet.
+        /// Refused: `phux pair --only` gives somebody one share.
         #[usage(long, hide)]
         share_only: bool,
 

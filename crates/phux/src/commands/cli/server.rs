@@ -9,8 +9,8 @@ use usage::{Args, Subcommands};
 /// the user's `$SHELL`, and serves clients until Ctrl-C.
 ///
 /// This is a phux 2.0 server, unless `--socket` or `PHUX_SOCKET` names a
-/// `phux.sock`: that is a 1.x one. Few commands of 1.x do not work on 2.0 yet,
-/// and say so.
+/// `phux.sock`: that is a 1.x one. A command of 1.x that is gone in 2.0
+/// says what to do instead.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "one independent CLI flag per bool, as the verb declares them"

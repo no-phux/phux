@@ -6844,8 +6844,8 @@ Binds a Unix domain socket, pre-seeds a session whose first pane runs the user's
 `$SHELL`, and serves clients until Ctrl-C.
 
 This is a phux 2.0 server, unless `--socket` or `PHUX_SOCKET` names a
-`phux.sock`: that is a 1.x one. Few commands of 1.x do not work on 2.0 yet, and
-say so.
+`phux.sock`: that is a 1.x one. A command of 1.x that is gone in 2.0 says what
+to do instead.
 
 Usage: phux server [FLAGS] [SUBCOMMAND]
 
@@ -7209,9 +7209,9 @@ Global flags:
 Share a folder or one file, and work with the files in it
 
 A share is a block like any other: whoever may see it may read the files, and
-whoever may type into it may write them. `phux rm SHARE` ends it, and the files
-stay. SHARE is its name, its number (`@7`) or `COMPUTER/NAME`. Paths are those
-in the share.
+whoever may type into it may write them. `phux kill SHARE` ends it and every
+link to it; the folder on disk stays as it is. SHARE is its name, its number
+(`@7`) or `COMPUTER/NAME`. Paths are those in the share.
 
 Usage: phux share [--json] <SUBCOMMAND>
 
