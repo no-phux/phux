@@ -16,7 +16,7 @@ use phux_resource::creator::{
     Announced, Answered, Asked, BlockIo, BlockPort, CallFailed, CoreSide, Creator, CreatorPort,
     Cut, Encoded, FastPort, Flavor, FromCreator, Gone, Inline, Input, InputEncoder, InputVerdict,
     Local, NotQueued, OpaqueText, Ready, Receipt, Refused, Report, Resume, RunAt, Secret, Start,
-    StartFailed, Started, ToCore, ToCreator, ViewFailed, ViewStart,
+    StartFailed, Started, Stop, ToCore, ToCreator, ViewFailed, ViewStart,
 };
 use tokio::sync::{Notify, mpsc};
 
@@ -29,6 +29,8 @@ pub struct Linked {
     creator: Arc<dyn Creator>,
     runs: Runs,
     carried: Rc<RefCell<BTreeMap<(BlockKey, RunId), Resume>>>,
+    /// Stops that came while their run was still being taken back.
+    stops: Rc<RefCell<BTreeMap<(BlockKey, RunId), Stop>>>,
     proof: Rc<RefCell<Option<Secret>>>,
 }
 
@@ -79,6 +81,7 @@ impl Linked {
             creator,
             runs: Runs::default(),
             carried: Rc::default(),
+            stops: Rc::default(),
             proof: Rc::default(),
         }
     }
@@ -285,6 +288,9 @@ impl Serve {
             ToCreator::BlockStop { at, how } => {
                 if let Some(io) = self.io(at) {
                     io.stop(how);
+                } else {
+                    let key = (at.block, at.run);
+                    self.linked.stops.borrow_mut().insert(key, how);
                 }
             }
             ToCreator::BlockClosed { at, gone } => {
@@ -358,7 +364,12 @@ impl Serve {
             return false;
         };
         let proc = started.proc;
+        let io = started.io.clone();
         hold(&self.linked.runs, at, started, Some(start));
+        let stop = self.linked.stops.borrow_mut().remove(&(at.block, at.run));
+        if let Some(how) = stop {
+            io.stop(how);
+        }
         if proc.is_some() {
             self.core.said(FromCreator::RunResumed { at, proc });
         }
