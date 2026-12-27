@@ -5,7 +5,16 @@ type Exports = {
   __wasm_call_ctors?: () => void;
   blood_alloc: (size: number, align: number) => number;
   blood_free: (at: number, size: number) => void;
-  phux_open: (cols: number, rows: number, seed: number, seedLen: number, name: number, nameLen: number, watches: number, light: number, now: bigint) => bigint;
+  phux_open: (
+    cols: number,
+    rows: number,
+    seed: number,
+    seedLen: number,
+    name: number,
+    nameLen: number,
+    watches: number,
+    now: bigint,
+  ) => bigint;
   phux_hear: (tab: bigint, at: number, size: number, now: bigint) => number;
   phux_type: (tab: bigint, at: number, size: number, now: bigint) => void;
   phux_resize: (tab: bigint, cols: number, rows: number, width: number, height: number) => void;
@@ -38,10 +47,10 @@ export class Client {
     this.#x.__wasm_call_ctors?.();
   }
 
-  open(cols: number, rows: number, session: string, watches: boolean, light: boolean): void {
+  open(cols: number, rows: number, session: string, watches: boolean): void {
     this.#tab = this.#lend(seed(), (s, n) =>
       this.#lend(utf8.encode(session), (at, size) =>
-        this.#x.phux_open(cols, rows, s, n, at, size, Number(watches), Number(light), now()),
+        this.#x.phux_open(cols, rows, s, n, at, size, Number(watches), now()),
       ),
     );
   }

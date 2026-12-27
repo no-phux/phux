@@ -45,6 +45,17 @@ pub fn Screen.keep_rows(mut s: Screen, few: Few) {
     s.shown.cursor = s.next.cursor
 }
 
+/// The rows of a whole frame in `next` that are not on the screen as they are there.
+pub fn Screen.other_rows(s: Screen) -> Vec<u64> {
+    let all = s.fresh || s.shown.cols != s.next.cols || s.shown.rows != s.next.rows
+    [y for y in 0..s.next.rows if all || !same_row(s.shown, s.next, y)]
+}
+
+priv fn same_row(a: Frame, b: Frame, y: u64) -> bool {
+    for at in y * b.cols..(y + 1) * b.cols { if !same(a, b, at) { return false } }
+    true
+}
+
 /// Appends what programs printed since the last frame. False, with nothing appended, when that takes a whole one.
 pub fn Screen.draw_rows(mut s: Screen, c: bphux.state.Client, mut out: std.bytes.Bytes) -> bool {
     let .Some(few) = s.few_rows(c) else { return false }

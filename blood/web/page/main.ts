@@ -1,0 +1,237 @@
+// phux in a browser's tab. The client is the one of the terminal, in WebAssembly; this page gives it a connection, a
+// keyboard and a canvas.
+import { aimOf, type Aim } from "./address.ts";
+import { DARK, LIGHT, Painter, rowsIn } from "./draw.ts";
+import { Link, type Line } from "./link.ts";
+import { ELSEWHERE, ENDED, load, MORE, type Client } from "./module.ts";
+import { Pictures } from "./pictures.ts";
+import { listen } from "./pointer.ts";
+import { toldIn } from "./told.ts";
+import { typing } from "./typing.ts";
+
+// Before anything else: the secret stays in no address, no history and no bookmark.
+const aim = aimOf(location.href);
+history.replaceState(null, "", location.pathname + location.search);
+
+const LETTERS = 14;
+
+function find<T extends HTMLElement>(id: string, kind: new () => T): T {
+  const found = document.getElementById(id);
+  if (!(found instanceof kind)) throw new Error(`the page lacks ${id}`);
+  return found;
+}
+
+const screen = find("screen", HTMLElement);
+const [below, text, above] = ["below", "text", "above"].map((id) =>
+  find(id, HTMLCanvasElement),
+) as [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement];
+const field = find("keys", HTMLTextAreaElement);
+const reader = find("reader", HTMLElement);
+const says = find("says", HTMLElement);
+
+/** Says something at the foot of the page, with one thing to do about it. */
+function say(words: string, label: string, act: () => void): void {
+  const [p, button] = [says.querySelector("p"), says.querySelector("button")];
+  if (p === null || button === null) return;
+  p.textContent = words;
+  button.textContent = label;
+  button.onclick = () => {
+    says.hidden = true;
+    act();
+  };
+  says.hidden = false;
+}
+
+function start(aim: Aim, client: Client): void {
+  const painter = new Painter(text);
+  const pictures = new Pictures(below, above, painter);
+  const light = matchMedia("(prefers-color-scheme: light)");
+  let [motion, asked, timer, over] = [false, false, 0, false];
+
+  const soon = () => {
+    if (asked || over) return;
+    asked = true;
+    // A page in the background gets no frames, and its server still wants answers.
+    if (document.visibilityState === "visible") requestAnimationFrame(round);
+    else setTimeout(round, 100);
+  };
+  const measure = () => {
+    const dots = devicePixelRatio;
+    painter.measure(Math.round(LETTERS * dots), dots, light.matches ? LIGHT : DARK);
+    const [width, height] = [
+      Math.floor(screen.clientWidth * dots),
+      Math.floor(screen.clientHeight * dots),
+    ];
+    for (const canvas of [below, text, above]) {
+      canvas.width = width;
+      canvas.height = height;
+      canvas.style.width = `${width / dots}px`;
+      canvas.style.height = `${height / dots}px`;
+    }
+    painter.forget();
+    return {
+      cols: Math.max(1, Math.floor(width / painter.width)),
+      rows: Math.max(1, Math.floor(height / painter.height)),
+    };
+  };
+  const fit = () => {
+    const { cols, rows } = measure();
+    client.resize(cols, rows, painter.width, painter.height);
+    pictures.draw();
+    soon();
+  };
+  const type = (bytes: string) => {
+    client.type(bytes);
+    // A key leaves at once and waits for no frame.
+    round();
+  };
+
+  const line: Line = {
+    opened() {
+      if (greeted) client.again();
+      greeted = true;
+      round();
+    },
+    heard(frame) {
+      const fine = client.hear(frame);
+      soon();
+      return fine;
+    },
+    lost(tries) {
+      client.lost(tries);
+      soon();
+    },
+    refused() {
+      over = true;
+      say(
+        "No connection. The link may be over, the computer may be off, or its certificate is not one that this browser trusts.",
+        "Try again",
+        dial,
+      );
+    },
+  };
+  let link: Link;
+  let greeted = false;
+  function dial(): void {
+    over = false;
+    link = new Link(aim.url, aim.secret, greeted, line);
+  }
+
+  function round(): void {
+    asked = false;
+    if (over) return;
+    clearTimeout(timer);
+    const state = client.step();
+    // What is said before there is a connection waits for it.
+    if (link.stands) link.send(client.take("send"));
+    show();
+    if (state & ENDED) return end(client.words("why"));
+    if (state & ELSEWHERE) link.anew();
+    if (state & MORE) soon();
+    else timer = window.setTimeout(soon, client.wait());
+  }
+
+  function end(why: string): void {
+    over = true;
+    link.end();
+    say(
+      why === ""
+        ? "Detached. Everything on the computer goes on."
+        : `${why.slice(0, 1).toUpperCase()}${why.slice(1)}.`,
+      "Connect again",
+      dial,
+    );
+  }
+
+  function show(): void {
+    const cells = client.take("cells");
+    if (cells.length > 0) {
+      const rows = rowsIn(cells);
+      painter.paint(rows);
+      read(
+        rows.rows,
+        rows.changed.map((row) => row.y),
+      );
+      const at = painter.cursor;
+      // An input method opens where the text goes.
+      if (at !== undefined)
+        field.style.translate = `${(at.col * painter.width) / devicePixelRatio}px ${(at.row * painter.height) / devicePixelRatio}px`;
+    }
+    for (const said of toldIn(client.words("told"))) {
+      if (said.is === "picture") pictures.take(said);
+      else if (said.is === "motion") motion = said.on;
+      else if (said.is === "copy") copy(said.text);
+    }
+    const page = client.words("opens");
+    if (page !== "")
+      say(`Open ${page} ?`, "Open", () => window.open(page, "_blank", "noopener,noreferrer"));
+  }
+
+  /** For a screen reader, each row a line of its own, so that only what is new is read. */
+  function read(count: number, ys: number[]): void {
+    while (reader.childElementCount > count) reader.lastElementChild?.remove();
+    while (reader.childElementCount < count) reader.append(document.createElement("div"));
+    for (const y of ys) {
+      const line = reader.children[y];
+      if (line !== undefined && line.textContent !== painter.textOf(y))
+        line.textContent = painter.textOf(y);
+    }
+  }
+
+  const { cols, rows } = measure();
+  client.open(cols, rows, aim.session, aim.watches);
+  if (light.matches) client.colors(true);
+  dial();
+  fit();
+  light.addEventListener("change", () => {
+    client.colors(light.matches);
+    fit();
+  });
+  new ResizeObserver(fit).observe(screen);
+  listen(screen, {
+    cellAt(x, y) {
+      const box = screen.getBoundingClientRect();
+      const at = (way: number, size: number, most: number) =>
+        Math.min(Math.max(0, Math.floor((way * devicePixelRatio) / size)), most - 1);
+      return {
+        col: at(x - box.left, painter.width, Math.floor(text.width / painter.width)),
+        row: at(y - box.top, painter.height, Math.floor(text.height / painter.height)),
+      };
+    },
+    height: () => painter.height / devicePixelRatio,
+    type,
+    motion: () => motion,
+    tapped: () => {
+      if (!aim.watches) field.focus({ preventScroll: true });
+    },
+  });
+  if (aim.watches) field.hidden = true;
+  else {
+    typing(field, find("row", HTMLElement), type);
+    field.focus({ preventScroll: true });
+  }
+}
+
+function copy(words: string): void {
+  // A browser allows it only soon after a click or a key.
+  navigator.clipboard
+    .writeText(words)
+    .catch(() =>
+      say(
+        "A program wants to copy a text for you.",
+        "Copy",
+        () => void navigator.clipboard.writeText(words),
+      ),
+    );
+}
+
+if (typeof aim === "string") say(aim, "OK", () => undefined);
+else {
+  void Promise.all([
+    load(new URL("phux.wasm", import.meta.url)),
+    document.fonts.load('14px "Paper Mono"'),
+  ]).then(
+    ([client]) => start(aim, client),
+    () => say("phux could not be loaded.", "Try again", () => location.reload()),
+  );
+}

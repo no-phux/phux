@@ -8,6 +8,7 @@ export type Told =
   | { is: "motion"; on: boolean };
 
 const FORMS =
+  // oxlint-disable-next-line no-control-regex -- a terminal is told things with these
   /\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\|\x1b\[(\d+);(\d+)H|\x1b\]52;c;([^\x07\x1b]*)(?:\x07|\x1b\\)|\x1b\[\?(\d+)([hl])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|(\x07)/g;
 
 export function toldIn(text: string): Told[] {
@@ -16,7 +17,8 @@ export function toldIn(text: string): Told[] {
   for (const [, keys, data, row, col, copied, mode, on, bell] of text.matchAll(FORMS)) {
     if (keys !== undefined) all.push({ is: "picture", at, keys: pairs(keys), data: data ?? "" });
     else if (row !== undefined) at = { col: Number(col) - 1, row: Number(row) - 1 };
-    else if (copied !== undefined && copied !== "?") all.push({ is: "copy", text: decoded(copied) });
+    else if (copied !== undefined && copied !== "?")
+      all.push({ is: "copy", text: decoded(copied) });
     else if (mode === "1003") all.push({ is: "motion", on: on === "h" });
     else if (bell !== undefined) all.push({ is: "bell" });
   }

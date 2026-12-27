@@ -13,7 +13,11 @@ export class Pictures {
   /** One comes in pieces, of which only the first says what it is. */
   #coming: { keys: Map<string, string>; data: string } | undefined;
 
-  constructor(below: HTMLCanvasElement, above: HTMLCanvasElement, readonly cell: { width: number; height: number }) {
+  constructor(
+    below: HTMLCanvasElement,
+    above: HTMLCanvasElement,
+    readonly cell: { width: number; height: number },
+  ) {
     const [one, other] = [below.getContext("2d"), above.getContext("2d")];
     if (one === null || other === null) throw new Error("this browser has no canvas");
     this.#below = one;
@@ -61,7 +65,8 @@ export class Pictures {
   }
 
   draw(): void {
-    for (const to of [this.#below, this.#above]) to.clearRect(0, 0, to.canvas.width, to.canvas.height);
+    for (const to of [this.#below, this.#above])
+      to.clearRect(0, 0, to.canvas.width, to.canvas.height);
     for (const { image, places } of this.#all.values()) {
       if (image !== undefined) for (const place of places.values()) this.#draw(image, place);
     }
@@ -76,7 +81,8 @@ export class Pictures {
     const wide = keys.has("c") && number("c") > 0 ? number("c") * width - number("X") : w;
     const high = keys.has("r") && number("r") > 0 ? number("r") * height - number("Y") : h;
     // Made of text, it stands where the text says, which this page does not draw.
-    if (keys.get("U") !== "1") to.drawImage(image, number("x"), number("y"), w, h, left, top, wide, high);
+    if (keys.get("U") !== "1")
+      to.drawImage(image, number("x"), number("y"), w, h, left, top, wide, high);
   }
 }
 

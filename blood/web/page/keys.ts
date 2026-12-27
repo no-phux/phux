@@ -12,16 +12,37 @@ export type Press = {
 };
 
 const NAMED: Record<string, number> = {
-  Escape: 27, Enter: 13, Tab: 9, Backspace: 127,
-  Insert: 57348, Delete: 57349, ArrowLeft: 57350, ArrowRight: 57351, ArrowUp: 57352, ArrowDown: 57353,
-  PageUp: 57354, PageDown: 57355, Home: 57356, End: 57357,
+  Escape: 27,
+  Enter: 13,
+  Tab: 9,
+  Backspace: 127,
+  Insert: 57348,
+  Delete: 57349,
+  ArrowLeft: 57350,
+  ArrowRight: 57351,
+  ArrowUp: 57352,
+  ArrowDown: 57353,
+  PageUp: 57354,
+  PageDown: 57355,
+  Home: 57356,
+  End: 57357,
 };
 for (let n = 1; n <= 12; n++) NAMED[`F${n}`] = 57363 + n;
 
 /** Where a key stands on a US keyboard. */
 const PLACES: Record<string, string> = {
-  Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'",
-  Backquote: "`", Comma: ",", Period: ".", Slash: "/", Space: " ",
+  Minus: "-",
+  Equal: "=",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Semicolon: ";",
+  Quote: "'",
+  Backquote: "`",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Space: " ",
 };
 
 function placeOf(code: string): string | undefined {
@@ -42,7 +63,7 @@ export function bytesOf(e: Press, mac: boolean): string | undefined {
   if (named !== undefined) return namedBytes(e.key, named, mods);
   // Copy and paste of the browser on Linux and Windows.
   if (ctrl && e.shiftKey && (e.code === "KeyC" || e.code === "KeyV")) return undefined;
-  if ([...e.key].length !== 1 || !(ctrl || alt)) return undefined;
+  if (Array.from(e.key).length !== 1 || !(ctrl || alt)) return undefined;
   return `\x1b[${character(e)};${mods}u`;
 }
 
@@ -66,7 +87,11 @@ function character(e: Press): string {
 
 /** A paste as one piece. Nothing in it can end it early. */
 export function pasteOf(text: string): string {
-  return `\x1b[200~${text.replaceAll("\x1b[201~", "")}\x1b[201~`;
+  const end = "\x1b[201~";
+  // Taking one out can make another of what stood around it.
+  let safe = text;
+  while (safe.includes(end)) safe = safe.replaceAll(end, "");
+  return `\x1b[200~${safe}${end}`;
 }
 
 /** A report of the mouse. `button`: 0 left, 1 middle, 2 right, 3 none, 64 and 65 the wheel. */

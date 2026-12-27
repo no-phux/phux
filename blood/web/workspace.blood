@@ -1,2 +1,0 @@
-/// The workspace the module is built in, put together in `blood/.work/web` by `bun tools/main.ts web-app`.
-Workspace { members: ["client", "web"] }

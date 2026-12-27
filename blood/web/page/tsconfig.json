@@ -1,5 +1,9 @@
 {
   "extends": "../../../tools/tsconfig.json",
-  "compilerOptions": { "lib": ["ESNext", "DOM", "DOM.Iterable"], "types": ["bun"] },
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": ["bun"],
+    "typeRoots": ["../../../tools/node_modules/@types"]
+  },
   "include": ["."]
 }

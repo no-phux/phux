@@ -4,7 +4,13 @@
 const CELL = 5;
 /** The glyph is a place in the list of texts. */
 const CLUSTER = 0x80000000;
-const BOLD = 1, DIM = 2, ITALIC = 4, REVERSE = 32, HIDDEN = 64, STRIKE = 128, OVERLINE = 512;
+const BOLD = 1,
+  DIM = 2,
+  ITALIC = 4,
+  REVERSE = 32,
+  HIDDEN = 64,
+  STRIKE = 128,
+  OVERLINE = 512;
 /** Where a program put a picture by text. The picture is drawn there, and the character never. */
 const PICTURE = 0x10eeee;
 
@@ -42,12 +48,48 @@ export function rowsIn(bytes: Uint8Array): Rows {
 
 export type Look = { paper: string; ink: string; ansi: readonly string[] };
 export const DARK: Look = {
-  paper: "#111111", ink: "#e6e6e6",
-  ansi: ["#1f1f1f", "#f2777a", "#8fcf7f", "#e6c15c", "#6cb0f5", "#cf9bea", "#5fcfcf", "#cfcfcf", "#7f7f7f", "#ff9a9c", "#aee5a0", "#ffdc80", "#93c8ff", "#e2b8f7", "#85e4e4", "#ffffff"],
+  paper: "#111111",
+  ink: "#e6e6e6",
+  ansi: [
+    "#1f1f1f",
+    "#f2777a",
+    "#8fcf7f",
+    "#e6c15c",
+    "#6cb0f5",
+    "#cf9bea",
+    "#5fcfcf",
+    "#cfcfcf",
+    "#7f7f7f",
+    "#ff9a9c",
+    "#aee5a0",
+    "#ffdc80",
+    "#93c8ff",
+    "#e2b8f7",
+    "#85e4e4",
+    "#ffffff",
+  ],
 };
 export const LIGHT: Look = {
-  paper: "#ffffff", ink: "#1f1f1f",
-  ansi: ["#1f1f1f", "#b3261e", "#2e6b1f", "#7a5700", "#0b57a4", "#7b2fa0", "#00696b", "#6b6b6b", "#595959", "#c5362d", "#37802a", "#8a6500", "#1b6cc2", "#9140b8", "#007f81", "#3d3d3d"],
+  paper: "#ffffff",
+  ink: "#1f1f1f",
+  ansi: [
+    "#1f1f1f",
+    "#b3261e",
+    "#2e6b1f",
+    "#7a5700",
+    "#0b57a4",
+    "#7b2fa0",
+    "#00696b",
+    "#6b6b6b",
+    "#595959",
+    "#c5362d",
+    "#37802a",
+    "#8a6500",
+    "#1b6cc2",
+    "#9140b8",
+    "#007f81",
+    "#3d3d3d",
+  ],
 };
 
 function colorOf(raw: number, look: Look, none: string): string {
@@ -66,17 +108,45 @@ function indexed(n: number, look: Look): string {
 }
 
 /** Lines of boxes by their arms: up 1, right 2, down 4, left 8. Drawn, since those of a font leave gaps. */
-const ARMS: Record<string, number> = { "─": 10, "│": 5, "┌": 6, "┐": 12, "└": 3, "┘": 9, "├": 7, "┤": 13, "┬": 14, "┴": 11, "┼": 15, "╴": 8, "╵": 1, "╶": 2, "╷": 4 };
+const ARMS: Record<string, number> = {
+  "─": 10,
+  "│": 5,
+  "┌": 6,
+  "┐": 12,
+  "└": 3,
+  "┘": 9,
+  "├": 7,
+  "┤": 13,
+  "┬": 14,
+  "┴": 11,
+  "┼": 15,
+  "╴": 8,
+  "╵": 1,
+  "╶": 2,
+  "╷": 4,
+};
 /** Blocks in eighths of a cell: from the left, from the top, wide, high. */
 const BLOCKS: Record<string, readonly [number, number, number, number]> = {
-  "█": [0, 0, 8, 8], "▀": [0, 0, 8, 4], "▐": [4, 0, 4, 8], "▔": [0, 0, 8, 1], "▕": [7, 0, 1, 8],
+  "█": [0, 0, 8, 8],
+  "▀": [0, 0, 8, 4],
+  "▐": [4, 0, 4, 8],
+  "▔": [0, 0, 8, 1],
+  "▕": [7, 0, 1, 8],
 };
 for (let n = 1; n < 8; n++) {
   BLOCKS[String.fromCodePoint(0x2580 + n)] = [0, 8 - n, 8, n];
   BLOCKS[String.fromCodePoint(0x2590 - n)] = [0, 0, n, 8];
 }
 
-type Cell = { x: number; y: number; wide: number; text: string; ink: string; marks: number; under: string };
+type Cell = {
+  x: number;
+  y: number;
+  wide: number;
+  text: string;
+  ink: string;
+  marks: number;
+  under: string;
+};
 
 export class Painter {
   readonly #to: CanvasRenderingContext2D;
@@ -107,7 +177,7 @@ export class Painter {
   #size = 14;
 
   #font(marks: number, size = this.#size): string {
-    return `${marks & ITALIC ? "italic " : ""}${marks & BOLD ? "bold " : ""}${size}px "Paper Mono", ui-monospace, monospace`;
+    return `${marks & ITALIC ? "italic " : ""}${marks & BOLD ? "bold " : ""}${size}px "Paper Mono", monospace`;
   }
 
   paint(rows: Rows): void {
@@ -116,7 +186,8 @@ export class Painter {
     for (const row of rows.changed) this.#rows.set(row.y, { cells: row.cells, texts: rows.texts });
     const drawn = new Set(rows.changed.map((row) => row.y));
     // The cursor leaves one row and stands in another.
-    for (const at of [before, this.#cursor]) if (at.place > 0) drawn.add(Math.floor((at.place - 1) / at.cols));
+    for (const at of [before, this.#cursor])
+      if (at.place > 0) drawn.add(Math.floor((at.place - 1) / at.cols));
     for (const y of drawn) this.#row(y);
     this.#drawCursor();
   }
@@ -126,7 +197,8 @@ export class Painter {
     const row = this.#rows.get(y);
     if (row === undefined) return "";
     let text = "";
-    for (let at = 0; at < row.cells.length; at += CELL) text += glyphOf(row.cells[at] ?? 32, row.texts);
+    for (let at = 0; at < row.cells.length; at += CELL)
+      text += glyphOf(row.cells[at] ?? 32, row.texts);
     return text.trimEnd();
   }
 
@@ -137,7 +209,9 @@ export class Painter {
 
   get cursor(): { col: number; row: number } | undefined {
     const { place, cols } = this.#cursor;
-    return place === 0 ? undefined : { col: (place - 1) % cols, row: Math.floor((place - 1) / cols) };
+    return place === 0
+      ? undefined
+      : { col: (place - 1) % cols, row: Math.floor((place - 1) / cols) };
   }
 
   #row(y: number): void {
@@ -159,7 +233,9 @@ export class Painter {
   #papers(y: number, cells: Uint32Array, count: number): void {
     const paper = (x: number) => {
       const reverse = ((cells[x * CELL + 4] ?? 0) & REVERSE) !== 0;
-      return reverse ? colorOf(cells[x * CELL + 1] ?? 0, this.#look, this.#look.ink) : colorOf(cells[x * CELL + 2] ?? 0, this.#look, "");
+      return reverse
+        ? colorOf(cells[x * CELL + 1] ?? 0, this.#look, this.#look.ink)
+        : colorOf(cells[x * CELL + 2] ?? 0, this.#look, "");
     };
     let x = 0;
     while (x < count) {
@@ -167,7 +243,12 @@ export class Painter {
       const color = paper(x);
       do x++;
       while (x < count && paper(x) === color);
-      const box = [from * this.width, y * this.height, (x - from) * this.width, this.height] as const;
+      const box = [
+        from * this.width,
+        y * this.height,
+        (x - from) * this.width,
+        this.height,
+      ] as const;
       // Pictures under the text show where nothing was colored.
       this.#to.clearRect(...box);
       if (color === "") continue;
@@ -178,7 +259,9 @@ export class Painter {
 
   #ink(cells: Uint32Array, x: number): string {
     const reverse = ((cells[x * CELL + 4] ?? 0) & REVERSE) !== 0;
-    return reverse ? colorOf(cells[x * CELL + 2] ?? 0, this.#look, this.#look.paper) : colorOf(cells[x * CELL + 1] ?? 0, this.#look, this.#look.ink);
+    return reverse
+      ? colorOf(cells[x * CELL + 2] ?? 0, this.#look, this.#look.paper)
+      : colorOf(cells[x * CELL + 1] ?? 0, this.#look, this.#look.ink);
   }
 
   #cell(cell: Cell): void {
@@ -188,7 +271,12 @@ export class Painter {
     if (cell.text.codePointAt(0) !== PICTURE && !this.#shape(cell)) {
       to.font = this.#font(cell.marks);
       to.textBaseline = "middle";
-      to.fillText(cell.text, cell.x * this.width, (cell.y + 0.5) * this.height, cell.wide * this.width * 1.2);
+      to.fillText(
+        cell.text,
+        cell.x * this.width,
+        (cell.y + 0.5) * this.height,
+        cell.wide * this.width * 1.2,
+      );
     }
     this.#lines(cell);
     to.globalAlpha = 1;
@@ -200,7 +288,10 @@ export class Painter {
     const block = BLOCKS[text];
     if (block !== undefined) {
       const [fromLeft, fromTop, wide, high] = block;
-      const at = [left + Math.round((w * fromLeft) / 8), top + Math.round((h * fromTop) / 8)] as const;
+      const at = [
+        left + Math.round((w * fromLeft) / 8),
+        top + Math.round((h * fromTop) / 8),
+      ] as const;
       this.#to.fillRect(...at, Math.ceil((w * wide) / 8), Math.ceil((h * high) / 8));
       return true;
     }
@@ -233,12 +324,23 @@ export class Painter {
       return line(low - 2 * thick);
     }
     // Waves, dots and dashes: a pattern that goes on from cell to cell.
-    const [on, step] = kind === 5 ? [4 * thick, 6 * thick] : kind === 4 ? [thick, 3 * thick] : [2 * thick, 4 * thick];
+    const [on, step] =
+      kind === 5
+        ? [4 * thick, 6 * thick]
+        : kind === 4
+          ? [thick, 3 * thick]
+          : [2 * thick, 4 * thick];
     for (let at = left - (left % step); at < left + w; at += step) {
       const from = Math.max(at, left);
       const to_ = Math.min(at + on, left + w);
       if (to_ > from) to.fillRect(from, top + low, to_ - from, thick);
-      if (kind === 3 && at + on < left + w) to.fillRect(Math.max(at + on, left), top + low - thick, Math.min(on, left + w - at - on), thick);
+      if (kind === 3 && at + on < left + w)
+        to.fillRect(
+          Math.max(at + on, left),
+          top + low - thick,
+          Math.min(on, left + w - at - on),
+          thick,
+        );
     }
   }
 
@@ -249,13 +351,22 @@ export class Painter {
     this.#to.fillStyle = this.#look.ink;
     const thick = 2 * this.#dots;
     if (this.#cursor.shape >= 5) return this.#to.fillRect(left, top, thick, this.height);
-    if (this.#cursor.shape >= 3) return this.#to.fillRect(left, top + this.height - thick, this.width, thick);
+    if (this.#cursor.shape >= 3)
+      return this.#to.fillRect(left, top + this.height - thick, this.width, thick);
     this.#to.fillRect(left, top, this.width, this.height);
     const row = this.#rows.get(at.row);
     const glyph = row?.cells[at.col * CELL] ?? 32;
     if (row === undefined || glyph === 32 || glyph === 0) return;
     const wide = row.cells[(at.col + 1) * CELL] === 0 ? 2 : 1;
-    this.#cell({ x: at.col, y: at.row, wide, text: glyphOf(glyph, row.texts), ink: this.#look.paper, marks: (row.cells[at.col * CELL + 4] ?? 0) & (BOLD | ITALIC), under: "" });
+    this.#cell({
+      x: at.col,
+      y: at.row,
+      wide,
+      text: glyphOf(glyph, row.texts),
+      ink: this.#look.paper,
+      marks: (row.cells[at.col * CELL + 4] ?? 0) & (BOLD | ITALIC),
+      under: "",
+    });
   }
 }
 

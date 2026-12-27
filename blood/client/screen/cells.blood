@@ -7,13 +7,17 @@ namespace bphux.screen
 pub const CELL: u64 = 5
 
 /// Brings one who draws cells up to date with `c`, as `draw` does for a terminal. Pictures go to `pictures`, by Kitty's
-/// protocol.
-pub fn Screen.show(mut s: Screen, c: bphux.state.Client, local_secs: i64, mut cells: std.bytes.Bytes, mut pictures: std.bytes.Bytes) {
+/// protocol. Unless `whole`, only programs printed.
+pub fn Screen.show(mut s: Screen, c: bphux.state.Client, whole: bool, local_secs: i64, mut cells: std.bytes.Bytes, mut pictures: std.bytes.Bytes) {
+    if !whole { if s.few_rows(c) is .Some(few) {
+        if !few.ys.is_empty() || s.next.cursor != s.shown.cursor { cell_rows(s.next, few.ys, mut cells) }
+        s.keep_rows(few)
+        return
+    } }
     s.compose(c, local_secs)
-    let fresh = s.fresh || s.shown.cols != s.next.cols || s.shown.rows != s.next.rows
-    let ys: Vec<u64> = []
-    for y in 0..s.next.rows { if fresh || !same_row(s.shown, s.next, y) { ys.push(y) } }
-    if !ys.is_empty() || s.shown.cursor != s.next.cursor { cell_rows(s.next, ys, mut cells) }
+    s.shape_cursor()
+    let ys = s.other_rows()
+    if !ys.is_empty() || s.next.cursor != s.shown.cursor { cell_rows(s.next, ys, mut cells) }
     if s.fresh { s.pictures.forget() }
     s.fresh = false
     s.pictures.settle(c, mut pictures)
@@ -44,17 +48,4 @@ priv fn cell_rows(f: Frame, ys: [u64], mut out: std.bytes.Bytes) {
     }
     out.push_u32_le(texts.len().to_u32())
     for t in texts { out.push_u32_le(t.len().to_u32()); out.push_str(t) }
-}
-
-priv fn same_row(was: Frame, now: Frame, y: u64) -> bool {
-    for i in y * now.cols..(y + 1) * now.cols { if !same_cell(was, now, i) { return false } }
-    true
-}
-
-/// A glyph of several code points is a place in its own frame's list.
-priv fn same_cell(was: Frame, now: Frame, i: u64) -> bool {
-    let (a, b) = (was.cells[i], now.cells[i])
-    if a.style != b.style { return false }
-    if a.glyph & b.glyph & CLUSTER == 0 { return a.glyph == b.glyph }
-    was.clusters[(a.glyph ^ CLUSTER).to_u64()] == now.clusters[(b.glyph ^ CLUSTER).to_u64()]
 }
