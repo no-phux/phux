@@ -38,6 +38,7 @@ mod startup;
 pub use config::ServerError;
 use listeners::DISABLE_AUTO_LISTEN_ENV;
 pub(crate) use listeners::Home;
+pub use listeners::{DEFAULT_QUIC_PORT, DEFAULT_WS_PORT};
 pub(crate) use listeners::Waits;
 pub(crate) use listeners::two::Listening;
 pub(crate) use revocation::Watcher;

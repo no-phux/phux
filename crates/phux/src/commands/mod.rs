@@ -321,10 +321,11 @@ pub(crate) fn sh_quote(word: &str) -> String {
 /// auto-spawn timeout, or a raw "path must be shorter than `SUN_LEN`").
 /// Prints the diagnostic and returns the failure exit code to bubble.
 pub(crate) fn ensure_socket_path_fits(socket_path: &Path) -> Result<(), ExitCode> {
-    phux_server::runtime::validate_socket_path_len(socket_path).map_err(|err| {
-        error!("{err}");
-        ExitCode::FAILURE
-    })
+    let Some(why) = phux_config::socket::path_too_long(socket_path) else {
+        return Ok(());
+    };
+    error!("{why}");
+    Err(ExitCode::FAILURE)
 }
 
 /// Build a current-thread tokio runtime, or print why and return the

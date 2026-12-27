@@ -76,6 +76,14 @@ pub struct PruneOutcome {
     pub(super) durable: bool,
 }
 
+impl PruneOutcome {
+    /// Whether the store directory reached stable storage after the rewrite.
+    #[must_use]
+    pub const fn is_durable(&self) -> bool {
+        self.durable
+    }
+}
+
 /// Identity and policy captured at connection establishment. Revocation
 /// and expiry still end the connection live (`docs/remote.md#managing-credentials`), via
 /// `BearerAdmission` and the grant.

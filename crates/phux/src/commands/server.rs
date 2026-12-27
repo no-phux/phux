@@ -135,11 +135,11 @@ fn report_ensure_failure(json: bool, socket_path: &Path, err: &std::io::Error) -
 /// (`--no-seed`): an app that picks its own session wants none made for it.
 pub(crate) fn run_ensure(socket: Option<PathBuf>, json: bool, seed: bool) -> ExitCode {
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    if let Err(err) = phux_server::runtime::validate_socket_path_len(&socket_path) {
+    if let Some(why) = phux_config::socket::path_too_long(&socket_path) {
         return report_ensure_failure(
             json,
             &socket_path,
-            &std::io::Error::new(std::io::ErrorKind::InvalidInput, err),
+            &std::io::Error::new(std::io::ErrorKind::InvalidInput, why),
         );
     }
     match ensure::with_deadline(socket_path.clone(), seed) {

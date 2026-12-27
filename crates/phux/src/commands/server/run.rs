@@ -124,7 +124,6 @@ pub(super) fn prepare_process(
 pub(super) fn load_config() -> Result<phux_config::Config, ExitCode> {
     crate::commands::config::bundled::with_builtins(load_config_once()?, load_config_once)
         .inspect(phux_server::telemetry::configure_resync_logs)
-        .inspect(phux_server::configure_block_model)
 }
 
 fn load_config_once() -> Result<phux_config::Config, ExitCode> {

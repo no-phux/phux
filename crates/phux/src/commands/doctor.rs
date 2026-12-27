@@ -247,11 +247,11 @@ fn check_instance() -> Check {
 /// Will the socket path fit in a `sockaddr_un`? Otherwise connects time out
 /// with no explanation.
 fn check_socket_path(socket_path: &std::path::Path) -> Check {
-    match phux_server::runtime::validate_socket_path_len(socket_path) {
-        Ok(()) => Check::pass("socket-path", socket_path.display().to_string()),
-        Err(err) => Check::fail(
+    match phux_config::socket::path_too_long(socket_path) {
+        None => Check::pass("socket-path", socket_path.display().to_string()),
+        Some(why) => Check::fail(
             "socket-path",
-            err.to_string(),
+            why,
             "set PHUX_SOCKET (or --socket) to a shorter path, e.g. under /tmp",
         ),
     }
