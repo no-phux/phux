@@ -8,6 +8,7 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
+use phux_client::blocks::Runs;
 use phux_work::mission::{
     ListDocument, MutationDocument, SCHEMA, SCHEMA_VERSION, ShowDocument, Verb,
 };
@@ -211,7 +212,7 @@ fn run_action(
     let server = socket
         .clone()
         .unwrap_or_else(phux_config::socket::default_socket_path);
-    if is_start && phux_config::socket::is_line_two(&server) {
+    if is_start && !Runs::at(&server).is_other() {
         // Before the task is added, so that nothing is left half done.
         return Err(report_code(
             json,
@@ -352,7 +353,7 @@ fn keeper(idle_exit: Option<u64>, server_socket: Option<std::path::PathBuf>) -> 
         idle,
         move || {
             // No task follows a program on a 2.0 server yet.
-            if !phux_config::socket::is_line_two(&socket) {
+            if Runs::at(&socket).is_other() {
                 super::mission_project::spawn(socket);
             }
         },

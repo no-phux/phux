@@ -5,10 +5,10 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_client::blocks::Runs;
 use phux_client::org::OrgError;
 use phux_config::server_bundle;
 use phux_config::socket::default_socket_path;
-use phux_config::socket::is_line_two;
 
 use crate::commands::build_cli_runtime;
 use crate::commands::json_err::{Refusal, codes};
@@ -119,7 +119,7 @@ pub(crate) fn held(socket: &Path) -> Result<serde_json::Value, Refusal> {
         let message = format!("no connection can be made: {why}");
         Refusal::new(codes::CLI_ERROR, message, "", 1)
     })?;
-    if is_line_two(socket) {
+    if !Runs::at(socket).is_other() {
         return runtime.block_on(crate::commands::two::permissions(socket));
     }
     let status = runtime.block_on(phux_client::privacy::privacy_status(socket));

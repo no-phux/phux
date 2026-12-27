@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use phux_client::blocks::Runs;
 use phux_config::instance::state_dir_as_found;
-use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_two};
+use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path};
 use phux_server::migrate::Error;
 use phux_server::migrate::preview::{Failure, Outcome, Places, Preview, Private, standing};
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -69,7 +70,7 @@ fn look(from: Option<PathBuf>, socket: Option<PathBuf>) -> Result<Preview, Refus
 /// things, by the variables it goes by.
 fn places(socket: Option<PathBuf>) -> Places {
     let mut socket = socket.unwrap_or_else(default_socket_path);
-    if is_line_two(&socket) {
+    if Runs::at(&socket) == Runs::Two {
         socket.set_file_name(LINE_ONE_SOCKET);
     }
     let mut places = Places::of(&state_dir_as_found(), &socket);

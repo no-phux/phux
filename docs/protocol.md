@@ -282,7 +282,7 @@ answer is JSON in `CommandValue::Json`:
   just docs-gen
   ```
 
-- Protocol 2, which the server speaks at a socket called `phux2.sock`, is in
+- Protocol 2, which a 2.0 server speaks on its socket, whatever that is called, is in
   `crates/phux-protocol/src/v2`. Its schema is
   [`wire-schema-2.json`](./spec/wire-schema-2.json), written by
   `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --test v2 schema`.

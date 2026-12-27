@@ -8,10 +8,11 @@
 use std::process::ExitStatus;
 use std::time::Duration;
 
+use phux_client::blocks::Runs;
 use phux_client::contract::codes;
 use phux_client::tree::Document;
 use phux_client::tree::replies::TreeWaitDocument;
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_config::socket::default_socket_path;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
@@ -32,7 +33,7 @@ const TIMED_OUT: i32 = 124;
 /// one: they are of the 1.x documents, and a client may refuse a result that is
 /// not what they say.
 pub(crate) fn without_outputs(mut catalog: Value) -> Value {
-    if !is_line_two(&default_socket_path()) {
+    if Runs::at(&default_socket_path()).is_other() {
         return catalog;
     }
     for tool in catalog.as_array_mut().into_iter().flatten() {

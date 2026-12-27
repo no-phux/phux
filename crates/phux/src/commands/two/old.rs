@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 use std::io::IsTerminal as _;
 use std::path::Path;
 
-use phux_config::socket::{LINE_ONE_SOCKET, LINE_TWO_SOCKET, default_socket_path, is_line_two};
+use phux_client::blocks::Runs;
+use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path};
 use phux_protocol::text::is_unseen;
 use phux_server::migrate::{Along, Newer};
 use phux_server::server2::{Came, Old, is_begun, newer, session_names};
@@ -97,10 +98,12 @@ fn on_card(old: &Old, came: Option<&Came>) -> String {
     )
 }
 
-/// `socket` is none of a 2.0 server, and none of a 1.x one that runs.
+/// `socket` is the place of a 1.x server, and none runs.
 pub(super) fn no_line_two(socket: &Path) -> Refusal {
     let message = format!("no server running at {}", socket.display());
-    let remedy = format!("the socket of a phux server is called `{LINE_TWO_SOCKET}`");
+    let remedy = format!(
+        "a socket called `{LINE_ONE_SOCKET}` is one of phux 1.x; leave it out, or name another"
+    );
     Refusal::new(codes::NO_SERVER, message, remedy, EXIT_FAILURE)
 }
 
@@ -141,7 +144,7 @@ pub(super) fn none_answers(socket: &Path) -> Refusal {
 /// After an update, while a 1.x server runs.
 pub(crate) fn after_update() -> Option<String> {
     let socket = default_socket_path();
-    if !is_line_two(&socket) {
+    if Runs::at(&socket).is_other() {
         return None;
     }
     let old = Old::beside(&socket)?;

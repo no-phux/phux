@@ -1,8 +1,8 @@
 //! The verbs on a 2.0 server.
 //!
-//! What the socket is called says which kind of server there is
-//! ([`is_line_two`]). On a 1.x one the verb goes on as ever. A 2.0 one gets it
-//! from here, from the one table in [`verb`]. All of them have a [`Two`] and
+//! A 1.x server is asked by its own program, before anything here
+//! ([`super::own_program`]). A 2.0 one gets the verb from here, from the one
+//! table in [`verb`]. All of them have a [`Two`] and
 //! give an exit code or a [`Refusal`], which carries what the server said:
 //! its reason is `error.cause_code`.
 //!
@@ -80,7 +80,7 @@ use phux_client::attach::AttachError;
 use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_config::socket::{default_socket_path, is_line_one};
 use phux_protocol::wire::frame::AttachTarget;
 use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
@@ -191,7 +191,7 @@ fn there(socket: PathBuf, starts: bool) -> Result<(Runtime, Result<Two, Refusal>
     let json = crate::json_output_requested();
     let runtime = super::cli_runtime()?;
     let is_way = super::attach::far::is_way(&socket);
-    let link = if !is_way && !is_line_two(&socket) {
+    let link = if !is_way && is_line_one(&socket) {
         Err(old::no_line_two(&socket))
     } else if starts && !is_way {
         let link = started::started(&runtime, &socket, json);

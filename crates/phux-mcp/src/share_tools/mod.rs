@@ -21,6 +21,7 @@ mod mutate;
 mod read;
 mod schema;
 
+use phux_client::blocks::Runs;
 use serde_json::Value;
 
 use crate::tools::{ToolError, ToolFuture, ToolSpec, contract_error};
@@ -106,8 +107,7 @@ pub(crate) fn owner_socket_refused(name: &str) -> ToolError {
 
 /// Whether `name` is a share tool, and the server that `args` name a 2.0 one.
 pub(crate) fn is_verb(name: &str, args: &Value) -> bool {
-    name.starts_with("phux_share_")
-        && phux_config::socket::is_line_two(&crate::tools::socket_or_default(args))
+    name.starts_with("phux_share_") && Runs::at(&crate::tools::socket_or_default(args)) == Runs::Two
 }
 
 fn boxed_call<'a>(name: &'static str, args: &'a Value) -> ToolFuture<'a> {
