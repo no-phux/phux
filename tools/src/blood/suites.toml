@@ -14,6 +14,8 @@ judges = [
   "server2::cut::what_is_typed_without_a_link_waits_for_the_next",
   "server2::first_use::a_key_that_is_none_leaves_the_others",
   "server2::first_use::the_first_command_starts_it_and_the_next_comes_back",
+  "server2::line::reads_back::the_server_here_gives_the_older_lines_also_after_an_upgrade",
+  "server2::line::reads_back::who_loses_the_way_to_a_server_still_reads_all_that_came",
   "server2::no_server::a_client_that_loses_the_server_does_not_start_it_again",
   "server2::no_server::who_goes_there_starts_it_and_who_only_looks_does_not",
   "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not",

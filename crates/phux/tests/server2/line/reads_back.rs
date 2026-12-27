@@ -31,6 +31,7 @@ fn goes_to_the_top(person: &mut PtyAttach) {
 }
 
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn the_server_here_gives_the_older_lines_also_after_an_upgrade() -> Tested {
     let here = Computer::new()?;
     here.does(&["new", "--json", "-s", "work"])?;
@@ -84,6 +85,7 @@ impl Forward {
 }
 
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn who_loses_the_way_to_a_server_still_reads_all_that_came() -> Tested {
     let here = Computer::new()?;
     here.does(&["new", "--json", "-s", "work"])?;

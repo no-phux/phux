@@ -424,10 +424,16 @@ fn what_1x_had_is_refused_with_what_to_do_instead() {
         );
         assert!(said.err.contains("\"remedy\":\""), "{line}: {said:?}");
     }
-    let app = phux(&server, &["agent", "app", "run", "xterm"]);
-    assert!(app.err.contains("phux channel stable"), "{app:?}");
     let follow = phux(&server, &["agent", "tree", "follow", "@1", "--json"]);
     assert!(follow.err.contains("`--until TEXT`"), "{follow:?}");
+}
+
+#[test]
+fn app_run_outside_a_block_asks_for_a_target() {
+    let server = Server::new();
+    let app = phux(&server, &["agent", "app", "run", "xterm"]);
+    assert_eq!(app.code, Some(2), "{app:?}");
+    assert!(app.err.contains("name a block"), "{app:?}");
 }
 
 /// It read a plan of 1.x. `restore` has the one of 2.0.
