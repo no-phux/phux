@@ -104,7 +104,7 @@ fn child_and_scrollback_survive_graceful_upgrade() {
     // read as an update, and the same binary is still the running version.
     let (code, _, stderr) = server.run(&["upgrade"]);
     assert_eq!(code, 0, "`phux upgrade` should ack: {stderr}");
-    let still = format!("still phux {}", env!("PHUX_VERSION_LABEL"));
+    let still = format!("still phux {}", phux_config::build_name::label());
     assert!(
         stderr.contains("restarted on the binary installed on disk")
             && stderr.contains(&still)

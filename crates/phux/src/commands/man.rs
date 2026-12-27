@@ -22,7 +22,7 @@ pub(crate) fn run() -> ExitCode {
 fn page() -> String {
     let mut out = format!(
         ".TH PHUX 1 \"\" \"{}\" \"User Commands\"\n.SH NAME\nphux \\- {}\n",
-        escape(crate::BANNER),
+        escape(&crate::banner()),
         escape(env!("CARGO_PKG_DESCRIPTION")),
     );
     for (i, (path, help)) in crate::refdocs::cli::help_sections().iter().enumerate() {

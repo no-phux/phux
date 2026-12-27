@@ -21,6 +21,8 @@ const JUDGES = [
   "rune",
   "rest",
 ];
+/** Those that go on after phux and its app are out. What is red there opens the issue. */
+const AFTER = ["browser", "rune", "rest", "desktop"];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
@@ -106,13 +108,16 @@ test("a failure of any job on BLOOD opens an issue, and a report that fails turn
   expect(needsOf(job(workflow("blood.yml"), "report")).toSorted()).toEqual(others.toSorted());
 });
 
-test("the blood channel is built beside the tests and published only after all of them", () => {
+test("the blood channel is built beside the tests and published after those that judge it", () => {
   const blood = workflow("blood.yml");
   const publish = job(blood, "publish");
   const waits = needsOf(publish);
   // The app has a publish of its own, which waits for its tests.
-  const judges = JUDGES.filter((id) => !["app-tests", "desktop", "windows"].includes(id));
+  const judges = JUDGES.filter((id) => !["app-tests", "windows", ...AFTER].includes(id));
   expect([...judges, "cli", "cli-mac"].filter((id) => !waits.includes(id))).toEqual([]);
+  // The issue names those that come later.
+  const about = str(table(job(blood, "report")["with"])["about"]) ?? "";
+  for (const name of ["browser", "rune", "rest", "scripts"]) expect(about).toContain(name);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   expect(publish["if"]).toBe(
     "${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/BLOOD' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",
@@ -177,33 +182,46 @@ test("a run says what it has proven only when nothing in it failed, and from eve
 
 test("the desktop app never holds the client up, and is tried with the phux of its run", () => {
   const blood = workflow("blood.yml");
-  const app = ["app-tests", "desktop", "windows", "desk", "desk-proof", "publish-desk"];
+  const app = [
+    "app-tests",
+    "desktop",
+    "windows",
+    "desk",
+    "desk-proof",
+    "desk-quick",
+    "publish-desk",
+  ];
   for (const [id, lane] of Object.entries(jobs(blood))) {
     const waits = needsOf(lane).some((each) => app.includes(each));
     // `roll` moves the compiler for all of them, and `report` tells of any that failed.
     // `passed` writes down what there was, and nothing waits for it.
-    const may = /^(desk-proof|publish-(desk|quick)|roll|report|passed)$/.test(id);
+    const may = /^(desk-(proof|quick)|publish-(desk|quick)|roll|report|passed)$/.test(id);
     expect([id, waits]).toEqual([id, may]);
   }
   expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
   const publish = job(blood, "publish-desk");
   expect(needsOf(publish)).toEqual(
-    "plan engine test-build client app-tests desktop windows desk desk-proof".split(" "),
+    "plan engine client app-tests windows desk desk-proof".split(" "),
   );
   // The quick way is for a push of the app alone, never beside the other, and after its tests all the same.
   const quick = job(blood, "publish-quick");
-  expect(needsOf(quick)).toEqual(["plan", "engine", "app-tests", "desk", "desk-proof"]);
+  expect(needsOf(quick)).toEqual(["plan", "engine", "app-tests", "desk", "desk-quick"]);
   for (const way of [publish, quick]) {
     expect(way["uses"]).toBe("./.github/workflows/blood-publish.yml");
     expect(way["with"]).toEqual({ what: "app" });
   }
-  const isQuick = "needs.plan.outputs.quick == 'true' && needs.plan.outputs.release != 'true'";
-  expect(str(quick["if"])).toContain(isQuick);
-  const isSlow = "(needs.plan.outputs.quick != 'true' || needs.plan.outputs.release == 'true')";
-  expect(str(publish["if"])).toContain(isSlow);
+  // Each has a proof of its own, and only one of the two proofs runs.
+  expect(str(quick["if"])).toContain("needs.desk-quick.result == 'success'");
+  expect(str(publish["if"])).toContain("needs.desk-proof.result == 'success'");
+  const early = job(blood, "desk-quick");
+  expect(needsOf(early)).toEqual(["plan", "desk"]);
+  expect(early["if"]).toBe("needs.plan.outputs.quick == 'true'");
   const proof = job(blood, "desk-proof");
   expect(needsOf(proof)).toEqual(["plan", "desk", "cli", "cli-mac"]);
-  expect(proof["if"]).toBe("${{ !failure() && !cancelled() && needs.desk.result == 'success' }}");
+  expect(proof["if"]).toBe(
+    "${{ !failure() && !cancelled() && needs.desk.result == 'success' && needs.plan.outputs.quick != 'true' }}",
+  );
+  expect(table(early["with"])).toEqual({ ...table(proof["with"]), phux: false });
   expect(table(proof["with"])["phux"]).toBe("${{ needs.plan.outputs.release == 'true' }}");
   for (const way of [publish, quick]) {
     for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"])

@@ -303,9 +303,11 @@ fn signed_digest(
 /// compiled from on next or blood.
 pub(crate) fn own_build() -> Result<Build, UpdateError> {
     let version = release::current_version()?;
-    Ok(channel::build_sha().map_or(Build::Stable(version), |sha| {
-        channel::of_build().build(version, sha)
-    }))
+    Ok(
+        phux_config::build_name::sha().map_or(Build::Stable(version), |sha| {
+            channel::of_build().build(version, sha)
+        }),
+    )
 }
 
 /// Restore the binaries saved by the previous update. The handoff runs here

@@ -19,6 +19,8 @@ test("a change runs only the jobs that it can break", () => {
   expect(chosen([".github/workflows/blood-client.yml"])).toBe("client engine");
   expect(chosen(["clients/rune/src/main.rs"])).toBe("rune engine");
   expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client browser rune e2e engine");
+  // A build for the iPhone asks for a green run, and that has to have compiled new colours too.
+  expect(chosen(["crates/phux-design/tokens/src/themes.json"])).toContain("rune");
   // The desktop app does not compile the server.
   expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client browser e2e engine");
 });
@@ -132,6 +134,8 @@ test("the app alone is out before the whole list is over, unless a push came to 
   const green = run(base, "success");
   const app = ["blood/desktop/app/app.blood", "blood/desktop/README.md", "docs/install.md"];
   expect(isQuick(app, [green], base)).toBe(true);
+  const beside = ["crates/phux-design/src/generated/tokens.rs", "clients/rune/src/ui/tokens.rs"];
+  expect(isQuick([...app, ...beside], [green], base)).toBe(true);
   // The list of the push before may still run.
   expect(isQuick(app, [run(later, ""), green], base)).toBe(true);
   expect(isQuick(app, [run(later, "failure"), green], base)).toBe(false);
@@ -144,6 +148,8 @@ test("the app alone is out before the whole list is over, unless a push came to 
     "blood/desktop/patches/0001-a.patch",
     "packaging/blood-desktop/build.sh",
     "tools/src/blood/desk.ts",
+    "crates/phux-design/src/solve.rs",
+    "crates/phux-server/src/lib.rs",
     ".github/workflows/blood.yml",
   ])
     expect(isQuick([...app, other], [green], base)).toBe(false);

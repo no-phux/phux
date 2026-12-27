@@ -86,7 +86,10 @@ const fn client_protocol() -> (u16, u16, u16) {
 /// server, the client's lines only. Pure, for tests.
 fn prose_lines(server: Option<&Server>) -> Vec<String> {
     let mut fields = vec![
-        ("Client version", env!("PHUX_VERSION_LABEL").to_owned()),
+        (
+            "Client version",
+            phux_config::build_name::label().to_owned(),
+        ),
         ("Client protocol", triple(client_protocol())),
     ];
     if let Some(server) = server {
@@ -105,7 +108,7 @@ fn document(server: &Server) -> serde_json::Value {
     serde_json::json!({
         "schema_version": 1,
         "client": {
-            "version": env!("PHUX_VERSION_LABEL"),
+            "version": phux_config::build_name::label(),
             "protocol": protocol_json(client_protocol()),
         },
         "server": {
