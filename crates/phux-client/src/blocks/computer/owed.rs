@@ -140,22 +140,34 @@ impl One {
                 asked_by: None,
             }
             .into(),
-            Once::Decide { id, approve } => ask::BlockCall {
-                request_id: number,
-                caller: None,
-                to: Box::new(wire::Target::Host),
-                method: APPROVE.to_owned(),
-                args: json(&ApproveAsked {
+            Once::Call {
+                block,
+                method,
+                args,
+            } => self.call(number, wire::Target::Block(*block), method, args.clone()),
+            Once::Decide { id, approve } => {
+                let asked = ApproveAsked {
                     id: id.clone(),
                     approve: *approve,
-                })?,
-                operation: self.operation,
-                confirm: None,
-                within_ms: None,
-                asked_by: None,
+                };
+                self.call(number, wire::Target::Host, APPROVE, json(&asked)?)
             }
-            .into(),
         })
+    }
+
+    fn call(&self, number: u32, to: wire::Target, method: &str, args: wire::Opaque) -> FromClient {
+        let call = ask::BlockCall {
+            request_id: number,
+            caller: None,
+            to: Box::new(to),
+            method: method.to_owned(),
+            args,
+            operation: self.operation,
+            confirm: None,
+            within_ms: None,
+            asked_by: None,
+        };
+        call.into()
     }
 }
 

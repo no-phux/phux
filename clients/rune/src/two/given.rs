@@ -150,6 +150,33 @@ impl Two {
         None
     }
 
+    /// Say `text` to the block at `to`, which converses, once. It waits while
+    /// the computer is away. `Some`: why not, for the person.
+    pub(crate) fn tell(&mut self, what: What, to: Option<Place>, text: &str) -> Option<String> {
+        if let State::Refused(why) = self.computer.state() {
+            return what.failed(&why);
+        }
+        let Some(to) = to else {
+            return what.failed("nothing here takes it yet");
+        };
+        let tell = wire::Tell {
+            text: text.to_owned(),
+            when_busy: wire::Open::default(),
+            extra: wire::Extra::new(),
+        };
+        let args = match serde_json::to_vec(&tell) {
+            Ok(args) => wire::Opaque::new(wire::TELL, args),
+            Err(why) => return what.failed(&why.to_string()),
+        };
+        let call = Once::Call {
+            block: to.block,
+            method: wire::TELL.to_owned(),
+            args,
+        };
+        self.once(what, call);
+        None
+    }
+
     /// The same for a program that the person may have left since.
     pub(super) fn put_into(&mut self, what: What, to: &Place, events: &[InputEvent]) {
         let Some(first) = events.first() else { return };

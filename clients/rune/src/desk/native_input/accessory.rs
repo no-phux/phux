@@ -40,7 +40,7 @@ pub(crate) fn field_focused(d: &Desk) -> bool {
         Some(Modal::Settings) => d.settings_search_focused(),
         Some(Modal::Inbox) => d.inbox.reply.focused || question_focused(d),
         Some(Modal::FeatureField) => super::feature_field_focused(d) || shown_question_focused(d),
-        None => d.active_composer().is_some() || shown_question_focused(d),
+        None => d.composer_is_typed_in() || shown_question_focused(d),
         _ => false,
     }
 }
@@ -83,8 +83,8 @@ fn shown_question_focused(d: &Desk) -> bool {
 
 pub(crate) fn done(d: &mut Desk, tx: &mut Tx) {
     if d.active_composer().is_some() {
+        d.phone.keyboard |= !d.composer_stands();
         d.close_composer(tx);
-        d.phone.keyboard = true;
         return;
     }
     if d.modal() == Some(Modal::PhoneNavigation) {

@@ -8,10 +8,10 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::PhysicalKey;
 use phux_protocol::v2::BlockRef;
 
-use crate::desk::Desk;
 use crate::desk::phone::composer::Owner;
+use crate::desk::{Desk, NoticeKind};
 use crate::keys;
-use crate::two::given::{What, paste};
+use crate::two::given::{Place, What, paste};
 
 impl Desk {
     /// Put it into the program that runs in `block` now, with Enter after
@@ -25,10 +25,23 @@ impl Desk {
         let composer = &mut self.phone.composer;
         composer.sent += 1;
         let number = composer.sent;
+        if self.has_line() {
+            return self.tell_two(place, number, text);
+        }
         let enter = InputEvent::Key(keys::pressed(PhysicalKey::Enter));
         let refusals = self.input_refusals;
         self.give(What::Draft(number), place, &[paste(text), enter]);
         (self.input_refusals == refusals).then_some(number)
+    }
+
+    /// Tell it to a block that converses, once.
+    fn tell_two(&mut self, to: Option<Place>, number: u64, text: &str) -> Option<u64> {
+        let on = self.phone.two_mut()?;
+        let Some(why) = on.two.tell(What::Draft(number), to, text) else {
+            return Some(number);
+        };
+        self.say(NoticeKind::Error, why);
+        None
     }
 
     /// Whether to keep the drafts that were sent.

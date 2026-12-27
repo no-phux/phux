@@ -28,6 +28,7 @@ mod form;
 mod given;
 mod linked;
 mod links;
+mod paper;
 mod pinch;
 mod rename;
 mod swipe;
