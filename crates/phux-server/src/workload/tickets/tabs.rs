@@ -98,8 +98,7 @@ pub fn invite_to_browser(
             expires_at: first_use_by.as_second(),
         }),
         Err(why) => {
-            // Without an entry it lets nobody in.
-            end(tokens, &made.id)?;
+            auth::forget_guest_ticket(tokens, &made.id).map_err(|why| broken(&why))?;
             Err(why)
         }
     }

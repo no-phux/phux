@@ -21,7 +21,9 @@ mod store;
 mod tailnet_owner;
 
 pub use self::credential::*;
-pub(crate) use self::guest_tab::{TabState, guest_tabs, is_guest_tab, mint_guest_ticket};
+pub(crate) use self::guest_tab::{
+    TabState, forget_guest_ticket, guest_tabs, is_guest_tab, mint_guest_ticket,
+};
 pub use self::lifecycle::*;
 pub use self::reloading::*;
 pub use self::share_link::*;

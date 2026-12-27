@@ -100,6 +100,20 @@ pub(crate) fn mint_guest_ticket(
     })
 }
 
+/// Forget a ticket that nobody was given.
+///
+/// # Errors
+///
+/// The store could not be read, locked or written.
+pub(crate) fn forget_guest_ticket(path: &Path, id: &str) -> Result<(), AuthError> {
+    with_lock(path, |held| {
+        let mut file = load_file_for_update(path)?;
+        file.credentials
+            .retain(|one| one.id != id || !one.is_guest_ticket());
+        commit(path, &file, held).map(drop)
+    })
+}
+
 /// Use up `ticket` for a tab that has `secret` from then on.
 ///
 /// The same two are let in again, since the answer may have been lost. The

@@ -82,8 +82,8 @@ impl Asked<'_> {
             format!("make this link again with `--host {host}`")
         });
         info!(
-            "it opens {}, once and in one tab, until {}",
-            guest::opens(self.whom),
+            "{}; it opens once, in one tab, until {}",
+            guest::shows(self.whom),
             when(made.expires_at)
         );
         info!(

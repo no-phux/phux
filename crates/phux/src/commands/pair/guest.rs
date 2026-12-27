@@ -174,6 +174,16 @@ pub(super) fn opens(whom: &Whom) -> String {
     format!("only {}: whoever pairs may {does}", whom.called)
 }
 
+/// The same of a link for a browser.
+pub(super) fn shows(whom: &Whom) -> String {
+    let does = match (whom.invite.may, whom.is_chat) {
+        (May::Look | May::Start, _) => "",
+        (May::Type, true) => " and writes in it",
+        (May::Type, false) => " and types into it, as you do",
+    };
+    format!("whoever opens it first sees {}{does}", whom.invite.called)
+}
+
 /// Everybody who was invited to one block.
 pub(super) fn all(tokens: &Path) -> Result<Vec<Guest>, String> {
     tickets::guests(&WorkloadPaths::from_env().registry, tokens).map_err(|why| why.to_string())

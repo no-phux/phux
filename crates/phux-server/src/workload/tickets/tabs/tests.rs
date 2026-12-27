@@ -113,7 +113,13 @@ fn a_guest_in_a_browser_is_on_the_list_and_has_one_block() -> Tested {
 
     let ticket = place.invites(May::Type, 3600)?;
     assert_eq!(place.state(&ticket.id)?, GuestState::Invited);
+    let before = std::fs::read(&place.tokens)?;
     assert!(place.invites(May::Type, 3600).is_err(), "the name is taken");
+    assert_eq!(
+        std::fs::read(&place.tokens)?,
+        before,
+        "nothing is left of it"
+    );
     let tab = place.comes(&ticket)?.ok_or("not let in")?;
     let now = tab_of(&place.registry, &tab).ok_or("not a guest")?;
     assert_eq!(now.subject, "Ana (guest)");
