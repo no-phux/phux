@@ -178,6 +178,34 @@ fn a_block_on_an_added_computer_is_reached() {
     near.does(&["snapshot", "box"]);
 }
 
+/// The same number and the same name are here too, so a hint without the
+/// computer would end the wrong one.
+#[test]
+fn a_hint_names_the_computer_that_was_meant() {
+    for know in [Any::adds, Any::links] {
+        let near = Any::start(2);
+        let far = Any::start(2);
+        know(&near, &far);
+        for one in [&near, &far] {
+            one.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+        }
+        let there = until("the block there", || {
+            let said = near.says(&["rm", "--yes", "box/@1"]);
+            said.err.contains("running").then_some(said)
+        });
+        assert!(there.err.contains("`phux kill box/@1`"), "{there:?}");
+        let session = near.says(&["rm", "--yes", "box/work"]);
+        assert_ne!(session.code, Some(0));
+        assert!(!session.err.contains("phux kill"), "{session:?}");
+        assert!(session.err.contains("box/@N"), "{session:?}");
+        let here = near.says(&["rm", "--yes", "work"]);
+        assert!(here.err.contains("`phux kill work`"), "{here:?}");
+        for one in [&near, &far] {
+            one.does(&["snapshot", "@1"]);
+        }
+    }
+}
+
 /// Whether it was added or is linked, and nothing is set up there first.
 #[test]
 #[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]

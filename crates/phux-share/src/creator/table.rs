@@ -7,6 +7,29 @@ const MOST_SHOWN: usize = 500;
 /// A name that is longer does not move the sizes of all others.
 const WIDEST: usize = 60;
 
+/// A usual name stays as it is, so that it can be copied from the text too. Any
+/// other goes through [`words`], as strangers choose the names.
+fn shown(name: &str) -> String {
+    if is_usual(name) {
+        name.to_owned()
+    } else {
+        words(name)
+    }
+}
+
+/// Whether Markdown and a terminal read `name` as nothing but itself. `_` is a
+/// mark at the edge of a word, and `www.` begins a link.
+fn is_usual(name: &str) -> bool {
+    let plain = |c: char| c.is_alphanumeric() || " ./-_+=,'()".contains(c);
+    let at_edge = |word: &str| word.starts_with('_') || word.ends_with('_');
+    let words = || name.split(|c: char| !c.is_alphanumeric() && c != '_');
+    name.chars().all(plain)
+        && name.trim() == name
+        && !name.contains("  ")
+        && !words().any(at_edge)
+        && !name.to_lowercase().contains("www.")
+}
+
 fn size(bytes: u64) -> String {
     match bytes {
         0..1024 => format!("{bytes} B"),
@@ -20,7 +43,7 @@ pub(super) fn table<'a>(files: impl ExactSizeIterator<Item = (&'a str, u64)>) ->
     let more = files.len().saturating_sub(MOST_SHOWN);
     let files = files.take(MOST_SHOWN);
     let rows: Vec<_> = files
-        .map(|(name, bytes)| (words(name), size(bytes)))
+        .map(|(name, bytes)| (shown(name), size(bytes)))
         .collect();
     if rows.is_empty() {
         return "no files yet\n".to_owned();
@@ -44,17 +67,17 @@ pub(super) fn table<'a>(files: impl ExactSizeIterator<Item = (&'a str, u64)>) ->
 
 #[cfg(test)]
 mod tests {
-    use super::table;
+    use super::{shown, table};
 
     #[test]
     fn sizes_are_below_each_other() {
         let files = [("a.md", 6), ("sub/numbers.csv", 19_000)];
         assert_eq!(
             table(files.into_iter()),
-            "| Name              |   Size |\n\
-             | :---------------- | -----: |\n\
-             | a\\.md             |    6 B |\n\
-             | sub\\/numbers\\.csv | 19 KiB |\n"
+            "| Name            |   Size |\n\
+             | :-------------- | -----: |\n\
+             | a.md            |    6 B |\n\
+             | sub/numbers.csv | 19 KiB |\n"
         );
         assert_eq!(table([].into_iter()), "no files yet\n");
     }
@@ -67,6 +90,32 @@ mod tests {
         assert_eq!(text.lines().count(), 3, "{text}");
         let cell = r"| a\`\|\[x\]\(phux\:do\/go\) \<b\> |";
         assert!(row.starts_with(cell), "{text}");
+    }
+
+    #[test]
+    fn only_a_name_that_would_be_read_as_more_is_changed() {
+        for usual in [
+            "my_notes-2.md",
+            "Zoë/plan (1).md",
+            "c++/a=b.txt",
+            "it's, so.md",
+        ] {
+            assert_eq!(shown(usual), usual);
+        }
+        for (name, plain) in [
+            ("__init__.py", r"\_\_init\_\_\.py"),
+            ("a_ b.md", r"a\_ b\.md"),
+            ("www.evil.com", r"www\.evil\.com"),
+            ("x/WWW.evil.com", r"x\/WWW\.evil\.com"),
+            ("me@evil.com", r"me\@evil\.com"),
+            ("https:evil", r"https\:evil"),
+            ("*a*", r"\*a\*"),
+            ("&lt;", r"\&lt;"),
+            ("a\u{1b}[31m", r"a \[31m"),
+            ("a\u{202e}b", "ab"),
+        ] {
+            assert_eq!(shown(name), plain, "{name:?}");
+        }
     }
 
     #[test]
