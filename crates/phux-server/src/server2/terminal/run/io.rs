@@ -62,9 +62,6 @@ impl BlockIo for Run {
             cols,
             rows,
             cell_px: size.cell,
-            resync_clients: true,
-            resync_only: false,
-            resync_for: None,
         };
         let told = self.terminal.resize.try_send(asked);
         told.map_err(|_| Refused::new("its program is gone"))

@@ -354,7 +354,6 @@ describe("just wiring", () => {
     "test-archive",
     "test-cargo",
     "e2e",
-    "stress",
     "e2e-repro",
     "examples-smoke",
     "plugin-demo",

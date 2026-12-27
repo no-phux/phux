@@ -4,7 +4,7 @@
 #
 # Recipes live in just/*.just so CI can route by the file that changed:
 #   just/gates.just     lane recipes (guards, rust-lint, ...) and `check`
-#   just/test.just      unit, e2e, stress
+#   just/test.just      unit, e2e
 #   just/setup.just     doctor, toolchain, native smoke
 #   just/build.just     developer builds
 #   just/blood.just    the terminal client in Blood

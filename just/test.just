@@ -1,5 +1,5 @@
-# Unit, e2e, stress, and example smokes. Keep --workspace feature union
-# aligned across test/e2e/stress (CONTRIBUTING.md).
+# Unit, e2e, and example smokes. Keep --workspace feature union
+# aligned across test/e2e (CONTRIBUTING.md).
 
 
 # Test-lane only: bound auto-spawned daemons (ADR-0063 keeps production
@@ -8,7 +8,7 @@
 AUTO_SPAWN_BACKSTOP := "PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE=600"
 
 
-# Workspace unit pool via nextest. Same --workspace feature union as e2e/stress
+# Workspace unit pool via nextest. Same --workspace feature union as e2e
 # (CONTRIBUTING.md). Optional profiler surfaces compile under lint/doc instead.
 #
 # CI's plan sets the scope: PHUX_UNIT_MODE (workspace, rdeps, narrow, skip),
@@ -193,9 +193,9 @@ e2e MODE="serial": worktree-claim && (worktree-verify "e2e")
 # then PHUX_SOAK_ROUNDS rounds of the incident guards: every graceful-upgrade
 # test, including the descriptor-leak check (#1956), and the per-pane systemd
 # scope that keeps oomd off the server (#2006; PHUX_TEST_REQUIRE_PANE_SCOPE=1 makes
-# a missing user bus fail it). Then the stress storms.
+# a missing user bus fail it).
 [group('test')]
-[doc('Release soak: e2e, repeated upgrade and pane-scope guards, stress storms.')]
+[doc('Release soak: e2e, repeated upgrade and pane-scope guards.')]
 soak: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
@@ -206,19 +206,6 @@ soak: worktree-claim
         --run-ignored ignored-only --test-threads=1 --retries=2 \
         -E 'binary_id(phux::lifecycle_e2e) & (test(/upgrade/) | test(/own_systemd_scope/))'
     done
-    just stress
-
-
-# Heavy stress storms — off CI entirely: starvation-sensitive on 2-core
-# runners, so run them locally on a multi-core box before risky merges:
-# phux-terminal's perf_bursty_output (~110s, allocation count, not wall time).
-# The `stress` feature builds the target, which the default test build skips.
-[group('test')]
-[doc('Heavy stress storms; local only, off CI.')]
-stress: worktree-claim
-    cargo nextest run --workspace --run-ignored ignored-only \
-      --features phux-terminal/stress --test-threads=1 --retries=2 \
-      -E 'binary_id(phux-terminal::perf_bursty_output)'
 
 
 # 60 terminals in a 2.0 server, a person at the terminal client, a phone and a

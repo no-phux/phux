@@ -3730,7 +3730,6 @@ dependencies = [
  "nix 0.31.3",
  "phux-agent-rules",
  "phux-agent-session",
- "phux-client-core",
  "phux-config-core",
  "phux-core",
  "phux-perf",

@@ -1,18 +1,16 @@
 use super::{
-    Bytes, DEFAULT_TICK_INTERVAL, OwedResync, PtyEvent, RESIZE_RESYNC_DEBOUNCE, ResyncAudience,
-    ResyncDebounce, ResyncReason, ResyncTarget, TerminalActor, armed_interval,
-    icount_join_pty_burst, join_pty_burst,
+    Bytes, IDLE_POLL, PtyEvent, TerminalActor, armed_interval, icount_join_pty_burst,
+    join_pty_burst,
 };
 
-#[cfg(test)]
 mod tick_rearm_tests {
-    use super::{DEFAULT_TICK_INTERVAL, armed_interval};
+    use super::{IDLE_POLL, armed_interval};
 
     /// Re-arming a long-disarmed tick owes exactly one tick (`Delay`), not
     /// every missed period.
     #[tokio::test(start_paused = true)]
     async fn disarming_the_tick_does_not_bank_a_stampede_of_catch_up_ticks() {
-        let mut tick = armed_interval(DEFAULT_TICK_INTERVAL).await;
+        let mut tick = armed_interval(IDLE_POLL).await;
 
         // An hour with the arm's precondition false: nothing polls the timer.
         tokio::time::advance(std::time::Duration::from_secs(3600)).await;
@@ -24,7 +22,7 @@ mod tick_rearm_tests {
             .is_ok()
         {
             immediate += 1;
-            // Bail out rather than counting to 120,000 on a regression.
+            // Bail out early on a regression.
             if immediate > 8 {
                 break;
             }
@@ -38,19 +36,20 @@ mod tick_rearm_tests {
     }
 }
 
-#[cfg(test)]
 mod input_snapshot_fast_path_tests {
     use std::time::Instant;
 
     use super::{Bytes, PtyEvent, TerminalActor};
 
     async fn feed(actor: &mut TerminalActor, bytes: &'static [u8]) {
-        actor
+        let goes_on = actor
             .service_pty_event(Some(PtyEvent::Bytes {
                 chunk: Bytes::from_static(bytes),
                 read_at: Instant::now(),
             }))
-            .await;
+            .await
+            .is_continue();
+        assert!(goes_on);
     }
 
     /// Only a mode change publishes the snapshot: plain echo does not, and a
@@ -89,7 +88,6 @@ mod input_snapshot_fast_path_tests {
     }
 }
 
-#[cfg(test)]
 mod pty_burst_tests {
     use super::{Bytes, join_pty_burst};
 
@@ -107,198 +105,6 @@ mod pty_burst_tests {
         assert_eq!(
             &super::icount_join_pty_burst(vec![first, rest[0].clone()])[..],
             b"abcde"
-        );
-    }
-}
-
-#[cfg(test)]
-mod resync_debounce_tests {
-    use std::time::Duration;
-
-    use super::{
-        OwedResync, RESIZE_RESYNC_DEBOUNCE, ResyncAudience, ResyncDebounce, ResyncReason,
-        ResyncTarget,
-    };
-
-    fn idle() -> ResyncDebounce {
-        ResyncDebounce::idle()
-    }
-
-    /// Take the owed resync, which must exist; nothing is owed afterwards.
-    fn owed(debounce: &mut ResyncDebounce) -> (ResyncReason, ResyncAudience) {
-        let owed = debounce.take().expect("a resync is owed");
-        assert!(!debounce.is_owed(), "taking it clears the debt");
-        owed
-    }
-
-    fn pump(owner: u64) -> ResyncTarget {
-        ResyncTarget {
-            owner,
-            stream_id: phux_protocol::ids::StreamId::new(1).expect("non-zero stream id"),
-            bootstrap_id: phux_protocol::ids::BootstrapId::new(1).expect("non-zero bootstrap id"),
-        }
-    }
-
-    /// A gap resync owed to one pump.
-    const fn gap_for(target: ResyncTarget) -> OwedResync {
-        OwedResync {
-            reason: ResyncReason::OutboundGap,
-            target: Some(target),
-        }
-    }
-
-    /// A gap resync that named no pump: owed to everyone.
-    const fn gap() -> OwedResync {
-        OwedResync {
-            reason: ResyncReason::OutboundGap,
-            target: None,
-        }
-    }
-
-    const fn resize() -> OwedResync {
-        OwedResync {
-            reason: ResyncReason::Resize,
-            target: None,
-        }
-    }
-
-    /// Many lagged pumps retrying must not keep pushing the debounce out:
-    /// the deadline is fixed by the first gap request.
-    #[tokio::test(start_paused = true)]
-    async fn a_pending_gap_resync_is_not_pushed_out_by_more_lagged_consumers() {
-        let sleep = tokio::time::sleep(Duration::from_secs(3600));
-        tokio::pin!(sleep);
-        let mut debounce = idle();
-
-        debounce.arm(gap_for(pump(0)), sleep.as_mut());
-        let first_deadline = sleep.deadline();
-        assert!(debounce.is_owed());
-
-        for round in 0..20_u64 {
-            // Faster than the debounce, which is exactly the starving case.
-            tokio::time::advance(RESIZE_RESYNC_DEBOUNCE / 4).await;
-            debounce.arm(gap_for(pump(round % 10)), sleep.as_mut());
-            assert_eq!(
-                sleep.deadline(),
-                first_deadline,
-                "a gap resync already owed must coalesce onto the pending deadline, \
-                 not restart it",
-            );
-        }
-
-        // And it really does come due: the deadline is in the past by now.
-        assert!(
-            sleep.deadline() <= tokio::time::Instant::now(),
-            "the coalesced snapshot must have become due despite the request storm",
-        );
-        let (reason, audience) = owed(&mut debounce);
-        assert_eq!(reason, ResyncReason::OutboundGap);
-        let expected: Vec<_> = (0..10).map(pump).collect();
-        assert_eq!(
-            audience,
-            ResyncAudience::Only(expected.into()),
-            "every lagged pump rides the one snapshot, each named once",
-        );
-    }
-
-    /// EOF folds queued gap requests in without moving the deadline.
-    #[tokio::test(start_paused = true)]
-    async fn eof_flush_includes_queued_gap_requests_without_rearming_the_deadline() {
-        let sleep = tokio::time::sleep(Duration::from_secs(3600));
-        tokio::pin!(sleep);
-        let mut debounce = idle();
-        debounce.arm(gap_for(pump(1)), sleep.as_mut());
-        let first_deadline = sleep.deadline();
-        debounce.include(gap_for(pump(2)));
-        assert_eq!(
-            sleep.deadline(),
-            first_deadline,
-            "including a queued gap request at EOF must not wait another debounce",
-        );
-        let (reason, audience) = owed(&mut debounce);
-        assert_eq!(reason, ResyncReason::OutboundGap);
-        assert_eq!(
-            audience,
-            ResyncAudience::Only(vec![pump(1), pump(2)].into())
-        );
-    }
-
-    /// A gap resync is owed only to the pumps that asked, and the next
-    /// window starts empty.
-    #[tokio::test(start_paused = true)]
-    async fn a_gap_resync_is_addressed_only_to_the_pumps_that_asked() {
-        let sleep = tokio::time::sleep(Duration::from_secs(3600));
-        tokio::pin!(sleep);
-        let mut debounce = idle();
-
-        debounce.arm(gap_for(pump(1)), sleep.as_mut());
-        debounce.arm(gap_for(pump(2)), sleep.as_mut());
-        debounce.arm(gap_for(pump(1)), sleep.as_mut());
-        let (reason, audience) = owed(&mut debounce);
-        assert_eq!(reason, ResyncReason::OutboundGap);
-        assert_eq!(
-            audience,
-            ResyncAudience::Only(vec![pump(1), pump(2)].into())
-        );
-        assert!(!audience.includes(pump(3)), "a fresh pump is not addressed");
-
-        debounce.arm(gap_for(pump(3)), sleep.as_mut());
-        assert_eq!(
-            owed(&mut debounce).1,
-            ResyncAudience::Only(vec![pump(3)].into())
-        );
-    }
-
-    /// A resize in the same window widens a gap resync to everyone, in either
-    /// order; an untargeted gap request is everyone.
-    #[tokio::test(start_paused = true)]
-    async fn a_resize_or_an_unnamed_gap_widens_the_audience_to_everyone() {
-        let sleep = tokio::time::sleep(Duration::from_secs(3600));
-        tokio::pin!(sleep);
-
-        for (label, requests, reason) in [
-            (
-                "gap then resize",
-                [gap_for(pump(1)), resize()],
-                ResyncReason::Resize,
-            ),
-            (
-                "resize then gap",
-                [resize(), gap_for(pump(1))],
-                ResyncReason::Resize,
-            ),
-            (
-                "named then unnamed gap",
-                [gap_for(pump(1)), gap()],
-                ResyncReason::OutboundGap,
-            ),
-        ] {
-            let mut debounce = idle();
-            for request in requests {
-                debounce.arm(request, sleep.as_mut());
-            }
-            assert_eq!(
-                owed(&mut debounce),
-                (reason, ResyncAudience::Everyone),
-                "{label}"
-            );
-        }
-    }
-
-    /// A resize storm still re-arms every time.
-    #[tokio::test(start_paused = true)]
-    async fn a_resize_still_restarts_the_debounce() {
-        let sleep = tokio::time::sleep(Duration::from_secs(3600));
-        tokio::pin!(sleep);
-        let mut debounce = idle();
-
-        debounce.arm(resize(), sleep.as_mut());
-        let first_deadline = sleep.deadline();
-        tokio::time::advance(RESIZE_RESYNC_DEBOUNCE / 4).await;
-        debounce.arm(resize(), sleep.as_mut());
-        assert!(
-            sleep.deadline() > first_deadline,
-            "a drag storm must settle on the last size",
         );
     }
 }

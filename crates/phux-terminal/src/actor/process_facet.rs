@@ -107,10 +107,7 @@ impl TerminalProcess {
     }
 
     fn child_pid(&self) -> Option<i32> {
-        let Some(pty) = self.pty.as_ref() else {
-            return self.released_child_pid;
-        };
-        i32::try_from(pty.child.process_id()?).ok()
+        i32::try_from(self.pty.as_ref()?.child.process_id()?).ok()
     }
 
     fn child_identity(&self) -> Option<ProcessIdentity> {

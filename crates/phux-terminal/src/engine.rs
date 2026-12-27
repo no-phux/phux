@@ -1,7 +1,5 @@
 //! Concrete composition boundary. No server types cross into this module.
-use phux_terminal_api::{
-    AdaptedBootstrap, EngineBuild, EngineBundle, EngineSource, TerminalEngineFactory,
-};
+use phux_terminal_api::{EngineBuild, EngineBundle, EngineSource, TerminalEngineFactory};
 
 #[derive(Debug, Default)]
 pub struct TerminalEngine;
@@ -110,7 +108,7 @@ impl TerminalEngineFactory for TerminalEngine {
             exit_notify,
             proc,
         } = bundle;
-        let (event_sink, events) = phux_resource::event_sink::event_sink(reports.event_capacity);
+        let (event_sink, events) = tokio::sync::mpsc::channel(reports.event_capacity);
         actor.set_event_sink(event_sink);
         let agent_state = actor.has_pty().then(|| {
             let (sink, source) = tokio::sync::mpsc::channel(reports.agent_capacity);
@@ -147,9 +145,6 @@ impl TerminalEngineFactory for TerminalEngine {
             program_note,
         })
     }
-    fn bootstrap_capabilities(&self) -> phux_protocol::caps::BootstrapCapabilities {
-        crate::native_state::native_bootstrap_capabilities()
-    }
     fn metrics(&self) -> &'static [phux_perf::Metric] {
         crate::perf::TABLE
     }
@@ -161,105 +156,6 @@ impl TerminalEngineFactory for TerminalEngine {
             agent_publish: &crate::perf::AGENT_PUBLISH,
         })
     }
-    fn presentation(&self) -> phux_terminal_api::Presentation {
-        phux_terminal_api::Presentation {
-            adapt_bytes: Self::adapt_bytes,
-            source_ceiling: Self::bootstrap_source_ceiling,
-            adapt_snapshot,
-        }
-    }
-}
-impl TerminalEngine {
-    fn adapt_bytes(bytes: &bytes::Bytes, caps: phux_protocol::ClientCapabilities) -> bytes::Bytes {
-        if crate::downsample::caps_pass_through(caps) || memchr::memchr(0x1b, bytes).is_none() {
-            bytes.clone()
-        } else {
-            crate::downsample::rewrite_bytes_with_caps(bytes, caps).into()
-        }
-    }
-    fn bootstrap_source_ceiling(
-        remaining: usize,
-        caps: phux_protocol::ClientCapabilities,
-    ) -> usize {
-        if crate::downsample::caps_pass_through(caps) {
-            remaining
-        } else {
-            remaining / 2
-        }
-    }
-}
-
-fn adapt_snapshot(
-    snapshot: phux_terminal_api::grid::SnapshotBytes,
-    caps: phux_protocol::ClientCapabilities,
-    peak_budget: usize,
-) -> Result<AdaptedBootstrap, ()> {
-    let sources = [snapshot.scrollback, snapshot.bytes];
-    let mut remaining_source = sources
-        .iter()
-        .try_fold(0_usize, |total, source| {
-            total.checked_add(source.capacity())
-        })
-        .ok_or(())?;
-    if remaining_source > TerminalEngine::bootstrap_source_ceiling(peak_budget, caps) {
-        return Err(());
-    }
-    let mut peak_bytes = remaining_source;
-    let mut retained_output = 0_usize;
-    let mut payloads = Vec::new();
-    payloads.try_reserve(2).map_err(|_| ())?;
-    for source in sources {
-        let capacity = source.capacity();
-        if source.is_empty() {
-            remaining_source = remaining_source.checked_sub(capacity).ok_or(())?;
-            continue;
-        }
-        let (output, allocation) = adapt_source(
-            source,
-            caps,
-            retained_output,
-            remaining_source,
-            peak_budget,
-            &mut peak_bytes,
-        )?;
-        remaining_source = remaining_source.checked_sub(capacity).ok_or(())?;
-        retained_output = retained_output.checked_add(allocation).ok_or(())?;
-        payloads.push(output);
-    }
-    Ok(AdaptedBootstrap {
-        payloads,
-        retained_bytes: retained_output,
-        peak_bytes,
-    })
-}
-
-fn adapt_source(
-    source: Vec<u8>,
-    caps: phux_protocol::ClientCapabilities,
-    retained: usize,
-    remaining: usize,
-    budget: usize,
-    peak: &mut usize,
-) -> Result<(bytes::Bytes, usize), ()> {
-    let capacity = source.capacity();
-    if crate::downsample::caps_pass_through(caps) {
-        return Ok((source.into(), capacity));
-    }
-    let rewritten = crate::downsample::rewrite_bytes_with_caps(&source, caps);
-    let allocation = rewritten.capacity();
-    if allocation > capacity {
-        return Err(());
-    }
-    let live = retained
-        .checked_add(remaining)
-        .and_then(|bytes| bytes.checked_add(allocation))
-        .ok_or(())?;
-    if live > budget {
-        return Err(());
-    }
-    *peak = (*peak).max(live);
-    drop(source);
-    Ok((rewritten.into(), allocation))
 }
 
 #[cfg(test)]

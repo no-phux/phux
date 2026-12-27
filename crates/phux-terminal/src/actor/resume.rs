@@ -233,13 +233,8 @@ fn owner_still_alive(owner: Owner, child: Option<i32>, start_ms: Option<u64>) ->
 }
 
 fn pane_child_pid(process: &super::process::TerminalProcess) -> Option<i32> {
-    if let Some(pty) = process.pty.as_ref() {
-        return pty
-            .child
-            .process_id()
-            .and_then(|pid| i32::try_from(pid).ok());
-    }
-    process.released_child_pid
+    let child = &process.pty.as_ref()?.child;
+    i32::try_from(child.process_id()?).ok()
 }
 
 fn pane_master_fd(process: &super::process::TerminalProcess) -> Option<std::os::fd::RawFd> {

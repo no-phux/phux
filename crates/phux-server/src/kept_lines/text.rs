@@ -136,15 +136,11 @@ mod tests {
             tokio::task::spawn_local(bundle.actor.run());
             terminal
                 .resize
-                .send(phux_terminal_api::actor::ResizeRequest {
+                .try_send(phux_terminal_api::actor::ResizeRequest {
                     cols: 120,
                     rows: 60,
                     cell_px: None,
-                    resync_clients: false,
-                    resync_only: false,
-                    resync_for: None,
                 })
-                .await
                 .expect("resize");
             let (reply, screen) = oneshot::channel();
             terminal

@@ -1,14 +1,5 @@
 use super::*;
 
-/// Assembled diffs keep their byte layout: toggle, then each changed row
-/// as CUP + pen reset + body, then the epilogue.
-#[test]
-fn assemble_diff_lays_out_toggle_rows_and_epilogue() {
-    let bodies = vec![b"zero".to_vec(), b"one".to_vec(), b"two".to_vec()];
-    let out = assemble_diff(b"T", &[0, 2], &bodies, b"E");
-    assert_eq!(out, b"T\x1b[1;1H\x1b[0mzero\x1b[3;1H\x1b[0mtwoE");
-}
-
 #[test]
 fn synthesizer_returns_dimensions() {
     let terminal = fresh(80, 24);
