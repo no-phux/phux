@@ -268,7 +268,13 @@ fn tabs(project: &Project, json: bool) -> Result<Vec<recipe::TabPlan>, ExitCode>
 /// or turn around stands there as `\u{9b}`, so no comment can hide a command.
 fn for_review(text: &str) -> String {
     let text = phux_protocol::text::plain_message(text);
-    text.lines().map(|line| format!("    {line}\n")).collect()
+    let mut shown = String::new();
+    for line in text.lines() {
+        shown.push_str("    ");
+        shown.push_str(line);
+        shown.push('\n');
+    }
+    shown
 }
 
 /// Admit `loaded` for this open: config-owned, already approved, or approved
