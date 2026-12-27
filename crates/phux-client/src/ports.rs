@@ -8,7 +8,7 @@ pub use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
 /// The listening sockets in a `phux.ports/v1` value; `None` when it does
 /// not parse.
 #[must_use]
-pub(crate) fn parse_ports(bytes: &[u8]) -> Option<Vec<ListeningPort>> {
+pub fn parse_ports(bytes: &[u8]) -> Option<Vec<ListeningPort>> {
     serde_json::from_slice::<PortsRecord>(bytes)
         .ok()
         .map(|record| record.ports)
