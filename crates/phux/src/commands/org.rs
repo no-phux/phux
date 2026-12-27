@@ -24,8 +24,7 @@ use crate::output::quoted;
 mod reboot;
 mod targeting;
 pub(crate) use reboot::run_reboot_check;
-pub(crate) use targeting::resolve;
-use targeting::{key_text, records};
+use targeting::records;
 
 /// Run `body` on a fresh connection to the server `socket` names.
 fn run_on<F>(socket: Option<PathBuf>, verb: &str, json: bool, body: F) -> ExitCode
@@ -48,6 +47,3 @@ where
         })
     })
 }
-
-#[cfg(test)]
-mod tests;

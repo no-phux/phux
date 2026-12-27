@@ -47,7 +47,14 @@ mod reply_correlation;
 #[cfg(test)]
 mod transport_tests;
 
+pub(crate) use spec::{agent_spawn_frame, federated_snapshot, two_pane_state};
+
 use reply::reference_reply;
+
+const FIXTURE_STREAM_ID: StreamId =
+    StreamId::new(1).expect("fixture stream identifier is non-zero");
+const FIXTURE_BOOTSTRAP_ID: BootstrapId =
+    BootstrapId::new(1).expect("fixture bootstrap identifier is non-zero");
 
 /// What the scripted server does once it has played its script.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -196,6 +203,28 @@ impl ScriptedServer {
     pub async fn accept(listener: &UnixListener, spec: ScriptSpec) -> Vec<FrameKind> {
         let (stream, _) = listener.accept().await.expect("accept scripted client");
         Self::on_stream(stream, spec).run().await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn accept_then_drop_reply(
+        listener: &UnixListener,
+        mut spec: ScriptSpec,
+    ) -> Vec<FrameKind> {
+        let (stream, _) = listener.accept().await.expect("accept scripted client");
+        let mut link = FrameLink::new(stream);
+        let mut seen = Vec::new();
+        while let Some(frame) = link.recv().await {
+            if matches!(frame, FrameKind::Command { .. }) {
+                seen.push(frame);
+                link.close_output().await;
+                break;
+            }
+            for reply in reference_reply(&frame, &mut spec) {
+                link.send(&reply).await;
+            }
+            seen.push(frame);
+        }
+        seen
     }
 
     /// Serve until the script is exhausted and [`EndOfScript`] says to stop,

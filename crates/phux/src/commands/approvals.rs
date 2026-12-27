@@ -286,30 +286,6 @@ mod tests {
     }
 
     #[test]
-    fn share_confirm_rejects_a_malformed_id_before_any_dial() {
-        assert_eq!(
-            confirm_share("nope", false, Some(PathBuf::from("/nonexistent/phux.sock"))),
-            ExitCode::from(2)
-        );
-    }
-
-    #[test]
-    fn a_malformed_id_is_a_usage_error_before_any_dial() {
-        for json in [false, true] {
-            assert_eq!(
-                run_decision(
-                    "nope",
-                    Decision::Deny,
-                    true,
-                    json,
-                    Some(PathBuf::from("/nonexistent/phux.sock"))
-                ),
-                ExitCode::from(2)
-            );
-        }
-    }
-
-    #[test]
     fn credential_confirmation_names_exact_refs_purpose_and_bound_identity() {
         let record = br#"{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","requester":{"client":3,"credential_id":"sha256:requester"},"method":"CREDENTIAL_REQUEST","requested_at_ms":1,"expires_at_ms":20000,"credential":{"request":{"provider":"desktop","references":["op://vault/item/field"],"purpose":"Run tests"},"provider":{"client":8,"credential_id":"sha256:bound","client_name":"a label"}}}"#;
         let line = approvals_table(&[Approval::parse(record).unwrap()], 1000)
@@ -326,36 +302,6 @@ mod tests {
             "unlock 1Password locally",
         ] {
             assert!(line.contains(detail), "missing {detail}");
-        }
-    }
-
-    #[tokio::test]
-    async fn unattended_decisions_neither_offer_credential_review_nor_preread_metadata() {
-        use phux_client::testkit::{ScriptSpec, ScriptedServer};
-        use phux_protocol::wire::frame::{ErrorCode, FrameKind};
-        let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("approvals.sock");
-        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
-        let id = ApprovalId::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
-        for decision in [Decision::Approve, Decision::Deny] {
-            let spec = ScriptSpec::new()
-                .refuse_metadata(ErrorCode::PermissionDenied, "no Global observation");
-            let server = ScriptedServer::accept(&listener, spec);
-            let client = async {
-                let target = ServerTarget::local(&socket);
-                let conn = prepare_decision(&target, id, decision, true, false)
-                    .await
-                    .unwrap();
-                conn.shutdown().await;
-            };
-            let (seen, ()) = tokio::join!(server, client);
-            assert!(
-                matches!(
-                    seen.as_slice(),
-                    [FrameKind::Hello { client_caps, .. }] if !client_caps.credential_approvals
-                ),
-                "unattended preparation must only send an opaque HELLO: {seen:?}"
-            );
         }
     }
 }

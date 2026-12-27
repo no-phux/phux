@@ -235,8 +235,7 @@ pub(crate) struct SignalArgs {
 #[usage(
     example = "phux mail send @749 -t login -m \"tests pass on main\"",
     example = "phux mail read --peek",
-    example = "phux mail wait --json",
-    after_help = "See also: `phux chat` holds a conversation with a person or another agent."
+    example = "phux mail wait --json"
 )]
 pub(crate) struct MailArgs {
     #[usage(subcommand)]

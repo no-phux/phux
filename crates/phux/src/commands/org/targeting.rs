@@ -1,7 +1,7 @@
 //! Resolve organization targets and project their typed refusals.
 use super::{
     CliError, Connection, KeyMatch, KeyNames, OrgError, OrgFilter, OrgInventory, Refusal, Selector,
-    Target, codes, org,
+    codes, org,
 };
 
 impl Refusal {

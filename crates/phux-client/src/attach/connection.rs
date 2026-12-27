@@ -141,6 +141,32 @@ impl Connection {
         self.reply_deadline = deadline;
     }
 
+    /// Raise this connection's reply bound to at least `at_least`.
+    ///
+    /// An unbounded connection stays unbounded. A shorter installed bound,
+    /// such as the CLI's `PHUX_TIMEOUT`, is extended so a share change feed
+    /// can wait out its own deadline.
+    pub(crate) fn cover_reply_deadline(&mut self, at_least: Duration) {
+        if self
+            .reply_deadline
+            .is_some_and(|current| current < at_least)
+        {
+            self.reply_deadline = Some(at_least);
+        }
+    }
+
+    /// An unnegotiated connection over an already-connected [`UnixStream`]:
+    /// the in-process test seam.
+    #[cfg(any(test, feature = "testkit"))]
+    #[must_use]
+    pub(crate) fn from_stream(stream: UnixStream) -> Self {
+        Self {
+            session: Session::from_stream(stream),
+            peer: "the test stream".to_owned(),
+            reply_deadline: None,
+        }
+    }
+
     /// The server's pid, from the UDS peer credentials (an OS fact, not a wire
     /// exchange). `None` on remote transports or when the platform omits it.
     #[must_use]

@@ -68,7 +68,7 @@ pub(crate) struct SendKeysArgs {
 The file is read from this client's filesystem, not the pane's working directory. Prints the path it landed at on the machine that runs the pane, which may be another machine. Does not attach, resize, paste, or submit input, and never pairs over ssh. --json prints the receipt for completed, refused, or unknown outcomes. Refused and unknown exit nonzero: do not blindly retry.",
     example = "phux upload @7 ./screenshot.png",
     example = "phux upload --json work:1.0 notes.md",
-    after_help = "See also: `phux download` fetches a file from the server, `phux cp` copies one between machines, and `phux share` syncs a folder."
+    after_help = "See also: `phux download` fetches a file from the server, and `phux cp` copies one between machines."
 )]
 pub(crate) struct UploadArgs {
     /// Target selector: session, session:tab.pane, @id, or `.`.

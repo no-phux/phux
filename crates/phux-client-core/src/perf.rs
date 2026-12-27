@@ -9,6 +9,7 @@
 //! on, one relaxed atomic add per sample.
 
 use std::cell::Cell;
+use std::collections::hash_map::Entry;
 
 use phux_perf::{Counter, Histogram, Metric, PerfReport, Unit};
 use phux_protocol::ids::ResourceId;
@@ -67,7 +68,6 @@ impl EchoProbe {
     /// so a burst of typing measures from its first key.
     pub(crate) fn arm(&self, terminal_id: &ResourceId) {
         INPUT_SENT.incr();
-        use std::collections::hash_map::Entry;
         if let Entry::Vacant(slot) = self.armed.borrow_mut().entry(terminal_id.clone()) {
             slot.insert(std::time::Instant::now());
             self.open.set(self.open.get() + 1);

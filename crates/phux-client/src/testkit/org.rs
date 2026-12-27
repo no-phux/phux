@@ -114,6 +114,14 @@ impl OrgFixture {
         self
     }
 
+    /// The next `n` revision-checked commands are refused `CONFLICT`, as if
+    /// another writer committed first; the record's revision moves.
+    #[must_use]
+    pub(crate) const fn inject_conflicts(mut self, n: u32) -> Self {
+        self.conflicts = n;
+        self
+    }
+
     /// Refuse the next command named `command` (its `CommandTag` name in
     /// lower snake case, e.g. `"session_delete"`) with `refusal`.
     #[must_use]
@@ -224,6 +232,12 @@ impl OrgFixture {
     #[must_use]
     pub fn live(&self, resource: &ResourceKey) -> Option<ResourceId> {
         self.resource_ref(resource).and_then(|r| r.live.clone())
+    }
+
+    /// The live handle of a session.
+    #[must_use]
+    pub(crate) fn live_session(&self, session: &SessionKey) -> Option<SessionId> {
+        self.session_ref(session).and_then(|s| s.live)
     }
 
     /// Every session record, in creation order.

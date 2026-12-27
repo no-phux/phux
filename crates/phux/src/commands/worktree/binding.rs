@@ -42,8 +42,8 @@ pub(super) fn bindings<'a>(sessions: &'a [SessionInfo], path: &Path) -> Binding<
     Binding { here, namesake }
 }
 
-/// Whether `session` was made for the worktree at `path`: `phux worktree` and
-/// `phux project open` record it as the session's own directory
+/// Whether `session` was made for the worktree at `path`: `phux worktree` records
+/// it as the session's own directory
 /// ([`own_directory`]), where any other session has only its repository.
 fn made_for(session: &SessionInfo, path: &Path) -> bool {
     let own = session.attrs.iter().find(|(name, _)| name == DIRECTORY);

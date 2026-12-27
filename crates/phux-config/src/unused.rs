@@ -86,10 +86,10 @@ pub const UNUSED: &[Unused] = &[
     row("satellites[].color", COLOR),
     row(
         "projects",
-        "`phux project` does not run there; `phux new --cwd` begins a session in a folder",
+        "`phux project` is not in phux 2.0 yet; `phux new --cwd` begins a session in a folder",
     ),
     row("organize", JUDGE),
-    row("share", "`phux share` does not run there"),
+    row("share", "`phux share` is not in phux 2.0 yet"),
     row("voice", "nothing there turns speech into text"),
     row(
         "mirrors",

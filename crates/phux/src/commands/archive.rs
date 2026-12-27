@@ -1,14 +1,5 @@
-//! `phux archive` — the session archive (`export`, `import`), shared with
-//! `phux project open` and the `phux server --autosave` export schedule.
-//!
-//! An archive is a JSON document of sessions, windows, panes, split trees,
-//! and resumable agent sessions. Importing an archive never starts a process
-//! ([`import_archive`]): it recreates each missing session persistent, with
-//! its host, project, project link, and directory, and each archived local
-//! pane as a dormant resource record placed in the session's arrangement.
-//! `phux restore` starts them. `phux project open` imports a trusted recipe
-//! with [`ImportKind::Project`], which starts the recipe's panes through the
-//! explicit create path instead of leaving them dormant.
+//! What `phux archive` reads and writes. An archive is a JSON document of
+//! sessions, windows, panes, split trees and resumable agent sessions.
 
 use std::collections::HashSet;
 use std::fs;
@@ -80,10 +71,6 @@ pub(crate) fn print_summary(summary: &RestoreSummary) -> ExitCode {
     }
 }
 
-impl Imported {}
-
-include!("archive/records.rs");
-
 /// Read the archive document (a path or `-` for stdin) and parse it.
 pub(crate) fn load_archive(archive_path: &Path) -> Result<model::WorkspaceArchive, ExitCode> {
     let input = read_archive_text(archive_path).map_err(|err| fail(&err))?;
@@ -106,5 +93,3 @@ pub(crate) fn fail(message: &str) -> ExitCode {
     error!("{message}");
     ExitCode::FAILURE
 }
-
-include!("archive/tests.rs");

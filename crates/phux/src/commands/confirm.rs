@@ -23,7 +23,7 @@ pub(crate) fn confirmed_for(json: bool, yes: bool, action: &str) -> Result<(), E
     consent_for(json, yes, interactive, action, || read_answer(&stdin))
 }
 
-/// [`consent`] reporting a refusal as JSON under `json`.
+/// The part of [`confirmed_for`] that does not look at the terminal itself.
 pub(crate) fn consent_for(
     json: bool,
     yes: bool,
@@ -85,9 +85,9 @@ mod tests {
 
     #[test]
     fn yes_or_a_typed_yes_confirms_and_nothing_else_does() {
-        assert!(consent(true, false, "kill x", || None).is_ok());
-        assert!(consent(false, true, "kill x", || Some("y\n".to_owned())).is_ok());
-        assert!(consent(false, true, "kill x", || Some(" YES ".to_owned())).is_ok());
+        assert!(consent_for(false, true, false, "kill x", || None).is_ok());
+        assert!(consent_for(false, false, true, "kill x", || Some("y\n".to_owned())).is_ok());
+        assert!(consent_for(false, false, true, "kill x", || Some(" YES ".to_owned())).is_ok());
         for reply in [
             None,
             Some(String::new()),
@@ -95,12 +95,12 @@ mod tests {
             Some("yep".to_owned()),
         ] {
             assert_eq!(
-                consent(false, true, "kill x", || reply),
+                consent_for(false, false, true, "kill x", || reply),
                 Err(ExitCode::from(NOT_CONFIRMED))
             );
         }
         assert_eq!(
-            consent(false, false, "kill x", || unreachable!("never asks")),
+            consent_for(false, false, false, "kill x", || unreachable!("never asks")),
             Err(ExitCode::from(NOT_CONFIRMED))
         );
     }
