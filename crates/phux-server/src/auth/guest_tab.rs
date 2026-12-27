@@ -51,6 +51,11 @@ impl CredentialRecord {
         self.principal == TICKET
     }
 
+    /// Whether this is a ticket or what it was traded for.
+    pub(super) fn is_browser_guest(&self) -> bool {
+        self.is_guest_ticket() || self.principal == TAB
+    }
+
     pub(super) fn is_live_at(&self, now: Timestamp) -> bool {
         self.revoked_at.is_none()
             && self.expires_at.is_none_or(|expiry| now < expiry)
@@ -215,7 +220,9 @@ pub(crate) fn guest_tabs(path: &Path) -> Result<BTreeMap<String, TabState>, Auth
 mod tests {
     use jiff::SignedDuration;
 
-    use super::super::{ReloadingTokenStore, list_credentials, revoke_credential};
+    use super::super::{
+        ReloadingTokenStore, list_credentials, revoke_credential, rotate_credential,
+    };
     use super::*;
 
     type Outcome = Result<(), Box<dyn std::error::Error>>;
@@ -280,6 +287,28 @@ mod tests {
         for secret in [&ticket[..], &TAB_ONE] {
             assert!(!on_disk.contains(&hex::encode(secret)));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn nobody_else_gets_a_new_secret_for_it() -> Outcome {
+        let place = Place::new()?;
+        let (id, ticket) = place.mint(600, 3600)?;
+        for came in [false, true] {
+            if came {
+                let tab = place.store.trade_guest_ticket(&ticket, &TAB_ONE);
+                assert!(tab.is_some());
+            }
+            let before = std::fs::read(&place.path)?;
+            let no = rotate_credential(&place.path, &id, SignedDuration::ZERO).err();
+            assert!(
+                no.ok_or("rotated")?
+                    .to_string()
+                    .contains("invite them again")
+            );
+            assert_eq!(std::fs::read(&place.path)?, before);
+        }
+        assert!(place.store.authenticate_browser(&TAB_ONE).is_some());
         Ok(())
     }
 

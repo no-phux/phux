@@ -108,6 +108,7 @@ a secret of its own, which only that tab has.
 - `phux pair revoke ID` and the end of their time close an open tab too, within a
   second. When the block is closed they see nothing more, and are out for good once that
   can't be undone.
+- `phux pair rotate` makes no new secret for them: invite them again.
 - A tab that somebody duplicates has the same secret: both are the same guest, and end
   together.
 - phux keeps only hashes, and compares them in constant time. A wrong ticket is refused

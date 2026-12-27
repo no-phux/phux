@@ -143,6 +143,9 @@ pub enum AuthError {
     /// Rotation cannot reactivate a credential that has already been revoked.
     #[error("credential {0} is revoked")]
     CredentialRevoked(String),
+    /// Only the page of a guest makes the secret of its tab.
+    #[error("{0} is of a guest in a browser, whose secret nobody else has; invite them again")]
+    GuestInBrowser(String),
     /// Rotation cannot issue another generation after absolute expiry.
     #[error("credential {0} is expired")]
     CredentialExpired(String),
