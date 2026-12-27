@@ -21,11 +21,16 @@ pub enum Asked {
 }
 
 /// Something that waits for this computer's sessions to be known.
-pub struct Opening { pub what: Asked, pub since: u64 }
+pub struct Opening {
+    pub what: Asked,
+    pub since: u64,
+    /// Since when the sessions are known, without the one that it names.
+    priv missed: Option<u64> = .None,
+}
 
 /// How long it waits. Later the person has gone on to something else.
 priv const ASKED_NS: u64 = 10000000000
-/// The same when the sessions are known. Who makes one and opens a link to it at once is ahead of the server's word of it.
+/// The same from when the sessions are known. Who makes one and opens a link to it at once is ahead of the server's word of it.
 priv const FRESH_NS: u64 = 2000000000
 
 priv const SCHEME: str = "phux://"
@@ -55,7 +60,7 @@ pub fn App.open_asked(mut a: App) {
     let up = a.lines.any({ l => l.computer.is_empty() && !l.server.left && l.core.placed })
     for o in std.mem.take(mut a.asked) {
         if o.what is .Not { why } { a.say_here(w, why); continue }
-        if o.what is .At { address } { if !a.open_address(w, address, a.now.saturating_sub(o.since)) { a.asked.push(o.clone()) }; continue }
+        if o.what is .At { address } { let again = o.clone(); if !a.open_address(w, address, mut again) { a.asked.push(move again) }; continue }
         if up || o.what is .Pair { .. } | .Window | .Quick { a.open_one(w, o.what); continue }
         if a.now >= o.since + ASKED_NS { a.say_here(w, "The phux server on this computer is not reached, so nothing was opened."); continue }
         a.asked.push(o.clone())
@@ -63,13 +68,15 @@ pub fn App.open_asked(mut a: App) {
 }
 
 /// False when what it names may yet come up.
-priv fn App.open_address(mut a: App, w: u64, address: str, waited: u64) -> bool {
+priv fn App.open_address(mut a: App, w: u64, address: str, mut o: Opening) -> bool {
     let all = a.computers()
     name_panes(mut all)
     match desk.base.find_address(all, address) {
         .At { place } => a.go_to(place),
         .Not { why, early } => {
-            if waited < (if early { ASKED_NS } else { FRESH_NS }) { return false }
+            if early { o.missed = .None } else if o.missed is .None { o.missed = .Some(a.now) }
+            let (since, most) = if o.missed is .Some(t) { (t, FRESH_NS) } else { (o.since, ASKED_NS) }
+            if a.now < since + most { return false }
             let _ = a.bring_back()
             a.say_here(w, "${why} Nothing was opened.")
         },

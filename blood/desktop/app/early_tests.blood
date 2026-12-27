@@ -27,6 +27,10 @@ test "a link to a session that was just made waits for the server's word of it, 
     assert a.asked.is_empty() && a.effects.any({ e => e is .Dial { target: .Name { name }, .. } && name == "late" })
     let b = typing_app()
     b.ask(.At { address: "never" })
+    // The list came late, and what was just made may still be missing in it.
+    b.now += FRESH_NS * 2
+    let _ = b.settle()
+    assert !b.asked.is_empty()
     b.now += FRESH_NS
     let _ = b.settle()
     assert b.asked.is_empty() && b.lines[0].notes == ["There is no session \"never\". Nothing was opened."]
