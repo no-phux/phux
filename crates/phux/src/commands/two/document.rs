@@ -13,7 +13,9 @@ use phux_client::tree::replies::{DocumentSentDocument, ElementClickedDocument};
 use phux_client::tree::{Document, DocumentInput, Kind};
 use phux_protocol::{ResourceId, v2 as wire};
 
-use super::{Done, EXIT_FAILURE, Refusal, Two, codes, no_agent_command, not_yet, only_in_one};
+use super::{
+    Done, EXIT_FAILURE, Refusal, Two, codes, no_agent_command, no_tree_command, only_in_one,
+};
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::tree::{
     AppAction, PageAction, SurfaceAction, TreeAction, print_document,
@@ -156,7 +158,7 @@ async fn tree(mut two: Two, action: TreeAction) -> Done {
             outln!("clicked [{}] {} {name}", clicked.node, clicked.role);
             Ok(ExitCode::SUCCESS)
         }
-        _ => Err(not_yet("this command", "")),
+        other => Err(no_tree_command(&other)),
     }
 }
 

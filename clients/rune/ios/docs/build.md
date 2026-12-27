@@ -21,7 +21,7 @@ cargo xtask ios qualify --app '/absolute/scratch/ios-sim/Phux Rune.app' \
   --phux "$phux" --transport wss --out /absolute/scratch/ios-wss-proof
 ```
 
-`--server 2` starts the 2.0 server of a phux that has one (`--features phux/line2`).
+`--server 2` starts phux's 2.0 server.
 
 ## How the build works
 

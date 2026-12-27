@@ -168,7 +168,7 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
 pub fn Server.greets(s: Server, core: bphux.state.Core) -> bool { s.is_open() && !core.placed && !core.no_session }
 
 /// Nothing is open on that computer, and its server says when something is.
-priv fn Server.stays(s: Server, core: bphux.state.Core) -> bool { core.no_session && core.is_two() && !s.host.is_empty() && s.target is .Last }
+priv fn Server.stays(s: Server, core: bphux.state.Core) -> bool { core.no_session && !s.host.is_empty() && s.target is .Last }
 
 pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if !s.host.is_empty() { return s.open_door(mut core) }
