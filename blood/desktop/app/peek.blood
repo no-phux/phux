@@ -95,20 +95,9 @@ priv fn peek_pane(f: desk.base.Facts, p: desk.base.PaneRow, panes: desk.pane.Pan
     v.stack_at("pane", i, ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
         v.row("screen", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, align: .Center, style: v.style(paper) }) { mut v =>
             if wide <= 2.0 * desk.base.ROUND || high <= 2.0 * desk.base.ROUND { return }
-            if peek_text(f, p.pane, panes, wide, high, mut v) { return }
+            if miniature(f, p.pane, panes, wide, high, mut v) { return }
             let label = ui.Style { pad: ui.Insets.xy(desk.base.ROUND, 0.0), ..desk.base.words(desk.base.SMALL, f.look.quiet) }
             desk.base.one_line("name", p.name, .Fill, label, mut v)
         }
     }
-}
-
-priv fn peek_text(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane.Panes, wide: f32, high: f32, mut v: ui.View<Msg>) -> bool {
-    if f.share(on) is .Some(_) { return false }
-    let .Some(g) = panes.of(on) else { return false }
-    if f.tile(on) is .Some(t) { return miniature(g.view, t, f.look.text, wide, high, mut v) }
-    // A previously visited tab can still have its last screen.
-    let grid = g.view.snap.size
-    let at = ui.Rect.new(0.0, 0.0, grid.cols.to_f32() * g.view.metrics.cell_w, grid.rows.to_f32() * g.view.metrics.cell_h)
-    let last = desk.base.Tile { pane: on.clone(), at, cols: grid.cols, rows: grid.rows }
-    miniature(g.view, last, f.look.text, wide, high, mut v)
 }

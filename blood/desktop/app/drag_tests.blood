@@ -4,9 +4,29 @@ priv fn preview_frame(a: App, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box.fill()) { mut v => drag_preview(a.windows[0], a.panes, mut v) }
 }
 
+/// The fake server sends 40 columns by 23 rows. Mark adjacent rows and the far corner.
+priv const MARKS: str = "\x1b[?25l\x1b[H\x1b[38;2;241;83;47mX\r\nX\x1b[23;40H\x1b[0;7;48;2;241;83;47mX\x1b[0m"
+
+priv fn check_miniature(shell: ui.Window, screen: ui.Rect, p: ui.terminal.PaneState) {
+    let marks: Vec<[f32; 4]> = []
+    for run in shell.core.fb.runs {
+        if run.rgba != [241, 83, 47, 255] { continue }
+        assert run.size_milli == (p.font_size_pt * 64.0).to_u16()
+        marks.push(std.simd.f32x4.to_array(run.rect))
+    }
+    assert marks.len() == 3
+    let pitch = marks[1][1] - marks[0][1]
+    assert pitch > 0.0 && std.f32.abs(pitch - marks[0][3]) < 0.01
+    assert std.f32.abs(marks[2][1] - marks[0][1] - 22.0 * pitch) < 0.01
+    let cell = pitch * p.metrics.cell_w / p.metrics.cell_h
+    assert std.f32.abs(marks[2][0] - marks[0][0] - 39.0 * cell) < 0.01
+    assert marks[0][0] >= screen.x && marks[0][1] >= screen.y
+    assert marks[2][0] + cell <= screen.x + screen.w && marks[2][1] + pitch <= screen.y + screen.h
+}
+
 test "the drag carries the title and printed runs, even away from a landing" {
     let s = met()?
-    s.prints(0, "\r\n\x1b[31mred\x1b[0m plain")?
+    s.prints(0, MARKS)?
     let _ = s.turn(1)?
     let a = move s.app
     let on = a.windows[0].facts.frames[0].tiles[0].pane.clone()
@@ -21,6 +41,13 @@ test "the drag carries the title and printed runs, even away from a landing" {
     assert shell.core.fb.runs.len() >= 3
     let id = ui.Id.root().child("window").child("drag").child("pointer")
     assert scene.rect_of(id) == .Some(ui.Rect.new(54.0, 105.0, PREVIEW_W, PREVIEW_H))
+    let screen = scene.rect_of(id.child("preview").child("screen")) ?? { assert false; return }
+    let .Some(g) = a.panes.of(on) else { assert false; return }
+    check_miniature(shell, screen, g.view)
+    a.windows[0].facts.frames[0].tiles[0].secret = true
+    scene.invalidate()
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, preview_frame)
+    assert !shell.core.fb.runs.any({ run => run.rgba == [241, 83, 47, 255] })
     drag.kind = .Cancel
     a.windows[0].carry(on, drag, mut out)
     scene.invalidate()

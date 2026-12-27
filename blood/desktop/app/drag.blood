@@ -44,39 +44,28 @@ priv fn preview_card(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane
         let high = r.h - desk.base.ROW - desk.base.PAD
         let paper = ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, clip_children: true }
         v.stack("screen", ui.Box.fixed(wide, high).with_style(v.style(paper))) { mut v =>
-            if f.tile(on) is .Some(t) && panes.of(on) is .Some(g) && f.share(on) is .None { let _ = miniature(g.view, t, f.look.text, wide, high, mut v) }
+            let _ = miniature(f, on, panes, wide, high, mut v)
         }
     }
 }
 
-priv fn preview_ink(palette: vt.Palette, color: vt.Color, plain: ui.Color) -> ui.Color {
-    match color {
-        .Default => plain,
-        .Indexed(i) => {
-            let c = palette.get(.Palette(i))
-            ui.Color.srgb(c.r, c.g, c.b, 1.0)
-        },
-        .Rgb { r, g, b } => ui.Color.srgb(r, g, b, 1.0),
-    }
-}
-
-/// Paint the visible runs without copying the terminal or registering another input target.
-priv fn miniature(p: ui.terminal.PaneState, t: desk.base.Tile, plain: ui.Color, wide: f32, high: f32, mut v: ui.View<Msg>) -> bool {
+/// Shape at the terminal's normal size, then shrink glyphs and cells together.
+/// The snapshot also holds the full grid for a previously visited tab.
+priv fn miniature(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane.Panes, wide: f32, high: f32, mut v: ui.View<Msg>) -> bool {
+    if f.share(on) is .Some(_) { return false }
+    if f.tile(on) is .Some(t) && t.secret { return false }
+    let .Some(g) = panes.of(on) else { return false }
+    let p: view ui.terminal.PaneState = g.view
+    let w = p.snap.size.cols.to_f32() * p.metrics.cell_w + 2.0 * p.metrics.pad_x
+    let h = p.snap.size.rows.to_f32() * p.metrics.cell_h + 2.0 * p.metrics.pad_y
     let inset = desk.base.ROUND
-    if t.secret || t.at.w <= 0.0 || t.at.h <= 0.0 { return false }
-    let printed = false
-    let scale = std.num.min((wide - 2.0 * inset) / t.at.w, (high - 2.0 * inset) / t.at.h)
-    let (cw, ch) = (p.metrics.cell_w * scale, p.metrics.cell_h * scale)
-    let font = ui.Font.sized(p.font_size_pt * scale, p.mono_face)
-    for i in t.top..std.num.min(t.top + t.rows, p.snap.rows.len()) {
-        let y = inset + (i - t.top).to_f32() * ch
-        for run in p.snap.rows[i].runs {
-            if run.end_col <= t.left || run.start_col >= t.left + t.cols || run.text.trim().is_empty() { continue }
-            let x = inset + (run.start_col.to_f32() - t.left.to_f32()) * cw
-            let color = preview_ink(p.snap_palette, run.style.fg(), plain)
-            let painted = v.paint_text(run.text, ui.PaintText { at: ui.Rect.new(x, y, wide - x, ch), font, color })
-            printed = painted || printed
-        }
+    if w <= 0.0 || h <= 0.0 || p.snap.rows.is_empty() { return false }
+    let scale = std.num.min((wide - 2.0 * inset) / w, (high - 2.0 * inset) / h)
+    let pad = ui.Insets { left: (wide - w * scale) / 2.0, top: (high - h * scale) / 2.0, right: 0.0, bottom: 0.0 }
+    v.stack("fit", ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
+        let style = v.style(ui.Style { scale, anchor_x: 0.0, anchor_y: 0.0 })
+        v.stack("grid", ui.Box.fixed(w, h).with_style(style)) { mut v => ui.terminal.view_pane(p, mut v) }
+        v.decorative()
     }
-    printed
+    true
 }
