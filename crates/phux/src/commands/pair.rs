@@ -18,13 +18,13 @@ use std::process::ExitCode;
 use phux_client_runtime::pairing::{CONNECT_URI_PREFIX, LEGACY_CONNECT_URI_PREFIX};
 pub(crate) use phux_client_runtime::pairing::{ConnectLink, parse_connect_link};
 
+mod browser;
 mod card;
 mod confirm;
 mod connector;
 mod door;
 #[cfg(test)]
 mod endpoint_tests;
-mod browser;
 mod guest;
 mod iroh_door;
 mod link_name;
