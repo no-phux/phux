@@ -261,18 +261,6 @@ fn tool_annotations_equal_the_kind_table() {
         }
         if let tool_table::Touches::Wire(methods) = row.touches {
             for method in methods {
-                if *method == tool_table::PERF_READ {
-                    // `GET_PERF`'s reset row needs `BIND`; the plain read
-                    // is asked of its own row.
-                    let read = phux_protocol::wire::frame::Command::GetPerf { reset: false };
-                    assert!(
-                        !phux_protocol::kinds::command_rule(&read)
-                            .verb_set()
-                            .mutates(),
-                        "{name} is read-only but a plain GET_PERF mutates"
-                    );
-                    continue;
-                }
                 if *method == tool_table::SHARE_READ {
                     // `SHARE` is one command and its grant is `INPUT`, so the
                     // method mutates. Read and list payloads do not change

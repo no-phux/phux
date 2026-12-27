@@ -71,7 +71,7 @@ fn start(dir: &Path) -> hermetic::Server {
 }
 
 fn phux(dir: &Path, args: &[&str]) -> serde_json::Value {
-    let env = [("PHUX_SOCKET", dir.join("s.sock"))];
+    let env = [("PHUX_SOCKET", dir.join("phux2.sock"))];
     let out = hermetic::await_success(dir, args, &env);
     serde_json::from_slice(&out.stdout).unwrap_or_default()
 }

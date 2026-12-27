@@ -101,7 +101,7 @@ fn plugin_hooks_count_work_and_prune_exited_panes() {
     prepare_dirs(dir.path());
     set_builtin(dir.path(), true);
     let _server = start(dir.path());
-    let socket = dir.path().join("s.sock");
+    let socket = dir.path().join("phux2.sock");
     let sock = socket.to_str().expect("utf-8 path");
     let id = create_pane(dir.path(), sock, "a");
     let pane = format!("@{id}");
@@ -147,7 +147,7 @@ fn switching_off_bundled_agent_stats_removes_the_collector() {
 
     set_builtin(dir.path(), false);
     let _server = start(dir.path());
-    let socket = dir.path().join("s.sock");
+    let socket = dir.path().join("phux2.sock");
     let sock = socket.to_str().unwrap();
     let id = create_pane(dir.path(), sock, "a");
     let pane = format!("@{id}");
@@ -178,7 +178,7 @@ fn enabling_agent_stats_installs_hooks_on_the_running_server() {
     let dir = dir.path();
     prepare_dirs(dir);
     let _server = start(dir);
-    let socket = dir.join("s.sock");
+    let socket = dir.join("phux2.sock");
     let sock = socket.to_str().unwrap();
     let id = create_pane(dir, sock, "first");
     assert!(stored(&socket).is_none());

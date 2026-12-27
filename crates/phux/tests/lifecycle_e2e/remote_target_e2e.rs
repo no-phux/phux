@@ -81,7 +81,7 @@ impl RemoteHome {
                 cmd.env("PHUX_DIRECT_PROBE_TIMEOUT_MS", "300");
                 // The default profile would otherwise use the operator's
                 // socket and auto-bind the overlay port.
-                cmd.env("PHUX_SOCKET", self.dir.path().join("phux.sock"));
+                cmd.env("PHUX_SOCKET", self.dir.path().join("phux2.sock"));
                 cmd.env("PHUX_NO_AUTO_LISTEN", "1");
             },
             |seen| seen.contains(needle),

@@ -228,7 +228,7 @@ fn what_can_be_said_without_a_server_is_said_without_asking_one() {
     fs::remove_file(stuck.pipe()).expect("unstick");
     fs::remove_file(stuck.store()).expect("remove");
     // Whoever connects is noticed, though no server has the store.
-    let socket = stuck.dir.path().join("run/phux-dev/phux.sock");
+    let socket = stuck.dir.path().join("run/phux-dev/phux2.sock");
     fs::create_dir(socket.parent().expect("a folder")).expect("mkdir");
     let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
     listener.set_nonblocking(true).expect("nonblocking");

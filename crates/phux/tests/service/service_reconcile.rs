@@ -152,7 +152,7 @@ fn reconcile_corrects_the_policy_without_stopping_the_server() {
 fn print_renders_the_reconciled_unit_without_writing_it() {
     let dir = tempfile::tempdir().expect("tempdir");
     let home = tempfile::tempdir().expect("sandboxed home");
-    let unit = plant_legacy_unit(home.path(), &dir.path().join("phux.sock"));
+    let unit = plant_legacy_unit(home.path(), &dir.path().join("phux2.sock"));
     let before = std::fs::read_to_string(&unit).expect("read planted unit");
 
     let out = sandboxed(home.path())

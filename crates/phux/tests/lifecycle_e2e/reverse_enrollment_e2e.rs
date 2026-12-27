@@ -21,7 +21,7 @@ use crate::hermetic::{self, Server, phux_with, prepare_dirs};
 const LINK_DEADLINE: Duration = Duration::from_secs(60);
 
 fn socket(dir: &Path) -> PathBuf {
-    dir.join("s.sock")
+    dir.join("phux2.sock")
 }
 
 fn phux_with_stdin(dir: &Path, args: &[&str], input: &str) -> Out {

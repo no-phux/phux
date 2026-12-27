@@ -31,7 +31,7 @@ struct Home {
 
 impl Home {
     fn new() -> Self {
-        Self::with_socket("s.sock")
+        Self::with_socket("phux2.sock")
     }
 
     fn with_socket(socket: &'static str) -> Self {
@@ -110,7 +110,7 @@ struct Topology {
 
 impl Topology {
     fn start() -> Self {
-        Self::with_socket("s.sock")
+        Self::with_socket("phux2.sock")
     }
 
     fn with_socket(socket: &'static str) -> Self {
@@ -432,7 +432,7 @@ fn a_relay_route_attaches_from_a_link_and_from_the_registry() {
 #[test]
 #[ignore = "spawns a real relay and server; runs in the e2e lane"]
 fn host_add_code_registers_a_relay_link_from_stdin_once() {
-    registers_a_link_once("s.sock");
+    registers_a_link_once("phux2.sock");
 }
 
 #[test]

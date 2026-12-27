@@ -40,7 +40,7 @@ fn fleet_named(name: &str) -> SessionSnapshot {
 /// starts, on its own runtime.
 fn run_verb(spec: ScriptSpec, args: &[&str]) -> Output {
     let dir = tempfile::tempdir().expect("tempdir");
-    let socket = dir.path().join("phux.sock");
+    let socket = dir.path().join("phux2.sock");
     let std_listener = StdUnixListener::bind(&socket).expect("bind scripted socket");
     std_listener.set_nonblocking(true).expect("nonblocking");
     let server = std::thread::spawn(move || {

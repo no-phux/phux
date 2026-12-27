@@ -33,7 +33,7 @@ impl Host {
         self.runtime
             .path()
             .join(format!("phux-{PROFILE}"))
-            .join("phux.sock")
+            .join("phux2.sock")
     }
 
     fn phux(&self, args: &[&str]) -> common::Out {

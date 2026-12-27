@@ -47,7 +47,7 @@ fn phux_cmd_disables_the_release_check() {
 
 #[test]
 fn server_spawn_keeps_the_release_check_off_after_env_clear() {
-    let socket = std::path::Path::new("unused.sock");
+    let socket = std::path::Path::new("phux2.sock");
     let (cmd, _xdg, _home) = ServerSpawn::new("notice")
         .env_clear()
         .into_command(socket, |cmd| {

@@ -8,7 +8,7 @@ use std::process::{Child, Output, Stdio};
 /// The socket every command in one test dials: beside the test's state
 /// dir, never the operator's.
 fn socket_path(state: &Path) -> PathBuf {
-    state.with_file_name("s.sock")
+    state.with_file_name("phux2.sock")
 }
 
 /// A real `phux server` on the test's socket with a secure loopback wss
@@ -257,7 +257,7 @@ fn a_mint_with_no_live_server_mints_nothing() {
         assert!(out.stdout.is_empty(), "a refusal prints no credential");
         assert!(
             stderr.contains("no server is running at")
-                && stderr.contains("s.sock")
+                && stderr.contains("phux2.sock")
                 && stderr.contains("none was minted")
                 && stderr.contains("phux service install"),
             "the refusal names the socket and the remedy; got {stderr:?}"

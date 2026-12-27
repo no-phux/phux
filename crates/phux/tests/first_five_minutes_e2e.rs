@@ -73,7 +73,7 @@ impl Harness {
         )
         .expect("copy phux-mcp into fresh prefix");
 
-        let socket = runtime.join("first-five.sock");
+        let socket = runtime.join("phux2.sock");
         Self {
             server: common::AutoSpawnedServer::new(phux.clone(), socket.clone()),
             root: Some(root),

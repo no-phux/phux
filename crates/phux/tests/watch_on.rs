@@ -243,7 +243,7 @@ async fn disconnect_is_nonzero_and_does_not_reconnect() {
 #[tokio::test]
 async fn invalid_event_missing_separator_and_replay_are_usage_errors() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("missing.sock");
+    let socket = dir.path().join("phux2.sock");
     for args in [
         &["on", "not-an-event", "--", "/bin/cat"][..],
         &["on", "journal_gap", "--", "/bin/cat"],
