@@ -93,6 +93,7 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
 
 /// How many rows have room in the window.
 pub fn room(f: desk.base.Facts) -> u64 {
+    if f.settings_page() { return std.num.max((desk.base.settings_room(f) - search_height(f) - 30.0) / height(f), 1.0).to_u64() }
     let rest = search_height(f) + 28.0 + 2.0 * desk.base.AROUND + 2.0
     let n = std.num.max((f.window.h - desk.base.dialog_top(f, .High) - rest - 16.0) / height(f), 1.0).to_u64()
     if showing(f, "menu") { n } else { std.num.min(n, if showing(f, "keys") { 12 } else { 14 }) }

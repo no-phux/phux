@@ -83,8 +83,7 @@ test "manual updates are first in search and leave the daily preference alone" {
     assert rows_of(s, false) == ["check-update", "channels", "updates"]
     out.asks.clear()
     update(mut s, f, .Take, mut out)
-    assert out.asks.len() == 2 && out.asks[0] is .Close
-    assert out.asks[1] is .Run { act, .. } && act.name == "check-update"
+    assert out.asks.len() == 1 && out.asks[0] is .Run { act, .. } && act.name == "check-update"
 }
 
 test "every setting belongs to one section and choosing a section keeps the values" {

@@ -2,9 +2,15 @@ namespace desk.settings
 
 priv const SIDE: f32 = 196.0
 
-priv fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 500.0 }
+pub fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 500.0 }
 
-priv fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) {
+pub fn content_style(f: desk.base.Facts) -> ui.Style {
+    let r = f.look.finish.panel
+    let left = if wide(f) { 0.0 } else { r }
+    ui.Style { pad: ui.Insets.all(desk.base.ASKS), bg: .Some(f.look.ground), radii: .Some(ui.CornerRadii.new(left, r, r, left)) }
+}
+
+pub fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) {
     let r = f.look.finish.panel
     let style = ui.Style { bg: .Some(f.look.side), pad: ui.Insets.xy(desk.base.PAD, desk.base.ASKS), radii: .Some(ui.CornerRadii.new(r, 0.0, 0.0, r)) }
     v.col("sidebar", ui.Box { w: .Fixed { pt: SIDE }, h: .Fill, gap: 4.0, style: v.style(style) }) { mut v =>
@@ -16,9 +22,9 @@ priv fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>)
             destination(f, group, section_title(group), group == parent_group(current), .Section { first }, mut v)
         }
         v.rect("divide", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
-        destination(f, "theme", "Color schemes", false, .Browse { name: "theme" }, mut v)
-        destination(f, "keys", label("keys"), false, .Browse { name: "keys" }, mut v)
-        destination(f, "check-update", if f.newer is .Some(_) { "Update available" } else { label("check-update") }, false, .Browse { name: "check-update" }, mut v)
+        destination(f, "theme", "Color schemes", current == "themes", .Browse { name: "theme" }, mut v)
+        destination(f, "keys", label("keys"), current == "keys", .Browse { name: "keys" }, mut v)
+        destination(f, "check-update", if f.newer is .Some(_) { "Update available" } else { label("check-update") }, current == "update", .Browse { name: "check-update" }, mut v)
     }
     v.on_input { move e => if e.kind is .Wheel { .. } { .Take } else { .Pass } }
     v.describe(0, "Settings navigation")

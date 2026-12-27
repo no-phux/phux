@@ -41,20 +41,16 @@ priv fn navigation(key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
 
 /// How many rows have room in the window.
 priv fn fit(f: desk.base.Facts, what: str) -> u64 {
-    let room = f.window.h - desk.base.dialog_top(f, .High) - REST
+    let room = if f.settings_page() { desk.base.settings_room(f) - 34.0 - 28.0 } else { f.window.h - desk.base.dialog_top(f, .High) - REST }
     let free = if what == "themes" { room - SAMPLE - 6.0 } else { room }
     std.num.min(std.num.max(free / desk.base.ROW, 1.0).to_u64(), 11)
-}
-
-priv fn sheet_height(f: desk.base.Facts) -> f32 {
-    std.num.min(f.window.h - desk.base.dialog_top(f, .High) - 16.0, 504.0)
 }
 
 /// Reserve the same tab tracks, preview and gaps for drawing and scrolling.
 priv fn sheet_room(f: desk.base.Facts, group: str) -> f32 {
     let gap = if wide(f) { desk.base.AROUND } else { 0.0 }
     let room = if wide(f) {
-        sheet_height(f) - 2.0 * desk.base.ASKS - 34.0 - 28.0 - 8.0 - 3.0 * gap
+        desk.base.settings_height(f) - 2.0 * desk.base.ASKS - 34.0 - 28.0 - 8.0 - 3.0 * gap
     } else {
         f.window.h - desk.base.dialog_top(f, .High) - REST - 42.0 - TAB_H
     }
@@ -82,11 +78,10 @@ priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         show_rows(s, f, rows, start, stop, at, mut v)
         return
     }
-    let high = sheet_height(f)
+    let high = desk.base.settings_height(f)
     v.row("settings", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
         sidebar(s, f, group, mut v)
-        let r = f.look.finish.panel
-        let body = ui.Style { pad: ui.Insets.all(desk.base.ASKS), bg: .Some(f.look.ground), radii: .Some(ui.CornerRadii.new(0.0, r, r, 0.0)) }
+        let body = content_style(f)
         v.col("content", ui.Box { w: .Fill, h: .Fill, gap: desk.base.AROUND, style: v.style(body) }) { mut v =>
             let title = if start == 0 { "Search results" } else { section_title(group) }
             v.text_box("section", title, .Fill, .Fixed { pt: 34.0 }, v.style(ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }))

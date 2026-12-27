@@ -90,10 +90,14 @@ Up and Down move through all four sections. Type the first letter of a setting t
 
 | Section | What you can change |
 | --- | --- |
-| Appearance | Theme, interface motion, and shortcuts |
+| Appearance | Theme, pane material, corner style, motion, and shortcuts |
 | `Terminal` | Typography, cursor, input, scrollback, and bell |
 | Notifications | System alerts and agent completion |
 | General | Updates and release channel, startup, quick terminal, and sleep |
+
+Choose **Color schemes** to preview a palette. **Back to Settings** or Escape returns to the
+previous section. To open a selector on its own, use **Find** and search for **Color Schemes**,
+**Choose Font**, **Cursor Style**, or **Keys**.
 
 On Mac, `Terminal › Input › Hold a letter` defaults to **Repeat**. Choose **Accent menu**
 if you prefer holding a letter to pick an accented character. Quit with **Cmd+Q**
