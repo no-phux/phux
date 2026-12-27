@@ -30,7 +30,6 @@ pub use phux_client_runtime::control::mint_operation;
 
 mod edit;
 mod inventory;
-mod relaunch_approval;
 mod requests;
 pub use requests::{RelaunchRequest, RmRequest};
 mod session_workflows;

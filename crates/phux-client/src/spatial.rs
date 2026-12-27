@@ -7,16 +7,8 @@
 //! cross sessions.
 
 mod document;
-mod plan;
-mod refusal;
-mod slot;
 
 pub use document::{InsertPaneDocument, MovePaneDocument, SwapPaneDocument};
-
-/// The refusal codes a spatial edit reports: its slice of the one closed
-/// `--json` vocabulary in [`crate::contract::codes`]
-/// (`docs/scripting.md#json-output-and-errors`).
-pub mod codes {}
 
 /// The user-facing divider direction of a split.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]

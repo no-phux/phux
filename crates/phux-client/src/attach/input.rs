@@ -80,7 +80,6 @@ pub struct StdinParser {
     colors: osc_color::ColorCapture,
     shape: shape::ShapeCapture,
     held: held::HeldButton,
-    silence: silence::Silence,
 }
 
 impl Default for StdinParser {
@@ -101,7 +100,6 @@ impl StdinParser {
             colors: osc_color::ColorCapture::new(),
             shape: shape::ShapeCapture::new(),
             held: held::HeldButton::new(),
-            silence: silence::Silence::new(),
         }
     }
 
@@ -239,7 +237,8 @@ impl StdinParser {
                 self.state = State::X10Mouse { bytes_seen: 0 };
                 return;
             }
-            if final_byte == b'u' && self.silence.hear(&params) {
+            // An answer about the kitty keyboard.
+            if final_byte == b'u' && params.starts_with(b"?") {
                 return;
             }
             // DEC 2031: `CSI ? 997 ; 1|2 n`, the host's scheme changed.

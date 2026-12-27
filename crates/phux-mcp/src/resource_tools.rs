@@ -57,7 +57,6 @@ mod tests {
     /// Every method entry, available or not, matches the published schema.
     #[test]
     fn a_methods_document_matches_its_published_schema() {
-        use phux_client::resource::methods::{Negotiated, ResourceMethods, availability};
         use phux_protocol::caps::{ServerFeatureExt2Set, ServerFeatureExtSet, ServerFeatureSet};
         use phux_protocol::ids::{ResourceId, ResourceKind};
         let negotiated = Negotiated {

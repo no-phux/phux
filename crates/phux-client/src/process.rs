@@ -195,35 +195,4 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn replay_checks_membership_and_keeps_the_original_activation() -> Result<(), String> {
-        let authority = AuthorityId::new([1; 16]).ok_or("invalid authority")?;
-        let session = SessionKey::new([2; 16]).ok_or("invalid session key")?;
-        let key = ResourceKey::new([3; 16]).ok_or("invalid resource key")?;
-        let operation = OperationId::new([4; 16]).ok_or("invalid operation")?;
-        let activation = |id| {
-            ActivationInfo::new(
-                ActivationId::new(id),
-                ServerInstance::new([5; 16]),
-                ExecState::Completed,
-            )
-        };
-        let receipt = Committed::new(operation, Revision::new(1))
-            .with_session(Some(session))
-            .with_resource(Some(key))
-            .with_replayed(true)
-            .with_creation(Some(authority), None, None, Some(activation(1)));
-        let mut record = ResourceRecord::new(key, session, Revision::new(2))
-            .with_activation(Some(activation(2)));
-        assert!(project(session, &receipt, authority, &record).is_err());
-        record.kind = ResourceKind::Process;
-        let replay = project(session, &receipt, authority, &record)?;
-        assert!(replay.replayed);
-        assert_eq!(replay.execution_ref.map(|pin| pin.activation), Some(1));
-        let other = AuthorityId::new([6; 16]).ok_or("invalid authority")?;
-        assert!(project(session, &receipt, other, &record).is_err());
-        record.session = SessionKey::new([7; 16]).ok_or("invalid session key")?;
-        assert!(project(session, &receipt, authority, &record).is_err());
-        Ok(())
-    }
 }

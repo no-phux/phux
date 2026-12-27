@@ -14,7 +14,6 @@
 
 use phux_agent_rules::explain::Explanation;
 
-mod config;
 mod model;
 mod snapshot;
 

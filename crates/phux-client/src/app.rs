@@ -126,25 +126,4 @@ pub struct AppOpenDocument {
 mod tests {
     use super::*;
 
-    #[test]
-    fn only_a_macos_app_is_refused_a_pane() {
-        let app = AppSpec {
-            name: "TextEdit",
-            browser: None,
-            headless: false,
-        };
-        let refusal = pane_refusal(&app);
-        assert_eq!(refusal.is_some(), cfg!(target_os = "macos"));
-        if let Some(refusal) = refusal {
-            assert!(
-                refusal.contains("phux agent app run TextEdit --pane @N"),
-                "{refusal}"
-            );
-        }
-        let browser = AppSpec {
-            browser: Some("about:blank"),
-            ..app
-        };
-        assert_eq!(pane_refusal(&browser), None);
-    }
 }

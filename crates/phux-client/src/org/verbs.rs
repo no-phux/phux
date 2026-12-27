@@ -8,7 +8,7 @@ use crate::attach::connection::Connection;
 
 #[cfg(doc)]
 use super::OrgInventory;
-use super::edit::{Edit, FIRST_REQUEST_ID, run_cas};
+use super::edit::{FIRST_REQUEST_ID, run_cas};
 use super::{OrgError, commit};
 
 /// `phux rm` for a resource: remove an inactive resource record.
@@ -114,5 +114,5 @@ pub async fn replace_session_arrangement(
     session: SessionKey,
     document: &ArrangementDoc,
 ) -> Result<Committed, OrgError> {
-    run_cas(conn, Edit::ReplaceArrangement(session, document)).await
+    run_cas(conn, session, document).await
 }

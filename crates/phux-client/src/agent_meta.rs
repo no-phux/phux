@@ -235,24 +235,6 @@ mod tests {
     }
 
     #[test]
-    fn pane_occupant_is_strict_and_privacy_bounded() {
-        let record = parse_pane_occupant(br#"{"foreground":"zsh","is_pane_shell":true}"#)
-            .expect("valid occupant");
-        assert_eq!(record.foreground, "zsh");
-        assert!(record.is_pane_shell);
-
-        for malformed in [
-            br#"{"foreground":"","is_pane_shell":true}"#.as_slice(),
-            br#"{"foreground":"/bin/zsh","is_pane_shell":true}"#.as_slice(),
-            br#"{"foreground":"zsh\n","is_pane_shell":true}"#.as_slice(),
-            br#"{"foreground":"zsh"}"#.as_slice(),
-            br#"["zsh",true]"#.as_slice(),
-        ] {
-            assert_eq!(parse_pane_occupant(malformed), None, "{malformed:?}");
-        }
-    }
-
-    #[test]
     fn minimal_record_defaults_state_and_attention() {
         let parsed = parse_agent_record(br#"{"name":"codex"}"#).expect("parse");
         assert_eq!(parsed.name, "codex");

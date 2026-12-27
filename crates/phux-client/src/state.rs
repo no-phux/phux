@@ -4,8 +4,7 @@ use std::path::Path;
 
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{
-    Command, CommandResult, CommandValue, FrameKind, PaneUnseen, RESOURCE_TAGS_KEY, Scope,
-    StateScope,
+    Command, CommandResult, CommandValue, FrameKind, RESOURCE_TAGS_KEY, Scope, StateScope,
 };
 use phux_protocol::wire::info::SessionSnapshot;
 
@@ -65,11 +64,6 @@ pub struct StateView {
     snapshot: SessionSnapshot,
     /// What that snapshot could not see.
     degradation: Degradation,
-    /// The organization records read alongside, when the reader asked for
-    /// them.
-    organization: Option<Box<crate::org::OrgInventory>>,
-    /// Each pane's unseen mark, when the reader asked for them.
-    unseen: Vec<(ResourceId, PaneUnseen)>,
 }
 
 impl StateView {
@@ -78,8 +72,6 @@ impl StateView {
         Self {
             snapshot,
             degradation,
-            organization: None,
-            unseen: Vec::new(),
         }
     }
 

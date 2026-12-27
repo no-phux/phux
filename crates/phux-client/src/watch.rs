@@ -12,7 +12,6 @@ use phux_protocol::ids::ResourceId;
 use crate::agent_meta::AgentRecord;
 
 mod event;
-mod event_org;
 mod fleet;
 mod metadata;
 #[cfg(test)]

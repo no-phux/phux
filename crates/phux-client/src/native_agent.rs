@@ -6,7 +6,6 @@
 //! identities. The controller never submits or replays a provider prompt.
 //! Typed launch and command ingress submit once, without transport retries.
 
-mod operations;
 pub mod questions;
 mod transport;
 

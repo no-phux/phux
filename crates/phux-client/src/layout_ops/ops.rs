@@ -6,7 +6,7 @@ use crate::layout::ArrangementDoc;
 use crate::layout::wire::HandleMap;
 use crate::org::{self, OrgError};
 
-use super::{LayoutOpsError, ReadArrangement};
+use super::LayoutOpsError;
 
 /// Layout client over a dedicated [`Connection`], allocating request ids from
 /// `first_request_id`.
@@ -36,19 +36,9 @@ impl<'a> LayoutOps<'a> {
     ///
     /// # Errors
     ///
-    /// As [`Self::read_arrangement`].
-    pub(crate) async fn read(&mut self) -> Result<ArrangementDoc, LayoutOpsError> {
-        self.read_arrangement().await.map(|read| read.document)
-    }
-
-    /// Read this session's arrangement record with its key, revision, and
-    /// key translation.
-    ///
-    /// # Errors
-    ///
     /// [`LayoutOpsError::MissingLayout`] when the session has no arrangement
     /// (or is not listed), [`LayoutOpsError::Org`] for a failed request.
-    pub(crate) async fn read_arrangement(&mut self) -> Result<ReadArrangement, LayoutOpsError> {
+    pub(crate) async fn read(&mut self) -> Result<ArrangementDoc, LayoutOpsError> {
         let request_id = self.allocate_request_id();
         let inventory = org::fetch(self.conn, OrgFilter::All, request_id).await?;
         self.next_request_id = self.next_request_id.wrapping_add(64);
@@ -68,21 +58,7 @@ impl<'a> LayoutOps<'a> {
             Err(OrgError::Refused(Refusal::NotFound)) => return Err(LayoutOpsError::MissingLayout),
             Err(err) => return Err(err.into()),
         };
-        let (document, binding) = crate::layout::wire::from_protocol(&value.document, &handles);
-        Ok(ReadArrangement {
-            document,
-            key,
-            revision: value.revision,
-            handles,
-            binding,
-            authority: inventory.authority,
-            stored: value,
-            members: inventory
-                .resources
-                .into_iter()
-                .filter(|record| record.session == session_key)
-                .collect(),
-        })
+        Ok(crate::layout::wire::from_protocol(&value.document, &handles).0)
     }
 
     const fn allocate_request_id(&mut self) -> u32 {

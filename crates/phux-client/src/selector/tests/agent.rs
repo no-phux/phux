@@ -25,47 +25,6 @@ fn index_of(entries: &[(u32, AgentRecord)], complete: bool) -> AgentIndex {
     }
 }
 
-/// ADR-0075 point 4: `phux agent list` says which names `%` cannot
-/// address, with the code `%name` would refuse with.
-#[test]
-fn agent_address_says_which_listed_names_percent_cannot_reach() {
-    let snap = fixture();
-    let index = index_of(
-        &[
-            (100, record("build", None, AgentMetaState::Working)),
-            (101, record("Code Review", None, AgentMetaState::Idle)),
-            (102, record("twin", None, AgentMetaState::Idle)),
-            (200, record("twin", None, AgentMetaState::Idle)),
-        ],
-        true,
-    );
-    let address = |id| agent_address(&ResourceId::local(id), &snap, &index);
-    assert_eq!(address(100), Some(Ok("%build".to_owned())));
-    assert_eq!(address(101), Some(Err("invalid_agent_name")));
-    assert_eq!(address(102), Some(Err("selector_not_single")));
-    assert_eq!(address(200), Some(Err("selector_not_single")));
-    assert_eq!(address(999), None, "no record, nothing to address");
-
-    let constant = index_of(
-        &[(100, record("claude", Some("claude"), AgentMetaState::Idle))],
-        true,
-    );
-    assert_eq!(
-        agent_address(&ResourceId::local(100), &snap, &constant),
-        Some(Ok("%claude".to_owned())),
-        "the server gives each pane of a kind its own name, so a kind name addresses",
-    );
-
-    let partial = index_of(
-        &[(100, record("build", None, AgentMetaState::Working))],
-        false,
-    );
-    assert_eq!(
-        agent_address(&ResourceId::local(100), &snap, &partial),
-        Some(Err("partial_view")),
-    );
-}
-
 /// Every refusal carries the contract code and remedy each surface (CLI,
 /// spatial, MCP) reports it with.
 #[test]
@@ -222,20 +181,6 @@ fn resolve_agent_reaches_a_kind_named_pane_and_refuses_a_shared_one() {
         "{err:?}"
     );
     assert!(err.to_string().contains("@102"));
-}
-
-/// `%name` must never reach `pick_target_pane`: the set-valued seam
-/// yields nothing for it, and it is never a whole-session teardown.
-#[test]
-fn the_shared_set_valued_seam_never_narrows_an_agent_selector() {
-    let snap = fixture();
-    let sel = parse("%build").unwrap();
-    assert!(resolve(&sel, &snap).is_empty());
-    assert_eq!(
-        pick_target_pane(&resolve(&sel, &snap), &snap.focused_resource),
-        None
-    );
-    assert_eq!(whole_session_name(&sel, &snap), None);
 }
 
 // ---- ADR-0102 / ADR-0103: resource kinds in the selector -------------

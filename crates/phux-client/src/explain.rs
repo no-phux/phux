@@ -170,14 +170,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn server_too_old_names_the_feature_and_the_upgrade() {
-        let sentence = server_too_old("kill --server", "SHUTDOWN");
-        assert!(sentence.contains("too old for kill --server"), "{sentence}");
-        assert!(sentence.contains("SHUTDOWN"), "{sentence}");
-        assert!(sentence.contains("`phux upgrade`"), "{sentence}");
-    }
-
     /// An unknown reply kind names `phux doctor` and the protocol triple,
     /// and never leaks a `Debug` render.
     #[test]

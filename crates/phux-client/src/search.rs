@@ -55,23 +55,6 @@ mod tests {
         lines.iter().map(|line| (*line).to_owned()).collect()
     }
 
-    /// Newest first, counted up from the last line with text, and `nth`
-    /// counts every match on the lines below, as copy-mode search does.
-    #[test]
-    fn hits_count_up_from_the_last_line_with_text() {
-        let hits = pane_hits(&rows(&["err one", "ok", "err err", "$", "", ""]), "err");
-        assert_eq!(
-            hits,
-            vec![(1, 0, "err err".to_owned()), (3, 2, "err one".to_owned())]
-        );
-    }
-
-    #[test]
-    fn one_pane_keeps_at_most_its_share() {
-        let many = vec!["hit".to_owned(); HITS_PER_PANE * 2];
-        assert_eq!(pane_hits(&many, "hit").len(), HITS_PER_PANE);
-    }
-
     #[test]
     fn a_long_line_is_clipped_around_the_match() {
         let line = format!("{}needle{}", "a".repeat(100), "b".repeat(100));

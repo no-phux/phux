@@ -17,7 +17,6 @@ fn schema() -> Value {
 
 #[cfg(test)]
 mod tests {
-    use phux_client::ask::AskedPayload;
     use phux_protocol::ids::ResourceId;
     use serde_json::json;
 

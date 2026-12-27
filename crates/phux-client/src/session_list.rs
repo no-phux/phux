@@ -8,7 +8,5 @@
 
 pub use phux_core::session_list::SessionListJson;
 
-pub mod unseen;
-
 #[cfg(test)]
 mod tests;

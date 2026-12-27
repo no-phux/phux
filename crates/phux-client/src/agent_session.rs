@@ -30,9 +30,6 @@ pub const EVENT_TYPES: &[&str] = &[
 /// accepts; the kernel's reader enforces the same ceiling.
 pub use phux_client_core::session::agent_stream::MAX_RECORD_BYTES;
 
-mod log;
-#[cfg(test)]
-use log::{Absorbed, Reader};
 
 /// One retained or live record of an agent session's stream, exactly as the
 /// wire carries it.

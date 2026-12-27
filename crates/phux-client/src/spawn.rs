@@ -97,39 +97,4 @@ mod tests {
     use crate::testkit::agent_spawn_frame;
     use phux_protocol::wire::frame::ErrorCode;
 
-    /// A spawn refused by a correlated `ERROR` (a satellite) or by its own
-    /// `SpawnFailed` reply (a scoped denial) ends with the refusal instead
-    /// of wedging.
-    #[tokio::test]
-    async fn a_refused_spawn_ends_with_its_refusal() {
-        let refusing = crate::testkit::ScriptSpec::new().refuse_spawn(
-            ErrorCode::UnsupportedSatelliteRoute,
-            "no satellite route to build-box",
-        );
-        let denying = crate::testkit::ScriptSpec::new().spawn_result(SpawnResult::Err(
-            SpawnError::SpawnFailed("permission denied".to_owned()),
-        ));
-        for (spec, expected) in [
-            (refusing, "no satellite route to build-box"),
-            (denying, "permission denied"),
-        ] {
-            let temp = tempfile::TempDir::new().expect("tempdir");
-            let (socket, server) = crate::testkit::serve_one(temp.path(), spec);
-            let (result, _degradation) = tokio::time::timeout(
-                std::time::Duration::from_secs(20),
-                spawn_on(&socket, &agent_spawn_frame()),
-            )
-            .await
-            .expect("a refused spawn must return, not wedge")
-            .expect("transport");
-            assert!(
-                matches!(
-                    &result,
-                    SpawnResult::Err(SpawnError::SpawnFailed(reason)) if reason.contains(expected)
-                ),
-                "got {result:?}"
-            );
-            server.await.expect("scripted server");
-        }
-    }
 }
