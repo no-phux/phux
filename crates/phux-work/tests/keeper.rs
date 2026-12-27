@@ -212,20 +212,17 @@ fn without_a_launcher_a_missing_keeper_is_an_error() {
     assert!(matches!(result, Err(Error::Keeper(_))), "{result:?}");
 }
 
-/// Ends by itself within this, long before it is idle.
+/// A keeper that stays for no other reason leaves as an idle one after this.
+const STAYS: Duration = Duration::from_secs(30);
+
 fn leaves(keeper: Keeper) -> KeeperExit {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !keeper.is_finished() {
-        assert!(Instant::now() < deadline, "the keeper stays");
-        thread::sleep(Duration::from_millis(20));
-    }
     keeper.join().expect("join").expect("keeper")
 }
 
 /// A keeper that has answered, so its store is open, and whose folder was
 /// deleted then.
 fn start_and_lose_the_store() -> (tempfile::TempDir, Endpoint, Keeper) {
-    let (root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
+    let (root, endpoint, keeper) = start_keeper(STAYS);
     let client = Client::new(endpoint.clone(), None);
     client.send_mail(mail("before")).expect("send");
     std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
@@ -246,7 +243,7 @@ fn a_keeper_whose_store_is_gone_ends() {
 /// it any more, and it would keep the store from the next one.
 #[test]
 fn a_keeper_whose_socket_is_gone_ends_and_leaves_the_next_ones() {
-    let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
+    let (_root, endpoint, keeper) = start_keeper(STAYS);
     let client = Client::new(endpoint.clone(), None);
     client.send_mail(mail("before")).expect("send");
     std::fs::remove_file(&endpoint.socket).expect("remove");
@@ -270,7 +267,7 @@ fn a_keeper_whose_store_is_gone_takes_no_request() {
 /// next keeper, and not that it is done.
 #[test]
 fn a_request_that_is_carried_out_too_late_is_not_answered_as_done() {
-    let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
+    let (_root, endpoint, keeper) = start_keeper(STAYS);
     let client = Client::new(endpoint.clone(), None);
     client.send_mail(mail("before")).expect("send");
     let mut stream = UnixStream::connect(&endpoint.socket).expect("connect");
@@ -278,7 +275,8 @@ fn a_request_that_is_carried_out_too_late_is_not_answered_as_done() {
     let refused: serde_json::Value = serde_json::from_reader(BufReader::new(stream)).expect("json");
     let build = refused["value"]["keeper"].as_str().expect("its build");
     let mut slow = UnixStream::connect(&endpoint.socket).expect("connect");
-    thread::sleep(Duration::from_millis(300));
+    // More than a socket holds, so this ends only once the keeper reads it.
+    slow.write_all(&vec![b' '; 512 * 1024]).expect("send");
     std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
     writeln!(slow, r#"{{"build":"{build}","request":{{"op":"claims"}}}}"#).expect("send");
     let mut answer = String::new();

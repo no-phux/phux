@@ -1,0 +1,99 @@
+/// Breaks words into lines and shares a room among the columns of a table. Widths are cells or points, as whoever lays
+/// out a document measures them.
+namespace bphux.paper
+
+/// Whether a line may end at a letter.
+@derive(Copy, Eq)
+pub enum End {
+    No,
+    /// It is a blank, which may stick out.
+    Blank,
+    /// After it or before it, in a word that is longer than a line, as `/` and `.` in a path.
+    After, Before,
+}
+
+/// A letter: where it is, its bytes, how wide it is, and its run.
+@derive(Copy)
+pub struct Glyph { pub at: u64, pub len: u64, pub wide: f32, pub run: u64 = 0, pub end: End = .No }
+
+pub fn end_at(letter: u32) -> End { match letter { ' ' => .Blank, '/' => .After, '.' => .Before, _ => .No } }
+
+/// Where a line may be broken.
+@derive(Copy, Eq)
+pub enum Breaks { AtBlanks, Anywhere }
+
+pub fn wide_in(all: [Glyph]) -> f32 {
+    let n: f32 = 0.0
+    for g in all { n += g.wide }
+    n
+}
+
+/// The widest word, which a line has to have room for.
+pub fn widest_word(all: [Glyph]) -> f32 {
+    let (most, now): (f32, f32) = (0.0, 0.0)
+    for g in all {
+        now = if g.end is .Blank { 0.0 } else { now + g.wide }
+        most = std.num.max(most, now)
+    }
+    most
+}
+
+/// The lines, each from one letter to another. An empty text is one empty line.
+pub fn broken(all: [Glyph], room: f32, how: Breaks) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    let col: f32 = 0.0
+    // Where the next line would begin: after a blank, and within a word.
+    let (blank, joint): (Option<u64>, Option<u64>) = (.None, .None)
+    let i: u64 = 0
+    while i < all.len {
+        let end: End = if how is .AtBlanks { all[i].end } else { .No }
+        if col + all[i].wide > room && i > from && !(end is .Blank) {
+            let next = blank ?? (joint ?? i)
+            out.push((from, next))
+            from = next
+            blank = .None
+            joint = .None
+            col = wide_in(all[from..i])
+            continue
+        }
+        match end {
+            .Blank => { blank = .Some(i + 1); joint = .None },
+            .After => joint = .Some(i + 1),
+            .Before => if i > from { joint = .Some(i) },
+            .No => {},
+        }
+        col += all[i].wide
+        i += 1
+    }
+    out.push((from, all.len))
+    out
+}
+
+/// What the columns of a table get of `room`: what they want, or else as much of it as there is. First each has room for
+/// its widest word, and then those that want little get all of it. Nobody goes below `floor` for that, however many
+/// they are. `wants` has for each what its widest cell needs, and its widest word.
+pub fn shared_out(wants: [(f32, f32)], room: f32, floor: f32) -> Vec<f32> {
+    let (whole, words): (f32, f32) = (0.0, 0.0)
+    for w in wants { whole += w.0; words += w.1 }
+    if whole <= room { return [w.0 for w in wants] }
+    if words <= room { return leveled(wants, room) }
+    let out = leveled([(w.1, 0.0) for w in wants], room)
+    for i in 0..out.len() { out[i] = std.num.max(out[i], std.num.min(wants[i].1, floor)) }
+    out
+}
+
+/// Each gets the same, but no more than the first number and no less than the second.
+priv fn leveled(wants: [(f32, f32)], room: f32) -> Vec<f32> {
+    let (low, high): (f32, f32) = (0.0, room)
+    let out: Vec<f32> = []
+    // Halved until it is exact to the hundredth of a point.
+    for _ in 0..20 {
+        let level = (low + high) / 2.0
+        out = [std.num.min(w.0, std.num.max(w.1, level)) for w in wants]
+        let sum: f32 = 0.0
+        for n in out { sum += n }
+        if sum > room { high = level } else { low = level }
+    }
+    [std.num.min(w.0, std.num.max(w.1, low)) for w in wants]
+}

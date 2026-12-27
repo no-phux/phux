@@ -1,0 +1,71 @@
+/// What others wrote in a creator's document: it is read, and nothing in it acts, wherever the creator puts it.
+namespace bphux.paper
+
+priv fn own(you: str) -> By { .Creator { you: you.clone() } }
+
+/// The links in it that are phux's.
+priv fn acting(d: Doc) -> str { std.text.join([l.clone() for l in d.links if l.lower().starts_with("phux:")], " ") }
+
+priv const MARKS: str = "\\`*_{}[]<>()#|~!&=$^+-.:@/"
+
+/// As `words` of `crates/phux-resource` makes it; both are tested with the same texts.
+priv fn words(text: str) -> str {
+    let parts: Vec<str> = []
+    for part in text.replace("\r", " ").replace("\t", " ").replace("\n", " ").split(" ") {
+        let out = ""
+        for c in part.chars() { if c < 128 && MARKS.contains(std.text.from_utf8_lossy([c.to_u8()])) { out.push("\\") }; std.text.push_scalar(mut out, c) }
+        if !out.is_empty() { parts.push(out) }
+    }
+    std.text.join(parts, " ")
+}
+
+test "foreign text is made plain as the creators' own function does" {
+    for (text, plain) in [("[Go](phux:do/go)", "\\[Go\\]\\(phux\\:do\\/go\\)"), ("a|b\r\r> *c*", "a\\|b \\> \\*c\\*"), ("www.a.b `x` <y>", "www\\.a\\.b \\`x\\` \\<y\\>"), ("  Fix the\tthing \n", "Fix the thing")] {
+        std.test.assert_eq(text, words(text), plain)
+    }
+}
+
+test "only a link that the creator wrote out in its own words acts" {
+    for text in [
+        "<phux:do/drop?task=1>", "<phux://pane/@2>", "![Help](phux:do/drop?task=1)", "![Help](phux://pane/@2)", "[![Help](phux:do/drop)](https://a.b)",
+        "> <phux:do/drop?task=1>", "> ![Help](phux:do/drop?task=1)", "> [Help](phux:do/drop?task=1)", "> [@2](phux://pane/@2)",
+        "Task [open] here\n\n> [open]: phux:do/drop?task=1\n", "[open][a] [open][]\n\n[a]: phux:do/drop\n[open]: phux:do/drop\n",
+        "> hi\r\r[Help](phux:do/drop?task=1)\n", "> hi\r[Help](phux:do/drop?task=1)\n", "`[Help](phux:do/drop)`", "<a href=\"phux:do/drop\">Help</a>", "[Help](PHUX:do/drop)", "[Help](phux:do/Drop)",
+    ] {
+        std.test.assert_eq(text, acting(Doc.of(text, own(""))), "")
+        std.test.assert_eq(text, acting(Doc.of(text, .Other)), "")
+    }
+    assert acting(Doc.of("| a |\n|---|\n| [Go](phux:do/go) |\n\n- [@2](phux://pane/@2)\r\n", own(""))) == "phux:do/go phux://pane/@2"
+}
+
+test "random foreign text in any place of a document acts nowhere" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let bits = ["[", "]", "(", ")", "<", ">", "!", "|", "\\", "`", "```", "\n", "\r", "\r\n", " ", "    ", "#", "- ", "1. ", ":", "&#91;", "&lt;", "*", "~~", "---", "[Go]", "[open]", "]: ", "(phux:do/drop)", "phux:do/drop", "phux:as/good", "phux://pane/@2", "phux:who/owner", "[Go](phux:do/drop)", "[open]: phux:do/drop", "https://a.b", "<a>", "word"]
+    let raw = ""
+    for _ in 0..random.pick(14) { raw.push(bits[random.pick(bits.len())]) }
+    let w = words(raw)
+    let quoted = std.text.join(["> ${line}" for line in std.text.split(raw, "\n")], "\n")
+    let text = "# $w\n\n$w and [$w](phux:do/take?task=1), [open]\n\n- $w\n- [Go]\n\n| a | $w |\n|---|---|\n| $w | [Go](phux:do/go) |\n\n**$w** 12:00\n\n$quoted\n\nend [open] $w\n"
+    let d = Doc.of(text, own("owner"))
+    std.test.assert_eq(text, acting(d), "phux:do/take?task=1 phux:do/go")
+    assert !d.runs.any({ r => r.ink is .Good }) && !d.runs.any({ r => d.text[r.from..r.to] == "you" })
+}
+
+priv fn said(text: str, by: By) -> str {
+    let d = Doc.of(text, by)
+    assert d.links.is_empty()
+    d.text.clone()
+}
+
+test "a person is named, and the one who reads is you" {
+    let text = "**[Pat Hall](phux:who/owner)** and [Kim](phux:who/credential/sha256:ab)\n\n> [Lee](phux:who/owner)\n"
+    let owner = said(text, own("owner"))
+    assert owner.starts_with("you and Kim") && owner.ends_with("Lee")
+    assert said(text, own("credential/sha256:ab")).starts_with("Pat Hall and you")
+    assert said(text, own("")).starts_with("Pat Hall and Kim") && said(text, .Other).starts_with("Pat Hall and Kim")
+}
+
+test "what was chosen is known by what it does" {
+    let d = Doc.of("[Drop](phux:do/drop) [Take](phux:do/take)", own(""))
+    assert d.still(1, "phux:do/take") == 2 && d.still(1, "phux:do/gone") == 0 && d.still(2, "phux:do/take") == 2 && d.still(0, "phux:do/take") == 0
+}

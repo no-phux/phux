@@ -9,9 +9,9 @@
 # promote another one. The result is a status, not an artifact, so a newer
 # failing run on the same commit withdraws an older pass.
 #
-# Beside the gate, a job runs the server for an hour with clients that come and
-# go (`just soak-two`, docs/development.md#release-soak). It fails the run but
-# sets no status, so it does not gate promotion.
+# Beside the gate, a job runs the server for an hour with every kind of client
+# (`just soak-two`, docs/development.md#release-soak). It fails the run but sets
+# no status, so it does not gate promotion.
 name: soak
 
 on:
@@ -93,6 +93,10 @@ jobs:
     name: 2.0 server 1h ${{ inputs.ref || 'latest stable' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
+    permissions:
+      contents: read
+      # For a Blood compiler that an earlier run built.
+      actions: read
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -115,11 +119,23 @@ jobs:
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-lane: test
-      - name: just soak-two 60
+      - id: has
         run: |
-          set -euo pipefail
-          if [[ ! -f crates/phux/tests/server2/soak.rs ]]; then
+          if [[ -f crates/phux/tests/server2/soak/company.rs ]]; then
+            echo "soak=true" >> "$GITHUB_OUTPUT"
+          else
             echo "::notice::this release predates the soak of the 2.0 server"
-            exit
           fi
-          nix develop -c just soak-two 60
+      - uses: ./.github/actions/blood-engine
+        if: steps.has.outputs.soak
+        with:
+          github-token: ${{ github.token }}
+      - name: Build the terminal client
+        if: steps.has.outputs.soak
+        run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
+      # Ubuntu lets no program make a sandbox, and Chromium does not start without.
+      - if: steps.has.outputs.soak
+        run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+      - name: just soak-two 60
+        if: steps.has.outputs.soak
+        run: BPHUX="$GHOSTTY_DIR/bin/bphux" nix develop .#browser -c just soak-two 60

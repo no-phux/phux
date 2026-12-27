@@ -40,7 +40,7 @@ fn a_pane_is_split_and_everything_gets_a_new_name() -> Tested {
     let paired = Paired::new()?;
     let mut phone = Phone::new(paired.target(&format!("quic://{}", paired.quic))?)?;
     let session = phone.shows();
-    let block: BlockKey = same(&phone.opens(session)?.block.block)?;
+    let block: BlockKey = same(&phone.opens(session)?.of.block)?;
     let shell = terminal(TerminalLaunch::default())?;
     let (side, share) = (Side::Below, None);
     let at = PlaceAt::Beside { block, side, share };

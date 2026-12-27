@@ -42,11 +42,11 @@ pub fn read_asked(url: str) -> Option<Asked> {
     if !link.starts_with(SCHEME) { return .None }
     let rest = link[SCHEME.len..]
     let cut = rest.find("/") ?? rest.len
-    if desk.base.linked_address(link) is .Some(address) { return .Some(.At { address }) }
+    if bphux.state.linked_address(link) is .Some(address) { return .Some(.At { address }) }
     let kind = rest[..cut]
     .Some(match kind {
         "pane" | "session" | "tab" => .Not { why: "This link does not name a ${kind}." },
-        "folder" => if desk.base.unescaped(rest[cut..]) is .Some(path) { .Folder { path: if path.is_empty() { "/" } else { path } } } else { .Not { why: "This link does not name a folder." } },
+        "folder" => if bphux.state.unescaped(rest[cut..]) is .Some(path) { .Folder { path: if path.is_empty() { "/" } else { path } } } else { .Not { why: "This link does not name a folder." } },
         _ => .Not { why: "This version cannot open that phux link." },
     })
 }

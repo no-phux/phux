@@ -26,10 +26,16 @@ type Tested = Result<(), Box<dyn Error>>;
 /// A computer on which nothing of phux was there yet.
 pub struct Computer {
     pub home: tempfile::TempDir,
+    /// Its phux.
+    pub program: PathBuf,
 }
 
 impl Computer {
     pub fn new() -> Result<Self, Box<dyn Error>> {
+        Self::with(built("phux").into())
+    }
+
+    pub fn with(program: PathBuf) -> Result<Self, Box<dyn Error>> {
         let home = tempfile::tempdir()?;
         std::fs::create_dir(home.path().join("run"))?;
         // No server puts its socket where others may look.
@@ -37,12 +43,12 @@ impl Computer {
         std::fs::DirBuilder::new().mode(0o700).create(own)?;
         // Not the shell of whoever runs this, which may ask something first.
         crate::person::configure(home.path(), "[defaults]\nshell = \"/bin/sh\"\n")?;
-        Ok(Self { home })
+        Ok(Self { home, program })
     }
 
     pub fn command(&self, args: &[&str]) -> Command {
         let home = self.home.path();
-        let mut command = Command::new(built("phux"));
+        let mut command = Command::new(&self.program);
         command
             .env_clear()
             .env("HOME", home)
@@ -138,6 +144,11 @@ impl Computer {
 
     pub fn at_a_terminal_with(&self, env: &[(&str, &str)], verb: &str, args: &[&str]) -> PtyAttach {
         PtyAttach::start_client(verb, args, (100, 24), |_, command| {
+            if self.program.as_os_str() != built("phux") {
+                command.get_argv_mut()[0] = self.program.clone().into();
+                // The one that it carries.
+                command.env("PHUX_BLOOD_TUI", "");
+            }
             for (name, value) in self.command(&[]).get_envs() {
                 command.env(name, value.unwrap_or_default());
             }

@@ -70,22 +70,24 @@ test "what has no answer is told again on a new connection, as the same" {
 }
 
 test "a long line goes on in the next row, with the cursor where it is typed" {
-    for (text, back, at) in [("abcdefghijklmnopqrstuvwxyz", 0u64, (8u64, 1u64)), ("abcdefghijklmnopqr", 0u64, (0u64, 1u64)), ("abcdefghijklmnopqrstuvwxyz", 9u64, (19u64, 0u64)), ("日本", 1u64, (4u64, 0u64))] {
+    for (text, back, at) in [("abcdefghijklmnopqrstuvwxyz", 0u64, (8u64, 0u64)), ("abcdefghijklmnopqr", 0u64, (0u64, 0u64)), ("abcdefghijklmnopqrstuvwxyz", 9u64, (19u64, 1u64)), ("日本", 1u64, (4u64, 0u64))] {
         let c = converses()?
-        let row = c.client.panes[0].replica.screen.cursor().row
+        // The line ends on the last row, however little is above it.
+        let last = c.client.panes[0].replica.screen.cursor().row
+        assert last == c.client.panes[0].rows - 1
         puts_text(mut c, text)
         for _ in 0..back { c.act(.SendKey { key: Key { code: bphux.input.K_LEFT } }) }
         c.settle()
         let spot = c.client.panes[0].replica.screen.cursor()
-        assert (spot.col, spot.row - row) == at
+        assert (spot.col, last - spot.row) == at
     }
 }
 
 test "someone who reads further up stays there, and one who types is at the end" {
     let c = converses()?
-    newest(mut c, "text/markdown", 1, b"1\n2\n3\n4\n5\n6\n7\n8\n9")?
+    newest(mut c, "text/plain", 1, b"1\n2\n3\n4\n5\n6\n7\n8\n9")?
     c.act(.SendKey { key: Key { code: bphux.input.K_HOME } })
-    newest(mut c, "text/markdown", 2, b"1\n2\n3\n4\n5\n6\n7\n8\n9\n10")?
+    newest(mut c, "text/plain", 2, b"1\n2\n3\n4\n5\n6\n7\n8\n9\n10")?
     assert seen(c).starts_with("1\n2\n")
     puts_text(mut c, "x")
     assert seen(c).trim_end().ends_with("10\n\n> x")
