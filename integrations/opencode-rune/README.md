@@ -79,8 +79,8 @@ current questions across linked hosts.
 
 Answers go through phux's stale-question gate: the command names the question's
 id, and phux types nothing unless the pane still asks it. The panel says "The
-agent moved on" for `no_active_ask`. After `outcome_unknown` or a timeout it
-locks that question until phux stops listing it, so an answer is never sent
+agent moved on" for `no_active_ask`. After `outcome_unknown`,
+`server_disconnected` or a timeout it locks that question until phux stops listing it, so an answer is never sent
 twice. Questions without suggestions say to answer in the pane.
 
 ## Security

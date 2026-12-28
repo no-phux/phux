@@ -152,7 +152,9 @@ test("refusals: only an unknown outcome marks the answer as possibly sent", () =
     const stale = model.failure(fixture("answer-stale.stderr.json"));
     assert.equal(stale.code, "no_active_ask");
     assert.deepEqual(model.refusal(stale), { title: "The agent moved on", detail: "Nothing was sent.", sent: false });
-    assert.equal(model.refusal({ code: "outcome_unknown", message: "" }).sent, true);
+    for (const code of ["outcome_unknown", "server_disconnected", "timeout"]) {
+        assert.equal(model.refusal({ code, message: "" }).sent, true, code);
+    }
     assert.equal(model.refusal({ code: "answer_refused", message: "" }).sent, false);
     assert.equal(model.refusal({ code: "new_code", message: "why" }).detail, "why");
     assert.equal(model.failure("plain text\n").code, "");

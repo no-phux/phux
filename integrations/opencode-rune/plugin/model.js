@@ -371,6 +371,8 @@ function refusal(error) {
         case "answer_refused":
             return { title: "phux refused the answer", detail: error.message || "Nothing was sent.", sent: false };
         case "outcome_unknown":
+        case "server_disconnected":
+        case "timeout":
             return {
                 title: "The answer may have arrived",
                 detail: "Look at the pane before answering again.",
