@@ -211,7 +211,17 @@ export function workspace(): void {
     "--exclude=third_party",
   ];
   done(
-    ["rsync", "-a", "--delete", ...out, "blood/client", "blood/web", "blood/phone", "blood/desktop", WORK],
+    [
+      "rsync",
+      "-a",
+      "--delete",
+      ...out,
+      "blood/client",
+      "blood/web",
+      "blood/phone",
+      "blood/desktop",
+      WORK,
+    ],
     ROOT,
   );
   done(["rsync", "-a", ICONS, "blood/.work/"], ROOT);

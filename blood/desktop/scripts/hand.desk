@@ -14,7 +14,7 @@ type echo $((6*7))
 key enter
 wait 42
 shot keys.png
-type seq 101 299
+type seq 101 $((300-1))
 key enter
 wait 299
 gone 42
