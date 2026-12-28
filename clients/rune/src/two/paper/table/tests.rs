@@ -1,3 +1,4 @@
+use super::super::goal::Tone;
 use super::super::read::{Page, Part};
 use super::{Item, Table, Written};
 
@@ -46,6 +47,14 @@ fn a_row_is_a_title_a_line_and_its_buttons() {
     assert!(done.line.source.ends_with(" · since 14:02"));
     let words = [open, running, done].map(|item| coloured(&item.line));
     assert_eq!(words, [["open"], ["running"], ["done"]]);
+}
+
+#[test]
+fn a_sign_before_a_title_keeps_its_own_colour() {
+    let (_, table) = table("| | task |\n|---|---|\n| [!](phux:as/bad) | Build |\n");
+    let title = &table.items[0].title;
+    assert_eq!(coloured(title).last(), Some(&"!"));
+    assert_eq!(title.tones.last().unwrap().1, Tone::Bad);
 }
 
 #[test]

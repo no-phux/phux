@@ -199,7 +199,8 @@ fn items(head: &[Cell], rows: &[Vec<Cell>], kept: &[usize]) -> Vec<Item> {
         if let Some(at) = before {
             item.add_title(&row[at]);
             let number = 0..item.title.source.len();
-            item.title.tones.push((number, Tone::Quiet));
+            // First, since the last colour of a letter is the one that is drawn.
+            item.title.tones.insert(0, (number, Tone::Quiet));
         }
         item.add_title(&row[*title]);
         let others = kept
