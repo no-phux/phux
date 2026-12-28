@@ -91,17 +91,29 @@ impl Waits {
         self.all.insert((id, wait.to()), wait);
     }
 
-    /// A creator may use the exact binding once, before it answers the call.
-    pub(super) fn take_binding(&mut self, id: ConnId, at: RunAt, parent: BlockKey) -> bool {
-        self.all.iter_mut().any(|((asked, _), wait)| {
-            let Wait::Result(_, send, binding) = wait else {
-                return false;
-            };
-            if *asked != id || send.is_closed() {
-                return false;
+    /// The tie of these two that somebody waits for. A creator may make it once,
+    /// before it answers the call.
+    pub(super) fn binding(
+        &mut self,
+        id: ConnId,
+        at: RunAt,
+        parent: BlockKey,
+    ) -> Option<&mut Binding> {
+        let mut waits = self.all.iter_mut();
+        waits.find_map(|((asked, _), wait)| match wait {
+            Wait::Result(_, send, Some(binding)) if *asked == id && !send.is_closed() => {
+                binding.matches(at, parent).then_some(binding)
             }
-            binding.take_if(|one| one.matches(at, parent)).is_some()
+            _ => None,
         })
+    }
+
+    /// The tie that this call was for.
+    pub(super) fn binding_of(&self, id: ConnId, request: u32) -> Option<&Binding> {
+        match self.all.get(&(id, To::Request(request)))? {
+            Wait::Result(_, _, binding) => binding.as_ref(),
+            _ => None,
+        }
     }
 
     pub(super) fn drop_of(&mut self, id: ConnId) {

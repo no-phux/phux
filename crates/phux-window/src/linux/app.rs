@@ -26,6 +26,8 @@ use crate::view::{View, WIDEST, until};
 const STARTS_WITHIN: Duration = Duration::from_secs(20);
 /// A program that only starts another one is gone before that has a window.
 const HANDS_OVER_WITHIN: Duration = Duration::from_secs(5);
+/// For sway, to take away what it has in the folder of all X11 screens.
+const ENDS_WITHIN: Duration = Duration::from_secs(1);
 
 pub(crate) struct App {
     pub(crate) private: Private,
@@ -88,7 +90,7 @@ pub(crate) async fn lives(
             };
         }
     };
-    app.private.all.wait(Duration::ZERO).await;
+    app.private.all.end(ENDS_WITHIN).await;
     Said::Over(outcome)
 }
 
