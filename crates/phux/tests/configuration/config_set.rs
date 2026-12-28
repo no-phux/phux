@@ -182,12 +182,15 @@ fn writers_at_the_same_time_lose_no_change() -> Outcome {
     for (key, value) in edits {
         writers.push((key, value, set(key, value)?));
     }
+    let mut again = 0;
     while let Some((key, value, writer)) = writers.pop() {
         let ended = writer.wait_with_output()?;
         if !ended.status.success() {
             // Who had to wait too long for the others is told to do it again.
             let said = String::from_utf8(ended.stderr)?;
             assert!(said.contains("config is busy"), "{key}: {said}");
+            again += 1;
+            assert!(again <= 60, "nobody ever gets the file: {said}");
             writers.push((key, value, set(key, value)?));
         }
     }
