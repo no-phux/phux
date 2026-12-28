@@ -384,7 +384,7 @@ fn what_usage_and_agent_stats_publish_is_a_value_of_the_server() {
 fn host_stats_are_a_value_of_the_server_and_outlive_it() -> Tested {
     let home = tempfile::tempdir()?;
     // A development build does not unpack the bundled ones.
-    let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/host-stats");
+    let plugin = std::env::var("CARGO_MANIFEST_DIR")? + "/../../plugins/host-stats";
     let of = format!("[[plugins]]\nmanifest = '{plugin}/phux-plugin.toml'\n");
     configure(home.path(), &of)?;
     std::fs::create_dir_all(home.path().join(".local/bin"))?;
