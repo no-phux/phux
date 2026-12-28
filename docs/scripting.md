@@ -99,6 +99,9 @@ foreground it exits 2, because the bytes would be keystrokes (`--force`
 skips the check). `--timeout` (default 600) covers the whole run; a timeout
 exits 125 and neither stops the command nor takes back what was typed.
 
+A command that ends the shell, such as `exit 7`, takes the pane with it. `run`
+still exits 7, but its output may be missing. Use `(exit 7)` to keep the shell.
+
 ## Reading a screen
 
 An ordinary `phux snapshot` reads a pane without attaching, resizing or

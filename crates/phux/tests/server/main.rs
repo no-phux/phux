@@ -105,6 +105,7 @@ mod server;
 mod sessions;
 mod share;
 mod shared_home;
+mod shell_ends;
 mod shown;
 mod signals;
 #[cfg(target_os = "linux")]
