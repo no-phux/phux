@@ -9,6 +9,7 @@ import { ROOT } from "../lib/repo.ts";
 import { str, table } from "../lib/value.ts";
 import { Classifier, type UnitMode } from "../routing/classify.ts";
 import { NOTHING, proofs, without, type Proof } from "./proof.ts";
+import { BINARIES } from "./suites.ts";
 import { diffPaths } from "../routing/detect.ts";
 import { NATIVE_SETUP_PATHS } from "../routing/plan.ts";
 import { matchesAny } from "../routing/routes.ts";
@@ -54,7 +55,7 @@ const APP_ONLY = ["blood/desktop/**", "clients/rune/**", "docs/**", "**/*.md", .
 /** How blood.yml names a run in which somebody chose the jobs. */
 export const PARTIAL = "only ";
 /** The programs and end-to-end tests that the terminal client is checked with, and nothing else. */
-const CLIENT_TARGETS = "phux:automation_e2e:,phux:lifecycle_e2e:,phux:terminal_e2e:";
+const CLIENT_TARGETS = BINARIES.map((name) => `phux:${name}:`).join(",");
 
 export interface Lanes {
   /** phux's tests on the engine, on arm64. */
