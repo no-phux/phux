@@ -1,5 +1,6 @@
 // Which jobs of blood.yml a change needs. What counts as a change is everything since the last commit
-// that the workflow passed, on this branch or on BLOOD.
+// that the workflow passed, on this branch or on BLOOD. A failed run after that one still stands for its
+// green jobs where later commits cannot have broken them.
 import { writeOutputs } from "../lib/actions.ts";
 import { describe } from "../lib/command.ts";
 import { ghLines } from "../lib/github.ts";
@@ -7,7 +8,7 @@ import { git } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
 import { str, table } from "../lib/value.ts";
 import { Classifier, type UnitMode } from "../routing/classify.ts";
-import { proofs, without } from "./proof.ts";
+import { NOTHING, proofs, without, type Proof } from "./proof.ts";
 import { diffPaths } from "../routing/detect.ts";
 import { NATIVE_SETUP_PATHS } from "../routing/plan.ts";
 import { matchesAny } from "../routing/routes.ts";
@@ -169,12 +170,31 @@ export function greens(runs: readonly unknown[]): string[] {
   });
 }
 
-/** The newest commit below HEAD that the workflow passed, looked for on this branch first, and the runs there. */
-function lastGreen(branch: string): { on: string; base: string; runs: unknown[] } | undefined {
-  for (const name of new Set([branch, "BLOOD"])) {
+interface BranchRuns {
+  readonly name: string;
+  readonly runs: readonly unknown[];
+}
+
+interface History {
+  readonly paths: readonly string[] | undefined;
+  readonly lists: readonly BranchRuns[];
+  readonly base: string | undefined;
+}
+
+/** The workflow's runs on this branch and on BLOOD, newest first. */
+function listed(branch: string): BranchRuns[] {
+  return [...new Set([branch, "BLOOD"])].map((name) => {
     const query = ["run", "list", "--workflow", "blood.yml", "--branch", name, "--limit", "200"];
-    const fields = ["--json", "conclusion,event,headSha,displayTitle", "--jq", ".[]"];
-    const runs = ghLines([...query, ...fields]);
+    const fields = ["--json", "conclusion,event,headSha,displayTitle,status", "--jq", ".[]"];
+    return { name, runs: ghLines([...query, ...fields]) };
+  });
+}
+
+/** The newest commit below HEAD that the workflow passed, looked for on this branch first, and the runs there. */
+function lastGreen(
+  lists: readonly BranchRuns[],
+): { on: string; base: string; runs: readonly unknown[] } | undefined {
+  for (const { name, runs } of lists) {
     const base = greens(runs).find(isBelow);
     if (base !== undefined) return { on: name, base, runs };
   }
@@ -190,19 +210,166 @@ function isBelow(sha: string): boolean {
   }
 }
 
-function changed(branch: string): string[] | undefined {
+function descends(base: string, sha: string): boolean {
   try {
-    const last = lastGreen(branch);
+    git(["merge-base", "--is-ancestor", base, sha], ROOT);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function treeOf(sha: string): string {
+  return git(["rev-parse", `${sha}^{tree}`], ROOT).trim();
+}
+
+/**
+ * A failed run whose commit is below HEAD, after the last green commit, and which is not a run for
+ * chosen jobs. Its green jobs may stand for lanes that the commits after it cannot break.
+ */
+export function failedRun(
+  run: unknown,
+  base: string | undefined,
+  below: (sha: string) => boolean,
+  after: (base: string, sha: string) => boolean,
+): string | undefined {
+  if (base === undefined || !/^[0-9a-f]{40}$/.test(base)) return undefined;
+  const each = table(run);
+  const sha = str(each["headSha"]) ?? "";
+  if (each["conclusion"] !== "failure" || each["status"] !== "completed") return undefined;
+  if (str(each["displayTitle"])?.startsWith(PARTIAL) === true) return undefined;
+  if (each["event"] !== "push" && each["event"] !== "workflow_dispatch") return undefined;
+  if (!/^[0-9a-f]{40}$/.test(sha) || !below(sha) || sha === base) return undefined;
+  if (!after(base, sha)) return undefined;
+  return sha;
+}
+
+const LOOKED_BACK = 20;
+
+export interface FailedLookup {
+  readonly below?: (sha: string) => boolean;
+  readonly after?: (base: string, sha: string) => boolean;
+  readonly treeOf?: (sha: string) => string;
+  readonly proofs?: (sha: string) => Proof[];
+}
+
+/**
+ * Proofs of the failed runs after BASE whose commits are below HEAD. A proof counts only when its
+ * own run's commit is in that same line of ancestry, so its changes to HEAD are known.
+ */
+export function failedProofs(
+  lists: readonly BranchRuns[],
+  base: string | undefined,
+  headTree: string,
+  lookup: FailedLookup = {},
+): Proof[] {
+  if (base === undefined || !/^[0-9a-f]{40}$/.test(base) || !/^[0-9a-f]{40}$/.test(headTree)) {
+    return [];
+  }
+  const below = lookup.below ?? isBelow;
+  const after = lookup.after ?? descends;
+  const tree = lookup.treeOf ?? treeOf;
+  const read = lookup.proofs ?? ((sha: string) => proofs(sha, { includeFailed: true }));
+  const found: Proof[] = [];
+  const seenRuns = new Set<string>();
+  const seenProofs = new Set<string>();
+  const trees = new Set([headTree]);
+  let looked = 0;
+  for (const { runs } of lists) {
+    for (const each of runs) {
+      const sha = failedRun(each, base, below, after);
+      if (sha === undefined || seenRuns.has(sha)) continue;
+      seenRuns.add(sha);
+      let files: string;
+      try {
+        files = tree(sha);
+      } catch {
+        continue;
+      }
+      if (trees.has(files)) continue;
+      trees.add(files);
+      if (looked >= LOOKED_BACK) {
+        console.error(`failed runs before ${sha} are not looked at, so their jobs run again`);
+        return found;
+      }
+      looked++;
+      let proofList: Proof[];
+      try {
+        proofList = read(sha);
+      } catch (error) {
+        console.error(`failed run ${sha}: cannot read its proof: ${describe(error)}`);
+        continue;
+      }
+      for (const proof of proofList) {
+        // An `only` run says nothing of the jobs that it left out.
+        if (proof.partial === true) continue;
+        if (!/^[0-9a-f]{40}$/.test(proof.sha)) continue;
+        if (proof.sha !== base && !after(base, proof.sha)) continue;
+        if (!below(proof.sha)) continue;
+        let provedTree: string;
+        try {
+          provedTree = tree(proof.sha);
+        } catch {
+          continue;
+        }
+        if (provedTree !== files) continue;
+        const key = `${proof.run}:${proof.sha}`;
+        if (seenProofs.has(key)) continue;
+        seenProofs.add(key);
+        found.push(proof);
+      }
+    }
+  }
+  return found;
+}
+
+export interface StaleLookup {
+  readonly below?: (sha: string) => boolean;
+  readonly treeOf?: (sha: string) => string;
+  readonly diff?: (from: string, to: string) => string[];
+}
+
+/** The lanes that the changes since PROOF's commit need again. Any doubt is every lane. */
+export function stale(proof: Proof, headTree: string, lookup: StaleLookup = {}): Lanes {
+  const below = lookup.below ?? isBelow;
+  const tree = lookup.treeOf ?? treeOf;
+  const diff = lookup.diff ?? diffPaths;
+  try {
+    if (!/^[0-9a-f]{40}$/.test(proof.sha)) throw new Error(`bad commit ${proof.sha}`);
+    if (tree(proof.sha) === headTree) return NOTHING;
+    if (!below(proof.sha)) throw new Error(`${proof.sha} is not below HEAD`);
+    const paths = diff(proof.sha, "HEAD");
+    // An empty diff is no proof that a lane is unchanged; only the same tree is.
+    if (paths.length === 0) return lanes(undefined, false);
+    return lanes(paths, false);
+  } catch (error) {
+    console.error(
+      `run ${proof.run}: cannot tell what changed since ${proof.sha}: ${describe(error)}`,
+    );
+    return lanes(undefined, false);
+  }
+}
+
+function since(branch: string): History {
+  let lists: BranchRuns[] = [];
+  try {
+    lists = listed(branch);
+  } catch (error) {
+    console.error(`everything runs: ${describe(error)}`);
+    return { paths: undefined, lists, base: undefined };
+  }
+  try {
+    const last = lastGreen(lists);
     console.error(`since ${last?.base ?? "no green commit"}`);
-    if (last === undefined) return undefined;
+    if (last === undefined) return { paths: undefined, lists, base: undefined };
     const paths = diffPaths(last.base, "HEAD");
     writeOutputs({
       quick: last.on === "BLOOD" && branch === last.on && isQuick(paths, last.runs, last.base),
     });
-    return paths;
+    return { paths, lists, base: last.base };
   } catch (error) {
     console.error(`everything runs: ${describe(error)}`);
-    return undefined;
+    return { paths: undefined, lists, base: undefined };
   }
 }
 
@@ -229,11 +396,29 @@ function choose(chosen: Lanes, released: boolean): number {
 export function main(branch: string, options: Options): number {
   const { everything, x86, released, names } = options;
   const isAll = everything || x86 || names.length > 0;
-  const needed = lanes(isAll ? undefined : changed(branch), released);
+  const history = isAll ? { paths: undefined, lists: [], base: undefined } : since(branch);
+  const needed = lanes(history.paths, released);
   if (names.length > 0) return choose(only(needed, names), released);
-  // A run on the same files need not be repeated, but only for what it has tried.
-  const earlier = proofs("HEAD");
+  // A run on the same files need not be repeated, nor the green jobs of a failed run on the changes before.
+  const candidate = branch !== "BLOOD";
+  const earlier = proofs("HEAD", { includeFailed: candidate });
+  let headTree = "";
+  try {
+    headTree = treeOf("HEAD");
+  } catch (error) {
+    console.error(`cannot tell the tree of HEAD: ${describe(error)}`);
+  }
+  const older =
+    !candidate || history.paths === undefined
+      ? []
+      : failedProofs(history.lists, history.base, headTree);
+  const every = [...earlier, ...older];
+  const staleOf = new Map(every.map((proof) => [proof, stale(proof, headTree)]));
   const kept = earlier.find((proof) => Object.keys(table(proof.engines)).length === 2);
   writeOutputs({ kept: kept?.run ?? "", sums: JSON.stringify(kept?.engines ?? {}) });
-  return choose(without(x86 ? only(needed, ["pool_x86"]) : needed, earlier), released);
+  const proofsOf = (proof: Proof): Lanes => staleOf.get(proof) ?? lanes(undefined, false);
+  return choose(
+    without(x86 ? only(needed, ["pool_x86"]) : needed, every, proofsOf, candidate),
+    released,
+  );
 }

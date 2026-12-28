@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
-import { greens, isQuick, lanes, only, PARTIAL } from "./lanes.ts";
+import { failedProofs, failedRun, greens, isQuick, lanes, only, PARTIAL, stale } from "./lanes.ts";
+import { NOTHING, without, type Proof } from "./proof.ts";
 
 const chosen = (paths: string[] | undefined, released = false): string =>
   Object.entries(lanes(paths, released))
@@ -154,4 +155,270 @@ test("the app alone is out before the whole list is over, unless a push came to 
 
 test("a release needs the engine whatever changed", () => {
   expect(chosen(["docs/install.md"], true)).toBe("engine");
+});
+
+test("a failed run counts only on an ancestor commit after the last green one, and not for chosen jobs", () => {
+  const [base, failed, head] = ["a".repeat(40), "b".repeat(40), "c".repeat(40)];
+  const run = (over: object = {}): object => ({
+    conclusion: "failure",
+    status: "completed",
+    event: "workflow_dispatch",
+    headSha: failed,
+    displayTitle: "blood",
+    ...over,
+  });
+  const below = (sha: string): boolean => sha === failed || sha === base || sha === head;
+  const after = (from: string, sha: string): boolean => from === base && sha === failed;
+  expect(failedRun(run(), base, below, after)).toBe(failed);
+  expect(failedRun(run({ event: "push" }), base, below, after)).toBe(failed);
+  for (const other of [
+    { conclusion: "success" },
+    { conclusion: "cancelled" },
+    { status: "in_progress" },
+    { event: "pull_request" },
+    { displayTitle: "only pool" },
+    { headSha: base },
+    { headSha: "d".repeat(40) },
+    { headSha: "short" },
+  ]) {
+    expect(failedRun(run(other), base, below, after)).toBeUndefined();
+  }
+  expect(failedRun(run(), base, below, () => false)).toBeUndefined();
+  expect(failedRun(run(), undefined, below, after)).toBeUndefined();
+  expect(failedRun(run(), "short", below, after)).toBeUndefined();
+});
+
+test("failed-run proofs keep only complete proofs on the same tree, after the last green commit and below HEAD", () => {
+  const sha = (value: string): string => value.repeat(40);
+  const [base, failed, proven, before, far, head] = [
+    sha("1"),
+    sha("2"),
+    sha("3"),
+    sha("4"),
+    sha("5"),
+    sha("6"),
+  ];
+  const [tree, headTree] = [sha("a"), sha("b")];
+  const trees = new Map([
+    [base, sha("c")],
+    [failed, tree],
+    [proven, tree],
+    [before, tree],
+    [far, tree],
+    [head, headTree],
+  ]);
+  const run = (headSha: string, over: object = {}): object => ({
+    conclusion: "failure",
+    status: "completed",
+    event: "workflow_dispatch",
+    headSha,
+    displayTitle: "blood",
+    ...over,
+  });
+  const said = (id: string, commit: string, over: object = {}): Proof => ({
+    run: id,
+    sha: commit,
+    needs: {},
+    engines: {},
+    ...over,
+  });
+  const runs = [
+    run(failed),
+    run(failed, { displayTitle: "only pool" }),
+    run(failed, { status: "in_progress" }),
+    run(before),
+    run(far),
+  ];
+  const below = (commit: string): boolean => [base, failed, proven, before, head].includes(commit);
+  const after = (from: string, commit: string): boolean =>
+    from === base && [failed, proven, far, head].includes(commit);
+  let asked = 0;
+  const found = failedProofs([{ name: "branch", runs }], base, headTree, {
+    below,
+    after,
+    treeOf: (commit) => {
+      const value = trees.get(commit);
+      if (value === undefined) throw new Error(`no tree for ${commit}`);
+      return value;
+    },
+    proofs: (commit) => {
+      asked++;
+      expect(commit).toBe(failed);
+      return [
+        said("1", proven),
+        said("1", proven),
+        said("2", proven, { partial: true }),
+        said("3", before),
+        said("4", far),
+        said("5", head),
+        said("6", base),
+        said("7", "short"),
+      ];
+    },
+  });
+  expect(asked).toBe(1);
+  expect(found).toEqual([said("1", proven)]);
+  expect(
+    failedProofs([{ name: "branch", runs }], undefined, headTree, {
+      below,
+      after,
+      treeOf: () => tree,
+      proofs: () => [said("1", proven)],
+    }),
+  ).toEqual([]);
+  expect(
+    failedProofs([{ name: "branch", runs }], base, "not-a-tree", {
+      below,
+      after,
+      treeOf: () => tree,
+      proofs: () => [said("1", proven)],
+    }),
+  ).toEqual([]);
+});
+
+test("what changed since a proof reruns every lane it can affect, and any doubt reruns all of them", () => {
+  const commit = "a".repeat(40);
+  const proof: Proof = { run: "7", sha: commit, needs: {}, engines: {} };
+  const [tree, headTree] = ["b".repeat(40), "c".repeat(40)];
+  const same = stale(proof, headTree, {
+    below: () => false,
+    treeOf: () => headTree,
+    diff: () => {
+      throw new Error("must not diff the same tree");
+    },
+  });
+  expect(same).toEqual(NOTHING);
+  const changed = stale(proof, headTree, {
+    below: () => true,
+    treeOf: () => tree,
+    diff: () => ["crates/phux-window/src/linux/keys.rs"],
+  });
+  expect(changed).toMatchObject({
+    pool: true,
+    client: true,
+    desktop: false,
+    windows: false,
+    rune: false,
+    rest: "",
+    e2e: true,
+    engine: true,
+  });
+  const all = (value: ReturnType<typeof stale>): boolean =>
+    value.pool &&
+    value.pool_x86 &&
+    value.client &&
+    value.desktop &&
+    value.windows &&
+    value.rune &&
+    value.counts &&
+    value.rest === "integrations native" &&
+    value.e2e &&
+    value.engine;
+  for (const lookup of [
+    // Not an ancestor of HEAD, even with a real diff.
+    {
+      below: () => false,
+      treeOf: () => tree,
+      diff: () => ["crates/phux-window/src/linux/keys.rs"],
+    },
+    // Below HEAD, but no file difference is still no proof that a lane is unchanged.
+    { below: () => true, treeOf: () => tree, diff: () => [] },
+    // The commit is not available, so what changed is unknown.
+    {
+      below: () => true,
+      treeOf: () => {
+        throw new Error("unknown commit");
+      },
+      diff: () => [],
+    },
+    // Not even a commit.
+    { below: () => true, treeOf: () => tree, diff: () => ["crates/phux/src/lib.rs"], sha: "short" },
+  ]) {
+    const { sha, ...rest } = lookup;
+    expect(all(stale({ ...proof, ...(sha === undefined ? {} : { sha }) }, headTree, rest))).toBe(
+      true,
+    );
+  }
+});
+
+// The real failed run 52176891840 failed only `lint`. Follow-up e4e94a9 changed one doc comment in
+// crates/phux-window/src/linux/keys.rs and reran every lane instead of reusing the unaffected ones.
+test("the real failed lint run reuses its unaffected lanes for the doc-comment follow-up", () => {
+  const failed = "5f6f7d0d894849f9d3d4044b2555159e4d667bfa";
+  const changedSinceFailed = ["crates/phux-window/src/linux/keys.rs"];
+  const needed = {
+    ...lanes(undefined, false),
+    windows: false,
+    counts: false,
+    rest: "integrations native",
+  };
+  expect(needed).toMatchObject({
+    pool: true,
+    pool_x86: true,
+    client: true,
+    desktop: true,
+    windows: false,
+    rune: true,
+    rest: "integrations native",
+    counts: false,
+    e2e: true,
+    engine: true,
+  });
+  const green = { result: "success" };
+  const failedProof: Proof = {
+    run: "52176891840",
+    sha: failed,
+    needs: {
+      plan: {
+        ...green,
+        outputs: {
+          unit_mode: "workspace",
+          unit_targets: "",
+          e2e: "true",
+          rest: "integrations native",
+        },
+      },
+      engine: green,
+      lint: { result: "failure" },
+      tests: green,
+      "tests-x86": green,
+      client: green,
+      terminal: green,
+      "app-tests": green,
+      desktop: green,
+      windows: { result: "skipped" },
+      rune: green,
+      rest: green,
+      counts: { result: "skipped" },
+    },
+    engines: {},
+  };
+  const since = lanes(changedSinceFailed, false);
+  expect(since).toMatchObject({
+    pool: true,
+    pool_x86: false,
+    client: true,
+    desktop: false,
+    windows: false,
+    rune: false,
+    rest: "",
+    counts: false,
+    e2e: true,
+    engine: true,
+  });
+  const left = without(needed, [failedProof], () => since, true);
+  expect(left).toMatchObject({
+    pool: true,
+    pool_x86: false,
+    client: true,
+    desktop: false,
+    windows: false,
+    rune: false,
+    rest: "",
+    counts: false,
+    engine: true,
+    e2e: true,
+    unit_mode: "workspace",
+    unit_targets: "",
+  });
 });

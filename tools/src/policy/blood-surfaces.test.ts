@@ -166,13 +166,33 @@ test("a landing takes what a candidate built, on BLOOD alone, and does everythin
   expect(JSON.stringify(jobs(workflow("desk-proof.yml")))).not.toContain("inputs.built");
 });
 
-test("a run says what it has proven only when nothing in it failed, and from every judge", () => {
+test("a run writes down what it proved even when another job failed, and from every judge", () => {
   const passed = job(workflow("blood.yml"), "passed");
-  // Nothing waits for the counts or the lint, but a run that failed there has not passed as a whole.
+  // Nothing waits for the counts or the lint, but each judge's result is recorded for the next run.
   expect(needsOf(passed).toSorted()).toEqual(["plan", "counts", "lint", ...JUDGES].toSorted());
-  expect(str(passed["if"])).toContain("!failure() && !cancelled()");
+  const condition = str(passed["if"]) ?? "";
+  expect(condition).toContain("!cancelled()");
+  expect(condition).toContain("needs.plan.result == 'success'");
+  expect(condition).toContain("needs.plan.outputs.engine == 'true'");
+  expect(condition).not.toContain("!failure()");
+  const engines = str(table(passed["with"])["engines"]) ?? "";
+  expect(engines).toContain("needs.engine.result == 'success'");
+  expect(engines).toContain("!contains(needs.*.result, 'failure')");
+  expect(engines).toContain("!contains(needs.*.result, 'cancelled')");
+  // The failed run still uploads its proof, without downloading engines it may not publish.
+  const writer = job(workflow("blood-passed.yml"), "write");
+  const download = steps(writer).find((step) =>
+    uses(step)?.startsWith("actions/download-artifact@"),
+  );
+  expect(download?.["if"]).toBe("inputs.engines");
   for (const [id, lane] of Object.entries(jobs(workflow("blood.yml")))) {
     expect([id, needsOf(lane).includes("passed")]).toEqual([id, id === "report"]);
+  }
+  // A failed run's partial record is not publication: the gates that publish and roll still pass
+  // only when every job they need succeeded.
+  for (const id of ["publish", "publish-desk", "publish-quick", "roll"]) {
+    const gate = str(job(workflow("blood.yml"), id)["if"]) ?? "";
+    expect(gate).toContain("!failure() && !cancelled()");
   }
 });
 
