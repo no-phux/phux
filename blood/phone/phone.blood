@@ -1,0 +1,16 @@
+/// What the phone's own app calls.
+namespace phone
+
+priv struct Held { app: desk.app.App, surface: ui.ios.Surface<desk.app.Event> }
+
+@export("phux_native_open")
+pub fn open() -> u64 {
+    std.hot.box_new<Held>(Held { app: desk.app.App.new(true), surface: ui.ios.Surface.new<desk.app.Event>(4096, ui.tokens.Theme.Dark) })
+}
+
+@export("phux_native_draw")
+pub fn draw(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    provide { ui.WindowHost } { h.surface.frame_with(h.app, handle, |a: desk.app.App, mut v: ui.View<desk.app.Event>| { for w in a.windows { desk.app.draw(w, a.panes, mut v) } }) }
+}
