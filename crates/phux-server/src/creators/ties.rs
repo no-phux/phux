@@ -7,11 +7,12 @@
 
 use std::time::{Duration, Instant};
 
-use phux_core::block::{Block, BlockKey, BlockRef, Reach};
-use phux_resource::creator::{MethodSpec, NamedBlock, RunAt};
+use phux_core::Stamp;
+use phux_core::block::{Block, BlockKey, BlockRef, Op, Reach};
+use phux_resource::creator::{CallFailed, FromCreator, MethodSpec, NamedBlock, RunAt};
 
 use super::registry::{ConnId, Failed, Registry};
-use super::{Around, Keep};
+use super::{Around, Beside, Keep};
 
 /// The block it lives and dies with, and the one it is seen running in.
 pub(super) type Ties = (Option<BlockKey>, Option<BlockRef>);
@@ -22,6 +23,10 @@ pub(super) struct Binding {
     at: RunAt,
     parent: BlockKey,
     until: Instant,
+    /// It was made, and is not made again.
+    is_used: bool,
+    /// Why it was refused last.
+    refused: Option<String>,
 }
 
 impl Binding {
@@ -36,15 +41,66 @@ impl Binding {
             at: at?,
             parent: named?.block,
             until: Instant::now() + Duration::from_millis(spec.timeout_ms.into()),
+            is_used: false,
+            refused: None,
         })
     }
 
     pub(super) fn matches(&self, at: RunAt, parent: BlockKey) -> bool {
-        self.at == at && self.parent == parent && Instant::now() < self.until
+        !self.is_used && self.at == at && self.parent == parent && Instant::now() < self.until
+    }
+
+    pub(super) fn was_tried(&mut self, failed: Option<&Failed>) {
+        self.is_used = failed.is_none();
+        self.refused = failed.map(ToString::to_string);
     }
 }
 
 impl<K: Keep, A: Around> Registry<K, A> {
+    pub(super) fn rebind(
+        &mut self,
+        id: ConnId,
+        at: RunAt,
+        ties: Ties,
+        now: Stamp,
+    ) -> Result<(), Failed> {
+        self.about(id, at)?;
+        self.may_rebind(id, at, ties)?;
+        let op = Op::Rebind {
+            block: at.block,
+            bound_to: ties.0,
+            runs_in: ties.1,
+        };
+        self.report(id, op, Beside::default(), now)
+    }
+
+    /// What a creator said, but that a call is not done which was to tie two
+    /// blocks that are not tied now. The creator is told only of a refusal, and
+    /// may have answered before it heard of that.
+    pub(super) fn as_it_is(&self, id: ConnId, said: FromCreator) -> FromCreator {
+        let FromCreator::BlockResult { request, answer } = said else {
+            return said;
+        };
+        let answer = Result::from(answer).and_then(|done| {
+            let untied = self.untied(id, request);
+            untied.map_or(Ok(done), |why| Err(CallFailed::Refused { why }))
+        });
+        FromCreator::BlockResult {
+            request,
+            answer: answer.into(),
+        }
+    }
+
+    fn untied(&self, id: ConnId, request: u32) -> Option<String> {
+        let binding = self.waits.binding_of(id, request)?;
+        let block = self.model.block(binding.at.block);
+        if block.is_some_and(|block| block.bound_to == Some(binding.parent)) {
+            return None;
+        }
+        let why = binding.refused.as_deref();
+        Some(why.unwrap_or("its creator did not tie the two").to_owned())
+    }
+
     /// The program of this connection runs in `block`, so whoever may type
     /// there started it.
     pub fn runs_in(&mut self, id: ConnId, block: BlockKey) {
@@ -75,7 +131,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 .model
                 .block(parent)
                 .is_some_and(|to| to.session == block.session)
-            && self.waits.take_binding(id, at, parent)
+            && self.waits.binding(id, at, parent).is_some()
         {
             return Ok(());
         }

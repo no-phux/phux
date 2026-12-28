@@ -29,9 +29,14 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
 /// One that is nothing.
 const NULL: &str = "/org/a11y/atspi/null";
-/// A frame is asked for from the corner of its window: under Wayland no program
-/// knows where on the screen that is.
+/// From the corner of its window. An open menu is a window of its own to some
+/// programs, and they do not say where that is.
 const IN_WINDOW: u32 = 1;
+/// From the corner of what the program takes for the screen. Under Wayland none
+/// knows where on it its windows are, but where they are to each other.
+const ON_SCREEN: u32 = 0;
+/// Where a program says that something is which is not shown.
+const NOWHERE: i32 = i32::MIN;
 
 /// A program that hangs is left out.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(3);
@@ -48,6 +53,52 @@ pub(crate) struct Dense {
     pub(crate) scale: u16,
     /// The picture has one pixel of so many of the screen's.
     pub(crate) every: u32,
+}
+
+/// A window as its program has it, and where sway put it.
+#[derive(Debug, Clone, Copy)]
+struct Shown {
+    /// What to add to a place in the window, in points.
+    window: (i64, i64),
+    /// What to add to a place on the screen.
+    screen: (i64, i64),
+}
+
+impl Shown {
+    /// `top` is all of the window, in itself and on the screen.
+    fn new(window: Option<&Window>, top: Option<(Frame, Frame)>) -> Self {
+        let window = window.map_or((0, 0), |window| window.at);
+        let (inside, on) = top.unwrap_or_default();
+        let from = |at: i64, inside: i32, on: i32| at + i64::from(inside) - i64::from(on);
+        Self {
+            window,
+            screen: (
+                from(window.0, inside.0, on.0),
+                from(window.1, inside.1, on.1),
+            ),
+        }
+    }
+
+    /// Where in the picture this is. Nowhere when it is not shown.
+    fn in_picture(self, (inside, on): (Frame, Frame), dense: Dense) -> Option<[i64; 4]> {
+        // Some know nothing of a screen, and say this of everything.
+        let is_known = (on.0, on.1) != (0, 0);
+        let ((x, y, width, height), (left, top)) = if is_known {
+            (on, self.screen)
+        } else {
+            (inside, self.window)
+        };
+        if x == NOWHERE || y == NOWHERE {
+            return None;
+        }
+        let all = [
+            i64::from(x) + left,
+            i64::from(y) + top,
+            i64::from(width),
+            i64::from(height),
+        ];
+        Some(all.map(|points| points * i64::from(dense.scale) / (100 * i64::from(dense.every))))
+    }
 }
 
 /// The bus of one screen.
@@ -120,11 +171,11 @@ impl Tree {
         if matches!(done, Ok(true)) {
             return Ok(None);
         }
-        let frame = call(link, &at, COMPONENT, "GetExtents", &(IN_WINDOW,)).await?;
+        let frame = extents(link, &at).await?;
         let theirs = theirs(link, &at, windows).await;
-        let window = theirs.iter().find(|window| window.is_focused);
-        let window = window.or_else(|| theirs.first()).copied();
-        let frame = in_picture(frame, window, dense);
+        let shown = shown(link, &top(link, &at).await, &theirs).await;
+        let hidden = || zbus::Error::Failure("it is not shown now".to_owned());
+        let frame = shown.in_picture(frame, dense).ok_or_else(hidden)?;
         let [x, y, width, height] = frame.map(|side| i32::try_from(side).map_or(0.0, f64::from));
         Ok(Some((x + width / 2.0, y + height / 2.0)))
     }
@@ -136,10 +187,8 @@ impl Reading<'_> {
         let (mut said, children) = self.one(at, None).await?;
         let mut all = Vec::new();
         for child in &children {
-            let title = property(self.link, child, "Name").await.unwrap_or_default();
-            let window = theirs.iter().find(|window| window.title == title);
-            let window = window.or_else(|| theirs.first()).copied();
-            all.extend(self.below(child, window, DEEPEST).await);
+            let shown = shown(self.link, child, theirs).await;
+            all.extend(self.below(child, Some(shown), DEEPEST).await);
         }
         said.insert("children".to_owned(), all.into());
         Some(said.into())
@@ -148,11 +197,11 @@ impl Reading<'_> {
     fn below<'a>(
         &'a mut self,
         at: &'a At,
-        window: Option<&'a Window>,
+        shown: Option<Shown>,
         deep: usize,
     ) -> Pin<Box<dyn Future<Output = Option<Value>> + 'a>> {
         Box::pin(async move {
-            let (mut said, children) = self.one(at, window).await?;
+            let (mut said, children) = self.one(at, shown).await?;
             let mut all = Vec::new();
             for child in &children {
                 if deep == 0 || self.left == 0 || self.ends <= Instant::now() {
@@ -160,7 +209,7 @@ impl Reading<'_> {
                     said.insert("more".to_owned(), true.into());
                     break;
                 }
-                all.extend(self.below(child, window, deep - 1).await);
+                all.extend(self.below(child, shown, deep - 1).await);
             }
             if !all.is_empty() {
                 said.insert("children".to_owned(), all.into());
@@ -173,7 +222,7 @@ impl Reading<'_> {
     async fn one(
         &mut self,
         at: &At,
-        window: Option<&Window>,
+        shown: Option<Shown>,
     ) -> Option<(Map<String, Value>, Vec<At>)> {
         let link = self.link;
         self.left = self.left.saturating_sub(1);
@@ -199,12 +248,11 @@ impl Reading<'_> {
                 said.insert(what.to_owned(), text.into());
             }
         }
-        if window.is_some() && can(COMPONENT) {
-            let frame = call(link, at, COMPONENT, "GetExtents", &(IN_WINDOW,)).await;
-            if let Ok(frame) = frame {
-                let frame = in_picture(frame, window, self.dense);
-                said.insert("frame".to_owned(), frame.to_vec().into());
-            }
+        if let Some(shown) = shown.filter(|_| can(COMPONENT))
+            && let Ok(frame) = extents(link, at).await
+            && let Some(frame) = shown.in_picture(frame, self.dense)
+        {
+            said.insert("frame".to_owned(), frame.to_vec().into());
         }
         let mut children = children.unwrap_or_default();
         children.retain(|(_, child)| child.as_str() != NULL);
@@ -245,16 +293,34 @@ async fn theirs<'a>(link: &Connection, at: &At, windows: &'a [Window]) -> Vec<&'
     windows.iter().filter(is_theirs).collect()
 }
 
-/// Where in the picture this place of a window is.
-fn in_picture((x, y, width, height): Frame, window: Option<&Window>, dense: Dense) -> [i64; 4] {
-    let (left, top) = window.map_or((0, 0), |window| window.at);
-    let all = [
-        i64::from(x) + left,
-        i64::from(y) + top,
-        i64::from(width),
-        i64::from(height),
-    ];
-    all.map(|points| points * i64::from(dense.scale) / (100 * i64::from(dense.every)))
+/// Where this is, in its window and on the screen.
+async fn extents(link: &Connection, at: &At) -> Result<(Frame, Frame)> {
+    let of = |what| async move { call(link, at, COMPONENT, "GetExtents", &(what,)).await };
+    tokio::try_join!(of(IN_WINDOW), of(ON_SCREEN))
+}
+
+/// The window `top` of a program that has these.
+async fn shown(link: &Connection, top: &At, theirs: &[&Window]) -> Shown {
+    let title = property(link, top, "Name").await.unwrap_or_default();
+    let window = theirs.iter().find(|window| window.title == title);
+    let window = window.or_else(|| theirs.iter().find(|window| window.is_focused));
+    let window = window.or_else(|| theirs.first()).copied();
+    Shown::new(window, extents(link, top).await.ok())
+}
+
+/// The window that this is in.
+async fn top(link: &Connection, at: &At) -> At {
+    let mut top = at.clone();
+    for _ in 0..DEEPEST {
+        let which = (ACCESSIBLE, "Parent");
+        let above = call::<_, OwnedVariant>(link, &top, PROPERTIES, "Get", &which).await;
+        let above = above.ok().and_then(|above| At::try_from(above).ok());
+        match above {
+            Some(above) if ![ROOT, NULL].contains(&above.1.as_str()) => top = above,
+            _ => break,
+        }
+    }
+    top
 }
 
 /// The one that an `id` names.
@@ -311,9 +377,27 @@ mod tests {
         };
         let of = |scale, every| {
             let dense = Dense { scale, every };
-            in_picture((10, 5, 20, 8), Some(&window), dense)
+            let frame = (10, 5, 20, 8);
+            Shown::new(Some(&window), None).in_picture((frame, frame), dense)
         };
-        assert_eq!(of(200, 1), [220, 110, 40, 16]);
-        assert_eq!(of(100, 2), [55, 27, 10, 4]);
+        assert_eq!(of(200, 1), Some([220, 110, 40, 16]));
+        assert_eq!(of(100, 2), Some([55, 27, 10, 4]));
+    }
+
+    #[test]
+    fn what_is_in_an_open_menu_is_where_the_menu_is() {
+        let dense = Dense {
+            scale: 100,
+            every: 1,
+        };
+        let item = (6, 5, 301, 24);
+        // The window begins at 40, 30 of the screen.
+        let top = ((0, 0, 900, 600), (40, 30, 900, 600));
+        let shown = Shown::new(None, Some(top));
+        let place = |on| shown.in_picture((item, on), dense);
+        assert_eq!(place((46, 59, 301, 24)), Some([6, 29, 301, 24]));
+        // This program knows of no screen.
+        assert_eq!(place((0, 0, 301, 24)), Some([6, 5, 301, 24]));
+        assert_eq!(place((NOWHERE, NOWHERE, 1, 1)), None);
     }
 }
