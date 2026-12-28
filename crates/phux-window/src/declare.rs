@@ -43,7 +43,9 @@ pub struct Of {
 }
 
 pub use said::declaration;
-pub(crate) use said::{LOOK, PICTURE, PNG, SIZE};
+#[cfg(target_os = "macos")]
+pub(crate) use said::{FILM, JPEG};
+pub(crate) use said::{LOOK, OUTPUTS, PNG, SIZE};
 
 mod said {
     use phux_resource::creator::{CONTRACT, Size, SizeUnit};
@@ -51,10 +53,19 @@ mod said {
 
     use super::{APP, CREATOR, ENDS_WITH, ENV, FORMAT, SCREEN};
 
-    pub(crate) const PICTURE: &str = "picture";
+    const PICTURE: &str = "picture";
     /// The method that answers with a picture of now.
     pub(crate) const LOOK: &str = "look";
     pub(crate) const PNG: &str = "image/png";
+    /// What a picture comes as: the name of the output, and its format.
+    pub(crate) type Output = (&'static str, &'static str);
+    pub(crate) const OUTPUTS: &[Output] = &[(PICTURE, PNG)];
+    #[cfg(target_os = "macos")]
+    pub(crate) const JPEG: &str = "image/jpeg";
+    /// Those of a whole screen of a Mac: one that moves well, and one without loss
+    /// for who can draw nothing else.
+    #[cfg(target_os = "macos")]
+    pub(crate) const FILM: &[Output] = &[(PICTURE, JPEG), ("sharp", PNG)];
     /// How large it is until somebody looks at it.
     pub(crate) const SIZE: Size = Size {
         width: 1280,
@@ -143,6 +154,16 @@ mod said {
         }
     }
 
+    /// What the pictures of such a one come as.
+    fn outputs(flavor: &str) -> &'static [Output] {
+        #[cfg(target_os = "macos")]
+        if flavor == SCREEN {
+            return FILM;
+        }
+        let _ = flavor;
+        OUTPUTS
+    }
+
     fn need(verb: &str, class: Option<&str>) -> Value {
         class.map_or_else(
             || json!({"verbs": [verb]}),
@@ -221,10 +242,10 @@ mod said {
             "open_need": need("create", class),
             "options_schema": options.to_string(),
             "options_format": FORMAT,
-            "outputs": [{
-                "name": PICTURE, "delivery": "snapshot", "formats": [PNG],
+            "outputs": outputs(name).iter().map(|(name, format)| json!({
+                "name": name, "delivery": "snapshot", "formats": [format],
                 "watch": need("observe", class),
-            }],
+            })).collect::<Vec<_>>(),
             "input": [phux_protocol::v2::terminal::EVENT],
             "input_need": need("input", class),
             "size": "pixels",
@@ -272,7 +293,9 @@ mod said {
             let mut seen = std::collections::BTreeSet::new();
             for flavor in flavors {
                 let class = &flavor["open_need"]["class"];
-                assert_eq!(flavor["outputs"][0]["watch"]["verbs"][0], "observe");
+                for output in flavor["outputs"].as_array().into_iter().flatten() {
+                    assert_eq!(output["watch"]["verbs"][0], "observe");
+                }
                 assert_eq!(flavor["input_need"]["verbs"][0], "input");
                 for method in flavor["methods"].as_array().into_iter().flatten() {
                     let name = method["name"].as_str().unwrap_or_default();

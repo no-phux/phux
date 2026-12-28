@@ -71,6 +71,8 @@ mod line;
 mod looks;
 mod lua;
 mod lua_windows;
+#[cfg(target_os = "macos")]
+mod mac_screen;
 mod mcp;
 mod migrate;
 mod mission;

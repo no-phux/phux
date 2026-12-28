@@ -22,9 +22,15 @@ pub(crate) struct Shot {
 }
 
 impl Shot {
+    /// The picture in each of `formats`, of which there is only PNG here.
+    pub(crate) fn files(&self, formats: &[&str], every: u32) -> Result<(u32, Vec<Vec<u8>>)> {
+        let (every, png) = self.png(every)?;
+        Ok((every, vec![png; formats.len()]))
+    }
+
     /// As PNG, with one pixel of `every` so many in both directions, or of more:
     /// one that phux would not take is made smaller. It says of how many.
-    pub(crate) fn png(&self, mut every: u32) -> Result<(u32, Vec<u8>)> {
+    fn png(&self, mut every: u32) -> Result<(u32, Vec<u8>)> {
         let size = usize::try_from(u64::from(self.stride) * u64::from(self.height));
         let mut pixels = vec![0; size.map_err(Error::other)?];
         self.pixels.read_exact_at(&mut pixels, 0)?;

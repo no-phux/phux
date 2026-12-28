@@ -19,7 +19,7 @@ use super::private::{self, Private};
 use super::sway::{Changes, Window};
 use super::tree::{Dense, Tree};
 use super::wayland::Screen;
-use crate::declare::{ENDS_WITH, ENV, Options, SIZE};
+use crate::declare::{ENDS_WITH, ENV, OUTPUTS, Options, SIZE};
 use crate::methods::{Node, args, failed, says};
 use crate::view::{View, WIDEST, until};
 
@@ -103,7 +103,7 @@ async fn begin(start: &Start, home: &Path, socket: &Path, voice: &Voice) -> Resu
     let changes = private.sway.changes().await?;
     let keyboard = Keyboard::default();
     let screen = Screen::join(&private.wayland, None, &keyboard.keymap()).await?;
-    let view = View::of(screen, keyboard, Some(size), voice)?;
+    let view = View::of(screen, keyboard, Some(size), OUTPUTS, voice)?;
     let mut to_server = |name: &str, value: String| private.env.push((name.to_owned(), value));
     to_server("PHUX_SOCKET", socket.to_string_lossy().into_owned());
     if let Some(alias) = start.alias {

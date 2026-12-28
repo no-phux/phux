@@ -1,5 +1,5 @@
 /// How large a PNG or a JPEG is.
-pub(super) fn measure(picture: &[u8]) -> Option<(u32, u32)> {
+pub fn measure(picture: &[u8]) -> Option<(u32, u32)> {
     if picture.starts_with(b"\x89PNG") {
         let side = |at: usize| {
             Some(u32::from_be_bytes(

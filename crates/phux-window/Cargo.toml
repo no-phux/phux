@@ -37,6 +37,7 @@ zbus = { version = "6.2", default-features = false, features = ["tokio"] }
 accessibility = "0.2.0"
 accessibility-sys = "0.2.0"
 core-foundation = "0.10"
+phux-screen.workspace = true
 # Safe calls that post input; `highsierra` has those that scroll, `elcapitan`
 # those to one program.
 core-graphics = { version = "0.24", features = ["elcapitan", "highsierra"] }

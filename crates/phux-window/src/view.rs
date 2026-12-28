@@ -12,7 +12,7 @@ use phux_resource::creator::{CallFailed, Size};
 use phux_tile::{Hands, Order, Outlet, Said, Voice};
 use tokio::sync::mpsc;
 
-use crate::declare::{LOOK, PICTURE, PNG, SIZE};
+use crate::declare::{LOOK, PNG, SIZE};
 #[cfg(target_os = "linux")]
 use crate::linux::{
     keys::Keyboard,
@@ -38,8 +38,9 @@ struct Drawn {
     why: Why,
     /// Who asked for it.
     asked: Vec<u64>,
-    /// It has one pixel of so many, and what it is.
-    picture: Result<(u32, Vec<u8>)>,
+    /// It has one pixel of so many, and what it is in each of `formats`.
+    picture: Result<(u32, Vec<Vec<u8>>)>,
+    formats: Vec<&'static str>,
 }
 
 pub(crate) struct View {
@@ -55,7 +56,7 @@ pub(crate) struct View {
     hands: Hands,
     /// The buttons of the mouse that are held.
     held: Vec<u32>,
-    outlet: Outlet,
+    outlets: Vec<(&'static str, Outlet)>,
     /// The next picture is due though nothing changed.
     is_new: bool,
     is_drawing: bool,
@@ -78,13 +79,17 @@ pub(crate) async fn until(due: Option<Instant>) {
 }
 
 impl View {
-    /// This screen has `size` from here on, or its own.
+    /// This screen has `size` from here on, or its own, and is given as
+    /// `outputs`.
     pub(crate) fn of(
         screen: Screen,
         keyboard: Keyboard,
         size: Option<Size>,
+        outputs: &[(&'static str, &'static str)],
         voice: &Voice,
     ) -> Result<Self> {
+        let outlet = |&(name, format)| Some((format, Outlet::new(name, format)?));
+        let outlets: Option<Vec<_>> = outputs.iter().map(outlet).collect();
         let (draws, pictures) = mpsc::unbounded_channel();
         Ok(Self {
             screen,
@@ -95,7 +100,7 @@ impl View {
             every: 1,
             hands: Hands::default(),
             held: Vec::new(),
-            outlet: Outlet::new(PICTURE, PNG).ok_or_else(|| Error::other("no output"))?,
+            outlets: outlets.ok_or_else(|| Error::other("no output"))?,
             is_new: true,
             is_drawing: false,
             shot: Instant::now(),
@@ -131,7 +136,9 @@ impl View {
 
     /// Do what everything that is seen can do. What it is not for comes back.
     pub(crate) fn does(&mut self, order: Order) -> Result<Option<Order>> {
-        self.is_new |= self.outlet.hears(&order);
+        for (_, outlet) in &mut self.outlets {
+            self.is_new |= outlet.hears(&order);
+        }
         match order {
             Order::Input(input) => {
                 if let Some(event) = self.hands.takes(&input, &self.voice) {
@@ -145,7 +152,9 @@ impl View {
                 Ok(None)
             }
             Order::Watched(_, false) => {
-                self.lets_go()?;
+                if !self.is_watched() {
+                    self.lets_go()?;
+                }
                 Ok(Some(order))
             }
             order => Ok(Some(order)),
@@ -164,13 +173,14 @@ impl View {
     }
 
     /// Whether somebody looks at the film.
-    pub(crate) const fn is_watched(&self) -> bool {
-        self.outlet.is_watched()
+    pub(crate) fn is_watched(&self) -> bool {
+        self.outlets.iter().any(|(_, one)| one.is_watched())
     }
 
     /// Whether the server would take a picture of the film.
-    const fn wants(&self) -> bool {
-        self.outlet.is_watched() && !self.outlet.is_busy() && !self.is_drawing
+    fn wants(&self) -> bool {
+        let is_busy = self.outlets.iter().any(|(_, one)| one.is_busy());
+        self.is_watched() && !is_busy && !self.is_drawing
     }
 
     /// When the next picture may be taken.
@@ -193,8 +203,8 @@ impl View {
         if self.looks_at.take_if(|at| is_due(*at)).is_some() {
             self.screen.shoot(Why::Look, false)?;
         }
-        if !self.outlet.is_watched() {
-            self.screen.cut()
+        if !self.is_watched() {
+            self.screen.rests()
         } else if self.wants() && is_due(self.next_at()) {
             let is_new = std::mem::take(&mut self.is_new);
             let cut = if is_new { self.screen.cut() } else { Ok(()) };
@@ -234,34 +244,43 @@ impl View {
         };
         // While somebody looks it does not grow again: a click must not land
         // elsewhere because the next picture is another size.
-        let every = if self.outlet.is_watched() {
-            self.every
-        } else {
-            1
+        let every = if self.is_watched() { self.every } else { 1 };
+        let formats: Vec<_> = match why {
+            Why::Look => vec![PNG],
+            Why::Film => {
+                let watched = self.outlets.iter().filter(|(_, one)| one.is_watched());
+                watched.map(|(format, _)| *format).collect()
+            }
         };
         let draws = self.draws.clone();
         tokio::task::spawn_blocking(move || {
-            let picture = shot.png(every);
+            let picture = shot.files(&formats, every);
             draws.send(Drawn {
                 why,
                 asked,
                 picture,
+                formats,
             })
         });
     }
 
     fn drew(&mut self, drawn: Drawn) -> Result<()> {
-        let picture = drawn.picture.map(|(every, png)| {
+        let files = drawn.picture.map(|(every, files)| {
             self.every = every;
-            png
+            files
         });
         if drawn.why == Why::Look {
-            self.answers(drawn.asked, &picture);
+            self.answers(drawn.asked, &files.map(|files| files.concat()));
             return Ok(());
         }
         self.is_drawing = false;
-        self.outlet.draw(picture?.into());
-        self.outlet.show(self.size, &self.voice);
+        for (file, format) in files?.into_iter().zip(drawn.formats) {
+            let mut outlets = self.outlets.iter_mut();
+            if let Some((_, outlet)) = outlets.find(|(of, _)| *of == format) {
+                outlet.draw(file.into());
+                outlet.show(self.size, &self.voice);
+            }
+        }
         Ok(())
     }
 
