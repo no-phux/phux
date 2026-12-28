@@ -147,10 +147,6 @@ impl BlockIo for Run {
     }
 
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
-        if self.is_over() {
-            let left = lock(&self.last).clone();
-            return left.map_or_else(|| ready(Ok(None)), |left| left.carry());
-        }
         let run = carry::Going {
             key: self.key,
             typed: self.typed.clone(),
@@ -159,6 +155,8 @@ impl BlockIo for Run {
             told: self.told.clone(),
             calls: self.calls.clone(),
             signals: self.signals.clone(),
+            over: self.over.clone(),
+            last: self.last.clone(),
         };
         Box::pin(carry::carry(run, self.turns.clone()))
     }
