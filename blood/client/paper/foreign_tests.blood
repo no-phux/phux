@@ -25,7 +25,7 @@ test "foreign text is made plain as the creators' own function does" {
     }
 }
 
-/// One of `acts.json`, which the phone reads too (`clients/rune/src/two/paper/read/tests.rs`).
+/// One of `acts.json`, which the phone reads too (`clients/rune/src/server/paper/read/tests.rs`).
 @derive(std.Json)
 priv struct Case {
     text: str,
