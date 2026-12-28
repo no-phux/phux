@@ -131,7 +131,7 @@ fn the_only_one_is_meant() {
     let server = Server::new();
     let new = ["mission", "new", "Ship it", "--json"];
     assert_eq!(phux(&server, &new).refusal().0, "ambiguous_target");
-    let at = with(&server, "work", &["cat"]);
+    with(&server, "work", &["cat"]);
     assert_eq!(phux(&server, &new).json()["missions"][0]["session"], "work");
     add(&server, "a");
     with(&server, "other", &["cat"]);
@@ -142,11 +142,12 @@ fn the_only_one_is_meant() {
     // Outside of every block no task is this one's.
     let none = phux(&server, &["mission", "show", "--json"]);
     assert_eq!(none.refusal().0, "ambiguous_target");
-    phux(&server, &["mission", "take", "1", "--block", &at]).ok();
+    // No integration is there, and then one.
+    let start = ["mission", "start", "1", "--json"];
+    assert_eq!(phux(&server, &start).refusal().0, "usage_error");
     plugin(&server);
-    let which = phux(&server, &["mission", "start", "1", "--json"]);
-    assert_eq!(which.refusal().0, "usage_error");
-    assert!(which.err.contains("fake"), "{which:?}");
+    let started = phux(&server, &start).json();
+    assert_eq!(started["task"]["block"]["program"], "claude", "{started}");
 }
 
 #[test]

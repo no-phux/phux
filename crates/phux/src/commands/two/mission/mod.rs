@@ -56,28 +56,14 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
         MissionAction::New { .. } => Ok(ExitCode::SUCCESS),
         MissionAction::Import { repo } => import::import(two, mission, repo.as_deref()).await,
         MissionAction::Add { title, brief } => add(two, &mission, title, brief).await,
-        MissionAction::Show { task } => {
-            let task = two.task(&mission, task).await?;
-            let board = two.board(mission).await?;
-            let found = found(board.mission(), task)?;
-            if two.json {
-                return Ok(told(&board.task_json(task, found)));
-            }
-            for line in board.task_lines(task, found) {
-                outln!("{line}");
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        MissionAction::Show { task } => show_task(two, mission, task).await,
         MissionAction::Start {
             task,
             integration,
             cwd,
             extra,
         } => {
-            let integration = match integration {
-                Some(named) => named,
-                None => open::only_agent()?,
-            };
+            let integration = integration.map_or_else(open::only_agent, Ok)?;
             let launch = LaunchArgs {
                 integration: Some(integration),
                 list: false,
@@ -130,6 +116,19 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
             two.tell(mission, task, "open").await
         }
     }
+}
+
+async fn show_task(mut two: Two, mission: Mission, number: Option<u32>) -> Done {
+    let number = two.task(&mission, number).await?;
+    let board = two.board(mission).await?;
+    let task = found(board.mission(), number)?;
+    if two.json {
+        return Ok(told(&board.task_json(number, task)));
+    }
+    for line in board.task_lines(number, task) {
+        outln!("{line}");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn found(mission: &Mission, number: u32) -> Result<&Task, Refusal> {
