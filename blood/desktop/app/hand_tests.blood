@@ -118,3 +118,25 @@ test "a finger that rests on an end holds that end, and moves nothing until it m
     let p = s.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
     assert p.from == (0, 0) && p.to == (4, 0)
 }
+
+test "the word below a resting finger stays whole, and selects more as far as the finger goes" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.prints(0, "\x1b[2J\x1b[Halpha beta gamma")?
+    s.did = true
+    let _ = s.turn(2)?
+    let t = s.app.windows[0].facts.frames[0].tiles[0].clone()
+    let (wide, high) = (t.at.w / t.cols.to_f32(), t.at.h / t.rows.to_f32())
+    let y = t.at.y + 0.5 * high
+    s.app.hold(s.app.windows[0].id, t.at.x + 7.5 * wide, y)
+    s.did = true
+    let _ = s.turn(3)?
+    // It trembles, goes on to the next word, before the first one, and back.
+    for (col, from, to) in [(7u64, 6u64, 9u64), (8, 6, 9), (12, 6, 12), (3, 3, 9), (7, 6, 9)] {
+        s.app.told(0, .Pane(.Mouse { on: t.pane.clone(), event: ui.InputEvent { kind: .Move, x: (col.to_f32() + 0.5) * wide, y: 0.5 * high, rect: t.at, mods: ui.Mods {}, time_ns: 0 } }))
+        s.did = true
+        let _ = s.turn(2)?
+        let p = s.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
+        assert p.from == (from, 0) && p.to == (to, 0)
+    }
+}

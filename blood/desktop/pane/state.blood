@@ -26,6 +26,8 @@ pub struct State {
     /// Where a finger went down, until it moves, and the cell that a selection is pulled from.
     pub tapped: Option<(f32, f32)> = .None,
     pub pivot: Option<(u64, u64)> = .None,
+    /// The first and the last cell of the word that a finger rested on, once it moves.
+    pub word: Option<((u64, u64), (u64, u64))> = .None,
 }
 
 priv const DOUBLE_MS: u64 = 600

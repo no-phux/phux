@@ -11,7 +11,7 @@ priv fn finger(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputE
     match e.kind {
         .Down { .. } => { s.tapped = .Some((e.x, e.y)); s.pivot = .None },
         .Move => {
-            if s.pivot is .Some(p) { pull_to(t, p, cell_at(t, e.x, e.y), mut out); return }
+            if s.pivot is .Some(p) { reach(mut s, t, p, cell_at(t, e.x, e.y), mut out); return }
             if s.tapped is .Some(at) && (std.f32.abs(at.0 - e.x) > STILL || std.f32.abs(at.1 - e.y) > STILL) { s.tapped = .None }
         },
         .Up { .. } => {
@@ -42,6 +42,7 @@ priv fn rested(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, x: f32, 
     let at = cell_at(t, x - t.at.x, y - t.at.y)
     s.tapped = .None
     s.pivot = .Some(at)
+    s.word = .None
     out.asks.push(.Under { on: on.clone(), col: at.0, row: at.1 })
     out.asks.push(.Touch { on: on.clone(), touch: .Word { col: at.0, row: at.1 } })
 }
@@ -57,6 +58,16 @@ priv fn pulled_end(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, last
     }
     if !(drag.kind is .Start | .Move) { s.pivot = .None }
 }
+
+/// A finger that has selected a word goes on: the word stays whole, and more is selected as far as the finger is.
+priv fn reach(mut s: State, t: desk.base.Tile, rest: (u64, u64), at: (u64, u64), mut out: desk.base.Out) {
+    if s.word is .None && t.picked is .Some(p) && !before(rest, p.from) && !before(p.to, rest) { s.word = .Some((p.from, p.to)) }
+    let word = s.word ?? { return }
+    if before(at, word.0) { pull_to(t, word.1, at, mut out) } else { pull_to(t, word.0, if before(word.1, at) { at } else { word.1 }, mut out) }
+}
+
+/// Whether one cell is read before another, each a column and a row.
+priv fn before(a: (u64, u64), b: (u64, u64)) -> bool { a.1 < b.1 || a.1 == b.1 && a.0 < b.0 }
 
 priv fn row_high(t: desk.base.Tile) -> f32 { t.at.h / std.num.max(t.rows, 1).to_f32() }
 
