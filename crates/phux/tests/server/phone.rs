@@ -312,6 +312,10 @@ impl Phone {
         })
     }
 
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "for the soak, which reads /proc")
+    )]
     pub fn leaves(&self, block: Block) {
         let stream = block.stream;
         assert!(self.computer.say(ViewClose { stream }));
@@ -345,6 +349,10 @@ impl Phone {
     }
 
     /// It takes what comes until then.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "for the soak, which reads /proc")
+    )]
     pub fn listens(&mut self, end: Instant) {
         while let Some(left) = end.checked_duration_since(Instant::now()) {
             self.wakes.recv_timeout(left).ok();

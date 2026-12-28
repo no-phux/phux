@@ -438,7 +438,7 @@ fn an_agent_that_runs_goes_over_what_its_plugin_declares() -> Tested {
     let before = says();
     assert_eq!(before["source"], "manifest", "{before}");
 
-    let at = with(&server, "work", &[&claude(&server), "-c", "cat"]);
+    let at = with(&server, "work", &[&claude(&server), "-c", "cat; :"]);
     phux(&server, &["ask", "--json", &at, "Go?"]).json();
     phux(&server, &["agent", "report-state", &at, "working"]).ok();
     let live = until("it works", || {
