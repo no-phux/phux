@@ -50,6 +50,11 @@ int32_t phux_blood_way_send(void *way, const uint8_t *data, size_t length);
 intptr_t phux_blood_way_poll(void *way, const uint8_t **data);
 // Cancel dial or I/O without waiting. Consume the handle once.
 void phux_blood_way_close(void *way);
+// The same as one end of a socket: a descriptor that the caller owns and that
+// ends the dial or the connection when it is closed, or -1 as for open.
+// First comes one line: empty once connected, or "refused WHY" or "lost WHY".
+// Then whole frames go both ways, and the end of the stream ends them.
+int32_t phux_blood_way_pipe(const char *configuration, void *identity);
 char *phux_rune_ios_identity_validate(const char *configuration, void *identity);
 char *phux_rune_ios_enrollment_validate(const char *configuration);
 // BLOCKING: call off the main thread. Returns owned JSON {"chain_pem":...}.
