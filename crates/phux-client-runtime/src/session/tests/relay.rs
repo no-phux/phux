@@ -12,7 +12,7 @@ use crate::session::Relayed;
 fn relayed() -> io::Result<(UnixStream, UnixStream, JoinHandle<Relayed>)> {
     let (link, server) = pair();
     let (near, client) = UnixStream::pair()?;
-    let relay = tokio::task::spawn_local(link.relay(near));
+    let relay = tokio::task::spawn_local(link.relay(near, None));
     Ok((client, server, relay))
 }
 
@@ -139,7 +139,7 @@ fn a_client_can_still_be_told_after_it() -> io::Result<()> {
         let (near, mut client) = UnixStream::pair()?;
         let near = near.into_std()?;
         let mut last = UnixStream::from_std(near.try_clone()?)?;
-        let relay = tokio::task::spawn_local(link.relay(UnixStream::from_std(near)?));
+        let relay = tokio::task::spawn_local(link.relay(UnixStream::from_std(near)?, None));
         drop(server);
         ended(relay).await?;
         last.write_all(b"why").await?;

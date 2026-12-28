@@ -197,7 +197,7 @@ async fn attached(
     // terminal in raw mode: phux outlives both.
     let signals = Signals::watch().map_err(AttachError::Io)?;
     let bridge = match first {
-        Some(first) => Some(Bridge::open(dial, first).map_err(AttachError::Io)?),
+        Some(first) => Some(Bridge::open(dial, None, first).map_err(AttachError::Io)?),
         None => None,
     };
     let (socket, host) = match (&bridge, dial) {

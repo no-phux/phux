@@ -22,6 +22,8 @@ pub use crate::dial::{Dial, NoServer};
 pub use crate::handshake::NegotiatedBootstrap;
 use crate::handshake::{self, HelloOk, ServerInfo};
 
+#[cfg(unix)]
+mod beside;
 mod error;
 mod framed;
 #[cfg(unix)]

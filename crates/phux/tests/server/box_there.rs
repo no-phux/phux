@@ -5,6 +5,7 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -14,7 +15,7 @@ use crate::cli::Said;
 use crate::common::PtyAttach;
 use crate::devices::dials;
 use crate::line::Computer;
-use crate::phone::Paired;
+use crate::phone::{Paired, serves};
 use crate::server::{SOON, Server, built, until};
 
 /// A server of either protocol.
@@ -269,6 +270,42 @@ fn over_quic_a_computer_that_runs_1x_is_to_be_updated() -> Result<(), Box<dyn Er
     std::fs::write(&config, "")?;
     dials(&config, "box", &format!("quic://{}", far.quic), &far.trust)?;
     refuses_all(&near);
+    let mut stop = far.here.in_1x(&["kill", "--server"]);
+    assert!(stop.status()?.success());
+    far.server.wait()?;
+    Ok(())
+}
+
+/// The one of 2.0 is two ports further, and nobody adds the computer again.
+#[test]
+fn a_2_0_server_beside_a_1x_one_is_reached() -> Result<(), Box<dyn Error>> {
+    let mut far = Paired::at(Computer::old, |_| Ok("*@global".to_owned()))?;
+    let mut second = serves(&far.here, &far.here.socket(), far.quic, far.web)?;
+    // Without it `phux new` would start one that has no ports.
+    until("the 2.0 server", || {
+        UnixStream::connect(far.here.socket()).ok()
+    });
+    far.here
+        .does(&["new", "--json", "-s", "beside", "--", "/bin/cat"])?;
+    for endpoint in [format!("quic://{}", far.quic), format!("wss://{}", far.web)] {
+        let near = Any::start(2);
+        let config = near.home().join(".config/phux/config.toml");
+        std::fs::create_dir_all(near.home().join(".config/phux"))?;
+        std::fs::write(&config, "")?;
+        dials(&config, "box", &endpoint, &far.trust)?;
+        until("its door beside the other", || {
+            let said = near.says(&["ls", "--remote", "box"]);
+            said.out.contains("beside").then_some(())
+        });
+        assert!(near.does(&["ls", "box"]).contains("beside"), "{endpoint}");
+        near.does(&["snapshot", "box/beside"]);
+        near.does(&["doctor", "--remote", "box"]);
+        // It gets as far as to look for the session there.
+        near.at_a_terminal("attach", &["box/nothing"])
+            .await_painted(&["phux ls box"], SOON);
+    }
+    far.here.stops()?;
+    second.wait()?;
     let mut stop = far.here.in_1x(&["kill", "--server"]);
     assert!(stop.status()?.success());
     far.server.wait()?;
