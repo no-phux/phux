@@ -19,9 +19,15 @@ const BUILDERS = [
   ".github/actions/blood-engine/**",
   ".config/blood-toolchain.json",
   "blood/{client,engine,web}/**",
-  "tools/src/dev/blood-client.ts",
+  "tools/src/dev/blood*.ts",
   // The page of `phux web` is in the program, and brings the font of the icons.
-  "tools/src/blood/web-app.ts",
+  // It is built with our patches of Blood's packages, in the workspace of the desktop app.
+  "tools/src/blood/{web-app,desk,desk-patches,carried}.ts",
+  "blood/desktop/patches/*.patch",
+  "blood/desktop/workspace/**",
+  "tools/src/release/build-name.ts",
+  // Beside it in the archive.
+  "THIRD-PARTY-NOTICES.md",
   "clients/rune/assets/fonts/JetBrainsMono*",
 ];
 
