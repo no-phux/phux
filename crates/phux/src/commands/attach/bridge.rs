@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use phux_client::attach::{AttachError, Dial};
+use phux_client_runtime::Target;
 use phux_client_runtime::session::{Relayed, Session};
 use phux_config::socket::LINE_TWO_SOCKET;
 use tokio::net::{UnixListener, UnixStream};
@@ -39,6 +40,8 @@ pub(super) struct Bridge {
     place: Place,
     listener: UnixListener,
     dial: Dial,
+    /// Where a 2.0 server is while a 1.x one has the port of `dial`.
+    beside: Option<Target>,
     /// Made before the client started, and its first to use.
     first: Option<Session>,
     links: JoinSet<Relayed>,
@@ -47,12 +50,13 @@ pub(super) struct Bridge {
 
 impl Bridge {
     /// `first` is a connection over `dial` that nothing was said on yet.
-    pub(super) fn open(dial: &Dial, first: Session) -> io::Result<Self> {
+    pub(super) fn open(dial: &Dial, beside: Option<Target>, first: Session) -> io::Result<Self> {
         let (place, listener) = Place::new()?;
         Ok(Self {
             place,
             listener,
             dial: dial.clone(),
+            beside,
             first: Some(first),
             links: JoinSet::new(),
             answered: false,
@@ -96,13 +100,14 @@ impl Bridge {
         }
         let first = self.first.take();
         let dial = self.dial.clone();
+        let beside = self.beside.clone();
         self.links.spawn(async move {
             let session = match first {
                 Some(session) => Ok(session),
                 None => Box::pin(Session::dial(&dial)).await,
             };
             match session {
-                Ok(session) => session.relay(stream).await,
+                Ok(session) => session.relay(stream, beside).await,
                 Err(failure) => Relayed {
                     answered: false,
                     failure: Some(failure),

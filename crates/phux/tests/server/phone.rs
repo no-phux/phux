@@ -57,7 +57,7 @@ pub struct Paired {
 }
 
 /// Start its server, of 1.x or of 2.0.
-fn serves(here: &Computer, at: &Path, quic: SocketAddr, web: SocketAddr) -> io::Result<Child> {
+pub fn serves(here: &Computer, at: &Path, quic: SocketAddr, web: SocketAddr) -> io::Result<Child> {
     here.command_at(at, &["server", "--session", "work"])
         .args(["--quic", &quic.to_string(), "--listen", &web.to_string()])
         .env("PHUX_WS_SECURE", "1")
