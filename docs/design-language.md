@@ -9,6 +9,23 @@ The contract every phux client (desktop, terminal, mobile, website) follows
 for colour, type, status and artwork. Values live in the tokens and brand
 bundle; none are restated here.
 
+## Desktop spacing and borders
+
+Use the point sizes in `blood/desktop/base/scale.blood` for both drawing and deciding how much fits.
+
+- Use `TIGHT` inside a group, including the inset around a selected settings row. Use `AROUND` between
+  groups, around list panels and at menu edges. Two adjacent Glass frames share one gutter.
+- Align titles, field labels and notes to `PAD` inside the list panel. A suggestion starts under the value
+  it completes. Leave `SECTION` between sections and `ASKS` around a confirmation.
+- Use `RULE` with `look.edge` for a raised surface, `look.line` for interior boundaries and `look.accent`
+  for the field or waiting card that receives the keyboard. Keep border width stable across focus changes.
+  Take radii from the finish, including inline code and checkboxes.
+- Reserve `HINT_H` before fitting rows. Keep the primary action visible when space runs short. A status and its
+  title share one row; give the title the remaining width. Keep the full accessible name.
+
+Check `settings.desk` at 420×400, `sidebar.desk` and `new.desk` for alignment, `waiting.desk` for keyboard
+actions, and `glass.desk` for nested splits. Check the compact sidebar at 159, 160 and 181 points in the list tests.
+
 ## Tokens
 
 Sources are in `crates/phux-design/tokens/src`: house look, solver

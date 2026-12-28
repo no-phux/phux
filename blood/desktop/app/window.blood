@@ -127,7 +127,7 @@ priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, to
         let share = held[heads[k]].share
         let wide = (room * share / all).floor()
         let end = if k + 1 < heads.len() { heads[k + 1] } else { held.len() }
-        let body = column_body(x, wide, high, k, heads.len(), glass)
+        let body = surface_column(x, wide, high, k, heads.len(), glass)
         column(mut out, held, heads[k], end, x, wide, body, top, glass)
         if k + 1 < heads.len() {
             let both = room * (share + held[end].share) / all
@@ -135,13 +135,6 @@ priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, to
         }
         x += wide
     }
-}
-
-/// Glass frames share the inner gutter. The divider stays on the column boundary.
-priv fn column_body(x: f32, wide: f32, high: f32, k: u64, count: u64, glass: bool) -> ui.Rect {
-    let left = if glass && k > 0 { EDGE / 2.0 } else { EDGE }
-    let right = if glass && k + 1 < count { EDGE / 2.0 } else { EDGE }
-    ui.Rect.new(x + left, 0.0, std.num.max(wide - left - right, 0.0), high)
 }
 
 /// The frames `from` to `end` below each other. The line between two is on top of the lower one's strip.

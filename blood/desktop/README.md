@@ -132,25 +132,9 @@ Run `bun tools/main.ts design-gen` and `bun tools/main.ts design-gen --check` af
 
 Draw with `f.look` and `f.look.finish`. Keep hit areas, keyboard behavior and accessibility independent of style.
 
-### Spacing and borders
-
-Use points from `base/scale.blood` for both drawing and deciding how much fits.
-
-- Use `TIGHT` (4) inside a group, including the inset around a selected settings row. Use `AROUND` (8) between
-  groups, around list panels and at menu edges. Two adjacent Glass frames share one 8-point gutter.
-- Align titles, field labels and notes to `PAD` (10) inside the list panel. A suggestion starts under the value
-  it completes. Leave `SECTION` (12) between sections and `ASKS` (20) around a confirmation.
-- Use `RULE` (1) with `look.edge` for a raised surface, `look.line` for interior boundaries and `look.accent`
-  for the field or waiting card that receives the keyboard. Keep the border width stable across focus changes.
-  Take radii from the finish, including inline code and checkboxes.
-- Reserve `HINT_H` before fitting rows. Keep the primary action visible when space runs short. A status and its
-  title share one row; give the title the remaining width. Keep the full accessible name.
-
-Check `settings.desk` at 420×400, `sidebar.desk` and `new.desk` for alignment, `waiting.desk` for keyboard
-actions, and `glass.desk` for nested splits. Check the compact sidebar at 159, 160 and 181 points in the list tests.
-
-- Measure toolbar controls in points. `list.toolbar_width()` includes the waiting badge even when it is
-  absent. `app/window.blood` uses that width and the native button bounds to decide where the row fits.
+- Follow [Desktop spacing and borders](../../docs/design-language.md#desktop-spacing-and-borders).
+- `list.toolbar_width()` measures the permanent controls beside the native buttons. The waiting badge
+  moves to the footer when it would push those controls onto another row.
 - Lay out the final terminal grid once. Use `base/reflow.blood` for the moving surface and clip the
   picture to it. Keep input at the destination throughout. Key motion by connection and pane so a
   reorder preserves identity. A split has a surviving sibling; selecting another tab may have none.
