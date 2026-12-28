@@ -22,19 +22,16 @@ extension HandSurface {
         try await wait("the keyboard") { self.keyboard.isUp }
         // The shell waits below the answer, so its place is known.
         keyboard.qualify("seq 200; printf '\(coded)\\n'; read x")
-        var place = CGPoint.zero
-        try await until("the shell's answer") {
-            place = self.aboveCaret()
-            return try await self.word(at: place) == marker
-        }
+        try await until("the shell's answer") { try await self.wordAboveCaret() } is: { $0 == marker }
+        let place = aboveCaret()
         let far = bounds.height / 4
         await touch(line(from: place, by: far))
-        try await until("older lines after a scroll") { Int(try await self.word(at: place)) != nil }
+        try await until("older lines after a scroll") { try await self.word(at: place) } is: { Int($0) != nil }
         await touch(line(from: place, by: -far))
-        try await until("the newest line after a scroll back") { try await self.word(at: place) == marker }
+        try await until("the newest line after a scroll back") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand", probe)
         pin(CGSize(width: 320, height: 568))
-        try await until("the shell's answer on a small phone") { try await self.word(at: self.aboveCaret()) == marker }
+        try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand-small", probe)
         keyboard.qualify("")
         run("back")
@@ -62,6 +59,18 @@ extension HandSurface {
         var at: [Float] = [0, 0, 0, 0]
         _ = phux_native_caret(handle, &at, at.count)
         return CGPoint(x: CGFloat(at[0] + at[2] * 1.5), y: CGFloat(at[1] - at[3] / 2))
+    }
+
+    /// The keyboard comes up in its own time, and the lines move with it.
+    private func wordAboveCaret() async throws -> String {
+        var place = aboveCaret()
+        for _ in 0..<10 {
+            try await Task.sleep(for: .seconds(1))
+            let now = aboveCaret()
+            if now == place { break }
+            place = now
+        }
+        return try await word(at: place)
     }
 
     /// Rests a finger there and presses Copy above what that selects.
@@ -106,12 +115,14 @@ extension HandSurface {
         throw NativeFailure.message("Phux on the phone did not show \(what)")
     }
 
-    private func until(_ what: String, _ done: () async throws -> Bool) async throws {
-        for _ in 0..<12 {
-            if try await done() { return }
+    private func until(_ what: String, _ read: () async throws -> String, is wanted: (String) -> Bool) async throws {
+        var last = ""
+        for _ in 0..<8 {
+            last = try await read()
+            if wanted(last) { return }
             try await Task.sleep(for: .milliseconds(500))
         }
-        throw NativeFailure.message("Phux on the phone did not show \(what)")
+        throw NativeFailure.message("Phux on the phone did not show \(what), but \"\(last)\"")
     }
 }
 #endif

@@ -101,8 +101,8 @@ impl Lane {
         let source = documents.join("hand.json");
         for (at, name) in HAND_PICTURES.iter().enumerate() {
             ensure!(
-                self.wait_for(&source, pid, 90.0)?,
-                "phux on the phone did not get to {name} within 90s"
+                self.wait_for(&source, pid, 180.0)?,
+                "phux on the phone did not get to {name} within 180s"
             );
             let proof = json(&source)?;
             let last = at + 1 == HAND_PICTURES.len();
