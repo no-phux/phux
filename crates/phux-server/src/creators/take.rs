@@ -205,14 +205,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 bound_to,
                 runs_in,
             } => {
-                self.about(id, *at)?;
-                self.may_rebind(id, *at, (*bound_to, *runs_in))?;
-                let op = Op::Rebind {
-                    block: at.block,
-                    bound_to: *bound_to,
-                    runs_in: *runs_in,
-                };
-                self.report(id, op, Beside::default(), now)
+                let tied = self.rebind(id, *at, (*bound_to, *runs_in), now);
+                let asked = bound_to.and_then(|parent| self.waits.binding(id, *at, parent));
+                if let Some(binding) = asked {
+                    binding.was_tried(tied.as_ref().err());
+                }
+                tied
             }
             FromCreator::Unsupported { request, .. } => {
                 if let Some(request) = request {
@@ -245,7 +243,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             | FromCreator::BlockResult { .. }
             | FromCreator::BlockCut { .. }
             | FromCreator::BlockSaved { .. } => {
-                if self.waits.hand_over(id, said.clone()) {
+                if self.waits.hand_over(id, self.as_it_is(id, said.clone())) {
                     return Ok(());
                 }
                 Err(Failed::Not("it was not asked that".to_owned()))

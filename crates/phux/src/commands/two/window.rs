@@ -77,10 +77,15 @@ pub(super) async fn with_a_screen(two: &mut Two, want: ToMake) -> Result<Made, R
         Err(why) => Err(why),
     };
     if made.is_err() {
-        let close = Request::close(CloseTarget::Block(key), 0);
-        drop(two.link.done(&close).await);
+        closes(two, key).await;
     }
     made
+}
+
+/// Take away again what was made for nothing.
+async fn closes(two: &mut Two, block: BlockKey) {
+    let close = Request::close(CloseTarget::Block(block), 0);
+    drop(two.link.done(&close).await);
 }
 
 /// The terminal, on that screen.
@@ -103,6 +108,11 @@ async fn in_front(
     };
     let with = json!({"block": terminal}).to_string().into_bytes();
     let with = wire::Opaque::new(FORMAT, with);
-    two.link.call_block(screen, ENDS_WITH, with, false).await?;
+    let tied = two.link.call_block(screen, ENDS_WITH, with, false).await;
+    if let Err(why) = tied {
+        // Without its screen it would only be in the way.
+        closes(two, terminal).await;
+        return Err(why.into());
+    }
     Ok(made)
 }
