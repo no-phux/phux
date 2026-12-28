@@ -14,7 +14,7 @@ pub(crate) fn page() -> Page {
         "`phux --capabilities --json` lists these declarations in `kinds.creators` with \
          `built_in: true`. If a local server answers, `kinds.server_answered` is true and the \
          creators that others wrote follow with `built_in: false`.\n\n\
-         A method needs the verbs beside it, on the block it is asked of \
+         A method needs the verbs beside it \
          ([who can do what](../authority.md)). A creator written by you says the same of its own \
          ([write a creator](../creators.md)).\n\n\
          | Creator | Flavor | Verb | Methods |\n|---|---|---|---|\n",
