@@ -63,12 +63,17 @@ impl Host {
     /// Have `creator` there. When that is impossible, say why.
     pub(super) async fn come(&self, creator: &CreatorName) -> Result<(), String> {
         let is_ready = |server: &Server| server.registry.is_ready(creator);
+        // One that a person started may not have said yet what it has. When it
+        // hangs there, it is in nobody's way.
+        let is_settled = |server: &Server| is_ready(server) || !server.is_just_there(creator);
+        self.until(COMES_WITHIN, is_settled).await;
         // One that was started before may be about to end. Another one is
         // started after it.
         let mut is_ours = false;
         while !is_ours && !self.with(|server, _| is_ready(server)) {
             is_ours = self.with(|server, _| server.start_maker(creator))?;
-            let is_decided = |server: &Server| is_ready(server) || !server.is_coming(creator);
+            let is_decided =
+                |server: &Server| is_ready(server) || !server.makers.started.contains_key(creator);
             if !self.until(COMES_WITHIN, is_decided).await {
                 return Err(format!("{creator} was started and does not answer"));
             }
@@ -101,17 +106,16 @@ impl Host {
 }
 
 impl Server {
-    /// Whether one was started here, or by somebody else and is there but has
-    /// not said yet what it has.
-    fn is_coming(&self, creator: &CreatorName) -> bool {
-        self.makers.started.contains_key(creator) || self.registry.is_up(creator)
+    /// Whether one is there that was not started here.
+    fn is_just_there(&self, creator: &CreatorName) -> bool {
+        self.registry.is_up(creator) && !self.makers.started.contains_key(creator)
     }
 
     /// `false`: it was started before and is still there.
     fn start_maker(&mut self, creator: &CreatorName) -> Result<bool, String> {
         let args = self.makers.programs.get(creator);
         let args = args.ok_or_else(|| Refusal::CreatorAway(creator.clone()).to_string())?;
-        if self.is_coming(creator) {
+        if self.makers.started.contains_key(creator) {
             return Ok(false);
         }
         let child = running_executable().and_then(|program| {

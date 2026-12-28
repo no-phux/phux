@@ -360,6 +360,8 @@ async fn splice(send: quinn::SendStream, recv: quinn::RecvStream, socket: &Path)
     if let Err(err) = tokio::io::copy_bidirectional(&mut hub, &mut uds).await {
         debug!(%err, "uplink stream ended");
     }
+    // When the copy failed, this server is still to hear that nobody is there.
+    drop(uds);
     let (_, mut send) = hub.into_inner();
     // It is finished already, unless the copy failed.
     drop(send.finish());
