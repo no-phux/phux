@@ -50,3 +50,10 @@ test "a file that is no theme is named with its reason and can't be taken" {
     heard(mut worn, facts(), .Folder { what: "themes", files: [("half", .Ok("foreground = #101010\n"))] }, mut said)
     assert worn.fault.starts_with("The theme half can't be used: it has no background") && painted(said) is .None
 }
+
+test "the first picture has the colours that the file names, where the app has them" {
+    let s = started("theme = \"phux-light\"\n")
+    let first = read_of([], "theme = \"phux-light\"\n").first_ink()
+    assert first is .Some(ink) && !ink.dark && worn(s, read_now(s)) is .Some(t) && t.bg == ink.bg && t.fg == ink.fg
+    for own in ["", "appearance = \"light\"\n", "theme = \"file:mine\"\n"] { assert read_of([], own).first_ink() is .None }
+}
