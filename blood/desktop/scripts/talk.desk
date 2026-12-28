@@ -1,0 +1,69 @@
+# An agent is read as a conversation in the tile of its terminal, and is written to there.
+# needs agent
+focus
+size 1000 640
+wait $
+sh ln -s "$REPO/blood/desktop/scripts/talk.sh" "$HOME/helper"
+wait ended 0
+type clear; ~/helper
+key enter
+wait helper is ready
+click Show the conversation
+wait The tests of the parser
+wait Worked, 3 steps
+wait Show the terminal
+shot wide.png
+# What the tools did opens and closes in its place.
+click Worked, 3 steps
+wait cargo test -p parser
+shot open.png
+click Worked, 3 steps
+# Several lines go as one message.
+type and the
+key shift-enter
+type changelog?
+wait changelog?
+shot typing.png
+linux key ctrl-shift-a
+mac key cmd-a
+type thank y{ou}
+key enter
+wait Heard: thank y{ou}.
+# Up has the prompts of before.
+key up
+key up
+wait ship it
+key down
+key down
+gone Not sent
+# While it asks nothing else reaches it: an Enter there would be an answer. The draft stays.
+type ask
+key enter
+wait Shall I push this
+type wait a moment
+key enter
+wait Answer the question first
+shot asks.png
+run toggle-list
+size 393 852
+wait Shall I push this
+shot phone-asks.png
+click Push
+wait You said Push.
+gone Answer the question first
+shot phone.png
+size 320 640
+wait You said Push.
+shot narrow.png
+size 1000 640
+run toggle-list
+# It is a tile as any other, beside a terminal.
+linux key ctrl-shift-d
+mac key cmd-d
+wait $
+shot beside.png
+linux key ctrl-alt-left
+mac key cmd-alt-left
+click Show the terminal
+wait Show the conversation
+shot terminal.png

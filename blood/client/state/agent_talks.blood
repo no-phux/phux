@@ -4,6 +4,7 @@ namespace bphux.state
 
 /// So many entries are kept, the last ones.
 priv const MOST_SAID: u64 = 512
+priv const ASKS: str = "Answer the question first."
 
 /// A message on its way. It is asked about again on a new connection under the same `operation`, and counts once.
 priv struct Sending {
@@ -67,8 +68,13 @@ pub fn Core.settle_agents(mut c: Core) {
         c.find_agent(i, block)
         c.read_agent(i, block)
         c.send_messages(i, block)
+        if c.agent_talks[i].says == ASKS && !c.asks_there(block) { c.agent_talks[i].says = "" }
     }
     c.agent_talks.retain { t => !gone.contains(t.pane) }
+}
+
+priv fn Core.asks_there(c: Core, block: bphux.server.Key) -> bool {
+    if c.link_of(block) is .Some(l) && l.with_block(block) is .Some(v) && v.row(block) is .Some(r) { !r.live.asks.is_empty() } else { false }
 }
 
 /// Another agent there, or the same one begun anew, has another conversation.
@@ -247,7 +253,7 @@ priv fn Core.agent_reads(c: Core, pane: PaneId) -> Reader {
     if !l.knows_readers { return .No { why: "Not sent: the phux server there is too old for this. Type in the terminal." } }
     let .Some(v) = l.with_block(block) else { return .No { why: "Not sent: this pane is not reached now. Your message is kept." } }
     let r = v.row(block) ?? { return .No { why: "Not sent: this pane is not reached now. Your message is kept." } }
-    if !r.live.asks.is_empty() { return .No { why: "Answer the question first. Your message is kept." } }
+    if !r.live.asks.is_empty() { return .No { why: ASKS } }
     let agent = v.agent_of(block) ?? { return .No { why: "Not sent: no agent runs there now. Your message is kept." } }
     let .Some(run) = r.block.run else { return .No { why: "Not sent: nothing runs there now. Your message is kept." } }
     let seen = if r.live.status is .Some(s) { s.detail.agent.clone() } else { "" }

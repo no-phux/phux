@@ -108,11 +108,14 @@ priv fn short(c: bphux.server.ToolCall) -> str {
 priv fn Doc.call(mut d: Doc, c: bphux.server.ToolCall) {
     let from = d.runs.len()
     d.says(.Strong, 0, bphux.state.one_line(c.name))
+    let about = c.about.trim()
+    let short = !about.is_empty() && !about.contains("\n")
+    if short { d.says(.Plain, 0, "  "); d.says(.Code, 0, about) }
     if c.went is .Badly { d.says(.Bad, 0, "  failed") }
     if c.went is .Running { d.says(.Busy, 0, "  runs") }
     let line = d.line()
     d.items.push(Item { kind: .Text, line, lists: 1, from, to: d.runs.len() })
-    for text in [c.about.clone(), c.output.clone()] {
+    for text in [if short { "" } else { c.about.clone() }, c.output.clone()] {
         if text.trim().is_empty() { continue }
         for row in text.trim_end().split("\n") { let from = d.runs.len(); let line = d.line(); d.says(.Code, 0, row); d.items.push(Item { kind: .Code, line, lists: 1, from, to: d.runs.len() }) }
     }

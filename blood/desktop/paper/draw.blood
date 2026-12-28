@@ -102,6 +102,11 @@ priv fn part(p: Paper, f: desk.base.Facts, r: Row, x: Part, k: u64, mut v: ui.Vi
     let key = if x.link > 0 { p.doc.links[x.link - 1].clone() } else { "part" }
     v.row_at(key, k, ui.Box { w: .Hug, h: .Fixed { pt: r.pad + r.text }, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: x.at + in_by, top: r.pad, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         if x.ink is .Done | .Open { task(f, size, x.ink is .Done, mut v); return }
+        let folded = x.ink is .Fold && said.starts_with("▸")
+        if folded || x.ink is .Fold && said.starts_with("▾") {
+            v.row("sign", ui.Box { w: .Fixed { pt: size }, h: .Fill, align: .Center }) { mut v => v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut c => desk.base.chevron(folded, f.look.quiet, mut c) } }
+            said = said["▸ ".len..].clone()
+        }
         let look = ui.Style { font: ui.Font.sized(size, face(p, f, r, x.ink)), color: .Some(colour(f, r.kind, x)), text_trim: .Cap, skip_text_measure: true, hover_bg: if x.link > 0 { .Some(f.look.picked) } else { .None } }
         // A little more than was reckoned: letters that keep apart must not cost the last one.
         desk.base.one_line("text", said, .Fixed { pt: (x.wide - 2.0 * in_by) * 1.03 + 2.0 }, look, mut v)

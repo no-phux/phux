@@ -44,5 +44,5 @@ test "tools in a row are one line that opens, whatever was thought between them"
     std.test.assert_eq("shut", spoken(shut), ["▸ Worked, 2 steps  1 failed", "Fixed.", "▸ Working: Bash  git status"])
     assert fold_of(shut.links[0]) == .Some("t1") && fold_of(shut.links[1]) == .Some("t3")
     let open = spoken(Doc.talk(all, ["t1"]))
-    assert open[0].starts_with("▾") && open[1..5] == ["Bash", "just test", "Bash  failed", "just lint"]
+    assert open[0].starts_with("▾") && open[1..3] == ["Bash  just test", "Bash  just lint  failed"]
 }

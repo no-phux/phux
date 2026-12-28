@@ -159,6 +159,10 @@ test "nothing is sent past an open question, nor to a server that can't say who 
     types(mut c, "go on")
     presses(mut c, 0)
     assert told_out(mut c).is_empty() && c.agent_talks[0].draft.line.text == "go on" && c.agent_talks[0].says.contains("Answer the question first")
+    // It was answered elsewhere.
+    c.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_of(4, leaf_json(B), ",${agent_json(G, 5, false)}").replace("\"view\":4", "\"view\":6")))]))?
+    c.settle()
+    assert c.agent_talks[0].says.is_empty() && c.agent_talks[0].draft.line.text == "go on"
     let old = with_agent_of([])?
     types(mut old, "go on")
     presses(mut old, 0)
