@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::blocks::{BlockRow, row, same};
+use phux_client::blocks::{BlockRow, same};
 use phux_core::activation::SessionLifetime;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::host::{COMPUTERS, Computer};
@@ -12,7 +12,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use serde::Serialize;
 use serde_json::json;
 
-use super::aim::SessionLine;
+use super::aim::{SessionLine, row_from_here};
 use super::{Done, EXIT_FAILURE, LinkError, Refusal, Server, codes, connect, old, without};
 use crate::commands::LsArgs;
 use crate::commands::attach::far::{Ends, Far, Takes, why_alone};
@@ -120,7 +120,7 @@ async fn blocks_in(server: &mut Server, lines: &[SessionLine]) -> Result<Vec<Blo
             let rest = view.detached().into_iter().map(|block| block.key);
             here.flat_map(|stack| stack.blocks().to_vec())
                 .chain(rest)
-                .map(|key| row(view, key))
+                .map(|key| row_from_here(view, key))
                 .collect::<Vec<_>>()
         }));
     }
