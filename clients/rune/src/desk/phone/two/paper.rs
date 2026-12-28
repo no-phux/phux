@@ -5,8 +5,10 @@ use phux_client_runtime::local_forward::Open;
 use phux_config::open_url::WebLink;
 use rune::Tx;
 
-use crate::desk::{Desk, Pending};
+use crate::desk::{Desk, NoticeKind, Pending};
+use crate::two::Two;
 use crate::two::pane::Pane;
+use crate::two::paper::read::{Button, way};
 
 impl Desk {
     /// Whether a text is on the screen that no key does anything to.
@@ -18,7 +20,7 @@ impl Desk {
     /// Whether the field for messages always stands under what is shown: it is
     /// told things and has no keys.
     pub(crate) fn has_line(&self) -> bool {
-        self.two().is_some_and(|two| two.has_line())
+        self.two().is_some_and(Two::has_line)
     }
 
     /// See that the field stands there.
@@ -28,6 +30,38 @@ impl Desk {
             && let Some(owner) = self.composer_owner()
         {
             self.phone.composer.stand(owner);
+        }
+    }
+
+    /// A tap on a link in a text: to another block or session, where its
+    /// creator wrote that itself.
+    pub(crate) fn follows_link(&mut self, url: &str) {
+        let Some(goal) = way(url) else {
+            return self.asks_to_visit(url);
+        };
+        let Some(on) = self.phone.two_mut() else {
+            return;
+        };
+        match on.two.go_way(&goal) {
+            Ok(turn) => {
+                self.took_turn(turn);
+            }
+            Err(why) => self.say(NoticeKind::Error, why),
+        }
+    }
+
+    /// A button in the text came to its place, or to another.
+    pub(crate) fn button_lies(&mut self, key: &str, now: f64) {
+        let on = self.phone.two_mut();
+        if let Some(pane) = on.and_then(|on| on.two.pane.as_mut()) {
+            pane.button_lies(key, now);
+        }
+    }
+
+    pub(crate) fn press_in_paper(&mut self, button: &Button, now: f64) {
+        let on = self.phone.two_mut();
+        if let Some(why) = on.and_then(|on| on.two.press(button, now)) {
+            self.say(NoticeKind::Error, why);
         }
     }
 

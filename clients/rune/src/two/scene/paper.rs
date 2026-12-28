@@ -1,8 +1,10 @@
 //! Blocks that show a text.
 
+use phux_core::SessionKey;
+use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady, ViewOpened};
+use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady, Resolved, ViewOpened};
 
 use super::{Scene, stream};
 
@@ -17,6 +19,34 @@ pub(super) fn owner() -> wire::Attribution {
 }
 
 impl Scene {
+    /// Answer which block some words mean: on `host`, where that is another
+    /// computer, or none.
+    pub(crate) fn finds(&self, request: u32, found: Option<([u8; 16], SessionKey, BlockKey)>) {
+        let one = found.map(|(host, session, block)| {
+            wire::Kept::from(wire::Match {
+                block: super::super::block_ref(wire::HostKey::from_bytes(host), block),
+                alias: wire::Alias(7),
+                name: None,
+                session: wire::SessionKey::from_bytes(*session.as_bytes()),
+                made_by: wire::FlavorRef {
+                    creator: super::BOARD.parse().unwrap(),
+                    flavor: "plain".parse().unwrap(),
+                    from: None,
+                    base: None,
+                }
+                .into(),
+            })
+        });
+        self.stand_in.says(Resolved {
+            request_id: request,
+            matches: Box::new(wire::Matches {
+                blocks: one.into_iter().collect(),
+                extra: wire::Extra::new(),
+            }),
+            more: None,
+        });
+    }
+
     /// Answer the views that were asked for since with `text` in `format`,
     /// the only thing there is to see. Nothing is typed into it.
     pub(crate) fn shows_text(&mut self, format: &str, text: &str) {

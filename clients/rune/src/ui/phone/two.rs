@@ -65,7 +65,13 @@ pub(super) fn ground(desk: &Desk) -> Option<Color> {
 
 /// The page between the bars, which a finger carries to the tab beside.
 pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
-    let page = col().w_full().h_full().child(standing(desk, p)?);
+    let [r, g, b] = desk.terminal_theme().background;
+    // It comes anew with each other ground, and has the picture follow.
+    let dresses = el()
+        .key(format!("phone-two-dress-{r}-{g}-{b}"))
+        .on_mount(|desk: &mut Desk, _| desk.dress_two_now());
+    let page = col().w_full().h_full();
+    let page = page.child(standing(desk, p)?).child(dresses);
     let key = desk.page_key();
     let phone = &desk.phone;
     let paged = crate::ui::spatial::paged(desk, phone, &key, page, p);
@@ -215,7 +221,8 @@ fn shown(desk: &Desk, on: &OnPhone, pane: &Pane, room: El, p: &Look) -> El {
 fn paper_of(on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
     let paper = pane.paper.as_ref()?;
     let key = format!("phone-two-paper-{}", pane.block);
-    Some(sideways(paper::view(key, paper, on.two.converses(), p)))
+    let view = paper::view(key, paper, on.two.converses(), on.room[0], p);
+    Some(sideways(view))
 }
 
 /// A page without a picture, which a finger carries to the one beside as it
