@@ -2,35 +2,90 @@
 import UIKit
 
 extension HandSurface {
-    /// Opens the check's session from the list as VoiceOver does, types into
-    /// its shell with the keyboard, and copies the answer from the screen.
-    /// The answer never stands in the line that is typed.
+    /// Opens the check's session from the list as VoiceOver does, taps the
+    /// pane, types into its shell with the keyboard, and selects, copies and
+    /// scrolls with a finger. The answer never stands in the typed line.
     func qualify(_ probe: QualificationProbe) async throws {
         let marker = "B" + UUID().uuidString.prefix(8)
         let coded = marker.utf8.map { String(format: "\\%03o", $0) }.joined()
         try await wait("the session in the list") {
-            guard let row = self.reader.elements.first(where: { $0.accessibilityLabel?.hasPrefix(probe.session) == true })
-            else { return false }
-            return row.accessibilityActivate()
+            self.reader.elements.first { $0.accessibilityLabel?.hasPrefix(probe.session) == true }?.accessibilityActivate() == true
         }
         try await wait("a pane that takes letters") { phux_native_writes(self.handle) == 1 }
-        keyboard.qualify("printf '\(coded)\\n'")
-        UIPasteboard.general.string = ""
-        try await wait("the shell's answer") {
-            self.run("select-all")
-            self.run("copy")
-            return UIPasteboard.general.string?.contains(marker) == true
+        await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
+        try await wait("the keyboard") { self.keyboard.isUp }
+        // The shell waits below the answer, so its place is known.
+        keyboard.qualify("seq 200; printf '\(coded)\\n'; read x")
+        var place = CGPoint.zero
+        try await until("the shell's answer") {
+            place = self.aboveCaret()
+            return try await self.word(at: place) == marker
         }
-        try probe.write(["schema": 1, "marker_seen": true, "keyboard": keyboard.isUp], name: "hand.json")
+        let far = bounds.height / 4
+        await touch(line(from: place, by: far))
+        try await until("older lines after a scroll") { Int(try await self.word(at: place)) != nil }
+        await touch(line(from: place, by: -far))
+        try await until("the newest line after a scroll back") { try await self.word(at: place) == marker }
+        keyboard.qualify("")
+        try probe.write(["schema": 1, "marker_seen": true, "keyboard": keyboard.isUp, "scrolled": true], name: "hand.json")
         // The lane takes the file once it has its picture.
         let taken = URL.documentsDirectory.appending(path: "hand.json")
         try await wait("the picture") { !FileManager.default.fileExists(atPath: taken.path) }
+    }
+
+    /// The second letter of the row above the one where the next letter comes.
+    private func aboveCaret() -> CGPoint {
+        var at: [Float] = [0, 0, 0, 0]
+        _ = phux_native_caret(handle, &at, at.count)
+        return CGPoint(x: CGFloat(at[0] + at[2] * 1.5), y: CGFloat(at[1] - at[3] / 2))
+    }
+
+    /// Rests a finger there and presses Copy above what that selects.
+    private func word(at place: CGPoint) async throws -> String {
+        UIPasteboard.general.string = ""
+        await touch([place], resting: HandTouches.hold + 0.2)
+        var copy: CGRect?
+        for _ in 0..<10 where copy == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            copy = reader.elements.first { $0.accessibilityLabel == "Copy" }?.accessibilityFrameInContainerSpace
+        }
+        guard let copy else { return "" }
+        await touch([CGPoint(x: copy.midX, y: copy.midY)])
+        try await Task.sleep(for: .milliseconds(200))
+        // Lets go of the selection.
+        await touch([place])
+        return UIPasteboard.general.string ?? ""
+    }
+
+    private func line(from: CGPoint, by far: CGFloat) -> [CGPoint] {
+        let start = far > 0 ? from.y - far : from.y
+        return (0...12).map { CGPoint(x: bounds.midX, y: start + far * CGFloat($0) / 12) }
+    }
+
+    /// One finger along these points, a point a frame.
+    private func touch(_ path: [CGPoint], resting: TimeInterval = 0.05) async {
+        landed(at: path[0])
+        try? await Task.sleep(for: .seconds(path.count > 1 ? 0.016 : resting))
+        for point in path.dropFirst() {
+            moved(to: point, at: ProcessInfo.processInfo.systemUptime)
+            wake()
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        lifted(at: path[path.count - 1], at: ProcessInfo.processInfo.systemUptime)
     }
 
     private func wait(_ what: String, until done: () -> Bool) async throws {
         for _ in 0..<300 {
             if done() { return }
             try await Task.sleep(for: .milliseconds(100))
+        }
+        throw NativeFailure.message("Phux on the phone did not show \(what)")
+    }
+
+    private func until(_ what: String, _ done: () async throws -> Bool) async throws {
+        for _ in 0..<12 {
+            if try await done() { return }
+            try await Task.sleep(for: .milliseconds(500))
         }
         throw NativeFailure.message("Phux on the phone did not show \(what)")
     }

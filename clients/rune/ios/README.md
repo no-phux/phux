@@ -11,8 +11,11 @@
 ## The native client
 
 `Hand*.swift` hosts [`blood/phone`](../../../blood/phone), the desktop's own
-state and drawing in Blood, with every paired computer. Rune's views, the full
-workspace, open from it, and by themselves for a card, dictation and the demo.
+state and drawing in Blood, with every paired computer. It opens when **New
+session view (preview)** is on in the app's page of iOS Settings. Rune's
+views, the full workspace, open from it, and by themselves for a card,
+dictation, the demo and a phux from before 2.0. **Change computer** there
+goes back. [What it lacks](../../../blood/phone/README.md).
 
 ## Input ownership
 

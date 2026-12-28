@@ -20,7 +20,10 @@ final class HandSurface: UIView {
     /// The person wants to pair or change a computer, or Rune's views.
     var computersRequested: (() -> Void)?
     var workspaceRequested: (() -> Void)?
+    /// The person went to a computer with a phux before 2.0, by its name in the list.
+    var olderServer: ((String) -> Void)?
 
+    private let onList: Bool
     private let edge = KeyboardEdge()
     private(set) lazy var keyboard = HandKeyboard(self)
     private lazy var clock = HandClock(self)
@@ -35,7 +38,9 @@ final class HandSurface: UIView {
     private var rest = CGVector.zero
     private var link: CADisplayLink?
 
-    init() {
+    /// `onList`: with the list, and not with what was open last.
+    init(onList: Bool = false) {
+        self.onList = onList
         super.init(frame: .zero)
         backgroundColor = UIColor(named: "LaunchGround") ?? .black
         layer.contentsGravity = .topLeft
@@ -108,7 +113,7 @@ final class HandSurface: UIView {
 
     private func open() {
         let icons = Bundle.main.path(forResource: "JetBrainsMonoNLNerdFontMono-Regular", ofType: "ttf") ?? ""
-        handle = Array(icons.utf8).withUnsafeBufferPointer { phux_native_open(isDark, $0.baseAddress, $0.count) }
+        handle = Array(icons.utf8).withUnsafeBufferPointer { phux_native_open(isDark, onList, $0.baseAddress, $0.count) }
         HandHosts.add(self, handle)
         look()
     }
@@ -190,6 +195,12 @@ final class HandSurface: UIView {
         wake()
     }
 
+    func answer(_ n: UInt32, picture path: String) {
+        let bytes = Array(path.utf8)
+        phux_native_picture(handle, n, bytes, bytes.count)
+        wake()
+    }
+
     func took(_ way: Int32, line: UInt32) {
         phux_native_way(handle, line, way)
         wake()
@@ -241,9 +252,14 @@ final class HandSurface: UIView {
             return turn()
         }
         finger = touch
+        landed(at: at)
+    }
+
+    /// The first finger is down. These three are what a touch comes to, and what the simulator's check does.
+    func landed(at: CGPoint) {
         haptics.prepare()
         coast = nil
-        self.touches.began(at: at)
+        touches.began(at: at)
         point(3, at)
         point(4, at)
         let work = DispatchWorkItem { [weak self] in self?.held() }
@@ -266,14 +282,13 @@ final class HandSurface: UIView {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let finger, touches.contains(finger) else { return }
-        for sample in event?.coalescedTouches(for: finger) ?? [finger] { moved(sample) }
+        for sample in event?.coalescedTouches(for: finger) ?? [finger] { moved(to: sample.location(in: self), at: sample.timestamp) }
         wake()
     }
 
-    private func moved(_ touch: UITouch) {
-        let at = touch.location(in: self)
+    func moved(to at: CGPoint, at time: TimeInterval) {
         let before = touches.state
-        let step = touches.moved(to: at, at: touch.timestamp, carries: carries)
+        let step = touches.moved(to: at, at: time, carries: carries)
         if touches.state != .pressed { holding?.cancel() }
         if let step {
             // The press that it began as is off.
@@ -284,15 +299,19 @@ final class HandSurface: UIView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let finger, touches.contains(finger) else { return }
-        moved(finger)
-        holding?.cancel()
         self.finger = nil
-        let state = self.touches.state
-        coast = self.touches.ended(at: finger.timestamp)
+        lifted(at: finger.location(in: self), at: finger.timestamp)
+    }
+
+    func lifted(at: CGPoint, at time: TimeInterval) {
+        moved(to: at, at: time)
+        holding?.cancel()
+        let state = touches.state
+        coast = touches.ended(at: time)
         if state == .scrolling {
             scroll(by: .zero, UI_WHEEL_PHASE_ENDED << UI_WHEEL_PHASE_SHIFT)
             if coast != nil { scroll(by: .zero, UI_WHEEL_PHASE_BEGAN << UI_WHEEL_MOMENTUM_SHIFT) }
-        } else { point(5, finger.location(in: self)) }
+        } else { point(5, at) }
         turn()
         if state == .pressed { keyboard.tapped() }
     }

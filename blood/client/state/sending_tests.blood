@@ -1,0 +1,45 @@
+/// A file on its way to the computer of a pane.
+namespace bphux.state
+
+priv const HERE: PaneId = PaneId.local(1)
+
+/// What the server answers to the piece that went out last, with `result` as 1.x writes it.
+priv fn puts(mut c: Core, result: [u8]) -> std.bytes.Bytes fails { std.Malformed } {
+    let out = gone_out(mut c)
+    let last = out.len() - 1
+    assert out[last].0 == bphux.server.BLOCK_CALL && bphux.field(out[last].1, 5) == .Some(b"host.put")
+    let reply = std.bytes.Bytes.new()
+    reply.push_bytes(b"\x00\x0chost.reply/1")
+    reply.push_bytes(frame([(2, result.to_vec())]))
+    let args = std.bytes.Bytes.new()
+    args.push_bytes(bphux.field(out[last].1, 6) ?? b"")
+    c.apply(bphux.server.BLOCK_RESULT, frame([(1, (bphux.field(out[last].1, 1) ?? b"").to_vec()), (4, reply.view_of().to_vec())]))?
+    args
+}
+
+test "a file goes in pieces, and its place there comes with the last" {
+    let c = met()?
+    open_first(mut c)?
+    let _ = gone_out(mut c)
+    let data: Vec<u8> = [7u8 for _ in 0..PIECE + 3]
+    c.send_file(HERE, "pic", "png", data.clone())
+    let first = puts(mut c, b"\x01\x05\x00\x00\x00\x00\x00\x04\x00\x00\x00")?
+    // 12 of the form, 16 of the id, 8 of the place, 7 of the extension, 4 of the length, and no sum.
+    assert first.len() == 12 + 16 + 8 + 7 + 4 + PIECE + 1 && c.sent.is_empty()
+    let last = puts(mut c, b"\x01\x05\x00\x00\x00\x00\x00\x04\x00\x03\x01\x00\x00\x00\x06/7.png")?
+    let (a, b) = (first.view_of(), last.view_of())
+    assert a[12..28].to_vec() == b[12..28].to_vec() && b[28..36].to_vec() == bphux.be(PIECE, 8).view_of().to_vec()
+    assert b[b.len() - 32..b.len()].to_vec() == std.crypto.sha256(data).to_vec()
+    assert c.sent.len() == 1 && c.sent[0].path == "/7.png" && c.sent[0].what == "pic" && c.sending.is_empty()
+}
+
+test "a file that is refused or cut off says why, and is not sent again" {
+    let c = met()?
+    open_first(mut c)?
+    let _ = gone_out(mut c)
+    c.send_file(HERE, "a", "png", [1])
+    let _ = puts(mut c, b"\x02\x00\x01\x00\x00\x00\x02no")?
+    c.send_file(HERE, "b", "png", [1])
+    c.forgets_sends(.None)
+    assert c.sent.len() == 2 && c.sent[0].why == "no" && c.sent[1].why == CUT_OFF && c.sending.is_empty()
+}

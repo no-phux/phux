@@ -6,11 +6,11 @@ namespace phone
 
 /// The handle is also the name of the view in the calls of `ui.WindowHost`. `icons` is the file of the icons' font.
 @export("phux_native_open")
-pub fn open(dark: bool, icons: [u8]) -> u64 {
+pub fn open(dark: bool, on_list: bool, icons: [u8]) -> u64 {
     let theme: ui.tokens.Theme = if dark { .Dark } else { .Light }
     let a = desk.app.App.new(true)
     a.system_is(if dark { .Dark } else { .Light })
-    std.hot.box_new<Held>(Held { app: a, surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) })
+    std.hot.box_new<Held>(Held { app: a, on_list, surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) })
 }
 
 @export("phux_native_close")
@@ -162,6 +162,15 @@ pub fn order(handle: u64, mut out: [u8]) -> u64 {
 pub fn answer(handle: u64, n: u32, there: bool, bytes: [u8]) {
     let text: Option<str> = if there { .Some(std.text.from_utf8_lossy(bytes)) } else { .None }
     with(handle) { mut h => if h.edge.answered(n, text.clone()) is .Some(e) { h.came.push(move e) } }
+}
+
+/// The answer to order `n`, a paste, when there is a picture instead of text. The file at `path` is taken away here.
+@export("phux_native_picture")
+pub fn picture(handle: u64, n: u32, path: [u8]) {
+    let path = std.text.from_utf8_lossy(path)
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    provide { std.os.Libc } { provide { std.sys.Host } { if h.edge.pasted(n, path) is .Some(e) { h.came.push(move e) } } }
 }
 
 /// The way that `line` was dialled for, whose first line says how it went. It is closed here.

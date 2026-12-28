@@ -57,7 +57,7 @@ priv fn Core.ask_tile(mut c: Core, id: PaneId, method: str, args: str) {
     if n > 0 { c.waiting.push(Waiting { request: n, why: .Drive { id: id.clone(), copies, there } }) }
 }
 
-priv fn Core.host_of(c: Core, far: Option<u64>) -> Option<bphux.server.Key> { if far is .Some(i) { .Some(c.far[i].host) } else { .None } }
+pub fn Core.host_of(c: Core, far: Option<u64>) -> Option<bphux.server.Key> { if far is .Some(i) { .Some(c.far[i].host) } else { .None } }
 
 /// Nobody answers any more on a connection that is gone.
 pub fn Core.forgets_drives(mut c: Core, host: bphux.server.Key) { c.waiting.retain { w => !(w.why is .Drive { there, .. } && there == .Some(host)) } }

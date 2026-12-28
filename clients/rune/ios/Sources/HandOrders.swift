@@ -19,10 +19,11 @@ struct HandOrders {
         case "dial": dial(order.text, line: order.n)
         case "hosts": surface.answer(order.n, computers())
         case "copy": UIPasteboard.general.string = order.text
-        case "paste": surface.answer(order.n, UIPasteboard.general.string)
+        case "paste": paste(order.n)
         case "link": open(order.text)
         case "computers": surface.computersRequested?()
         case "workspace": surface.workspaceRequested?()
+        case "old": surface.olderServer?(order.text)
         case "ring": surface.haptics.play(["soft"])
         default: NSLog("Phux: the app asked for %@, which this phone does not know", order.what)
         }
@@ -42,9 +43,29 @@ struct HandOrders {
         }
     }
 
-    /// As `phux host ls --json` says it.
+    /// A picture goes as a file, which Blood takes away once it is sent.
+    private func paste(_ n: UInt32) {
+        if let text = UIPasteboard.general.string { return surface.answer(n, text) }
+        guard let picture = Attachments.pasted() else { return surface.answer(n, nil) }
+        let file = FileManager.default.temporaryDirectory
+            .appending(path: "phux-paste-\(UUID().uuidString).\(picture.fileExtension)")
+        do {
+            try picture.data.write(to: file, options: [.atomic, .completeFileProtection])
+            surface.answer(n, picture: file.path)
+        } catch { surface.answer(n, nil) }
+    }
+
+    /// The address of a computer by the name that Blood knows it by.
+    static func endpoint(_ name: String) -> String? {
+        named(HostSettings.computers).first { $0.name == name }?.computer["endpoint"] as? String
+    }
+
+    /// As `phux host ls --json` says it. The one used last is first, for that one opens at the start.
     private func computers() -> String? {
-        let hosts = Self.named(HostSettings.computers).map { ["name": $0.name, "endpoint": $0.computer["endpoint"] ?? "", "enabled": true] }
+        let last = HostSettings.currentEndpoint
+        let all = Self.named(HostSettings.computers)
+        let isLast = { (one: (name: String, computer: [String: Any])) in one.computer["endpoint"] as? String == last }
+        let hosts = (all.filter(isLast) + all.filter { !isLast($0) }).map { ["name": $0.name, "endpoint": $0.computer["endpoint"] ?? "", "enabled": true] }
         guard let data = try? JSONSerialization.data(withJSONObject: ["hosts": hosts]) else { return nil }
         return String(decoding: data, as: UTF8.self)
     }

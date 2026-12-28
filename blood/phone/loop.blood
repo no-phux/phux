@@ -18,6 +18,8 @@ struct Held {
     came: Vec<desk.app.Event> = [],
     /// What was open is open again.
     begun: bool = false,
+    /// It begins with the list, whatever was open.
+    on_list: bool = false,
     saved: str = "",
     due: Option<u64> = .Some(0),
 }
@@ -56,6 +58,7 @@ priv fn Held.begin(mut h: Held) needs { Io } {
     h.begun = true
     h.saved = std.sys.Fs.read_text(kept_at()) ?? ""
     if !h.app.restore(h.saved) { h.app.open_window(hosts[0], .Last) }
+    if h.on_list { for w in mut h.app.windows { w.to_list() } }
 }
 
 priv fn kept_at() -> str needs { std.sys.Env, std.sys.Fs } { "${bphux.net.state_dir()}/phone.json" }
@@ -111,6 +114,8 @@ fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     let changed = false
     for l in mut h.app.lines { if l.turn() { changed = true } }
     h.edge.dial(mut h.app)
+    h.edge.meets_old(h.app)
+    news.append_move(h.edge.landed(mut h.app))
     if h.measure() { changed = true }
     if h.deliver(move news) { changed = true }
     h.begin()

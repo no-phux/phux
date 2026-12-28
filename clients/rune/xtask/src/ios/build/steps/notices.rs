@@ -28,6 +28,12 @@ impl<H: Host> Build<'_, H> {
         {
             copy_into(source, app)?;
         }
+        let settings = app.join("Settings.bundle");
+        fs::create_dir_all(&settings)?;
+        copy_into(
+            &self.layout.ios.join("Settings.bundle/Root.plist"),
+            &settings,
+        )?;
         // Resolve from the bridge manifest: the desktop root graph can omit
         // native bridge-only dependencies. Reuse the packaging notice renderer.
         let script = |name: &str| serde_json::to_string(&rune.join("scripts").join(name));

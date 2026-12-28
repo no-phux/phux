@@ -232,19 +232,37 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             let hostname = name.contains(where: \.isLetter) && !name.contains(" ")
             configuration["name"] = hostname ? label : name
         }
-        if workspace || probe != nil || pendingCard != nil || configuration["endpoint"] as? String == "phux-demo:" {
-            openWorkspace(configuration)
-        } else { openHand() }
+        let opensRune = workspace || !Self.prefersHand || probe != nil || pendingCard != nil
+        if opensRune || configuration["endpoint"] as? String == "phux-demo:" { openWorkspace(configuration) } else { openHand() }
+    }
+
+    /// The switch in the app's page of iOS Settings (Settings.bundle).
+    private static var prefersHand: Bool { UserDefaults.standard.bool(forKey: "session-view-preview") }
+
+    /// A phux from before 2.0 opens in Rune's views.
+    private func openOlder(_ name: String) {
+        guard let endpoint = HandOrders.endpoint(name) else { return }
+        do {
+            _ = try HostSettings.select(endpoint)
+            openWorkspace()
+        } catch { show(error.localizedDescription) }
+    }
+
+    private func returnToHand() {
+        surface?.close(); surface?.removeFromSuperview(); surface = nil
+        paint(Self.launchGround)
+        openHand(onList: true)
     }
 
     /// phux itself, with every paired computer.
-    @discardableResult private func openHand() -> HandSurface {
-        let hand = HandSurface()
+    @discardableResult private func openHand(onList: Bool = false) -> HandSurface {
+        let hand = HandSurface(onList: onList)
         hand.frame = view.bounds
         hand.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         hand.failed = { [weak self] in self?.showFailure($0) }
         hand.computersRequested = { [weak self] in self?.showConnection() }
         hand.workspaceRequested = { [weak self] in self?.openWorkspace() }
+        hand.olderServer = { [weak self] in self?.openOlder($0) }
         self.hand = hand
         empty.isHidden = true
         view.addSubview(hand)
@@ -283,7 +301,10 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             self?.showFailure(message)
         }
         surface.editor.match(dark: groundIsDark)
-        surface.connectionRequested = { [weak self] in self?.showConnection() }
+        surface.connectionRequested = { [weak self] in
+            // The list of the session view has every computer, and pairing.
+            if Self.prefersHand, self?.probe == nil { self?.returnToHand() } else { self?.showConnection() }
+        }
         surface.groundChanged = { [weak self] ground in self?.paint(ground) }
         empty.isHidden = true
         surface.translatesAutoresizingMaskIntoConstraints = false

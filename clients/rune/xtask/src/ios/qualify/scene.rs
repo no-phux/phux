@@ -97,8 +97,11 @@ impl Lane {
         );
         let proof = json(&source)?;
         ensure!(
-            proof["schema"] == 1 && proof["marker_seen"] == true && proof["keyboard"] == true,
-            "phux on the phone did not take its input from the system keyboard"
+            proof["schema"] == 1
+                && ["marker_seen", "keyboard", "scrolled"]
+                    .iter()
+                    .all(|k| proof[*k] == true),
+            "phux on the phone did not type, copy and scroll by touch"
         );
         self.screenshot("ios-hand.png")?;
         fs::copy(&source, self.out.join(name))?;

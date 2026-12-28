@@ -4,7 +4,7 @@ namespace phone
 
 bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
 
-/// `what` is `dial`, `hosts`, `copy`, `paste`, `link` or `ring`. `n` is the line to dial for, or what to answer to.
+/// `what` is `dial`, `hosts`, `copy`, `paste`, `link`, `ring` or `old`, which names a computer with a phux before 2.0. `n` is the line to dial for, or what to answer to.
 @derive(std.Json)
 struct Order { what: str, n: u32 = 0, text: str = "" }
 
@@ -20,6 +20,12 @@ struct Edge {
     next: u32 = 1,
     timers: Vec<(u64, desk.app.Asker)> = [],
     kept: Vec<Kept> = [],
+    /// Pictures that were written for a paste, to be taken away again.
+    pictures: Vec<str> = [],
+    /// Who waits for a file that is on its way to a computer, by its path here.
+    sends: Vec<desk.app.Asker> = [],
+    /// The line whose old server the person was told of last.
+    old: Option<u32> = .None,
 }
 
 priv const NO_PROGRAMS: str = "A phone runs no programs. Do this on a computer."
@@ -40,6 +46,69 @@ fn Edge.answered(mut e: Edge, n: u32, move text: Option<str>) -> Option<desk.app
     if !is_hosts(to) { return .Some(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: move text, fault: "" } }) }
     let status: Option<i64> = if text is .Some(_) { .Some(0) } else { .None }
     .Some(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status, out: move text ?? "", err: "" } })
+}
+
+/// Order `n`, a paste, found a picture instead of text. Only a paste into a pane takes one.
+fn Edge.pasted(mut e: Edge, n: u32, path: str) -> Option<desk.app.Event> needs { Io } {
+    e.pictures.push(path.clone())
+    let i = e.waits.find_index({ w => w.0 == n })?
+    if e.waits[i].1.area != desk.app.EARLY { e.forget(path); return e.answered(n, .None) }
+    let (_, to) = e.waits.remove(i) ?? { return .None }
+    .Some(.Heard { to: to.clone(), news: .Copied { what: to.what.clone(), items: .Picture { path: path.clone() } } })
+}
+
+/// Takes away a picture of ours.
+priv fn Edge.forget(mut e: Edge, path: str) needs { Io } {
+    let i = e.pictures.find_index({ p => p == path }) ?? { return }
+    let _ = e.pictures.remove(i) ?? { return }
+    std.sys.Fs.remove(path) ?? {}
+}
+
+/// Sends the picture that `phux upload` would, over the connection that the pane is shown on.
+priv fn Edge.send(mut e: Edge, to: desk.app.Asker, args: [str], mut a: desk.app.App) -> bool needs { Io } {
+    if args.len() < 3 || args[1] != "upload" { return false }
+    let pane = bphux.state.pane_named(args[args.len() - 2]) ?? { return false }
+    let path = args[args.len() - 1].clone()
+    let computer = if args.find_index({ x => x == "--remote" }) is .Some(i) { args[i + 1].clone() } else { "" }
+    let bytes = std.sys.Fs.read(path) ?? { return false }
+    for l in mut a.lines {
+        if l.computer != computer || l.core.block_of(pane) is .None { continue }
+        e.sends.push(to.clone())
+        l.core.send_file(pane, path, path[(path.rfind(".") ?? { return false }) + 1..], bytes)
+        return true
+    }
+    false
+}
+
+/// What the servers said of them since the last turn, as `phux upload` says it.
+fn Edge.landed(mut e: Edge, mut a: desk.app.App) -> Vec<desk.app.Event> {
+    let out: Vec<desk.app.Event> = []
+    for l in mut a.lines {
+        for s in std.mem.take(mut l.core.sent) {
+            let i = e.sends.find_index({ to => to.what == s.what }) ?? { continue }
+            let to = e.sends.remove(i) ?? { continue }
+            let status: i64 = if s.path.is_empty() { 1 } else { 0 }
+            let said = "{\"receipt\":{\"path\":${std.json.encode(s.path)},\"message\":${std.json.encode(s.why)}}}"
+            out.push(.Heard { to: to.clone(), news: .Ran { what: s.what.clone(), status: .Some(status), out: said, err: "" } })
+        }
+    }
+    out
+}
+
+/// The person is at a computer whose phux is from before 2.0, which the phone's app opens in its other views.
+/// Said once each time that they get there.
+fn Edge.meets_old(mut e: Edge, a: desk.app.App) {
+    let at = old_line(a)
+    if at == e.old { return }
+    e.old = at
+    for l in a.lines { if at == .Some(l.id.n) { e.order("old", l.computer) } }
+}
+
+priv fn old_line(a: desk.app.App) -> Option<u32> {
+    let w = a.front()?
+    if a.windows[w].list { return .None }
+    let n = a.keyed(w)?
+    if a.lines.any({ l => l.id.n == n && l.server.stands is .Old }) { .Some(n) } else { .None }
 }
 
 priv fn is_hosts(to: desk.app.Asker) -> bool { to.area == "app" && to.what == "hosts" }
@@ -83,7 +152,7 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Link { url } => e.order("link", url),
         .Ring => e.order("ring", ""),
         .Reach { .. } => a.say("A phone cannot open a port of another computer."),
-        .Exec { to, args, .. } => if is_hosts(to) && args.len() > 2 && args[1] == "host" && args[2] == "ls" { e.ask("hosts", to) } else { out.push(refused(to)) },
+        .Exec { to, args, .. } => if is_hosts(to) && args.len() > 2 && args[1] == "host" && args[2] == "ls" { e.ask("hosts", to) } else if !e.send(to, args, mut a) { out.push(refused(to)) },
         .SignIn { to, .. } => out.push(refused(to)),
         .Fonts { to } => out.push(refused(to)),
         .Login { to, .. } => out.push(refused(to)),
@@ -103,8 +172,9 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Notice { .. } | .Withdraw { .. } => {},
         // Only a middle click has it.
         .Selected { .. } | .PasteSelected { .. } => {},
-        // These follow a sign-in, and a picture that was written for a paste.
-        .Answer { .. } | .EndSignIn | .Forget { .. } => {},
+        .Forget { path } => e.forget(path),
+        // These follow a sign-in.
+        .Answer { .. } | .EndSignIn => {},
         .Shoot | .Choose => a.say(NO_PROGRAMS),
     }
 }

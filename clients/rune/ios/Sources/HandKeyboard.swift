@@ -24,9 +24,7 @@ final class HandKeyboard {
     }
 
     #if targetEnvironment(simulator)
-    /// What a person does: tap the pane, then type.
     func qualify(_ line: String) {
-        tapped()
         input.insertText(line)
         input.insertText("\n")
     }
