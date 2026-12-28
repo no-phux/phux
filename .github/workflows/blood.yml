@@ -1,4 +1,4 @@
-# A throwaway, on this branch alone: the published e4e94a9c77 against the build that the typing gate names.
+# A throwaway, on this branch alone: the published e4e94a9c77 against itself, with the last 1.x beside it.
 name: blood
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ jobs:
       - run: lscpu | grep 'Model name'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: e4e94a9c7759745081955f0da8b47917eabaac11
+          ref: 56d27bfe6f8e5a96e994c98dabf2db2f8d4e529c
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
       - name: Get the published one
@@ -30,8 +30,6 @@ jobs:
           tar -xzf "$RUNNER_TEMP/dl/$name" -C "$RUNNER_TEMP/new" --strip-components=1
       - name: The gate as it is
         run: bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "$RUNNER_TEMP/new/phux"
-      - name: The gate the other way round
+      - name: The gate once more
         if: always()
-        run: |
-          named="$(find "$HOME/.cache/phux/old" -path '*blood.dfc7b7c*' -name phux -type f)"
-          bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "$RUNNER_TEMP/new/phux" "$named" || true
+        run: bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "$RUNNER_TEMP/new/phux"
