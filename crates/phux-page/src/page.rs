@@ -221,7 +221,13 @@ impl Page {
                 self.ends_within(Duration::from_millis(within_ms.into()));
             }
             Order::Stop(Stop::Now) => self.ends = Some(Instant::now()),
-            Order::Size(_) | Order::Watched(..) | Order::Taken(_) => {}
+            // Whoever held a button here cannot let go of it any more.
+            Order::Watched(_, false) => {
+                for (method, params) in self.pointer.lets_go() {
+                    self.tools.say(method, &params);
+                }
+            }
+            Order::Size(_) | Order::Watched(_, true) | Order::Taken(_) => {}
         }
     }
 

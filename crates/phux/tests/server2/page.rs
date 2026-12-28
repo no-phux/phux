@@ -32,6 +32,7 @@ use crate::server::{Server, built, until};
 pub mod ends;
 mod film;
 pub mod guest;
+mod held;
 mod image;
 pub mod moves;
 mod show;
@@ -66,6 +67,7 @@ fn answer(mut stream: std::net::TcpStream) {
     let page = match () {
         () if is_for("moves") => moves::PAGE,
         () if is_for("long") => ends::LONG,
+        () if is_for("held") => held::PAGE,
         () if is_for("frames") => guest::FRAMES,
         () if is_for("inner") => guest::INNER,
         () if is_for("bare") => "<!doctype html><p>nothing",

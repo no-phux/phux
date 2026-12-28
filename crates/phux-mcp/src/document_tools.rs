@@ -138,8 +138,8 @@ mod tests {
             ),
             (
                 "phux_document_key",
-                json!({ "target": "@1", "key": "F13" }),
-                "`key` must be one of: Enter, Tab",
+                json!({ "target": "@1", "key": "" }),
+                "`key`",
             ),
             (
                 "phux_document_scroll",

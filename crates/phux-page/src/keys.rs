@@ -239,6 +239,31 @@ impl Pointer {
         vec![(MOUSE, said)]
     }
 
+    /// Let go of every button that is held, outside of the page: in it the
+    /// browser would click what is under the pointer, and nobody did.
+    pub(crate) fn lets_go(&mut self) -> Asks {
+        let all = [
+            MouseButton::Left,
+            MouseButton::Right,
+            MouseButton::Middle,
+            MouseButton::Eight,
+            MouseButton::Nine,
+        ];
+        let mut asks = Vec::new();
+        for (name, bit) in all.map(button) {
+            if self.held & bit == 0 {
+                continue;
+            }
+            self.held &= !bit;
+            let said = json!({
+                "type": "mouseReleased", "x": -1, "y": -1, "button": name, "buttons": self.held,
+                "modifiers": 0, "clickCount": 1,
+            });
+            asks.push((MOUSE, said));
+        }
+        asks
+    }
+
     fn pressed(&mut self, button: MouseButton, (x, y): (f64, f64), now: Instant) {
         let again = self.last.is_some_and(|(last, at_x, at_y, at)| {
             last == button
