@@ -7,7 +7,7 @@ import { ROOT } from "./repo.ts";
 import { isTable, str, strings, table, type Table } from "./value.ts";
 
 export type DependencyKind = "dependencies" | "dev-dependencies" | "build-dependencies";
-export const ALL_KINDS: readonly DependencyKind[] = [
+const ALL_KINDS: readonly DependencyKind[] = [
   "dependencies",
   "dev-dependencies",
   "build-dependencies",
@@ -54,7 +54,7 @@ function workspaceRoot(
 }
 
 /** The top-level table and every `[target.*]` table: where dependencies are declared. */
-export function dependencyTables(document: Table): Table[] {
+function dependencyTables(document: Table): Table[] {
   return [document, ...Object.values(table(document["target"])).map(table)];
 }
 

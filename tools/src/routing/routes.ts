@@ -163,7 +163,7 @@ const ROUTES: Record<string, Surface[]> = {
 /**
  * What each separately built lane compiles from the Cargo graph. Optional dependencies are followed only when their features are enabled.
  */
-export const LANE_BUILDS: readonly [Surface, readonly BuildRoot[]][] = [
+const LANE_BUILDS: readonly [Surface, readonly BuildRoot[]][] = [
   ["rune", [{ dir: "clients/rune", dev: true }]],
 ];
 

@@ -33,7 +33,7 @@ function isAppleRunner(label: string): boolean {
   return /^(?:macos|xcode)-/i.test(label);
 }
 
-export function runnerLabels(value: unknown): string[] {
+function runnerLabels(value: unknown): string[] {
   if (typeof value === "string") return [value.trim()];
   if (Array.isArray(value)) return value.flatMap(runnerLabels);
   if (isTable(value)) return runnerLabels(value["labels"]);

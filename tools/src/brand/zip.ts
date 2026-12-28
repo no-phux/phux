@@ -5,7 +5,7 @@
 import { crc32, inflateRawSync } from "node:zlib";
 
 /** A malformed archive, like Python's zipfile.BadZipFile. */
-export class BadZipFile extends Error {}
+class BadZipFile extends Error {}
 
 export interface ZipEntry {
   readonly filename: string;

@@ -47,7 +47,7 @@ import { compareVersions, parseTag, type Version } from "./publish-plan.ts";
 
 const REPO = "no-phux/phux";
 /** The commit status soak.yml sets on a commit that passed it. */
-export const SOAK_CONTEXT = "soak";
+const SOAK_CONTEXT = "soak";
 const PROTOCOL_SOURCE =
   /pub const PROTOCOL_VERSION: Version = Version \{\s*major: (\d+),\s*minor: (\d+),/;
 
