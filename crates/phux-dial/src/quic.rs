@@ -285,10 +285,7 @@ pub(crate) async fn dial_relayed(
     // address: the relay splices the stream to the server's connector, whose
     // first-byte gate admits only the inner `ClientHello`.
     let (endpoint, conn) = handshake(&outer, QUIC_ALPN, Some(&TlsClientIdentity::None)).await?;
-    let (send, recv) = conn
-        .open_bi()
-        .await
-        .map_err(|err| DialError::Connect(format!("open QUIC stream: {err}")))?;
+    let (send, recv) = conn.open_bi().await.map_err(|err| not_opened(&err))?;
     let stream = inner_session(tokio::io::join(recv, send), inner, alpn, |err| {
         conn.close_reason().map_or_else(
             || DialError::Connect(format!("end-to-end TLS through the relay: {err}")),
@@ -345,10 +342,7 @@ async fn dial_inner(
     identity: Option<&TlsClientIdentity>,
 ) -> Result<QuicConnection, DialError> {
     let (endpoint, conn) = handshake(d, alpn, identity).await?;
-    let (mut send, recv) = conn
-        .open_bi()
-        .await
-        .map_err(|err| DialError::Connect(format!("open QUIC stream: {err}")))?;
+    let (mut send, recv) = conn.open_bi().await.map_err(|err| not_opened(&err))?;
 
     // A routable consumer listener always reads a preamble; one with no
     // token is empty, which only a server admitting the owner's own tailnet devices
@@ -437,6 +431,14 @@ pub fn close_error(err: &quinn::ConnectionError) -> DialError {
         }
         quinn::ConnectionError::TimedOut => DialError::Unreachable(err.to_string()),
         _ => DialError::Connect(err.to_string()),
+    }
+}
+
+/// No stream could be opened. The server may have refused this client by then.
+fn not_opened(err: &quinn::ConnectionError) -> DialError {
+    match close_error(err) {
+        DialError::Connect(why) => DialError::Connect(format!("open QUIC stream: {why}")),
+        other => other,
     }
 }
 
