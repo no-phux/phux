@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use phux_resource::creator::{Activity, Size, SizeUnit, Start, Status, status_line};
 use phux_tile::{Hands, Outlet, Program, Voice};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::film::Pace;
@@ -15,6 +15,7 @@ use crate::address::{EMPTY, FORBIDDEN, HELD, address, outward};
 use crate::browser;
 use crate::declare::{FORMAT, JPEG, Options, PICTURE, PNG, SHARP};
 use crate::keys::Pointer;
+use crate::review::url_in;
 use crate::tools::{Event, Tools};
 
 /// How large a page is until somebody shows it.
@@ -46,7 +47,7 @@ pub(super) async fn begin(
 ) -> Result<Begun, String> {
     let options = Options::read(&start.options.bytes)?;
     let shown = shown(start, &options);
-    let url = match saved_url(start) {
+    let url = match start.saved.as_ref().and_then(url_in) {
         Some(url) => url,
         None if shown.is_some() => HERE.to_owned(),
         None => address(&options.url)?,
@@ -173,12 +174,4 @@ fn shown(start: &Start, options: &Options) -> Option<Shown> {
         has_network: options.network,
         asked: BTreeSet::new(),
     })
-}
-
-/// Where an earlier run of it was.
-fn saved_url(start: &Start) -> Option<String> {
-    let saved = start.saved.as_ref();
-    let saved = saved.filter(|saved| *saved.format == *FORMAT)?;
-    let saved: Value = serde_json::from_slice(&saved.bytes).ok()?;
-    address(saved["url"].as_str()?).ok()
 }

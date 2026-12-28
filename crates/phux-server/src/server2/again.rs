@@ -37,11 +37,25 @@ const SAYS_WITHIN: Duration = Duration::from_secs(5);
 /// ones could not be read before a yes.
 const MOST_READ: usize = 256 * 1024;
 
+/// Most bytes of a text that a person reads before a yes to it.
+pub(super) const MOST_SHOWN: usize = 4096;
+
+/// `text`, and whether it was cut because it is too long to read.
+fn cut(mut text: String) -> (String, bool) {
+    if text.len() <= MOST_SHOWN {
+        return (text, false);
+    }
+    let kept = text.floor_char_boundary(MOST_SHOWN);
+    let left_out = text.len() - kept;
+    text.truncate(kept);
+    (format!("{text}… (cut: {left_out} more bytes)"), true)
+}
+
 /// What a person read of a block.
 #[derive(Debug)]
 pub(super) struct Read {
     revision: Revision,
-    review: Review,
+    pub(super) review: Review,
     /// Whether it is what the block was made with ([`super::starters`]).
     as_made: bool,
 }
@@ -61,7 +75,7 @@ fn read_again() -> No {
 /// A request to start a block again that came without the options.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Again {
-    block: BlockKey,
+    pub(super) block: BlockKey,
     /// What they are, for who read them.
     digest: Option<[u8; 32]>,
 }
@@ -124,6 +138,14 @@ async fn ask_soon(host: &Host, block: BlockKey) -> Result<Result<Read, Refused>,
     }))
 }
 
+/// The same of a creator that may first have to be started.
+pub(super) async fn ask_with_maker(host: &Host, block: BlockKey) -> Result<Read, Refused> {
+    let creator = host.with(|server, _| Some(server.known.block(block)?.made_by.creator.clone()));
+    let creator = creator.ok_or_else(|| Refused::new("it has just gone"))?;
+    host.come(&creator).await.map_err(Refused::new)?;
+    ask(host, block).await
+}
+
 /// Answer what a block would run. The client may do everything, but it is not
 /// told of what it may not see.
 pub(super) async fn read(
@@ -138,15 +160,14 @@ pub(super) async fn read(
         let row = row.ok_or_else(|| not_found("that block"))?;
         // Until it ends that may still change, but not while a key starts it.
         if is_over(row) || server.registry.around().begins_as_made(block) {
-            Ok((one.is_some_and(is_the_owner), row.made_by.creator.clone()))
+            Ok(one.is_some_and(is_the_owner))
         } else {
             let why = "it is still running";
             Err(No::new(ErrorCode::PreconditionFailed, "still_running", why))
         }
     });
-    let (may_agree, creator) = may.map_err(|no| Refused::new(no.message))?;
-    host.come(&creator).await.map_err(Refused::new)?;
-    let read = ask(host, block).await?;
+    let may_agree = may.map_err(|no| Refused::new(no.message))?;
+    let read = ask_with_maker(host, block).await?;
     let review = &read.review;
     let said = &review.summary;
     let texts = said.argv.iter().chain(&said.env_names).chain(&said.note);
@@ -156,11 +177,14 @@ pub(super) async fn read(
     if length > MOST_READ {
         return Err(Refused::new("what it would run is too long to show"));
     }
+    let (whole, is_cut) = said.whole.clone().map(cut).unzip();
     let answer = Reviewed {
         argv: said.argv.clone(),
         directory: folder.map(Into::into),
         env_names: said.env_names.clone(),
         note: said.note.clone(),
+        whole,
+        is_cut: is_cut.unwrap_or_default(),
         needs_owner: review.needs_owner,
         may_agree,
         revision: wire::Revision(read.revision.0),
@@ -244,28 +268,36 @@ impl Server {
             )]);
             return self.apply_with(client, ask, None, now);
         }
-        let may_all = !one.rights.holds();
         // What is refused, or waits for the owner, does so before its creator
         // is asked.
         self.change(client, (ask.clone(), None), now, Registry::would)?;
-        let Some(one) = self.clients.get(&client) else {
+        let Some(host) = self.waits_for_creator(client)? else {
             return Ok(());
+        };
+        tokio::task::spawn_local(async move {
+            let said = self::ask(&host, again.block).await;
+            host.with(|server, now| server.said(client, ask, again, said, now));
+        });
+        Ok(())
+    }
+
+    /// This client waits for one more answer of a creator.
+    pub(super) fn waits_for_creator(&mut self, client: u32) -> Result<Option<Host>, No> {
+        let Some((host, one)) = self.host().zip(self.clients.get_mut(&client)) else {
+            return Ok(None);
         };
         if one.calls >= MOST_CALLS {
             let why = "this client waits for too many answers";
             return Err(No::new(ErrorCode::ResourceExhausted, "busy", why));
         }
-        let Some(host) = self.host() else {
-            return Ok(());
-        };
-        if let Some(one) = self.clients.get_mut(&client) {
-            one.calls += 1;
-        }
-        tokio::task::spawn_local(async move {
-            let said = self::ask(&host, again.block).await;
-            host.with(|server, now| server.said(client, ask, (again.block, may_all), said, now));
-        });
-        Ok(())
+        one.calls += 1;
+        Ok(Some(host))
+    }
+
+    /// The answer came. `false`: the client is gone.
+    pub(super) fn heard_creator(&mut self, client: u32) -> bool {
+        let one = self.clients.get_mut(&client);
+        one.map(|one| one.calls -= 1).is_some()
     }
 
     /// Its creator said what it would run.
@@ -273,49 +305,56 @@ impl Server {
         &mut self,
         client: u32,
         ask: Apply,
-        (block, may_all): (BlockKey, bool),
+        again: Again,
         said: Result<Read, Refused>,
         now: Stamp,
     ) {
-        let Some(one) = self.clients.get_mut(&client) else {
+        if !self.heard_creator(client) {
             return;
-        };
-        one.calls -= 1;
+        }
         let (request, operation) = (ask.request_id, ask.operation);
-        // The owner approved this while it was asked for: that still holds.
-        let is_approved = may_all && one.rights.holds();
-        let start = |server: &mut Self| server.start_said(client, ask, block, said, now);
-        let done = if is_approved {
-            self.as_approved(client, start)
-        } else {
-            start(self)
-        };
+        let done = self.start_said(client, ask, again, said, now);
         if let Err(no) = done {
             self.say(client, no.failed(Some(request), Some(operation)));
         }
     }
 
-    fn start_said(
+    /// Start what its creator said that it would run.
+    pub(super) fn start_said(
         &mut self,
         client: u32,
         ask: Apply,
-        block: BlockKey,
+        again: Again,
         said: Result<Read, Refused>,
         now: Stamp,
     ) -> Answer {
+        let read = self.may_run(client, again, said)?;
+        self.apply_with(client, ask, Some(read.review.options), now)
+    }
+
+    /// What its creator said, if this client may start that.
+    pub(super) fn may_run(
+        &self,
+        client: u32,
+        again: Again,
+        said: Result<Read, Refused>,
+    ) -> Result<Read, No> {
         let read =
             said.map_err(|why| No::new(ErrorCode::PreconditionFailed, "not_reviewed", why.why))?;
         // A key may have been given while its creator was asked.
-        if !read.holds(self, block) {
+        let is_other = |wanted| wanted != digest(&read.review.options);
+        if !read.holds(self, again.block) || again.digest.is_some_and(is_other) {
             return Err(read_again());
         }
-        let review = read.review;
-        let Some(one) = self.clients.get(&client) else {
-            return Ok(());
-        };
-        let row = self.known_to(one, block);
-        may_start(one, row.ok_or_else(|| not_found("that block"))?, &review)?;
-        self.apply_with(client, ask, Some(review.options), now)
+        let one = self.clients.get(&client);
+        let one = one.ok_or_else(|| not_found("that client"))?;
+        let row = self.known_to(one, again.block);
+        may_start(
+            one,
+            row.ok_or_else(|| not_found("that block"))?,
+            &read.review,
+        )?;
+        Ok(read)
     }
 
     /// Forget what was read of blocks that are not as they were.

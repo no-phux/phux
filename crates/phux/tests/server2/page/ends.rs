@@ -144,6 +144,41 @@ fn a_page_that_ended_runs_again_when_its_program_is_gone() {
     }
 }
 
+/// Whoever says yes reads where it goes on, and there it does.
+#[test]
+#[ignore = "needs a browser, named by CHROME"]
+fn a_page_starts_where_its_owner_read() {
+    let mut here = Here::new();
+    let left_ended = format!("{}[restore]\non-start = false\n", shown_by_chrome());
+    configure(here.server.home.path(), &left_ended).unwrap();
+    let page = here.open("one");
+    says(&mut here.client, page, "empty");
+    let (first, last) = (
+        format!("{}one", here.site),
+        format!("{}held?a=b", here.site),
+    );
+    call(&mut here.client, page, "navigate", &json!({"url": last})).unwrap();
+    says(&mut here.client, page, "nothing");
+    here.end();
+    here.server.again();
+    here.join();
+    here.client.until("it ended", |client| {
+        state(client, page) == Some(RunState::Ended)
+    });
+    let read = crate::goes_on::review(&mut here.client, page).unwrap();
+    let whole = read.whole.unwrap();
+    let lines: Vec<_> = whole.lines().collect();
+    assert_eq!(lines[0], last);
+    assert!(lines[1].ends_with(&first), "{whole}");
+    let yes = Request::run_reviewed(
+        page,
+        phux_core::Revision(read.revision.0),
+        read.options_digest,
+    );
+    here.client.done(&yes);
+    says(&mut here.client, page, "nothing");
+}
+
 /// Ended by the system, they take their browsers and profiles along.
 #[test]
 #[ignore = "needs a browser, named by CHROME"]

@@ -26,6 +26,7 @@ use serde_json::json;
 use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
+use super::again::{Again, Read};
 use super::asks::{Answer, Head, not_found};
 use super::audited::{actor, credential};
 use super::client::Client;
@@ -35,6 +36,7 @@ use crate::creators::Registry;
 use crate::edge2::No;
 use crate::state::ApprovalLimits;
 
+mod starts;
 mod words;
 
 /// How long a client hears nothing when nothing changes. Then it asks again.
@@ -66,6 +68,8 @@ struct Held {
     head: Head,
     message: FromClient,
     reach: Reach,
+    /// What a start runs, which the owner is shown.
+    runs: Option<Read>,
     /// As the owner is shown it.
     shown: Approval,
     /// Gives it up in time.
@@ -246,9 +250,24 @@ impl Server {
     /// Keep what a client asked until the owner decided. It hears nothing
     /// before that.
     pub(super) fn hold(&mut self, client: u32, message: FromClient, now: Stamp) -> Answer {
+        let again = match &message {
+            FromClient::Apply(ask) => Again::of(ask),
+            _ => None,
+        };
+        match again {
+            Some(again) => self.hold_start(client, message, again, now),
+            None => self.keep(client, message, None, now),
+        }
+    }
+
+    fn keep(&mut self, client: u32, message: FromClient, runs: Option<Read>, now: Stamp) -> Answer {
         let limits = self.settings.now().approvals;
         self.approvals.check_room(&limits, client, &message)?;
-        let would = self.as_approved(client, |server| server.would(client, &message, now))?;
+        let mut would = self.as_approved(client, |server| server.would(client, &message, now))?;
+        if let Some(read) = &runs {
+            would.sent = Some(words::runs(&read.review.summary));
+        }
+        starts::check_length(would.sent.as_deref())?;
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
@@ -285,6 +304,7 @@ impl Server {
             head: Head::of(&message),
             message,
             reach: would.reach,
+            runs,
             shown,
             _ends: AbortOnDropHandle::new(ends),
         });
@@ -316,7 +336,7 @@ impl Server {
             let reach = Reach::of_change(&self.known, &asked.applied.transition);
             return Ok(Would {
                 says: self.says_change(&asked.command.op, &reach),
-                sent: Some(words::sent_with(&asked)),
+                sent: Some(words::sent_with(&asked)?),
                 reach,
             });
         }
@@ -328,10 +348,10 @@ impl Server {
                     Target::Block(block) => Some(*block),
                     Target::Creator(_) | Target::Host => None,
                 };
-                (block, words::calls(ask), Some(words::text_of(&ask.args)))
+                (block, words::calls(ask), Some(words::text_of(&ask.args)?))
             }
             FromClient::SendInput(ask) => {
-                let sent = Some(words::text_of(&ask.input));
+                let sent = Some(words::text_of(&ask.input)?);
                 (Some(ask.block), "Send input to".to_owned(), sent)
             }
             FromClient::AskAnswer(ask) => {
@@ -369,10 +389,10 @@ impl Server {
     /// more, and failed when what was approved could not be done.
     fn decide(&mut self, by: u32, id: ApprovalId, yes: bool, now: Stamp) -> Result<(), CallFailed> {
         let held = self.approvals.take(id);
-        let held = held.ok_or_else(|| Refused::new("that is decided, withdrawn or too old"))?;
+        let mut held = held.ok_or_else(|| Refused::new("that is decided, withdrawn or too old"))?;
         let ended = if yes { "approved" } else { "denied" };
         let answer = if yes {
-            self.do_approved(&held, now)
+            self.do_approved(&mut held, now)
         } else {
             Err(denied("denied", "the owner said no"))
         };
@@ -388,12 +408,18 @@ impl Server {
         })
     }
 
-    fn do_approved(&mut self, held: &Held, now: Stamp) -> Answer {
+    fn do_approved(&mut self, held: &mut Held, now: Stamp) -> Answer {
         self.as_approved(held.client, |server| {
             let would = server.would(held.client, &held.message, now)?;
             if would.reach != held.reach {
                 let why = "what it would do is no longer what the owner was asked";
                 return Err(No::new(ErrorCode::PreconditionFailed, "changed", why));
+            }
+            if let Some(read) = held.runs.take()
+                && let FromClient::Apply(ask) = &held.message
+                && let Some(again) = Again::of(ask)
+            {
+                return server.start_said(held.client, ask.clone(), again, Ok(read), now);
             }
             server.judge(held.client, held.message.clone(), now)
         })

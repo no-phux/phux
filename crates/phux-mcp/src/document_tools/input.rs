@@ -47,7 +47,7 @@ pub(super) fn type_schema() -> Value {
 pub(super) fn key_schema() -> Value {
     entry::<KeyRequest>(
         "phux_document_key",
-        "Press and release one named key in the document, as `phux agent page key`.",
+        "Press one key in the document, alone or with others held, as `phux agent page key`.",
     )
 }
 
