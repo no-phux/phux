@@ -144,7 +144,7 @@ fn read_stdin() -> Result<Scrubbed, CliError> {
     if stdin.is_terminal() {
         return Err(CliError::new(
             codes::WORKLOAD,
-            "add-key reads a certificate or CSR on stdin, and stdin is a terminal",
+            "a certificate or CSR is read from stdin, and stdin is a terminal",
             "pipe it in (`phux workload add-key --scope observe@global --cert-out client.pem < client.csr`) or pass --file PATH",
         ));
     }

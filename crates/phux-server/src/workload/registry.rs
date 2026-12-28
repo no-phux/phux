@@ -19,6 +19,7 @@ mod grants;
 mod managed;
 mod paired;
 mod registration;
+mod renewal;
 
 pub use paired::enrolled_scopes;
 

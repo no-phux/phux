@@ -83,7 +83,7 @@ phux download --remote mini /absolute/path/to/notes.md ./returned.md
 
 Under `paired`, only the default profile auto-listens on its detected private address (Tailscale or `PHUX_OVERLAY_ADDRS`): TCP 8787 (WSS), UDP 8788 (QUIC). Configuring one transport leaves the other automatic; `PHUX_NO_AUTO_LISTEN` limits listening to configured listeners. Lockout: [machine policy](./machine-policy.md).
 
-At pairing the client pins the server's certificate authority and checks it every connection; a token alone grants nothing. `phux host add` certificates last 90 days; `phux doctor` warns two weeks before expiry; `phux host renew mini` renews.
+At pairing the client pins the server's certificate authority and checks it every connection; a token alone grants nothing. `phux host add` certificates last 90 days; `phux doctor` warns two weeks before expiry; `phux host renew mini` renews, with [the rights it had](./security.md#scopes). Who came by a link asks for a new one.
 
 Two `paired` exceptions:
 

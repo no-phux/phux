@@ -29,6 +29,14 @@ const GUESTS_FILE: &str = "guests";
 /// What the name of every guest ends with, so none looks like the owner's.
 const MARK: &str = "(guest)";
 
+/// Who was invited without a name.
+const NOBODY: &str = "a guest";
+
+/// Whether `subject` is what a guest's credential says of who it is.
+pub(crate) fn names_a_guest(subject: &str) -> bool {
+    subject == NOBODY || subject.ends_with(MARK)
+}
+
 /// What a guest may do in the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -145,7 +153,7 @@ impl GuestPart {
             block: invite.block,
             called: invite.called.clone(),
             may: invite.may,
-            subject: name.map_or_else(|| "a guest".to_owned(), |name| format!("{name} {MARK}")),
+            subject: name.map_or_else(|| NOBODY.to_owned(), |name| format!("{name} {MARK}")),
             until,
             bearer: bearer.map(str::to_owned),
             credential: None,

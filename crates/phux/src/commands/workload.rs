@@ -1,7 +1,8 @@
 //! `phux workload` — the mTLS workload authority (ADR-0116,
 //! `docs/remote.md#who-can-connect`): `authority [--init|--rotate]`, `add-key` (enroll a
 //! certificate or sign a CSR, read from stdin or `--file`, never argv), `list`,
-//! `repair-paired`, `grant`/`ungrant` (one scope, no re-pair), `revoke`, and
+//! `repair-paired`, `grant`/`ungrant` (one scope, no re-pair), `renew` (a new key
+//! for the same credential), `revoke`, and
 //! `sync-managed` (an organization's credentials, as one document).
 //! Like `phux pair` these write the state directory directly; a running
 //! server sees the new registry generation on its next connection.
@@ -20,6 +21,7 @@ use super::json_err::{self, CliError, codes};
 
 mod add_key;
 mod registry;
+mod renew;
 
 use self::add_key::{AddKey, IssuedTo, add_key};
 use self::registry::{authority, change_scope, list, repair_paired, revoke, rotate, sync_managed};
@@ -175,6 +177,25 @@ pub(crate) enum WorkloadAction {
         #[usage(value_name = "VERBS@SELECTOR")]
         scope: String,
     },
+    /// Give a credential a new key, with the rights it has
+    ///
+    /// Reads PEM from stdin, in two steps. A certificate signing request is
+    /// signed and the certificate printed; nothing changes yet. That
+    /// certificate then puts its key in the place of the old one: scopes, name
+    /// and kind stay, the old key's connections end, and `list` and `revoke`
+    /// know one credential as before. This is how `phux host renew` works over
+    /// ssh. A revoked credential is not renewed, nor one that came by a link
+    /// of `phux pair --only`: that takes a new link.
+    Renew {
+        /// The credential's `sha256:...` id from `phux workload list`.
+        #[usage(value_name = "CREDENTIAL_ID")]
+        credential_id: String,
+
+        /// How long until the credential expires, from 1m to 20 years
+        /// (7300d). A bare number is seconds.
+        #[usage(long, default = "90d", value_name = "DURATION")]
+        expires_in: DurationArg<Secs, 60_000, { 7_300 * DAY_MS }>,
+    },
     /// Revoke a credential: new connections are refused and live ones end
     ///
     /// A running server observes the registry write and closes every
@@ -256,6 +277,10 @@ pub(crate) fn run_action(action: WorkloadAction, json: bool) -> ExitCode {
             credential_id,
             scope,
         } => change_scope(&paths, &credential_id, &scope, false),
+        WorkloadAction::Renew {
+            credential_id,
+            expires_in,
+        } => renew::renew(&paths, &credential_id, expires_in.secs_i64()),
         WorkloadAction::Revoke { credential_id } => revoke(&paths, &credential_id),
         WorkloadAction::SyncManaged { org, file } => sync_managed(&paths, &org, file.as_deref()),
     };
@@ -315,6 +340,9 @@ pub(crate) fn cli_error(error: &WorkloadError) -> CliError {
         WorkloadError::InvalidShareExpiry => "a share grant expires within 12 hours",
         WorkloadError::UnstableSelector { .. } => {
             "name a session or Terminal by its record key (session:<key> or resource:<key>, the `key` `phux ls --json` prints); a session or pane number is not a lasting name"
+        }
+        WorkloadError::CannotRenew(_) => {
+            "`phux host add` over ssh, or a new link, adds the computer anew"
         }
         WorkloadError::Insecure { .. } | WorkloadError::PartialPair { .. } => {
             "workload authority files are owner-only regular files in a directory only their owner can write"

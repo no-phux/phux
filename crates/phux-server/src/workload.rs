@@ -165,6 +165,9 @@ pub enum WorkloadError {
     /// No enrolled credential has this id.
     #[error("no workload credential {0} is enrolled")]
     NotFound(String),
+    /// Nothing can take this credential's place.
+    #[error("that workload credential {0}")]
+    CannotRenew(&'static str),
     /// Enrollment needs a CA that has not been initialized.
     #[error("no workload authority exists yet; run `phux workload authority --init`")]
     AuthorityMissing,

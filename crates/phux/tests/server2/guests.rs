@@ -223,6 +223,11 @@ fn a_guest_is_out_when_revoked_and_when_the_block_goes() -> Tested {
                 .to_owned(),
         );
     }
+    // Only who invited them says how long that lasts.
+    let renewed = ana.phux(&["host", "renew", "box"])?;
+    assert_eq!(renewed.code, Some(2), "{renewed:?}");
+    let way = "phux host add box --code LINK";
+    assert!(renewed.err.contains(way), "{renewed:?}");
     // Each of them has a connection open when it ends.
     let mut watches = Vec::new();
     for one in [&ana, &ben] {

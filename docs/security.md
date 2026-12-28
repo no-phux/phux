@@ -46,6 +46,12 @@ A grant applies at the device's next connection. Ungranting or revoking ends
 live connections that relied on it, with no restart. `--principal` (`human`
 or `automation`) decides input-lease precedence, never scope.
 
+`phux host renew` gives a computer that was added over ssh a new key in the
+place of the old one: same scopes, same entry in the list, and never more. The
+old key's connections end. A revoked key is not renewed, and neither is one that
+came by a link: that takes a new link. For other rights, use `grant`, or add the
+computer again with `phux host add`.
+
 ## Read-only keys
 
 Two narrow examples: a CI runner that lists sessions but reads nothing, and a

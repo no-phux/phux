@@ -27,7 +27,9 @@ struct Enrolled {
 }
 
 /// It runs phux on the other computer and keeps what went there. While the
-/// file `spoils` is there, the certificate that comes back is none.
+/// file `spoils` is there, the certificate that comes back is none. When a new
+/// key is to take its place, `cut` lets nothing through, and `lost` loses the
+/// first answer.
 fn ssh(near: &Computer, far: &Computer) -> Tested {
     let mut env = String::new();
     for (name, value) in far.command(&[]).get_envs() {
@@ -44,6 +46,10 @@ fn ssh(near: &Computer, far: &Computer) -> Tested {
          runs() {{ env -i{env} PATH='{programs}:/usr/bin:/bin' /bin/sh -c \"$*\"; }}\nspoil=cat\n\
          [ -f spoils ] && spoil='sed s/BEGIN.CERTIFICATE/BEGIN_PRIVATE_KEY/'\n\
          case \"$*\" in *'workload add-key'*) tee -a sent | runs \"$@\" | $spoil;;\n\
+         *'workload renew'*) cat > asked; cat asked >> sent\n\
+         if grep -q 'BEGIN CERTIFICATE-' asked; then [ -f cut ] && exit 255\n\
+         [ -f lost ] && {{ rm lost; runs \"$@\" < asked > answer; exit 255; }}; fi\n\
+         runs \"$@\" < asked > answer; code=$?; $spoil < answer; exit $code;;\n\
          *) runs \"$@\";; esac\n"
     );
     let path = near.home.path().join("ssh");
@@ -133,6 +139,20 @@ impl Enrolled {
         Ok(all.map(|one| one["credential_id"].clone()).collect())
     }
 
+    /// What the other computer has of it.
+    fn record(&self, id: &Value) -> Tested<Value> {
+        let listed = self.far.phux(&["workload", "list", "--json"])?.json();
+        let mut all = listed["credentials"].as_array().ok_or("no list")?.iter();
+        let one = all.find(|one| one["credential_id"] == *id);
+        Ok(one.ok_or("no record")?.clone())
+    }
+
+    fn is_let_in_as(&self, id: &Value) -> Tested {
+        assert_eq!(self.is()?, *id);
+        assert_eq!(self.known("active")?, std::slice::from_ref(id));
+        Ok(())
+    }
+
     /// The new one is let in, and only after that the one before is not.
     fn went_on(&self, enrollment: &Value, before: &Value) -> Tested<Value> {
         assert_eq!(enrollment["status"], "enrolled", "{enrollment}");
@@ -212,16 +232,98 @@ fn another_one_takes_its_place_once_it_works() -> Tested {
     let second = both.went_on(&both.adds()?, &first)?;
     assert!(!was.exists());
 
-    // Renewed when asked for, and nothing else in the entry is another.
-    let before = both.entry()?;
-    let renewed = both.phux(&["host", "renew", "box", "--json"])?.json();
-    both.went_on(&renewed["enrollment"], &second)?;
+    both.is_let_in_as(&second)?;
+    both.ends()
+}
+
+/// The only right of [`narrow`].
+const LESS: &str = "inventory,observe@host";
+
+/// Two computers of which one may do less than everything on the other.
+fn narrow() -> Tested<(Enrolled, Value)> {
+    let both = Enrolled::new()?;
+    let first = both.adds()?["credential_id"].clone();
+    let id = first.as_str().ok_or("no id")?;
+    let all = both.record(&first)?["scopes"].clone();
+    both.far.does(&["workload", "grant", id, LESS])?;
+    for scope in all.as_array().ok_or("no scopes")? {
+        let scope = scope.as_str().ok_or("no text")?;
+        both.far.does(&["workload", "ungrant", id, scope])?;
+    }
+    assert_eq!(both.record(&first)?["scopes"], serde_json::json!([LESS]));
+    Ok((both, first))
+}
+
+/// Whoever has less than everything gets no more by asking for a new key, and
+/// is still one entry there.
+#[test]
+fn a_new_key_may_do_what_the_old_one_might() -> Tested {
+    let (both, first) = narrow()?;
+    let (was, before) = (both.record(&first)?, both.entry()?);
+    let mut last = first;
+    for _ in 0..2 {
+        let old = both.path("client-cert")?;
+        let renewed = both.phux(&["host", "renew", "box", "--json"])?.json();
+        let enrollment = &renewed["enrollment"];
+        assert_eq!(enrollment["status"], "enrolled", "{enrollment}");
+        assert_eq!(enrollment["previous_credential_id"], last);
+        assert_eq!(enrollment["previous_revoked"], true);
+        assert!(!old.exists());
+        last = enrollment["credential_id"].clone();
+        both.is_let_in_as(&last)?;
+        let now = both.record(&last)?;
+        for key in ["scopes", "principal", "subject", "status"] {
+            assert_eq!(now[key], was[key], "{key}");
+        }
+        assert_eq!(both.known("revoked")?, [] as [Value; 0]);
+    }
     let after = both.entry()?;
     for key in ["endpoint", "token-file", "cert-fingerprint", "ssh"] {
         assert_eq!(before.get(key), after.get(key), "{key}");
     }
     let missing = both.phux(&["host", "renew", "nosuch", "--json"])?;
     assert_ne!(missing.code, Some(0));
+    both.ends()
+}
+
+/// What goes wrong on the way leaves everything as it was, and an answer that
+/// is lost is asked for once more.
+#[test]
+fn a_renewal_that_fails_changes_nothing() -> Tested {
+    let (both, first) = narrow()?;
+    let (home, before) = (both.near.home.path(), both.entry()?);
+    for wrong in ["spoils", "cut"] {
+        fs::write(home.join(wrong), "")?;
+        let failed = both.phux(&["host", "renew", "box", "--json"])?;
+        assert_ne!(failed.code, Some(0), "{wrong}: {failed:?}");
+        fs::remove_file(home.join(wrong))?;
+        assert_eq!(both.entry()?, before, "{wrong}");
+        both.is_let_in_as(&first)?;
+    }
+    fs::write(home.join("lost"), "")?;
+    let renewed = both.phux(&["host", "renew", "box", "--json"])?.json();
+    assert!(!home.join("lost").exists());
+    both.is_let_in_as(&renewed["enrollment"]["credential_id"])?;
+    both.ends()
+}
+
+/// One revocation ends it however often it was renewed, and there is nothing
+/// left to renew.
+#[test]
+fn a_renewed_key_is_revoked_like_any_other() -> Tested {
+    let (both, _) = narrow()?;
+    let renewed = both.phux(&["host", "renew", "box", "--json"])?.json();
+    let id = &renewed["enrollment"]["credential_id"];
+    both.far
+        .does(&["pair", "revoke", id.as_str().ok_or("no id")?])?;
+    assert_eq!(both.known("active")?, [] as [Value; 0]);
+    let add = "phux host add me@127.0.0.1 --name box";
+    let refused = both.phux(&["ls", "--remote", "box"])?;
+    assert!(refused.err.contains(add), "{refused:?}");
+    let refused = both.phux(&["host", "renew", "box"])?;
+    assert_ne!(refused.code, Some(0), "{refused:?}");
+    assert!(refused.err.contains("was revoked"), "{refused:?}");
+    assert!(refused.err.contains(add), "{refused:?}");
     both.ends()
 }
 

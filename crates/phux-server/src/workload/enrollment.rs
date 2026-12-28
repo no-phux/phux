@@ -84,6 +84,21 @@ impl PreparedEnrollment {
         )
     }
 
+    /// Put this key in the place of that of `previous`, whose record stays what
+    /// it was (`WorkloadRegistry::renew`).
+    ///
+    /// # Errors
+    ///
+    /// As `WorkloadRegistry::renew`.
+    pub fn commit_renewing(
+        &self,
+        registry: &Path,
+        previous: &str,
+        expires_at: i64,
+    ) -> Result<RegisteredCredential, WorkloadError> {
+        WorkloadRegistry::renew(registry, previous, &self.public_key, expires_at)
+    }
+
     /// Record a share credential. It is not a terminal ceiling.
     ///
     /// # Errors

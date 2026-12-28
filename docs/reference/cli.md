@@ -3509,9 +3509,11 @@ Global flags:
 ```text
 Renew a remote's workload client certificate over ssh
 
-Enrolls a fresh certificate the way `phux host add` does, records it in the
-entry, and only then revokes the one it replaces on the far host. Certificates
-are issued for 90 days; `phux doctor` reports one within 14 days of expiry.
+The new key takes the place of the old one on the far host and may do what that
+one might, no more. For other rights, or once the key was revoked, add the
+computer again with `phux host add`; one that was added by a link takes a new
+link. Certificates are issued for 90 days; `phux doctor` reports one within 14
+days of expiry.
 
 Usage: phux host renew [FLAGS] <NAME>
 
@@ -8864,6 +8866,7 @@ Commands:
   grant          Add one scope grant to an enrolled credential, without
                  re-pairing
   list           List enrolled credentials
+  renew          Give a credential a new key, with the rights it has
   repair-paired  Restore full control to a device enrolled with the old pairing
                  ceiling
   revoke         Revoke a credential: new connections are refused and live ones
@@ -9025,6 +9028,35 @@ Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
+```
+
+## `phux workload renew`
+
+```text
+Give a credential a new key, with the rights it has
+
+Reads PEM from stdin, in two steps. A certificate signing request is signed and
+the certificate printed; nothing changes yet. That certificate then puts its key
+in the place of the old one: scopes, name and kind stay, the old key's
+connections end, and `list` and `revoke` know one credential as before. This is
+how `phux host renew` works over ssh. A revoked credential is not renewed, nor
+one that came by a link of `phux pair --only`: that takes a new link.
+
+Usage: phux workload renew [--expires-in <DURATION>] <CREDENTIAL_ID>
+
+Arguments:
+  <CREDENTIAL_ID>  The credential's `sha256:...` id from `phux workload list`.
+
+Flags:
+      --expires-in <DURATION>  How long until the credential expires, from 1m to
+                               20 years (7300d). A bare number is seconds.
+                               (default: 90d)
+  -h, --help                   Print help
+
+Global flags:
+      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
+      --json                   Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux workload repair-paired`
