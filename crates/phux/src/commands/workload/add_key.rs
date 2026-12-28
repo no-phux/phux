@@ -128,22 +128,18 @@ impl Drop for Scrubbed {
 }
 
 pub(crate) fn read_material(file: Option<&Path>) -> Result<ClientMaterial, CliError> {
-    let input = read_input(file)?;
-    ClientMaterial::from_pem(&input.0).map_err(|error| cli_error(&WorkloadError::from(error)))
-}
-
-pub(super) fn read_input(file: Option<&Path>) -> Result<Scrubbed, CliError> {
-    match file {
+    let input = match file {
         // The path is not echoed: a value pasted into the wrong flag must
         // not come back out on stderr.
         Some(path) => fs::File::open(path)
             .map_err(|error| material_error(format!("cannot open the --file path: {error}")))
-            .and_then(read_bounded),
-        None => read_stdin(),
-    }
+            .and_then(read_bounded)?,
+        None => read_stdin()?,
+    };
+    ClientMaterial::from_pem(&input.0).map_err(|error| cli_error(&WorkloadError::from(error)))
 }
 
-fn read_stdin() -> Result<Scrubbed, CliError> {
+pub(super) fn read_stdin() -> Result<Scrubbed, CliError> {
     let stdin = io::stdin();
     if stdin.is_terminal() {
         return Err(CliError::new(

@@ -191,7 +191,7 @@ impl RenewPlan {
         &self,
         fresh: ClientIdentityFiles,
         workload: &WorkloadEnrollment<'_>,
-        waiting: &mut Waiting,
+        waiting: &Waiting,
     ) -> Result<Renewed, CliError> {
         let pair = (fresh.certificate.as_path(), fresh.private_key.as_path());
         let new = self.current.clone().with_client_identity(Some(pair));

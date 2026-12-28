@@ -3,7 +3,7 @@
 use phux_server::workload::{self, RenewalStep, WorkloadPaths};
 use serde_json::json;
 
-use super::add_key::read_input;
+use super::add_key::read_stdin;
 use super::{Report, cli_error, timestamp};
 use crate::commands::json_err::CliError;
 
@@ -13,7 +13,7 @@ use crate::commands::json_err::CliError;
 /// Two steps, so that whoever asks has the certificate, and has checked it,
 /// before the old key ends.
 pub(super) fn renew(paths: &WorkloadPaths, credential_id: &str) -> Result<Report, CliError> {
-    let input = read_input(None)?;
+    let input = read_stdin()?;
     let renewal =
         workload::renew(paths, credential_id, &input.0).map_err(|error| cli_error(&error))?;
     let mut document = json!({

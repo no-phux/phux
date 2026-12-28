@@ -75,7 +75,7 @@ impl Waiting {
     }
 
     /// Nothing waits any more.
-    pub(crate) fn is_over(&mut self) {
+    pub(crate) fn is_over(&self) {
         let _ = self.file.set_len(0);
     }
 }
