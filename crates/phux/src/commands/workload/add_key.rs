@@ -119,7 +119,7 @@ pub(super) fn add_key(paths: &WorkloadPaths, args: &AddKey) -> Result<Report, Cl
 /// Enrollment input is public by contract, but a mistaken pipe can carry a
 /// private key: the buffer is preallocated (so no reallocation leaves a copy
 /// behind) and overwritten when dropped, on every path.
-struct Scrubbed(Vec<u8>);
+pub(super) struct Scrubbed(pub(super) Vec<u8>);
 
 impl Drop for Scrubbed {
     fn drop(&mut self) {
@@ -128,15 +128,19 @@ impl Drop for Scrubbed {
 }
 
 pub(crate) fn read_material(file: Option<&Path>) -> Result<ClientMaterial, CliError> {
-    let input = match file {
+    let input = read_input(file)?;
+    ClientMaterial::from_pem(&input.0).map_err(|error| cli_error(&WorkloadError::from(error)))
+}
+
+pub(super) fn read_input(file: Option<&Path>) -> Result<Scrubbed, CliError> {
+    match file {
         // The path is not echoed: a value pasted into the wrong flag must
         // not come back out on stderr.
         Some(path) => fs::File::open(path)
             .map_err(|error| material_error(format!("cannot open the --file path: {error}")))
-            .and_then(read_bounded)?,
-        None => read_stdin()?,
-    };
-    ClientMaterial::from_pem(&input.0).map_err(|error| cli_error(&WorkloadError::from(error)))
+            .and_then(read_bounded),
+        None => read_stdin(),
+    }
 }
 
 fn read_stdin() -> Result<Scrubbed, CliError> {

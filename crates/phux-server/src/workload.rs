@@ -29,7 +29,7 @@ pub use validate::*;
 pub use client::{
     ClientRequest, IssuedIdentity, remove_identity_files, remove_owned_file,
     stored_certificate_expiry, stored_certificate_validity, stored_chain_authority,
-    stored_credential_id,
+    stored_credential_id, stored_leaf_pem,
 };
 pub use kind::{CredentialKind, WorkloadCredential};
 

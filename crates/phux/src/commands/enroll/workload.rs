@@ -68,6 +68,7 @@ pub(crate) fn settle_identity(
         }),
     }
     held.remove_enrolled_but(fresh, workload);
+    super::renewal::give_up(far, workload, on_event);
     settlement
 }
 

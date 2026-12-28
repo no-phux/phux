@@ -179,22 +179,19 @@ pub(crate) enum WorkloadAction {
     },
     /// Give a credential a new key, with the rights it has
     ///
-    /// Reads PEM from stdin, in two steps. A certificate signing request is
+    /// Reads PEM from stdin, in two steps, with the certificate that is
+    /// replaced at the end both times. A certificate signing request is
     /// signed and the certificate printed; nothing changes yet. That
     /// certificate then puts its key in the place of the old one: scopes, name
-    /// and kind stay, the old key's connections end, and `list` and `revoke`
-    /// know one credential as before. This is how `phux host renew` works over
+    /// and kind stay, it lasts as long as the old one was made for, the old
+    /// key's connections end, and `list` and `revoke` know one credential, by
+    /// the new key's id. This is how `phux host renew` works over
     /// ssh. A revoked credential is not renewed, nor one that came by a link
     /// of `phux pair --only`: that takes a new link.
     Renew {
         /// The credential's `sha256:...` id from `phux workload list`.
         #[usage(value_name = "CREDENTIAL_ID")]
         credential_id: String,
-
-        /// How long until the credential expires, from 1m to 20 years
-        /// (7300d). A bare number is seconds.
-        #[usage(long, default = "90d", value_name = "DURATION")]
-        expires_in: DurationArg<Secs, 60_000, { 7_300 * DAY_MS }>,
     },
     /// Revoke a credential: new connections are refused and live ones end
     ///
@@ -277,10 +274,7 @@ pub(crate) fn run_action(action: WorkloadAction, json: bool) -> ExitCode {
             credential_id,
             scope,
         } => change_scope(&paths, &credential_id, &scope, false),
-        WorkloadAction::Renew {
-            credential_id,
-            expires_in,
-        } => renew::renew(&paths, &credential_id, expires_in.secs_i64()),
+        WorkloadAction::Renew { credential_id } => renew::renew(&paths, &credential_id),
         WorkloadAction::Revoke { credential_id } => revoke(&paths, &credential_id),
         WorkloadAction::SyncManaged { org, file } => sync_managed(&paths, &org, file.as_deref()),
     };
@@ -340,6 +334,9 @@ pub(crate) fn cli_error(error: &WorkloadError) -> CliError {
         WorkloadError::InvalidShareExpiry => "a share grant expires within 12 hours",
         WorkloadError::UnstableSelector { .. } => {
             "name a session or Terminal by its record key (session:<key> or resource:<key>, the `key` `phux ls --json` prints); a session or pane number is not a lasting name"
+        }
+        WorkloadError::NotFound(id) if workload::is_canonical_credential_id(id) => {
+            "a renewed key has another id; `phux workload list` lists who gets in"
         }
         WorkloadError::CannotRenew(_) => {
             "`phux host add` over ssh, or a new link, adds the computer anew"

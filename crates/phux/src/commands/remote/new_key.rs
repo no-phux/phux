@@ -2,7 +2,7 @@
 //! out.
 
 use super::RemoteEntry;
-use crate::commands::enroll::{admission_ends, renewal_due};
+use crate::commands::enroll::{admission_ends, is_unfinished, renewal_due};
 use crate::commands::remote_target::{DEFAULT_QUIC_PORT, endpoint_port};
 
 impl RemoteEntry {
@@ -11,7 +11,7 @@ impl RemoteEntry {
         let command = self.new_key_command();
         if !self.is_by_ssh() {
             format!("ask there for a new link, then `{command}`")
-        } else if self.runs_out() {
+        } else if self.is_to_renew() {
             format!("renew it with `{command}`")
         } else {
             format!("`{command}` adds this computer anew")
@@ -19,13 +19,13 @@ impl RemoteEntry {
     }
 
     /// The command of [`Self::new_key`]. Who came by a link has no ssh to do it
-    /// over, and only a key that runs out is renewed: one that was taken back
-    /// has nothing to pass on.
+    /// over, and only a key that runs out is renewed, or one whose renewal broke
+    /// off: one that was taken back has nothing to pass on.
     pub(crate) fn new_key_command(&self) -> String {
         let name = &self.name;
         if !self.is_by_ssh() {
             format!("phux host add {name} --code LINK")
-        } else if self.runs_out() {
+        } else if self.is_to_renew() {
             format!("phux host renew {name}")
         } else {
             self.add_command()
@@ -46,9 +46,13 @@ impl RemoteEntry {
         self.ssh.is_some() || self.endpoint.starts_with("ssh://")
     }
 
-    fn runs_out(&self) -> bool {
+    fn is_to_renew(&self) -> bool {
         let now = jiff::Timestamp::now().as_second();
         let cert = self.client_cert.as_deref();
-        cert.is_some_and(|cert| admission_ends(cert).is_some() && renewal_due(cert, now).is_some())
+        let dir = phux_config::instance::state_dir().join("remotes");
+        is_unfinished(&dir, &self.name)
+            || cert.is_some_and(|cert| {
+                admission_ends(cert).is_some() && renewal_due(cert, now).is_some()
+            })
     }
 }

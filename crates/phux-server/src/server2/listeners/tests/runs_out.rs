@@ -14,7 +14,7 @@ use super::site::{Far, Site, local, signed};
 use crate::runtime::Watcher;
 use crate::server2::rights::tests::guest::{Tested, lease_an_hour, view};
 use crate::server2::watch::judge;
-use crate::workload::WorkloadRegistry;
+use crate::workload::{WorkloadRegistry, renew, stored_leaf_pem};
 
 /// As an editor does it: another file, and nothing in it says that it changed.
 fn replaced(path: &Path, text: &[u8]) -> Tested {
@@ -66,8 +66,9 @@ async fn a_renewed_key_ends_with_its_record() -> Tested {
         dial.identity = Some(identity);
         assert!(!gets_in(&dial).await, "it is only signed");
 
-        let ends = Timestamp::now().as_second() + 3600;
-        let after = key.commit_renewing(registry, &before, ends)?.id;
+        let old_one = stored_leaf_pem(&site.dir().join("renews/pem")).ok_or("no certificate")?;
+        let input = [key.issued_chain_pem().ok_or("no chain")?, &old_one].concat();
+        let after = renew(&site.paths, &before, input.as_bytes())?.id;
         let (_, reason) = old.last().await?;
         assert_eq!(reason, Some(DetachReason::AuthorizationRevoked));
         let mut new = Far::dial(&dial).await?;

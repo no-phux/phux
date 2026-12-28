@@ -1,10 +1,11 @@
 //! `phux host renew` and `phux host upgrade`.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use super::super::enroll::{
-    self, CertificateStatus, ClientIdentityFiles, EnrollEvent, FarHost, HeldIdentity,
-    WorkloadEnrollment,
+    self, CertificateStatus, ClientIdentityFiles, EnrollEvent, FarHost, HeldIdentity, NotPlaced,
+    Waiting, WorkloadEnrollment,
 };
 use super::super::json_err::{self, CliError, codes};
 use super::super::remote::{self, RemoteEntry};
@@ -19,20 +20,56 @@ use super::manage::find_host;
 /// `phux host renew NAME`: a new key for a remote that was added over ssh, with
 /// the rights of the one it has.
 ///
-/// The far host signs it, the entry is rewritten to the new pair, and only then
-/// does the new key take the old one's place there. If that fails, the entry
-/// goes back. The new certificate must come from the authority that issued the
-/// held one, so a destination that reaches a different machine changes nothing.
+/// The far host signs it, it takes the old one's place there, and only then does
+/// the entry name it. The signed pair waits in files of its own until then, so
+/// when that breaks off, the next renewal finishes it and begins no other. The
+/// new certificate must come from the authority that issued the held one, so a
+/// destination that reaches a different machine changes nothing.
 /// `--hardware-key` makes the new key in this machine's hardware; the file
 /// key it replaces is removed with the rest of the old pair.
 pub(super) fn run_renew(name: &str, remote_phux: &str, hardware_key: bool, json: bool) -> ExitCode {
-    let plan = match RenewPlan::for_entry(name) {
-        Ok(plan) => plan,
+    let renewed = renewed(name, remote_phux, hardware_key).and_then(|renewed| {
+        // One that waited was not asked to be in hardware.
+        let is_other = hardware_key && !enroll::is_hardware_key(Some(&renewed.fresh.private_key));
+        if is_other {
+            self::renewed(name, remote_phux, hardware_key)
+        } else {
+            Ok(renewed)
+        }
+    });
+    let renewed = match renewed {
+        Ok(renewed) => renewed,
         Err((err, code)) => return json_err::emit(json, &err, code),
     };
-    if let Err(err) = super::add::hardware_key_ready(hardware_key) {
-        return json_err::emit(json, &err, 1);
+    if !json {
+        let credential_id = renewed.fresh.credential_id.unwrap_or_default();
+        EnrollEvent::CertificateEnrolled { credential_id }.report_progress(name);
     }
+    let enrollment = EnrollmentReport {
+        status: CertificateStatus::Enrolled,
+        settlement: renewed.settlement,
+        warnings: Vec::new(),
+    };
+    report_renewed(&HostRow::from_new_remote(renewed.new), &enrollment, json)
+}
+
+/// The entry with its new key.
+struct Renewed {
+    new: remote::NewRemote,
+    fresh: ClientIdentityFiles,
+    settlement: enroll::Settlement,
+}
+
+fn renewed(name: &str, remote_phux: &str, hardware_key: bool) -> Result<Renewed, (CliError, u8)> {
+    find_host(name, Some(HostRole::Remote), "renew")?;
+    super::add::hardware_key_ready(hardware_key).map_err(|err| (err, 1))?;
+    let remotes_dir = phux_config::instance::state_dir().join("remotes");
+    let mut waiting = Waiting::begin(&remotes_dir, name).map_err(|error| {
+        let why = format!("the renewal of {name} can't be noted: {error}");
+        (registry_failure(why), 1)
+    })?;
+    // Read only now: whoever renewed it just before has changed the entry.
+    let plan = RenewPlan::for_entry(name)?;
     // `--remote-phux` left at its default defers to the one the entry
     // recorded at enrollment.
     let remote_phux = if remote_phux == "phux" {
@@ -44,34 +81,21 @@ pub(super) fn run_renew(name: &str, remote_phux: &str, hardware_key: bool, json:
         ssh_host: &plan.entry.ssh_destination(),
         remote_phux,
     };
-    let remotes_dir = phux_config::instance::state_dir().join("remotes");
     // An entry already on a hardware key stays on one.
     let workload = plan.held.replacement(&remotes_dir, name, hardware_key);
-    let (new, fresh) = match plan.renew(&far, &workload) {
-        Ok(renewed) => renewed,
-        Err(err) => return json_err::emit(json, &err, 1),
-    };
-    if !json {
-        let credential_id = fresh.credential_id.clone().unwrap_or_default();
-        EnrollEvent::CertificateEnrolled { credential_id }.report_progress(name);
-    }
-    let settlement = enroll::forget_replaced(plan.previous, &plan.held, &fresh, &workload);
-    let enrollment = EnrollmentReport {
-        status: CertificateStatus::Enrolled,
-        settlement,
-        warnings: Vec::new(),
-    };
-    report_renewed(&HostRow::from_new_remote(new), &enrollment, json)
+    plan.renew(&far, &workload, &mut waiting)
+        .map_err(|err| (err, 1))
 }
 
 /// What `host renew` checked before touching the far host: the entry, the
 /// identity it holds, and the authority that issued it.
 struct RenewPlan {
     entry: RemoteEntry,
-    /// The entry revalidated, so a bad field refuses before any ssh. What it
-    /// goes back to when the new key does not get in.
+    /// The entry revalidated, so a bad field refuses before any ssh.
     current: remote::NewRemote,
     held: HeldIdentity,
+    /// The certificate of the key it has.
+    cert: PathBuf,
     /// The far host's id of the credential that gets a new key.
     previous: String,
     /// The CA fingerprint of the held certificate's chain, when it has one.
@@ -80,7 +104,6 @@ struct RenewPlan {
 
 impl RenewPlan {
     fn for_entry(name: &str) -> Result<Self, (CliError, u8)> {
-        find_host(name, Some(HostRole::Remote), "renew")?;
         let entry = remote::find(name).ok_or_else(|| {
             (
                 registry_failure(format!(
@@ -116,29 +139,82 @@ impl RenewPlan {
             entry,
             current,
             held,
+            cert,
             previous,
             authority,
         })
     }
 
-    /// Get the new key signed, name it in the entry, and let it take the old
-    /// one's place. After an error everything is as it was.
+    /// Finish the key that waits, or get a new one signed and let it take the
+    /// old one's place. The entry changes last.
     fn renew(
         &self,
         far: &FarHost<'_>,
         workload: &WorkloadEnrollment<'_>,
-    ) -> Result<(remote::NewRemote, ClientIdentityFiles), CliError> {
-        let fresh = enroll::sign_renewal(far, workload, &self.previous)
-            .map_err(|reason| self.failed(far, &reason))?;
-        let new = self
-            .record(&fresh, far.ssh_host)
-            .inspect_err(|_| fresh.discard_if_fresh())?;
-        if let Err(reason) = enroll::take_place(far, &self.previous, &fresh) {
-            remote::add_or_update(&self.current).map_err(registry_failure)?;
-            fresh.discard_if_fresh();
-            return Err(self.failed(far, &reason));
+        waiting: &mut Waiting,
+    ) -> Result<Renewed, CliError> {
+        let before = waiting.ids().filter(|(old, _)| *old == self.previous);
+        let before = before.map(|(_, new)| enroll::files_of(workload.dir, workload.name, &new));
+        if let Some(fresh) = before.as_ref().filter(|fresh| fresh.certificate.exists()) {
+            match enroll::take_place(far, &self.previous, &self.cert, fresh) {
+                Ok(()) => return self.finish(fresh.clone(), workload, waiting),
+                Err(NotPlaced::Unknown(why)) => return Err(self.unfinished(&why)),
+                // It is too late for that one. If the old key can still be
+                // renewed, that one never had its place.
+                Err(NotPlaced::Refused(_)) => {}
+            }
         }
-        Ok((new, fresh))
+        let fresh = enroll::sign_renewal(far, workload, &self.previous, &self.cert)
+            .map_err(|reason| self.failed(far, &reason))?;
+        self.is_from_there(&fresh, far.ssh_host)
+            .and_then(|()| {
+                let noted = waiting.waits(&self.previous, &fresh);
+                noted.map_err(|error| self.failed(far, &error.to_string()))
+            })
+            .inspect_err(|_| fresh.discard_if_fresh())?;
+        if let Some(before) = before {
+            before.discard_if_fresh();
+        }
+        match enroll::take_place(far, &self.previous, &self.cert, &fresh) {
+            Ok(()) => self.finish(fresh, workload, waiting),
+            Err(NotPlaced::Unknown(why)) => Err(self.unfinished(&why)),
+            Err(NotPlaced::Refused(why)) => {
+                fresh.discard_if_fresh();
+                waiting.is_over();
+                Err(self.failed(far, &why))
+            }
+        }
+    }
+
+    /// The new key has its place: name it in the entry, and forget the old one.
+    fn finish(
+        &self,
+        fresh: ClientIdentityFiles,
+        workload: &WorkloadEnrollment<'_>,
+        waiting: &mut Waiting,
+    ) -> Result<Renewed, CliError> {
+        let pair = (fresh.certificate.as_path(), fresh.private_key.as_path());
+        let new = self.current.clone().with_client_identity(Some(pair));
+        let new = new.map_err(|why| self.unfinished(&why))?;
+        remote::add_or_update(&new).map_err(|why| self.unfinished(&why))?;
+        waiting.is_over();
+        let settlement =
+            enroll::forget_replaced(self.previous.clone(), &self.held, &fresh, workload);
+        Ok(Renewed {
+            new,
+            fresh,
+            settlement,
+        })
+    }
+
+    /// It broke off where the new key may have its place there already.
+    fn unfinished(&self, reason: &str) -> CliError {
+        let name = &self.entry.name;
+        CliError::new(
+            codes::WORKLOAD,
+            format!("the renewal for {name} is not finished: {reason}"),
+            format!("`phux host renew {name}` finishes it; the new key is kept until then"),
+        )
     }
 
     fn failed(&self, far: &FarHost<'_>, reason: &str) -> CliError {
@@ -153,39 +229,22 @@ impl RenewPlan {
         )
     }
 
-    /// Rewrite the entry to `fresh`, refusing a certificate from another
-    /// authority than the held one's. Nothing is written on refusal.
-    fn record(
-        &self,
-        fresh: &ClientIdentityFiles,
-        ssh_host: &str,
-    ) -> Result<remote::NewRemote, CliError> {
+    /// Refuse a certificate from another authority than the held one's.
+    fn is_from_there(&self, fresh: &ClientIdentityFiles, ssh_host: &str) -> Result<(), CliError> {
         let issued_by = phux_server::workload::stored_chain_authority(&fresh.certificate);
-        if let Some(held) = &self.authority
-            && issued_by.as_ref() != Some(held)
-        {
-            return Err(CliError::new(
-                codes::WORKLOAD,
-                format!(
-                    "{ssh_host} issued the new certificate from a different workload authority than the one {} holds; the entry is unchanged",
-                    self.entry.name
-                ),
-                format!(
-                    "check that `{ssh_host}` reaches the machine {} dials, or set it up again with `phux host add`",
-                    self.entry.name
-                ),
-            ));
+        if self.authority.is_none() || issued_by == self.authority {
+            return Ok(());
         }
-        let new = self
-            .current
-            .clone()
-            .with_client_identity(Some((
-                fresh.certificate.as_path(),
-                fresh.private_key.as_path(),
-            )))
-            .map_err(reject_entry)?;
-        remote::add_or_update(&new).map_err(registry_failure)?;
-        Ok(new)
+        let name = &self.entry.name;
+        Err(CliError::new(
+            codes::WORKLOAD,
+            format!(
+                "{ssh_host} issued the new certificate from a different workload authority than the one {name} holds; the entry is unchanged"
+            ),
+            format!(
+                "check that `{ssh_host}` reaches the machine {name} dials, or set it up again with `phux host add`"
+            ),
+        ))
     }
 }
 

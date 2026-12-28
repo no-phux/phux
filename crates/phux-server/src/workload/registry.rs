@@ -22,6 +22,7 @@ mod registration;
 mod renewal;
 
 pub use paired::enrolled_scopes;
+pub use renewal::{Renewal, RenewalStep, renew};
 
 /// Result of an explicit legacy paired-device permission repair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
