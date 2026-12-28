@@ -12,7 +12,7 @@
 pub fn words(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for part in text.split(|c: char| c.is_whitespace() || c.is_control()) {
-        let mut chars = part.chars().filter(|c| !turns(*c)).peekable();
+        let mut chars = part.chars().filter(|c| !is_unseen(*c)).peekable();
         if chars.peek().is_some() && !out.is_empty() {
             out.push(' ');
         }
@@ -32,7 +32,8 @@ const MARKS: &str = r"\`*_{}[]<>()#|~!&=$^+-.:@/";
 
 /// Makes text read as something else, or can't be seen. Joiners stay: words
 /// and pictures are made with them.
-const fn turns(c: char) -> bool {
+#[must_use]
+pub const fn is_unseen(c: char) -> bool {
     matches!(c, '\u{061c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
         | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
         | '\u{e0000}'..='\u{e007f}')

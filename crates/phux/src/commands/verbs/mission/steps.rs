@@ -2,6 +2,8 @@
 
 use phux_protocol::v2 as wire;
 use phux_resource::now_unix_ms;
+use serde_json::json;
+use sha2::{Digest as _, Sha256};
 
 use super::super::{EXIT_FAILURE, Refusal, codes};
 use super::record::{Finished, Person, Taken, Task};
@@ -23,6 +25,23 @@ pub(super) fn is_to_do(number: u32, task: &Task) -> Result<(), Refusal> {
 }
 
 impl Task {
+    /// Names the words that its agent is told to follow.
+    pub(super) fn print(&self) -> String {
+        let words = json!([self.title, self.brief]);
+        hex::encode(Sha256::digest(words.to_string()))
+    }
+
+    /// Refuse words that are others than the owner saw.
+    pub(super) fn is_as_seen(&self, number: u32, seen: Option<&str>) -> Result<(), Refusal> {
+        if seen.is_none_or(|seen| seen == self.print()) {
+            return Ok(());
+        }
+        let message = format!("task {number} was changed since you saw it");
+        let remedy = "nobody does it as it is now, until its owner has looked at it again";
+        let code = codes::MISSION_TASK_CHANGED;
+        Err(Refusal::new(code, message, remedy, EXIT_FAILURE))
+    }
+
     /// This block does it from now on.
     pub(super) fn is_done_by(&mut self, block: Option<wire::BlockRef>) {
         self.block = block;

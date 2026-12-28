@@ -74,6 +74,7 @@ mod lua_windows;
 mod mcp;
 mod migrate;
 mod mission;
+mod mission_auto;
 mod mission_board;
 mod moving;
 mod newer;

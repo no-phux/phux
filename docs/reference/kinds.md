@@ -19,8 +19,8 @@ A method needs the verbs beside it ([who can do what](../authority.md)). A creat
 | `phux.chat` | `chat` | `INPUT` | `phux.tell/1` |
 | `phux.chat` | `chat` | `INPUT+ORGANIZE` | `add`, `remove` |
 | `phux.chat` | `chat` | `OBSERVE` | `read` |
-| `phux.mission` | `board` | `CREATE+INPUT+ORGANIZE` | `start` |
-| `phux.mission` | `board` | `INPUT+ORGANIZE` | `take`, `done`, `reopen` |
+| `phux.mission` | `board` | `CREATE+INPUT+ORGANIZE` | `start`, `auto`, `auto_add` |
+| `phux.mission` | `board` | `INPUT+ORGANIZE` | `take`, `done`, `reopen`, `brief`, `auto_off` |
 | `phux.share` | `folder` | `INPUT` | `share.write`, `share.edit`, `share.move`, `share.remove`, `share.restore` |
 | `phux.share` | `folder` | `OBSERVE` | `share.list`, `share.read`, `share.grep`, `share.changes` |
 | `phux.terminal` | `shell` | `BIND` | `answer` |

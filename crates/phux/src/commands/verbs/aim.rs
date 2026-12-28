@@ -177,11 +177,19 @@ impl Server {
         })
     }
 
-    /// The session with this name on this host.
+    /// The session with this name on this host, or with this key: `^KEY`, which
+    /// is no name.
     pub(crate) async fn session(&mut self, name: &str) -> Result<Option<SessionLine>, Refusal> {
         let host = self.host().await?;
         let mut lines = host.sessions.into_iter();
-        Ok(lines.find(|line| line.host == host.host && line.session.name == name))
+        let key = name.strip_prefix('^');
+        let is_meant = |session: &wire::Session| {
+            key.map_or_else(
+                || session.name == name,
+                |key| session.key.to_string() == key,
+            )
+        };
+        Ok(lines.find(|line| line.host == host.host && is_meant(&line.session)))
     }
 
     /// The session with this name, or that there is none.

@@ -1,6 +1,8 @@
 //! What the buttons of a board do, and for whom.
 
+use std::fmt::Display;
 use std::process::Stdio;
+use std::time::Duration;
 
 use phux_client::blocks::{LinkError, same};
 use phux_core::block::{Attribution, Party};
@@ -13,7 +15,7 @@ use super::super::super::{EXIT_FAILURE, Refusal, Server, aim, codes};
 use super::super::person;
 use super::super::record::{Finished, Mission, Person, Task};
 use super::super::steps::is_to_do;
-use super::{DONE, Room, START, TAKE};
+use super::{AUTO, AUTO_ADD, AUTO_OFF, BRIEF, DONE, Room, START, TAKE};
 
 /// Who pressed.
 enum Who {
@@ -29,7 +31,7 @@ fn refused(why: &Refusal) -> CallFailed {
 }
 
 /// Which task is meant. A button says every value as a text.
-fn task(call: &Call) -> Result<u32, Refused> {
+pub(super) fn task(call: &Call) -> Result<u32, Refused> {
     let args: Value = serde_json::from_slice(&call.args.bytes).unwrap_or_default();
     let task = &args["task"];
     let number = task.as_u64().and_then(|number| u32::try_from(number).ok());
@@ -37,14 +39,22 @@ fn task(call: &Call) -> Result<u32, Refused> {
     number.ok_or_else(|| Refused::new("say which task: {\"task\": \"3\"}"))
 }
 
-/// Why a command of phux failed, which is the last that it said on stderr.
-fn why_not(stderr: &[u8]) -> String {
+/// Why a command of phux failed, its code first. It is the last that it said on
+/// stderr.
+fn why_not(stderr: &[u8]) -> Failed {
     let said = String::from_utf8_lossy(stderr);
     let last = said.lines().rev().find(|line| !line.trim().is_empty());
     let last: Value = serde_json::from_str(last.unwrap_or_default()).unwrap_or_default();
-    let why = last["error"]["message"].as_str();
-    why.unwrap_or("the agent did not start").to_owned()
+    let of = |name: &str| last["error"][name].as_str().map(ToOwned::to_owned);
+    let why = of("message").unwrap_or_else(|| "the agent did not start".to_owned());
+    (of("code").unwrap_or_default(), why)
 }
+
+/// The code of a refusal, if there is one, and its words.
+type Failed = (String, String);
+
+/// A start that takes longer has failed.
+const STARTS_WITHIN: Duration = Duration::from_secs(60);
 
 impl Room {
     async fn who(&self, server: &mut Server, from: &Attribution) -> Result<Who, Refusal> {
@@ -72,15 +82,30 @@ impl Room {
     }
 
     pub(super) async fn act(&self, call: &Call) -> Result<(), CallFailed> {
-        let number = task(call)?;
         let mut server = self.reach().await.map_err(|why| refused(&why))?;
         let mission = self
             .mission(&mut server)
             .await
             .map_err(|why| refused(&why))?;
         let mission = mission.ok_or_else(|| Refused::new("this session has no mission"))?;
+        match call.method.as_str() {
+            AUTO_OFF => {
+                return Ok(self.turn_off()?);
+            }
+            BRIEF => {
+                return Ok(self.turn_page(call, &mission)?);
+            }
+            AUTO | AUTO_ADD => {
+                let board = server.board(mission).await.map_err(|why| refused(&why))?;
+                return self.switch(call, &board.look());
+            }
+            _ => {}
+        }
+        let number = task(call)?;
         if call.method.as_str() == START {
-            return self.start(&mission, number).await;
+            self.with()?;
+            let started = self.run_start(&mission, number, None).await;
+            return started.map_err(|(_, why)| CallFailed::Failed { why });
         }
         let who = self.who(&mut server, &call.from).await;
         let who = who.map_err(|why| refused(&why))?;
@@ -116,27 +141,47 @@ impl Room {
         changed.map(drop).map_err(|why| refused(&why))
     }
 
-    /// As it is typed. That is a program of its own, for it reads settings and
+    /// The integration that this board starts.
+    pub(super) fn with(&self) -> Result<&str, Refused> {
+        let why = "this board was opened without an integration to start";
+        let with = self.options.with.as_deref();
+        with.ok_or_else(|| Refused::new(why))
+    }
+
+    /// As it is typed, or only as the owner has `seen` it. That is a program of its own, for it reads settings and
     /// looks for programs, and nothing may wait in the server for that.
-    async fn start(&self, mission: &Mission, number: u32) -> Result<(), CallFailed> {
-        let failed = |why: String| CallFailed::Failed { why };
-        let Some(with) = &self.options.with else {
-            let why = "this board was opened without an integration to start";
-            return Err(Refused::new(why).into());
-        };
+    pub(super) async fn run_start(
+        &self,
+        mission: &Mission,
+        number: u32,
+        seen: Option<&str>,
+    ) -> Result<(), Failed> {
+        let failed = |why: &dyn Display| (String::new(), why.to_string());
         let program = phux_config::instance::running_executable();
-        let mut run = tokio::process::Command::new(program.map_err(|why| failed(why.to_string()))?);
-        run.env("PHUX_SOCKET", &self.socket)
-            .args(["mission", START, &number.to_string(), "--json"])
-            .arg(format!("--session={}", mission.session));
+        let mut run = tokio::process::Command::new(program.map_err(|why| failed(&why))?);
+        run.env("PHUX_SOCKET", &self.socket).args([
+            "mission",
+            START,
+            &number.to_string(),
+            "--json",
+        ]);
+        if let Some(seen) = seen {
+            // Who may write tasks may choose the session's name, too.
+            run.arg(format!("--session=^{}", mission.at));
+            run.arg(format!("--seen={seen}"));
+        } else {
+            run.arg(format!("--session={}", mission.session));
+        }
         if let Some(folder) = &self.options.folder {
             run.arg("--cwd").arg(folder);
         }
-        run.arg(with).stdin(Stdio::null());
-        let ran = run.output().await.map_err(|why| failed(why.to_string()))?;
+        run.args(&self.options.with).stdin(Stdio::null());
+        let ran = tokio::time::timeout(STARTS_WITHIN, run.output()).await;
+        let ran = ran.map_err(|_| failed(&"it took longer than a minute"))?;
+        let ran = ran.map_err(|why| failed(&why))?;
         if ran.status.success() {
             return Ok(());
         }
-        Err(failed(why_not(&ran.stderr)))
+        Err(why_not(&ran.stderr))
     }
 }

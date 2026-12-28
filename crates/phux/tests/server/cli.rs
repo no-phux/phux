@@ -84,7 +84,11 @@ pub fn shows(server: &Server, target: &str, text: &str) {
 
 /// A shell that phux knows as an agent, by the name of its program.
 pub fn claude(server: &Server) -> String {
-    let at = server.home.path().join("claude");
+    claude_in(server.home.path())
+}
+
+pub fn claude_in(home: &Path) -> String {
+    let at = home.join("claude");
     std::fs::copy("/bin/sh", &at).unwrap();
     at.to_str().unwrap().to_owned()
 }

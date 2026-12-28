@@ -10,6 +10,7 @@
 //! `Organize`, and `Create` to start an agent.
 
 mod acts;
+mod switch;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Debug;
@@ -24,7 +25,7 @@ use phux_core::block::{BlockKey, EndsWith, Facts, FlavorName, Opaque, Outcome, R
 use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, CONTRACT, Call, CallFailed, Carried, Creator,
-    CreatorPort, Declaration, Delivery, Effect, Flavor, Gone, Hold, Input, InputVerdict, Local,
+    CreatorPort, Declaration, Delivery, Effect, Flavor, Gone, Input, InputVerdict, Local,
     MethodSpec, Need, NewSnapshot, OpenView, OutputSpec, Refused, Repeat, Resume, Review, Size,
     SizeUnit, Start, StartFailed, StartSummary, Started, Stop, Tag, ViewFailed, ViewStart,
 };
@@ -33,6 +34,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::watch;
 
+pub(super) use self::switch::how_many;
+use self::switch::{Next, Switch};
 use super::super::{Refusal, Server};
 use super::document;
 use super::person::owner;
@@ -48,6 +51,13 @@ pub(super) const START: &str = "start";
 pub(super) const TAKE: &str = "take";
 pub(super) const DONE: &str = "done";
 pub(super) const REOPEN: &str = "reopen";
+/// Show the brief of a task under the table, or no longer.
+pub(super) const BRIEF: &str = "brief";
+/// Start the next task by itself, with `{"most": "2", "print": …}`; no more of
+/// it; and a new task of the owner's, `{"task": "3", "print": …}`.
+pub(super) const AUTO: &str = "auto";
+pub(super) const AUTO_OFF: &str = "auto_off";
+pub(super) const AUTO_ADD: &str = "auto_add";
 
 /// The output that shows it.
 const SHOWN: &str = "page";
@@ -85,7 +95,7 @@ pub(crate) fn mission_boards(socket: &Path) -> Arc<dyn Creator> {
     Arc::new(Boards {
         socket: socket.to_owned(),
         owner: owner(),
-        rooms: Mutex::default(),
+        rooms: Arc::default(),
     })
 }
 
@@ -94,8 +104,10 @@ struct Boards {
     socket: PathBuf,
     owner: String,
     /// Those that run, so that a start that is repeated finds its own.
-    rooms: Mutex<BTreeMap<(BlockKey, RunId), Weak<Room>>>,
+    rooms: Rooms,
 }
+
+type Rooms = Arc<Mutex<BTreeMap<(BlockKey, RunId), Weak<Room>>>>;
 
 /// What a board has to know to be drawn.
 #[derive(Debug, Clone, Copy, Default)]
@@ -114,6 +126,11 @@ struct Room {
     owner: String,
     options: Options,
     port: BlockPort,
+    /// All boards of this server.
+    rooms: Rooms,
+    switch: Mutex<Switch>,
+    /// The task whose brief is shown.
+    brief: Mutex<Option<u32>>,
     sees: watch::Sender<Sees>,
     answers: Mutex<VecDeque<(OperationId, Result<(), CallFailed>)>>,
 }
@@ -139,10 +156,10 @@ fn options(from: &Opaque) -> Result<Options, Refused> {
     serde_json::from_slice(&from.bytes).map_err(|why| Refused::new(why.to_string()))
 }
 
-fn method(name: &str, verbs: &[Verb]) -> MethodSpec {
-    let args = json!({
-        "type": "object", "properties": {"task": {"type": "string"}}, "required": ["task"],
-    });
+fn method(name: &str, verbs: &[Verb], args: &[&str]) -> MethodSpec {
+    let each = args.iter().map(|arg| (*arg, json!({"type": "string"})));
+    let each: BTreeMap<_, _> = each.collect();
+    let args = json!({"type": "object", "properties": each, "required": args});
     MethodSpec {
         name: named(name),
         effect: Effect::Write,
@@ -177,10 +194,18 @@ fn flavor() -> Flavor {
         input: Vec::new(),
         input_need: Need::of(&[Verb::Input]),
         methods: vec![
-            method(START, &[Verb::Create, Verb::Organize]),
-            method(TAKE, &[Verb::Organize]),
-            method(DONE, &[Verb::Organize]),
-            method(REOPEN, &[Verb::Organize]),
+            method(START, &[Verb::Create, Verb::Organize], &["task"]),
+            method(TAKE, &[Verb::Organize], &["task"]),
+            method(DONE, &[Verb::Organize], &["task"]),
+            method(REOPEN, &[Verb::Organize], &["task"]),
+            method(BRIEF, &[Verb::Organize], &["task"]),
+            method(AUTO, &[Verb::Create, Verb::Organize], &["most", "print"]),
+            method(
+                AUTO_ADD,
+                &[Verb::Create, Verb::Organize],
+                &["task", "print"],
+            ),
+            method(AUTO_OFF, &[Verb::Organize], &[]),
         ],
         events: Vec::new(),
         size: SizeUnit::None,
@@ -200,7 +225,12 @@ fn flavor() -> Flavor {
 }
 
 impl Boards {
-    fn begin(&self, start: &Start, port: BlockPort) -> Result<Started, StartFailed> {
+    fn begin(
+        &self,
+        start: &Start,
+        switch: Switch,
+        port: BlockPort,
+    ) -> Result<Started, StartFailed> {
         let options = options(&start.options).map_err(|why| StartFailed {
             stage: "options".to_owned(),
             errno: None,
@@ -220,6 +250,9 @@ impl Boards {
             owner: self.owner.clone(),
             options,
             port,
+            rooms: self.rooms.clone(),
+            switch: Mutex::new(switch),
+            brief: Mutex::default(),
             sees,
             answers: Mutex::default(),
         });
@@ -262,7 +295,7 @@ impl Creator for Boards {
     }
 
     fn start(&self, start: Start, core: BlockPort) -> Local<Result<Started, StartFailed>> {
-        ready(self.begin(&start, core))
+        ready(self.begin(&start, Switch::default(), core))
     }
 
     fn review(
@@ -282,7 +315,8 @@ impl Creator for Boards {
     fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {
         // It may be this process that had it.
         lock(&self.rooms).remove(&(resume.start.block.block, resume.start.run));
-        ready(self.begin(&resume.start, core))
+        let switch = Switch::carried(&resume.carried.state);
+        ready(self.begin(&resume.start, switch, core))
     }
 
     fn call(&self, call: Call) -> Local<Result> {
@@ -305,6 +339,10 @@ async fn follow(room: Weak<Room>, mut told: watch::Receiver<Sees>) {
             return;
         };
         let drawn = room.draw(&mut server, &mut last).await;
+        if let Ok(Some((mission, next))) = &drawn {
+            room.start_next(mission, next.clone()).await;
+            room.look_again();
+        }
         drop(room);
         if let Err(why) = &drawn {
             tracing::debug!(why = why.err.message, "a board was not drawn");
@@ -353,23 +391,35 @@ impl Room {
         server.mission_at(at, &name).await
     }
 
-    async fn draw(&self, server: &mut Option<Server>, last: &mut String) -> Result<(), Refusal> {
+    /// Says which task is to be started now.
+    async fn draw(
+        &self,
+        server: &mut Option<Server>,
+        last: &mut String,
+    ) -> Result<Option<(Mission, Next)>, Refusal> {
         let server = match server {
             Some(server) => server,
             None => server.insert(self.reach().await?),
         };
-        let page = match self.mission(server).await? {
-            Some(mission) => {
-                let board = server.board(mission).await?.of_this_session();
-                document::page(&board, self.options.with.is_some(), now_unix_ms())
-            }
-            None => document::none(),
+        let mut next = None;
+        let page = if let Some(mission) = self.mission(server).await? {
+            let board = server.board(mission).await?.of_this_session();
+            let look = board.look();
+            let (auto, task) = self.next(&look);
+            next = task.map(|task| (board.mission().clone(), task));
+            let agents = self.options.with.is_some();
+            let switch = document::switch(auto.as_ref(), &look, agents, &self.changed(&look));
+            let brief = *lock(&self.brief);
+            document::page(&board, agents, &switch, brief, now_unix_ms())
+        } else {
+            let _ = self.turn_off();
+            document::none()
         };
         if page != *last {
             self.show(&page);
             *last = page;
         }
-        Ok(())
+        Ok(next)
     }
 
     fn show(&self, page: &str) {
@@ -420,7 +470,8 @@ impl BlockIo for Room {
     }
 
     fn call(&self, call: Call) -> Local<Result> {
-        if ![START, TAKE, DONE, REOPEN].contains(&call.method.as_str()) {
+        let methods = [START, TAKE, DONE, REOPEN, BRIEF, AUTO, AUTO_OFF, AUTO_ADD];
+        if !methods.contains(&call.method.as_str()) {
             return ready(Err(no_such_method(&call)));
         }
         let me = self.me.clone();
@@ -450,11 +501,13 @@ impl BlockIo for Room {
     }
 
     fn stop(&self, _: Stop) {
+        let _ = self.turn_off();
         self.sees.send_modify(|sees| sees.over = true);
         self.port.ended(Outcome::Finished { ok: true });
     }
 
     fn closed(&self, _: Gone) {
+        let _ = self.turn_off();
         self.sees.send_modify(|sees| sees.over = true);
         self.port.ended(Outcome::Finished { ok: true });
     }
@@ -464,15 +517,13 @@ impl BlockIo for Room {
     }
 
     /// The next server process has the values too, so there is nothing to give
-    /// it but that this runs.
+    /// it but its switch.
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
+        let (state, hold) = self.hand_over();
         ready(Ok(Some(Carried {
-            state: Opaque {
-                format: FORMAT.into(),
-                bytes: b"{}".as_slice().into(),
-            },
+            state,
             fds: Vec::new(),
-            hold: Hold::default(),
+            hold,
         })))
     }
 }
