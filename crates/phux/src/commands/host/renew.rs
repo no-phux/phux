@@ -14,6 +14,7 @@ use super::super::remote_target::{QuicUpgrade, upgrade_to_quic};
 use super::HostRole;
 use super::add::{registry_failure, reject_entry};
 use super::enrollment::{EnrollmentReport, PreviousEnrollment};
+use super::hub::give_hub;
 use super::list::{HostRow, row_json};
 use super::manage::find_host;
 
@@ -203,6 +204,7 @@ impl RenewPlan {
         let new = new.map_err(|why| self.unfinished(&why))?;
         remote::add_or_update(&new).map_err(|why| self.unfinished(&why))?;
         waiting.is_over();
+        give_hub(Some(&self.cert), &fresh);
         let settlement =
             enroll::forget_replaced(self.previous.clone(), &self.held, &fresh, workload);
         Ok(Renewed {

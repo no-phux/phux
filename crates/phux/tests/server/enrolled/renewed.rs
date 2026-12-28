@@ -334,3 +334,50 @@ fn a_renewed_key_is_revoked_like_any_other() -> Tested {
     assert!(refused.err.contains(add), "{refused:?}");
     both.ends()
 }
+
+/// The hub here may present the same certificate. It gets each new one as well,
+/// and reaches the other computer without being started anew.
+#[test]
+fn the_hub_gets_the_new_key_too() -> Tested {
+    let (both, _) = narrow()?;
+    let config = both.near.home.path().join(".config/phux/config.toml");
+    let entry = both.entry()?;
+    let mut linked = String::from("\n[[satellites]]\nname = \"linked\"\n");
+    for key in [
+        "endpoint",
+        "token-file",
+        "cert-fingerprint",
+        "client-cert",
+        "client-key",
+    ] {
+        writeln!(linked, "{key} = {}", entry[key])?;
+    }
+    fs::write(&config, fs::read_to_string(&config)? + &linked)?;
+    let mut hub = both.near.starts(&["--session", "here"])?;
+    let is_reached = || {
+        let listed = both.phux(&["ls", "--json"]).ok()?.json();
+        let there = &listed["computers"][0];
+        assert_eq!(there["name"], "linked", "{listed}");
+        there["reachable"].as_bool()?.then_some(())
+    };
+    until("the link", is_reached);
+
+    for is_added_anew in [false, true] {
+        let old = both.path("client-cert")?;
+        if is_added_anew {
+            both.loses("token-file")?;
+            both.adds()?;
+        } else {
+            both.phux(&["host", "renew", "box", "--json"])?;
+        }
+        assert!(!old.exists());
+        let now: toml::Value = toml::from_str(&fs::read_to_string(&config)?)?;
+        for key in ["client-cert", "client-key"] {
+            assert_eq!(now["satellites"][0][key], both.entry()?[key], "{key}");
+        }
+        until("the link again", is_reached);
+    }
+    both.near.stops()?;
+    hub.wait()?;
+    both.ends()
+}
