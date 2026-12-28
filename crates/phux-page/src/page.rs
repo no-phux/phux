@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use phux_core::block::{Opaque, Outcome};
 use phux_protocol::input::InputEvent;
 use phux_resource::creator::{
-    Activity, Call, CallFailed, Report, Size, Start, Status, Stop, Tag, status_line,
+    Activity, Call, CallFailed, Report, Size, Start, StartSummary, Status, Stop, Tag, status_line,
 };
 use phux_tile::{Hands, Kind, Order, Outlet, Said, Voice, failed_at, tidy};
 use serde_json::{Value, json};
@@ -15,10 +15,11 @@ use tokio::sync::mpsc;
 
 use crate::address::{is_address, is_web, outward};
 use crate::browser::Settings;
-use crate::declare::{DOCUMENT, FORMAT, Options, declaration};
+use crate::declare::{DOCUMENT, FORMAT, declaration};
 use crate::document::{self, HTML, HTML_ALONE, WRITE, content, keep};
 use crate::keys::{self, Pointer};
 use crate::methods;
+use crate::review::review;
 use crate::tools::{Event, Tools};
 
 mod begin;
@@ -51,12 +52,8 @@ impl Kind for Pages {
         declaration()
     }
 
-    fn note(&self, options: &Opaque) -> Option<String> {
-        Options::read(&options.bytes).ok()?.note()
-    }
-
-    fn whole(&self, options: &Opaque) -> Option<String> {
-        Options::read(&options.bytes).ok()?.whole()
+    fn review(&self, flavor: &str, saved: Opaque, kept: Option<&Opaque>) -> (Opaque, StartSummary) {
+        review(flavor, saved, kept)
     }
 
     fn begin(
@@ -225,13 +222,7 @@ impl Page {
                 self.ends_within(Duration::from_millis(within_ms.into()));
             }
             Order::Stop(Stop::Now) => self.ends = Some(Instant::now()),
-            // Whoever held a button here cannot let go of it any more.
-            Order::Watched(_, false) => {
-                for (method, params) in self.pointer.lets_go() {
-                    self.tools.say(method, &params);
-                }
-            }
-            Order::Size(_) | Order::Watched(_, true) | Order::Taken(_) => {}
+            Order::Size(_) | Order::Watched(..) | Order::Taken(_) => {}
         }
     }
 

@@ -108,7 +108,7 @@ mod tests {
             let again: Request = runs_again(&place, block)?;
             guest.tell_apply(&again)?;
             let one = is_held(&mut owner).await?;
-            assert_eq!(one.sent, Some(format!("vi\n'{WHOLE}'")));
+            assert_eq!(one.sent, Some(format!("vi\n{WHOLE}")));
             decides(&mut owner, &one, true)
                 .await?
                 .map_err(|no| no.message)?;

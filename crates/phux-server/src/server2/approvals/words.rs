@@ -45,6 +45,16 @@ pub(super) fn calls(ask: &BlockCall) -> String {
     }
 }
 
+/// Whether a key that is called `name` writes this character by itself.
+fn is_its_own(plain: u32, name: &str) -> bool {
+    let name = name
+        .strip_prefix("Digit")
+        .unwrap_or(name)
+        .to_ascii_lowercase();
+    let mut letters = name.chars();
+    letters.next().map(u32::from) == Some(plain) && letters.next().is_none()
+}
+
 /// What a hand did, as a person reads it.
 fn does(event: &InputEvent) -> Option<String> {
     let names = |mods: ModSet| {
@@ -61,16 +71,32 @@ fn does(event: &InputEvent) -> Option<String> {
     let one = |text: &str| escape_command(&[text.to_owned()]);
     Some(match event {
         InputEvent::Key(key) => {
-            let (action, name, mods) = (key.action, key.key, held(key.mods));
+            let (action, name, mods) = (key.action, format!("{:?}", key.key), held(key.mods));
             let used = key.consumed_mods.difference(ModSet::SHIFT);
             let used = if used.is_empty() {
                 String::new()
             } else {
                 format!(", for its text {}", names(used))
             };
+            // For some chords this is what is sent, whatever the key is called.
+            let plain = key
+                .unshifted_codepoint
+                .filter(|plain| !is_its_own(*plain, &name));
+            let plain = plain.map_or_else(String::new, |plain| {
+                let shown = char::from_u32(plain).map(quoted);
+                format!(
+                    ", sends it as {}",
+                    shown.unwrap_or_else(|| plain.to_string())
+                )
+            });
             let text = key.text.as_ref();
             let text = text.map_or_else(String::new, |text| format!(": {}", one(text)));
-            format!("{action:?} {name:?}{mods}{used}{text}")
+            let part = if key.composing {
+                ", part of a character"
+            } else {
+                ""
+            };
+            format!("{action:?} {name}{mods}{used}{plain}{part}{text}")
         }
         InputEvent::Mouse(mouse) => {
             let (action, button, mods) = (mouse.action, mouse.button, held(mouse.mods));
@@ -130,9 +156,13 @@ pub(super) fn runs(said: &StartSummary) -> String {
     let folder = folder.map(|folder| format!("in {}", one(&folder.to_string_lossy())));
     let names = Some(escape_command(&said.env_names)).filter(|names| !names.is_empty());
     let names = names.map(|names| format!("with {names} in its environment"));
-    let note = said.whole.as_ref().or(said.note.as_ref());
-    let note = note.map(|note| one(note));
-    let all: Vec<_> = [argv, folder, names, note].into_iter().flatten().collect();
+    let note = said.note.as_deref().map(one);
+    let whole = said.whole.as_deref().map(plain_message);
+    let all = [argv, folder, names, note, whole].into_iter().flatten();
+    let all: Vec<_> = all.collect();
+    if all.is_empty() {
+        return "what it was made with, which it does not say".to_owned();
+    }
     all.join("\n")
 }
 
@@ -317,6 +347,27 @@ mod tests {
             assert_eq!(says(format, bytes), Err("unreadable".to_owned()));
         }
         assert_eq!(says("text/plain", "ls"), Ok("ls".to_owned()));
+        Ok(())
+    }
+
+    /// The engine writes the plain character of a key for some chords, and not
+    /// its name or its text. Two that write different bytes read differently.
+    #[test]
+    fn what_a_key_writes_is_said_too() -> Result<(), String> {
+        let ctrl_c = |plain: char| {
+            InputEvent::Key(KeyEvent {
+                action: KeyAction::Press,
+                key: PhysicalKey::C,
+                mods: ModSet::CTRL,
+                consumed_mods: ModSet::empty(),
+                composing: false,
+                text: Some("C".to_owned()),
+                unshifted_codepoint: Some(u32::from(plain)),
+            })
+        };
+        let one = says(EVENT, event_bytes(&ctrl_c('c')))?;
+        let other = says(EVENT, event_bytes(&ctrl_c('d')))?;
+        assert_ne!(one, other);
         Ok(())
     }
 }

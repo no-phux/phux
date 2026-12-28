@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_resource::creator::{
-    Call, CallFailed, Input, NewSnapshot, Report, Size, Start, StartFailed, Stop, Tag,
+    Call, CallFailed, Input, NewSnapshot, Report, Size, Start, StartFailed, StartSummary, Stop, Tag,
 };
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -21,13 +21,10 @@ pub trait Kind {
     /// The declaration, as the server reads it.
     fn declaration(&self) -> Value;
 
-    /// What a person should know before one with these options begins, in one
-    /// line.
-    fn note(&self, options: &Opaque) -> Option<String>;
-
-    /// The same with nothing left out, if the note leaves something out: that
-    /// is read by everyone in the session, and this by who may do everything.
-    fn whole(&self, options: &Opaque) -> Option<String>;
+    /// What starts when one of this flavor is started from `saved`, and what a
+    /// person should know of that first. `kept` is what an earlier run of it
+    /// left.
+    fn review(&self, flavor: &str, saved: Opaque, kept: Option<&Opaque>) -> (Opaque, StartSummary);
 
     /// Begin a tile, on this thread and without waiting. It says
     /// [`Said::Started`] once and [`Said::Over`] last, and has removed `home`

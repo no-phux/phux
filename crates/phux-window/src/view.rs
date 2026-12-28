@@ -331,7 +331,11 @@ impl View {
     }
 
     fn points(&mut self, event: &MouseEvent) -> Result<()> {
-        self.at(event.x, event.y)?;
+        // Whoever held a button has left: it comes up where the pointer is now.
+        let is_outside = event.action == MouseAction::Release && event.x < 0.0;
+        if !is_outside {
+            self.at(event.x, event.y)?;
+        }
         // A terminal's wheel is four buttons.
         let turn = match event.button {
             MouseButton::Four => Some((false, -1)),

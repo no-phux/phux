@@ -1,10 +1,9 @@
 //! What this creator says of itself.
 
-use phux_resource::creator::{CONTRACT, status_line};
+use phux_resource::creator::CONTRACT;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::address::outward;
 use crate::document::{FORMATS, WRITE};
 
 /// The name it registers under. Names that begin with `phux.` are for what is
@@ -42,23 +41,6 @@ pub struct Options {
 }
 
 impl Options {
-    /// What a person should know before a page with these opens. Everyone in the
-    /// session reads it once the page has ended.
-    pub(crate) fn note(self) -> Option<String> {
-        match self.shown {
-            Some(name) if self.network => status_line(&format!("with network: {name}")),
-            Some(name) => status_line(&name),
-            None => status_line(&outward(&self.url)),
-        }
-    }
-
-    /// The whole address, if the note leaves something out. What comes after a
-    /// path can do something too.
-    pub(crate) fn whole(self) -> Option<String> {
-        let is_address = self.shown.is_none();
-        (is_address && outward(&self.url) != self.url).then_some(self.url)
-    }
-
     /// Read what somebody asked for. Whoever may open a page must not thereby
     /// run a program, so it cannot name one.
     pub(crate) fn read(options: &[u8]) -> Result<Self, String> {
@@ -245,23 +227,6 @@ mod tests {
             assert!(why.contains("`[defaults] browser`"), "{said}: {why}");
         }
         assert!(read(r#"{"program": "sh"}"#).is_err());
-    }
-
-    #[test]
-    fn who_lets_a_page_open_reads_what_it_is() {
-        let note = |said: &str| Options::read(said.as_bytes()).ok()?.note();
-        assert_eq!(note(r#"{"url": "a.b"}"#).as_deref(), Some("a.b"));
-        let secret = note(r#"{"url": "https://me:key@a.b/c?key#key"}"#);
-        assert_eq!(secret.as_deref(), Some("https://a.b/c…"));
-        assert_eq!(note(r#"{"shown": "report"}"#).as_deref(), Some("report"));
-        let open = note(r#"{"shown": "report", "network": true}"#);
-        assert_eq!(open.as_deref(), Some("with network: report"));
-        assert_eq!(note("{}"), None);
-        let whole = |said: &str| Options::read(said.as_bytes()).ok()?.whole();
-        assert_eq!(whole(r#"{"url": "a.b/c"}"#), None);
-        assert_eq!(whole(r#"{"shown": "a?b"}"#), None);
-        let all = whole(r#"{"url": "a.b/c?do=it"}"#);
-        assert_eq!(all.as_deref(), Some("a.b/c?do=it"));
     }
 
     #[test]

@@ -13,7 +13,7 @@ pub(super) const PAGE: &str = "<!doctype html><title>nothing</title><body style=
     (what == 'click' ? b : window).addEventListener(what, () => {\
     all.push(what); document.title = all.join(' ') })</script>";
 
-/// Nobody can let go of it any more, and nobody clicked.
+/// Whoever stays did not hold it, and nobody clicked.
 #[test]
 #[ignore = "needs a browser, named by CHROME"]
 fn a_button_is_let_go_when_its_viewer_leaves() {
@@ -21,12 +21,19 @@ fn a_button_is_let_go_when_its_viewer_leaves() {
     let page = here.open("held");
     let client = &mut here.client;
     says(client, page, "nothing");
-    let stream = look(client, page, "image/jpeg", pixels(600, 400, 100));
-    picture_of(client, stream, (600, 400));
-    pointer(client, stream, MouseAction::Press, MouseButton::Left);
-    says(client, page, "mousedown");
-    client.send(ViewClose { stream });
-    says(client, page, "mousedown mouseup");
+    let leaves = look(client, page, "image/jpeg", pixels(600, 400, 100));
+    let stays = look(client, page, "image/jpeg", pixels(600, 400, 100));
+    let mut said = String::new();
+    for stream in [leaves, stays] {
+        picture_of(client, stream, (600, 400));
+        pointer(client, stream, MouseAction::Press, MouseButton::Left);
+        said += "mousedown";
+        says(client, page, &said);
+        client.send(ViewClose { stream });
+        said += " mouseup";
+        says(client, page, &said);
+        said += " ";
+    }
     call(client, page, "key", &json!({"key": "F2"})).unwrap();
-    says(client, page, "mousedown mouseup keydown");
+    says(client, page, &format!("{said}keydown"));
 }

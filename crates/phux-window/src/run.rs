@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use phux_core::block::Opaque;
-use phux_resource::creator::{Start, status_line};
+use phux_resource::creator::{Start, StartSummary};
 use phux_tile::{Kind, Order, Voice, tidy};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -32,6 +32,19 @@ struct Windows {
     socket: PathBuf,
 }
 
+/// Everyone in the session reads the program's name and its folder, and nothing
+/// else of this.
+fn summary(options: Options) -> StartSummary {
+    let is_empty = options.argv.is_empty();
+    StartSummary {
+        argv: options.argv,
+        directory: options.cwd,
+        whole: is_empty.then(|| "an empty screen, for what others start on it".to_owned()),
+        ..StartSummary::default()
+    }
+    .sets(options.env)
+}
+
 impl Kind for Windows {
     const FOLDER: &'static str = "windows";
 
@@ -39,17 +52,10 @@ impl Kind for Windows {
         declaration()
     }
 
-    fn note(&self, options: &Opaque) -> Option<String> {
-        // Everyone in the session reads it. What the program is given may be
-        // for nobody else.
-        let Options { argv, .. } = serde_json::from_slice(&options.bytes).ok()?;
-        let name = Path::new(argv.first()?).file_name()?;
-        status_line(&name.to_string_lossy())
-    }
-
-    fn whole(&self, options: &Opaque) -> Option<String> {
-        let Options { argv, .. } = serde_json::from_slice(&options.bytes).ok()?;
-        Some(phux_core::escape_command(&argv))
+    fn review(&self, _: &str, saved: Opaque, _: Option<&Opaque>) -> (Opaque, StartSummary) {
+        let options = serde_json::from_slice(&saved.bytes);
+        let summary = options.map_or_else(|_| StartSummary::default(), |options| summary(options));
+        (saved, summary)
     }
 
     fn begin(
@@ -73,5 +79,24 @@ impl Kind for Windows {
             tidy(&home).await;
             voice.say(said);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_that_a_program_is_started_with_is_said() -> Result<(), serde_json::Error> {
+        let said = serde_json::json!({
+            "argv": ["vi", "a b"], "cwd": "/work", "env": {"LD_PRELOAD": "/x.so"},
+        });
+        let summary = summary(serde_json::from_value(said)?);
+        assert_eq!(summary.argv, ["vi", "a b"]);
+        assert_eq!(summary.directory.as_deref(), Some(Path::new("/work")));
+        assert_eq!(summary.env_names, ["LD_PRELOAD"]);
+        assert_eq!(summary.whole.as_deref(), Some("sets LD_PRELOAD=/x.so"));
+        assert_eq!(summary.note, None);
+        Ok(())
     }
 }

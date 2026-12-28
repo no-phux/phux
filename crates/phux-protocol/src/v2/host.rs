@@ -350,8 +350,8 @@ pub struct Reviewed {
     /// What else to know first, in one line.
     #[serde(default)]
     pub note: Option<String>,
-    /// The same with nothing left out, when the note leaves something out. Show
-    /// it in place of that.
+    /// The rest of it, a line for each thing: what the note leaves out, and what
+    /// the environment is set to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whole: Option<String>,
     /// Whether `whole` was too long to read and is cut. It says so too.

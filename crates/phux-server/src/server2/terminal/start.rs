@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use phux_config::loader;
 use phux_config::socket::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
 use phux_core::block::{BlockKey, FlavorName, Opaque, RunId};
-use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch};
+use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch, escape_command};
 use phux_resource::creator::{
     BlockPort, MAX_DIRECTORY_BYTES, Refused, Review, Size, SizeUnit, Start, StartFailed,
     StartSummary, Started, Status,
@@ -174,16 +174,22 @@ impl Terminals {
         } else {
             written(next.clone()).map_err(|why| Refused::new(why.to_string()))?
         };
+        let shell = escape_command(std::slice::from_ref(&settings.shell));
+        let summary = StartSummary {
+            directory: folder(&next, &saved),
+            note: is_new.then(|| ANEW.to_owned()),
+            whole: if next.argv.is_empty() {
+                Some(format!("your shell, {shell}"))
+            } else {
+                again::tried(&next).map(|_| format!("and then your shell, {shell}"))
+            },
+            argv: next.argv,
+            ..StartSummary::default()
+        };
         Ok(Review {
             options,
             needs_owner,
-            summary: StartSummary {
-                directory: folder(&next, &saved),
-                argv: next.argv,
-                env_names: next.env.into_iter().map(|(name, _)| name).collect(),
-                note: is_new.then(|| ANEW.to_owned()),
-                whole: None,
-            },
+            summary: summary.sets(next.env),
         })
     }
 

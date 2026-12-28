@@ -158,10 +158,12 @@ phux deny ID
 
 `phux approvals` may summarize a request as “Close 4 panes”. Before
 approving, check the exact method, signal and targets in `phux approve ID`
-or `phux approvals --json`. You always see all of what is sent or run: a
-request with more than 4096 bytes of it is refused, so put a long command in a
-script file. Data that can't be shown as text is
-refused too.
+or `phux approvals --json`. You always see all of what is sent or run, also
+the values that a command finds in its environment, which only you are shown:
+the session, the logs and the audit log have no more than the names. A request
+with more than 4096 bytes to read is refused, so put a long command in a script
+file. Data that can't be shown as text is refused too. Of a document, or a page
+that was given as HTML, you see its name and how much an earlier run left in it.
 
 Only the verbs above support holds. An unrestricted grant for the same
 action and target takes precedence. You need that permission to decide,
