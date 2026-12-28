@@ -7,7 +7,7 @@ use std::time::Duration;
 use phux_protocol::v2 as wire;
 
 use super::super::{Done, EXIT_FAILURE, Refusal, Two, codes};
-use super::{boards, document, text};
+use super::show::{boards, document, text};
 
 /// Ages on the board, and blocks of other sessions, are looked at again.
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
