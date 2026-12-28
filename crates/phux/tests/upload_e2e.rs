@@ -54,6 +54,16 @@ fn upload_retains_multichunk_and_empty_files_without_attaching() {
     let source = dir.path().join("local.bin");
     let data = vec![0x5a; phux_protocol::wire::frame::MAX_FILE_UPLOAD_CHUNK + 123];
     std::fs::write(&source, &data).unwrap();
+    // Its shell becomes `sleep` a moment after the server is there.
+    let is_asleep = || {
+        let said = server.success(&["ls", "--json"]);
+        let said: Value = serde_json::from_str(&said).unwrap();
+        said["blocks"][0]["program"] == "sleep"
+    };
+    assert!(common::eventually(
+        std::time::Duration::from_secs(20),
+        is_asleep
+    ));
     let before: Value = serde_json::from_str(&server.success(&["ls", "--json"])).unwrap();
     let output = server.success(&[
         "upload",
