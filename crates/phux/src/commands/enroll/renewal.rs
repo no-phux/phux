@@ -41,6 +41,8 @@ pub(crate) fn is_unfinished(dir: &Path, name: &str) -> bool {
 impl Waiting {
     /// Begin to renew `name`, once nobody else does.
     pub(crate) fn begin(dir: &Path, name: &str) -> io::Result<Self> {
+        // It becomes the name of a file.
+        valid_name(name).map_err(io::Error::other)?;
         DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
         let path = path_of(dir, name);
         loop {
@@ -55,13 +57,13 @@ impl Waiting {
         }
     }
 
-    /// The one of `name`, if there is any, once nobody renews it.
-    pub(crate) fn left(dir: &Path, name: &str) -> io::Result<Option<Self>> {
-        if path_of(dir, name).exists() {
-            Self::begin(dir, name).map(Some)
-        } else {
-            Ok(None)
+    /// Let nobody renew `name` for now, once nobody does. What has no valid name
+    /// is never renewed.
+    pub(crate) fn hold(dir: &Path, name: &str) -> io::Result<Option<Self>> {
+        if valid_name(name).is_err() {
+            return Ok(None);
         }
+        Self::begin(dir, name).map(Some)
     }
 
     /// The same for the name `to`, with files of its own. Both are there until

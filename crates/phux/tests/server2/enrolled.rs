@@ -32,6 +32,7 @@ struct Enrolled {
 /// file `spoils` is there, the certificate that comes back is none. When a new
 /// key is to take its place, `cut` lets nothing through, `lost` loses the first
 /// answer and `deaf` every one, and with `stopped` phux is stopped meanwhile.
+/// It takes as long as there is `held`.
 fn ssh(near: &Computer, far: &Computer) -> Tested {
     let mut env = String::new();
     for (name, value) in far.command(&[]).get_envs() {
@@ -50,6 +51,7 @@ fn ssh(near: &Computer, far: &Computer) -> Tested {
          case \"$*\" in *'workload add-key'*) tee -a sent | runs \"$@\" | $spoil;;\n\
          *'workload renew'*) cat > asked; cat asked >> sent\n\
          if ! grep -q 'CERTIFICATE REQUEST' asked; then [ -f cut ] && exit 255\n\
+         [ -f held ] && {{ touch holds; while [ -f held ]; do sleep 0.1; done; }}\n\
          [ -f stopped ] && {{ kill -INT $PPID; exit 255; }}\n\
          [ -f deaf ] && {{ runs \"$@\" < asked > answer; exit 255; }}\n\
          [ -f lost ] && {{ rm lost; runs \"$@\" < asked > answer; exit 255; }}; fi\n\

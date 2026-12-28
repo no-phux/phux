@@ -189,6 +189,59 @@ fn a_renewal_that_broke_off_is_removed_with_its_host() -> Tested {
     both.ends()
 }
 
+/// Whoever renames or removes it while it is renewed waits for the end of that.
+#[test]
+fn a_host_is_renamed_and_removed_after_its_renewal() -> Tested {
+    let (both, _) = narrow()?;
+    let home = both.near.home.path();
+    let mut name = "box";
+    for change in [
+        &["host", "rename", "box", "crate"][..],
+        &["host", "rm", "crate"],
+    ] {
+        fs::write(home.join("held"), "")?;
+        let mut renew = both.near.command(&["host", "renew", name, "--json"]);
+        renew.env("PHUX_SSH", home.join("ssh"));
+        let mut renew = renew.stdout(std::process::Stdio::null()).spawn()?;
+        until("the last step", || {
+            home.join("holds").exists().then_some(())
+        });
+        let mut change = both.near.command(change).spawn()?;
+        fs::remove_file(home.join("held"))?;
+        assert!(renew.wait()?.success() && change.wait()?.success());
+        fs::remove_file(home.join("holds"))?;
+        assert_eq!(both.known("active")?.len(), 1);
+        assert_ne!(both.phux(&["host", "show", name])?.code, Some(0));
+        if name == "box" {
+            let said = both.phux(&["whoami", "--remote", "crate", "--json"])?;
+            assert_eq!(
+                [said.json()["credential_id"].take()],
+                *both.known("active")?
+            );
+        }
+        name = "crate";
+    }
+    both.ends()
+}
+
+/// A name from the config is no way to a file elsewhere.
+#[test]
+fn a_name_that_is_a_path_makes_no_file() -> Tested {
+    let (both, _) = narrow()?;
+    let dir = both.path("client-cert")?;
+    let state = dir.parent().and_then(Path::parent).ok_or("no folder")?;
+    let config = both.near.home.path().join(".config/phux/config.toml");
+    let text = fs::read_to_string(&config)?;
+    fs::write(&config, text.replace("name = \"box\"", "name = \"../x\""))?;
+    let there = state.join("x.renewal");
+    fs::write(&there, "")?;
+    for verb in ["renew", "rm"] {
+        both.phux(&["host", verb, "../x"])?;
+        assert!(there.exists(), "{verb}");
+    }
+    both.ends()
+}
+
 /// Two at once are one after the other, and each leaves a key that works.
 #[test]
 fn two_renewals_at_once_do_not_harm_each_other() -> Tested {

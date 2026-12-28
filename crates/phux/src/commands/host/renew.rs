@@ -193,6 +193,11 @@ impl RenewPlan {
         workload: &WorkloadEnrollment<'_>,
         waiting: &Waiting,
     ) -> Result<Renewed, CliError> {
+        // Whoever changed it by hand meanwhile has the last word.
+        let entry = remote::find(&self.entry.name);
+        if entry.is_none_or(|entry| entry.client_cert != self.entry.client_cert) {
+            return Err(self.unfinished("its entry was changed or removed meanwhile"));
+        }
         let pair = (fresh.certificate.as_path(), fresh.private_key.as_path());
         let new = self.current.clone().with_client_identity(Some(pair));
         let new = new.map_err(|why| self.unfinished(&why))?;

@@ -8,7 +8,7 @@ use toml_edit::{Item, value};
 
 use super::super::enroll::{FarHost, Waiting};
 use super::super::json_err::{self, CliError, codes};
-use super::super::remote::{self};
+use super::super::remote::{self, RemoteEntry};
 use super::super::satellite as satellite_registry;
 
 use super::add::{registry_failure, reject_entry};
@@ -323,7 +323,7 @@ pub(super) fn run_rename(
 /// finished by that name.
 fn give_name(row: &HostRow, new_name: &str) -> Result<(), String> {
     let rename = || edit_host_field(row, "name", new_name.into());
-    let Some(mut waiting) = waiting_for(&row.name, row.role)? else {
+    let Some(mut waiting) = hold_renewal(&row.name, row.role)? else {
         return rename();
     };
     let dir = remotes_dir();
@@ -341,12 +341,13 @@ fn remotes_dir() -> PathBuf {
     phux_config::instance::state_dir().join("remotes")
 }
 
-/// The renewal of the remote `name` that broke off, once nobody renews it.
-fn waiting_for(name: &str, role: HostRole) -> Result<Option<Waiting>, String> {
+/// Let nobody renew the remote `name` for now, and see whether a renewal of it
+/// broke off.
+fn hold_renewal(name: &str, role: HostRole) -> Result<Option<Waiting>, String> {
     if role != HostRole::Remote {
         return Ok(None);
     }
-    Waiting::left(&remotes_dir(), name)
+    Waiting::hold(&remotes_dir(), name)
         .map_err(|error| format!("the renewal of {} can't be read: {error}", quoted(name)))
 }
 
@@ -420,6 +421,18 @@ fn pause_remote(mut row: HostRow, paused: bool, json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Remove the renewal of `entry` that broke off. The far host may let its key
+/// in, which nobody has any more: its id, and what ends it there.
+fn left_there(waiting: Waiting, name: &str, entry: &RemoteEntry) -> Option<(String, String)> {
+    let id = waiting.forget(&remotes_dir(), name)?;
+    let far = FarHost {
+        ssh_host: &entry.ssh_destination(),
+        remote_phux: entry.remote_phux(),
+    };
+    let revoke = far.revoke_command(&id);
+    Some((id, revoke))
+}
+
 /// `phux host rm`.
 pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> ExitCode {
     let remotes = match remote::load_registry() {
@@ -443,7 +456,7 @@ pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> Exit
         Err((err, exit_code)) => return json_err::emit(json, &err, exit_code),
     };
 
-    let waiting = match waiting_for(name, resolved) {
+    let waiting = match hold_renewal(name, resolved) {
         Ok(waiting) => waiting,
         Err(err) => return json_err::emit(json, &registry_failure(err), 1),
     };
@@ -454,8 +467,10 @@ pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> Exit
             let Some(entry) = remote_entry else {
                 return json_err::emit(json, &registry_failure("remote entry vanished".into()), 1);
             };
-            far = Some((entry.ssh_destination(), entry.remote_phux().to_owned()));
-            (remote::remove_entry(&entry), entry.token_file)
+            let removed = remote::remove_entry(&entry);
+            let token_file = entry.token_file.clone();
+            far = Some(entry);
+            (removed, token_file)
         }
         HostRole::Satellite => {
             let Some(entry) = satellite_entry else {
@@ -471,16 +486,9 @@ pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> Exit
     if let Err(err) = removed {
         return json_err::emit(json, &registry_failure(err), 1);
     }
-    // The far host may let its key in, and nobody has that any more.
-    let left = waiting.and_then(|waiting| waiting.forget(&remotes_dir(), name));
-    let left = left.zip(far).map(|(id, (ssh_host, remote_phux))| {
-        let far = FarHost {
-            ssh_host: &ssh_host,
-            remote_phux: &remote_phux,
-        };
-        let revoke = far.revoke_command(&id);
-        (id, revoke)
-    });
+    let left = waiting
+        .zip(far)
+        .and_then(|(waiting, far)| left_there(waiting, name, &far));
     // A satellite that dialed in holds a credential this hub issued; removing
     // it revokes that credential too. A registry that cannot be
     // written is reported and does not undo the removal.
