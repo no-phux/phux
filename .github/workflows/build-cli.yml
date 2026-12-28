@@ -133,7 +133,7 @@ jobs:
     defaults: &bash
       run:
         shell: bash
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -472,7 +472,7 @@ jobs:
     if: inputs.channel == 'blood' && inputs.sign && !inputs.built
     runs-on: xcode-27
     defaults: *bash
-    timeout-minutes: 20
+    timeout-minutes: 10
     env:
       TARGET: aarch64-apple-darwin
       KEYLESS: "true"

@@ -16,7 +16,7 @@ mod table;
 const OWN: &str = "text/markdown;by=creator";
 
 const CHAT: &str = "\
-### Saturday, 27 December 2026\n\n\
+###### Saturday, 27 December 2026\n\n\
 **[Pat Hall](phux:who/owner)** 14:02\n\n\
 > Is the arm64 build ready?\n\n\
 **Claude** 14:03\n\n\
@@ -134,6 +134,19 @@ fn a_chat_is_read_and_told_something_once() {
     phone.scene.became(operation, Became::Done(None));
     phone.turn();
     assert_eq!(phone.line(), "");
+}
+
+#[test]
+fn a_date_stands_on_a_line_of_its_own() {
+    let phone = Phone::reading(|scene| scene.agent, CHAT);
+    let all = phone.rt.elements();
+    let date = "Saturday, 27 December 2026";
+    let date = all.iter().find(|one| one.text.as_deref() == Some(date));
+    let [x, y, width, height] = date.unwrap().rect;
+    let is_line = |[left, top, wide, high]: [f32; 4]| {
+        high <= 1.0 && wide > 100.0 && left >= x + width && top > y && top < y + height
+    };
+    assert!(all.iter().any(|one| is_line(one.rect)));
 }
 
 #[test]

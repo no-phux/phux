@@ -213,7 +213,7 @@ fn is_shell<'a>(argv: &[String], mut shells: impl Iterator<Item = &'a str>) -> b
 }
 
 /// The record of the program that this starts again, if it does.
-fn tried(launch: &TerminalLaunch) -> Option<&ProgramResume> {
+pub(super) fn tried(launch: &TerminalLaunch) -> Option<&ProgramResume> {
     let record = launch.program_resume.as_deref()?;
     (record.tried && launch.argv == record.argv).then_some(record)
 }

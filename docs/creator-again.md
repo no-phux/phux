@@ -13,7 +13,10 @@ run before left with `block_keep`. Answer `start_review` with:
 
 - `options`: what to start. phux starts exactly these, so put in how to go on;
 - `summary`: `argv`, `directory` and `env_names`, for a person to read, and in
-  `note` one line that they should know first;
+  `note` one line that they should know first. Everyone in the session may read
+  the note, the folder and the names. The rest is for `whole`, which only the
+  owner gets: a line for each thing, such as a whole address or
+  `sets PATH=/work/bin`. Say there all that decides what runs;
 - `needs_owner`: `true` when the owner has to say yes first. Say so for
   anything they would not want to run a second time without being asked.
 

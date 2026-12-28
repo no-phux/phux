@@ -22,7 +22,7 @@ pub struct Start {
     /// Where it is found, if not at [`SOCKET`](super::SOCKET) in its
     /// directory.
     pub socket: Option<PathBuf>,
-    /// What it does before anyone can reach it, with the options of new
+    /// What it does before anyone is served, with the options of new
     /// blocks. A server that has sessions from before does nothing.
     pub first: Option<(Op, Vec<Opaque>)>,
     /// Whether what ended with the server before is started again, unless
@@ -35,12 +35,14 @@ pub struct Start {
     pub alone_for: Option<Duration>,
 }
 
-/// Do what is to be done first, and only then listen.
+/// Do what is to be done first. A program that this starts may call the server at
+/// once: its address is there by then, and it waits until the first is done.
 pub(super) async fn cold(
     host: &Host,
     first: Option<(Op, Vec<Opaque>)>,
     address: &Address,
 ) -> Result<UnixListener, Error> {
+    let listener = address.listen().await?;
     let terminals = Terminals::name();
     // The intake is there before anyone made a session.
     let is_new = host.with(|server, _| {
@@ -56,7 +58,7 @@ pub(super) async fn cold(
     {
         tracing::warn!(%why, "what was to be there first is not");
     }
-    address.listen().await
+    Ok(listener)
 }
 
 /// End the server once no client was there for `within`, whatever runs in it.

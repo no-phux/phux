@@ -17,6 +17,7 @@ use crate::two::paper::goal::Tone;
 use crate::two::paper::read::Part;
 use crate::two::paper::read::{self, Page};
 use crate::two::paper::table::{Table, Written};
+use crate::ui::Rule;
 use crate::ui::tokens::{Paint, Tokens, Voice};
 
 mod list;
@@ -53,6 +54,14 @@ fn document(page: &Arc<Page>, room: f32, p: &Look) -> El {
     let parts = page.parts.iter().enumerate();
     let parts = parts.map(|(at, part)| match part {
         Part::Table(table) if !list::fits(table, page, room, p) => list::view(page, at, room, p),
+        Part::Quiet(words) => {
+            let words = markdown(words, page, room, style(p), p).build(&p.kit);
+            let line = col().grow(1.0).child(Rule::Muted.line(p));
+            let row = row().key(format!("part-{at}")).w_full().items_center();
+            row.gap(p.space.s2)
+                .child(col().min_w(0.0).child(words))
+                .child(line)
+        }
         Part::Text(text) | Part::Table(Table { whole: text, .. }) => {
             let part = markdown(text, page, room, style(p), p);
             part.key(format!("part-{at}")).build(&p.kit)
@@ -165,11 +174,15 @@ fn color(tone: Tone, t: &Tokens) -> Color {
 fn style(t: &Tokens) -> MarkdownStyle {
     let ty = &t.phone;
     let style = MarkdownStyle::from_kit(&t.kit)
+        .table_full_width(true)
         .body_font(ty.body)
         .code_block_font(ty.mono)
         .heading_font(1, ty.title.semibold())
         .heading_font(2, ty.lead.semibold());
-    (3..=6).fold(style, |style, level| {
+    let style = (3..=5).fold(style, |style, level| {
         style.heading_font(level, ty.body.semibold())
-    })
+    });
+    style
+        .heading_font(6, ty.caption)
+        .heading_level_color(6, t.roles.text.dim.paint())
 }

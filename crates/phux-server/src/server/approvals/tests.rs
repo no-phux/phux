@@ -37,7 +37,7 @@ fn reads(seen: Option<u64>, request_id: u32) -> Tested<FromClient> {
     Ok(read.into())
 }
 
-fn call(to: Target, method: &str, args: wire::Opaque) -> FromClient {
+pub(super) fn call(to: Target, method: &str, args: wire::Opaque) -> FromClient {
     let call = ask::BlockCall {
         request_id: 77,
         caller: None,

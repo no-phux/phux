@@ -85,6 +85,7 @@ impl Creator for Line {
     ) -> Result<Review, Refused> {
         let mut review = self.0.review(flavor, saved, kept)?;
         review.needs_owner = saved.bytes.starts_with(b"ask");
+        review.summary.whole = Some(WHOLE.to_owned());
         // It calls itself what it says.
         review.summary.argv = vec![String::from_utf8_lossy(&saved.bytes).into_owned()];
         Ok(review)
@@ -99,6 +100,8 @@ impl Creator for Line {
     }
 }
 
+/// What only who may do everything is told of each.
+pub(in crate::server) const WHOLE: &str = "all of it";
 /// A method that would change something. No block has it, and says so.
 pub(in crate::server) const CLEAR: &str = "clear";
 pub(in crate::server) const LINE: &str = "toy.echo";
