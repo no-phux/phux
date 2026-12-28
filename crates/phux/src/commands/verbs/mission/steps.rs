@@ -2,6 +2,7 @@
 
 use phux_protocol::v2 as wire;
 use phux_resource::now_unix_ms;
+use sha2::{Digest as _, Sha256};
 
 use super::super::{EXIT_FAILURE, Refusal, codes};
 use super::record::{Finished, Person, Taken, Task};
@@ -23,6 +24,13 @@ pub(super) fn is_to_do(number: u32, task: &Task) -> Result<(), Refusal> {
 }
 
 impl Task {
+    /// Names the words that its agent is told to follow.
+    pub(super) fn print(&self) -> String {
+        let title = Sha256::digest(&self.title);
+        let brief = Sha256::digest(&self.brief);
+        hex::encode(Sha256::digest([title, brief].concat()))
+    }
+
     /// This block does it from now on.
     pub(super) fn is_done_by(&mut self, block: Option<wire::BlockRef>) {
         self.block = block;

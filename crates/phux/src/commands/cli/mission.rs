@@ -89,6 +89,25 @@ pub(crate) enum MissionAction {
         #[usage(double_dash = "required")]
         extra: Vec<String>,
     },
+    /// Let the board start the next open task by itself
+    ///
+    /// It starts the lowest open task, as `start` does, while fewer than HOW
+    /// blocks do tasks. It starts the tasks that are open now, and those that you
+    /// add: read what others wrote (`show N`) before you turn it on. One that
+    /// somebody else adds or changes waits, and the board says so.
+    ///
+    /// It stops at the first agent that ends, does not start, or is idle for two
+    /// minutes with its task open, and says why. Others go on. An upgrade of the
+    /// server keeps it on, and a restart does not. Only the owner turns it on, on
+    /// this computer. It opens a board if there is none; closing that ends it.
+    Auto {
+        /// Agents at once, or `off`, which ends no agent.
+        #[usage(value_name = "HOW")]
+        most: String,
+        /// Integration that a new board launches. Default: the only one.
+        #[usage(long, value_name = "INTEGRATION")]
+        with: Option<String>,
+    },
     /// Open the board as a block that every client shows
     ///
     /// It stands beside this one when this is typed in the mission's session,

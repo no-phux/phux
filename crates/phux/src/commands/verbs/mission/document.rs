@@ -11,8 +11,9 @@ use phux_core::block::Open;
 use phux_resource::creator;
 use unicode_width::UnicodeWidthStr as _;
 
+use super::auto::{Auto, Look, Seen};
 use super::board::{Board, State, span};
-use super::creator::{DONE, REOPEN, START, TAKE};
+use super::creator::{AUTO, AUTO_OFF, DONE, REOPEN, START, TAKE};
 use super::record::Task;
 use crate::commands::pair::percent_encode;
 
@@ -193,15 +194,80 @@ fn counts(board: &Board) -> String {
     counts
 }
 
-/// The whole board. With `agents` it has buttons that start one.
-pub(super) fn page(board: &Board, agents: bool, now: u64) -> String {
+fn numbers(tasks: &[u32]) -> String {
+    let each: Vec<_> = tasks.iter().map(u32::to_string).collect();
+    each.join(", ")
+}
+
+/// The line of the switch that starts the next task by itself: off, on, or
+/// stopped and why. Nothing when there is nothing to start.
+pub(super) fn switch(auto: Option<&Auto>, look: &Look, agents: bool) -> String {
+    let on = |label: &str, most: u32| {
+        format!(
+            "[{label}](phux:do/{AUTO}?most={most}&print={})",
+            look.print()
+        )
+    };
+    let Some(auto) = auto else {
+        let is_of_use = agents && look.open().next().is_some();
+        return if is_of_use {
+            on("Start the next by itself", 1)
+        } else {
+            String::new()
+        };
+    };
+    if let Some(why) = &auto.stopped {
+        let mut line = format!("[Stopped](phux:as/bad): {}.", words(why));
+        let others = auto.going_on(look);
+        if !others.is_empty() {
+            let _ = write!(line, " Goes on: {}.", numbers(&others));
+        }
+        let _ = write!(
+            line,
+            " {} [Turn off](phux:do/{AUTO_OFF})",
+            on("Go on", auto.most)
+        );
+        return line;
+    }
+    let seen: Vec<_> = look.open().filter(|task| auto.may_start(task)).collect();
+    let new: Vec<_> = look.open().filter(|task| auto.is_new(task)).collect();
+    let of = |tasks: Vec<&Seen>| numbers(&tasks.iter().map(|task| task.number).collect::<Vec<_>>());
+    let next = if seen.is_empty() {
+        "no task waits".to_owned()
+    } else {
+        format!("next {}", of(seen))
+    };
+    let mut line = format!(
+        "[Starts by itself](phux:as/busy), {} at once: {next}. [Stop](phux:do/{AUTO_OFF})",
+        auto.most
+    );
+    if !new.is_empty() {
+        let _ = write!(
+            line,
+            "\n\nNew or changed, and not in it: {}. {}",
+            of(new),
+            on("Take them in", auto.most)
+        );
+    }
+    line
+}
+
+/// The whole board. With `agents` it has buttons that start one, and `switch`
+/// is the line of [`switch`].
+pub(super) fn page(board: &Board, agents: bool, switch: &str, now: u64) -> String {
     let mission = board.mission();
     let mut page = format!("# {}\n\n", words(&mission.goal));
     if mission.tasks.is_empty() {
         page.push_str("No task yet. `phux mission add TITLE` adds one.\n");
+        if !switch.is_empty() {
+            let _ = writeln!(page, "\n{switch}");
+        }
         return page;
     }
     let _ = writeln!(page, "{}\n", counts(board));
+    if !switch.is_empty() {
+        let _ = writeln!(page, "{switch}\n");
+    }
     let of = |state: State| {
         let tasks = mission.tasks.iter();
         tasks.filter(move |(_, task)| board.state(task) == state)
@@ -276,7 +342,7 @@ mod tests {
     #[test]
     fn a_title_is_no_button_and_no_cell() {
         let title = "[Done](phux:do/done?task=1) | `a` <b> &amp; \\";
-        let page = page(&board(vec![titled(title)]), false, 0);
+        let page = page(&board(vec![titled(title)]), false, "", 0);
         assert!(page.starts_with("# Ship \\*it\\*\n"), "{page}");
         assert!(!page.contains("[Done]("), "{page}");
         let row = page.lines().find(|line| line.starts_with("| 1 "));
@@ -331,6 +397,7 @@ mod tests {
         let page = page(
             &board(vec![titled("a"), taken, done, dropped, own]),
             true,
+            "",
             0,
         );
         for one in [
@@ -360,7 +427,7 @@ mod tests {
             }),
             ..titled(&format!("task {at} "))
         };
-        let page = page(&board((1..=30).map(done).collect()), false, 0);
+        let page = page(&board((1..=30).map(done).collect()), false, "", 0);
         assert!(page.contains("**30** of 30 done"), "{page}");
         assert!(page.contains("and 10 more that are done"), "{page}");
         assert!(page.contains("task 30 ") && !page.contains("task 10 "));

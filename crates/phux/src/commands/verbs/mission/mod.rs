@@ -4,7 +4,9 @@
 //! the block each time and never written down, so there is nothing that could
 //! be wrong about it after a restart. Any kind of block can do a task.
 
+mod auto;
 mod board;
+mod by_itself;
 mod creator;
 mod document;
 mod finish;
@@ -81,6 +83,7 @@ pub(super) async fn run(mut server: Server, args: MissionArgs) -> Done {
             };
             start::start(server, mission, task, launch).await
         }
+        MissionAction::Auto { most, with } => by_itself::auto(server, mission, &most, with).await,
         MissionAction::Board { with } => open::board(server, &mission, with).await,
         MissionAction::Take { task, block } => take(server, mission, task, block.as_deref()).await,
         MissionAction::Say { text, task } => {
@@ -166,6 +169,7 @@ async fn add(mut server: Server, mission: &Mission, title: String, brief: Option
         ..Task::default()
     };
     let number = server.add_task(mission, &task).await?;
+    server.let_start(mission, number, &task).await;
     if server.json {
         let mission = server.mission_at(mission.at, &mission.session).await?;
         let mission = mission.ok_or_else(|| no_task(number))?;
