@@ -48,6 +48,8 @@ export class Server {
       ...Object.fromEntries(Object.entries(own).map(([key, name]) => [key, join(this.dir, name)])),
       SHELL: "/bin/sh",
       PS1: "$ ",
+      // Its card about a newer phux would take the first key.
+      PHUX_NO_UPDATE_CHECK: "1",
     };
     // The login shell of whoever runs this would start otherwise.
     mkdirSync(join(this.dir, "CONFIG/phux"));
