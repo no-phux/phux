@@ -61,9 +61,11 @@ priv fn ground(p: Paper, f: desk.base.Facts, r: Row, x: Part, chosen: bool, mut 
     let (mid, size) = (r.pad + r.text / 2.0, p.size(f, r.kind, x.ink))
     if x.ink is .Button || chosen {
         let ink = if chosen { f.look.accent.with_alpha(0.3) } else { f.look.under }
+        // On a light ground the tint alone is hardly seen.
+        let ring: f32 = if chosen { 1.5 } else { 0.0 }
         // A button has that room already.
         let more = if x.ink is .Button { 0.0 } else { BUTTON }
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - more, (mid - size * 0.72).round(), x.wide + 2.0 * more, (size * 1.44).round()), fill: ink, radius: f.look.finish.control })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - more, (mid - size * 0.72).round(), x.wide + 2.0 * more, (size * 1.44).round()), fill: ink, radius: f.look.finish.control, border_w: ring, border_color: f.look.accent })
     }
     if x.ink is .Button { return }
     if x.ink is .Code && !(r.kind is .Code) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - 2.0, (mid - size * 0.75).round(), x.wide + 4.0, (size * 1.5).round()), fill: f.look.under, radius: 4.0 }) }
