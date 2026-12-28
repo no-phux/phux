@@ -247,5 +247,5 @@ priv fn follow(f: desk.base.Facts, on: desk.base.PaneRef, to: str, mut out: desk
 }
 
 /// The row of words below one that can be used.
-pub const FOOT: f32 = 24.0
-priv const EDGE: f32 = 8.0
+pub const FOOT: f32 = desk.base.PANEL_FOOT
+priv const EDGE: f32 = desk.base.AROUND

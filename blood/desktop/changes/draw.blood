@@ -53,7 +53,7 @@ priv fn whole_file(s: State, f: desk.base.Facts, at: ui.Rect, d: Doc, mut v: ui.
 priv fn picture(f: desk.base.Facts, at: ui.Rect, d: Doc, mut v: ui.View<Msg>) {
     let .Some(p) = f.picture_of(d.on, .Some(d.path.clone())) else { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
     if p.w == 0 { said(f, "bad", "This is no picture that can be shown.", f.look.warn, mut v); return }
-    let size = desk.base.fitted(ui.Size { w: at.w, h: at.h - 2.0 * HEAD - FOOT }, p.w, p.h)
+    let size = desk.base.fitted(ui.Size { w: at.w, h: std.num.max(at.h - HEAD - FOOT, 0.0) }, p.w, p.h)
     v.row("picture", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: size.h }, justify: .Center }) { mut v =>
         v.image("image", size, p.image)
         v.describe(0, "${p.w} by ${p.h}")
@@ -168,8 +168,8 @@ priv fn files(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
 
 /// The name before its folder, since a narrow panel cuts the end.
 priv fn file(f: desk.base.Facts, x: bphux.state.ChangedFile, i: u64, picked: bool, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0), bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(if picked { f.look.picked } else { f.look.under }) })
-    v.row_at("file", i, ui.Box { h: .Fixed { pt: FILE }, gap: 8.0, align: .Center, style }) { mut v =>
+    let style = v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0), ..desk.base.row_ground(f, picked) })
+    v.row_at("file", i, ui.Box { h: .Fixed { pt: FILE }, gap: desk.base.AROUND, align: .Center, style }) { mut v =>
         v.on_click(.Pick { at: i })
         v.text("code", if x.code.is_empty() { "?" } else { x.code.clone() }, v.style(code(f, code_ink(f, x.code))))
         let (name, folder) = parts(x.path)

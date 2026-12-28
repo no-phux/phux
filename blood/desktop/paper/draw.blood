@@ -66,7 +66,11 @@ priv fn ground(p: Paper, f: desk.base.Facts, r: Row, x: Part, chosen: bool, mut 
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - more, (mid - size * 0.72).round(), x.wide + 2.0 * more, (size * 1.44).round()), fill: ink, radius: f.look.finish.control })
     }
     if x.ink is .Button { return }
-    if x.ink is .Code && !(r.kind is .Code) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - 2.0, (mid - size * 0.75).round(), x.wide + 4.0, (size * 1.5).round()), fill: f.look.under, radius: 4.0 }) }
+    if x.ink is .Code && !(r.kind is .Code) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - 2.0, (mid - size * 0.75).round(), x.wide + 4.0, (size * 1.5).round()), fill: f.look.under, radius: f.look.finish.icon }) }
+    underline(f, r, x, mid, size, mut v)
+}
+
+priv fn underline(f: desk.base.Facts, r: Row, x: Part, mid: f32, size: f32, mut v: ui.View<Msg>) {
     let line: Option<f32> = if x.link > 0 { .Some((mid + size * 0.5).round() + 1.0) } else if x.ink is .Struck { .Some(mid.round()) } else { .None }
     if line is .Some(y) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at, y, x.wide, 1.0), fill: colour(f, r.kind, x).with_alpha(if x.link > 0 { 0.45 } else { 0.8 }) }) }
 }
@@ -102,7 +106,7 @@ priv fn part(p: Paper, f: desk.base.Facts, r: Row, x: Part, k: u64, mut v: ui.Vi
 /// The box of a task. No font has the same for both.
 priv fn task(f: desk.base.Facts, size: f32, done: bool, mut v: ui.View<Msg>) {
     let side = (size * 0.95).round()
-    let box = ui.Style { radius: 3.0, bg: .Some(if done { f.look.accent } else { ui.Color.clear() }), border_w: 1.0, border: .Some(if done { f.look.accent } else { f.look.quiet }) }
+    let box = ui.Style { radius: std.num.min(3.0, f.look.finish.control), bg: .Some(if done { f.look.accent } else { ui.Color.clear() }), border_w: desk.base.RULE, border: .Some(if done { f.look.accent } else { f.look.quiet }) }
     v.col("task", ui.Box.fixed(side, side).with_style(v.style(box))) { mut v =>
         if !done { return }
         v.canvas_static("hook", ui.Size { w: side, h: side }) { mut c =>

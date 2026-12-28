@@ -380,9 +380,9 @@ priv fn edit(mut s: State, mut out: desk.base.Out) {
 // How the panel is shared out. `draw` uses the same numbers.
 
 pub const FILE: f32 = 26.0
-pub const HEAD: f32 = 34.0
-pub const FOOT: f32 = 24.0
-pub const EDGE: f32 = 8.0
+pub const HEAD: f32 = desk.base.TITLE_H
+pub const FOOT: f32 = desk.base.PANEL_FOOT
+pub const EDGE: f32 = desk.base.AROUND
 
 /// All of them when there are few, and never more than a third of the panel. None beside a whole file.
 pub fn files_shown(s: State, f: desk.base.Facts) -> u64 {
