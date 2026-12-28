@@ -93,6 +93,14 @@ priv fn Held.deliver(mut h: Held, move more: Vec<desk.app.Event>) -> bool {
     any
 }
 
+/// Tells every window how large the view is, also one that has opened since that was last known. True when one had to be told.
+fn Held.fit(mut h: Held) -> bool {
+    let info = h.room
+    let late = [w.id for w in h.app.windows if w.facts.window != info]
+    for win in late { h.give(.In { win, msg: .Window { info } }) }
+    !late.is_empty()
+}
+
 /// Turns one picture of a page into pixels, and shows it.
 priv fn Held.paint(mut h: Held) -> bool needs { ui.WindowHost } {
     let wins = [w.id for w in h.app.windows]
@@ -119,6 +127,7 @@ fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     if h.measure() { changed = true }
     if h.deliver(move news) { changed = true }
     h.begin()
+    if h.fit() { changed = true }
     h.app.hear_programs()
     h.app.hear_bells()
     if h.app.tick() { changed = true }

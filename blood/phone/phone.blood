@@ -33,7 +33,6 @@ pub fn resize(handle: u64, wide: f32, high: f32, scale: f32, active: bool) {
     with(handle) { mut h =>
         h.room = ui.WindowInfo { w: wide, h: high, scale, focused: active }
         h.put(.Resize { width: wide, height: high })
-        for w in h.app.windows { h.came.push(.In { win: w.id, msg: .Window { info: h.room } }) }
     }
 }
 
