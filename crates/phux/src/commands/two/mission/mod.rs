@@ -279,7 +279,9 @@ impl Two {
 async fn only_session(two: &mut Two) -> Result<wire::SessionKey, Refusal> {
     let host = two.host().await?;
     let here = host.sessions.iter().filter(|line| line.host == host.host);
-    let all: Vec<_> = here.map(|line| &line.session).collect();
+    // The intake is there before anyone made a session.
+    let made = here.filter(|line| line.session.key != host.intake);
+    let all: Vec<_> = made.map(|line| &line.session).collect();
     let (message, remedy) = match all.as_slice() {
         [only] => return Ok(only.key),
         [] => (
