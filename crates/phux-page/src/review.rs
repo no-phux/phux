@@ -26,13 +26,13 @@ pub(crate) fn review(flavor: &str, saved: Opaque, kept: Option<&Opaque>) -> (Opa
         return (saved, StartSummary::default());
     };
     let last = kept.and_then(url_in);
+    let network = if options.network {
+        "with network: "
+    } else {
+        ""
+    };
     match (options.shown.clone(), last) {
         (Some(name), None) => {
-            let network = if options.network {
-                "with network: "
-            } else {
-                ""
-            };
             let summary = StartSummary {
                 note: status_line(&format!("{network}{name}")),
                 whole: Some(left(&name, kept)),
@@ -40,7 +40,13 @@ pub(crate) fn review(flavor: &str, saved: Opaque, kept: Option<&Opaque>) -> (Opa
             };
             (saved, summary)
         }
-        (Some(name), Some(last)) => (saved, goes_to(&last, Some(&name))),
+        (Some(name), Some(last)) => {
+            let summary = goes_to(&last, Some(&name));
+            let note = summary
+                .note
+                .and_then(|note| status_line(&format!("{network}{note}")));
+            (saved, StartSummary { note, ..summary })
+        }
         (None, last) => {
             let first = address(&options.url).unwrap_or_else(|_| options.url.clone());
             let Some(last) = last.filter(|last| *last != first) else {
@@ -159,6 +165,15 @@ mod tests {
                 Some(format!("a?b\n{left}"))
             )
         );
+        // It went to an address from there.
+        let kept = options(r#"{"url": "http://c.d/"}"#);
+        let (note, whole) = reads(FLAVOR, network, Some(&kept));
+        assert_eq!(note.as_deref(), Some("with network: http://c.d/"));
+        assert!(whole.is_some_and(|whole| whole.starts_with("http://c.d/\n")));
+        let kept = Opaque {
+            format: "text/html".into(),
+            bytes: b"<p>".as_slice().into(),
+        };
         let document = r#"{"name": "plan\n"}"#;
         let (note, whole) = reads(DOCUMENT, document, Some(&kept));
         assert_eq!((note, whole), (None, Some(format!("plan\\u{{a}}\n{left}"))));
