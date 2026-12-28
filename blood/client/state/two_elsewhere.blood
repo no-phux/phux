@@ -1,6 +1,22 @@
 /// What is in the sessions of the server that this client does not show.
 namespace bphux.state
 
+/// Resolve a directory entry against its current split tree without attaching to the session.
+pub fn Core.tab_elsewhere(c: Core, pane: PaneId) -> Option<Tab> {
+    let .Some(p) = c.pane_elsewhere(pane) else { return .None }
+    let block = p.key?
+    let .Some(link) = c.two else { return .None }
+    for other in link.others {
+        let .Some(v) = other.mirror.view else { continue }
+        let .Some(key) = v.tab_with(block) else { continue }
+        let .Some(t) = v.tab(key) else { continue }
+        let .Some(screen) = link.own.whole_tab(v, key) else { continue }
+        let tab = screen_tab(c, v, screen, key, t.name, t.locked)
+        return .Some(move tab)
+    }
+    .None
+}
+
 /// Makes tabs, panes and agents of them. Those who count and list them are told by `count_elsewhere`.
 pub fn Core.show_elsewhere(mut c: Core, l: bphux.two.Link) {
     if !c.elsewhere.on { return }

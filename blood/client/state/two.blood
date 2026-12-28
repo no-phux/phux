@@ -201,16 +201,16 @@ priv fn Core.show_tabs(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
         let .Some(t) = v.tab(key) else { continue }
         if screen is .Some(now) { if now.tab == .Some(key) { active = tabs.len() } }
         if before == .Some(key) { last = .Some(tabs.len()) }
-        tabs.push(c.tab_of(v, s, key, t.name, t.locked))
+        tabs.push(screen_tab(c, v, s, key, t.name, t.locked))
     }
     // A block in no tab that is shown by itself has a tab here, and nowhere else.
-    if screen is .Some(s) { if s.tab is .None && !s.spots.is_empty() { active = tabs.len(); tabs.push(c.tab_of(v, s, s.spots[0].drawn, "", true)) } }
+    if screen is .Some(s) { if s.tab is .None && !s.spots.is_empty() { active = tabs.len(); tabs.push(screen_tab(c, v, s, s.spots[0].drawn, "", true)) } }
     c.client.tabs = move tabs
     c.client.active = active
     c.client.last_tab = last ?? active
 }
 
-priv fn Core.tab_of(c: Core, v: bphux.two.View, s: bphux.two.Screen, key: bphux.two.Key, name: str, locked: bool) -> Tab {
+priv fn screen_tab(c: Core, v: bphux.two.View, s: bphux.two.Screen, key: bphux.two.Key, name: str, locked: bool) -> Tab {
     let at: u64 = 0
     // A popup may have the keyboard; the tab keeps its own.
     let focus = s.focus
