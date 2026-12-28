@@ -92,6 +92,8 @@ pub(crate) fn connection_key(d: &Desk) -> String {
     )
 }
 #[cfg(test)]
+mod key_tests;
+#[cfg(test)]
 mod tests;
 mod unicode;
 
@@ -424,6 +426,9 @@ fn event(
         "End" => Key::End,
         "PageUp" => Key::PageUp,
         "PageDown" => Key::PageDown,
+        "F1" | "F2" | "F3" | "F4" | "F5" | "F6" | "F7" | "F8" | "F9" | "F10" | "F11" | "F12" => {
+            Key::Function(name[1..].parse().map_err(|_| "Unknown native key.")?)
+        }
         s if s.chars().count() == 1 && command => {
             Key::Command(s.chars().next().ok_or("Missing key")?)
         }
