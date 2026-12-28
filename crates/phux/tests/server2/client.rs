@@ -142,9 +142,12 @@ impl Client {
         }
     }
 
-    /// Whether the server has hung up, once it did or a while went by.
+    /// Whether the server has hung up. Silence for a while is no end.
     pub fn is_over(&mut self) -> bool {
-        matches!(self.stream.read(&mut [0; 1024]), Ok(0) | Err(_))
+        match self.stream.read(&mut [0; 1024]) {
+            Ok(read) => read == 0,
+            Err(why) => !matches!(why.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
+        }
     }
 
     pub fn send(&mut self, message: impl Into<FromClient>) {
