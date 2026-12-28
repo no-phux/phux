@@ -11,7 +11,11 @@ pub fn Core.keep_room(mut c: Core, s: Spot) -> bool {
     let .Some(i) = c.pane_at(s.pane) else { return false }
     c.client.panes[i].cols = std.num.max(s.rect.w, 1)
     c.client.panes[i].rows = std.num.max(s.rect.h, 1)
-    if !c.client.panes[i].is_content { return false }
+    if !c.client.panes[i].is_content {
+        let (cols, rows) = (c.client.panes[i].cols, c.client.panes[i].rows)
+        c.client.panes[i].replica.fit_note(cols, rows)
+        return false
+    }
     if c.cell is .Some(cell) { c.client.panes[i].replica.set_cell(cell) }
     true
 }

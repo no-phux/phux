@@ -26,6 +26,8 @@ pub struct Replica {
     priv size: (u64, u64),
     /// A screen has been published before.
     priv shown: bool = false,
+    /// The words it shows and nothing else, or empty.
+    priv says: str = "",
     /// This one replaced another.
     pub again: bool = false,
     pub phase: Phase,
@@ -58,6 +60,7 @@ pub fn Replica.new(cols: u64, rows: u64) -> Replica {
 
 /// A whole screen is there.
 pub fn Replica.published(mut r: Replica) {
+    r.says = ""
     r.again = r.shown
     r.shown = true
     r.drop_replies()

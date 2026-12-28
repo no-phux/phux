@@ -157,3 +157,21 @@ test "Enter runs a program again that showed something else than a terminal" {
     let out = gone_out(mut c)
     assert out.len() == 1 && out[0].0 == bphux.server.APPLY && text_of(out[0].1, 5).contains("run_again")
 }
+
+/// The words on the screen of the second pane.
+priv fn second_says(c: Core) -> str {
+    let t: view vt.Terminal = c.client.panes[1].replica.screen
+    let rows: Vec<str> = []
+    for y in 0..t.rows() { rows.push(t.row_text(y).trim()) }
+    std.text.join(rows, " ").trim()
+}
+
+test "why a pane is empty is all there to read, however narrow the pane is" {
+    let c = met()?
+    c.client.panes[1].replica.note("This ended when the server was restarted. Press Enter to start it again.")
+    for w in [40u64, 24, 100] {
+        c.fit([Spot { pane: PaneId.local(2), rect: Rect { x: 41, w, h: 23 } }])
+        assert c.client.panes[1].replica.screen.cols() == w
+        assert second_says(c) == "This ended when the server was restarted. Press Enter to start it again."
+    }
+}
