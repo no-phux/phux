@@ -12,10 +12,10 @@ pub(crate) mod permissions;
 mod restart;
 mod restore;
 mod run;
+pub(crate) mod serve;
 mod spawn;
 mod startup;
 pub(crate) mod stop;
-pub(crate) mod two;
 
 pub use ensure::ENSURE_TIMEOUT_ENV;
 pub(crate) use permissions::{PrivacyService, run as run_permissions};
@@ -169,7 +169,7 @@ fn ensure_accepting(socket_path: &Path, seed: bool) -> std::io::Result<EnsureDis
     may_be_there(socket_path).map_err(std::io::Error::other)?;
     // Availability-only: the quiet path skips version reconciliation, so a
     // bundled CLI does not re-exec another installation's coordinator.
-    crate::commands::two::started::ensured(socket_path, || {
+    crate::commands::verbs::started::ensured(socket_path, || {
         if seed {
             spawn::ensure_server_with(socket_path, spawn::Seed::Configured, true, false)
         } else {
@@ -236,7 +236,7 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         error!("server: {why}");
         return ExitCode::FAILURE;
     }
-    two::run(&args, socket)
+    serve::run(&args, socket)
 }
 
 #[cfg(test)]

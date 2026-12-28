@@ -50,7 +50,7 @@ pub(super) fn send(
         message.to_owned()
     };
     // The letter is kept all the same, and a repeated one is said only once.
-    if let Err(why) = crate::commands::two::said_there(to, &body, operation_id) {
+    if let Err(why) = crate::commands::verbs::said_there(to, &body, operation_id) {
         return why.emit(json);
     }
     let client = match store(json) {

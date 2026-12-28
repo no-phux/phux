@@ -20,6 +20,8 @@
 
 mod api;
 pub mod args;
+#[cfg(feature = "phux")]
+mod blocks;
 pub mod caps;
 pub mod client;
 mod exec;
@@ -31,10 +33,10 @@ mod rex;
 mod runtime;
 mod sandbox;
 pub mod shim;
-#[cfg(feature = "phux")]
-mod two;
 pub mod worker;
 
+#[cfg(feature = "phux")]
+pub use blocks::BlocksHost;
 pub use caps::{Capabilities, Denied, Grant};
 pub use host::{
     Answer, ApiError, Args, EventSink, Host, HostEvent, Level, Listen, Origin, PickItem, Prompt,
@@ -44,8 +46,6 @@ pub use host::{
 pub use rex::ids::{block_id, parse_block};
 #[cfg(feature = "phux")]
 pub use rex::{CLIENT_METHODS, default_socket};
-#[cfg(feature = "phux")]
-pub use two::BlocksHost;
 
 /// The revision of the `rex` API this crate implements.
 ///

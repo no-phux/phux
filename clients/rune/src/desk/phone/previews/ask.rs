@@ -29,8 +29,8 @@ impl Desk {
     /// The previewed session's picture, as the card draws it.
     pub(crate) fn switcher_picture(&self) -> Picture {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.picture_of_two();
+        if self.shows_server() {
+            return self.picture_of_server();
         }
         let Some((session, ..)) = self.switcher_selection() else {
             return Picture::Missing;

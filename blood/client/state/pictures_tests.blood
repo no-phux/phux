@@ -37,7 +37,7 @@ test "every pane is sized again when the letters change size, and not otherwise"
     for cell in [cell_of_window(80, 24, 0, 0), cell_of_window(80, 24, 800, 480), cell_of_window(80, 24, 800, 480), .None] {
         c.cell = cell
         c.fit(spots)
-        sized.push(gone_out(mut c).count({ f => f.0 == bphux.two.RESIZE }))
+        sized.push(gone_out(mut c).count({ f => f.0 == bphux.server.RESIZE }))
     }
     assert sized == [0, 3, 0, 3]
 }

@@ -97,7 +97,7 @@ priv fn part(p: Paper, f: desk.base.Facts, r: Row, x: Part, k: u64, mut v: ui.Vi
         if x.ink is .Done | .Open { task(f, size, x.ink is .Done, mut v); return }
         let look = ui.Style { font: ui.Font.sized(size, face(p, f, r, x.ink)), color: .Some(colour(f, r.kind, x)), text_trim: .Cap, skip_text_measure: true, hover_bg: if x.link > 0 { .Some(f.look.picked) } else { .None } }
         // A little more than was reckoned: letters that keep apart must not cost the last one.
-        v.text_box("text", said, .Fixed { pt: (x.wide - 2.0 * in_by) * 1.03 + 2.0 }, .Fixed { pt: (size * 1.35).ceil() }, v.style(look))
+        desk.base.one_line("text", said, .Fixed { pt: (x.wide - 2.0 * in_by) * 1.03 + 2.0 }, look, mut v)
         if x.link > 0 && p.is_fresh(p.doc.links[x.link - 1]) { return }
         if x.link > 0 { v.on_click(.Follow { n: x.link }) } else if x.ink is .Head { v.describe_heading() }
     }

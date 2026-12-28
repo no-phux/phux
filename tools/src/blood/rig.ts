@@ -87,7 +87,7 @@ export class Server {
     for (const name of ["home", "config/phux", "state", "run"]) {
       mkdirSync(join(folder, name), { recursive: true });
     }
-    // A 2.0 server puts its socket into no folder that others may look into.
+    // The server puts its socket into no folder that others may look into.
     chmodSync(folder, 0o700);
     // Nothing of the caller's environment, which may belong to a live phux.
     const env = {

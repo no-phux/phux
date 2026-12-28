@@ -1,13 +1,14 @@
 //! Looking a host up by name, and the verbs that edit or remove it:
 //! `show`, `attach`, `rename`, `enable`/`disable`, `rm`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use toml_edit::{Item, value};
 
+use super::super::enroll::{FarHost, Waiting};
 use super::super::json_err::{self, CliError, codes};
-use super::super::remote::{self};
+use super::super::remote::{self, RemoteEntry};
 use super::super::satellite as satellite_registry;
 
 use super::add::{registry_failure, reject_entry};
@@ -293,7 +294,7 @@ pub(super) fn run_rename(
         Err(err) => return json_err::emit(json, &registry_failure(err), 1),
         Ok(false) => {}
     }
-    if let Err(err) = edit_host_field(&row, "name", new_name.clone().into()) {
+    if let Err(err) = give_name(&row, &new_name) {
         return json_err::emit(json, &registry_failure(err), 1);
     }
     let reload = (row.role == HostRole::Satellite).then(reload_local_hub);
@@ -316,6 +317,41 @@ pub(super) fn run_rename(
         outln!("  {}", reload.describe());
     }
     ExitCode::SUCCESS
+}
+
+/// Name the entry `new_name`, and take along a renewal that broke off: it is
+/// finished by that name.
+fn give_name(row: &HostRow, new_name: &str) -> Result<(), String> {
+    let rename = || edit_host_field(row, "name", new_name.into());
+    let Some(mut waiting) = hold_renewal(&row.name, row.role)? else {
+        return rename();
+    };
+    let dir = remotes_dir();
+    if waiting.is_also(&dir, new_name) {
+        return rename();
+    }
+    let moved = waiting.also_as(&dir, &row.name, new_name);
+    let moved = moved.map_err(|error| format!("its renewal can't be taken along: {error}"))?;
+    if let Err(why) = rename() {
+        moved.forget(&dir, new_name);
+        return Err(why);
+    }
+    waiting.forget(&dir, &row.name);
+    Ok(())
+}
+
+fn remotes_dir() -> PathBuf {
+    phux_config::instance::state_dir().join("remotes")
+}
+
+/// Let nobody renew the remote `name` for now, and see whether a renewal of it
+/// broke off.
+fn hold_renewal(name: &str, role: HostRole) -> Result<Option<Waiting>, String> {
+    if role != HostRole::Remote {
+        return Ok(None);
+    }
+    Waiting::hold(&remotes_dir(), name)
+        .map_err(|error| format!("the renewal of {} can't be read: {error}", quoted(name)))
 }
 
 /// An `inbound://` satellite's credential names the satellite it was
@@ -388,6 +424,18 @@ fn pause_remote(mut row: HostRow, paused: bool, json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Remove the renewal of `entry` that broke off. The far host may let its key
+/// in, which nobody has any more: its id, and what ends it there.
+fn left_there(waiting: Waiting, name: &str, entry: &RemoteEntry) -> Option<(String, String)> {
+    let id = waiting.forget(&remotes_dir(), name)?;
+    let far = FarHost {
+        ssh_host: &entry.ssh_destination(),
+        remote_phux: entry.remote_phux(),
+    };
+    let revoke = far.revoke_command(&id);
+    Some((id, revoke))
+}
+
 /// `phux host rm`.
 pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> ExitCode {
     let remotes = match remote::load_registry() {
@@ -411,13 +459,21 @@ pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> Exit
         Err((err, exit_code)) => return json_err::emit(json, &err, exit_code),
     };
 
+    let waiting = match hold_renewal(name, resolved) {
+        Ok(waiting) => waiting,
+        Err(err) => return json_err::emit(json, &registry_failure(err), 1),
+    };
+    let mut far = None;
     let (removed, token_file) = match resolved {
         HostRole::Remote => {
             // The arm is only reachable when the entry was found.
             let Some(entry) = remote_entry else {
                 return json_err::emit(json, &registry_failure("remote entry vanished".into()), 1);
             };
-            (remote::remove_entry(&entry), entry.token_file)
+            let removed = remote::remove_entry(&entry);
+            let token_file = entry.token_file.clone();
+            far = Some(entry);
+            (removed, token_file)
         }
         HostRole::Satellite => {
             let Some(entry) = satellite_entry else {
@@ -433,6 +489,9 @@ pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> Exit
     if let Err(err) = removed {
         return json_err::emit(json, &registry_failure(err), 1);
     }
+    let left = waiting
+        .zip(far)
+        .and_then(|(waiting, far)| left_there(waiting, name, &far));
     // A satellite that dialed in holds a credential this hub issued; removing
     // it revokes that credential too. A registry that cannot be
     // written is reported and does not undo the removal.
@@ -462,6 +521,9 @@ pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> Exit
         if let Some(revoked) = revoked {
             doc["revoked_credentials"] = serde_json::json!(revoked);
         }
+        if let Some((id, revoke)) = left {
+            doc["unfinished_renewal"] = serde_json::json!({"credential_id": id, "revoke": revoke});
+        }
         return crate::output::json(&doc);
     }
     outln!("Removed {} {}.", resolved.as_str(), quoted(name));
@@ -470,6 +532,11 @@ pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> Exit
     }
     if let Some(revoked) = revoked.filter(|revoked| *revoked > 0) {
         outln!("  revoked its satellite credential ({revoked})");
+    }
+    if let Some((_, revoke)) = left {
+        outln!(
+            "Its renewal was not finished, and the new key may be let in there: `{revoke}` ends that."
+        );
     }
     if let Some(path) = token_file {
         outln!("Its token file is still at {}.", path.display());

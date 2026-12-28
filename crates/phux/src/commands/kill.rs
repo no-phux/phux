@@ -63,7 +63,7 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
     }
 
     rt.block_on(async {
-        if let Err(why) = super::server::two::ask_to_end(&socket_path).await {
+        if let Err(why) = super::server::serve::ask_to_end(&socket_path).await {
             return why.emit(crate::json_output_requested());
         }
         until_gone(&socket_path).await

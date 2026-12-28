@@ -70,7 +70,7 @@ pub struct Core {
     priv hunting: u64 = 0,
     /// The panes of the search that `find-in-panes` began, each with its session.
     pub find_in: Vec<(PaneId, str)> = [],
-    /// What `find-in-panes` looks for once every session of a 2.0 server is read.
+    /// What `find-in-panes` looks for once every session of the server is read.
     priv to_find: Option<str> = .None,
     pub reload: bool = false,
     /// `client.collapsed` changed, for the event loop to save.
@@ -120,8 +120,8 @@ pub struct Core {
     pub tab_next: bool = false,
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
-    /// Of `two.Link`.
-    pub display: Option<bphux.two.Display> = .None,
+    /// Of `server.Link`.
+    pub display: Option<bphux.server.Display> = .None,
     /// Whether what this client draws on can show a picture.
     pub shows_pictures: bool = true,
     /// The attach ended because the server stops. Another one may take its place.
@@ -136,12 +136,12 @@ pub struct Core {
     pub gives_notes: bool = false,
     priv in_view: Vec<PaneId> = [],
     /// What this client has of the server. `.None` before it is greeted, and while its part is at work.
-    pub two: Option<bphux.two.Link> = .None,
+    pub link: Option<bphux.server.Link> = .None,
     /// The other computers whose blocks have a tile in the session.
     pub far: Vec<Far> = [],
-    /// Questions of a 2.0 session that the person put away here, those answered here, and the answer being typed.
-    priv put_away: Vec<bphux.two.Asked> = [],
-    priv replied: Vec<bphux.two.Asked> = [],
+    /// Questions of a session that the person put away here, those answered here, and the answer being typed.
+    priv put_away: Vec<bphux.server.Asked> = [],
+    priv replied: Vec<bphux.server.Asked> = [],
     priv typing: Option<Typing> = .None,
     priv agreed: Vec<Agreed> = [],
     /// Whether a page opened by this client reaches the person.
@@ -183,9 +183,9 @@ pub fn Core.host_colors(mut c: Core, colors: Vec<u8>) {
 }
 
 pub fn Core.tell_colors(mut c: Core) {
-    let .Some(l) = std.mem.take(mut c.two) else { return }
+    let .Some(l) = std.mem.take(mut c.link) else { return }
     l.recolor(mut c.out, c.colors)
-    c.two = .Some(move l)
+    c.link = .Some(move l)
     let colors = c.colors.clone()
     for i in 0..c.far.len() { c.on_far(i) { mut l, mut out => l.recolor(mut out, colors) } }
 }
@@ -204,7 +204,7 @@ pub fn Core.pane_at(c: Core, id: PaneId) -> Option<u64> { c.client.panes.find_in
 
 /// Which run of its program a pane holds: a name and a number. Both stay the same over an upgrade in place, and
 /// one changes when the program is started again. A server never gives a block the same number twice.
-pub fn Core.run_of(c: Core, id: PaneId) -> Option<(bphux.two.Key, u64)> {
+pub fn Core.run_of(c: Core, id: PaneId) -> Option<(bphux.server.Key, u64)> {
     let b = c.block_of(id)?
     // One of a linked computer is known by the link to it.
     let r = c.link_of(b)?.records(b)?.row(b)?

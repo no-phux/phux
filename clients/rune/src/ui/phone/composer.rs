@@ -30,8 +30,8 @@ const fn names(standing: bool) -> (&'static str, &'static str) {
 /// What takes the draft.
 fn title(desk: &Desk) -> String {
     #[cfg(feature = "line2")]
-    if let Some(two) = desk.two() {
-        return two.title().unwrap_or_default();
+    if let Some(server) = desk.server() {
+        return server.title().unwrap_or_default();
     }
     super::bars::pane_title(desk)
 }

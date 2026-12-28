@@ -38,7 +38,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ScrollToBottom => c.scroll_to(.Bottom),
         .Show { .. } | .Dismiss | .SetCopy { .. } | .LeaveCopy | .SetMode { .. } | .SetPending { .. } | .ToggleSidebar | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ToggleSync => c.act_on_view(a),
         .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => c.go_to(a),
-        _ => c.act_two(a),
+        _ => c.act_on_server(a),
     }
 }
 
@@ -77,10 +77,10 @@ priv fn Core.go_to(mut c: Core, a: Action) {
         .PreviousPane => c.step_pane(false),
         .NextSplitTab => c.step_split_tab(c.client.tabs[i].focus.clone(), true),
         .PreviousSplitTab => c.step_split_tab(c.client.tabs[i].focus.clone(), false),
-        .SelectTab { index } => c.select_two(index),
-        .NextTab => c.select_two(round(i, count, true)),
-        .PreviousTab => c.select_two(round(i, count, false)),
-        .LastTab => c.select_two(c.client.last_tab),
+        .SelectTab { index } => c.select(index),
+        .NextTab => c.select(round(i, count, true)),
+        .PreviousTab => c.select(round(i, count, false)),
+        .LastTab => c.select(c.client.last_tab),
         _ => {},
     }
 }
@@ -103,8 +103,8 @@ pub fn Core.typed_into(c: Core) -> Vec<PaneId> {
 pub fn Core.type_into(mut c: Core, pane: PaneId, a: Action) {
     if c.pane_at(pane) is .None || c.use_content(pane, a) { return }
     match a {
-        .SendKey { key } => c.key_two(pane, key),
-        .Paste { text } => c.put_two(pane, .Paste { text: text.clone(), trusted: true }),
+        .SendKey { key } => c.key_to(pane, key),
+        .Paste { text } => c.put(pane, .Paste { text: text.clone(), trusted: true }),
         _ => {},
     }
 }

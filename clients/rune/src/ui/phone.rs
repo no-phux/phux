@@ -30,10 +30,10 @@ mod keyboard;
 pub(super) mod motion;
 pub(super) mod navigation;
 mod riding;
+#[cfg(feature = "line2")]
+pub(in crate::ui) mod server;
 pub(super) mod sheet;
 mod swipeable;
-#[cfg(feature = "line2")]
-pub(in crate::ui) mod two;
 use accessory::accessory;
 use bars::top_bar;
 pub(in crate::ui) use frames::{FRONT, frame, scrim_frame};
@@ -51,6 +51,7 @@ pub(in crate::ui) use swipeable::{lifts_with_swipe, swipeable};
 /// What the phone styles with: the phone form's tokens for a ground, its
 /// own type roles in [`Tokens::phone`] at the reported text size. Reads
 /// as its [`Tokens`].
+#[derive(Clone)]
 pub(super) struct Look {
     t: Rc<Tokens>,
 }
@@ -204,7 +205,7 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
 /// The bar over the stage: that of what is in it.
 fn bar(desk: &Desk, p: &Look) -> El {
     #[cfg(feature = "line2")]
-    if let Some(bar) = two::top_bar(desk, p) {
+    if let Some(bar) = server::top_bar(desk, p) {
         return bar;
     }
     top_bar(desk, p)
@@ -308,7 +309,7 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
             .child(el().key("phone-settings-room").w_full().grow(1.0));
     }
     #[cfg(feature = "line2")]
-    if let Some(shown) = two::stage(desk, p) {
+    if let Some(shown) = server::stage(desk, p) {
         return stage
             .grow(1.0)
             .w_full()

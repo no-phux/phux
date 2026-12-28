@@ -31,7 +31,7 @@ impl Desk {
         }
         self.palette_open = true;
         #[cfg(feature = "line2")]
-        self.ask_pages_of_two();
+        self.ask_pages_of_server();
         self.palette_picked = 0;
         self.palette_selection = Selection::Initial;
         self.palette_query.clear();
@@ -147,7 +147,7 @@ impl Desk {
         match self.palette_mode {
             Mode::All => {
                 #[cfg(feature = "line2")]
-                if let Some(items) = self.items_on_two() {
+                if let Some(items) = self.items_on_server() {
                     let items = self.effective_key_hints(items);
                     return self.sectioned(palette::rank(items, query), &[]);
                 }
@@ -244,7 +244,7 @@ impl Desk {
         match &item.target {
             Target::Terminal { id, .. } => self.activities.mark(id).needs_you(),
             #[cfg(feature = "line2")]
-            Target::OnTwo(session, Some(block)) => self.waits_on_two(*session, *block),
+            Target::OnServer(session, Some(block)) => self.waits_on_server(*session, *block),
             _ => false,
         }
     }

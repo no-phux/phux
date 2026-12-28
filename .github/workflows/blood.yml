@@ -180,7 +180,7 @@ jobs:
     needs: [plan, engine]
     if: needs.plan.outputs.pool == 'true' && github.ref != 'refs/heads/BLOOD'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - *checkout
       - &linked
@@ -200,7 +200,7 @@ jobs:
     needs: [plan, engine]
     if: needs.plan.outputs.pool == 'true' || needs.plan.outputs.client == 'true' || needs.plan.outputs.desktop == 'true'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps: &test-build
       - *checkout
       - uses: ./.github/actions/test-build
@@ -217,7 +217,7 @@ jobs:
     needs: [plan, engine]
     if: needs.plan.outputs.pool_x86 == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps: *test-build
 
   tests:
@@ -257,7 +257,7 @@ jobs:
     if: needs.plan.outputs.client == 'true'
     uses: ./.github/workflows/blood-client.yml
 
-  # Every probe, and the end-to-end tests that can judge it. The second is on a server of 2.0.
+  # Every probe, and the end-to-end tests that can judge it. The second has a server.
   terminal:
     name: terminal client, ${{ matrix.check }}
     needs: [plan, test-build]
@@ -265,9 +265,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [blood-tui-check, blood-two-check, web-check]
+        check: [blood-tui-check, blood-server-check, web-check]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - *checkout
       - *linked
@@ -311,8 +311,12 @@ jobs:
   rune:
     needs: plan
     if: needs.plan.outputs.rune == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [test, lint]
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     # As in rune-build.yml, or main's cache does not fit.
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: "0"
@@ -320,7 +324,7 @@ jobs:
       - *checkout
       - uses: ./.github/actions/rune-host
         with:
-          phase: test
+          phase: ${{ matrix.phase }}
 
   passed:
     needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts]

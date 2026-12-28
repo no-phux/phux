@@ -1,4 +1,4 @@
-//! A [`Way`]: the frames to and from a 2.0 server, over whatever carries them.
+//! A [`Way`]: the frames to and from the server, over whatever carries them.
 
 use std::collections::VecDeque;
 use std::io;

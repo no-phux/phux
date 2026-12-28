@@ -22,13 +22,13 @@ pub fn raise() -> bphux.state.Errand {
 
 /// The client of the next connection, with what of `old` outlives one: what the person saw and set,
 /// and the panes as they were last shown.
-pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role: u8) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
+pub fn renewed(mut old: bphux.state.Core, move link: Option<bphux.server.Link>, role: u8) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
     let new = fresh(old.client.cols, old.client.rows)
-    carried(move new, mut old, move two, role)
+    carried(move new, mut old, move link, role)
 }
 
 /// The same for one that has a clock and random bytes of its own.
-pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role: u8) -> bphux.state.Core {
+pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move link: Option<bphux.server.Link>, role: u8) -> bphux.state.Core {
     let core = move new
     core.client.sidebar = old.client.sidebar
     core.client.sidebar_from = old.client.sidebar_from
@@ -47,7 +47,7 @@ pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move two: 
     core.marks = std.mem.take(mut old.marks)
     // Said of the start, or of the server that was left, and not read yet.
     core.client.notices = std.mem.take(mut old.client.notices)
-    if move two is .Some(l) {
+    if move link is .Some(l) {
         l.renew()
         core.meet(move l)
     }
@@ -72,13 +72,13 @@ pub fn overdue(mut core: bphux.state.Core, since_ns: u64, typing: Typing) -> boo
 
 /// A link to the session that is meant, from `l` when its server is spoken to already.
 /// `there` says what to do when nothing is open.
-pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>, there: bphux.two.Start) -> bphux.two.Link {
+pub fn link_to(t: bphux.Target, l: Option<bphux.server.Link>, there: bphux.server.Start) -> bphux.server.Link {
     let (name, start) = match t {
         .Name { name } => (name.clone(), there.clone()),
-        .Create { name, argv, cwd } => (name.clone(), bphux.two.Start.Makes { what: bphux.Launch { argv: argv.clone(), cwd: cwd.clone() } }),
+        .Create { name, argv, cwd } => (name.clone(), bphux.server.Start.Makes { what: bphux.Launch { argv: argv.clone(), cwd: cwd.clone() } }),
         .Last | .Id { .. } => ("", there.clone()),
     }
-    match l { .Some(had) => had.towards(name, start), .None => bphux.two.Link.new(name, start) }
+    match l { .Some(had) => had.towards(name, start), .None => bphux.server.Link.new(name, start) }
 }
 
 /// The folder this client was started in, for a server on this machine.

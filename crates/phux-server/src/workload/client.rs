@@ -253,6 +253,17 @@ pub fn stored_credential_id(cert_path: &Path) -> Option<String> {
         .map(|key| credential_id(&key))
 }
 
+/// The stored client certificate at `cert_path`, PEM, and nothing else that the
+/// file may hold. `None` when there is none. Public material.
+#[must_use]
+pub fn stored_leaf_pem(cert_path: &Path) -> Option<String> {
+    const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+    const END: &str = "-----END CERTIFICATE-----";
+    let text = std::fs::read_to_string(cert_path).ok()?;
+    let (leaf, _) = text.split_once(BEGIN)?.1.split_once(END)?;
+    Some(format!("{BEGIN}{leaf}{END}\n"))
+}
+
 /// When the stored client certificate at `cert_path` stops being valid, as
 /// Unix seconds (its leaf's `notAfter`).
 ///

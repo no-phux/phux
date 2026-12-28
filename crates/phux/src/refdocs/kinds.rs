@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use phux_protocol::v2::Flavor;
 
 use super::Page;
-use crate::commands::two::verb_label;
+use crate::commands::verbs::verb_label;
 
 /// Render `docs/reference/kinds.md`.
 pub(crate) fn page() -> Page {

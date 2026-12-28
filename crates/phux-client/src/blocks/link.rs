@@ -1,4 +1,4 @@
-//! One connection to a 2.0 server on this machine, and the session it
+//! One connection to the server on this machine, and the session it
 //! watches.
 
 use std::io;
@@ -74,7 +74,7 @@ impl From<NotTheSame> for LinkError {
     }
 }
 
-/// One connection to a 2.0 server on this machine, and the session it watches.
+/// One connection to the server on this machine, and the session it watches.
 ///
 /// It keeps the session's records current by itself: it reads them again
 /// when something was missed, and never hands on an update twice.

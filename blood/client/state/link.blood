@@ -18,7 +18,7 @@ pub struct LinkAsk {
     /// Since when it has been up with no key pressed.
     pub quiet_ns: u64,
     /// The question that this answers.
-    pub to: bphux.two.Asked,
+    pub to: bphux.server.Asked,
 }
 
 /// From when an answer is taken. One before that was meant for what stood there before.
@@ -85,7 +85,7 @@ pub fn Core.act_on_link(mut c: Core, a: Action) {
     match a {
         .LinkOpen => { if armed && l.top == 0 && legible(c.client, l) { c.agree(l); return } },
         .LinkAgree => { if armed { c.agree(l); return } },
-        .LinkNo => { if armed { c.client.overlay = .None; c.reply_two(l.to, bphux.two.reply_yes(false)); return } },
+        .LinkNo => { if armed { c.client.overlay = .None; c.reply(l.to, bphux.server.reply_yes(false)); return } },
         .LinkDecline => { c.client.overlay = .None; return },
         .LinkScroll { rows } => {
             let last = l.url.len() / 20 + 8
@@ -101,5 +101,5 @@ priv fn Core.agree(mut c: Core, l: LinkAsk) {
     c.client.overlay = .None
     let (url, port): (str, Option<u16>) = if l.back is .Some(w) { (w.url.clone(), .Some(w.port)) } else { (l.url.clone(), .None) }
     let opening = Opening { pane: l.pane.clone(), url, port }
-    c.agree_two(l.to, move opening)
+    c.agree_to(l.to, move opening)
 }

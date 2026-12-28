@@ -256,7 +256,7 @@ priv fn line(s: State, f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) {
         v.text_box("at", s.page.sheet.number_of(r), .Fixed { pt: wide }, .Hug, v.style(code(f, f.look.quiet)))
         let edge = match kind { .Added => f.look.good, .Removed => f.look.bad, .Same | .Hunk | .Note | .Text => f.look.quiet }
         v.text_box("sign", if r.first { sign } else { " " }, .Fixed { pt: 2.0 * f.cell.w }, .Hug, v.style(code(f, edge)))
-        v.text_box("text", s.page.sheet.text_of(r), .Fill, .Fixed { pt: f.cell.h }, v.style(code(f, ink)))
+        desk.base.line_of("text", s.page.sheet.text_of(r), .Fill, f.cell.h, code(f, ink), mut v)
     }
 }
 

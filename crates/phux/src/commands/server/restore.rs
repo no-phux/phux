@@ -1,4 +1,4 @@
-//! `phux server restore`: another store in the place of a 2.0 server's, when
+//! `phux server restore`: another store in the place of the server's, when
 //! its own is damaged.
 
 use std::path::{Path, PathBuf};
@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use phux_client::blocks::Runs;
 use phux_config::socket::{default_socket_path, is_line_one};
 use phux_server::org_store::v2::Error as Store;
-use phux_server::server2::{Error, begin_anew, copies, dir_of, restore, restore_old};
+use phux_server::server::{Error, begin_anew, copies, dir_of, restore, restore_old};
 
 use crate::commands::ssh_bootstrap::shell_quote;
 use crate::commands::update::handoff::typed_at;

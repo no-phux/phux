@@ -18,7 +18,7 @@ pub fn Typed.bytes(t: Typed, cell: Option<(u64, u64)>) -> std.bytes.Bytes {
     out
 }
 
-/// What kind of input it is to a 2.0 server.
+/// What kind of input it is to the server.
 pub fn Typed.act(t: Typed) -> u8 {
-    match t { .Key { .. } => bphux.two.TYPED, .Paste { .. } => bphux.two.PASTED, .Mouse { .. } | .Point { .. } => bphux.two.POINTER, .Focus { .. } => bphux.two.FOCUS }
+    match t { .Key { .. } => bphux.server.TYPED, .Paste { .. } => bphux.server.PASTED, .Mouse { .. } | .Point { .. } => bphux.server.POINTER, .Focus { .. } => bphux.server.FOCUS }
 }

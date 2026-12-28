@@ -219,7 +219,7 @@ impl Desk {
     /// Send one decision now. Never retried: the event reports how it ended.
     pub(super) fn send_decision(&mut self, id: &str, decision: Decision) {
         #[cfg(feature = "line2")]
-        if self.decide_on_two(id, decision) {
+        if self.decide_on_server(id, decision) {
             return;
         }
         let Some(client) = &self.connection.client else {

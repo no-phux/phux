@@ -78,6 +78,8 @@ outputs:
 runs:
   using: composite
   steps:
+    - uses: ./.github/actions/stalled-fetch
+
     - name: runner disk headroom
       if: inputs.build-cache != 'none'
       shell: bash

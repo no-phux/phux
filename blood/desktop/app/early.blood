@@ -19,7 +19,7 @@ priv enum Meant {
     /// The one that was asked for last on that connection.
     Next { gen: u32 },
     /// That one, by its lasting name, while the same program runs in it.
-    That { pane: str, run: Option<(bphux.two.Key, u64)> },
+    That { pane: str, run: Option<(bphux.server.Key, u64)> },
 }
 
 pub enum Typed {

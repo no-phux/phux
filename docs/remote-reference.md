@@ -83,7 +83,7 @@ phux download --remote mini /absolute/path/to/notes.md ./returned.md
 
 Under `paired`, only the default profile auto-listens on its detected private address (Tailscale or `PHUX_OVERLAY_ADDRS`): TCP 8787 (WSS), UDP 8788 (QUIC). Configuring one transport leaves the other automatic; `PHUX_NO_AUTO_LISTEN` limits listening to configured listeners. Lockout: [machine policy](./machine-policy.md).
 
-At pairing the client pins the server's certificate authority and checks it every connection; a token alone grants nothing. `phux host add` certificates last 90 days; `phux doctor` warns two weeks before expiry; `phux host renew mini` renews.
+At pairing the client pins the server's certificate authority and checks it every connection; a token alone grants nothing. `phux host add` certificates last 90 days; `phux doctor` warns two weeks before expiry; `phux host renew mini` renews, with [the rights it had](./security.md#scopes). Who came by a link asks for a new one.
 
 Two `paired` exceptions:
 
@@ -171,9 +171,11 @@ phux snapshot box/@7
 ```
 
 - `phux pair` shows with the link what it starts: the command, its folder and the
-  names of its variables, or the address of a page. `…` at the end of an address
-  stands for a name, a query or a fragment that it also has. `--json` has it in
-  `only.runs`. Read it before you hand the link on.
+  names of its variables, or the whole address of a page. `--json` has it in
+  `only.runs`: `whole` is for you alone, and everyone in the session may read
+  `note`, where `…` stands for what was left out. Read it before you hand the
+  link on. An address of more than 4096 bytes is too long for that and gets no
+  link.
 - The key can't bring a command, a folder or variables of its own, type, or see
   another block. It lasts 30 days, or as long as `--expires` says.
 - While somebody has such a key, or a link for one, only you change what the
@@ -320,7 +322,7 @@ phux workload revoke sha256:...
 phux host renew mini
 ```
 
-Revoking refuses new connections and closes admitted live ones without restart, but keeps pane programs running. `phux host rm` only forgets a machine locally; it revokes nothing. [File locations](./reference/files.md) lists every credential file.
+Revoking refuses new connections and closes admitted live ones without restart, but keeps pane programs running. `phux host rm` only forgets a machine locally; it revokes nothing. If a renewal had broken off, it prints the command that ends the new key there. [File locations](./reference/files.md) lists every credential file.
 
 ## Troubleshooting
 

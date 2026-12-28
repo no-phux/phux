@@ -23,12 +23,12 @@ pub(crate) fn dispatch(
     let socket = far.as_ref().map(|far| far.socket().to_owned()).or(socket);
     let Some(command) = command else {
         return root_remote.map_or_else(
-            || commands::two::alone(socket.as_deref(), root_rec),
+            || commands::verbs::alone(socket.as_deref(), root_rec),
             |computer| commands::attach_cli::there(&computer, root_rec),
         );
     };
     // The server at the end of the way is asked, whichever computer has it.
-    match commands::two::run(command, socket.as_deref()) {
+    match commands::verbs::run(command, socket.as_deref()) {
         Ok(code) => code,
         Err(command) => run(*command, socket),
     }
@@ -108,6 +108,6 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         Command::Service(args) => commands::service::run(args, socket),
         Command::GenReferenceDocs(args) => commands::gen_reference_docs::run(args),
         // The server has the others.
-        other => commands::two::refused(&other),
+        other => commands::verbs::refused(&other),
     }
 }

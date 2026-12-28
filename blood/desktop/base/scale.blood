@@ -109,11 +109,6 @@ pub fn words(size: f32, ink: ui.Color) -> ui.Style { ui.Style { text_trim: .Cap,
 /// Words that may need several lines.
 pub fn lines(size: f32, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(ink) } }
 
-/// As much of a text as fits on one line, and "…". `ui` breaks one into lines only where there is room for two.
-pub fn one_line<Msg>(key: str, text: str, wide: ui.Sizing, look: ui.Style, mut v: ui.View<Msg>) {
-    v.text_box(key, text, wide, .Fixed { pt: (look.font.size_pt * 1.35).ceil() }, v.style(look))
-}
-
 /// The ground of a row, for the one that is picked and the one under the pointer.
 pub fn row_ground(f: Facts, picked: bool) -> ui.Style {
     ui.Style { radius: f.look.finish.control, bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(if picked { f.look.picked } else { f.look.under }) }

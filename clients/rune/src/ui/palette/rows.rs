@@ -200,7 +200,7 @@ impl Rows<'_> {
         let mark = match &item.target {
             Target::Session(_) => session?.attention()?,
             #[cfg(feature = "line2")]
-            Target::OnTwo(session, Some(block)) => self.on_two(*session, *block)?.1,
+            Target::OnServer(session, Some(block)) => self.on_server(*session, *block)?.1,
             Target::Tab { id, .. } | Target::Terminal { id, .. } if item.kind != "tab" => {
                 self.desk.activities.mark(id)
             }
@@ -236,8 +236,8 @@ impl Rows<'_> {
                 self.current_terminal.as_ref() == Some(id)
             }
             #[cfg(feature = "line2")]
-            Target::OnTwo(session, Some(block)) => self
-                .on_two(*session, *block)
+            Target::OnServer(session, Some(block)) => self
+                .on_server(*session, *block)
                 .is_some_and(|(_, _, here)| here),
             Target::Session(name) => self.current_session.as_deref() == Some(name),
             Target::Theme(id) => *id == self.kept_theme,
@@ -254,8 +254,8 @@ impl Rows<'_> {
             Target::Theme(id) => return swatch(*id, size, t),
             Target::Tab { id, .. } | Target::Terminal { id, .. } => return self.identity(item, id),
             #[cfg(feature = "line2")]
-            Target::OnTwo(session, Some(block)) => {
-                if let Some((identity, mark, _)) = self.on_two(*session, *block) {
+            Target::OnServer(session, Some(block)) => {
+                if let Some((identity, mark, _)) = self.on_server(*session, *block) {
                     return tile(&identity, mark, 1, self.ground, self.t);
                 }
             }
@@ -279,12 +279,12 @@ impl Rows<'_> {
 
     /// A block of a computer over protocol 2.
     #[cfg(feature = "line2")]
-    fn on_two(
+    fn on_server(
         &self,
         session: phux_core::SessionKey,
         block: phux_core::block::BlockKey,
     ) -> Option<(Identity, Mark, bool)> {
-        crate::ui::phone::navigation::two::face_of(self.desk, session, block)
+        crate::ui::phone::navigation::server::face_of(self.desk, session, block)
     }
 
     /// A glyph's size: the icon tokens already grow with the text.
@@ -329,7 +329,7 @@ pub(super) fn can_be_current(item: &Item) -> bool {
         Target::Terminal { .. } => item.kind != "tab",
         Target::Tab { .. } | Target::Session(_) | Target::Theme(_) => true,
         #[cfg(feature = "line2")]
-        Target::OnTwo(_, Some(_)) => true,
+        Target::OnServer(_, Some(_)) => true,
         _ => false,
     }
 }

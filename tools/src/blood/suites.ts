@@ -42,10 +42,9 @@ export function outcomes(text: string): Map<string, boolean> {
   return found;
 }
 
-const BUILD = ["-p", "phux"];
-for (const test of ["terminal_e2e", "automation_e2e", "lifecycle_e2e", "server2"]) {
-  BUILD.push("--test", test);
-}
+/** The programs that have the judging tests. */
+export const BINARIES = ["automation_e2e", "lifecycle_e2e", "server", "terminal_e2e"];
+const BUILD = ["-p", "phux", ...BINARIES.flatMap((name) => ["--test", name])];
 
 /** Whether each judging test passed with the Blood client. One that did not run has not. */
 export async function runSuites(blood: string): Promise<ReadonlyMap<string, boolean>> {
@@ -57,7 +56,7 @@ export async function runSuites(blood: string): Promise<ReadonlyMap<string, bool
       : ["--archive-file", archive, "--workspace-remap", ROOT];
   const argv = ["cargo", "nextest", "run", ...from];
   argv.push("--run-ignored", "all", "--no-fail-fast", "--color", "never");
-  argv.push("--status-level", "all", "--final-status-level", "none", "-E", filterset(judges));
+  argv.push("--status-level", "pass", "--final-status-level", "none", "-E", filterset(judges));
   const env: Record<string, string | undefined> = { ...process.env };
   delete env["PHUX_BLOOD_TUI"];
   env["PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE"] = "600";
@@ -72,7 +71,7 @@ export async function runSuites(blood: string): Promise<ReadonlyMap<string, bool
   await ran.exited;
   const found = outcomes(text);
   if (found.size === 0) throw new Failure(`no test ran:\n${text.slice(-4000)}`);
-  // Failing output, for whoever has to find out why.
-  process.stderr.write(text);
+  // Failing output, for whoever has to find out why. The program exits soon, and would cut it off.
+  await new Promise((written) => process.stderr.write(text, written));
   return new Map(judges.map((test) => [test, found.get(test) === true]));
 }

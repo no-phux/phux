@@ -17,7 +17,8 @@
 //! Replacing a certificate is two-phase ([`settle_identity`]): the credential
 //! it supersedes is revoked on the far host only after the registry entry
 //! names the new pair, and a new credential nothing recorded is revoked
-//! instead, so no failure strands the entry on a revoked certificate.
+//! instead, so no failure strands the entry on a revoked certificate. A renewal
+//! ([`sign_renewal`], [`take_place`]) keeps the credential and changes its key.
 //!
 //! Nothing here prints or writes a registry: callers render the events, and
 //! the role-specific tails in `host` own the token path and the entry.
@@ -27,6 +28,7 @@ mod flow;
 mod identity;
 mod pair;
 mod provision;
+mod renewal;
 mod server;
 mod ssh;
 #[cfg(test)]
@@ -46,15 +48,16 @@ pub(crate) use pair::{
     PairReport, probe, probe_deadline, probe_within, satellite_token_path, token_path, write_token,
 };
 pub(crate) use provision::provision_remote_phux;
+pub(crate) use renewal::{
+    NotPlaced, Waiting, files_of, forget_replaced, is_unfinished, sign_renewal, take_place,
+};
 pub(crate) use server::start_remote_server;
 pub(crate) use ssh::{
     accept_new_host_keys, authority, destination_host, login, ssh_hostname, ssh_program,
     ssh_run_with_stdin, uri_destination,
 };
 pub(crate) use unanswered::udp_unanswered;
-pub(crate) use workload::{
-    Settlement, TicketPins, enroll_client_certificate, enroll_with_ticket, settle_identity,
-};
+pub(crate) use workload::{Settlement, TicketPins, enroll_with_ticket, settle_identity};
 
 /// `phux service install`'s refusal when a live server holds the socket;
 /// enrollment answers it with `--adopt`.

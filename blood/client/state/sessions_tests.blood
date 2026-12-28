@@ -1,0 +1,167 @@
+namespace bphux.state
+
+priv const OTHER: bphux.server.Key = bphux.server.Key { hi: 1, lo: 77 }
+
+priv fn line_json(k: bphux.server.Key, name: str, unseen: u64) -> str {
+    "{\"host\":\"${S.text()}\",\"session\":{\"key\":\"${k.text()}\",\"name\":\"${name}\",\"tabs\":[\"${T.text()}\"],\"attrs\":{\"project\":\"web\"}},\"blocks\":1,\"needs_you\":1,\"unseen\":${unseen}}"
+}
+
+/// A core that has the list of two sessions, `live` 5.
+priv fn with_sessions() -> Core fails { std.Malformed } {
+    let c = met()?
+    let out = gone_out(mut c)
+    let asked = out.find_index({ f => f.0 == bphux.server.HOST_READ }) ?? { return c }
+    let view = "{\"intake\":\"${OTHER.text()}\",\"live\":5,\"sessions\":[${line_json(S, "work", 0)},${line_json(OTHER, "side", 2)}],\"clients\":[{\"client\":{\"id\":4,\"name\":\"ui\"},\"session\":\"${S.text()}\"},{\"client\":{\"id\":9,\"name\":\"ui\"},\"session\":\"${OTHER.text()}\"}]}"
+    c.apply(bphux.server.HOST_VIEW, frame([(1, (bphux.field(out[asked].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str(view))]))?
+    c
+}
+
+priv fn of_list(mut c: Core, live: u64, change: str) fails { std.Malformed } {
+    c.apply(bphux.server.EVENT, frame([(4, S.bytes().view_of().to_vec()), (7, num(live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
+}
+
+priv fn names_of(c: Core) -> Vec<str> { c.client.sessions.map { s => s.name.clone() } }
+
+test "the list of sessions follows the server's" {
+    let c = with_sessions()?
+    assert names_of(c) == ["work", "side"] && c.client.session.id == id_of_key(S)
+    assert c.client.sessions[1].blocked == 1 && c.client.sessions[1].finished == 2 && c.client.sessions[1].clients == 1
+    // This one's own are counted from its panes.
+    assert c.client.sessions[0].blocked == 0
+    assert c.client.sessions[1].project is .Some(p) && p.name == "web"
+    of_list(mut c, 6, "{\"line\":${line_json(OTHER, "other", 0)}}")?
+    assert names_of(c) == ["work", "other"] && c.client.sessions[1].finished == 0
+    of_list(mut c, 7, "{\"client_gone\":{\"client\":9}}")?
+    assert c.client.sessions[1].clients == 0
+    of_list(mut c, 8, "{\"line_gone\":{\"host\":\"${S.text()}\",\"session\":\"${OTHER.text()}\"}}")?
+    assert names_of(c) == ["work"]
+}
+
+priv fn intake_line(tabs: str, blocks: u64) -> str {
+    "{\"line\":{\"session\":{\"key\":\"${OTHER.text()}\",\"name\":\"intake\",\"tabs\":[${tabs}]},\"blocks\":${blocks}}}"
+}
+
+test "the session that takes in what names none shows when it has something" {
+    let c = with_sessions()?
+    of_list(mut c, 6, intake_line("", 0))?
+    assert names_of(c) == ["work"]
+    of_list(mut c, 7, intake_line("", 1))?
+    assert names_of(c) == ["work", "intake"]
+    of_list(mut c, 8, intake_line("\"${T.text()}\"", 1))?
+    assert names_of(c) == ["work", "intake"]
+}
+
+/// A core that wants the session of that name and has read a list of two, the newer one first.
+priv fn finds(name: str) -> Core fails { std.Malformed } {
+    let c = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    c.meet(bphux.net.link_to(.Name { name: name.clone() }, .None, .Begins {}))
+    // Both at once, so that a far line is crossed once.
+    let out = gone_out(mut c)
+    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    assert out.len() == 2 && out[0].0 == bphux.HELLO && out[1].0 == bphux.server.HOST_READ && gone_out(mut c).is_empty()
+    let old = line_json(S, "work", 0).replace("\"name\"", "\"created\":7,\"name\"")
+    let new = line_json(OTHER, "side", 0).replace("\"name\"", "\"created\":8,\"name\"")
+    c.apply(bphux.server.HOST_VIEW, frame([(1, (bphux.field(out[1].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"live\":5,\"sessions\":[${new},${old}]}"))]))?
+    c
+}
+
+test "a session that is gone is not made again by going to it" {
+    let c = finds("old")?
+    assert c.no_session && c.client.connection is .Ended { .. } && gone_out(mut c).is_empty()
+}
+
+test "a session is found by its name, and the oldest is first in the list" {
+    let c = finds("side")?
+    assert gone_out(mut c)[0].0 == bphux.server.SUBSCRIBE
+    let .Some(l) = c.link else { assert false; return }
+    assert [s.name.clone() for s in l.sessions.lines] == ["work", "side"]
+}
+
+test "a list that misses a change is read again, and stands until then" {
+    let c = with_sessions()?
+    let _ = gone_out(mut c)
+    of_list(mut c, 9, "{\"line\":${line_json(OTHER, "other", 0)}}")?
+    assert names_of(c) == ["work", "side"]
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.server.HOST_READ
+}
+
+test "a session is ended by its key, and deleted only when it is empty" {
+    let c = with_sessions()?
+    let _ = gone_out(mut c)
+    c.act(.KillSessionId { id: id_of_key(OTHER) })
+    c.act(.DeleteSession { id: id_of_key(OTHER) })
+    c.act(.KillSession)
+    let ops = asked(mut c)
+    assert ops.len() == 3 && ops[0].contains(OTHER.text()) && ops[0].contains("\"only_if_empty\":false")
+    assert ops[1].contains("\"only_if_empty\":true") && ops[2].contains(S.text())
+    c.act(.KillSessionId { id: 3 })
+    assert asked(mut c).is_empty()
+}
+
+test "a session of the list is gone to by its key, and another by its name" {
+    let c = with_sessions()?
+    let l = std.mem.take(mut c.link) ?? { return }
+    for name in ["side", "new"] {
+        let to = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+        to.meet(l.towards(name, .Makes { what: bphux.Launch {} }))
+        to.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+        let first = gone_out(mut to)[1]
+        assert first.0 == (if name == "side" { bphux.server.SUBSCRIBE } else { bphux.server.APPLY })
+    }
+}
+
+test "the panes that a session draws are the last to lose their pictures" {
+    let c = met()?
+    let first = c.client.panes[0].id.clone()
+    c.fit([Spot { pane: first.clone(), rect: Rect { x: 0, y: 0, w: 40, h: 20 } }])
+    assert c.in_view == [first]
+}
+
+test "a server that read the config again has its clients read it, and a plugin's value does not" {
+    let c = with_sessions()?
+    of_list(mut c, 6, "{\"data\":{\"at\":\"host\",\"key\":\"com.a/phux.config.reload/v1\",\"revision\":1}}")?
+    assert !c.reload
+    of_list(mut c, 7, "{\"data\":{\"at\":\"host\",\"key\":\"phux.config.reload/v1\",\"revision\":2}}")?
+    assert c.reload
+}
+
+priv fn stands(mut c: Core, live: u64, k: bphux.server.Key, name: str, place: u64) fails { std.Malformed } {
+    of_list(mut c, live, "{\"line\":${line_json(k, name, 0).replace("\"tabs\"", "\"place\":${place},\"tabs\"")}}")?
+}
+
+test "with recent-first the session shown last is on top, whatever else is said of it" {
+    let c = with_sessions()?
+    c.client.recent_first = true
+    let third = bphux.server.Key { hi: 1, lo: 78 }
+    for (live, key, name, at) in [(6u64, OTHER, "side", 4u64), (7u64, third, "third", 5u64), (8u64, S, "work", 3u64)] {
+        of_list(mut c, live, "{\"line\":{\"host\":\"${S.text()}\",\"session\":{\"key\":\"${key.text()}\",\"name\":\"${name}\",\"tabs\":[]},\"blocks\":1,\"shown_at\":${at}}}")?
+    }
+    let shown = [r.name.clone() for r in sidebar_order(c.client)]
+    std.test.assert_eq("work is in front", shown, ["work", "third", "side"])
+    // An event of a session does not say when it was shown.
+    of_list(mut c, 9, "{\"line\":${line_json(third, "third", 1)}}")?
+    assert [r.name.clone() for r in sidebar_order(c.client)] == shown
+}
+
+test "sessions stand where the server says, and a move names the one it goes in front of" {
+    let c = with_sessions()?
+    stands(mut c, 6, S, "work", 9)?
+    stands(mut c, 7, OTHER, "side", 4)?
+    // That one is the intake, which nobody orders.
+    assert names_of(c) == ["work", "side"]
+    let third = bphux.server.Key { hi: 1, lo: 78 }
+    stands(mut c, 8, third, "third", 5)?
+    assert names_of(c) == ["third", "work", "side"]
+    let _ = asked(mut c)
+    c.act(.MoveSession { id: id_of_key(S), onto: id_of_key(third) })
+    c.act(.MoveSession { id: id_of_key(third), onto: id_of_key(S) })
+    c.act(.MoveSession { id: id_of_key(S), onto: id_of_key(OTHER) })
+    let out = asked(mut c)
+    std.test.assert_eq("${out}", out.len(), 2)
+    assert out[0].contains("\"session\":\"${S.text()}\",\"before\":\"${third.text()}\"") && !out[1].contains("before")
+    // It moves when the server says so.
+    assert names_of(c) == ["third", "work", "side"]
+    stands(mut c, 9, S, "work", 2)?
+    assert names_of(c) == ["work", "third", "side"]
+}

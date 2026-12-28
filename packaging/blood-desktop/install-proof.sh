@@ -302,7 +302,7 @@ two_pid >/dev/null 2>&1 || two=
   # shellcheck disable=SC2016 # expands in the sh
   "${screen[@]}" sh -c 'echo $$ >"$1"; exec "$2"' _ "$work/unnamed.pid" "$installed/$program" >"$out/unnamed.log" 2>&1 &
   for _ in $(seq 200); do [ ! -S "$XDG_RUNTIME_DIR/phux/phux2.sock" ] || break; sleep 0.2; done
-  check "the app starts a 2.0 server" phux --socket "$XDG_RUNTIME_DIR/phux/phux2.sock" ls
+  check "the app starts the server" phux --socket "$XDG_RUNTIME_DIR/phux/phux2.sock" ls
   updates unnamed-back.txt --rollback
   updates unnamed-update.txt
   kill "$(cat "$work/unnamed.pid")"

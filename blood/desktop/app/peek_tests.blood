@@ -68,7 +68,7 @@ test "a tab waits beside the row, shows both terminals and leaves the keyboard a
 priv fn read_request(mut a: App) -> u64 {
     let out = std.mem.take(mut a.lines[0].core.out)
     let n = bphux.frame_len(out, 0) ?? .None
-    assert n == .Some(out.len() - 4) && out.view_of()[4] == bphux.two.BLOCK_READ
+    assert n == .Some(out.len() - 4) && out.view_of()[4] == bphux.server.BLOCK_READ
     let body = out.view_of()[5..]
     assert std.text.from_utf8_lossy(bphux.field(body, 4) ?? b"").contains(BLOCKS[2].text())
     assert (bphux.field(body, 5) ?? b"") == b"GET_SCREEN"
@@ -82,7 +82,7 @@ priv fn preview_answer(request: u64, text: str) -> std.bytes.Bytes {
     form.push_u16_be(17)
     form.push_str("terminal.screen/1${json}")
     let out = std.bytes.Bytes.new()
-    bphux.put_frame(mut out, bphux.two.BLOCK_RESULT, frame([(1, num(request, 4)), (4, form.view_of().to_vec())]))
+    bphux.put_frame(mut out, bphux.server.BLOCK_RESULT, frame([(1, num(request, 4)), (4, form.view_of().to_vec())]))
     out
 }
 
@@ -169,7 +169,7 @@ test "the tab stays beside the list even at the bottom and gives up when too nar
 test "changing only a background divider redraws the preview without switching tabs" {
     let s = met()?
     let a = move s.app
-    a.lines[0].core.select_two(1)
+    a.lines[0].core.select(1)
     let _ = a.settle()
     let rows = desk.list.rows(a.windows[0].facts)
     let row = rows.find({ r => r.count == 2 }) ?? { assert false; return }

@@ -37,7 +37,7 @@ pub fn typed_in(frames: [u8]) -> u64 {
     let at: u64 = 0
     while (bphux.frame_len(frames, at) ?? .None) is .Some(len) {
         let kind = frames[at + 4]
-        if kind == bphux.two.INPUT && bphux.two.is_typing(frames[at + 5..at + 4 + len]) { n += 1 }
+        if kind == bphux.server.INPUT && bphux.server.is_typing(frames[at + 5..at + 4 + len]) { n += 1 }
         at += 4 + len
     }
     n

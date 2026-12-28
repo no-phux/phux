@@ -67,12 +67,19 @@ pub(crate) fn settle_identity(
             remedy: format!("ssh {} {} workload list", far.ssh_host, far.remote_phux),
         }),
     }
-    for path in held.enrolled_files(workload.dir, workload.name) {
-        if path != fresh.certificate && path != fresh.private_key {
-            phux_server::workload::remove_owned_file(&path);
-        }
-    }
+    held.remove_enrolled_but(fresh, workload);
+    super::renewal::give_up(far, workload, on_event);
     settlement
+}
+
+/// The name becomes a file name: refuse one the registry would refuse before
+/// anything is written here or changed on the far host.
+pub(super) fn valid_name(name: &str) -> Result<(), String> {
+    if super::super::remote::validate_name(name).as_deref() == Ok(name) {
+        return Ok(());
+    }
+    let name = crate::output::quoted(name);
+    Err(format!("{name} is not a valid remote name"))
 }
 
 /// Enroll a workload client certificate on the far host:
@@ -90,14 +97,7 @@ pub(crate) fn enroll_client_certificate(
     on_event: &mut dyn FnMut(EnrollEvent),
 ) -> Result<ClientIdentityFiles, String> {
     let (ssh_host, remote_phux) = (far.ssh_host, far.remote_phux);
-    // The name becomes a file name: refuse one the registry would refuse
-    // before anything is written here or changed on the far host.
-    if super::super::remote::validate_name(workload.name).as_deref() != Ok(workload.name) {
-        return Err(format!(
-            "{} is not a valid remote name",
-            crate::output::quoted(workload.name)
-        ));
-    }
+    valid_name(workload.name)?;
     // Before the far host is touched: a machine that cannot make the key
     // asked for changes nothing there.
     let request = workload.client_request()?;
@@ -135,7 +135,7 @@ pub(crate) fn enroll_client_certificate(
             added.failure_detail()
         ));
     }
-    accept_and_store(&request, &added.stdout, workload).inspect_err(|_| {
+    accept_and_store(&request, &added.stdout, "add-key", workload).inspect_err(|_| {
         // The far host may hold a credential for a key that is gone now.
         // Only this request's own id is revoked, never one the untrusted
         // reply named.
@@ -143,14 +143,15 @@ pub(crate) fn enroll_client_certificate(
     })
 }
 
-/// The local half of [`enroll_client_certificate`]: check the reply, bind it
-/// to the key, and store both owner-only.
+/// The local half of an enrollment or a renewal: check the reply of `phux
+/// workload VERB`, bind it to the key, and store both owner-only.
 pub(super) fn accept_and_store(
     request: &ClientRequest,
     stdout: &str,
+    verb: &str,
     workload: &WorkloadEnrollment<'_>,
 ) -> Result<ClientIdentityFiles, String> {
-    let reply = AddKeyReply::parse(stdout)?;
+    let reply = IssuedReply::parse(stdout, verb)?;
     if reply.credential_id != request.credential_id() {
         return Err("the host recorded a different credential than the key sent".to_owned());
     }
@@ -339,22 +340,22 @@ pub(super) fn identity_stem(name: &str, credential_id: &str) -> String {
     format!("{name}.client.{short}")
 }
 
-/// What `phux workload add-key --json --cert-stdout` reported on the far
-/// host. Untrusted: every field is checked here or by
+/// What `phux workload add-key --json --cert-stdout`, or `renew --json` for a
+/// request, reported on the far host. Untrusted: every field is checked here or by
 /// [`ClientRequest::accept`].
 #[derive(Debug)]
-pub(super) struct AddKeyReply {
+pub(super) struct IssuedReply {
     pub(super) credential_id: String,
     pub(super) certificate_chain: String,
 }
 
-impl AddKeyReply {
-    pub(super) fn parse(stdout: &str) -> Result<Self, String> {
+impl IssuedReply {
+    pub(super) fn parse(stdout: &str, verb: &str) -> Result<Self, String> {
         let is_document = |value: &serde_json::Value| {
-            value.get("operation").and_then(serde_json::Value::as_str) == Some("add-key")
+            value.get("operation").and_then(serde_json::Value::as_str) == Some(verb)
         };
         let document = json_document_in(stdout, is_document)
-            .ok_or_else(|| "`phux workload add-key` reported no document".to_owned())?;
+            .ok_or_else(|| format!("`phux workload {verb}` reported no document"))?;
         let field = |name: &str| {
             document
                 .get(name)
@@ -362,7 +363,7 @@ impl AddKeyReply {
                 .map(str::to_owned)
                 .ok_or_else(|| {
                     format!(
-                        "`phux workload add-key` reported no {name}; is phux on the host older than this one?"
+                        "`phux workload {verb}` reported no {name}; is phux on the host older than this one?"
                     )
                 })
         };

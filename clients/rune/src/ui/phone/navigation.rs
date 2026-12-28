@@ -22,10 +22,10 @@ mod layer;
 mod menu;
 mod resource;
 mod section;
+#[cfg(feature = "line2")]
+pub(in crate::ui) mod server;
 mod states;
 mod switcher;
-#[cfg(feature = "line2")]
-pub(in crate::ui) mod two;
 use crate::ui::Cover;
 use actions::actions;
 use connections::view as connections;
@@ -101,7 +101,7 @@ fn notices_over(desk: &Desk, top: f32, p: &Look) -> Option<El> {
             )
             .children(super::notices(desk, p))
     };
-    desk.shows_two().then(room)
+    desk.shows_server().then(room)
 }
 
 /// An open page's modal: the frame its layer comes and goes in, which owns
@@ -245,7 +245,7 @@ fn note(words: impl Into<String>, p: &Look) -> El {
 }
 
 #[cfg(feature = "line2")]
-use two::{footer as two_footer, other_version};
+use server::{footer as server_footer, other_version};
 
 #[cfg(not(feature = "line2"))]
 const fn other_version(_: &Desk, _: &Look) -> Option<El> {
@@ -253,14 +253,14 @@ const fn other_version(_: &Desk, _: &Look) -> Option<El> {
 }
 
 #[cfg(not(feature = "line2"))]
-fn two_footer(_: &Desk, _: &str, _: &Look) -> El {
+fn server_footer(_: &Desk, _: &str, _: &Look) -> El {
     el()
 }
 
 /// The sessions of the computer on the phone.
 fn inventory_of(desk: &Desk, query: &str, p: &Look) -> El {
     #[cfg(feature = "line2")]
-    if let Some(sessions) = two::sessions(desk, &inventory::terms(query), p) {
+    if let Some(sessions) = server::sessions(desk, &inventory::terms(query), p) {
         return sessions;
     }
     #[cfg(not(feature = "line2"))]
@@ -282,7 +282,7 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
             .gap(grid::block_gap(p))
             .child(connections(desk, p))
             // Protocol 2 has Inbox in place of the Pane actions button.
-            .children(desk.shows_two().then(|| {
+            .children(desk.shows_server().then(|| {
                 card([actions::action_row(desk, crate::keys::Shortcut::Settings, p)], p)
             }))
             .children(other_version(desk, p))
@@ -305,8 +305,8 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
     } else {
         list.children(destinations).child(inventory)
     };
-    let footer = if desk.shows_two() {
-        two_footer(desk, query, p)
+    let footer = if desk.shows_server() {
+        server_footer(desk, query, p)
     } else {
         dock::footer(desk, query, starter, p)
     };

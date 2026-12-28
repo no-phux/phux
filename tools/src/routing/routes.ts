@@ -26,7 +26,7 @@ const DOC_INPUTS: Record<string, Surface[]> = {
   "docs/agent-reference.md": ["phux"],
   // examples_e2e runs this page's automation example.
   "docs/scripting.md": ["phux"],
-  // The tests of server2/building.rs check this page's JSON examples.
+  // The tests of server/building.rs check this page's JSON examples.
   "docs/building.md": ["phux"],
   // phux-creator-kit plays its conversation.
   "docs/creators.md": ["phux"],
@@ -96,6 +96,8 @@ const ROUTES: Record<string, Surface[]> = {
   ".agents/lib/**": ["integrations"],
   // The Rune client has its own workspace, lock and lane (rune-build.yml).
   "clients/rune/**": ["rune"],
+  // The cases that both clients read a document by.
+  "blood/client/paper/acts.json": ["rune"],
   ".github/workflows/rune-build.yml": ["rune"],
   ".github/workflows/rune-macos.yml": ["rune"],
   "just/rune.just": ["rune"],

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
 import { failedProofs, failedRun, greens, isQuick, lanes, only, PARTIAL, stale } from "./lanes.ts";
 import { NOTHING, without, type Proof } from "./proof.ts";
+import { readSuites } from "./suites.ts";
 
 const chosen = (paths: string[] | undefined, released = false): string =>
   Object.entries(lanes(paths, released))
@@ -59,8 +60,9 @@ test("a change of one test runs that test", () => {
   // It starts none of phux's programs.
   expect(one.e2e).toBe(false);
   expect(lanes(["crates/phux/tests/upload_e2e.rs"], false).e2e).toBe(true);
-  // The client is judged by this one.
-  expect(lanes(["crates/phux/tests/terminal_e2e.rs"], false).client).toBe(true);
+  // The client is judged by these.
+  for (const name of ["terminal_e2e", "server"])
+    expect(lanes([`crates/phux/tests/${name}.rs`], false).client).toBe(true);
 });
 
 test("a change of the pool's own jobs runs all of the pool", () => {
@@ -74,7 +76,8 @@ test("a change of the pool's own jobs runs all of the pool", () => {
 test("the client's jobs get their programs without the whole workspace", () => {
   const one = lanes(["blood/client/src/app.blood"], false);
   expect(one.unit_mode).toBe("narrow");
-  expect(one.unit_targets).toContain("phux:terminal_e2e");
+  const has = one.unit_targets.split(",");
+  for (const test of readSuites().judges) expect(has).toContain(`phux:${test.split("::")[0]}:`);
 });
 
 test("what only main tried is tried for the files that it reads", () => {

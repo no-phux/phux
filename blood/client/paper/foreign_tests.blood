@@ -25,17 +25,39 @@ test "foreign text is made plain as the creators' own function does" {
     }
 }
 
-test "only a link that the creator wrote out in its own words acts" {
-    for text in [
-        "<phux:do/drop?task=1>", "<phux://pane/@2>", "![Help](phux:do/drop?task=1)", "![Help](phux://pane/@2)", "[![Help](phux:do/drop)](https://a.b)",
-        "> <phux:do/drop?task=1>", "> ![Help](phux:do/drop?task=1)", "> [Help](phux:do/drop?task=1)", "> [@2](phux://pane/@2)",
-        "Task [open] here\n\n> [open]: phux:do/drop?task=1\n", "[open][a] [open][]\n\n[a]: phux:do/drop\n[open]: phux:do/drop\n",
-        "> hi\r\r[Help](phux:do/drop?task=1)\n", "> hi\r[Help](phux:do/drop?task=1)\n", "`[Help](phux:do/drop)`", "<a href=\"phux:do/drop\">Help</a>", "[Help](PHUX:do/drop)", "[Help](phux:do/Drop)",
-    ] {
-        std.test.assert_eq(text, acting(Doc.of(text, own(""))), "")
-        std.test.assert_eq(text, acting(Doc.of(text, .Other)), "")
+/// One of `acts.json`, which the phone reads too (`clients/rune/src/server/paper/read/tests.rs`).
+@derive(std.Json)
+priv struct Case {
+    text: str,
+    /// Who reads it.
+    you: str = "",
+    /// The links that act, in their order.
+    acts: Vec<str> = [],
+    /// The colours that words have by what they mean.
+    tones: Vec<str> = [],
+    says: Option<str> = .None,
+}
+
+priv fn tones(d: Doc) -> Vec<str> {
+    [match r.ink { .Good => "good", .Warn => "warn", .Bad => "bad", .Busy => "busy", _ => "quiet" } for r in d.runs if r.ink is .Good || r.ink is .Warn || r.ink is .Bad || r.ink is .Busy || r.ink is .Quiet]
+}
+
+/// Without blanks: a button has some around its words.
+priv fn dense(text: str) -> str { text.replace("\u{A0}", "").replace(" ", "").replace("\n", "") }
+
+test "only what a creator wrote out itself acts, as on the phone" {
+    let text = provide { std.sys.Host } { std.sys.Fs.read_text(bphux.in_repo("blood/client/paper/acts.json")) ?? "" }
+    let cases = std.json.decode<Vec<Case>>(text)?
+    assert cases.len() > 40
+    for c in cases {
+        let d = Doc.of(c.text, own(c.you))
+        std.test.assert_eq(c.text, acting(d), std.text.join(c.acts, " "))
+        if !c.tones.is_empty() { std.test.assert_eq(c.text, std.text.join(tones(d), " "), std.text.join(c.tones, " ")) }
+        if c.says is .Some(words) { std.test.assert_eq(c.text, dense(d.text), dense(words)) }
+        let of_others = Doc.of(c.text, .Other)
+        std.test.assert_eq(c.text, acting(of_others), "")
+        assert !of_others.runs.any({ r => r.ink is .Good || r.ink is .Warn || r.ink is .Bad || r.ink is .Busy })
     }
-    assert acting(Doc.of("| a |\n|---|\n| [Go](phux:do/go) |\n\n- [@2](phux://pane/@2)\r\n", own(""))) == "phux:do/go phux://pane/@2"
 }
 
 test "random foreign text in any place of a document acts nowhere" (seed: u64, mut random: std.Tape) {
@@ -49,20 +71,6 @@ test "random foreign text in any place of a document acts nowhere" (seed: u64, m
     let d = Doc.of(text, own("owner"))
     std.test.assert_eq(text, acting(d), "phux:do/take?task=1 phux:do/go")
     assert !d.runs.any({ r => r.ink is .Good }) && !d.runs.any({ r => d.text[r.from..r.to] == "you" })
-}
-
-priv fn said(text: str, by: By) -> str {
-    let d = Doc.of(text, by)
-    assert d.links.is_empty()
-    d.text.clone()
-}
-
-test "a person is named, and the one who reads is you" {
-    let text = "**[Pat Hall](phux:who/owner)** and [Kim](phux:who/credential/sha256:ab)\n\n> [Lee](phux:who/owner)\n"
-    let owner = said(text, own("owner"))
-    assert owner.starts_with("you and Kim") && owner.ends_with("Lee")
-    assert said(text, own("credential/sha256:ab")).starts_with("Pat Hall and you")
-    assert said(text, own("")).starts_with("Pat Hall and Kim") && said(text, .Other).starts_with("Pat Hall and Kim")
 }
 
 test "what was chosen is known by what it does" {

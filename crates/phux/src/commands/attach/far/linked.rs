@@ -3,7 +3,7 @@
 use phux_client_runtime::Target;
 
 /// The way to `computer` through the server here, when it has linked it and
-/// passes connections on, which a 2.0 server does.
+/// passes connections on, which the server does.
 pub(crate) fn linked(computer: &str) -> Option<Target> {
     let socket = phux_config::socket::default_socket_path();
     all_linked()

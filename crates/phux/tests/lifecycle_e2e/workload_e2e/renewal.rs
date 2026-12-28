@@ -123,7 +123,7 @@ fn a_certificate_due_for_renewal_warns_and_is_renewed() {
     let out = host.client(&["host", "renew", REMOTE, "--json"]);
     assert!(out.status.success(), "host renew: {}", text(&out.stderr));
     let doc = json_doc(&out);
-    let newest = assert_rolled_forward(&host, &doc, &renewed);
+    let newest = assert_renewed(&host, &doc, &renewed);
     let after = host.entry();
     for key in ["endpoint", "token-file", "cert-fingerprint", "ssh"] {
         assert_eq!(before.get(key), after.get(key), "{key}");
@@ -144,7 +144,7 @@ fn a_certificate_due_for_renewal_warns_and_is_renewed() {
 
     // The destination now reaches a host with another authority (here the
     // same host with a fresh CA): the new certificate is refused before the
-    // entry moves, and its orphaned credential is revoked.
+    // entry moves, and it was let in nowhere.
     for file in ["workload-ca.pem", "workload-ca.key"] {
         std::fs::remove_file(host.far.root.join("state/phux").join(file)).expect("drop CA");
     }
@@ -172,5 +172,5 @@ fn a_certificate_due_for_renewal_warns_and_is_renewed() {
     active.sort();
     let mut expected = vec![host.first, newest];
     expected.sort();
-    assert_eq!(active, expected, "the orphan is revoked");
+    assert_eq!(active, expected, "nobody else is let in");
 }

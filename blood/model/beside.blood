@@ -1,5 +1,5 @@
 /// Two views of one client: what the pictures of one do to the keys of the other. `Server::cut` in
-/// crates/phux-server/src/server2/views.rs decides what may wait for a client, and `Written` in client.rs
+/// crates/phux-server/src/server/views.rs decides what may wait for a client, and `Written` in client.rs
 /// what goes first. The model `views` has one view, and its client reads everything at once, so no key
 /// of it ever stands behind the picture of another.
 namespace beside

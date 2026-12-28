@@ -117,7 +117,7 @@ pub(crate) fn held(socket: &Path) -> Result<serde_json::Value, Refusal> {
         let message = format!("no connection can be made: {why}");
         Refusal::new(codes::CLI_ERROR, message, "", 1)
     })?;
-    runtime.block_on(crate::commands::two::permissions(socket))
+    runtime.block_on(crate::commands::verbs::permissions(socket))
 }
 
 /// A server that was started before it could say.

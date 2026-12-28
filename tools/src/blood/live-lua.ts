@@ -131,8 +131,8 @@ export async function luaCheck(
   }
 }
 
-/** The same against a server of protocol 2.0, for what the client does there in another way. */
-export async function luaTwoCheck(
+/** The same against a server, for what the client does there in another way. */
+export async function luaServerCheck(
   client: string,
   phux: string,
   say: (line: string) => void,
@@ -162,10 +162,10 @@ export async function luaTwoCheck(
   });
   try {
     await desk.start();
-    await until("the 2.0 server to be there", () => existsSync(socket));
+    await until("the server to be there", () => existsSync(socket));
     desk.run("new", "--json", "-s", DESK, "--", "/bin/sh");
     keys(`clear; PHUX_BIN=${resolve(phux)} ${resolve(client)} attach ${socket}`, "Enter");
-    await step("attached to a 2.0 server with an init.lua", () => text().includes("+ session"));
+    await step("attached to the server with an init.lua", () => text().includes("+ session"));
     keys("Enter");
     keys("C-M-g");
     await step("a Lua key asks there too", () => text().includes("Pick a greeting"));
@@ -177,7 +177,7 @@ export async function luaTwoCheck(
     await step("a key in a Lua mode runs there", () => text().includes("walked"));
     keys("q");
     keys("C-M-d");
-    await step("a Lua key splits a 2.0 pane", divided);
+    await step("a Lua key splits a pane", divided);
     keys("C-M-k");
     await step("a box opens there and closes by its id", () =>
       text().includes("Layer closed by id"),

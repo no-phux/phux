@@ -46,6 +46,14 @@ A grant applies at the device's next connection. Ungranting or revoking ends
 live connections that relied on it, with no restart. `--principal` (`human`
 or `automation`) decides input-lease precedence, never scope.
 
+`phux host renew` gives a computer that was added over ssh a new key in the
+place of the old one: same scopes, same entry in the list, and the time the old
+one was made for: an hour gives an hour. The old key's connections end, and the
+entry has the new key's id. What breaks off, the next `phux host renew`
+finishes. A revoked key is not renewed, and neither is one that came by a link:
+that takes a new link. For other rights, use `grant`, or add the computer again
+with `phux host add`.
+
 ## Read-only keys
 
 Two narrow examples: a CI runner that lists sessions but reads nothing, and a
@@ -158,7 +166,12 @@ phux deny ID
 
 `phux approvals` may summarize a request as “Close 4 panes”. Before
 approving, check the exact method, signal and targets in `phux approve ID`
-or `phux approvals --json`.
+or `phux approvals --json`. You always see all of what is sent or run, also
+the values that a command finds in its environment, which only you are shown:
+the session, the logs and the audit log have no more than the names. A request
+with more than 4096 bytes to read is refused, so put a long command in a script
+file. Data that can't be shown as text is refused too. Of a document, or a page
+that was given as HTML, you see its name and how much an earlier run left in it.
 
 Only the verbs above support holds. An unrestricted grant for the same
 action and target takes precedence. You need that permission to decide,

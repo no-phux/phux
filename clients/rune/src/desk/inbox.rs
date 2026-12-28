@@ -484,8 +484,8 @@ impl Desk {
 
     fn inbox_clocks(&self) -> Vec<String> {
         #[cfg(feature = "line2")]
-        if let Some(two) = self.two() {
-            return two.approvals.list().iter().map(inbox::expiry).collect();
+        if let Some(server) = self.server() {
+            return server.approvals.list().iter().map(inbox::expiry).collect();
         }
         self.inbox_items().iter().filter_map(Item::clock).collect()
     }

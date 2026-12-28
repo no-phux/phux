@@ -1,4 +1,4 @@
-//! A [`Line`]: what is said to a 2.0 server and back, and nothing kept of it.
+//! A [`Line`]: what is said to the server and back, and nothing kept of it.
 
 use std::io;
 use std::path::Path;

@@ -37,13 +37,13 @@ back and Claude is still going. The next time it asks you something, you'll see:
 
 ```text
 $ phux ls
-SESSION  STATUS
-api      needs you (1 agent waiting)
+SESSION  TABS  BLOCKS  NEEDS YOU
+api      1     1       1
 ```
 
 `phux attach api` takes you to the question.
 
-**Still says `1 running` while Claude is asking?** That Claude started without
+**No `NEEDS YOU` while Claude is asking?** That Claude started without
 the plugin. Check that `claude plugin list` shows `phux@phux` as enabled, then
 quit Claude and start it again.
 

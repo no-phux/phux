@@ -97,7 +97,7 @@ The client decides which view operations it implements. The terminal
 adapter's `program_status` currently returns an empty `records` list.
 For status reporting see [OSC 7501](./program-protocol.md).
 
-On a phux 2.0 server, scripts reach blocks of every kind:
+Scripts reach blocks of every kind:
 
 - Each block in `session.view` and `session.list_blocks` has a `kind`, such as
   `phux.terminal/shell`: who makes it, and as what.
@@ -109,7 +109,7 @@ On a phux 2.0 server, scripts reach blocks of every kind:
 In a plugin, `block.call` and the flavors of other creators need every
 [grant](./plugins.md#lua-script-grants): phux cannot tell what they reach.
 
-A 2.0 server also keeps values for scripts, as text of at most 64 KiB:
+The server also keeps values for scripts, as text of at most 64 KiB:
 
 | Method | Arguments | Result |
 | --- | --- | --- |
@@ -145,7 +145,7 @@ Server [config hooks](./reference/hooks.md) use separate names and keys.
 | `terminal.child_exited` | `exit_code`, plus `error` for nonzero status. Sent before `block_closed` when status is known. |
 | `terminal.bell` | No additional fields |
 
-On a 2.0 server, `phux.data_changed` has the `key` and `revision` of a value
+`phux.data_changed` has the `key` and `revision` of a value
 that was set, or revision zero when it was removed; read the value to see it.
 Without a `key`, phux cannot tell which values changed, so read yours again.
 

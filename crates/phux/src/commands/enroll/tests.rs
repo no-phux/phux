@@ -4,7 +4,7 @@ use super::identity::{
     CertificateStatus, ClientIdentityFiles, HeldIdentity, RENEW_WITHIN_SECONDS, admission_ends,
     renewal_due,
 };
-use super::workload::{AddKeyReply, identity_stem};
+use super::workload::{IssuedReply, identity_stem};
 use std::path::{Path, PathBuf};
 
 #[test]
@@ -224,7 +224,8 @@ fn the_add_key_reply_is_untrusted_and_checked() {
         "replaced": true,
     });
     let pretty = serde_json::to_string_pretty(&doc).expect("json");
-    let reply = AddKeyReply::parse(&format!("Welcome to box\n{pretty}\n")).expect("parse");
+    let reply =
+        IssuedReply::parse(&format!("Welcome to box\n{pretty}\n"), "add-key").expect("parse");
     assert_eq!(reply.credential_id, ID);
 
     let mut no_chain = doc.clone();
@@ -232,17 +233,17 @@ fn the_add_key_reply_is_untrusted_and_checked() {
         .as_object_mut()
         .expect("object")
         .remove("certificate_chain");
-    let older = AddKeyReply::parse(&no_chain.to_string()).expect_err("an older phux");
+    let older = IssuedReply::parse(&no_chain.to_string(), "add-key").expect_err("an older phux");
     assert!(older.contains("certificate_chain"), "{older}");
 
     let mut bad_id = doc.clone();
     bad_id["credential_id"] = serde_json::json!("sha256:ABC");
-    assert!(AddKeyReply::parse(&bad_id.to_string()).is_err());
+    assert!(IssuedReply::parse(&bad_id.to_string(), "add-key").is_err());
 
     let mut other = doc;
     other["operation"] = serde_json::json!("revoke");
-    assert!(AddKeyReply::parse(&other.to_string()).is_err());
-    assert!(AddKeyReply::parse("not json").is_err());
+    assert!(IssuedReply::parse(&other.to_string(), "add-key").is_err());
+    assert!(IssuedReply::parse("not json", "add-key").is_err());
 }
 
 /// One pair of files per enrollment, named by the registry name and the

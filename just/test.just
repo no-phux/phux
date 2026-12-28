@@ -119,15 +119,15 @@ test-archive: worktree-claim
     fi
 
 
-# Every other ignored test of 2.0, so that a new one is run too. The one about a
+# Every other ignored test, so that a new one is run too. The one about a
 # film needs ffmpeg, and some need the terminal client (`blood-tui-check`).
 # Without a browser, or without a test, this fails.
 [group('test')]
-[doc('Web pages on a 2.0 server, in the browser that CHROME names.')]
+[doc('Web pages in the browser that CHROME names.')]
 page-tests: worktree-claim && (worktree-verify "page-tests")
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ "${PHUX_UNIT_MODE:-}" == narrow && ",$PHUX_UNIT_TARGETS" != *,phux:server2:* ]]; then
+    if [[ "${PHUX_UNIT_MODE:-}" == narrow && ",$PHUX_UNIT_TARGETS" != *,phux:server:* ]]; then
       echo "page tests skipped: this narrow archive does not have them"
       exit 0
     fi
@@ -135,12 +135,12 @@ page-tests: worktree-claim && (worktree-verify "page-tests")
     export CHROME
     selection="$(bun tools/main.ts e2e-select)"
     eval "$selection"
-    source=(-p phux --test server2)
+    source=(-p phux --test server)
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then
       source=(--archive-file "$PHUX_TEST_ARCHIVE" --workspace-remap "{{justfile_directory()}}")
     fi
     {{AUTO_SPAWN_BACKSTOP}} cargo nextest run "${source[@]}" --run-ignored ignored-only \
-      --test-threads=1 --no-fail-fast -E "binary(=server2) - test(/^(page::film|soak)::/) - ($attaching_filter)"
+      --test-threads=1 --no-fail-fast -E "binary(=server) - test(/^(page::film|soak)::/) - ($attaching_filter)"
 
 
 # Fast e2e + perf gates (every PR), without the tests that need a terminal
@@ -208,20 +208,20 @@ soak: worktree-claim
     done
 
 
-# 60 terminals in a 2.0 server, a person at the terminal client, a phone and a
+# 60 terminals in the server, a person at the terminal client, a phone and a
 # web page that stay, clients that come and go, and eight upgrades. Fails when
 # memory, open files, threads, files on disk or the time of a key rise.
 # SOAK_SERVER and SOAK_CLIENTS each name another phux to be one side of it.
 # Linux only; soak.yml runs it nightly.
 [group('test')]
-[doc('Long soak of a 2.0 server.')]
-soak-two MINUTES="60": worktree-claim blood-tui-build
+[doc('Long soak of the server.')]
+soak-server MINUTES="60": worktree-claim blood-tui-build
     #!/usr/bin/env bash
     set -euo pipefail
     CHROME="${CHROME:-$(command -v chromium)}" || { echo "no chromium here: run this in \`nix develop .#browser\`, or name one with CHROME" >&2; exit 1; }
     export CHROME PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     SOAK_MINUTES={{MINUTES}} cargo test --locked --profile icount -p phux \
-      --test server2 -- --ignored --show-output --exact soak::nothing_rises
+      --test server -- --ignored --show-output --exact soak::nothing_rises
 
 
 # Spins a real `phux` server + session, drives a scripted scenario (heavy

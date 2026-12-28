@@ -23,16 +23,16 @@ priv fn Core.look_for(mut c: Core, host: str, paths: bool) -> u32 {
 }
 
 priv fn Core.ask_folder(mut c: Core, n: u32, path: str) {
-    bphux.two.ask_host(mut c.out, n, "host.folder", "{\"path\":${std.json.encode(path)}}")
+    bphux.server.ask_host(mut c.out, n, "host.folder", "{\"path\":${std.json.encode(path)}}")
 }
 
 /// What is in `root`, or with a `query` what matches it anywhere beneath.
 pub fn Core.ask_paths(mut c: Core, n: u32, root: str, query: str) {
-    bphux.two.ask_host(mut c.out, n, "host.paths", "{\"root\":${std.json.encode(root)},\"query\":${std.json.encode(query)},\"recursive\":${!query.is_empty()}}")
+    bphux.server.ask_host(mut c.out, n, "host.paths", "{\"root\":${std.json.encode(root)},\"query\":${std.json.encode(query)},\"recursive\":${!query.is_empty()}}")
 }
 
 /// Takes the server's answer to one of them. False when it answers something else.
-pub fn Core.looked_two(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
+pub fn Core.folder_answered(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
     let n = bphux.uint(body, 1).to_u32()
     let browses = if c.browsing is .Some(b) { b.0 == n } else { false }
     let talks = if c.talking.waits is .Paths { request, .. } { request == n } else { false }
@@ -40,7 +40,7 @@ pub fn Core.looked_two(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Ma
     if !browses && !talks && paths is .None { return false }
     if kind != bphux.ERROR {
         let of = if talks || paths == .Some(true) { bphux.PATH_RESULTS } else { bphux.DIRECTORY_LISTING }
-        c.place_frame(of, n, bphux.two.block_result(body)?.1)?
+        c.place_frame(of, n, bphux.server.block_result(body)?.1)?
         return true
     }
     let why = one_line(text_of(body, 3))
@@ -78,7 +78,7 @@ pub fn Core.browse(mut c: Core, path: str) {
 /// The server looks anew when this is asked, and tells what it finds.
 pub fn Core.find_agents(mut c: Core) {
     let n = c.ask(.Installed)
-    bphux.two.ask_host(mut c.out, n, "host.agents", "{}")
+    bphux.server.ask_host(mut c.out, n, "host.agents", "{}")
 }
 
 pub fn Core.agents_there(mut c: Core, json: [u8]) {

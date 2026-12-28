@@ -34,12 +34,12 @@ mod perf;
 mod playground;
 mod prefs_value;
 mod quick_look;
+#[cfg(feature = "line2")]
+mod server;
 mod session_color;
 mod ssh_config;
 #[allow(clippy::disallowed_methods)] // owner path: theme adapters and catalog
 mod theme;
-#[cfg(feature = "line2")]
-mod two;
 mod ui;
 #[cfg(test)]
 mod wire_fixture;
