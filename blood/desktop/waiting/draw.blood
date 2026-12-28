@@ -37,9 +37,15 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 /// What the keys do, for the chosen card.
 priv fn how(s: State, f: desk.base.Facts, all: [Card], mut v: ui.View<Msg>) {
     let wide = card_width(f)
+    if wide < 190.0 {
+        v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.HINT_H }, align: .Center, justify: .Center }) { mut v =>
+            desk.base.keys_row(f, [(desk.base.sign(f, .Enter), "send")], wide - 2.0 * desk.base.AROUND, mut v)
+        }
+        return
+    }
     let keys: Vec<(str, str)> = []
     if wide >= 400.0 && all.any({ c => c.id == chosen(s) && !c.choices.is_empty() }) { keys.push((desk.base.sign(f, .Tab), "suggestion")) }
-    if wide >= 200.0 { keys.push((desk.base.sign(f, .Enter), if wide >= 300.0 { "send the answer" } else { "send" })) }
+    keys.push((desk.base.sign(f, .Enter), if wide >= 300.0 { "send the answer" } else { "send" }))
     desk.base.hint(f, if s.held.is_empty() { "" } else { "An approval has its own key." }, keys, mut v)
 }
 
