@@ -221,13 +221,11 @@ fn an_attach_that_is_refused_starts_nothing_and_pairs_with_nobody() {
 
     // What it names lets this computer in again.
     let out = host.phux(&["ls", "--remote", "box"]);
-    assert!(
-        stderr(&out).contains("phux host renew box"),
-        "{}",
-        stderr(&out)
-    );
-    let out = host.phux(&["host", "renew", "box"]);
-    assert!(out.status.success(), "host renew: {}", stderr(&out));
+    let add = format!("phux host add me@box --name box --quic-port {port}");
+    assert!(stderr(&out).contains(&add), "{}", stderr(&out));
+    let words: Vec<_> = add.split(' ').skip(1).collect();
+    let out = host.phux(&words);
+    assert!(out.status.success(), "host add: {}", stderr(&out));
     let out = host.phux(&["ls", "--remote", "box"]);
     assert!(out.status.success(), "{}", stderr(&out));
 }

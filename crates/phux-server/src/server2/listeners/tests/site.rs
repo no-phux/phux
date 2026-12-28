@@ -32,7 +32,10 @@ use crate::server2::socket::Entry;
 use crate::server2::{watch as judge, way};
 use crate::transport::FrameReader as _;
 use crate::transport::quic::QuicReader;
-use crate::workload::{EnrolledFor, WorkloadPaths, init_authority};
+use crate::workload::{
+    ClientMaterial, EnrolledFor, PreparedEnrollment, WorkloadPaths, init_authority,
+    prepare_enrollment,
+};
 
 /// Longer than anything here takes on a busy machine.
 pub(super) const SOON: Duration = Duration::from_secs(30);
@@ -288,6 +291,26 @@ pub(super) fn enroll(
         private_key,
     };
     Ok((identity, record.id))
+}
+
+/// A key of a device and its certificate, which is in no record.
+pub(super) fn signed(
+    paths: &WorkloadPaths,
+    dir: &Path,
+) -> Tested<(TlsClientIdentity, PreparedEnrollment)> {
+    let (certificate, private_key) = (dir.join("pem"), dir.join("key"));
+    let key = rcgen::KeyPair::generate()?;
+    std::fs::write(&private_key, key.serialize_pem())?;
+    let request = rcgen::CertificateParams::default().serialize_request(&key)?;
+    let request = ClientMaterial::from_pem(request.pem()?.as_bytes())?;
+    let ends = jiff::Timestamp::now().as_second() + 3600;
+    let signed = prepare_enrollment(paths, &request, ends)?;
+    std::fs::write(&certificate, signed.issued_chain_pem().ok_or("no chain")?)?;
+    let identity = TlsClientIdentity::PemFiles {
+        certificate,
+        private_key,
+    };
+    Ok((identity, signed))
 }
 
 /// The device's end.

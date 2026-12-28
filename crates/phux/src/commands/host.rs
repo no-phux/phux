@@ -14,9 +14,8 @@
 //! renew --json` wrap one host under `"host"` beside an `"enrollment"` object.
 //! `host rm --json` emits `{"schema_version":1,"removed":{"name":..,"role":..}}`.
 //!
-//! `phux host renew NAME` enrolls a fresh workload client certificate for a
-//! registered remote over ssh; like a re-enrolling `host add`, it records
-//! the new pair before revoking the old credential ([`enroll::settle_identity`]).
+//! `phux host renew NAME` gives a remote that was added over ssh a new key with
+//! the rights of the old one, in whose place it goes ([`enroll::take_place`]).
 //! `phux host upgrade [NAME]` moves remotes whose QUIC route answers onto
 //! it ([`super::remote_target::upgrade_to_quic`]); `--json` emits
 //! `{"schema_version":1,"hosts":[{"name","status","previous_endpoint",

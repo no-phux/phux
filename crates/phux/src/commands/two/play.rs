@@ -3,6 +3,8 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use phux_protocol::v2::terminal::SCREEN;
+
 use super::open::{ToMake, make_terminal, where_to};
 use super::{EXIT_FAILURE, Refusal, Two, codes, there};
 use crate::commands::SpawnSplit;
@@ -46,7 +48,7 @@ pub(crate) fn sizes(socket: &Path, size: (u16, u16)) -> Result<(u32, u32), ExitC
     let sized = async |mut two: Two| {
         let nowhere = || Refusal::new(codes::CLI_ERROR, "this runs in no block", "", EXIT_FAILURE);
         let own = two.own_block().await?.ok_or_else(nowhere)?;
-        Ok(two.sized(&own, size).await?)
+        Ok(two.sized(&own, SCREEN, size).await?)
     };
     let sized = two.and_then(|two| runtime.block_on(sized(two)));
     sized.map_err(|why| why.emit(crate::json_output_requested()))

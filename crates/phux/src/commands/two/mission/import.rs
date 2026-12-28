@@ -37,7 +37,7 @@ pub(super) async fn import(mut two: Two, mut mission: Mission, repo: Option<&str
         }
     }
     if two.json {
-        return super::show(&mut two, Some(mission.at)).await;
+        return super::show::show(&mut two, Some(mission.at)).await;
     }
     match came {
         0 => outln!("No task of phux 1.x is left to bring."),

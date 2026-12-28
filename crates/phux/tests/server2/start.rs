@@ -65,8 +65,12 @@ fn a_template_from_the_config_makes_a_block() {
 
     let missing = phux(&server, &["launch", "--json", "no-such"]).refusal();
     assert_eq!(missing.0, "unknown_integration");
-    let none = phux(&server, &["launch", "--json"]).refusal();
-    assert_eq!(none.0, "usage_error");
+    for none in [
+        &["launch", "--json"][..],
+        &["launch", "--json", "--", "--model"],
+    ] {
+        assert_eq!(phux(&server, none).refusal().0, "usage_error");
+    }
 }
 
 fn ended(server: &Server, session: &str, at: &str) {

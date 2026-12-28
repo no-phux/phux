@@ -267,6 +267,9 @@ fn a_kind_nobody_heard_of_is_read_into_a_file() {
     let about = says(&["snapshot", "--json", "--out", "board", &at]).json();
     assert_eq!(about["bytes"], 3, "{about}");
     assert_eq!(std::fs::read(home.join("board")).unwrap(), b"one");
+    let sized = says(&["resize", &at, "100x30"]);
+    assert_eq!(sized.code, Some(2), "{sized:?}");
+    assert!(sized.err.contains("as large as the tile"), "{sized:?}");
     let film = says(&["rec", "--json", "-o", "a.cast", &at]);
     assert_eq!(film.refusal().0, "wrong_resource_kind");
     let tail = says(&["snapshot", "--json", "--tail", "5", &at]);

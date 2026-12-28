@@ -223,10 +223,15 @@ fn a_guest_is_out_when_revoked_and_when_the_block_goes() -> Tested {
                 .to_owned(),
         );
     }
+    // Only who invited them says how long that lasts.
+    let renewed = ana.phux(&["host", "renew", "box"])?;
+    assert_eq!(renewed.code, Some(2), "{renewed:?}");
+    let way = "phux host add box --code LINK";
+    assert!(renewed.err.contains(way), "{renewed:?}");
     // Each of them has a connection open when it ends.
     let mut watches = Vec::new();
     for one in [&ana, &ben] {
-        let mut watch = one.command(&["watch", "--json", "--remote", "box"]);
+        let mut watch = one.command(&["watch", "--json", "box/@1"]);
         watches.push(watch.stdout(std::process::Stdio::null()).spawn()?);
         assert_eq!(one.phux(&["snapshot", "box/@1"])?.code, Some(0));
     }
@@ -244,6 +249,9 @@ fn a_guest_is_out_when_revoked_and_when_the_block_goes() -> Tested {
         );
         Ok::<_, Box<dyn Error>>(())
     };
+    for watch in &mut watches {
+        assert!(watch.try_wait()?.is_none(), "it is not open");
+    }
     host.here.does(&["pair", "revoke", &ids[0]])?;
     is_out(&ana, &mut watches[0])?;
     assert_eq!(host.guest(&ids[0])?["status"], "revoked");
