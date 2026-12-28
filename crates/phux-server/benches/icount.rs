@@ -156,7 +156,10 @@ impl Who {
         let grants: Vec<_> = grants.iter().map(String::as_str).collect();
         let scopes = matches!(self, Self::Guest).then_some(&grants[..]);
         ready.seats += 1;
-        ready.room.join(scopes).expect("a client")
+        let seat = ready.room.join(scopes).expect("a client");
+        // The welcome is no part of what is counted.
+        ready.room.write(seat, |_| {});
+        seat
     }
 
     /// Let one in who watches this block.
@@ -256,7 +259,7 @@ fn setup_sessions(who: Who) -> Ready {
         caller: None,
         asked_by: None,
     });
-    ready.goes_with(12, who.of(6_733, 6_538));
+    ready.goes_with(12, who.of(6_553, 6_340));
     ready
 }
 
@@ -271,7 +274,7 @@ fn setup_session(who: Who) -> Ready {
         name: None,
         asked_by: None,
     });
-    ready.goes_with(31, who.of(249_880, 242_898));
+    ready.goes_with(31, who.of(249_700, 242_700));
     ready
 }
 
@@ -282,7 +285,7 @@ fn setup_commit(who: Who) -> Ready {
         let rename = Request::rename_session(session, name.to_owned());
         ready.message = change(&rename, BLOCKS + number);
         if number == 1 {
-            ready.goes_with(111, who.of(366, 384));
+            ready.goes_with(111, 186);
             let now = ready
                 .room
                 .look(|model| model.session(session).map(|it| it.name.clone()));
