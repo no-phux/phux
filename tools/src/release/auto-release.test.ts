@@ -28,11 +28,13 @@ interface Fixture {
   moved?: string;
   compareError?: boolean;
   armedAt?: string;
+  mainRuns?: { conclusion: string; url: string }[];
 }
 
 const MOCK = `#!${process.execPath}
 import { appendFileSync } from "node:fs";
 import { basename } from "node:path";
+import { spawnSync } from "node:child_process";
 const command = basename(process.argv[1]);
 const args = process.argv.slice(2);
 const fixture = JSON.parse(process.env.FIXTURE);
@@ -50,6 +52,12 @@ const gh = {
   },
   "pr ready": () => {},
   "pr merge": () => {},
+  "run list": () => {
+    const runs = fixture.mainRuns ?? [{ conclusion: "success", url: "green" }];
+    const jq = spawnSync("jq", ["-r", args[args.indexOf("--jq") + 1]], { input: JSON.stringify(runs) });
+    process.stdout.write(jq.stdout);
+    process.exit(jq.status);
+  },
   "release list": () => output(fixture.last ?? ""),
   api: () => {
     if (args[1].endsWith("/timeline")) return output(fixture.armedAt ?? "");
@@ -134,7 +142,7 @@ test("a draft is armed once, never granted auto-merge in the arming run", () => 
   const result = execute({ pr: { ...READY, isDraft: true } });
   expect(result.code).toBe(0);
   expect(mutations(result.calls)).toEqual([["gh", "pr", "ready", "42"]]);
-  expect(result.calls.slice(2)).toEqual([
+  expect(result.calls.slice(3)).toEqual([
     ["bun", "tools/main.ts", "stale-revert-check", "--base", "origin/main", "--head", HEAD],
     ["gh", "pr", "view", "42", "--json", "state,isDraft,headRefOid"],
     ["gh", "pr", "ready", "42"],
@@ -217,14 +225,39 @@ test("a refusal that outlives three hours returns the PR to draft and fails the 
   expect(stale.code).toBe(1);
   expect(mutations(stale.calls)).toEqual(UNDO);
   expect(stale.stdout).toContain(
-    "has been armed 3h and its checks never passed; returned it to draft",
+    "has been armed 3h and its checks or main's never passed; returned it to draft",
   );
+});
+
+test("a red main holds the release until its newest finished ci is green", () => {
+  const ended = (conclusion: string) => ({ conclusion, url: `run-${conclusion}` });
+  const green = ended("success");
+  const draft = { ...READY, isDraft: true };
+  for (const mainRuns of [[ended("failure"), green], [ended("timed_out"), green], []]) {
+    for (const pr of [READY, draft]) {
+      const held = execute({ pr, mainRuns });
+      expect(held.code).toBe(0);
+      expect(mutations(held.calls)).toEqual([]);
+      expect(held.stdout).toContain("main's newest ci is not green");
+    }
+  }
+  // Nothing was decided by a run that was cancelled.
+  const mainRuns = [ended("cancelled"), green, ended("failure")];
+  expect(mutations(execute({ pr: draft, mainRuns }).calls)).toEqual([["gh", "pr", "ready", "42"]]);
+  // A PR held for long goes back to draft, to be rebuilt with the mend.
+  const stale = execute({
+    mainRuns: [ended("failure")],
+    armedAt: "armed",
+    releaseEpoch: 20000 - 10801,
+  });
+  expect(stale.code).toBe(1);
+  expect(mutations(stale.calls)).toEqual(UNDO);
 });
 
 test("success is requeried before auto-merge and both commands bind the full head", () => {
   const result = execute({});
   expect(result.code).toBe(0);
-  expect(result.calls.slice(2)).toEqual([
+  expect(result.calls.slice(3)).toEqual([
     ["bun", "tools/main.ts", "pr-ready-ci", "42", HEAD],
     ["gh", "pr", "view", "42", "--json", "state,isDraft,headRefOid"],
     ["gh", "pr", "merge", "42", "--auto", "--squash", "--match-head-commit", HEAD],

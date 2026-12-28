@@ -67,13 +67,16 @@ a successful upload to one does not establish availability on the other.
    release (dispatch skips the wait), which runs `ci`. A later run enables
    squash auto-merge only when
    `bun tools/main.ts pr-ready-ci PR_NUMBER EXPECTED_FULL_SHA` passes
-   ([drafts and arming](./ci.md#drafts-and-automated-arming)). Merging creates
-   the tag and a draft release. Failed checks are findings: never rerun them.
+   ([drafts and arming](./ci.md#drafts-and-automated-arming)) and the newest
+   finished `ci` push run on `main` is green. The release commit has to pass
+   that same `ci`, `rust icount` included, which ordinary PRs skip. Merging
+   creates the tag and a draft release. Failed checks are findings: never
+   rerun them.
    An armed PR that can no longer merge goes back to draft by itself, so
    Release Please rebuilds it: at once when a manifest or lockfile on `main`
-   moved under it, and after three hours of refused checks, with a failed
-   run. `train-alert.yml` opens an issue for any failed run of a release
-   workflow. `PHUX_AUTO_RELEASE=false` stops it.
+   moved under it, and after three hours of refused checks or a red `main`,
+   with a failed run. `train-alert.yml` opens an issue for any failed run of
+   a release workflow. `PHUX_AUTO_RELEASE=false` stops it.
 3. `release.yml` runs on `ci` and `rune-macos` completions on `main`, daily,
    and by dispatch. A draft ships only when its exact SHA has a green `main`
    push `ci` and a full native receipt

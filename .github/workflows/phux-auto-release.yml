@@ -2,11 +2,11 @@
 # phux-mobile's auto-release. Arm a draft two hours after the last stable
 # release (dispatch bypasses the cadence). A ready PR is frozen by release.yml
 # so its normal post-ready ci can finish. Only pr-ready-ci on its exact head
-# authorizes auto-merge. Checks are never rerun. An armed PR that can no
-# longer merge goes back to draft so Release Please rebuilds it: at once when
-# main's lockfiles moved under it, and after three hours of refused checks,
-# with a failed run to report those. PHUX_AUTO_RELEASE=false stops the press;
-# hand merging still works.
+# authorizes auto-merge, and only while main's own ci is green. Checks are
+# never rerun. An armed PR that can no longer merge goes back to draft so
+# Release Please rebuilds it: at once when main's lockfiles moved under it, and
+# after three hours of refusals, with a failed run to report those.
+# PHUX_AUTO_RELEASE=false stops the press; hand merging still works.
 #
 # Act as the release App, never GITHUB_TOKEN: events it causes trigger no
 # workflows, so ready_for_review would run no ci and auto-merge would wait
@@ -87,6 +87,17 @@ jobs:
               if (.files | length) >= 300 then "more than 300 files"
               else [.files[].filename | select(test("(^|/)Cargo\\.(lock|toml)$"))] | join(" ") end'
           }
+          # The release commit is main plus a version bump, and ships only with
+          # green push ci of its own. The PR's ci saw main as it was then, and
+          # rust icount runs on no ordinary PR: v0.191.0 merged onto a main
+          # that had been red for hours and never published. This prints the
+          # newest finished push run of main unless it is green.
+          main_red() {
+            gh run list --workflow ci.yml --branch main --event push --status completed --limit 20 \
+              --json conclusion,url --jq '
+              [.[] | select(.conclusion != "cancelled" and .conclusion != "skipped")][0]
+              | if . == null then "no finished run" elif .conclusion == "success" then empty else .url end'
+          }
           draft=$(jq -er '.isDraft | booleans | tostring' <<<"$pr_json")
           require_same_pr() {
             current=$(gh pr view "$pr" --json state,isDraft,headRefOid)
@@ -121,6 +132,11 @@ jobs:
               echo "release PR #$pr predates main's change to $moved; waiting for Release Please to rebuild it"
               exit 0
             fi
+            red=$(main_red)
+            if [ -n "$red" ]; then
+              echo "main's newest ci is not green ($red); release PR #$pr waits"
+              exit 0
+            fi
             # Release Please can read a stale lockfile before committing on
             # a newer base (#3508). No later change on main reveals that.
             bun tools/main.ts stale-revert-check --base origin/main --head "$head"
@@ -143,7 +159,11 @@ jobs:
             return_to_draft "predates main's change to $moved; not merging"
             exit 0
           fi
-          if ! bun tools/main.ts pr-ready-ci "$pr" "$head"; then
+          red=$(main_red)
+          if [ -n "$red" ]; then
+            echo "main's newest ci is not green ($red); not merging"
+          fi
+          if [ -n "$red" ] || ! bun tools/main.ts pr-ready-ci "$pr" "$head"; then
             # ci finishes well inside STALE_SECONDS: an older refusal is a
             # failed, cancelled or missing run that nothing else would move.
             armed=$(gh api "repos/$GH_REPO/issues/$pr/timeline" --paginate \
@@ -151,7 +171,7 @@ jobs:
             if [ -n "$armed" ]; then
               age=$(( $(date +%s) - $(date -d "$armed" +%s) ))
               if [ "$age" -gt "$STALE_SECONDS" ]; then
-                return_to_draft "has been armed $(( age / 3600 ))h and its checks never passed"
+                return_to_draft "has been armed $(( age / 3600 ))h and its checks or main's never passed"
                 exit 1
               fi
             fi
