@@ -75,6 +75,7 @@ had the older desktop app, [your settings come along once](./move-desktop.md). T
 | This pane alone, and back | Ctrl+Shift+Enter | Cmd+Enter |
 | Close the pane | Ctrl+Shift+W | Cmd+W |
 | Undo a close or a move | Ctrl+Shift+Z | Cmd+Z |
+| Undo, redo in a message | Ctrl+Z, Ctrl+Shift+Z | Cmd+Z, Cmd+Shift+Z |
 | What waits for you | Ctrl+Shift+J | Cmd+J |
 | Changes | Ctrl+Shift+G | Cmd+Shift+G |
 

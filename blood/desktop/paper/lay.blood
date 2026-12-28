@@ -21,7 +21,9 @@ priv const APART: f32 = 1.6
 /// And when not every cell has room for all it says.
 priv const CLOSE: f32 = 1.0
 /// A cell that is no wider stays in one line where that is possible.
-priv const SHORT: f32 = 5.0
+priv const SHORT: f32 = 7.0
+/// Around the words of a button, beside the blanks it has.
+priv const BUTTON: f32 = 3.0
 /// As it is written, a line has this many letters at most.
 priv const LETTERS: f32 = 100.0
 
@@ -60,17 +62,22 @@ priv fn plain_glyphs(f: desk.base.Facts, text: str) -> Vec<bphux.paper.Glyph> {
     all
 }
 
-/// Where to break plain words that are set like a document. There is always one line.
+/// Where to break plain words that are set like a document, beside their own line breaks. There is always one line.
 pub fn lines_of(f: desk.base.Facts, text: str, room: f32) -> Vec<(u64, u64)> {
-    let all = plain_glyphs(f, text)
-    let spans = bphux.paper.broken(all, room, .AtBlanks)
-    let at = text.len()
-    all.push(bphux.paper.Glyph { at, len: 0, wide: 0.0, run: 0 })
-    [(all[s.0].at, all[s.1].at) for s in spans]
+    let out: Vec<(u64, u64)> = []
+    let begin: u64 = 0
+    for part in text.split("\n") {
+        let all = plain_glyphs(f, part)
+        let spans = bphux.paper.broken(all, room, .AtBlanks)
+        all.push(bphux.paper.Glyph { at: part.len(), len: 0, wide: 0.0, run: 0 })
+        for s in spans { out.push((begin + all[s.0].at, begin + all[s.1].at)) }
+        begin += part.len() + 1
+    }
+    out
 }
 
 priv fn scale_of(kind: bphux.paper.Kind) -> f32 {
-    match kind { .Head { level } => if level == 1 { 1.7 } else if level == 2 { 1.35 } else if level == 3 { 1.15 } else { 1.0 }, _ => 1.0 }
+    match kind { .Head { level } => if level == 1 { 1.7 } else if level == 2 { 1.35 } else if level == 3 { 1.15 } else if kind.is_quiet() { 0.88 } else { 1.0 }, _ => 1.0 }
 }
 
 pub fn Paper.size(p: Paper, f: desk.base.Facts, kind: bphux.paper.Kind, ink: bphux.paper.Ink) -> f32 {
@@ -236,7 +243,7 @@ priv fn Paper.wanted(p: Paper, f: desk.base.Facts, items: [bphux.paper.Item], ta
 pub fn Paper.wide_as(p: Paper, f: desk.base.Facts, kind: bphux.paper.Kind, ink: bphux.paper.Ink, letter: u32, cells: u64) -> f32 {
     if cells == 0 { return 0.0 }
     if p.doc.plain || kind is .Code || ink is .Code { return cells.to_f32() * f.cell.w }
-    let cut: desk.base.Cut = match ink { .Strong | .Head => .Strong, .Slant => .Slanted, _ => .Plain }
+    let cut: desk.base.Cut = match ink { .Head if kind.is_quiet() => .Plain, .Strong | .Head => .Strong, .Slant => .Slanted, _ => .Plain }
     if f.letters.wide(letter, cut) is .Some(w) { w * p.size(f, kind, ink) } else { cells.to_f32() * f.cell.w * scale_of(kind) }
 }
 
@@ -255,7 +262,9 @@ priv fn Paper.glyphs(p: Paper, f: desk.base.Facts, kind: bphux.paper.Kind, from:
         let at = r.from
         for ch in p.doc.text[r.from..r.to].chars() {
             let len = bphux.paper.scalar_len(ch)
-            out.push(bphux.paper.Glyph { at, len, wide: p.wide_as(f, kind, r.ink, ch, run.take(ch) ?? 1), run: i, end: bphux.paper.end_at(ch) })
+            // A button begins and ends with a run that is only this blank.
+            let more = if r.ink is .Button && len == r.to - r.from && ch == 0xA0 { BUTTON } else { 0.0 }
+            out.push(bphux.paper.Glyph { at, len, wide: p.wide_as(f, kind, r.ink, ch, run.take(ch) ?? 1) + more, run: i, end: bphux.paper.end_at(ch) })
             at += len
         }
     }

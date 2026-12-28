@@ -226,7 +226,7 @@ pub fn Theme.state_style(t: Theme, s: State) -> vt.Style {
 
 /// `exited 3`, `killed by signal 9`, or `exited`.
 pub fn ended_text(e: bphux.state.Ended) -> str {
-    let how = if e.status is .Some(n) { "exited ${n}" } else if e.signal is .Some(n) { "killed by signal ${n}" } else { "exited" }
+    let how = if e.never_ran { "not started" } else if e.status is .Some(n) { "exited ${n}" } else if e.signal is .Some(n) { "killed by signal ${n}" } else { "exited" }
     let .Some(ms) = e.ran_ms else { return how }
     let tenths = (ms + 50) / 100
     "${how} · ${tenths / 10}.${tenths % 10} s"
