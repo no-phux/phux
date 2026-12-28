@@ -20,7 +20,7 @@ const LINK = /\]\(([^) ]+)\)/;
 const EXTERNAL = /^(https?|mailto):/;
 
 /** `[line, target]` for every relative link outside fences; no `"title"` form. */
-export function relativeLinks(text: string): [number, string][] {
+function relativeLinks(text: string): [number, string][] {
   const found: [number, string][] = [];
   for (const [line, content] of prose(text)) {
     for (const m of matches(withoutCode(content), LINK)) {
@@ -32,7 +32,7 @@ export function relativeLinks(text: string): [number, string][] {
 }
 
 /** Relative link targets in the first "## Entry points" section, anchors kept. */
-export function entryLinks(text: string): string[] {
+function entryLinks(text: string): string[] {
   const found: string[] = [];
   let grab = false;
   for (const line of lines(text)) {

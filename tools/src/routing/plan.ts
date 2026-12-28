@@ -52,7 +52,7 @@ export const PERF_BASELINE_LABEL = "perf-baseline";
 
 /** Whether a pull_request payload carries `label`. Other events do not. */
 /** Release-bot heads. */
-export const RELEASE_HEAD_PREFIXES = ["release-please--"] as const;
+const RELEASE_HEAD_PREFIXES = ["release-please--"] as const;
 
 /**
  * A same-repository release-bot pull request. Its merge commit is what gets

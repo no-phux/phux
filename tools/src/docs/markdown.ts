@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 export const SPACE = "[ \\t\\n\\r\\f\\v]";
 
 /** A fence opens or closes on a line that starts with ``` or ~~~. */
-export const FENCE = new RegExp(`^${SPACE}*(\`\`\`|~~~)`);
+const FENCE = new RegExp(`^${SPACE}*(\`\`\`|~~~)`);
 
 /** A file's lines, as awk reads records: a trailing newline ends the last line. */
 export function lines(text: string): string[] {

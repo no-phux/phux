@@ -23,7 +23,7 @@ export interface Baseline {
 const isCount = (value: unknown): value is number => Number.isInteger(value);
 
 /** The current run's Callgrind Ir total: `Left`, or the first of `Both`. */
-export function instructionCount(summary: Table): number {
+function instructionCount(summary: Table): number {
   for (const profile of list(summary["profiles"]).map(table)) {
     if (profile["tool"] !== undefined && profile["tool"] !== "Callgrind") continue;
     const callgrind = table(

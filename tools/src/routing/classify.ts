@@ -76,7 +76,7 @@ const PERF_ICOUNT_PATHS = [
  * What no-phux/website reads at build time and the no-phux/skills mirror
  * exports: a green main push touching these republishes both.
  */
-export const CONTENT_PATHS = [
+const CONTENT_PATHS = [
   "docs/**",
   ".agents/skills/{using-phux,using-phux-mcp,using-phux-tools}/**",
   "scripts/{install,install-desktop,preview-2}.sh",

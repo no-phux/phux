@@ -2,7 +2,7 @@
 const STYLES = { error: 31, warn: 33, ok: 32, info: 36 } as const;
 export type Level = keyof typeof STYLES;
 
-export function colorEnabled(stream: { isTTY?: boolean }): boolean {
+function colorEnabled(stream: { isTTY?: boolean }): boolean {
   const env = process.env;
   if (env["NO_COLOR"] || env["TERM"] === "dumb") return false;
   if (!["", "0"].includes(env["CLICOLOR_FORCE"] ?? "")) return true;
