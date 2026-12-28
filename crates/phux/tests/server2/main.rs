@@ -96,6 +96,7 @@ mod rec;
 mod relayed;
 mod resource;
 mod retry;
+mod revoked;
 mod run;
 mod says;
 mod scripts;

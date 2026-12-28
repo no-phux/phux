@@ -82,7 +82,9 @@ pub(crate) enum PairAction {
         #[usage(long, default = "5m", value_name = "DURATION")]
         overlap_seconds: DurationArg<Secs, 0, { DAY_MS }>,
     },
-    /// Revoke every generation of a credential for new connections
+    /// Revoke a credential: new connections are refused and live ones end
+    ///
+    /// Every generation of it ends, and no restart is needed.
     ///
     /// A `sha256:` id names an enrolled workload client certificate (the id
     /// `phux host add` and `phux workload add-key` print); it is revoked in

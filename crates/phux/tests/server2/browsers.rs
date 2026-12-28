@@ -42,67 +42,68 @@ impl Tab {
 
     /// Come by the ticket of a link.
     fn opens(&self, host: &Host, ticket: &str) -> Tested<Client> {
-        Self::dials(
-            host,
+        dials(
+            &host.web,
             &format!("phux.v1, phux.ticket.{ticket}, phux.bearer.{}", self.0),
         )
     }
 
     /// Come as after a reload, which has only the secret.
     fn comes_back(&self, host: &Host) -> Tested<Client> {
-        Self::dials(host, &format!("phux.v1, phux.bearer.{}", self.0))
+        dials(&host.web, &format!("phux.v1, phux.bearer.{}", self.0))
     }
+}
 
-    fn dials(host: &Host, protocols: &str) -> Tested<Client> {
-        let at = host.web.clone();
-        let mut request = format!("wss://{at}/").into_client_request()?;
-        let protocols = protocols.parse()?;
-        request
-            .headers_mut()
-            .insert(SEC_WEBSOCKET_PROTOCOL, protocols);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        let ws = runtime.block_on(async {
-            let trust = client_config(&CertTrust::SkipVerify, None)?;
-            let name = ServerName::try_from("localhost")?;
-            let tcp = TcpStream::connect(&at).await?;
-            let tls = TlsConnector::from(Arc::new(trust))
-                .connect(name, tcp)
-                .await?;
-            Ok::<_, Box<dyn Error>>(client_async(request, tls).await?.0)
-        })?;
-        let (ours, theirs) = UnixStream::pair()?;
-        theirs.set_nonblocking(true)?;
-        std::thread::spawn(move || {
-            runtime
-                .block_on(async {
-                    let theirs = tokio::net::UnixStream::from_std(theirs)?;
-                    let (mut reads, mut writes) = theirs.into_split();
-                    let (mut to, mut from) = ws.split();
-                    let up = async {
-                        let mut bytes = BytesMut::new();
-                        while reads.read_buf(&mut bytes).await? > 0 {
-                            while let Some(frame) = split_frame(&mut bytes)? {
-                                to.send(Message::Binary(frame.freeze())).await?;
-                            }
+/// Come as a browser does, which says all that it has in `protocols`.
+pub fn dials(at: &str, protocols: &str) -> Tested<Client> {
+    let at = at.to_owned();
+    let mut request = format!("wss://{at}/").into_client_request()?;
+    let protocols = protocols.parse()?;
+    request
+        .headers_mut()
+        .insert(SEC_WEBSOCKET_PROTOCOL, protocols);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let ws = runtime.block_on(async {
+        let trust = client_config(&CertTrust::SkipVerify, None)?;
+        let name = ServerName::try_from("localhost")?;
+        let tcp = TcpStream::connect(&at).await?;
+        let tls = TlsConnector::from(Arc::new(trust))
+            .connect(name, tcp)
+            .await?;
+        Ok::<_, Box<dyn Error>>(client_async(request, tls).await?.0)
+    })?;
+    let (ours, theirs) = UnixStream::pair()?;
+    theirs.set_nonblocking(true)?;
+    std::thread::spawn(move || {
+        runtime
+            .block_on(async {
+                let theirs = tokio::net::UnixStream::from_std(theirs)?;
+                let (mut reads, mut writes) = theirs.into_split();
+                let (mut to, mut from) = ws.split();
+                let up = async {
+                    let mut bytes = BytesMut::new();
+                    while reads.read_buf(&mut bytes).await? > 0 {
+                        while let Some(frame) = split_frame(&mut bytes)? {
+                            to.send(Message::Binary(frame.freeze())).await?;
                         }
-                        Ok::<_, Box<dyn Error>>(())
-                    };
-                    let down = async {
-                        while let Some(Ok(message)) = from.next().await {
-                            if let Message::Binary(bytes) = message {
-                                writes.write_all(&bytes).await?;
-                            }
+                    }
+                    Ok::<_, Box<dyn Error>>(())
+                };
+                let down = async {
+                    while let Some(Ok(message)) = from.next().await {
+                        if let Message::Binary(bytes) = message {
+                            writes.write_all(&bytes).await?;
                         }
-                        Ok::<_, Box<dyn Error>>(())
-                    };
-                    tokio::select! { ended = up => ended, ended = down => ended }
-                })
-                .map_err(|why| why.to_string())
-        });
-        Ok(Client::over(ours))
-    }
+                    }
+                    Ok::<_, Box<dyn Error>>(())
+                };
+                tokio::select! { ended = up => ended, ended = down => ended }
+            })
+            .map_err(|why| why.to_string())
+    });
+    Ok(Client::over(ours))
 }
 
 /// The one block that a guest sees.
