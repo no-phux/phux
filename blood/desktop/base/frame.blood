@@ -88,6 +88,8 @@ pub struct Tile {
     pub well: bool = false,
     /// Its program ended, and what it showed is still here.
     pub ended: bool = false,
+    /// It is no terminal, and can start as it was.
+    pub again: bool = false,
     /// The folder it is in.
     pub cwd: str = "",
     /// It asked to be told of keys that are let go.

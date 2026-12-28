@@ -8,8 +8,7 @@
 use std::time::{Duration, Instant};
 
 use phux_core::block::{Block, BlockKey, BlockRef, Reach};
-use phux_protocol::kinds::Verb;
-use phux_resource::creator::{Effect, MethodSpec, NamedBlock, RunAt};
+use phux_resource::creator::{MethodSpec, NamedBlock, RunAt};
 
 use super::registry::{ConnId, Failed, Registry};
 use super::{Around, Keep};
@@ -31,14 +30,8 @@ impl Binding {
         at: Option<RunAt>,
         named: Option<NamedBlock>,
     ) -> Option<Self> {
-        if spec.name.as_str() != "ends_with" || spec.effect != Effect::Write {
-            return None;
-        }
-        let organizes = spec.need.verbs.contains(Verb::Organize);
-        let other = spec.names.as_ref()?.need.verbs.contains(Verb::Organize);
-        if !organizes || !other {
-            return None;
-        }
+        // Its declaration was refused unless callers may arrange both.
+        spec.names.as_ref().filter(|names| names.ties)?;
         Some(Self {
             at: at?,
             parent: named?.block,

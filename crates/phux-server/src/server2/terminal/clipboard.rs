@@ -14,6 +14,7 @@ pub(super) fn method() -> MethodSpec {
         need: Need::of(&[Verb::Input]),
         drives: true,
         names: None,
+        on_session: false,
         args_schema: None,
         result_schema: None,
         repeat: Repeat::Once,

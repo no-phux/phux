@@ -56,6 +56,7 @@ impl Creator for Line {
                 need: Need::of(&[Verb::Signal]),
                 drives: false,
                 names: None,
+                on_session: false,
                 args_schema: None,
                 result_schema: None,
                 repeat: Repeat::Once,

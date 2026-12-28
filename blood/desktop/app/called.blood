@@ -11,7 +11,7 @@ pub fn called(p: view bphux.state.Pane) -> str {
     if !given.is_empty() { return given }
     if !p.agent.is_empty() { return bphux.screen.agent_label(p.program_title, p.agent, p.cwd) }
     let what = if p.own_shell { last_ran(p.command) } else { own_name(program(p.script, p.foreground), p.program_title) }
-    if what.is_empty() && !p.stopped.is_empty() { p.flavor.clone() } else { what }
+    if what.is_empty() && (p.is_content || !p.stopped.is_empty()) { p.flavor.clone() } else { what }
 }
 
 priv fn last_ran(command: str) -> str { ui.tokens.fit(command, LONGEST, .Right) }

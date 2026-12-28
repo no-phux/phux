@@ -38,6 +38,7 @@ mod guests;
 mod launch;
 mod look;
 pub(crate) mod ls;
+mod met;
 mod migrate;
 mod mission;
 mod named;
@@ -87,6 +88,7 @@ pub(crate) use attach::no_session;
 pub(crate) use chat::{chat_to_share, said_there};
 pub(crate) use doctor::doctor;
 pub(crate) use guests::{Invited, guests_block, what_starts};
+use met::{connect_within, judged};
 pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
@@ -100,11 +102,9 @@ use std::time::Duration;
 use phux_client::attach::AttachError;
 use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
-use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{default_socket_path, is_line_one};
 use phux_protocol::v2::Declaration;
 use tokio::runtime::Runtime;
-use tokio::time::error::Elapsed;
 
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
@@ -113,7 +113,6 @@ use crate::commands::chat::ChatAction;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::new::check_name;
 use crate::commands::status::not_running;
-use crate::commands::update::handoff::typed_at;
 use crate::commands::{
     AgentArgs, ChatArgs, Command, DoctorArgs, KillArgs, LaunchArgs, RecOpts, StatusArgs,
     socketless_verb, verb_remote,
@@ -381,71 +380,6 @@ pub(crate) async fn declared_to(socket: &Path, within: Duration) -> Option<Vec<D
     let lines = link.creators().await.ok()?;
     let declared = lines.iter().filter_map(|line| line.declared.as_ref());
     Some(declared.cloned().collect())
-}
-
-async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
-    let met = match tokio::time::timeout(within, greeted(socket)).await {
-        Ok(Err(why)) if why.is_lost() && super::attach::far::is_old(socket).await => {
-            Ok(Err(LinkError::Old))
-        }
-        met => met,
-    };
-    judged(socket, within, met)
-}
-
-/// What a person is told when a server was not met.
-fn judged(
-    socket: &Path,
-    within: Duration,
-    met: Result<Result<Link, LinkError>, Elapsed>,
-) -> Result<Link, Refusal> {
-    let why = match met {
-        Ok(Ok(link)) => return Ok(link.answers_within(within)),
-        Ok(Err(LinkError::Old)) => {
-            use super::attach::far::{asked, asked_at};
-            old::there(asked_at(socket).or_else(asked).as_deref())
-        }
-        Ok(Err(why @ LinkError::Newer)) => why.into(),
-        Ok(Err(LinkError::Io(why)))
-            if old::is_nobody(&why) && !super::attach::far::is_way(socket) =>
-        {
-            old::none_answers(socket)
-        }
-        // One runs there, as far as this can tell.
-        Ok(Err(LinkError::Io(why))) if why.kind() == io::ErrorKind::PermissionDenied => {
-            let forbids = "a sandbox may forbid it: allow this socket there, or run phux outside";
-            let remedy = socket_denied_remedy(&why, socket).unwrap_or_else(|| forbids.to_owned());
-            let message = format!("phux may not open the socket {}: {why}", socket.display());
-            Refusal::new(codes::TRANSPORT, message, remedy, EXIT_FAILURE)
-        }
-        // A 1.x phux is never started in its place.
-        Ok(Err(why)) => Refusal::new(
-            codes::NO_SERVER,
-            format!("no phux 2.0 server answers at {}: {why}", socket.display()),
-            look(socket),
-            EXIT_FAILURE,
-        ),
-        Err(_) => Refusal::new(
-            codes::TIMEOUT,
-            format!(
-                "the server at {} did not answer within {} s",
-                socket.display(),
-                within.as_secs_f64()
-            ),
-            look(socket),
-            EXIT_UNREACHABLE,
-        ),
-    };
-    Err(why)
-}
-
-/// What finds out why a server that is there is not met.
-fn look(socket: &Path) -> String {
-    if super::attach::far::is_way(socket) {
-        return "`phux host ls` says how each computer is".to_owned();
-    }
-    let doctor = typed_at(socket, "doctor");
-    format!("`{doctor}` looks for what is wrong")
 }
 
 /// The table of verbs, except for [`with_files`] and those after it.

@@ -117,6 +117,9 @@ impl Declaration {
             out.when(method.drives, &join(&at, "drives"), || {
                 "only a method of a block can drive one".to_owned()
             });
+            out.when(method.on_session, &join(&at, "on_session"), || {
+                "only a block is in a session".to_owned()
+            });
         }
         out.0
     }
@@ -168,13 +171,18 @@ fn check_flavor(flavor: &Flavor, at: &str, out: &mut Faults) {
 }
 
 fn check_method(method: &MethodSpec, at: &str, out: &mut Faults) {
+    let reads = method.effect == Effect::Read;
     out.need(&method.need, &join(at, "need"));
     if let Some(names) = &method.names {
         out.need(&names.need, &join(at, "names.need"));
+        let organizes = |need: &Need| need.verbs.contains(Verb::Organize);
+        let may_tie = organizes(&method.need) && organizes(&names.need) && !reads;
+        out.when(names.ties && !may_tie, &join(at, "names.ties"), || {
+            "only a method that needs organize on both, and is no read, ties them".to_owned()
+        });
     }
     // It may need more than looking takes, such as a file does that whoever
     // may type could read there.
-    let reads = method.effect == Effect::Read;
     out.when(reads && method.drives, &join(at, "drives"), || {
         "a read drives nothing".to_owned()
     });

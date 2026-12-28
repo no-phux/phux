@@ -25,6 +25,7 @@ pub(super) fn method() -> MethodSpec {
         need: Need::of(&[Verb::Bind]),
         drives: false,
         names: None,
+        on_session: false,
         args_schema: None,
         result_schema: None,
         repeat: Repeat::Safe,
