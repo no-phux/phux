@@ -10,7 +10,8 @@ priv fn only_types(a: App, e: Event) -> bool {
     let on = a.lines[n].core.client.focus() ?? { return false }
     // Typing goes back to the newest rows.
     if a.copies(n, on) { return false }
-    if a.lines[n].core.client.pane(on) is .Some(p) { p.scroll == 0 } else { false }
+    // No program answers what is typed on the line of a chat, or in a document.
+    if a.lines[n].core.client.pane(on) is .Some(p) { p.scroll == 0 && (!p.is_content || p.takes) } else { false }
 }
 
 /// Gives the keyboard to what is open now, and else to the panes, which share one node.

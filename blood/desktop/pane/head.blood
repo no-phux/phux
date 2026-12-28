@@ -108,8 +108,9 @@ priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View
         v.describe_label("Answer what this pane asks")
     }
     if t.over is .Some(over) {
-        v.text("over", over, v.style(small(if t.well { f.look.quiet } else { f.look.warn })))
-        if t.ended { desk.base.small_button(f, "again", "New Shell", .Calm, mut v, .Again { on: t.pane.clone() }) }
+        // In a narrow row the buttons matter more: what ended says so in its tile too.
+        if !t.ended || lasting <= room { v.text("over", over, v.style(small(if t.well { f.look.quiet } else { f.look.warn }))) }
+        if t.ended { desk.base.small_button(f, "again", if t.again { "Start Again" } else { "New Shell" }, .Calm, mut v, .Again { on: t.pane.clone() }) }
         desk.base.small_button(f, "shut", "Close", .Calm, mut v, .Shut { on: t.pane.clone() })
     }
 }

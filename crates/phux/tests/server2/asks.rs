@@ -93,12 +93,9 @@ impl Creator for Asker {
                 name: WAIT.parse().unwrap(),
                 effect: Effect::Write,
                 need: Need::of(&[Verb::Input]),
-                drives: false,
-                names: None,
-                args_schema: None,
-                result_schema: None,
                 repeat: Repeat::Once,
                 timeout_ms: 100,
+                ..flavor.methods[0].clone()
             });
         }
         declaration

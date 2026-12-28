@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use phux_protocol::policy::TransportType;
 
@@ -112,6 +113,12 @@ async fn guests_in_browsers_have_one_block_and_end_one_by_one() -> Tested {
                 .with(|server, _| server.clients.contains_key(&id))
         };
         judge(&place.host, &mut watcher, &guests);
+        assert!(here(types.id) && here(looks.id));
+        // Nobody of them is in the registry, so it may be missing.
+        assert!(!files.registry.exists());
+        let mut at_once = Watcher::with_grace(Duration::ZERO);
+        judge(&place.host, &mut at_once, &guests);
+        assert!(!at_once.has_given_up());
         assert!(here(types.id) && here(looks.id));
         end_guest(&files.registry, &files.tokens, &ana)?;
         judge(&place.host, &mut watcher, &guests);

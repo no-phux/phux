@@ -155,6 +155,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
             tile.over = end.0
             tile.well = end.1
             tile.ended = p.ended is .Some(_)
+            tile.again = tile.ended && p.is_content && a.lines[n].core.can_start(p.id)
             tile.moves = modes.mouse_tracking is .Any
             tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
             if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found(); tile.copying = g.has_all(p.replica) }

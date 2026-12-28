@@ -167,7 +167,9 @@ mod said {
         });
         if *name == ENDS_WITH {
             method["need"]["verbs"] = json!(["input", "organize"]);
-            method["names"] = json!({"arg": "block", "need": need("organize", None)});
+            method["names"] = json!({
+                "arg": "block", "need": need("organize", None), "ties": true,
+            });
         }
         method
     }
@@ -281,6 +283,7 @@ mod said {
                     if name == super::ENDS_WITH {
                         assert_eq!(method["need"]["verbs"][1], "organize");
                         assert_eq!(method["names"]["arg"], "block");
+                        assert_eq!(method["names"]["ties"], true);
                         assert_eq!(method["names"]["need"]["verbs"][0], "organize");
                     }
                     seen.insert(name.to_owned());

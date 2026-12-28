@@ -75,8 +75,8 @@ pub(crate) fn says_how_it_opens(at: &Advertised, is_own: bool, again: impl Fn(&s
     let bound = at.bound;
     if is_own {
         warn!(
-            "browsers refuse this link, unless phux was given a certificate that they trust: \
-             they don't trust the one that it made for itself"
+            "browsers refuse this link as it is: they don't trust the certificate that phux made \
+             for itself"
         );
         info!("{}", in_front(&at.url, bound, again));
     } else if bound.ip().is_loopback() {
