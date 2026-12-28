@@ -292,7 +292,7 @@ fn what_somebody_writes_can_not_pass_for_anything_else() {
             "{shown}"
         );
         for line in shown.lines() {
-            let phux_says = line.starts_with("**Ana (guest)** ") || line.starts_with("### ");
+            let phux_says = line.starts_with("**Ana (guest)** ") || line.starts_with("###### ");
             let quoted = line.starts_with('>') || line.is_empty();
             assert!(phux_says || quoted, "{line:?} in {shown}");
             assert!(!line.starts_with("**phux"), "{shown}");
