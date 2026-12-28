@@ -255,6 +255,14 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
         assert_eq!(said.code, Some(0), "{way}: {said:?}");
         assert!(named(&said.json(), "work"), "{way}: {said:?}");
     }
+    // A server that has it linked under the port that stays finds it too.
+    let known = std::fs::read_to_string(&config)?;
+    for at in [format!("quic://{quic}"), format!("wss://{web}")] {
+        let linked = format!("[[satellites]]\nname = \"linked\"\nendpoint = \"{at}\"\n{more}");
+        std::fs::write(&config, format!("{known}\n{linked}"))?;
+        let said = here.phux(&["ls", "linked"])?;
+        assert!(said.out.contains("work"), "{at}: {said:?}");
+    }
     here.stops()?;
     new.wait()?;
     let mut stop = here.command(&["server", "stop", "--yes"]);

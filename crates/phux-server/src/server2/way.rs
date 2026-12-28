@@ -48,6 +48,13 @@ use crate::transport::{FrameReader, FrameWriter};
 /// that it hears why.
 pub(super) const DIAL_WITHIN: Duration = Duration::from_secs(12);
 
+/// How long the server beside a 1.x one may take: it is on a computer that has
+/// just answered.
+const BESIDE_WITHIN: Duration = Duration::from_secs(3);
+
+/// A way, and the first that came back on it.
+type Greeted = ((RawReader, RawWriter), Vec<u8>);
+
 /// Most ways that are open at once: of one program, and of all.
 const MOST_OF_ONE: usize = 32;
 const MOST: usize = 128;
@@ -135,6 +142,36 @@ impl Ways {
             .await
             .map_err(|_| format!("'{computer}' did not answer"))?
             .map_err(|why| format!("'{computer}' is not reached: {why}"))
+    }
+
+    /// Say `hello` on `way`, and beside it if a 1.x server has the port.
+    async fn greet(
+        &self,
+        mut way: (RawReader, RawWriter),
+        hello: &[u8],
+        computer: &str,
+    ) -> Result<Option<Greeted>, String> {
+        let first = greet(&mut way, hello, computer).await;
+        // Over QUIC a 1.x server hangs up before its refusal is out. Nothing
+        // but HELLO was said, so it can be said again.
+        let is_two = matches!(&first, Ok(Some(first)) if !is_old(first));
+        if !is_two && let Some(beside) = self.beside(computer, hello).await {
+            return Ok(Some(beside));
+        }
+        Ok(first?.map(|first| (way, first)))
+    }
+
+    /// Say `hello` to the 2.0 server beside the one that has the port. `None`
+    /// if none answers there.
+    async fn beside(&self, computer: &str, hello: &[u8]) -> Option<Greeted> {
+        let host = SatelliteHost::new(computer);
+        let entry = self.linked().ok()?.get(&host)?.beside_old()?;
+        let greeted = async {
+            let mut there = dial_raw(&self.transport, &host, &entry).await.ok()?;
+            let first = greet(&mut there, hello, computer).await.ok()??;
+            (!is_old(&first)).then_some((there, first))
+        };
+        tokio::time::timeout(BESIDE_WITHIN, greeted).await.ok()?
     }
 }
 
@@ -285,19 +322,43 @@ pub(super) async fn carry<R: FrameReader, W: FrameWriter>(
     };
     let mut watched = Watched::new(host, who, identity);
     tokio::select! {
-        () = pass_on(host, &pass, &ask, (reader, to), there) => {}
+        () = pass_on(host, &ways, &pass, &ask, (reader, to), there) => {}
         why = Watched::ended(watched.as_mut()) => {
             tracing::info!(?why, "a way ended with the record of its device");
         }
     }
 }
 
+/// Say the first message there, and hear what comes back.
+async fn greet(
+    (from_there, to_there): &mut (RawReader, RawWriter),
+    hello: &[u8],
+    computer: &str,
+) -> Result<Option<Vec<u8>>, String> {
+    let sent = to_there.send(hello).await;
+    // ssh may still be signing in. Where it has ended, this has the reason,
+    // and the write failed only for that.
+    let first = tokio::time::timeout(DIAL_WITHIN, from_there.next()).await;
+    match (first, sent) {
+        (Err(_) | Ok(Ok(None)), Err(why)) => Err(why),
+        (Err(_), Ok(())) => Err(format!("'{computer}' did not answer")),
+        (Ok(first), _) => first,
+    }
+}
+
+/// Whether that is what a 1.x server says to a client of 2.0.
+fn is_old(first: &[u8]) -> bool {
+    let first = FromServer::decode(&Bytes::copy_from_slice(first));
+    matches!(first, Ok(FromServer::Client(ToClient::Failed(no))) if no.code == ErrorCode::VersionIncompatible)
+}
+
 async fn pass_on<R: FrameReader, W: FrameWriter>(
     host: &Host,
+    ways: &Ways,
     pass: &Pass,
     ask: &To,
     (mut reader, mut to): (R, W),
-    (mut from_there, mut to_there): (RawReader, RawWriter),
+    way: (RawReader, RawWriter),
 ) {
     let done = Done {
         request_id: ask.request_id,
@@ -322,22 +383,17 @@ async fn pass_on<R: FrameReader, W: FrameWriter>(
         )
         .await;
     }
-    let greeted = async {
-        let sent = to_there.send(&pass.stamp(hello)?).await;
-        // ssh may still be signing in. Where it has ended, this has the reason,
-        // and the write failed only for that.
-        let first = tokio::time::timeout(DIAL_WITHIN, from_there.next()).await;
-        match (first, sent) {
-            (Err(_) | Ok(Ok(None)), Err(why)) => Err(why),
-            (Err(_), Ok(())) => Err(format!("'{}' did not answer", ask.computer)),
-            (Ok(first), _) => first,
-        }
+    let hello = match pass.stamp(hello) {
+        Ok(hello) => hello,
+        Err(why) => return say_last(to, &mut reader, failed(None, why)).await,
     };
-    let first = match greeted.await {
-        Ok(Some(first)) => first,
+    let greeted = ways.greet(way, &hello, &ask.computer).await;
+    let (way, first) = match greeted {
+        Ok(Some(greeted)) => greeted,
         Ok(None) => return,
         Err(why) => return say_last(to, &mut reader, failed(None, why)).await,
     };
+    let (from_there, to_there) = way;
     let answer = FromServer::decode(&Bytes::copy_from_slice(&first)).ok();
     if let Some(FromServer::Client(ToClient::HelloOk(hello))) = &answer {
         host.with(|server, _| server.reached(&ask.computer, hello.host));

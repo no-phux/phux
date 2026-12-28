@@ -16,6 +16,8 @@ use phux_config::SatelliteConfigEntry;
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::text::quoted;
 
+use crate::runtime::listeners::BESIDE;
+
 /// A satellite endpoint parsed into its transport scheme: the server's own
 /// listener transports plus SSH-stdio (`ssh://`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,6 +147,32 @@ pub(crate) struct HubEntry {
     /// Enrolled client certificate and key the link presents, for a
     /// satellite in `paired` mode; `None` sends no client certificate.
     pub client_identity: Option<(PathBuf, PathBuf)>,
+}
+
+impl HubEntry {
+    /// Where a 2.0 server listens there while a 1.x one has the port. Only
+    /// with a pin, which that server's certificate must match too.
+    pub(crate) fn beside_old(&self) -> Option<Self> {
+        self.cert_fingerprint.as_ref()?;
+        let target = match &self.target {
+            SatelliteTarget::Quic { host, port } => SatelliteTarget::Quic {
+                host: host.clone(),
+                port: port.checked_add(BESIDE)?,
+            },
+            SatelliteTarget::Wss { url } => {
+                let authority = url.strip_prefix("wss://")?.split('/').next()?;
+                let (host, port) = authority.rsplit_once(':')?;
+                let further = port.parse::<u16>().ok()?.checked_add(BESIDE)?;
+                let url = url.replacen(authority, &format!("{host}:{further}"), 1);
+                SatelliteTarget::Wss { url }
+            }
+            _ => return None,
+        };
+        Some(Self {
+            target,
+            ..self.clone()
+        })
+    }
 }
 
 /// The validated satellite table, ordered for deterministic iteration.
