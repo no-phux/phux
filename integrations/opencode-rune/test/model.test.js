@@ -76,13 +76,13 @@ test("clean: one line of visible text, bounded", () => {
 });
 
 test("a pane question is answered by position, with its id as one argument", () => {
-    const [question] = model.readQuestions(fixture("questions-pty.json"), "@2", agent());
+    const [question] = model.readQuestions(fixture("questions.json"), "@2", agent());
     assert.equal(question.text, "Deploy to staging?");
     assert.deepEqual(
-        question.choices.map((c) => c.label),
+        question.choices,
         ["yes", "no"]
     );
-    assert.deepEqual(model.answerArgs(settings, question, 1, "u"), [
+    assert.deepEqual(model.answerArgs(settings, question, 1), [
         "agent",
         "answer",
         "--id=deploy-7",
@@ -90,59 +90,37 @@ test("a pane question is answered by position, with its id as one argument", () 
         "--json",
         "@2",
     ]);
-    assert.deepEqual(model.answerArgs(model.settings("phux", "/tmp/s.sock"), question, 0, "u").slice(0, 4), [
+    assert.deepEqual(model.answerArgs(model.settings("phux", "/tmp/s.sock"), question, 0).slice(0, 4), [
         "agent",
         "answer",
         "--socket",
         "/tmp/s.sock",
     ]);
-    assert.equal(model.answerArgs(settings, question, 2, "u"), null);
+    assert.equal(model.answerArgs(settings, question, 2), null);
 });
 
 test("a hostile question id cannot become a flag, and an unusable one is not answerable", () => {
     const doc = (id) =>
         JSON.stringify({
             schema_version: 1,
-            questions: [{ type: "pty_evidence", source: "sentinel", id, question: "ok?", suggestions: ["y"] }],
+            questions: [{ id, revision: 1, question: "ok?", suggestions: ["y"] }],
         });
     const [flag] = model.readQuestions(doc("--socket=/tmp/evil"), "@2", agent());
-    assert.equal(model.answerArgs(settings, flag, 0, "u")[2], "--id=--socket=/tmp/evil");
+    assert.equal(model.answerArgs(settings, flag, 0)[2], "--id=--socket=/tmp/evil");
     for (const id of ["", "a\u0000b", "x".repeat(300)]) {
         const [question] = model.readQuestions(doc(id), "@2", agent());
         assert.deepEqual(question.choices, []);
         assert.equal(question.note, "Answer this one in its pane.");
-        assert.equal(model.answerArgs(settings, question, 0, "u"), null);
+        assert.equal(model.answerArgs(settings, question, 0), null);
     }
 });
 
-test("a provider question answers with its exact reference and a fresh operation id", () => {
-    const questions = model.readQuestions(fixture("questions-provider.json"), "@9", agent());
-    assert.equal(questions.length, 2);
-    const [permission, form] = questions;
-    assert.equal(permission.text, "Run a command: rm -rf build");
-    assert.deepEqual(
-        permission.choices.map((c) => [c.label, c.optionId]),
-        [
-            ["Allow once", "allow-once"],
-            ["Deny", "deny-once"],
-        ]
-    );
-    const args = model.answerArgs(settings, permission, 1, "3f2b8c1e-9a4d-4e6f-8b7a-0c1d2e3f4a5b");
-    assert.deepEqual(args.slice(0, 2), ["agent", "respond-question"]);
-    const request = JSON.parse(args[2].replace(/^--request-json=/, ""));
-    assert.deepEqual(request.question, JSON.parse(fixture("questions-provider.json")).questions[0].reference);
-    assert.deepEqual(request.response, { option_id: "deny-once" });
-    assert.match(request.operation_id, /^[1-9][0-9]{0,17}$/);
-    assert.deepEqual(form.choices, []);
-    assert.equal(form.note, "Answer this one in phux.");
-});
-
-test("operation ids are nonzero decimal strings that fit 64 bits", () => {
-    for (const uuid of ["00000000-0000-0000-0000-000000000000", "ffffffff-ffff-ffff-ffff-ffffffffffff", ""]) {
-        const id = model.operationId(uuid);
-        assert.match(id, /^[1-9][0-9]{0,17}$/);
-        assert.ok(BigInt(id) > 0n && BigInt(id) < 2n ** 64n);
-    }
+test("the longer words of a question are shown, and a changed one is another question", () => {
+    const read = (question) => model.readQuestions(JSON.stringify({ schema_version: 1, questions: [question] }), "@9", agent())[0];
+    const asked = { id: "perm-1", revision: 1, question: "Run a command", body: "rm -rf build", suggestions: ["Allow", "Deny"] };
+    assert.equal(read(asked).text, "Run a command: rm -rf build");
+    assert.equal(read(asked).key, read({ ...asked, body: null }).key);
+    assert.notEqual(read(asked).key, read({ ...asked, revision: 2 }).key);
 });
 
 test("approvals: credential requests cannot be approved from here", () => {
@@ -170,12 +148,12 @@ test("approvals: credential requests cannot be approved from here", () => {
     assert.equal(model.decisionArgs(settings, { ...approvals[0], id: "--yes" }, false), null);
 });
 
-test("refusals: only an unknown delivery marks the answer as possibly sent", () => {
+test("refusals: only an unknown outcome marks the answer as possibly sent", () => {
     const stale = model.failure(fixture("answer-stale.stderr.json"));
-    assert.equal(stale.code, "ask_stale");
+    assert.equal(stale.code, "no_active_ask");
     assert.deepEqual(model.refusal(stale), { title: "The agent moved on", detail: "Nothing was sent.", sent: false });
-    assert.equal(model.refusal({ code: "answer_delivery_unknown", message: "" }).sent, true);
-    assert.equal(model.refusal({ code: "choice_out_of_range", message: "" }).sent, false);
+    assert.equal(model.refusal({ code: "outcome_unknown", message: "" }).sent, true);
+    assert.equal(model.refusal({ code: "answer_refused", message: "" }).sent, false);
     assert.equal(model.refusal({ code: "new_code", message: "why" }).detail, "why");
     assert.equal(model.failure("plain text\n").code, "");
 });

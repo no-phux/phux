@@ -68,19 +68,14 @@ function questionCard(ui, question, state, on) {
     const sent = state.sent[question.key] === true;
     /** @type {UiNode[]} */
     const actions = question.choices.map((choice, index) =>
-        ui.button(
-            hinted(
-                {
-                    key: `${question.key}\n${index}`,
-                    text: choice.label,
-                    size: "small",
-                    variant: index === 0 ? "primary" : "neutral",
-                    disabled: busy || sent,
-                    onPress: () => on.answer(question, index),
-                },
-                choice.detail
-            )
-        )
+        ui.button({
+            key: `${question.key}\n${index}`,
+            text: choice,
+            size: "small",
+            variant: index === 0 ? "primary" : "neutral",
+            disabled: busy || sent,
+            onPress: () => on.answer(question, index),
+        })
     );
     actions.push(
         ui.button({

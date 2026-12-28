@@ -174,97 +174,6 @@ function usableId(id) {
 }
 
 /**
- * A provider question's reference, kept exactly as phux gave it.
- * @param {any} ref
- * @returns {boolean}
- */
-function usableReference(ref) {
-    return (
-        !!ref &&
-        typeof ref === "object" &&
-        typeof ref.authority === "string" &&
-        typeof ref.conversation === "string" &&
-        usableId(ref.activation) &&
-        usableId(ref.id) &&
-        typeof ref.revision === "string" &&
-        /^[0-9a-fA-F]{64}$/.test(ref.revision)
-    );
-}
-
-/**
- * @param {any} raw
- * @param {string} target
- * @param {PhuxAgent} agent
- * @returns {PhuxQuestion | null}
- */
-function ptyQuestion(raw, target, agent) {
-    const id = typeof raw.id === "string" ? raw.id : "";
-    const suggestions = Array.isArray(raw.suggestions) ? raw.suggestions.slice(0, MAX_CHOICES) : [];
-    /** @type {PhuxChoice[]} */
-    const choices = suggestions.map((/** @type {unknown} */ text, /** @type {number} */ i) => ({
-        label: clean(text, 60) || `Option ${i + 1}`,
-        detail: "",
-        optionId: "",
-    }));
-    const answerable = usableId(id) && choices.length > 0;
-    return {
-        key: `pty\n${target}\n${id}`,
-        kind: "pty",
-        target,
-        terminal: agent.terminal,
-        session: agent.session,
-        agent: agent.label,
-        id,
-        text: clean(raw.question, 600) || "The agent is waiting for an answer.",
-        choices: answerable ? choices : [],
-        note: answerable ? "" : "Answer this one in its pane.",
-        reference: null,
-    };
-}
-
-/**
- * @param {any} raw
- * @param {string} target
- * @param {PhuxAgent} agent
- * @returns {PhuxQuestion | null}
- */
-function providerQuestion(raw, target, agent) {
-    const ref = raw.reference;
-    const question = raw.question && typeof raw.question === "object" ? raw.question : null;
-    if (!usableReference(ref) || !question) return null;
-    const options = Array.isArray(question.options) ? question.options.slice(0, MAX_CHOICES) : [];
-    /** @type {PhuxChoice[]} */
-    const choices = [];
-    for (const option of options) {
-        if (!option || !usableId(option.id)) continue;
-        choices.push({
-            label: clean(option.label, 60) || clean(option.id, 60),
-            detail: clean(option.description, 160),
-            optionId: option.id,
-        });
-    }
-    const form = Array.isArray(question.questions) && question.questions.length > 0;
-    let note = "";
-    if (raw.response_reserved === true) note = "An answer is already on its way.";
-    else if (raw.response_supported !== true || form || choices.length === 0) note = "Answer this one in phux.";
-    const title = clean(question.title, 120);
-    const message = clean(question.message, 600);
-    return {
-        key: `provider\n${target}\n${ref.activation}\n${ref.id}\n${ref.revision}`,
-        kind: "provider",
-        target,
-        terminal: agent.terminal,
-        session: agent.session,
-        agent: agent.label,
-        id: ref.id,
-        text: [title, message].filter((part) => part.length > 0).join(": ") || "The agent is waiting for an answer.",
-        choices: note ? [] : choices,
-        note,
-        reference: ref,
-    };
-}
-
-/**
  * @param {any} raw
  * @param {string} target
  * @param {PhuxAgent} agent
@@ -272,9 +181,25 @@ function providerQuestion(raw, target, agent) {
  */
 function parseQuestion(raw, target, agent) {
     if (!raw || typeof raw !== "object") return null;
-    if (raw.type === "pty_evidence") return ptyQuestion(raw, target, agent);
-    if (raw.type === "provider") return providerQuestion(raw, target, agent);
-    return null;
+    const id = typeof raw.id === "string" ? raw.id : "";
+    const suggestions = Array.isArray(raw.suggestions) ? raw.suggestions.slice(0, MAX_CHOICES) : [];
+    const choices = suggestions.map(
+        (/** @type {unknown} */ text, /** @type {number} */ i) => clean(text, 60) || `Option ${i + 1}`
+    );
+    const answerable = usableId(id) && choices.length > 0;
+    const text = [clean(raw.question, 600), clean(raw.body, 600)].filter((part) => part.length > 0).join(": ");
+    return {
+        // An agent that changes its question asks anew.
+        key: `${target}\n${id}\n${Number(raw.revision) || 0}`,
+        target,
+        terminal: agent.terminal,
+        session: agent.session,
+        agent: agent.label,
+        id,
+        text: text || "The agent is waiting for an answer.",
+        choices: answerable ? choices : [],
+        note: answerable ? "" : "Answer this one in its pane.",
+    };
 }
 
 /**
@@ -370,46 +295,21 @@ function approvalsArgs(settings) {
 }
 
 /**
- * A fresh nonzero operation id as a decimal string, from a random UUID: at most 18 digits, so
- * it fits the 64 bits phux keeps.
- * @param {string} uuid
- * @returns {string}
- */
-function operationId(uuid) {
-    const hex = String(uuid).replace(/[^0-9a-fA-F]/g, "").padEnd(14, "0");
-    const head = parseInt(hex.slice(0, 7), 16) + 1;
-    const tail = parseInt(hex.slice(7, 14), 16);
-    return String(head) + String(tail).padStart(9, "0");
-}
-
-/**
  * The command that answers `question` with its `index`-th choice (0-based), or null when this
  * plugin must not answer it.
  * @param {PhuxSettings} settings
  * @param {PhuxQuestion} question
  * @param {number} index
- * @param {string} uuid
  * @returns {string[] | null}
  */
-function answerArgs(settings, question, index, uuid) {
-    const choice = question.choices[index];
-    if (!choice || !Number.isInteger(index) || !isTarget(question.target)) return null;
-    if (question.kind === "pty") {
-        if (!usableId(question.id)) return null;
-        return command(settings, ["agent", "answer"], [
-            `--id=${question.id}`,
-            `--choice=${index + 1}`,
-            "--json",
-            question.target,
-        ]);
-    }
-    if (!usableReference(question.reference) || !usableId(choice.optionId)) return null;
-    const request = {
-        question: question.reference,
-        operation_id: operationId(uuid),
-        response: { option_id: choice.optionId },
-    };
-    return command(settings, ["agent", "respond-question"], [`--request-json=${JSON.stringify(request)}`]);
+function answerArgs(settings, question, index) {
+    if (!question.choices[index] || !isTarget(question.target) || !usableId(question.id)) return null;
+    return command(settings, ["agent", "answer"], [
+        `--id=${question.id}`,
+        `--choice=${index + 1}`,
+        "--json",
+        question.target,
+    ]);
 }
 
 /**
@@ -466,18 +366,13 @@ function sessionName(text) {
  */
 function refusal(error) {
     switch (error.code) {
-        case "ask_stale":
         case "no_active_ask":
             return { title: "The agent moved on", detail: "Nothing was sent.", sent: false };
-        case "unlisted_answer":
-        case "choice_out_of_range":
-        case "no_suggestions":
-            return { title: "That choice is no longer offered", detail: "Nothing was sent.", sent: false };
         case "answer_refused":
-            return { title: "phux refused the answer", detail: "Nothing was sent. Try again.", sent: false };
-        case "answer_delivery_unknown":
+            return { title: "phux refused the answer", detail: error.message || "Nothing was sent.", sent: false };
+        case "outcome_unknown":
             return {
-                title: "The answer may have partly arrived",
+                title: "The answer may have arrived",
                 detail: "Look at the pane before answering again.",
                 sent: true,
             };
@@ -543,7 +438,6 @@ module.exports = {
     isTarget,
     listArgs,
     newArgs,
-    operationId,
     questionTargets,
     questionsArgs,
     readAgents,

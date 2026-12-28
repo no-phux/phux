@@ -79,11 +79,9 @@ current questions across linked hosts.
 
 Answers go through phux's stale-question gate: the command names the question's
 id, and phux types nothing unless the pane still asks it. The panel says "The
-agent moved on" for `ask_stale` and `no_active_ask`. After
-`answer_delivery_unknown` or a timeout it locks that question until phux stops
-listing it, so an answer is never sent twice. A structured question is answered
-only when it offers plain options; forms and questions without suggestions say
-to answer in the pane.
+agent moved on" for `no_active_ask`. After `outcome_unknown` or a timeout it
+locks that question until phux stops listing it, so an answer is never sent
+twice. Questions without suggestions say to answer in the pane.
 
 ## Security
 
@@ -119,8 +117,8 @@ to answer in the pane.
 - `phux attach NAME` dials a host registered under that name with
   `phux host add` before a local session of the same name, as in a shell. Set
   the socket in Settings › Plugins to force the local server.
-- Structured (ACP) questions and held actions are tested against recorded
-  documents, not a live agent.
+- Held actions are tested against recorded
+  documents, not a live server.
 - macOS and Linux only, as phux is.
 
 ## Develop
