@@ -291,21 +291,8 @@ fn verdict(
     why: Option<String>,
     json: bool,
 ) -> Done {
-    if verdict != Verdict::Taken {
-        let message = match verdict {
-            Verdict::TooLate => format!("{at}: somebody else was first"),
-            Verdict::Refused => why.unwrap_or_else(|| format!("{at} refused the answer")),
-            Verdict::Unknown | Verdict::Other(_) => {
-                format!("{at}: nobody can say whether the answer was taken")
-            }
-            Verdict::Taken => String::new(),
-        };
-        return Err(Refusal::new(
-            codes::ANSWER_REFUSED,
-            message,
-            "",
-            EXIT_FAILURE,
-        ));
+    if let Some(refusal) = not_taken(at, verdict, why) {
+        return Err(refusal);
     }
     if !json {
         outln!("answered {} on {at}: {said}", ask.id);
@@ -321,6 +308,27 @@ fn verdict(
         "delivered": true,
         "operation_id": operation.to_string(),
     })))
+}
+
+/// Why an answer was not taken. That nobody can say is no refusal: it may have
+/// arrived, so it is not to be sent again.
+fn not_taken(at: &str, verdict: Verdict, why: Option<String>) -> Option<Refusal> {
+    let (code, message) = match verdict {
+        Verdict::Taken => return None,
+        Verdict::TooLate => (
+            codes::ANSWER_REFUSED,
+            format!("{at}: somebody else was first"),
+        ),
+        Verdict::Refused => (
+            codes::ANSWER_REFUSED,
+            why.unwrap_or_else(|| format!("{at} refused the answer")),
+        ),
+        Verdict::Unknown | Verdict::Other(_) => (
+            codes::OUTCOME_UNKNOWN,
+            format!("{at}: nobody can say whether the answer was taken"),
+        ),
+    };
+    Some(Refusal::new(code, message, "", EXIT_FAILURE))
 }
 
 fn reply_for(
@@ -445,4 +453,22 @@ pub(super) fn at_of(alias: u32) -> String {
 
 pub(super) fn gone() -> Refusal {
     Refusal::new(codes::NO_SUCH_TARGET, "it has just gone", "", EXIT_FAILURE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_that_may_have_arrived_is_not_called_refused() {
+        for (verdict, code) in [
+            (Verdict::Taken, None),
+            (Verdict::TooLate, Some(codes::ANSWER_REFUSED)),
+            (Verdict::Refused, Some(codes::ANSWER_REFUSED)),
+            (Verdict::Unknown, Some(codes::OUTCOME_UNKNOWN)),
+        ] {
+            let refusal = not_taken("@1", verdict, None);
+            assert_eq!(refusal.map(|refusal| refusal.err.code), code, "{verdict:?}");
+        }
+    }
 }
