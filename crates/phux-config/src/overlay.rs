@@ -234,23 +234,47 @@ pub(crate) fn run_tailscale_capture(
     args: &[&str],
     deadline: std::time::Duration,
 ) -> Option<(bool, String)> {
+    run_tailscale_output(program, args, deadline).map(|ran| (ran.success, ran.stdout))
+}
+
+/// What a `tailscale` subcommand did.
+pub(crate) struct Ran {
+    pub(crate) success: bool,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+}
+
+/// Read a pipe to its end on a thread of its own.
+fn drained(
+    mut pipe: impl std::io::Read + Send + 'static,
+) -> std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>> {
+    let (sender, output) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let read = pipe.read_to_end(&mut buf).map(|_| buf);
+        let _ = sender.send(read);
+    });
+    output
+}
+
+/// [`run_tailscale_capture`], with what it said on stderr.
+pub(crate) fn run_tailscale_output(
+    program: &std::ffi::OsStr,
+    args: &[&str],
+    deadline: std::time::Duration,
+) -> Option<Ran> {
     let mut child = std::process::Command::new(program)
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .ok()?;
 
-    // Drain stdout while the command runs: `status --json` lists every peer
+    // Drain both while the command runs: `status --json` lists every peer
     // and can outgrow a pipe buffer, which would stall the CLI until killed.
-    let mut stdout = child.stdout.take()?;
-    let (sender, output) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let read = std::io::Read::read_to_end(&mut stdout, &mut buf).map(|_| buf);
-        let _ = sender.send(read);
-    });
+    let stdout = drained(child.stdout.take()?);
+    let stderr = drained(child.stderr.take()?);
 
     let deadline = std::time::Instant::now() + deadline;
     let status = loop {
@@ -271,9 +295,20 @@ pub(crate) fn run_tailscale_capture(
     };
     // A descendant that inherited the pipe could hold it open past the exit;
     // the deadline bounds the wait for end-of-file too.
-    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-    let buf = output.recv_timeout(remaining).ok()?.ok()?;
-    Some((status.success(), String::from_utf8_lossy(&buf).into_owned()))
+    let text = |output: std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>| {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let buf = output.recv_timeout(remaining).ok()?.ok()?;
+        Some(String::from_utf8_lossy(&buf).into_owned())
+    };
+    let success = status.success();
+    let stdout = text(stdout)?;
+    // It explains a failure, and nothing else is worth the wait.
+    let stderr = if success { None } else { text(stderr) };
+    Some(Ran {
+        success,
+        stdout,
+        stderr: stderr.unwrap_or_default(),
+    })
 }
 
 /// The Tailscale CLI to run.

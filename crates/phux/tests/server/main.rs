@@ -27,6 +27,7 @@ mod ask_wait;
 mod asks;
 mod audited;
 mod box_there;
+mod browser_cert;
 mod browsers;
 mod building;
 mod busy;

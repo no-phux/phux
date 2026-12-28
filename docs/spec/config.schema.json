@@ -183,6 +183,29 @@
         }
       ]
     },
+    "BrowserCfg": {
+      "additionalProperties": false,
+      "description": "`[browser]`: a certificate that browsers trust, beside the server's own one.\nRead once at start; what it names is read again when it changes.",
+      "properties": {
+        "certificate": {
+          "default": null,
+          "description": "`tailscale`, for the one that Tailscale gets for this machine's name,\nor the path of a PEM file with the chain. Unset, browsers get the\nserver's own, which they refuse.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "default": null,
+          "description": "The path of the PEM private key, when `certificate` is a path.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ChromeCfg": {
       "additionalProperties": false,
       "description": "`[chrome]`: responsive-chrome breakpoints (`docs/status-bar.md#breakpoints`).\n`0` disables a threshold; a very large value pins the opposite.",
@@ -3196,6 +3219,18 @@
         "reads": "summary"
       },
       "description": "`[audit]`: the server's signed audit log (`docs/security.md#audit-log`)."
+    },
+    "browser": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/BrowserCfg"
+        }
+      ],
+      "default": {
+        "certificate": null,
+        "key": null
+      },
+      "description": "`[browser]`: the certificate that browsers get."
     },
     "builtin-plugins": {
       "additionalProperties": {

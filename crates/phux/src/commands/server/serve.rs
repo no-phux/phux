@@ -209,6 +209,7 @@ fn listens(
     machine_policy::apply_env(policy, &mut env);
     env.ws_addr = ws.or(env.ws_addr);
     env.quic_addr = quic.or(env.quic_addr);
+    env.browser = theirs.browser.clone();
     let relays = match relay_urls(&theirs.iroh.relays) {
         Ok(relays) => theirs.iroh.enabled.then_some(relays),
         // What runs in it is worth more than one way to it.

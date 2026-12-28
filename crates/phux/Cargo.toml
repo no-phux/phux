@@ -26,6 +26,9 @@ path = "tests/server/main.rs"
 [features]
 
 [dependencies]
+# `phux share link` comes to its own link as a browser does, to say whether it opens.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
+webpki-roots = "1"
 hex = "0.4"
 # Native ANSI tokens only; output.rs owns the styling policy.
 anstyle = "1.0"
@@ -130,8 +133,6 @@ tempfile.workspace = true
 libc = "0.2"
 # The `phux workload` e2e generates a client key and CSR as an outside workload would.
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
-# A guest's browser, which has TLS and no certificate.
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
 # Validates documents against the published JSON Schemas; the default features pull an HTTP resolver this schema does not use.
 jsonschema = { version = "0.60", default-features = false }
 # Writes the store of phux 1.x that `phux mission import` reads.
