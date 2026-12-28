@@ -280,10 +280,10 @@ pub(super) fn checked_bootstrap_dimensions(
     let cols = req(cols)?;
     let rows = req(rows)?;
     // A newer codec decides for itself whether it has a grid.
-    let Some(spec) = profile.kind_spec() else {
+    let Some(kind) = profile.kind() else {
         return Ok((cols, rows));
     };
-    if spec.stream.geometry.in_bootstrap() == (cols == 0 && rows == 0) {
+    if kind.is_terminal() == (cols == 0 && rows == 0) {
         return Err(DecodeError::InvalidBootstrapProfile);
     }
     Ok((cols, rows))

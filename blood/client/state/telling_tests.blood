@@ -32,13 +32,13 @@ test "a tile that converses has a line at its end, and enter tells it what was t
     puts_text(mut c, "is it\nready")
     c.act(.SendKey { key: Key { code: 20, text: "?" } })
     c.settle()
-    assert seen(c).trim_end().ends_with("> is it ready?") && c.client.panes[0].replica.screen.cursor().visible
-    assert c.client.panes[0].replica.screen.cursor().col == 14 && says_out(mut c).is_empty()
+    assert seen(c).trim_end().ends_with("> is it\nready?") && c.client.panes[0].replica.screen.cursor().visible
+    assert c.client.panes[0].replica.screen.cursor().col == 6 && says_out(mut c).is_empty()
     puts_enter(mut c)
     let first = says_out(mut c)
-    assert first.len() == 1 && first[0].2.ends_with("{\"text\":\"is it ready?\"}")
+    assert first.len() == 1 && first[0].2.ends_with("{\"text\":\"is it\\nready?\"}")
     // Until it is answered it stands there still, over an empty line.
-    assert seen(c).trim_end().ends_with("> is it ready?\n>")
+    assert seen(c).trim_end().ends_with("> is it\nready?\n>")
     puts_enter(mut c)
     assert says_out(mut c).is_empty() && c.client.notices.is_empty()
     c.apply(bphux.two.BLOCK_RESULT, frame([(1, first[0].0.clone())]))?
@@ -126,4 +126,21 @@ test "the pointer selects on the line, and what is selected is copied, cut and b
     assert c.contents[0].draft.line.text == "abcdefghijklmnopqr  said"
     c.act(.EditLine { pane: PaneId.local(1), edit: .Undo })
     assert c.contents[0].draft.line.selected() == "well"
+}
+
+test "a message has as many rows as lines, and the pointer finds each" {
+    let c = converses()?
+    let last = c.client.panes[0].rows - 1
+    puts_text(mut c, "ab\ncd")
+    c.act(.SendKey { key: Key { code: bphux.input.K_ENTER, mods: bphux.input.SHIFT } })
+    c.settle()
+    assert c.contents[0].draft.line.text == "ab\ncd\n" && says_out(mut c).is_empty()
+    assert c.client.panes[0].line_rows == 3 && c.client.panes[0].replica.screen.cursor().row == last
+    // Beyond the letters of a row it is the end of that row.
+    pointed(mut c, last - 2, 15, 1)
+    assert c.contents[0].draft.line.at == 2
+    pointed(mut c, last - 1, 15, 1)
+    assert c.contents[0].draft.line.at == 5
+    pointed(mut c, last - 1, 0, 1)
+    assert c.contents[0].draft.line.at == 3
 }

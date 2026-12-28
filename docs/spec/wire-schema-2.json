@@ -6007,6 +6007,10 @@
         "need": {
           "$ref": "#/$defs/Need",
           "description": "What a caller needs on that block."
+        },
+        "ties": {
+          "description": "Whether the creator may bind its own block to that one meanwhile.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -8467,6 +8471,10 @@
         "need": {
           "$ref": "#/$defs/Need",
           "description": "What a caller needs."
+        },
+        "on_session": {
+          "description": "Whether a caller needs that on the session the block is in, instead of\non the block.",
+          "type": "boolean"
         },
         "repeat": {
           "anyOf": [

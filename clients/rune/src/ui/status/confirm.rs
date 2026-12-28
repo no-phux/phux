@@ -67,8 +67,8 @@ fn forwards(pending: &Pending) -> Option<String> {
 /// own box so the site never leaves the screen, and where a sign-in comes
 /// back to.
 fn link(link: &WebLink, note: Option<String>, t: &Tokens) -> El {
-    let ink = t.roles.text.text.paint();
-    let words = |words: String, font| text(words).font(font).color(ink);
+    let color = t.roles.text.text.paint();
+    let words = |words: String, font| text(words).font(font).color(color);
     col()
         .w_full()
         .gap(t.space.s1)

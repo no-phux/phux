@@ -25,7 +25,7 @@ pub struct NewSessionDocument<'a> {
 
 /// The `phux rename --json` document for a session, which MCP `phux_rename`
 /// also returns.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize)]
 pub struct RenameDocument<'a> {
     /// Document version.
     pub schema_version: crate::agent::document::V1,
@@ -38,7 +38,7 @@ pub struct RenameDocument<'a> {
 }
 
 /// A session's old and new name.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize)]
 pub struct Renamed<'a> {
     /// The old name.
     pub from: &'a str,

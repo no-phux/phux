@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use phux_protocol::policy::TransportType;
 
@@ -70,7 +71,7 @@ async fn guests_in_browsers_have_one_block_and_end_one_by_one() -> Tested {
         let block = place.block(LINE, place.ours).await?;
         let beside = place.block(LINE, place.ours).await?;
         let (ana, as_ana) = files.comes(&place, block, ("Ana", May::Type))?;
-        let (_, as_berta) = files.comes(&place, block, ("Berta", May::Look))?;
+        let (berta, as_berta) = files.comes(&place, block, ("Berta", May::Look))?;
         let guests = Guests::new(Arc::new(files.policy()?));
         let comes = async |who: &_| guests.who(&place.host, who).await;
 
@@ -113,12 +114,26 @@ async fn guests_in_browsers_have_one_block_and_end_one_by_one() -> Tested {
         };
         judge(&place.host, &mut watcher, &guests);
         assert!(here(types.id) && here(looks.id));
+        // Nobody of them is in the registry, so it may be missing.
+        assert!(!files.registry.exists());
+        let mut at_once = Watcher::with_grace(Duration::ZERO);
+        judge(&place.host, &mut at_once, &guests);
+        assert!(!at_once.has_given_up());
+        assert!(here(types.id) && here(looks.id));
         end_guest(&files.registry, &files.tokens, &ana)?;
         judge(&place.host, &mut watcher, &guests);
         assert!(!here(types.id), "an open connection ends too");
         assert!(here(looks.id), "one end is not the other's");
         assert!(comes(&as_ana).await.is_none());
         assert!(comes(&as_berta).await.is_some());
+
+        // Also while the pairing store can't be read.
+        std::fs::write(&files.tokens, "{")?;
+        judge(&place.host, &mut watcher, &guests);
+        assert!(here(looks.id), "that alone ends nobody");
+        assert!(end_guest(&files.registry, &files.tokens, &berta).is_err());
+        judge(&place.host, &mut watcher, &guests);
+        assert!(!here(looks.id), "the list of guests says it");
         Ok(())
     };
     LocalSet::new().run_until(have).await

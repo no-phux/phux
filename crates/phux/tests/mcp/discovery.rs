@@ -73,7 +73,6 @@ fn schema_is_the_live_list_with_every_answer() {
     let listed = response["result"]["tools"].as_array().unwrap();
     for (tool, listed) in schema.as_array_mut().unwrap().iter_mut().zip(listed) {
         let answer = tool.as_object_mut().unwrap().remove("outputSchema");
-        assert!(answer.is_some(), "{tool}");
         if let Some(said) = listed.get("outputSchema") {
             assert_eq!(answer.as_ref(), Some(said));
             tool["outputSchema"] = said.clone();
@@ -90,8 +89,8 @@ fn schema_is_the_live_list_with_every_answer() {
 /// is not part of the contract. Array order, including the tool order, is
 /// still compared.
 ///
-/// It names what each tool answers, for the types of the integrations are made
-/// from it. `tools/list` leaves that out.
+/// It says what the tools give that the integrations read, for their types are
+/// made from it. `tools/list` leaves that out.
 #[test]
 fn schema_matches_the_catalog_golden() {
     let schema = mcp()

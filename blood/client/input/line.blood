@@ -1,11 +1,11 @@
-/// One line of text being typed: a name, a filter, a search, a message.
+/// Text being typed: a name, a filter, a search, a message. Only a message has more than one line.
 namespace bphux.input
 
 /// The cursor is at `at`. What is between it and `from` is selected.
 @derive(Eq)
-pub struct Line { pub text: str = "", pub at: u64 = 0, pub from: u64 = 0 }
+pub struct Line { pub text: str = "", pub at: u64 = 0, pub from: u64 = 0, priv many: bool = false }
 
-/// A letter as it is seen, a word, all up to a blank, or up to the end of the line.
+/// A letter as it is seen, a word, all up to a blank, or up to the end of its line.
 @derive(Copy)
 pub enum Unit { Letter, Word, Chunk, Line }
 
@@ -28,6 +28,9 @@ pub enum Edit {
 
 pub fn Line.of(text: str, at: u64) -> Line { let to = std.num.min(at, text.len()); Line { text: text.clone(), at: to, from: to } }
 
+/// An empty one that keeps the line breaks it is given.
+pub fn Line.message() -> Line { Line { many: true } }
+
 /// The selected bytes, in their order. Both are the cursor when nothing is.
 pub fn Line.span(l: Line) -> (u64, u64) { (std.num.min(l.at, l.from), std.num.max(l.at, l.from)) }
 
@@ -39,7 +42,7 @@ priv fn stops(text: str) -> Vec<u64> {
     let run = bphux.screen.Joining.new()
     let i: u64 = 0
     for ch in text.chars() {
-        let joins = run.take(ch) == .Some(0)
+        let joins = run.take(ch) == .Some(0) && ch != '\n'
         if i > 0 && !joins { out.push(i) }
         i += std.text.from_scalar(ch).len()
     }
@@ -50,7 +53,7 @@ priv fn stops(text: str) -> Vec<u64> {
 /// What a double click takes together: letters and digits, blanks, or signs.
 priv fn kind_at(text: str, at: u64) -> u8 {
     let c = std.text.decode_char(text, at).c
-    if c == ' ' { 0 } else if c >= 128 || c == '_' || std.text.is_ascii_alnum(c.to_u8()) { 2 } else { 1 }
+    if c == ' ' || c == '\n' { 0 } else if c >= 128 || c == '_' || std.text.is_ascii_alnum(c.to_u8()) { 2 } else { 1 }
 }
 
 /// Where the cursor comes from there.
@@ -58,7 +61,7 @@ priv fn Line.near(l: Line, unit: Unit, right: bool) -> u64 {
     let all = stops(l.text)
     let k = all.find_index({ n => n >= l.at }) ?? all.len() - 1
     match unit {
-        .Line => if right { l.text.len() } else { 0 },
+        .Line => if right { l.at + (l.text[l.at..].find("\n") ?? l.text.len() - l.at) } else if (try l.text[..l.at].rfind("\n")) is .Ok(i) { i + 1 } else { 0 },
         .Letter => all[if right { std.num.min(k + 1, all.len() - 1) } else { k.saturating_sub(1) }],
         .Chunk => all[over_word(l.text, all, k, right, 1)],
         .Word => all[over_word(l.text, all, k, right, 2)],
@@ -96,11 +99,13 @@ priv fn Line.cut(mut l: Line, from: u64, to: u64) {
     l.from = from
 }
 
-/// In place of what is selected. Control characters are left out: a pasted line break does not end the line.
+/// In place of what is selected. Control characters are left out: a pasted line break does not end the line. In a
+/// message it stays one, and a tab is a blank.
 pub fn Line.insert(mut l: Line, text: str) {
     let clean = ""
-    for c in text.chars() {
+    for c in (if l.many { text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ") } else { text }).chars() {
         let n: u32 = c
+        if l.many && c == '\n' { clean.push("\n") }
         if n >= 32 && !(n >= 127 && n < 160) { std.text.push_scalar(mut clean, n) }
     }
     let s = l.span()

@@ -100,6 +100,7 @@ pub(super) fn methods() -> Vec<MethodSpec> {
         need: Need::of(&[Verb::Bind]),
         drives: false,
         names: None,
+        on_session: false,
         args_schema: None,
         result_schema: None,
         repeat: Repeat::Once,

@@ -93,9 +93,6 @@ pub(crate) fn surface_json(document: &Document) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use phux_client::agent::document::V1;
-    use phux_client::app::ShowDocument;
-    use phux_client::tree::replies::TreeWaitDocument;
 
     use super::*;
 
@@ -164,28 +161,5 @@ mod tests {
                 "{tool} {args}: {result:?}"
             );
         }
-    }
-
-    #[test]
-    fn the_documents_match_their_published_schemas() {
-        let shown = crate::contracts::result_document(json!(ShowDocument {
-            schema_version: V1,
-            terminal_id: 7,
-            new: true,
-            kept_over_restart: true,
-        }));
-        assert_eq!(shown["resource_id"], "@7");
-        crate::contract_tests::validate_output("phux_show", &shown);
-        let opened =
-            crate::contracts::result_document(json!(phux_client::spawn::SpawnedDocument {
-                schema_version: V1,
-                terminal_id: 7,
-                satellite: None,
-                replayed: false,
-            }));
-        assert_eq!(opened["resource_id"], "@7");
-        crate::contract_tests::validate_output("phux_app_open", &opened);
-        let closed = json!(TreeWaitDocument::unmatched("closed"));
-        crate::contract_tests::validate_output("phux_tree_wait", &closed);
     }
 }

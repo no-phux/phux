@@ -39,8 +39,7 @@ mod ways;
 
 use ends::Carried;
 pub(crate) use ends::{Ends, leave};
-pub(crate) use failed::failed;
-pub(crate) use failed::why_alone;
+pub(crate) use failed::{failed, not_let_in, why_alone};
 pub(crate) use failed::{given_up, last_try};
 use failed::{lost, refused};
 pub(super) use failed::{none_runs, tried};
@@ -49,6 +48,8 @@ pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
 pub(crate) use old::is_old;
 pub(crate) use ways::has_started;
+#[cfg(test)]
+pub(crate) use ways::way_of_test;
 pub(crate) use ways::{Takes, asked, asked_at, is_near, is_way};
 pub(super) use ways::{WAY_ENV, behind};
 use ways::{Way, computer_of};

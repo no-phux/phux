@@ -44,10 +44,12 @@ pub(super) fn judge(host: &Host, watcher: &mut Watcher, guests: &Guests) -> Opti
     if clients.is_empty() && left.is_empty() {
         return None;
     }
+    let (ids, proofs): (Vec<_>, Vec<_>) = clients.into_iter().unzip();
+    // One that nobody depends on may be missing.
+    let is_needed = !left.is_empty() || proofs.iter().any(WatchedConnection::is_on_registry);
     let registry = guests.policy.workload_registry();
     // Reads files, so nothing of the server is held meanwhile.
-    let (ids, proofs): (Vec<_>, Vec<_>) = clients.into_iter().unzip();
-    let (verdicts, pause) = watcher.judge(registry.as_ref(), &proofs);
+    let (verdicts, pause) = watcher.judge(registry.as_ref(), is_needed, &proofs);
     let grants = if left.is_empty() {
         None
     } else if watcher.has_given_up() {

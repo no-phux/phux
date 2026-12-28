@@ -73,6 +73,7 @@ priv fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
         for slot in t.root.slots() { for e in slot.entries {
             let id = e.pane.clone()
             let .Some(p) = l.core.client.pane(id) else { continue }
+            if id == t.focus { tab.used = tab.panes.len() }
             tab.panes.push(row_of(l, p))
         } }
         out.push(move tab)

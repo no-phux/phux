@@ -240,9 +240,3 @@ impl QuestionReceipt {
         }
     }
 }
-
-/// Schema of the authoritative current-question document.
-#[must_use]
-pub fn current_questions_schema() -> serde_json::Value {
-    serde_json::Value::from(schemars::schema_for!(CurrentQuestions))
-}

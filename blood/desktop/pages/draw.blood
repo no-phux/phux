@@ -24,7 +24,7 @@ pub fn tile(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut 
 
 /// What it shows, in its room.
 priv fn body(p: Page, f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg>) {
-    if x.gone && x.version == 0 { said(f, "gone", "The program that showed this has ended, and nothing of it was kept.", f.look.quiet, mut v); return }
+    if x.gone && x.version == 0 { said(f, "gone", if x.says.is_empty() { "This has ended, and nothing of it was kept." } else { x.says }, f.look.warn, mut v); return }
     if x.picture { picture(f, p.room, x, mut v) } else { document(p, f, mut v) }
 }
 

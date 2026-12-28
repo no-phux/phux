@@ -151,7 +151,7 @@ function material(S: Sources, house: Record<Mode, Roles>, P: Params): any {
   };
 }
 
-export function houseCatalog(S: Sources): CatalogTheme[] {
+function houseCatalog(S: Sources): CatalogTheme[] {
   return MODES.map((mode) => {
     const t = S.house.terminal[mode];
     return {

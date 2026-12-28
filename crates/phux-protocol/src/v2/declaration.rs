@@ -206,6 +206,10 @@ pub struct MethodSpec {
     /// creator hears of the call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<BlockArg>,
+    /// Whether a caller needs that on the session the block is in, instead of
+    /// on the block.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_session: bool,
     /// JSON Schema text for the arguments.
     pub args_schema: Option<String>,
     /// JSON Schema text for the result.
@@ -224,6 +228,9 @@ pub struct BlockArg {
     pub arg: String,
     /// What a caller needs on that block.
     pub need: Kept<Need>,
+    /// Whether the creator may bind its own block to that one meanwhile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ties: bool,
 }
 
 /// What a method does.

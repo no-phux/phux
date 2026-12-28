@@ -44,6 +44,7 @@ fn method(name: &str, verb: Verb) -> MethodSpec {
         need: Need::of(&[verb]),
         drives: false,
         names: None,
+        on_session: false,
         args_schema: None,
         result_schema: None,
         repeat: if reads { Repeat::Safe } else { Repeat::Once },

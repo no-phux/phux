@@ -582,7 +582,8 @@ impl CreatorPort {
     /// Tie a block to others anew, as when a conversation goes on somewhere
     /// else. Both links are replaced; one left out is removed. A new one goes
     /// only to a block that [`Announce::bound_to`] could name, in the same
-    /// session, and not while the block is shared with others.
+    /// session, and not while the block is shared with others. Else a call has
+    /// to be out that names the block to bind to ([`super::BlockArg::ties`]).
     pub fn rebind(&self, at: RunAt, bound_to: Option<BlockKey>, runs_in: Option<BlockRef>) {
         self.core.rebind(at, bound_to, runs_in);
     }

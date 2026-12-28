@@ -17,3 +17,69 @@ test "a letter typed under a text is drawn, and nothing is when nothing was type
     let without = desk.base.Share { line: .None, ..on_line("", [])[0].clone() }
     assert !types_anew([], [without])
 }
+
+/// A chat in the first pane, which has the keyboard.
+priv fn chat_app() -> App {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    let block = bphux.two.Key { hi: 1, lo: 1 }
+    for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) { p.key = raw(block); p.converses = true } }
+    a.lines[0].core.shows(block, "text/markdown", .Nothing)
+    let _ = a.settle()
+    a
+}
+
+test "each letter on the line of a chat is seen at once, since no program answers it" {
+    let a = chat_app()
+    for (key, want) in [("a", "a"), ("b", "ab")] {
+        let cmds: ui.Cmds<Event> = ui.Cmds.new()
+        a.update(.In { win: a.windows[0].id, msg: .Pane(.Key { key: desk.base.text_key(key) }) }, mut cmds)
+        assert a.catch_up(false)
+        assert a.windows[0].facts.shares.any({ x => x.line is .Some(l) && l.text == want })
+    }
+}
+
+test "a tile that could not start says so, and can't be used" {
+    let a = chat_app()
+    for p in mut a.lines[0].core.client.panes { if p.is_content { p.stopped = "This could not be started: no browser." } }
+    let _ = a.settle()
+    let x: view desk.base.Share = a.windows[0].facts.shares[0]
+    assert x.gone && x.line is .None && x.says == "This could not be started: no browser." && !desk.pages.may_use(x)
+}
+
+test "what is pressed on a tile is done to that tile, wherever the keyboard is" {
+    let a = typing_app()
+    let on = desk.base.PaneRef { line: a.lines[0].id, pane: pane_no(2) }
+    for p in mut a.lines[0].core.client.panes { if p.id == on.pane { p.ended = .Some(bphux.state.Ended { status: .Some(0) }) } }
+    let _ = a.settle()
+    let f: view desk.base.Facts = a.windows[0].facts
+    assert f.focus != .Some(on.clone()) && !desk.base.why_not(f, .Ended).is_empty()
+    assert desk.base.why_not_on(f, .Some(on), .Ended).is_empty()
+}
+
+test "on the line of a chat undo with shift is redo" {
+    let a = chat_app()
+    let chord = desk.base.parse_chord("ctrl-shift-z", false) ?? { assert false; return }
+    let cmds: ui.Cmds<Event> = ui.Cmds.new()
+    a.update(.In { win: a.windows[0].id, msg: .Pane(.Key { key: desk.base.text_key("a") }) }, mut cmds)
+    let _ = a.settle()
+    a.command("undo")
+    let _ = a.settle()
+    assert a.windows[0].facts.shares[0].line is .Some(none) && none.text.is_empty()
+    a.update(.In { win: a.windows[0].id, msg: a.windows[0].meant_by(chord, "undo") }, mut cmds)
+    let _ = a.catch_up(false)
+    assert a.windows[0].facts.shares[0].line is .Some(l) && l.text == "a"
+    a.windows[0].facts.focus = .Some(desk.base.PaneRef { line: a.lines[0].id, pane: pane_no(2) })
+    assert a.windows[0].meant_by(chord, "undo") is .Run { .. }
+}
+
+test "another key for undo with shift is redo too, whatever that key does on a line" {
+    let a = chat_app()
+    let chord = desk.base.parse_chord("ctrl-shift-u", false) ?? { assert false; return }
+    let cmds: ui.Cmds<Event> = ui.Cmds.new()
+    for k in ["a", "b", "c"] { a.update(.In { win: a.windows[0].id, msg: .Pane(.Key { key: desk.base.text_key(k) }) }, mut cmds); let _ = a.settle() }
+    a.update(.In { win: a.windows[0].id, msg: a.windows[0].meant_by(chord, "undo") }, mut cmds)
+    let _ = a.catch_up(false)
+    let .Some(l) = a.windows[0].facts.shares[0].line else { assert false; return }
+    std.test.assert_eq("nothing was undone, so redo changes nothing", l.text, "abc")
+}

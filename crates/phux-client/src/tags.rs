@@ -15,7 +15,7 @@ pub fn one(raw: &str) -> Option<&str> {
 
 /// The `phux tag --json` document, which MCP `phux_tag` also returns: each
 /// matched pane's tags, read back after an edit.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize)]
 pub struct TagDocument {
     /// Document version.
     pub schema_version: crate::agent::document::V1,
@@ -26,7 +26,7 @@ pub struct TagDocument {
 }
 
 /// One pane's tags.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize)]
 pub struct TagRow {
     /// The pane's canonical selector.
     pub terminal: String,

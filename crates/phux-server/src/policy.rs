@@ -82,3 +82,12 @@ pub(crate) struct WatchedConnection {
     /// The pairing-store admission, if a bearer token admitted it.
     pub(crate) bearer: Option<crate::auth::BearerAdmission>,
 }
+
+impl WatchedConnection {
+    /// Whether it ends when the registry no longer has its credential. A
+    /// guest in a browser is only in the pairing store.
+    pub(crate) const fn is_on_registry(&self) -> bool {
+        matches!(self.grant.authority, Authority::Scoped { .. })
+            && self.grant.credential_id.is_some()
+    }
+}

@@ -1,17 +1,13 @@
 //! The documents `phux archive export` writes and `phux archive import`
-//! prints, which the `phux_archive` MCP tool returns.
-//!
-//! Their JSON Schemas are that tool's published output schema; the capture
-//! and import logic stays in the `phux` binary.
+//! prints; the capture and import logic stays in the `phux` binary.
 
 use std::collections::BTreeMap;
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A session archive: `archive export` writes it, `archive import` and
 /// `project open` read it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceArchive {
     /// Archive schema: 1, 2 or 3 on read, 3 on write.
     pub schema_version: u8,
@@ -20,7 +16,7 @@ pub struct WorkspaceArchive {
 }
 
 /// One archived session.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceSession {
     /// The session name.
     pub name: String,
@@ -48,7 +44,7 @@ pub struct WorkspaceSession {
 }
 
 /// One archived window.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceWindow {
     /// The window name.
     pub name: String,
@@ -64,7 +60,7 @@ pub struct WorkspaceWindow {
 }
 
 /// One archived pane.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspacePane {
     /// Whether it was the window's active pane.
     #[serde(default)]
@@ -83,7 +79,6 @@ pub struct WorkspacePane {
     pub agent_session: Option<WorkspaceAgentSession>,
     /// Explicit SDK owner recipe; never inferred from a terminal command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "crate::agent::document::object")]
     pub native_launch: Option<phux_protocol::native_agent::SpawnNativeAgent>,
     /// Extra environment for this pane's process. Written by a project
     /// recipe; `archive export` never captures a live pane's env.
@@ -98,7 +93,7 @@ pub struct WorkspacePane {
 }
 
 /// The agent session an archived pane resumes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(
     clippy::struct_field_names,
@@ -114,7 +109,7 @@ pub struct WorkspaceAgentSession {
 }
 
 /// A window's split tree.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WorkspaceLayoutNode {
     /// A leaf.
@@ -136,7 +131,7 @@ pub enum WorkspaceLayoutNode {
 }
 
 /// A split direction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceSplitDir {
     /// Side by side.
@@ -146,7 +141,7 @@ pub enum WorkspaceSplitDir {
 }
 
 /// What `archive import` prints.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RestoreSummary {
     /// Summary schema.
     pub schema_version: u8,
@@ -168,7 +163,7 @@ pub struct RestoreSummary {
 }
 
 /// A session the import could not create.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FailedRestore {
     /// The session.
     pub name: String,
@@ -177,7 +172,7 @@ pub struct FailedRestore {
 }
 
 /// A non-fatal notice against an imported session.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RestoreWarning {
     /// The session.
     pub session: String,

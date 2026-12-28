@@ -234,6 +234,11 @@ Flags:
                         `asked` event. Required: answering "whatever is being
                         asked right now" is a level read, and a level read
                         cannot tell one question from the next.
+      --revision <N>    The revision of the question that was read, as `phux
+                        agent questions` prints it. If the question has changed
+                        since, nothing is sent, and the error says what is asked
+                        now. Without it the answer goes to the question as it
+                        stands.
       --choice <N>      Send the Nth published suggestion, 1-based, verbatim.
       --text <TEXT>     Send exactly this text. Refused when the ask published a
                         suggestion set and this is not in it (see
@@ -4527,8 +4532,9 @@ Global flags:
 ```text
 Give a session a goal
 
-Said again it changes the goal and keeps the tasks. The session stays from then
-on when its last block closes.
+Without `-s` it is the session that this is typed in, else the only one, if no
+other mission runs there. Said again it changes the goal and keeps the tasks.
+The session stays from then on when its last block closes.
 
 Usage: phux mission new <GOAL>
 
@@ -4592,10 +4598,10 @@ Global flags:
 ```text
 Show a task: its brief, what was said, and its proof
 
-Usage: phux mission show <N>
+Usage: phux mission show [N]
 
 Arguments:
-  <N>  The task's number.
+  [N]  The task's number. Default: the one that this block does.
 
 Flags:
   -h, --help               Print help
@@ -4619,8 +4625,9 @@ Usage: phux mission start [-c --cwd <DIR>] <ARGS>…
 
 Arguments:
   <N>            The task's number.
-  <INTEGRATION>  Integration to launch (from `phux launch --list`).
-  [EXTRA]…       More arguments for the agent, after `--`. What it is told comes
+  [INTEGRATION]  Integration to launch (from `phux launch --list`). Default: the
+                 only one there is.
+  [-- EXTRA]…    More arguments for the agent, after `--`. What it is told comes
                  after them.
 
 Flags:
@@ -5045,7 +5052,7 @@ Commands:
   ls       List stored credentials: id, minted, last seen, status, and expiry
   prune    Revoke credentials unused for at least DURATION
   reject   Refuse the `phux pair --confirm` claim whose device shows CODE
-  revoke   Revoke every generation of a credential for new connections
+  revoke   Revoke a credential: new connections are refused and live ones end
   rotate   Replace a credential's bearer secret with a bounded overlap
   help     Print this message or the help of the given subcommand(s)
 
@@ -5236,7 +5243,9 @@ Global flags:
 ## `phux pair revoke`
 
 ```text
-Revoke every generation of a credential for new connections
+Revoke a credential: new connections are refused and live ones end
+
+Every generation of it ends, and no restart is needed.
 
 A `sha256:` id names an enrolled workload client certificate (the id `phux host
 add` and `phux workload add-key` print); it is revoked in the workload registry,

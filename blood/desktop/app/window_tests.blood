@@ -3,11 +3,13 @@ namespace desk.app
 test "large terminal type leaves toolbar buttons beside the traffic lights" {
     let a = app_with("")
     let w: view Window = a.windows[0]
-    let corner = Corner { w: 84.0, h: 28.0 }
+    let corner = Corner { w: 90.0, h: 28.0 }
     for size in [11.0f32, 24.0] {
-        let p = plan(w.room(), corner, .Some(220.0), size, w.frames, false, true)
-        assert p.corner.w == 90.0 && p.corner.h == 50.0
-        assert p.list is .Some(r) && r.y == 0.0
+        for width in [181.375f32, 220.0] {
+            let p = plan(w.room(), corner, .Some(width), size, w.frames, false, true)
+            assert p.corner.w == 96.0 && p.corner.h == 50.0
+            assert p.list is .Some(r) && r.y == 0.0 && r.w == width.floor()
+        }
     }
     let narrow = plan(w.room(), Corner {}, .Some(120.0), 24.0, w.frames, false, true)
     assert narrow.list is .Some(r) && r.y == 0.0
@@ -26,9 +28,9 @@ test "the list and the first name make room for the window's buttons" {
     assert !a.windows[0].set_corner(78.0, 32.0)
     let _ = a.settle()
     std.test.assert_eq("with the list", corners(a), "list 0 head 220 32")
-    a.windows[0].list_w = 160.0
+    a.windows[0].list_w = 159.0
     let _ = a.settle()
-    std.test.assert_eq("a narrow list is below them", corners(a), "list 32 head 160 32")
+    std.test.assert_eq("a narrow list is below them", corners(a), "list 32 head 159 32")
     a.windows[0].list = false
     let _ = a.settle()
     std.test.assert_eq("without the list", corners(a), "head 130 32")

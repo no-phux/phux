@@ -156,7 +156,7 @@ or `phux ask`. Every watcher of the pane gets:
 
 <!-- contract: asked-event -->
 ```json
-{"event":"asked","terminal":"@1","id":"deploy-7","question":"Deploy to staging?","suggestions":["yes","no"]}
+{"event":"asked","terminal":"@1","id":"deploy-7","revision":3,"question":"Deploy to staging?","suggestions":["yes","no"]}
 ```
 
 `phux ask --json` acknowledges with `schema_version: 1`, the
@@ -190,15 +190,19 @@ into a dialog. MCP `phux_ask` has `wait` and `timeout_secs`.
 carry `surface`, and clients offer to open it.
 
 ```sh
-phux agent answer --id deploy-7 --choice 1 --json @1
+phux agent answer --id deploy-7 --revision 3 --choice 1 --json @1
 ```
+
+`--revision` is the one that `phux agent questions` and the `asked` event gave
+with the question. If the question changed since you read it, phux sends nothing
+and says what is asked now. Programs should always pass it.
 
 <!-- contract: agent-answer -->
 ```json
 {
   "schema_version": 1,
   "terminal": "@1",
-  "ask": { "id": "deploy-7", "question": "Deploy to staging?", "suggestions": ["yes", "no"] },
+  "ask": { "id": "deploy-7", "revision": 3, "question": "Deploy to staging?", "suggestions": ["yes", "no"] },
   "answer": "yes",
   "source": "choice",
   "operation_id": "citu7teqxjeuhbrqeaixcet3rm",
@@ -224,7 +228,7 @@ unless marked):
 | `satellite_target` | Run on the satellite's own server. |
 | `no_such_target` (exit 1) | Resolve pane again. |
 | `ask_unidentified` | Ask publisher for an ID. |
-| `ask_stale`, `no_active_ask` | Read pane again. |
+| `no_active_ask` | The question changed or is closed. Read it again before you answer. |
 | `no_answer`, `invalid_answer`, `no_suggestions`, `unlisted_answer`, `choice_out_of_range` | Supply a valid listed/unlisted answer per the request. |
 | `answer_refused` | Nothing written; back off if busy (exit 1), correct request on exit 2. |
 | `outcome_unknown` | Read the pane. Do not resend. |

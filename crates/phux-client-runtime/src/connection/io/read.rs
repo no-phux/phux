@@ -59,15 +59,21 @@ fn read_error(error: std::io::Error, quic: Option<&QuicLink>) -> LinkError {
 /// A failed read or write. A QUIC stream sees a connection close as a bare
 /// "connection lost" in either direction; when that close was the server
 /// refusing the bearer token, report the refusal instead, which ends the
-/// session (the driver does not redial it) and words it as "re-pair".
+/// session (the driver does not redial it) and words it as "re-pair". Any other
+/// close is said beside the error.
 pub(super) fn refused_or(error: LinkError, quic: Option<&QuicLink>) -> LinkError {
-    if !matches!(error, LinkError::Read(_) | LinkError::Write(_)) {
-        return error;
+    match (error, quic.and_then(QuicLink::close_error)) {
+        (LinkError::Read(_) | LinkError::Write(_), Some(refused @ DialError::AuthRefused(_))) => {
+            LinkError::Closed(refused)
+        }
+        (LinkError::Read(lost), Some(close)) => LinkError::Read(with_reason(&lost, &close)),
+        (LinkError::Write(lost), Some(close)) => LinkError::Write(with_reason(&lost, &close)),
+        (error, _) => error,
     }
-    match quic.and_then(QuicLink::close_error) {
-        Some(refused @ DialError::AuthRefused(_)) => LinkError::Closed(refused),
-        _ => error,
-    }
+}
+
+fn with_reason(lost: &std::io::Error, close: &DialError) -> std::io::Error {
+    std::io::Error::new(lost.kind(), format!("{lost}: {close}"))
 }
 
 /// Split a read's complete frames off `pending` without copying them: each

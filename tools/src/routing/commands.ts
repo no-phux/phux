@@ -3,17 +3,13 @@ import { parseArgs } from "node:util";
 import { formatOutputs, writeOutputs } from "../lib/actions.ts";
 import { describe, Failure, UsageError, type Command } from "../lib/command.ts";
 import { git } from "../lib/git.ts";
-import { inherit } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
 import { aggregate, parseResults, writeReceipt } from "./aggregate.ts";
 import { Classifier, toOutputs, type Classification } from "./classify.ts";
-import { classifyDetection, classifyEvent, detect, diffPaths, type Detection } from "./detect.ts";
-import { checkMerge } from "./merge-check.ts";
+import { classifyDetection, detect, diffPaths, type Detection } from "./detect.ts";
+import { localCheck } from "./local-check.ts";
 import {
-  CI_ONLY,
   eventHasLabel,
-  LANE_RECIPES,
-  LANES,
   PERF_BASELINE_LABEL,
   plan,
   planOutputs,
@@ -21,7 +17,6 @@ import {
   reused,
   triggerFor,
   type PathScope,
-  type Plan,
 } from "./plan.ts";
 import {
   alreadyValidated,
@@ -37,36 +32,6 @@ import { classifyRuneMacos, releasePush, reusedMacos, runeMacosPlan } from "./ru
 const print = (result: Classification) => console.log(formatOutputs(toOutputs(result)));
 const WORKFLOW = ".github/workflows/ci.yml";
 const RUNE_MACOS = ".github/workflows/rune-macos.yml";
-
-/** Files that differ between `base` and the working tree, untracked included. */
-function workingChanges(base: string): string[] {
-  const tracked = git(["diff", "--no-renames", "--name-only", base, "--"]);
-  const untracked = git(["ls-files", "--others", "--exclude-standard"]);
-  return [...new Set(`${tracked}\n${untracked}`.split("\n").filter(Boolean))];
-}
-
-/** The env `just test` and `just e2e` read for a plan's test scope. */
-function testEnv(p: Plan): Record<string, string> {
-  return {
-    PHUX_UNIT_MODE: p.unitMode,
-    PHUX_UNIT_TARGETS: p.unitTargets,
-    PHUX_NEXTEST_FILTERSET: p.testFilterset,
-  };
-}
-
-function preflight(base: string, only: boolean): void {
-  const result = checkMerge(base);
-  if (result.resolvedMerge) {
-    if (only) {
-      throw new Failure(
-        "The current merge is resolved and staged. Run just check to validate it before committing, then rerun --preflight after the merge commit.",
-      );
-    }
-    console.log("resolved merge in progress; validating the working tree before the merge commit");
-    return;
-  }
-  console.log(`committed branch merges cleanly with ${base} (${result.target.slice(0, 12)})`);
-}
 
 function perfBaselineLabel(event: string, eventPath: string | undefined): boolean {
   if (event !== "pull_request" || eventPath === undefined) return false;
@@ -141,15 +106,6 @@ export const commands: Record<string, Command> = {
           ? readFileSync(0, "utf8").split("\n")
           : diffPaths(values.since, values.until);
       print(new Classifier().classify(paths));
-      return 0;
-    },
-  },
-  "detect-changes": {
-    summary: "Route the current GitHub Actions event (GITHUB_EVENT_NAME/PATH) to CI surfaces.",
-    run() {
-      print(
-        classifyEvent(process.env["GITHUB_EVENT_NAME"] ?? "", process.env["GITHUB_EVENT_PATH"]),
-      );
       return 0;
     },
   },
@@ -264,37 +220,11 @@ export const commands: Record<string, Command> = {
       if (values["dry-run"] && values.preflight) {
         throw new UsageError("choose --dry-run or --preflight");
       }
-      if (!values["dry-run"]) {
-        preflight(values.base ?? "origin/main", values.preflight);
-        if (values.preflight) return 0;
-      }
-      const base = values.base ?? git(["merge-base", "origin/main", "HEAD"]).trim();
-      const paths = workingChanges(base);
-      const p = plan(new Classifier().classify(paths), "pull_request", {
-        scope: { kind: "diff", paths },
+      return localCheck({
+        base: values.base,
+        dryRun: values["dry-run"],
+        preflightOnly: values.preflight,
       });
-      const lanes = LANES.filter((lane) => p.lanes.has(lane));
-      const local = lanes.filter((lane) => !CI_ONLY.has(lane));
-      const skipped = [
-        ...lanes.filter((lane) => CI_ONLY.has(lane)),
-        ...(p.lanes.has("rune") ? ["rune iOS simulator (rune-macos.yml)"] : []),
-      ];
-      console.log(`changes since ${base.slice(0, 12)} need: ${lanes.join(", ")}`);
-      if (skipped.length > 0) console.log(`CI only, not run here: ${skipped.join(", ")}`);
-      if (values["dry-run"]) return 0;
-      const env = { ...process.env, ...testEnv(p) };
-      for (const lane of local) {
-        for (const recipe of LANE_RECIPES[lane]) {
-          const args =
-            lane === "e2e" && env["NEXTEST_PROFILE"] === undefined ? [...recipe, "local"] : recipe;
-          console.log(`\n== ${lane}: just ${args.join(" ")}`);
-          if (inherit(["just", ...args], { cwd: ROOT, env }) !== 0) {
-            throw new Failure(`lane ${lane} failed at just ${args.join(" ")}`);
-          }
-        }
-      }
-      console.log(`\nall ${local.length} local lanes passed`);
-      return 0;
     },
   },
 };

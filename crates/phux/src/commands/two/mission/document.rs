@@ -129,7 +129,7 @@ fn line(board: &Board, task: &Task) -> String {
     };
     let text = words(&done.said_by(None));
     match finisher(task).filter(|by| *by != who(board, task)) {
-        Some(by) if done.proof.is_some() => format!("{text} by {by}"),
+        Some(by) if done.proof.is_some() => format!("{text}, by {by}"),
         Some(by) => format!("{text}, says {by}"),
         None => text,
     }
@@ -148,25 +148,29 @@ fn row(board: &Board, number: u32, task: &Task, agents: bool, now: u64) -> Row {
     ]
 }
 
-/// The table, with its columns padded so that it reads as text too.
+/// The table, with its columns padded so that it reads as text too. A column
+/// that says nothing of any task is left out.
 fn table(rows: &[Row]) -> String {
-    let widths: [usize; COLUMNS] = std::array::from_fn(|at| {
-        let cells = rows.iter().map(|row| row[at].width());
-        cells.chain([HEAD[at].width(), 3]).max().unwrap_or(3)
-    });
+    let said = (0..COLUMNS).filter(|&at| rows.iter().any(|row| !row[at].is_empty()));
+    let columns: Vec<_> = said
+        .map(|at| {
+            let cells = rows.iter().map(|row| row[at].width());
+            (at, cells.fold(HEAD[at].width().max(3), usize::max))
+        })
+        .collect();
     let mut table = String::new();
-    let mut line = |cells: [&str; COLUMNS]| {
-        for (cell, width) in cells.into_iter().zip(widths) {
+    let mut line = |cell: &dyn Fn(usize, usize) -> String| {
+        for &(at, width) in &columns {
+            let cell = cell(at, width);
             let pad = width - cell.width();
             let _ = write!(table, "| {cell}{:pad$} ", "");
         }
         table.push_str("|\n");
     };
-    line(HEAD);
-    let rules = widths.map(|width| "-".repeat(width));
-    line(std::array::from_fn(|at| &*rules[at]));
+    line(&|at, _| HEAD[at].to_owned());
+    line(&|_, width| "-".repeat(width));
     for row in rows {
-        line(std::array::from_fn(|at| &*row[at]));
+        line(&|at, _| row[at].clone());
     }
     table
 }
@@ -278,7 +282,13 @@ mod tests {
         let row = page.lines().find(|line| line.starts_with("| 1 "));
         let bars = row.map(|row| row.replace("\\\\", "").replace("\\|", ""));
         let bars = bars.map(|row| row.matches('|').count());
-        assert_eq!(bars, Some(COLUMNS + 1), "{page}");
+        // Its number, its title, its state and what to press: nobody has it.
+        assert_eq!(bars, Some(5), "{page}");
+        assert!(page.contains("| task "), "{page}");
+        assert!(
+            !page.contains("| who ") && !page.contains("| since "),
+            "{page}"
+        );
     }
 
     #[test]

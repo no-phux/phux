@@ -74,7 +74,7 @@ For input receipts, save `operation_id` first. A state change alone cannot prove
 | [agent wait](./reference/cli.md#phux-agent-wait) | `satisfied`, `terminal?`, `baseline?`, `state?`, `edge?` (`from`, `to`, `via`), `agent?`, `observations`, `detection?`. |
 | [agent prompt](./reference/cli.md#phux-agent-prompt) | `terminal`, `delivery`, `operation_id`, `agent`, `pre_submit_state`, `submit_ms`, `attempts`, `transition_observed`, `matched_by?`, `edge?`, `waited_ms?`, `degraded_to_polling`, `staleness_bound_ms: null`. |
 | [agent send-keys](./reference/cli.md#phux-agent-send-keys) | `terminal`, `agent`, `keys`, `verified`, `delivery`, `operation_id`, `attempts`. |
-| [agent answer](./reference/cli.md#phux-agent-answer) | `terminal`, `ask` (`id`, `question`, `suggestions`), `answer`, `source`, `operation_id` (UUID), `delivered: true`. |
+| [agent answer](./reference/cli.md#phux-agent-answer) | `terminal`, `ask` (`id`, `revision`, `question`, `suggestions`), `answer`, `source`, `operation_id` (UUID), `delivered: true`. |
 | [mail send](./reference/cli.md#phux-mail-send) | `mail` object, `operation_id`, `scope`, `replayed`. |
 | `mail read`, `mail wait` | `reader`, `mail[]`. Wait adds `text` and, for a nonempty leased batch, `receipt`. |
 | `mail ack` | One `mail` object. |

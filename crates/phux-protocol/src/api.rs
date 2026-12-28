@@ -136,38 +136,6 @@ pub struct TerminalCreated {
     pub replayed: bool,
 }
 
-/// Durable-key resource inspection (schema 2); live-handle inspection remains
-/// schema 1.
-///
-/// This follows the resource's current session and current activation,
-/// not the historical activation of a creation receipt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ResourceObserved {
-    /// Document revision, 2 for durable-key inspection.
-    #[schemars(range(min = 2, max = 2))]
-    pub schema_version: u32,
-    /// Serving authority key.
-    #[schemars(schema_with = "schemas::durable_key")]
-    pub authority: String,
-    /// Exact durable resource key.
-    #[schemars(schema_with = "schemas::durable_key")]
-    pub resource: String,
-    /// Current owning session key.
-    #[schemars(schema_with = "schemas::durable_key")]
-    pub session: String,
-    /// User label, if any.
-    pub name: Option<String>,
-    /// Resource kind.
-    pub kind: String,
-    /// Current or latest retained activation, independent of a live engine.
-    pub execution: Option<ExecutionObservation>,
-    /// Exact identity to pass directly to `execution.result`.
-    #[serde(default)]
-    pub execution_ref: Option<ExecutionRef>,
-    /// Current local engine handle, if any; never a durable address.
-    pub terminal_id: Option<u32>,
-}
-
 /// Stable placement identity. It may since have been edited or removed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CreatedPlacement {
@@ -368,12 +336,6 @@ impl TerminalPlacement {
             }
         }
     }
-}
-
-/// Durable inspection document schema; live-handle inspection remains v1.
-#[must_use]
-pub fn resource_observed_schema() -> serde_json::Value {
-    schemars::schema_for!(ResourceObserved).to_value()
 }
 
 #[cfg(test)]

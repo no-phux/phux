@@ -149,7 +149,7 @@ priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, que
     let pane: Option<bphux.state.PaneId> = if t.panes.is_empty() { .None } else { .Some(t.panes[0].pane.pane.clone()) }
     let here = t.panes.any({ p => f.focus == .Some(p.pane.clone()) })
     let to = desk.base.Place { line: s.line, session: s.name.clone(), tab: .Some(t.index) }
-    let text = tab_title(t)
+    let text = t.name.clone()
     if !query.is_empty() && !text.lower().contains(query) && t.panes.find({ p => p.name.lower().contains(query) }) is .Some(p) {
         text = p.name.clone()
         to.pane = .Some(p.pane.pane.clone())
@@ -157,16 +157,8 @@ priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, que
     }
     out.push(Row {
         text, depth: 2, here, count, idle: count == 1 && t.panes[0].idle, mark: if count > 1 { loudest(t.panes) } else { mark_of(t.panes) }, lasts: if count == 1 { t.panes[0].lasts.clone() } else { "" }, muted: muted_word(t.panes),
-        to: .Some(to), line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: count == 1, kind: if t.panes.is_empty() { .Terminal } else { t.panes[0].kind },
+        to: .Some(to), line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: count == 1, kind: if t.used < t.panes.len() { t.panes[t.used].kind } else { .Terminal },
     })
-}
-
-/// The count has a column of its own. Preserve counts inside mixed titles.
-pub fn tab_title(t: desk.base.Tab) -> str {
-    if t.unnamed && t.panes.len() > 1 && !t.name.contains(", ") {
-        if (try t.name.rfind(" × ")) is .Ok(i) && t.name[i..] == " × ${t.panes.len()}" { return t.name[..i].clone() }
-    }
-    t.name.clone()
 }
 
 priv fn mark_of(panes: [desk.base.PaneRow]) -> desk.base.Mark { if panes.is_empty() { .Quiet } else { panes[0].mark } }

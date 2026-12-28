@@ -143,8 +143,7 @@ macro_rules! define_server_features {
         }
 
         impl ServerFeature {
-            /// [`Self::wire_name`] lower-cased, as `phux status --json` and
-            /// `phux --capabilities --json` print it.
+            /// [`Self::wire_name`] lower-cased, as `phux status --json` prints it.
             #[must_use]
             pub const fn snake_name(self) -> &'static str {
                 match self {

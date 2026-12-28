@@ -117,6 +117,14 @@ fn every_fault_is_named_where_it_is() {
             "flavors.0.methods.0.drives",
         ),
         (
+            "/methods",
+            json!([{
+                "name": "wipe", "effect": "write", "on_session": true,
+                "need": {"verbs": ["organize"]}, "timeout_ms": 1000,
+            }]),
+            "methods.0.on_session",
+        ),
+        (
             "/flavors/0/methods/0/timeout_ms",
             json!(0),
             "flavors.0.methods.0.timeout_ms",
@@ -139,6 +147,35 @@ fn every_fault_is_named_where_it_is() {
         let faults = Declaration::read(&json).unwrap_err();
         assert_eq!(faults.len(), 1, "{pointer}: {faults:?}");
         assert_eq!(faults[0].at, *at, "{pointer}");
+    }
+}
+
+/// A caller has to be allowed to arrange both blocks. A right to a class says
+/// nothing of a block.
+#[test]
+fn a_call_ties_only_by_a_right_to_both_blocks() {
+    let organize = json!({"verbs": ["organize"]});
+    let of_a_class = json!({"verbs": ["organize"], "class": "window"});
+    for (effect, need, other, may) in [
+        ("write", &organize, &organize, true),
+        ("write", &organize, &json!({"verbs": ["observe"]}), false),
+        ("write", &organize, &of_a_class, false),
+        ("write", &of_a_class, &organize, false),
+        ("read", &organize, &organize, false),
+    ] {
+        let mut json = declaration();
+        json["flavors"][0]["methods"] = json!([{
+            "name": "wipe", "effect": effect, "need": need, "timeout_ms": 1000,
+            "names": {"arg": "block", "need": other, "ties": true},
+        }]);
+        let faults = Declaration::read(&json).map_or_else(|faults| faults, |_| Vec::new());
+        let at: Vec<_> = faults.iter().map(|fault| &*fault.at).collect();
+        let expected: &[&str] = if may {
+            &[]
+        } else {
+            &["flavors.0.methods.0.names.ties"]
+        };
+        assert_eq!(at, expected, "{effect} {need} {other}");
     }
 }
 

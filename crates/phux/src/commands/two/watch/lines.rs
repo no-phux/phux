@@ -391,6 +391,7 @@ fn asked(at: &str, ask: &wire::Ask) -> Line {
     };
     let fields = json!({
         "id": ask.id.as_str(),
+        "revision": ask.revision,
         "question": ask.title,
         "suggestions": suggestions,
     });

@@ -11,10 +11,6 @@ import { loadSources, type Sources } from "./sources.ts";
 import { resolveTokens, type Resolved } from "./tokens.ts";
 import { vectorSubset, vectors } from "./vectors.ts";
 
-export function encodeJson(v: unknown, indent = 2): string {
-  return JSON.stringify(v, null, indent) + "\n";
-}
-
 export interface Export {
   path: string;
   bytes: string;

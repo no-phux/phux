@@ -73,3 +73,20 @@ test "in a narrow tile the mark of a list stands before its text, not under it" 
     assert seen("- [ ] first step\n", 17) == ["☐  first step"]
     assert seen("10. first step\n", 16) == ["10. first step"]
 }
+
+test "a button ends where its table does, and what is short keeps its line" {
+    let p = Paper.of("| task | | |\n|---|---|---|\n| Check the password on the server | not checked | [Reopen](phux:do/a) |\n", .Creator { you: "" })
+    let f = facts()
+    f.cell.w = 6.0
+    let _ = p.fit(f, 300.0)
+    let button = p.parts.find({ x => x.ink is .Button }) ?? { assert false; return }
+    assert button.at + button.wide <= p.far + 0.1
+    assert button.wide == p.wide_as(f, .Text, .Button, 0xA0, 1) * 8.0 + 2.0 * BUTTON
+    assert p.parts.any({ x => p.text_of(x).trim() == "not checked" })
+}
+
+test "the least heading is smaller than the text" {
+    let p = Paper.of("###### Monday\n\nHi\n", .Creator { you: "" })
+    let _ = p.fit(facts(), 480.0)
+    assert p.size(facts(), p.rows[0].kind, .Head) < prose(facts())
+}

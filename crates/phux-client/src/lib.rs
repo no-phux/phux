@@ -28,7 +28,6 @@ pub mod blocks;
 pub mod checkout;
 pub mod contract;
 pub mod deadline;
-pub mod detach;
 pub mod diagnostics;
 pub mod explain;
 pub mod hub_mail;

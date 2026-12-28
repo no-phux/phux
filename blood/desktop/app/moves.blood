@@ -60,6 +60,8 @@ pub fn App.start_again(mut a: App, on: desk.base.PaneRef) {
     let n = a.line(on.line) ?? { return }
     let p = a.lines[n].core.client.pane(on.pane) ?? { return }
     if p.ended is .None { return }
+    // Anything but a terminal has no shell to come in its place.
+    if p.is_content && a.lines[n].core.can_start(on.pane) { let _ = a.lines[n].core.enter_two(on.pane); return }
     let cwd = p.cwd.clone()
     let by = a.lines[n].core.neighbour_of(on.pane)
     // First, so that the session is never without a pane.
@@ -165,6 +167,13 @@ pub fn App.undoes_typing(mut a: App, w: u64) -> bool {
     let n = a.line(on.line) ?? { return false }
     a.lines[n].core.act(.EditLine { pane: on.pane.clone(), edit: .Undo })
     true
+}
+
+/// What the key of a command is for. On a line that is typed on, undo with Shift is the redo of that line, as anywhere
+/// else, unless the corner offers to take a close back.
+pub fn Window.meant_by(w: Window, chord: desk.base.Chord, name: str) -> Msg {
+    if name == "undo" && chord.mods.shift && w.areas.make.said is .None && w.facts.focus is .Some(on) && w.facts.share(on) is .Some(x) && x.line is .Some(_) { return .Pane(.Page { on: on.clone(), does: .Redo }) }
+    .Run { name: name.clone() }
 }
 
 /// Two windows on one session have independent keyboards.

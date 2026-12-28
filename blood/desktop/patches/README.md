@@ -45,6 +45,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0020 | `view_pane_at` draws one moving cursor while the terminal, its text and its input position stay on the grid | ours |
 | 0021 | Wayland keeps the fractions of a finger movement that one scroll event cannot express | ours |
 | 0022 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
+| 0023 | The font in the slot `ui.FACE_ICONS` draws the letters of private use that a run's own font lacks, no wider than its M. On macOS in runs of one letter, as a terminal draws them | ours |
 
 `bindings.sh` makes the C for the Wayland protocols of 0006, 0007 and `../native` out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.

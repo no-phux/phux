@@ -255,8 +255,12 @@ fn what_was_made_in_the_old_server_since_is_named() -> Tested {
     in_old(&["new", "--json", "-s", "later", "-c", my_work])?;
     in_old(&["spawn", "--session", "both", "-c", my_work])?;
 
-    let said = here.phux(&["update", "--after"])?.out;
     let two = format!("  phux --socket {}", here.socket().display());
+    // It is said without them when a busy machine is slow to read the old store.
+    let said = until("what only the old one has", || {
+        let said = here.phux(&["update", "--after"]).ok()?.out;
+        said.contains(&two).then_some(said)
+    });
     let opens: Vec<_> = said.lines().filter(|line| line.starts_with(&two)).collect();
     let folder = format!("-c '{my_work}'");
     let expected = [

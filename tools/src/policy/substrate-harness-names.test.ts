@@ -39,12 +39,7 @@ type Allowed = Readonly<Record<string, { names: readonly string[]; why: string }
  * example in text a person reads, never a branch on the name; a branch
  * belongs in the app that serves the harness.
  */
-const ALLOWED: Allowed = {
-  "crates/phux-protocol/src/kinds/resource_catalog.rs": {
-    names: ["claude"],
-    why: "the catalog's description of the agent-session `producer` field gives one example provider",
-  },
-};
+const ALLOWED: Allowed = {};
 
 const REMEDY =
   "The substrate carries a harness as data and never names one. Move the harness-specific " +

@@ -4,7 +4,7 @@ test "a block that does not run says why, and Enter starts it where it can" {
     let (h, shell) = with_shell()
     let now = View.of(h.now.clone())
     let say = "This was not started yet. Press Enter to start it."
-    assert now.stopped(shell) is .Some(s) && s.text == say && s.then is .Some(_)
+    assert now.stopped(shell) is .Some(s) && s.said() == say && s.then is .Some(_)
     let row = h.now.blocks[0].clone()
     row.block.revision = 5
     for c in [
@@ -17,22 +17,23 @@ test "a block that does not run says why, and Enter starts it where it can" {
     ] {
         row.block.run = .Some(c.0.clone())
         now.put_row(row)
-        assert (match move now.stopped(shell) { .Some(s) => s.text.clone(), .None => "" }) == c.1
+        assert (match move now.stopped(shell) { .Some(s) => s.said(), .None => "" }) == c.1
     }
     row.block.run = .Some(Run { id: 2, state: "ended", how: "unobserved", server: TWOS })
     row.live.status = .Some(Status { note: "It would begin anew." })
     now.put_row(row)
-    assert now.stopped(shell) is .Some(noted) && noted.text == "This ended when the server was restarted. It would begin anew."
+    assert now.stopped(shell) is .Some(noted) && noted.said() == "This ended when the server was restarted. It would begin anew."
     row.block.run = .None
     now.put_row(row)
-    assert now.stopped(shell) is .Some(first) && first.text == "This was not started yet. It would begin anew. Press Enter to start it."
+    assert now.stopped(shell) is .Some(first) && first.said() == "This was not started yet. It would begin anew. Press Enter to start it."
     row.block.run = .Some(Run { id: 2, state: "failed", how: "not_started", server: ONES })
     row.block.can_run_again = true
     row.live.status = .Some(Status { note: "no such browser" })
     now.put_row(row)
     let .Some(s) = now.stopped(shell) else { assert false; return }
-    assert s.text.starts_with("This could not be started: no such browser. ")
-    assert s.text.ends_with(" Press Enter to start it again.")
+    assert s.text == "This could not be started: no such browser."
+    assert full_stop("This could not be started: no usable sandbox!") == "This could not be started: no usable sandbox!"
+    assert s.said().ends_with(" Press Enter to start it again.")
     assert s.then is .Some(r) && r.op == "{\"run_again\":{\"block\":\"${shell.text()}\",\"expected\":5}}"
     row.block.run = .Some(Run { id: 2, state: "lost" })
     now.put_row(row)
