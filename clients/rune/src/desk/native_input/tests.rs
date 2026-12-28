@@ -593,6 +593,9 @@ fn a_native_shell_uses_the_full_available_stage_without_drawn_keys() {
 /// an input method's commit or a plain key, and ⌃ on the key bar holds for both.
 #[test]
 fn a_latched_control_takes_the_next_letter_of_androids_keyboard() {
+    use phux_protocol::input::key::{ModSet, PhysicalKey};
+    use phux_protocol::wire::frame::FrameKind;
+
     type Send = fn(&mut Desk, &mut rune::Tx);
     let ways: [Send; 2] = [
         |d, tx| {
