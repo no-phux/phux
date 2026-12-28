@@ -88,14 +88,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         AgentCard.shared.leave(connected: root?.surface?.attached == true)
         root?.setSceneActive(false)
     }
-    func sceneDidEnterBackground(_ scene: UIScene) {
-        root?.blood?.pause()
-        root?.surface?.setActive(false)
-    }
+    func sceneDidEnterBackground(_ scene: UIScene) { root?.surface?.setActive(false) }
     // A quarter second before it is active: the link starts back meanwhile.
     func sceneWillEnterForeground(_ scene: UIScene) { root?.surface?.bridge?.foreground() }
     func sceneDidDisconnect(_ scene: UIScene) {
-        root?.blood?.session.close()
+        root?.hand?.close()
         root?.surface?.close()
     }
 }
