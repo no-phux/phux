@@ -63,7 +63,7 @@ impl Desk {
     fn dictation_step(&mut self, mut dictation: Dictation) -> Option<Dictation> {
         #[cfg(feature = "line2")]
         if self.shows_server() {
-            return self.dictation_step_on_two(dictation);
+            return self.dictation_step_on_server(dictation);
         }
         let Some(topology) = self.connection.topology.as_ref() else {
             return Some(dictation);
@@ -138,7 +138,7 @@ impl Desk {
     /// The same over protocol 2: into the block that this person looked at
     /// last in that session.
     #[cfg(feature = "line2")]
-    fn dictation_step_on_two(&mut self, mut dictation: Dictation) -> Option<Dictation> {
+    fn dictation_step_on_server(&mut self, mut dictation: Dictation) -> Option<Dictation> {
         // Its session is one of the computer that this phone is paired with. A
         // linked one may have another of that name.
         if dictation.shown && self.shows_linked() {

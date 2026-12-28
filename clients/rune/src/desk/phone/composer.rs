@@ -39,7 +39,7 @@ impl Owner {
         self.on_server().map(|(_, terminal)| terminal)
     }
 
-    /// The server of 1.x, and its terminal.
+    /// The server of 1.x, and its terminal. `Desk::on_server` is the other one.
     #[cfg_attr(
         not(feature = "line2"),
         expect(
