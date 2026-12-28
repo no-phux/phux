@@ -149,7 +149,7 @@ The Blood terminal client runs it in a process beside it:
 
 - `reload-config` reloads it. After a mistake the last good keys stay. A script
   that still runs after two seconds is stopped, unless it waits for your answer.
-- Server calls also work with another machine; on a 2.0 server they fail for now.
+- Server calls to another machine fail for now.
 - After three unanswered questions in a row more are `cancelled` until you run
   an action or key.
 - One layer is open at a time. Calls that change one, and

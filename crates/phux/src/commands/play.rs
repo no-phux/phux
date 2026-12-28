@@ -20,7 +20,7 @@ use phux_record::cast::{CastEvent, CastHeader, EventCode, read_cast};
 use phux_record::playback::{Speed, due_at, pass_duration};
 use phux_record::timeline::clamp_idle;
 
-use crate::commands::two;
+use crate::commands::verbs;
 use crate::commands::{SpawnSplit, resize::parse_geometry};
 
 /// Written between loop passes: DECSTR, leave the alternate screen, erase
@@ -153,7 +153,7 @@ fn run_launcher(args: &Request<'_>) -> ExitCode {
 
     let plays = writer_argv(&exe, &file, &socket_path, args);
     let (split, ratio) = (args.split, args.ratio);
-    match two::play::opens(&socket_path, plays, args.target, (split, ratio)) {
+    match verbs::play::opens(&socket_path, plays, args.target, (split, ratio)) {
         Ok(pane) => report(pane, &file, &loaded, args),
         Err(code) => code,
     }
@@ -348,7 +348,7 @@ fn fit(socket: &Path, header: &CastHeader) {
 /// Ask for that size, and give what this pane has then. `None` outside of a
 /// pane, or when nobody answers.
 fn sized(socket: &Path, (cols, rows): (NonZeroU16, NonZeroU16)) -> Option<(u32, u32)> {
-    two::play::sizes(socket, (cols.get(), rows.get())).ok()
+    verbs::play::sizes(socket, (cols.get(), rows.get())).ok()
 }
 
 /// Stop the tty's line discipline from editing the recording: clear `OPOST`

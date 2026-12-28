@@ -22,7 +22,7 @@ use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Act;
 use phux_protocol::v2::terminal::{EVENTS, events_bytes};
-use phux_server::server2::Interpreter;
+use phux_server::server::Interpreter;
 use phux_terminal_api::launch::TERMINAL_BROWSER_SOCKET_ENV;
 use serde::Deserialize;
 use serde_json::{Value, json};

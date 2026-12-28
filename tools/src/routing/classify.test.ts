@@ -177,9 +177,9 @@ test("the unit plan narrows to the integration test a diff touches", () => {
     const { unitMode, unitTargets, e2eNeeded } = classifier.classify(paths);
     return [unitMode, unitTargets, e2eNeeded];
   };
-  expect(plan(["crates/phux-server/tests/edge2/play.rs"])).toEqual([
+  expect(plan(["crates/phux-server/tests/edge/play.rs"])).toEqual([
     "narrow",
-    "phux-server:edge2",
+    "phux-server:edge",
     false,
   ]);
   // A gated target names its required features.

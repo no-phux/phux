@@ -257,7 +257,7 @@ jobs:
     if: needs.plan.outputs.client == 'true'
     uses: ./.github/workflows/blood-client.yml
 
-  # Every probe, and the end-to-end tests that can judge it. The second is on a server of 2.0.
+  # Every probe, and the end-to-end tests that can judge it. The second has a server.
   terminal:
     name: terminal client, ${{ matrix.check }}
     needs: [plan, test-build]
@@ -265,7 +265,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [blood-tui-check, blood-two-check, web-check]
+        check: [blood-tui-check, blood-server-check, web-check]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:

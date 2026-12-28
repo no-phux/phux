@@ -199,7 +199,7 @@ pub struct PaneRow {
     pub asks: bool = false,
     /// Worked out once, so a row does not guess.
     pub mark: Mark = .Quiet,
-    pub notices: bphux.two.Notices = .On,
+    pub notices: bphux.server.Notices = .On,
     /// For how long that has been so, once it is a minute or more, and when the app saw it begin.
     pub lasts: str = "",
     /// The whole folder it is in. It tells twins apart.

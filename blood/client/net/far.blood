@@ -10,7 +10,7 @@ priv const CALL_NS: u64 = 1000000000
 priv const LONGEST_CALL_NS: u64 = 60000000000
 
 priv struct FarWay {
-    priv host: bphux.two.Key,
+    priv host: bphux.server.Key,
     /// The socket, or -1 while there is none.
     priv fd: i32 = -1,
     priv rx: std.bytes.Bytes,

@@ -1,4 +1,4 @@
-// Pairs a device that may only look with the 2.0 server of a build as it ships, and asks it for what only
+// Pairs a device that may only look with the server of a build as it ships, and asks it for what only
 // the owner may do. The tests of phux run builds with `testing` on, so they do not see what a shipped one
 // decides about who a caller is.
 import {

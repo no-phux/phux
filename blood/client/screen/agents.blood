@@ -11,7 +11,7 @@ priv struct Agent {
     unseen: Option<bphux.state.UnseenMark> = .None,
     /// The session to go to; empty for this one's.
     session: str = "",
-    notices: bphux.two.Notices = .On,
+    notices: bphux.server.Notices = .On,
 }
 
 pub fn SideData.gather(mut d: SideData, c: bphux.state.Client) {

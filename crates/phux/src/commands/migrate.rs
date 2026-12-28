@@ -409,5 +409,5 @@ fn launch(
     socket: Option<PathBuf>,
 ) -> Result<Option<Value>, ExitCode> {
     let socket = socket.unwrap_or_else(default_socket_path);
-    crate::commands::two::migrate(argv, dir.to_owned(), socket).map(Some)
+    crate::commands::verbs::migrate(argv, dir.to_owned(), socket).map(Some)
 }

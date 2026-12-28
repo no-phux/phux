@@ -5,7 +5,7 @@ priv fn with_closed_tab() -> App fails { std.Malformed } {
     let s = met()?
     let p = s.app.lines[0].core.client.tabs[1].focus.clone()
     let block = s.app.lines[0].core.block_of(p) ?? { assert false; return move s.app }
-    let close = bphux.two.Key { hi: 1, lo: 99 }
+    let close = bphux.server.Key { hi: 1, lo: 99 }
     let change = "{\"closing\":{\"close\":\"${close.text()}\",\"target\":{\"block\":\"${block.text()}\"},\"until\":9}}"
     s.tell(change)?
     let a = move s.app

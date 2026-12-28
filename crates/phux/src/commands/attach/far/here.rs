@@ -32,6 +32,6 @@ pub(super) fn fits_here(text: &str, computer: &str, socket: &Path) -> Result<boo
 }
 
 async fn names_here(text: &str, socket: &Path) -> Result<bool, String> {
-    let there = crate::commands::two::names(text, socket).await;
+    let there = crate::commands::verbs::names(text, socket).await;
     there.map_err(|why| why.err.message)
 }

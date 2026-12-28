@@ -2,7 +2,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::commands::two;
+use crate::commands::verbs;
 use crate::commands::worktree::binding::{bindings, live_sessions, made_in, may_be_from};
 use crate::commands::worktree::{Refusal, report, resolve_target, session_name_for};
 use crate::commands::{attach, ensure_socket_path_fits};
@@ -30,7 +30,7 @@ pub(in crate::commands::worktree) fn run_open(
         Ok(name) => name,
         Err(refusal) => return report(json, &refusal),
     };
-    let want = two::worktree::Wanted {
+    let want = verbs::worktree::Wanted {
         name: &name,
         path: &entry.path,
         branch: entry.branch.as_deref(),
@@ -39,7 +39,7 @@ pub(in crate::commands::worktree) fn run_open(
         json,
         open: true,
     };
-    two::worktree::bind(&socket_path, want)
+    verbs::worktree::bind(&socket_path, want)
 }
 
 /// The session this worktree already has, whatever it is called, else

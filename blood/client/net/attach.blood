@@ -150,14 +150,14 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         let at_once = core.placed
         if core.placed { tries = 0; patience = usual; lost_ns = std.sys.Clock.now() }
         if core.restarts { patience = std.num.max(patience, RESTART_NS) }
-        let two = std.mem.take(mut core.two)
+        let link = std.mem.take(mut core.link)
         match move next {
-            .Over { why } => { core.two = move two; return why },
+            .Over { why } => { core.link = move link; return why },
             .Go { target: to } => {
                 target = move to
                 at_once = true
                 ui.typing.anew()
-                two = .Some(link_to(target, two, .Begins {}))
+                link = .Some(link_to(target, link, .Begins {}))
             },
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
@@ -166,7 +166,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
             },
         }
         // What is typed until then waits in the link.
-        core.two = move two
+        core.link = move link
         core.line_over()
         // Until a server answers, keep the last screen up and listen for the person leaving.
         loop {
@@ -205,15 +205,15 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 .Over { why } => return why,
                 .Go { target: to } => {
                     target = move to
-                    let had = std.mem.take(mut core.two)
-                    core.two = .Some(link_to(target, had, .Begins {}))
+                    let had = std.mem.take(mut core.link)
+                    core.link = .Some(link_to(target, had, .Begins {}))
                 },
                 .Lost { .. } => {},
             }
         }
         ui.typing.unsent += core.left_behind()
-        let two = std.mem.take(mut core.two)
-        core = renewed(mut core, move two, role)
+        let link = std.mem.take(mut core.link)
+        core = renewed(mut core, move link, role)
         ui.settle(mut core)
         ui.acting.drop_talk(mut ui.jobs, ui.state, "")
         ui.leave_lua()

@@ -197,7 +197,7 @@ async fn exchange(socket: &Path, id: u32) -> Result<Seen, AttachError> {
 
 async fn ask(socket: &Path, id: u32) -> Result<Seen, AttachError> {
     if !crate::blocks::Runs::at(socket).is_other() {
-        return super::two::ask(socket, id).await;
+        return super::server::ask(socket, id).await;
     }
     let mut conn = Connection::connect(socket).await?;
     let server = conn.peer_pid();

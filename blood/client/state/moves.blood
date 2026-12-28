@@ -18,7 +18,7 @@ priv fn Pane.runs(p: Pane) -> str {
 
 /// The panes of this session that run and that no tab shows.
 pub fn Core.hidden(c: Core) -> Vec<(PaneId, str)> {
-    let all = c.hidden_two()
+    let all = c.hidden_keys()
     [(p.id.clone(), p.title.clone()) for p in c.client.panes if all.any({ k => k.bytes() == p.key }) && c.entry_of(p.id) is .None]
 }
 

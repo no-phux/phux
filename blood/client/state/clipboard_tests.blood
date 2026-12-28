@@ -1,0 +1,159 @@
+/// `phux clipboard` in a pane, whose server is played here.
+namespace bphux.state
+
+/// This client, waiting for the server to pass on what a program wants. `at` is the number of that question.
+priv fn clip_waits(mut c: Core) -> u32 {
+    let said = gone_out(mut c).filter({ f => f.0 == bphux.server.BLOCK_READ && text_of(f.1, 5) == "host.clipboard_next" })
+    assert said.len() == 1
+    bphux.uint(said[0].1, 1).to_u32()
+}
+
+priv fn clip_asked(at: u32, json: str) -> std.bytes.Bytes {
+    let said = std.bytes.Bytes.new()
+    said.push_bytes(b"\x00\x0bhost.json/1")
+    said.push_str(json)
+    frame([(1, num(at.to_u64(), 4)), (4, said.view_of().to_vec())])
+}
+
+priv fn clip_wanted(id: u64, copy: str) -> str { "{\"id\":${id},\"block\":\"${A.text()}\"${copy}}" }
+
+/// The one reply that went out, without its form.
+priv fn clip_replied(mut c: Core) -> str {
+    let all = gone_out(mut c).filter({ f => f.0 == bphux.server.BLOCK_CALL && text_of(f.1, 5) == "host.clipboard_reply" })
+    if all.len() != 1 { return "${all.len()} replies" }
+    std.text.from_utf8_lossy((bphux.field(all[0].1, 6) ?? b"")[13..])
+}
+
+priv fn clip_in_use() -> Core fails { std.Malformed } {
+    let c = met()?
+    assert c.focused() == .Some(PaneId.local(1))
+    c.client.focused = true
+    let _ = gone_out(mut c)
+    c.settle()
+    c
+}
+
+test "the first client in front copies for a program, and says so" {
+    let c = clip_in_use()?
+    let at = clip_waits(mut c)
+    c.tty.clear()
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(at, clip_wanted(7, ",\"copy\":\"hi\"")))?
+    assert c.tty.view_of() == b"\x1b]52;c;aGk=\x07"
+    // It waits for the next one already.
+    let sent = std.mem.take(mut c.out)
+    c.out = std.bytes.Bytes.new()
+    c.out.push_bytes(sent.view_of())
+    let next = clip_waits(mut c)
+    c.out = move sent
+    assert clip_replied(mut c) == "{\"id\":7}" && next != at
+    // Nothing came for a while, and then the server does not know the question any more.
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(next, "null"))?
+    let last = clip_waits(mut c)
+    c.apply(bphux.ERROR, frame([(1, num(last.to_u64(), 4)), (3, b"what?".to_vec())]))?
+    assert gone_out(mut c).is_empty() && c.client.notices.is_empty()
+}
+
+test "the config and the person decide about it, and the program hears each no" {
+    let c = clip_in_use()?
+    let at = clip_waits(mut c)
+    c.copies = .Deny
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(at, clip_wanted(1, ",\"copy\":\"hi\"")))?
+    at = c.next_number()
+    assert clip_replied(mut c) == "{\"id\":1,\"refused\":\"disabled\"}"
+    c.copies = .Ask
+    c.tty.clear()
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(at, clip_wanted(2, ",\"copy\":\"hi\"")))?
+    at = c.next_number()
+    assert clip_replied(mut c) == "0 replies" && c.tty.is_empty()
+    assert c.client.overlay is .Some(.Confirm { yes: .CopyText { text }, .. }) && text == "hi"
+    c.act(.Dismiss)
+    c.act(.CopyText { text: "hi" })
+    c.settle()
+    assert clip_replied(mut c) == "{\"id\":2}" && c.tty.view_of() == b"\x1b]52;c;aGk=\x07"
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(at, clip_wanted(3, ",\"copy\":\"hi\"")))?
+    at = c.next_number()
+    c.act(.Dismiss)
+    c.settle()
+    assert clip_replied(mut c) == "{\"id\":3,\"refused\":\"declined\"}"
+    // Not again at once after a no.
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(at, clip_wanted(4, ",\"copy\":\"hi\"")))?
+    at = c.next_number()
+    assert clip_replied(mut c) == "{\"id\":4,\"refused\":\"declined\"}" && c.client.overlay is .None
+    c.now_ns += 3000000000
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(at, clip_wanted(5, ",\"copy\":\"hi\"")))?
+    at = c.next_number()
+    assert c.client.overlay is .Some(_)
+    c.act(.Dismiss)
+    c.settle()
+    let _ = clip_replied(mut c)
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(at, clip_wanted(6, "")))?
+    assert clip_replied(mut c) == "{\"id\":6,\"refused\":\"disabled\"}"
+}
+
+test "what is read goes to the program that asked, and to none that is not in front" {
+    let c = clip_in_use()?
+    c.reads = .Ask
+    let at = clip_waits(mut c)
+    c.tty.clear()
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(at, clip_wanted(5, "")))?
+    at = c.next_number()
+    assert c.client.overlay is .Some(.Confirm { yes: .ReadClipboard { .. }, .. })
+    c.act(.Dismiss)
+    c.act(.ReadClipboard { pane: PaneId.local(1) })
+    c.settle()
+    assert c.tty.view_of() == b"\x1b]52;c;?\x1b\\" && clip_replied(mut c) == "0 replies"
+    c.clipboard(b"aGk=")
+    assert clip_replied(mut c) == "{\"id\":5,\"text\":\"hi\"}"
+    c.reads = .Allow
+    c.reads_here = false
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(at, clip_wanted(6, "")))?
+    at = c.next_number()
+    assert clip_replied(mut c) == "{\"id\":6,\"refused\":\"unavailable\"}"
+    c.reads_here = true
+    assert c.focus_pane(PaneId.local(2))
+    c.apply(bphux.server.BLOCK_RESULT, clip_asked(at, clip_wanted(8, "")))?
+    assert clip_replied(mut c) == "{\"id\":8,\"refused\":\"unavailable\"}"
+}
+
+/// The number of the question that went out, which stays there to be looked at.
+priv fn Core.next_number(mut c: Core) -> u32 {
+    let kept = std.bytes.Bytes.new()
+    kept.push_bytes(c.out.view_of())
+    let n = clip_waits(mut c)
+    c.out = move kept
+    n
+}
+
+test "who only watches offers no clipboard" {
+    let c = met_as(bphux.VIEWER)?
+    c.settle()
+    assert !gone_out(mut c).any({ f => f.0 == bphux.server.BLOCK_READ && text_of(f.1, 5) == "host.clipboard_next" })
+}
+
+test "a tile of another computer is told of there, and its program copies too" {
+    let c = with_guest()?
+    c.client.focused = true
+    answers(mut c, YONDER, RUNS)?
+    shows_there(mut c, "$ ")?
+    c.settle()
+    let there = sent_there(mut c)
+    let shown = there.find_index({ f => f.0 == bphux.server.SHOWING }) ?? { assert false; return }
+    // It is seen, and the keyboard is elsewhere.
+    assert bphux.field(there[shown].1, 4) is .None && bphux.field(there[shown].1, 6) is .None && bphux.field(there[shown].1, 5) is .None
+    assert (bphux.field(there[shown].1, 8) ?? b"") == GUEST.bytes().view_of()
+    let next = there.find_index({ f => f.0 == bphux.server.BLOCK_READ }) ?? { assert false; return }
+    assert c.focus_pane(PaneId { host: "box", id: 3 })
+    c.settle()
+    let again = sent_there(mut c)
+    assert again.any({ f => f.0 == bphux.server.SHOWING && (bphux.field(f.1, 6) ?? b"") == GUEST.bytes().view_of() })
+    c.tty.clear()
+    // That computer speaks for its own tiles alone.
+    c.hear_far(0, bphux.server.BLOCK_RESULT, clip_asked(bphux.uint(there[next].1, 1).to_u32(), clip_wanted(8, ",\"copy\":\"hi\"")))?
+    let more = sent_there(mut c).filter({ f => f.0 == bphux.server.BLOCK_READ })
+    assert c.tty.is_empty() && more.len() == 1
+    let _ = gone_out(mut c)
+    c.hear_far(0, bphux.server.BLOCK_RESULT, clip_asked(bphux.uint(more[0].1, 1).to_u32(), "{\"id\":9,\"block\":\"${GUEST.text()}\",\"copy\":\"hi\"}"))?
+    assert c.tty.view_of() == b"\x1b]52;c;aGk=\x07" && gone_out(mut c).is_empty()
+    c.out = std.mem.take(mut c.far[0].out)
+    assert clip_replied(mut c) == "{\"id\":9}"
+}

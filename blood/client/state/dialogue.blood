@@ -13,8 +13,8 @@ priv const MOST_PASTE: u64 = 65000
 /// What an open request waits for. `request` is that to the server.
 @derive(Eq)
 priv enum Waits { Nothing, Dialog { line: bool }, Paths { request: u32, root: str }, Paste { request: u32 }, Open { request: u32 }, Close { request: u32, handle: str },
-    /// The screen of a 2.0 pane, and a 2.0 pane that is made and was not shown yet: the view `by` of the session has it.
-    Screen { request: u32 }, Comes { block: bphux.two.Key, by: u64 } }
+    /// The screen of a pane, and a pane that is made and was not shown yet: the view `by` of the session has it.
+    Screen { request: u32 }, Comes { block: bphux.server.Key, by: u64 } }
 
 /// `number` is 0 while no action talks.
 priv struct Talking {
@@ -58,8 +58,6 @@ pub fn Core.end_talk(mut c: Core) {
 }
 
 /// Closes a pane that the action opened.
-pub fn Core.shut(mut c: Core, pane: PaneId) -> u32 { c.shut_two(pane) }
-
 priv fn asks_for_plugin(o: Option<Overlay>) -> bool {
     match o {
         .Some(.Menu { rows, .. }) => rows.len() > 0 && rows[0].action is .TellPlugin { .. },
@@ -198,13 +196,13 @@ pub fn Core.effect(mut c: Core, e: Effect) {
             }
             let .Some(p) = to else { c.no(.Refused, "pane is not visible in this client's arrangement"); return }
             let _ = c.focus_pane(p)
-            if c.client.tab() is .Some(t) && t.zoomed { c.zoom_two() }
+            if c.client.tab() is .Some(t) && t.zoomed { c.zoom() }
             c.well("{\"kind\":\"focused\"}")
         },
         .ResizePane { to, cells } => {
             let .Some(p) = c.talking.anchor.clone() else { c.no(.Refused, "no captured pane"); return }
             let .Some(i) = c.client.tabs.find_index({ t => t.root.holds(p) }) else { c.no(.Refused, "captured pane is no longer visible"); return }
-            let moved = if nudge(c.client.tabs[i].root, p, to, cells, c.area) is .Some(m) { c.divides_two(i, m) } else { false }
+            let moved = if nudge(c.client.tabs[i].root, p, to, cells, c.area) is .Some(m) { c.divides(i, m) } else { false }
             if moved { c.well("{\"kind\":\"resized\"}") } else { c.no(.Refused, "no resizable boundary in that direction") }
         },
         .OpenPane { pane, place } => c.open_for_plugin(pane, place),
@@ -277,7 +275,7 @@ priv fn Core.pane_fact(c: Core, id: PaneId) -> str {
 priv fn Core.tell_screen(mut c: Core) {
     let .Some(p) = c.talking.anchor else { c.no(.Refused, "no captured pane to observe"); return }
     if c.pane_at(p) is .None { c.no(.Refused, "captured pane no longer exists"); return }
-    c.ask_screen_two(p)
+    c.ask_screen(p)
 }
 
 pub fn Core.screen_is(mut c: Core, rows: Vec<str>) {
@@ -299,7 +297,7 @@ priv fn Core.open_for_plugin(mut c: Core, name: str, wish: PluginPlace) {
     let launch = plugin_launch(c.state_dir, p, entry)
     launch.env.push(("PHUX_PLUGIN_INVOCATION", c.talking.place.clone()))
     if place is .Split | .Zoomed { let _ = c.focus_pane(from) }
-    if c.launch_two(launch, entry.title, place, .Some(from.clone())) is .Some(request) { c.talking.waits = .Open { request } } else { c.no(.Refused, "the pane cannot be split") }
+    if c.launch(launch, entry.title, place, .Some(from.clone())) is .Some(request) { c.talking.waits = .Open { request } } else { c.no(.Refused, "the pane cannot be split") }
 }
 
 /// Types into the pane it is about, and into no other that is in step with it. Nobody is asked, so
@@ -310,10 +308,10 @@ priv fn Core.paste_for_plugin(mut c: Core, text: str) {
     if c.client.panes[i].holder == .Some(false) { c.no(.Refused, "another client holds the input lease"); return }
     if c.client.panes[i].ended is .Some(_) { c.no(.Refused, "captured execution is not running"); return }
     let bytes = std.bytes.of_str(text)
-    if bphux.input.is_unsafe(bytes, c.is_seen_two(p) && c.client.panes[i].replica.screen.modes().bracketed_paste) {
+    if bphux.input.is_unsafe(bytes, c.is_seen(p) && c.client.panes[i].replica.screen.modes().bracketed_paste) {
         c.no(.Refused, "unsafe paste needs explicit user confirmation; no input delivered")
         return
     }
     if bytes.len() > MOST_PASTE { c.no(.Refused, "paste is too long; no input delivered"); return }
-    c.paste_two(p, bytes)
+    c.paste(p, bytes)
 }

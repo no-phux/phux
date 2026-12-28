@@ -61,7 +61,7 @@ pub fn App.start_again(mut a: App, on: desk.base.PaneRef) {
     let p = a.lines[n].core.client.pane(on.pane) ?? { return }
     if p.ended is .None { return }
     // Anything but a terminal has no shell to come in its place.
-    if p.is_content && a.lines[n].core.can_start(on.pane) { let _ = a.lines[n].core.enter_two(on.pane); return }
+    if p.is_content && a.lines[n].core.can_start(on.pane) { let _ = a.lines[n].core.enter(on.pane); return }
     let cwd = p.cwd.clone()
     let by = a.lines[n].core.neighbour_of(on.pane)
     // First, so that the session is never without a pane.
@@ -236,8 +236,8 @@ priv fn App.show_again(mut a: App, u: Undo) {
     a.windows[w].facts.at = u.at
 }
 
-priv fn pending_close(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<(bphux.two.Key, bphux.two.Key)> {
-    let .Some(link) = c.two else { return .None }
+priv fn pending_close(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<(bphux.server.Key, bphux.server.Key)> {
+    let .Some(link) = c.link else { return .None }
     let .Some(v) = link.mirror.view else { return .None }
     let block = c.block_of(pane)?
     .Some((block, v.closing(block)?))
@@ -252,13 +252,13 @@ priv fn reopen(mut c: bphux.state.Core, pane: bphux.state.PaneId) {
         return
     }
     if c.pane_at(pane) is .Some(i) { c.client.panes[i].going.clear() }
-    let _ = c.opens_two(bphux.two.undo_close(close), .Some(block)) ?? { return }
+    let _ = c.opens(bphux.server.undo_close(close), .Some(block)) ?? { return }
 }
 
 priv fn restore_hidden(mut c: bphux.state.Core, pane: bphux.state.PaneId, by: Option<(bphux.state.PaneId, bphux.state.Direction)>) {
     if by is .Some(b) { c.act(.MovePane { pane: pane.clone(), beside: b.0.clone(), side: b.1 }); return }
     // ShowPane can display a hidden block by itself. Undo restores its tab.
-    if c.block_of(pane) is .Some(block) && c.hidden_two().contains(block) {
+    if c.block_of(pane) is .Some(block) && c.hidden_keys().contains(block) {
         c.act(.TakePane { pane: pane.clone(), key: block.bytes().view_of().to_vec(), beside: .None, side: .Right })
     }
 }

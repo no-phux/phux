@@ -10,7 +10,7 @@
 # failing run on the same commit withdraws an older pass.
 #
 # Beside the gate, a job runs the server for an hour with every kind of client
-# (`just soak-two`, docs/development.md#release-soak). It fails the run but sets
+# (`just soak-server`, docs/development.md#release-soak). It fails the run but sets
 # no status, so it does not gate promotion.
 name: soak
 
@@ -89,8 +89,8 @@ jobs:
             -f state="$STATE" -f context=soak -f description="soak of $REF: $STATE" \
             -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
-  two-soak:
-    name: 2.0 server 1h ${{ inputs.ref || 'latest stable' }}
+  server-soak:
+    name: server 1h ${{ inputs.ref || 'latest stable' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     permissions:
@@ -121,10 +121,10 @@ jobs:
           cache-lane: test
       - id: has
         run: |
-          if [[ -f crates/phux/tests/server2/soak/company.rs ]]; then
+          if [[ -f crates/phux/tests/server/soak/company.rs ]]; then
             echo "soak=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::this release predates the soak of the 2.0 server"
+            echo "::notice::this release predates the soak of the server"
           fi
       - uses: ./.github/actions/blood-engine
         if: steps.has.outputs.soak
@@ -136,6 +136,6 @@ jobs:
       # Ubuntu lets no program make a sandbox, and Chromium does not start without.
       - if: steps.has.outputs.soak
         run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
-      - name: just soak-two 60
+      - name: just soak-server 60
         if: steps.has.outputs.soak
-        run: BPHUX="$GHOSTTY_DIR/bin/bphux" nix develop .#browser -c just soak-two 60
+        run: BPHUX="$GHOSTTY_DIR/bin/bphux" nix develop .#browser -c just soak-server 60

@@ -45,7 +45,7 @@ pub(crate) fn target_candidates(socket: &Path, budget: Duration) -> Vec<Candidat
     else {
         return Vec::new();
     };
-    let read = super::two::ls::targets(socket);
+    let read = super::verbs::ls::targets(socket);
     // The timer needs the runtime, so the deadline is armed inside it.
     let Ok(Ok(found)) = rt.block_on(async { tokio::time::timeout(budget, read).await }) else {
         return Vec::new();

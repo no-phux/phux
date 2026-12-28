@@ -78,7 +78,7 @@ fn no_unregistered_hidden_cli_surface() {
     use std::collections::BTreeSet;
 
     /// What only phux 1.x had: each parses, so that it can say so. That each
-    /// does is in `server2::verbs`.
+    /// does is in `server::verbs`.
     const REFUSED: &str = include_str!("refused.txt");
     /// Internal machine, maintainer, and compatibility commands.
     const INTERNAL: &[&str] = &[

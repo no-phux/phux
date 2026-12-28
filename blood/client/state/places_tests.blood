@@ -76,19 +76,19 @@ test "found paths fill the list that asked for them" {
     assert c.client.overlay is .Some(.Paths { found, .. }) && found is .Some(f) && f.refused == "the server refused"
 }
 
-test "a 2.0 server lists folders, and one that cannot says why" {
+test "the server lists folders, and one that cannot says why" {
     let c = met()?
     let _ = gone_out(mut c)
     c.act(.Browse { path: "" })
     let out = gone_out(mut c)
-    assert out.len() == 1 && out[0].0 == bphux.two.BLOCK_READ && (bphux.field(out[0].1, 4) ?? b"") == b"\"host\""
+    assert out.len() == 1 && out[0].0 == bphux.server.BLOCK_READ && (bphux.field(out[0].1, 4) ?? b"") == b"\"host\""
     assert (bphux.field(out[0].1, 5) ?? b"") == b"host.folder"
     let said = std.bytes.Bytes.new()
     said.push_bytes(b"\x00\x0chost.reply/1")
     bphux.put_field(mut said, 1, num(0, 4))
     bphux.put_field(mut said, 2, b"/home/me")
     bphux.put_field(mut said, 4, b"\x00\x00\x00\x01\x00\x00\x00\x08\x00\x00\x00\x03src\x00")
-    c.apply(bphux.two.BLOCK_RESULT, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (4, said.view_of().to_vec())]))?
+    c.apply(bphux.server.BLOCK_RESULT, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (4, said.view_of().to_vec())]))?
     let .Some(got) = std.mem.take(mut c.browsed) else { assert false; return }
     assert got.0.is_empty() && got.1.entries.len() == 1 && got.1.entries[0].0 == "src" && c.client.home == "/home/me"
     c.act(.Browse { path: "/x" })

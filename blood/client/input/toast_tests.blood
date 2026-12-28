@@ -14,7 +14,7 @@ test "a notification goes at any key, which does nothing else" {
 
 test "a note of 2.0 takes nothing from the program that is typed into" {
     let r = Rig.new("")
-    r.core.two = .Some(bphux.two.Link.new("one", .Makes { what: bphux.Launch {} }))
+    r.core.link = .Some(bphux.server.Link.new("one", .Makes { what: bphux.Launch {} }))
     r.core.tell_note(bphux.state.PaneNote { pane: pid(3), from: "@3", title: "Build", body: "done", loud: true })
     assert r.core.client.notices.len() == 1 && r.core.notes.len() == 1
     for key in ["\r", "\x1b", "x"] {

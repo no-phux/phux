@@ -283,7 +283,7 @@ pub(super) fn check_server(socket_path: &std::path::Path) -> Check {
         );
     };
 
-    rt.block_on(super::two::doctor(socket_path))
+    rt.block_on(super::verbs::doctor(socket_path))
 }
 
 /// A `PHUX_*` variable nothing reads is a typo or another version's name.

@@ -73,14 +73,14 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
       cargo nextest run --locked -p phux --test terminal_e2e \
         --test automation_e2e --test lifecycle_e2e \
-        --test server2 --no-run
+        --test server --no-run
     fi
     bun tools/main.ts blood-tui-check --phux target/debug/phux --blood target/blood/bphux "$@"
 
 # Drives the Blood client step by step, on its own and next to the server's own client.
 [group('test')]
-[doc('Check the Blood terminal client step by step, and on a server of protocol 2.0.')]
-blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
+[doc('Check the Blood terminal client step by step, and on a server.')]
+blood-server-check: blood-tui-build && (worktree-verify "blood-server-check")
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
@@ -88,4 +88,4 @@ blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
       cargo build --locked -p phux
     fi
     bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux
-    bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux
+    bun tools/main.ts blood-client-check target/blood/bphux target/debug/phux

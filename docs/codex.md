@@ -43,13 +43,13 @@ When it wants permission for something, you'll see:
 
 ```text
 $ phux ls
-SESSION  STATUS
-api      needs you (1 agent waiting)
+SESSION  TABS  BLOCKS  NEEDS YOU
+api      1     1       1
 ```
 
 `phux attach api` takes you to the question.
 
-**Still says `1 running` while Codex is asking?** Type `/hooks` in Codex and
+**No `NEEDS YOU` while Codex is asking?** Type `/hooks` in Codex and
 press <kbd>t</kbd> to trust the ones from phux.
 
 **Codex doesn't know about phux?** Run `codex plugin list`. It should show

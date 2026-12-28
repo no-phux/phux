@@ -37,7 +37,7 @@ pub fn dir_of(socket: &Path) -> PathBuf {
 
 fn with_store(socket: &Path) -> Option<PathBuf> {
     let two = Some(socket).filter(|socket| !phux_config::socket::is_line_one(socket))?;
-    let store = crate::server2::dir_of(two).ok()?;
+    let store = crate::server::dir_of(two).ok()?;
     Some(store.join(DIR))
 }
 

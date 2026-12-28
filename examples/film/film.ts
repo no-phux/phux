@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// A video as a tile of a phux 2.0 server: `phux creator run -- bun film.ts FILE`.
+// A video as a tile of the server: `phux creator run -- bun film.ts FILE`.
 // ffmpeg draws it, phux shows it, and neither knows of the other. docs/creators.md has every message.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";

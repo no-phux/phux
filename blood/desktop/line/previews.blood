@@ -8,7 +8,7 @@ priv const LIMIT: u64 = 8
 pub struct Picture { pub rows: u64, pub cols: u64, pub bytes: Vec<u8> }
 
 @derive(Eq)
-priv struct Source { pane: bphux.state.PaneId, block: bphux.two.Key, run: u64 = 0 }
+priv struct Source { pane: bphux.state.PaneId, block: bphux.server.Key, run: u64 = 0 }
 
 priv struct Read {
     source: Source,
@@ -20,11 +20,11 @@ priv struct Read {
 }
 
 /// The directory for another session omits the password flag. Its live record still has it.
-priv fn source_in(m: bphux.two.Mirror, key: bphux.two.Key, id: bphux.state.PaneId) -> Option<Source> {
+priv fn source_in(m: bphux.server.Mirror, key: bphux.server.Key, id: bphux.state.PaneId) -> Option<Source> {
     if !m.current { return .None }
     let .Some(v) = m.view else { return .None }
     let .Some(r) = v.row(key) else { return .None }
-    if r.block.creator != bphux.two.TERMINAL || !(r.block.home is .Here) || r.block.borrowed { return .None }
+    if r.block.creator != bphux.server.TERMINAL || !(r.block.home is .Here) || r.block.borrowed { return .None }
     if r.live.status is .Some(s) && s.detail.occupant.password { return .None }
     .Some(Source { pane: id.clone(), block: key, run: if r.block.run is .Some(run) { run.id } else { 0 } })
 }
@@ -37,7 +37,7 @@ priv fn may_read(c: bphux.state.Core, id: bphux.state.PaneId) -> bool {
 
 priv fn source(c: bphux.state.Core, id: bphux.state.PaneId) -> Option<Source> {
     if !may_read(c, id) { return .None }
-    let .Some(l) = c.two else { return .None }
+    let .Some(l) = c.link else { return .None }
     let key = c.block_of(id)?
     if l.mirror.view is .Some(v) && v.row(key) is .Some(_) { return source_in(l.mirror, key, id) }
     for o in l.others { if source_in(o.mirror, key, id) is .Some(s) { return .Some(s) } }
@@ -45,7 +45,7 @@ priv fn source(c: bphux.state.Core, id: bphux.state.PaneId) -> Option<Source> {
 }
 
 /// The shared client's screen reads ask for text alone. Format 2 also carries the colours as VT.
-priv fn ask(mut out: std.bytes.Bytes, n: u32, host: bphux.two.Key, block: bphux.two.Key) {
+priv fn ask(mut out: std.bytes.Bytes, n: u32, host: bphux.server.Key, block: bphux.server.Key) {
     let body = std.bytes.Bytes.new()
     bphux.put_field(mut body, 1, bphux.be(n.to_u64(), 4))
     let to = "{\"block\":{\"host\":\"${host.text()}\",\"block\":\"${block.text()}\"}}"
@@ -56,7 +56,7 @@ priv fn ask(mut out: std.bytes.Bytes, n: u32, host: bphux.two.Key, block: bphux.
     args.push_str(SCREEN)
     args.push_str("{\"scrollback\":null,\"cells\":false,\"format\":2}")
     bphux.put_field(mut body, 6, args)
-    bphux.put_frame(mut out, bphux.two.BLOCK_READ, body)
+    bphux.put_frame(mut out, bphux.server.BLOCK_READ, body)
 }
 
 priv fn sources(l: Line, wanted: [bphux.state.PaneId]) -> Vec<Source> {
@@ -83,8 +83,8 @@ pub fn Line.preview(mut l: Line, wanted: [bphux.state.PaneId], now: u64) {
     select(mut l.server.reads, keep)
     for r in mut l.server.reads {
         if r.wanted && r.due is .Some(t) && t <= now {
-            let .Some(two) = l.core.two else { return }
-            let host = two.host
+            let .Some(link) = l.core.link else { return }
+            let host = link.host
             let n = l.core.number()
             ask(mut l.core.out, n, host, r.source.block)
             r.pending = .Some(n)
@@ -105,7 +105,7 @@ pub fn Server.pictures(mut s: Server, show: |bphux.state.PaneId, Option<Picture>
 
 priv fn picture(kind: u8, body: [u8]) -> Option<Picture> {
     if kind == bphux.ERROR || body.len() > 1024 * 1024 { return .None }
-    let (form, json) = bphux.two.block_result(body) ?? { return .None }
+    let (form, json) = bphux.server.block_result(body) ?? { return .None }
     if form != SCREEN { return .None }
     let v = std.json.decode_bytes<std.json.Value>(json) ?? { return .None }
     let cols = v.get_view("cols")?.as_u64()?
@@ -119,7 +119,7 @@ priv fn picture(kind: u8, body: [u8]) -> Option<Picture> {
 }
 
 priv fn preview_reply(mut reads: Vec<Read>, kind: u8, body: [u8], now: u64) -> bool {
-    if kind != bphux.two.BLOCK_RESULT && kind != bphux.ERROR { return false }
+    if kind != bphux.server.BLOCK_RESULT && kind != bphux.ERROR { return false }
     let n = bphux.uint(body, 1).to_u32()
     let i = reads.find_index({ r => r.pending == .Some(n) }) ?? { return false }
     reads[i].pending = .None

@@ -2,7 +2,7 @@ namespace bphux.net
 
 priv fn typed(mut t: Typing, up: bool) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
-    bphux.two.input(mut out, 1, 1, bphux.two.TYPED, 0, [0])
+    bphux.server.input(mut out, 1, 1, bphux.server.TYPED, 0, [0])
     t.leaves(mut out, up, 0)
     out
 }
@@ -67,9 +67,9 @@ test "what was typed while the server was away is lost" {
     assert t.said == ARE_LOST
 }
 
-test "keys and pastes to a 2.0 server count, its pointer does not" {
+test "keys and pastes to the server count, its pointer does not" {
     let out = std.bytes.Bytes.new()
-    for act in [bphux.two.TYPED, bphux.two.PASTED, bphux.two.POINTER, bphux.two.FOCUS] { bphux.two.input(mut out, 1, 1, act, 0, [1]) }
+    for act in [bphux.server.TYPED, bphux.server.PASTED, bphux.server.POINTER, bphux.server.FOCUS] { bphux.server.input(mut out, 1, 1, act, 0, [1]) }
     assert typed_in(out) == 2
     let t = started()
     t.leaves(mut out, true, 0)

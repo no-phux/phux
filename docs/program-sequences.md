@@ -44,7 +44,7 @@ without a title, outranks it, and lasts until `phux agent answer` answers it,
 the pane's agent record moves to `working`/`done`/`unknown` or clears, or the
 pane closes; prefer the title when possible.
 
-On a 2.0 server the answer to a title is typed only if a known agent set it,
+The answer to a title is typed only if a known agent set it,
 and that same process still has the terminal and reads keys. Any other program
 asks with [`phux ask --wait`](./building.md#read-and-answer-asks) and reads the
 answer itself.
@@ -90,7 +90,7 @@ pane only, from a client allowed to type there, and audits `clipboard.read`
 without the text ([Security](./security.md)). Peers without `CLIPBOARD_READ`
 never answer.
 
-`phux clipboard` prints no sequence. On a 2.0 server it asks the client that has
+`phux clipboard` prints no sequence. It asks the client that has
 the pane in front, by its own request (`host.clipboard_copy` and
 `host.clipboard_paste`), which works for a block of any kind and tells the
 program what became of it. The same two settings decide. A question whose
@@ -176,8 +176,7 @@ The first available source wins:
    MCP `phux_agent_set`.
 2. A live agent session fed by `phux agent emit`.
 3. [OSC 7501 program status](./program-protocol.md#how-phux-shows-program-status).
-4. Hook reports from `phux agent report-state`. A 1.x server takes the next look
-   at the screen over them. On a 2.0 server `blocked` and `done` stand until the
+4. Hook reports from `phux agent report-state`. `blocked` and `done` stand until the
    next report, an answer or typing in the pane, the end of the program, or a
    screen that a rule knows. A busy title or progress hides that screen. It ends
    `done`; it ends `blocked` only once someone clicked or a program typed there,

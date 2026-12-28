@@ -1,0 +1,322 @@
+namespace bphux.server
+
+priv const SEED: [u8; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+/// The frames in `out`, and empties it.
+priv fn sent(mut out: std.bytes.Bytes) -> Vec<(u8, Vec<u8>)> {
+    let all: Vec<(u8, Vec<u8>)> = []
+    let at: u64 = 0
+    while (bphux.frame_len(out, at) ?? .None) is .Some(n) {
+        all.push((out.view_of()[at + 4], out.view_of()[at + 5..at + 4 + n].to_vec()))
+        at += 4 + n
+    }
+    out.clear()
+    all
+}
+
+priv fn kinds(all: Vec<(u8, Vec<u8>)>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for f in all { out.push(f.0) }
+    out
+}
+
+priv fn welcome_of(client: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 5, ONES.bytes())
+    bphux.put_field(mut b, 12, HOST.bytes())
+    bphux.put_field(mut b, 13, bphux.be(client, 4))
+    b
+}
+
+priv fn named_answer(request: u64, session: Key) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 1, bphux.be(request, 4))
+    bphux.put_field(mut b, 4, std.bytes.of_str("{\"session\":\"${session.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))
+    b
+}
+
+priv fn on_stream(stream: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 2, bphux.be(stream, 8))
+    b
+}
+
+priv fn opened_as(request: [u8], stream: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 1, request)
+    bphux.put_field(mut b, 2, bphux.be(stream, 8))
+    let list = std.bytes.Bytes.new()
+    put_word(mut list, TERMINAL_EVENT)
+    bphux.put_field(mut b, 5, std.bytes.of_str(VT))
+    bphux.put_field(mut b, 7, list)
+    b
+}
+
+/// A link that follows a session of a shell beside another.
+priv fn linked(mut out: std.bytes.Bytes) -> (Link, Host, Key, Key) {
+    let (h, left) = with_shell()
+    let right = h.open(.Beside { block: left, side: .Right })
+    let l = Link.new("work", .Makes { what: bphux.Launch {} })
+    let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(4)) ?? .Gone
+    let _ = l.hear(mut out, SEED, APPLIED, named_answer(1, h.now.session.key)) ?? .Gone
+    let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+    l.filled = true
+    (l, h, left, right)
+}
+
+test "a session is named, listened to and then read" {
+    let out = std.bytes.Bytes.new()
+    let (l, _, left, right) = linked(mut out)
+    assert kinds(sent(mut out)) == [APPLY, SUBSCRIBE, SESSION_READ, HOST_READ]
+    assert l.own.us == .Some(4) && l.drawn() == [left, right]
+}
+
+test "a view is opened once, follows its size, and is closed when it is not drawn" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, right) = linked(mut out)
+    let _ = sent(mut out)
+    l.fit(mut out, left, 40, 23)
+    l.fit(mut out, left, 40, 23)
+    let asked = sent(mut out)
+    assert kinds(asked) == [VIEW_OPEN]
+    // Typed and resized before it opens.
+    let _ = l.put(mut out, left, TYPED, b"a")
+    l.fit(mut out, left, 30, 20)
+    assert sent(mut out).is_empty()
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 9))?
+    assert kinds(sent(mut out)) == [RESIZE, INPUT]
+    assert l.block_of(9) == .Some(left)
+    l.fit(mut out, left, 30, 20)
+    assert sent(mut out).is_empty()
+    // One that opens when nobody wants it any more is closed.
+    l.fit(mut out, right, 40, 23)
+    let second = sent(mut out)
+    h.hide(right)
+    let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
+    l.trim(mut out)
+    assert sent(mut out).is_empty()
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(second[0].1, 1) ?? b"", 10))?
+    assert kinds(sent(mut out)) == [VIEW_CLOSE]
+    h.hide(left)
+    let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
+    l.trim(mut out)
+    assert kinds(sent(mut out)) == [VIEW_CLOSE]
+}
+
+test "that a view did not open is no news when nobody wants it any more" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, _, right) = linked(mut out)
+    l.fit(mut out, right, 40, 23)
+    let asked = sent(mut out)
+    h.close(right)
+    let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
+    l.trim(mut out)
+    let no = std.bytes.Bytes.new()
+    bphux.put_field(mut no, 1, bphux.field(asked[asked.len() - 1].1, 1) ?? b"")
+    bphux.put_field(mut no, 3, b"that block does not exist")
+    assert l.hear(mut out, SEED, bphux.ERROR, no)? is .Nothing
+}
+
+test "a view that is over is asked for again only with another run" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, _) = linked(mut out)
+    l.fit(mut out, left, 40, 23)
+    let asked = sent(mut out)
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[asked.len() - 1].1, 1) ?? b"", 9))?
+    let end = on_stream(9)
+    bphux.put_field(mut end, 4, [2])
+    assert l.hear(mut out, SEED, VIEW_END, end)? is .Over { block, why } && block == left && why == "it ended"
+    l.fit(mut out, left, 40, 23)
+    assert sent(mut out).is_empty()
+    let was = h.now.clone()
+    for b in mut h.now.blocks { b.block.run = .Some(Run { id: 2, state: "running" }) }
+    h.tell(was)
+    let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
+    l.fit(mut out, left, 40, 23)
+    assert kinds(sent(mut out)) == [VIEW_OPEN]
+}
+
+test "a view that ended with the program behind it is asked for when that is back" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, _) = linked(mut out)
+    l.fit(mut out, left, 40, 23)
+    let asked = sent(mut out)
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[asked.len() - 1].1, 1) ?? b"", 9))?
+    let end = on_stream(9)
+    bphux.put_field(mut end, 4, [4])
+    let away: Change = .Down { block: left, down: .Some(Down { why: "creator_away" }) }
+    let _ = l.heard(mut out, l.mirror.update(Update { server: h.now.server, at: .Live { n: h.now.live + 1 }, changes: [away] }))
+    assert l.hear(mut out, SEED, VIEW_END, end)? is .Over { why, .. } && why == "what runs it is away"
+    l.fit(mut out, left, 40, 23)
+    assert sent(mut out).is_empty()
+    // The same run goes on.
+    let back: Change = .Down { block: left, down: .None }
+    let _ = l.heard(mut out, l.mirror.update(Update { server: h.now.server, at: .Live { n: h.now.live + 2 }, changes: [back] }))
+    l.fit(mut out, left, 40, 23)
+    assert kinds(sent(mut out)) == [VIEW_OPEN]
+}
+
+test "on a new connection the client is where it was" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, right) = linked(mut out)
+    if l.mirror.view is .Some(v) { assert l.own.focus(v, right) }
+    l.fit(mut out, left, 40, 23)
+    l.renew()
+    let _ = sent(mut out)
+    let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7))?
+    // Its key is known, so it is not asked for by name.
+    assert kinds(sent(mut out)) == [SUBSCRIBE, SESSION_READ, HOST_READ]
+    // Nothing is opened before the records are current.
+    l.fit(mut out, left, 40, 23)
+    assert sent(mut out).is_empty()
+    h.now.server = TWOS
+    assert l.heard(mut out, l.mirror.read(h.now.clone())) is .Changed
+    l.fit(mut out, left, 40, 23)
+    assert kinds(sent(mut out)) == [VIEW_OPEN]
+    if l.mirror.view is .Some(v) { assert l.own.focused(v) == .Some(right) }
+}
+
+test "a session that is not there any more ends it, and any other refusal is said" {
+    let out = std.bytes.Bytes.new()
+    let (l, _, _, _) = linked(mut out)
+    let other = std.bytes.Bytes.new()
+    bphux.put_field(mut other, 1, bphux.be(99, 4))
+    bphux.put_field(mut other, 3, b"no room")
+    assert l.hear(mut out, SEED, bphux.ERROR, other)? is .Say { text } && text.contains("no room")
+    let newer = std.bytes.Bytes.new()
+    bphux.put_field(mut newer, 3, b"this build does not know Op unknown variant")
+    bphux.put_field(mut newer, 4, b"{\"reason\":\"too_new\"}")
+    assert l.hear(mut out, SEED, bphux.ERROR, newer)? is .Say { text } && text.contains("is older") && !text.contains("variant")
+    let gone = std.bytes.Bytes.new()
+    bphux.put_field(mut gone, 1, bphux.be(l.arriving.reading.to_u64(), 4))
+    assert l.hear(mut out, SEED, bphux.ERROR, gone)? is .Gone
+}
+
+test "what is seen is told once" {
+    let out = std.bytes.Bytes.new()
+    let (l, _, _, _) = linked(mut out)
+    let _ = sent(mut out)
+    l.tell(mut out, true)
+    l.tell(mut out, true)
+    // With the first it offers its clipboard too.
+    assert kinds(sent(mut out)) == [BLOCK_READ, SHOWING]
+    l.tell(mut out, false)
+    assert kinds(sent(mut out)) == [SHOWING]
+}
+
+test "a locked size is claimed for every view, those that open later too, until it is let go" {
+    let out = std.bytes.Bytes.new()
+    let (l, _, left, right) = linked(mut out)
+    let _ = sent(mut out)
+    l.fit(mut out, left, 40, 23)
+    let asked = sent(mut out)
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 9))?
+    l.lock_size(mut out, true)
+    l.lock_size(mut out, true)
+    let first = sent(mut out)
+    assert kinds(first) == [SIZE_CLAIM] && bphux.uint(first[0].1, 5) == 3
+    l.fit(mut out, right, 40, 23)
+    let second = sent(mut out)
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(second[0].1, 1) ?? b"", 10))?
+    assert kinds(sent(mut out)) == [SIZE_CLAIM]
+    l.lock_size(mut out, false)
+    let last = sent(mut out)
+    assert kinds(last) == [SIZE_CLAIM, SIZE_CLAIM] && bphux.uint(last[1].1, 5) == 4
+}
+
+test "what is typed while the server starts again goes to the same program, and to no other" {
+    for now in [Run { id: 1, state: "running" }, Run { id: 1, state: "ended" }, Run { id: 2, state: "running" }] {
+        let again = now.id == 1 && now.state == "running"
+        let out = std.bytes.Bytes.new()
+        let (l, h, left, right) = linked(mut out)
+        for b in mut h.now.blocks { b.block.run = .Some(Run { id: 1, state: "running" }) }
+        let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+        l.fit(mut out, left, 40, 23)
+        let _ = l.put(mut out, left, TYPED, b"a")
+        let _ = l.put(mut out, left, FOCUS, b"f")
+        l.renew()
+        let _ = l.put(mut out, left, TYPED, b"b")
+        // Each try begins anew.
+        l.renew()
+        let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7))?
+        let _ = l.put(mut out, left, PASTED, b"c")
+        for b in mut h.now.blocks { b.block.run = .Some(now.clone()) }
+        h.now.server = TWOS
+        let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+        assert l.came_back() == (!again, !again) && l.came_back() == (false, false)
+        let _ = sent(mut out)
+        l.fit(mut out, left, 40, 23)
+        let asked = sent(mut out)
+        assert kinds(asked) == [VIEW_OPEN]
+        let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 10))?
+        let typed = [(bphux.field(f.1, 7) ?? b"").to_vec() for f in sent(mut out) if f.0 == INPUT]
+        assert typed == (if again { [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()] } else { [] })
+        let _ = right
+    }
+}
+
+test "a divider whose answer was lost with the connection is let go" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, right) = linked(mut out)
+    l.drag(mut out, SEED, left, right, 7000)
+    h.divider(left, right, 7000)
+    l.renew()
+    let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7)) ?? .Gone
+    let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+    // Somebody else moves it. What was dragged here is long done.
+    h.divider(left, right, 5000)
+    let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
+    let v = l.mirror.view ?? { assert false; return }
+    let .Some(.Split { share, .. }) = l.own.screen(v).map({ move s => s.layout }) else { assert false; return }
+    assert share == 5000
+}
+
+priv fn line_of(lo: u64, tabs: u64) -> Line { Line { key: Key { hi: 0, lo }, name: "s${lo}", tabs } }
+
+test "without a name it is a session that somebody made, shown ones first" {
+    let s = Sessions { intake: Key { hi: 0, lo: 1 }, lines: [line_of(1, 1), line_of(2, 0), line_of(3, 1), line_of(4, 1)], shown: [(9, Key { hi: 0, lo: 1 })] }
+    assert s.liveliest() == .Some(Key { hi: 0, lo: 3 })
+    s.shown.push((8, Key { hi: 0, lo: 4 }))
+    assert s.liveliest() == .Some(Key { hi: 0, lo: 4 })
+    s.lines = [line_of(1, 1), line_of(2, 0)]
+    assert s.liveliest() == .Some(Key { hi: 0, lo: 1 })
+}
+
+test "what waits in a session gets its tabs, and an empty one gets a shell" {
+    for waits in [true, false] {
+        let out = std.bytes.Bytes.new()
+        let h = Host.new()
+        if waits { let _ = h.open(.Nowhere) }
+        let l = Link.new("work", .Begins {})
+        let _ = l.mirror.read(h.now.clone())
+        l.session = .Some(h.now.session.key)
+        assert l.fill(mut out, SEED) is .Changed
+        let asked = sent(mut out)
+        assert kinds(asked) == [APPLY]
+        let said = std.text.from_utf8(asked[0].1) ?? ""
+        assert said.contains("\"place\"") == waits
+    }
+}
+
+test "an upgrade that takes minutes loses no key, and what is too much is left out from there on" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, _) = linked(mut out)
+    for b in mut h.now.blocks { b.block.run = .Some(Run { id: 1, state: "running" }) }
+    let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+    l.renew()
+    let keys: u64 = 5000
+    for n in 0..keys { assert l.put(mut out, left, TYPED, std.bytes.of_str("${n}")) && l.put(mut out, left, POINTER, b"p") }
+    let paste: Vec<u8> = std.bytes.of_str("x".repeat(7 << 20))
+    assert l.put(mut out, left, PASTED, paste) && !l.put(mut out, left, PASTED, paste) && !l.put(mut out, left, TYPED, b"a")
+    let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7))?
+    let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+    let _ = l.came_back()
+    let _ = sent(mut out)
+    l.fit(mut out, left, 40, 23)
+    let asked = sent(mut out)
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 10))?
+    let typed = [(bphux.field(f.1, 7) ?? b"").to_vec() for f in sent(mut out) if f.0 == INPUT]
+    assert typed.len() == keys + 1 && typed[keys].len() == paste.len()
+    for n in 0..keys { assert typed[n] == std.bytes.of_str("${n}") }
+    assert l.put(mut out, left, TYPED, b"a") && sent(mut out).len() == 1
+}
