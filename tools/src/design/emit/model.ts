@@ -337,8 +337,6 @@ export function iosRoots(R: Resolved): { key: string; value: unknown; doc: strin
   ];
 }
 
-export const snake = (k: string) => k;
-
 /** Number literal that always reads as floating point. */
 export function float(n: number): string {
   if (!Number.isFinite(n)) throw Error(`codegen: non-finite ${n}`);

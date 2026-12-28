@@ -8,10 +8,8 @@ use phux_client::signal::{is_dangerous, signal_document};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{Hold, LeaseClaim, SizeClaim, ViewClose, ViewOpen};
-use phux_protocol::v2::server::{Failure, ToClient};
-use phux_protocol::v2::terminal::{
-    END, SCREEN, SIGNAL, SIGNAL_ARGS, Signal, SignalArgs as Asked, VT,
-};
+use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::terminal::{END, SIGNAL, SIGNAL_ARGS, Signal, SignalArgs as Asked, VT};
 use phux_protocol::wire::frame::TerminalSignal;
 use serde_json::json;
 
@@ -65,19 +63,13 @@ async fn lease(mut two: Two, target: &str, claim: Hold, secs: Option<u32>) -> Do
 pub(super) async fn resize(mut two: Two, args: ResizeArgs) -> Done {
     let found = two.block(&args.target).await?;
     let (cols, rows) = (args.geometry.cols.get(), args.geometry.rows.get());
-    let (width, height) = match two.sized(&found, (cols, rows)).await {
-        Err(LinkError::Refused(why)) if why.outcome == Failure::NoFormat.into() => {
-            let message = format!("{} is no terminal", quoted(&args.target));
-            let remedy = "only a terminal has a size in columns and rows";
-            return Err(Refusal::new(
-                codes::USAGE_ERROR,
-                message,
-                remedy,
-                EXIT_USAGE,
-            ));
-        }
-        sized => sized?,
-    };
+    let output = two.writes(&found).await?.ok_or_else(|| {
+        let target = quoted(&args.target);
+        let message = format!("{target} has no size in columns and rows, as a terminal has");
+        let remedy = "it is as large as the tile that it is shown in";
+        Refusal::new(codes::WRONG_RESOURCE_KIND, message, remedy, EXIT_USAGE)
+    })?;
+    let (width, height) = two.sized(&found, &output, (cols, rows)).await?;
     let held = (width, height) == (cols.into(), rows.into());
     if two.json {
         let said = crate::output::json(&json!({
@@ -109,9 +101,10 @@ impl Two {
     pub(super) async fn sized(
         &mut self,
         found: &wire::Match,
+        output: &str,
         size: (u16, u16),
     ) -> Result<(u32, u32), LinkError> {
-        let view = self.show(found, size).await?;
+        let view = self.show(found, output, size).await?;
         let request_id = self.link.number();
         let claim = SizeClaim {
             request_id,
@@ -139,6 +132,7 @@ impl Two {
     async fn show(
         &mut self,
         of: &wire::Match,
+        output: &str,
         (cols, rows): (u16, u16),
     ) -> Result<StreamId, LinkError> {
         let request_id = self.link.number();
@@ -146,7 +140,7 @@ impl Two {
             request_id,
             caller: None,
             block: of.block,
-            output: SCREEN.to_owned(),
+            output: output.to_owned(),
             formats: vec![VT.to_owned()],
             size: Some(wire::Size {
                 width: cols.into(),

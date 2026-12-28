@@ -28,6 +28,18 @@ impl Way {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn way_of_test(socket: &Path, computer: &str) {
+    Way {
+        socket: socket.to_owned(),
+        computer: computer.to_owned(),
+        takes: Takes::Nothing,
+        through: "quic",
+        started: false,
+    }
+    .keep();
+}
+
 /// What a way is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Takes {

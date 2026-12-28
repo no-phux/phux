@@ -35,3 +35,54 @@ test "rows are whole pixels high on a screen of any scale" {
         }
     }
 }
+
+priv fn draw_once(mut r: ui.app.Runner<u32, u32>, mut shown: str) needs { ui.WindowHost } {
+    let _ = r.next(mut shown, { _s, mut sh => { sh.window(1, "Icons", 100.0, 40.0) } }, { _w, s, mut v => v.text("text", s, v.style(ui.Style { font: ui.Font.sized(20.0, PLAIN) })) }, { mut _s, move _msg, mut _cmds => {} })
+}
+
+/// The pixels of a window with `text` in the panes' font, and with the app's icons or without. None where nothing can be drawn.
+priv fn drawn(text: str, icons: bool) -> Option<Vec<u8>> needs { ui.WindowHost } {
+    let r = ui.app.Runner.open_headless<u32, u32>(.Scale1x)
+    defer r.close()
+    r.set_idle_wait_ms(0)
+    let shown = ""
+    draw_once(mut r, mut shown)
+    if !r.is_open(1) { return .None }
+    let worn = true
+    let _ = r.with_window(1) { mut w =>
+        let _ = wear_first(mut w, [])
+        // The build puts it there.
+        if icons { worn = wear_icons(mut w, ["../../${ICONS}"]) }
+    }
+    assert worn
+    shown = text.clone()
+    r.invalidate(1)
+    draw_once(mut r, mut shown)
+    let out: Vec<u8> = []
+    let _ = r.with_window(1) { mut w =>
+        let size = w.pixel_size()
+        out = Vec.filled(size.w.to_u64() * size.h.to_u64() * 4, 0u8)
+        let _ = w.read_pixels(mut out)
+    }
+    .Some(out)
+}
+
+test "each icon has a picture of its own, in both planes, and letters look the same with the font of the icons" {
+    provide { ui.WindowHost } {
+        let blank = drawn(" ", true) ?? { return }
+        assert !blank.is_empty()
+        let seen: Vec<Vec<u8>> = [blank]
+        for icon in ["\u{e5ff}", "\u{f07b}", "\u{f115}", "\u{f460}", "\u{f024b}", "\u{f1af0}"] {
+            let now = drawn(icon, true) ?? { return }
+            // One that no font has is a box, the same for each.
+            assert !seen.any({ x => x == now })
+            seen.push(now)
+        }
+        for text in ["a", "\u{416}", "\u{2192}", "\u{4e2d}"] { assert drawn(text, true) == drawn(text, false) }
+    }
+}
+
+test "the font of the icons is looked for beside the program, in its bundle and above it" {
+    assert icon_files("/a/b.app/Contents/MacOS/p") == ["/a/b.app/Contents/MacOS/${ICONS}", "/a/b.app/Contents/MacOS/../Resources/${ICONS}", "/a/b.app/Contents/MacOS/../${ICONS}"]
+    assert icon_files("").is_empty()
+}

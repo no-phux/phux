@@ -7,8 +7,8 @@ order: 5
 
 Check the host's feature bits before requesting files, Git data, push notifications or agent endpoints.
 
-The [kinds reference](./reference/kinds.md) lists [protocol](./protocol.md)
-tags, verbs and feature bits. A hub returns `UNSUPPORTED_SATELLITE_ROUTE`
+The [schema](./spec/wire-schema.json) lists [protocol](./protocol.md)
+tags. A hub returns `UNSUPPORTED_SATELLITE_ROUTE`
 if the selected satellite lacks the required bit.
 
 ## File transfer

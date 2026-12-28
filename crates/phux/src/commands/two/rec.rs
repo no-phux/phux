@@ -196,26 +196,26 @@ fn hear(tape: &mut Tape, heard: Heard, at: Duration) -> bool {
 }
 
 impl Two {
+    /// The output that a block writes for a terminal, whatever made it. `None`:
+    /// it has none.
+    pub(super) async fn writes(&mut self, of: &wire::Match) -> Result<Option<String>, Refusal> {
+        let Some(flavor) = self.declared(of).await? else {
+            return Ok(Some(SCREEN.to_owned()));
+        };
+        let mut outputs = flavor.outputs.iter();
+        let output = outputs.find(|output| output.formats.iter().any(|format| format == VT));
+        Ok(output.map(|output| output.name.clone()))
+    }
+
     /// A view of a block that writes for a terminal, whatever made it.
     async fn source(mut self, target: Option<&str>) -> Result<Source, Refusal> {
         let found = self.block_to_read(target).await?;
-        let output = match self.declared(&found).await? {
-            None => SCREEN.to_owned(),
-            Some(flavor) => {
-                let has_vt = |output: &&wire::Kept<wire::OutputSpec>| {
-                    output.formats.iter().any(|format| format == VT)
-                };
-                let output = flavor.outputs.iter().find(has_vt);
-                let output = output.ok_or_else(|| {
-                    let (at, kind) = (found.alias.0, &flavor.name);
-                    let message =
-                        format!("@{at} is a {kind}, and a recording is of what a terminal shows");
-                    let remedy = "read what it shows now with `phux snapshot --out FILE`";
-                    Refusal::new(codes::WRONG_RESOURCE_KIND, message, remedy, EXIT_USAGE)
-                })?;
-                output.name.clone()
-            }
-        };
+        let output = self.writes(&found).await?.ok_or_else(|| {
+            let (at, kind) = (found.alias.0, &found.made_by.flavor);
+            let message = format!("@{at} is a {kind}, and a recording is of what a terminal shows");
+            let remedy = "read what it shows now with `phux snapshot --out FILE`";
+            Refusal::new(codes::WRONG_RESOURCE_KIND, message, remedy, EXIT_USAGE)
+        })?;
         // The records say how it ends.
         let session = same(&found.session).map_err(LinkError::from)?;
         self.link.watch(session).await?;

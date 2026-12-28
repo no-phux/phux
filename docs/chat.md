@@ -17,7 +17,8 @@ phux chat invite plan Ana       # a link for one person
 phux chat add plan @12          # the agent in pane @12
 ```
 
-To say something, type it below the text and press Enter. From a script:
+To say something, type it below the text and press Enter. Shift+Enter begins a new line, in the
+terminal too where it tells phux of Shift. From a script:
 
 ```sh
 phux chat send plan -m "tests pass on main"

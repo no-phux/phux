@@ -1,8 +1,5 @@
 //! The documents `phux agent <verb> --json` prints and the `phux_agent_*`
-//! MCP tools return. Each type's JSON Schema is that tool's published
-//! output schema, so the two cannot drift.
-//!
-//! Nested objects publish as a bare `object`, as they always have.
+//! MCP tools return.
 //!
 //! The request types are the in-process tools' arguments, and their
 //! schemas the input schemas.
@@ -48,30 +45,17 @@ pub fn object(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "object" })
 }
 
-/// An optional nested value: `object` or `null`.
-#[must_use]
-pub(crate) fn object_or_null(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": ["object", "null"] })
-}
-
-/// A list of nested values: an array of bare `object`s.
-#[must_use]
-pub fn objects(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "array", "items": { "type": "object" } })
-}
-
 /// `agent list|show|explain`: each pane's projected agent state.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct AgentsDocument<'a> {
     /// Document version.
     pub schema_version: V1,
     /// One report per pane.
-    #[schemars(schema_with = "objects")]
     pub agents: &'a [AgentStateReport],
 }
 
 /// `agent set`: the record the server confirmed.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct AgentSetDocument<'a> {
     /// Document version.
     pub schema_version: V1,
@@ -80,7 +64,6 @@ pub struct AgentSetDocument<'a> {
     /// The pane (`@N`).
     pub terminal: String,
     /// The `phux.agent/v1` record as read back.
-    #[schemars(schema_with = "object")]
     pub record: &'a AgentRecord,
 }
 
@@ -98,7 +81,7 @@ impl<'a> AgentSetDocument<'a> {
 }
 
 /// `agent clear`: the record is gone.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct AgentClearDocument {
     /// Document version.
     pub schema_version: V1,
@@ -180,7 +163,7 @@ pub struct WaitObservations {
 }
 
 /// `agent wait`: the transition that ended the wait, if one did.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct AgentWaitDocument {
     /// Document version.
     pub schema_version: V1,
@@ -189,20 +172,16 @@ pub struct AgentWaitDocument {
     /// Whether a transition into a target state was observed.
     pub satisfied: bool,
     /// That transition.
-    #[schemars(schema_with = "object_or_null")]
     pub edge: Option<Transition>,
     /// The level read before the wait, never evaluated.
     pub baseline: Option<&'static str>,
     /// The last state observed.
     pub state: Option<&'static str>,
     /// The agent's declared identity.
-    #[schemars(schema_with = "object_or_null")]
     pub agent: Option<WaitAgent>,
     /// What the wait saw.
-    #[schemars(schema_with = "object")]
     pub observations: WaitObservations,
     /// The detector's evidence for `state`.
-    #[schemars(schema_with = "object_or_null")]
     pub detection: Option<AgentStateReport>,
 }
 
@@ -216,14 +195,13 @@ pub struct SentAgent {
 }
 
 /// `agent send-keys`: the delivered batch.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct AgentSendKeysDocument {
     /// Document version.
     pub schema_version: V1,
     /// The pane.
     pub terminal: String,
     /// The agent the ownership check passed on.
-    #[schemars(schema_with = "object")]
     pub agent: SentAgent,
     /// Keys delivered.
     pub keys: usize,
@@ -262,7 +240,7 @@ impl From<&AgentRecord> for PromptAgent {
 }
 
 /// `agent prompt`: the delivered prompt and the transition after it.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct AgentPromptDocument {
     /// Document version.
     pub schema_version: V1,
@@ -273,7 +251,6 @@ pub struct AgentPromptDocument {
     /// Input operation id, for correlation.
     pub operation_id: String,
     /// The agent the ownership check passed on.
-    #[schemars(schema_with = "object")]
     pub agent: PromptAgent,
     /// Its state before the submit.
     pub pre_submit_state: &'static str,
@@ -288,7 +265,6 @@ pub struct AgentPromptDocument {
     /// `transition` when one was observed.
     pub matched_by: Option<&'static str>,
     /// That transition.
-    #[schemars(schema_with = "object_or_null")]
     pub edge: Option<Transition>,
     /// Time spent waiting after the submit, under `--wait`.
     pub waited_ms: Option<u64>,
@@ -296,39 +272,8 @@ pub struct AgentPromptDocument {
     pub degraded_to_polling: bool,
 }
 
-/// The ask an answer went to.
-#[derive(Debug, Serialize)]
-pub struct AnsweredAsk {
-    /// Ask id.
-    pub id: String,
-    /// The question.
-    pub question: String,
-    /// Published suggestions.
-    pub suggestions: Vec<String>,
-}
-
-/// `agent answer`: the delivered answer.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct AgentAnswerDocument {
-    /// Document version.
-    pub schema_version: V1,
-    /// The pane.
-    pub terminal: String,
-    /// The ask answered.
-    #[schemars(schema_with = "object")]
-    pub ask: AnsweredAsk,
-    /// The text delivered.
-    pub answer: String,
-    /// `choice`, `text` or `unlisted`.
-    pub source: &'static str,
-    /// Input operation id, for correlation.
-    pub operation_id: String,
-    /// Always `true`.
-    pub delivered: bool,
-}
-
 /// `agent start`: the started agent and, once ready, the proof.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct AgentStartDocument {
     /// Document version.
     pub schema_version: V1,
@@ -346,14 +291,11 @@ pub struct AgentStartDocument {
     pub ready: bool,
     /// The state readiness landed on; absent under `--no-wait`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "&str")]
     pub state: Option<&'static str>,
     /// `at-prompt` or `skipped`; absent under `--no-wait`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "&str")]
     pub shell_check: Option<&'static str>,
     /// The readiness evidence; `null` under `--no-wait`.
-    #[schemars(schema_with = "object_or_null")]
     pub readiness: Option<serde_json::Value>,
 }
 
@@ -400,7 +342,7 @@ pub struct AgentEmitDocument {
 }
 
 /// `agent log`: a session's retained records.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct AgentLogDocument {
     /// Document version.
     pub schema_version: V1,
@@ -413,7 +355,6 @@ pub struct AgentLogDocument {
     /// The provider's own session id.
     pub native_id: Option<String>,
     /// Retained records, oldest first.
-    #[schemars(schema_with = "objects")]
     pub records: Vec<AgentEventRecord>,
 }
 

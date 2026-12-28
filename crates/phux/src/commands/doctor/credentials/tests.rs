@@ -163,7 +163,7 @@ fn client_certificates_due_for_renewal_warn_with_the_remedy() {
     for remedy in [
         "phux host renew soon",
         "phux host renew gone",
-        "phux host renew lost",
+        "phux host add me@lost",
         "phux host add me@half",
     ] {
         assert!(hint.contains(remedy), "{hint}");

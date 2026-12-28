@@ -111,6 +111,9 @@ priv fn Sheet.item(mut s: Sheet, d: Doc, x: Item) {
     for i in 0..lines.len() {
         s.lead(d, x, at, if i == 0 { x.mark } else { .None })
         s.words(d, x.kind, all[lines[i].0..lines[i].1])
+        // The least heading stands on its line.
+        let used = at + wide_in(all[lines[i].0..lines[i].1]).to_u64() + 1
+        if x.kind.is_quiet() && i + 1 == lines.len() && used < s.wide { s.blanks(1); s.rule(s.wide - used) }
     }
 }
 
@@ -138,7 +141,7 @@ priv fn Doc.columns(d: Doc, items: [Item], table: u32, room: u64) -> Columns {
             if d.is_button(cell) { buttons[i - x.from] = std.num.max(buttons[i - x.from], wide_in(cell).to_u64()) }
         }
     }
-    Columns { buttons, ..columns_in(wants, Room { wide: room.to_f32(), apart: APART.to_f32(), close: 1.0, short: 9.0, step: 1.0 }) }
+    Columns { buttons, ..columns_in(wants, Room { wide: room.to_f32(), apart: APART.to_f32(), close: 1.0, short: 12.0, step: 1.0 }) }
 }
 
 /// One button, and nothing else.
@@ -226,7 +229,7 @@ priv fn Sheet.end_of(s: Sheet, chosen: bool, last: bool, more: u64) -> str {
 priv fn look_of(r: Run, kind: Kind, chosen: bool) -> str {
     if chosen { return "1;7" }
     let ink = match r.ink {
-        .Plain | .Open => "", .Strong | .Head => "1", .Slant => "3", .Struck => "9", .Quiet => "2",
+        .Head if kind.is_quiet() => "2", .Plain | .Open => "", .Strong | .Head => "1", .Slant => "3", .Struck => "9", .Quiet => "2",
         .Code => if kind is .Code { "" } else { "36" },
         .Done | .Good => "32", .Warn => "33", .Bad => "31", .Busy => "34", .Button => "",
     }

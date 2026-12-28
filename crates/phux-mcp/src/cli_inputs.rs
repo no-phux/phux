@@ -143,7 +143,8 @@ pub(crate) fn schema(tool: &str, description: &str, args: &[&str], overlay: &Val
 /// [`strict`] checked: the verb (and `action`, its subcommand), each flag
 /// `args` sets in CLI order, `--json`, `--socket`, then `--` and the
 /// positionals in CLI order, so a value starting with `-` is never read as a
-/// flag. A boolean flag is passed when `true`, a list flag once per item,
+/// flag. Where the CLI takes one only after `--`, the others stand before it,
+/// and the tool refuses those that start with `-`. A boolean flag is passed when `true`, a list flag once per item,
 /// and an object as its JSON text.
 pub(crate) fn argv(tool: &str, args: &Value) -> Vec<String> {
     let verb = verb_of(tool, args);
@@ -191,14 +192,20 @@ pub(crate) fn argv(tool: &str, args: &Value) -> Vec<String> {
     if let Some(socket) = args["socket"].as_str() {
         command.extend(flag("socket", socket.to_owned()));
     }
-    let positionals: Vec<String> = positionals
-        .iter()
-        .filter_map(|name| given.get(*name))
-        .flat_map(|value| words(value))
-        .collect();
-    if !positionals.is_empty() {
+    let first_after = cli["after_dashes"]
+        .as_str()
+        .and_then(|after| positionals.iter().position(|name| *name == after))
+        .unwrap_or_default();
+    let (before, after) = positionals.split_at(first_after);
+    let words_of = |names: &[&str]| -> Vec<String> {
+        let values = names.iter().filter_map(|name| given.get(*name));
+        values.flat_map(|value| words(value)).collect()
+    };
+    command.extend(words_of(before));
+    let after = words_of(after);
+    if !after.is_empty() {
         command.push("--".to_owned());
-        command.extend(positionals);
+        command.extend(after);
     }
     command
 }

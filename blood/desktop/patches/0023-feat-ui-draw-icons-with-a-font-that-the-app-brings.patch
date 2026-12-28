@@ -1,0 +1,292 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall1 <phall1@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 19:59:06 -0700
+Subject: [PATCH] feat(ui): draw icons with a font that the app brings
+
+The font in the slot FACE_ICONS has the letters of private use that a run's own font lacks. CoreText answers its box for those of the first plane, whatever the cascade list says, and Fontconfig finds one only where one is installed. An icon is no wider than the letters of the run.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/pkg/ui/gpu/abi.blood b/pkg/ui/gpu/abi.blood
+index 12ea552eedeb1f95f94368469bf6301287b72c41..32a2c421f69b66728f8b7e81029d8a227e982bc1 100644
+--- a/pkg/ui/gpu/abi.blood
++++ b/pkg/ui/gpu/abi.blood
+@@ -570,6 +570,9 @@ pub const FACE_MONO: u8 = 4u8
+ pub const FACE_LIGHT: u8 = 5u8
+ pub const FACE_TABULAR_MONO: u8 = 6u8
+ pub const FACE_USER: u8 = 16u8
++/// The slot whose font has the icons: letters of private use that a run's own font lacks come from it, no wider
++/// than the run's `M`. `Window.font` fills it.
++pub const FACE_ICONS: u8 = 255u8
+ /// Added to the weight that `Window.font` takes, it asks for the slanted face of the family.
+ pub const FONT_SLANTED: u8 = 4u8
+ 
+diff --git a/pkg/ui/linux/letters_linux.h b/pkg/ui/linux/letters_linux.h
+index e150fd3619e5b3d3fcc5aa1d2459cae3be749a63..bd6092a1f5994d5f22804d4cccc141bfb7bf12b0 100644
+--- a/pkg/ui/linux/letters_linux.h
++++ b/pkg/ui/linux/letters_linux.h
+@@ -259,18 +259,40 @@ static inline const LetterFont *emoji_font(LetterFonts *l, FT_Library ft) {
+     return l->emoji.path[0] ? &l->emoji : NULL;
+ }
+ 
+-// The faces a run is drawn with: its own, the usual fallback (or NULL), and what is found for its letters.
++// The faces a run is drawn with: its own, the usual fallback (or NULL), that of the icons (or NULL), and what is
++// found for its letters.
+ typedef struct {
+-    FT_Face      own, usual;
++    FT_Face      own, usual, icons;
+     LetterFonts *found;
+ } LetterFaces;
+ 
+-// Which of them: LETTER_FOUND + i is the font l->fonts[i], and LETTER_BOX none.
++// Which of them: LETTER_FOUND + i is the font l->fonts[i], LETTER_ICONS that of UI_FACE_ICONS, and LETTER_BOX none.
+ #define LETTER_OWN    0u
+ #define LETTER_USUAL  1u
+ #define LETTER_FOUND  2u
++#define LETTER_ICONS  0xFFFEu
+ #define LETTER_BOX    0xFFFFu
+ 
++// How wide the M of 'face' is in ems, 0 for one of bitmaps or without an M.
++static inline double letter_em(FT_Face face) {
++    FT_UInt gid = FT_IS_SCALABLE(face) ? FT_Get_Char_Index(face, 'M') : 0u;
++    if (gid == 0u || face->units_per_EM == 0u || FT_Load_Glyph(face, gid, FT_LOAD_NO_SCALE) != 0) return 0.0;
++    return (double)face->glyph->metrics.horiAdvance / (double)face->units_per_EM;
++}
++
++// The size at which the icons are no wider than the letters of 'own' at 'px_q4' quarter pixels.
++static inline uint32_t letter_icons_size(FT_Face own, FT_Face icons, uint32_t px_q4) {
++    double cell = letter_em(own), wide = letter_em(icons);
++    if (!(cell > 0.0) || !(wide > cell)) return px_q4;
++    uint32_t size = (uint32_t)((double)px_q4 * cell / wide);
++    return size > 0u ? size : 1u;
++}
++
++// The letters of private use, which fonts of icons fill.
++static inline bool letter_icon(uint32_t c) {
++    return (c >= 0xE000u && c <= 0xF8FFu) || (c >= 0xF0000u && c <= 0xFFFFDu) || (c >= 0x100000u && c <= 0x10FFFDu);
++}
++
+ static inline bool letter_mark(uint32_t letter) {
+     hb_unicode_general_category_t c = hb_unicode_general_category(hb_unicode_funcs_get_default(), letter);
+     return c == HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK || c == HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK ||
+@@ -280,6 +302,7 @@ static inline bool letter_mark(uint32_t letter) {
+ static inline bool letter_in(const LetterFaces *f, uint32_t which, uint32_t letter) {
+     if (which == LETTER_OWN) return FT_Get_Char_Index(f->own, letter) != 0u;
+     if (which == LETTER_USUAL) return f->usual && FT_Get_Char_Index(f->usual, letter) != 0u;
++    if (which == LETTER_ICONS) return f->icons && letter_icon(letter) && FT_Get_Char_Index(f->icons, letter) != 0u;
+     return FcCharSetHasChar(f->found->fonts[which - LETTER_FOUND].has, letter);
+ }
+ 
+@@ -301,6 +324,8 @@ static inline bool letter_whole_in(const LetterFaces *f, uint32_t which, const u
+ static inline uint32_t letter_which(const LetterFaces *f, const uint8_t *s, uint32_t at, uint32_t to) {
+     uint32_t c = ui_utf8_scalar_at(s, to, at);
+     if (letter_whole_in(f, LETTER_OWN, s, at, to)) return LETTER_OWN;
++    // Before the others: DejaVu Sans has signs of its own in the place of some icons.
++    if (letter_whole_in(f, LETTER_ICONS, s, at, to)) return LETTER_ICONS;
+     if (letter_whole_in(f, LETTER_USUAL, s, at, to)) return LETTER_USUAL;
+     for (uint32_t i = at; i < to; i += letter_bytes(ui_utf8_scalar_at(s, to, i))) {
+         uint32_t font = letter_font(f->found, ui_utf8_scalar_at(s, to, i));
+diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
+index 1bab1978ef47f2715d1e8130b74841023ac8ba2e..fe7e0bd2042ea66e59ae119a21c0c0befb15b0f7 100644
+--- a/pkg/ui/linux/text_linux.c
++++ b/pkg/ui/linux/text_linux.c
+@@ -372,6 +372,15 @@ static SizedFont *letter_sized(UiText *t, const SizedFont *f, uint32_t font) {
+     return sized_font(t, LETTER_SLOT + font - 1u, l->path, l->index, f->key & 0xFFFFu);
+ }
+ 
++// The font of the icons for a run in 'f', or NULL when there is none.
++static SizedFont *icons_sized(UiText *t, const SizedFont *f) {
++    const FaceFile *ff = &t->faces[UI_FACE_ICONS];
++    uint32_t px_q4 = f->key & 0xFFFFu;
++    SizedFont *icons = ff->set ? sized_font(t, UI_FACE_ICONS, ff->path, ff->index, px_q4) : NULL;
++    uint32_t fits = icons ? letter_icons_size(f->ft, icons->ft, px_q4) : px_q4;
++    return fits == px_q4 ? icons : sized_font(t, UI_FACE_ICONS, ff->path, ff->index, fits);
++}
++
+ // Slot 'slot' at 'size_milli'; a slot nobody filled is the regular sans.
+ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+     // A zero size is the invalid/non-positive sentinel: draw nothing, never clamp up to 6 pt.
+@@ -564,6 +573,7 @@ static bool push_shaped(UiText *t, uint32_t *n, Shaped g) {
+ static SizedFont *font_of(UiText *t, SizedFont *f, SizedFont *fb, uint32_t slot) {
+     if (slot == 0u) return f;
+     if (slot == FALLBACK_SLOT) return fb;
++    if (slot == UI_FACE_ICONS) return icons_sized(t, f);
+     if (slot == EMOJI_SLOT) return sized_font(t, slot, t->letters.emoji.path, t->letters.emoji.index, f->key & 0xFFFFu);
+     return letter_sized(t, f, slot - LETTER_SLOT + 1u);
+ }
+@@ -603,11 +613,12 @@ static uint32_t shape_with(UiText *t, SizedFont *p, uint32_t slot, const uint8_t
+ // Shapes s[from, to) in pieces that one font has: 'f', the fallback face, or any other. Each piece is shaped
+ // as a whole, since a letter may look different beside others and a mark sits on its letter.
+ static uint32_t shape_part(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s, uint32_t len, uint32_t from, uint32_t to, uint32_t n) {
+-    const LetterFaces faces = { .own = f->ft, .usual = fb ? fb->ft : NULL, .found = &t->letters };
++    const SizedFont *icons = icons_sized(t, f);
++    const LetterFaces faces = { .own = f->ft, .usual = fb ? fb->ft : NULL, .icons = icons ? icons->ft : NULL, .found = &t->letters };
+     while (from < to) {
+         uint32_t which = LETTER_OWN;
+         uint32_t end = letter_span(&faces, s, to, from, &which);
+-        uint32_t slot = which == LETTER_OWN ? 0u : (which == LETTER_USUAL ? FALLBACK_SLOT : LETTER_SLOT + which - LETTER_FOUND);
++        uint32_t slot = which == LETTER_OWN ? 0u : (which == LETTER_USUAL ? FALLBACK_SLOT : (which == LETTER_ICONS ? UI_FACE_ICONS : LETTER_SLOT + which - LETTER_FOUND));
+         SizedFont *p = which == LETTER_BOX ? NULL : font_of(t, f, fb, slot);
+         if (p) n = shape_with(t, p, slot, s, len, from, end, n);
+         for (uint32_t i = from; !p && i < end; i = letter_end(s, end, i)) if (!push_shaped(t, &n, box_of(f, i))) break;
+diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
+index 5ba8101f5d4edc3507547afd37d8ef48086158bd..c75552664c87390f63d80154e7db0b090b21252b 100644
+--- a/pkg/ui/linux/ui_linux.h
++++ b/pkg/ui/linux/ui_linux.h
+@@ -118,6 +118,8 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
+ #define UI_FACE_LIGHT        5u
+ #define UI_FACE_TABULAR_MONO 6u
+ #define UI_FACE_USER         16u
++// The slot whose font has the letters of private use that the font of a run lacks.
++#define UI_FACE_ICONS        255u
+ // The weight of a registered face: 0 regular to 3 bold, and 4 more for its slanted one.
+ #define UI_FONT_WEIGHTS      3u
+ #define UI_FONT_SLANTED      4u
+diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
+index 2dfdc47771804242bd8e47f26f32bc569df7be80..af2bcf4faaca63e98de2d6d564149d822b1f5549 100644
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -2538,6 +2538,8 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
+     if (slot < MEASURE_REG_CAP) {
+         ui_measure_clear_widths_for_locked(g_measure.widths, g_measure.reg_faces[slot].id);
+     }
++    // Text in any face may hold an icon.
++    if (face == UI_FACE_ICONS) memset(g_measure.widths, 0, sizeof(g_measure.widths));
+     if (!registered || !spec || spec_len == 0 || spec_len >= MEASURE_PATH_CAP || memchr(spec, 0, (size_t)spec_len) != NULL) {
+         if (slot < MEASURE_REG_CAP) memset(&g_measure.reg_faces[slot], 0, sizeof(g_measure.reg_faces[slot]));
+         pthread_mutex_unlock(&g_measure_mu);
+@@ -2614,14 +2616,22 @@ static double ui_measure_with_locked(const MeasureSizedFont *f, const uint8_t *t
+     return sum;
+ }
+ 
++// As text_linux.c's icons_sized.
++static MeasureSizedFont *ui_measure_icons_locked(const UiText *t, const MeasureSizedFont *f, uint32_t px_q4) {
++    const MeasureRegFace *reg = ui_measure_find_reg_locked(t, UI_FACE_ICONS);
++    MeasureSizedFont *icons = reg ? ui_measure_get_sized_locked(&reg->file, px_q4) : NULL;
++    uint32_t fits = icons ? letter_icons_size(f->ft, icons->ft, px_q4) : px_q4;
++    return fits == px_q4 ? icons : ui_measure_get_sized_locked(&reg->file, fits);
++}
++
+ // The width of text[from, to), in the pieces that text_linux.c's shape_part makes of it.
+-static double ui_measure_part_locked(MeasureSizedFont *f, MeasureSizedFont *fb, const uint8_t *text, uint32_t len, uint32_t from, uint32_t to, uint32_t px_q4) {
+-    const LetterFaces faces = { .own = f->ft, .usual = fb && fb->used ? fb->ft : NULL, .found = &g_measure.letters };
++static double ui_measure_part_locked(MeasureSizedFont *f, MeasureSizedFont *fb, MeasureSizedFont *icons, const uint8_t *text, uint32_t len, uint32_t from, uint32_t to, uint32_t px_q4) {
++    const LetterFaces faces = { .own = f->ft, .usual = fb && fb->used ? fb->ft : NULL, .icons = icons ? icons->ft : NULL, .found = &g_measure.letters };
+     double sum = 0.0;
+     while (from < to) {
+         uint32_t which = LETTER_OWN;
+         uint32_t end = letter_span(&faces, text, to, from, &which);
+-        const MeasureSizedFont *p = which == LETTER_OWN ? f : (which == LETTER_USUAL ? fb : NULL);
++        const MeasureSizedFont *p = which == LETTER_OWN ? f : (which == LETTER_USUAL ? fb : (which == LETTER_ICONS ? icons : NULL));
+         if (!p && which != LETTER_BOX) p = ui_measure_font_locked(&g_measure.letters.fonts[which - LETTER_FOUND], px_q4);
+         if (p) sum += ui_measure_with_locked(p, text, len, from, end);
+         for (uint32_t i = from; !p && i < end; i = letter_end(text, end, i)) sum += ui_measure_box(px_q4);
+@@ -2724,6 +2734,7 @@ float ui_text_measure(
+         fb = NULL;
+     }
+     if (fb == f) fb = NULL;
++    MeasureSizedFont *icons = ui_measure_icons_locked(t, f, px_q4);
+ 
+     double w_px = 0.0;
+     uint32_t len = (uint32_t)text_len, at = 0u;
+@@ -2733,10 +2744,10 @@ float ui_text_measure(
+         uint32_t emoji = emoji_after(text, len, at, &bytes);
+         if (bytes && !pictures) pictures = emoji_font(&g_measure.letters, g_measure.ft);
+         if (!pictures) emoji = len;
+-        if (emoji > at) w_px += ui_measure_part_locked(f, fb, text, len, at, emoji, px_q4);
++        if (emoji > at) w_px += ui_measure_part_locked(f, fb, icons, text, len, at, emoji, px_q4);
+         if (emoji < len) {
+             double w = ui_measure_emoji_locked(pictures, text, len, emoji, emoji + bytes, px_q4);
+-            w_px += w >= 0.0 ? w : ui_measure_part_locked(f, fb, text, len, emoji, emoji + bytes, px_q4);
++            w_px += w >= 0.0 ? w : ui_measure_part_locked(f, fb, icons, text, len, emoji, emoji + bytes, px_q4);
+         }
+         at = emoji + (emoji < len ? bytes : 0u);
+     }
+diff --git a/pkg/ui/mac/metal_mac.m b/pkg/ui/mac/metal_mac.m
+index dee170fea3b5c50d3d46a68fa30d365a87f6486f..455cad51f6dc1db32d47185d8a2c170c6d3f70b1 100644
+--- a/pkg/ui/mac/metal_mac.m
++++ b/pkg/ui/mac/metal_mac.m
+@@ -3538,6 +3538,11 @@ static inline bool decode_single_utf8(const uint8_t *s, uint32_t len, uint32_t *
+     return false;
+ }
+ 
++// The letters of private use, which fonts of icons fill.
++static inline bool is_icon_cp(uint32_t cp) {
++    return (cp >= 0xE000u && cp <= 0xF8FFu) || (cp >= 0xF0000u && cp <= 0xFFFFDu) || (cp >= 0x100000u && cp <= 0x10FFFDu);
++}
++
+ // Conservative allowlist of non-combining LTR single-glyph Unicode scalars. Excludes controls,
+ // combining marks, joiners, variation selectors, BiDi/RTL, Indic/complex scripts, and SMP emoji
+ // (color emoji in 0x2100..0x2BFF are also filtered by kCTFontColorGlyphsTrait during resolution).
+@@ -3559,11 +3564,44 @@ static inline bool is_simple_single_cp(uint32_t cp) {
+     if (cp >= 0x3400u && cp <= 0x4DBFu) return true;
+     if (cp >= 0x4E00u && cp <= 0x9FFFu) return true;
+     if (cp >= 0xAC00u && cp <= 0xD7A3u) return true;
+-    if (cp >= 0xE000u && cp <= 0xF8FFu) return true;
+     if (cp >= 0xF900u && cp <= 0xFAFFu) return true;
+     if ((cp >= 0xFF01u && cp <= 0xFF9Du) || (cp >= 0xFFA1u && cp <= 0xFFEEu)) return true;
+     if ((cp >= 0x1D400u && cp <= 0x1D7FFu) || (cp >= 0x20000u && cp <= 0x2FA1Fu)) return true;
+-    return false;
++    return is_icon_cp(cp);
++}
++
++static double em_advance(CTFontRef font) {
++    UniChar ch = 'M';
++    CGGlyph g = 0;
++    if (!CTFontGetGlyphsForCharacters(font, &ch, &g, 1)) return 0.0;
++    return CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, &g, NULL, 1);
++}
++
++// The font of UI_FACE_ICONS for an icon that 'base' lacks, no wider than the letters of 'base', and its glyph.
++// Retained for the caller; NULL when 'base' has the icon or that font does not. CoreText is not asked for one:
++// for the first plane it answers its box, whatever the cascade list of a system font says.
++static CTFontRef copy_icon_font(UiMetal *m, CTFontRef base, const UniChar *u16, CFIndex n, CGGlyph *out) {
++    CGGlyph g[2] = { 0, 0 };
++    if (CTFontGetGlyphsForCharacters(base, u16, g, n) && g[0] != 0) return NULL;
++    os_unfair_lock_lock(&m->font_mu);
++    CTFontDescriptorRef desc = m->faces[UI_FACE_ICONS].desc;
++    if (desc) CFRetain(desc);
++    os_unfair_lock_unlock(&m->font_mu);
++    if (!desc) return NULL;
++    CTFontRef icons = CTFontCreateWithFontDescriptor(desc, CTFontGetSize(base), NULL);
++    double cell = em_advance(base), wide = icons ? em_advance(icons) : 0.0;
++    if (cell > 0.0 && wide > cell) {
++        CFRelease(icons);
++        icons = CTFontCreateWithFontDescriptor(desc, CTFontGetSize(base) * cell / wide, NULL);
++    }
++    CFRelease(desc);
++    if (!icons) return NULL;
++    if (CTFontGetGlyphsForCharacters(icons, u16, g, n) && g[0] != 0) {
++        *out = g[0];
++        return icons;
++    }
++    CFRelease(icons);
++    return NULL;
+ }
+ 
+ static bool cp_glyph_lookup(
+@@ -3635,7 +3673,10 @@ static bool cp_glyph_lookup(
+     bool has_shaped_adv = false;
+     double shaped_adv = 0.0;
+     bool cache_entry = true;
+-    if (shape_via_ctline) {
++    owned_fb = is_icon_cp(cp) ? copy_icon_font(m, base_font, u16, u16_n, &g[0]) : NULL;
++    if (owned_fb) {
++        rf = owned_fb;
++    } else if (shape_via_ctline) {
+         // User-registered faces (FACE_USER+) can carry default-on morx/GSUB/GPOS rules (for example
+         // old-style/proportional substitutions). Resolve each cache miss once through CTLine so we
+         // keep the exact shaped glyph and advance (or cache CP_GLYPH_DEFER for multi-glyph,
+diff --git a/pkg/ui/mac/ui_abi.h b/pkg/ui/mac/ui_abi.h
+index 8aba48492218f1c8a115635697b889042e1f9f44..baefac8366fea935091f1b57a1a5d097e3cdbf62 100644
+--- a/pkg/ui/mac/ui_abi.h
++++ b/pkg/ui/mac/ui_abi.h
+@@ -105,6 +105,8 @@ uint64_t ui_metal_render_frame(
+ // `weight` is 0 regular to 3 bold, and 4 more for the slanted face of the family.
+ #define UI_FONT_WEIGHTS 3u
+ #define UI_FONT_SLANTED 4u
++// The slot whose font has the letters of private use that the font of a run lacks.
++#define UI_FACE_ICONS   255u
+ bool     ui_metal_register_face(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight);
+ bool     ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len);
+ uint64_t ui_metal_field_offsets(UiMetal *m, const uint8_t *text, uint64_t len, float size, uint64_t face, const uint64_t *bytes, uint64_t count, float *out, uint64_t cap);

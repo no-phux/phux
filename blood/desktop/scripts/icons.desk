@@ -1,0 +1,10 @@
+# Icons of programs, such as the file tree of an editor, draw with no font of them installed: those of the first
+# plane, and those above it. Each stays in its cell, between the lines. Without the app's own font they are all one box.
+# before printf '0e0a0 |\356\202\240| 0e5ff |\356\227\277| 0e606 |\356\230\206| 0e73c |\356\234\274| 0f07b |\357\201\273| 0f07c |\357\201\274|\n0f115 |\357\204\225| 0f15b |\357\205\233| 0f460 |\357\221\240| 0f47c |\357\221\274| 0f48a |\357\222\212| 0e0b0 |\356\202\260|\nf0001 |\363\260\200\201| f024b |\363\260\211\213| f0770 |\363\260\235\260| f0214 |\363\260\210\224| f1064 |\363\261\201\244| f1af0 |\363\261\253\260|\n\033[1m\357\201\273 bold\033[0m  \033[3m\357\201\273 slanted\033[0m  \357\204\225src\357\201\273main\357\201\273\357\201\273\357\201\273|\n' > "$HOME/icons"
+focus
+size 900 300
+wait $
+type clear; cat ~/icons
+key enter
+wait slanted
+shot icons.png

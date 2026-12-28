@@ -218,6 +218,11 @@ async fn launch(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> 
             "provide exactly one of `integration` or `list: true`",
         ));
     }
+    // It stands before `--`, where the CLI would read it as a flag.
+    let named = args["integration"].as_str().unwrap_or_default();
+    if named.starts_with('-') {
+        return Err(ToolError::new("`integration` cannot start with `-`"));
+    }
     if args.get("target").is_none() && (args.get("split").is_some() || args.get("ratio").is_some())
     {
         return Err(ToolError::new("`split` and `ratio` require `target`"));
@@ -280,6 +285,7 @@ mod tests {
                 json!({ "integration": "codex", "split": "vertical" }),
             ),
             ("phux_archive", json!({ "action": "delete" })),
+            ("phux_launch", json!({ "integration": "--print" })),
             (
                 "phux_archive",
                 json!({ "action": "import", "archive": "-" }),
@@ -309,7 +315,7 @@ mod tests {
             }),
             &[
                 "launch", "--cwd", "/work", "--ratio", "0.25", "--split", "vertical", "--target",
-                "@1", "--json", "--socket", "/sock", "--", "codex", "--model", "x",
+                "@1", "--json", "--socket", "/sock", "codex", "--", "--model", "x",
             ],
         )
         .await;

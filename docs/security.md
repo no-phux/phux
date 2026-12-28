@@ -46,6 +46,14 @@ A grant applies at the device's next connection. Ungranting or revoking ends
 live connections that relied on it, with no restart. `--principal` (`human`
 or `automation`) decides input-lease precedence, never scope.
 
+`phux host renew` gives a computer that was added over ssh a new key in the
+place of the old one: same scopes, same entry in the list, and the time the old
+one was made for: an hour gives an hour. The old key's connections end, and the
+entry has the new key's id. What breaks off, the next `phux host renew`
+finishes. A revoked key is not renewed, and neither is one that came by a link:
+that takes a new link. For other rights, use `grant`, or add the computer again
+with `phux host add`.
+
 ## Read-only keys
 
 Two narrow examples: a CI runner that lists sessions but reads nothing, and a
@@ -106,7 +114,7 @@ a secret of its own, which only that tab has.
   and relays refuse them. `websocket-origins` holds.
 - They come for a day at most, from the invitation on. A reload does not make it longer.
 - `phux pair revoke ID` and the end of their time close an open tab too, within a
-  second. When the block is closed they see nothing more, and are out for good once that
+  second, also when the pairing store can't be read. When the block is closed they see nothing more, and are out for good once that
   can't be undone.
 - `phux pair rotate` makes no new secret for them: invite them again.
 - A tab that somebody duplicates has the same secret: both are the same guest, and end

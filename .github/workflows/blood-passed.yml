@@ -6,6 +6,7 @@ on:
   workflow_call:
     inputs:
       needs: { type: string, required: true, description: What the jobs came to. }
+      engines: { type: boolean, required: true, description: Whether the engine built and its sums are wanted. }
 
 permissions:
   contents: read
@@ -21,6 +22,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.engines
         with:
           pattern: engine-*
           path: ${{ runner.temp }}/engines

@@ -12,6 +12,7 @@
 //! file with this rendering; remedy: `just docs-gen`.
 
 use serde_json::{Map, Value, json};
+use usage::DoubleDash;
 use usage::spec::CommandMeta;
 
 use crate::Cli;
@@ -83,8 +84,8 @@ fn command(verb: &str) -> Option<&'static CommandMeta<'static>> {
 }
 
 /// `meta`'s visible flags (but `--json`, which the adapter passes itself)
-/// and positionals, which of them the CLI requires, and the positionals in
-/// order.
+/// and positionals, which of them the CLI requires, the positionals in order,
+/// and the one that the CLI takes only after `--`.
 fn verb_inputs(meta: &CommandMeta<'_>) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
@@ -123,7 +124,13 @@ fn verb_inputs(meta: &CommandMeta<'_>) -> Value {
         positionals.push(name.clone());
         properties.insert(name, schema);
     }
-    json!({ "properties": properties, "required": required, "positionals": positionals })
+    let mut inputs =
+        json!({ "properties": properties, "required": required, "positionals": positionals });
+    let mut args = meta.args.iter().filter(|arg| !arg.hide);
+    if let Some(arg) = args.find(|arg| arg.arg.double_dash == DoubleDash::Required) {
+        inputs["after_dashes"] = json!(arg.arg.name.to_lowercase().replace('_', "-"));
+    }
+    inputs
 }
 
 /// `choices` without the aliases the parser also accepts (`h` for

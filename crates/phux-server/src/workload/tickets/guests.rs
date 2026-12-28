@@ -7,7 +7,7 @@
 //! A ticket stays in there for as long as its credential does. So it says who
 //! has been invited where, and what has to end with the block.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
@@ -20,7 +20,9 @@ use crate::auth::{TabState, guest_tabs};
 use crate::secure_file;
 use crate::workload::{EnrolledFor, RegisteredCredential, WorkloadRegistry, credential_id};
 
+pub(super) mod ends;
 mod name;
+pub use ends::{end_guest, end_guests};
 use name::checked;
 
 /// File name beside the workload registry.
@@ -28,6 +30,14 @@ const GUESTS_FILE: &str = "guests";
 
 /// What the name of every guest ends with, so none looks like the owner's.
 const MARK: &str = "(guest)";
+
+/// Who was invited without a name.
+const NOBODY: &str = "a guest";
+
+/// Whether `subject` is what a guest's credential says of who it is.
+pub(crate) fn names_a_guest(subject: &str) -> bool {
+    subject == NOBODY || subject.ends_with(MARK)
+}
 
 /// What a guest may do in the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,7 +155,7 @@ impl GuestPart {
             block: invite.block,
             called: invite.called.clone(),
             may: invite.may,
-            subject: name.map_or_else(|| "a guest".to_owned(), |name| format!("{name} {MARK}")),
+            subject: name.map_or_else(|| NOBODY.to_owned(), |name| format!("{name} {MARK}")),
             until,
             bearer: bearer.map(str::to_owned),
             credential: None,
@@ -292,6 +302,18 @@ pub(super) fn entry_with(
         .map(|guest| (guest.subject, guest.block, guest.may)))
 }
 
+/// What those come with who were taken back.
+///
+/// # Errors
+///
+/// A store failure.
+pub(crate) fn taken_back(registry: &Path) -> Result<BTreeSet<String>, WorkloadError> {
+    let file = load(&guests_path(registry))?;
+    let ended = file.tickets.into_iter();
+    let ended = ended.filter(|ticket| ticket.revoked_at.is_some());
+    Ok(ended.filter_map(|ticket| ticket.guest?.bearer).collect())
+}
+
 /// Enroll `public_key` with the ticket `id` of `guest`.
 pub(super) fn enroll(
     registry: &Path,
@@ -408,15 +430,16 @@ pub struct Guest {
 ///
 /// A store failure.
 pub fn guests(registry: &Path, tokens: &Path) -> Result<Vec<Guest>, WorkloadError> {
-    // Whoever it can't be read of counts as invited still, and so can be ended.
-    let tabs = guest_tabs(tokens).unwrap_or_else(|why| {
-        tracing::warn!(%why, "how far guests in a browser are can't be read");
-        BTreeMap::new()
-    });
-    read(registry, &tabs)
+    let tabs = guest_tabs(tokens)
+        .inspect_err(|why| tracing::warn!(%why, "how far guests in a browser are can't be read"));
+    read(registry, tabs.ok().as_ref())
 }
 
-fn read(registry: &Path, tabs: &BTreeMap<String, TabState>) -> Result<Vec<Guest>, WorkloadError> {
+/// `tabs` is `None` when the store of those in a browser can't be read.
+fn read(
+    registry: &Path,
+    tabs: Option<&BTreeMap<String, TabState>>,
+) -> Result<Vec<Guest>, WorkloadError> {
     let file = load(&guests_path(registry))?;
     if file.tickets.is_empty() {
         return Ok(Vec::new());
@@ -428,8 +451,15 @@ fn read(registry: &Path, tabs: &BTreeMap<String, TabState>) -> Result<Vec<Guest>
             .guest
             .as_ref()
             .and_then(|guest| guest.bearer.as_ref());
-        let tab = tab.and_then(|bearer| tabs.get(bearer));
-        let state = tab.map_or_else(|| state(&ticket, &records, now), |tab| in_a_tab(*tab));
+        let state = match (tab, tabs) {
+            (Some(_), None) => match state(&ticket, &records, now) {
+                // A certificate still lets them in, and is to be ended.
+                GuestState::Active => GuestState::Active,
+                _ => may_be_in(&ticket, now),
+            },
+            (Some(bearer), Some(tabs)) if let Some(tab) = tabs.get(bearer) => in_a_tab(*tab),
+            _ => state(&ticket, &records, now),
+        };
         let until = ticket.is_over_at();
         let guest = ticket.guest?;
         Some(Guest {
@@ -461,7 +491,9 @@ pub fn starter_of(registry: &Path, block: BlockKey) -> Result<Option<Guest>, Wor
             && guest.may == May::Start
             && matches!(guest.state, GuestState::Invited | GuestState::Active)
     };
-    Ok(read(registry, &BTreeMap::new())?.into_iter().find(starts))
+    Ok(read(registry, Some(&BTreeMap::new()))?
+        .into_iter()
+        .find(starts))
 }
 
 /// They can come in, or do so now, for as long as what they have there counts.
@@ -472,6 +504,17 @@ const fn in_a_tab(tab: TabState) -> GuestState {
         TabState::In => GuestState::Active,
         TabState::Expired => GuestState::Expired,
         TabState::Revoked => GuestState::Revoked,
+    }
+}
+
+/// The same when that can't be read. They count as in, and so can be ended.
+const fn may_be_in(ticket: &TicketRecord, now: i64) -> GuestState {
+    if ticket.revoked_at.is_some() {
+        GuestState::Revoked
+    } else if ticket.is_over_at() <= now {
+        GuestState::Expired
+    } else {
+        GuestState::Active
     }
 }
 
@@ -495,71 +538,6 @@ fn state(ticket: &TicketRecord, records: &WorkloadRegistry, now: i64) -> GuestSt
     } else {
         GuestState::Invited
     }
-}
-
-/// Take back what the guest `id` has: the link, or what they enrolled with it.
-/// `false` when that was done before. After an error it is to be done again.
-///
-/// # Errors
-///
-/// [`WorkloadError::NotFound`], or a store failure.
-pub fn end_guest(registry: &Path, tokens: &Path, id: &str) -> Result<bool, WorkloadError> {
-    let now = Timestamp::now().as_second();
-    let file = load(&guests_path(registry))?;
-    let ticket = file.tickets.into_iter().find(|ticket| ticket.id == id);
-    let bearer = ticket.and_then(|ticket| ticket.guest?.bearer);
-    // In a browser that is all they have, and an open connection ends with it.
-    let token = bearer.map_or(Ok(()), |bearer| tabs::end(tokens, &bearer));
-    let ended = end_entry(registry, id, now);
-    token.and(ended)
-}
-
-pub(super) fn end_entry(registry: &Path, id: &str, now: i64) -> Result<bool, WorkloadError> {
-    // The ticket first: who is enrolling right now looks there afterwards.
-    let (newly, credential) = change(registry, id, |ticket| {
-        let newly = ticket.revoked_at.is_none();
-        ticket.revoked_at.get_or_insert(now);
-        let guest = ticket.guest.as_ref();
-        (newly, guest.and_then(|guest| guest.credential.clone()))
-    })?;
-    let Some(credential) = credential else {
-        return Ok(newly);
-    };
-    match WorkloadRegistry::revoke(registry, &credential) {
-        Ok(revoked) => Ok(newly || revoked.newly_revoked),
-        // It was not enrolled yet, and is not going to be.
-        Err(WorkloadError::NotFound(_)) => Ok(newly),
-        Err(why) => Err(why),
-    }
-}
-
-/// Take back what everybody has who was invited to a block of `host` that is
-/// gone, and finish with whom that was only begun. Says how many that were.
-///
-/// # Errors
-///
-/// The first store failure. The others are ended all the same.
-pub fn end_guests(
-    registry: &Path,
-    tokens: &Path,
-    host: HostKey,
-    is_gone: impl Fn(BlockKey) -> bool,
-) -> Result<usize, WorkloadError> {
-    let has_to_go = |guest: &Guest| {
-        let could_come = matches!(guest.state, GuestState::Invited | GuestState::Active);
-        could_come && guest.host == host && (guest.is_taken_back || is_gone(guest.block))
-    };
-    let gone: Vec<_> = guests(registry, tokens)?
-        .into_iter()
-        .filter(has_to_go)
-        .collect();
-    let mut ended = Ok(gone.len());
-    for guest in &gone {
-        if let Err(why) = end_guest(registry, tokens, &guest.id) {
-            ended = ended.and(Err(why));
-        }
-    }
-    ended
 }
 
 #[cfg(test)]

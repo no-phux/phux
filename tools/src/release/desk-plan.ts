@@ -14,6 +14,8 @@ const APP = [
   "blood/{desktop,client,ghostty,engine}/**",
   "packaging/blood-desktop/**",
   "packaging/sign-macos-desktop.sh",
+  // The icons in panes come from the Rust app's font.
+  "clients/rune/assets/fonts/JetBrainsMono*",
   ".config/{blood-toolchain,wgpu-native}.json",
   ".github/workflows/desk-build.yml",
   ".github/actions/{blood-engine,wgpu-native}/**",

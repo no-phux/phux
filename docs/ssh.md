@@ -57,7 +57,7 @@ phux host add mini --code LINK --hardware-key
 phux host renew mini --hardware-key            # migrate file key
 ```
 
-The key never leaves the chip; the file only references this Mac's enclave, so a copy signs nothing elsewhere. It doesn't stop same-user programs here from asking the enclave to sign without a prompt. Renewal keeps the old key until the server accepts the new certificate. `phux host ls` shows `hardware` or `file`; machines without an enclave refuse the flag unchanged.
+The key never leaves the chip; the file only references this Mac's enclave, so a copy signs nothing elsewhere. It doesn't stop same-user programs here from asking the enclave to sign without a prompt. Renewal keeps the old key until the new one has its place there. `phux host ls` shows `hardware` or `file`; machines without an enclave refuse the flag unchanged.
 
 ## Environment variables from your login
 

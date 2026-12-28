@@ -16,20 +16,27 @@ pub(crate) fn validate_output(name: &str, value: &Value) {
     assert!(errors.is_empty(), "{name}: {errors:?}; document={value}");
 }
 #[test]
-fn every_tool_publishes_valid_input_and_output_schemas() {
-    let catalog = crate::tools::catalog();
-    let outputs = crate::contracts::output_schemas();
-    assert_eq!(
-        catalog.as_array().unwrap().len(),
-        outputs.as_object().unwrap().len()
-    );
-    for tool in catalog.as_array().unwrap() {
-        for key in ["inputSchema", "outputSchema"] {
-            assert_eq!(tool[key]["type"], "object", "{} {key}", tool["name"]);
-            jsonschema::validator_for(&tool[key])
-                .unwrap_or_else(|error| panic!("{} {key}: {error}", tool["name"]));
+fn every_tool_publishes_valid_schemas() {
+    let is_valid = |tool: &Value, key: &str| {
+        assert_eq!(tool[key]["type"], "object", "{} {key}", tool["name"]);
+        jsonschema::validator_for(&tool[key])
+            .unwrap_or_else(|error| panic!("{} {key}: {error}", tool["name"]));
+    };
+    let mut outputs = crate::contracts::output_schemas();
+    for tool in crate::tools::catalog().as_array().unwrap() {
+        is_valid(tool, "inputSchema");
+        let name = tool["name"].as_str().unwrap();
+        let row = crate::tool_table::row(name).unwrap();
+        if outputs.remove(name).is_some() {
+            is_valid(tool, "outputSchema");
+        } else {
+            assert!(
+                row.touches.asks_server(),
+                "{name} does not say what it gives"
+            );
         }
     }
+    assert!(outputs.is_empty(), "{outputs:?} is of no tool");
 }
 #[test]
 fn exact_id_alias_satisfies_schema_without_selector_and_rejects_ambiguity() {

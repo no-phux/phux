@@ -286,7 +286,7 @@ pub(crate) struct FarHost<'a> {
 
 impl FarHost<'_> {
     /// The command an operator runs to revoke `credential_id` by hand.
-    pub(super) fn revoke_command(&self, credential_id: &str) -> String {
+    pub(crate) fn revoke_command(&self, credential_id: &str) -> String {
         format!(
             "ssh {} {} workload revoke {credential_id}",
             self.ssh_host, self.remote_phux

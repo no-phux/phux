@@ -20,11 +20,11 @@ export const TAKEN = "built-aarch64-apple-darwin";
 export type Product = "cli" | "desk";
 const isMac = (target: string): boolean => target.endsWith("-apple-darwin");
 /** Where a target's files go. A Mac takes both products from one place, as it has to sign them. */
-export const folderOf = (product: Product, target: string): string =>
+const folderOf = (product: Product, target: string): string =>
   isMac(target) ? "mac" : `${product}-${target}`;
 
 /** The files of one target's artifact. Only the Mac has a server app. */
-export function filesOf(product: Product, target: string, sha: string): string[] {
+function filesOf(product: Product, target: string, sha: string): string[] {
   const phux = assetName("blood", sha, target);
   const names = product === "cli" ? [phux] : [phux.replace("phux-", "phux-desktop-")];
   if (product === "cli" && isMac(target)) names.push(serverAssetName("blood", sha));

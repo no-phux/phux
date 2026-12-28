@@ -18,12 +18,14 @@ pub fn Core.write_stop(mut c: Core, i: u64) {
     if c.client.panes[i].replica.drawable() { c.client.panes[i].replica.add_note(text) } else { c.client.panes[i].replica.note(text) }
 }
 
-/// Whether Enter there starts it again.
-pub fn Core.can_start(c: Core, id: PaneId) -> bool {
-    let k = c.block_of(id) ?? { return false }
-    let v = (c.link_of(k) ?? { return false }).records(k) ?? { return false }
-    if v.stopped(k) is .Some(s) { s.starts } else { false }
+/// What there is to say of a block that does not run.
+pub fn Core.stopped_in(c: Core, id: PaneId) -> Option<bphux.two.Stopped> {
+    let k = c.block_of(id)?
+    c.link_of(k)?.records(k)?.stopped(k)
 }
+
+/// Whether Enter there starts it again.
+pub fn Core.can_start(c: Core, id: PaneId) -> bool { if c.stopped_in(id) is .Some(s) { s.starts } else { false } }
 
 /// Enter on a pane whose program does not run. False when it runs, or was asked to: then it is typed.
 pub fn Core.enter_two(mut c: Core, id: PaneId) -> bool {

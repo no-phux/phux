@@ -234,6 +234,11 @@ Flags:
                         `asked` event. Required: answering "whatever is being
                         asked right now" is a level read, and a level read
                         cannot tell one question from the next.
+      --revision <N>    The revision of the question that was read, as `phux
+                        agent questions` prints it. If the question has changed
+                        since, nothing is sent, and the error says what is asked
+                        now. Without it the answer goes to the question as it
+                        stands.
       --choice <N>      Send the Nth published suggestion, 1-based, verbatim.
       --text <TEXT>     Send exactly this text. Refused when the ask published a
                         suggestion set and this is not in it (see
@@ -3509,9 +3514,12 @@ Global flags:
 ```text
 Renew a remote's workload client certificate over ssh
 
-Enrolls a fresh certificate the way `phux host add` does, records it in the
-entry, and only then revokes the one it replaces on the far host. Certificates
-are issued for 90 days; `phux doctor` reports one within 14 days of expiry.
+The new key takes the place of the old one on the far host, may do what that one
+might, and lasts as long as it was made for. What breaks off, the next `phux
+host renew` finishes. For other rights, or once the key was revoked, add the
+computer again with `phux host add`; one that was added by a link takes a new
+link. `phux host add` makes keys for 90 days; `phux doctor` reports one within
+14 days of expiry.
 
 Usage: phux host renew [FLAGS] <NAME>
 
@@ -3732,11 +3740,11 @@ enabled plugin's integration template and creates a pane running it, with its
 agent name and kind set. Extra agent arguments follow `--`: `phux launch codex
 -- --model o3`.
 
-Usage: phux launch [FLAGS] [INTEGRATION] [EXTRA]…
+Usage: phux launch [FLAGS] [INTEGRATION] [-- EXTRA]…
 
 Arguments:
   [INTEGRATION]  Integration id to launch (from `phux launch --list`).
-  [EXTRA]…       Extra arguments appended to the agent command, after `--`.
+  [-- EXTRA]…    Extra arguments appended to the agent command, after `--`.
 
 Flags:
       --list               List launchable integrations from enabled plugins and
@@ -4527,8 +4535,9 @@ Global flags:
 ```text
 Give a session a goal
 
-Said again it changes the goal and keeps the tasks. The session stays from then
-on when its last block closes.
+Without `-s` it is the session that this is typed in, else the only one, if no
+other mission runs there. Said again it changes the goal and keeps the tasks.
+The session stays from then on when its last block closes.
 
 Usage: phux mission new <GOAL>
 
@@ -4592,10 +4601,10 @@ Global flags:
 ```text
 Show a task: its brief, what was said, and its proof
 
-Usage: phux mission show <N>
+Usage: phux mission show [N]
 
 Arguments:
-  <N>  The task's number.
+  [N]  The task's number. Default: the one that this block does.
 
 Flags:
   -h, --help               Print help
@@ -4619,8 +4628,9 @@ Usage: phux mission start [-c --cwd <DIR>] <ARGS>…
 
 Arguments:
   <N>            The task's number.
-  <INTEGRATION>  Integration to launch (from `phux launch --list`).
-  [EXTRA]…       More arguments for the agent, after `--`. What it is told comes
+  [INTEGRATION]  Integration to launch (from `phux launch --list`). Default: the
+                 only one there is.
+  [-- EXTRA]…    More arguments for the agent, after `--`. What it is told comes
                  after them.
 
 Flags:
@@ -8866,6 +8876,7 @@ Commands:
   grant          Add one scope grant to an enrolled credential, without
                  re-pairing
   list           List enrolled credentials
+  renew          Give a credential a new key, with the rights it has
   repair-paired  Restore full control to a device enrolled with the old pairing
                  ceiling
   revoke         Revoke a credential: new connections are refused and live ones
@@ -9021,6 +9032,34 @@ Usage: phux workload list [--public-keys]
 
 Flags:
       --public-keys    Also print each credential's public key (hex DER).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+      --json           Print JSON instead of text (`phux help json`).
+```
+
+## `phux workload renew`
+
+```text
+Give a credential a new key, with the rights it has
+
+Reads PEM from stdin, in two steps, with the certificate that is replaced at the
+end both times. A certificate signing request is signed and the certificate
+printed; nothing changes yet. That certificate then puts its key in the place of
+the old one: scopes, name and kind stay, it lasts as long as the old one was
+made for, the old key's connections end, and `list` and `revoke` know one
+credential, by the new key's id. This is how `phux host renew` works over ssh. A
+revoked credential is not renewed, nor one that came by a link of `phux pair
+--only`: that takes a new link.
+
+Usage: phux workload renew <CREDENTIAL_ID>
+
+Arguments:
+  <CREDENTIAL_ID>  The credential's `sha256:...` id from `phux workload list`.
+
+Flags:
   -h, --help           Print help
 
 Global flags:

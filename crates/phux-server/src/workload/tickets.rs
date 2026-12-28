@@ -32,6 +32,7 @@ pub use guests::{
     Guest, GuestState, Invite, May, Newcomer, end_guest, end_guests, guest_came_with, guests,
     guests_path, invite, starter_of,
 };
+pub(crate) use guests::{names_a_guest, taken_back};
 pub(crate) use tabs::tab_of;
 pub use tabs::{TAB_SECONDS, invite_to_browser, may_in_browser};
 

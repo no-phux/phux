@@ -1,8 +1,8 @@
-/// A message being written: a line that remembers what it was.
+/// A message being written: lines that remember what they were.
 namespace bphux.input
 
 pub struct Draft {
-    pub line: Line = Line {},
+    pub line: Line = Line.message(),
     priv past: std.VecDeque<Line> = std.VecDeque.new<Line>(),
     /// Of all of those.
     priv bytes: u64 = 0,
@@ -25,7 +25,7 @@ pub fn Draft.does(mut d: Draft, e: Edit) {
     let was = d.line.clone()
     d.line.does(e)
     if d.line.text == was.text { d.typing = d.typing && d.line.at == was.at; return }
-    let letter = if e is .Insert { text } { text != " " && std.text.decode_char(text, 0).len == text.len() } else { false }
+    let letter = if e is .Insert { text } { text != " " && text != "\n" && std.text.decode_char(text, 0).len == text.len() } else { false }
     if !(letter && d.typing) { d.remembers(was) }
     d.typing = letter
     d.next.clear()

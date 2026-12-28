@@ -59,7 +59,7 @@ export function requiredJobs(event: string, outputs: Table): Record<string, bool
 }
 
 /** Why a non-draft run fails the gate; empty when it passes. */
-export function gateFailures(event: string, results: Table): string[] {
+function gateFailures(event: string, results: Table): string[] {
   const plan = table(results["plan"]);
   const outputs = table(plan["outputs"]);
   const failures: string[] = [];

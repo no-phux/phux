@@ -127,7 +127,7 @@
   },
   "phux-protocol": {
     "allow": 24,
-    "unwrap": 146,
+    "unwrap": 133,
     "expect": 70,
     "sleep": 0
   },

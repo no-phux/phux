@@ -92,6 +92,8 @@ fn a_task_is_done_only_when_its_check_passes() {
     assert_eq!(board(&server)[0]["state"], "open");
     phux(&server, &["mission", "drop", "1"]).ok();
     assert_eq!(board(&server)[0]["state"], "dropped");
+    let shown = phux(&server, &["mission"]).out;
+    assert!(shown.contains("dropped: 1 a"), "{shown}");
 }
 
 /// The commit and whether the files were those of it.
@@ -121,6 +123,54 @@ fn a_proof_names_the_commit() {
     assert_eq!(clean["clean"], true, "{clean}");
     assert_eq!(clean["commit"].as_str().unwrap().len(), 40);
     assert_eq!(done("touch new")["clean"], false);
+}
+
+/// Where only one can be meant, nobody has to name it.
+#[test]
+fn the_only_one_is_meant() {
+    let server = Server::new();
+    let new = ["mission", "new", "Ship it", "--json"];
+    assert_eq!(phux(&server, &new).refusal().0, "ambiguous_target");
+    with(&server, "work", &["cat"]);
+    assert_eq!(phux(&server, &new).json()["missions"][0]["session"], "work");
+    // A mission that runs there is replaced only by who names its session.
+    phux(&server, &new).ok();
+    let another = ["mission", "new", "Another", "--json"];
+    assert_eq!(phux(&server, &another).refusal().0, "ambiguous_target");
+    add(&server, "a");
+    for one in [&new, &another] {
+        let kept = phux(&server, one);
+        assert_eq!(kept.refusal().0, "ambiguous_target");
+        assert!(kept.err.contains("'Ship it'"), "{kept:?}");
+        assert!(kept.err.contains("-s work"), "{kept:?}");
+    }
+    assert_eq!(board(&server).len(), 1);
+    phux(&server, &["mission", "new", "Another", "-s", "work"]).ok();
+    let shown = phux(&server, &["mission", "--json"]).json();
+    assert_eq!(shown["missions"][0]["goal"], "Another");
+    assert_eq!(shown["missions"][0]["tasks"][0]["title"], "a");
+
+    with(&server, "other", &["cat"]);
+    let several = phux(&server, &new);
+    assert_eq!(several.refusal().0, "ambiguous_target");
+    assert!(several.err.contains("'work'"), "{several:?}");
+
+    // Outside of every block no task is this one's.
+    let none = phux(&server, &["mission", "show", "--json"]);
+    assert_eq!(none.refusal().0, "ambiguous_target");
+    // No integration is there, and then one.
+    let start = ["mission", "start", "1", "--json"];
+    assert_eq!(phux(&server, &start).refusal().0, "usage_error");
+    plugin(&server);
+    // What follows `--` is for the agent, and never the integration's name.
+    let template = server.home.path().join("plugin/integrations/fake.toml");
+    let echoes = fs::read_to_string(&template).unwrap();
+    let echoes = echoes.replace("echo it-runs", "echo \\\"$0 $1\\\"");
+    fs::write(&template, echoes).unwrap();
+    let start = [&start[..], &["--", "--model", "x"]].concat();
+    let started = phux(&server, &start).json();
+    let at = started["task"]["block"]["at"].as_str().unwrap();
+    shows(&server, at, "--model x");
 }
 
 #[test]
@@ -175,13 +225,15 @@ fn a_block_speaks_of_its_own_task() {
     add(&server, "a");
     add(&server, "b");
     let phux = built("phux").into_string().unwrap();
-    let says = format!("{phux} mission take 2 && {phux} mission say here && cat");
+    let says =
+        format!("{phux} mission take 2 && {phux} mission say here && {phux} mission show && cat");
     let at = with(&server, "other", &["sh", "-c", &says]);
     until("it says so", || {
         let said = &board(&server)[1]["said"][0];
         (said["text"] == "here" && said["by"] == at.as_str()).then_some(())
     });
     assert_eq!(board(&server)[1]["block"]["at"], at.as_str());
+    shows(&server, &at, "2  b");
 }
 
 /// A terminal is only one kind of block.

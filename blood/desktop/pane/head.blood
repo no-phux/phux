@@ -46,14 +46,15 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
     let here = f.focus == .Some(t.pane.clone())
     let end = if x.aside() is .Some(r) && r.y == t.head.y && r.x > t.head.x && r.x < t.head.x + t.head.w { r.x - t.head.x } else { t.head.w }
     v.row("strip", ui.Box.fixed(end, t.head.h)) { mut v =>
-        let show = here || over || v.hover_within(v.scope_id())
+        // One that ended has its own buttons at the end, and nothing else is pressed there by the way.
+        let show = !t.ended && (here || over || v.hover_within(v.scope_id()))
         let live = !x.opening && x.notice is .None && f.focus is .Some(_)
         // Keep a drag handle. Drop the split pair first, then maximize and close.
         let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 }
         let fits: f32 = if !live || spare < TOOL { 0.0 } else if spare >= TOOL * 5.0 { 5.0 } else if spare >= TOOL * 3.0 { 3.0 } else { 1.0 }
         // A button of the head keeps the room of the tools beside it. It never moves under the pointer, and when it
         // goes no tool takes its place, where the second press of a double click would hit it.
-        let kept = if show || has_button(f, t) { fits * TOOL } else { 0.0 }
+        let kept = if show || !t.ended && has_button(f, t) { fits * TOOL } else { 0.0 }
         // As far from the first tool as the tools are from each other, or from what is beside the pane.
         let apart = std.num.min(if kept > 0.0 { (TOOL - 16.0) / 2.0 } else { desk.base.PAD }, end - kept)
         let width = end - kept - apart

@@ -7,32 +7,34 @@
 mod board;
 mod creator;
 mod document;
+mod finish;
+mod goal;
 mod import;
+mod meant;
 mod open;
 mod person;
 mod proof;
 mod record;
+mod show;
 mod start;
 mod steps;
 mod watch;
 
-use std::io::{IsTerminal as _, Read as _};
+use std::io::Read as _;
 use std::process::ExitCode;
 
-use phux_client::blocks::{LinkError, same};
-use phux_client_core::blocks::Request;
-use phux_core::SessionLifetime;
-use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::now_unix_ms;
 use serde_json::{Value, json};
 
-use self::board::Board;
-use self::record::{Finished, Mission, Task, no_task};
+use self::finish::{finish, is_no_number};
+use self::goal::new;
+use self::meant::found;
+use self::record::{Mission, Task, no_task};
+use self::show::{show_all, show_task};
 use self::steps::is_to_do;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::{LaunchArgs, MissionAction, MissionArgs, SpawnSplit};
-use crate::output::quoted;
 
 pub(crate) use self::creator::{mission_boards, mission_declaration};
 
@@ -56,23 +58,14 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
         MissionAction::New { .. } => Ok(ExitCode::SUCCESS),
         MissionAction::Import { repo } => import::import(two, mission, repo.as_deref()).await,
         MissionAction::Add { title, brief } => add(two, &mission, title, brief).await,
-        MissionAction::Show { task } => {
-            let board = two.board(mission).await?;
-            let found = found(board.mission(), task)?;
-            if two.json {
-                return Ok(told(&board.task_json(task, found)));
-            }
-            for line in board.task_lines(task, found) {
-                outln!("{line}");
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        MissionAction::Show { task } => show_task(two, mission, task).await,
         MissionAction::Start {
             task,
             integration,
             cwd,
             extra,
         } => {
+            let integration = integration.map_or_else(open::only_agent, Ok)?;
             let launch = LaunchArgs {
                 integration: Some(integration),
                 list: false,
@@ -127,111 +120,11 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
     }
 }
 
-fn found(mission: &Mission, number: u32) -> Result<&Task, Refusal> {
-    let mut tasks = mission.tasks.iter();
-    let task = tasks.find(|(one, _)| *one == number);
-    task.map(|(_, task)| task).ok_or_else(|| no_task(number))
-}
-
 fn told(task: &Value) -> ExitCode {
     crate::output::json(&json!({ "schema_version": SCHEMA_VERSION, "task": task }))
 }
 
 impl Two {
-    /// `@7`, when this is typed in a block.
-    async fn own_at(&mut self) -> Result<Option<String>, Refusal> {
-        let own = self.own_block().await?;
-        Ok(own.map(|own| format!("@{}", own.alias.0)))
-    }
-
-    /// All missions of this computer that this one may read.
-    async fn missions(&mut self) -> Result<Vec<Mission>, Refusal> {
-        let host = self.host().await?;
-        let mut missions = Vec::new();
-        for line in host.sessions.iter().filter(|line| line.host == host.host) {
-            let session = &line.session;
-            match self.mission_at(session.key, &session.name).await {
-                Ok(mission) => missions.extend(mission),
-                // One may see that a session is there and no more.
-                Err(why) if why.err.code == codes::PERMISSION_DENIED => {}
-                Err(why) => return Err(why),
-            }
-        }
-        Ok(missions)
-    }
-
-    /// The mission that is meant: of the named session, else of the one that
-    /// this is typed in, else the one whose task this block does, else the
-    /// only one.
-    async fn mission(&mut self, named: Option<&str>) -> Result<Mission, Refusal> {
-        if let Some(name) = named {
-            let session = self.known_session(name).await?.session.key;
-            let mission = self.mission_at(session, name).await?;
-            return mission.ok_or_else(|| {
-                let message = format!("the session {} has no mission", quoted(name));
-                let remedy = "`phux mission new GOAL -s SESSION` gives it one";
-                Refusal::new(codes::MISSION_NOT_FOUND, message, remedy, EXIT_FAILURE)
-            });
-        }
-        let own = self.own_block().await?;
-        let mut missions = self.missions().await?;
-        if let Some(own) = &own {
-            let does = |mission: &Mission| {
-                let mut tasks = mission.tasks.iter();
-                tasks.any(|(_, task)| task.is_open() && task.block == Some(own.block))
-            };
-            let here = missions.iter().position(|one| one.at == own.session);
-            if let Some(at) = here.or_else(|| missions.iter().position(does)) {
-                return Ok(missions.swap_remove(at));
-            }
-        }
-        match missions.len() {
-            1 => Ok(missions.swap_remove(0)),
-            0 => Err(Refusal::new(
-                codes::MISSION_NOT_FOUND,
-                "there is no mission yet",
-                "`phux mission new GOAL` gives this session a goal",
-                EXIT_FAILURE,
-            )),
-            _ => {
-                let each = missions.iter().map(|one| quoted(&one.session));
-                let all = each.collect::<Vec<_>>().join(", ");
-                let message = format!("there are several missions: {all}");
-                let remedy = "say which with `-s SESSION`";
-                let code = codes::AMBIGUOUS_TARGET;
-                Err(Refusal::new(code, message, remedy, EXIT_USAGE))
-            }
-        }
-    }
-
-    /// The task that is meant: the one with this number, else the one that
-    /// this block does.
-    async fn task(&mut self, mission: &Mission, number: Option<u32>) -> Result<u32, Refusal> {
-        if let Some(number) = number {
-            return found(mission, number).map(|_| number);
-        }
-        let own = self.own_block().await?.map(|own| own.block);
-        let mut mine = mission
-            .tasks
-            .iter()
-            .filter(|(_, task)| task.is_open() && task.block.is_some() && task.block == own);
-        match (mine.next(), mine.next()) {
-            (Some((number, _)), None) => Ok(*number),
-            (None, _) => Err(Refusal::new(
-                codes::AMBIGUOUS_TARGET,
-                "no open task is done by this block, so say which you mean",
-                "pass `-t N`, or take one with `phux mission take N`",
-                EXIT_USAGE,
-            )),
-            (Some((one, _)), Some((other, _))) => Err(Refusal::new(
-                codes::AMBIGUOUS_TARGET,
-                format!("this block does the tasks {one} and {other}, and maybe more"),
-                "pass `-t N`",
-                EXIT_USAGE,
-            )),
-        }
-    }
-
     /// Say what became of a task.
     async fn tell(&mut self, mission: Mission, number: u32, what: &str) -> Done {
         if !self.json {
@@ -245,45 +138,6 @@ impl Two {
             &board.task_json(number, found(board.mission(), number)?),
         ))
     }
-
-    /// What killing a session takes with it besides its blocks: its open
-    /// tasks, by number and title.
-    pub(super) async fn open_tasks(
-        &mut self,
-        session: phux_core::SessionKey,
-    ) -> Result<Vec<String>, Refusal> {
-        let at = same(&session).map_err(LinkError::from)?;
-        let mission = self.mission_at(at, "").await?;
-        let tasks = mission.into_iter().flat_map(|mission| mission.tasks);
-        let open = tasks.filter(|(_, task)| task.is_open());
-        Ok(open
-            .map(|(number, task)| format!("{number} {}", quoted(&task.title)))
-            .collect())
-    }
-}
-
-async fn new(mut two: Two, named: Option<&str>, goal: &str) -> Done {
-    let goal = one_line("the goal", goal)?;
-    let session = match (named, two.own_block().await?) {
-        (Some(name), _) => two.known_session(name).await?.session.key,
-        (None, Some(own)) => own.session,
-        (None, None) => {
-            let message = "this is typed in no session, so say which one gets the goal";
-            let remedy = "`phux new NAME` makes a session; then pass `-s NAME`";
-            let code = codes::AMBIGUOUS_TARGET;
-            return Err(Refusal::new(code, message, remedy, EXIT_USAGE));
-        }
-    };
-    // Its tasks would go with its last block.
-    let key = same(&session).map_err(LinkError::from)?;
-    two.done(&Request::set_lifetime(key, SessionLifetime::Persistent))
-        .await?;
-    two.set_goal(session, goal).await?;
-    if two.json {
-        return show(&mut two, Some(session)).await;
-    }
-    outln!("goal: {goal}. Next: `phux mission add TITLE -m BRIEF`.");
-    Ok(ExitCode::SUCCESS)
 }
 
 async fn add(mut two: Two, mission: &Mission, title: String, brief: Option<String>) -> Done {
@@ -351,115 +205,4 @@ async fn take(mut two: Two, mission: Mission, number: u32, block: Option<&str>) 
     two.change_task(mission.at, number, change).await?;
     let what = format!("done by @{}", block.alias.0);
     two.tell(mission, number, &what).await
-}
-
-/// `done 2 -- true` would run a program called `2`.
-fn is_no_number(check: &[String]) -> Result<(), Refusal> {
-    let Some(number) = check.first().filter(|word| word.parse::<u32>().is_ok()) else {
-        return Ok(());
-    };
-    let message = format!("`{number}` is no command: what follows `done` is the check");
-    let remedy = format!(
-        "`phux mission done -t {number} -- CHECK` names the task; without `-t` it is the one \
-         that this block does"
-    );
-    let code = codes::USAGE_ERROR;
-    Err(Refusal::new(code, message, remedy, EXIT_USAGE))
-}
-
-async fn finish(
-    mut two: Two,
-    mission: Mission,
-    number: u32,
-    note: Option<String>,
-    check: &[String],
-) -> Done {
-    if let Some(note) = &note {
-        one_line("the note", note)?;
-    }
-    is_to_do(number, found(&mission, number)?)?;
-    let by = two.own_at().await?;
-    let mut proof = None;
-    if !check.is_empty() {
-        let command = phux_core::escape_command(check);
-        let ran = proof::check(check, two.json);
-        // It may have taken an hour, and the server may be another one.
-        two.again().await?;
-        let failed = match ran {
-            Ok((status, passed)) if status.success() => {
-                proof = Some(passed);
-                None
-            }
-            Ok((status, _)) => Some(format!("the check failed: {command}: {status}")),
-            Err(why) => Some(format!("the check could not run: {command}: {why}")),
-        };
-        if let Some(failed) = failed {
-            let change = |task: &mut Task| {
-                task.say(by.clone(), &failed);
-                Ok(())
-            };
-            two.change_task(mission.at, number, change).await?;
-            let remedy = format!("task {number} stays open");
-            let code = codes::MISSION_CHECK_FAILED;
-            return Err(Refusal::new(code, failed, remedy, EXIT_FAILURE));
-        }
-    }
-    let person = by.is_none().then(|| two.person()).flatten();
-    let (name, principal) = person.map(|one| (one.name, one.principal)).unzip();
-    let done = Finished {
-        at: now_unix_ms(),
-        note,
-        by: by.or(name),
-        principal,
-        proof,
-    };
-    let change = |task: &mut Task| task.finish(number, done.clone());
-    two.change_task(mission.at, number, change).await?;
-    two.tell(mission, number, &format!("done, {}", done.words()))
-        .await
-}
-
-/// The mission that is meant, or all of them when none is.
-async fn show_all(mut two: Two, named: Option<&str>, watch: bool) -> Done {
-    let only = match two.mission(named).await {
-        Ok(mission) => Some(mission.at),
-        Err(why) if named.is_none() && why.err.code == codes::AMBIGUOUS_TARGET => None,
-        Err(why) => return Err(why),
-    };
-    if watch {
-        return watch::follow(two, only).await;
-    }
-    show(&mut two, only).await
-}
-
-async fn boards(two: &mut Two, only: Option<wire::SessionKey>) -> Result<Vec<Board>, Refusal> {
-    let mut boards = Vec::new();
-    for mission in two.missions().await? {
-        if only.is_none_or(|only| only == mission.at) {
-            boards.push(two.board(mission).await?);
-        }
-    }
-    Ok(boards)
-}
-
-fn document(boards: &[Board]) -> Value {
-    let missions: Vec<_> = boards.iter().map(Board::json).collect();
-    json!({ "schema_version": SCHEMA_VERSION, "missions": missions })
-}
-
-fn text(boards: &[Board]) -> Vec<String> {
-    let colour = crate::output::color_enabled(std::io::stdout().is_terminal());
-    let boards: Vec<_> = boards.iter().map(|board| board.lines(colour)).collect();
-    boards.join(&String::new())
-}
-
-async fn show(two: &mut Two, only: Option<wire::SessionKey>) -> Done {
-    let boards = boards(two, only).await?;
-    if two.json {
-        return Ok(crate::output::json(&document(&boards)));
-    }
-    for line in text(&boards) {
-        outln!("{line}");
-    }
-    Ok(ExitCode::SUCCESS)
 }

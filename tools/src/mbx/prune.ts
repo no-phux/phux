@@ -90,7 +90,7 @@ export function githubStore(repository: string): CacheStore {
 }
 
 /** A key stamped with today's UTC date, or a cache created today. */
-export function isCurrentDay(entry: CacheEntry, now: Date): boolean {
+function isCurrentDay(entry: CacheEntry, now: Date): boolean {
   const iso = now.toISOString().slice(0, 10);
   return entry.key.endsWith(`-${iso.replaceAll("-", "")}`) || entry.created.startsWith(iso);
 }

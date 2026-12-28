@@ -115,7 +115,7 @@ is.
 | `exited`, `killed` | `exit_code` or null. How the program ended, also while its pane stays |
 | `title_changed`, `cwd_changed` | `title`, `cwd` |
 | `idle`, `working`, `needs_you`, `done` | None. What an agent does |
-| `asked` | `id`, `question`, `suggestions[]` |
+| `asked` | `id`, `revision`, `question`, `suggestions[]` |
 | `bell`, `command_started` | None |
 | `command_finished` | `exit_code` or null |
 | `notify` | `title`, `body` of a program's notification |

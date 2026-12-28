@@ -239,6 +239,10 @@ fn what_is_changed_is_changed() {
     );
     let asks = json!({ "target": at, "id": "q1", "question": "Go on?", "suggestions": ["yes"] });
     mcp.does("phux_ask", &asks);
+    let stale = json!({ "target": at, "id": "q1", "revision": 1, "choice": 1 });
+    let (code, now) = mcp.refuses("phux_agent_answer", &stale);
+    assert_eq!(code, "no_active_ask");
+    assert!(now.contains("Go on?"), "{now}");
     let named = json!({ "target": at, "name": "ann" });
     mcp.does("phux_agent_set", &named);
 
@@ -417,7 +421,9 @@ fn an_agent_is_started_asked_and_heard_with_the_tools() {
     does("phux_ask", asks);
     let asked = does("phux_agent_questions", json!({}));
     assert_eq!(asked["questions"][0]["question"], "Go?");
-    does("phux_agent_answer", json!({ "id": "q", "choice": 1 }));
+    let revision = &asked["questions"][0]["revision"];
+    let answer = json!({ "id": "q", "revision": revision, "choice": 1 });
+    does("phux_agent_answer", answer);
     let log = does("phux_agent_log", json!({}));
     assert_eq!(log["records"][0]["type"], "prompt");
     does("phux_agent_session_close", json!({}));

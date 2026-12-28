@@ -121,7 +121,7 @@ export interface Talk {
 }
 
 /** The plugin's directory in a config directory. */
-export const talkDir = (config: string): string => join(config, "talk");
+const talkDir = (config: string): string => join(config, "talk");
 
 export function installTalk(config: string): void {
   install(talkDir(config));

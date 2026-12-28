@@ -93,7 +93,7 @@ priv fn tab_card(f: desk.base.Facts, tab: desk.base.Tab, panes: desk.pane.Panes,
     v.col("tab", ui.Box.fixed(at.w, at.h).with_style(v.style(card))) { mut v =>
         v.row("title", ui.Box { h: .Fixed { pt: desk.base.ROW }, align: .Center, gap: 6.0 }) { mut v =>
             desk.list.tile(f.look, if count > 0 { tab.panes[0].kind } else { .Terminal }, count, mut v)
-            desk.base.one_line("name", desk.list.tab_title(tab), .Fill, desk.base.words(desk.base.BODY, f.look.text), mut v)
+            desk.base.one_line("name", tab.name, .Fill, desk.base.words(desk.base.BODY, f.look.text), mut v)
             if count > 1 { v.text("count", "${count} panes", v.style(desk.base.words(desk.base.TINY, f.look.quiet))) }
         }
         let size = ui.Size { w: at.w - 2.0 * desk.base.PAD, h: at.h - desk.base.ROW - desk.base.PAD }

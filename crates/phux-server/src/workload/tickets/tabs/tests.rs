@@ -165,7 +165,7 @@ fn it_ends_in_both_files_or_in_either() -> Tested {
         let tab = place.comes(&ticket)?.ok_or("not let in")?;
         if by_older_phux {
             // It knows of the list alone.
-            guests::end_entry(&place.registry, &ticket.id, Timestamp::now().as_second())?;
+            guests::ends::end_entry(&place.registry, &ticket.id, Timestamp::now().as_second())?;
             assert_eq!(place.scope(&tab), None);
             assert_eq!(place.state(&ticket.id)?, GuestState::Active, "to finish");
             let ended = end_guests(&place.registry, &place.tokens, HERE, |_| false)?;
@@ -205,5 +205,31 @@ fn without_the_list_a_tab_has_nothing() -> Tested {
     assert_eq!(place.scope(&tab), None, "it can't be read");
     std::fs::rename(&away, &list)?;
     assert!(place.scope(&tab).is_some());
+    Ok(())
+}
+
+/// The list says it: what they have there counts for nothing without it.
+#[test]
+fn they_end_with_their_block_also_when_the_other_store_is_broken() -> Tested {
+    let place = Place::new();
+    let ticket = place.invites(May::Type, 3600)?;
+    let tab = place.comes(&ticket)?.ok_or("not let in")?;
+    assert!(place.scope(&tab).is_some());
+    let away = place.tokens.with_file_name("away");
+    std::fs::rename(&place.tokens, &away)?;
+    std::fs::write(&place.tokens, "{")?;
+    assert_eq!(place.state(&ticket.id)?, GuestState::Active);
+    let ended = end_guests(&place.registry, &place.tokens, HERE, |block| block == PLAN);
+    assert!(ended.is_err(), "it is said that this is not done");
+    assert_eq!(place.scope(&tab), None);
+    assert_eq!(place.state(&ticket.id)?, GuestState::Revoked);
+
+    std::fs::rename(&away, &place.tokens)?;
+    assert_eq!(place.state(&ticket.id)?, GuestState::Active, "to finish");
+    assert_eq!(
+        end_guests(&place.registry, &place.tokens, HERE, |_| false)?,
+        1
+    );
+    assert_eq!(place.state(&ticket.id)?, GuestState::Revoked);
     Ok(())
 }

@@ -41,7 +41,7 @@ pub struct AppCloseRequest {
 }
 
 /// `phux show`: the tile that shows it.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct ShowDocument {
     /// Document version.
     pub schema_version: V1,

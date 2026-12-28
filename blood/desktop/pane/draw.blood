@@ -21,7 +21,7 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State,
 /// Clip the full-size terminal picture without resizing its grid. Interactive
 /// pages own their own hit targets and stay in the final layout.
 priv fn painted(s: State, f: desk.base.Facts, frame: desk.base.Frame, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
-    let back = if frame.notice is .Some(_) { AWAY } else if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 { BESIDE } else { 0.0 }
+    let back = if frame.notice is .Some(_) { AWAY } else if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 && !shows_picture(f, t) { BESIDE } else { 0.0 }
     let at = if f.share(t.pane) is .Some(_) { t.at } else { desk.base.pane_bounds(f, frame, t, t.at, mut v) }
     placed(t.pane, "pane", at, desk.base.reveal_pane(f), mut v) { mut v =>
         let clip = v.style(ui.Style { clip_children: true })
@@ -32,6 +32,9 @@ priv fn painted(s: State, f: desk.base.Facts, frame: desk.base.Frame, t: desk.ba
         }
     }
 }
+
+/// Its colours are its own: only words step back.
+priv fn shows_picture(f: desk.base.Facts, t: desk.base.Tile) -> bool { if f.share(t.pane) is .Some(x) { x.picture } else { false } }
 
 /// A split can insert before a sibling. Keep each identity within its connection.
 priv fn placed(on: desk.base.PaneRef, name: str, r: ui.Rect, style: ui.Style, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
