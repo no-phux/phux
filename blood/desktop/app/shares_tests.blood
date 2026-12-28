@@ -72,3 +72,14 @@ test "on the line of a chat undo with shift is redo" {
     a.windows[0].facts.focus = .Some(desk.base.PaneRef { line: a.lines[0].id, pane: pane_no(2) })
     assert a.windows[0].meant_by(chord, "undo") is .Run { .. }
 }
+
+test "another key for undo with shift is redo too, whatever that key does on a line" {
+    let a = chat_app()
+    let chord = desk.base.parse_chord("ctrl-shift-u", false) ?? { assert false; return }
+    let cmds: ui.Cmds<Event> = ui.Cmds.new()
+    for k in ["a", "b", "c"] { a.update(.In { win: a.windows[0].id, msg: .Pane(.Key { key: desk.base.text_key(k) }) }, mut cmds); let _ = a.settle() }
+    a.update(.In { win: a.windows[0].id, msg: a.windows[0].meant_by(chord, "undo") }, mut cmds)
+    let _ = a.catch_up(false)
+    let .Some(l) = a.windows[0].facts.shares[0].line else { assert false; return }
+    std.test.assert_eq("nothing was undone, so redo changes nothing", l.text, "abc")
+}

@@ -18,7 +18,7 @@ pub struct State {
     pub find: Option<Find> = .None,
     /// What an input method has put together so far.
     pub composing: str = "",
-    /// A button at the end of a head was pressed just now. A tool may have come to where it was, here or of the pane
+    /// A button at the end of a head was pressed just now. Another may have come to where it was, here or of the pane
     /// beside it, and must not get the second press of a double click.
     pub pressed: bool = false,
 }
@@ -183,8 +183,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "folder" } })
         },
         .Allow { on, yes } => allow(f, on, yes, mut out),
-        .Shut { on } => { deaf(mut s, mut out); out.input(on.line, .ClosePane { pane: on.pane.clone() }) },
-        .Again { on } => { deaf(mut s, mut out); out.run_on("start-again", .Some(on)) },
+        .Shut { on } => if !s.pressed { deaf(mut s, mut out); out.input(on.line, .ClosePane { pane: on.pane.clone() }) },
+        .Again { on } => if !s.pressed { deaf(mut s, mut out); out.run_on("start-again", .Some(on)) },
         .Answer { on } => out.run_on("waiting", .Some(on)),
         .Yes => { out.asks.push(.Close); agreed(mut s, f, mut out) },
         .CopyIt => if s.link is .Some(l) { out.asks.push(.Copy { text: l.shown.clone() }); out.asks.push(.Close) },

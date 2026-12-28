@@ -49,6 +49,8 @@ pub enum Msg {
     Leave,
     /// What a screen reader does to that line.
     Edit { change: ui.FieldChange },
+    /// What was undone on it comes again.
+    Redo,
 }
 
 pub fn commands() -> Vec<desk.base.Command> {
@@ -139,6 +141,7 @@ pub fn update(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, move msg:
         .Read(m) => s.reads(f, on, move m, mut out),
         .Point { x, y, clicks } => s.points(f, on, (x, y), clicks, mut out),
         .Leave => { if s.index(on) is .Some(i) { s.pages[i].points = false } },
+        .Redo => edits(on, .Redo, mut out),
         .Edit { change } => for e in edits_of(change) { edits(on, e.clone(), mut out) },
         .Press { x, y, scale } => {
             take_keys(f, on, mut out)

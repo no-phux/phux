@@ -211,3 +211,16 @@ test "the buttons of one that ended stand at the end, and no tool comes under a 
     update(mut s, h.f, split.pop() ?? { return }, mut out)
     assert out.asks.len() > n
 }
+
+test "a double click on Close shuts one of two that ended" {
+    let t = tile_of()
+    t.ended = true
+    let other = desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId { id: 77 } }
+    let f = facts(t)
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Shut { on: t.pane.clone() }, mut out)
+    let n = out.asks.len()
+    update(mut s, f, .Shut { on: other.clone() }, mut out)
+    std.test.assert_eq("asks of the second press", "${out.asks.len() - n}", "0")
+}
