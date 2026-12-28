@@ -4,13 +4,16 @@ import UIKit
 extension HandSurface {
     /// Opens the check's session from the list as VoiceOver does, taps the
     /// pane, types into its shell with the keyboard, and selects, copies and
-    /// scrolls with a finger. The answer never stands in the typed line.
+    /// scrolls with a finger. The answer never stands in the typed line. It
+    /// ends as large as the smallest phone, where a finger selects too.
     func qualify(_ probe: QualificationProbe) async throws {
         let marker = "B" + UUID().uuidString.prefix(8)
         let coded = marker.utf8.map { String(format: "\\%03o", $0) }.joined()
-        try await wait("the session in the list") {
-            self.reader.elements.first { $0.accessibilityLabel?.hasPrefix(probe.session) == true }?.accessibilityActivate() == true
-        }
+        pin(CGSize(width: 393, height: 852))
+        func session() -> HandReader.Element? { reader.elements.first { $0.accessibilityLabel?.hasPrefix(probe.session) == true } }
+        try await wait("the session in the list") { session() != nil }
+        try await picture("ios-hand-list", probe)
+        try await wait("the session in the list") { session()?.accessibilityActivate() == true }
         try await wait("a pane that takes letters") { phux_native_writes(self.handle) == 1 }
         await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
         try await wait("the keyboard") { self.keyboard.isUp }
@@ -26,9 +29,27 @@ extension HandSurface {
         try await until("older lines after a scroll") { Int(try await self.word(at: place)) != nil }
         await touch(line(from: place, by: -far))
         try await until("the newest line after a scroll back") { try await self.word(at: place) == marker }
+        try await picture("ios-hand", probe)
+        pin(CGSize(width: 320, height: 568))
+        try await until("the shell's answer on a small phone") { try await self.word(at: self.aboveCaret()) == marker }
+        try await picture("ios-hand-small", probe)
         keyboard.qualify("")
-        try probe.write(["schema": 1, "marker_seen": true, "keyboard": keyboard.isUp, "scrolled": true], name: "hand.json")
-        // The lane takes the file once it has its picture.
+        run("back")
+        try await wait("the list on a small phone") { session() != nil }
+        try await picture("ios-hand-small-list", probe, last: true)
+    }
+
+    private func pin(_ size: CGSize) {
+        autoresizingMask = []
+        frame = CGRect(origin: .zero, size: size)
+        layoutIfNeeded()
+    }
+
+    /// The lane takes the file away once it has its picture.
+    private func picture(_ name: String, _ probe: QualificationProbe, last: Bool = false) async throws {
+        // What moves has come to rest by then.
+        try await Task.sleep(for: .seconds(1))
+        try probe.write(["schema": 1, "shown": name, "last": last], name: "hand.json")
         let taken = URL.documentsDirectory.appending(path: "hand.json")
         try await wait("the picture") { !FileManager.default.fileExists(atPath: taken.path) }
     }

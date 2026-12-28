@@ -16,6 +16,14 @@ use super::reports::{require, validate_cycle, validate_glass, validate_report, v
 /// Tries of bringing the running app forward.
 const FOREGROUND_ATTEMPTS: u32 = 2;
 
+/// What Blood's view on the phone shows, in the order the app gets there.
+pub(super) const HAND_PICTURES: [&str; 4] = [
+    "ios-hand-list",
+    "ios-hand",
+    "ios-hand-small",
+    "ios-hand-small-list",
+];
+
 fn json(path: &Path) -> Result<Value> {
     let data = fs::read(path)?;
     serde_json::from_slice(&data).context(format!("malformed {}", path.display()))
@@ -87,25 +95,25 @@ impl Lane {
     }
 
     /// phux itself on the phone, drawn by Blood. The app goes on once its
-    /// report is taken away, so the picture still shows it.
-    fn hand(&mut self, documents: &Path, pid: u32) -> Result<()> {
-        let name = "hand.json";
-        let source = documents.join(name);
-        ensure!(
-            self.wait_for(&source, pid, 90.0)?,
-            "phux on the phone showed no fresh output of a shell within 90s"
-        );
-        let proof = json(&source)?;
-        ensure!(
-            proof["schema"] == 1
-                && ["marker_seen", "keyboard", "scrolled"]
-                    .iter()
-                    .all(|k| proof[*k] == true),
-            "phux on the phone did not type, copy and scroll by touch"
-        );
-        self.screenshot("ios-hand.png")?;
-        fs::copy(&source, self.out.join(name))?;
-        remove(&source)
+    /// report is taken away, so the picture still shows it. It writes the last
+    /// one only when it has typed, copied and scrolled.
+    pub(super) fn hand(&mut self, documents: &Path, pid: u32) -> Result<()> {
+        let source = documents.join("hand.json");
+        for (at, name) in HAND_PICTURES.iter().enumerate() {
+            ensure!(
+                self.wait_for(&source, pid, 90.0)?,
+                "phux on the phone did not get to {name} within 90s"
+            );
+            let proof = json(&source)?;
+            let last = at + 1 == HAND_PICTURES.len();
+            ensure!(
+                proof["schema"] == 1 && proof["shown"] == *name && proof["last"] == last,
+                "phux on the phone skipped {name}: {proof}"
+            );
+            self.screenshot(&format!("{name}.png"))?;
+            remove(&source)?;
+        }
+        Ok(())
     }
 
     /// Home is already running and Home twice is still Home. Retry only
