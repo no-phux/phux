@@ -1,6 +1,18 @@
 /// What the list looks like, with letters of the test's own.
 namespace desk.list
 
+test "empty sessions and rename follow the pane name as its icon disappears" {
+    let f = three()
+    let empty = Row { text: "no panes", depth: 2 }
+    for width in [120.0f32, 159.0, 160.0, 220.0] {
+        let at = ui.Rect.new(0.0, 0.0, width, 600.0)
+        f.list = .Some(at)
+        let x = field_at(State {}, f, at, 0, 2).0
+        assert x == PAD + row_style(f, empty).pad.left
+        assert x == if width < 160.0 { 18.0 } else { 50.0 }
+    }
+}
+
 @derive(Copy)
 priv struct Letters { m: ui.FontMetrics }
 

@@ -6,7 +6,7 @@ priv const ROOM: f32 = 21.0
 /// The space above a session or another computer, which sets it apart from the panes before.
 priv const APART: f32 = 6.0
 /// Around the list, and between its parts.
-priv const PAD: f32 = 8.0
+priv const PAD: f32 = desk.base.AROUND
 /// The terminal and its staggered back card occupy one column.
 priv const ICON: f32 = 24.0
 /// Below this width the pane name and actions take the terminal's column.
@@ -17,6 +17,11 @@ priv const STRIP: f32 = 26.0
 priv const TOP: f32 = 2.0
 
 priv fn inset(depth: u64) -> f32 { if depth == 1 { ARROW } else { desk.base.PAD } }
+
+/// Pane names, empty sessions and inline rename share a column.
+priv fn icon_space(depth: u64, width: f32) -> f32 {
+    if depth == 2 && width >= WITH_ICON { ICON + GAP } else { 0.0 }
+}
 
 /// How high a row is, for letters of that size.
 pub fn row_h(size: f32) -> f32 { size + ROOM }
@@ -337,7 +342,7 @@ pub fn field_at(s: State, f: desk.base.Facts, at: ui.Rect, row: u64, depth: u64)
     if row > start { for h in tall[start..row] { down += h } }
     if row < all.len() { down += space_above(all[row]) }
     let y = at.y + TOP + head_h(f) + PAD + down + (row_h(f.look.size) - 24.0) / 2.0
-    let x = at.x + PAD + inset(depth) + if at.w < WITH_ICON { 0.0 } else { ICON + PAD }
+    let x = at.x + PAD + inset(depth) + icon_space(depth, at.w)
     (x, y)
 }
 
