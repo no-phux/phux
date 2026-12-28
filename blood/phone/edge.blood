@@ -1,0 +1,136 @@
+/// What the app wants of the system, done as a phone does it. Files are done here. The rest is said as an `Order`
+/// to the phone's own app, and what a phone can't do is refused in words.
+namespace phone
+
+bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
+
+/// `what` is `dial`, `hosts`, `copy`, `paste`, `link` or `ring`. `n` is the line to dial for, or what to answer to.
+@derive(std.Json)
+struct Order { what: str, n: u32 = 0, text: str = "" }
+
+@derive(Copy, Eq)
+priv enum Kind { File, Config, Themes }
+
+/// Only the app itself changes its files on a phone, so they are read when asked for and after each write.
+priv struct Kept { to: desk.app.Asker, path: str, kind: Kind }
+
+struct Edge {
+    orders: Vec<Order> = [],
+    waits: Vec<(u32, desk.app.Asker)> = [],
+    next: u32 = 1,
+    timers: Vec<(u64, desk.app.Asker)> = [],
+    kept: Vec<Kept> = [],
+}
+
+priv const NO_PROGRAMS: str = "A phone runs no programs. Do this on a computer."
+
+priv fn Edge.order(mut e: Edge, what: str, text: str) { e.orders.push(Order { what: what.clone(), text: text.clone() }) }
+
+/// Its answer goes to `to`.
+priv fn Edge.ask(mut e: Edge, what: str, to: desk.app.Asker) {
+    e.waits.push((e.next, to.clone()))
+    e.orders.push(Order { what: what.clone(), n: e.next })
+    e.next += 1
+}
+
+/// The answer to order `n`. None when there was nothing to give.
+fn Edge.answered(mut e: Edge, n: u32, move text: Option<str>) -> Option<desk.app.Event> {
+    let i = e.waits.find_index({ w => w.0 == n })?
+    let (_, to) = e.waits.remove(i) ?? { return .None }
+    if !is_hosts(to) { return .Some(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: move text, fault: "" } }) }
+    let status: Option<i64> = if text is .Some(_) { .Some(0) } else { .None }
+    .Some(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status, out: move text ?? "", err: "" } })
+}
+
+priv fn is_hosts(to: desk.app.Asker) -> bool { to.area == "app" && to.what == "hosts" }
+
+priv fn refused(to: desk.app.Asker) -> desk.app.Event {
+    .Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: NO_PROGRAMS.clone() } }
+}
+
+/// Does what the app asked for. What came of it at once is in the answer.
+fn Edge.turn(mut e: Edge, mut a: desk.app.App) -> Vec<desk.app.Event> needs { Io } {
+    let out: Vec<desk.app.Event> = []
+    for x in std.mem.take(mut a.effects) { e.carry_out(x, mut a, mut out) }
+    for t in e.timers { if t.0 <= a.now { out.push(.Heard { to: t.1.clone(), news: .Due { what: t.1.what.clone() } }) } }
+    e.timers.retain { t => t.0 > a.now }
+    out
+}
+
+/// The ways that the connections ask for. After they had their turn, which is when they ask.
+fn Edge.dial(mut e: Edge, mut a: desk.app.App) {
+    for l in mut a.lines { if std.mem.take(mut l.server.calls) is .Some(_) { e.orders.push(Order { what: "dial", n: l.id.n, text: l.computer.clone() }) } }
+}
+
+fn Edge.wake(e: Edge) -> Option<u64> {
+    let at: Option<u64> = .None
+    for t in e.timers { at = .Some(std.num.min(at ?? t.0, t.0)) }
+    at
+}
+
+priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut out: Vec<desk.app.Event>) needs { Io } {
+    match x {
+        .Dial { n, computer, target, .. } => {
+            let l = desk.line.Line.open(n, computer, "", target.clone())
+            l.server.handed = true
+            // No server runs on a phone.
+            if computer.is_empty() { l.server.leave() }
+            a.lines.push(move l)
+        },
+        .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
+        .Copy { text } => e.order("copy", text),
+        .Paste { to } => e.ask("paste", to),
+        .Link { url } => e.order("link", url),
+        .Ring => e.order("ring", ""),
+        .Reach { .. } => a.say("A phone cannot open a port of another computer."),
+        .Exec { to, args, .. } => if is_hosts(to) && args.len() > 2 && args[1] == "host" && args[2] == "ls" { e.ask("hosts", to) } else { out.push(refused(to)) },
+        .SignIn { to, .. } => out.push(refused(to)),
+        .Fonts { to } => out.push(refused(to)),
+        .Login { to, .. } => out.push(refused(to)),
+        .Lua { computer, text } => if !text.is_empty() { out.push(refused(desk.app.Asker { win: 0, area: desk.app.LUA, what: computer.clone() })) },
+        .Act { line, .. } => { if a.line(line) is .Some(i) { a.lines[i].say(NO_PROGRAMS) } },
+        .Load { to, path } => out.push(loaded(path, to)),
+        .Save { to, path, edits } => {
+            let (text, fault) = desk.edge.commit(path, edits)
+            out.push(.Heard { to: to.clone(), news: .Saved { what: to.what.clone(), text, fault } })
+            for k in e.kept { if k.path == path || k.kind is .Config { out.push(look(k)) } }
+        },
+        .Watch { to, path } => e.keep(to, path, .File, mut out),
+        .WatchConfig { to, path } => e.keep(to, path, .Config, mut out),
+        .WatchThemes { to, path } => e.keep(to, path, .Themes, mut out),
+        .After { to, ms } => e.timers.push((a.now + ms * 1000000, to.clone())),
+        // The server pushes to a phone that is not in view, and one in view shows the card.
+        .Notice { .. } | .Withdraw { .. } => {},
+        // Only a middle click has it.
+        .Selected { .. } | .PasteSelected { .. } => {},
+        // These follow a sign-in, and a picture that was written for a paste.
+        .Answer { .. } | .EndSignIn | .Forget { .. } => {},
+        .Shoot | .Choose => a.say(NO_PROGRAMS),
+    }
+}
+
+priv fn Edge.keep(mut e: Edge, to: desk.app.Asker, path: str, kind: Kind, mut out: Vec<desk.app.Event>) needs { Io } {
+    e.kept.retain { k => k.path != path || k.to != to }
+    let k = Kept { to: to.clone(), path: path.clone(), kind }
+    out.push(look(k))
+    e.kept.push(move k)
+}
+
+priv fn look(k: Kept) -> desk.app.Event needs { Io } {
+    match k.kind {
+        .File => loaded(k.path, k.to),
+        .Themes => .Heard { to: k.to.clone(), news: desk.edge.read_folder(k.path, desk.edge.themes_in(k.path), k.to.what) },
+        .Config => {
+            let problems: Vec<str> = []
+            let layers = bphux.input.read_layers(k.path, mut problems)
+            // The last one is the file itself.
+            layers.truncate(std.num.max(layers.len(), 1) - 1)
+            .Heard { to: k.to.clone(), news: .Under { layers, problems } }
+        },
+    }
+}
+
+priv fn loaded(path: str, to: desk.app.Asker) -> desk.app.Event needs { Io } {
+    let at = if path.starts_with("~/") { "${std.sys.Env.var("HOME") ?? ""}${path[1..]}" } else { path.clone() }
+    .Heard { to: to.clone(), news: desk.edge.read_file(at, to.what) }
+}
