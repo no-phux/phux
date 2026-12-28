@@ -76,8 +76,8 @@ extension HandSurface {
         guard let copy else { return "" }
         await touch([CGPoint(x: copy.midX, y: copy.midY)])
         try await Task.sleep(for: .milliseconds(200))
-        // Lets go of the selection.
-        await touch([place])
+        // Lets go of the selection, away from its ends.
+        await touch([CGPoint(x: bounds.midX, y: place.y - 90)])
         return UIPasteboard.general.string ?? ""
     }
 
