@@ -21,6 +21,18 @@ pub const PAD: f32 = 10.0
 pub const AROUND: f32 = 8.0
 pub const ASKS: f32 = 20.0
 
+/// Within a group, between groups, and the single line separating surfaces.
+pub const TIGHT: f32 = 4.0
+pub const SECTION: f32 = 12.0
+pub const RULE: f32 = 1.0
+pub const HINT_H: f32 = 28.0
+pub const TITLE_H: f32 = 34.0
+pub const PANEL_FOOT: f32 = 24.0
+
+pub fn rule<Msg>(f: Facts, key: str, mut v: ui.View<Msg>) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: RULE }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
+}
+
 @derive(Copy, Eq)
 pub enum Smoothing { Off, Low, Medium, High }
 
@@ -125,5 +137,5 @@ priv const LOWER: f32 = 1.0
 
 /// A field to type in. The one that has the keyboard has the coloured frame.
 pub fn field_look(f: Facts, here: bool, ink: ui.Color) -> ui.Style {
-    ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, pad: ui.Insets { left: PAD, top: 5.0 + LOWER, right: PAD, bottom: 5.0 - LOWER }, border_w: 1.0, border: .Some(if here { f.look.accent } else { f.look.line }), ..lines(BODY, ink) }
+    ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, pad: ui.Insets { left: PAD, top: 5.0 + LOWER, right: PAD, bottom: 5.0 - LOWER }, border_w: RULE, border: .Some(if here { f.look.accent } else { f.look.line }), ..lines(BODY, ink) }
 }

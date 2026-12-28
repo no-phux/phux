@@ -1,9 +1,10 @@
 namespace desk.settings
 
 /// What the box has besides the rows.
-priv const REST: f32 = 34.0 + 28.0 + 18.0 + 2.0 * desk.base.AROUND
+priv const REST: f32 = desk.base.TITLE_H + desk.base.HINT_H + 18.0 + 2.0 * desk.base.AROUND
 priv const WIDE: f32 = 560.0
 priv const SAMPLE: f32 = 76.0
+priv const SEARCH_H: f32 = 32.0
 
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
@@ -45,22 +46,22 @@ priv fn navigation(key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
 
 /// How many rows have room in the window.
 priv fn fit(f: desk.base.Facts, what: str) -> u64 {
-    let room = if f.settings_page() { desk.base.settings_room(f) - 34.0 - 28.0 } else { f.window.h - desk.base.dialog_top(f, .High) - REST }
+    let room = if f.settings_page() { desk.base.settings_room(f) - desk.base.TITLE_H - desk.base.HINT_H } else { f.window.h - desk.base.dialog_top(f, .High) - REST }
     let free = if what == "themes" { room - SAMPLE - 6.0 } else { room }
     std.num.min(std.num.max(free / desk.base.ROW, 1.0).to_u64(), 11)
 }
 
 /// Reserve the same tab tracks, preview and gaps for drawing and scrolling.
 priv fn sheet_room(f: desk.base.Facts, group: str) -> f32 {
-    let gap = if wide(f) { desk.base.AROUND } else { 0.0 }
+    let gap = if wide(f) { desk.base.AROUND } else { desk.base.TIGHT }
     let room = if wide(f) {
-        desk.base.settings_height(f) - 2.0 * desk.base.ASKS - 34.0 - 28.0 - 8.0 - 3.0 * gap
+        desk.base.settings_height(f) - 2.0 * desk.base.ASKS - desk.base.TITLE_H - desk.base.HINT_H - 3.0 * gap
     } else {
-        f.window.h - desk.base.dialog_top(f, .High) - REST - 42.0 - TAB_H
+        f.window.h - desk.base.dialog_top(f, .High) - REST - SEARCH_H - desk.base.AROUND - TAB_H - gap
     }
     if terminal_group(group) { room -= TAB_H + gap }
     if group == "group-cursor" { room -= 52.0 + gap }
-    room
+    room - 2.0 * desk.base.TIGHT
 }
 
 priv fn sheet_fit(f: desk.base.Facts, rows: [str], start: u64) -> u64 {
@@ -79,6 +80,7 @@ priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
             v.col("sidebar", ui.Box { w: .Fill, h: .Hug }) { mut v => search(s, f, mut v) }
         }
         tabs(f, sheet(f.mac), group, false, mut v)
+        compact_gap("after-tabs", mut v)
         show_rows(s, f, rows, start, stop, at, mut v)
         return
     }
@@ -88,12 +90,31 @@ priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         let body = content_style(f)
         v.col("content", ui.Box { w: .Fill, h: .Fill, gap: desk.base.AROUND, style: v.style(body) }) { mut v =>
             let title = if start == 0 { "Search results" } else { section_title(group) }
-            v.row("head", ui.Box { w: .Fill, h: .Hug, min_h: 34.0, gap: desk.base.ASKS, align: .Center }) { mut v =>
+            v.row("head", ui.Box { w: .Fill, h: .Hug, min_h: desk.base.TITLE_H, gap: desk.base.ASKS, align: .Center }) { mut v =>
                 v.text("section", title, v.style(ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }))
                 if !fault_of(s).is_empty() { fault(s, f, ui.Insets.zero(), mut v) }
             }
             show_rows(s, f, rows, start, stop, at, mut v)
         }
+    }
+}
+
+priv fn compact_gap(key: str, mut v: ui.View<Msg>) {
+    v.rect(key, ui.Box { h: .Fixed { pt: desk.base.TIGHT } })
+}
+
+priv fn previews(s: State, f: desk.base.Facts, rows: [str], group: str, count: u64, mut v: ui.View<Msg>) {
+    if terminal_group(group) {
+        tabs(f, rows, group, true, mut v)
+        if !wide(f) { compact_gap("after-terminal", mut v) }
+    }
+    if group == "group-cursor" {
+        cursor_preview(s, f, mut v)
+        if !wide(f) { compact_gap("after-cursor", mut v) }
+    }
+    if group == "group-terminal" && sheet_room(f, group) >= count.to_f32() * SETTING_H + SAMPLE + desk.base.AROUND {
+        typography_preview(f, mut v)
+        if !wide(f) { compact_gap("after-type", mut v) }
     }
 }
 
@@ -103,16 +124,12 @@ priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u
         return
     }
     let group = current_group(rows, start)
-    if terminal_group(group) { tabs(f, rows, group, true, mut v) }
-    if group == "group-cursor" { cursor_preview(s, f, mut v) }
-    if group == "group-terminal" && sheet_room(f, group) >= (stop - start).to_f32() * SETTING_H + SAMPLE + desk.base.AROUND {
-        typography_preview(f, mut v)
-    }
+    previews(s, f, rows, group, stop - start, mut v)
     let count = sheet_fit(f, rows, start)
     let first = std.num.max(start, s.scroll.first(stop, count, at))
     let end = std.num.min(stop, first + count)
     let read = read_now(s)
-    let card = ui.Style { border_w: 1.0, border: .Some(f.look.line), bg: .Some(f.look.raised), radius: f.look.finish.panel, pad: ui.Insets.all(if wide(f) { 4.0 } else { 0.0 }) }
+    let card = ui.Style { border_w: desk.base.RULE, border: .Some(f.look.line), bg: .Some(f.look.raised), radius: f.look.finish.panel, pad: ui.Insets.all(desk.base.TIGHT) }
     v.col("preferences", ui.Box { w: .Fill, h: .Hug, style: v.style(card) }) { mut v =>
         for i in first..end {
             let name = rows[i].clone()

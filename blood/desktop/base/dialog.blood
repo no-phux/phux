@@ -6,9 +6,18 @@ namespace desk.base
 pub enum Stand { Middle, High }
 
 /// How far a dialog stays from the edges of the window.
-priv const FREE: f32 = 12.0
+priv const FREE: f32 = SECTION
 
-pub fn dialog_wide(f: Facts, wide: f32) -> f32 { std.num.max(std.num.min(wide, f.window.w - 2.0 * FREE), 160.0) }
+pub fn dialog_wide(f: Facts, wide: f32) -> f32 { std.num.min(wide, std.num.max(f.window.w - 2.0 * FREE, 0.0)) }
+
+/// Pointer menus leave the same breathing room on all four edges.
+pub fn menu_rect(f: Facts, x: f32, y: f32, wide: f32, rows: u64) -> ui.Rect {
+    let w = std.num.min(wide, std.num.max(f.window.w - 2.0 * AROUND, 0.0))
+    let h = rows.to_f32() * ROW + 2.0 * AROUND
+    let left = std.num.clamp(x, AROUND, std.num.max(AROUND, f.window.w - w - AROUND))
+    let top = std.num.clamp(y, AROUND, std.num.max(AROUND, f.window.h - h - AROUND))
+    ui.Rect.new(left, top, w, h)
+}
 
 pub fn dialog_top(f: Facts, stand: Stand) -> f32 { if stand is .Middle { FREE } else { std.num.max(std.num.min(f.window.h * 0.14, 110.0), FREE) } }
 
@@ -28,7 +37,7 @@ pub fn fades(f: Facts) -> ui.Style { ui.Style { fade_exit: true, ..comes(f, 0.0)
 /// The ground of what lies over the window.
 pub fn raised(f: Facts) -> ui.Style {
     ui.Style {
-        bg: .Some(f.look.raised), radius: f.look.finish.panel, border_w: 1.0, border: .Some(f.look.edge), blocks_input: true,
+        bg: .Some(f.look.raised), radius: f.look.finish.panel, border_w: RULE, border: .Some(f.look.edge), blocks_input: true,
         shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: f.look.finish.depth * if f.look.kind is .Dark { 0.55 } else { 0.34 },
     }
 }
@@ -75,7 +84,7 @@ pub fn dialog_title<Msg>(f: Facts, text: str, mut v: ui.View<Msg>) {
 
 /// The title over the rows of a dialog, level with their text.
 pub fn list_title<Msg>(f: Facts, text: str, mut v: ui.View<Msg>) {
-    v.row("head", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v => dialog_title(f, text, mut v) }
+    v.row("head", ui.Box { w: .Fill, h: .Fixed { pt: TITLE_H }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v => dialog_title(f, text, mut v) }
 }
 
 /// How a key is written.
@@ -93,14 +102,14 @@ pub fn typed_line<Msg>(f: Facts, text: str, empty: str, mut v: ui.View<Msg>, pre
     let ink = if text.is_empty() { f.look.quiet } else { f.look.text }
     v.field("field", hinted(empty), text, ui.FieldSpec { h: .Fixed { pt: 40.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(PAD, 10.0), ..lines(TITLE, ink) }) }, send)
     v.on_input(pressed)
-    v.rect("under", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
+    rule(f, "under", mut v)
 }
 
 /// The last row of a dialog: what else there is to say, and the keys that do something, each a sign and a word.
 /// Escape closes all of them.
 pub fn hint<Msg>(f: Facts, says: str, keys: [(str, str)], mut v: ui.View<Msg>) {
-    v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, gap: 12.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
-        v.text_box("says", says, .Fill, .Hug, v.style(words(TINY, f.look.quiet)))
+    v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: HINT_H }, gap: SECTION, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
+        one_line("says", says, .Fill, words(TINY, f.look.quiet), mut v)
         for k in keys { key_word(f, k.0, k.1, mut v) }
         key_word(f, sign(f, .Escape), "close", mut v)
     }
@@ -108,9 +117,10 @@ pub fn hint<Msg>(f: Facts, says: str, keys: [(str, str)], mut v: ui.View<Msg>) {
 
 /// The same below a panel that is so wide: as many of the keys as have room, and the last one in any case.
 pub fn keys_row<Msg>(f: Facts, keys: [(str, str)], wide: f32, mut v: ui.View<Msg>) {
-    v.row("keys", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+    if keys.is_empty() { return }
+    v.row("keys", ui.Box { w: .Hug, h: .Hug, gap: SECTION, align: .Center }) { mut v =>
         // The first has no gap before it.
-        let left = wide + 12.0 - needs(keys[keys.len - 1])
+        let left = wide + SECTION - needs(keys[keys.len - 1])
         for i in 0..keys.len {
             if i + 1 < keys.len { left -= needs(keys[i]); if left < 0.0 { continue } }
             key_word(f, keys[i].0, keys[i].1, mut v)
@@ -118,7 +128,7 @@ pub fn keys_row<Msg>(f: Facts, keys: [(str, str)], wide: f32, mut v: ui.View<Msg
     }
 }
 
-priv fn needs(key: (str, str)) -> f32 { (cells_of(key.0) + cells_of(key.1)).to_f32() * TINY * 0.52 + 27.0 }
+priv fn needs(key: (str, str)) -> f32 { (cells_of(key.0) + cells_of(key.1)).to_f32() * TINY * 0.52 + 15.0 + SECTION }
 
 /// `key` is empty for what is no key.
 priv fn key_word<Msg>(f: Facts, key: str, does: str, mut v: ui.View<Msg>) {
