@@ -14,6 +14,7 @@ final class HandKeyboard {
     private var dismissed = false
     private var into = Into.nothing
     private var token: UInt64 = 0
+    private var following = false
 
     var isUp: Bool { input.isFirstResponder }
 
@@ -42,8 +43,13 @@ final class HandKeyboard {
         surface.setNeedsLayout()
     }
 
-    /// Up or down, as what has the focus in Blood now wants it.
+    /// Up or down, as what has the focus in Blood now wants it. UIKit lays the
+    /// surface out while the keyboard goes, and that comes back here: to ask
+    /// again before it is gone would never end.
     func follow() {
+        guard !following else { return }
+        following = true
+        defer { following = false }
         let now = Into(rawValue: phux_native_writes(surface.handle)) ?? .nothing
         if now != into { into = now; dismissed = false }
         let shown = into == .field ? !dismissed : into == .pane && wanted
@@ -55,7 +61,7 @@ final class HandKeyboard {
             "token": token, "revision": UInt64(0), "kind": "terminal",
             "text": "", "anchor": 0, "focus": 0, "wanted": shown
         ])!)
-        surface.setNeedsLayout()
+        if shown == isUp { surface.setNeedsLayout() }
     }
 
     /// Where the candidates of an input method open.
