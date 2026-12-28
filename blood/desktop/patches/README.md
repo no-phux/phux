@@ -43,7 +43,6 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0018 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #6411 |
 | 0019 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
 | 0020 | `view_pane_at` draws one moving cursor while the terminal, its text and its input position stay on the grid | ours |
-| 0021 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
 
 `bindings.sh` makes the C for the Wayland protocols of 0006, 0007 and `../native` out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.
