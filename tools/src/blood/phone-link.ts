@@ -1,9 +1,9 @@
 // Links the phone's library for the simulator with what Blood's iOS host brings, and prints the symbols that are
 // still missing. Exits with 1 while there are any. Runs on a Mac, after phone.ts.
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { WORK } from "./desk.ts";
 
+const TRIPLE = "arm64-apple-ios17.4-simulator";
 const FRAMEWORKS =
   "UIKit Foundation CoreFoundation Metal QuartzCore CoreText CoreGraphics CoreVideo ImageIO IOSurface Security UniformTypeIdentifiers";
 
@@ -33,28 +33,29 @@ function xcrun(out: string, name: string, argv: readonly string[]): { ok: boolea
   return { ok: ran.exitCode === 0, log };
 }
 
+/** Whether Swift can read the headers through a bridging header, as the app build does. */
+function readable(out: string): boolean {
+  const renderer = existsSync(join(out, "ui"));
+  const header = join(out, "bridge.h");
+  const swift = join(out, "bridge.swift");
+  const includes = ["BloodPhone.h", ...(renderer ? ["ui/mac/ui_abi.h"] : [])];
+  writeFileSync(header, includes.map((name) => `#include "${name}"\n`).join(""));
+  writeFileSync(swift, renderer ? "let create = ui_metal_create\n" : "");
+  const flags = ["-target", TRIPLE, "-I", out, "-import-objc-header", header];
+  const read = xcrun(out, "swift", ["swiftc", ...flags, "-typecheck", swift]);
+  console.log(read.ok ? "Swift reads the headers." : `Swift fails to:\n\n${read.log.slice(-4000)}`);
+  return read.ok;
+}
+
 function main(out: string): number {
-  const clang = ["clang", "-target", "arm64-apple-ios17.4-simulator"];
-  const metal = join(out, "metal.o");
-  const source = join(WORK, "pkg/ui/mac/metal_mac.m");
-  const drawn = xcrun(out, "metal", [
-    ...clang,
-    "-std=c23",
-    "-fobjc-arc",
-    "-c",
-    source,
-    "-o",
-    metal,
-  ]);
-  console.log(
-    drawn.ok ? "Blood's metal_mac.m compiles." : "Blood's metal_mac.m does not compile: metal.log.",
-  );
+  const read = readable(out);
   const linked = xcrun(out, "link", [
-    ...clang,
+    "clang",
+    "-target",
+    TRIPLE,
     "-dynamiclib",
     // All of it: what nothing calls yet has to be there too.
     `-Wl,-force_load,${join(out, "libBloodPhone.a")}`,
-    ...(drawn.ok ? [metal] : []),
     ...FRAMEWORKS.split(" ").flatMap((name) => ["-framework", name]),
     "-o",
     join(out, "probe.dylib"),
@@ -63,7 +64,7 @@ function main(out: string): number {
   writeFileSync(join(out, "missing.txt"), symbols.map((name) => `${name}\n`).join(""));
   if (linked.ok) {
     console.log("The library links.");
-    return 0;
+    return read ? 0 : 1;
   }
   // Something else than a symbol: say what, rather than "0 missing".
   if (symbols.length === 0) console.log(`The link failed:\n\n${linked.log.slice(-4000)}`);
