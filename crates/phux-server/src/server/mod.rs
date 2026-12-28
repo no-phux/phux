@@ -100,6 +100,7 @@ pub mod measured;
 mod old;
 mod one_attach;
 mod others;
+mod peer;
 mod place;
 mod plugins;
 mod put;
