@@ -22,7 +22,7 @@ pub struct Start {
     /// Where it is found, if not at [`SOCKET`](super::SOCKET) in its
     /// directory.
     pub socket: Option<PathBuf>,
-    /// What it does before anyone can reach it, with the options of new
+    /// What it does before anyone is served, with the options of new
     /// blocks. A server that has sessions from before does nothing.
     pub first: Option<(Op, Vec<Opaque>)>,
     /// Whether what ended with the server before is started again, unless
