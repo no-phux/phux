@@ -10,8 +10,6 @@ use phux_protocol::wire::frame::MAX_DOCUMENT_INPUT_TEXT;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::DocumentKey;
-
 /// `phux_tree_snapshot` and `phux_surface_snapshot`: read one document.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -79,12 +77,13 @@ pub struct TypeRequest {
     pub socket: Option<String>,
 }
 
-/// `phux_document_key`: press and release one named key.
+/// `phux_document_key`: press and release one key.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KeyRequest {
-    /// The key to press.
-    #[schemars(extend("enum" = DocumentKey::ALL.map(DocumentKey::name)))]
+    /// The key, alone or with others held, such as `Enter`, `ArrowDown`, `a` or
+    /// `Control+Shift+Tab`.
+    #[schemars(length(min = 1, max = 64))]
     pub key: String,
     /// The document resource (its surface or tree), by its `@N` id.
     pub target: String,

@@ -11,7 +11,9 @@ use std::hash::BuildHasher;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use rune_markdown::{Alignment, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
+use rune_markdown::{
+    Alignment, Event, HeadingLevel, LinkType, OffsetIter, Options, Parser, Tag, TagEnd,
+};
 
 use super::goal::{Goal, Tone, goal_of, tone_of, unescaped};
 use super::table::{Cell, Table, Written};
@@ -39,6 +41,8 @@ pub(crate) struct Page {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Part {
     Text(Written),
+    /// The least heading, such as the date between messages.
+    Quiet(Written),
     Table(Table),
 }
 
@@ -190,6 +194,7 @@ impl<'a> Reader<'a> {
     fn read(mut self) -> Page {
         for (event, at) in events(self.source) {
             if !self.take_table(&event, &at) {
+                self.take_quiet(&event, &at);
                 self.take(event, at);
             }
         }
@@ -203,6 +208,23 @@ impl<'a> Reader<'a> {
         let text = std::mem::take(&mut self.out);
         if !text.source.trim().is_empty() {
             self.page.parts.push(Part::Text(text));
+        }
+    }
+
+    /// Cut the text around a least heading, which is a part.
+    fn take_quiet(&mut self, event: &Event<'_>, at: &Range<usize>) {
+        const LEAST: HeadingLevel = HeadingLevel::H6;
+        match event {
+            Event::Start(Tag::Heading { level: LEAST, .. }) if self.depth == 0 => {
+                self.copy(at.start);
+                self.end_text();
+            }
+            Event::End(TagEnd::Heading(LEAST)) if self.depth == 0 => {
+                self.copy(at.end);
+                let words = std::mem::take(&mut self.out);
+                self.page.parts.push(Part::Quiet(words));
+            }
+            _ => {}
         }
     }
 

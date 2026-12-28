@@ -22,7 +22,7 @@ struct Case {
 
 fn written(page: &Page) -> Vec<&Written> {
     let parts = page.parts.iter().map(|part| match part {
-        Part::Text(text) => text,
+        Part::Text(text) | Part::Quiet(text) => text,
         Part::Table(table) => &table.whole,
     });
     parts.collect()

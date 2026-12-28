@@ -153,6 +153,7 @@ pub(super) fn document(whom: &Whom) -> Value {
             "directory": read.directory,
             "env_names": read.env_names,
             "note": read.note,
+            "whole": read.whole,
         });
     }
     document

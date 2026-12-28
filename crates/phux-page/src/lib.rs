@@ -25,6 +25,7 @@ mod keys;
 mod methods;
 mod open;
 mod page;
+mod review;
 mod tools;
 
 pub use browser::{Settings, is_browser};

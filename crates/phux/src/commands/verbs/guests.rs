@@ -42,7 +42,13 @@ pub(crate) fn what_starts(block: BlockKey, socket: &Path) -> Result<Reviewed, St
     let (runtime, server) = super::there(socket.to_owned(), false).map_err(silent)?;
     let read = server.and_then(|mut server| runtime.block_on(reads(&mut server, block)));
     runtime.shutdown_background();
-    read.map_err(|refusal| refusal.err.message)
+    let read = read.map_err(|refusal| refusal.err.message)?;
+    if read.is_cut {
+        return Err(
+            "it is too long to read, so make it shorter or put it in a script file".to_owned(),
+        );
+    }
+    Ok(read)
 }
 
 async fn reads(server: &mut Server, block: BlockKey) -> Result<Reviewed, Refusal> {
