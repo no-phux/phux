@@ -1,5 +1,21 @@
 namespace desk.app
 
+test "Glass shares a gutter across frame boundaries without shifting divider targets" {
+    let a = app_with(TWO)
+    let w: view Window = a.windows[0]
+    let held = [Held { line: 0 }, Held { line: 1, under: true }, Held { line: 2 }]
+    let p = plan(w.room(), Corner {}, .None, 13.0, held, false, true)
+    let classic = plan(w.room(), Corner {}, .None, 13.0, held)
+    assert p.frames[0].1.x == EDGE
+    assert p.frames[2].1.x - p.frames[0].1.right() == EDGE
+    assert p.frames[1].0.y + EDGE - p.frames[0].1.bottom() == EDGE
+    assert classic.frames[2].1.x - classic.frames[0].1.right() == 2.0 * EDGE
+    for i in 0..p.dividers.len() {
+        assert p.dividers[i].at.x == classic.dividers[i].at.x
+        assert p.dividers[i].at.y == classic.dividers[i].at.y
+    }
+}
+
 test "large terminal type leaves toolbar buttons beside the traffic lights" {
     let a = app_with("")
     let w: view Window = a.windows[0]

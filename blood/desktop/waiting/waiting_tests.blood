@@ -1,5 +1,18 @@
 namespace desk.waiting
 
+test "suggestions stack beside a wide sidebar and leave the answer keys visible" {
+    let f = facts()
+    f.window.w = 420.0
+    f.list = .Some(ui.Rect.new(0.0, 0.0, 200.0, 400.0))
+    assert card_width(f) == 204.0
+    assert choices_fit(card_width(f), ["Yes", "No"])
+    assert !choices_fit(card_width(f), ["Use this folder", "Choose another"])
+    f.window.w = 1000.0
+    assert choices_fit(card_width(f), ["Use this folder", "Choose another"])
+    assert scroll_room(220.0, true) == 168.0
+    assert scroll_room(20.0, true) == 0.0
+}
+
 test "questions lead, oldest first, and a finish is not a row" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
