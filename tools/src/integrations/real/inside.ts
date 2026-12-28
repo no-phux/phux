@@ -109,11 +109,34 @@ async function start(name: string, agent: Agent, isTyped: boolean): Promise<void
   }
 }
 
+interface Entry {
+  readonly role: string;
+  readonly text: string;
+  readonly final: boolean;
+}
+
+/** Who reads the pane as a conversation finds what both said, each once. */
+async function writesDown(word: string): Promise<void> {
+  const told = () => {
+    const log = JSON.parse(phux("agent", "log", "--json", pane) || "{}") as {
+      records?: { data: { entry?: Entry } }[];
+    };
+    return (log.records ?? []).flatMap(({ data }) => (data.entry?.final ? [data.entry] : []));
+  };
+  const said = [`user: say ${word}`, `assistant: ANSWER ${word}`];
+  const found = () => told().map((entry) => `${entry.role}: ${entry.text.trim()}`);
+  await until("what was said is written down", () => said.every((line) => found().includes(line)));
+  const all = found().filter((line) => said.includes(line));
+  if (all.length !== said.length) throw new Error(`told more than once: ${all.join(", ")}`);
+  passed("what both said is in its session, once");
+}
+
 /** It begins, and has another conversation after its command for one. */
 async function twoConversations(name: string, agent: Agent): Promise<[string, string]> {
   await say("alpha");
   const first = await until("its conversation", conversation);
   passed(`it is ${name} and has a conversation, ${first}`);
+  if (!agent.isSilent?.(join("/work/programs", name))) await writesDown("alpha");
   if (about()?.agent?.id !== name) throw new Error(`it is ${JSON.stringify(about())}`);
   await type(agent.fresh);
   await quiet();

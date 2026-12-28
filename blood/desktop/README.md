@@ -104,6 +104,10 @@ Rules:
   `studio.blood` turns pictures into pixels beside the app, always the newest one. `pages` draws one in a tile, with a
   `Page` that is its own; `paper.Reader` in it is where the person reads, looks and marks.
   What a person does there goes through `pages.touch`. A format that nobody here knows is a tile with its name.
+- An agent's conversation is such a tile too, in place of its terminal and with the same `PaneRef` (`Share.talk`). It is
+  there for any program that writes `phux.transcript/v1` to a session of its pane. The client reads that and sends
+  (`client/state/agent_talks.blood`), `client/paper/talk.blood` makes one document of it, and `talk/` has the question
+  at its end and the prompts of before. Nothing is sent while the agent asks something: an Enter would answer it.
 - `paper/` lays Markdown out as rows of cells. What it shows comes from agents and other computers: it fetches nothing,
   and `ask-link` with `url` puts a question before a link opens.
 - To open a file at a line, run `edit-file` with `file`, `line` and `cwd`. The file is never read by a shell.

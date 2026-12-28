@@ -11,8 +11,10 @@ From a phux checkout, `codex plugin marketplace add .` loads that copy instead.
 
 Start a new Codex session inside a phux pane and trust the plugin's hooks when
 Codex asks. They tell phux what Codex does and which conversation it has, also
-after `/new`. They send no text of the conversation. `PHUX_AGENT_REPORTING=0`
-turns them off.
+after `/new`. They also send what you and Codex say and one line on each tool
+call, never what a tool wrote or a patch. The phux server of the pane keeps that
+in its memory until the pane closes, for whoever may see the pane.
+`PHUX_AGENT_TRANSCRIPT=0` turns that off, and `PHUX_AGENT_REPORTING=0` all of it.
 
 By default all Codex windows share one background server, which runs the hooks
 and `phux mcp` of every window in the pane of the first. The hooks say nothing

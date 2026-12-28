@@ -6,6 +6,7 @@ test("a pane belongs only to the visible session, including idle sessions", asyn
   const lifecycle: PaneLifecycle = {
     observeState: async (id, state) => { calls.push(`show ${id} ${state}`); },
     ask: async (id) => { calls.push(`ask ${id}`); },
+    say: async (id, data) => { calls.push(`say ${id} ${data.entry.text}`); },
     deleteSession: async (id) => { calls.push(`clear ${id}`); },
     dispose: async () => { calls.push("dispose"); },
   };
@@ -15,13 +16,16 @@ test("a pane belongs only to the visible session, including idle sessions", asyn
   pane.ask("second");
   pane.status("first", "working");
   pane.show("second", "idle");
+  const words = { provider: "opencode", schema: "phux.transcript/v1", entry: { id: "u", role: "user", text: "hi", truncated: false, final: true } } as const;
+  pane.say("first", [words]);
+  pane.say("second", [words]);
   pane.ask("first");
   pane.ask("second");
   pane.show(undefined);
   await pane.dispose();
   expect(calls).toEqual([
     "show first idle", "show first working", "clear first", "show second idle",
-    "ask second", "clear second", "dispose",
+    "say second hi", "ask second", "clear second", "dispose",
   ]);
 });
 

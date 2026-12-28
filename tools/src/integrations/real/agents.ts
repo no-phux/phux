@@ -23,6 +23,8 @@ export interface Agent {
   readonly asks?: false;
   /** What it asks before it works in a folder, and the keys for yes. */
   readonly trust?: readonly [string, ...string[]];
+  /** This version of it does not write down what is said. */
+  isSilent?(program: string): boolean;
   /** Write its settings. `program` is the real one, `plugins` this checkout's integrations. */
   prepare(program: string, plugins: string): void;
   /** From here on its windows share a server, as they do by themselves. */
@@ -152,17 +154,21 @@ api_backend = "chat_completions"
   },
 };
 
+const versionOf = (program: string) =>
+  spawnSync(program, ["--version"], { encoding: "utf8" }).stdout.trim();
+
 const opencode: Agent = {
   ready: "Ask anything",
   fresh: "/new",
   before: "/sessions",
   quit: "/exit",
   nested: "opencode run 'say nested'",
+  isSilent: (program) => versionOf(program).startsWith("1."),
   prepare(program, plugins) {
     const set =
       "OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_DEFAULT_PLUGINS=1";
     command("opencode", `export ${set}\nexec ${program} "$@"`);
-    const said = spawnSync(program, ["--version"], { encoding: "utf8" }).stdout.trim();
+    const said = versionOf(program);
     const isOld = said.startsWith("1.");
     const plugin = `${plugins}/opencode-v2`;
     const folder = `${HOME}/.config/opencode`;
