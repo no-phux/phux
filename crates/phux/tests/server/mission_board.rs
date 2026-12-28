@@ -18,18 +18,18 @@ use crate::server::{Server, until};
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 /// A board, and somebody who presses its buttons.
-struct Board {
-    at: String,
-    block: BlockKey,
+pub struct Board {
+    pub at: String,
+    pub block: BlockKey,
 }
 
 impl Board {
-    fn open(server: &Server, args: &[&str]) -> Tested<Self> {
+    pub fn open(server: &Server, args: &[&str]) -> Tested<Self> {
         let open = ["mission", "board", "-s", "work", "--json"];
         Self::of(&phux(server, &[&open, args].concat()).json())
     }
 
-    fn of(made: &Value) -> Tested<Self> {
+    pub fn of(made: &Value) -> Tested<Self> {
         assert_eq!(made["block"]["creator"], "phux.mission", "{made}");
         assert_eq!(made["session"], "work", "{made}");
         let block: BlockKey = serde_json::from_value(made["block"]["id"].clone())?;
@@ -37,11 +37,11 @@ impl Board {
         Ok(Self { at, block })
     }
 
-    fn page(&self, server: &Server) -> String {
+    pub fn page(&self, server: &Server) -> String {
         phux(server, &["snapshot", &self.at]).out
     }
 
-    fn shows(&self, server: &Server, text: &str) {
+    pub fn shows(&self, server: &Server, text: &str) {
         until(text, || self.page(server).contains(text).then_some(()));
     }
 
@@ -58,7 +58,18 @@ impl Board {
         method: &str,
         task: &str,
     ) -> Option<String> {
-        let args = json!({ "task": task }).to_string();
+        self.does(client, id, method, &json!({ "task": task }))
+    }
+
+    /// Use a method. Why it was refused, if it was.
+    pub fn does(
+        &self,
+        client: &mut Client,
+        id: OperationId,
+        method: &str,
+        args: &Value,
+    ) -> Option<String> {
+        let args = args.to_string();
         let args = Opaque::new("application/json", args);
         let to = Target::Block(BlockRef {
             host: same(&client.host),
@@ -72,7 +83,7 @@ impl Board {
     }
 }
 
-fn mission(server: &Server, tasks: &[&str]) {
+pub fn mission(server: &Server, tasks: &[&str]) {
     with(server, "work", &["cat"]);
     phux(server, &["mission", "new", "Ship it", "-s", "work"]).ok();
     for task in tasks {
@@ -80,7 +91,7 @@ fn mission(server: &Server, tasks: &[&str]) {
     }
 }
 
-fn task(server: &Server, number: usize) -> Value {
+pub fn task(server: &Server, number: usize) -> Value {
     let shown = phux(server, &["mission", "--json"]).json();
     shown["missions"][0]["tasks"][number - 1].clone()
 }

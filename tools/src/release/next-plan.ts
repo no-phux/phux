@@ -18,15 +18,30 @@ const BUILDERS = [
   "packaging/setup-linux-release-userspace.sh",
   ".github/actions/blood-engine/**",
   ".config/blood-toolchain.json",
-  "blood/{client,engine}/**",
-  "tools/src/dev/blood-client.ts",
+  "blood/{client,engine,web}/**",
+  "tools/src/dev/blood*.ts",
+  // The page of `phux web` is in the program, and brings the font of the icons.
+  // It is built with our patches of Blood's packages, in the workspace of the desktop app.
+  "tools/src/blood/{web-app,desk,desk-patches,carried}.ts",
+  "blood/desktop/patches/*.patch",
+  "blood/desktop/workspace/**",
+  "tools/src/release/build-name.ts",
+  // Beside it in the archive.
+  "THIRD-PARTY-NOTICES.md",
+  "clients/rune/assets/fonts/JetBrainsMono*",
 ];
+
+/** They need phux or lie beside its parts; none is in it. */
+const TESTS = ["crates/*/tests/**", "blood/**/*{_tests.blood,.test.ts}"];
 
 /** Why the CLI needs a build, or undefined when `paths` cannot change it. */
 export function reason(paths: readonly string[]): string | undefined {
-  const builder = paths.find((path) => matchesAny(path, BUILDERS));
+  const product = paths.filter((path) => !matchesAny(path, TESTS));
+  const builder = product.find((path) => matchesAny(path, BUILDERS));
   if (builder !== undefined) return `${builder} changed`;
-  const { needed } = new Classifier().classify(paths);
+  // Of no path at all the classifier asks for everything.
+  if (product.length === 0 && paths.length > 0) return undefined;
+  const { needed } = new Classifier().classify(product);
   return needed.has("phux") || needed.has("native") ? "its sources changed" : undefined;
 }
 

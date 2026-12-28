@@ -90,9 +90,11 @@ pub(super) async fn part(host: &Host) {
     part_links(host).await;
 }
 
-/// The last clients had their word over these links.
+/// The last clients had their word over these links. It may still be on its
+/// way.
 async fn part_links(host: &Host) {
     if let Some(links) = host.with(|server, _| server.links.clone()) {
+        drop(tokio::time::timeout(LEAVES_WITHIN, links.heard()).await);
         links.part();
         // Their connections still have to say it.
         tokio::time::sleep(LOOK_AGAIN).await;

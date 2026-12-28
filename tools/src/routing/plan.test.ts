@@ -108,6 +108,7 @@ describe("native setup and rust icount", () => {
     expect([...NATIVE_SETUP_PATHS]).toEqual([
       ".github/workflows/ci.yml",
       ".github/actions/setup-bun/**",
+      ".github/actions/stalled-fetch/**",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/**",
@@ -134,6 +135,7 @@ describe("native setup and rust icount", () => {
       "just/perf.just",
       "tools/src/perf/**",
       ".github/actions/setup-rust-lane/**",
+      ".github/actions/stalled-fetch/**",
       ".github/workflows/ci.yml",
     ]);
   });
@@ -191,6 +193,7 @@ describe("native setup and rust icount", () => {
       "tools/src/perf/icount.ts",
       "tools/src/perf/nested/extra.ts",
       ".github/actions/setup-rust-lane/action.yml",
+      ".github/actions/stalled-fetch/action.yml",
       ".github/workflows/ci.yml",
     ]) {
       expect(lanes([path], "pull_request")).toContain("icount");

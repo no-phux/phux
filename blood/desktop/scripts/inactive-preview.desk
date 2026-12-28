@@ -2,7 +2,7 @@
 focus
 size 1000 640
 wait $
-type mkfifo ~/go; clear; echo waiting-$((1+1)); read line < ~/go; clear; for i in $(seq 1 18); do printf '\033[42;30m FRESH OUTPUT %02d              \033[0m\n' "$i"; done; touch ~/printed
+type clear; echo waiting-$((1+1)); until test -e ~/go; do sleep 0.05; done; clear; for i in $(seq 1 18); do printf '\033[42;30m FRESH OUTPUT %02d              \033[0m\n' "$i"; done; touch ~/printed
 key enter
 wait waiting-2
 run split-right
@@ -18,7 +18,7 @@ wait 2 panes
 shot waiting.png
 move 420 400
 gone 2 panes
-sh echo go > "$HOME/go"; until test -e "$HOME/printed"; do sleep 0.05; done; echo output-ready
+sh touch "$HOME/go"; until test -e "$HOME/printed"; do sleep 0.05; done; echo output-ready
 wait output-ready
 move 96 209
 wait 2 panes

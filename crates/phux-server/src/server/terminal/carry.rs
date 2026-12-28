@@ -21,6 +21,7 @@ use phux_terminal_api::handoff::{
 use phux_terminal_api::{EngineSource, TerminalEngineFactory};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{RwLock, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use super::asks::{Calls, Done};
 use super::copies::{Copies, Place};
@@ -38,6 +39,10 @@ const FORMAT: &str = "terminal.carried/1";
 
 /// How long a program may take to read what was typed before.
 const READS_WITHIN: Duration = Duration::from_secs(3);
+
+/// How long it may take until what an ended program left is there. An end that
+/// may be the system's is told a second later.
+const LEAVES_WITHIN: Duration = Duration::from_secs(3);
 
 /// What is carried beside the picture. It can't be printed, for the token.
 #[derive(Default, Serialize, Deserialize)]
@@ -201,12 +206,47 @@ pub(super) struct Going {
     pub(super) told: Arc<Mutex<Told>>,
     pub(super) calls: Calls,
     pub(super) signals: Signals,
+    /// Cancelled once the program is gone.
+    pub(super) over: CancellationToken,
+    /// What it left then.
+    pub(super) last: Arc<Mutex<Option<Arc<Left>>>>,
+}
+
+/// Why a program is not carried.
+enum Not {
+    /// It ends by itself.
+    Ended,
+    Refused(Refused),
+}
+
+fn refused(why: impl Into<String>) -> Not {
+    Not::Refused(Refused::new(why))
+}
+
+/// Give the program, or what it left if it ended, also just now.
+pub(super) async fn carry(run: Going, turns: Turns) -> Result<Option<Carried>, Refused> {
+    let handed = tokio::select! {
+        biased;
+        () = run.over.cancelled() => Err(Not::Ended),
+        handed = hand_over(&run, turns) => handed,
+    };
+    match handed {
+        Ok(carried) => return Ok(Some(carried)),
+        Err(Not::Refused(why)) => return Err(why),
+        Err(Not::Ended) => {}
+    }
+    let over = tokio::time::timeout(LEAVES_WITHIN, run.over.cancelled()).await;
+    over.map_err(|_| Refused::new("its program just ended"))?;
+    let left = lock(&run.last).clone();
+    match left {
+        Some(left) => left.carry().await,
+        None => Ok(None),
+    }
 }
 
 /// Stop reading what the program says, and give everything there is of it.
-pub(super) async fn carry(run: Going, turns: Turns) -> Result<Option<Carried>, Refused> {
-    let gone = || Refused::new("its program just ended");
-    let unread = |_| Refused::new("its program does not read what was typed");
+async fn hand_over(run: &Going, turns: Turns) -> Result<Carried, Not> {
+    let unread = |_| refused("its program does not read what was typed");
     let reads = turns.read().await;
     let signals = tokio::time::timeout(READS_WITHIN, async {
         let signals = run.signals.all().await;
@@ -227,18 +267,18 @@ pub(super) async fn carry(run: Going, turns: Turns) -> Result<Option<Carried>, R
         .terminal
         .upgrade
         .send(UpgradeHandleRequest { wants, reply });
-    asked.await.map_err(|_| gone())?;
-    let mut handoff = handed.await.map_err(|_| gone())?;
+    asked.await.map_err(|_| Not::Ended)?;
+    let mut handoff = handed.await.map_err(|_| Not::Ended)?;
     let how = turn.clone();
     drop(turn);
     let token = handoff.program_resume_token.take();
     let (Some(master), Some(_)) = (handoff.master_fd.take(), handoff.child_pid) else {
-        return Err(gone());
+        return Err(Not::Ended);
     };
     let copy = match (how, handoff.engine.take()) {
         (How::Engine(copies), Some(engine)) => {
             let copy = copies.add(run.key, engine).await;
-            Some(copy.map_err(|why| Refused::new(why.to_string()))?)
+            Some(copy.map_err(|why| refused(why.to_string()))?)
         }
         // As it was copied before, unless it had to be drawn.
         (How::Engine(copies), None) if handoff.vt_replay_bytes.is_empty() => copies.place(run.key),
@@ -258,13 +298,13 @@ pub(super) async fn carry(run: Going, turns: Turns) -> Result<Option<Carried>, R
     };
     let state = head
         .write(&handoff)
-        .map_err(|why| Refused::new(why.to_string()))?;
+        .map_err(|why| refused(why.to_string()))?;
     let hold = handoff.hold;
-    Ok(Some(Carried {
+    Ok(Carried {
         state,
         fds: vec![master],
         hold: Hold::new(move || drop(hold)),
-    }))
+    })
 }
 
 impl Terminals {

@@ -2,30 +2,35 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
 
-use crate::cli::{Said, claude, phux, shows, with};
+use crate::cli::{Said, claude_in, phux, shows, with};
 use crate::server::{Server, until};
 
 /// A template that starts what phux knows as `claude`, and says so.
 pub fn plugin(server: &Server) {
     let home = server.home.path();
-    let root = home.join("plugin");
     let config = home.join(".config/phux");
-    fs::create_dir_all(root.join("integrations")).unwrap();
     fs::create_dir_all(&config).unwrap();
+    fs::write(config.join("config.toml"), plugin_in(home)).unwrap();
+}
+
+/// The same in that home. Says what the config has to say of it.
+pub fn plugin_in(home: &Path) -> String {
+    let root = home.join("plugin");
+    fs::create_dir_all(root.join("integrations")).unwrap();
     let about = "id = \"test\"\nname = \"Test\"\nversion = \"0.0.1\"\nmin_phux_version = \"0.0.1\"";
     fs::write(root.join("phux-plugin.toml"), about).unwrap();
     let template = format!(
         "id = \"fake\"\ndisplay_name = \"Fake\"\n\n[agent_identity]\nname = \"claude\"\n\
          kind = \"claude\"\n\n[launch]\ncommand = [{:?}, \"-c\", \"echo it-runs; read line\"]\n",
-        claude(server)
+        claude_in(home)
     );
     fs::write(root.join("integrations/fake.toml"), template).unwrap();
-    let plugins = format!(
+    format!(
         "[[plugins]]\nmanifest = {:?}\nenabled = true\n",
         root.join("phux-plugin.toml").display().to_string()
-    );
-    fs::write(config.join("config.toml"), plugins).unwrap();
+    )
 }
 
 /// Its conversation can be forked under an id that phux gives.

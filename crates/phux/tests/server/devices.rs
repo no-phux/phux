@@ -50,6 +50,8 @@ fn a_paired_device_does_what_the_owner_does_here() -> Result<(), Box<dyn Error>>
         (said.code == Some(0)).then(|| said.json())
     });
     assert_eq!(pair["quic_addr"], quic.as_str(), "{pair}");
+    // Null when somebody took the port before the server did.
+    assert_eq!(pair["ws_addr"], web.as_str(), "{pair}");
     let text = |key: &str| {
         pair[key]
             .as_str()

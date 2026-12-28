@@ -30,8 +30,9 @@ pub fn undo_size(f: desk.base.Facts, undo: str, wide: f32) -> ui.Size {
 pub fn draw(s: State, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Msg>) {
     let .Some(undo) = says_undo(s, f) else { return }
     let (text, label, button) = undo_words(f, undo, room.w)
-    desk.base.toast(f, "closed", text, button, ui.Size { w: room.w, h: std.num.min(room.h, desk.base.TOAST_H) }, mut v) { mut v =>
-        desk.base.toast_action(f, "undo", label, mut v, .Undo)
+    let line = ui.Size { w: room.w, h: std.num.min(room.h, desk.base.TOAST_H) }
+    desk.base.toast(f, "closed", text, button, line, mut v) { mut v =>
+        desk.base.toast_action(f, line, "undo", label, mut v, .Undo)
     }
 }
 
@@ -183,7 +184,7 @@ priv fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut 
         v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(desk.base.words(desk.base.SMALL, if active { f.look.accent } else { f.look.quiet })))
         let ink = if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text }
         let text = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.BODY, ink) }
-        v.text_field("text", desk.base.hinted(empty), s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(text) }) { move change => .Filled { at: i, change: move change } }
+        v.text_field("text", if active { desk.base.hinted(empty) } else { empty }, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(text) }) { move change => .Filled { at: i, change: move change } }
         // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
         v.on_key(.Down, ui.Mods {}, .Look { way: .On })
         v.on_key(.Up, ui.Mods {}, .Look { way: .Back })

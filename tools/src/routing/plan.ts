@@ -96,6 +96,7 @@ export function eventHasLabel(event: unknown, label: string): boolean {
 export const NATIVE_SETUP_PATHS = [
   ".github/workflows/ci.yml",
   ".github/actions/setup-bun/**",
+  ".github/actions/stalled-fetch/**",
   "Cargo.toml",
   "Cargo.lock",
   ".cargo/**",
@@ -132,6 +133,7 @@ export const ICOUNT_PR_PATHS = [
   "just/perf.just",
   "tools/src/perf/**",
   ".github/actions/setup-rust-lane/**",
+  ".github/actions/stalled-fetch/**",
   ".github/workflows/ci.yml",
 ] as const;
 

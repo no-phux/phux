@@ -143,9 +143,57 @@ session it is in, also after it was moved to another one.
 
 A button acts as the owner for whoever may press it. So it needs the rights that
 the command needs: `organize`, and `create` too for Start, both for the session: a right to the
-board alone presses nothing. Who may see the board
-reads the goal and the tasks. What blocks of other sessions ask and say is left
+board alone presses nothing. As every method that changes something, it needs `input` too. Who may see the board
+reads the goal, the tasks and their briefs. What blocks of other sessions ask and say is left
 out of it.
+
+### The next task by itself
+
+`phux mission auto 2`, or the button on the board, lets the board start the lowest
+open task whenever fewer than two blocks do tasks. It is off unless you turn it
+on. The board does it, so one has to be open: the command opens one, and closing
+it, or moving it to another session, ends it. Only one board of a mission has the
+switch. `phux mission auto off` or Stop ends no agent.
+
+An agent works as you, and who may `organize` the session may write tasks. So:
+
+- it starts the tasks that were open when you turned it on, and those that you
+  add. What somebody else adds or changes is listed as "not in it" until you take
+  it in. Read a brief that you did not write before you do: Brief on the board,
+  which also shows a long title whole. If you read one there and it changes, the
+  line of the button says so. `phux mission auto 2` takes the tasks as they are when it is
+  typed, whatever `phux mission show N` said before;
+- an agent that starts so gets the title and the brief as they were at that yes,
+  and nothing that was said of the task. If somebody changed them meanwhile, before the start
+  or before the agent read them, it gets nothing, and the board stops. What the
+  agent reads later, such as the board or other files, is not held to this;
+- only you turn it on, not a guest or a paired device. But a program in a block of
+  yours counts as you: an agent can turn it on, and add tasks that then start, and
+  so can a guest who may type into a shell here or start one;
+- who may press the other buttons can stop it;
+- a task that was begun is never started again by itself.
+
+With Start, or `phux mission start`, you are there: that agent reads the task as
+it stands when it looks.
+
+After a start the board waits for a sign of work, a line said or two minutes,
+before it starts another. What becomes of a task that it started:
+
+| | |
+| --- | --- |
+| It is done or dropped | The next one starts |
+| Its check fails, or its agent asks you | It keeps its place, and nothing answers for you |
+| Its block ends, is gone, or does not start | It stops, and says which task and why |
+| Its title or brief is changed | It stops |
+| Its agent is idle, or says that it finished, for two minutes with the task open | It stops. A usage limit looks like that: phux can't tell it from other silence |
+| Its agent works, however long | Nothing. A block that does not say what it does counts as working until it ends |
+| Its computer or creator can't be reached | It keeps its place |
+
+When it stops, agents that work go on. Go on starts with the tasks that are open
+then, looks after those that still work, and gives the place of one that went
+quiet to the next. An idle agent that you started keeps its place, and the board
+says that it waits for it. An upgrade of the server keeps the switch on. After a
+restart it is off, for [a record is no permission](#what-may-start-again).
 
 ## Mail and claims
 

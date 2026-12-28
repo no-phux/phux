@@ -153,6 +153,17 @@ type Cell = {
   under: string;
 };
 
+/** Asks again after a failure: in ten seconds, then twice as late each time, and every five minutes at last. */
+export function untilThere<T>(
+  load: () => Promise<T>,
+  there: (it: T) => void,
+  later = (then: () => void, ms: number) => void setTimeout(then, ms),
+  ms = 10_000,
+): void {
+  const again = () => untilThere(load, there, later, Math.min(ms * 2, 300_000));
+  load().then(there, () => later(again, ms));
+}
+
 export class Painter {
   readonly #to: CanvasRenderingContext2D;
   #look: Look = DARK;
@@ -297,18 +308,12 @@ export class Painter {
     if (this.#icons !== "none") return;
     this.#icons = "asked";
     const range = "U+E000-F8FF, U+F0000-FFFFD, U+100000-10FFFD";
-    new FontFace("Icons", "url(Icons.ttf)", { unicodeRange: range }).load().then(
-      (font) => {
-        document.fonts.add(font);
-        this.#icons = "here";
-        this.#again();
-      },
-      () =>
-        setTimeout(() => {
-          this.#icons = "none";
-          this.#again();
-        }, 10_000),
-    );
+    const load = () => new FontFace("Icons", "url(Icons.ttf)", { unicodeRange: range }).load();
+    untilThere(load, (font) => {
+      document.fonts.add(font);
+      this.#icons = "here";
+      this.#again();
+    });
   }
   #icons: "none" | "asked" | "here" = "none";
 

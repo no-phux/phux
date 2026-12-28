@@ -22,6 +22,11 @@ pub(super) const PROBE_DEADLINE: Duration = Duration::from_secs(5);
 /// operators: shortening it turns a slow host into an `ssh://` entry.
 pub(super) const PROBE_DEADLINE_ENV: &str = "PHUX_DIRECT_PROBE_TIMEOUT_MS";
 
+/// Test seam for the port [`first_quic_port`] gives. It does what
+/// `--quic-port` does, but goes on to the next port when this one is taken,
+/// so a test need not hold the port that this computer's own phux is on.
+const FIRST_PORT_ENV: &str = "PHUX_FIRST_QUIC_PORT";
+
 /// What `phux pair --json` reported on the remote host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PairReport {
@@ -314,7 +319,12 @@ async fn answers(server: &Target) -> Result<(), String> {
     answers.map_err(|why| why.to_string())
 }
 
-/// The default QUIC port, exposed for the CLI's `default_value_t`.
-pub(crate) const fn default_quic_port() -> u16 {
-    DEFAULT_QUIC_PORT
+/// The port tried first when none was asked for: [`DEFAULT_QUIC_PORT`], or the
+/// test seam.
+pub(super) fn first_quic_port() -> u16 {
+    std::env::var(FIRST_PORT_ENV)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u16>().ok())
+        .filter(|port| *port > 0)
+        .unwrap_or(DEFAULT_QUIC_PORT)
 }

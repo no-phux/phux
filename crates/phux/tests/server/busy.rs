@@ -7,12 +7,13 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use phux_client_core::blocks::{OpenTab, Request};
-use phux_core::block::{BlockKey, CloseTarget};
+use phux_core::block::{BlockKey, CloseTarget, OnEnd, RunState};
 use phux_protocol::v2 as wire;
+use rustix::process::{Pid, Signal, kill_process};
 
 use crate::cli::{phux, with};
 use crate::client::{Client, same};
-use crate::life::{made, number, session, sh};
+use crate::life::{command, made, number, session, sh, state};
 use crate::server::{Server, runs, until};
 
 type Tested = Result<(), Box<dyn Error>>;
@@ -153,6 +154,34 @@ fn programs_that_end_all_the_time_do_not_hold_it_up() {
         let listed = phux(&server, &["ls", "-q", "stays"]).out;
         (listed.trim() == stays).then_some(())
     });
+}
+
+/// An end that may be the system's is told a second later. The program is gone
+/// by then, and what it showed comes along.
+#[test]
+fn a_program_that_was_just_ended_does_not_hold_it_up() -> Tested {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let key = session(&mut client, "work");
+    let mut program = command(&["/bin/sh", "-c", "echo pid-$$.; exec sleep 600"]);
+    program.block.on_end = OnEnd::Keep;
+    let block = made(&client.done(&Request::open_tab(key, None, &OpenTab::of(program))));
+    let view = client.open_view(block, Some((80, 24)));
+    let pid = number(&mut client, view, "pid-");
+    kill_process(
+        Pid::from_raw(pid.try_into()?).ok_or("no pid")?,
+        Signal::TERM,
+    )?;
+    until("it is gone", || (!runs(pid)).then_some(()));
+    upgrade(&server);
+    let mut client = Client::new(&server.socket());
+    client.watch(key);
+    client.until("its end is told", |client| {
+        state(client, block) == Some(RunState::Ended)
+    });
+    let view = client.open_view(block, Some((80, 24)));
+    client.shows(view, &format!("pid-{pid}."));
+    Ok(())
 }
 
 /// The closes and tabs of `view` that are not about `block`.
