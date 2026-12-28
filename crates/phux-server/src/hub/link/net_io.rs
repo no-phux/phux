@@ -52,6 +52,16 @@ impl NetLinkWriter {
 }
 
 impl NetLinkReader {
+    /// That the server there took this one's key or token for none of its own,
+    /// once it hung up for that.
+    pub(super) fn refusal(&self) -> Option<String> {
+        let Self::Quic { connection, .. } = self else {
+            return None;
+        };
+        let why = phux_dial::quic::close_error(&connection.close_reason()?);
+        matches!(why, phux_dial::DialError::AuthRefused(_)).then(|| why.to_string())
+    }
+
     /// The next complete frame.
     pub(super) async fn recv_frame(&mut self) -> Result<Option<Vec<u8>>, String> {
         match self {

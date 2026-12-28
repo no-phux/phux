@@ -71,6 +71,7 @@ pub(crate) enum NetLinkConn {
 pub(crate) enum NetLinkReader {
     Quic {
         _endpoint: quinn::Endpoint,
+        connection: quinn::Connection,
         recv: quinn::RecvStream,
         buf: bytes::BytesMut,
     },
