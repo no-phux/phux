@@ -188,6 +188,13 @@ static bool find_program(void) {
 #endif
 }
 
+uint64_t phux_native_program(uint8_t *out, uint64_t cap) {
+    if (!find_program()) return 0;
+    uint64_t len = strlen(program);
+    if (len <= cap) memcpy(out, program, len);
+    return len;
+}
+
 int32_t phux_native_begin_again(const uint8_t *words, uint64_t len, uint32_t second) {
     if (len == 0 || words[len - 1] != 0) return NATIVE_ERR_INVALID_ARG;
     char *kept = malloc(len);

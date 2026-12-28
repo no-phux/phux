@@ -26,6 +26,13 @@ legal() {
   cp "$root/LICENSE" "$root/NOTICE" "$root/THIRD-PARTY-NOTICES.md" "$into/"
 }
 
+# INTO: the font of the icons, which the program looks for there, and its licence.
+icon_font() {
+  local fonts="$root/clients/rune/assets/fonts" name=JetBrainsMonoNLNerdFontMono-Regular.ttf
+  LC_ALL=C grep -aqF "$name" "$program" || die "the program does not ask for $name"
+  install -m 644 "$fonts/$name" "$fonts/JetBrainsMono-OFL.txt" "$1/"
+}
+
 # Every Mac that runs macOS 14.4 has what the program links.
 fits_mac() {
   local oldest
@@ -87,6 +94,7 @@ mac() {
   sed "s/@VERSION@/$version/; s/@BUILD@/$version/" "$here/Info.plist" >"$app/Contents/Info.plist"
   plutil -lint -s "$app/Contents/Info.plist"
   legal "$program" "$app/Contents/Resources"
+  icon_font "$app/Contents/Resources"
   name_build "$build" "$app/Contents/Resources/phux-build"
   icons="$(mktemp -d)/AppIcon.iconset"
   mkdir "$icons"
@@ -116,6 +124,7 @@ linux() {
   install -m 755 "$library" "$dir/lib/libwgpu_native.so"
   cp "$here/sh.phux.blood.desktop" "$dir/"
   cp "$here/icon.png" "$dir/sh.phux.blood.png"
+  icon_font "$dir"
   # The kit's Wayland protocols and those of our patches.
   legal "$program" "$dir" 'xdg-shell (Wayland protocol)' 'text-input-unstable-v3 (Wayland protocol)'
   grep -q '^## .*wgpu-core ' "$wgpu/share/wgpu-native/NOTICES.md" || die "no notices of wgpu-native in $wgpu"
