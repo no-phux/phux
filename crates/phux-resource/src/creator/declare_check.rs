@@ -175,10 +175,12 @@ fn check_method(method: &MethodSpec, at: &str, out: &mut Faults) {
     out.need(&method.need, &join(at, "need"));
     if let Some(names) = &method.names {
         out.need(&names.need, &join(at, "names.need"));
-        let organizes = |need: &Need| need.verbs.contains(Verb::Organize);
+        // A class is asked for in place of the block.
+        let organizes = |need: &Need| need.verbs.contains(Verb::Organize) && need.class.is_none();
         let may_tie = organizes(&method.need) && organizes(&names.need) && !reads;
         out.when(names.ties && !may_tie, &join(at, "names.ties"), || {
-            "only a method that needs organize on both, and is no read, ties them".to_owned()
+            "only a method that needs organize on both, of no class, and is no read, ties them"
+                .to_owned()
         });
     }
     // It may need more than looking takes, such as a file does that whoever
