@@ -54,7 +54,7 @@ impl Kind for Windows {
 
     fn review(&self, _: &str, saved: Opaque, _: Option<&Opaque>) -> (Opaque, StartSummary) {
         let options = serde_json::from_slice(&saved.bytes);
-        let summary = options.map_or_else(|_| StartSummary::default(), |options| summary(options));
+        let summary = options.map_or_else(|_| StartSummary::default(), summary);
         (saved, summary)
     }
 

@@ -11358,7 +11358,7 @@
           ]
         },
         "whole": {
-          "description": "What `note` says with nothing left out, only for who may do everything.\nEveryone in the session may get the note.",
+          "description": "The rest of what they should read, for the owner alone: what `note`\nleaves out, what the environment is set to. A line for each thing.",
           "type": [
             "string",
             "null"
