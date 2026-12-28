@@ -86,26 +86,24 @@ fn does(event: &InputEvent) -> Option<String> {
 
 /// What an opaque value says. Nobody says yes to what they can't read.
 pub(super) fn text_of(value: &wire::Opaque) -> Result<String, No> {
-    let events = match value.format.as_str() {
-        EVENT => Some(read_event(&value.bytes).map(|event| vec![event])),
-        EVENTS => Some(read_events(&value.bytes)),
-        _ => None,
+    let said = |all: Vec<InputEvent>| {
+        let all: Option<Vec<_>> = all.iter().map(does).collect();
+        Some(all?.join("\n"))
     };
-    let text = match events {
-        Some(events) => events.and_then(|all| all.iter().map(does).collect::<Option<Vec<_>>>()),
-        None => std::str::from_utf8(&value.bytes)
-            .ok()
-            .map(|text| vec![plain_message(text)]),
+    let bytes = &value.bytes;
+    let text = match value.format.as_str() {
+        EVENT => read_event(bytes).and_then(|event| does(&event)),
+        EVENTS => read_events(bytes).and_then(said),
+        _ => std::str::from_utf8(bytes).ok().map(plain_message),
     };
-    let text = text.ok_or_else(|| {
+    text.ok_or_else(|| {
         let format = quoted(value.format.as_str());
         let why = format!(
             "the owner has to read all of it before a yes, and this {format} is no text; what \
              comes as text or JSON can be approved"
         );
         No::new(ErrorCode::InvalidCommand, "unreadable", why)
-    })?;
-    Ok(text.join("\n"))
+    })
 }
 
 /// Something of this protocol, as it is written.
@@ -270,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn what_a_hand_does_is_said_in_words() {
+    fn what_a_hand_does_is_said_in_words() -> Result<(), String> {
         let key = |key, mods, text: Option<&str>| {
             InputEvent::Key(KeyEvent {
                 action: KeyAction::Press,
@@ -302,7 +300,7 @@ mod tests {
             click,
             paste(b"rm x\n\x1b[2J"),
         ];
-        let said = says(EVENTS, events_bytes(&all)).unwrap();
+        let said = says(EVENTS, events_bytes(&all))?;
         let lines: Vec<_> = said.lines().collect();
         assert_eq!(lines.len(), 4, "{said}");
         assert_eq!(lines[0], "Press Enter: a");
@@ -310,7 +308,7 @@ mod tests {
         assert_eq!(lines[2], "Press Left at 10.5, 20");
         assert!(lines[3].starts_with("Paste 'rm x\\u{a}\\u{1b}"), "{said}");
 
-        assert_eq!(says(EVENT, event_bytes(&all[0])).unwrap(), "Press Enter: a");
+        assert_eq!(says(EVENT, event_bytes(&all[0]))?, "Press Enter: a");
         for (format, bytes) in [
             (EVENT, event_bytes(&paste(b"\xff")).to_vec()),
             (EVENTS, b"no events".to_vec()),
@@ -319,5 +317,6 @@ mod tests {
             assert_eq!(says(format, bytes), Err("unreadable".to_owned()));
         }
         assert_eq!(says("text/plain", "ls"), Ok("ls".to_owned()));
+        Ok(())
     }
 }
