@@ -1,26 +1,29 @@
 /// A block that does not run: what a person reads on it, and what Enter does there.
 namespace bphux.two
 
-/// `starts`: `then` starts it, and does not end it.
-pub struct Stopped { pub text: str, pub then: Option<Request> = .None, pub starts: bool = false }
+/// `text` is what happened and why, and `enter` what Enter does. `starts`: `then` starts it, and does not end it.
+pub struct Stopped { pub text: str, pub enter: str = "", pub then: Option<Request> = .None, pub starts: bool = false }
+
+/// For who has the keyboard there.
+pub fn Stopped.said(s: Stopped) -> str { "${s.text} ${s.enter}".trim().clone() }
 
 /// `.None` for one that runs, or that nothing is known of.
 pub fn View.stopped(v: View, block: Key) -> Option<Stopped> {
     let r = v.row(block)?
     let b: view Block = r.block
     let .Some(run) = b.run else {
-        return .Some(Stopped { text: "${and_note(r, "This was not started yet.")} Press Enter to start it.", then: .Some(run_again(block, b.revision)), starts: true })
+        return .Some(Stopped { text: and_note(r, "This was not started yet."), enter: "Press Enter to start it.", then: .Some(run_again(block, b.revision)), starts: true })
     }
     if run.state == "starting" || run.state == "running" || run.state == "stopping" { return .None }
     if run.state == "lost" {
-        return .Some(Stopped { text: "The server lost hold of this. It may still be running. Press Enter to end it.", then: .Some(kill_run(block, run.id)) })
+        return .Some(Stopped { text: "The server lost hold of this. It may still be running.", enter: "Press Enter to end it.", then: .Some(kill_run(block, run.id)) })
     }
     let what = if run.how == "not_started" { full_stop("This could not be started${said(r, ": ")}") }
         else if run.how == "unobserved" && run.server != v.server { and_note(r, "This ended when the server was restarted.") }
         else if run.signal is .Some(n) { "This was ended by signal ${n}." }
         else { match run.code { .Some(n) if n != 0 => "This ended with code ${n}.", _ => "This ended." } }
     if !b.can_run_again { return .Some(Stopped { text: what }) }
-    .Some(Stopped { text: "${what} Press Enter to start it again.", then: .Some(run_again(block, b.revision)), starts: true })
+    .Some(Stopped { text: what, enter: "Press Enter to start it again.", then: .Some(run_again(block, b.revision)), starts: true })
 }
 
 priv fn full_stop(what: str) -> str { if what.ends_with(".") || what.ends_with("!") || what.ends_with("?") { what.clone() } else { "${what}." } }

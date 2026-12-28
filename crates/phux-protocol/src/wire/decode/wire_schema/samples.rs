@@ -33,13 +33,12 @@ pub(super) fn actor() -> ActorRef {
 
 /// Every [`FrameKind`] variant at least once; every optional field both
 /// present and absent where the encoder can omit it. Client frames come
-/// from the classifier's per-variant samples, less those the decoder
+/// from [`client_samples`](super::client_samples), less those the decoder
 /// refuses (a spawn whose kind contradicts its binding), which show nothing
 /// about presence.
 pub(super) fn frame_samples() -> Vec<FrameKind> {
-    let mut samples: Vec<FrameKind> = crate::kinds::samples::frame_samples()
+    let mut samples: Vec<FrameKind> = super::client_samples::frame_samples()
         .into_iter()
-        .map(|(frame, _)| frame)
         .filter(|frame| decodes(&encoded(frame)))
         .collect();
     samples.extend(connection_samples());

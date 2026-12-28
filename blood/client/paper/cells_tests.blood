@@ -108,3 +108,9 @@ test "only a creator's own words can act" {
     }
     assert By.format("text/markdownish", "") is .None && By.format("text/plain", "") is .None
 }
+
+test "the least heading is quiet and stands on its line" {
+    let s = Doc.of("###### Monday\n\nHi\n", .Creator { you: "" }).in_cells(14, 500, 0)
+    assert std.text.from_utf8_lossy(s.sent.view_of()).contains("\x1b[2mMonday\x1b[0m")
+    std.test.assert_eq("rows", seen_in(s, 14), ["Monday ───────", "", "Hi"])
+}

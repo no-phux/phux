@@ -20,7 +20,7 @@ import {
   workflowText,
 } from "../policy/workflows.ts";
 import { aggregate, parseResults } from "./aggregate.ts";
-import { classifyEvent } from "./detect.ts";
+import { classifyDetection, detect } from "./detect.ts";
 import { LANE_RECIPES, LANES, plan, planOutputs } from "./plan.ts";
 import { STRICT_AGGREGATE_STEP } from "../release/pr-ready-proof.ts";
 import { executed, RECIPES, runsRecipe } from "./workflow-recipes.fixture.ts";
@@ -44,7 +44,7 @@ test("ci.yml routes every event through plan, with no path filter", () => {
 });
 
 test("plan declares every output the planner writes, and jobs read only those", () => {
-  const c = classifyEvent("workflow_dispatch", undefined);
+  const c = classifyDetection(detect("workflow_dispatch", undefined));
   const written = [
     ...Object.keys(planOutputs(plan(c, "pull_request"), c)),
     "validated",

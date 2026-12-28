@@ -7,7 +7,7 @@
 //! A ticket stays in there for as long as its credential does. So it says who
 //! has been invited where, and what has to end with the block.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
@@ -292,6 +292,18 @@ pub(super) fn entry_with(
         .map(|guest| (guest.subject, guest.block, guest.may)))
 }
 
+/// What those come with who were taken back.
+///
+/// # Errors
+///
+/// A store failure.
+pub(crate) fn taken_back(registry: &Path) -> Result<BTreeSet<String>, WorkloadError> {
+    let file = load(&guests_path(registry))?;
+    let ended = file.tickets.into_iter();
+    let ended = ended.filter(|ticket| ticket.revoked_at.is_some());
+    Ok(ended.filter_map(|ticket| ticket.guest?.bearer).collect())
+}
+
 /// Enroll `public_key` with the ticket `id` of `guest`.
 pub(super) fn enroll(
     registry: &Path,
@@ -408,15 +420,16 @@ pub struct Guest {
 ///
 /// A store failure.
 pub fn guests(registry: &Path, tokens: &Path) -> Result<Vec<Guest>, WorkloadError> {
-    // Whoever it can't be read of counts as invited still, and so can be ended.
-    let tabs = guest_tabs(tokens).unwrap_or_else(|why| {
-        tracing::warn!(%why, "how far guests in a browser are can't be read");
-        BTreeMap::new()
-    });
-    read(registry, &tabs)
+    let tabs = guest_tabs(tokens)
+        .inspect_err(|why| tracing::warn!(%why, "how far guests in a browser are can't be read"));
+    read(registry, tabs.ok().as_ref())
 }
 
-fn read(registry: &Path, tabs: &BTreeMap<String, TabState>) -> Result<Vec<Guest>, WorkloadError> {
+/// `tabs` is `None` when the store of those in a browser can't be read.
+fn read(
+    registry: &Path,
+    tabs: Option<&BTreeMap<String, TabState>>,
+) -> Result<Vec<Guest>, WorkloadError> {
     let file = load(&guests_path(registry))?;
     if file.tickets.is_empty() {
         return Ok(Vec::new());
@@ -428,8 +441,15 @@ fn read(registry: &Path, tabs: &BTreeMap<String, TabState>) -> Result<Vec<Guest>
             .guest
             .as_ref()
             .and_then(|guest| guest.bearer.as_ref());
-        let tab = tab.and_then(|bearer| tabs.get(bearer));
-        let state = tab.map_or_else(|| state(&ticket, &records, now), |tab| in_a_tab(*tab));
+        let state = match (tab, tabs) {
+            (Some(_), None) => match state(&ticket, &records, now) {
+                // A certificate still lets them in, and is to be ended.
+                GuestState::Active => GuestState::Active,
+                _ => may_be_in(&ticket, now),
+            },
+            (Some(bearer), Some(tabs)) if let Some(tab) = tabs.get(bearer) => in_a_tab(*tab),
+            _ => state(&ticket, &records, now),
+        };
         let until = ticket.is_over_at();
         let guest = ticket.guest?;
         Some(Guest {
@@ -461,7 +481,9 @@ pub fn starter_of(registry: &Path, block: BlockKey) -> Result<Option<Guest>, Wor
             && guest.may == May::Start
             && matches!(guest.state, GuestState::Invited | GuestState::Active)
     };
-    Ok(read(registry, &BTreeMap::new())?.into_iter().find(starts))
+    Ok(read(registry, Some(&BTreeMap::new()))?
+        .into_iter()
+        .find(starts))
 }
 
 /// They can come in, or do so now, for as long as what they have there counts.
@@ -472,6 +494,17 @@ const fn in_a_tab(tab: TabState) -> GuestState {
         TabState::In => GuestState::Active,
         TabState::Expired => GuestState::Expired,
         TabState::Revoked => GuestState::Revoked,
+    }
+}
+
+/// The same when that can't be read. They count as in, and so can be ended.
+const fn may_be_in(ticket: &TicketRecord, now: i64) -> GuestState {
+    if ticket.revoked_at.is_some() {
+        GuestState::Revoked
+    } else if ticket.is_over_at() <= now {
+        GuestState::Expired
+    } else {
+        GuestState::Active
     }
 }
 

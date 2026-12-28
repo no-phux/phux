@@ -1,8 +1,8 @@
 // The Rust CLI documents as TypeScript types, for the integration runtime's
 // conformance test (integrations/runtime/test/wire.test.ts).
 //
-// The source is the MCP catalog golden: every tool's output schema, generated
-// from the typed Rust document and byte-checked against `phux-mcp --schema`.
+// The source is the MCP catalog golden: the output schemas of these tools, generated
+// from the typed Rust documents and byte-checked against `phux-mcp --schema`.
 // The runtime's parsers stay hand-written projections (narrower, version-gated,
 // tolerant of older servers); the test holds each projection to these types,
 // so a renamed, retyped or widened Rust field fails `tsc` instead of a user.
@@ -134,7 +134,7 @@ export function renderWireTypes(catalog = readFileSync(repoPath(CATALOG), "utf8"
   const tools = new Map(
     [...catalogTools(catalog)].map(([name, tool]) => [
       name,
-      document(tool["outputSchema"] as Schema),
+      document((tool["outputSchema"] ?? {}) as Schema),
     ]),
   );
   const declarations = new Map<string, string>();

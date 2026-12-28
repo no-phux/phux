@@ -158,6 +158,8 @@ pub(crate) struct BearerAdmission {
     pub id: String,
     /// The credential generation that authenticated.
     pub generation: u64,
+    /// It is the tab of a guest, whom the list of guests can end too.
+    pub(crate) is_guest_tab: bool,
 }
 
 impl BearerAdmission {
@@ -171,6 +173,7 @@ impl BearerAdmission {
             store,
             id: credential.id.clone(),
             generation: credential.generation,
+            is_guest_tab: super::is_guest_tab(credential),
         }
     }
 

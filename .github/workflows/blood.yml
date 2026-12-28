@@ -2,8 +2,9 @@
 #
 # A push to BLOOD is tested and built for release side by side, and published when all of it is green.
 # `engine` builds engine and terminal client once for each Linux, and every other job takes them.
-# `plan` leaves out what the change cannot break, and what has passed on the same files (`passed`). By hand or
-# by the clock BLOOD does all of the rest, but only x86_64 while the push of its commit still has a run.
+# `plan` leaves out what the change cannot break, and what has passed on the same files (`passed`). A failed
+# run still writes down its green jobs, for the commits after it. By hand or by the clock BLOOD does all of
+# the rest, but only x86_64 while the push of its commit still has a run.
 #
 # That run also tries Blood's newest green commit (blood-tip.yml), which `roll` commits when every lane passes.
 # When `tip` fails, the pin stays and none waits. An issue and a mark say so.
@@ -323,10 +324,12 @@ jobs:
 
   passed:
     needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts]
-    if: ${{ !failure() && !cancelled() && needs.engine.result == 'success' }}
+    # The run may be red elsewhere: the next commit can still reuse what was green here.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.engine == 'true' }}
     uses: ./.github/workflows/blood-passed.yml
     with:
       needs: ${{ toJSON(needs) }}
+      engines: ${{ needs.engine.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
 
   # main's check of the speed.
   counts:

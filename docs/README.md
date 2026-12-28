@@ -102,7 +102,7 @@ Every command, setting and key, generated from phux itself.
 - [Environment variables](./reference/environment.md): what phux reads
 - [Files](./reference/files.md): where phux keeps things
 - [Exit codes](./reference/exit-codes.md): for scripts
-- [Kinds and permissions](./reference/kinds.md): for client authors
+- [Kinds](./reference/kinds.md): for client authors
 - [Commands and MCP tools](./reference/parity.md): which matches which
 
 ## Build on phux

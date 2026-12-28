@@ -18,7 +18,7 @@ import { git } from "../lib/git.ts";
  * ponytail: thresholds from 150 merged PRs (reverts 86-100%, edits at most
  * 40%); retune if a real edit trips it.
  */
-export const MIN_RESTORED = 3;
+const MIN_RESTORED = 3;
 
 export interface Finding {
   commit: string;

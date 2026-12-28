@@ -26,7 +26,7 @@ export interface OldPhux {
   readonly archives: Readonly<Record<string, Sums>>;
 }
 
-export function parseOldPhux(text: string, pin = PIN): OldPhux {
+function parseOldPhux(text: string, pin = PIN): OldPhux {
   const root = table(JSON.parse(text));
   const version = str(root["version"]) ?? "";
   if (!/^(\d+\.\d+\.\d+|blood\.[0-9a-f]{40})$/.test(version))

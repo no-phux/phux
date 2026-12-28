@@ -30,41 +30,7 @@ fn approve_schema() -> Value {
 
 #[cfg(test)]
 mod tests {
-    use phux_client::agent::document::V1;
-    use phux_client::approvals::{ApprovalDecidedDocument, ApprovalsDocument, Decision};
     use serde_json::json;
-
-    /// Both replies, built from the shared types, match their schemas.
-    #[test]
-    fn replies_match_their_published_schemas() {
-        let approval = phux_client::approvals::Approval {
-            id: "0123456789abcdef0123456789abcdef".to_owned(),
-            requester: phux_client::approvals::Requester {
-                client: 4,
-                credential_id: None,
-                client_name: None,
-            },
-            method: "KILL_RESOURCE".to_owned(),
-            signal: None,
-            subjects: vec!["@7".to_owned()],
-            credential: None,
-            says: None,
-            sent: None,
-            requested_at_ms: 1,
-            expires_at_ms: 2,
-        };
-        let listed = json!(ApprovalsDocument {
-            schema_version: V1,
-            approvals: &[approval],
-        });
-        crate::contract_tests::validate_output("phux_approvals", &listed);
-        let decided = json!(ApprovalDecidedDocument {
-            schema_version: V1,
-            id: "0123456789abcdef0123456789abcdef".to_owned(),
-            decision: Decision::Deny.as_str(),
-        });
-        crate::contract_tests::validate_output("phux_approve", &decided);
-    }
 
     /// A malformed decision is refused by name before the verb runs.
     #[tokio::test]

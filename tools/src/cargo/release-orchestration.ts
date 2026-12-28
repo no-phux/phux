@@ -83,7 +83,7 @@ function workspaceVersion(root: string): string | undefined {
 }
 
 /** The path crates `lock` pins at the workspace version: what a release must bump. */
-export function workspaceCrates(lock: string, version: string, root = ROOT): string[] {
+function workspaceCrates(lock: string, version: string, root = ROOT): string[] {
   return parseLock(readFileSync(join(root, lock), "utf8"))
     .filter((pkg) => pkg.isPath && pkg.version === version)
     .map((pkg) => pkg.name)

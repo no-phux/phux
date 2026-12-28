@@ -22,6 +22,7 @@ use super::{
     not_here, start, turn, without,
 };
 use crate::commands::agent::AgentAction;
+use crate::commands::agent::action_flags::AnswerFlags;
 use crate::commands::{AgentArgs, NoteLevelArg, NotifyArgs};
 use crate::output::quoted;
 
@@ -167,18 +168,7 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
             agent_log::log(two, &target, &flags).await
         }
         AgentAction::Questions { target } => questions(two, &target).await,
-        AgentAction::Answer { target, flags } => {
-            answer(
-                two,
-                &target,
-                &flags.id,
-                flags.choice,
-                flags.text.as_deref(),
-                flags.allow_unlisted,
-                flags.json,
-            )
-            .await
-        }
+        AgentAction::Answer { target, flags } => answer(two, &target, &flags).await,
         action => document::agent(two, action).await,
     }
 }
@@ -193,15 +183,8 @@ async fn questions(mut two: Two, target: &str) -> Done {
     })))
 }
 
-async fn answer(
-    mut two: Two,
-    target: &str,
-    id: &str,
-    choice: Option<usize>,
-    text: Option<&str>,
-    allow_unlisted: bool,
-    json: bool,
-) -> Done {
+async fn answer(mut two: Two, target: &str, flags: &AnswerFlags) -> Done {
+    let (id, choice, text) = (flags.id.as_str(), flags.choice, flags.text.as_deref());
     if choice.is_none() && text.is_none() {
         return Err(Refusal::new(
             codes::ANSWER_REFUSED,
@@ -212,16 +195,11 @@ async fn answer(
     }
     let (at, asks) = open_asks(&mut two, target).await?;
     let ask = asks.iter().find(|ask| ask.id.as_str() == id);
-    let Some(ask) = ask else {
-        let message = format!("{at} is not asking {}", quoted(id));
-        return Err(Refusal::new(
-            codes::NO_ACTIVE_ASK,
-            message,
-            "nothing was typed",
-            EXIT_USAGE,
-        ));
+    let is_seen = |ask: &&wire::Ask| flags.revision.is_none_or(|seen| seen == ask.revision);
+    let Some(ask) = ask.filter(is_seen) else {
+        return Err(not_asked(&at, id, &asks));
     };
-    let reply = reply_for(ask, choice, text, allow_unlisted)?;
+    let reply = reply_for(ask, choice, text, flags.allow_unlisted)?;
     let is_custom = matches!(
         &reply,
         Reply::Choice {
@@ -255,6 +233,15 @@ async fn answer(
             _ => None,
         })
         .await?;
+    if answered.verdict == Verdict::TooLate {
+        // It may have changed since it was read above.
+        let asks = open_asks(&mut two, target).await;
+        let asks = asks.map_or_default(|(_, asks)| asks);
+        let is_new = |now: &wire::Ask| now.id == ask.id && now.revision != ask.revision;
+        if asks.iter().any(is_new) {
+            return Err(not_asked(&at, id, &asks));
+        }
+    }
     let said = shown(ask, choice, text);
     verdict(
         &at,
@@ -263,8 +250,32 @@ async fn answer(
         &operation,
         answered.verdict,
         answered.why,
-        json,
+        flags.json,
     )
+}
+
+/// The question that was read is not open. Says which ones are, so that nobody
+/// takes one for the other.
+fn not_asked(at: &str, id: &str, now: &[wire::Ask]) -> Refusal {
+    let title = |ask: &wire::Ask| quoted(&ask.title);
+    let message = match now.iter().find(|ask| ask.id.as_str() == id) {
+        Some(ask) => format!(
+            "{at} changed its question {}: it now asks {}",
+            quoted(id),
+            title(ask)
+        ),
+        None if now.is_empty() => format!("{at} is not asking {}", quoted(id)),
+        None => {
+            let titles: Vec<_> = now.iter().map(title).collect();
+            format!(
+                "{at} is not asking {}: it now asks {}",
+                quoted(id),
+                titles.join(" and ")
+            )
+        }
+    };
+    let hint = format!("nothing was typed; `phux agent questions {at}` lists what is open");
+    Refusal::new(codes::NO_ACTIVE_ASK, message, hint, EXIT_USAGE)
 }
 
 fn shown(ask: &wire::Ask, choice: Option<usize>, text: Option<&str>) -> String {
@@ -291,24 +302,11 @@ fn verdict(
     why: Option<String>,
     json: bool,
 ) -> Done {
-    if verdict != Verdict::Taken {
-        let message = match verdict {
-            Verdict::TooLate => format!("{at}: somebody else was first"),
-            Verdict::Refused => why.unwrap_or_else(|| format!("{at} refused the answer")),
-            Verdict::Unknown | Verdict::Other(_) => {
-                format!("{at}: nobody can say whether the answer was taken")
-            }
-            Verdict::Taken => String::new(),
-        };
-        return Err(Refusal::new(
-            codes::ANSWER_REFUSED,
-            message,
-            "",
-            EXIT_FAILURE,
-        ));
+    if let Some(refusal) = not_taken(at, verdict, why) {
+        return Err(refusal);
     }
     if !json {
-        outln!("answered {} on {at}: {said}", ask.id);
+        outln!("answered {} on {at}: {said}", quoted(&ask.title));
         return Ok(ExitCode::SUCCESS);
     }
     Ok(crate::output::json(&json!({
@@ -321,6 +319,27 @@ fn verdict(
         "delivered": true,
         "operation_id": operation.to_string(),
     })))
+}
+
+/// Why an answer was not taken. That nobody can say is no refusal: it may have
+/// arrived, so it is not to be sent again.
+fn not_taken(at: &str, verdict: Verdict, why: Option<String>) -> Option<Refusal> {
+    let (code, message) = match verdict {
+        Verdict::Taken => return None,
+        Verdict::TooLate => (
+            codes::ANSWER_REFUSED,
+            format!("{at}: somebody else was first"),
+        ),
+        Verdict::Refused => (
+            codes::ANSWER_REFUSED,
+            why.unwrap_or_else(|| format!("{at} refused the answer")),
+        ),
+        Verdict::Unknown | Verdict::Other(_) => (
+            codes::OUTCOME_UNKNOWN,
+            format!("{at}: nobody can say whether the answer was taken"),
+        ),
+    };
+    Some(Refusal::new(code, message, "", EXIT_FAILURE))
 }
 
 fn reply_for(
@@ -445,4 +464,22 @@ pub(super) fn at_of(alias: u32) -> String {
 
 pub(super) fn gone() -> Refusal {
     Refusal::new(codes::NO_SUCH_TARGET, "it has just gone", "", EXIT_FAILURE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_that_may_have_arrived_is_not_called_refused() {
+        for (verdict, code) in [
+            (Verdict::Taken, None),
+            (Verdict::TooLate, Some(codes::ANSWER_REFUSED)),
+            (Verdict::Refused, Some(codes::ANSWER_REFUSED)),
+            (Verdict::Unknown, Some(codes::OUTCOME_UNKNOWN)),
+        ] {
+            let refusal = not_taken("@1", verdict, None);
+            assert_eq!(refusal.map(|refusal| refusal.err.code), code, "{verdict:?}");
+        }
+    }
 }

@@ -17,14 +17,7 @@ use crate::wire::error::DecodeError;
 pub(in crate::wire) fn encode_bootstrap_codec(codec: BootstrapCodec, enc: &mut Encoder<'_>) {
     debug_assert!(
         match codec {
-            BootstrapCodec::Unknown { tag } => !BootstrapCodec::is_allocated_tag(tag),
-            BootstrapCodec::Kind { tag } => {
-                tag != BootstrapCodec::NATIVE_TAG
-                    && matches!(
-                        BootstrapCodec::from_tag_in(&[], tag),
-                        BootstrapCodec::Unknown { .. }
-                    )
-            }
+            BootstrapCodec::Unknown { tag } => crate::kinds::codec_kind(tag).is_none(),
             _ => true,
         },
         "{codec:?} carries a tag another variant names"
@@ -107,13 +100,10 @@ pub(in crate::wire) const fn decode_bootstrap_stream_profile(
         (BootstrapCodec::Unknown { tag }, _, _) => {
             Ok(BootstrapStreamProfile::Unknown { codec_tag: tag })
         }
-        (codec, 0, after_seq) => {
-            match BootstrapStreamProfile::for_kind_codec_in(&crate::kinds::KINDS, codec, after_seq)
-            {
-                Some(profile) => Ok(profile),
-                None => Err(DecodeError::InvalidBootstrapProfile),
-            }
-        }
+        (codec, 0, after_seq) => match BootstrapStreamProfile::for_kind_codec(codec, after_seq) {
+            Some(profile) => Ok(profile),
+            None => Err(DecodeError::InvalidBootstrapProfile),
+        },
         _ => Err(DecodeError::InvalidBootstrapProfile),
     }
 }

@@ -19,7 +19,7 @@ pub fn Core.types_line(mut c: Core, i: u64, a: Action) -> bool {
     if !c.has_line(c.client.panes[i].id) { return false }
     let k = c.content_at(c.client.panes[i].id) ?? { return false }
     let used = match a {
-        .Paste { text } => { c.contents[k].draft.does(.Insert { text: std.text.from_utf8_lossy(text).replace("\r\n", " ").replace("\n", " ").replace("\t", " ") }); true },
+        .Paste { text } => { c.contents[k].draft.does(.Insert { text: std.text.from_utf8_lossy(text) }); true },
         .SendKey { key } => {
             if key.press is .Release { return true }
             if key.code == bphux.KEY_ENTER && bphux.input.is_bare(key) {
@@ -27,7 +27,7 @@ pub fn Core.types_line(mut c: Core, i: u64, a: Action) -> bool {
                 if c.contents[k].draft.line.text.is_empty() && c.client.panes[i].chosen > 0 { return false }
                 c.tells(k)
                 true
-            } else { c.edits(k, bphux.input.edit_of(key) ?? { return false }) }
+            } else if key.code == bphux.KEY_ENTER && key.mods == bphux.input.SHIFT { c.edits(k, .Insert { text: "\n" }) } else { c.edits(k, bphux.input.edit_of(key) ?? { return false }) }
         },
         .EditLine { edit, .. } => return c.edits(k, edit),
         .PointLine { row, col, clicks, .. } => { c.points_line(i, k, (row, col), clicks); return true },
@@ -58,7 +58,7 @@ priv fn Core.points_line(mut c: Core, i: u64, k: u64, at: (u64, u64), clicks: u6
     let row = at.0.saturating_sub(first)
     let to = line.text.len()
     // The nearer edge of the letter there, or the end of its row.
-    for x in all { if x.row == row && at.1 < x.col + (x.wide + 1) / 2 || x.row > row { to = x.byte; break } }
+    for x in all { if x.row == row && (at.1 < x.col + (x.wide + 1) / 2 || x.byte < to && line.text.byte(x.byte) == '\n') || x.row > row { to = x.byte; break } }
     let does = line.pointed(to, clicks)
     c.contents[k].draft.does(does)
 }
@@ -142,6 +142,7 @@ priv fn laid(text: str, cols: u64) -> Vec<Set> {
     let byte: u64 = 0
     // The blank only makes room for the cursor.
     for ch in "$text ".chars() {
+        if ch == '\n' { out.push(Set { byte, row, col, wide: 0 }); row += 1; col = 0; byte += 1; run = bphux.screen.Joining.new(); continue }
         let wide = run.take(ch) ?? 0
         if col + wide > cols && col > 0 && wide > 0 { row += 1; col = 0 }
         out.push(Set { byte, row, col, wide })
@@ -162,7 +163,7 @@ pub fn line_rows(line: bphux.input.Line, cols: u64) -> LineRows {
         if x.byte == line.at { out.row = x.row; out.col = x.col }
         if s.0 < s.1 && x.byte == s.0 { out.rows[x.row].push("\x1b[7m") }
         if s.0 < s.1 && x.byte == s.1 { out.rows[x.row].push("\x1b[27m") }
-        if k + 1 < all.len() { out.rows[x.row].push(line.text[x.byte..all[k + 1].byte]) }
+        if k + 1 < all.len() && line.text.byte(x.byte) != '\n' { out.rows[x.row].push(line.text[x.byte..all[k + 1].byte]) }
     }
     out
 }

@@ -54,7 +54,7 @@ pub struct Tab {
 
 /// How a pane's program ended.
 @derive(Copy, Eq, Show)
-pub struct Ended { pub status: Option<i64> = .None, pub signal: Option<i64> = .None, pub ran_ms: Option<u64> = .None }
+pub struct Ended { pub status: Option<i64> = .None, pub signal: Option<i64> = .None, pub ran_ms: Option<u64> = .None, pub never_ran: bool = false }
 
 pub struct Pane {
     pub id: PaneId,

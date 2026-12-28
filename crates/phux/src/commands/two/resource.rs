@@ -318,7 +318,8 @@ fn may_use(method: &wire::MethodSpec) -> bool {
     method.need.verbs.iter().all(|verb| verb.known().is_some())
 }
 
-fn verb_label(method: &wire::MethodSpec) -> String {
+/// The verbs that asking for `method` takes.
+pub(crate) fn verb_label(method: &wire::MethodSpec) -> String {
     let mut verbs = Vec::new();
     for verb in &method.need.verbs {
         let Some(verb) = verb.known() else {

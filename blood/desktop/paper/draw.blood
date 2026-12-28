@@ -36,17 +36,21 @@ priv fn marks(p: Paper, f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     let low: Option<f32> = match r.kind {
         .Rule => .Some((r.high / 2.0).floor()),
         .Cells { .. } => if r.last && !r.ends { .Some(r.high - 1.0) } else { .None },
-        .Head { .. } | .Text | .Code | .Space => .None,
+        .Head { .. } => if r.last && r.kind.is_quiet() && r.to > r.from { .Some((r.pad + r.text / 2.0).floor()) } else { .None },
+        .Text | .Code | .Space => .None,
     }
-    if low is .Some(y) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.left, y, p.right_of(r.kind) - r.left, 1.0), fill: if r.is_head(p) { f.look.edge } else { f.look.line } }) }
+    // The least heading stands on its line.
+    let from = if r.kind is .Head { .. } && r.to > r.from { p.parts[r.to - 1].at + p.parts[r.to - 1].wide + 10.0 } else { r.left }
+    if low is .Some(y) && from < p.right_of(r.kind) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(from, y, p.right_of(r.kind) - from, 1.0), fill: if r.is_head(p) { f.look.edge } else { f.look.line } }) }
 }
 
 /// The names of a table's columns.
 priv fn Row.is_head(r: Row, p: Paper) -> bool { r.from < r.to && r.kind is .Cells { .. } && p.parts[r.from].ink is .Head }
 
-priv fn colour(f: desk.base.Facts, x: Part) -> ui.Color {
+priv fn colour(f: desk.base.Facts, kind: bphux.paper.Kind, x: Part) -> ui.Color {
     if x.link > 0 && !(x.ink is .Button) { return f.look.accent }
     match x.ink {
+        .Head if kind.is_quiet() => f.look.quiet,
         .Quiet => f.look.quiet, .Good => f.look.good, .Warn => f.look.warn, .Bad => f.look.bad, .Busy => f.look.accent,
         .Plain | .Strong | .Slant | .Struck | .Code | .Head | .Done | .Open | .Button => f.look.text,
     }
@@ -57,35 +61,37 @@ priv fn ground(p: Paper, f: desk.base.Facts, r: Row, x: Part, chosen: bool, mut 
     let (mid, size) = (r.pad + r.text / 2.0, p.size(f, r.kind, x.ink))
     if x.ink is .Button || chosen {
         let ink = if chosen { f.look.accent.with_alpha(0.3) } else { f.look.under }
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - 3.0, (mid - size * 0.72).round(), x.wide + 6.0, (size * 1.44).round()), fill: ink, radius: f.look.finish.control })
+        // A button has that room already.
+        let more = if x.ink is .Button { 0.0 } else { BUTTON }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - more, (mid - size * 0.72).round(), x.wide + 2.0 * more, (size * 1.44).round()), fill: ink, radius: f.look.finish.control })
     }
     if x.ink is .Button { return }
     if x.ink is .Code && !(r.kind is .Code) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - 2.0, (mid - size * 0.75).round(), x.wide + 4.0, (size * 1.5).round()), fill: f.look.under, radius: 4.0 }) }
     let line: Option<f32> = if x.link > 0 { .Some((mid + size * 0.5).round() + 1.0) } else if x.ink is .Struck { .Some(mid.round()) } else { .None }
-    if line is .Some(y) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at, y, x.wide, 1.0), fill: colour(f, x).with_alpha(if x.link > 0 { 0.45 } else { 0.8 }) }) }
+    if line is .Some(y) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at, y, x.wide, 1.0), fill: colour(f, r.kind, x).with_alpha(if x.link > 0 { 0.45 } else { 0.8 }) }) }
 }
 
 priv fn shine(p: Paper, f: desk.base.Facts, r: Row, x: Part, l: Lit, mut v: ui.View<Msg>) {
     let (from, to) = (std.num.max(x.from, l.span.from), std.num.min(x.to, l.span.to))
     if from >= to { return }
-    let at = x.at + p.wide_between(f, r.kind, x.ink, x.from, from)
+    let at = x.at + p.wide_between(f, r.kind, x.ink, x.from, from) + if x.ink is .Button { BUTTON } else { 0.0 }
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(at, r.pad, p.wide_between(f, r.kind, x.ink, from, to), r.text), fill: l.ink })
 }
 
 priv fn face(p: Paper, f: desk.base.Facts, r: Row, ink: bphux.paper.Ink) -> u8 {
     if p.doc.plain || r.kind is .Code || ink is .Code { return f.faces.plain }
-    match ink { .Strong | .Head => ui.FACE_BOLD, .Slant => f.faces.leans, _ => ui.FACE_REGULAR }
+    match ink { .Head if r.kind.is_quiet() => ui.FACE_REGULAR, .Strong | .Head => ui.FACE_BOLD, .Slant => f.faces.leans, _ => ui.FACE_REGULAR }
 }
 
 priv fn part(p: Paper, f: desk.base.Facts, r: Row, x: Part, k: u64, mut v: ui.View<Msg>) {
     let size = p.size(f, r.kind, x.ink)
     // The room in a button is no part of its name.
-    let (said, in_by): (str, f32) = if x.ink is .Button { (p.text_of(x).replace("\u{A0}", " ").trim().clone(), p.wide_as(f, r.kind, x.ink, 0xA0, 1)) } else { (p.text_of(x).trim_end().clone(), 0.0) }
+    let (said, in_by): (str, f32) = if x.ink is .Button { (p.text_of(x).replace("\u{A0}", " ").trim().clone(), p.wide_as(f, r.kind, x.ink, 0xA0, 1) + BUTTON) } else { (p.text_of(x).trim_end().clone(), 0.0) }
     // What is pressed is this link: another one that comes under the pointer meanwhile is another part.
     let key = if x.link > 0 { p.doc.links[x.link - 1].clone() } else { "part" }
     v.row_at(key, k, ui.Box { w: .Hug, h: .Fixed { pt: r.pad + r.text }, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: x.at + in_by, top: r.pad, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         if x.ink is .Done | .Open { task(f, size, x.ink is .Done, mut v); return }
-        let look = ui.Style { font: ui.Font.sized(size, face(p, f, r, x.ink)), color: .Some(colour(f, x)), text_trim: .Cap, skip_text_measure: true, hover_bg: if x.link > 0 { .Some(f.look.picked) } else { .None } }
+        let look = ui.Style { font: ui.Font.sized(size, face(p, f, r, x.ink)), color: .Some(colour(f, r.kind, x)), text_trim: .Cap, skip_text_measure: true, hover_bg: if x.link > 0 { .Some(f.look.picked) } else { .None } }
         // A little more than was reckoned: letters that keep apart must not cost the last one.
         v.text_box("text", said, .Fixed { pt: (x.wide - 2.0 * in_by) * 1.03 + 2.0 }, .Fixed { pt: (size * 1.35).ceil() }, v.style(look))
         if x.link > 0 && p.is_fresh(p.doc.links[x.link - 1]) { return }

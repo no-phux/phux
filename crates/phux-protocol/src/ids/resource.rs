@@ -279,8 +279,15 @@ impl ResourceKind {
     #[must_use]
     #[inline]
     pub const fn is_document(self) -> bool {
+        use crate::kinds::{Delivery, StreamContract};
         match crate::kinds::kind_spec(self) {
-            Some(spec) => spec.stream.delivers(crate::kinds::Delivery::WholeDocument),
+            Some(spec) => matches!(
+                spec.stream,
+                Some(StreamContract {
+                    delivery: Delivery::WholeDocument,
+                    ..
+                })
+            ),
             None => false,
         }
     }

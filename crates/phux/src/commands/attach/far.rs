@@ -48,6 +48,8 @@ pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
 pub(crate) use old::is_old;
 pub(crate) use ways::has_started;
+#[cfg(test)]
+pub(crate) use ways::way_of_test;
 pub(crate) use ways::{Takes, asked, asked_at, is_near, is_way};
 pub(super) use ways::{WAY_ENV, behind};
 use ways::{Way, computer_of};

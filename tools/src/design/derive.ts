@@ -20,9 +20,8 @@ export const WASHES = ["hover", "press", "current", "selected"] as const;
 export const TONES = ["needs_you", "working", "done", "failed", "idle", "unknown", "bell"] as const;
 /** Tones read from an ANSI slot; idle and unknown come from the text tiers. */
 export const SLOT_TONES = ["needs_you", "working", "done", "failed", "bell"] as const;
-export const COMPANIONS = ["wash", "edge", "glow"] as const;
+const COMPANIONS = ["wash", "edge", "glow"] as const;
 export type Layer = (typeof LAYERS)[number];
-export type Tone = (typeof TONES)[number];
 
 export interface Theme {
   bg: string;
@@ -166,7 +165,7 @@ export function hex(c: Rgb | Rgba): string {
 /** Round half away from zero; every caller passes x >= 0, where Math.round agrees. */
 export const round = (x: number): number => Math.round(x);
 
-export function lum(c: Rgb, lut: Float64Array): number {
+function lum(c: Rgb, lut: Float64Array): number {
   return 0.2126 * lut[c[0]]! + 0.7152 * lut[c[1]]! + 0.0722 * lut[c[2]]!;
 }
 
@@ -298,7 +297,7 @@ const colors = (s: Surface[]) => s.map((x) => x.color);
 
 // --- §2.3 derive --------------------------------------------------------------------
 
-export function modeOf(theme: Theme, P: Params): Mode {
+function modeOf(theme: Theme, P: Params): Mode {
   if (theme.dark === true) return "dark";
   if (theme.dark === false) return "light";
   return lum(rgb(theme.bg), decodeLut(P.srgb_lut)) > P.light_threshold ? "light" : "dark";
@@ -439,7 +438,7 @@ export function complete(core: CoreRoles, ansiHex: string[], P: Params): Roles {
  * The translucent roles of §1.2. Their flat forms always exist, so every consumer sees one
  * shape; a variant that makes one opaque (contrast_more's border.strong) flattens to itself.
  */
-export const TRANSLUCENT: Record<string, readonly string[]> = {
+const TRANSLUCENT: Record<string, readonly string[]> = {
   layer: ["scrim"],
   border: ["muted", "base", "strong"],
   wash: WASHES,

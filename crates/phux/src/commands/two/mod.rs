@@ -92,6 +92,7 @@ use met::{connect_within, judged};
 pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
+pub(crate) use resource::verb_label;
 pub(crate) use share::{link_to, says_how_it_opens};
 
 use std::io;

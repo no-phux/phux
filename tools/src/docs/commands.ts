@@ -35,7 +35,7 @@ function markdown(root: string, only: Gate | undefined): number {
   return report.files;
 }
 
-export function docsCheck(args: string[], root = ROOT): number {
+function docsCheck(args: string[], root = ROOT): number {
   const { values } = parseArgs({
     args,
     options: { list: { type: "boolean", default: false }, only: { type: "string" } },

@@ -1,6 +1,5 @@
 //! The documents `phux agent tree|surface|page ... --json` prints and the
-//! document MCP tools return. Each type's JSON Schema is that tool's
-//! published output schema, so the two cannot drift.
+//! document MCP tools return.
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Serialize;
@@ -115,7 +114,7 @@ fn image_format(_: &mut SchemaGenerator) -> Schema {
 
 /// `phux agent page navigate|click|type|key|scroll --json` and the
 /// `phux_document_*` input tools: the intent reached the document.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct DocumentSentDocument {
     /// Document version.
     pub schema_version: V1,
@@ -136,7 +135,7 @@ impl DocumentSentDocument {
 
 /// `phux agent tree click --json` and `phux_click_element`: the node
 /// clicked, and how.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct ElementClickedDocument {
     /// Document version.
     pub schema_version: V1,
@@ -148,7 +147,6 @@ pub struct ElementClickedDocument {
     pub name: String,
     /// semantic when the tree's producer was asked to press the node; pixel
     /// when its centre was clicked on the window surface.
-    #[schemars(schema_with = "click_path")]
     pub path: &'static str,
     /// On the pixel path, the surface clicked.
     pub surface: Option<String>,
@@ -176,8 +174,4 @@ impl ElementClickedDocument {
             pixel,
         }
     }
-}
-
-fn click_path(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["semantic", "pixel"] })
 }
