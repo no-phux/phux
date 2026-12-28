@@ -272,7 +272,7 @@ async fn supervise(
                 }),
                 inner: None,
             };
-            phux_dial::quic::connect_with_alpn(&dial, SATELLITE_ALPN)
+            phux_dial::hub::connect(&dial, SATELLITE_ALPN)
                 .await
                 .map_err(|err| err.to_string())
         };
