@@ -268,7 +268,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let entry = Entry {
         host: host.clone(),
         guests: Guests::new(policy.clone()),
-        ways: way::Ways::new(config.linked, config.ssh),
+        ways: way::Ways::new(config.linked, config.ssh, config.work_store),
         is_open,
     };
     link(
