@@ -149,8 +149,7 @@ one against the rules.
 ## The 1.x protocol
 
 For the iPhone app, which uses it with a 1.x server. A 2.0 server does not speak it. Frames and fields are in
-[`wire-schema.json`](./spec/wire-schema.json), and permissions in the
-[kinds reference](./reference/kinds.md). [Compatibility](./compatibility.md) says what
+[`wire-schema.json`](./spec/wire-schema.json). [Compatibility](./compatibility.md) says what
 an older or a newer side does.
 
 Its frames are those [above](#framing), but nested records are positional
