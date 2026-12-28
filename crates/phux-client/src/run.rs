@@ -243,8 +243,9 @@ async fn capture_span(
     Some(extract_output(&rows, rc_idx, nonce))
 }
 
-/// A command that ended the shell it ran in, which so never printed its `RC`
-/// sentinel. The shell's `exit_code` is the command's, and the output is what
+/// A command that ended the shell it ran in.
+///
+/// That never printed its `RC` sentinel. The shell's `exit_code` is the command's, and the output is what
 /// the last `screen` had of it, so it always counts as truncated.
 #[must_use]
 pub fn ended_its_shell(
