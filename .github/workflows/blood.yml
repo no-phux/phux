@@ -311,6 +311,10 @@ jobs:
   rune:
     needs: plan
     if: needs.plan.outputs.rune == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [test, lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     # As in rune-build.yml, or main's cache does not fit.
@@ -320,7 +324,7 @@ jobs:
       - *checkout
       - uses: ./.github/actions/rune-host
         with:
-          phase: test
+          phase: ${{ matrix.phase }}
 
   passed:
     needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts]
