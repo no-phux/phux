@@ -92,6 +92,20 @@ pub fn writes(handle: u64) -> u32 {
     to
 }
 
+/// Where the next letter comes in the pane that has the keyboard, as x, y, width and height.
+@export("phux_native_caret")
+pub fn caret(handle: u64, mut out: [f32]) -> bool {
+    let at: Option<ui.Rect> = .None
+    with(handle) { mut h => if h.app.front() is .Some(w) { at = h.app.types_at(h.app.windows[w].id) } }
+    let .Some(r) = at else { return false }
+    if out.len < 4 { return false }
+    out[0] = r.x
+    out[1] = r.y
+    out[2] = r.w
+    out[3] = r.h
+    true
+}
+
 /// Nanoseconds until the next turn, or the largest number when only news ends the wait.
 @export("phux_native_rests")
 pub fn rests(handle: u64) -> u64 {

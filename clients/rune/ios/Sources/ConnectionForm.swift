@@ -66,6 +66,11 @@ enum HostSettings {
         return try load(values)
     }
 
+    /// What opens a paired computer, without selecting it.
+    static func credentials(_ endpoint: String) throws -> [String: Any]? {
+        try computers.first { $0["endpoint"] as? String == endpoint }.flatMap(load)
+    }
+
     private static func load(_ configuration: [String: Any]) throws -> [String: Any]? {
         var values = configuration
         guard let endpoint = values["endpoint"] as? String else { return nil }
