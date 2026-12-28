@@ -14,8 +14,10 @@ fn a_way_that_was_left_leaves_no_folder() -> Result<(), Box<dyn Error>> {
     near.adds(&far);
     far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
     let home = near.home();
-    let (client, ways) = (home.join("client"), home.join("ways"));
-    std::fs::create_dir(&ways)?;
+    let client = home.join("client");
+    // Not in the home: a socket in there has too long a path on a Mac.
+    let place = tempfile::tempdir_in("/tmp")?;
+    let ways = place.path().to_path_buf();
     for (does, code) in [
         ("exit 0", 0),
         ("exit 3", 1),

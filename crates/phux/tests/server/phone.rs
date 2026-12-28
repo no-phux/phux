@@ -121,7 +121,7 @@ impl Paired {
 
     pub fn at(
         socket: fn(&Computer) -> PathBuf,
-        scope: fn(&Computer) -> Result<String, Box<dyn Error>>,
+        scope: impl FnOnce(&Computer) -> Result<String, Box<dyn Error>>,
     ) -> Result<Self, Box<dyn Error>> {
         Self::on(Computer::new()?, socket, scope)
     }
@@ -129,7 +129,7 @@ impl Paired {
     pub fn on(
         here: Computer,
         socket: fn(&Computer) -> PathBuf,
-        scope: fn(&Computer) -> Result<String, Box<dyn Error>>,
+        scope: impl FnOnce(&Computer) -> Result<String, Box<dyn Error>>,
     ) -> Result<Self, Box<dyn Error>> {
         let home = here.home.path();
         paired::write_paired_policy(&home.join(".config/phux/config.toml"));
@@ -456,7 +456,7 @@ fn what_takes_long_to_go_up_goes_up_once() -> Tested {
     let session = phone.shows();
     phone.is_back();
     let block = phone.opens(session)?;
-    let line = format!("stty raw -echo; printf 1 >got; head -c {LONG} | wc -c >>got");
+    let line = format!("stty raw -echo; printf 1 >got; echo $(head -c {LONG} | wc -c) >>got");
     let keys = phone.types(block, &line);
     phone.are_done(keys);
     paired.here.has("1");
