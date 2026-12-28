@@ -26,8 +26,8 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
         return None;
     }
     #[cfg(feature = "line2")]
-    if desk.shows_two() {
-        return super::two::tabs(desk, p);
+    if desk.shows_server() {
+        return super::server::tabs(desk, p);
     }
     let tabs = tab_pills(desk, p).or_else(|| {
         desk.connection

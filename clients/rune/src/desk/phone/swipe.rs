@@ -114,8 +114,8 @@ impl super::Phone {
     /// The way across of the finger on the terminal.
     fn finger(&mut self) -> Option<&mut Across> {
         #[cfg(feature = "line2")]
-        if self.two().is_some_and(|on| on.aside.is_none()) {
-            return self.two_mut()?.across();
+        if self.server().is_some_and(|on| on.aside.is_none()) {
+            return self.server_mut()?.across();
         }
         self.touch.as_mut().map(|touch| &mut touch.across)
     }
@@ -159,8 +159,8 @@ impl Desk {
         }
         let step = step_of(dx);
         #[cfg(feature = "line2")]
-        if let Some(two) = self.two() {
-            return two.beside(step);
+        if let Some(server) = self.server() {
+            return server.beside(step);
         }
         let tab = self.tab_beside(step).map(TabAt::Index);
         let session = || self.session_beside(step).map(SessionAt::Name);
@@ -183,7 +183,7 @@ impl Desk {
 
     fn go_beside(&mut self, next: &Beside) {
         #[cfg(feature = "line2")]
-        if self.go_beside_on_two(next) {
+        if self.go_beside_on_server(next) {
             return;
         }
         match next {
@@ -197,8 +197,8 @@ impl Desk {
     /// What a person calls where a sideways drag goes.
     pub(crate) fn beside_name(&self, next: &Beside) -> Option<String> {
         #[cfg(feature = "line2")]
-        if let Some(two) = self.two() {
-            return two.beside_name(next);
+        if let Some(server) = self.server() {
+            return server.beside_name(next);
         }
         match next {
             Beside::Tab(TabAt::Index(at)) => {
@@ -218,8 +218,8 @@ impl Desk {
     /// on its way, and the page must not take its name before its grid.
     pub fn page_key(&self) -> String {
         #[cfg(feature = "line2")]
-        if let Some(two) = self.two() {
-            return format!("two-{}", two.page());
+        if let Some(server) = self.server() {
+            return format!("two-{}", server.page());
         }
         let shown = self.shown_resource();
         let session = shown

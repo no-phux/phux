@@ -388,7 +388,7 @@ fn pager(desk: &Desk, session: &Previewed, index: usize, count: usize, p: &Look)
         p,
     );
     // Over protocol 2 the list of sessions has the computers.
-    let computer = (!desk.shows_two()).then(|| super::super::bars::computer(desk, p));
+    let computer = (!desk.shows_server()).then(|| super::super::bars::computer(desk, p));
     col()
         .w_full()
         .gap(s.s2)

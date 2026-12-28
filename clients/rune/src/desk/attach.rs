@@ -39,8 +39,8 @@ impl Desk {
         #[cfg(feature = "line2")]
         {
             self.wait_for_paste(None);
-            if self.two().is_some() {
-                return self.ask_paste_for_two(tx);
+            if self.server().is_some() {
+                return self.ask_paste_for_server(tx);
             }
         }
         if self.refuse_paste_while_switching() {
@@ -108,7 +108,7 @@ impl Desk {
             return self.say(NoticeKind::Error, "Nothing was pasted.");
         }
         // One that nobody here asked for, or a second answer.
-        if self.shows_two() {
+        if self.shows_server() {
             return self.say(NoticeKind::Error, "Nothing was pasted.");
         }
         if let Some(terminal) = self.shown_resource().cloned() {

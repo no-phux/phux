@@ -38,7 +38,7 @@ impl Desk {
         self.link.tries = 0;
         self.link.hello_recovery_used = false;
         #[cfg(feature = "line2")]
-        if self.resume_two() {
+        if self.resume_server() {
             return;
         }
         let alive = self

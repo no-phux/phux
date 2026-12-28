@@ -62,7 +62,7 @@ impl Desk {
     /// One step: `Some` to keep waiting.
     fn dictation_step(&mut self, mut dictation: Dictation) -> Option<Dictation> {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
+        if self.shows_server() {
             return self.dictation_step_on_two(dictation);
         }
         let Some(topology) = self.connection.topology.as_ref() else {
@@ -146,23 +146,23 @@ impl Desk {
             return self.dictation_not_sent(&Over::Left(paired), dictation);
         }
         self.back_to_paired();
-        let two = self.two()?;
-        let here = two.session();
+        let server = self.server()?;
+        let here = server.session();
         // What it had stays readable while it is away.
-        if !two.is_here() || !two.has_list() {
+        if !server.is_here() || !server.has_list() {
             return Some(dictation);
         }
-        let Some(session) = two.session_named(&dictation.session) else {
+        let Some(session) = server.session_named(&dictation.session) else {
             return self.no_session_for(&dictation);
         };
         if !dictation.shown {
             dictation.shown = true;
             self.uncover();
             if here != Some(session) {
-                self.open_session_of_two(session);
+                self.open_session_of_server(session);
             }
         }
-        let shows = self.two().and_then(crate::two::Two::session) == Some(session);
+        let shows = self.server().and_then(crate::server::Server::session) == Some(session);
         let Some(owner) = self.composer_owner().filter(|_| shows) else {
             return Some(dictation);
         };

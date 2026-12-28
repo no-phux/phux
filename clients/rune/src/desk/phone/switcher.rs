@@ -211,8 +211,8 @@ impl Desk {
     /// The place in `picks` of the session the phone is in.
     fn pick_here(&self, picks: &[Pick]) -> Option<usize> {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.pick_on_two(picks);
+        if self.shows_server() {
+            return self.pick_on_server(picks);
         }
         let name = self.phone_current_session()?;
         let here = self.connection.topology.as_ref()?.session_named(&name)?.id;
@@ -222,8 +222,8 @@ impl Desk {
     /// The sessions in the order Sessions lists them.
     fn switcher_picks(&self) -> Vec<Pick> {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.picks_of_two();
+        if self.shows_server() {
+            return self.picks_of_server();
         }
         let namespace = self.connection.namespace();
         (self.ordered_sessions().into_iter())
@@ -256,8 +256,8 @@ impl Desk {
     /// The same for the page, whichever protocol the computer speaks.
     pub(crate) fn previewed(&self) -> Option<(Previewed, usize, usize)> {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.previewed_on_two();
+        if self.shows_server() {
+            return self.previewed_on_server();
         }
         let (session, index, len) = self.switcher_selection()?;
         let (id, name) = (session.id, session.name.clone());
@@ -335,8 +335,8 @@ impl Desk {
     /// standing in for it, never back onto the old terminal.
     pub(crate) fn confirm_phone_switcher(&mut self) {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.confirm_on_two();
+        if self.shows_server() {
+            return self.confirm_on_server();
         }
         let Some((session, ..)) = self.switcher_selection() else {
             return;
@@ -398,8 +398,8 @@ impl Desk {
     /// Whether the previewed session is the one the phone is in.
     pub(crate) fn switcher_on_current(&self) -> bool {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.is_at_session_of_two();
+        if self.shows_server() {
+            return self.is_at_session_of_server();
         }
         let selected = self.phone_current_session();
         self.switcher_selection()

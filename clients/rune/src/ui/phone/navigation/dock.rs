@@ -105,15 +105,15 @@ fn words(name: &str, pending: bool) -> (String, &'static str) {
 
 /// The dock of a computer over protocol 2.
 #[cfg(feature = "line2")]
-pub(super) fn of_two(desk: &Desk, two: &crate::two::Two, name: &str, p: &Look) -> El {
-    let (label, title) = words(name, two.is_making());
+pub(super) fn of_server(desk: &Desk, server: &crate::server::Server, name: &str, p: &Look) -> El {
+    let (label, title) = words(name, server.is_making());
     let dock = Dock {
         key: "phone-session-new",
         label,
         title,
-        enabled: two.is_here() && !two.is_making(),
+        enabled: server.is_here() && !server.is_making(),
     };
-    let button = button(desk, &dock, p, |d, _| d.open_session_in_two());
+    let button = button(desk, &dock, p, |d, _| d.open_session_on_server());
     surface(row().child(button), p)
 }
 

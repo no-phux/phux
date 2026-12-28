@@ -306,7 +306,7 @@ impl Desk {
     /// speaks.
     fn connect(&mut self, target: Target) {
         #[cfg(feature = "line2")]
-        if self.meet_two(&target) {
+        if self.meet_server(&target) {
             return;
         }
         self.connect_old(target);
