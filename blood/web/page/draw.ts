@@ -275,9 +275,9 @@ export class Painter {
     to.fillStyle = cell.ink;
     const letter = cell.text.codePointAt(0) ?? 0;
     if (letter !== PICTURE && !this.#shape(cell)) {
-      if (isIcon(letter)) this.#fetchIcons(cell.text);
       to.font = this.#font(cell.marks);
-      if (letter >= 0xe0b0 && letter <= 0xe0d4) this.#separator(cell);
+      if (isIcon(letter) && this.#icons !== "here") this.#fetchIcons();
+      else if (letter >= 0xe0b0 && letter <= 0xe0d4) this.#separator(cell);
       else {
         to.textBaseline = "middle";
         to.fillText(
@@ -292,19 +292,30 @@ export class Painter {
     to.globalAlpha = 1;
   }
 
-  /** Once, and what was drawn without them is drawn again. */
-  #fetchIcons(text: string): void {
-    if (this.#fetched) return;
-    this.#fetched = true;
-    document.fonts.load("14px Icons", text).then(
-      () => {
-        for (const y of this.#rows.keys()) this.#row(y);
-        this.#drawCursor();
+  /** When the first icon is to be drawn. What was left out until then is drawn again. */
+  #fetchIcons(): void {
+    if (this.#icons !== "none") return;
+    this.#icons = "asked";
+    const range = "U+E000-F8FF, U+F0000-FFFFD, U+100000-10FFFD";
+    new FontFace("Icons", "url(Icons.ttf)", { unicodeRange: range }).load().then(
+      (font) => {
+        document.fonts.add(font);
+        this.#icons = "here";
+        this.#again();
       },
-      () => undefined,
+      () =>
+        setTimeout(() => {
+          this.#icons = "none";
+          this.#again();
+        }, 10_000),
     );
   }
-  #fetched = false;
+  #icons: "none" | "asked" | "here" = "none";
+
+  #again(): void {
+    for (const y of this.#rows.keys()) this.#row(y);
+    this.#drawCursor();
+  }
 
   /** A separator of a prompt meets its neighbours, so it is stretched a dot beyond the edges of its cell, whose soft
    * edge would leave a line there. */

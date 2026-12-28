@@ -95,7 +95,7 @@ priv fn drawn(text: str, icons: bool, size: f32 = 13.0, cols: u64 = 12) -> Optio
 priv fn draw_once(mut r: ui.app.Runner<u32, Shown>, mut s: Shown, size: f32) needs { ui.WindowHost } {
     let _ = r.next(mut s, { _s, mut sh => { sh.window(1, "Icons", 40.0 * size, 10.0 * size) } }, { _w, s, mut v => v.stack("pane", ui.Box.fill()) { mut v =>
         ui.terminal.view_pane(s.view, mut v)
-        desk.pane.icons(s.icons, s.view, mut v)
+        desk.pane.icons(s.icons, s.view, false, mut v)
     } }, { mut _s, move _msg, mut _cmds => {} })
 }
 

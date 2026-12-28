@@ -36,7 +36,7 @@ priv fn draw_tui(f: desk.base.Facts, t: Tui, icons: Option<desk.pane.IconFont>, 
     v.col("tui", ui.Box.fill().with_style(v.style(style))) { mut v =>
         v.rect("band", ui.Box { w: .Fill, h: .Fixed { pt: TUI_TOP } })
         v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Bar { clicks }) } else { .Take } }
-        v.stack("terminal", ui.Box.fill()) { mut v => ui.terminal.view_pane(t.view, mut v); desk.pane.icons(icons, t.view, mut v) }
+        v.stack("terminal", ui.Box.fill()) { mut v => ui.terminal.view_pane(t.view, mut v); desk.pane.icons(icons, t.view, false, mut v) }
         v.describe_label("Phux TUI")
         v.on_input { move e => tui_pointer(t, f.mac, e) }
     }

@@ -91,11 +91,11 @@ priv fn picture(t: desk.base.Tile, g: view Glass, follows: bool, panes: Panes, m
     let (x, y) = (t.left.to_f32() * cell_w, t.top.to_f32() * cell_h)
     let cursor = ui.terminal.CursorPaint { rounded: panes.manner.rounded }
     if follows { glide(t, g, panes.manner, mut cursor, mut v) }
-    if x == 0.0 && y == 0.0 { ui.terminal.view_pane_with(g.view, cursor, mut v); icons(panes.icons, g.view, mut v); return }
+    if x == 0.0 && y == 0.0 { ui.terminal.view_pane_with(g.view, cursor, mut v); icons(panes.icons, g.view, cursor.moving is .Some(_), mut v); return }
     // At the end of a box that is too small it reaches out at the start by as much.
     v.row("up", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h }, align: .End }) { mut v =>
         v.col("left", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h + y }, align: .End }) { mut v =>
-            v.stack("moved", ui.Box.fixed(t.at.w + x, t.at.h + y)) { mut v => ui.terminal.view_pane_with(g.view, cursor, mut v); icons(panes.icons, g.view, mut v) }
+            v.stack("moved", ui.Box.fixed(t.at.w + x, t.at.h + y)) { mut v => ui.terminal.view_pane_with(g.view, cursor, mut v); icons(panes.icons, g.view, cursor.moving is .Some(_), mut v) }
         }
     }
 }
