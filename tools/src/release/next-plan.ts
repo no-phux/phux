@@ -31,11 +31,17 @@ const BUILDERS = [
   "clients/rune/assets/fonts/JetBrainsMono*",
 ];
 
+/** The classifier builds phux to run them; none is in it. */
+const TESTS = ["crates/*/tests/**"];
+
 /** Why the CLI needs a build, or undefined when `paths` cannot change it. */
 export function reason(paths: readonly string[]): string | undefined {
   const builder = paths.find((path) => matchesAny(path, BUILDERS));
   if (builder !== undefined) return `${builder} changed`;
-  const { needed } = new Classifier().classify(paths);
+  const product = paths.filter((path) => !matchesAny(path, TESTS));
+  // Of no path at all the classifier asks for everything.
+  if (product.length === 0 && paths.length > 0) return undefined;
+  const { needed } = new Classifier().classify(product);
   return needed.has("phux") || needed.has("native") ? "its sources changed" : undefined;
 }
 

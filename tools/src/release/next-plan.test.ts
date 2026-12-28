@@ -19,6 +19,8 @@ test.each<[string[], boolean]>([
   [["THIRD-PARTY-NOTICES.md"], true],
   [["clients/rune/assets/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf"], true],
   [["blood/README.md"], false],
+  [["crates/phux/tests/server/devices.rs"], false],
+  [["crates/phux/tests/server/devices.rs", "crates/phux/src/main.rs"], true],
   [[".config/blood-toolchain.json"], true],
   // The desktop app has builds of its own.
   [["blood/desktop/main.blood", "packaging/blood-desktop/Info.plist"], false],
