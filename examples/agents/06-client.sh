@@ -33,8 +33,10 @@ for (( attempt=0; attempt<200; attempt++ )); do
 done
 printf '%s\n' "$questions"
 
-section "phux agent answer --id $id --choice 1"
-phux agent answer --id "$id" --choice 1 --json "$pane"
+revision="$(printf '%s' "$questions" | json 'd["questions"][0]["revision"]')"
+
+section "phux agent answer --id $id --revision $revision --choice 1"
+phux agent answer --id "$id" --revision "$revision" --choice 1 --json "$pane"
 
 phux wait --until "got: yes" --timeout 10 "$pane" >/dev/null
 echo "the program received the answer"

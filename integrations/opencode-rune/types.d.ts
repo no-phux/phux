@@ -32,6 +32,8 @@ interface PhuxQuestion {
     session: string;
     agent: string;
     id: string;
+    /** Null when phux did not say it. */
+    revision: number | null;
     text: string;
     /** Empty when it cannot be answered from the panel; `note` says why. */
     choices: string[];
