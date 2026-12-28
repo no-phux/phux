@@ -10,7 +10,10 @@ extension HandSurface {
         let marker = "B" + UUID().uuidString.prefix(8)
         let coded = marker.utf8.map { String(format: "\\%03o", $0) }.joined()
         pin(CGSize(width: 393, height: 852))
-        func session() -> HandReader.Element? { reader.elements.first { $0.accessibilityLabel?.hasPrefix(probe.session) == true } }
+        // The computer has the same name, and is no button.
+        func session() -> HandReader.Element? {
+            reader.elements.first { $0.accessibilityTraits.contains(.button) && $0.accessibilityLabel?.hasPrefix(probe.session) == true }
+        }
         try await wait("the session in the list") { session() != nil }
         try await picture("ios-hand-list", probe)
         try await wait("the session in the list") { session()?.accessibilityActivate() == true }
