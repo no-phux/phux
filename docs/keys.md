@@ -120,7 +120,9 @@ exclusive = true
 
 ### Copy-mode keys
 
-Press the prefix, then `[`. These are the terminal UI defaults.
+Press the prefix, then `[`. These are the terminal UI defaults. The prefix
+works here too; going to another pane or tab, or into a key mode, leaves copy
+mode.
 
 | Keys | Effect |
 | --- | --- |
@@ -152,7 +154,8 @@ selection:
 "C-g" = "clear-selection"
 ```
 
-Unrebound built-ins keep working; while typing a search, keys are text.
+Unrebound built-ins keep working; while typing a search, keys are text. A
+chord bound here wins over the prefix.
 
 <a id="rune-shortcuts"></a>
 

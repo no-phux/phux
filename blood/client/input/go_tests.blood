@@ -65,6 +65,9 @@ test "a found line opens copy mode there, and n goes on from it" {
     assert p.scroll > 0
     r.send("n")
     assert r.core.client.copy is .Some(k) && k.cursor.row == 0
+    // The prefix works from there as well, and going back leaves copy mode.
+    r.send("\x010")
+    assert r.core.client.focus() == .Some(pid(1)) && r.core.client.copy is .None && r.core.client.panes[2].scroll == 0
 }
 
 test "a line in another session is reached through its session, once its pane has loaded it" {
