@@ -155,12 +155,12 @@ mod said {
     }
 
     /// What the pictures of such a one come as.
+    #[cfg(target_os = "macos")]
     fn outputs(flavor: &str) -> &'static [Output] {
-        #[cfg(target_os = "macos")]
-        if flavor == SCREEN {
-            return FILM;
-        }
-        let _ = flavor;
+        if flavor == SCREEN { FILM } else { OUTPUTS }
+    }
+    #[cfg(target_os = "linux")]
+    const fn outputs(_: &str) -> &'static [Output] {
         OUTPUTS
     }
 

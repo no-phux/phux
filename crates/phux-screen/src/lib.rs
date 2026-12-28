@@ -1,8 +1,8 @@
 //! The screen of a Mac as a film.
 //!
-//! [`Film`] is one screen, seen by `ScreenCaptureKit`: macOS says when something
+//! `Film` is one screen, seen by `ScreenCaptureKit`: macOS says when something
 //! changed and hands over the pixels, already scaled, so nothing is asked for
-//! that is not new. [`Picture`] is one of its pictures, and makes a JPEG or a PNG
+//! that is not new. `Picture` is one of its pictures, and makes a JPEG or a PNG
 //! of itself.
 //!
 //! This is a crate of its own because Apple's frameworks cannot be called
