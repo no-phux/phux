@@ -151,3 +151,61 @@ async fn apply_starts_stops_and_restarts_only_what_changed() {
         })
         .await;
 }
+
+/// Someone at the hub hears why it ends, also when the link closes right
+/// behind that.
+#[tokio::test]
+async fn the_hub_has_the_last_that_was_said_before_the_link_closes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::transport::tls::{QUIC_ALPN, ensure_self_signed, quic_server_config_with_client_ca};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    // More than goes out before the hub answers.
+    let last = vec![7; 256 * 1024];
+    let dir = tempfile::tempdir()?;
+    let (cert, key) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
+    ensure_self_signed(&cert, &key)?;
+    let tls = quic_server_config_with_client_ca(&cert, &key, None, false)?;
+    let tls = quinn::crypto::rustls::QuicServerConfig::try_from(tls)?;
+    let config = quinn::ServerConfig::with_crypto(Arc::new(tls));
+    let hub = quinn::Endpoint::server(config, "127.0.0.1:0".parse()?)?;
+    let dial = QuicDial {
+        addr: hub.local_addr()?,
+        alternates: Vec::new(),
+        server_name: "localhost".to_owned(),
+        token: None,
+        trust: CertTrust::SkipVerify,
+        identity: None,
+        inner: None,
+    };
+    let (ours, theirs) = tokio::join!(
+        phux_dial::quic::connect_with_alpn(&dial, QUIC_ALPN),
+        async {
+            Ok::<_, Box<dyn std::error::Error>>(hub.accept().await.ok_or("nobody came")?.await?)
+        }
+    );
+    let ((_endpoint, ours), theirs) = (ours?, theirs?);
+
+    let socket = dir.path().join("own.sock");
+    let listener = tokio::net::UnixListener::bind(&socket)?;
+    let (streams, cancel) = (TaskTracker::new(), CancellationToken::new());
+    let says = async {
+        let (mut send, mut recv) = theirs.open_bi().await?;
+        send.write_all(b"hello").await?;
+        send.finish()?;
+        let (mut client, _) = listener.accept().await?;
+        client.read_to_end(&mut Vec::new()).await?;
+        client.write_all(&last).await?;
+        drop(client);
+        streams.close();
+        streams.wait().await;
+        cancel.cancel();
+        theirs.closed().await;
+        Ok::<_, Box<dyn std::error::Error>>(recv.read_to_end(last.len()).await?)
+    };
+    let (ended, heard) = tokio::join!(serve(&ours, &socket, &streams, &cancel), says);
+    assert_eq!(ended, None);
+    let heard = heard?;
+    assert!(heard == last, "{} of {} bytes", heard.len(), last.len());
+    Ok(())
+}
