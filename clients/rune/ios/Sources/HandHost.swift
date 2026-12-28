@@ -33,6 +33,10 @@ func handSetTheme(_ host: UInt64, _ light: UInt64) -> UInt64 { 1 }
 @MainActor @_cdecl("blood_ui_set_min_size")
 func handSetMinSize(_ host: UInt64, _ wide: Float, _ high: Float) -> UInt64 { 1 }
 
+/// Nothing lies behind a phone's view that could shine through, so Blood fills the ground itself.
+@MainActor @_cdecl("blood_ui_set_glass")
+func handSetGlass(_ host: UInt64, _ knobs: UnsafePointer<GlassKnobs>?, _ count: UInt64) -> UInt64 { 0 }
+
 /// A phone's view always fills the screen.
 @MainActor @_cdecl("blood_ui_toggle_fullscreen")
 func handToggleFullscreen(_ host: UInt64) -> UInt64 { 0 }
