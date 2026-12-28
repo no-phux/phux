@@ -12,13 +12,13 @@
 #![deny(missing_docs, unsafe_code)]
 
 #[cfg(target_os = "macos")]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "Apple's frameworks; each block says why it holds"
 )]
 mod film;
 #[cfg(target_os = "macos")]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "Apple's frameworks; each block says why it holds"
 )]

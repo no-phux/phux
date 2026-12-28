@@ -336,7 +336,6 @@ mod tests {
         assert!(seen.next(0, Duration::ZERO)?.is_none());
         let other = Arc::clone(&seen);
         let says = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(20));
             other.changes(|now| now.ended = Some("asleep".to_owned()));
         });
         let ended = seen.next(0, Duration::from_secs(10));
