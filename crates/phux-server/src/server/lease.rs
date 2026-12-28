@@ -339,7 +339,7 @@ mod tests {
             .ok_or("no client")?;
             // The client hangs up only after this.
             while host.with(|server, _| server.leases.all.contains_key(&block)) {
-                tokio::time::sleep(Duration::from_millis(1)).await;
+                tokio::task::yield_now().await;
             }
             drop(there);
             served.await?;
