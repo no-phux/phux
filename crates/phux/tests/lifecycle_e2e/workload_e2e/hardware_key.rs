@@ -23,8 +23,7 @@ fn pem_keys(host: &Enrolled) -> Vec<PathBuf> {
 }
 
 /// `phux host renew --hardware-key` moves a file key into the Secure
-/// Enclave: the entry names the new pair first, the old credential is
-/// revoked after, no PEM key is left on disk, and every later dial signs
+/// Enclave: the new key takes the old one's place, no PEM key is left on disk, and every later dial signs
 /// with the enclave. A host on a hardware key stays on one through a plain
 /// renew, and an altered key file is refused before any dial.
 ///
@@ -92,7 +91,7 @@ fn renewing_onto_a_hardware_key_leaves_no_pem_behind() {
     }
 
     let doc = json_doc(&out);
-    let second = assert_rolled_forward(&host, &doc, &host.first);
+    let second = assert_renewed(&host, &doc, &host.first);
     assert_eq!(doc["host"]["client_key_kind"], "hardware", "{doc}");
     assert!(!old_cert.exists() && !old_key.exists(), "the old pair is removed");
     assert_eq!(pem_keys(&host), Vec::<PathBuf>::new(), "no PEM key is left");
@@ -125,7 +124,7 @@ fn renewing_onto_a_hardware_key_leaves_no_pem_behind() {
     host.clear_calls();
     let out = host.client(&["host", "renew", REMOTE, "--json"]);
     assert!(out.status.success(), "host renew: {}", text(&out.stderr));
-    let third = assert_rolled_forward(&host, &json_doc(&out), &second);
+    let third = assert_renewed(&host, &json_doc(&out), &second);
     assert!(!key.exists(), "the replaced hardware key file is removed");
     assert_eq!(listed_key_kind(&host), "hardware");
     assert_eq!(pem_keys(&host), Vec::<PathBuf>::new());

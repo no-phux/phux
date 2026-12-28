@@ -74,22 +74,21 @@ impl ClientMaterial {
     ///
     /// A [`MaterialError`] naming the rule the input broke.
     pub fn from_pem(input: &[u8]) -> Result<Self, MaterialError> {
-        if input.len() > MAX_MATERIAL_BYTES {
-            return Err(MaterialError::TooLarge);
+        classify(&sections(input)?)
+    }
+
+    /// What renews a credential: a request, or a certificate with the
+    /// authority's as it was issued, and then the certificate that is replaced.
+    pub(super) fn with_the_replaced(
+        input: &[u8],
+    ) -> Result<(Self, CertificateDer<'static>), MaterialError> {
+        let sections = sections(input)?;
+        match sections.split_last() {
+            Some(((SectionKind::Certificate, old), new)) if !new.is_empty() => {
+                Ok((classify(new)?, owned_certificate(old)?))
+            }
+            _ => Err(MaterialError::Unsupported),
         }
-        if input.iter().all(u8::is_ascii_whitespace) {
-            return Err(MaterialError::Empty);
-        }
-        if input
-            .windows(PRIVATE_KEY_MARKER.len())
-            .any(|window| window == PRIVATE_KEY_MARKER)
-        {
-            return Err(MaterialError::PrivateKey);
-        }
-        let sections = <(SectionKind, Vec<u8>)>::pem_slice_iter(input)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| MaterialError::Unsupported)?;
-        classify(&sections)
     }
 
     /// A DER certificate signing request, as the enrollment ALPN carries it
@@ -109,6 +108,25 @@ impl ClientMaterial {
             Self::Request(_) => "certificate signing request",
         }
     }
+}
+
+/// The parts of PEM input that is no private key.
+fn sections(input: &[u8]) -> Result<Vec<(SectionKind, Vec<u8>)>, MaterialError> {
+    if input.len() > MAX_MATERIAL_BYTES {
+        return Err(MaterialError::TooLarge);
+    }
+    if input.iter().all(u8::is_ascii_whitespace) {
+        return Err(MaterialError::Empty);
+    }
+    if input
+        .windows(PRIVATE_KEY_MARKER.len())
+        .any(|window| window == PRIVATE_KEY_MARKER)
+    {
+        return Err(MaterialError::PrivateKey);
+    }
+    <(SectionKind, Vec<u8>)>::pem_slice_iter(input)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| MaterialError::Unsupported)
 }
 
 fn classify(sections: &[(SectionKind, Vec<u8>)]) -> Result<ClientMaterial, MaterialError> {

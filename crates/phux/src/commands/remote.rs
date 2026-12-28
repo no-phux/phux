@@ -26,6 +26,7 @@ use toml_edit::{TableLike, value};
 use super::toml_registry;
 
 mod endpoint;
+mod new_key;
 
 pub(crate) use endpoint::Endpoint;
 
@@ -146,31 +147,6 @@ impl RemoteEntry {
             color: None,
             paused: false,
         }
-    }
-
-    /// How this computer gets a new key there. Who came by a link has no ssh to
-    /// renew it over.
-    pub(crate) fn new_key(&self) -> String {
-        let command = self.new_key_command();
-        if self.is_by_ssh() {
-            format!("renew it with `{command}`")
-        } else {
-            format!("ask there for a new link, then `{command}`")
-        }
-    }
-
-    /// The command of [`Self::new_key`].
-    pub(crate) fn new_key_command(&self) -> String {
-        let name = &self.name;
-        if self.is_by_ssh() {
-            format!("phux host renew {name}")
-        } else {
-            format!("phux host add {name} --code LINK")
-        }
-    }
-
-    fn is_by_ssh(&self) -> bool {
-        self.ssh.is_some() || self.endpoint.starts_with("ssh://")
     }
 
     /// The enrolled identity's paths, for carrying it into a rewritten entry.
