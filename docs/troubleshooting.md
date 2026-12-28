@@ -26,8 +26,10 @@ off isn't broken; it tells you how to turn it on.
 
 ## Something is gone
 
-**I closed a pane by mistake.** Run `phux reopen` right away. If you closed it in
-an app that offers Undo, it comes back with everything still running.
+**I closed a pane by mistake.** Run `phux reopen` right away. A pane or tab
+closed in the terminal client or the desktop app runs on for ten minutes, and
+comes back with everything still running. Until then `phux ls NAME` lists it as
+`closing`. `phux kill` ends a pane at once.
 
 <a id="after-a-crash-or-reboot"></a>
 
