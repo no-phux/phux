@@ -159,10 +159,12 @@ An agent works as you, and who may `organize` the session may write tasks. So:
 
 - it starts the tasks that were open when you turned it on, and those that you
   add. What somebody else adds or changes is listed as "not in it" until you take
-  it in. Read a brief that you did not write before you do: Brief on the board, or
-  `phux mission show N`;
-- an agent that starts so gets the title and the brief that you saw, and nothing
-  that was said of the task. If somebody changed them meanwhile, before the start
+  it in. Read a brief that you did not write before you do: Brief on the board,
+  which also shows a long title whole. If you read one there and it changes, the
+  line of the button says so. `phux mission auto 2` takes the tasks as they are when it is
+  typed, whatever `phux mission show N` said before;
+- an agent that starts so gets the title and the brief as they were at that yes,
+  and nothing that was said of the task. If somebody changed them meanwhile, before the start
   or before the agent read them, it gets nothing, and the board stops. What the
   agent reads later, such as the board or other files, is not held to this;
 - only you turn it on, not a guest or a paired device. But a program in a block of

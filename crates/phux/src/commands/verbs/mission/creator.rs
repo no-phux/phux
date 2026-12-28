@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::watch;
 
+pub(super) use self::switch::how_many;
 use self::switch::{Next, Switch};
 use super::super::{Refusal, Server};
 use super::document;
@@ -407,7 +408,7 @@ impl Room {
             let (auto, task) = self.next(&look);
             next = task.map(|task| (board.mission().clone(), task));
             let agents = self.options.with.is_some();
-            let switch = document::switch(auto.as_ref(), &look, agents);
+            let switch = document::switch(auto.as_ref(), &look, agents, &self.changed(&look));
             let brief = *lock(&self.brief);
             document::page(&board, agents, &switch, brief, now_unix_ms())
         } else {
@@ -419,13 +420,6 @@ impl Room {
             *last = page;
         }
         Ok(next)
-    }
-
-    /// Show the brief of this task, or no longer.
-    fn turn_page(&self, number: u32) {
-        let mut open = lock(&self.brief);
-        let is_open = *open == Some(number);
-        *open = (!is_open).then_some(number);
     }
 
     fn show(&self, page: &str) {

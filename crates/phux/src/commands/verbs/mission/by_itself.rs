@@ -7,8 +7,8 @@ use phux_protocol::v2 as wire;
 use serde_json::{Value, json};
 
 use super::super::asks::written;
-use super::super::{Done, Refusal, Server};
-use super::creator::{AUTO, AUTO_ADD, AUTO_OFF, CREATOR, FORMAT};
+use super::super::{Done, EXIT_USAGE, Refusal, Server, codes};
+use super::creator::{AUTO, AUTO_ADD, AUTO_OFF, CREATOR, FORMAT, how_many};
 use super::document::numbers;
 use super::record::{Mission, Task};
 use super::{SCHEMA_VERSION, open};
@@ -90,8 +90,12 @@ pub(super) async fn auto(
         }
         return Ok(say(&server, None, &[], &[]));
     }
+    let most = how_many(most).map_err(|why| {
+        let remedy = "`phux mission auto 1` starts one after another";
+        Refusal::new(codes::USAGE_ERROR, why, remedy, EXIT_USAGE)
+    })?;
     let look = server.board(mission.clone()).await?.look();
-    let mut args = json!({ "most": most, "print": look.print() });
+    let mut args = json!({ "most": most.to_string(), "print": look.print() });
     if let Some(with) = &with {
         args["with"] = json!(with);
     }
@@ -103,9 +107,8 @@ pub(super) async fn auto(
     Ok(say(&server, Some(most), &open, &briefs))
 }
 
-fn say(server: &Server, most: Option<&str>, tasks: &[u32], briefs: &[u32]) -> ExitCode {
+fn say(server: &Server, most: Option<u32>, tasks: &[u32], briefs: &[u32]) -> ExitCode {
     if server.json {
-        let most = most.and_then(|most| most.parse::<u32>().ok());
         let auto = json!({ "most": most, "tasks": tasks, "briefs": briefs });
         return crate::output::json(&json!({ "schema_version": SCHEMA_VERSION, "auto": auto }));
     }

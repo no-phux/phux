@@ -3,15 +3,18 @@
 //! restart it is off. The rules are in
 //! [`auto`](super::super::auto).
 
+use std::collections::BTreeMap;
 use std::sync::Weak;
 
 use phux_core::PrincipalId;
 use phux_core::block::{Attribution, Evidence, Opaque, Party};
+use phux_protocol::v2 as wire;
 use phux_resource::creator::{Call, CallFailed, Hold, Refused};
 use phux_resource::now_unix_ms;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::super::auto::{Auto, Look};
+use super::super::auto::{Auto, Look, Seen};
 use super::super::record::Mission;
 use super::{AUTO_ADD, FORMAT, Room, lock};
 use crate::commands::verbs::codes;
@@ -22,10 +25,13 @@ const MOST: u32 = 32;
 /// A task to start, and the words of it that the owner saw.
 pub(super) type Next = (u32, String);
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub(super) struct Switch {
     auto: Option<Auto>,
+    /// The words of each task when the owner opened its brief here last.
+    read: BTreeMap<String, String>,
     /// The next server has it, so this one starts nothing.
+    #[serde(skip)]
     is_away: bool,
 }
 
@@ -41,19 +47,27 @@ fn is_the_owner(from: &Attribution) -> bool {
     }
 }
 
+/// Agents at once, as they are asked for.
+pub(in super::super) fn how_many(said: &str) -> Result<u32, String> {
+    let most = said.parse().ok().filter(|most| (1..=MOST).contains(most));
+    most.ok_or_else(|| format!("say how many at once, 1 to {MOST}, or `off`"))
+}
+
+/// Tasks of other sessions have the same numbers.
+fn page_of(session: wire::SessionKey, number: u32) -> String {
+    format!("{session} {number}")
+}
+
 impl Switch {
     /// What the server before this one handed over.
     pub(super) fn carried(state: &Opaque) -> Self {
-        Self {
-            auto: serde_json::from_slice(&state.bytes).unwrap_or_default(),
-            is_away: false,
-        }
+        serde_json::from_slice(&state.bytes).unwrap_or_default()
     }
 
     fn written(&self) -> Opaque {
         Opaque {
             format: FORMAT.into(),
-            bytes: serde_json::to_vec(&self.auto).unwrap_or_default().into(),
+            bytes: serde_json::to_vec(self).unwrap_or_default().into(),
         }
     }
 }
@@ -67,6 +81,34 @@ impl Room {
             return Err(Refused::new("the server is being replaced: try again"));
         }
         Ok(change(&mut switch.auto))
+    }
+
+    /// Show the brief of a task, or no longer. The owner has read it then; that
+    /// anybody else opened it says nothing of the owner.
+    pub(super) fn turn_page(&self, call: &Call, mission: &Mission) -> Result<(), Refused> {
+        let number = super::acts::task(call)?;
+        let mut open = lock(&self.brief);
+        let is_open = *open == Some(number);
+        *open = (!is_open).then_some(number);
+        drop(open);
+        let mut tasks = mission.tasks.iter();
+        let task = tasks.find(|(one, _)| *one == number && !is_open && is_the_owner(&call.from));
+        if let Some((_, task)) = task {
+            let page = page_of(mission.at, number);
+            lock(&self.switch).read.insert(page, task.print());
+        }
+        Ok(())
+    }
+
+    /// Those that nobody has begun and that are others than the owner read.
+    pub(super) fn changed(&self, look: &Look) -> Vec<u32> {
+        let switch = lock(&self.switch);
+        let is_other = |task: &&Seen| {
+            let read = switch.read.get(&page_of(look.session, task.number));
+            read.is_some_and(|read| *read != task.print)
+        };
+        let tasks = look.open().filter(is_other);
+        tasks.map(|task| task.number).collect()
     }
 
     pub(super) fn turn_off(&self) -> Result<(), Refused> {
@@ -124,10 +166,7 @@ impl Room {
         if args["with"].as_str().is_some_and(|asked| asked != with) {
             return Err(Refused::new(format!("this board starts {with}")).into());
         }
-        let most = text("most").parse().ok();
-        let most = most.filter(|most| (1..=MOST).contains(most));
-        let why = || Refused::new(format!("say how many at once, 1 to {MOST}, or `off`"));
-        let most = most.ok_or_else(why)?;
+        let most = how_many(&text("most")).map_err(Refused::new)?;
         if text("print") != look.print() {
             let why = "the open tasks are others than you saw: look again";
             return Err(Refused::new(why).into());

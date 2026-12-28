@@ -93,8 +93,7 @@ impl Room {
                 return Ok(self.turn_off()?);
             }
             BRIEF => {
-                self.turn_page(task(call)?);
-                return Ok(());
+                return Ok(self.turn_page(call, &mission)?);
             }
             AUTO | AUTO_ADD => {
                 let board = server.board(mission).await.map_err(|why| refused(&why))?;

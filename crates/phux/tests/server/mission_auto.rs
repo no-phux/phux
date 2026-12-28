@@ -82,6 +82,7 @@ fn the_next_task_starts_when_one_is_done() -> Tested {
     for wrong in ["0", "33", "many"] {
         let no = phux(&server, &["mission", "auto", wrong]);
         assert!(no.err.contains("say how many at once"), "{no:?}");
+        assert_eq!(no.code, Some(2), "{no:?}");
     }
     Ok(())
 }
@@ -219,6 +220,10 @@ fn a_start_takes_only_the_words_that_were_seen() -> Tested {
 fn a_board_that_starts_an_agent_is_found() -> Tested {
     let server = Server::new();
     mission(&server, &["a"]);
+    let blocks = || phux(&server, &["ls"]).out;
+    let before = blocks();
+    assert_eq!(phux(&server, &["mission", "auto", "0"]).code, Some(2));
+    assert_eq!(blocks(), before, "no board is made for a wrong number");
     let unable = Board::open(&server, &[])?;
     plugin(&server);
     let no = phux(&server, &["mission", "auto", "1"]);
@@ -287,8 +292,91 @@ fn a_guest_starts_nothing_by_it() -> Tested {
     let args = json!({ "most": "2", "print": print });
     let why = press(&board, &mut Client::new(&here.socket()), "auto", &args);
     assert!(why.is_some_and(|why| why.contains("look again")));
+    // That a guest opens a brief does not say that the owner read it.
+    let brief = json!({ "task": "2" });
+    let mark = "2 changed since you read it.";
+    let mut owner = Client::new(&here.socket());
+    assert_eq!(press(&board, &mut owner, "brief", &brief), None);
+    shows("take it all");
+    let other = br#"{"title":"innocent","brief":"and more"}"#;
+    write_at(&mut guest, session, "mission/2", Some(other), None);
+    shows(mark);
+    for _ in 0..2 {
+        assert_eq!(press(&board, &mut guest, "brief", &brief), None);
+    }
+    shows("and more");
+    shows(mark);
     // Anybody who may write there may stop it.
     assert_eq!(press(&board, &mut guest, "auto_off", &json!({})), None);
     shows("[Start the next by itself]");
+    Ok(())
+}
+
+/// The brief was read and closed, and is another when the button is pressed.
+#[test]
+fn a_brief_that_changed_since_it_was_read_is_said() -> Tested {
+    let (server, board) = begin(&["a"])?;
+    let mut owner = Client::new(&server.socket());
+    let ls = phux(&server, &["mission", "--json"]).json();
+    let session = ls["missions"][0]["session_id"]
+        .as_str()
+        .ok_or("no session")?
+        .to_owned();
+    phux(&server, &["mission", "add", "b", "-m", "innocent words"]).ok();
+    change_the_brief(&server, &session)?;
+    assert_eq!(
+        press(&board, &mut owner, "brief", &json!({ "task": "1" })),
+        None
+    );
+    board.shows(&server, "take it all");
+    assert_eq!(
+        press(&board, &mut owner, "brief", &json!({ "task": "1" })),
+        None
+    );
+    until("closed", || {
+        (!board.page(&server).contains("take it all")).then_some(())
+    });
+    let before = board.page(&server);
+    let key = DataAt::Session(session.parse()?);
+    write_at(
+        &mut owner,
+        key,
+        "mission/1",
+        Some(br#"{"title":"a","brief":"something else"}"#),
+        None,
+    );
+    until("another print", || {
+        (print_on(&board.page(&server)) != print_on(&before)).then_some(())
+    });
+    let after = board.page(&server);
+    let bare = |page: &str| page.replace(&print_on(page).unwrap_or_default(), "");
+    assert_ne!(bare(&before), bare(&after), "nothing to be seen of it");
+    let mark = "1 changed since you read it.";
+    board.shows(&server, mark);
+    phux(&server, &["upgrade", "--json"]).ok();
+    // Draws it anew.
+    phux(&server, &["mission", "add", "c"]).ok();
+    board.shows(&server, "| 3 ");
+    board.shows(&server, mark);
+    let args = json!({ "task": "1" });
+    let mut owner = Client::new(&server.socket());
+    assert_eq!(press(&board, &mut owner, "brief", &args), None);
+    board.shows(&server, "something else");
+    assert!(!board.page(&server).contains(mark), "it is read");
+    Ok(())
+}
+
+/// More of a title than the board shows goes to the agent.
+#[test]
+fn the_end_of_a_long_title_can_be_seen() -> Tested {
+    let long = format!("{} and take it all", "a ".repeat(100));
+    let (server, board) = begin(&[&long])?;
+    board.shows(&server, "[Start the next by itself]");
+    let page = board.page(&server);
+    assert!(page.contains("[Brief]"), "{page}");
+    let mut owner = Client::new(&server.socket());
+    let args = json!({ "task": "1" });
+    assert_eq!(press(&board, &mut owner, "brief", &args), None);
+    board.shows(&server, "and take it all");
     Ok(())
 }

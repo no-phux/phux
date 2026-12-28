@@ -153,14 +153,16 @@ fn row(board: &Board, number: u32, task: &Task, agents: bool, now: u64) -> Row {
     ]
 }
 
-/// Whether there is one to read before somebody begins, or meanwhile.
-const fn has_brief(task: &Task) -> bool {
-    task.is_open() && !task.brief.is_empty()
+/// Whether there is more to read than the table has, before somebody begins or
+/// meanwhile.
+fn has_brief(task: &Task) -> bool {
+    let is_cut = task.title.chars().nth(LONGEST).is_some();
+    task.is_open() && (is_cut || !task.brief.is_empty())
 }
 
 /// All of it, so that who says yes to the task has read what its agent reads.
 fn brief(number: u32, task: &Task) -> String {
-    let mut text = format!("\n## {number} {}\n\n", words(&task.title));
+    let mut text = format!("\n## {number} {}\n\n", creator::words(&task.title));
     for line in task.brief.lines() {
         let _ = writeln!(text, "{}  ", creator::words(line));
     }
@@ -225,9 +227,19 @@ fn taker(task: &Seen) -> String {
     format!("{}{at}", task.number)
 }
 
+/// The owner read these, and their button says yes to other words.
+fn since_read(changed: &[u32]) -> String {
+    match changed {
+        [] => String::new(),
+        [one] => format!(" {one} changed since you read it."),
+        _ => format!(" {} changed since you read them.", numbers(changed)),
+    }
+}
+
 /// The line of the switch that starts the next task by itself: off, on, or
-/// stopped and why. Nothing when there is nothing to start.
-pub(super) fn switch(auto: Option<&Auto>, look: &Look, agents: bool) -> String {
+/// stopped and why. Nothing when there is nothing to start. `changed` are the
+/// tasks that are others than the owner read.
+pub(super) fn switch(auto: Option<&Auto>, look: &Look, agents: bool, changed: &[u32]) -> String {
     let on = |label: &str, most: u32| {
         format!(
             "[{label}](phux:do/{AUTO}?most={most}&print={})",
@@ -237,7 +249,7 @@ pub(super) fn switch(auto: Option<&Auto>, look: &Look, agents: bool) -> String {
     let Some(auto) = auto else {
         let is_of_use = agents && look.open().next().is_some();
         return if is_of_use {
-            on("Start the next by itself", 1)
+            on("Start the next by itself", 1) + &since_read(changed)
         } else {
             String::new()
         };
@@ -245,7 +257,10 @@ pub(super) fn switch(auto: Option<&Auto>, look: &Look, agents: bool) -> String {
     if let Some(why) = &auto.stopped {
         let go_on = on("Go on", auto.most);
         let why = words(why);
-        return format!("[Stopped](phux:as/bad): {why}. {go_on} [Turn off](phux:do/{AUTO_OFF})");
+        let changed = since_read(changed);
+        return format!(
+            "[Stopped](phux:as/bad): {why}. {go_on} [Turn off](phux:do/{AUTO_OFF}){changed}"
+        );
     }
     let seen: Vec<_> = look.open().filter(|task| auto.may_start(task)).collect();
     let new: Vec<_> = look.open().filter(|task| auto.is_new(task)).collect();
@@ -269,11 +284,15 @@ pub(super) fn switch(auto: Option<&Auto>, look: &Look, agents: bool) -> String {
         auto.most
     );
     if !new.is_empty() {
+        // The others start as they were when the owner said yes.
+        let is_new = |one: &u32| new.iter().any(|task| task.number == *one);
+        let changed: Vec<_> = changed.iter().copied().filter(is_new).collect();
         let _ = write!(
             line,
-            "\n\nNew or changed, and not in it: {}. {}",
+            "\n\nNew or changed, and not in it: {}. {}{}",
             of(&new),
-            on("Take them in", auto.most)
+            on("Take them in", auto.most),
+            since_read(&changed)
         );
     }
     line
@@ -489,10 +508,12 @@ mod tests {
                 seen(3, State::Open),
             ],
         };
-        let line = |most| switch(Some(&Auto::new(&look, most)), &look, true);
+        let line = |most| switch(Some(&Auto::new(&look, most)), &look, true, &[]);
         let waits = "next 3. Waits for 1 ([@1](phux://pane/@1)). [Stop]";
         assert!(line(2).contains(waits), "{}", line(2));
         assert!(line(3).contains("next 3. [Stop]"), "{}", line(3));
+        let off = switch(None, &look, true, &[3]);
+        assert!(off.ends_with(") 3 changed since you read it."), "{off}");
     }
 
     /// A mission of 1.x can bring hundreds that are done.
