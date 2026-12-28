@@ -52,6 +52,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         open(scene, url: options.urlContexts.first?.url ?? options.userActivities.compactMap(Self.webLink).first)
     }
     func open(_ scene: UIWindowScene, url: URL?) {
+        phux_rune_ios_prewarm() // Compile the renderer while UIKit builds the window.
         let controller = RuneController()
         root = controller
         if let url { controller.importPairing(url) }
