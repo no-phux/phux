@@ -358,25 +358,20 @@ fn unbindable_socket_fails_fast_with_the_bind_error() {
     std::fs::create_dir(&locked).expect("locked dir");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).expect("chmod");
     let socket = locked.join("phux2.sock");
-    let started = Instant::now();
     let output = bounded_output(
         fixture
             .command()
             .args(["server", "--ensure", "--socket"])
             .arg(&socket),
     );
-    let elapsed = started.elapsed();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).expect("chmod");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
+    // Only who saw the server end says so; who waits for the socket until the
+    // time is up says "did not accept".
     assert!(stderr.contains("the server didn't start: "), "{stderr}");
     assert!(stderr.contains("Permission denied"), "{stderr}");
     assert!(stderr.contains("server.log"), "{stderr}");
-    // Well under the 2s deadline the old poll always ran out.
-    assert!(
-        elapsed < Duration::from_secs(1),
-        "took {elapsed:?}: {stderr}"
-    );
     assert!(!socket.exists());
     // The banner prints only once the socket is bound, so a failed bind
     // never logs "listening".

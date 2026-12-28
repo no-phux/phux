@@ -64,18 +64,24 @@ impl Watch {
         found
     }
 
+    /// What it tells up to a line that `is_it`, with that one.
+    fn up_to(&self, what: &str, is_it: impl Fn(&Value) -> bool) -> Vec<Value> {
+        let mut found = Vec::new();
+        loop {
+            found.push(self.lines.recv_timeout(SOON).expect(what));
+            if found.last().is_some_and(&is_it) {
+                return found;
+            }
+        }
+    }
+
     /// All that it tells before a last question at `at`.
     fn rest(&self, server: &Server, at: &str) -> Vec<Value> {
         let question = "Is that all?";
         phux(server, &["ask", "--id", "last", at, question]).ok();
-        let mut found = Vec::new();
-        loop {
-            let line = self.lines.recv_timeout(SOON).expect(question);
-            if line["question"] == question {
-                return found;
-            }
-            found.push(line);
-        }
+        let mut found = self.up_to(question, |line| line["question"] == question);
+        found.pop();
+        found
     }
 }
 
@@ -305,7 +311,11 @@ fn what_another_run_says_first_is_told() {
     phux(&server, &["restore"]).ok();
     asks(&server);
     tell(&watch.child, libc::SIGCONT);
-    let told = watch.rest(&server, &ear);
+    // While it catches up it may hear the last question first.
+    let mut told = watch.up_to("the question at work", |line| {
+        line["event"] == "asked" && line["terminal"] == at
+    });
+    told.extend(watch.rest(&server, &ear));
     let of_it: Vec<_> = told
         .into_iter()
         .filter(|line| line["terminal"] == at)
