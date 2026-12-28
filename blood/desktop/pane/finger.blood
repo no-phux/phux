@@ -33,8 +33,10 @@ priv fn tapped(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputE
     for_program(mut s, f, t, ui.InputEvent { kind: .Up { button: .Left }, ..e }, mut out)
 }
 
-/// A finger has rested at that point of the window, whatever the program wants of the mouse.
+/// A finger has rested at that point of the window, whatever the program wants of the mouse. One that holds an end
+/// of what is selected goes on holding it.
 priv fn rested(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, x: f32, y: f32, mut out: desk.base.Out) {
+    if s.pivot is .Some(_) { return }
     let t = f.tile(on) ?? { return }
     if x < t.at.x || y < t.at.y || x >= t.at.right() || y >= t.at.bottom() || t.cols == 0 { return }
     let at = cell_at(t, x - t.at.x, y - t.at.y)
@@ -44,11 +46,11 @@ priv fn rested(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, x: f32, 
     out.asks.push(.Touch { on: on.clone(), touch: .Word { col: at.0, row: at.1 } })
 }
 
-/// One end of what is selected is pulled. The other one stays.
+/// One end of what is selected is pulled. The other one stays, and so do both until the finger moves.
 priv fn pulled_end(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, last: bool, drag: ui.DragEvent, mut out: desk.base.Out) {
     let t = f.tile(on) ?? { return }
     if drag.kind is .Start { s.pivot = if t.picked is .Some(p) { .Some(if last { p.from } else { p.to }) } else { .None } }
-    if s.pivot is .Some(p) && !(drag.kind is .Cancel) {
+    if s.pivot is .Some(p) && drag.kind is .Move {
         // The finger is on the knob, and the row is beside it.
         let y = drag.y - t.at.y + if last { -KNOB - row_high(t) / 2.0 } else { KNOB + row_high(t) / 2.0 }
         pull_to(t, p, cell_at(t, drag.x - t.at.x, y), mut out)

@@ -95,3 +95,26 @@ test "a phone has no computer of its own to reach or to show" {
         assert a.computers().is_empty() == far
     }
 }
+
+test "a finger that rests on an end holds that end, and moves nothing until it moves" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.prints(0, "\x1b[2J\x1b[Halpha beta gamma\r\ndelta")?
+    s.did = true
+    let _ = s.turn(2)?
+    let t = s.app.windows[0].facts.frames[0].tiles[0].clone()
+    let (wide, high) = (t.at.w / t.cols.to_f32(), t.at.h / t.rows.to_f32())
+    let (x, y) = (t.at.x + 1.5 * wide, t.at.y + 0.5 * high)
+    s.app.hold(s.app.windows[0].id, x, y)
+    s.app.told(0, .Pane(.Mouse { on: t.pane.clone(), event: ui.InputEvent { kind: .Up { button: .Left }, x, y, rect: t.at, mods: ui.Mods {}, time_ns: 0 } }))
+    s.did = true
+    let _ = s.turn(3)?
+    for kind in [ui.DragKind.Start, .End] {
+        s.app.told(0, .Pane(.PullEnd { on: t.pane.clone(), last: false, drag: ui.DragEvent { kind, x, y, start_x: x, start_y: y, dx: 0.0, dy: 0.0, rect: t.at } }))
+        if kind is .Start { s.app.hold(s.app.windows[0].id, t.at.x + 7.5 * wide, y) }
+    }
+    s.did = true
+    let _ = s.turn(3)?
+    let p = s.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
+    assert p.from == (0, 0) && p.to == (4, 0)
+}
