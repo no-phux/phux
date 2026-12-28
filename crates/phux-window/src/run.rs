@@ -47,6 +47,11 @@ impl Kind for Windows {
         status_line(&name.to_string_lossy())
     }
 
+    fn whole(&self, options: &Opaque) -> Option<String> {
+        let Options { argv, .. } = serde_json::from_slice(&options.bytes).ok()?;
+        Some(phux_core::escape_command(&argv))
+    }
+
     fn begin(
         &self,
         start: Start,

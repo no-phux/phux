@@ -36,6 +36,7 @@ mod held;
 mod image;
 pub mod moves;
 mod show;
+mod whole;
 
 use image::measure;
 

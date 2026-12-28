@@ -176,6 +176,10 @@ pub struct StartSummary {
     /// What else they should know first, in one line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What `note` says with nothing left out, only for who may do everything.
+    /// Everyone in the session may get the note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<String>,
 }
 
 /// `claim` as core records it, vouched for by the creator `by`. A creator

@@ -182,6 +182,7 @@ impl Terminals {
                 argv: next.argv,
                 env_names: next.env.into_iter().map(|(name, _)| name).collect(),
                 note: is_new.then(|| ANEW.to_owned()),
+                whole: None,
             },
         })
     }

@@ -52,6 +52,13 @@ impl Options {
         }
     }
 
+    /// The whole address, if the note leaves something out. What comes after a
+    /// path can do something too.
+    pub(crate) fn whole(self) -> Option<String> {
+        let is_address = self.shown.is_none();
+        (is_address && outward(&self.url) != self.url).then_some(self.url)
+    }
+
     /// Read what somebody asked for. Whoever may open a page must not thereby
     /// run a program, so it cannot name one.
     pub(crate) fn read(options: &[u8]) -> Result<Self, String> {
@@ -250,6 +257,11 @@ mod tests {
         let open = note(r#"{"shown": "report", "network": true}"#);
         assert_eq!(open.as_deref(), Some("with network: report"));
         assert_eq!(note("{}"), None);
+        let whole = |said: &str| Options::read(said.as_bytes()).ok()?.whole();
+        assert_eq!(whole(r#"{"url": "a.b/c"}"#), None);
+        assert_eq!(whole(r#"{"shown": "a?b"}"#), None);
+        let all = whole(r#"{"url": "a.b/c?do=it"}"#);
+        assert_eq!(all.as_deref(), Some("a.b/c?do=it"));
     }
 
     #[test]

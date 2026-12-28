@@ -158,7 +158,9 @@ phux deny ID
 
 `phux approvals` may summarize a request as “Close 4 panes”. Before
 approving, check the exact method, signal and targets in `phux approve ID`
-or `phux approvals --json`.
+or `phux approvals --json`. You always see all of what is sent or run: a
+request with more than 4096 bytes of it is refused, so put a long command in a
+script file.
 
 Only the verbs above support holds. An unrestricted grant for the same
 action and target takes precedence. You need that permission to decide,

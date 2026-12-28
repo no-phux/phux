@@ -163,7 +163,7 @@ fn lines(read: &Reviewed) -> Vec<String> {
         let names = phux_core::escape_command(&read.env_names);
         lines.push(format!("with these set in its environment: {names}"));
     }
-    lines.extend(read.note.as_ref().map(shown));
+    lines.extend(read.whole.as_ref().or(read.note.as_ref()).map(shown));
     lines
 }
 
@@ -180,6 +180,8 @@ mod tests {
             directory: Some("/a b".into()),
             env_names: vec!["TOKEN".into()],
             note: Some("it\nbegins".into()),
+            whole: None,
+            is_cut: false,
             needs_owner: true,
             may_agree: true,
             revision: Revision(1),
@@ -190,5 +192,14 @@ mod tests {
         assert!(lines[0].starts_with("make ") && lines[0].contains("[2J"));
         assert!(!lines.concat().contains(char::is_control), "{lines:?}");
         assert!(lines[1].contains("/a b") && lines[2].ends_with("TOKEN"));
+
+        let read = Reviewed {
+            note: Some("https://a.b/…".into()),
+            whole: Some("https://a.b/?do=\u{1b}[2J\u{202e}it".into()),
+            ..read
+        };
+        let last = super::lines(&read).pop().unwrap_or_default();
+        assert!(last.contains("?do=") && last.ends_with("it"), "{last}");
+        assert!(!last.contains(['\u{1b}', '\u{202e}']), "{last}");
     }
 }

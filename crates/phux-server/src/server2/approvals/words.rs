@@ -2,11 +2,12 @@
 //!
 //! Names are quoted: whoever asks may have chosen them.
 
-use phux_core::SessionKey;
 use phux_core::block::{Block, BlockKey, CloseTarget, Op, TabKey};
+use phux_core::{SessionKey, escape_command};
 use phux_protocol::text::{plain_message, quoted};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, Target};
+use phux_resource::creator::StartSummary;
 
 use super::Reach;
 use crate::edge2::Asked;
@@ -14,9 +15,6 @@ use crate::server2::host::Server;
 
 /// So many are named, and more are counted.
 const NAMED: usize = 3;
-
-/// Most characters shown of what came with a request.
-const SHOWN: usize = 2_000;
 
 /// What it reaches, as a grant would name it.
 pub(super) fn subjects(reach: &Reach) -> Vec<String> {
@@ -43,25 +41,18 @@ pub(super) fn calls(ask: &BlockCall) -> String {
     }
 }
 
-fn cut(text: &str) -> String {
-    let text = plain_message(text);
-    let left = text.chars().count().saturating_sub(SHOWN);
-    if left == 0 {
-        return text;
-    }
-    let shown: String = text.chars().take(SHOWN).collect();
-    format!("{shown}\n[{left} more characters are not shown]")
-}
-
 /// What an opaque value says. One that is no text is only measured.
 pub(super) fn text_of(value: &wire::Opaque) -> String {
     let (bytes, format) = (&value.bytes, quoted(value.format.as_str()));
-    std::str::from_utf8(bytes).map_or_else(|_| format!("{} bytes of {format}", bytes.len()), cut)
+    std::str::from_utf8(bytes).map_or_else(
+        |_| format!("{} bytes of {format}", bytes.len()),
+        plain_message,
+    )
 }
 
 /// Something of this protocol, as it is written.
 pub(super) fn json_of(sent: &impl serde::Serialize) -> String {
-    serde_json::to_string(sent).map_or_else(|why| why.to_string(), |text| cut(&text))
+    serde_json::to_string(sent).map_or_else(|why| why.to_string(), |text| plain_message(&text))
 }
 
 /// All that a change says beside what it does to what: the request itself, and
@@ -69,6 +60,20 @@ pub(super) fn json_of(sent: &impl serde::Serialize) -> String {
 pub(super) fn sent_with(asked: &Asked) -> String {
     let options = asked.options.iter().map(text_of);
     let all: Vec<_> = options.chain([json_of(&asked.command.op)]).collect();
+    all.join("\n")
+}
+
+/// What a start runs, a line for each thing.
+pub(super) fn runs(said: &StartSummary) -> String {
+    let one = |text: &str| escape_command(&[text.to_owned()]);
+    let argv = Some(escape_command(&said.argv)).filter(|argv| !argv.is_empty());
+    let folder = said.directory.as_ref();
+    let folder = folder.map(|folder| format!("in {}", one(&folder.to_string_lossy())));
+    let names = Some(escape_command(&said.env_names)).filter(|names| !names.is_empty());
+    let names = names.map(|names| format!("with {names} in its environment"));
+    let note = said.whole.as_ref().or(said.note.as_ref());
+    let note = note.map(|note| one(note));
+    let all: Vec<_> = [argv, folder, names, note].into_iter().flatten().collect();
     all.join("\n")
 }
 

@@ -312,6 +312,7 @@ impl<K: Kind> Host<K> {
             ToCreator::ReviewStart { request, saved, .. } => {
                 let summary = StartSummary {
                     note: self.kind.note(&saved),
+                    whole: self.kind.whole(&saved),
                     ..StartSummary::default()
                 };
                 let review = Review {

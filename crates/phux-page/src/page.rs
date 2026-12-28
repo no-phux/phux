@@ -55,6 +55,10 @@ impl Kind for Pages {
         Options::read(&options.bytes).ok()?.note()
     }
 
+    fn whole(&self, options: &Opaque) -> Option<String> {
+        Options::read(&options.bytes).ok()?.whole()
+    }
+
     fn begin(
         &self,
         start: Start,

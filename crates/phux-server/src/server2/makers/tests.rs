@@ -31,7 +31,9 @@ fn runs(place: &Place, block: BlockKey) -> bool {
 }
 
 /// What it asked is held, and nothing else came to it.
-async fn is_held(owner: &mut Guest) -> Tested<phux_protocol::approvals::Approval> {
+pub(in crate::server2) async fn is_held(
+    owner: &mut Guest,
+) -> Tested<phux_protocol::approvals::Approval> {
     loop {
         if let Some(one) = waits(owner).await?.pop() {
             return Ok(one);

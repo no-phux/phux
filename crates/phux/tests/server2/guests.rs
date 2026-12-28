@@ -358,7 +358,7 @@ fn a_key_starts_a_page() -> Tested {
     let said = said.replacen("[defaults]\n", browser, 1);
     assert!(said.contains(browser), "{said}");
     std::fs::write(&config, said)?;
-    let address = "http://a.invalid/";
+    let address = "http://a.invalid/?do=it";
     let opens = [
         "spawn",
         "--retain",
@@ -381,7 +381,9 @@ fn a_key_starts_a_page() -> Tested {
     let page = state(None)?;
     let at = page["at"].as_str().ok_or("no id")?;
     let pair = host.invites(&[at, "--may", "start"]);
-    assert_eq!(pair["only"]["runs"]["note"], address, "{pair}");
+    let runs = &pair["only"]["runs"];
+    assert_eq!(runs["whole"], address, "{pair}");
+    assert_eq!(runs["note"], "http://a.invalid/…", "{pair}");
     let far = Computer::new()?;
     far.does(&["host", "add", "box", "--code", &host.link(&pair)?])?;
     let there = format!("box/{at}");
@@ -391,6 +393,7 @@ fn a_key_starts_a_page() -> Tested {
             (!said.err.contains("still_running")).then_some(said)
         });
         assert_eq!(again.json()["run"], run, "{again:?}");
+        assert!(!format!("{again:?}").contains("do=it"), "{again:?}");
     }
     let no = far.phux(&["relaunch", "box/@1"])?;
     assert_ne!(no.code, Some(0), "{no:?}");

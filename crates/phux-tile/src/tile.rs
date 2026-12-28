@@ -25,6 +25,10 @@ pub trait Kind {
     /// line.
     fn note(&self, options: &Opaque) -> Option<String>;
 
+    /// The same with nothing left out, if the note leaves something out: that
+    /// is read by everyone in the session, and this by who may do everything.
+    fn whole(&self, options: &Opaque) -> Option<String>;
+
     /// Begin a tile, on this thread and without waiting. It says
     /// [`Said::Started`] once and [`Said::Over`] last, and has removed `home`
     /// by then, which is its own and is not there yet.

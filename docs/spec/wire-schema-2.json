@@ -11348,6 +11348,13 @@
             "string",
             "null"
           ]
+        },
+        "whole": {
+          "description": "What `note` says with nothing left out, only for who may do everything.\nEveryone in the session may get the note.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

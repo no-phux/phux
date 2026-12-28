@@ -214,4 +214,4 @@ async fn ends(host: Host, creator: CreatorName, pid: u32) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
