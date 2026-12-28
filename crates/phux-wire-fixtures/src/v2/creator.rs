@@ -40,7 +40,7 @@ pub(super) fn declaration() -> Value {
     let method = |effect, repeat| {
         json!({
             "name": "wipe", "effect": effect, "need": need("page"), "drives": true,
-            "names": {"arg": "block", "need": need("window")}, "on_session": true,
+            "names": {"arg": "block", "need": need("window"), "ties": true}, "on_session": true,
             "args_schema": "{}", "result_schema": "{}", "repeat": repeat, "timeout_ms": 5000,
         })
     };

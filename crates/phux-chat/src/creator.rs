@@ -191,6 +191,7 @@ fn flavor() -> Flavor {
                 names: Some(BlockArg {
                     arg: named("block"),
                     need: Need::of(&[Verb::Input]),
+                    ties: false,
                 }),
                 on_session: false,
                 ..method(ADD, Effect::Write, Verb::Organize, Repeat::Once)

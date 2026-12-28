@@ -275,6 +275,11 @@ pub struct BlockArg {
     pub arg: Tag,
     /// What a caller needs on that block.
     pub need: Need,
+    /// Whether the creator may bind its block to that one while the call is
+    /// out ([`super::CreatorPort::rebind`]). A caller has to be allowed to
+    /// arrange both.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ties: bool,
 }
 
 impl BlockArg {

@@ -93,7 +93,7 @@ Say what you offer. Leave `proof` out the first time.
   right there. Take the block from the call's `names`, not from `args`.
 - `"on_session": true` asks for a method's `need` on the block's session.
 - `converses`: true if it can be told things or asks questions. What is
-  `controllable` may ask without it, as a program in a terminal does.
+  `controllable` may ask without it.
 - `ends_with`: `itself` if it lives elsewhere and goes on without phux.
   `creator` if you run it: **a server that stops sends `block_stop`**. An
   upgrade or a crash says nothing: keep the run, but end it if no server is
@@ -218,8 +218,7 @@ Bodies are base64. This one is `Shall we ship on Friday?`.
 ```
 
 **`source_seq` starts at 1** and goes up by one for each record. phux ignores a
-number it has, so send a record again when you are not sure it arrived. Never
-use a time for it.
+number it has, so send a record again if in doubt. Never use a time for it.
 
 Keep something back with `"withheld": true` and an empty body.
 
@@ -693,16 +692,16 @@ The exact JSON of each is in the
   else: a page loads, a job runs. Once `block_watched` says `true`, send what is
   true then. `block_read` is always answered from what is true then.
 - **To open a web page for the person**, ask with the form `open_link` and the
-  address in `open_in`. On `{"confirm": true}` their client opens it.
+  address in `open_in`. Their client opens it on a yes.
 - **Input `for_reader`** comes only if your flavor `knows_reader`. Does another
   program read? Answer `{"no_reader":{"name":"claude"}}`.
 - **`bound_to` and `runs_in`** name a block of yours, or the one you run in.
-  `block_rebind` adds neither across sessions nor to a shared block.
+  `block_rebind` adds neither across sessions nor to a shared block. A call may
+  bind yours to what it `names` with `"ties": true`, until you answer it.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
   anywhere, or `proof` outside `creator_register`. phux refuses the message.
 - **Events are for what happens now and then.** Beyond 400 `block_event` at once
-  and 400 a second, phux reads your line more slowly. Your writes wait, those of
-  answers too.
+  and 400 a second, phux reads your line more slowly: answers wait too.
 - **One end per run**, and nothing about the run after it.
 - **An outcome** is `{"exited":{"code":0}}`, `{"signaled":{"signal":9}}` or
   `{"finished":{"ok":true}}`.

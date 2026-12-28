@@ -131,7 +131,7 @@ fn an_authorized_binding_names_one_pair_once() {
         declaration["flavors"][0]["methods"] = json!([{
             "name":"ends_with", "effect":"write", "timeout_ms":30000,
             "need":{"verbs":["input", "organize"]},
-            "names":{"arg":"block", "need":{"verbs":["organize"]}}
+            "names":{"arg":"block", "need":{"verbs":["organize"]}, "ties":true}
         }]);
         creator.register_as(&declaration, Value::Null).await;
         creator.ready().await;

@@ -6007,6 +6007,10 @@
         "need": {
           "$ref": "#/$defs/Need",
           "description": "What a caller needs on that block."
+        },
+        "ties": {
+          "description": "Whether the creator may bind its own block to that one meanwhile.",
+          "type": "boolean"
         }
       },
       "required": [

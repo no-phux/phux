@@ -117,6 +117,15 @@ fn every_fault_is_named_where_it_is() {
             "flavors.0.methods.0.drives",
         ),
         (
+            "/flavors/0/methods",
+            json!([{
+                "name": "wipe", "effect": "write", "need": {"verbs": ["organize"]},
+                "names": {"arg": "block", "need": {"verbs": ["observe"]}, "ties": true},
+                "timeout_ms": 1000,
+            }]),
+            "flavors.0.methods.0.names.ties",
+        ),
+        (
             "/methods",
             json!([{
                 "name": "wipe", "effect": "write", "on_session": true,

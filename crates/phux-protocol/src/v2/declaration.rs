@@ -228,6 +228,9 @@ pub struct BlockArg {
     pub arg: String,
     /// What a caller needs on that block.
     pub need: Kept<Need>,
+    /// Whether the creator may bind its own block to that one meanwhile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ties: bool,
 }
 
 /// What a method does.
