@@ -1,10 +1,9 @@
-# A throwaway, on this branch alone: where a letter waits next to a flood on GitHub's AMD machines.
+# A throwaway, on this branch alone: the published e4e94a9c77 against the build that the typing gate names.
 name: blood
 on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
   try:
     runs-on: ubuntu-24.04
@@ -12,13 +11,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        machine: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - run: lscpu | grep 'Model name'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: e4e94a9c7759745081955f0da8b47917eabaac11
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
-      - run: bash .github/try/run.sh
+      - name: Get the published one
+        run: |
+          name=phux-blood.e4e94a9c7759745081955f0da8b47917eabaac11-x86_64-unknown-linux-gnu.tar.gz
+          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/new"
+          gh release download blood -R "$GITHUB_REPOSITORY" -p "$name" -D "$RUNNER_TEMP/dl"
+          echo "96d7f5924ec973f585c66db7c5fc2ce4ed4e7685278fae5826cb652bce48f058  $RUNNER_TEMP/dl/$name" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/dl/$name" -C "$RUNNER_TEMP/new" --strip-components=1
+      - name: The gate as it is
+        run: bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "$RUNNER_TEMP/new/phux"
+      - name: The gate the other way round
+        if: always()
+        run: |
+          named="$(find "$HOME/.cache/phux/old" -path '*blood.dfc7b7c*' -name phux -type f)"
+          bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "$RUNNER_TEMP/new/phux" "$named" || true
