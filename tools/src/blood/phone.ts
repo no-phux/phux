@@ -33,8 +33,10 @@ function library(name: string, target: keyof typeof SYSTEMS, out: string): numbe
 function renderer(target: keyof typeof SYSTEMS, out: string): number {
   const [sdk, triple] = SYSTEMS[target];
   const ui = join(WORK, "pkg/ui");
-  for (const file of new Bun.Glob("{*.h,mac/*.h}").scanSync({ cwd: ui }))
-    cpSync(join(ui, file), join(out, "ui", file));
+  // One pattern each: Bun finds nothing for a brace that holds a slash.
+  for (const pattern of ["*.h", "mac/*.h"])
+    for (const file of new Bun.Glob(pattern).scanSync({ cwd: ui }))
+      cpSync(join(ui, file), join(out, "ui", file));
   const object = join(out, "metal_mac.o");
   const clang = [
     "xcrun",

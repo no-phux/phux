@@ -1,6 +1,6 @@
 // Links the phone's library for the simulator and prints the symbols that neither it, iOS nor the app's own view gives.
 // Exits with 1 while there are any. Runs on a Mac, after phone.ts.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { ROOT } from "../lib/repo.ts";
 
@@ -48,12 +48,11 @@ function xcrun(out: string, name: string, argv: readonly string[]): { ok: boolea
 
 /** Whether Swift can read the headers through a bridging header, as the app build does. */
 function readable(out: string): boolean {
-  const renderer = existsSync(join(out, "ui"));
   const header = join(out, "bridge.h");
   const swift = join(out, "bridge.swift");
-  const includes = ["BloodPhone.h", ...(renderer ? ["ui/mac/ui_abi.h"] : [])];
+  const includes = ["BloodPhone.h", "ui/mac/ui_abi.h"];
   writeFileSync(header, includes.map((name) => `#include "${name}"\n`).join(""));
-  writeFileSync(swift, renderer ? "let create = ui_metal_create\n" : "");
+  writeFileSync(swift, "let create = ui_metal_create\n");
   const flags = ["-target", TRIPLE, "-I", out, "-import-objc-header", header];
   const read = xcrun(out, "swift", ["swiftc", ...flags, "-typecheck", swift]);
   console.log(read.ok ? "Swift reads the headers." : `Swift fails to:\n\n${read.log.slice(-4000)}`);
