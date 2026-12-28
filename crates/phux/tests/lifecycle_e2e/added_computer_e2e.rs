@@ -275,6 +275,7 @@ fn an_error_shows_what_is_unseen_in_a_name_and_does_not_send_it_to_the_screen() 
 fn a_pane_is_moved_only_on_its_own_computer() {
     let two = Two::new("main", "work");
     let made = two.run(&["spawn", "--json", "--target", "box/@1"]).json();
+    assert_eq!(made["satellite"], "box", "{made}");
     let pane = format!("box/@{}", made["terminal_id"]);
     for other in ["@1", "main", "box/work"] {
         let out = two.run(&["mv", &pane, other]);
