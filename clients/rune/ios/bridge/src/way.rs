@@ -14,9 +14,23 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use super::ffi::{attempt, parse_configuration};
 use super::identity::optional_signer;
 
+mod pipe;
+
 // Bound both tiny-frame floods and queues of large terminal snapshots.
 const FRAMES: usize = 64;
 const BYTES: usize = MAX_FRAME_LEN as usize + LENGTH_PREFIX_LEN;
+
+const DIAL: Duration = Duration::from_secs(15);
+
+/// Whether another try is of no use, and what to say. Never what the peer
+/// said, nor an error that may have a credential in it.
+const fn why_it_ended(why: &WayError) -> (bool, &'static str) {
+    match why {
+        WayError::Refused(_) => (true, "The server refused the connection."),
+        WayError::Nonsense(_) => (true, "The server sent an invalid frame."),
+        WayError::Broke(_) => (false, "The connection failed."),
+    }
+}
 
 struct Frame {
     bytes: Bytes,
@@ -92,12 +106,12 @@ impl Worker {
             result = transfer => result,
         };
         self.outgoing.close();
-        // Never expose peer-controlled text or credential-bearing errors.
-        let end = match result {
+        let end = match &result {
             Ok(()) => Event::Ended(-1, "The connection closed."),
-            Err(WayError::Refused(_)) => Event::Ended(-3, "The server refused the connection."),
-            Err(WayError::Nonsense(_)) => Event::Ended(-3, "The server sent an invalid frame."),
-            Err(WayError::Broke(_)) => Event::Ended(-1, "The connection failed."),
+            Err(why) => {
+                let (is_final, said) = why_it_ended(why);
+                Event::Ended(if is_final { -3 } else { -1 }, said)
+            }
         };
         let _ = events.send(end).await;
     }
@@ -120,7 +134,7 @@ pub unsafe extern "C" fn phux_blood_way_open(
                     .enable_all()
                     .build()
                 {
-                    runtime.block_on(worker.run(Way::dial(&target, Duration::from_secs(15))));
+                    runtime.block_on(worker.run(Way::dial(&target, DIAL)));
                 }
             })
             .map_err(|_| "Could not start the connection worker.")?;
