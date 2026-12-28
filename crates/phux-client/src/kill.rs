@@ -2,8 +2,7 @@
 
 /// The `phux kill --json` document, which MCP `phux_kill` also returns with
 /// its own `killed`.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-#[schemars(rename = "KillDocument")]
+#[derive(Debug, serde::Serialize)]
 pub struct KillDocument<'a, Killed> {
     /// Document version.
     pub schema_version: crate::agent::document::V1,
@@ -19,7 +18,6 @@ pub struct KillDocument<'a, Killed> {
     pub end_observed: bool,
     /// How many members a session kill ended, when the server said.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "u32")]
     pub members: Option<u32>,
 }
 

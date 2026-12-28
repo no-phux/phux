@@ -12,7 +12,7 @@ use phux_protocol::wire::frame::MAX_FILE_UPLOAD_SIZE;
 use serde::{Deserialize, Serialize};
 
 /// The `phux upload --json` document and `phux_upload`'s output.
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct UploadDocument<'a> {
     /// Document version.
     pub schema_version: crate::agent::document::V1,
@@ -21,7 +21,7 @@ pub struct UploadDocument<'a> {
 }
 
 /// Terminal upload outcome. Only `Completed` proves a retained file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UploadOutcome {
     /// The server acknowledged the complete file and supplied its path.
@@ -34,7 +34,7 @@ pub enum UploadOutcome {
 }
 
 /// Serializable result, retaining the exact owning terminal and wire detail.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadReceipt {
     /// Owning terminal, including its satellite namespace if present.
     pub terminal_id: ResourceId,

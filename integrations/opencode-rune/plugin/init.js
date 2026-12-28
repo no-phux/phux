@@ -97,7 +97,7 @@ module.exports = plugin.defineWindow((ctx) => {
      */
     async function answer(question, index) {
         if (state.sent[question.key]) return;
-        const args = model.answerArgs(current(), question, index, System.RandomId());
+        const args = model.answerArgs(current(), question, index);
         if (!args) {
             Toast.Error("phux", "This question cannot be answered from here. Open its pane.");
             return;
@@ -107,7 +107,7 @@ module.exports = plugin.defineWindow((ctx) => {
         if (out.ok) {
             // The question stays answered here until phux stops listing it.
             state.sent[question.key] = true;
-            Toast.Success(`Answered ${question.agent}`, question.choices[index].label);
+            Toast.Success(`Answered ${question.agent}`, question.choices[index]);
             return;
         }
         const why = explain(out);

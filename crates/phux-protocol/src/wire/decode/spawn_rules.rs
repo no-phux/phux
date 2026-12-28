@@ -4,7 +4,8 @@ use super::{
     DecodeError, Decoder, FrameKind, ResourceKind, SpawnResource, decode_flag,
     decode_idempotency_key, decode_terminal_id, field, utf8_value,
 };
-use crate::kinds::{ParentRule, Presence, SpawnContract, SpawnFacet};
+use crate::kinds::{MAX_SPAWN_NATIVE_ID_BYTES, MAX_SPAWN_PROVIDER_BYTES, SpawnContract, kind_spec};
+use crate::wire::frame::typed_document::validate_content_type;
 
 /// Take one of `SPAWN_RESOURCE`'s resource fields (11-17); ignore other ids.
 pub(super) fn absorb_spawn_resource_field(
@@ -19,16 +20,10 @@ pub(super) fn absorb_spawn_resource_field(
         // The kind is not known yet: bound by the longest any kind takes,
         // and `validate_spawn_for_kind` holds each kind to its own.
         f::PROVIDER => {
-            resource.provider = Some(decode_agent_facet_str(
-                value,
-                crate::kinds::max_spawn_provider_bytes(),
-            )?);
+            resource.provider = Some(decode_agent_facet_str(value, MAX_SPAWN_PROVIDER_BYTES)?);
         }
         f::NATIVE_ID => {
-            resource.native_id = Some(decode_agent_facet_str(
-                value,
-                crate::kinds::max_spawn_native_id_bytes(),
-            )?);
+            resource.native_id = Some(decode_agent_facet_str(value, MAX_SPAWN_NATIVE_ID_BYTES)?);
         }
         f::BIND_INSTANCE => resource.bind_instance = sub!(value, decode_bind_instance),
         f::RETAIN_SECS => resource.retain_secs = Some(sub!(value, Decoder::read_u32_be)),
@@ -80,14 +75,6 @@ pub(super) fn decode_agent_facet_str(
 /// A kind this build does not serve passes unvalidated so the server can
 /// answer `UnsupportedKind` rather than fail the connection.
 pub(super) fn validate_spawn_for_kind(frame: &FrameKind) -> Result<(), DecodeError> {
-    validate_spawn_for_kind_in(&crate::kinds::KINDS, frame)
-}
-
-/// [`validate_spawn_for_kind`] under `catalog`.
-pub(super) fn validate_spawn_for_kind_in(
-    catalog: &'static [crate::kinds::KindSpec],
-    frame: &FrameKind,
-) -> Result<(), DecodeError> {
     let FrameKind::SpawnResource {
         command,
         cwd,
@@ -104,15 +91,13 @@ pub(super) fn validate_spawn_for_kind_in(
     let Some(resource) = resource.as_deref() else {
         return Ok(());
     };
-    let Some(spec) = crate::kinds::kind_spec_in(catalog, resource.kind) else {
+    let Some(spec) = kind_spec(resource.kind) else {
         return Ok(());
     };
     let contract = &spec.spawn;
-    let longer = |value: &Option<String>, facet: SpawnFacet| {
-        value.as_ref().is_some_and(|v| v.len() > facet.max_bytes)
-    };
-    if longer(&resource.provider, contract.provider)
-        || longer(&resource.native_id, contract.native_id)
+    let longer = |value: &Option<String>, max| value.as_ref().is_some_and(|v| v.len() > max);
+    if longer(&resource.provider, contract.max_provider_bytes)
+        || longer(&resource.native_id, MAX_SPAWN_NATIVE_ID_BYTES)
     {
         return Err(DecodeError::AgentFacetLimitExceeded);
     }
@@ -131,12 +116,13 @@ pub(super) fn validate_spawn_for_kind_in(
         field::spawn_terminal::CONTROL => resource.control.is_some(),
         _ => false,
     };
-    let refused = contract_violation(contract, present).or_else(|| {
-        contract
-            .validate
-            .and_then(|validate| validate(resource).err())
-            .map(|field| (field, true))
-    });
+    let no_content_type = || {
+        let provider = resource.provider.as_deref();
+        let is_wrong = contract.provider_is_content_type
+            && provider.is_some_and(|provider| validate_content_type(provider).is_err());
+        is_wrong.then_some((field::spawn_terminal::PROVIDER, true))
+    };
+    let refused = contract_violation(contract, present).or_else(no_content_type);
     match refused {
         Some((field, required)) => Err(DecodeError::InvalidSpawnForKind {
             kind: resource.kind.as_wire(),
@@ -153,28 +139,13 @@ fn contract_violation(
     contract: &SpawnContract,
     present: impl Fn(u32) -> bool,
 ) -> Option<(u32, bool)> {
-    let parent = match contract.parent {
-        ParentRule::Required => Presence::Required,
-        ParentRule::Forbidden => Presence::Forbidden,
+    use field::spawn_terminal::{NATIVE_ID, PARENT, PROVIDER};
+    let refused = |id: &u32| present(*id).then_some((*id, false));
+    let own = if contract.is_projection {
+        let mut needed = [PARENT, PROVIDER].into_iter();
+        needed.find(|id| !present(*id)).map(|id| (id, true))
+    } else {
+        [PARENT, PROVIDER, NATIVE_ID].iter().find_map(refused)
     };
-    let facets = [
-        (field::spawn_terminal::PARENT, parent),
-        (field::spawn_terminal::PROVIDER, contract.provider.presence),
-        (
-            field::spawn_terminal::NATIVE_ID,
-            contract.native_id.presence,
-        ),
-    ];
-    let forbidden = contract
-        .forbidden
-        .iter()
-        .map(|id| (*id, Presence::Forbidden));
-    facets
-        .into_iter()
-        .chain(forbidden)
-        .find_map(|(id, presence)| match (presence, present(id)) {
-            (Presence::Required, false) => Some((id, true)),
-            (Presence::Forbidden, true) => Some((id, false)),
-            _ => None,
-        })
+    own.or_else(|| contract.forbidden.iter().find_map(refused))
 }

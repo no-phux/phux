@@ -22,24 +22,22 @@ pub use phux_client_runtime::approvals::{Approval, Decision, HeldWords, Requeste
 
 /// `phux approvals --json` and `phux_approvals`: the actions held for a
 /// decision.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct ApprovalsDocument<'a> {
     /// Document version.
     pub schema_version: V1,
     /// Each held action's record, oldest first.
-    #[schemars(schema_with = "crate::agent::document::objects")]
     pub approvals: &'a [Approval],
 }
 
 /// `phux_approve`: the decision the server took.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct ApprovalDecidedDocument {
     /// Document version.
     pub schema_version: V1,
     /// The approval id.
     pub id: String,
     /// `approve` or `deny`.
-    #[schemars(schema_with = "decision")]
     pub decision: &'static str,
 }
 
@@ -82,6 +80,3 @@ pub struct ApproveRequest {
 fn decision(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "string", "enum": ["approve", "deny"] })
 }
-
-#[cfg(test)]
-mod tests {}

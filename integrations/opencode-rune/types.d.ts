@@ -24,16 +24,8 @@ interface PhuxAgent {
     conversation: string;
 }
 
-interface PhuxChoice {
-    label: string;
-    detail: string;
-    /** A provider option's id; empty for a pane question, answered by position. */
-    optionId: string;
-}
-
 interface PhuxQuestion {
     key: string;
-    kind: "pty" | "provider";
     /** The resource `phux agent questions` listed it for. */
     target: string;
     terminal: string;
@@ -42,9 +34,8 @@ interface PhuxQuestion {
     id: string;
     text: string;
     /** Empty when it cannot be answered from the panel; `note` says why. */
-    choices: PhuxChoice[];
+    choices: string[];
     note: string;
-    reference: Record<string, string> | null;
 }
 
 interface PhuxApproval {

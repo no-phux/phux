@@ -1,11 +1,6 @@
 //! MCP-specific contracts layered over the canonical CLI documents.
 use crate::tools::ToolError;
-use phux_client::agent::document as agent;
-use phux_client::app;
-use phux_client::tree::replies as tree;
 use serde_json::{Map, Value, json};
-
-mod workspace_outputs;
 
 /// Object-valued structured content and its equivalent JSON text fallback,
 /// with tool failures marked by `isError`.
@@ -47,32 +42,49 @@ pub(crate) fn enhance(catalog: &mut Value) {
     let Some(entries) = catalog.as_array_mut() else {
         return;
     };
-    let outputs = output_schemas();
+    let mut outputs = output_schemas();
     for entry in entries {
         let name = entry["name"].as_str().unwrap_or_default().to_owned();
-        let mut output = outputs[&name].clone();
-        let definitions = output
-            .as_object_mut()
-            .and_then(|object| object.remove("$defs"));
-        if crate::operations::supports_mutation(&name) {
-            let properties = &mut entry["inputSchema"]["properties"];
-            if properties.get("idempotency_key").is_none() {
-                properties["idempotency_key"] = key_schema();
-            }
-            entry["inputSchema"]["if"] = json!({ "properties": { "background": { "const": true } }, "required": ["background"] });
-            entry["inputSchema"]["then"] = json!({ "required": ["idempotency_key"] });
-            entry["inputSchema"]["properties"]["background"] = json!({ "type": "boolean", "description": "Return an operation receipt immediately instead of waiting (including server approval holds). Requires idempotency_key. Observe with phux_operation_status; cancellation only ends observation. Adapter exit loses the ledger and cancels unfinished work; effects may already have happened." });
-            output = json!({ "type": "object", "anyOf": [output, operation_output()] });
+        let takes_key = crate::operations::supports_mutation(&name);
+        if takes_key {
+            offer_background(&mut entry["inputSchema"]);
         }
-        if let Some(definitions) = definitions {
-            output["$defs"] = definitions;
+        if let Some(output) = outputs.remove(&name) {
+            entry["outputSchema"] = if takes_key {
+                or_receipt(output)
+            } else {
+                output
+            };
         }
-        entry["outputSchema"] = output;
         if name != "phux_agent_questions" {
             add_resource_id(&mut entry["inputSchema"]);
         }
         drop_numeric_formats(entry);
     }
+}
+
+/// The retry key and `background` of a tool that changes something.
+fn offer_background(input: &mut Value) {
+    let properties = &mut input["properties"];
+    if properties.get("idempotency_key").is_none() {
+        properties["idempotency_key"] = key_schema();
+    }
+    properties["background"] = json!({ "type": "boolean", "description": "Return an operation receipt immediately instead of waiting (including server approval holds). Requires idempotency_key. Observe with phux_operation_status; cancellation only ends observation. Adapter exit loses the ledger and cancels unfinished work; effects may already have happened." });
+    input["if"] =
+        json!({ "properties": { "background": { "const": true } }, "required": ["background"] });
+    input["then"] = json!({ "required": ["idempotency_key"] });
+}
+
+/// `output`, or the receipt of an operation in the background.
+fn or_receipt(mut output: Value) -> Value {
+    let definitions = output
+        .as_object_mut()
+        .and_then(|object| object.remove("$defs"));
+    let mut either = json!({ "type": "object", "anyOf": [output, operation_output()] });
+    if let Some(definitions) = definitions {
+        either["$defs"] = definitions;
+    }
+    either
 }
 
 /// Drop the `format` words a Rust schema generator writes for integer widths
@@ -102,13 +114,11 @@ pub(crate) fn drop_numeric_formats(schema: &mut Value) {
     }
 }
 
-/// Every tool's output schema, by tool name: its typed document's own
-/// schema.
-pub(crate) fn output_schemas() -> Value {
-    let resource_id = json!({ "type": "string", "description": "Exact reusable resource ID, when this result identifies one resource." });
-    let mut schemas = Map::new();
-    core_schemas(&mut schemas, &resource_id);
-    for (name, schema) in [
+/// What tools answer, by tool name: of each tool that asks no server, and of
+/// those whose documents the integration runtime's types are made from
+/// (`tools/src/integrations/wire-types.ts`), which `tools/list` leaves out.
+pub(crate) fn output_schemas() -> Map<String, Value> {
+    let local = [
         ("phux_mail_send", typed::<phux_work::MailSendDocument>()),
         ("phux_mail_read", typed::<phux_work::MailReadDocument>()),
         ("phux_mail_ack", typed::<phux_work::MailAckDocument>()),
@@ -119,29 +129,57 @@ pub(crate) fn output_schemas() -> Value {
             typed::<phux_work::ClaimReleaseDocument>(),
         ),
         ("phux_claim_list", typed::<phux_work::ClaimListDocument>()),
-    ] {
-        schemas.insert(name.into(), schema);
-    }
-    for (name, mut schema) in [
-        ("phux_agent_list", typed::<agent::AgentsDocument<'static>>()),
-        ("phux_agent_show", typed::<agent::AgentsDocument<'static>>()),
         (
-            "phux_agent_explain",
-            typed::<agent::AgentsDocument<'static>>(),
+            "phux_plugin_action",
+            typed::<phux_plugin::PluginActionOutput>(),
         ),
         (
-            "phux_agent_set",
-            typed::<agent::AgentSetDocument<'static>>(),
+            "phux_plugin_profile",
+            typed::<crate::plugin_tools::ProfileDocument>(),
         ),
-        ("phux_agent_clear", typed::<agent::AgentClearDocument>()),
-        ("phux_agent_wait", typed::<agent::AgentWaitDocument>()),
+        ("phux_operation_status", operation_output()),
+    ];
+    // `result_document` adds the ID to every reply that names one resource.
+    let of_one_resource = resource_documents().into_iter().map(|(name, mut schema)| {
+        schema["properties"]["resource_id"] = json!({ "type": "string", "description": "Exact reusable resource ID, when this result identifies one resource." });
+        (name, schema)
+    });
+    local
+        .into_iter()
+        .chain(runtime_documents())
+        .chain(of_one_resource)
+        .map(|(name, schema)| (name.to_owned(), schema))
+        .collect()
+}
+
+/// The documents the integration runtime reads that name no one resource.
+fn runtime_documents() -> [(&'static str, Value); 9] {
+    use phux_client::{run, session_list, snapshot, spatial, tree::replies as tree};
+    [
+        ("phux_ls", typed::<session_list::SessionListJson>()),
+        ("phux_snapshot", typed::<snapshot::ScreenState>()),
+        ("phux_run", typed::<run::RunDocument<'static>>()),
+        ("phux_tree_snapshot", typed::<tree::TreeSnapshotDocument>()),
+        ("phux_tree_wait", typed::<tree::TreeWaitDocument>()),
         (
-            "phux_agent_send_keys",
-            typed::<agent::AgentSendKeysDocument>(),
+            "phux_surface_snapshot",
+            typed::<tree::SurfaceSnapshotDocument>(),
         ),
-        ("phux_agent_prompt", typed::<agent::AgentPromptDocument>()),
-        ("phux_agent_answer", typed::<agent::AgentAnswerDocument>()),
-        ("phux_agent_start", typed::<agent::AgentStartDocument>()),
+        ("phux_insert_pane", typed::<spatial::InsertPaneDocument>()),
+        ("phux_move_pane", typed::<spatial::MovePaneDocument>()),
+        ("phux_swap_pane", typed::<spatial::SwapPaneDocument>()),
+    ]
+}
+
+/// The documents the integration runtime reads that name one resource.
+fn resource_documents() -> [(&'static str, Value); 8] {
+    use phux_client::{agent::document as agent, ask, resource::document as resource};
+    use phux_client::{session, spawn};
+    [
+        ("phux_new", typed::<session::NewSessionDocument<'static>>()),
+        ("phux_ask", typed::<ask::AskedDocument<'static>>()),
+        ("phux_launch", typed::<LaunchOutput>()),
+        ("phux_spawn", typed::<spawn::SpawnedDocument<'static>>()),
         (
             "phux_agent_session_open",
             typed::<agent::AgentSessionOpenDocument>(),
@@ -151,72 +189,11 @@ pub(crate) fn output_schemas() -> Value {
             typed::<agent::AgentSessionCloseDocument>(),
         ),
         ("phux_agent_emit", typed::<agent::AgentEmitDocument>()),
-        ("phux_agent_log", typed::<agent::AgentLogDocument>()),
-    ] {
-        // `result_document` adds it to every reply naming one resource.
-        schema["properties"]["resource_id"] = resource_id.clone();
-        schemas.insert(name.into(), schema);
-    }
-    document_schemas(&mut schemas, &resource_id);
-    host_schemas(&mut schemas, &resource_id);
-    workspace_outputs::workspace_schemas(&mut schemas, &resource_id);
-    workspace_outputs::pane_schemas(&mut schemas, &resource_id);
-    schemas.insert("phux_git".into(), crate::git_tool::output_schema());
-    schemas.extend(crate::share_tools::output_schemas());
-    schemas.insert(
-        "phux_agent_questions".into(),
-        phux_protocol::native_agent::questions::current_questions_schema(),
-    );
-    schemas.insert("phux_operation_status".into(), operation_output());
-    let mut durable = phux_protocol::api::resource_observed_schema();
-    let definitions = durable
-        .as_object_mut()
-        .and_then(|object| object.remove("$defs"));
-    let live = schemas.remove("phux_resource_show").unwrap_or_default();
-    let mut show = json!({"type":"object", "anyOf":[live, durable]});
-    if let Some(definitions) = definitions {
-        show["$defs"] = definitions;
-    }
-    schemas.insert("phux_resource_show".into(), show);
-    Value::Object(schemas)
-}
-
-/// The core pane tools' schemas.
-fn core_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
-    use crate::tools::document as core;
-    use phux_client::{detach, run, send_keys, session, session_list, snapshot, upload};
-    for (name, schema) in [
-        ("phux_ls", typed::<session_list::SessionListJson>()),
-        ("phux_snapshot", typed::<snapshot::ScreenState>()),
-        ("phux_upload", typed::<upload::UploadDocument<'static>>()),
-        ("phux_run", typed::<run::RunDocument<'static>>()),
         (
-            "phux_wait",
-            typed::<phux_client::wait::WaitDocument<'static>>(),
+            "phux_resource_wait",
+            typed::<resource::ResourceWaitDocument<'static>>(),
         ),
-        (
-            "phux_kill",
-            typed::<phux_client::kill::KillDocument<'static, bool>>(),
-        ),
-        ("phux_detach", typed::<detach::DetachDocument>()),
-        ("phux_watch", typed::<core::WatchDocument>()),
-    ] {
-        schemas.insert(name.into(), schema);
-    }
-    for (name, mut schema) in [
-        ("phux_send_keys", typed::<send_keys::SentDocument>()),
-        ("phux_paste", typed::<send_keys::PastedDocument>()),
-        ("phux_new", typed::<session::NewSessionDocument<'static>>()),
-        (
-            "phux_ask",
-            typed::<phux_client::ask::AskedDocument<'static>>(),
-        ),
-        ("phux_launch", typed::<LaunchOutput>()),
-    ] {
-        // `result_document` adds it: each names its pane.
-        schema["properties"]["resource_id"] = resource_id.clone();
-        schemas.insert(name.into(), schema);
-    }
+    ]
 }
 
 /// `phux_launch`: the pane `launch` started, or the integrations `list`
@@ -228,89 +205,6 @@ fn core_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
 enum LaunchOutput {
     Launched(phux_client::launch::LaunchedDocument<'static>),
     List(phux_client::launch::LaunchListDocument),
-}
-
-/// The document and app tools' schemas: their typed documents', and
-/// `phux_kill`'s for `phux_app_close`, which kills the app's pane.
-fn document_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
-    for (name, schema) in [
-        ("phux_show", typed::<app::ShowDocument>()),
-        ("phux_tree_snapshot", typed::<tree::TreeSnapshotDocument>()),
-        ("phux_tree_wait", typed::<tree::TreeWaitDocument>()),
-        (
-            "phux_surface_snapshot",
-            typed::<tree::SurfaceSnapshotDocument>(),
-        ),
-        (
-            "phux_click_element",
-            typed::<tree::ElementClickedDocument>(),
-        ),
-        (
-            "phux_app_open",
-            typed::<phux_client::spawn::SpawnedDocument<'static>>(),
-        ),
-    ] {
-        schemas.insert(name.into(), schema);
-    }
-    for name in ["navigate", "click", "type", "key", "scroll"] {
-        let schema = typed::<tree::DocumentSentDocument>();
-        schemas.insert(format!("phux_document_{name}"), schema);
-    }
-    // `result_document` adds it: the reply names the pane's `terminal_id`.
-    for name in ["phux_app_open", "phux_show"] {
-        schemas[name]["properties"]["resource_id"] = resource_id.clone();
-    }
-    let kill = schemas["phux_kill"].clone();
-    schemas.insert("phux_app_close".into(), kill);
-}
-
-/// The host tools' schemas: diagnostics, resources and approvals.
-fn host_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
-    use phux_client::resource::document as resource;
-    for (name, schema) in [
-        (
-            "phux_status",
-            typed::<phux_client::diagnostics::StatusDocument<'static>>(),
-        ),
-        (
-            "phux_doctor",
-            typed::<phux_client::diagnostics::DoctorDocument<'static>>(),
-        ),
-        // The record as read, so as it deserializes: an older server's
-        // omits `ssh_client`.
-        (
-            "phux_whoami",
-            schemars::schema_for!(phux_protocol::wire::frame::WhoamiRecord).to_value(),
-        ),
-        (
-            "phux_approvals",
-            typed::<phux_client::approvals::ApprovalsDocument<'static>>(),
-        ),
-        (
-            "phux_approve",
-            typed::<phux_client::approvals::ApprovalDecidedDocument>(),
-        ),
-    ] {
-        schemas.insert(name.into(), schema);
-    }
-    for (name, mut schema) in [
-        (
-            "phux_resource_show",
-            typed::<resource::ResourceShowDocument<'static>>(),
-        ),
-        (
-            "phux_resource_wait",
-            typed::<resource::ResourceWaitDocument<'static>>(),
-        ),
-        (
-            "phux_resource_methods",
-            typed::<resource::ResourceMethodsDocument>(),
-        ),
-    ] {
-        // `result_document` adds it: each names its `resource`.
-        schema["properties"]["resource_id"] = resource_id.clone();
-        schemas.insert(name.into(), schema);
-    }
 }
 
 /// The schema of a document a tool returns by serializing `T`, so the
