@@ -92,7 +92,7 @@ priv fn Core.folder_of(c: Core, pane: PaneId) -> str {
 /// Why the server's machine is not asked about `pane`, or empty. The same path on another machine is another file.
 pub fn Core.host_cannot(c: Core, pane: Option<PaneId>) -> str {
     if c.only_looks() { return "You only watch here, so no files or folders are read." }
-    if pane is .Some(p) { if !c.is_here_two(p) { return "This pane is on another computer, where this server cannot look." } }
+    if pane is .Some(p) { if !c.is_here(p) { return "This pane is on another computer, where this server cannot look." } }
     ""
 }
 
@@ -102,10 +102,10 @@ pub fn Core.check_out(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
     let n = c.ask(.Checkout)
     let why = c.host_cannot(.Some(pane.clone()))
     if !why.is_empty() { c.waiting.retain { w => w.request != n }; c.checked.push(CheckedOut { request: n, answer: .Refused { why } }); return n }
-    if ask is .File { .. } { bphux.two.ask_host(mut c.out, n, "host.file", question_json(ask)); return n }
+    if ask is .File { .. } { bphux.server.ask_host(mut c.out, n, "host.file", question_json(ask)); return n }
     let folder = c.folder_of(pane)
     if !folder.is_empty() {
-        bphux.two.ask_host(mut c.out, n, "host.checkout", "{\"folder\":${std.json.encode(folder)},\"request\":${question_json(ask)}}")
+        bphux.server.ask_host(mut c.out, n, "host.checkout", "{\"folder\":${std.json.encode(folder)},\"request\":${question_json(ask)}}")
         return n
     }
     c.waiting.retain { w => w.request != n }
@@ -123,14 +123,14 @@ pub fn Core.host_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Mal
         match w.why { .Hunt { run } => c.hunted(run, "", one_line(why)), .Installed | .Approvals { .. } => {}, .Lent => c.say(.Warning, "ssh-agent not forwarded: ${one_line(why)}"), _ => c.not_checked_out(request, why) }
         return true
     }
-    let (form, bytes) = bphux.two.block_result(body)?
+    let (form, bytes) = bphux.server.block_result(body)?
     let at: u64 = 0
     match w.why {
         .Hunt { run } => c.hunted(run, std.text.from_utf8_lossy(bytes), ""),
         .Installed => c.agents_there(bytes),
-        .Lent => c.lent_two(bytes)?,
-        .Approvals { seen } => c.approvals_two(seen, bytes),
-        _ => if form == bphux.two.PIECE { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) },
+        .Lent => c.lent(bytes)?,
+        .Approvals { seen } => c.approvals(seen, bytes),
+        _ => if form == bphux.server.PIECE { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) },
     }
     true
 }

@@ -14,7 +14,7 @@ const PACKED = "phux.page";
 /** What the module may take on its way to a phone, in bytes after brotli. */
 export const MOST = 850_000;
 
-/** The files NAMES of DIRECTORY as one, which crates/phux/src/commands/two/web/page.rs takes apart. */
+/** The files NAMES of DIRECTORY as one, which crates/phux/src/commands/verbs/web/page.rs takes apart. */
 export function packed(directory: string, names: readonly string[]): Buffer {
   const files = names.map((name) => readFileSync(join(directory, name)));
   const head = names.map((name, at) => `${name} ${files[at]?.length ?? 0}\n`).join("");

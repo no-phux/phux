@@ -190,7 +190,7 @@ pub(super) fn end_bound_session(
 /// nothing: the caller's document may be all that stdout holds.
 fn kill_session(name: &str, socket: Option<&Path>) -> Result<(), String> {
     let socket_path = socket.map_or_else(default_socket_path, Path::to_path_buf);
-    crate::commands::two::worktree::close(name, &socket_path)
+    crate::commands::verbs::worktree::close(name, &socket_path)
 }
 
 /// How long `remove` waits for a killed session to leave the snapshot.
@@ -227,7 +227,7 @@ pub(crate) fn live_session_names(socket: Option<&Path>) -> Option<Vec<String>> {
 /// versus `-`).
 pub(super) fn live_sessions(socket: Option<&Path>) -> Option<Vec<SessionInfo>> {
     let socket_path = socket.map_or_else(default_socket_path, Path::to_path_buf);
-    crate::commands::two::worktree::sessions(&socket_path)
+    crate::commands::verbs::worktree::sessions(&socket_path)
 }
 
 #[cfg(test)]

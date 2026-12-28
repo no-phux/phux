@@ -508,7 +508,7 @@ fn session_name(socket: Option<PathBuf>, id: u32) -> Option<String> {
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let rt = crate::commands::cli_runtime().ok()?;
     let target = format!("@{id}");
-    let asked = crate::commands::two::session_of(&target, &socket);
+    let asked = crate::commands::verbs::session_of(&target, &socket);
     let within = std::time::Duration::from_secs(2);
     rt.block_on(async { tokio::time::timeout(within, asked).await })
         .ok()?

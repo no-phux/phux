@@ -41,8 +41,8 @@ pub enum Shown {
 }
 
 /// What it says it is, by the words of phux's own creators, which others may use too.
-pub fn shown_by(b: bphux.two.Block) -> Shown {
-    if b.creator == bphux.two.TERMINAL { return .Terminal }
+pub fn shown_by(b: bphux.server.Block) -> Shown {
+    if b.creator == bphux.server.TERMINAL { return .Terminal }
     if b.converses { return .Talk }
     match b.flavor { "page" => .Page, "document" => .Paper, "folder" => .Folder, "app" | "window" | "screen" => .Window, _ => .Unknown }
 }
@@ -126,7 +126,7 @@ pub fn Core.content_at(c: Core, id: PaneId) -> Option<u64> { c.contents.find_ind
 /// The server sends each one in pieces. What is shown stays until the last piece is here.
 pub fn Content.piece(mut m: Content, kind: u8, body: [u8]) {
     let gen = bphux.Generation { stream: bphux.uint(body, 2), bootstrap: bphux.uint(body, 4) }
-    if kind == bphux.two.CUT_BEGIN {
+    if kind == bphux.server.CUT_BEGIN {
         m.gen = gen
         m.live = true
         m.sent.clear()
@@ -134,10 +134,10 @@ pub fn Content.piece(mut m: Content, kind: u8, body: [u8]) {
         return
     }
     if gen != m.gen || !m.live { return }
-    if kind == bphux.two.CUT_CHUNK {
+    if kind == bphux.server.CUT_CHUNK {
         let part = bphux.field(body, 6) ?? b""
         if m.sent.len() + part.len <= MOST_NEWEST { m.sent.push_bytes(part) } else { m.live = false; m.sent.clear() }
-    } else if kind == bphux.two.CUT_READY {
+    } else if kind == bphux.server.CUT_READY {
         m.live = false
         m.format = std.mem.take(mut m.coming)
         let sent = std.mem.take(mut m.sent)
@@ -156,7 +156,7 @@ pub fn Core.content_shown(mut c: Core, id: PaneId, version: u64) {
     let .Some(gen) = done else { return }
     c.contents[k].unshown.retain { u => u.0 > version }
     let .Some(block) = c.block_of(id) else { return }
-    c.on_link(block) { _, mut out => bphux.two.shown_view(mut out, gen.stream, gen.bootstrap) }
+    c.on_link(block) { _, mut out => bphux.server.shown_view(mut out, gen.stream, gen.bootstrap) }
 }
 
 /// The screen of this terminal shows the newest of everything that stands in it.
@@ -178,7 +178,7 @@ pub fn Core.drive(mut c: Core, id: PaneId, input: PageInput) {
     else if !c.contents[i].takes || c.contents[i].gone || !c.contents[i].refused.is_empty() { return }
     if c.only_looks() { c.only_watches(); return }
     c.contents[i].says = ""
-    c.drive_two(id, input)
+    c.drive_block(id, input)
 }
 
 /// `text` is what was copied, when that was asked for.

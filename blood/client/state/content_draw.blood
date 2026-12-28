@@ -189,11 +189,11 @@ priv fn turned(k: Key, rows: u64) -> Option<vt.ScrollTarget> {
     }
 }
 
-/// A view on a 2.0 server is open: what comes is `format`.
-pub fn Core.shows(mut c: Core, block: bphux.two.Key, format: str, takes: bphux.two.Takes) {
+/// A view on the server is open: what comes is `format`.
+pub fn Core.shows(mut c: Core, block: bphux.server.Key, format: str, takes: bphux.server.Takes) {
     let .Some(i) = c.pane_of(block) else { return }
     let id = c.client.panes[i].id.clone()
-    let other = format != bphux.two.VT
+    let other = format != bphux.server.VT
     if other != c.client.panes[i].is_content {
         c.contents.retain { m => m.id != id }
         c.client.panes[i].is_content = other
@@ -218,14 +218,14 @@ pub fn Core.content_says(mut c: Core, i: u64, note: str) {
 }
 
 /// Its program is not there. It is a tile all the same, and no terminal, and what was seen of it stays.
-pub fn Core.shows_nothing(mut c: Core, block: bphux.two.Key) {
+pub fn Core.shows_nothing(mut c: Core, block: bphux.server.Key) {
     let .Some(i) = c.pane_of(block) else { return }
     if c.content_at(c.client.panes[i].id) is .None { c.shows(block, "", .Nothing) }
     if c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].gone = true }
 }
 
 /// Part of the newest that a block shows. False for a terminal.
-pub fn Core.newest(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) -> bool {
+pub fn Core.newest(mut c: Core, block: bphux.server.Key, kind: u8, body: [u8]) -> bool {
     let .Some(i) = c.pane_of(block) else { return false }
     if !c.client.panes[i].is_content { return false }
     if c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].piece(kind, body) }

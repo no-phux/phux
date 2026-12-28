@@ -1,4 +1,4 @@
-//! `phux creator page`: what holds the browser pages of a 2.0 server.
+//! `phux creator page`: what holds the browser pages of the server.
 
 use std::path::Path;
 use std::process::ExitCode;

@@ -1,4 +1,4 @@
-//! `phux creator window`: what holds the programs with windows of a 2.0 server.
+//! `phux creator window`: what holds the programs with windows of the server.
 
 use std::path::Path;
 use std::process::ExitCode;

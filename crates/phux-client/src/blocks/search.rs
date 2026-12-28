@@ -1,4 +1,4 @@
-//! What `phux search` asks a 2.0 server for, and what it makes of the pages.
+//! What `phux search` asks the server for, and what it makes of the pages.
 
 use phux_protocol::search::{
     MAX_SEARCH_HITS, SearchHit, SearchPage, SearchQuery, SearchSkipReason,

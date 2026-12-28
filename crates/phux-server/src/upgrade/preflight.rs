@@ -53,5 +53,5 @@ pub fn preflight(mut file: File, engine: &dyn TerminalEngineFactory) -> Result<(
 }
 
 fn two(file: File, engine: &dyn TerminalEngineFactory) -> Result<(), String> {
-    crate::server2::handover::preflight(file, engine)
+    crate::server::handover::preflight(file, engine)
 }

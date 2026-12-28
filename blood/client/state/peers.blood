@@ -10,7 +10,7 @@ pub struct Peer {
     /// What it asked the person, or empty.
     pub question: str = "",
     pub seen: bool = false,
-    pub notices: bphux.two.Notices = .On,
+    pub notices: bphux.server.Notices = .On,
 }
 
 pub fn Core.count_peers(mut c: Core) {

@@ -125,7 +125,7 @@ impl<'a> LiveUpgrade<'a> {
 
 impl UpgradeEnv for LiveUpgrade<'_> {
     fn send_upgrade(&mut self) -> Result<UpgradeAck, AttachError> {
-        self.send_two()
+        self.send()
     }
 
     fn sleep(&mut self, delay: Duration) {
@@ -159,7 +159,7 @@ pub(crate) fn version_of(socket_path: &Path) -> Option<String> {
 }
 
 pub(crate) mod all;
-mod two;
+mod ask;
 mod verb;
 pub(crate) use verb::run_upgrade;
 

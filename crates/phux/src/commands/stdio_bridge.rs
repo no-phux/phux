@@ -79,7 +79,7 @@ pub(crate) fn run_stdio_bridge(socket: Option<PathBuf>) -> ExitCode {
 
 /// Whoever called looks for 2.0, and this computer may still be in 1.x.
 fn old_beside(socket: &Path) -> String {
-    let old = phux_server::server2::Old::beside(socket);
+    let old = phux_server::server::Old::beside(socket);
     old.map_or_else(String::new, |_| format!("; {OLD_SERVER}"))
 }
 

@@ -10,7 +10,7 @@ use phux_config::plugin::{PluginAgentAttention, PluginAgentState, PluginManifest
 use phux_protocol::ids::ResourceId;
 use serde::Serialize;
 
-use crate::commands::two;
+use crate::commands::verbs;
 
 /// Everything the projection can learn from a running server.
 #[derive(Debug, Default)]
@@ -24,7 +24,7 @@ pub(super) struct LiveAgentFeed {
 /// `None` when no server answers.
 pub(super) async fn fetch_live_feed(socket_path: &Path) -> Option<LiveAgentFeed> {
     let mut feed = LiveAgentFeed::default();
-    for agent in two::agents_there(socket_path).await.ok()? {
+    for agent in verbs::agents_there(socket_path).await.ok()? {
         let pane = ResourceId::local(agent.number);
         if agent.asks {
             feed.asked.insert(pane.clone());

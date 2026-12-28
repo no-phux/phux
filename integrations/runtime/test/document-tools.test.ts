@@ -150,7 +150,7 @@ test("phux_tree_wait maps the CLI's match, timeout and closed tree to outcomes",
 });
 
 test("phux_tree_wait knows both ends by what the CLI calls them", async () => {
-  const source = readFileSync(new URL("../../../../crates/phux/src/commands/two/document.rs", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../../../../crates/phux/src/commands/verbs/document.rs", import.meta.url), "utf8");
   assert.match(source, /Refusal::new\(codes::TIMED_OUT, /);
   assert.match(source, /CliError::new\(codes::NO_SUCH_TARGET, why, ""\)\.with_cause_code\("closed"\)/);
   const failed = (error: object) => completed(undefined, 1, JSON.stringify({ schema_version: 1, error, remedy: "", exit_code: 1 }));

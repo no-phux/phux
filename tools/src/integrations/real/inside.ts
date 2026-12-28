@@ -227,7 +227,7 @@ async function leaves(agent: Agent): Promise<void> {
   passed("when it leaves, the pane is nobody's");
 }
 
-/** A person names the pane and starts it there again: the name outlasts it, on a 2.0 server. */
+/** A person names the pane and starts it there again: the name outlasts it, on the server. */
 async function named(name: string, agent: Agent): Promise<void> {
   phux("agent", "set", pane, "--name", "reviewer");
   const isNamed = (id: string) => about()?.address === "%reviewer" && about()?.agent?.id === id;
@@ -291,7 +291,7 @@ async function check(name: string, agent: Agent, socket: string): Promise<void> 
   await leaves(agent);
   if (isTwo) await named(name, agent);
   await hangs(name, agent, socket);
-  // Only a 2.0 server goes on where it was.
+  // Only the server goes on where it was.
   if (isTwo) {
     await start(name, agent, false);
     const [, last] = await twoConversations(name, agent);

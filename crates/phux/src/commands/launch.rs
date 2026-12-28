@@ -11,12 +11,11 @@ use crate::commands::agent::{PreparedAgentSession, prepare_for_launch};
 use crate::commands::{SpawnSplit, json_err};
 use crate::output::quoted;
 
-/// What resolving a launch found. Making the pane is a later step, so a 2.0
-/// server can make the block the way `phux spawn` does.
+/// What resolving a launch found. Making the pane is a later step, so the server can make the block the way `phux spawn` does.
 pub(crate) enum Ready {
     /// Already answered: listed, printed, or refused.
     Done(ExitCode),
-    /// An ACP agent. A 2.0 server has no place for one yet.
+    /// An ACP agent. The server has no place for one yet.
     Native,
     /// A terminal to make from the resolved template.
     Terminal(Box<TerminalReady>),

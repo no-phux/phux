@@ -50,11 +50,11 @@ pub(crate) fn missing_session_without_tty(
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
     let runtime = crate::commands::build_cli_runtime().ok()?;
     let look = async {
-        let look = crate::commands::two::names(name, &socket);
+        let look = crate::commands::verbs::names(name, &socket);
         tokio::time::timeout(MISSING_SESSION_PROBE, look).await
     };
     let is_there = runtime.block_on(look).ok()?.ok()?;
-    (!is_there).then(|| crate::commands::two::no_session(name).emit(false))
+    (!is_there).then(|| crate::commands::verbs::no_session(name).emit(false))
 }
 
 /// Export the `--rec` capture and report it, once the TUI is down. Runs even

@@ -18,7 +18,7 @@ test "a client offers what the server says it may do, once the owner agreed too"
         for role in [0u8, bphux.VIEWER] {
             let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
             c.role = role
-            c.meet(bphux.two.Link.new("work", .Joins))
+            c.meet(bphux.server.Link.new("work", .Joins))
             assert c.greeting is .Nothing
             c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4)), (18, word_list(free)), (19, word_list(held))]))?
             let looks = watches || role == bphux.VIEWER
@@ -42,7 +42,7 @@ test "a grant that grew is seen by the next connection, and one that shrank too"
             c.apply(bphux.HELLO_OK, hello_ok(free))?
             assert c.client.watches == watches && c.only_looks() == watches && c.role == 0
             // It is not the person who wants to look alone, so that is not said for them.
-            let had = std.mem.take(mut c.two)
+            let had = std.mem.take(mut c.link)
             let role = c.role
             c = bphux.net.renewed(mut c, move had, role)
             let hello = gone_out(mut c)
@@ -59,5 +59,5 @@ test "who may type in pages alone still types in them" {
     open_first(mut c)?
     let _ = gone_out(mut c)
     c.act(.Paste { text: std.bytes.of_str("hi") })
-    assert gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+    assert gone_out(mut c).any({ f => f.0 == bphux.server.INPUT })
 }

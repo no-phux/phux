@@ -40,7 +40,7 @@ use listeners::DISABLE_AUTO_LISTEN_ENV;
 pub(crate) use listeners::Home;
 pub(crate) use listeners::IsBehind;
 pub use listeners::{DEFAULT_QUIC_PORT, DEFAULT_WS_PORT};
-pub(crate) use listeners::{one_attach, two::Listening};
+pub(crate) use listeners::{listening::Listening, one_attach};
 pub(crate) use revocation::Watcher;
 
 #[cfg(test)]
