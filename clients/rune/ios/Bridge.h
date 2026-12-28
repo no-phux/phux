@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include "BloodPhone.h"
 
 // All host calls are on the UIKit main thread. The CAMetalLayer must outlive
 // the host. Strings are UTF-8, NUL-terminated and borrowed for the call only.
@@ -36,6 +37,19 @@ void *phux_rune_ios_identity_create(const uint8_t *point, size_t length, void *c
 // Callers must not destroy a wrapper during a call borrowing it. Host creation
 // clones its signer; the wrapper may then be destroyed independently.
 void phux_rune_ios_identity_destroy(void *identity);
+// Blood transport. Serialize calls per handle. Open validates configuration,
+// clones the optional signer and starts dialing. NULL means validation/start
+// failed. Blood owns the protocol handshake and reconnects.
+void *phux_blood_way_open(const char *configuration, void *identity);
+// Copies exactly one frame including its 4-byte big-endian length prefix.
+// May queue before connected. 1 accepted, 0 full (retry), -1 closed/invalid.
+int32_t phux_blood_way_send(void *way, const uint8_t *data, size_t length);
+// Nonblocking: 0 idle, -2 connected once, -1 temporary failure, -3 permanent
+// refusal or malformed frame. Read phux_rune_ios_error for -1 and -3.
+// Positive: frame size including prefix; *data borrowed until next poll/close.
+intptr_t phux_blood_way_poll(void *way, const uint8_t **data);
+// Cancel dial or I/O without waiting. Consume the handle once.
+void phux_blood_way_close(void *way);
 char *phux_rune_ios_identity_validate(const char *configuration, void *identity);
 char *phux_rune_ios_enrollment_validate(const char *configuration);
 // BLOCKING: call off the main thread. Returns owned JSON {"chain_pem":...}.

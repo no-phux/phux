@@ -8,7 +8,20 @@
 - Check [what the simulator verifies](./docs/qualification.md) and [what needs a device](../MOBILE_GAPS.md#iphone).
 - [Diagnose a connection](./connection-diagnostics.md).
 
-## Input ownership
+## Blood terminal
+
+Open a paired phux 2 computer to use the Blood terminal. Tap the terminal to
+type, swipe to scroll and pinch to change text size. Scroll the key row
+sideways for more keys. Ctrl and Alt apply to the next key. Paste opens a
+draft for review. The arrow inserts the draft into the terminal.
+
+The stack at the top lists sessions and flags work waiting for you. Use the
+ellipsis menu to reconnect, change computers, copy the screen or open the
+full workspace for agent views and attachments. Older servers open the full
+workspace automatically. Blood owns the protocol, input and screen state;
+UIKit paints changed rows and handles the keyboard.
+
+## Full workspace input ownership
 
 UIKit handles the keyboard, safe areas and display timing. Rune draws the
 phone interface on a Metal surface. `UITextInput` routes edits by focus:

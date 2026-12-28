@@ -200,6 +200,10 @@ impl Lane {
             fs::create_dir(&documents)?;
         }
         let secret = documents.join("qualification-connection.json");
+        if self.line_two {
+            super::lane::remove(&documents.join("blood-terminal.json"))?;
+            super::lane::remove(&documents.join("blood-terminal.png"))?;
+        }
         self.documents = Some(documents);
         copy_private(&secret, serde_json::to_string(configuration)?.as_bytes())?;
         self.diagnostic_prefixes.push("");
@@ -213,6 +217,10 @@ impl Lane {
             "--qualification-session", SESSION, "--qualification-input", &input,
             "--qualification-marker", MARKER,
         ];
+        let mut launch = launch.to_vec();
+        if self.line_two {
+            launch.push("--qualification-blood");
+        }
         let output = self.simctl_with(&launch, 120, 1)?;
         let pid = self.launched_pid(&output);
         let pid = pid.with_context(|| format!("simctl returned no app PID: {output}"))?;

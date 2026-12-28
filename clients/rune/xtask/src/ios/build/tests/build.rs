@@ -153,6 +153,12 @@ fn build_commands_real_staticlib_and_swift_link() {
     let engine = host.command(|c| holds(c, "blood-engine"));
     assert_eq!(engine.last().unwrap(), "ios-sim-arm64");
     let swift = host.command(|c| holds(c, "swiftc"));
+    let phone = host.command(|c| holds(c, "tools/src/blood/phone.ts"));
+    assert!(holds(&phone, "ios-sim-arm64"));
+    assert!(holds(
+        &swift,
+        &out.join("phone/libBloodPhone.a").display().to_string()
+    ));
     for flag in [
         "arm64-apple-ios26.0-simulator",
         "-strict-concurrency=complete",
