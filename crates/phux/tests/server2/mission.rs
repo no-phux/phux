@@ -92,6 +92,8 @@ fn a_task_is_done_only_when_its_check_passes() {
     assert_eq!(board(&server)[0]["state"], "open");
     phux(&server, &["mission", "drop", "1"]).ok();
     assert_eq!(board(&server)[0]["state"], "dropped");
+    let shown = phux(&server, &["mission"]).out;
+    assert!(shown.contains("dropped: 1 a"), "{shown}");
 }
 
 /// The commit and whether the files were those of it.
