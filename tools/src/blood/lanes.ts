@@ -95,7 +95,10 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
   const own = paths?.some((path) => matchesAny(path, CLIENT)) === true;
   // A test's own change says nothing about the client, unless the client is judged by it.
   const client =
-    all || own || (pool && !isNarrow) || /terminal_e2e|lifecycle_e2e/.test(unitTargets);
+    all ||
+    own ||
+    (pool && !isNarrow) ||
+    unitTargets.split(",").some((one) => BINARIES.includes(one.split(":")[1] ?? ""));
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
   const rune = all || needed.has("rune");
