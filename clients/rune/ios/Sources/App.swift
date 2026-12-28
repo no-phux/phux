@@ -52,7 +52,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         open(scene, url: options.urlContexts.first?.url ?? options.userActivities.compactMap(Self.webLink).first)
     }
     func open(_ scene: UIWindowScene, url: URL?) {
-        phux_rune_ios_prewarm() // Compile the renderer while UIKit builds the window.
         let controller = RuneController()
         root = controller
         if let url { controller.importPairing(url) }
@@ -86,15 +85,22 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         AgentCard.shared.leave(connected: root?.surface?.attached == true)
         root?.setSceneActive(false)
     }
-    func sceneDidEnterBackground(_ scene: UIScene) { root?.surface?.setActive(false) }
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        root?.blood?.pause()
+        root?.surface?.setActive(false)
+    }
     // A quarter second before it is active: the link starts back meanwhile.
     func sceneWillEnterForeground(_ scene: UIScene) { root?.surface?.bridge?.foreground() }
-    func sceneDidDisconnect(_ scene: UIScene) { root?.surface?.close() }
+    func sceneDidDisconnect(_ scene: UIScene) {
+        root?.blood?.session.close()
+        root?.surface?.close()
+    }
 }
 
 @MainActor
 final class RuneController: UIViewController, UIAdaptivePresentationControllerDelegate {
     private(set) var surface: RuneView?
+    private(set) var blood: BloodTerminal?
     private let probe = QualificationProbe(arguments:ProcessInfo.processInfo.arguments)
     private var started = false
     private var pendingLink: String?
@@ -138,7 +144,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     /// (`RuneView.systemDark`).
     private func matchThemeMode() {
         let themed: UIUserInterfaceStyle = groundIsDark ? .dark : .light
-        view.window?.overrideUserInterfaceStyle = surface == nil ? .unspecified : themed
+        view.window?.overrideUserInterfaceStyle = blood != nil ? .dark : (surface == nil ? .unspecified : themed)
     }
     private func showDisconnected() {
         if let refusal {
@@ -198,7 +204,14 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
                 try await probe.testInputContracts()
                 let configuration = try await probe.prepareConnection()
                 guard !Task.isCancelled, let self else { return }
-                self.open(configuration)
+                #if targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("--qualification-blood") {
+                    self.open(configuration)
+                    guard let terminal = self.blood else { throw NativeFailure.message("No Blood terminal") }
+                    try await terminal.qualify(probe)
+                }
+                #endif
+                self.open(configuration, workspace: true)
             } catch { probe.preparationFailure(error.localizedDescription); self?.show(error.localizedDescription) }
         }
     }
@@ -223,7 +236,10 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     func importPairing(_ url: URL) {
         if Self.isCardLink(url) {
             guard started else { pendingCard = url.absoluteString; return }
-            surface?.openLink(url.absoluteString)
+            if blood != nil, let saved = try? HostSettings.load() {
+                pendingCard = url.absoluteString
+                open(saved, resuming: true, workspace: true)
+            } else { surface?.openLink(url.absoluteString) }
             return
         }
         guard let scheme = url.scheme, Self.pairingSchemes.contains(scheme) || Self.isPairingWebLink(url) else { return }
@@ -242,6 +258,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         let covered = presentedViewController is UINavigationController
             && !(presentedViewController is UIImagePickerController)
         surface?.setActive(active && !covered, keepingKeyboard: !covered)
+        if active && !covered { blood?.session.resume() }
     }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
@@ -251,7 +268,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     /// Setup went away without pairing. Opened by a pairing link at launch,
     /// it came before the saved computer did: backing out returns to it.
     private func setupClosed() {
-        if surface == nil, let saved = try? HostSettings.load() { open(saved, resuming: true) }
+        if surface == nil, blood == nil, let saved = try? HostSettings.load() { open(saved, resuming: true) }
         setSceneActive(UIApplication.shared.applicationState == .active)
     }
 
@@ -263,7 +280,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             deliver(link, to: form, navigation: nav)
             return
         }
-        if surface == nil, empty.isHidden { showDisconnected() }
+        if surface == nil, blood == nil, empty.isHidden { showDisconnected() }
         // Unreadable saved settings must not block pairing again.
         let form = OnboardingController(values: try? HostSettings.load())
         form.closed = { [weak self] in self?.setupClosed() }
@@ -276,6 +293,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         let nav = UINavigationController(rootViewController: form)
         if let link { form.receive(link) }
         surface?.setActive(false)
+        blood?.pause()
         present(nav, animated:true)
         nav.presentationController?.delegate = self
     }
@@ -291,8 +309,10 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         alert.addAction(UIAlertAction(title:"OK",style:.default))
         present(alert,animated:true)
     }
-    private func open(_ saved: [String: Any], resuming: Bool = false) {
-        surface?.close(); surface?.removeFromSuperview()
+    private func open(_ saved: [String: Any], resuming: Bool = false, workspace: Bool = false) {
+        surface?.close(); surface?.removeFromSuperview(); surface = nil
+        blood?.session.close(); blood?.removeFromSuperview(); blood = nil
+        DictationCenter.shared.present = nil
         // Words only: what banners call the computer. A tailnet name reads
         // best as its first label; an address stays whole.
         var configuration = saved
@@ -302,6 +322,62 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             let hostname = name.contains(where: \.isLetter) && !name.contains(" ")
             configuration["name"] = hostname ? label : name
         }
+        if workspace || pendingCard != nil || configuration["endpoint"] as? String == "phux-demo:" {
+            openWorkspace(configuration)
+        } else { openTerminal(configuration) }
+    }
+
+    private func openTerminal(_ configuration: [String: Any]) {
+        let terminal = BloodTerminal(configuration: configuration)
+        terminal.frame = view.bounds
+        terminal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        terminal.changeComputer = { [weak self] in self?.showConnection() }
+        terminal.openWorkspace = { [weak self] in self?.open(configuration, workspace: true) }
+        terminal.openSession = { [weak self] in self?.chooseSession(configuration) }
+        terminal.explainLink = { [weak self] in self?.confirmLink($0) }
+        blood = terminal
+        empty.isHidden = true
+        view.addSubview(terminal)
+        paint(terminal.backgroundColor ?? .black)
+        matchThemeMode()
+        showNotice()
+        if probe == nil {
+            DictationCenter.shared.present = { [weak self] request in
+                self?.open(configuration, workspace: true)
+                self?.dictate(to: request)
+            }
+        }
+    }
+
+    private func chooseSession(_ configuration: [String: Any]) {
+        let alert = UIAlertController(title: "Open session", message: nil, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "Session name"
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+            field.text = configuration["session"] as? String
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Open", style: .default) { [weak self, weak alert] _ in
+            guard let text = alert?.textFields?.first?.text, !text.isEmpty else { return }
+            var next = configuration
+            next["session"] = text
+            self?.open(next)
+        })
+        present(alert, animated: true)
+    }
+
+    private func confirmLink(_ text: String) {
+        guard presentedViewController == nil, let url = URL(string: text),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host else { return }
+        let alert = UIAlertController(title: "Open \(host)?", message: text, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Open", style: .default) { _ in UIApplication.shared.open(url) })
+        present(alert, animated: true)
+    }
+
+    private func openWorkspace(_ saved: [String: Any]) {
+        var configuration = saved
         let app = Bundle.main.infoDictionary ?? [:]
         if let title = app["CFBundleDisplayName"] as? String, let version = app["CFBundleShortVersionString"] as? String {
             configuration["app"] = "\(title) \(version)"

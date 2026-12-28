@@ -212,7 +212,7 @@ final class NativeBridge {
         }
         return object
     }
-    private static func error() -> String {
+    static func error() -> String {
         guard let pointer = phux_rune_ios_error() else { return "Phux could not start." }
         defer { phux_rune_ios_free(pointer) }
         let data = Data(String(cString: pointer).utf8)

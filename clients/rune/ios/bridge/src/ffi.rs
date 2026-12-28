@@ -14,6 +14,10 @@ pub(super) fn last_error() -> String {
     ERROR.with_borrow(Clone::clone)
 }
 
+pub(super) fn set_error(error: String) {
+    ERROR.with_borrow_mut(|slot| *slot = error);
+}
+
 pub(super) fn attempt<T: Default>(f: impl FnOnce() -> Result<T, String>) -> T {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(Ok(result)) => result,
@@ -22,7 +26,7 @@ pub(super) fn attempt<T: Default>(f: impl FnOnce() -> Result<T, String>) -> T {
                 Ok(Err(error)) => error,
                 _ => "The native Phux operation failed.".into(),
             };
-            ERROR.with_borrow_mut(|slot| *slot = error);
+            set_error(error);
             T::default()
         }
     }

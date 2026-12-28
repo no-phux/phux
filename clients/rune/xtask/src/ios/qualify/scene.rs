@@ -65,6 +65,9 @@ impl Lane {
         fs::copy(&source, &kept)?;
         let report = json(&kept)?;
         validate_report(&report, &self.transport, resumed, self.line_two)?;
+        if self.line_two && !resumed {
+            self.blood_terminal(&documents)?;
+        }
         let tree = self.out.join(format!("{prefix}rune-tree.json"));
         fs::copy(documents.join("rune-tree.json"), &tree)?;
         let marker = if resumed {
@@ -81,6 +84,20 @@ impl Lane {
         self.screenshot(&format!("{prefix}ios-native.png"))?;
         self.diagnostic_reports.insert(prefix);
         Ok(report)
+    }
+
+    fn blood_terminal(&self, documents: &Path) -> Result<()> {
+        let name = "blood-terminal.json";
+        let proof = json(&documents.join(name))?;
+        ensure!(
+            proof["schema"] == 1 && proof["marker_seen"] == true && proof["keyboard"] == true,
+            "Blood did not show fresh terminal output through native keyboard input"
+        );
+        fs::copy(documents.join(name), self.out.join(name))?;
+        let image = "blood-terminal.png";
+        let bytes = fs::copy(documents.join(image), self.out.join(image))?;
+        ensure!(bytes > 0, "empty Blood terminal screenshot");
+        Ok(())
     }
 
     /// Home is already running and Home twice is still Home. Retry only

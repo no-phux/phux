@@ -143,10 +143,22 @@ impl<'a, H: Host> Build<'a, H> {
         fs::create_dir(&app).context(app.display().to_string())?;
         let triple = pick(self.sim, "aarch64-apple-ios-sim", "aarch64-apple-ios");
         let (library, flags, profile) = self.rust(triple)?;
+        let phone = self.out.join("phone");
+        let target = pick(self.sim, "ios-sim-arm64", "ios-arm64");
+        self.step(
+            "blood-phone",
+            2400,
+            cmd("bun tools/src/blood/phone.ts {} {}", &[&target, &phone]),
+        )?;
         let tailnet = self
             .host
             .tailnet(self.out, &self.env, self.sim, self.release)?;
-        let ld_flags = [xlinker(&flags), tailnet.swift_flags.clone()].concat();
+        let ld_flags = [
+            xlinker(&flags),
+            tailnet.swift_flags.clone(),
+            cmd("-I {} {}", &[&phone, &phone.join("libBloodPhone.a")]),
+        ]
+        .concat();
         self.swift(&app, &sources, &library, ld_flags, identity)?;
         let fonts = self.copy_resources(&app, triple)?;
         self.embed_tailnet(&app, &tailnet)?;

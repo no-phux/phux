@@ -13,6 +13,8 @@
 //! cargo xtask android build [--release] [--abi ABI]... --out DIR
 //! DIR/jniLibs/<abi>/libphux_rune_android.so
 //! DIR/java/dev/rune/*.kt
+//! DIR/java/dev/phux/phone/ShareActivity.java
+//! DIR/assets/phone/{index.html,phux.wasm,...}
 //! DIR/AndroidManifest.xml
 //! DIR/proguard-rules.pro
 //! DIR/assets/{LICENSE,NOTICE,THIRD-PARTY-NOTICES.txt}
@@ -146,6 +148,7 @@ fn build(options: &Options) -> Result<()> {
     )
     .context("copying the app manifest")?;
     notices(&out.join("assets"), &options.abis)?;
+    shared_sessions(&out)?;
     let kit = serde_json::json!({
         "schema": 1,
         "library": LIBRARY,
@@ -155,6 +158,28 @@ fn build(options: &Options) -> Result<()> {
     });
     fs::write(out.join("kit.json"), serde_json::to_vec_pretty(&kit)?)?;
     println!("{}", out.display());
+    Ok(())
+}
+
+/// Both ABIs run the Blood web client for share links. Keep the kit incomplete
+/// until the app has both its local page and the activity that opens it.
+fn shared_sessions(out: &Path) -> Result<()> {
+    let android = paths::rune().join("android");
+    let host = out.join("java/dev/phux/phone");
+    fs::create_dir_all(&host)?;
+    fs::copy(
+        android.join("ShareActivity.java"),
+        host.join("ShareActivity.java"),
+    )?;
+    let status = Command::new("bun")
+        .current_dir(paths::repo())
+        .arg(android.join("install.ts"))
+        .arg(out)
+        .status()
+        .context("building the Android share client")?;
+    if !status.success() {
+        bail!("building the Android share client failed ({status})");
+    }
     Ok(())
 }
 
@@ -435,6 +460,25 @@ mod tests {
             {"name": "rune", "manifest_path": "/x/crates/rune/Cargo.toml"},
         ]});
         assert_eq!(rune_manifest(&metadata), Some("/x/crates/rune/Cargo.toml"));
+    }
+
+    #[test]
+    #[ignore = "compiles the Blood web client with the host LLVM toolchain"]
+    fn both_abis_have_the_same_offline_share_client() {
+        let kit = tempfile::tempdir().unwrap();
+        shared_sessions(kit.path()).unwrap();
+        for name in [
+            "java/dev/phux/phone/ShareActivity.java",
+            "assets/phone/index.html",
+            "assets/phone/phux.js",
+            "assets/phone/phone.js",
+            "assets/phone/phux.wasm",
+        ] {
+            assert!(kit.path().join(name).is_file(), "{name}");
+        }
+        let js = fs::read_to_string(kit.path().join("assets/phone/phux.js")).unwrap();
+        assert!(js.contains("globalThis.phuxInvite"));
+        assert!(!js.contains("location.href"));
     }
 
     #[test]

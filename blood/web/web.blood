@@ -6,6 +6,8 @@ namespace web
 priv struct Tab {
     core: bphux.state.Core,
     input: bphux.input.Input,
+    /// One-shot keys held on the phone's accessory row.
+    held: u32 = 0,
     screen: bphux.screen.Screen,
     /// It says of itself that it only looks.
     watches: bool,
