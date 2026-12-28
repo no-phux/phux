@@ -36,50 +36,114 @@ test "rows are whole pixels high on a screen of any scale" {
     }
 }
 
-priv fn draw_once(mut r: ui.app.Runner<u32, u32>, mut shown: str) needs { ui.WindowHost } {
-    let _ = r.next(mut shown, { _s, mut sh => { sh.window(1, "Icons", 100.0, 40.0) } }, { _w, s, mut v => v.text("text", s, v.style(ui.Style { font: ui.Font.sized(20.0, PLAIN) })) }, { mut _s, move _msg, mut _cmds => {} })
+/// A terminal that shows `text`, with the app's icons or without.
+priv struct Shown { view: ui.terminal.PaneState, icons: Option<desk.pane.IconFont> }
+
+/// Its pixels: how wide, how high, and the bytes.
+priv struct Pixels { wide: u64, high: u64, bytes: Vec<u8>, cell: ui.terminal.CellMetrics }
+
+/// Whether something of another colour than the ground is in there, which is given in cells.
+priv fn Pixels.inked(p: Pixels, col: f32, row: f32, wide: f32, high: f32) -> bool {
+    let ground = p.bytes[p.bytes.len() - 4..].to_vec()
+    for y in (row * p.cell.cell_h).round().to_u64()..((row + high) * p.cell.cell_h).round().to_u64() {
+        for x in (col * p.cell.cell_w).round().to_u64()..((col + wide) * p.cell.cell_w).round().to_u64() {
+            let at = 4 * (y * p.wide + x)
+            // More than the soft edge of a neighbour.
+            for i in 0..3u64 { if std.num.max(p.bytes[at + i], ground[i]) - std.num.min(p.bytes[at + i], ground[i]) > 60 { return true } }
+        }
+    }
+    false
 }
 
-/// The pixels of a window with `text` in the panes' font, and with the app's icons or without. None where nothing can be drawn.
-priv fn drawn(text: str, icons: bool) -> Option<Vec<u8>> needs { ui.WindowHost } {
-    let r = ui.app.Runner.open_headless<u32, u32>(.Scale1x)
+/// As a pane draws it. None where nothing can be drawn.
+priv fn drawn(text: str, icons: bool, size: f32 = 13.0, cols: u64 = 12) -> Option<Pixels> needs { ui.WindowHost, std.sys.Fs } {
+    let r = ui.app.Runner.open_headless<u32, Shown>(.Scale1x)
     defer r.close()
     r.set_idle_wait_ms(0)
-    let shown = ""
-    draw_once(mut r, mut shown)
+    let s = Shown { view: desk.base.blank(.Dark), icons: .None }
+    draw_once(mut r, mut s, size)
     if !r.is_open(1) { return .None }
-    let worn = true
+    let cell = ui.terminal.CellMetrics.default_mono()
     let _ = r.with_window(1) { mut w =>
         let _ = wear_first(mut w, [])
         // The build puts it there.
-        if icons { worn = wear_icons(mut w, ["../../${ICONS}"]) }
+        if icons { wear_icons(mut w, ["../../${ICONS}"], mut s.icons) }
+        cell = measure(mut w, PLAIN, size, 1.0, 0.0)
     }
-    assert worn
-    shown = text.clone()
-    r.invalidate(1)
-    draw_once(mut r, mut shown)
-    let out: Vec<u8> = []
+    assert s.icons is .Some(_) || !icons
+    s.view.mono_face = PLAIN
+    s.view.set_metrics(cell, size)
+    s.view.term.resize(6, cols)
+    s.view.term.feed(std.bytes.of_str(text))
+    s.view.snap_dirty = true
+    s.view.flush_snapshot()
+    desk.pane.teach_own(s.icons, mut s.view)
+    for _ in 0..2 {
+        let _ = r.with_window(1) { mut w => s.view.sync_gpu_media(mut w) }
+        r.invalidate(1)
+        draw_once(mut r, mut s, size)
+    }
+    let out = Pixels { wide: 0, high: 0, bytes: [], cell }
     let _ = r.with_window(1) { mut w =>
-        let size = w.pixel_size()
-        out = Vec.filled(size.w.to_u64() * size.h.to_u64() * 4, 0u8)
-        let _ = w.read_pixels(mut out)
+        let all = w.pixel_size()
+        out = Pixels { cell, wide: all.w.to_u64(), high: all.h.to_u64(), bytes: Vec.filled(all.w.to_u64() * all.h.to_u64() * 4, 0u8) }
+        let _ = w.read_pixels(mut out.bytes)
     }
-    .Some(out)
+    .Some(move out)
+}
+
+priv fn draw_once(mut r: ui.app.Runner<u32, Shown>, mut s: Shown, size: f32) needs { ui.WindowHost } {
+    let _ = r.next(mut s, { _s, mut sh => { sh.window(1, "Icons", 40.0 * size, 10.0 * size) } }, { _w, s, mut v => v.stack("pane", ui.Box.fill()) { mut v =>
+        ui.terminal.view_pane(s.view, mut v)
+        desk.pane.icons(s.icons, s.view, mut v)
+    } }, { mut _s, move _msg, mut _cmds => {} })
 }
 
 test "each icon has a picture of its own, in both planes, and letters look the same with the font of the icons" {
-    provide { ui.WindowHost } {
-        let blank = drawn(" ", true) ?? { return }
-        assert !blank.is_empty()
-        let seen: Vec<Vec<u8>> = [blank]
-        for icon in ["\u{e5ff}", "\u{f07b}", "\u{f115}", "\u{f460}", "\u{f024b}", "\u{f1af0}"] {
+    provide { std.sys.Host } { provide { ui.WindowHost } {
+        let blank = drawn("", true) ?? { return }
+        let seen: Vec<Vec<u8>> = [blank.bytes.clone()]
+        for icon in ["\u{e5ff}", "\u{f07b}", "\u{f115}", "\u{f460}", "\u{f024b}", "\u{f1af0}", "\u{e0d4}", "\u{e0b8}"] {
             let now = drawn(icon, true) ?? { return }
             // One that no font has is a box, the same for each.
-            assert !seen.any({ x => x == now })
-            seen.push(now)
+            assert !seen.any({ x => x == now.bytes })
+            seen.push(now.bytes.clone())
         }
-        for text in ["a", "\u{416}", "\u{2192}", "\u{4e2d}"] { assert drawn(text, true) == drawn(text, false) }
-    }
+        for text in ["a", "\u{416}", "\u{2192}", "\u{4e2d}"] {
+            assert (drawn(text, true) ?? { return }).bytes == (drawn(text, false) ?? { return }).bytes
+        }
+    } }
+}
+
+test "a pane full of icons in as many colours shows each of them" {
+    provide { std.sys.Host } { provide { ui.WindowHost } {
+        let text = ""
+        for i in 0..180u32 {
+            text.push("\u{1b}[38;5;${16 + (i * 7) % 200 + (if (i * 7) % 36 < 6 { 6 } else { 0 })}m")
+            std.text.push_scalar(mut text, 0xf000 + i)
+            if i % 30 == 29 && i < 179 { text.push("\r\n") }
+        }
+        let p = drawn(text, true, 13.0, 31) ?? { return }
+        for i in 0..180u64 { assert p.inked((i % 30).to_f32(), (i / 30).to_f32(), 1.0, 1.0) }
+    } }
+}
+
+test "the separators of a prompt reach every edge of their cell at any size" {
+    provide { std.sys.Host } { provide { ui.WindowHost } {
+        for size in [9.0f32, 11.5, 13.0, 16.0, 21.0] {
+            // Each points away from the segment that it closes, on its left or on its right.
+            for (left, right) in [("\u{e0b0}", "\u{e0b2}"), ("\u{e0b4}", "\u{e0b6}"), ("\u{e0b8}", "\u{e0ba}"), ("\u{e0bc}", "\u{e0be}"), ("\u{e0c0}", "\u{e0c2}"), ("\u{e0c8}", "\u{e0ca}"), ("\u{e0d2}", "\u{e0d4}")] {
+                for (icon, edge) in [(left.clone(), 1.0f32), (right.clone(), 2.0)] {
+                    let p = drawn(" \u{1b}[97m$icon", true, size) ?? { return }
+                    let (dot_w, dot_h) = (1.0 / p.cell.cell_w, 1.0 / p.cell.cell_h)
+                    // A plain triangle ends there in a point.
+                    if left != "\u{e0b0}" { assert p.inked(1.0, 0.0, 1.0, dot_h) && p.inked(1.0, 1.0 - dot_h, 1.0, dot_h) }
+                    let from = if edge == 1.0 { edge } else { edge - dot_w }
+                    for part in [0.1f32, 0.3, 0.7, 0.9] { assert p.inked(from, part, dot_w, dot_h) }
+                }
+            }
+        }
+    } }
 }
 
 test "the font of the icons is looked for beside the program, in its bundle and above it" {

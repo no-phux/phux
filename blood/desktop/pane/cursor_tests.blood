@@ -9,7 +9,7 @@ priv struct CursorTest {
 }
 
 priv fn cursor_picture(p: Panes, mut v: ui.View<Msg>) {
-    if p.of(on()) is .Some(g) { picture(tile_of(), g, true, p.manner, mut v) }
+    if p.of(on()) is .Some(g) { picture(tile_of(), g, true, p, mut v) }
 }
 
 priv fn CursorTest.frame(mut c: CursorTest, ns: u64) {

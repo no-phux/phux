@@ -61,7 +61,7 @@ priv fn body(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pa
     if f.share(t.pane) is .Some(x) && pages.page_of(t.pane) is .Some(p) {
         let on = t.pane.clone()
         v.scope("page", |move does: desk.pages.Msg| -> Msg { .Page { on: on.clone(), does: move does } }, |mut v: ui.View<desk.pages.Msg>| desk.pages.tile(p, f, x, ui.Size { w: t.at.w, h: t.at.h }, mut v))
-    } else if panes.of(t.pane) is .Some(g) { picture(t, g, follows, panes.manner, mut v) }
+    } else if panes.of(t.pane) is .Some(g) { picture(t, g, follows, panes, mut v) }
 }
 
 priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
@@ -86,16 +86,16 @@ priv fn target(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
 }
 
 /// The part of it with the cursor, when another screen gave the pane a larger size.
-priv fn picture(t: desk.base.Tile, g: view Glass, follows: bool, manner: desk.base.Manner, mut v: ui.View<Msg>) {
+priv fn picture(t: desk.base.Tile, g: view Glass, follows: bool, panes: Panes, mut v: ui.View<Msg>) {
     let (cell_w, cell_h) = (g.view.metrics.cell_w, g.view.metrics.cell_h)
     let (x, y) = (t.left.to_f32() * cell_w, t.top.to_f32() * cell_h)
-    let cursor = ui.terminal.CursorPaint { rounded: manner.rounded }
-    if follows { glide(t, g, manner, mut cursor, mut v) }
-    if x == 0.0 && y == 0.0 { ui.terminal.view_pane_with(g.view, cursor, mut v); return }
+    let cursor = ui.terminal.CursorPaint { rounded: panes.manner.rounded }
+    if follows { glide(t, g, panes.manner, mut cursor, mut v) }
+    if x == 0.0 && y == 0.0 { ui.terminal.view_pane_with(g.view, cursor, mut v); icons(panes.icons, g.view, mut v); return }
     // At the end of a box that is too small it reaches out at the start by as much.
     v.row("up", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h }, align: .End }) { mut v =>
         v.col("left", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h + y }, align: .End }) { mut v =>
-            v.stack("moved", ui.Box.fixed(t.at.w + x, t.at.h + y)) { mut v => ui.terminal.view_pane_with(g.view, cursor, mut v) }
+            v.stack("moved", ui.Box.fixed(t.at.w + x, t.at.h + y)) { mut v => ui.terminal.view_pane_with(g.view, cursor, mut v); icons(panes.icons, g.view, mut v) }
         }
     }
 }

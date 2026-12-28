@@ -326,7 +326,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(ground), ..entrance }))) { mut v =>
         if w.tui is .Some(t) && t.ready {
             if t.fading_until > 0 { desktop(w, panes, f, was, mut v) }
-            draw_tui(f, t, mut v)
+            draw_tui(f, t, panes.icons, mut v)
         } else { desktop(w, panes, f, was, mut v) }
         window_overlay(w, f, mut v)
         // It has no title bar, and what is behind it may look the same.
