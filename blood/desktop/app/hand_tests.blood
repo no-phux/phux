@@ -1,0 +1,97 @@
+/// A phone in the hand: one screen at a time, a finger's targets, and touches that select.
+namespace desk.app
+
+/// An iPhone's bars, and the size of one.
+priv const BARS: ui.Insets = ui.Insets { left: 0.0, top: 59.0, right: 0.0, bottom: 34.0 }
+
+priv fn held(wide: f32, high: f32) -> Fake fails { std.Malformed } {
+    let s = met()?
+    s.app.hand = .Some(desk.base.Hand { safe: BARS })
+    s.app.windows[0].facts.window = ui.WindowInfo { w: wide, h: high, scale: 3.0, focused: true }
+    s.did = true
+    let _ = s.turn(1)?
+    s
+}
+
+priv fn Fake.does(mut s: Fake, name: str) fails { std.Malformed } {
+    s.app.command(name)
+    s.did = true
+    let _ = s.turn(2)?
+}
+
+test "a hand has the list or one pane, never both, and a split gives the pane all of it" {
+    for size in [(393.0f32, 852.0f32), (320.0f32, 568.0f32)] {
+        let s = held(size.0, size.1)?
+        let list = s.app.windows[0].facts.list ?? { assert false; return }
+        assert list == ui.Rect.new(0.0, 59.0, size.0, size.1 - 93.0) && s.app.windows[0].facts.frames.is_empty()
+        assert s.app.windows[0].facts.focus is .None
+        s.app.windows[0].to_front()
+        s.did = true
+        let _ = s.turn(2)?
+        let f: view desk.base.Facts = s.app.windows[0].facts
+        assert f.list is .None && f.frames.len() == 1 && f.frames[0].tiles.len() == 1
+        let t: view desk.base.Tile = f.frames[0].tiles[0]
+        assert t.at.x >= 0.0 && t.at.right() <= size.0 && t.at.w > size.0 - 24.0
+        assert t.at.y >= 59.0 + desk.base.TOUCH && t.at.bottom() <= size.1 - 34.0
+    }
+}
+
+test "back shows the list and nothing types into the pane that went" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.does("back")?
+    assert s.app.windows[0].facts.list is .Some(_)
+    let typed = ui.InputEvent { kind: .Text { text: "x" }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 0.0, 0.0), mods: ui.Mods {}, time_ns: 0 }
+    assert window_input(s.app.windows[0], s.app.windows[0].facts, typed) is .Pass
+    // On a computer the same word is no command, and changes nothing.
+    s.app.hand = .None
+    s.does("back")?
+    assert s.app.windows[0].facts.hand is .None
+}
+
+test "what is up to the keyboard stays in view above it" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: 336.0, ..BARS }, keys: true })
+    s.did = true
+    let _ = s.turn(2)?
+    let t: view desk.base.Tile = s.app.windows[0].facts.frames[0].tiles[0]
+    assert t.at.bottom() <= 852.0 - 336.0 - desk.base.TOUCH
+    let menu = desk.base.menu_rect(s.app.windows[0].facts, 393.0, 800.0, 280.0, 6)
+    assert menu.y + menu.h <= 852.0 - 336.0
+}
+
+test "a finger that rests selects the word, and an end that is pulled leaves the other one" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.prints(0, "\x1b[2J\x1b[Halpha beta gamma")?
+    s.did = true
+    let _ = s.turn(2)?
+    let t = s.app.windows[0].facts.frames[0].tiles[0].clone()
+    let (wide, high) = (t.at.w / t.cols.to_f32(), t.at.h / t.rows.to_f32())
+    s.app.hold(s.app.windows[0].id, t.at.x + 7.5 * wide, t.at.y + 0.5 * high)
+    s.did = true
+    let _ = s.turn(3)?
+    let p = s.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
+    assert p.from == (6, 0) && p.to == (9, 0)
+    let x = t.at.x + 14.5 * wide
+    let y = t.at.y + high + 10.0
+    for kind in [ui.DragKind.Start, .Move, .End] {
+        s.app.told(0, .Pane(.PullEnd { on: t.pane.clone(), last: true, drag: ui.DragEvent { kind, x, y, start_x: x, start_y: y, dx: 0.0, dy: 0.0, rect: t.at } }))
+    }
+    s.did = true
+    let _ = s.turn(4)?
+    let q = s.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
+    assert q.from == (6, 0) && q.to == (14, 0)
+}
+
+test "a phone has no computer of its own to reach or to show" {
+    for far in [false, true] {
+        let a = App.new(true)
+        a.hand = .Some(desk.base.Hand { safe: BARS, far })
+        a.effects.clear()
+        a.reach_hosts()
+        assert a.effects.any({ e => e is .Dial { computer, .. } && computer.is_empty() }) != far
+        assert a.computers().is_empty() == far
+    }
+}

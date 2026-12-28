@@ -192,7 +192,7 @@ pub fn touch(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, touch: des
         .Step { older } => .Finding(.Step { older }),
         .Found => .Finding(.End),
         .Find { text, exact } => { s.pages[i].reader.seek(text, exact); return true },
-        .Input { .. } | .CopyMode | .Leave => return true,
+        .Input { .. } | .Word { .. } | .Pick { .. } | .CopyMode | .Leave => return true,
     }
     if to_line(f, on, does, mut out) { return true }
     let room = s.pages[i].room

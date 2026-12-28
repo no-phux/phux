@@ -35,7 +35,7 @@ priv fn drag_preview(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
 priv fn lifted_row(f: desk.base.Facts, row: desk.list.Lifted, mut v: ui.View<Msg>) {
     let side = f.list ?? { return }
     let width = std.num.min(f.window.w, if row.window { PREVIEW_W } else { side.w - 2.0 * desk.base.PAD })
-    let height = desk.list.row_h(f.look.size)
+    let height = desk.list.row_h(f)
     if width < 48.0 || f.window.h < height { return }
     let x = if row.window { row.x - width / 2.0 } else { side.x + desk.base.PAD }
     let left = std.num.clamp(x, 0.0, f.window.w - width)
