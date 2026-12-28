@@ -56,3 +56,19 @@ test "what is pressed on a tile is done to that tile, wherever the keyboard is" 
     assert f.focus != .Some(on.clone()) && !desk.base.why_not(f, .Ended).is_empty()
     assert desk.base.why_not_on(f, .Some(on), .Ended).is_empty()
 }
+
+test "on the line of a chat undo with shift is redo" {
+    let a = chat_app()
+    let chord = desk.base.parse_chord("ctrl-shift-z", false) ?? { assert false; return }
+    let cmds: ui.Cmds<Event> = ui.Cmds.new()
+    a.update(.In { win: a.windows[0].id, msg: .Pane(.Key { key: desk.base.text_key("a") }) }, mut cmds)
+    let _ = a.settle()
+    a.command("undo")
+    let _ = a.settle()
+    assert a.windows[0].facts.shares[0].line is .Some(none) && none.text.is_empty()
+    a.update(.In { win: a.windows[0].id, msg: a.windows[0].meant_by(chord, "undo") }, mut cmds)
+    let _ = a.catch_up(false)
+    assert a.windows[0].facts.shares[0].line is .Some(l) && l.text == "a"
+    a.windows[0].facts.focus = .Some(desk.base.PaneRef { line: a.lines[0].id, pane: pane_no(2) })
+    assert a.windows[0].meant_by(chord, "undo") is .Run { .. }
+}

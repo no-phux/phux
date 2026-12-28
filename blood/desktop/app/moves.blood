@@ -169,6 +169,14 @@ pub fn App.undoes_typing(mut a: App, w: u64) -> bool {
     true
 }
 
+/// What the key of a command is for. On a line that is typed on, undo with Shift is the redo of that line, as anywhere
+/// else, unless the corner offers to take a close back.
+pub fn Window.meant_by(w: Window, chord: desk.base.Chord, name: str) -> Msg {
+    let types = if w.facts.focus is .Some(on) && w.facts.share(on) is .Some(x) { x.line is .Some(_) } else { false }
+    if name == "undo" && chord.mods.shift && types && w.areas.make.said is .None && desk.base.key_press(chord.key, chord.mods, .Down, w.facts.mac) is .Some(key) { return .Pane(.Key { key }) }
+    .Run { name: name.clone() }
+}
+
 /// Two windows on one session have independent keyboards.
 priv fn App.undo_line(a: App, w: u64, u: Undo) -> Option<u64> {
     for h in a.windows[w].frames {

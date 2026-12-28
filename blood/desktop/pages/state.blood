@@ -113,7 +113,8 @@ priv fn Page.goes_on(mut p: Page, f: desk.base.Facts, x: desk.base.Share) {
 priv fn State.is_tile(s: State, on: desk.base.PaneRef) -> bool { s.pages.any({ p => p.tile && p.on == on }) }
 
 /// A tile of one that can be used has a row below it from the start, so that its picture never changes its size.
-pub fn has_words(x: desk.base.Share) -> bool { x.takes || x.away || x.gone && x.version > 0 || !x.says.is_empty() || !x.refused.is_empty() }
+/// One that has nothing to show says it above instead.
+pub fn has_words(x: desk.base.Share) -> bool { if x.gone && x.version == 0 { x.away } else { x.takes || x.away || x.gone || !x.says.is_empty() || !x.refused.is_empty() } }
 
 priv fn State.add(mut s: State, on: desk.base.PaneRef) { if s.index(on) is .None { s.pages.push(Page { on: on.clone() }) } }
 

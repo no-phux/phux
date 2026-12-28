@@ -328,7 +328,7 @@ priv fn Link.last_run(l: Link, block: Key) -> (u64, u64) {
 /// What a person reads on it while it does not run.
 priv fn Link.says(l: Link, block: Key) -> str {
     let v = l.records(block) ?? { return "" }
-    if v.stopped(block) is .Some(s) { s.text } else { "" }
+    if v.stopped(block) is .Some(s) { s.said() } else { "" }
 }
 
 /// The block changed before the server was asked to start it. True when it was that, and waits for what it is now.
