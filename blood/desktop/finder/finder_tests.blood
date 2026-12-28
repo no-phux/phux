@@ -339,3 +339,15 @@ test "a pane can be opened beside the one with the keyboard" {
     update(mut s, f, .Take { row: .Some(i), put: .Right }, mut out)
     assert out.asks.any({ a => a is .Show { put: .Right, .. } })
 }
+
+test "the buttons at the foot of Find lie on its card, not on the kit's own dark ground" {
+    let v = ui.View.new<Msg>(64, 380.0, 400.0)
+    let card = v.scope_id()
+    let f = some_facts()
+    f.window.w = 1000.0
+    foot(State {}, f, open_all(), [], "", mut v)
+    for name in ["commands", "places"] {
+        let i = v.decl.id.index_of(card.child("hint").child(name)) ?? { assert false; return }
+        assert v.decl.style_of(i).bg == .Some(ui.Color.clear())
+    }
+}
