@@ -64,13 +64,16 @@ impl Watcher {
     /// Judge each of `watched` now: whether its authority stands, with the
     /// newer registry state that still contains its grant, and how long until
     /// the next judgement is due. Reads files, so no server state may be held.
+    /// A registry that is not needed may be missing, but the list of guests
+    /// beside it counts all the same.
     pub(crate) fn judge(
         &mut self,
         registry: Option<&Arc<ReloadingWorkloadRegistry>>,
+        is_needed: bool,
         watched: &[WatchedConnection],
     ) -> (Vec<Result<Option<RegistryStamp>, Revocation>>, Duration) {
         let taken_back = taken_back(registry, watched);
-        let registry = self.observe(registry);
+        let registry = self.observe(registry.filter(|_| is_needed));
         let mut stores = BearerStores::default();
         let now = Timestamp::now();
         let mut next_expiry = None;
