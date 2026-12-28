@@ -11,6 +11,7 @@ priv fn is_separator(letter: u32) -> bool { letter >= 0xe0b8 && letter <= 0xe0d4
 priv fn teach(font: Option<IconFont>, mut t: vt.Terminal, mut view: ui.terminal.PaneState) {
     let .Some(f) = font else { return }
     let seen = icons_of(view)
+    seen.retain { i => f.form(i) is .Some(_) }
     if seen.any({ i => !t.glyph_contains(i) }) {
         // A full store drops the oldest, which may be a program's own.
         if t.sink.glyphs.len() >= vt.GLYPH_MAX_ENTRIES / 2 { forget(mut t) }
@@ -149,6 +150,8 @@ priv fn is_under_block(view: ui.terminal.PaneState, x: u64, y: u64) -> bool {
 priv fn is_picked(view: ui.terminal.PaneState, x: u64, y: u64) -> bool {
     let .Some(s) = view.selection else { return false }
     let row = view.snap.scroll.scrollback_len.saturating_sub(view.snap.scroll.viewport_offset) + y
+    // It takes in the whole of a line that goes on in the next row.
+    if s.kind is .Line && view.sel_line_range is .Some((first, last)) { return row >= first && row <= last }
     let (from, to) = s.ordered()
     if row < from.abs_row || row > to.abs_row { return false }
     match s.kind {
