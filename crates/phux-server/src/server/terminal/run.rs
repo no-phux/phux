@@ -112,8 +112,8 @@ pub(super) struct Run {
     token: CancellationToken,
     /// The block is gone, so nobody looks at what the program leaves.
     closed: AtomicBool,
-    /// The program is gone.
-    over: AtomicBool,
+    /// Cancelled once the program is gone.
+    over: CancellationToken,
     /// What it last looked like, once it is over.
     last: Arc<Mutex<Option<Arc<Left>>>>,
 }
@@ -177,7 +177,7 @@ impl Run {
             asked: Asked::default(),
             token: engine.token.clone(),
             closed: AtomicBool::new(false),
-            over: AtomicBool::new(false),
+            over: CancellationToken::new(),
             last: Arc::default(),
         });
         let follow = Follow {
@@ -246,7 +246,7 @@ impl Run {
     }
 
     pub(super) fn is_over(&self) -> bool {
-        self.over.load(Ordering::Relaxed)
+        self.over.is_cancelled()
     }
 
     /// Take its terminal away.
@@ -535,7 +535,7 @@ impl Follow {
             let last = Left::of(&self.run.terminal).await;
             *lock(&self.run.last) = last;
         }
-        self.run.over.store(true, Ordering::Relaxed);
+        self.run.over.cancel();
         self.run.token.cancel();
         // Whoever holds the block still holds this.
         lock(&self.runs).remove(&self.run.key);

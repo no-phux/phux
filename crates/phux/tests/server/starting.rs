@@ -56,6 +56,28 @@ fn it_is_started_once_and_said_so() -> Tested {
     here.stops()
 }
 
+/// It has its address before it starts anything: a program that it starts may
+/// call it at once. So one that can't have it has started nothing.
+#[test]
+fn it_starts_nothing_before_it_can_be_reached() -> Tested {
+    let here = Computer::new()?;
+    let folder = here.socket();
+    let folder = folder.parent().ok_or("no folder")?;
+    fs::create_dir_all(folder)?;
+    fs::set_permissions(folder, Permissions::from_mode(0o700))?;
+    let other = UnixListener::bind(here.socket())?;
+    let said = here.phux(&["server", "--session", "early"])?;
+    assert_ne!(said.code, Some(0), "{said:?}");
+    assert!(said.err.contains("already"), "{said:?}");
+    drop(other);
+
+    here.phux(&ENSURE)?.json();
+    let sessions = here.phux(&["ls"])?;
+    assert_eq!(sessions.code, Some(0), "{sessions:?}");
+    assert!(!sessions.out.contains("early"), "{sessions:?}");
+    here.stops()
+}
+
 /// Whoever reads the output of the command to its end would wait for the
 /// server.
 #[test]

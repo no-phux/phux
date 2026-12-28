@@ -96,6 +96,8 @@ impl Machines {
             .envs(env(&root.join(machine)))
             .env("PHUX_SSH", root.join("fake-ssh"))
             .env("PHUX_DIRECT_PROBE_TIMEOUT_MS", "3000")
+            // The usual one may be taken by a phux of whoever runs this.
+            .env("PHUX_FIRST_QUIC_PORT", free_port())
             .env(
                 "PATH",
                 format!("{}:/usr/bin:/bin", root.join("bin").display()),
@@ -136,6 +138,12 @@ impl Machines {
     }
 }
 
+/// A UDP port that nobody has now.
+fn free_port() -> String {
+    let socket = UdpSocket::bind("127.0.0.1:0").expect("free port");
+    socket.local_addr().expect("addr").port().to_string()
+}
+
 fn env(home: &std::path::Path) -> Vec<(&'static str, PathBuf)> {
     vec![
         ("HOME", home.to_path_buf()),
@@ -155,11 +163,7 @@ fn env(home: &std::path::Path) -> Vec<(&'static str, PathBuf)> {
 #[ignore = "spawns and re-execs a real server; runs in the e2e lane"]
 fn host_add_opens_a_listener_on_a_server_already_running_there() {
     let machines = Machines::start();
-    let port = UdpSocket::bind("127.0.0.1:0")
-        .and_then(|socket| socket.local_addr())
-        .expect("free port")
-        .port()
-        .to_string();
+    let port = free_port();
 
     let out = machines.run("near", &["host", "add", "me@box", "--quic-port", &port]);
     let (stdout, err) = (
@@ -214,22 +218,26 @@ fn host_add_with_the_port_taken_changes_nothing_there() {
 #[ignore = "spawns and re-execs a real server; runs in the e2e lane"]
 fn host_add_without_a_port_takes_the_next_free_one() {
     let machines = Machines::start();
-    // Whoever has the usual port already serves as well.
-    let _held = UdpSocket::bind("127.0.0.1:8788");
+    let held = UdpSocket::bind("127.0.0.1:0").expect("hold a port");
+    let port = held.local_addr().expect("addr").port();
 
-    let out = machines.run("near", &["host", "add", "me@box"]);
+    let out = machines
+        .command("near", &["host", "add", "me@box"])
+        .env("PHUX_FIRST_QUIC_PORT", port.to_string())
+        .output()
+        .expect("run phux");
     let (stdout, err) = (
         String::from_utf8_lossy(&out.stdout).into_owned(),
         super::stderr(&out),
     );
     assert!(out.status.success(), "stdout={stdout} stderr={err}");
     assert!(
-        err.contains("uses UDP port 8788; trying the next one"),
+        err.contains(&format!("uses UDP port {port}; trying the next one")),
         "{err}"
     );
     assert!(
-        stdout.contains("Registered box -> quic://127.0.0.1:87")
-            && !stdout.contains("127.0.0.1:8788"),
+        stdout.contains("Registered box -> quic://127.0.0.1:")
+            && !stdout.contains(&format!("127.0.0.1:{port}")),
         "stdout={stdout} stderr={err}"
     );
     assert!(common::process_exists(machines.pane), "the pane survives");
@@ -243,12 +251,15 @@ fn host_add_takes_back_a_setup_whose_listener_does_not_open() {
         Machines::start_with(&[("PHUX_WS_TLS_CERT", missing), ("PHUX_WS_TLS_KEY", missing)]);
     std::fs::write(machines.far_config_path(), CONFIG).expect("config");
 
-    let out = machines.run("near", &["host", "add", "me@box", "--quic-port", "18788"]);
+    let port = free_port();
+    let out = machines.run("near", &["host", "add", "me@box", "--quic-port", &port]);
     let err = super::stderr(&out);
     assert!(!out.status.success());
     assert!(
         err.contains("accepts no network connections")
-            && err.contains("the running server could not open quic on 127.0.0.1:18788")
+            && err.contains(&format!(
+                "the running server could not open quic on 127.0.0.1:{port}"
+            ))
             && err.contains("ssh me@box phux doctor")
             && !err.contains("--install"),
         "{err}"

@@ -14,7 +14,10 @@ impl ui.engine.TextSystem for Letters {
 priv fn off_centre(m: ui.FontMetrics) -> (u64, f32) {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
+    // The buttons of a Mac window leave the count no room in the head.
     f.held = 1
+    f.corner.w = 80.0
+    assert !badge_fits(f, 120.0)
     f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "one", panes: [marked(line, 1, .Asks)] }] }] }]
     let v = ui.View.new<Msg>(256, 220.0, 400.0)
     draw(State {}, f, ui.Rect.new(0.0, 0.0, 220.0, 400.0), mut v)
@@ -41,8 +44,12 @@ test "the letters are in the middle of every button and row, whatever the font" 
     }
 }
 
-test "an empty search keeps the filter field in place with room to type in a narrow list" {
+test "an empty search keeps the filter field in place with room to type in a narrow list, whatever waits" {
     let f = three()
+    // The buttons of a Mac window leave the count no room in the head.
+    f.held = 1
+    f.corner.w = 80.0
+    assert !badge_fits(f, 120.0)
     let at = ui.Rect.new(0.0, 0.0, 120.0, 600.0)
     f.list = .Some(at)
     let v = ui.View.new<Msg>(256, at.w, at.h)

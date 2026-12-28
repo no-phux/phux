@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use phux_core::block::{CreatorGeneration, Opaque, Outcome, RunState};
 use phux_resource::creator::{
     CallFailed, FromCreator, Item, NewSnapshot, OpaqueText, Ready, RefusedCode, Report, Reported,
-    Review, RunAnswer, RunAt, Start, StartFailed, StartSummary, Stop, Tag, ToCore, ToCreator,
+    Review, RunAnswer, RunAt, Start, StartFailed, Stop, Tag, ToCore, ToCreator,
 };
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
@@ -309,13 +309,15 @@ impl<K: Kind> Host<K> {
             ToCreator::BlockReleased { block, run, .. } => {
                 self.order((block, run), Order::Stop(Stop::Now));
             }
-            ToCreator::ReviewStart { request, saved, .. } => {
-                let summary = StartSummary {
-                    note: self.kind.note(&saved),
-                    ..StartSummary::default()
-                };
+            ToCreator::ReviewStart {
+                request,
+                flavor,
+                saved,
+                kept,
+            } => {
+                let (options, summary) = self.kind.review(flavor.as_str(), saved, kept.as_ref());
                 let review = Review {
-                    options: saved,
+                    options,
                     summary,
                     needs_owner: false,
                 };

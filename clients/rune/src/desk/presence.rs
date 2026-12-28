@@ -113,8 +113,8 @@ impl Desk {
     /// `None` while not attached: a dropped link says nothing about agents.
     pub fn take_presence(&mut self) -> Option<Presence> {
         #[cfg(feature = "line2")]
-        if self.two().is_some() {
-            return self.take_presence_of_two();
+        if self.server().is_some() {
+            return self.take_presence_of_server();
         }
         // The demo's agents are not on any computer to show while closed.
         if self.connection.status != Status::Attached || self.demo() {
@@ -198,7 +198,7 @@ fn detail(agent: Option<&str>, session: &str) -> String {
 }
 
 #[cfg(feature = "line2")]
-mod two;
+mod server;
 
 #[cfg(test)]
 #[path = "presence/tests.rs"]

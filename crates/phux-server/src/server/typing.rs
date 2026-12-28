@@ -60,6 +60,7 @@ impl Server {
             }
             self.typed_in(block, id);
         }
+        self.holds_button(id, &sent);
         let waiting = match self.registry.input(block, sent) {
             Ok(waiting) => waiting,
             Err(why) => return self.refuse_input(id, input.seq, "not_taken", &why.why),

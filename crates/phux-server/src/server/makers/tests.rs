@@ -1,14 +1,16 @@
 //! What waits for the program that makes it.
 
 use phux_client_core::blocks::{OpenTab, Request};
-use phux_core::block::{BlockKey, OnEnd, RunState};
+use phux_core::block::{BlockKey, CreatorGeneration, OnEnd, RunState};
 use phux_protocol::v2::server::{Failed, ToClient};
+use phux_resource::creator::{Creator as _, FromCreator, ToCreator};
 use tokio::task::LocalSet;
 
 use super::super::again;
 use super::super::approvals::tests::{decides, waits};
 use super::super::rights::tests::guest::{Guest, Place, Tested, is_answer, opening, reason};
 use super::*;
+use crate::creators::{ConnId, Line, Outgoing};
 use crate::policy::ConnectionGrant;
 
 const LATE: &str = "toy.late";
@@ -31,7 +33,9 @@ fn runs(place: &Place, block: BlockKey) -> bool {
 }
 
 /// What it asked is held, and nothing else came to it.
-async fn is_held(owner: &mut Guest) -> Tested<phux_protocol::approvals::Approval> {
+pub(in crate::server) async fn is_held(
+    owner: &mut Guest,
+) -> Tested<phux_protocol::approvals::Approval> {
     loop {
         if let Some(one) = waits(owner).await?.pop() {
             return Ok(one);
@@ -117,6 +121,77 @@ async fn what_ended_with_a_server_comes_back_with_its_program() -> Tested {
             tokio::task::yield_now().await;
         }
         Ok(())
+    };
+    LocalSet::new().run_until(test).await
+}
+
+/// One that a person started and that has not said yet what it has, with what
+/// it hears.
+async fn just_there(place: &Place) -> Tested<(ConnId, CreatorGeneration, Outgoing)> {
+    let late: CreatorName = LATE.parse()?;
+    let mut declared = phux_creator_kit::toy::Echo::default().declare();
+    declared.name = late.clone();
+    let (line, mut hears) = Line::new();
+    let id = place.host.with(|server, _| {
+        // What the server starts itself ends at once.
+        let args = vec!["--help".into()];
+        server.makers.programs.insert(late.clone(), args);
+        server.registry.connect(&late, Box::new(line))
+    });
+    let registers = FromCreator::CreatorRegister {
+        declaration: serde_json::to_value(&declared)?,
+        proof: None,
+    };
+    says(place, id, &registers)?;
+    let ready = hears.next().await.ok_or("it was let go")?;
+    match serde_json::from_str(&ready)? {
+        ToCreator::CreatorReady(ready) => Ok((id, ready.generation, hears)),
+        _ => Err(ready.into()),
+    }
+}
+
+fn says(place: &Place, id: ConnId, said: &FromCreator) -> Tested {
+    let line = serde_json::to_string(said)?;
+    let hear = |server: &mut Server, now| server.registry.hear_line(id, &line, now);
+    place.host.with(hear);
+    Ok(())
+}
+
+/// It says in a moment what it has. A second one beside it would take what is
+/// asked for.
+#[tokio::test(start_paused = true)]
+async fn one_that_a_person_started_is_waited_for() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let (id, generation, _hears) = just_there(&place).await?;
+        let lists = async {
+            tokio::task::yield_now().await;
+            let started = place.host.with(|server, _| server.makers.started.len());
+            assert_eq!(started, 0, "another one was started");
+            says(&place, id, &FromCreator::ListDone { generation })
+        };
+        let late = LATE.parse()?;
+        let (came, listed) = tokio::join!(place.host.come(&late), lists);
+        listed?;
+        came?;
+        Ok(())
+    };
+    LocalSet::new().run_until(test).await
+}
+
+/// Or never. Then the server starts one of its own.
+#[tokio::test(start_paused = true)]
+async fn one_that_hangs_is_in_nobodys_way() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let (_, _, _hears) = just_there(&place).await?;
+        let late = LATE.parse()?;
+        let is_started = |server: &Server| server.makers.started.contains_key(&late);
+        tokio::select! {
+            biased;
+            () = place.host.becomes(is_started) => Ok(()),
+            came = place.host.come(&late) => Err(format!("none was started: {came:?}").into()),
+        }
     };
     LocalSet::new().run_until(test).await
 }

@@ -1,0 +1,13 @@
+name: stalled-fetch
+description: End a git download that stands still, so that cargo tries again. Goes before a job's first cargo.
+runs:
+  using: composite
+  steps:
+    # Git waits without end by itself: run 52218121607 stood 34 minutes in cargo's fetch of opencode. Cargo has
+    # three more tries. Its own limits do not hold for the git program, nor does [env] in .cargo/config.toml.
+    - shell: bash
+      run: |
+        {
+          echo GIT_HTTP_LOW_SPEED_LIMIT=1000
+          echo GIT_HTTP_LOW_SPEED_TIME=120
+        } >> "$GITHUB_ENV"

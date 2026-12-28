@@ -88,6 +88,7 @@ async fn trial_of(asker: &wire::Attribution) -> Tested<Trial> {
         "phux.css",
         "phux.js",
         "phux.wasm.gz",
+        "Icons.ttf.gz",
         "PaperMono-Regular.woff2",
     ] {
         std::fs::write(directory.path().join(name), name)?;
@@ -185,8 +186,10 @@ async fn it_gives_out_the_page_and_nothing_else() -> Tested {
     assert!(page.contains("frame-ancestors 'none'"), "{page}");
     let only_here = format!("connect-src 'self' ws://{}\r\n", trial.host);
     assert!(page.contains(&only_here), "{page}");
-    let module = trial.get("/phux.wasm", &trial.host).await?;
-    assert!(module.contains("Content-Encoding: gzip\r\n"), "{module}");
+    for packed in ["/phux.wasm", "/Icons.ttf"] {
+        let said = trial.get(packed, &trial.host).await?;
+        assert!(said.contains("Content-Encoding: gzip\r\n"), "{said}");
+    }
     for path in ["/other", "/../other", "/index.html", "//", "/phux.wasm.gz"] {
         let said = trial.get(path, &trial.host).await?;
         assert!(said.starts_with("HTTP/1.1 404 "), "{path}: {said}");

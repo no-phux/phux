@@ -63,6 +63,10 @@ impl Host {
     /// Have `creator` there. When that is impossible, say why.
     pub(super) async fn come(&self, creator: &CreatorName) -> Result<(), String> {
         let is_ready = |server: &Server| server.registry.is_ready(creator);
+        // One that a person started may not have said yet what it has. When it
+        // hangs there, it is in nobody's way.
+        let is_settled = |server: &Server| is_ready(server) || !server.is_just_there(creator);
+        self.until(COMES_WITHIN, is_settled).await;
         // One that was started before may be about to end. Another one is
         // started after it.
         let mut is_ours = false;
@@ -102,6 +106,11 @@ impl Host {
 }
 
 impl Server {
+    /// Whether one is there that was not started here.
+    fn is_just_there(&self, creator: &CreatorName) -> bool {
+        self.registry.is_up(creator) && !self.makers.started.contains_key(creator)
+    }
+
     /// `false`: it was started before and is still there.
     fn start_maker(&mut self, creator: &CreatorName) -> Result<bool, String> {
         let args = self.makers.programs.get(creator);
@@ -214,4 +223,4 @@ async fn ends(host: Host, creator: CreatorName, pid: u32) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

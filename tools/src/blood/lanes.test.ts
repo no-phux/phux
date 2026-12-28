@@ -60,8 +60,9 @@ test("a change of one test runs that test", () => {
   // It starts none of phux's programs.
   expect(one.e2e).toBe(false);
   expect(lanes(["crates/phux/tests/upload_e2e.rs"], false).e2e).toBe(true);
-  // The client is judged by this one.
-  expect(lanes(["crates/phux/tests/terminal_e2e.rs"], false).client).toBe(true);
+  // The client is judged by these.
+  for (const name of ["terminal_e2e", "server"])
+    expect(lanes([`crates/phux/tests/${name}.rs`], false).client).toBe(true);
 });
 
 test("a change of the pool's own jobs runs all of the pool", () => {

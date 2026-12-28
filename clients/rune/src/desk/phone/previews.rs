@@ -193,8 +193,8 @@ impl Desk {
     /// is now, before a switch takes it off screen.
     pub(super) fn keep_current_preview(&mut self) {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.keep_picture_of_two();
+        if self.shows_server() {
+            return self.keep_picture_of_server();
         }
         let Some(frame) = self.shown_frame() else {
             return;

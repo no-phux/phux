@@ -113,14 +113,14 @@ pub(crate) fn native(desk: &Desk) -> Option<(String, String, NativeVerbs)> {
 /// The held thing's name, its one-line detail and what can be done to it.
 fn contents(desk: &Desk, held: &Held) -> Option<(String, String, Verbs)> {
     #[cfg(feature = "line2")]
-    if let Held::Two(session, thing) = held {
-        return super::two::menu(desk, *session, *thing);
+    if let Held::Server(session, thing) = held {
+        return super::server::menu(desk, *session, *thing);
     }
     let (title, detail, mut verbs) = match held {
         Held::Session(id) => session_menu(desk, *id),
         Held::Pane(id, session) => pane_menu(desk, id, session),
         #[cfg(feature = "line2")]
-        Held::Two(..) => None,
+        Held::Server(..) => None,
     }?;
     if desk.phone_mutations_paused() {
         verbs.retain(|(verb, ..)| !matches!(verb, Verb::NewPane | Verb::Close));

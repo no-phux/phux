@@ -20,9 +20,9 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
         if f.list_gives > 0.0 { v.spacer("cards", .Fill, .Fixed { pt: f.list_gives }) }
         v.row("foot", ui.Box { h: .Fixed { pt: STRIP }, gap: 2.0, align: .Center }) { mut v =>
             filter_control(s, f, mut v)
-            if f.waiting_n() > 0 && !badge_fits(f, at.w) { waiting(f, TARGET, mut v) }
             // Keep room to read the query while typing in a narrow list.
             if s.filtering && at.w < 180.0 { return }
+            if f.waiting_n() > 0 && !badge_fits(f, at.w) { waiting(f, TARGET, mut v) }
             icon_button(f, "session", "New session", .Stack, false, TARGET, mut v, .Run { name: "new-session" })
             icon_button(f, "computer", "Add computer", .Globe, false, TARGET, mut v, .Run { name: "computers" })
         }

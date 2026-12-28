@@ -350,6 +350,13 @@ pub struct Reviewed {
     /// What else to know first, in one line.
     #[serde(default)]
     pub note: Option<String>,
+    /// The rest of it, a line for each thing: what the note leaves out, and what
+    /// the environment is set to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<String>,
+    /// Whether `whole` was too long to read and is cut. It says so too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_cut: bool,
     /// It only runs again when the owner says so.
     pub needs_owner: bool,
     /// Whether whoever asked may say so. A program in a block may not.

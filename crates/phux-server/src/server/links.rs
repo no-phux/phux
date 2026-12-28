@@ -56,6 +56,14 @@ impl Links {
         self.computers.list(host, &self.ways).await
     }
 
+    /// Wait until the computers that this server connects to have all that was
+    /// said over these links by whoever left.
+    pub(super) async fn heard(&self) {
+        let streams = self.uplinks.borrow().streams();
+        streams.close();
+        streams.wait().await;
+    }
+
     /// End them all, so that whoever is at the other end opens the link again
     /// at once. Without a word it would first wait for the silence to be long.
     pub(super) fn part(&self) {

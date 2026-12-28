@@ -51,7 +51,7 @@ impl Desk {
     /// A terminal was asked for and is not on screen yet.
     /// Never over protocol 2, whose page stands there at once.
     pub fn switch_pending(&self) -> bool {
-        if self.shows_two() {
+        if self.shows_server() {
             return false;
         }
         self.connection
@@ -75,7 +75,7 @@ impl Desk {
     /// Whether a switch or session creation still waits on its destination
     /// frame at the phone's size.
     pub(in crate::desk::phone) fn switch_unsettled(&self) -> bool {
-        !self.shows_two()
+        !self.shows_server()
             && (self.switch_pending()
                 || self.session_creation_pending()
                 || self.phone_fitting_shown())

@@ -72,8 +72,8 @@ impl Desk {
             native.paste_requested = false;
         }
         #[cfg(feature = "line2")]
-        if self.two().is_some() {
-            return self.ask_file_for_two();
+        if self.server().is_some() {
+            return self.ask_file_for_server();
         }
         let captured = self.pastes_allowed() && self.begin_attaching();
         if let Some(native) = &mut self.native {
@@ -114,7 +114,7 @@ impl Desk {
     /// The number of the newest request, which the system's answer names.
     pub(crate) fn attaching_now(&self) -> Option<u64> {
         #[cfg(feature = "line2")]
-        if self.two().is_some() {
+        if self.server().is_some() {
             return self.newest_pick();
         }
         let native = self.native.as_ref()?;

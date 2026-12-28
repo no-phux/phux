@@ -5,7 +5,7 @@ use phux_creator_kit::toy::Echo;
 use phux_protocol::v2::client::SessionRead;
 use tokio::time::Instant;
 
-use super::guest::same;
+use super::guest::{WHOLE, same};
 use super::*;
 use crate::server::again;
 
@@ -98,6 +98,7 @@ async fn a_session_is_read_whatever_its_blocks_would_run() -> Tested {
             return Err("no session".into());
         };
         let view = read.view.read()?;
+        assert!(!format!("{view:?}").contains(WHOLE));
         let title = |block: BlockKey| -> Tested<_> {
             let block: wire::BlockKey = same(&block)?;
             let mut blocks = view.blocks.iter();

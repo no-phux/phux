@@ -88,3 +88,8 @@ test "a terminal without a theme keeps our colours, whatever Blood's own become"
     let light = desk.base.blank(.Light).term.palette.clone()
     assert light.base_fg == desk.base.rgb_of(0x1f2328) && light.base_ansi[4] == desk.base.rgb_of(0x0969da)
 }
+
+test "grey text can be read in our own dark theme, like every colour but the black" {
+    let t = colours(.Dark)
+    for i in 1..16u64 { assert ui.terminal.ensure_min_contrast(t.ansi[i], t.bg, 3.0) == t.ansi[i] }
+}

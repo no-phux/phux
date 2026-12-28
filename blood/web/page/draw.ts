@@ -138,6 +138,11 @@ for (let n = 1; n < 8; n++) {
   BLOCKS[String.fromCodePoint(0x2590 - n)] = [0, 0, n, 8];
 }
 
+/** Letters of private use, which only a font of icons has. */
+export function isIcon(letter: number): boolean {
+  return (letter >= 0xe000 && letter <= 0xf8ff) || (letter >= 0xf0000 && letter <= 0x10fffd);
+}
+
 type Cell = {
   x: number;
   y: number;
@@ -147,6 +152,17 @@ type Cell = {
   marks: number;
   under: string;
 };
+
+/** Asks again after a failure: in ten seconds, then twice as late each time, and every five minutes at last. */
+export function untilThere<T>(
+  load: () => Promise<T>,
+  there: (it: T) => void,
+  later = (then: () => void, ms: number) => void setTimeout(then, ms),
+  ms = 10_000,
+): void {
+  const again = () => untilThere(load, there, later, Math.min(ms * 2, 300_000));
+  load().then(there, () => later(again, ms));
+}
 
 export class Painter {
   readonly #to: CanvasRenderingContext2D;
@@ -177,7 +193,7 @@ export class Painter {
   #size = 14;
 
   #font(marks: number, size = this.#size): string {
-    return `${marks & ITALIC ? "italic " : ""}${marks & BOLD ? "bold " : ""}${size}px "Paper Mono", monospace`;
+    return `${marks & ITALIC ? "italic " : ""}${marks & BOLD ? "bold " : ""}${size}px "Paper Mono", Icons, monospace`;
   }
 
   paint(rows: Rows): void {
@@ -268,18 +284,61 @@ export class Painter {
     const to = this.#to;
     to.globalAlpha = cell.marks & DIM ? 0.6 : 1;
     to.fillStyle = cell.ink;
-    if (cell.text.codePointAt(0) !== PICTURE && !this.#shape(cell)) {
+    const letter = cell.text.codePointAt(0) ?? 0;
+    if (letter !== PICTURE && !this.#shape(cell)) {
       to.font = this.#font(cell.marks);
-      to.textBaseline = "middle";
-      to.fillText(
-        cell.text,
-        cell.x * this.width,
-        (cell.y + 0.5) * this.height,
-        cell.wide * this.width * 1.2,
-      );
+      if (isIcon(letter) && this.#icons !== "here") this.#fetchIcons();
+      else if (letter >= 0xe0b0 && letter <= 0xe0d4) this.#separator(cell);
+      else {
+        to.textBaseline = "middle";
+        to.fillText(
+          cell.text,
+          cell.x * this.width,
+          (cell.y + 0.5) * this.height,
+          cell.wide * this.width * 1.2,
+        );
+      }
     }
     this.#lines(cell);
     to.globalAlpha = 1;
+  }
+
+  /** When the first icon is to be drawn. What was left out until then is drawn again. */
+  #fetchIcons(): void {
+    if (this.#icons !== "none") return;
+    this.#icons = "asked";
+    const range = "U+E000-F8FF, U+F0000-FFFFD, U+100000-10FFFD";
+    const load = () => new FontFace("Icons", "url(Icons.ttf)", { unicodeRange: range }).load();
+    untilThere(load, (font) => {
+      document.fonts.add(font);
+      this.#icons = "here";
+      this.#again();
+    });
+  }
+  #icons: "none" | "asked" | "here" = "none";
+
+  #again(): void {
+    for (const y of this.#rows.keys()) this.#row(y);
+    this.#drawCursor();
+  }
+
+  /** A separator of a prompt meets its neighbours, so it is stretched a dot beyond the edges of its cell, whose soft
+   * edge would leave a line there. */
+  #separator({ x, y, text }: Cell): void {
+    const to = this.#to;
+    to.textBaseline = "alphabetic";
+    const ink = to.measureText(text);
+    const wide = ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight;
+    const high = ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent;
+    if (wide <= 0 || high <= 0) return;
+    to.save();
+    to.beginPath();
+    to.rect(x * this.width, y * this.height, this.width, this.height);
+    to.clip();
+    to.translate(x * this.width - 1, y * this.height - 1);
+    to.scale((this.width + 2) / wide, (this.height + 2) / high);
+    to.fillText(text, ink.actualBoundingBoxLeft, ink.actualBoundingBoxAscent);
+    to.restore();
   }
 
   /** Draws lines of boxes and blocks to the edges of their cell. */

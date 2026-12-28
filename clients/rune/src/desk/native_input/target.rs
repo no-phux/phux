@@ -278,8 +278,8 @@ fn terminal(d: &Desk, connection: &str) -> Option<Target> {
         return None;
     }
     #[cfg(feature = "line2")]
-    if let Some(two) = d.two() {
-        let pane = two.pane.as_ref().filter(|pane| pane.takes_typing())?;
+    if let Some(server) = d.server() {
+        let pane = server.pane.as_ref().filter(|pane| pane.takes_typing())?;
         let block = pane.block;
         return Some(Target::Terminal(format!("{connection}:two:{block}")));
     }

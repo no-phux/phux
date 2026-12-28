@@ -3,8 +3,9 @@
 use std::error::Error;
 use std::net::{SocketAddr, UdpSocket};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 
-use phux_core::block::RunState;
+use phux_core::block::{OnEnd, RunState};
 use phux_dial::quic::{QuicDial, dial};
 use phux_dial::{CertTrust, TlsClientIdentity};
 use phux_protocol::v2::client::{Hello, Hold};
@@ -16,7 +17,7 @@ use crate::line::Computer;
 use crate::paired;
 use crate::server::in_this_thread;
 
-type Tested<T = ()> = Result<T, Box<dyn Error>>;
+pub type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 /// It says which of its frames ran. One is nowhere on the web.
 pub const FRAMES: &str = "<!doctype html><title>frames</title><script>\
@@ -35,7 +36,7 @@ pub struct Host {
     server: Child,
     quic: SocketAddr,
     token: Vec<u8>,
-    owner: Client,
+    pub owner: Client,
     pub session: SessionKey,
 }
 
@@ -52,12 +53,15 @@ impl Host {
         let here = Computer::new()?;
         let browser = json!(browser);
         let config = format!(
-            "[defaults]\nshell = \"/bin/sh\"\nbrowser = {browser}\n[policy]\nmode = \"paired\"\n"
+            "[defaults]\nshell = \"/bin/sh\"\nbrowser = {browser}\n[policy]\nmode = \"paired\"\n\
+             [audit]\nreads = \"full\"\n"
         );
         configure(here.home.path(), &config)?;
         here.does(&["workload", "authority", "--init"])?;
         let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
         let mut command = here.command(&["server", "--no-seed", "--quic", &quic.to_string()]);
+        command.env("PHUX_LOG", here.home.path().join("log"));
+        command.env("RUST_LOG", "phux=trace");
         // As on an address that others reach: here a token would not be asked for.
         let server = command.env("PHUX_WS_SECURE", "1").spawn()?;
         let pair = until("a door to pair with", || {
@@ -78,6 +82,22 @@ impl Host {
             owner,
             session,
         })
+    }
+
+    /// Where its server writes down all that it does.
+    pub fn log(&self) -> PathBuf {
+        self.here.home.path().join("log")
+    }
+
+    /// One that failed, as there is no browser.
+    pub fn failed(&self, options: &Value) -> Tested<BlockKey> {
+        let mut owner = Client::new(&self.here.socket());
+        owner.watch(self.session);
+        let mut page = opening_with(options);
+        page.block.on_end = OnEnd::Keep;
+        let page = self.opens_as(&mut owner, page)?;
+        Self::why(&mut owner, page);
+        Ok(page)
     }
 
     /// A device that is paired to do that, and is in over the network.

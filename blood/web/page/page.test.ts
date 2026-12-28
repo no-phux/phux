@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { aimOf } from "./address.ts";
-import { rowsIn } from "./draw.ts";
+import { rowsIn, untilThere } from "./draw.ts";
 import { carriers, letIn } from "./guest.ts";
 import { bytesOf, mouseOf, pasteOf, type Press } from "./keys.ts";
 import { whyNot } from "./refused.ts";
@@ -196,4 +196,18 @@ test("who the browser keeps from their own network is told what to allow", () =>
     expect(whyNot(local, false)).toMatch(/the link may be over, the computer may be off/i);
   expect(whyNot(undefined, true)).toContain("works once");
   expect(whyNot(undefined, false)).not.toContain("once");
+});
+
+test("what fails to load is asked for again, ever later, until it is there", async () => {
+  const waits: number[] = [];
+  let left = 7;
+  const load = () => (left-- > 0 ? Promise.reject(new Error("gone")) : Promise.resolve("font"));
+  const got = await new Promise<string>((there) =>
+    untilThere(load, there, (then, ms) => {
+      waits.push(ms / 1000);
+      then();
+    }),
+  );
+  expect(got).toBe("font");
+  expect(waits).toEqual([10, 20, 40, 80, 160, 300, 300]);
 });

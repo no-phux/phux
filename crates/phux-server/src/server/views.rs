@@ -7,6 +7,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use phux_core::block::{BlockKey, RunId};
 use phux_protocol::ids::StreamId;
+use phux_protocol::input::mouse::MouseButton;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EndWhy, Output, ViewEnd};
 use phux_resource::creator::{Body, Cut, CutWhy, Item, OpenView, RunAt, Size, Tag, ViewFailed};
@@ -35,6 +36,8 @@ pub(super) const UP_BYTES: usize = 4 * 1024;
 #[derive(Debug, Default)]
 pub(super) struct Views {
     pub(super) all: BTreeMap<ViewId, View>,
+    /// The buttons that are held in each.
+    pub(super) held: BTreeMap<ViewId, Vec<MouseButton>>,
     /// Counts what was asked for, so that a late picture is known as one.
     asked: u64,
     /// Counts the pictures that views were sent, of either sort.
@@ -508,6 +511,7 @@ impl Server {
         let Some(view) = self.views.all.remove(&id) else {
             return;
         };
+        self.lets_go(id, view.block);
         self.looks(&view, false);
         if let Some(client) = self.clients.get(&id.0) {
             client.out.say(ViewEnd {

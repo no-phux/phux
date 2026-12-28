@@ -68,7 +68,7 @@ priv fn miniature(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane.Pa
     let pad = ui.Insets { left: (wide - w * scale) / 2.0, top: (high - h * scale) / 2.0, right: 0.0, bottom: 0.0 }
     v.stack("fit", ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
         let style = v.style(ui.Style { scale, anchor_x: 0.0, anchor_y: 0.0 })
-        v.stack("grid", ui.Box.fixed(w, h).with_style(style)) { mut v => ui.terminal.view_pane(p, mut v) }
+        v.stack("grid", ui.Box.fixed(w, h).with_style(style)) { mut v => ui.terminal.view_pane(p, mut v); desk.pane.icons(panes.icons, p, false, mut v) }
         v.decorative()
     }
     true

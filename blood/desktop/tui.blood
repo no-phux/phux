@@ -28,7 +28,7 @@ priv fn tui_turn(move old: Option<(u32, ui.terminal.LocalSession)>, mut a: desk.
             if a.window(win) is .Some(w) {
                 if std.mem.replace(mut a.windows[w].tui, .None) is .Some(t) {
                     let info = a.windows[w].facts.window
-                    let live = pump_tui(mut child, mut t, info, a.now, mut changed) ?? false
+                    let live = pump_tui(mut child, mut t, a.panes.icons, info, a.now, mut changed) ?? false
                     if live {
                         a.windows[w].tui = .Some(move t)
                         return .Some((win, move child))
@@ -43,7 +43,7 @@ priv fn tui_turn(move old: Option<(u32, ui.terminal.LocalSession)>, mut a: desk.
     }
 }
 
-priv fn pump_tui(mut child: ui.terminal.LocalSession, mut t: desk.app.Tui, info: ui.WindowInfo, now: u64, mut changed: bool) -> bool needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
+priv fn pump_tui(mut child: ui.terminal.LocalSession, mut t: desk.app.Tui, icons: Option<desk.pane.IconFont>, info: ui.WindowInfo, now: u64, mut changed: bool) -> bool needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
     let high = info.h - desk.app.TUI_TOP
     if t.grid != t.view.metrics.grid_for(info.w, high) {
         // Resize is debounced by PaneState. Repeating it each turn defers it forever.
@@ -55,6 +55,7 @@ priv fn pump_tui(mut child: ui.terminal.LocalSession, mut t: desk.app.Tui, info:
     if t.fading_until > 0 && now >= t.fading_until { t.fading_until = 0; changed = true }
     if t.view.next_tick_deadline_ns(now) is .Some(at) && at <= now { changed = true }
     t.view.tick(now, mut t.actions)
+    desk.pane.teach_own(icons, mut t.view)
     write_tui(mut child, mut t)?
     true
 }

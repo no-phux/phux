@@ -35,7 +35,7 @@ pub struct ProgramResume {
     /// The reporter was a same-uid direct child of the pane's shell.
     pub trusted: bool,
     /// The owner's variables named in `[restore] program-env`, set again when
-    /// the command resumes. Never shown.
+    /// the command resumes. Only the owner is shown them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<(String, String)>,
 }
