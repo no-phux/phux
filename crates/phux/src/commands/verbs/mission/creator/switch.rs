@@ -1,5 +1,6 @@
 //! The switch of a board that starts the next task by itself: who may turn it,
-//! what the next server gets of it, and the start itself. The rules are in
+//! what the next server gets of it at an upgrade, and the start itself. After a
+//! restart it is off. The rules are in
 //! [`auto`](super::super::auto).
 
 use std::sync::Weak;
@@ -8,85 +9,64 @@ use phux_core::PrincipalId;
 use phux_core::block::{Attribution, Evidence, Opaque, Party};
 use phux_resource::creator::{Call, CallFailed, Hold, Refused};
 use phux_resource::now_unix_ms;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::super::auto::{Auto, Look};
 use super::super::record::Mission;
-use super::{AUTO, AUTO_ADD, FORMAT, Room, lock};
+use super::{AUTO_ADD, FORMAT, Room, lock};
 use crate::commands::verbs::codes;
 
 /// Agents at once, at the most.
-pub(in super::super) const MOST: u32 = 32;
+const MOST: u32 = 32;
 
-/// The switch as it goes to the next server, and what a later run is given.
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// A task to start, and the words of it that the owner saw.
+pub(super) type Next = (u32, String);
+
+#[derive(Debug, Default)]
 pub(super) struct Switch {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) auto: Option<Auto>,
+    auto: Option<Auto>,
     /// The next server has it, so this one starts nothing.
-    #[serde(skip)]
     is_away: bool,
 }
 
 /// Whether the owner says this, here: a guest and a paired device come with a
 /// credential, and could lose their right while the board goes on.
 fn is_the_owner(from: &Attribution) -> bool {
-    let evidence = from.evidence.known();
-    match from.party.known() {
-        Some(Party::Principal(who)) => {
+    match (from.party.known(), from.evidence.known()) {
+        (Some(Party::Principal(who)), Some(Evidence::Issued)) => {
             who.known() == Some(&PrincipalId::Owner)
-                && !matches!(
-                    evidence,
-                    None | Some(Evidence::Relayed { .. } | Evidence::Vouched { .. })
-                )
         }
-        Some(Party::Block(_)) => {
-            matches!(evidence, Some(Evidence::Issued | Evidence::SameSession))
-        }
+        (Some(Party::Block(_)), Some(Evidence::Issued | Evidence::SameSession)) => true,
         _ => false,
     }
 }
 
 impl Switch {
-    /// What an earlier run of the board left.
-    pub(super) fn left(saved: Option<&Opaque>) -> Self {
-        let left = Self::carried(saved);
-        Self {
-            auto: left.auto.map(Auto::after_a_restart),
-            ..left
-        }
-    }
-
     /// What the server before this one handed over.
-    pub(super) fn carried(state: Option<&Opaque>) -> Self {
-        let read = state.map(|state| serde_json::from_slice(&state.bytes));
-        read.and_then(Result::ok).unwrap_or_default()
+    pub(super) fn carried(state: &Opaque) -> Self {
+        Self {
+            auto: serde_json::from_slice(&state.bytes).unwrap_or_default(),
+            is_away: false,
+        }
     }
 
     fn written(&self) -> Opaque {
         Opaque {
             format: FORMAT.into(),
-            bytes: serde_json::to_vec(self).unwrap_or_default().into(),
+            bytes: serde_json::to_vec(&self.auto).unwrap_or_default().into(),
         }
     }
 }
 
 impl Room {
-    /// Change the switch, and keep what a later run has to know. Not after it
-    /// was handed over: whoever asked has to ask the next server.
+    /// Change the switch. Not after it was handed over: whoever asked has to ask
+    /// the next server.
     fn turn<T>(&self, change: impl FnOnce(&mut Option<Auto>) -> T) -> Result<T, Refused> {
         let mut switch = lock(&self.switch);
         if switch.is_away {
             return Err(Refused::new("the server is being replaced: try again"));
         }
-        let before = switch.auto.clone();
-        let made = change(&mut switch.auto);
-        if switch.auto != before {
-            self.port.keep(switch.written());
-        }
-        drop(switch);
-        Ok(made)
+        Ok(change(&mut switch.auto))
     }
 
     pub(super) fn turn_off(&self) -> Result<(), Refused> {
@@ -106,14 +86,16 @@ impl Room {
         (switch.written(), Hold::new(back))
     }
 
-    /// The switch as it stands, and the task to start now.
-    pub(super) fn next(&self, look: &Look) -> (Option<Auto>, Option<u32>) {
+    /// The switch as it stands, and the task to start now, as the owner saw it.
+    pub(super) fn next(&self, look: &Look) -> (Option<Auto>, Option<Next>) {
         let looked = self.turn(|auto| {
             // It was for the session that the board was in then.
             *auto = auto.take().filter(|auto| auto.session == look.session);
             let next = auto
                 .as_mut()
                 .and_then(|auto| auto.next(look, now_unix_ms()));
+            let next = look.tasks.iter().find(|task| Some(task.number) == next);
+            let next = next.map(|task| (task.number, task.print.clone()));
             (auto.clone(), next)
         });
         looked.unwrap_or_else(|_| (lock(&self.switch).auto.clone(), None))
@@ -138,11 +120,14 @@ impl Room {
             })?;
             return Ok(());
         }
-        debug_assert_eq!(call.method.as_str(), AUTO);
-        self.with()?;
+        let with = self.with()?;
+        if args["with"].as_str().is_some_and(|asked| asked != with) {
+            return Err(Refused::new(format!("this board starts {with}")).into());
+        }
         let most = text("most").parse().ok();
         let most = most.filter(|most| (1..=MOST).contains(most));
-        let most = most.ok_or_else(|| Refused::new(format!("say how many: 1 to {MOST}")))?;
+        let why = || Refused::new(format!("say how many at once, 1 to {MOST}, or `off`"));
+        let most = most.ok_or_else(why)?;
         if text("print") != look.print() {
             let why = "the open tasks are others than you saw: look again";
             return Err(Refused::new(why).into());
@@ -170,8 +155,8 @@ impl Room {
     }
 
     /// Start the task that is next, and stop if that fails.
-    pub(super) async fn start_next(&self, mission: &Mission, number: u32) {
-        let Err((code, why)) = self.run_start(mission, number).await else {
+    pub(super) async fn start_next(&self, mission: &Mission, (number, print): Next) {
+        let Err((code, why)) = self.run_start(mission, number, Some(&print)).await else {
             return;
         };
         // The next server finds out by itself.
@@ -180,6 +165,8 @@ impl Room {
             let is_taken = [codes::MISSION_ALREADY_STARTED, codes::MISSION_NOT_STARTABLE];
             if is_taken.contains(&code.as_str()) {
                 auto.forget(number);
+            } else if code == codes::MISSION_TASK_CHANGED {
+                auto.stop(why);
             } else {
                 auto.stop(format!("task {number} did not start: {why}"));
             }
@@ -207,6 +194,8 @@ mod tests {
         assert!(!is_the_owner(&from(person(guest), Evidence::Issued)));
         let by = phux_core::block::HostKey::from_bytes([1; 16]);
         let relayed = Evidence::Relayed { by };
-        assert!(!is_the_owner(&from(person(PrincipalId::Owner), relayed)));
+        for no in [relayed, Evidence::Unconfirmed, Evidence::Imported] {
+            assert!(!is_the_owner(&from(person(PrincipalId::Owner), no)));
+        }
     }
 }

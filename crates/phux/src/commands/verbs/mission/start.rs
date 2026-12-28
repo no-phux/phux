@@ -18,12 +18,14 @@ use crate::commands::launch::{self, Ready};
 const STARTS_WITHIN_MS: u64 = 30_000;
 
 /// What the agent is told. The brief is not in it: the agent reads that with
-/// phux, so it is on no command line and no shell sees it.
-fn first_words(number: u32, session: &str) -> String {
+/// phux, so it is on no command line and no shell sees it. One that starts by
+/// itself reads what its owner `seen`, or nothing.
+fn first_words(number: u32, session: &str, seen: Option<&str>) -> String {
     let session = phux_core::escape_command(&[session.to_owned()]);
+    let seen = seen.map_or_default(|seen| format!(" --seen {seen}"));
     format!(
         "You do task {number} of a phux mission. Read it with `phux mission show {number} -s \
-         {session}`. While you work, say in one line how it goes with `phux mission say TEXT`. \
+         {session}{seen}`. While you work, say in one line how it goes with `phux mission say TEXT`. \
          When it is finished, run `phux mission done -- CHECK` with the command that proves it."
     )
 }
@@ -32,11 +34,16 @@ pub(super) async fn start(
     mut server: Server,
     mission: Mission,
     number: u32,
+    seen: Option<&str>,
     mut launch: LaunchArgs,
 ) -> Done {
-    let title = found(&mission, number)?.title.clone();
+    let task = found(&mission, number)?;
+    task.is_as_seen(number, seen)?;
+    let title = task.title.clone();
     let doer = server.board(mission.clone()).await?.who_is_at(number);
-    launch.extra.push(first_words(number, &mission.session));
+    launch
+        .extra
+        .push(first_words(number, &mission.session, seen));
     let ready = match launch::prepare(launch) {
         Ready::Done(code) => return Ok(code),
         Ready::Native => return Err(no_acp()),
@@ -62,6 +69,7 @@ pub(super) async fn start(
     let change = |task: &mut Task| {
         is_to_do(number, task)?;
         is_free(number, task, doer.as_deref(), lost)?;
+        task.is_as_seen(number, seen)?;
         task.starting = Some(mine);
         Ok(())
     };

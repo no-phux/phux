@@ -13,7 +13,7 @@ use unicode_width::UnicodeWidthStr as _;
 
 use super::auto::{Auto, Look, Seen};
 use super::board::{Board, State, span};
-use super::creator::{AUTO, AUTO_OFF, DONE, REOPEN, START, TAKE};
+use super::creator::{AUTO, AUTO_OFF, BRIEF, DONE, REOPEN, START, TAKE};
 use super::record::Task;
 use crate::commands::pair::percent_encode;
 
@@ -138,6 +138,10 @@ fn line(board: &Board, task: &Task) -> String {
 
 fn row(board: &Board, number: u32, task: &Task, agents: bool, now: u64) -> Row {
     let is = board.state(task);
+    let mut press = buttons(is, number, agents);
+    if has_brief(task) {
+        press = format!("{press} {}", button("Brief", BRIEF, number));
+    }
     [
         number.to_string(),
         words(&task.title),
@@ -145,8 +149,23 @@ fn row(board: &Board, number: u32, task: &Task, agents: bool, now: u64) -> Row {
         who(board, task),
         since(task, now),
         line(board, task),
-        buttons(is, number, agents),
+        press.trim_start().to_owned(),
     ]
+}
+
+/// Whether there is one to read before somebody begins, or meanwhile.
+const fn has_brief(task: &Task) -> bool {
+    task.is_open() && !task.brief.is_empty()
+}
+
+/// All of it, so that who says yes to the task has read what its agent reads.
+fn brief(number: u32, task: &Task) -> String {
+    let mut text = format!("\n## {number} {}\n\n", words(&task.title));
+    for line in task.brief.lines() {
+        let _ = writeln!(text, "{}  ", creator::words(line));
+    }
+    let _ = writeln!(text, "\n{}", button("Close", BRIEF, number));
+    text
 }
 
 /// The table, with its columns padded so that it reads as text too. A column
@@ -194,9 +213,16 @@ fn counts(board: &Board) -> String {
     counts
 }
 
-fn numbers(tasks: &[u32]) -> String {
+pub(super) fn numbers(tasks: &[u32]) -> String {
     let each: Vec<_> = tasks.iter().map(u32::to_string).collect();
     each.join(", ")
+}
+
+/// A task that takes a place, and its block.
+fn taker(task: &Seen) -> String {
+    let at = task.at.as_deref().map(block);
+    let at = at.map_or_default(|at| format!(" ({at})"));
+    format!("{}{at}", task.number)
 }
 
 /// The line of the switch that starts the next task by itself: off, on, or
@@ -217,46 +243,51 @@ pub(super) fn switch(auto: Option<&Auto>, look: &Look, agents: bool) -> String {
         };
     };
     if let Some(why) = &auto.stopped {
-        let mut line = format!("[Stopped](phux:as/bad): {}.", words(why));
-        let others = auto.going_on(look);
-        let _ = match others.as_slice() {
-            [] => Ok(()),
-            [one] => write!(line, " Task {one} still runs."),
-            _ => write!(line, " Tasks {} still run.", numbers(&others)),
-        };
-        let _ = write!(
-            line,
-            " {} [Turn off](phux:do/{AUTO_OFF})",
-            on("Go on", auto.most)
-        );
-        return line;
+        let go_on = on("Go on", auto.most);
+        let why = words(why);
+        return format!("[Stopped](phux:as/bad): {why}. {go_on} [Turn off](phux:do/{AUTO_OFF})");
     }
     let seen: Vec<_> = look.open().filter(|task| auto.may_start(task)).collect();
     let new: Vec<_> = look.open().filter(|task| auto.is_new(task)).collect();
-    let of = |tasks: Vec<&Seen>| numbers(&tasks.iter().map(|task| task.number).collect::<Vec<_>>());
+    let of = |tasks: &[&Seen]| numbers(&tasks.iter().map(|task| task.number).collect::<Vec<_>>());
     let next = if seen.is_empty() {
         "no task waits".to_owned()
     } else {
-        format!("next {}", of(seen))
+        format!("next {}", of(&seen))
+    };
+    // Else nobody knows why nothing starts.
+    let full = auto.full(look).unwrap_or_default().into_iter();
+    let waits: Vec<_> = full.filter(|task| task.is_quiet()).map(taker).collect();
+    let waits = if seen.is_empty() || waits.is_empty() {
+        String::new()
+    } else {
+        format!(" Waits for {}.", waits.join(", "))
     };
     let mut line = format!(
-        "[Starts by itself](phux:as/busy), {} at once: {next}. [Stop](phux:do/{AUTO_OFF})",
+        "[Starts by itself](phux:as/busy), {} at once: {next}.{waits} \
+         [Stop](phux:do/{AUTO_OFF})",
         auto.most
     );
     if !new.is_empty() {
         let _ = write!(
             line,
             "\n\nNew or changed, and not in it: {}. {}",
-            of(new),
+            of(&new),
             on("Take them in", auto.most)
         );
     }
     line
 }
 
-/// The whole board. With `agents` it has buttons that start one, and `switch`
-/// is the line of [`switch`].
-pub(super) fn page(board: &Board, agents: bool, switch: &str, now: u64) -> String {
+/// The whole board. With `agents` it has buttons that start one, `switch` is
+/// the line of [`switch`], and `open` the task whose brief is shown.
+pub(super) fn page(
+    board: &Board,
+    agents: bool,
+    switch: &str,
+    open: Option<u32>,
+    now: u64,
+) -> String {
     let mission = board.mission();
     let mut page = format!("# {}\n\n", words(&mission.goal));
     if mission.tasks.is_empty() {
@@ -289,6 +320,10 @@ pub(super) fn page(board: &Board, agents: bool, switch: &str, now: u64) -> Strin
         .collect();
     if !rows.is_empty() {
         page.push_str(&table(&rows));
+    }
+    let is_shown = |(number, task): &&(u32, Task)| Some(*number) == open && has_brief(task);
+    if let Some((number, task)) = mission.tasks.iter().find(is_shown) {
+        page.push_str(&brief(*number, task));
     }
     if !older.is_empty() {
         let older = older.len();
@@ -344,7 +379,7 @@ mod tests {
     #[test]
     fn a_title_is_no_button_and_no_cell() {
         let title = "[Done](phux:do/done?task=1) | `a` <b> &amp; \\";
-        let page = page(&board(vec![titled(title)]), false, "", 0);
+        let page = page(&board(vec![titled(title)]), false, "", None, 0);
         assert!(page.starts_with("# Ship \\*it\\*\n"), "{page}");
         assert!(!page.contains("[Done]("), "{page}");
         let row = page.lines().find(|line| line.starts_with("| 1 "));
@@ -400,6 +435,7 @@ mod tests {
             &board(vec![titled("a"), taken, done, dropped, own]),
             true,
             "",
+            None,
             0,
         );
         for one in [
@@ -416,6 +452,49 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_brief_is_shown_whole_and_presses_nothing() {
+        let task = Task {
+            brief: "first line\n\n[Start](phux:do/start?task=1)\n# last".to_owned(),
+            ..titled("a")
+        };
+        let board = board(vec![task, titled("b")]);
+        let closed = page(&board, false, "", None, 0);
+        assert!(closed.contains("[Brief](phux:do/brief?task=1)"), "{closed}");
+        assert!(!closed.contains("brief?task=2"), "{closed}");
+        assert!(!closed.contains("first line"), "{closed}");
+        let open = page(&board, false, "", Some(1), 0);
+        assert!(open.contains("\n## 1 a\n\nfirst line  \n"), "{open}");
+        assert!(open.contains("\\# last  \n"), "{open}");
+        assert!(!open.contains("[Start]("), "{open}");
+        assert_eq!(page(&board, false, "", Some(2), 0), closed);
+    }
+
+    /// Else nobody knows why nothing starts.
+    #[test]
+    fn it_says_which_idle_one_it_waits_for() {
+        let seen = |number, state| Seen {
+            number,
+            state,
+            at: Some(format!("@{number}")),
+            is_begun: state != State::Open,
+            said: None,
+            print: String::new(),
+        };
+        let look = Look {
+            session: phux_protocol::v2::SessionKey::from_bytes([1; 16]),
+            tasks: vec![
+                seen(1, State::Idle),
+                seen(2, State::Working),
+                seen(3, State::Open),
+            ],
+        };
+        let line = |most| switch(Some(&Auto::new(&look, most)), &look, true);
+        let waits = "next 3. Waits for 1 ([@1](phux://pane/@1)). [Stop]";
+        assert!(line(2).contains(waits), "{}", line(2));
+        assert!(line(3).contains("next 3. [Stop]"), "{}", line(3));
+    }
+
     /// A mission of 1.x can bring hundreds that are done.
     #[test]
     fn what_was_done_long_ago_is_counted() {
@@ -429,7 +508,7 @@ mod tests {
             }),
             ..titled(&format!("task {at} "))
         };
-        let page = page(&board((1..=30).map(done).collect()), false, "", 0);
+        let page = page(&board((1..=30).map(done).collect()), false, "", None, 0);
         assert!(page.contains("**30** of 30 done"), "{page}");
         assert!(page.contains("and 10 more that are done"), "{page}");
         assert!(page.contains("task 30 ") && !page.contains("task 10 "));

@@ -12,11 +12,10 @@ use phux_resource::now_unix_ms;
 use serde_json::Value;
 
 use super::super::super::{EXIT_FAILURE, Refusal, Server, aim, codes};
-use super::super::auto::Look;
 use super::super::person;
 use super::super::record::{Finished, Mission, Person, Task};
 use super::super::steps::is_to_do;
-use super::{AUTO, AUTO_ADD, AUTO_OFF, DONE, Room, START, TAKE};
+use super::{AUTO, AUTO_ADD, AUTO_OFF, BRIEF, DONE, Room, START, TAKE};
 
 /// Who pressed.
 enum Who {
@@ -93,16 +92,20 @@ impl Room {
             AUTO_OFF => {
                 return Ok(self.turn_off()?);
             }
+            BRIEF => {
+                self.turn_page(task(call)?);
+                return Ok(());
+            }
             AUTO | AUTO_ADD => {
                 let board = server.board(mission).await.map_err(|why| refused(&why))?;
-                return self.switch(call, &Look::at(&board));
+                return self.switch(call, &board.look());
             }
             _ => {}
         }
         let number = task(call)?;
         if call.method.as_str() == START {
             self.with()?;
-            let started = self.run_start(&mission, number).await;
+            let started = self.run_start(&mission, number, None).await;
             return started.map_err(|(_, why)| CallFailed::Failed { why });
         }
         let who = self.who(&mut server, &call.from).await;
@@ -146,15 +149,30 @@ impl Room {
         with.ok_or_else(|| Refused::new(why))
     }
 
-    /// As it is typed. That is a program of its own, for it reads settings and
+    /// As it is typed, or only as the owner has `seen` it. That is a program of its own, for it reads settings and
     /// looks for programs, and nothing may wait in the server for that.
-    pub(super) async fn run_start(&self, mission: &Mission, number: u32) -> Result<(), Failed> {
+    pub(super) async fn run_start(
+        &self,
+        mission: &Mission,
+        number: u32,
+        seen: Option<&str>,
+    ) -> Result<(), Failed> {
         let failed = |why: &dyn Display| (String::new(), why.to_string());
         let program = phux_config::instance::running_executable();
         let mut run = tokio::process::Command::new(program.map_err(|why| failed(&why))?);
-        run.env("PHUX_SOCKET", &self.socket)
-            .args(["mission", START, &number.to_string(), "--json"])
-            .arg(format!("--session={}", mission.session));
+        run.env("PHUX_SOCKET", &self.socket).args([
+            "mission",
+            START,
+            &number.to_string(),
+            "--json",
+        ]);
+        if let Some(seen) = seen {
+            // Who may write tasks may choose the session's name, too.
+            run.arg(format!("--session=^{}", mission.at));
+            run.arg(format!("--seen={seen}"));
+        } else {
+            run.arg(format!("--session={}", mission.session));
+        }
         if let Some(folder) = &self.options.folder {
             run.arg("--cwd").arg(folder);
         }

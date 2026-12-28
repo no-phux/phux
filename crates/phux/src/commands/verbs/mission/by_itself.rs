@@ -7,24 +7,11 @@ use phux_protocol::v2 as wire;
 use serde_json::{Value, json};
 
 use super::super::asks::written;
-use super::super::{Done, EXIT_USAGE, Refusal, Server, codes};
-use super::auto::Look;
-use super::creator::{AUTO, AUTO_ADD, AUTO_OFF, CREATOR, FORMAT, MOST};
+use super::super::{Done, Refusal, Server};
+use super::creator::{AUTO, AUTO_ADD, AUTO_OFF, CREATOR, FORMAT};
+use super::document::numbers;
 use super::record::{Mission, Task};
 use super::{SCHEMA_VERSION, open};
-
-/// How many at once; none for `off`.
-fn how_many(said: &str) -> Result<Option<u32>, Refusal> {
-    if said == "off" {
-        return Ok(None);
-    }
-    let most = said.parse().ok().filter(|most| (1..=MOST).contains(most));
-    most.map(Some).ok_or_else(|| {
-        let message = format!("say how many agents at once, 1 to {MOST}, or `off`");
-        let remedy = "`phux mission auto 1` starts one after another";
-        Refusal::new(codes::USAGE_ERROR, message, remedy, EXIT_USAGE)
-    })
-}
 
 impl Server {
     /// The boards that show this mission.
@@ -55,6 +42,29 @@ impl Server {
         Ok(())
     }
 
+    /// On the first board that can: one starts nothing, or another agent than is
+    /// wanted. A new one if there is none, or none for the agent that was named.
+    async fn turn_on(
+        &mut self,
+        boards: Vec<wire::BlockRef>,
+        mission: &Mission,
+        args: &Value,
+        with: Option<String>,
+    ) -> Result<(), Refusal> {
+        let mut refused = None;
+        for board in boards {
+            match self.press(board, AUTO, args).await {
+                Ok(()) => return Ok(()),
+                Err(why) => refused = Some(why),
+            }
+        }
+        if let Some(why) = refused.filter(|_| with.is_none()) {
+            return Err(why);
+        }
+        let board = open::made(self, mission, with).await?;
+        self.press(board, AUTO, args).await
+    }
+
     /// A task that the owner adds is one that they have seen. The board of
     /// anybody else keeps it apart, and says so.
     pub(super) async fn let_start(&mut self, mission: &Mission, number: u32, task: &Task) {
@@ -70,44 +80,48 @@ impl Server {
 pub(super) async fn auto(
     mut server: Server,
     mission: Mission,
-    said: &str,
+    most: &str,
     with: Option<String>,
 ) -> Done {
-    let most = how_many(said)?;
     let boards = server.boards_of(&mission).await?;
-    let Some(most) = most else {
+    if most == "off" {
         for board in boards {
             server.press(board, AUTO_OFF, &json!({})).await?;
         }
-        return Ok(say(&server, None, &[]));
-    };
-    let look = Look::at(&server.board(mission.clone()).await?);
-    let board = match boards.first() {
-        Some(board) => *board,
-        None => open::made(&mut server, &mission, with).await?,
-    };
-    let args = json!({ "most": most.to_string(), "print": look.print() });
-    server.press(board, AUTO, &args).await?;
-    let tasks: Vec<_> = look.open().map(|task| task.number).collect();
-    Ok(say(&server, Some(most), &tasks))
+        return Ok(say(&server, None, &[], &[]));
+    }
+    let look = server.board(mission.clone()).await?.look();
+    let mut args = json!({ "most": most, "print": look.print() });
+    if let Some(with) = &with {
+        args["with"] = json!(with);
+    }
+    server.turn_on(boards, &mission, &args, with).await?;
+    let open: Vec<_> = look.open().map(|task| task.number).collect();
+    let is_brief = |(number, task): &&(u32, Task)| open.contains(number) && !task.brief.is_empty();
+    let briefs = mission.tasks.iter().filter(is_brief);
+    let briefs: Vec<_> = briefs.map(|(number, _)| *number).collect();
+    Ok(say(&server, Some(most), &open, &briefs))
 }
 
-fn say(server: &Server, most: Option<u32>, tasks: &[u32]) -> ExitCode {
+fn say(server: &Server, most: Option<&str>, tasks: &[u32], briefs: &[u32]) -> ExitCode {
     if server.json {
-        let auto = json!({ "most": most, "tasks": tasks });
+        let most = most.and_then(|most| most.parse::<u32>().ok());
+        let auto = json!({ "most": most, "tasks": tasks, "briefs": briefs });
         return crate::output::json(&json!({ "schema_version": SCHEMA_VERSION, "auto": auto }));
     }
-    match most {
-        None => outln!("no task starts by itself; what runs goes on"),
-        Some(most) => {
-            let each: Vec<_> = tasks.iter().map(u32::to_string).collect();
-            let each = if each.is_empty() {
-                "none yet".to_owned()
-            } else {
-                each.join(", ")
-            };
-            outln!("starts by itself, {most} at once: {each}. `phux mission auto off` stops it");
-        }
+    let Some(most) = most else {
+        outln!("no task starts by itself; what runs goes on");
+        return ExitCode::SUCCESS;
+    };
+    let each = if tasks.is_empty() {
+        "none yet".to_owned()
+    } else {
+        numbers(tasks)
+    };
+    outln!("starts by itself, {most} at once: {each}. `phux mission auto off` stops it");
+    if let Some(first) = briefs.first() {
+        let each = numbers(briefs);
+        outln!("with a brief: {each}. `phux mission show {first}` shows it");
     }
     ExitCode::SUCCESS
 }

@@ -10,6 +10,7 @@ use phux_resource::now_unix_ms;
 use serde_json::{Value, json};
 
 use super::super::{Refusal, Server};
+use super::auto::{Look, Seen};
 use super::record::{Mission, Task};
 use crate::human::{Table, printable};
 
@@ -208,6 +209,23 @@ impl Board {
                 None if task.taken.is_some() => State::Taken,
                 None => State::Open,
             },
+        }
+    }
+
+    /// What the rules of the next task by itself know of it.
+    pub(super) fn look(&self) -> Look {
+        let mission = self.mission();
+        let tasks = mission.tasks.iter().map(|(number, task)| Seen {
+            number: *number,
+            state: self.state(task),
+            at: self.at(task),
+            is_begun: task.block.is_some(),
+            said: task.said.last().map(|said| said.at),
+            print: task.print(),
+        });
+        Look {
+            session: mission.at,
+            tasks: tasks.collect(),
         }
     }
 

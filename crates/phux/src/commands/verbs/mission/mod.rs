@@ -60,12 +60,15 @@ pub(super) async fn run(mut server: Server, args: MissionArgs) -> Done {
         MissionAction::New { .. } => Ok(ExitCode::SUCCESS),
         MissionAction::Import { repo } => import::import(server, mission, repo.as_deref()).await,
         MissionAction::Add { title, brief } => add(server, &mission, title, brief).await,
-        MissionAction::Show { task } => show_task(server, mission, task).await,
+        MissionAction::Show { task, seen } => {
+            show_task(server, mission, task, seen.as_deref()).await
+        }
         MissionAction::Start {
             task,
             integration,
             cwd,
             extra,
+            seen,
         } => {
             let integration = integration.map_or_else(open::only_agent, Ok)?;
             let launch = LaunchArgs {
@@ -81,7 +84,7 @@ pub(super) async fn run(mut server: Server, args: MissionArgs) -> Done {
                 cwd,
                 extra,
             };
-            start::start(server, mission, task, launch).await
+            start::start(server, mission, task, seen.as_deref(), launch).await
         }
         MissionAction::Auto { most, with } => by_itself::auto(server, mission, &most, with).await,
         MissionAction::Board { with } => open::board(server, &mission, with).await,

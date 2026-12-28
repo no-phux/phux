@@ -79,16 +79,8 @@ fn never_more_at_once_than_was_allowed() {
 fn the_first_that_ends_without_work_stops_it() {
     for (state, at, why) in [
         (State::Stopped, 1, "task 1 ended and is not done (@1)"),
-        (
-            State::Starting,
-            2 * MINUTE,
-            "task 1 did not start and is not done (@1)",
-        ),
-        (
-            State::Open,
-            2 * MINUTE,
-            "task 1 did not start and is not done",
-        ),
+        (State::Starting, 2 * MINUTE, "task 1 did not start (@1)"),
+        (State::Open, 2 * MINUTE, "task 1 did not start"),
     ] {
         let mut auto = begun();
         assert_eq!(auto.next(&with(state), at), None);
@@ -127,16 +119,6 @@ fn an_agent_that_works_is_never_quiet() {
     }
 }
 
-#[test]
-fn those_that_work_go_on_when_it_stops() {
-    let mut auto = begun();
-    let two = look(&[State::Working, State::Open, State::Open]);
-    assert_eq!(auto.next(&two, 2 * MINUTE), Some(2));
-    let one_ended = look(&[State::Working, State::Stopped, State::Open]);
-    assert_eq!(auto.next(&one_ended, 3 * MINUTE), None);
-    assert_eq!(auto.going_on(&one_ended), [1]);
-}
-
 /// Who may write to the session can add a task, change one, or open one again.
 #[test]
 fn only_what_the_owner_saw_is_started() {
@@ -158,19 +140,31 @@ fn only_what_the_owner_saw_is_started() {
     assert_eq!(auto.stopped, None);
 }
 
-/// The next server is given all of it, and one after a restart only the number.
 #[test]
-fn an_upgrade_keeps_it_and_a_restart_does_not() -> serde_json::Result<()> {
+fn an_upgrade_keeps_all_of_it() -> serde_json::Result<()> {
     let auto = begun();
     let mut again: Auto = serde_json::from_str(&serde_json::to_string(&auto)?)?;
     assert_eq!(again, auto);
     assert_eq!(again.next(&with(State::Done), 1), Some(2));
-
-    let mut later = auto.after_a_restart();
-    assert_eq!(later.next(&with(State::Done), 1), None);
-    assert_eq!(later.stopped.as_deref(), Some("the server restarted"));
-    assert_eq!(later.most, 2);
     Ok(())
+}
+
+/// Nobody is there to notice it, so its agent reads nothing.
+#[test]
+fn a_task_that_is_changed_once_it_started_stops_it() {
+    let mut auto = begun();
+    let mut changed = with(State::Working);
+    changed.tasks[0].print = "other words".to_owned();
+    assert_eq!(auto.next(&changed, 1), None);
+    let why = "task 1 was changed since you saw it (@1)";
+    assert_eq!(auto.stopped.as_deref(), Some(why));
+    // Go on says yes to it as it is now.
+    let mut again = Auto::new(&changed, 1).after(auto, &changed, 2);
+    assert_eq!(again.next(&changed, 3), None);
+    assert_eq!(again.stopped, None);
+    changed.tasks[0].state = State::Stopped;
+    again.next(&changed, 4);
+    assert!(again.stopped.is_some());
 }
 
 /// Another number, Go on, or the switch on another board.
@@ -201,4 +195,44 @@ fn a_task_that_another_started_is_left_to_them() {
     assert_eq!(auto.next(&with(State::Working), 1), Some(2));
     assert_eq!(auto.next(&with(State::Stopped), 2), None);
     assert_eq!(auto.stopped, None);
+}
+
+#[test]
+fn what_was_quiet_once_and_works_again_is_still_looked_after() {
+    let mut auto = begun();
+    let of = |one, two| look(&[one, two, State::Open]);
+    assert_eq!(
+        auto.next(&of(State::Working, State::Open), 2 * MINUTE),
+        Some(2)
+    );
+    // 2 ends while 1 happens to be idle for a moment.
+    assert_eq!(
+        auto.next(&of(State::Idle, State::Stopped), 3 * MINUTE),
+        None
+    );
+    assert!(auto.stopped.is_some());
+    // Ten minutes later 1 works, and the owner presses Go on.
+    let now = of(State::Working, State::Stopped);
+    let mut again = Auto::new(&now, 1).after(auto, &now, 13 * MINUTE);
+    assert_eq!(again.next(&now, 13 * MINUTE), None);
+    // Then 1 ends without its work.
+    again.next(&of(State::Stopped, State::Stopped), 14 * MINUTE);
+    assert!(again.stopped.is_some(), "it starts the next into the same");
+}
+
+#[test]
+fn go_on_after_one_went_quiet_goes_on() {
+    let mut auto = begun_with(1);
+    auto.next(&with(State::Idle), MINUTE);
+    auto.next(&with(State::Idle), 4 * MINUTE);
+    assert!(auto.stopped.is_some());
+    let now = with(State::Idle);
+    let mut again = Auto::new(&now, 1).after(auto, &now, 5 * MINUTE);
+    assert_eq!(again.next(&now, 5 * MINUTE), Some(2));
+    // If it works again it is one like the others.
+    let both = look(&[State::Working, State::Done, State::Open]);
+    assert_eq!(again.next(&both, 6 * MINUTE), None);
+    let ended = look(&[State::Stopped, State::Done, State::Open]);
+    assert_eq!(again.next(&ended, 7 * MINUTE), None);
+    assert!(again.stopped.is_some());
 }

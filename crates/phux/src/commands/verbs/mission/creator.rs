@@ -34,10 +34,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::watch;
 
-pub(super) use self::switch::MOST;
-use self::switch::Switch;
+use self::switch::{Next, Switch};
 use super::super::{Refusal, Server};
-use super::auto::Look;
 use super::document;
 use super::person::owner;
 use super::record::Mission;
@@ -52,6 +50,8 @@ pub(super) const START: &str = "start";
 pub(super) const TAKE: &str = "take";
 pub(super) const DONE: &str = "done";
 pub(super) const REOPEN: &str = "reopen";
+/// Show the brief of a task under the table, or no longer.
+pub(super) const BRIEF: &str = "brief";
 /// Start the next task by itself, with `{"most": "2", "print": …}`; no more of
 /// it; and a new task of the owner's, `{"task": "3", "print": …}`.
 pub(super) const AUTO: &str = "auto";
@@ -128,6 +128,8 @@ struct Room {
     /// All boards of this server.
     rooms: Rooms,
     switch: Mutex<Switch>,
+    /// The task whose brief is shown.
+    brief: Mutex<Option<u32>>,
     sees: watch::Sender<Sees>,
     answers: Mutex<VecDeque<(OperationId, Result<(), CallFailed>)>>,
 }
@@ -195,6 +197,7 @@ fn flavor() -> Flavor {
             method(TAKE, &[Verb::Organize], &["task"]),
             method(DONE, &[Verb::Organize], &["task"]),
             method(REOPEN, &[Verb::Organize], &["task"]),
+            method(BRIEF, &[Verb::Organize], &["task"]),
             method(AUTO, &[Verb::Create, Verb::Organize], &["most", "print"]),
             method(
                 AUTO_ADD,
@@ -248,6 +251,7 @@ impl Boards {
             port,
             rooms: self.rooms.clone(),
             switch: Mutex::new(switch),
+            brief: Mutex::default(),
             sees,
             answers: Mutex::default(),
         });
@@ -290,8 +294,7 @@ impl Creator for Boards {
     }
 
     fn start(&self, start: Start, core: BlockPort) -> Local<Result<Started, StartFailed>> {
-        let switch = Switch::left(start.saved.as_ref());
-        ready(self.begin(&start, switch, core))
+        ready(self.begin(&start, Switch::default(), core))
     }
 
     fn review(
@@ -311,7 +314,7 @@ impl Creator for Boards {
     fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {
         // It may be this process that had it.
         lock(&self.rooms).remove(&(resume.start.block.block, resume.start.run));
-        let switch = Switch::carried(Some(&resume.carried.state));
+        let switch = Switch::carried(&resume.carried.state);
         ready(self.begin(&resume.start, switch, core))
     }
 
@@ -336,7 +339,7 @@ async fn follow(room: Weak<Room>, mut told: watch::Receiver<Sees>) {
         };
         let drawn = room.draw(&mut server, &mut last).await;
         if let Ok(Some((mission, next))) = &drawn {
-            room.start_next(mission, *next).await;
+            room.start_next(mission, next.clone()).await;
             room.look_again();
         }
         drop(room);
@@ -392,7 +395,7 @@ impl Room {
         &self,
         server: &mut Option<Server>,
         last: &mut String,
-    ) -> Result<Option<(Mission, u32)>, Refusal> {
+    ) -> Result<Option<(Mission, Next)>, Refusal> {
         let server = match server {
             Some(server) => server,
             None => server.insert(self.reach().await?),
@@ -400,12 +403,13 @@ impl Room {
         let mut next = None;
         let page = if let Some(mission) = self.mission(server).await? {
             let board = server.board(mission).await?.of_this_session();
-            let look = Look::at(&board);
-            let (auto, number) = self.next(&look);
-            next = number.map(|number| (board.mission().clone(), number));
+            let look = board.look();
+            let (auto, task) = self.next(&look);
+            next = task.map(|task| (board.mission().clone(), task));
             let agents = self.options.with.is_some();
             let switch = document::switch(auto.as_ref(), &look, agents);
-            document::page(&board, agents, &switch, now_unix_ms())
+            let brief = *lock(&self.brief);
+            document::page(&board, agents, &switch, brief, now_unix_ms())
         } else {
             let _ = self.turn_off();
             document::none()
@@ -415,6 +419,13 @@ impl Room {
             *last = page;
         }
         Ok(next)
+    }
+
+    /// Show the brief of this task, or no longer.
+    fn turn_page(&self, number: u32) {
+        let mut open = lock(&self.brief);
+        let is_open = *open == Some(number);
+        *open = (!is_open).then_some(number);
     }
 
     fn show(&self, page: &str) {
@@ -465,7 +476,7 @@ impl BlockIo for Room {
     }
 
     fn call(&self, call: Call) -> Local<Result> {
-        let methods = [START, TAKE, DONE, REOPEN, AUTO, AUTO_OFF, AUTO_ADD];
+        let methods = [START, TAKE, DONE, REOPEN, BRIEF, AUTO, AUTO_OFF, AUTO_ADD];
         if !methods.contains(&call.method.as_str()) {
             return ready(Err(no_such_method(&call)));
         }

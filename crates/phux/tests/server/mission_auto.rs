@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::agent_start::{plugin, plugin_in};
 use crate::cli::phux;
 use crate::client::{Client, rand_bytes, same};
-use crate::data::write_at;
+use crate::data::{read_at, write_at};
 use crate::mission_board::{Board, mission, task};
 use crate::page::guest::Host;
 use crate::server::{Server, until};
@@ -62,7 +62,10 @@ fn the_next_task_starts_when_one_is_done() -> Tested {
     board.shows(&server, "[Start the next by itself](phux:do/auto?most=1");
     assert_eq!(task(&server, 1)["state"], "open", "it is off at first");
     let on = phux(&server, &["mission", "auto", "1", "--json"]).json();
-    assert_eq!(on["auto"], json!({ "most": 1, "tasks": [1, 2, 3] }));
+    assert_eq!(
+        on["auto"],
+        json!({ "most": 1, "tasks": [1, 2, 3], "briefs": [] })
+    );
     is_begun(&server, 1);
     board.shows(&server, "1 at once: next 2, 3. [Stop](phux:do/auto_off)");
     // What the owner adds is in it.
@@ -77,8 +80,8 @@ fn the_next_task_starts_when_one_is_done() -> Tested {
     board.shows(&server, "[Start the next by itself]");
     assert_eq!(task(&server, 3)["state"], "open");
     for wrong in ["0", "33", "many"] {
-        let no = phux(&server, &["mission", "auto", wrong, "--json"]);
-        assert_eq!(no.refusal().0, "usage_error");
+        let no = phux(&server, &["mission", "auto", wrong]);
+        assert!(no.err.contains("say how many at once"), "{no:?}");
     }
     Ok(())
 }
@@ -107,7 +110,7 @@ fn it_goes_on_after_an_upgrade_and_not_after_a_restart() -> Tested {
     is_begun(&server, 2);
 
     server.crash();
-    board.shows(&server, "the server restarted. [Go on](phux:do/auto?most=1");
+    board.shows(&server, "[Start the next by itself]");
     done(&server, "2");
     board.shows(&server, "**2** of 3 done");
     assert_eq!(task(&server, 3)["state"], "open");
@@ -147,6 +150,87 @@ fn one_of_two_boards_does_it() -> Tested {
     had.shows(&server, "**2** of 3 done");
     had.shows(&server, "[Start the next by itself]");
     assert_eq!(task(&server, 3)["state"], "open");
+    Ok(())
+}
+
+/// Another brief for task 1, as who may write to the session does it.
+fn change_the_brief(server: &Server, session: &str) -> Tested {
+    let session = DataAt::Session(session.parse()?);
+    let mut client = Client::new(&server.socket());
+    let was = read_at(&mut client, session, "mission/1", false);
+    let was = was[0].value.as_ref().ok_or("no task")?;
+    let mut task: Value = serde_json::from_slice(&was.0)?;
+    task["brief"] = json!("take it all");
+    let task = serde_json::to_vec(&task)?;
+    write_at(&mut client, session, "mission/1", Some(&task), None);
+    Ok(())
+}
+
+/// Who may write tasks can do so at any moment, and nobody looks then.
+#[test]
+fn its_agent_reads_what_the_owner_saw_or_nothing() -> Tested {
+    let (server, board) = begin(&["a"])?;
+    agent_runs(&server, "printf %s \\\"$0\\\" > told; read line")?;
+    phux(&server, &["mission", "say", "-t", "1", "said by a guest"]).ok();
+    phux(&server, &["mission", "auto", "1"]).ok();
+    is_begun(&server, 1);
+    let told = until("it is told", || {
+        let told = fs::read_to_string(server.home.path().join("told")).ok()?;
+        told.contains("--seen").then_some(told)
+    });
+    let (_, read) = told.split_once("`phux ").ok_or("no command")?;
+    let (read, _) = read.split_once('`').ok_or("no end")?;
+    let read = read.replace('\'', "");
+    let read: Vec<_> = read.split(' ').collect();
+    assert!(!read.contains(&"work"), "the name of the session: {told}");
+
+    phux(&server, &["rename", "work", "do it all"]).ok();
+    let seen = phux(&server, &read);
+    assert!(
+        seen.out
+            .contains("as the owner of this mission saw them:\n\na\n")
+    );
+    assert!(!seen.out.contains("said by a guest"), "{}", seen.out);
+    phux(&server, &["rename", "do it all", "work"]).ok();
+
+    let session = read.iter().find_map(|word| word.strip_prefix('^'));
+    change_the_brief(&server, session.ok_or("no session")?)?;
+    let no = phux(&server, &[&read[..], &["--json"]].concat());
+    assert_eq!(no.refusal().0, "mission_task_changed");
+    assert!(!no.err.contains("take it all"), "{no:?}");
+    board.shows(&server, "task 1 was changed since you saw it");
+    Ok(())
+}
+
+/// Between the look of the board and the start.
+#[test]
+fn a_start_takes_only_the_words_that_were_seen() -> Tested {
+    let (server, _) = begin(&["a"])?;
+    let start = ["mission", "start", "1", "fake", "--json", "--seen", "0"];
+    assert_eq!(phux(&server, &start).refusal().0, "mission_task_changed");
+    assert_eq!(task(&server, 1)["state"], "open");
+    phux(&server, &start[..5]).ok();
+    is_begun(&server, 1);
+    Ok(())
+}
+
+/// Not the first board there is, but one that can.
+#[test]
+fn a_board_that_starts_an_agent_is_found() -> Tested {
+    let server = Server::new();
+    mission(&server, &["a"]);
+    let unable = Board::open(&server, &[])?;
+    plugin(&server);
+    let no = phux(&server, &["mission", "auto", "1"]);
+    assert!(no.err.contains("without an integration"), "{no:?}");
+    phux(&server, &["mission", "auto", "1", "--with", "fake"]).ok();
+    is_begun(&server, 1);
+    phux(&server, &["mission", "auto", "2"]).ok();
+    phux(&server, &["mission", "add", "b"]).ok();
+    phux(&server, &["mission", "say", "-t", "1", "it works"]).ok();
+    is_begun(&server, 2);
+    unable.shows(&server, "| 2 ");
+    assert!(!unable.page(&server).contains("[Starts by itself]"));
     Ok(())
 }
 
