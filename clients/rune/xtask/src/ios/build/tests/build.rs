@@ -155,6 +155,7 @@ fn build_commands_real_staticlib_and_swift_link() {
     let swift = host.command(|c| holds(c, "swiftc"));
     let phone = host.command(|c| holds(c, "tools/src/blood/phone.ts"));
     assert!(holds(&phone, "ios-sim-arm64"));
+    assert_eq!(phone.last().unwrap(), "phone");
     assert!(holds(
         &swift,
         &out.join("phone/libBloodPhone.a").display().to_string()

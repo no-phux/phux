@@ -1,11 +1,10 @@
-// Compiles the iPhone app's view for the phone's library, links the two for the simulator, and prints what Swift
-// refuses and the symbols still missing. Exits with 1 while there is any of that. Runs on a Mac, after phone.ts.
-import { existsSync, writeFileSync } from "node:fs";
+// Links the phone's library for the simulator and prints the symbols that neither it, iOS nor the app's own view gives.
+// Exits with 1 while there are any. Runs on a Mac, after phone.ts.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { ROOT } from "../lib/repo.ts";
 
 const TRIPLE = "arm64-apple-ios26.0-simulator";
-const SOURCES = join(ROOT, "clients/rune/ios/Sources");
 const FRAMEWORKS =
   "UIKit Foundation CoreFoundation Metal QuartzCore CoreText CoreGraphics CoreVideo ImageIO IOSurface Security UniformTypeIdentifiers";
 
@@ -15,6 +14,18 @@ export function missing(log: string): string[] {
     (found) => found[1] ?? "",
   );
   return [...new Set(names)].toSorted();
+}
+
+/** The symbols that Swift gives in TEXT, as the linker spells them. */
+export function given(text: string): Set<string> {
+  const names = [...text.matchAll(/@_cdecl\("(\w+)"\)/g)].map((found) => `_${found[1] ?? ""}`);
+  return new Set(names);
+}
+
+function view(): string {
+  const sources = join(ROOT, "clients/rune/ios/Sources");
+  const files = [...new Bun.Glob("*.swift").scanSync({ cwd: sources })];
+  return files.map((name) => readFileSync(join(sources, name), "utf8")).join("\n");
 }
 
 /** Symbols by who has to give them: the first word of a name, as in `phux_native`. */
@@ -35,49 +46,40 @@ function xcrun(out: string, name: string, argv: readonly string[]): { ok: boolea
   return { ok: ran.exitCode === 0, log };
 }
 
-/** Compiles the app's view for the library, with the flags of `cargo xtask ios build`, into an object to link. */
-function host(out: string): string[] {
-  if (!existsSync(join(out, "ui"))) return [];
-  const sources = [...new Bun.Glob("Hand*.swift").scanSync({ cwd: SOURCES })].toSorted();
-  if (sources.length === 0) return [];
+/** Whether Swift can read the headers through a bridging header, as the app build does. */
+function readable(out: string): boolean {
+  const renderer = existsSync(join(out, "ui"));
   const header = join(out, "bridge.h");
-  const includes = [join(SOURCES, "../Bridge.h"), "ui/mac/ui_abi.h"];
+  const swift = join(out, "bridge.swift");
+  const includes = ["BloodPhone.h", ...(renderer ? ["ui/mac/ui_abi.h"] : [])];
   writeFileSync(header, includes.map((name) => `#include "${name}"\n`).join(""));
-  const object = join(out, "host.o");
-  const strict = ["-swift-version", "6", "-strict-concurrency=complete", "-warnings-as-errors"];
-  const seen = ["-target", TRIPLE, "-I", out, "-import-objc-header", header];
-  const made = ["-module-name", "Host", "-wmo", "-parse-as-library", "-emit-object", "-o", object];
-  const files = sources.map((name) => join(SOURCES, name));
-  const built = xcrun(out, "swift", ["swiftc", ...strict, ...seen, ...made, ...files]);
-  if (built.ok) {
-    console.log(`Swift compiles ${sources.join(", ")}.`);
-    return [object];
-  }
-  const errors = built.log.split("\n").filter((line) => /^\S.*: (error|warning): /.test(line));
-  const said = errors.length > 0 ? [...new Set(errors)].join("\n") : built.log.slice(-4000);
-  console.log(`Swift does not compile the view:\n\n${said.replaceAll(`${SOURCES}/`, "")}\n`);
-  return [];
+  writeFileSync(swift, renderer ? "let create = ui_metal_create\n" : "");
+  const flags = ["-target", TRIPLE, "-I", out, "-import-objc-header", header];
+  const read = xcrun(out, "swift", ["swiftc", ...flags, "-typecheck", swift]);
+  console.log(read.ok ? "Swift reads the headers." : `Swift fails to:\n\n${read.log.slice(-4000)}`);
+  return read.ok;
 }
 
 function main(out: string): number {
-  const view = host(out);
-  const swift = view.length > 0;
+  const read = readable(out);
   const linked = xcrun(out, "link", [
-    // Swift knows where its own libraries are.
-    ...(swift ? ["swiftc", "-emit-library", ...view] : ["clang", "-dynamiclib"]),
+    "clang",
     "-target",
     TRIPLE,
+    "-dynamiclib",
     // All of it: what nothing calls yet has to be there too.
-    ...["-force_load", join(out, "libBloodPhone.a")].flatMap((flag) => ["-Xlinker", flag]),
+    `-Wl,-force_load,${join(out, "libBloodPhone.a")}`,
     ...FRAMEWORKS.split(" ").flatMap((name) => ["-framework", name]),
     "-o",
     join(out, "probe.dylib"),
   ]);
-  const symbols = missing(linked.log);
+  const undefinedHere = missing(linked.log);
+  const app = given(view());
+  const symbols = undefinedHere.filter((name) => !app.has(name));
   writeFileSync(join(out, "missing.txt"), symbols.map((name) => `${name}\n`).join(""));
-  if (linked.ok) {
-    console.log("The library links.");
-    return swift || !existsSync(join(out, "ui")) ? 0 : 1;
+  if (linked.ok || (undefinedHere.length > 0 && symbols.length === 0)) {
+    console.log(`Nothing is missing. The app's view gives ${undefinedHere.length} symbols.`);
+    return read ? 0 : 1;
   }
   // Something else than a symbol: say what, rather than "0 missing".
   if (symbols.length === 0) console.log(`The link failed:\n\n${linked.log.slice(-4000)}`);

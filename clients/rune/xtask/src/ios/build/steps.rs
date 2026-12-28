@@ -148,7 +148,7 @@ impl<'a, H: Host> Build<'a, H> {
         self.step(
             "blood-phone",
             2400,
-            cmd("bun tools/src/blood/phone.ts {} {}", &[&target, &phone]),
+            cmd("bun tools/src/blood/phone.ts {} {} phone", &[&target, &phone]),
         )?;
         let tailnet = self
             .host

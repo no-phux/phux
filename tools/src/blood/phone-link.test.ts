@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { byOwner, missing } from "./phone-link.ts";
+import { byOwner, given, missing } from "./phone-link.ts";
 
 const LOG = `Undefined symbols for architecture arm64:
   "_phux_native_title", referenced from:
@@ -25,4 +25,8 @@ test("symbols go to who gives them", () => {
     ["phux_native", ["phux_native_title"]],
     ["ui", ["ui_host_open"]],
   ]);
+});
+test("what the view exports is given", () => {
+  const view = `@MainActor @_cdecl("ui_host_open")\nfunc open() {}\n`;
+  expect([...given(view)]).toEqual(["_ui_host_open"]);
 });
