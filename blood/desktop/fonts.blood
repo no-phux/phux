@@ -92,6 +92,8 @@ priv const AT_ONCE: u64 = 400
 
 /// Measures what the documents need. True when there was something, and then there may be more.
 priv fn measure_letters(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, win: u32) -> bool needs { ui.WindowHost } {
+    let size = desk.paper.prose_at(a.look.size)
+    if a.letters.size != size { a.letters.forget(); a.letters.size = size }
     let all = a.unknown_letters()
     if all.is_empty() { return false }
     let leans = a.panes.faces.leans
@@ -99,15 +101,19 @@ priv fn measure_letters(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.a
         for ch in all[..std.num.min(all.len(), AT_ONCE)] {
             let text = ""
             std.text.push_scalar(mut text, ch)
-            if desk.base.is_icon(ch) { let wide = one(w, text, desk.base.ICONS) * desk.base.ICON_SIZE; a.letters.learn(ch, [wide, wide, wide]); continue }
-            a.letters.learn(ch, [one(w, text, ui.FACE_REGULAR), one(w, text, ui.FACE_BOLD), one(w, text, leans)])
+            if desk.base.is_icon(ch) { let wide = one(w, text, size, desk.base.ICONS) * desk.base.ICON_SIZE; a.letters.learn(ch, [wide, wide, wide]); continue }
+            a.letters.learn(ch, [one(w, text, size, ui.FACE_REGULAR), one(w, text, size, ui.FACE_BOLD), one(w, text, size, leans)])
         }
     }
     true
 }
 
-/// At the size of 1 point. A larger one is asked, which no grid of pixels rounds.
-priv fn one(w: ui.Window, text: str, face: u8) -> f32 needs { ui.WindowHost } { w.measure_text(text, 100.0, face, "") / 100.0 }
+/// At the size of 1 point, in text of `size`. The system's font of a Mac has other letters for small text, which stand
+/// further apart. Elsewhere a larger one is asked, which no grid of pixels rounds.
+priv fn one(w: ui.Window, text: str, size: f32, face: u8) -> f32 needs { ui.WindowHost } {
+    let asked: f32 = if ui.terminal.HostPlatform.current() is .MacOs { size } else { 100.0 }
+    w.measure_text(text, asked, face, "") / asked
+}
 
 /// Where the quick terminal comes: on the screen with the pointer.
 priv fn place_quick(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, front: u32) needs { ui.WindowHost } {
