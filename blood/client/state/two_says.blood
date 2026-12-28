@@ -31,7 +31,7 @@ priv fn seen_two(r: bphux.two.Row) -> bool { match r.live.unseen { .Some(u) => u
 priv fn ended_two(b: bphux.two.Block) -> Option<Ended> {
     let .Some(run) = b.run else { return .None }
     if run.state != "ended" && run.state != "failed" && run.state != "lost" { return .None }
-    .Some(Ended { status: run.code, signal: run.signal })
+    .Some(Ended { status: run.code, signal: run.signal, never_ran: run.how == "not_started" })
 }
 
 /// What nobody looked at yet, unless the person wants no mark of it.

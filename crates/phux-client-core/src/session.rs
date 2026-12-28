@@ -413,12 +413,12 @@ const fn stream_lane(profile: BootstrapStreamProfile) -> StreamLane {
     let Some(spec) = profile.kind_spec() else {
         return StreamLane::Terminal;
     };
-    if spec.stream.delivers(Delivery::WholeDocument) {
-        StreamLane::Document(spec.kind)
-    } else if spec.stream.delivers(Delivery::Log) {
-        StreamLane::Agent
-    } else {
-        StreamLane::Terminal
+    match &spec.stream {
+        Some(stream) if matches!(stream.delivery, Delivery::WholeDocument) => {
+            StreamLane::Document(spec.kind)
+        }
+        Some(stream) if matches!(stream.delivery, Delivery::Log) => StreamLane::Agent,
+        _ => StreamLane::Terminal,
     }
 }
 

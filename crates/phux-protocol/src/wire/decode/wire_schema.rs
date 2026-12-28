@@ -49,6 +49,7 @@ use crate::wire::info::SessionSnapshot;
 use crate::wire::info::decode_session_snapshot;
 use crate::wire::ssh_origin::decode_ssh_origin;
 
+mod client_samples;
 mod derive;
 mod frames;
 mod model;
@@ -160,7 +161,7 @@ fn every_variant_has_a_sample() {
     assert_eq!(
         covered,
         (0..FRAME_VARIANTS).collect(),
-        "every FrameKind variant needs a sample: client frames in kinds/samples, server frames in wire_schema/"
+        "every FrameKind variant needs a sample: client frames in client_samples, server frames in wire_schema/"
     );
 }
 
@@ -176,11 +177,9 @@ fn spec_names_are_unique() {
 }
 
 #[test]
-fn every_server_frame_is_denied_as_wrong_direction() {
+fn a_type_byte_says_who_sends_the_frame() {
     for frame in frame_samples() {
-        if frame.type_byte() & 0x80 != 0 {
-            crate::kinds::samples::assert_wrong_direction_denied(&frame);
-        }
+        client_samples::is_of_a_client(&frame);
     }
 }
 

@@ -153,6 +153,12 @@ pub(crate) struct AnswerFlags {
     /// next.
     #[usage(long, value_name = "ID")]
     pub(crate) id: String,
+    /// The revision of the question that was read, as
+    /// `phux agent questions` prints it. If the question has changed since,
+    /// nothing is sent, and the error says what is asked now. Without it the
+    /// answer goes to the question as it stands.
+    #[usage(long, value_name = "N")]
+    pub(crate) revision: Option<u64>,
     /// Send the Nth published suggestion, 1-based, verbatim.
     #[usage(long, value_name = "N", conflicts("--text"))]
     pub(crate) choice: Option<usize>,

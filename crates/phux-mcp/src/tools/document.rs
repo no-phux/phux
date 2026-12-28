@@ -3,7 +3,6 @@
 //! `inputSchema` (field docs are the property descriptions). The CLI verbs print
 //! differently shaped `--json` documents, so these stay here.
 
-use phux_client::agent::document::objects;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
@@ -124,112 +123,13 @@ pub(crate) struct WatchRequest {
 }
 
 /// `phux_watch`: a bounded batch of watch items, in push order.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub(crate) struct WatchDocument {
     /// `2`: `events[].event` gained `agent_state`. `3`: it gained
     /// `ports_changed` (with `controller_changed` before it).
-    #[schemars(extend("const" = 3))]
     pub schema_version: u8,
     /// The items, each a `phux watch --json` line.
-    #[schemars(schema_with = "objects")]
     pub events: Vec<Value>,
     /// `events.len()`.
     pub count: usize,
-}
-
-#[cfg(test)]
-mod tests {
-    use phux_client::agent::document::V1;
-    use phux_client::launch::{LaunchListDocument, LaunchableDocument, LaunchedDocument};
-    use phux_client::run::{RunDocument, RunResult};
-    use phux_client::send_keys::{PastedDocument, SentDocument};
-    use phux_client::upload::{UploadDocument, UploadOutcome, UploadReceipt};
-    use phux_protocol::ids::ResourceId;
-    use serde_json::json;
-
-    use super::*;
-    use crate::contract_tests::validate_output;
-    use crate::contracts::result_document;
-
-    /// The documents the core tools return, as `tools/call` carries them,
-    /// match their published schemas.
-    #[test]
-    fn the_core_documents_match_their_published_schemas() {
-        let panes = [ResourceId::local(7)];
-        let sent = json!(SentDocument::new(&panes, 1));
-        validate_output("phux_send_keys", &result_document(sent));
-        let pasted = json!(PastedDocument {
-            sent: SentDocument::new(&panes, 1),
-            untrusted: false
-        });
-        validate_output("phux_paste", &result_document(pasted));
-        let waited = phux_client::wait::WaitResult {
-            outcome: phux_client::wait::WaitOutcome::TimedOut,
-            screen: phux_client::snapshot::ScreenState::default(),
-            polls: 3,
-        };
-        let waited = json!(phux_client::wait::WaitDocument::from(&waited));
-        validate_output("phux_wait", &result_document(waited));
-        let event = json!({ "event": "bell", "terminal": "@7" });
-        let watched = json!(WatchDocument {
-            schema_version: 3,
-            events: vec![event],
-            count: 1
-        });
-        validate_output("phux_watch", &result_document(watched));
-        let receipt = UploadReceipt {
-            terminal_id: ResourceId::satellite("box", 7),
-            transfer_id: 1,
-            outcome: UploadOutcome::Completed,
-            path: Some("/tmp/a.png".to_owned()),
-            code: None,
-            message: String::new(),
-        };
-        let uploaded = json!(UploadDocument {
-            schema_version: V1,
-            receipt: &receipt
-        });
-        validate_output("phux_upload", &result_document(uploaded));
-        let result = RunResult {
-            command: "false".to_owned(),
-            exit_code: 1,
-            output: String::new(),
-            duration_ms: 5,
-            truncated: false,
-        };
-        let ran = json!(RunDocument {
-            result: &result,
-            schema_version: V1
-        });
-        validate_output("phux_run", &result_document(ran));
-        let created = json!(phux_client::session::NewSessionDocument {
-            schema_version: V1,
-            session: "work",
-            terminal_id: 7,
-        });
-        validate_output("phux_new", &result_document(created));
-        let argv = ["claude".to_owned()];
-        let launched = json!(LaunchedDocument {
-            schema_version: V1,
-            terminal_id: 7,
-            integration: "claude",
-            plugin: "anthropic",
-            argv: &argv,
-        });
-        validate_output("phux_launch", &result_document(launched));
-        let listed = json!(LaunchListDocument {
-            schema_version: V1,
-            integrations: vec![LaunchableDocument {
-                integration: "claude".to_owned(),
-                plugin: "anthropic".to_owned(),
-                display_name: None,
-                kind: Some("terminal-agent".to_owned()),
-                agent_kind: None,
-                native: false,
-                native_available: false,
-                native_detail: None,
-            }],
-        });
-        validate_output("phux_launch", &result_document(listed));
-    }
 }

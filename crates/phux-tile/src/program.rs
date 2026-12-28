@@ -3,7 +3,7 @@
 use std::process::ExitStatus;
 use std::time::Duration;
 
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use tokio::process::{Child, Command};
 
 /// A program that leads a group of its own.
@@ -51,6 +51,21 @@ impl Program {
         }
     }
 
+    /// Ask the program to end, and end all of it once it did or this passed.
+    /// So it can take away what it left outside of its folder.
+    pub async fn end(&mut self, within: Duration) -> Option<ExitStatus> {
+        let id = self.child.id().and_then(|id| i32::try_from(id).ok());
+        if let Some(id) = id.and_then(Pid::from_raw) {
+            // One that is gone need not be asked.
+            let _ = kill_process(id, Signal::TERM);
+        }
+        // Waiting would close it, and that may say that nobody is here any more.
+        let input = self.child.stdin.take();
+        let ended = self.wait(within).await;
+        drop(input);
+        ended
+    }
+
     /// End all of it now.
     pub fn kill(&mut self) {
         // Its number may be another's once it was let go of.
@@ -64,5 +79,33 @@ impl Program {
 impl Drop for Program {
     fn drop(&mut self) {
         self.kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Stdio;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_program_takes_its_things_away_before_it_ends() -> std::io::Result<()> {
+        // It dies at once when its input breaks, as a screen does.
+        let script = "trap 'sleep 0.2; exit 7' TERM; echo; (read -r _; kill -KILL 0) <&3 & \
+                      while :; do sleep 0.01; done";
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", &format!("exec 3<&0; {script}")]);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut program = Program::start(&mut command)?;
+        let mut says = program
+            .child()
+            .stdout
+            .take()
+            .ok_or(std::io::ErrorKind::BrokenPipe)?;
+        let mut line = [0];
+        tokio::io::AsyncReadExt::read_exact(&mut says, &mut line).await?;
+        let ended = program.end(Duration::from_secs(10)).await;
+        assert_eq!(ended.and_then(|status| status.code()), Some(7));
+        Ok(())
     }
 }

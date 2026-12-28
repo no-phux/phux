@@ -4,6 +4,7 @@
 use phux_core::block::{BlockKey, Op};
 use phux_core::{Attrs, SessionLifetime};
 use phux_creator_kit::Core;
+use phux_resource::creator::CallFailed;
 use serde_json::{Value, json};
 
 use crate::core::{Server, run};
@@ -119,6 +120,47 @@ fn a_creator_takes_no_block_to_another_session() {
     });
 }
 
+/// One whose blocks end with others when somebody asks for it.
+async fn ends_with_others(server: &Server) -> Puppet {
+    let mut creator = Puppet::silent(server, "private.app");
+    let mut declaration = crate::puppet::declaration("private.app");
+    declaration["flavors"][0]["methods"] = json!([{
+        "name":"ends_with", "effect":"write", "timeout_ms":30000,
+        "need":{"verbs":["input", "organize"]},
+        "names":{"arg":"block", "need":{"verbs":["organize"]}, "ties":true}
+    }]);
+    creator.register_as(&declaration, Value::Null).await;
+    creator.ready().await;
+    creator.list_done().await;
+    creator
+}
+
+type Waits = tokio::sync::oneshot::Receiver<Result<phux_core::block::Opaque, CallFailed>>;
+
+fn ends_with(server: &Server, at: &Value, parent: &Value) -> Waits {
+    let block = key(parent);
+    let alias = Core::model(server).block(block).unwrap().alias;
+    let method = phux_server::creators::Method {
+        name: "ends_with".parse().unwrap(),
+        args: phux_core::block::Opaque {
+            format: "application/json".into(),
+            bytes: json!({"block": block}).to_string().into(),
+        },
+        names: Some(phux_resource::creator::NamedBlock { block, alias }),
+        from: crate::core::owner().attribution(),
+        operation: Some(phux_core::OperationId::from_bytes([7; 16])),
+    };
+    let asked = server.with(|registry, _| registry.call(key(at), method));
+    asked.unwrap()
+}
+
+/// Say that this call is done.
+async fn is_done(creator: &Puppet, call: &Value) {
+    let answer = json!({"ok": {"format": "x/1", "bytes": ""}});
+    let done = json!({"type": "block_result", "request": call["request"], "answer": answer});
+    creator.say(&done).await;
+}
+
 #[test]
 fn an_authorized_binding_names_one_pair_once() {
     run(async {
@@ -126,39 +168,55 @@ fn an_authorized_binding_names_one_pair_once() {
         let mut other = Puppet::new(&server, "other.app").await;
         let parent = other.announce("parent", &json!({})).await;
         let wrong = other.announce("wrong", &json!({})).await;
-        let mut creator = Puppet::silent(&server, "private.app");
-        let mut declaration = crate::puppet::declaration("private.app");
-        declaration["flavors"][0]["methods"] = json!([{
-            "name":"ends_with", "effect":"write", "timeout_ms":30000,
-            "need":{"verbs":["input", "organize"]},
-            "names":{"arg":"block", "need":{"verbs":["organize"]}, "ties":true}
-        }]);
-        creator.register_as(&declaration, Value::Null).await;
-        creator.ready().await;
-        creator.list_done().await;
+        let mut creator = ends_with_others(&server).await;
         let one = creator.announce("one", &json!({"reach":"granted"})).await;
         let two = creator.announce("two", &json!({})).await;
         let to = |at: &Value| json!({"bound_to": at["block"]});
         let block = key(&parent);
-        let alias = Core::model(&server).block(block).unwrap().alias;
-        let method = phux_server::creators::Method {
-            name: "ends_with".parse().unwrap(),
-            args: phux_core::block::Opaque {
-                format: "application/json".into(),
-                bytes: json!({"block": block}).to_string().into(),
-            },
-            names: Some(phux_resource::creator::NamedBlock { block, alias }),
-            from: crate::core::owner().attribution(),
-            operation: Some(phux_core::OperationId::from_bytes([7; 16])),
-        };
-        let _waiting = server
-            .with(|registry, _| registry.call(key(&one), method))
-            .unwrap();
+        let _waiting = ends_with(&server, &one, &parent);
         is_for(rebind(&mut creator, &one, to(&wrong)).await, NOT_NEAR);
         is_for(rebind(&mut creator, &two, to(&parent)).await, NOT_NEAR);
         assert_eq!(rebind(&mut creator, &one, to(&parent)).await, None);
         assert_eq!(bound(&server, &one), Some(block));
         assert_eq!(rebind(&mut creator, &one, json!({})).await, None);
         is_for(rebind(&mut creator, &one, to(&parent)).await, NOT_NEAR);
+    });
+}
+
+/// It is told only of a refusal, so it says that it is done before it knows.
+#[test]
+fn a_call_that_did_not_tie_the_two_is_not_done() {
+    run(async {
+        let server = Server::new();
+        let mut other = Puppet::new(&server, "other.app").await;
+        let parent = other.announce("parent", &json!({})).await;
+        let mut creator = ends_with_others(&server).await;
+        let one = creator.announce("one", &json!({"reach":"granted"})).await;
+        let to = json!({"bound_to": parent["block"]});
+
+        let failed = |done: Result<_, CallFailed>| match done {
+            Err(CallFailed::Refused { why }) => Some(why),
+            other => panic!("{other:?}"),
+        };
+        let waits = ends_with(&server, &one, &parent);
+        let call = creator.hear("block_call").await;
+        is_done(&creator, &call).await;
+        is_for(failed(waits.await.unwrap()), "did not tie");
+
+        // What is tied to it already does not go under it.
+        let under = json!({"bound_to": one["block"]});
+        let two = creator.announce("two", &under).await;
+        let waits = ends_with(&server, &one, &two);
+        let call = creator.hear("block_call").await;
+        let round = json!({"bound_to": two["block"]});
+        assert!(rebind(&mut creator, &one, round).await.is_some());
+        is_done(&creator, &call).await;
+        assert!(failed(waits.await.unwrap()).is_some_and(|why| !why.contains("did not tie")));
+
+        let waits = ends_with(&server, &one, &parent);
+        let call = creator.hear("block_call").await;
+        assert_eq!(rebind(&mut creator, &one, to).await, None);
+        is_done(&creator, &call).await;
+        assert!(waits.await.unwrap().is_ok());
     });
 }

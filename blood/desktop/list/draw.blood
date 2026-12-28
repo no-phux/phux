@@ -20,6 +20,7 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
         if f.list_gives > 0.0 { v.spacer("cards", .Fill, .Fixed { pt: f.list_gives }) }
         v.row("foot", ui.Box { h: .Fixed { pt: STRIP }, gap: 2.0, align: .Center }) { mut v =>
             filter_control(s, f, mut v)
+            if f.waiting_n() > 0 && !badge_fits(f, at.w) { waiting(f, TARGET, mut v) }
             // Keep room to read the query while typing in a narrow list.
             if s.filtering && at.w < 180.0 { return }
             icon_button(f, "session", "New session", .Stack, false, TARGET, mut v, .Run { name: "new-session" })
@@ -93,37 +94,6 @@ priv fn more(f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
         let ground = if f.glass { f.look.ground.mix_srgb(f.look.quiet, 0.09) } else { f.look.ground }
         let shade = ui.Gradient { from: ground.with_alpha(0.0), to: ground, vertical: true }
         v.rect("shade", ui.Box { w: .Fill, h: .Fixed { pt: SOFT }, style: v.style(ui.Style { gradient: .Some(shade) }) })
-    }
-}
-
-/// The toggle and three targets, including room for a waiting badge before it appears.
-pub fn toolbar_width() -> f32 { desk.base.PICTURE + 3.0 * 24.0 + PAD }
-
-/// What waits stands here while something does. The strip keeps its height, so no row moves.
-priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
-    let n = f.waiting_n()
-    let room = std.num.max(width - std.num.max(f.corner.w, PAD) - PAD - desk.base.PICTURE, 0.0)
-    let wide = std.num.min(TARGET, room / if n > 0 { 3.0 } else { 2.0 })
-    v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center }) { mut v =>
-        if f.corner.w > PAD { v.spacer("buttons", .Fixed { pt: f.corner.w - PAD }, .Fixed { pt: 1.0 }) }
-        desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
-        v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
-        if n > 0 {
-            let key = f.keys_of("waiting")
-            if v.hover_within(v.scope_id().child("wait")) && room > 3.0 * wide + PAD + key.len().to_f32() * desk.base.LETTER {
-                v.text("wait-key", key, v.style(ink(f, f.look.quiet)))
-            }
-            v.stack("wait", ui.Box.fixed(wide, TARGET)) { mut v =>
-                let style = ui.Style { pad: ui.Insets.zero(), ..desk.base.button_look(f, .Warns) }
-                v.button_box("press", "", .Fill, .Fill, v.style(style), .Run { name: "waiting" })
-                v.describe_label("Waiting ${n}")
-                v.row("badge", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.text("count", if n > 99 { "99+" } else { "${n}" }, v.style(desk.base.words(11.0, f.look.warn)))
-                }
-            }
-        }
-        icon_button(f, "find", "Find", if f.mac { .Command } else { .Lens }, f.over.any({ o => o.area == "finder" }), wide, mut v, .Run { name: "find" })
-        icon_button(f, "new", "+ New pane", .Plus, false, wide, mut v, .Run { name: "new-pane" })
     }
 }
 

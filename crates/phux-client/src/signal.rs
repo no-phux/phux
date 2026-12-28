@@ -36,7 +36,7 @@ pub const fn is_dangerous(signal: TerminalSignal) -> bool {
 
 /// The `phux signal --json` document, which MCP `phux_signal` also
 /// returns.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize)]
 pub struct SignalDocument<'a> {
     /// Document version.
     pub schema_version: crate::agent::document::V1,
