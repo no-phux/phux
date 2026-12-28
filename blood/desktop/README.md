@@ -132,8 +132,9 @@ Run `bun tools/main.ts design-gen` and `bun tools/main.ts design-gen --check` af
 
 Draw with `f.look` and `f.look.finish`. Keep hit areas, keyboard behavior and accessibility independent of style.
 
-- Measure toolbar controls in points. `list.toolbar_width()` includes the waiting badge even when it is
-  absent. `app/window.blood` uses that width and the native button bounds to decide where the row fits.
+- Follow [Desktop spacing and borders](../../docs/design-language.md#desktop-spacing-and-borders).
+- `list.toolbar_width()` measures the permanent controls beside the native buttons. The waiting badge
+  moves to the footer when it would push those controls onto another row.
 - Lay out the final terminal grid once. Use `base/reflow.blood` for the moving surface and clip the
   picture to it. Keep input at the destination throughout. Key motion by connection and pane so a
   reorder preserves identity. A split has a surviving sibling; selecting another tab may have none.

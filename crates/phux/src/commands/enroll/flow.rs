@@ -2,7 +2,7 @@
 
 use super::events::{EnrollEvent, EnrollFailure, Retired, Supervision};
 use super::identity::{CertificateStatus, ClientIdentityFiles, EnrollRequest};
-use super::pair::{PairReport, candidate_endpoints, default_quic_port, pair_over_ssh, probe};
+use super::pair::{PairReport, candidate_endpoints, first_quic_port, pair_over_ssh, probe};
 use super::server::{
     ensure_remote_server_after_version, remote_phux_version, try_reuse_previous_credential,
 };
@@ -124,8 +124,10 @@ fn ensure_on_a_free_port(
 ) -> (u16, Result<Supervision, String>) {
     let ensure =
         |port| ensure_remote_server_after_version(req.ssh_host, req.remote_phux, port, req.service);
-    let mut port = req.quic_port.unwrap_or_else(default_quic_port);
-    let last = req.quic_port.unwrap_or(port + PORTS_TRIED - 1);
+    let mut port = req.quic_port.unwrap_or_else(first_quic_port);
+    let last = req
+        .quic_port
+        .unwrap_or_else(|| port.saturating_add(PORTS_TRIED - 1));
     loop {
         let ensured = ensure(port);
         let taken = matches!(&ensured, Err(error) if error.contains(PORT_TAKEN));
@@ -286,7 +288,7 @@ pub(crate) struct FarHost<'a> {
 
 impl FarHost<'_> {
     /// The command an operator runs to revoke `credential_id` by hand.
-    pub(super) fn revoke_command(&self, credential_id: &str) -> String {
+    pub(crate) fn revoke_command(&self, credential_id: &str) -> String {
         format!(
             "ssh {} {} workload revoke {credential_id}",
             self.ssh_host, self.remote_phux

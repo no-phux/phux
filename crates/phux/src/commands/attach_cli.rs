@@ -76,7 +76,7 @@ fn attach_remote_target(
     use commands::remote_target::{Bootstrap, RemoteAttach, parse_target};
 
     if commands::attach::far::linked(target).is_some() {
-        return commands::two::attach_there(target, session, None, rec);
+        return commands::verbs::attach_there(target, session, None, rec);
     }
     let target = match parse_target(target) {
         Ok(target) => target,
@@ -143,7 +143,7 @@ fn elsewhere(text: &str) -> Result<Option<(String, String)>, ExitCode> {
     )
     .map_err(refused)?;
     let session = commands::cli_runtime()?
-        .block_on(commands::two::session_of(&target, far.socket()))
+        .block_on(commands::verbs::session_of(&target, far.socket()))
         .map_err(refused)?;
     Ok(Some((computer, session)))
 }

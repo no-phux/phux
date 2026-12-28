@@ -64,7 +64,7 @@ impl Desk {
         // client are refused out loud, not kept.
         let updated = updated | self.tend_waiting(tx);
         #[cfg(feature = "line2")]
-        let updated = updated | self.poll_two(tx);
+        let updated = updated | self.poll_server(tx);
         // The which-key panel's coming up moves as a notice's going does.
         let mut arrived = self.expire_notice(tx);
         let updated = updated | arrived;

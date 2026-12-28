@@ -9,12 +9,16 @@ import { desk } from "./desk.ts";
 
 const PAGE = join(ROOT, "blood/web/page");
 const FILES = ["index.html", "phux.css", "PaperMono-Regular.woff2", "PaperMono-OFL.txt"];
+/** The icons of programs, from the font that the desktop app brings too. */
+const FONTS = join(ROOT, "clients/rune/assets/fonts");
+const ICONS = "JetBrainsMonoNLNerdFontMono-Regular.ttf";
+const ICONS_LICENCE = "JetBrainsMono-OFL.txt";
 /** All that `phux web` gives out, in one file for phux to carry. */
 const PACKED = "phux.page";
 /** What the module may take on its way to a phone, in bytes after brotli. */
 export const MOST = 850_000;
 
-/** The files NAMES of DIRECTORY as one, which crates/phux/src/commands/two/web/page.rs takes apart. */
+/** The files NAMES of DIRECTORY as one, which crates/phux/src/commands/verbs/web/page.rs takes apart. */
 export function packed(directory: string, names: readonly string[]): Buffer {
   const files = names.map((name) => readFileSync(join(directory, name)));
   const head = names.map((name, at) => `${name} ${files[at]?.length ?? 0}\n`).join("");
@@ -53,10 +57,16 @@ export async function webBuild(out: string): Promise<number> {
     throw new Failure(`the page's script: ${made.logs.map((log) => log.message).join("\n")}`);
   writeFileSync(join(to, "phux.js"), await script.text());
   for (const name of FILES) copyFileSync(join(PAGE, name), join(to, name));
+  copyFileSync(join(FONTS, ICONS), join(to, "Icons.ttf"));
+  copyFileSync(join(FONTS, ICONS_LICENCE), join(to, ICONS_LICENCE));
+  writeFileSync(join(to, "Icons.ttf.gz"), gzipSync(readFileSync(join(FONTS, ICONS)), { level: 9 }));
   const module = readFileSync(wasm);
   // `phux web` gives this one out: a browser takes brotli only over an encrypted connection.
   writeFileSync(`${wasm}.gz`, gzipSync(module, { level: 9 }));
-  writeFileSync(join(to, PACKED), packed(to, [...FILES, "phux.js", "phux.wasm.gz"]));
+  writeFileSync(
+    join(to, PACKED),
+    packed(to, [...FILES, ICONS_LICENCE, "phux.js", "phux.wasm.gz", "Icons.ttf.gz"]),
+  );
   const size = brotliCompressSync(module).length;
   if (size > MOST)
     throw new Failure(`the module takes ${size} bytes after brotli, and may take ${MOST}`);

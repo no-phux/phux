@@ -102,7 +102,7 @@ priv fn Core.ask_read(mut c: Core, pane: PaneId) {
 /// A program waits for the clipboard. `asked` while the person or their terminal has not answered.
 /// `wanted`: the server waits for what becomes of it. With a text in there it copies. Without, it was heard in what the
 /// program printed, and a no is told to nobody.
-pub struct Reading { pub pane: PaneId, pub since_ns: u64, pub asked: bool = false, pub wanted: Option<bphux.two.Wanted> = .None }
+pub struct Reading { pub pane: PaneId, pub since_ns: u64, pub asked: bool = false, pub wanted: Option<bphux.server.Wanted> = .None }
 
 /// How long the terminal has to answer: some never do.
 priv const READING_NS: u64 = 5000000000
@@ -158,7 +158,7 @@ priv fn Core.give_clipboard(mut c: Core, pane: PaneId, text: str) {
 /// A program in a block runs `phux clipboard`. It is let as far as one that prints the sequence for it, and always
 /// hears what became of it.
 /// `from` is the linked computer that passes it on, whose server speaks for its own tiles only.
-pub fn Core.clipboard_two(mut c: Core, w: bphux.two.Wanted, from: Option<u64>) {
+pub fn Core.clipboard_asked(mut c: Core, w: bphux.server.Wanted, from: Option<u64>) {
     if c.far_of(w.block) != from { return }
     let may = if w.copy is .Some(_) { c.copies } else { c.reads }
     if may is .Deny { c.clipped(w, .Disabled); return }
@@ -173,12 +173,12 @@ pub fn Core.clipboard_two(mut c: Core, w: bphux.two.Wanted, from: Option<u64>) {
 }
 
 /// Whether the person has just said no to a program there.
-priv fn Core.pestered(c: Core, block: bphux.two.Key) -> bool {
+priv fn Core.pestered(c: Core, block: bphux.server.Key) -> bool {
     let i = c.pane_of(block) ?? { return false }
     if c.client.panes[i].scan.asked_ns is .Some(t) { c.now_ns < t + PESTER_NS } else { false }
 }
 
-priv fn Core.clipped(mut c: Core, w: bphux.two.Wanted, what: bphux.two.Clipped) {
+priv fn Core.clipped(mut c: Core, w: bphux.server.Wanted, what: bphux.server.Clipped) {
     let seed = c.seed.clone()
     c.on_link(w.block) { mut l, mut out => l.reply_clipboard(mut out, seed, w.id, what) }
 }

@@ -206,7 +206,7 @@ impl PrivateServer {
     /// Where this server keeps what is its own.
     pub fn state(home: &TestHome) -> PathBuf {
         let all = home.scratch.join("state/phux.two/sockets");
-        let mut all = std::fs::read_dir(all).expect("the state of a 2.0 server");
+        let mut all = std::fs::read_dir(all).expect("the state of the server");
         all.next()
             .expect("one server")
             .expect("its directory")

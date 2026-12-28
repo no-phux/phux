@@ -168,7 +168,7 @@ would read the answer. Either kind sets no `title` and is
 read with `phux agent questions @1`. There `question` is one line, and one that does not fit in it
 is whole in `body`.
 
-On a 2.0 server whoever asks reads the answer, and phux types it nowhere:
+Whoever asks reads the answer, and phux types it nowhere:
 
 ```sh
 answer=$(phux ask --wait --id deploy-7 --suggest yes --suggest no . "Deploy to staging?")
@@ -330,7 +330,7 @@ Adding an item or field keeps `schema_version`; renaming or removing bumps it.
 `phux watch` lines carry no `schema_version` but follow the same rule. The
 wire follows [Compatibility](./compatibility.md). Each `contract:` block on
 this page is checked by
-[`building.rs`](../crates/phux/tests/server2/building.rs).
+[`building.rs`](../crates/phux/tests/server/building.rs).
 
 ## Not shipped
 

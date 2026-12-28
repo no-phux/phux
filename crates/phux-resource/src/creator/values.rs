@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use phux_core::block::{Attribution, Claim, CreatorName, Evidence, Opaque, Party};
+use phux_core::escape_command;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -107,6 +108,22 @@ pub fn status_line(text: &str) -> Option<String> {
     (!line.is_empty()).then_some(line)
 }
 
+impl StartSummary {
+    /// It also sets these. The owner reads the values too, as one like `PATH`
+    /// or `LD_PRELOAD` can run something else.
+    #[must_use]
+    pub fn sets(mut self, env: impl IntoIterator<Item = (String, String)>) -> Self {
+        let mut lines: Vec<_> = self.whole.take().into_iter().collect();
+        for (name, value) in env {
+            let one = escape_command(&[format!("{name}={value}")]);
+            lines.push(format!("sets {one}"));
+            self.env_names.push(name);
+        }
+        self.whole = (!lines.is_empty()).then(|| lines.join("\n"));
+        self
+    }
+}
+
 impl Status {
     /// Why core would refuse this status.
     ///
@@ -176,6 +193,11 @@ pub struct StartSummary {
     /// What else they should know first, in one line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The rest of what they should read, for the owner alone: what `note`
+    /// leaves out, what the environment is set to. A line for each thing, with
+    /// nothing in it that could look like the next one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<String>,
 }
 
 /// `claim` as core records it, vouched for by the creator `by`. A creator

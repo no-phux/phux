@@ -13,6 +13,8 @@ mod held;
 mod managed;
 #[path = "tests/paired.rs"]
 mod paired;
+#[path = "tests/renewal.rs"]
+mod renewal;
 #[path = "tests/share.rs"]
 mod share;
 #[path = "tests/watch.rs"]

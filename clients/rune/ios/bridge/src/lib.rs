@@ -9,3 +9,5 @@ mod ffi;
 mod host;
 #[cfg(any(target_os = "ios", test))]
 mod identity;
+#[cfg(any(target_os = "ios", test))]
+mod way;

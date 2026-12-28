@@ -182,7 +182,7 @@ priv fn Ui.tend_asks(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Pro
 priv fn Ui.tend_float(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Process } {
     let f = std.mem.take(mut ui.lua.float) ?? { return }
     let now: Option<bphux.state.PaneId> = if core.client.popup is .Some(p) { .Some(p.pane.clone()) } else { .None }
-    // A 2.0 server only shows it.
+    // The server only shows it.
     let came = std.mem.take(mut core.boxed) ?? (if now != f.before { now } else { .None }, "")
     if came.0 is .Some(p) {
         if !f.types.is_empty() { core.act(.PasteTo { pane: p.clone(), text: f.types.clone() }) }

@@ -88,11 +88,11 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-plugin` | plugin action runtime contracts |
 | `phux-lua` | [Lua](./lua.md): Rex configuration, plugins, and scripts |
 | `phux-usage` | plan-usage collector (`phux.usage/v1`) |
-| `phux-chat` | [chats](./chat.md) as blocks of a 2.0 server: a creator that is linked in |
-| `phux-share` | shared folders as blocks of a 2.0 server: the files, the trash, the search and what changed |
-| `phux-page` | web pages as blocks of a 2.0 server, through the same door as anybody's [creator](./creators.md) |
+| `phux-chat` | [chats](./chat.md) as blocks: a creator that is linked in |
+| `phux-share` | shared folders as blocks: the files, the trash, the search and what changed |
+| `phux-page` | web pages as blocks, through the same door as anybody's [creator](./creators.md) |
 | `phux-tile` | what a program has that makes tiles of pictures: its connection as a creator, coming back after an upgrade, its folder, the newest picture |
-| `phux-window` | programs with windows as blocks of a 2.0 server: on Linux each on a screen of its own that nobody sits at, and what is on the screen of whoever sits there |
+| `phux-window` | programs with windows as blocks: on Linux each on a screen of its own that nobody sits at, and what is on the screen of whoever sits there |
 | `phux-frozen` | frozen persisted-format fixtures; test support |
 | `phux-client-core` | sans-IO session kernel, layout, predictive echo |
 | `phux-client-runtime` | native client: dialing, reconnect, engine thread, grid publication |
@@ -110,7 +110,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 
 `phux-core` and `phux-protocol` do not depend on each other. The server
 turns the types of one into those of the other in
-[`edge2`](../crates/phux-server/src/edge2/given.rs). A block keeps its key and
+[`edge`](../crates/phux-server/src/edge/given.rs). A block keeps its key and
 its number for good, and neither is given to another one.
 
 Outside the root workspace: `clients/rune` (own workspace/lock) and
@@ -196,7 +196,7 @@ a run within ten seconds of the last, and writes a missing snapshot, changed
 host/plan, or one at least five minutes old (read-time changes alone do not
 count). `--refresh` bypasses the ten-second check and forces a write;
 `phux.usage.refresh/v1` asks the next collection to check sources early once.
-On a 2.0 server both are [values](./lua-api.md#server-and-client-methods) named after the
+Both are [values](./lua-api.md#server-and-client-methods) named after the
 plugin: `com.phux.usage/v1` and `com.phux.usage.refresh/v1`.
 Vendor rate limits still apply.
 
@@ -204,19 +204,19 @@ Vendor rate limits still apply.
 
 | To change | Start at |
 | --- | --- |
-| server behavior | `phux-server/src/server2/mod.rs`, which says how its parts join |
-| blocks | `phux-core/src/block/`, `phux-server/src/creators/`, `phux-server/src/edge2/` |
-| input handling | `phux-server/src/server2/typing.rs`, `server2/terminal/` |
+| server behavior | `phux-server/src/server/mod.rs`, which says how its parts join |
+| blocks | `phux-core/src/block/`, `phux-server/src/creators/`, `phux-server/src/edge/` |
+| input handling | `phux-server/src/server/typing.rs`, `server/terminal/` |
 | terminal UI | `blood/client`: `net/`, `state/`, `input/`, `screen/` |
 | the wire | `phux-protocol/src/v2/`; then [regenerate](./protocol.md) |
 | CLI/config docs | `phux/src/commands/cli.rs`, `commands/<verb>.rs`, `phux-config/src/schema.rs`; then `just docs-gen` |
 | agent detection | `phux-agent-rules/rules/*.toml`, `phux-terminal/src/agent_detect/` |
-| authorization | `phux-server/src/server2/rights.rs`, `edge2/`, `policy.rs`, `workload.rs` |
+| authorization | `phux-server/src/server/rights.rs`, `edge/`, `policy.rs`, `workload.rs` |
 | remote access | `phux/src/commands/enroll.rs`, `remote_target.rs`, `phux-client-runtime/src/dial.rs`, `phux-server/src/transport/` |
 
 Each kind of block comes from a creator, a program that connects as a client
 does. The terminal is one that the server runs itself, in
-`phux-server/src/server2/terminal/`. The server knows of a kind only what its
+`phux-server/src/server/terminal/`. The server knows of a kind only what its
 creator declares. The executable injects `TerminalEngineFactory`.
 
 ## Decisions

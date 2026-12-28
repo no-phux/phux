@@ -9,6 +9,31 @@ The contract every phux client (desktop, terminal, mobile, website) follows
 for colour, type, status and artwork. Values live in the tokens and brand
 bundle; none are restated here.
 
+## Desktop spacing and borders
+
+Use the point sizes in `blood/desktop/base/scale.blood` for both drawing and deciding how much fits.
+
+- Use `TIGHT` inside a group, including the inset around a selected settings row. Use `AROUND` between
+  groups, around list panels and at menu edges. Two adjacent Glass frames share one gutter.
+- Align titles, field labels and notes to `PAD` inside the list panel. A suggestion starts under the value
+  it completes. Leave `SECTION` between sections and `ASKS` around a confirmation.
+- Use `RULE` with `look.edge` for a raised surface, `look.line` for interior boundaries and `look.accent`
+  for the field or waiting card that receives the keyboard. Keep border width stable across focus changes.
+  Take radii from the finish, including inline code and checkboxes.
+- Reserve `HINT_H` before fitting rows. Keep the primary action visible when space runs short. A status and its
+  title share one row; give the title the remaining width. Keep the full accessible name.
+
+Check `settings.desk` at 420×400, `sidebar.desk` and `new.desk` for alignment, `waiting.desk` for keyboard
+actions, and `glass.desk` for nested splits. Check the compact sidebar at 159, 160 and 181 points in the list tests.
+
+## Desktop drag feedback
+
+Press a tab to highlight it. A click selects it on release. Drag within the sidebar to move it
+past a sibling; the line shows where it will land. Drag into the workspace and release when
+the label says **New window** to take the whole tab with you. A single-pane tab can also dock
+in the highlighted half of another pane by dropping near its edge. Drag a pane by its name
+to move just that pane. The same window commands remain available in Find.
+
 ## Tokens
 
 Sources are in `crates/phux-design/tokens/src`: house look, solver

@@ -6,7 +6,7 @@ priv const ROOM: f32 = 21.0
 /// The space above a session or another computer, which sets it apart from the panes before.
 priv const APART: f32 = 6.0
 /// Around the list, and between its parts.
-priv const PAD: f32 = 8.0
+priv const PAD: f32 = desk.base.AROUND
 /// The terminal and its staggered back card occupy one column.
 priv const ICON: f32 = 24.0
 /// Below this width the pane name and actions take the terminal's column.
@@ -17,6 +17,11 @@ priv const STRIP: f32 = 26.0
 priv const TOP: f32 = 2.0
 
 priv fn inset(depth: u64) -> f32 { if depth == 1 { ARROW } else { desk.base.PAD } }
+
+/// Pane names, empty sessions and inline rename share a column.
+priv fn icon_space(depth: u64, width: f32) -> f32 {
+    if depth == 2 && width >= WITH_ICON { ICON + GAP } else { 0.0 }
+}
 
 /// How high a row is, for letters of that size.
 pub fn row_h(size: f32) -> f32 { size + ROOM }
@@ -74,6 +79,10 @@ pub struct State {
     pub pull: Option<Pull> = .None,
     /// Returning a pane to its row after a drag must not click or reorder it.
     pub carrying: Option<u64> = .None,
+    pub pressed: Option<u64> = .None,
+    pub lifted: Option<Lifted> = .None,
+    pub tab_y: Option<f32> = .None,
+    pub edge_pending: bool = false,
     /// The person has scrolled. The rows are then where they are at once, and not on their way.
     pub rolled: bool = false,
     pub still_ns: u64 = 0,
@@ -94,7 +103,6 @@ pub enum Msg {
     UseSession { close: bool },
     Hover { id: u64, y: f32 },
     Leave { id: u64 },
-    PopOut { on: desk.base.PaneRef },
     ToggleFilter,
     Filter { text: str },
     VisitMatch,
@@ -186,7 +194,6 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .PickSession { close } => s.closing = close,
         .UseSession { close } => use_session(mut s, f, close, mut out),
         .Hover { .. } | .Leave { .. } => {},
-        .PopOut { on } => out.run_on("move-tab-to-window", .Some(on)),
         .ToggleFilter => if s.filtering { stop_filter(mut s) } else { s.filtering = true },
         .Filter { text } => {
             s.query = text
@@ -232,7 +239,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
     match news {
         .Due { what: "dropped" } => { if s.pull is .Some(p) && p.dropped { s.pull = .None } },
         .Due { what: "awaited" } => look_again(mut s, f, mut out),
-        .Due { what: "edge" } => at_edge(mut s, f, shown_rows(s, f), mut out),
+        .Due { what: "edge" } => { s.edge_pending = false; at_edge(mut s, f, shown_rows(s, f), mut out) },
         .Due { what } => if what == "preview-${s.serial}" && s.hovering is .Some(h) {
             let all = shown_rows(s, f)
             if all.find({ r => r.same() == h.0 }) is .Some(r) { s.preview = .Some((r.clone(), h.1)) }
@@ -242,7 +249,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
 }
 
 priv fn hover(mut s: State, id: u64, y: f32, mut out: desk.base.Out) {
-    if s.pull is .Some(_) || s.carrying is .Some(_) || s.hovering == .Some((id, y)) { return }
+    if s.pressed is .Some(_) || s.pull is .Some(_) || s.carrying is .Some(_) || s.hovering == .Some((id, y)) { return }
     s.preview = .None
     s.hovering = .Some((id, y))
     s.serial += 1
@@ -337,7 +344,7 @@ pub fn field_at(s: State, f: desk.base.Facts, at: ui.Rect, row: u64, depth: u64)
     if row > start { for h in tall[start..row] { down += h } }
     if row < all.len() { down += space_above(all[row]) }
     let y = at.y + TOP + head_h(f) + PAD + down + (row_h(f.look.size) - 24.0) / 2.0
-    let x = at.x + PAD + inset(depth) + if at.w < WITH_ICON { 0.0 } else { ICON + PAD }
+    let x = at.x + PAD + inset(depth) + icon_space(depth, at.w)
     (x, y)
 }
 

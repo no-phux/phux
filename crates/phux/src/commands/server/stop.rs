@@ -37,7 +37,7 @@ pub(crate) fn with(
 /// The question, with what the server says it runs. One that does not
 /// answer is asked about all the same.
 fn action(socket_path: &Path) -> String {
-    super::two::runs(socket_path).map_or_else(whatever, |(count, names)| ending(count, &names))
+    super::serve::runs(socket_path).map_or_else(whatever, |(count, names)| ending(count, &names))
 }
 
 fn whatever() -> String {

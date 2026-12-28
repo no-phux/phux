@@ -5,26 +5,28 @@ Subject: [PATCH] feat(ui): scroll sideways and by fingers on Linux
 
 Wayland dropped the horizontal axis and told a touchpad from a wheel only by
 its unit; X11 dropped buttons 6 and 7. A frame of both axes is one event now,
-and fingers bring their phases, as on macOS.
+and fingers bring their phases, as on macOS. Parts of a movement that one event
+cannot say are kept for the next.
 
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index dbd0b4b8408fc25bb4067c9f9ef42c0959ace842..95450c4566bf9ed8330df0894ff6aae5c240da47 100644
+index dbd0b4b8408fc25bb4067c9f9ef42c0959ace842..e37e7cbaaf4896c50386ff0f0db3f16e75f82f0f 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -183,7 +183,10 @@ typedef struct LinuxShell {
+@@ -183,7 +183,11 @@ typedef struct LinuxShell {
      bool                  pending_full;
      bool                  acked_full; // the last acked configure was fullscreen
      double                ptr_x, ptr_y;
 -    bool                  axis_fine;
 +    // The scroll of one wl_pointer frame, content-motion signs, and whether fingers are scrolling.
 +    double                axis_x, axis_y;
++    double                finger_rest_x, finger_rest_y; // logical points left after rounding
 +    uint32_t              axis_source; // enum wl_pointer_axis_source; a wheel until one is named
 +    bool                  axis_moved, axis_stopped, axis_fingers;
  
      // Keyboard: xkbcommon state, and key repeat on Wayland (X11 repeats on its own).
      struct xkb_context   *xkb_ctx;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index dd21bbf161d8cb5e28cfbd670ae6d372d1a156be..e0561032d9bc317c034876ace371050b92fc59e1 100644
+index dd21bbf161d8cb5e28cfbd670ae6d372d1a156be..1ad221d3d73cff17a3a1ad95fdc8c0057d5ded4b 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -679,10 +679,16 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
@@ -44,7 +46,7 @@ index dd21bbf161d8cb5e28cfbd670ae6d372d1a156be..e0561032d9bc317c034876ace371050b
      s->ptr_inside = false;
      s->ptr_buttons = 0u;
      if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
-@@ -722,20 +728,49 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
+@@ -722,20 +728,66 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
          push_point(s, pressed ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | (btn << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y);
      }
  }
@@ -58,6 +60,20 @@ index dd21bbf161d8cb5e28cfbd670ae6d372d1a156be..e0561032d9bc317c034876ace371050b
 +    s->axis_fingers = s->axis_moved;
 +    return UI_WHEEL_PRECISE | (phase << UI_WHEEL_PHASE_SHIFT);
 +}
++// Wayland has 256 steps per point before zoom; the wire has 16. Carry the
++// rounding error during a gesture. Never round a tie again on a quiet axis.
++static int32_t axis_delta(double points, double *rest, bool fingers) {
++    if (!fingers) {
++        *rest = 0.0;
++        return clamp_fp16(points);
++    }
++    if (points == 0.0) return 0;
++    double total = points + *rest;
++    int32_t sent = clamp_fp16(total);
++    double left = total - (double)sent / 16.0;
++    *rest = fabs(left) <= 1.0 / 32.0 ? left : 0.0; // discard any excess at saturation
++    return sent;
++}
 +// Both axes of a frame are one event, so a diagonal scroll stays one movement. Fingers move content by
 +// the distance they move; a wheel notch is 24 points.
 +static void ptr_frame(void *d, struct wl_pointer *p) {
@@ -65,9 +81,12 @@ index dd21bbf161d8cb5e28cfbd670ae6d372d1a156be..e0561032d9bc317c034876ace371050b
 +    LinuxShell *s = d;
 +    if (s->axis_moved || (s->axis_stopped && s->axis_fingers)) {
 +        uint32_t wheel = axis_wheel_mods(s);
++        bool fingers = s->axis_source == WL_POINTER_AXIS_SOURCE_FINGER && s->axis_moved;
 +        double unit = wheel != 0u ? 1.0 / (double)ui_scale_of(s) : 2.4;
 +        ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = xkb_mods(s->xkb_st) | wheel,
-+                                     .a = clamp_fp16(s->axis_x * unit), .b = clamp_fp16(s->axis_y * unit), .t_ns = mono_ns() });
++                                     .a = axis_delta(s->axis_x * unit, &s->finger_rest_x, fingers),
++                                     .b = axis_delta(s->axis_y * unit, &s->finger_rest_y, fingers),
++                                     .t_ns = mono_ns() });
 +    }
 +    s->axis_x = s->axis_y = 0.0;
 +    s->axis_source = WL_POINTER_AXIS_SOURCE_WHEEL;

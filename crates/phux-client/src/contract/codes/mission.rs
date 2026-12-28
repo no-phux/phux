@@ -6,6 +6,8 @@ pub const MISSION_NOT_FOUND: &str = "mission_not_found";
 pub const MISSION_ALREADY_STARTED: &str = "mission_already_started";
 /// The task is done or dropped. Exit 1.
 pub const MISSION_NOT_STARTABLE: &str = "mission_not_startable";
+/// The title or the brief is another than the owner saw. Exit 1.
+pub const MISSION_TASK_CHANGED: &str = "mission_task_changed";
 /// The check of a task did not pass, so the task stays open. Exit 1.
 pub const MISSION_CHECK_FAILED: &str = "mission_check_failed";
 /// An operation id was already used for a different write. Exit 1.

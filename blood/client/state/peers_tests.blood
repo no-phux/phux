@@ -1,10 +1,10 @@
 namespace bphux.state
 
-priv fn peer(n: u32, session: bphux.two.Key, move name: str, move state: str, move question: str) -> Peer {
+priv fn peer(n: u32, session: bphux.server.Key, move name: str, move state: str, move question: str) -> Peer {
     Peer { pane: at(n), session: session.bytes().view_of().to_vec(), name, state, question }
 }
 
-priv fn row_of(k: bphux.two.Key, move name: str) -> SessionRow { SessionRow { id: id_of_two(k), name } }
+priv fn row_of(k: bphux.server.Key, move name: str) -> SessionRow { SessionRow { id: id_of_key(k), name } }
 
 test "agents of other sessions are counted by what they want from the person" {
     let c = a_core()
@@ -25,7 +25,7 @@ test "one that is muted is listed and not counted, and one without notices still
     c.count_peers()
     assert c.client.sessions[0].blocked == 1 && c.client.sessions[0].finished == 0
     assert c.client.waiting == [(at(10), "there")]
-    assert [a.notices for a in c.client.far_agents] == [bphux.two.Notices.Off, .Off, .UnreadOnly]
+    assert [a.notices for a in c.client.far_agents] == [bphux.server.Notices.Off, .Off, .UnreadOnly]
 }
 
 test "agents of other sessions are listed in the order of the sessions, with those that ask" {

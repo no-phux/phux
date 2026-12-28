@@ -1,0 +1,53 @@
+/// What a program in any block asks of the clipboard of the person here (`phux clipboard`). The server
+/// gives it to this client alone, over the connection that shows the block.
+namespace bphux.server
+
+priv const NEXT: str = "host.clipboard_next"
+priv const REPLY: str = "host.clipboard_reply"
+
+/// `copy` is the text for it. Without one the clipboard is to be read.
+pub struct Wanted { pub id: u64, pub block: Key, pub copy: Option<str> = .None }
+
+/// What became of one.
+pub enum Clipped { Copied, Text { text: str }, Disabled, Declined, Unavailable }
+
+/// Waits for the next one. Whoever has asked once offers the clipboard until this connection ends.
+pub fn Link.offer_clipboard(mut l: Link, mut out: std.bytes.Bytes) {
+    if l.watches { return }
+    l.clips = l.number()
+    ask_host(mut out, l.clips, NEXT, "{}")
+}
+
+pub fn Link.reply_clipboard(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], id: u64, what: Clipped) {
+    let n = l.number()
+    l.unheard.push(n)
+    let more = match what {
+        .Copied => "",
+        .Text { text } => ",\"text\":${std.json.encode(text)}",
+        .Disabled => ",\"refused\":\"disabled\"",
+        .Declined => ",\"refused\":\"declined\"",
+        .Unavailable => ",\"refused\":\"unavailable\"",
+    }
+    call_host(mut out, n, operation(seed, n), REPLY, HOST_JSON, std.bytes.of_str("{\"id\":${id}${more}}"))
+}
+
+/// Takes an answer about the clipboard. `.None`: it is about something else.
+pub fn Link.heard_clipboard(mut l: Link, mut out: std.bytes.Bytes, kind: u8, body: [u8]) -> Option<News> fails { std.Malformed } {
+    if kind != BLOCK_RESULT && kind != bphux.ERROR { return .None }
+    let n = bphux.uint(body, 1).to_u32()
+    // A reply may come too late, which is nothing to tell the person.
+    if l.unheard.contains(n) { l.unheard.retain { x => x != n }; return .Some(.Nothing) }
+    if n == 0 || n != l.clips { return .None }
+    l.clips = 0
+    // An older server knows no such question.
+    if kind == bphux.ERROR { return .Some(.Nothing) }
+    let bytes = block_result(body)?.1
+    l.offer_clipboard(mut out)
+    if bytes == b"null" { return .Some(.Nothing) }
+    .Some(.Clipboard { wanted: try { read_wanted(bytes)? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } } })
+}
+
+priv fn read_wanted(json: [u8]) -> Wanted fails { std.json.Bad, std.Malformed } {
+    let c = std.json.Cursor.new(json)
+    Wanted { id: c.field("id")?.as_u64()?, block: key_of(c, "block")?, copy: c.opt_str("copy")? }
+}

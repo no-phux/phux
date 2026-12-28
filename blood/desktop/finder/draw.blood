@@ -32,25 +32,20 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 v.field("field", desk.base.hinted(empty), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 40.0 }, style: v.style(style) }) { move text => .Typed { text } }
                 v.on_input { move e => pressed(s, f, o, all, e) }
             }
-            rule(f, "under", mut v)
+            desk.base.rule(f, "under", mut v)
             list(f, all, first, end, at, mut v)
-            rule(f, "above", mut v)
+            desk.base.rule(f, "above", mut v)
             foot(s, f, o, all, desk.base.more_below([i for i in end..all.len() if all[i].why != "heading"].len()), mut v)
         }) { mut v => v.on_input { move e => pressed(s, f, o, all, e) } }
     }
 }
 
-priv fn rule(f: desk.base.Facts, key: str, mut v: ui.View<Msg>) {
-    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
-}
-
 /// At the pointer, and all of it in the window.
 priv fn menu(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
-    let wide = std.num.min(menu_wide(all), std.num.max(f.window.w - 24.0, 160.0))
-    let high = (end - first).to_f32() * desk.base.ROW + 2.0 * desk.base.AROUND
-    let (x, y) = o.at ?? ((f.window.w - wide) / 2.0, desk.base.dialog_top(f, .High))
-    let left = std.num.max(std.num.min(x, f.window.w - wide - desk.base.AROUND), 0.0)
-    let top = std.num.max(std.num.min(y, f.window.h - high - desk.base.AROUND), 0.0)
+    let wanted = menu_wide(all)
+    let (x, y) = o.at ?? ((f.window.w - wanted) / 2.0, desk.base.dialog_top(f, .High))
+    let bounds = desk.base.menu_rect(f, x, y, wanted, end - first)
+    let (left, top, wide) = (bounds.x, bounds.y, bounds.w)
     v.col("place", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
         v.col("keys", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v => list(f, all, first, end, at, mut v) }
         v.on_input { move e => pressed(s, f, o, all, e) }
@@ -95,8 +90,9 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
 
 /// How many rows have room in the window.
 pub fn room(f: desk.base.Facts) -> u64 {
-    if f.settings_page() { return std.num.max((desk.base.settings_room(f) - search_height(f) - 30.0) / height(f), 1.0).to_u64() }
-    let rest = search_height(f) + 28.0 + 2.0 * desk.base.AROUND + 2.0
+    let bars = search_height(f) + desk.base.HINT_H + 2.0 * desk.base.RULE
+    if f.settings_page() { return std.num.max((desk.base.settings_room(f) - bars) / height(f), 1.0).to_u64() }
+    let rest = bars + 2.0 * desk.base.AROUND
     let n = std.num.max((f.window.h - desk.base.dialog_top(f, .High) - rest - 16.0) / height(f), 1.0).to_u64()
     if showing(f, "menu") { n } else { std.num.min(n, if showing(f, "keys") { 12 } else { 14 }) }
 }
@@ -123,28 +119,40 @@ priv fn foot(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], below:
         desk.base.hint(f, if fault_of(s).is_empty() { "Press the new key." } else { "${fault_of(s)}. Press another key." }, [(desk.base.sign(f, .Backspace), "the usual one")], mut v)
         return
     }
-    let at = picked(all, s.at)
-    let keys: Vec<(str, str)> = []
     let switching = o.what == "all" && s.query.trim().is_empty()
-    if at < all.len && all[at].why.is_empty() { keys.push((desk.base.sign(f, .Enter), if o.what == "keys" { "change it" } else if switching { "switch" } else { "open" })) }
-    if switching && at < all.len && all[at].why.is_empty() { keys.push(("↑↓", "move")) }
-    else if at < all.len && all[at].go is .Show { .. } | .Visit { .. } { keys.push((desk.base.Chord { key: .Enter, mods: ui.Mods { cmd: true } }.shown(f.mac), "beside")) }
+    let keys = shortcuts(f, o, all, picked(all, s.at), switching)
     if o.what == "all" {
-        let wide = desk.base.dialog_wide(f, FINDER_W) - 2.0 * (desk.base.AROUND + desk.base.PAD)
-        let modes = switching && wide >= 310.0
-        if !modes || keys.is_empty() { keys.push(("Esc", "close")) }
-        v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
-            if modes {
-                let style = v.style(ui.Style { hover_bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(5.0, 2.0), ..desk.base.words(desk.base.TINY, f.look.quiet) })
-                v.button_box("commands", "> Commands", .Hug, .Fill, style, .Typed { text: ">" })
-                v.button_box("places", "@ Places", .Hug, .Fill, style, .Typed { text: "@" })
-                v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
-            } else { desk.base.one_line("says", below, .Fill, desk.base.words(desk.base.TINY, f.look.quiet), mut v) }
-            desk.base.keys_row(f, keys, if below.is_empty() { wide } else { wide / 2.0 }, mut v)
-        }
+        finder_hint(f, switching, below, move keys, mut v)
         return
     }
     desk.base.hint(f, if fault_of(s).is_empty() { below.clone() } else { "${fault_of(s)}." }, keys, mut v)
+}
+
+priv fn shortcuts(f: desk.base.Facts, o: desk.base.Over, all: [Row], at: u64, switching: bool) -> Vec<(str, str)> {
+    let keys: Vec<(str, str)> = []
+    if at >= all.len { return keys }
+    if all[at].why.is_empty() {
+        keys.push((desk.base.sign(f, .Enter), if o.what == "keys" { "change it" } else if switching { "switch" } else { "open" }))
+        if switching { keys.push(("↑↓", "move")); return keys }
+    }
+    if all[at].go is .Show { .. } | .Visit { .. } { keys.push((desk.base.Chord { key: .Enter, mods: ui.Mods { cmd: true } }.shown(f.mac), "beside")) }
+    keys
+}
+
+priv fn finder_hint(f: desk.base.Facts, switching: bool, below: str, move keys: Vec<(str, str)>, mut v: ui.View<Msg>) {
+    let wide = desk.base.dialog_wide(f, FINDER_W) - 2.0 * (desk.base.AROUND + desk.base.PAD)
+    let modes = switching && wide >= 310.0
+    if !modes || keys.is_empty() { keys.push(("Esc", "close")) }
+    v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.HINT_H }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
+        if modes {
+            let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(5.0, 2.0), ..desk.base.words(desk.base.TINY, f.look.quiet) })
+            v.button_box("commands", "> Commands", .Hug, .Fill, style, .Typed { text: ">" })
+            v.button_box("places", "@ Places", .Hug, .Fill, style, .Typed { text: "@" })
+            v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+        } else { desk.base.one_line("says", below, .Fill, desk.base.words(desk.base.TINY, f.look.quiet), mut v) }
+        let reserved = if modes { 144.0 } else if below.is_empty() { 0.0 } else { wide / 2.0 }
+        desk.base.keys_row(f, keys, wide - reserved, mut v)
+    }
 }
 
 priv fn spoken(r: Row) -> str {

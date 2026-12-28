@@ -214,7 +214,7 @@ fn notifications(server: Option<&ServerInputs>) -> Item {
     if server.is_none() {
         return Item::new(ID, TITLE, Verdict::Unknown, NO_SERVER).fix(START_SERVER);
     }
-    let why = "a 2.0 server notifies no phones yet";
+    let why = "the server notifies no phones yet";
     Item::new(ID, TITLE, Verdict::Unknown, why)
 }
 

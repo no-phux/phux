@@ -170,6 +170,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_ECHO_FAST",
             "PHUX_ECHO_HOPS",
             "PHUX_ENSURE_TIMEOUT_SECS",
+            "PHUX_FIRST_QUIC_PORT",
             "PHUX_FRAME_INTERVAL_MS",
             "PHUX_INPUT_GRACE_MS",
             "PHUX_NO_PANE_SCOPE",

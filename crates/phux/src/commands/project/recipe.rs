@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use phux_core::block::{Axis, LayoutNode, Share};
 
-use crate::commands::two::share;
+use crate::commands::verbs::share;
 use crate::output::quoted;
 
 /// A tab to make.

@@ -1,0 +1,341 @@
+/// One connection to the server: what it greets, asks and hears. No I/O and no terminals; those
+/// are in `bphux.state`.
+namespace bphux.server
+
+/// How far a connection is.
+@derive(Copy, Eq, Show)
+priv enum Stage {
+    Greeting,
+    /// The sessions are read, to find the one that is meant.
+    Choosing,
+    /// The session is asked for by name, in that request.
+    Naming { request: u32 },
+    /// It is followed. Its first read may not have come.
+    Watching,
+}
+
+pub struct Link {
+    /// The session's name, as asked for. Empty for the one that is there.
+    pub name: str,
+    priv start: Start = .Joins,
+    pub host: Key = Key {},
+    /// Who the person here is to that server.
+    pub you: str = "",
+    /// The server process. Every event of this connection is from it.
+    priv server: Key = Key {},
+    pub mirror: Mirror = Mirror {},
+    pub own: Own = Own {},
+    pub sessions: Sessions = Sessions {},
+    priv session: Option<Key> = .None,
+    priv stage: Stage = .Greeting,
+    priv asked: u32 = 0,
+    priv arriving: Arriving = Arriving {},
+    /// Every session of the server is followed, those too that are not shown.
+    priv everywhere: bool = false,
+    pub others: Vec<Other> = [],
+    /// A view of each block that is drawn.
+    priv looks: Vec<Look> = [],
+    /// What it draws when it goes to no session.
+    pub stands: Vec<Key> = [],
+    /// The pixels of a cell, if the person's terminal tells.
+    pub cell: Option<(u64, u64)> = .None,
+    /// Red, green and blue of text and of what is behind it, for programs that ask. Empty while nobody knows.
+    priv colors: Vec<u8> = [],
+    /// What it is drawn on. None: a terminal, of which this is guessed from the cell.
+    pub display: Option<Display> = .None,
+    /// Every terminal keeps the size it has here.
+    priv locked: bool = false,
+    /// Nothing this client does reaches a program, so it only watches.
+    pub watches: bool = false,
+    /// Pages can be opened for the person here.
+    pub opens: bool = false,
+    /// Nobody else types into what it draws, until it lets go.
+    pub takes: bool = false,
+    priv typed: u64 = 0,
+    /// The block that had the keyboard when the last connection ended, and its run.
+    priv typed_at: Option<(Key, u64)> = .None,
+    priv told: Option<Showing> = .None,
+    /// A tab was asked for because the session had none.
+    priv filled: bool = false,
+    priv opening: Option<Opening> = .None,
+    priv dragged: Option<Dragged> = .None,
+    /// Answers to questions that nothing was heard of yet, by their request.
+    priv replies: Vec<Answering> = [],
+    /// The number of the question for what a program wants of the clipboard.
+    priv clips: u32 = 0,
+    /// Requests of which nobody wants to hear that they failed.
+    priv unheard: Vec<u32> = [],
+    /// Questions whose answer went out, and nobody can say whether it arrived.
+    priv unsure: Vec<Asked> = [],
+}
+
+/// How a view came to its end.
+@derive(Copy, Eq)
+pub enum ViewEnd {
+    /// It broke off or was refused, and may be asked for again.
+    Cut,
+    /// Its program ended.
+    Ended,
+    /// What published it is not there, and left nothing.
+    Nothing,
+}
+/// Whether a block takes keys and the pointer. `Lost`: it does not, and something was typed before that was known.
+@derive(Copy)
+pub enum Takes { Events, Nothing, Lost }
+
+/// What a frame came to.
+pub enum News {
+    Nothing,
+    /// The session or what is shown of it changed.
+    Changed,
+    /// The server said that this session is no more.
+    Gone,
+    /// There is nothing to show, and none was to be started.
+    NoSession { why: str },
+    /// Before the session is there, nothing can go on without what was refused.
+    Refused { why: str },
+    /// Part of what a block shows.
+    Picture { block: Key },
+    /// A view is open.
+    Shows { block: Key, format: str, takes: Takes },
+    /// Nothing more comes of a block, or it never came.
+    Over { block: Key, why: str, how: ViewEnd = .Cut },
+    /// A program asks for the clipboard of the person here.
+    Clipboard { wanted: Wanted },
+    /// The server read the config again, and so are its clients to.
+    ReadConfig,
+    /// An answer counts.
+    Taken { to: Asked },
+    /// Something for the person to read.
+    Say { text: str },
+    /// A program wants the person told of something, wherever they are. The session changed too.
+    Note { block: Key, note: Note },
+}
+
+pub fn Link.new(name: str, start: Start) -> Link { Link { name: name.clone(), start: start.clone() } }
+
+/// The same client on a new connection: it goes on where it was once the session is read again.
+pub fn Link.renew(mut l: Link) {
+    // One that was gone to and not shown yet is still what a person asked for.
+    if l.filled { l.start = .Joins }
+    l.stage = .Greeting
+    l.arriving = Arriving {}
+    for o in mut l.others { o.renew() }
+    l.sessions.here = false
+    l.close_looks()
+    l.typed = 0
+    l.told = .None
+    l.clips = 0
+    l.unheard.clear()
+    l.opening = .None
+    l.dragged = .None
+    l.own.shut.clear()
+    l.own.forget_asked()
+    let _ = l.mirror.missed()
+}
+
+/// Whether it goes on in the session that was shown, also when a server fell before it said anything.
+pub fn Link.comes_back(l: Link) -> bool { l.mirror.view is .Some(_) || l.start is .Joins }
+
+pub fn Link.number(mut l: Link) -> u32 { l.asked += 1; l.asked }
+
+/// `seed` with the number of the request, so that no two are the same.
+pub fn operation(seed: [u8], n: u32) -> Key {
+    let b: Vec<u8> = [if i < seed.len() { seed[i] } else { 0u8 } for i in 0..12u64]
+    for i in 0..4 { b.push(((n >> ((3 - i) * 8).to_u32()) & 255u32).to_u8()) }
+    Key.of(b) ?? Key { lo: n.to_u64() }
+}
+
+/// Asks for a change. The number is the one its answer names.
+pub fn Link.ask(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], r: Request) -> u32 {
+    let n = l.number()
+    apply(mut out, n, operation(seed, n), r)
+    n
+}
+
+/// Has the server's machine do something. `args` is in `form`.
+pub fn Link.call_host(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], method: str, form: str, args: [u8]) {
+    let n = l.number()
+    call_host(mut out, n, operation(seed, n), method, form, args)
+}
+
+/// `n` is the number of the request.
+pub fn Link.ask_block(l: Link, mut out: std.bytes.Bytes, seed: [u8], n: u32, block: Key, method: str, args: str, reads: bool) {
+    let to = (l.host, block)
+    if reads { ask_block(mut out, n, to, method, args) } else { call_block(mut out, n, operation(seed, n), to, method, ANY_JSON, args, false) }
+}
+
+/// Says something to a block that converses. Returns the number of the request.
+pub fn Link.tell_block(mut l: Link, mut out: std.bytes.Bytes, operation: Key, block: Key, text: str) -> u32 {
+    let n = l.number()
+    call_block(mut out, n, operation, (l.host, block), TELL, TELL, "{\"text\":${std.json.encode(text)}}", false)
+    n
+}
+
+pub fn Link.signal(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, signal: str, ends: bool) {
+    let n = l.number()
+    call_block(mut out, n, operation(seed, n), (l.host, block), if ends { "end" } else { "signal" }, SIGNAL_ARGS, "{\"signal\":\"${signal}\"}", ends)
+}
+
+@derive(std.Json)
+priv struct Clip { text: str }
+
+/// Answers a program that asked for the clipboard, when its person lets it.
+pub fn Link.give_clipboard(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, text: str) {
+    let n = l.number()
+    call_block(mut out, n, operation(seed, n), (l.host, block), "clipboard", "terminal.clipboard/1", std.json.encode(Clip { text: text.clone() }), false)
+}
+
+/// Applies one frame. `seed` is random and this process's own.
+pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, body: [u8]) -> News fails { std.Malformed } {
+    let news = l.hears(mut out, seed, kind, body)?
+    // Any other news goes first, and the next frame brings this.
+    if !(news is .Nothing | .Changed) { return news }
+    if l.start_changed(mut out, seed) is .Some(text) { .Say { text } } else { news }
+}
+
+priv fn Link.hears(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, body: [u8]) -> News fails { std.Malformed } {
+    if kind == bphux.HELLO_OK { l.greeted(mut out, seed, body)?; return .Nothing }
+    if l.heard_clipboard(mut out, kind, body)? is .Some(news) { return news }
+    if kind == bphux.ERROR { if l.take_reply(bphux.uint(body, 1).to_u32()) is .Some(_) { return .Say { text: not_answered(body) } } }
+    if kind == ANSWERED { return l.answered(body) }
+    if kind == bphux.ERROR { return l.refused(mut out, seed, body) }
+    if kind == APPLIED { return l.done(mut out, seed, body)? }
+    if kind == HOST_VIEW { return l.listed(mut out, seed, body)? }
+    if kind == SESSION_VIEW { return l.read(mut out, seed, body)? }
+    if kind == EVENT { return l.event(mut out, seed, body) }
+    if kind == VIEW_OPENED {
+        let .Some((block, lost)) = l.opened(mut out, opened(body)?) else { return .Nothing }
+        return .Shows { block, format: std.text.from_utf8_lossy(bphux.field(body, 5) ?? b""), takes: if lost { .Lost } else if l.takes_events(block) { .Events } else { .Nothing } }
+    }
+    let block = l.block_of(bphux.uint(body, 2)) ?? { return .Nothing }
+    if kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT { return .Picture { block } }
+    // One that is about nothing that was typed is about a size. What has none keeps its own.
+    if kind == VIEW_REFUSED && bphux.field(body, 4) is .None { return .Nothing }
+    if kind == VIEW_REFUSED { return .Say { text: "Not all that was typed arrived: ${std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")}" } }
+    if kind == VIEW_END {
+        // The session says that it left. It may come back.
+        if bphux.uint(body, 4) == BLOCK_GONE { l.looks.retain { x => x.block != block }; return .Nothing }
+        l.end(block)
+        let why = std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")
+        let end = bphux.uint(body, 4)
+        return .Over { block, why: if why.is_empty() { end_of(end) } else { why }, how: if end == RUN_ENDED { .Ended } else { .Cut } }
+    }
+    .Nothing
+}
+
+priv const RUN_ENDED: u64 = 2
+priv const BLOCK_GONE: u64 = 3
+
+priv fn end_of(why: u64) -> str {
+    if why == RUN_ENDED { "it ended" }
+    else if why == 4 { "what runs it is away" }
+    else if why == 5 { "its host cannot be reached" }
+    else if why == 6 { "you may no longer see it" }
+    else { "it is no longer shown" }
+}
+
+pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) fails { std.Malformed } {
+    let w = welcome(body)?
+    // With the hello.
+    let asked = l.arriving.reading != 0
+    // Another server at the same socket has other sessions.
+    if l.host != w.host {
+        l.session = .None
+        l.mirror = Mirror {}
+        l.replies.clear()
+        if asked { l.stage = .Choosing }
+    }
+    l.host = w.host
+    l.server = w.server
+    l.you = who(body)
+    l.own.us = .Some(w.client)
+    if l.session is .Some(s) { if asked { l.stage = .Watching } else { l.watch(mut out, s) }; l.reply_again(mut out); return }
+    if l.stage is .Greeting { l.settle_on(mut out, seed) }
+}
+
+/// Listens first and reads then, so that nothing falls in between.
+pub fn Link.watch(mut l: Link, mut out: std.bytes.Bytes, session: Key) {
+    l.session = .Some(session)
+    l.stage = .Watching
+    subscribe(mut out, l.number(), l.host, .Some(session), l.everywhere)
+    l.read_again(mut out)
+    l.list(mut out)
+}
+
+pub fn Link.read_again(mut l: Link, mut out: std.bytes.Bytes) {
+    l.arriving.part = .None
+    l.arriving.reading = l.number()
+    ask_session(mut out, l.arriving.reading, l.session, l.name)
+}
+
+pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News {
+    let request = bphux.uint(body, 1).to_u32()
+    let why = std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")
+    for look in l.looks {
+        if look.view == (Way.Asked { request }) {
+            let block = look.block
+            l.end(block)
+            return .Over { block, why: why.clone(), how: if reason_in(body) == .Some("nothing_to_show") { .Nothing } else { .Cut } }
+        }
+    }
+    // The list is on its way, and says whether there is another.
+    if l.stage is .Choosing && request != 0 && request == l.arriving.reading { return .Nothing }
+    if (l.mirror.view is .None && !(l.start is .Looks)) || l.stage is .Greeting | .Choosing { return .Refused { why: why.clone() } }
+    // It was there before this connection, and is not now.
+    if l.other_refused(request) { return .Nothing }
+    if request != 0 && request == l.arriving.reading { let _ = l.mirror.end(); return .Gone }
+    if reason_in(body) == .Some("changed") && l.starts_later(request) { return .Nothing }
+    if l.mirror.view is .Some(v) { l.own.answered(v, request, .None) }
+    l.went_on(mut out, seed, request, .None)
+    // The server says it in its own terms, with all that it would have known.
+    if reason_in(body) == .Some("too_new") { why = "this phux server is older, and does not know that yet" }
+    let lost = if l.not_started(request) { ". What was typed for it is left out" } else { "" }
+    .Say { text: "That did not work: ${why}${lost}" }
+}
+
+pub fn Link.done(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
+    let got = try { applied(body)? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
+    if l.stage == (Stage.Naming { request: got.request }) {
+        let session = got.session ?? { return .Refused { why: "the server named no session" } }
+        l.watch(mut out, session)
+        return .Nothing
+    }
+    let .Some(v) = l.mirror.view else { return .Nothing }
+    let request = got.request
+    let made = got.block
+    l.own.answered(v, request, .Some(got))
+    l.went_on(mut out, seed, request, made)
+    .Changed
+}
+
+pub fn Link.read(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
+    if l.read_other(mut out, body)? is .Some(news) { return news }
+    let h = l.arriving.read(mut l.mirror, body)?
+    if l.stage is .Choosing { if l.mirror.view is .Some(v) { l.session = .Some(v.session.key); l.stage = .Watching } }
+    let news = l.heard(mut out, h)
+    if l.filled || !(news is .Changed) { return news }
+    l.filled = true
+    let empty = if l.mirror.view is .Some(v) { v.tabs.is_empty() } else { false }
+    if empty { l.fill(mut out, seed) } else { news }
+}
+
+pub fn Link.heard(mut l: Link, mut out: std.bytes.Bytes, h: Heard) -> News {
+    match h {
+        .Same => return .Nothing,
+        .Gone => return .Gone,
+        .ReadAgain => l.read_again(mut out),
+        .Changed => {},
+    }
+    if l.mirror.view is .Some(v) { l.own.settle(v); l.unsure.retain { a => v.is_open(a) } }
+    .Changed
+}
+
+pub fn Link.event(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News {
+    if l.session is .None && !(l.start is .Looks) && !(l.stage is .Choosing) { return .Nothing }
+    if bphux.field(body, 5) is .None { return l.list_event(mut out, seed, body) }
+    let of: Option<Key> = try { .Some(Key.of(bphux.field(body, 5) ?? b"")?) } catch { std.Malformed { .. } => .None }
+    if of != l.session { return if of is .Some(s) { l.event_other(mut out, s, body) } else { .Nothing } }
+    let news = l.heard(mut out, l.arriving.event(mut l.mirror, l.server, body))
+    if news is .Changed { with_note(body) } else { news }
+}

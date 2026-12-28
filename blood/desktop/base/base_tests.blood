@@ -1,5 +1,17 @@
 namespace desk.base
 
+test "pointer menus keep an even inset and dialogs fit narrow windows" {
+    let f = three()
+    f.window.w = 200.0
+    f.window.h = 160.0
+    let start = menu_rect(f, 0.0, 0.0, 220.0, 2)
+    assert start.x == AROUND && start.y == AROUND && start.right() == 200.0 - AROUND
+    let end = menu_rect(f, 200.0, 160.0, 120.0, 2)
+    assert end.right() == 200.0 - AROUND && end.bottom() == 160.0 - AROUND
+    f.window.w = 150.0
+    assert dialog_wide(f, 420.0) == 126.0
+}
+
 priv fn chord_of(text: str, mac: bool) -> Chord { parse_chord(text, mac) ?? Chord { key: .Hotkey { id: 0 } } }
 
 test "Control and Command are each its own on both systems" {
@@ -87,4 +99,9 @@ test "a terminal without a theme keeps our colours, whatever Blood's own become"
     assert dark.base_ansi[1] == desk.base.rgb_of(0xe06c75) && dark.base_ansi[15] == desk.base.rgb_of(0xeef2f8)
     let light = desk.base.blank(.Light).term.palette.clone()
     assert light.base_fg == desk.base.rgb_of(0x1f2328) && light.base_ansi[4] == desk.base.rgb_of(0x0969da)
+}
+
+test "grey text can be read in our own dark theme, like every colour but the black" {
+    let t = colours(.Dark)
+    for i in 1..16u64 { assert ui.terminal.ensure_min_contrast(t.ansi[i], t.bg, 3.0) == t.ansi[i] }
 }

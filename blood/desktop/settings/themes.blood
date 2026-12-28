@@ -85,6 +85,12 @@ pub fn Read.theme_named(r: Read) -> Option<(Origin, str)> {
     else { .None }
 }
 
+/// The colours of the first picture, before Settings has any file. A name or a file of phux comes after it.
+pub fn Read.first_ink(r: Read) -> Option<desk.base.Ink> {
+    let i = CATALOG.find_index({ t => t.0 == r.theme_house })?
+    .Some(of_catalog(CATALOG[i]).ink())
+}
+
 priv fn picked_theme(s: State, read: Read) -> u64 {
     let want: (Origin, str) = read.theme_named() ?? (if read.theme_dark is .Some(dark) { if dark { Origin.Dark } else { Origin.Light } } else { Origin.System }, "")
     s.themes.find_index({ t => t.from == want.0 && t.id == want.1 }) ?? 0

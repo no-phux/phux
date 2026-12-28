@@ -1,6 +1,18 @@
 /// What the list looks like, with letters of the test's own.
 namespace desk.list
 
+test "empty sessions and rename follow the pane name as its icon disappears" {
+    let f = three()
+    let empty = Row { text: "no panes", depth: 2 }
+    for width in [120.0f32, 159.0, 160.0, 220.0] {
+        let at = ui.Rect.new(0.0, 0.0, width, 600.0)
+        f.list = .Some(at)
+        let x = field_at(State {}, f, at, 0, 2).0
+        assert x == PAD + row_style(f, empty).pad.left
+        assert x == if width < 160.0 { 18.0 } else { 50.0 }
+    }
+}
+
 @derive(Copy)
 priv struct Letters { m: ui.FontMetrics }
 
@@ -14,7 +26,10 @@ impl ui.engine.TextSystem for Letters {
 priv fn off_centre(m: ui.FontMetrics) -> (u64, f32) {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
+    // The buttons of a Mac window leave the count no room in the head.
     f.held = 1
+    f.corner.w = 80.0
+    assert !badge_fits(f, 120.0)
     f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "one", panes: [marked(line, 1, .Asks)] }] }] }]
     let v = ui.View.new<Msg>(256, 220.0, 400.0)
     draw(State {}, f, ui.Rect.new(0.0, 0.0, 220.0, 400.0), mut v)
@@ -41,8 +56,12 @@ test "the letters are in the middle of every button and row, whatever the font" 
     }
 }
 
-test "an empty search keeps the filter field in place with room to type in a narrow list" {
+test "an empty search keeps the filter field in place with room to type in a narrow list, whatever waits" {
     let f = three()
+    // The buttons of a Mac window leave the count no room in the head.
+    f.held = 1
+    f.corner.w = 80.0
+    assert !badge_fits(f, 120.0)
     let at = ui.Rect.new(0.0, 0.0, 120.0, 600.0)
     f.list = .Some(at)
     let v = ui.View.new<Msg>(256, at.w, at.h)
@@ -223,7 +242,7 @@ test "hover close addresses the pane under the pointer and leaves a split headin
         let _ = w.step_with(p, mut win, letters, draw_pulled)
         let _ = w.input_serial_with(mut p, .Down { x, y }, 1, draw_pulled, on_pulled)
         let _ = w.input_serial_with(mut p, .Up { x, y }, 1, draw_pulled, on_pulled)
-        std.test.assert_eq("target ${row} ${p.said}", p.said, if row == 2 { "move-tab-to-window 1" } else { "close-pane 12" })
+        std.test.assert_eq("target ${row} ${p.said}", p.said, if row == 2 { "go a" } else { "close-pane 12" })
     }
 }
 
@@ -239,7 +258,7 @@ test "working and finished leave the same name width and keep rename aligned" {
             r.mark = mark
             let v = ui.View.new<Msg>(64, width - 2.0 * PAD, desk.base.ROW)
             let id = v.scope_id().child("in")
-            words(f, r, 3, mut v)
+            words(State {}, f, r, 3, mut v)
             let laid = ui.engine.Laid.new(64)
             ui.engine.place(v.decl, width - 2.0 * PAD, desk.base.ROW, Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }, mut laid)
             let name = v.decl.id.find_index({ x => x == id.child("name") }) ?? v.decl.len()

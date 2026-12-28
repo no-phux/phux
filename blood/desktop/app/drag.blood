@@ -14,6 +14,7 @@ priv fn preview_at(info: ui.WindowInfo, x: f32, y: f32) -> ui.Rect {
 }
 
 priv fn drag_preview(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    if w.areas.list.lifted is .Some(row) { lifted_row(w.drawn(), row, mut v); return }
     let s: view desk.splits.State = w.areas.splits
     let .Some(on) = s.carried else { return }
     let f: view desk.base.Facts = w.drawn()
@@ -27,6 +28,26 @@ priv fn drag_preview(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     v.stack("drag", ui.Box.fill().with_style(v.style(ui.Style { pad, ..desk.base.comes(f, desk.base.AROUND) }))) { mut v =>
         // Move the parent immediately. Only the card's disappearing shadow and ground ease out.
         v.stack("pointer", ui.Box.fixed(r.w, r.h)) { mut v => preview_card(f, on, panes, r, mut v) }
+    }
+}
+
+/// Follow the pointer without easing. Leave the insertion line visible above the card.
+priv fn lifted_row(f: desk.base.Facts, row: desk.list.Lifted, mut v: ui.View<Msg>) {
+    let side = f.list ?? { return }
+    let width = std.num.min(f.window.w, if row.window { PREVIEW_W } else { side.w - 2.0 * desk.base.PAD })
+    let height = desk.list.row_h(f.look.size)
+    if width < 48.0 || f.window.h < height { return }
+    let x = if row.window { row.x - width / 2.0 } else { side.x + desk.base.PAD }
+    let left = std.num.clamp(x, 0.0, f.window.w - width)
+    let top = std.num.clamp(row.y + height / 2.0 + desk.base.AROUND, 0.0, f.window.h - height)
+    let pad = ui.Insets { left, top, right: 0.0, bottom: 0.0 }
+    let style = ui.Style { blocks_input: false, radius: f.look.finish.control, shadow_blur: 12.0, shadow_dy: 4.0, pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.raised(f) }
+    v.stack("lift", ui.Box.fill().with_style(v.style(ui.Style { pad, ..desk.base.comes(f, 0.0) }))) { mut v =>
+        v.row("row", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, gap: desk.base.PAD, align: .Center, style: v.style(style) }) { mut v =>
+            if width > 150.0 { desk.list.tile(f.look, row.kind, row.count, mut v) }
+            desk.base.one_line("name", row.name, .Fill, desk.base.words(f.look.size, f.look.text), mut v)
+            if row.window { v.text("action", "New window", v.style(desk.base.words(desk.base.SMALL, f.look.accent))) }
+        }
     }
 }
 
@@ -68,7 +89,7 @@ priv fn miniature(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane.Pa
     let pad = ui.Insets { left: (wide - w * scale) / 2.0, top: (high - h * scale) / 2.0, right: 0.0, bottom: 0.0 }
     v.stack("fit", ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
         let style = v.style(ui.Style { scale, anchor_x: 0.0, anchor_y: 0.0 })
-        v.stack("grid", ui.Box.fixed(w, h).with_style(style)) { mut v => ui.terminal.view_pane(p, mut v) }
+        v.stack("grid", ui.Box.fixed(w, h).with_style(style)) { mut v => ui.terminal.view_pane(p, mut v); desk.pane.icons(panes.icons, p, false, mut v) }
         v.decorative()
     }
     true

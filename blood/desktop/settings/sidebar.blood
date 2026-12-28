@@ -21,7 +21,7 @@ pub fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) 
             let group = rows[first - 1].clone()
             destination(f, group, section_title(group), group == parent_group(current), .Section { first }, mut v)
         }
-        v.rect("divide", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
+        desk.base.rule(f, "divide", mut v)
         destination(f, "theme", "Color schemes", current == "themes", .Browse { name: "theme" }, mut v)
         destination(f, "keys", label("keys"), current == "keys", .Browse { name: "keys" }, mut v)
         destination(f, "check-update", if f.newer is .Some(_) { "Update available" } else { label("check-update") }, current == "update", .Browse { name: "check-update" }, mut v)
@@ -31,8 +31,8 @@ pub fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) 
 }
 
 priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let style = ui.Style { bg: .Some(f.look.under), radius: f.look.finish.panel, pad: ui.Insets.xy(desk.base.PAD, 0.0) }
-    v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 7.0, style: v.style(style) }) { mut v =>
+    let style = ui.Style { bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(desk.base.PAD, 0.0) }
+    v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: SEARCH_H }, align: .Center, gap: desk.base.AROUND, style: v.style(style) }) { mut v =>
         v.canvas_static("glass", ui.Size { w: 14.0, h: 14.0 }) { mut p =>
             let ink = ui.canvas.StrokeStyle { width: 1.5, ink: f.look.quiet }
             p.arc(ui.canvas.Pt.new(5.5, 5.5), 4.5, 0.0, 6.284, ink)
@@ -49,12 +49,12 @@ priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
             desk.base.cross_button(f, "clear", "Clear search", desk.base.ASKS, desk.base.ASKS, mut v, .Search { text: "" })
         }
     }
-    v.rect("space", ui.Box { h: .Fixed { pt: 10.0 } })
+    v.rect("space", ui.Box { h: .Fixed { pt: desk.base.AROUND } })
 }
 
 priv fn destination(f: desk.base.Facts, key: str, title: str, here: bool, move msg: Msg, mut v: ui.View<Msg>) {
-    let style = ui.Style { pad: ui.Insets.xy(desk.base.AROUND, 0.0), ..desk.base.row_ground(f, here) }
-    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, gap: 9.0, style: v.style(style) }) { mut v =>
+    let style = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, here) }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: desk.base.TITLE_H }, align: .Center, gap: desk.base.AROUND, style: v.style(style) }) { mut v =>
         v.on_click(move msg)
         v.describe(if here { ui.SELECTED } else { 0 }, "")
         v.describe_label(title)

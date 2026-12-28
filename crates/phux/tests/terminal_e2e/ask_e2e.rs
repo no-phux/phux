@@ -7,14 +7,19 @@ use std::time::Duration;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
-fn is_asked(server: &common::ServerGuard) -> Result<(), &'static str> {
+fn is_asked(server: &common::ServerGuard) -> Result<(), String> {
+    let questions = || server.run(&["agent", "questions", "@1"]);
     let asked = common::eventually(DEADLINE, || {
-        server
-            .run(&["agent", "questions", "@1"])
-            .1
-            .contains("Deploy the branch to staging?")
+        questions().1.contains("Deploy the branch to staging?")
     });
-    asked.then_some(()).ok_or("the pane never asked")
+    if asked {
+        return Ok(());
+    }
+    let shown = server.run(&["snapshot", "@1"]);
+    Err(format!(
+        "the pane never asked: {:?}; it shows {shown:?}",
+        questions()
+    ))
 }
 
 /// As the list shows them, for the shell shows what is typed too.

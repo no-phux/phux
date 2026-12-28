@@ -20,8 +20,8 @@ priv struct OtherSession {
 /// What is known of a pane besides its `Peer`.
 pub struct OtherPane {
     pub id: PaneId,
-    /// Its block on a 2.0 server.
-    pub key: Option<bphux.two.Key> = .None,
+    /// Its block on the server.
+    pub key: Option<bphux.server.Key> = .None,
     pub session: Vec<u8>,
     pub title: str = "",
     pub program_title: str = "",
@@ -35,7 +35,7 @@ pub struct OtherPane {
     /// What it was started as, when it does not run: `shell` or `command`.
     pub ended: Option<str> = .None,
     pub made: Shown = .Terminal,
-    pub notices: bphux.two.Notices = .On,
+    pub notices: bphux.server.Notices = .On,
 }
 
 pub struct OtherTab { pub name: str, pub panes: Vec<PaneId> }
@@ -44,9 +44,9 @@ pub struct OtherTab { pub name: str, pub panes: Vec<PaneId> }
 pub fn Core.look_everywhere(mut c: Core) {
     if c.elsewhere.on { return }
     c.elsewhere.on = true
-    let .Some(l) = std.mem.take(mut c.two) else { return }
+    let .Some(l) = std.mem.take(mut c.link) else { return }
     l.look_everywhere(mut c.out)
-    c.two = .Some(move l)
+    c.link = .Some(move l)
     c.hear_approvals(.None)
 }
 
@@ -57,8 +57,8 @@ pub fn Core.pane_elsewhere(c: Core, id: PaneId) -> Option<view OtherPane> {
     .None
 }
 
-/// The pane of a 2.0 block, in this session or another.
-pub fn Core.shown_as(c: Core, block: bphux.two.Key) -> Option<PaneId> {
+/// The pane of a block, in this session or another.
+pub fn Core.shown_as(c: Core, block: bphux.server.Key) -> Option<PaneId> {
     if c.pane_of(block) is .Some(i) { return .Some(c.client.panes[i].id.clone()) }
     for p in c.elsewhere.panes { if p.key == .Some(block) { return .Some(p.id.clone()) } }
     .None
@@ -81,7 +81,7 @@ pub fn Core.session_of(c: Core, id: PaneId) -> Option<str> {
 
 /// The live number of the session with that durable key.
 pub fn Core.session_by_key(c: Core, key: [u8]) -> Option<u32> {
-    try { .Some(id_of_two(bphux.two.Key.of(key)?)) } catch { std.Malformed { .. } => .None }
+    try { .Some(id_of_key(bphux.server.Key.of(key)?)) } catch { std.Malformed { .. } => .None }
 }
 
 /// Whether what another session holds has been read.

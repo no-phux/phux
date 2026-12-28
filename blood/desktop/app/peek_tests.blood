@@ -48,6 +48,8 @@ test "a tab waits beside the row, shows both terminals and leaves the keyboard a
     let left = scene.rect_of(tiles.index(0).child("screen")) ?? { assert false; return }
     let right = scene.rect_of(tiles.index(1).child("screen")) ?? { assert false; return }
     assert left.x + left.w < right.x && left.y == right.y
+    let source = f.frames[0].tiles[0].at
+    assert std.f32.abs(left.w / left.h - source.w / source.h) < 0.01
     check_miniature(shell, left, a.panes.all[0].view)
     let label = tiles.index(0).child("screen").child("name")
     assert scene.rect_of(label) is .None
@@ -66,7 +68,7 @@ test "a tab waits beside the row, shows both terminals and leaves the keyboard a
 priv fn read_request(mut a: App) -> u64 {
     let out = std.mem.take(mut a.lines[0].core.out)
     let n = bphux.frame_len(out, 0) ?? .None
-    assert n == .Some(out.len() - 4) && out.view_of()[4] == bphux.two.BLOCK_READ
+    assert n == .Some(out.len() - 4) && out.view_of()[4] == bphux.server.BLOCK_READ
     let body = out.view_of()[5..]
     assert std.text.from_utf8_lossy(bphux.field(body, 4) ?? b"").contains(BLOCKS[2].text())
     assert (bphux.field(body, 5) ?? b"") == b"GET_SCREEN"
@@ -80,7 +82,7 @@ priv fn preview_answer(request: u64, text: str) -> std.bytes.Bytes {
     form.push_u16_be(17)
     form.push_str("terminal.screen/1${json}")
     let out = std.bytes.Bytes.new()
-    bphux.put_frame(mut out, bphux.two.BLOCK_RESULT, frame([(1, num(request, 4)), (4, form.view_of().to_vec())]))
+    bphux.put_frame(mut out, bphux.server.BLOCK_RESULT, frame([(1, num(request, 4)), (4, form.view_of().to_vec())]))
     out
 }
 
@@ -161,4 +163,49 @@ test "the tab stays beside the list even at the bottom and gives up when too nar
     let size = ui.Size { w: 300.0, h: 160.0 }
     assert pane_grid(2, 3, size) == ui.Rect.new(0.0, 80.0, 300.0, 80.0)
     assert scaled_tile(ui.Rect.new(10.0, 30.0, 600.0, 320.0), ui.Rect.new(10.0, 110.0, 600.0, 240.0), size) == ui.Rect.new(0.0, 40.0, 300.0, 120.0)
+    assert scaled_tile(ui.Rect.new(220.0, 30.0, 400.0, 800.0), ui.Rect.new(220.0, 30.0, 100.0, 800.0), size) == ui.Rect.new(110.0, 0.0, 20.0, 160.0)
+}
+
+test "changing only a background divider redraws the preview without switching tabs" {
+    let s = met()?
+    let a = move s.app
+    a.lines[0].core.select(1)
+    let _ = a.settle()
+    let rows = desk.list.rows(a.windows[0].facts)
+    let row = rows.find({ r => r.count == 2 }) ?? { assert false; return }
+    a.windows[0].areas.list.preview = .Some((row.clone(), 200.0))
+    let _ = a.tend_previews()
+    let before = a.windows[0].preview_rects.clone()
+    assert before.len() == 2
+    a.lines[0].core.client.tabs[0].root = .Split { dir: .Horizontal, ratio: 0.28, first: leaf(1), second: leaf(2) }
+    assert a.tend_previews()
+    assert a.windows[0].preview_rects[0].1.w < before[0].1.w
+    assert a.windows[0].preview_rects[1].1.w > before[1].1.w
+    assert a.lines[0].core.client.active == 1
+    assert !a.tend_previews()
+}
+
+test "projecting an unequal split matches the live rectangles at each sidebar width" {
+    let s = met()?
+    let a = move s.app
+    a.lines[0].core.client.tabs[0].root = .Split { dir: .Horizontal, ratio: 0.28, first: leaf(1), second: leaf(2) }
+    for glass in [false, true] {
+        a.manner.glass = glass
+        for wide in [181.375f32, 320.0] {
+            a.windows[0].list_w = wide
+            let _ = a.arrange(0)
+            let f: view desk.base.Facts = a.windows[0].facts
+            let tab = tabs_of(a.lines[0])[0]
+            let live = visible_rects(f, tab)
+            let projected = project_tab(a, f, f.frames[0], tab, a.lines[0].core.client.tabs[0])
+            assert live.len() == 2 && projected == live
+            assert live[0].1.w < live[1].1.w
+            let body = preview_bounds(live) ?? { assert false; return }
+            let limit = peek_at(f, 180.0) ?? { assert false; return }
+            let size = preview_size(fit_card(f, limit, 180.0, .Some(body)))
+            let first = scaled_tile(body, live[0].1, size)
+            let second = scaled_tile(body, live[1].1, size)
+            assert std.f32.abs(first.w / live[0].1.w - second.h / live[1].1.h) < 0.001
+        }
+    }
 }

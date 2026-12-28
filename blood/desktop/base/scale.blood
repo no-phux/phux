@@ -21,6 +21,18 @@ pub const PAD: f32 = 10.0
 pub const AROUND: f32 = 8.0
 pub const ASKS: f32 = 20.0
 
+/// Within a group, between groups, and the single line separating surfaces.
+pub const TIGHT: f32 = 4.0
+pub const SECTION: f32 = 12.0
+pub const RULE: f32 = 1.0
+pub const HINT_H: f32 = 28.0
+pub const TITLE_H: f32 = 34.0
+pub const PANEL_FOOT: f32 = 24.0
+
+pub fn rule<Msg>(f: Facts, key: str, mut v: ui.View<Msg>) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: RULE }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
+}
+
 @derive(Copy, Eq)
 pub enum Smoothing { Off, Low, Medium, High }
 
@@ -97,11 +109,6 @@ pub fn words(size: f32, ink: ui.Color) -> ui.Style { ui.Style { text_trim: .Cap,
 /// Words that may need several lines.
 pub fn lines(size: f32, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(ink) } }
 
-/// As much of a text as fits on one line, and "…". `ui` breaks one into lines only where there is room for two.
-pub fn one_line<Msg>(key: str, text: str, wide: ui.Sizing, look: ui.Style, mut v: ui.View<Msg>) {
-    v.text_box(key, text, wide, .Fixed { pt: (look.font.size_pt * 1.35).ceil() }, v.style(look))
-}
-
 /// The ground of a row, for the one that is picked and the one under the pointer.
 pub fn row_ground(f: Facts, picked: bool) -> ui.Style {
     ui.Style { radius: f.look.finish.control, bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(if picked { f.look.picked } else { f.look.under }) }
@@ -125,5 +132,5 @@ priv const LOWER: f32 = 1.0
 
 /// A field to type in. The one that has the keyboard has the coloured frame.
 pub fn field_look(f: Facts, here: bool, ink: ui.Color) -> ui.Style {
-    ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, pad: ui.Insets { left: PAD, top: 5.0 + LOWER, right: PAD, bottom: 5.0 - LOWER }, border_w: 1.0, border: .Some(if here { f.look.accent } else { f.look.line }), ..lines(BODY, ink) }
+    ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, pad: ui.Insets { left: PAD, top: 5.0 + LOWER, right: PAD, bottom: 5.0 - LOWER }, border_w: RULE, border: .Some(if here { f.look.accent } else { f.look.line }), ..lines(BODY, ink) }
 }

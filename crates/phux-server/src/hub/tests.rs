@@ -176,3 +176,42 @@ fn malformed_enabled_entry_fails_with_name_and_endpoint() {
 }
 
 // --- hub gate ------------------------------------------------------
+
+/// Its certificate has to be the one that is known, so without a pin nobody is
+/// looked for there.
+#[test]
+fn beside_a_1x_server_is_two_ports_further_and_only_with_a_pin() -> Result<(), String> {
+    let beside = |endpoint: &str, pin: Option<&str>| {
+        let entry = HubEntry {
+            target: parse_endpoint(endpoint)?,
+            token_file: None,
+            cert_fingerprint: pin.map(str::to_owned),
+            client_identity: None,
+        };
+        let beside = entry.beside_old();
+        let is_pinned = |one: &HubEntry| one.cert_fingerprint == entry.cert_fingerprint;
+        assert!(beside.iter().all(is_pinned), "{beside:?}");
+        Ok::<_, String>(beside.map(|one| one.target.to_string()))
+    };
+    for (there, further) in [
+        ("quic://devbox:8788", "quic://devbox:8790"),
+        ("quic://[fd7a::1]:8788", "quic://[fd7a::1]:8790"),
+        ("wss://devbox:8787", "wss://devbox:8789"),
+        ("wss://[fd7a::1]:8787/phux", "wss://[fd7a::1]:8789/phux"),
+        ("wss://devbox:8787/a:8787", "wss://devbox:8789/a:8787"),
+    ] {
+        assert_eq!(beside(there, Some("ab"))?.as_deref(), Some(further));
+        assert_eq!(beside(there, None)?, None, "{there}");
+    }
+    for nowhere in [
+        "quic://devbox:65535",
+        "wss://devbox/phux",
+        "wss://[fd7a::1]",
+        "ws://127.0.0.1:8787",
+        "ssh://devbox",
+        "inbound://",
+    ] {
+        assert_eq!(beside(nowhere, Some("ab"))?, None, "{nowhere}");
+    }
+    Ok(())
+}

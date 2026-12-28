@@ -24,14 +24,14 @@ pub(crate) mod pinch;
 pub(crate) mod previews;
 pub(super) mod refit;
 pub(crate) mod ride;
+#[cfg(feature = "line2")]
+pub(crate) mod server;
 pub(crate) mod spatial;
 pub(crate) mod stamps;
 pub(crate) mod swipe;
 pub(crate) mod switcher;
 pub(crate) mod talk;
 pub(crate) mod touch;
-#[cfg(feature = "line2")]
-pub(crate) mod two;
 mod wait;
 
 /// The phone's line pitch at its default: 13 pt text on 15 pt lines.
@@ -137,7 +137,7 @@ pub struct Phone {
     /// The computer over protocol 2 that is here instead of a 1.x one, and
     /// what those that were left still owe.
     #[cfg(feature = "line2")]
-    pub(crate) two: two::Slot,
+    pub(crate) server: server::Slot,
 }
 
 impl Default for Phone {
@@ -187,7 +187,7 @@ impl Default for Phone {
             ride: ride::Ride::default(),
             ended: ended::Ended::default(),
             #[cfg(feature = "line2")]
-            two: two::Slot::default(),
+            server: server::Slot::default(),
         }
     }
 }
@@ -304,14 +304,14 @@ impl Phone {
 impl Desk {
     /// Whether a computer over protocol 2 is on the phone.
     #[cfg(feature = "line2")]
-    pub(crate) fn shows_two(&self) -> bool {
-        self.on_two().is_some()
+    pub(crate) fn shows_server(&self) -> bool {
+        self.on_server().is_some()
     }
 
     /// Never: this build speaks only 1.x.
     #[cfg(not(feature = "line2"))]
     #[expect(clippy::unused_self, reason = "the same as in the other build")]
-    pub(crate) const fn shows_two(&self) -> bool {
+    pub(crate) const fn shows_server(&self) -> bool {
         false
     }
 
@@ -399,7 +399,7 @@ impl Desk {
     pub fn phone_typing(&self) -> bool {
         let terminal_keyboard = self.terminal_keyboard_requested()
             && (self.native.is_none()
-                || self.shows_two()
+                || self.shows_server()
                 || self.keyboard().is_some_and(|(_, view)| view.is_some()));
         terminal_keyboard
             || self.composer_is_typed_in()

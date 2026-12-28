@@ -78,7 +78,7 @@ fn no_unregistered_hidden_cli_surface() {
     use std::collections::BTreeSet;
 
     /// What only phux 1.x had: each parses, so that it can say so. That each
-    /// does is in `server2::verbs`.
+    /// does is in `server::verbs`.
     const REFUSED: &str = include_str!("refused.txt");
     /// Internal machine, maintainer, and compatibility commands.
     const INTERNAL: &[&str] = &[
@@ -144,6 +144,10 @@ fn no_unregistered_hidden_cli_surface() {
         "phux preview-upgrade",
         // A creator's own words, for programs.
         "phux creator",
+        // The mission board starts an agent only on the words that the owner
+        // saw, and that agent reads no others.
+        "phux mission show --seen",
+        "phux mission start --seen",
         // Moved to integrations/minimal; it only says so, until 0.184.0.
         "phux host minimal",
     ];

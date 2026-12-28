@@ -5,6 +5,18 @@ namespace desk.app
 /// That room.
 priv const ROOM: f32 = 8.0
 
+priv fn glass_fits(whole: ui.Rect) -> bool { whole.w >= 64.0 && whole.h >= 64.0 }
+
+/// Only geometry belongs here. A preview must not copy terminal state or change a view.
+priv fn placed_tile(move pane: desk.base.PaneRef, grid: Cells, rect: bphux.state.Rect, head: ui.Rect, whole: ui.Rect, glass: bool) -> desk.base.Tile {
+    let tile = desk.base.Tile { pane: move pane, at: grid.text(rect), cols: rect.w, rows: rect.h }
+    if glass { place_surface(mut tile, grid, rect, head, whole); return tile }
+    let from = std.num.max(tile.at.x, head.x)
+    let high = grid.cell.cell_h
+    tile.head = if rect.y == 0 { ui.Rect.new(from, head.y, std.num.max(tile.at.right() - from, 0.0), head.h) } else { ui.Rect.new(tile.at.x, tile.at.y - high, tile.at.w, high) }
+    tile
+}
+
 pub struct Cells {
     pub cols: u64,
     pub rows: u64,
@@ -20,6 +32,26 @@ pub struct Cells {
 
 /// As many cells as fit into `body`.
 pub fn cells_in(body: ui.Rect, cell: ui.terminal.CellMetrics) -> Cells { Cells { cols: fitting(body.w, 0, cell.cell_w), rows: fitting(body.h, 0, cell.cell_h), cell } }
+
+/// Both the live frame and a background tab start with the frame left by the window plan.
+priv fn grid_body(whole: ui.Rect, head: ui.Rect, padding: f32, glass: bool) -> ui.Rect {
+    let pad = padding + if glass { SURFACE_PAD } else { 0.0 }
+    let top = if glass { std.num.max(0.0, EDGE + SURFACE_HEAD - head.h) + padding } else { pad }
+    ui.Rect.new(whole.x + pad, whole.y + top, whole.w - pad * 2.0, whole.h - top - pad)
+}
+
+priv fn frame_grid(body: ui.Rect, m: ui.terminal.CellMetrics, glass: bool, scale: f32, tab: Option<view bphux.state.Tab>) -> Cells {
+    let grid = cells_in(body, m)
+    if glass {
+        grid.across = std.num.max(2.0 * SURFACE_PAD + EDGE - m.cell_w, 0.0)
+        grid.down = std.num.max(SURFACE_PAD + EDGE + SURFACE_HEAD - m.cell_h, 0.0)
+    }
+    if tab is .Some(t) { grid.give_room(t, body) }
+    // Share leftover width on whole pixels and keep the first rows level across frames.
+    grid.x = ((body.x + (body.w - grid.x_of(grid.cols)) / 2.0) * scale).floor() / scale
+    grid.y = (body.y * scale).round() / scale
+    grid
+}
 
 /// Gives up some of them for the lines of that tab.
 pub fn Cells.give_room(mut g: Cells, t: bphux.state.Tab, body: ui.Rect) {

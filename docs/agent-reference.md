@@ -12,7 +12,7 @@ the rules for mail, claims and approvals.
 New here? Start with [your agent](./agents.md).
 
 ```sh
-phux agent list                                       # agents; on 2.0 --json has every pane too
+phux agent list                                       # agents; --json has every pane too
 phux agent list --state blocked --state done          # agents needing a look
 phux agent list --query 'mini backend'                # words across inventory fields
 phux agent wait --any --until blocked --timeout 600   # until any agent needs you
@@ -74,7 +74,7 @@ To override the screen rules, put your own in `~/.config/phux/agent-rules/`.
 
 Address an agent by `%name` or `@N`. Each agent pane is named after its kind,
 unique on the server: `%opencode`, then `%opencode-2`. Rename with
-`phux agent set @3 --name reviewer`. On a 2.0 server that name stays when
+`phux agent set @3 --name reviewer`. That name stays when
 the agent leaves or another one comes, until `phux agent clear @3`.
 
 ```sh
@@ -89,7 +89,7 @@ phux agent answer --id Q7 --choice 2 %reviewer
 - **`agent prompt` sends one line.** Success means the input was queued. If
   delivery is unknown, read the pane and do not resend. A second concurrent
   prompt to the same pane is refused.
-  A 2.0 server types it only while that agent reads there. Behind `ssh` it sees
+  The server types it only while that agent reads there. Behind `ssh` it sees
   only `ssh`: when the agent there has just ended, the remote shell gets the
   prompt.
 - **`agent answer` requires the current question's `--id`.** With
@@ -98,7 +98,7 @@ phux agent answer --id Q7 --choice 2 %reviewer
   `--allow-unlisted` only when your text falls outside a nonempty list of
   suggestions.
 - **`phux ask` asks the person,** and
-  [on 2.0 prints the answer](./building.md#read-and-answer-asks).
+  [prints the answer](./building.md#read-and-answer-asks).
 - `phux agent send-keys` refuses if the pane no longer runs the expected
   agent.
 - `phux agent questions @N` reads current questions from the server. For a
@@ -120,7 +120,7 @@ agent is ready.
 in the same directory and as its child; the palette's **Fork agent
 conversation** does the same for the focused pane. It works for agents whose
 integration declares `fork_args` (Claude Code, Codex, pi) and whose session id
-phux knows, on 2.0 from its hooks; otherwise it refuses and opens nothing.
+phux knows from its hooks; otherwise it refuses and opens nothing.
 A fork resumes after a server restart; one of Codex only if
 [it has its own server](./codex.md#good-to-know).
 
@@ -349,7 +349,7 @@ first. An action decided during the scan can disappear from the list.
 | `id` | 32 lowercase hex digits. Pass this string to `approve` or `deny`. |
 | `requester` | `client` (numeric connection ID), optional `credential_id` and optional untrusted `client_name` |
 | `method`, `subjects[]` | Command name and target selectors. A `HOLD_CLOSE` that ends a session lists `session:KEY` first; if its panes are in another session when approved, it is refused. A held signal adds `signal`. |
-| `says`, `sent` | Optional, from a 2.0 server: what a yes does, and the text that was sent with it, with control characters escaped |
+| `says`, `sent` | Optional: what a yes does, and the text that was sent with it, or what a start runs, with control characters escaped. What is longer than 4096 bytes is refused (`too_long`) and never waits, and so is what is neither text, JSON nor keys and clicks (`unreadable`). |
 | `requested_at_ms`, `expires_at_ms` | Unix milliseconds |
 | `credential` | Only for credential requests. `provider` has the same fields as `requester`. `request` contains the provider name (`provider`), 1–16 ordered `references[]` and untrusted `purpose` text. Values stay out of the record. |
 

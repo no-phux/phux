@@ -33,6 +33,6 @@ fn audit_write_failures(socket_path: &std::path::Path) -> Option<u64> {
     }
     let runtime = cli_runtime().ok()?;
     runtime
-        .block_on(crate::commands::two::audit_failures(socket_path))
+        .block_on(crate::commands::verbs::audit_failures(socket_path))
         .ok()
 }

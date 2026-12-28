@@ -69,7 +69,7 @@ pub fn Core.float(mut c: Core, f: bphux.lua.Float) {
     let argv = f.argv.clone()
     if argv.is_empty() { argv = ["/bin/sh", "-c", "exec \"$$SHELL\""] }
     let title = clean(if f.label.is_empty() { std.text.join(argv, " ") } else { f.label }, 256)
-    c.launch_box_two(bphux.Launch { argv, cwd: f.cwd.clone(), env: f.env.clone() }, title, true)
+    c.launch_box(bphux.Launch { argv, cwd: f.cwd.clone(), env: f.env.clone() }, title, true)
 }
 
 /// What a wish of Lua's comes to in this session.

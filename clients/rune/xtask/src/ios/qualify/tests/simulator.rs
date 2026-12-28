@@ -226,6 +226,7 @@ fn launching(container: Option<&'static str>) -> Fixture {
 #[test]
 fn launch_arguments_and_live_process_check() {
     let mut fixture = launching(None);
+    fixture.lane.line_two = true;
     let configuration = json!({"pairing_link": "private-never-in-argv"});
     assert_eq!(fixture.lane.launch(&configuration).unwrap(), 123);
     let simctl = fixture.simctl();
@@ -237,6 +238,7 @@ fn launch_arguments_and_live_process_check() {
     let launch = &simctl[1];
     for flag in [
         "--qualification-input",
+        "--qualification-blood",
         "--qualification-configuration",
         "--qualification-marker",
     ] {

@@ -2,15 +2,13 @@
 namespace desk.app
 
 /// The room beside the text of a pane, whatever is next to it.
-priv const EDGE: f32 = 8.0
+priv const EDGE: f32 = desk.base.AROUND
 /// The strip above the panes of a frame.
 priv const HEAD: f32 = 30.0
 /// The same of one that is below another: about a row of text, as a split of the server's has.
 priv const LOW_HEAD: f32 = 20.0
 /// The button that brings the list back, while it is hidden: as wide as so many letters are high.
 priv const SHOW: f32 = 4.0
-/// How wide the waiting list is, where the window has the room.
-priv const CARD: f32 = 420.0
 /// How wide the strip is that a line is pulled by. It lies in the room of both sides.
 priv const GRIP: f32 = 8.0
 
@@ -93,7 +91,7 @@ priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, size: f32, hel
     let toggle = if glass { std.num.max(corner.w, EDGE + SURFACE_PAD - 6.0) } else { corner.w }
     let start = if glass { toggle + 6.0 } else { corner.w }
     let left = if list is .Some(wide) { place_list(mut out, w, wide, start, strip, corner.w > 0.0) } else { 0.0 }
-    columns(mut out, held, left, room_of(w, list), w.h, std.num.max(HEAD, corner.h))
+    columns(mut out, held, left, room_of(w, list), w.h, std.num.max(HEAD, corner.h), glass)
     if list is .None {
         let taken = if detached { corner.w } else { toggle + size * SHOW }
         if !detached { out.show = .Some(ui.Rect.new(toggle, 0.0, size * SHOW, std.num.max(HEAD, strip))) }
@@ -120,7 +118,7 @@ priv fn place_list(mut out: Plan, w: ui.WindowInfo, wide: f32, start: f32, strip
     left
 }
 
-priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, top: f32) {
+priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, top: f32, glass: bool) {
     let heads: Vec<u64> = []
     let all: f32 = 0.0
     for i in 0..held.len() { if i == 0 || !held[i].under { heads.push(i); all += held[i].share } }
@@ -129,7 +127,8 @@ priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, to
         let share = held[heads[k]].share
         let wide = (room * share / all).floor()
         let end = if k + 1 < heads.len() { heads[k + 1] } else { held.len() }
-        column(mut out, held, heads[k], end, x, wide, high, top)
+        let body = surface_column(x, wide, high, k, heads.len(), glass)
+        column(mut out, held, heads[k], end, x, wide, body, top, glass)
         if k + 1 < heads.len() {
             let both = room * (share + held[end].share) / all
             out.dividers.push(desk.base.Divider { of: .Frames { before: heads[k], after: end }, upright: true, at: ui.Rect.new(x + wide - GRIP / 2.0, HEAD, GRIP, std.num.max(high - HEAD - EDGE, 0.0)), area: ui.Rect.new(x, 0.0, both, high) })
@@ -139,14 +138,17 @@ priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, to
 }
 
 /// The frames `from` to `end` below each other. The line between two is on top of the lower one's strip.
-priv fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, high: f32, top: f32) {
+priv fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, body: ui.Rect, top: f32, glass: bool) {
+    let high = body.h
     let all: f32 = 0.0
     for i in from..end { all += held[i].tall }
     let y: f32 = 0.0
     for i in from..end {
         let tall = (high * held[i].tall / all).floor()
         let head = if i == from { top } else { LOW_HEAD }
-        out.frames.push((ui.Rect.new(x, y, wide, head), ui.Rect.new(x + EDGE, y + head, std.num.max(wide - 2.0 * EDGE, 0.0), std.num.max(tall - head - EDGE, 0.0))))
+        // The next Glass title already leaves EDGE above its surface.
+        let bottom = if glass && i + 1 < end { 0.0 } else { EDGE }
+        out.frames.push((ui.Rect.new(x, y, wide, head), ui.Rect.new(body.x, y + head, body.w, std.num.max(tall - head - bottom, 0.0))))
         if i > from {
             let before = high * held[i - 1].tall / all
             out.dividers.push(desk.base.Divider { of: .Frames { before: i - 1, after: i }, upright: false, at: ui.Rect.new(x + EDGE, y, std.num.max(wide - 2.0 * EDGE, 0.0), GRIP), area: ui.Rect.new(x, y - before, wide, before + tall) })
@@ -219,7 +221,7 @@ priv fn read_now(a: Areas, f: desk.base.Facts) -> Option<ui.Rect> {
 /// it covers the end of its lines.
 priv fn card_at(a: Areas, f: desk.base.Facts) -> (f32, f32) {
     let left = if f.list is .Some(at) { at.x + at.w + EDGE } else { EDGE }
-    let wide = std.num.min(CARD, std.num.max(f.window.w - left - EDGE, 0.0))
+    let wide = desk.waiting.card_width(f)
     if read_now(a, f) is .Some(at) && left + wide > at.x {
         let end = at.x + at.w
         left = if end + EDGE + wide <= f.window.w - EDGE { end + EDGE } else { std.num.max(left, end - EDGE - wide) }
@@ -326,7 +328,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(ground), ..entrance }))) { mut v =>
         if w.tui is .Some(t) && t.ready {
             if t.fading_until > 0 { desktop(w, panes, f, was, mut v) }
-            draw_tui(f, t, mut v)
+            draw_tui(f, t, panes.icons, mut v)
         } else { desktop(w, panes, f, was, mut v) }
         window_overlay(w, f, mut v)
         // It has no title bar, and what is behind it may look the same.

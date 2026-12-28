@@ -1,0 +1,50 @@
+/// Project only the hovered tab. A preview never resizes a client or changes its focus.
+namespace desk.app
+
+priv fn visible_rects(f: desk.base.Facts, tab: desk.base.Tab) -> Vec<(desk.base.PaneRef, ui.Rect)> {
+    for frame in f.frames {
+        if frame.tiles.is_empty() { continue }
+        if frame.tiles.all({ t => tab.panes.any({ p => p.pane == t.pane }) }) {
+            return [(t.pane.clone(), t.surface ?? t.at) for t in frame.tiles]
+        }
+    }
+    []
+}
+
+/// Another session opens in the current frame; another tab stays in its own session's frame.
+priv fn target_frame(f: desk.base.Facts, row: desk.list.Row) -> Option<view desk.base.Frame> {
+    for frame in f.frames { if frame.line == row.line && frame.session == row.session { return .Some(frame) } }
+    f.frames.get_view(if f.filled { 0 } else { f.at })
+}
+
+priv fn background_panes(a: App, f: desk.base.Facts, row: desk.list.Row, tab: desk.base.Tab) -> Vec<(desk.base.PaneRef, ui.Rect)> {
+    if tab.panes.any({ p => f.tile(p.pane) is .Some(_) }) { return [] }
+    let .Some(frame) = target_frame(f, row) else { return [] }
+    let n = a.line(row.line) ?? { return [] }
+    let c: view bphux.state.Core = a.lines[n].core
+    if c.client.session.name == row.session {
+        let .Some(t) = c.client.tabs.get_view(tab.index) else { return [] }
+        return project_tab(a, f, frame, tab, t)
+    }
+    let .Some(t) = c.tab_elsewhere(tab.panes[0].pane.pane) else { return [] }
+    project_tab(a, f, frame, tab, t)
+}
+
+priv fn project_tab(a: App, f: desk.base.Facts, frame: desk.base.Frame, tab: desk.base.Tab, t: bphux.state.Tab) -> Vec<(desk.base.PaneRef, ui.Rect)> {
+    let scale = f.window.scale
+    let m = a.panes.cell_on(scale)
+    let whole = frame.body
+    let glass = f.glass && glass_fits(whole)
+    let body = grid_body(whole, frame.head, a.manner.pad, glass)
+    if body.w < m.cell_w || body.h < m.cell_h { return [] }
+    let grid = frame_grid(body, m, glass, scale, .Some(t))
+    let content = bphux.state.Rect { w: grid.cols, h: grid.rows }
+    let layout = bphux.screen.tile_tab(t, bphux.screen.Areas { content }, grid.cols, grid.rows)
+    let out: Vec<(desk.base.PaneRef, ui.Rect)> = []
+    for placed in layout.tiles {
+        let i = tab.panes.find_index({ p => p.pane.pane == placed.pane }) ?? { return [] }
+        let tile = placed_tile(tab.panes[i].pane.clone(), grid, placed.rect, frame.head, whole, glass)
+        out.push((tile.pane.clone(), tile.surface ?? tile.at))
+    }
+    out
+}

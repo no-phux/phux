@@ -14,7 +14,7 @@ authors.workspace = true
 workspace = true
 
 [features]
-# `server2::measured`, for the benches. Never enabled by a runtime dependency.
+# `server::measured`, for the benches. Never enabled by a runtime dependency.
 testing = []
 
 
@@ -138,12 +138,12 @@ name = "store2"
 path = "tests/store2/main.rs"
 
 [[test]]
-name = "edge2"
-path = "tests/edge2/main.rs"
+name = "edge"
+path = "tests/edge/main.rs"
 
 # Callgrind instruction counts for the hot paths. No Criterion feature:
-# `cargo bench -p phux-server --bench icount2` builds this alone.
+# `cargo bench -p phux-server --bench icount` builds this alone.
 [[bench]]
-name = "icount2"
+name = "icount"
 harness = false
 required-features = ["testing"]

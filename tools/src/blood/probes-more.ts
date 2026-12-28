@@ -119,7 +119,7 @@ export const MORE: Record<string, Probe> = {
       } finally {
         process.kill(-c.pid(), "SIGCONT");
       }
-      // That the server leaves out what lies between is held by its own server2/views/tests/walk.rs.
+      // That the server leaves out what lies between is held by its own server/views/tests/walk.rs.
       await c.sees("599999", "600000", "all-out");
       await focused(c, "caught-up");
       await c.sees("caught-up");

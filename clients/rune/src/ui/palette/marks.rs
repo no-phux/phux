@@ -44,7 +44,7 @@ pub(super) fn glyph(item: &Item) -> &'static Icon {
         Target::SplitHost(_, phux_client_core::layout::SplitDir::Vertical) => &icons::SPLIT_DOWN,
         Target::Session(_) => &icons::WINDOW,
         #[cfg(feature = "line2")]
-        Target::OnTwo(..) => &icons::WINDOW,
+        Target::OnServer(..) => &icons::WINDOW,
         #[cfg(feature = "line2")]
         Target::Page(_) | Target::StopForward(_) => &icons::MACHINES,
         Target::NewSession(_) => &icons::PLUS,

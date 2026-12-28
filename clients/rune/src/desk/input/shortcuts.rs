@@ -18,7 +18,7 @@ impl Desk {
             return;
         }
         #[cfg(feature = "line2")]
-        if self.command_on_two(action) {
+        if self.command_on_server(action) {
             return;
         }
         let find_open = self.is_finding();

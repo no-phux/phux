@@ -14,7 +14,7 @@ priv enum Why {
     Checkout,
     /// Something that a tile was to do. `there` is the computer that was asked, when it is another one: each counts its
     /// requests from the start.
-    Drive { id: PaneId, copies: bool, there: Option<bphux.two.Key> },
+    Drive { id: PaneId, copies: bool, there: Option<bphux.server.Key> },
 }
 
 priv struct Waiting { request: u32, why: Why }
@@ -27,8 +27,8 @@ pub fn Core.ask(mut c: Core, move why: Why) -> u32 {
 
 /// A number for a request. They are counted where the server is greeted and followed.
 pub fn Core.number(mut c: Core) -> u32 {
-    let .Some(l) = std.mem.take(mut c.two) else { return 0 }
+    let .Some(l) = std.mem.take(mut c.link) else { return 0 }
     let n = l.number()
-    c.two = .Some(move l)
+    c.link = .Some(move l)
     n
 }

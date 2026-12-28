@@ -16,11 +16,11 @@ key enter
 wait lower-4
 shot composed.png
 move 350 140
-wait Move pane to new window, button @ 5
+wait Maximize pane, button @ 6
 move 120 380
-gone Move pane to new window, button @ 5
+gone Maximize pane, button @ 6
 move 350 140
-wait Move pane to new window, button @ 5
+wait Maximize pane, button @ 6
 shot hover.png
 run settings
 wait Pane material

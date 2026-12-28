@@ -11,6 +11,12 @@ key enter
 wait Waiting 1
 click Answer
 wait send the answer
+size 420 480
+wait Ship it?
+wait send
+shot compact-answer.png
+size 1100 700
+wait send the answer
 type Yes
 key enter
 wait heard:Yes

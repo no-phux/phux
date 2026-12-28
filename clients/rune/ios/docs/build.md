@@ -13,15 +13,18 @@ rustup target add aarch64-apple-ios-sim aarch64-apple-ios
 env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE cargo build --locked -p phux
 phux="$PWD/target/debug/phux"
 cd clients/rune
-cargo xtask ios build --target simulator --out /absolute/scratch/ios-sim
-cargo xtask ios build --target device --out /absolute/scratch/ios-device
-cargo xtask ios qualify --app '/absolute/scratch/ios-sim/Phux Rune.app' \
+cargo xtask ios build --features phux-rune/line2 --target simulator --out /absolute/scratch/ios-sim
+cargo xtask ios build --features phux-rune/line2 --target device --out /absolute/scratch/ios-device
+cargo xtask ios qualify --server 2 --app '/absolute/scratch/ios-sim/Phux Rune.app' \
   --phux "$phux" --out /absolute/scratch/ios-proof
-cargo xtask ios qualify --app '/absolute/scratch/ios-sim/Phux Rune.app' \
+cargo xtask ios qualify --server 2 --app '/absolute/scratch/ios-sim/Phux Rune.app' \
   --phux "$phux" --transport wss --out /absolute/scratch/ios-wss-proof
 ```
 
-`--server 2` starts phux's 2.0 server.
+`--server 2` starts phux's 2.0 server. The simulator first pairs, sends a
+shell challenge through the native keyboard and waits for Blood to show the
+answer. It saves `blood-terminal.json` and `blood-terminal.png` before the
+full workspace checks. Use `--server 1` with a 1.x binary for compatibility.
 
 ## How the build works
 

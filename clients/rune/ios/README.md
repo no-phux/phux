@@ -8,6 +8,12 @@
 - Check [what the simulator verifies](./docs/qualification.md) and [what needs a device](../MOBILE_GAPS.md#iphone).
 - [Diagnose a connection](./connection-diagnostics.md).
 
+## Blood terminal
+
+The app opens every computer on its own views. The grid of the terminal client
+(`BloodTerminal`) is opened by the simulator's check alone, which holds the
+Blood transport and keyboard to a real shell.
+
 ## Input ownership
 
 UIKit handles the keyboard, safe areas and display timing. Rune draws the

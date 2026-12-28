@@ -16,10 +16,17 @@ pub fn rows_at_height<Msg>(f: Facts, first: u64, end: u64, at: Option<u64>, high
 /// What a row is called, and at its end what is told of it. A press takes it.
 pub fn row<Msg>(f: Facts, i: u64, title: str, tells: [(str, ui.Color)], move press: Msg, mut v: ui.View<Msg>) {
     v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
-        let ground = ui.Style { pad: ui.Insets.xy(PAD, 0.0), ..row_ground(f, false) }
-        v.button_box("take", title, .Fill, .Fill, v.style(with_words(ground, BODY, f.look.text)), move press)
-        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
-            for n in 0..tells.len() { v.text("tells${n}", tells[n].0, v.style(words(SMALL, tells[n].1))) }
+        v.button_box("take", "", .Fill, .Fill, v.style(row_ground(f, false)), move press)
+        v.describe_label(title)
+        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: AROUND, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
+            one_line("title", title, .Fill, words(BODY, f.look.text), mut v)
+            v.decorative()
+            for n in 0..tells.len() {
+                if tells[n].0.is_empty() { continue }
+                v.row_at("detail", n, ui.Box { w: .Hug, max_w: std.num.min(f.window.w * 0.4, 200.0), h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                    one_line("value", tells[n].0, .Hug, words(SMALL, tells[n].1), mut v)
+                }
+            }
         }
     }
 }

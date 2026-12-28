@@ -106,12 +106,12 @@ function replies(dir: string, kind: string): string[] {
   return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
 }
 
-/** What a config of the check on 2.0 has for it. Its own keys are taken there. */
+/** What a config of the check has for it. Its own keys are taken there. */
 export const TALK_KEYS =
   'F2 = { action = "plugin-action", plugin = "live.talk", id = "tour" }\n' +
   'F3 = { action = "plugin-action", plugin = "live.talk", id = "wait" }\n';
 
-/** The talk with a client of 2.0: `keys` go to it, and `text` is its screen. */
+/** The talk with a client: `keys` go to it, and `text` is its screen. */
 export interface Talk {
   readonly keys: (...keys: string[]) => void;
   readonly step: (name: string, done: () => boolean) => Promise<void>;
@@ -127,8 +127,8 @@ export function installTalk(config: string): void {
   install(talkDir(config));
 }
 
-/** The same tour on 2.0. `home` is a directory for its files, and `state` where the client keeps its own. */
-export async function talksTwo(
+/** The same tour. `home` is a directory for its files, and `state` where the client keeps its own. */
+export async function talksToServer(
   { keys, step, text, divided }: Talk,
   config: string,
   home: string,

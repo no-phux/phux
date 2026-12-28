@@ -26,7 +26,7 @@ priv fn peek_tab(f: desk.base.Facts, r: desk.list.Row) -> Option<view desk.base.
 priv fn Window.preview_tab(w: Window) -> Option<view desk.base.Tab> {
     let s: view desk.list.State = w.areas.list
     let .Some((row, y)) = s.preview else { return .None }
-    if s.pull is .Some(_) || w.areas.splits.carried is .Some(_) || w.top() is .Some(_) { return .None }
+    if s.pull is .Some(_) || s.carrying is .Some(_) || w.areas.splits.carried is .Some(_) || w.top() is .Some(_) { return .None }
     if peek_at(w.drawn(), y) is .None { return .None }
     peek_tab(w.drawn(), row)
 }
@@ -44,17 +44,31 @@ priv fn Window.wanted_previews(w: Window) -> Vec<desk.base.PaneRef> {
 
 pub fn App.tend_previews(mut a: App) -> bool {
     let wanted: Vec<(desk.base.PaneRef, f32)> = []
-    for w in a.windows {
+    let changed = false
+    for i in 0..a.windows.len() {
+        let w: view Window = a.windows[i]
         for on in w.wanted_previews() { wanted.push((on.clone(), w.facts.window.scale)) }
+        let projected = projection(a, w)
+        // A divider can move without changing the pane list or producing new terminal output.
+        if projected != w.preview_rects {
+            a.windows[i].preview_rects = move projected
+            changed = true
+        }
     }
     let kept: Vec<desk.base.PaneRef> = []
-    let changed = false
     for i in 0..a.lines.len() {
         if preview_line(mut a.lines[i], mut a.panes, wanted, mut kept, a.now) { changed = true }
     }
     let before = a.panes.previews.len()
     a.panes.previews.retain { g => kept.contains(g.pane) }
     changed || before != a.panes.previews.len()
+}
+
+priv fn projection(a: App, w: Window) -> Vec<(desk.base.PaneRef, ui.Rect)> {
+    if w.stowed || !(w.between is .No) { return [] }
+    let .Some((row, _)) = w.areas.list.preview else { return [] }
+    let .Some(tab) = w.preview_tab() else { return [] }
+    background_panes(a, w.drawn(), row, tab)
 }
 
 priv fn preview_line(mut l: desk.line.Line, mut panes: desk.pane.Panes, wanted: Vec<(desk.base.PaneRef, f32)>, mut kept: Vec<desk.base.PaneRef>, now: u64) -> bool {
@@ -77,53 +91,84 @@ priv fn peek(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let .Some((row, y)) = s.preview else { return }
     let .Some(tab) = w.preview_tab() else { return }
     let f: view desk.base.Facts = w.drawn()
-    let at = peek_at(f, y) ?? { return }
+    let limit = peek_at(f, y) ?? { return }
     let list = v.scope_id().child("beside").child("shown").child("side").child("list").child("list")
     let id = list.child("tree").child("rows").child("row").index(row.same()).child("in")
-    if !v.hover_within(id) || v.hover_within(id.child("close")) || v.hover_within(id.child("pop")) { return }
+    if !v.hover_within(id) || v.hover_within(id.child("close")) { return }
+    let rects = visible_rects(f, tab)
+    if rects.is_empty() { rects = w.preview_rects.clone() }
+    let body = preview_bounds(rects)
+    let at = fit_card(f, limit, y, body)
     let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }
     v.stack("peek", ui.Box.fill().with_style(v.style(ui.Style { pad, ..desk.base.comes(f, 3.0) }))) { mut v =>
-        tab_card(f, tab, panes, at, mut v)
+        tab_card(f, tab, panes, at, rects, body, mut v)
     }
 }
 
-priv fn tab_card(f: desk.base.Facts, tab: desk.base.Tab, panes: desk.pane.Panes, at: ui.Rect, mut v: ui.View<Msg>) {
+priv fn tab_card(f: desk.base.Facts, tab: desk.base.Tab, panes: desk.pane.Panes, at: ui.Rect, rects: [(desk.base.PaneRef, ui.Rect)], body: Option<ui.Rect>, mut v: ui.View<Msg>) {
     let count = tab.panes.len()
     let card = ui.Style { blocks_input: false, pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.raised(f) }
     v.col("tab", ui.Box.fixed(at.w, at.h).with_style(v.style(card))) { mut v =>
         v.row("title", ui.Box { h: .Fixed { pt: desk.base.ROW }, align: .Center, gap: 6.0 }) { mut v =>
             desk.list.tile(f.look, if count > 0 { tab.panes[0].kind } else { .Terminal }, count, mut v)
             desk.base.one_line("name", tab.name, .Fill, desk.base.words(desk.base.BODY, f.look.text), mut v)
-            if count > 1 { v.text("count", "${count} panes", v.style(desk.base.words(desk.base.TINY, f.look.quiet))) }
+            if count > 1 {
+                // A zoomed pane or the front of a stack occupies the entire slot.
+                let shown = if !rects.is_empty() && rects.len() < count { "${rects.len()} of ${count} panes" } else { "${count} panes" }
+                v.text("count", shown, v.style(desk.base.words(desk.base.TINY, f.look.quiet)))
+            }
         }
-        let size = ui.Size { w: at.w - 2.0 * desk.base.PAD, h: at.h - desk.base.ROW - desk.base.PAD }
-        let body = split_body(f, tab)
+        let size = preview_size(at)
         v.stack("panes", ui.Box.fixed(size.w, size.h)) { mut v =>
             for i in 0..count {
                 let p: view desk.base.PaneRow = tab.panes[i]
-                let r = if body is .Some(b) && f.tile(p.pane) is .Some(t) { scaled_tile(b, t.at, size) } else { pane_grid(i, count, size) }
+                let r = if body is .Some(b) {
+                    let j = rects.find_index({ x => x.0 == p.pane }) ?? { continue }
+                    scaled_tile(b, rects[j].1, size)
+                } else { pane_grid(i, count, size) }
                 peek_pane(f, p, panes, r, i, mut v)
             }
         }
     }
 }
 
-/// A zoomed pane only tells us its own size. Use the grid for the whole tab in that case.
-priv fn split_body(f: desk.base.Facts, tab: desk.base.Tab) -> Option<ui.Rect> {
-    for frame in f.frames {
-        if frame.body.w <= 0.0 || frame.body.h <= 0.0 || frame.tiles.len() != tab.panes.len() { continue }
-        if tab.panes.all({ p => frame.tiles.any({ t => t.pane == p.pane }) }) { return .Some(frame.body) }
+priv fn preview_bounds(rects: [(desk.base.PaneRef, ui.Rect)]) -> Option<ui.Rect> {
+    if rects.is_empty() { return .None }
+    let first = rects[0].1
+    let (left, top, right, bottom) = (first.x, first.y, first.right(), first.bottom())
+    for item in rects {
+        left = std.num.min(left, item.1.x)
+        top = std.num.min(top, item.1.y)
+        right = std.num.max(right, item.1.right())
+        bottom = std.num.max(bottom, item.1.bottom())
     }
-    .None
+    if right <= left || bottom <= top { return .None }
+    .Some(ui.Rect.new(left, top, right - left, bottom - top))
+}
+
+priv fn preview_size(at: ui.Rect) -> ui.Size {
+    ui.Size { w: at.w - 2.0 * desk.base.PAD, h: at.h - desk.base.ROW - desk.base.PAD }
+}
+
+priv fn preview_scale(body: ui.Rect, size: ui.Size) -> f32 { std.num.min(size.w / body.w, size.h / body.h) }
+
+/// The title needs a minimum width even for a tall, narrow frame.
+priv fn fit_card(f: desk.base.Facts, limit: ui.Rect, y: f32, body: Option<ui.Rect>) -> ui.Rect {
+    let .Some(b) = body else { return limit }
+    let scale = preview_scale(b, preview_size(limit))
+    let wide = std.num.max(160.0, b.w * scale + 2.0 * desk.base.PAD)
+    let high = b.h * scale + desk.base.ROW + desk.base.PAD
+    ui.Rect.new(limit.x, std.num.clamp(y - high / 2.0, EDGE, f.window.h - high - EDGE), wide, high)
 }
 
 priv fn scaled_tile(body: ui.Rect, t: ui.Rect, size: ui.Size) -> ui.Rect {
-    let sx = size.w / body.w
-    let sy = size.h / body.h
-    ui.Rect.new((t.x - body.x) * sx, (t.y - body.y) * sy, t.w * sx, t.h * sy)
+    let scale = preview_scale(body, size)
+    let x = (size.w - body.w * scale) / 2.0 + (t.x - body.x) * scale
+    let y = (size.h - body.h * scale) / 2.0 + (t.y - body.y) * scale
+    ui.Rect.new(x, y, t.w * scale, t.h * scale)
 }
 
-/// The session directory lists panes in order, without their split positions.
+/// Only while the layout is unavailable, keep the directory entries visible.
 priv fn pane_grid(i: u64, count: u64, size: ui.Size) -> ui.Rect {
     let cols: u64 = 1
     while cols * cols < count { cols += 1 }
@@ -135,11 +180,11 @@ priv fn pane_grid(i: u64, count: u64, size: ui.Size) -> ui.Rect {
 
 priv fn peek_pane(f: desk.base.Facts, p: desk.base.PaneRow, panes: desk.pane.Panes, r: ui.Rect, i: u64, mut v: ui.View<Msg>) {
     let pad = ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }
-    let wide = r.w - 2.0
-    let high = r.h - 2.0
+    let wide = r.w
+    let high = r.h
     if wide <= 0.0 || high <= 0.0 { return }
     let edge = if f.focus == .Some(p.pane.clone()) { f.look.accent } else { f.look.line }
-    let paper = ui.Style { bg: .Some(f.look.ground), border: .Some(edge), border_w: 1.0, radius: f.look.finish.control, clip_children: true }
+    let paper = ui.Style { bg: .Some(f.look.ground), border: .Some(edge), border_w: desk.base.RULE, radius: f.look.finish.control, clip_children: true }
     v.stack_at("pane", i, ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
         v.row("screen", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, align: .Center, style: v.style(paper) }) { mut v =>
             if wide <= 2.0 * desk.base.ROUND || high <= 2.0 * desk.base.ROUND { return }

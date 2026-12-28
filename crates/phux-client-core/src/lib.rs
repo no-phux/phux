@@ -21,7 +21,7 @@
 //! - [`agent_record`] — the one `phux.agent/v1` record reader.
 //! - [`ask`] — the ADR-0035 ask-sentinel reader every answer path guards
 //!   with.
-//! - [`blocks`] — one session of the 2.0 block model, what this client alone
+//! - [`blocks`] — one session of the block model, what this client alone
 //!   chose about it, and what both make a screen.
 //! - [`pane_label`] — what a list calls a pane, shared by every client.
 //! - `shown` (feature `native-engine`) — a view of one block over

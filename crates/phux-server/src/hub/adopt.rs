@@ -89,7 +89,7 @@ impl SatelliteAdopter {
     }
 
     /// The connection that `host` has here now. It stays for the next one who
-    /// asks: on a 2.0 server each client has a stream of its own on it.
+    /// asks: on the server each client has a stream of its own on it.
     pub(crate) fn current(&self, host: &SatelliteHost) -> Option<Adopted> {
         self.with_slot(host, |slot| slot.waiting.clone())?
             .filter(|adopted| adopted.connection.close_reason().is_none())

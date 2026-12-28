@@ -52,7 +52,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 .filter(|block| block.made_by.creator == name)
                 .count();
             Known {
-                up: self.up.contains_key(&name),
+                up: self.is_up(&name),
                 name,
                 declaration,
                 blocks: u32::try_from(blocks).unwrap_or(u32::MAX),

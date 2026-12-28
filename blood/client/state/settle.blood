@@ -14,7 +14,7 @@ pub fn Core.settle(mut c: Core) {
     if !(c.client.connection is .Attached) { return }
     c.pass_on()
     c.settle_signing()
-    c.settle_two()
+    c.settle_attached()
 }
 
 /// Packs a little of the history nobody reads, some pages a round, so that it costs no wait.

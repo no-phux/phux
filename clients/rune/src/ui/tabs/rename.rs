@@ -39,11 +39,11 @@ const fn title(what: &Renaming) -> &'static str {
         Renaming::Session(_) => "Rename session",
         Renaming::Tab(_) => "Rename tab",
         #[cfg(feature = "line2")]
-        Renaming::OnTwo(.., CloseTarget::Session(_)) => "Rename session",
+        Renaming::OnServer(.., CloseTarget::Session(_)) => "Rename session",
         #[cfg(feature = "line2")]
-        Renaming::OnTwo(.., CloseTarget::Tab(_)) => "Rename tab",
+        Renaming::OnServer(.., CloseTarget::Tab(_)) => "Rename tab",
         #[cfg(feature = "line2")]
-        Renaming::OnTwo(.., CloseTarget::Block(_)) => "Rename pane",
+        Renaming::OnServer(.., CloseTarget::Block(_)) => "Rename pane",
     }
 }
 

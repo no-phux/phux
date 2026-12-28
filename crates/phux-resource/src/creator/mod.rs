@@ -146,4 +146,4 @@ pub use values::{
     Progress, Refused, Size, SizeUnit, StartHints, StartSummary, Status, Stop, status_line,
     vouched,
 };
-pub use words::words;
+pub use words::{is_unseen, words};

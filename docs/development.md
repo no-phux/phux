@@ -263,7 +263,7 @@ an installed phux, uses a live server, or kills by port or name.
 
 ## Release soak
 
-`just soak-two 60` runs a server for an hour: 60 terminals, clients that come
+`just soak-server 60` runs a server for an hour: 60 terminals, clients that come
 and go, and eight upgrades, while one person stays at the terminal client, one
 has a phone and one looks at a web page. It fails when memory, open files,
 threads, files on disk or the time of a key rise. It needs a browser: `CHROME`
@@ -272,8 +272,8 @@ names one.
 To soak two versions against each other, name another phux for one side:
 
 ```sh
-SOAK_SERVER=/path/to/phux just soak-two 30    # its server, these clients
-SOAK_CLIENTS=/path/to/phux just soak-two 30   # its clients, this server
+SOAK_SERVER=/path/to/phux just soak-server 30    # its server, these clients
+SOAK_CLIENTS=/path/to/phux just soak-server 30   # its clients, this server
 ```
 
 [Nightly](../.github/workflows/soak.yml) runs it on the newest stable release.

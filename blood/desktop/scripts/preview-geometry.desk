@@ -1,0 +1,33 @@
+# An uneven split and two stacked panes keep their shape when this tab goes into the background.
+focus
+size 1000 640
+wait $
+run split-right
+type echo right-$((1+1))
+key enter
+wait right-2
+run split-down
+type echo lower-$((1+1))
+key enter
+wait lower-2
+drag 610 270 480 270
+move 96 209
+wait 3 panes
+shot active.png
+move 420 400
+gone 3 panes
+run new-pane
+gone lower-2
+move 96 209
+wait 3 panes
+shot background.png
+move 420 400
+gone 3 panes
+drag 220 340 310 340
+move 96 209
+wait 3 panes
+shot wider-list.png
+move 420 400
+run previous-tab
+wait lower-2
+shot source.png

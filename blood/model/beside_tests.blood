@@ -10,7 +10,7 @@ test "no key waits for the whole of a large picture in another view" {
 
 test "the server's test walks the graph of this model" {
     provide { std.sys.Host } {
-        let file = "../../crates/phux-server/src/server2/beside.graph"
+        let file = "../../crates/phux-server/src/server/beside.graph"
         assert std.sys.Fs.read_text(file)? == models.graph(Beside {})
     }
 }

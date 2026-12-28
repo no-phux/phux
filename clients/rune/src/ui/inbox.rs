@@ -288,7 +288,7 @@ fn item_list(desk: &Desk, items: &[Item], picked: Option<usize>, t: &Tokens) -> 
 /// whole and lowers again, its header `top` points down ([`phone::sheet`]).
 pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     #[cfg(feature = "line2")]
-    if let Some(sheet) = phone::over_two(desk, top, p) {
+    if let Some(sheet) = phone::over_server(desk, top, p) {
         return sheet;
     }
     let t = p;

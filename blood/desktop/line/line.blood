@@ -16,7 +16,7 @@ pub struct Line {
     /// Where to go once it is attached.
     priv goal: Option<desk.base.Place> = .None,
     /// The run in each pane, as the server names it. An upgrade in place keeps it.
-    pub runs: Vec<(bphux.two.Key, u64)> = [],
+    pub runs: Vec<(bphux.server.Key, u64)> = [],
     pub last: Option<Keyed> = .None,
     /// What copying with the keyboard remembers.
     pub copy_keys: bphux.input.CopyKeys = bphux.input.CopyKeys.new(),
@@ -32,12 +32,12 @@ pub struct Line {
 }
 
 /// The pane that had the keyboard, by its lasting name, and the run of its program.
-pub struct Keyed { pub pane: str, pub run: Option<(bphux.two.Key, u64)> }
+pub struct Keyed { pub pane: str, pub run: Option<(bphux.server.Key, u64)> }
 
 /// `path` is the socket of this computer's server.
 pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
     let l = Line.with(n, computer, path, move target, bphux.net.fresh(80, 24))
-    l.core.two = .Some(l.server.link())
+    l.core.link = .Some(l.server.link())
     l
 }
 
@@ -130,8 +130,8 @@ pub fn Line.is_to(l: Line, computer: str, session: str) -> bool { l.computer == 
 
 /// The session that takes what is opened without one.
 pub fn Line.intake(l: Line) -> Option<str> {
-    let .Some(two) = l.core.two else { return .None }
-    for s in two.sessions.lines { if s.key == two.sessions.intake { return .Some(s.name.clone()) } }
+    let .Some(link) = l.core.link else { return .None }
+    for s in link.sessions.lines { if s.key == link.sessions.intake { return .Some(s.name.clone()) } }
     .None
 }
 

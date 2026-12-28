@@ -13,7 +13,7 @@ priv const TOOL: f32 = 26.0
 priv fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
     v.stack_at("names", i, ui.Box.fill()) { mut v =>
         if x.opening && x.still.is_empty() { at(mut v, "opening", 0, x.head) { mut v =>
-            v.row("strip", ui.Box { w: .Fill, h: .Fixed { pt: x.head.h }, align: .Center }) { mut v => v.text("name", x.session, v.style(small(f.look.quiet))) }
+            v.row("strip", ui.Box { w: .Fill, h: .Fixed { pt: x.head.h }, align: .Center }) { mut v => desk.base.one_line("name", x.session, .Hug, small(f.look.quiet), mut v) }
         } }
         for k in 0..x.still.len() {
             let t: view desk.base.Tile = x.still[k]
@@ -42,19 +42,27 @@ priv fn here_mark(f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn strip_width(x: desk.base.Frame, t: desk.base.Tile) -> f32 {
+    let .Some(r) = x.aside() else { return t.head.w }
+    if r.y == t.head.y && r.x > t.head.x && r.x < t.head.right() { return r.x - t.head.x }
+    t.head.w
+}
+
+priv fn strip_tools(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, end: f32, show: bool) -> f32 {
+    if t.ended || x.opening || x.notice is .Some(_) || f.focus is .None { return 0.0 }
+    // Reserve room beside a persistent button so a second click cannot hit a newly revealed tool.
+    if !show && !has_button(f, t) { return 0.0 }
+    let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 }
+    tool_count(f.detached, spare)
+}
+
 priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bool, mut v: ui.View<Msg>) {
     let here = f.focus == .Some(t.pane.clone())
-    let end = if x.aside() is .Some(r) && r.y == t.head.y && r.x > t.head.x && r.x < t.head.x + t.head.w { r.x - t.head.x } else { t.head.w }
+    let end = strip_width(x, t)
     v.row("strip", ui.Box.fixed(end, t.head.h)) { mut v =>
-        // One that ended has its own buttons at the end, and nothing else is pressed there by the way.
-        let show = !t.ended && (here || over || v.hover_within(v.scope_id()))
-        let live = !x.opening && x.notice is .None && f.focus is .Some(_)
-        // Keep a drag handle. Drop the split pair first, then maximize and close.
-        let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 }
-        let fits: f32 = if !live || spare < TOOL { 0.0 } else if spare >= TOOL * 5.0 { 5.0 } else if spare >= TOOL * 3.0 { 3.0 } else { 1.0 }
-        // A button of the head keeps the room of the tools beside it. It never moves under the pointer, and when it
-        // goes no tool takes its place, where the second press of a double click would hit it.
-        let kept = if show || !t.ended && has_button(f, t) { fits * TOOL } else { 0.0 }
+        let show = here || over || v.hover_within(v.scope_id())
+        let fits = strip_tools(f, x, t, end, show)
+        let kept = fits * TOOL
         // As far from the first tool as the tools are from each other, or from what is beside the pane.
         let apart = std.num.min(if kept > 0.0 { (TOOL - 16.0) / 2.0 } else { desk.base.PAD }, end - kept)
         let width = end - kept - apart
@@ -72,17 +80,28 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
         let title = std.num.min(width, std.num.max(40.0, width * 0.7))
         name(f, t, here, title, mut v)
         let free = width - t.name.len().to_f32() * desk.base.LETTER - 22.0
-        // The name leaves the folder out where most panes of the session are.
-        let folder = if t.folder.is_empty() { "" } else { bphux.screen.folder(t.folder) }
-        if !folder.is_empty() && !t.name.contains(folder) && folder != x.session && free > ENDS + folder.len().to_f32() * desk.base.LETTER { v.text("folder", folder, v.style(small(f.look.quiet))) }
+        folder_label(f, x, t, free, mut v)
         // The name comes first, and the end of the row has the session.
-        if !t.branch.is_empty() && free > ENDS + t.branch.len().to_f32() * desk.base.LETTER { v.text("branch", t.branch, v.style(small(f.look.quiet))) }
+        if !t.branch.is_empty() && free > ENDS + t.branch.len().to_f32() * desk.base.LETTER { desk.base.one_line("branch", t.branch, .Hug, small(f.look.quiet), mut v) }
         v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
         if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f.look.warn))) }
         let room = width - std.num.min(t.name.len().to_f32() * desk.base.LETTER + 22.0, title) - 20.0
-        notes(f, x, t, here && !taken, room - lasting_take(f, t) - news_take(t, room), mut v)
+        let available = room - lasting_take(f, t)
+        notes(f, x, t, here && !taken, available - news_take(t, available), mut v)
         buttons(f, t, room, mut v)
     }
+    // The space beside the title is a larger handle between splits.
+    if f.panes_shown() > 1 {
+        v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
+        v.describe_label("Move pane ${t.name}")
+    }
+}
+
+priv fn folder_label(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, free: f32, mut v: ui.View<Msg>) {
+    if t.folder.is_empty() { return }
+    let folder = bphux.screen.folder(t.folder)
+    if folder.is_empty() || t.name.contains(folder) || folder == x.session { return }
+    if free > ENDS + folder.len().to_f32() * desk.base.LETTER { desk.base.one_line("folder", folder, .Hug, small(f.look.quiet), mut v) }
 }
 
 /// What comes and goes by itself. It stands before the buttons, which stay at the end, and has the `left` that they leave.
@@ -94,7 +113,7 @@ priv fn notes(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: b
     } else if here && t.below == 0 && (left > 200.0 || !has_button(f, t)) {
         if t.secret { v.text("secret", "keyboard hidden from other apps", v.style(small(f.look.good))) }
         if t.state is .Some(state) { v.text("state", state, v.style(small(f.look.quiet))) }
-        if left > x.place().len().to_f32() * desk.base.LETTER + 30.0 { v.text("session", x.place(), v.style(small(f.look.quiet))) }
+        if left > x.place().len().to_f32() * desk.base.LETTER + 30.0 { desk.base.one_line("session", x.place(), .Hug, small(f.look.quiet), mut v) }
     }
 }
 
@@ -103,7 +122,8 @@ priv fn notes(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: b
 priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
     // It gives way where Close would be cut off. The wheel gets there too.
     let lasting = lasting_take(f, t)
-    if t.below > 0 && (lasting == 0.0 || lasting + news_take(t, room) <= room) { news(f, t, room, mut v) }
+    let available = room - lasting
+    if t.below > 0 && (lasting == 0.0 || news_take(t, available) <= available) { news(f, t, available, mut v) }
     if waits(f, t) {
         desk.base.small_button(f, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
         v.describe_label("Answer what this pane asks")
@@ -138,13 +158,13 @@ priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Ms
     v.describe_label("New output below")
 }
 
-/// Drag, rename and the context menu belong to the name alone.
+/// The name always drags, even when the rest of the header moves the window.
 priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, width: f32, mut v: ui.View<Msg>) {
     let ink = if here { f.look.text } else { f.look.quiet }
     v.row("title", ui.Box { w: .Hug, h: .Fixed { pt: t.head.h }, min_w: std.num.min(40.0, width), max_w: width, gap: 6.0, align: .Center }) { mut v =>
         if width >= 40.0 { v.canvas_static("kind", ui.Size { w: 16.0, h: 16.0 }) { mut p => desk.base.kind_mark(mut p, t.kind, ui.canvas.Pt.new(0.0, 0.0), 1.0, ink) } }
         let letters = if width >= 40.0 { width - 22.0 } else { width }
-        v.text("name", ui.tokens.fit(t.name, (letters / desk.base.LETTER).to_u64(), .Right), v.style(small(ink)))
+        desk.base.one_line("name", ui.tokens.fit(t.name, (letters / desk.base.LETTER).to_u64(), .Right), .Hug, small(ink), mut v)
     }
     v.describe_label(t.name)
     v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }

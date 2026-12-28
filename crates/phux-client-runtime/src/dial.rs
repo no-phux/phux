@@ -48,7 +48,7 @@ pub enum Dial {
         /// how a login this lane makes itself asks.
         askpass: Option<PathBuf>,
     },
-    /// A computer that a 2.0 server has linked. The server passes the
+    /// A computer that the server has linked. The server passes the
     /// connection on to it.
     #[cfg(unix)]
     Linked {

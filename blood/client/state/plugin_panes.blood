@@ -1,0 +1,10 @@
+/// Plugins' panes in a session.
+namespace bphux.state
+
+pub fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
+    let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
+    let .Some(i) = p.panes.find_index({ x => x.id == pane }) else { c.say(.Warning, "${plugin} has no pane ${pane}"); return }
+    let entry = p.panes[i].clone()
+    let launch = plugin_launch(c.state_dir, p, entry)
+    let _ = c.launch(launch, entry.title, entry.place, c.focused()) ?? { return }
+}

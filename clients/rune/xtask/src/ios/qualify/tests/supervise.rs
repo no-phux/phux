@@ -271,12 +271,10 @@ fn evidence_names_the_served_binary_and_the_input_proof() {
 #[test]
 fn actual_probe_waits_for_every_previous_control_not_only_back() {
     let source =
-        fs::read_to_string(crate::paths::ios().join("Sources/QualificationProbe.swift")).unwrap();
-    let head = "    private func recordGlass() throws {";
+        fs::read_to_string(crate::paths::ios().join("Sources/QualificationGlass.swift")).unwrap();
+    let head = "    func record(isTwo: @autoclosure () throws -> Bool) throws {";
     let (_, method) = source.split_once(head).unwrap();
-    let (method, _) = method
-        .split_once("    func observe(bridge: NativeBridge")
-        .unwrap();
+    let (method, _) = method.split_once("\n}").unwrap();
     let dir = tempfile::tempdir().unwrap();
     let main = dir.path().join("main.swift");
     fs::write(&main, format!("{PROBE_HEAD}{head}{method}{PROBE_TAIL}")).unwrap();
@@ -337,8 +335,9 @@ const PROBE_HEAD: &str = r#"
 import Foundation
 final class Surface { var glassEvidence: [[String: Any]] = [] }
 final class Probe {
-    var glassBefore: [[String: Any]]?
-    var glassRecorded = false
+    var before: [[String: Any]]?
+    var recorded = false
+    var probe: Probe { self }
     var surface: Surface? = Surface()
     var writes = 0
     func write(_ report: [String: Any], name: String) throws {
@@ -350,30 +349,38 @@ final class Probe {
 
 #[cfg(target_os = "macos")]
 const PROBE_TAIL: &str = r#"
-    func frame() throws { try recordGlass() }
+    func frame() throws { try record(isTwo: false) }
 }
 func controls(_ ids: [String]) -> [[String: Any]] { ids.map { ["id": $0] } }
 let top = ["phone-back", "phone-more"]
 let sessions = ["phone-session-new", "phone-navigation-close"]
 let probe = Probe()
-probe.glassBefore = controls(top)
+probe.before = controls(top)
 // A moving drawer can uncover each old control in turn. None is ready,
 // including the observed frame where Back is gone but More remains.
 for remaining in [top] + top.map({ [$0] }) {
     probe.surface!.glassEvidence = controls(sessions + remaining)
     try probe.frame()
-    precondition(!probe.glassRecorded && probe.writes == 0,
+    precondition(!probe.recorded && probe.writes == 0,
                  "a partly covered top bar is not Sessions readiness")
 }
 for incomplete in [[], ["phone-session-new"], ["phone-navigation-close"]] {
     probe.surface!.glassEvidence = controls(incomplete)
     try probe.frame()
-    precondition(!probe.glassRecorded && probe.writes == 0,
+    precondition(!probe.recorded && probe.writes == 0,
                  "the dock and Done must both be present")
 }
 probe.surface!.glassEvidence = controls(sessions)
 try probe.frame()
-precondition(probe.glassRecorded && probe.writes == 1)
+precondition(probe.recorded && probe.writes == 1)
 try probe.frame()
 precondition(probe.writes == 1, "readiness is published once")
+let two = Probe()
+two.before = controls(["phone-back", "phone-inbox"])
+two.surface!.glassEvidence = controls(["phone-inbox", "phone-navigation-close"])
+try two.record(isTwo: true)
+precondition(!two.recorded && two.writes == 0)
+two.surface!.glassEvidence = controls(["phone-navigation-close"])
+try two.record(isTwo: true)
+precondition(two.recorded && two.writes == 1)
 "#;

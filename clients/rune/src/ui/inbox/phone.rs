@@ -49,8 +49,8 @@ pub(super) fn swiped(desk: &Desk, list: El) -> El {
 
 /// The sheet of a computer over protocol 2, when that is on the phone.
 #[cfg(feature = "line2")]
-pub(super) fn over_two(desk: &Desk, top: f32, t: &Tokens) -> Option<El> {
-    let drawer = crate::ui::phone::two::inbox::drawer(desk, t)?;
+pub(super) fn over_server(desk: &Desk, top: f32, t: &Tokens) -> Option<El> {
+    let drawer = crate::ui::phone::server::inbox::drawer(desk, t)?;
     Some(sheet(desk, drawer, top, t))
 }
 

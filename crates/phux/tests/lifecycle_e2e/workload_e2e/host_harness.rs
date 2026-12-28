@@ -67,7 +67,7 @@ impl FarHost {
     /// `ssh-stdin`, and runs `phux` on this far host with that stdin:
     /// `ssh -G -- HOST` names loopback, and `ssh -o BatchMode=yes HOST phux
     /// ARGS...` runs the real binary. While a `tamper-add-key` file exists
-    /// beside it, `workload add-key` still enrolls on the far host but its
+    /// beside it, `workload add-key` or `renew` still runs on the far host but its
     /// reply arrives with the leaf relabelled as a private key, which the
     /// client must refuse after the far host committed.
     fn fake_ssh(&self, dir: &Path) -> PathBuf {
@@ -86,7 +86,7 @@ impl FarHost {
              while [ \"$1\" = \"-o\" ]; do shift 2; done\n\
              shift 2\n\
              {exports}\
-             case \"$*\" in *'workload add-key'*) if [ -f '{tamper}' ]; then \
+             case \"$*\" in *'workload add-key'*|*'workload renew'*) if [ -f '{tamper}' ]; then \
                tee -a '{stdin}' | '{PHUX}' \"$@\" | sed 's/-----BEGIN CERTIFICATE-----/-----BEGIN PRIVATE KEY-----/'; exit 0; fi ;; esac\n\
              tee -a '{stdin}' | '{PHUX}' \"$@\"\n",
             calls = dir.join("ssh-calls").display(),

@@ -142,7 +142,7 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
             "StartSummary",
             vec![
                 json!({"argv": ["cat"], "directory": "/work", "env_names": ["PATH"]}),
-                json!({"argv": ["cat"], "directory": null, "env_names": [], "note": "Anew."}),
+                json!({"argv": ["cat"], "directory": null, "env_names": [], "note": "Anew.", "whole": "Anew, with all of it."}),
             ],
         ),
     ]

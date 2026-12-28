@@ -83,10 +83,9 @@ runs:
       shell: bash
       working-directory: clients/rune
       run: |
-        cargo test --locked --all-features
+        cargo test --locked --all-features --package phux-rune --package phux-rune-ios
         bash scripts/ui-test.sh
         cargo test --locked --package xtask
-        cargo test --locked --package phux-rune-ios
         bun test scripts/notice-texts.test.ts
     # The same tests on two runners. The library's 3000 paint frames for five
     # to eight minutes; each shard takes every other one, and the second also
@@ -104,17 +103,18 @@ runs:
           2/2) share='NR % 2 == 0' ;;
           *) echo "::error::unknown shard $SHARD"; exit 2 ;;
         esac
-        cargo test --locked --all-features --lib -- --list --format terse > "$RUNNER_TEMP/tests"
+        # Both in one command, so that they share one build of the client.
+        both=(--all-features --package phux-rune --package phux-rune-ios)
+        cargo test --locked "${both[@]}" --lib -- --list --format terse > "$RUNNER_TEMP/tests"
         mapfile -t names < <(sed -n 's/: test$//p' "$RUNNER_TEMP/tests" | awk "$share")
         # Without a name the runner would take all, and with none it proves nothing.
         [[ "${#names[@]}" -gt 100 ]]
-        cargo test --locked --all-features --lib -- --exact "${names[@]}"
+        cargo test --locked "${both[@]}" --lib -- --exact "${names[@]}"
         [[ "$SHARD" == 2/2 ]] || exit 0
         cargo test --locked --all-features --bins --test '*'
         cargo test --locked --all-features --doc
         bash scripts/ui-test.sh
         cargo test --locked --package xtask
-        cargo test --locked --package phux-rune-ios
         bun test scripts/notice-texts.test.ts
     # `just rune-deny`.
     - name: Check Rune's lockfile

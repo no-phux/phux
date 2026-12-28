@@ -1,21 +1,32 @@
 namespace desk.waiting
 
-/// So many letters of answers go side by side.
-priv const IN_ROW: u64 = 44
+/// Use the same space beside the sidebar for placement and for fitting answers.
+pub fn card_width(f: desk.base.Facts) -> f32 {
+    let left = if f.list is .Some(at) { at.right() } else { 0.0 }
+    std.num.clamp(f.window.w - left - 2.0 * desk.base.AROUND, 0.0, 420.0)
+}
+
+priv fn scroll_room(high: f32, answers: bool) -> f32 {
+    let footer = if answers { desk.base.HINT_H + desk.base.AROUND } else { 0.0 }
+    std.num.max(high - 2.0 * desk.base.AROUND - footer, 0.0)
+}
 
 /// What this area has open over the window: the waiting list, over the panes beside the list.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let _ = o
     let all = cards(s, f)
+    let high = f.window.h * 0.55
+    let answers = answering(s, all)
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
-        v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.55, gap: 8.0, style: box }) { mut v =>
-            if all.is_empty() { v.text("empty", "The agent moved on. Nothing is waiting. Esc closes.", v.style(ink(f, f.look.quiet))) }
-            v.scroll("rows", ui.Box { h: .Hug, max_h: f.window.h * 0.55, gap: 8.0 }) { mut v =>
+        v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
+            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(high, answers), gap: desk.base.AROUND }) { mut v =>
+                // Server errors can span many lines. Keep the answer keys outside that scroll area.
+                if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
+                if all.is_empty() { v.text("empty", "The agent moved on. Nothing is waiting. Esc closes.", v.style(ink(f, f.look.quiet))) }
                 for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), all.len() > 1, mut v) }
             }
-            if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
-            if answering(s, all) { how(s, f, all, mut v) }
+            if answers { how(s, f, all, mut v) }
         }
     }
     v.describe_label("Waiting")
@@ -25,8 +36,16 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 
 /// What the keys do, for the chosen card.
 priv fn how(s: State, f: desk.base.Facts, all: [Card], mut v: ui.View<Msg>) {
-    let keys: Vec<(str, str)> = if all.any({ c => c.id == chosen(s) && !c.choices.is_empty() }) { [(desk.base.sign(f, .Tab), "write a suggested one")] } else { [] }
-    keys.push((desk.base.sign(f, .Enter), "send the answer"))
+    let wide = card_width(f)
+    if wide < 190.0 {
+        v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.HINT_H }, align: .Center, justify: .Center }) { mut v =>
+            desk.base.keys_row(f, [(desk.base.sign(f, .Enter), "send")], wide - 2.0 * desk.base.AROUND, mut v)
+        }
+        return
+    }
+    let keys: Vec<(str, str)> = []
+    if wide >= 400.0 && all.any({ c => c.id == chosen(s) && !c.choices.is_empty() }) { keys.push((desk.base.sign(f, .Tab), "suggestion")) }
+    keys.push((desk.base.sign(f, .Enter), if wide >= 300.0 { "send the answer" } else { "send" }))
     desk.base.hint(f, if s.held.is_empty() { "" } else { "An approval has its own key." }, keys, mut v)
 }
 
@@ -36,25 +55,31 @@ priv fn answering(s: State, all: [Card]) -> bool {
 
 /// The list is a surface already. Only which of several the keys are for needs a line round it.
 priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several: bool, mut v: ui.View<Msg>) {
-    let line = if here { f.look.line } else { ui.Color.clear() }
-    let box = v.style(if several { ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: f.look.finish.control, border_w: 1.0, border: .Some(line) } } else { ui.Style { pad: ui.Insets.all(desk.base.PAD) } })
-    v.col("c${i}", ui.Box { h: .Hug, gap: 8.0, style: box }) { mut v =>
-        v.row("who", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            desk.base.one_line("name", c.name, .Fill, ink(f, f.look.quiet), mut v)
-            if c.about is .Approval { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
-        }
-        if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.text))) }
-        if !c.who.is_empty() { v.text("asker", c.who, v.style(ink(f, f.look.quiet))) }
-        if !c.sent.is_empty() { v.text("sent", c.sent, v.style(ink(f, f.look.quiet))) }
-        if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
-        if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
-        if !c.choices.is_empty() && c.note.is_empty() {
-            choices(f, c, mut v)
-        }
+    let line = if here { f.look.accent } else { ui.Color.clear() }
+    let box = v.style(if several { ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: f.look.finish.control, border_w: desk.base.RULE, border: .Some(line) } } else { ui.Style { pad: ui.Insets.all(desk.base.PAD) } })
+    v.col("c${i}", ui.Box { h: .Hug, gap: desk.base.AROUND, style: box }) { mut v =>
+        question(f, c, mut v)
         if c.about is .Question && c.note.is_empty() { field(s, f, c, here, mut v) }
         if c.about is .Question { aside(s, f, c, mut v) }
         if c.about is .Approval { decisions(s, f, c, here, mut v) }
         if c.about is .Moved { plain(f, "OK", mut v, .Dismiss { id: c.id.clone() }) }
+    }
+}
+
+priv fn question(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
+    identity(f, c, mut v)
+    if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.text))) }
+    if !c.who.is_empty() { v.text("asker", c.who, v.style(ink(f, f.look.quiet))) }
+    if !c.sent.is_empty() { v.text("sent", c.sent, v.style(ink(f, f.look.quiet))) }
+    if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
+    if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
+    if !c.choices.is_empty() && c.note.is_empty() { choices(f, c, mut v) }
+}
+
+priv fn identity(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
+    v.row("who", ui.Box { h: .Hug, gap: desk.base.AROUND, align: .Center }) { mut v =>
+        desk.base.one_line("name", c.name, .Fill, ink(f, f.look.quiet), mut v)
+        if c.about is .Approval { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
     }
 }
 
@@ -85,11 +110,15 @@ priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mu
     desk.base.button(f, text, text, if yes { .Main } else { .Calm }, mut v, .Decide { id: c.id.clone(), yes, shown: held_ids(s) })
 }
 
+priv fn choices_fit(wide: f32, labels: [str]) -> bool {
+    let need = 2.0 * (desk.base.AROUND + desk.base.PAD)
+    for label in labels { need += desk.base.cells_of(label).to_f32() * 8.0 + 2.0 * desk.base.SECTION + desk.base.TIGHT }
+    need - desk.base.TIGHT <= wide
+}
+
 /// Side by side when there is room to show all of each, else one below the other.
 priv fn choices(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
-    let letters: u64 = 0
-    for x in c.choices { letters += x.len() + 3 }
-    if letters <= IN_ROW {
+    if choices_fit(card_width(f), c.choices) {
         v.row("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { choice(f, c.id, c.choices[k], k, mut v) } }
     } else {
         v.col("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { long_choice(f, c.id, c.choices[k], k, mut v) } }

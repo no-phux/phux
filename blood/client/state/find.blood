@@ -64,7 +64,7 @@ priv fn Core.hunt_on(mut c: Core) {
     if h.lines.len() >= h.most { h.todo.clear() }
     if !h.todo.is_empty() {
         let n = c.ask(.Hunt { run: c.hunting })
-        c.hunt_two(n, h)
+        c.hunt(n, h)
     }
     c.hunt = .Some(move h)
 }

@@ -30,8 +30,9 @@ pub fn undo_size(f: desk.base.Facts, undo: str, wide: f32) -> ui.Size {
 pub fn draw(s: State, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Msg>) {
     let .Some(undo) = says_undo(s, f) else { return }
     let (text, label, button) = undo_words(f, undo, room.w)
-    desk.base.toast(f, "closed", text, button, ui.Size { w: room.w, h: std.num.min(room.h, desk.base.TOAST_H) }, mut v) { mut v =>
-        desk.base.toast_action(f, "undo", label, mut v, .Undo)
+    let line = ui.Size { w: room.w, h: std.num.min(room.h, desk.base.TOAST_H) }
+    desk.base.toast(f, "closed", text, button, line, mut v) { mut v =>
+        desk.base.toast_action(f, line, "undo", label, mut v, .Undo)
     }
 }
 
@@ -97,7 +98,7 @@ priv const LABEL_W: f32 = 74.0
 /// The proposals are below all fields, so that no field moves as one types.
 priv fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let title = if s.form.new_session { "New Session" } else { "New Pane" }
-    desk.base.dialog(f, title, .High, FORM_W, 9.0, 3.0, mut v, |mut v: ui.View<Msg>| {
+    desk.base.dialog(f, title, .High, FORM_W, desk.base.AROUND, desk.base.TIGHT, mut v, |mut v: ui.View<Msg>| {
         if s.form.new_session { session_name(s, f, mut v) }
         else { desk.base.list_title(f, title, mut v) }
         if !s.form.new_session || s.form.expanded {
@@ -116,8 +117,8 @@ priv fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 }
 
 priv fn session_name(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let pad = ui.Insets.xy(9.0, 0.0)
-    v.row("session", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, gap: 11.0, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+    let pad = ui.Insets.xy(desk.base.PAD, 0.0)
+    v.row("session", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, gap: desk.base.PAD, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
         v.canvas_static("stack", ui.Size { w: 18.0, h: 18.0 }) { mut p =>
             desk.base.session_icon(mut p, ui.canvas.StrokeStyle { width: 1.5, ink: f.look.accent })
         }
@@ -160,14 +161,16 @@ priv fn form_actions(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let warning = form_warning(s, f, why)
     let wide = desk.base.dialog_wide(f, FORM_W)
     let separate = s.form.new_session && wide < 360.0
-    v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
-    if separate { form_note(s, f, warning, mut v) }
+    desk.base.rule(f, "line", mut v)
+    if separate {
+        v.row("note", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, desk.base.TIGHT) }) }) { mut v => form_note(s, f, warning, mut v) }
+    }
     if s.form.new_session && wide < 240.0 {
         v.col("end", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v => form_buttons(s, f, why.is_empty(), mut v) }
         return
     }
-    let pad = ui.Insets { left: 8.0, right: 1.0, top: 5.0, bottom: 0.0 }
-    v.row("end", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+    let pad = ui.Insets { left: desk.base.PAD, right: 0.0, top: desk.base.TIGHT, bottom: 0.0 }
+    v.row("end", ui.Box { w: .Fill, h: .Hug, gap: desk.base.AROUND, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
         if separate { v.spacer("space", .Fill, .Fill) }
         else { form_note(s, f, warning, mut v) }
         form_buttons(s, f, why.is_empty(), mut v)
@@ -176,12 +179,12 @@ priv fn form_actions(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 
 priv fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut v: ui.View<Msg>) {
     let active = i == s.form.at
-    let style = ui.Style { pad: ui.Insets.xy(8.0, 0.0), radius: f.look.finish.control, bg: .Some(if active { f.look.under } else { ui.Color.clear() }), ..desk.base.comes(f, 0.0) }
+    let style = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), radius: f.look.finish.control, bg: .Some(if active { f.look.under } else { ui.Color.clear() }), ..desk.base.comes(f, 0.0) }
     v.row(field_names()[i], ui.Box { w: .Fill, h: .Fixed { pt: desk.base.FIELD }, align: .Center, style: v.style(style) }) { mut v =>
         v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(desk.base.words(desk.base.SMALL, if active { f.look.accent } else { f.look.quiet })))
         let ink = if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text }
         let text = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.BODY, ink) }
-        v.text_field("text", desk.base.hinted(empty), s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(text) }) { move change => .Filled { at: i, change: move change } }
+        v.text_field("text", if active { desk.base.hinted(empty) } else { empty }, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(text) }) { move change => .Filled { at: i, change: move change } }
         // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
         v.on_key(.Down, ui.Mods {}, .Look { way: .On })
         v.on_key(.Up, ui.Mods {}, .Look { way: .Back })
@@ -196,7 +199,7 @@ priv fn all_proposals(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         for i in 0..all.len() {
             v.row_at("proposal", i, ui.Box { w: .Fill, h: .Fixed { pt: desk.base.BUTTON } }) { mut v =>
                 // Its text is under the text of the field.
-                let look = ui.Style { pad: ui.Insets.xy(8.0, 0.0), ..desk.base.row_ground(f, s.form.pick == .Some(i)) }
+                let look = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, s.form.pick == .Some(i)) }
                 v.button_box("take", all[i].0, .Fill, .Fill, v.style(desk.base.with_words(look, desk.base.BODY, f.look.text)), .Take { row: i })
             }
         }

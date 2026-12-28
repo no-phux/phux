@@ -1,4 +1,4 @@
-//! A computer that the 2.0 server here has linked: the server is asked for it,
+//! A computer that the server here has linked: the server is asked for it,
 //! and the connection is one to that computer from then on.
 
 use bytes::{Bytes, BytesMut};

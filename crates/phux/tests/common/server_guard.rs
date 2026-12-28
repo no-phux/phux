@@ -277,7 +277,7 @@ impl ServerSpawn {
         }
     }
 
-    /// Listen where `gone`, which has ended, did: what a 2.0 server keeps is
+    /// Listen where `gone`, which has ended, did: what the server keeps is
     /// that of its socket.
     #[must_use]
     pub fn in_place_of(mut self, gone: &ServerGuard) -> Self {

@@ -17,7 +17,7 @@ pub struct Approval {
     /// The subjects it names, in the registry selector grammar.
     #[serde(default)]
     pub subjects: Vec<String>,
-    /// What it would do and to what, in words for a person. A 2.0 server says
+    /// What it would do and to what, in words for a person. The server says
     /// this itself; names in it are quoted, and whoever asked may have chosen
     /// them.
     #[serde(default, skip_serializing_if = "Option::is_none")]

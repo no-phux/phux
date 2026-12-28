@@ -5,8 +5,8 @@ namespace bphux.state
 pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     // What a server says after it refused the version is about that greeting.
     if c.other_version is .Some(_) { return }
-    if kind == bphux.two.OUTPUT { c.printed = true } else { c.touched = true }
-    c.frame_two(kind, body)?
+    if kind == bphux.server.OUTPUT { c.printed = true } else { c.touched = true }
+    c.frame(kind, body)?
 }
 
 /// The server's refusal of a session that it does not have.

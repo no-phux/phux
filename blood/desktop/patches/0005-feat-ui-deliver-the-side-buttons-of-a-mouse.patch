@@ -7,7 +7,7 @@ Blood names left, right and middle. Back and Forward take the next two codes, on
 Blood's issue 3940. Delete this patch when that closes.
 
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 95450c4566bf9ed8330df0894ff6aae5c240da47..ff522405b019bee05d55702a05f2502272660ffd 100644
+index e37e7cbaaf4896c50386ff0f0db3f16e75f82f0f..1e1eab15129f33a76e93c62a741bc745dbe4c789 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -149,7 +149,7 @@ typedef struct LinuxShell {
@@ -20,7 +20,7 @@ index 95450c4566bf9ed8330df0894ff6aae5c240da47..ff522405b019bee05d55702a05f25022
      int32_t               out_x[MAX_OUTPUTS];
      int32_t               out_y[MAX_OUTPUTS];
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index e0561032d9bc317c034876ace371050b92fc59e1..69f2a163a0302c265d305becb4976c896d87186c 100644
+index 1ad221d3d73cff17a3a1ad95fdc8c0057d5ded4b..cbe3a5c0f8be524364c92e22e4643847c2771ff3 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -712,6 +712,8 @@ static inline bool wayland_button_code(uint32_t button, uint32_t *out) {

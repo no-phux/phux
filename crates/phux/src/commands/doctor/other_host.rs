@@ -12,7 +12,7 @@ use crate::commands::sh_quote;
 /// Exit 0 when the list came back (an item that is off is not a failure, as
 /// locally), 1 when it could not be had.
 pub(crate) fn run(json: bool, host: &str) -> ExitCode {
-    match crate::commands::two::checklist_of(host, CHECKS_TAKE) {
+    match crate::commands::verbs::checklist_of(host, CHECKS_TAKE) {
         Ok(doc) => show(json, host, &doc),
         Err(refusal) => refusal.emit(json),
     }
@@ -49,22 +49,23 @@ pub(crate) fn fix_from_here(host: &str, command: &str) -> String {
 
 /// For `host add`: what works on the new host. Bounded.
 pub(crate) fn checklist_for_add(host: &str) -> Result<serde_json::Value, Refusal> {
-    crate::commands::two::checklist_of(host, ASK_TIMEOUT)
+    crate::commands::verbs::checklist_of(host, ASK_TIMEOUT)
 }
 
 /// What `host`'s checklist `doc` says about its agent integrations when some
 /// are missing, then each fix as a command run from here. `None` when they are
-/// fine.
+/// fine, or nothing that is run there helps.
 pub(crate) fn agent_lines(host: &str, doc: &serde_json::Value) -> Option<Vec<String>> {
     let row = doc["items"]
         .as_array()?
         .iter()
         .find(|row| row["id"] == "agent_status" && row["status"] == "off")?;
+    let fixes = row["fix_command"].as_str().filter(|fix| !fix.is_empty())?;
     let mut lines = vec![format!(
         "On {host}: {}. Set it up from here:",
         row["reason"].as_str()?
     )];
-    for command in row["fix_command"].as_str().unwrap_or_default().lines() {
+    for command in fixes.lines() {
         lines.push(format!("  {}", fix_from_here(host, command)));
     }
     Some(lines)
@@ -101,6 +102,17 @@ mod tests {
             format!("  {}", fix_from_here("mini", "pi install npm:@phux/pi"))
         );
         assert_eq!(lines.len(), 2);
+    }
+
+    /// Without one there is nothing to set up from here.
+    #[test]
+    fn nothing_is_said_where_no_command_helps() {
+        for fix in [serde_json::Value::Null, "".into()] {
+            let doc = serde_json::json!({"items": [
+                {"id": "agent_status", "status": "off", "reason": "x", "fix_command": fix},
+            ]});
+            assert_eq!(agent_lines("mini", &doc), None);
+        }
     }
 
     /// The install line runs unchanged in a POSIX shell on the host, and the

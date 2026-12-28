@@ -5,12 +5,12 @@ priv fn converses() -> Core fails { std.Malformed } {
     let c = met()?
     let i = c.pane_at(PaneId.local(1)) ?? 9
     let v = session_json().replace("\"facts\":{},\"made_by\":{\"creator\":\"phux.terminal\",\"flavor\":\"shell\"},\"name\":\"n1\"", "\"facts\":{\"converses\":true},\"made_by\":{\"creator\":\"acme.rooms\",\"flavor\":\"room\"},\"name\":\"n1\"")
-    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(v.replace("\"view\":4", "\"view\":5")))]))?
+    c.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(v.replace("\"view\":4", "\"view\":5")))]))?
     assert c.client.panes[i].converses
     c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 20, h: 5 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 21, w: 40, h: 5 } }])
     let asked = gone_out(mut c)
-    let first = asked.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; 0 }
-    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (5, b"text/markdown".to_vec())]))?
+    let first = asked.find_index({ f => f.0 == bphux.server.VIEW_OPEN }) ?? { assert false; 0 }
+    c.apply(bphux.server.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (5, b"text/markdown".to_vec())]))?
     c.settle()
     c
 }
@@ -21,7 +21,7 @@ priv fn puts_enter(mut c: Core) { c.act(.SendKey { key: Key { code: bphux.input.
 
 /// What was told since the last look: the request, the operation and the arguments.
 priv fn says_out(mut c: Core) -> Vec<(Vec<u8>, Vec<u8>, str)> {
-    [((bphux.field(f.1, 1) ?? b"").to_vec(), (bphux.field(f.1, 8) ?? b"").to_vec(), std.text.from_utf8_lossy(bphux.field(f.1, 6) ?? b"")) for f in gone_out(mut c) if f.0 == bphux.two.BLOCK_CALL]
+    [((bphux.field(f.1, 1) ?? b"").to_vec(), (bphux.field(f.1, 8) ?? b"").to_vec(), std.text.from_utf8_lossy(bphux.field(f.1, 6) ?? b"")) for f in gone_out(mut c) if f.0 == bphux.server.BLOCK_CALL]
 }
 
 test "a tile that converses has a line at its end, and enter tells it what was typed" {
@@ -41,7 +41,7 @@ test "a tile that converses has a line at its end, and enter tells it what was t
     assert seen(c).trim_end().ends_with("> is it\nready?\n>")
     puts_enter(mut c)
     assert says_out(mut c).is_empty() && c.client.notices.is_empty()
-    c.apply(bphux.two.BLOCK_RESULT, frame([(1, first[0].0.clone())]))?
+    c.apply(bphux.server.BLOCK_RESULT, frame([(1, first[0].0.clone())]))?
     c.settle()
     assert seen(c).trim_end().ends_with("six\n\n>") && c.contents[0].tells.is_empty()
 }

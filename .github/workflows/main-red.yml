@@ -45,6 +45,7 @@ jobs:
             tools/
             mise.toml
             .github/actions/setup-bun/
+            .github/actions/stalled-fetch/
           sparse-checkout-cone-mode: false
       - uses: ./.github/actions/setup-bun
       - name: open, update or close the ci/main-red issue

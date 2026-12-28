@@ -28,10 +28,10 @@ rune-test: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
     cd clients/rune
-    cargo test --locked --all-features
+    # In one command, so that both share one build of the client.
+    cargo test --locked --all-features --package phux-rune --package phux-rune-ios
     bash scripts/ui-test.sh
     cargo test --locked --package xtask
-    cargo test --locked --package phux-rune-ios
     bun test scripts/notice-texts.test.ts
 
 [group('rune')]

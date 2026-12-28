@@ -17,7 +17,7 @@ priv fn went_to(c: Core) -> str {
     let from: u64 = 0
     while (bphux.frame_len(frames, from) ?? .None) is .Some(len) {
         let body: Vec<u8> = frames[from + 5..from + 4 + len].to_vec()
-        if frames[from + 4] == bphux.two.INPUT { for text in ["a", "b", "\r"] {
+        if frames[from + 4] == bphux.server.INPUT { for text in ["a", "b", "\r"] {
             let .SendKey { key } = key_of(text) else { continue }
             if bphux.field(body, 7) == .Some(bphux.Typed.Key { key }.bytes(.None).view_of()) { out.push("${bphux.uint(body, 2) - 100}:${text} ") }
         } }
@@ -29,7 +29,7 @@ priv fn went_to(c: Core) -> str {
 /// The server has taken the panes out of the session.
 priv fn taken(mut c: Core, gone: [u64]) {
     let left = [n for n in 1..5u64 if !gone.any({ g => g == n })]
-    let tabs: Vec<(bphux.two.Key, str)> = []
+    let tabs: Vec<(bphux.server.Key, str)> = []
     let first = ""
     for n in left { if n < 4 { first = if first.is_empty() { leaf_json(block(n)) } else { split_json("row", first, leaf_json(block(n))) } } }
     if !first.is_empty() { tabs.push((T, first)) }

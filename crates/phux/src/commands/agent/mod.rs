@@ -63,7 +63,7 @@ pub(crate) fn run(args: crate::commands::AgentArgs, socket: Option<PathBuf>) -> 
         // The server has the others.
         action => {
             let command = crate::commands::Command::Agent(crate::commands::AgentArgs { action });
-            crate::commands::two::refused(&command)
+            crate::commands::verbs::refused(&command)
         }
     }
 }
