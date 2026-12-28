@@ -8,8 +8,8 @@ use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
 use tokio::time::error::Elapsed;
 
-use super::attach::far;
 use super::{greeted, old};
+use crate::commands::attach::far;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::update::handoff::typed_at;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE};
