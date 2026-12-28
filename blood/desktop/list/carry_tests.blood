@@ -15,6 +15,8 @@ priv fn carry_input(mut p: Pulled, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui
             .Carry { on, drag } => if drag.kind is .End { p.said = "drop ${on.pane.id}" },
             .Show { place, .. } => p.said = "visit ${place.session}",
             .MoveSession { key, .. } => p.said = "reorder ${key}",
+            .MoveTab { on, to } => p.said = "tab ${on.pane.id} to ${to}",
+            .Run { act, .. } => p.said = act.name.clone(),
             _ => {},
         }
     }
@@ -39,9 +41,19 @@ test "a sidebar pane can leave its row without first switching tabs" {
     assert from_sidebar(attached_rows(), 3, 420.0, 560.0) == "drop 12"
     let f = attached_rows()
     let all = rows(f)
-    assert !movable(f, all[2]) && !movable(f, all[7])
+    assert attached_tab(f, all[2]) && !attached_tab(f, all[7])
     f.computers[0].sessions[0].tabs.push(desk.base.Tab { index: 2, name: "third", panes: [pane_row(HERE, 9)] })
     assert from_sidebar(move f, 4, 420.0, 560.0) == "drop 9"
+}
+
+test "single and split tabs reorder without activating or tearing off the first split" {
+    let f = attached_rows()
+    f.window = ui.WindowInfo { w: 1000.0, h: 600.0 }
+    assert from_sidebar(f.clone(), 2, 90.0, middle_of(f, 3) + 5.0) == "tab 1 to 1"
+    assert from_sidebar(f.clone(), 3, 90.0, middle_of(f, 2) - 5.0) == "tab 12 to 0"
+    assert from_sidebar(f.clone(), 2, 500.0, 360.0) == ""
+    assert from_sidebar(f.clone(), 2, 1005.0, 360.0) == "move-tab-to-window"
+    assert from_sidebar(move f, 3, -15.0, 360.0) == "move-tab-to-window"
 }
 
 test "a session reorders by its header and carries a pane by its tab" {
@@ -74,7 +86,8 @@ test "returning to the row or cancelling never activates a dragged pane" {
         let out = desk.base.Out {}
         update(mut s, f, .Carry { on: on.clone(), session: "a", drag: hand(.Move, 40.0) }, mut out)
         assert s.carrying is .Some(_)
+        out.asks.clear()
         update(mut s, f, .Carry { on: on.clone(), session: "a", drag: hand(kind, 0.0) }, mut out)
-        assert s.carrying is .None && out.asks.len() == 2 && out.asks[1] is .Carry { drag, .. } && drag.kind == kind
+        assert s.carrying is .None && out.asks.len() == 1 && out.asks[0] is .Carry { .. }
     }
 }

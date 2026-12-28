@@ -26,7 +26,7 @@ priv fn peek_tab(f: desk.base.Facts, r: desk.list.Row) -> Option<view desk.base.
 priv fn Window.preview_tab(w: Window) -> Option<view desk.base.Tab> {
     let s: view desk.list.State = w.areas.list
     let .Some((row, y)) = s.preview else { return .None }
-    if s.pull is .Some(_) || w.areas.splits.carried is .Some(_) || w.top() is .Some(_) { return .None }
+    if s.pull is .Some(_) || s.carrying is .Some(_) || w.areas.splits.carried is .Some(_) || w.top() is .Some(_) { return .None }
     if peek_at(w.drawn(), y) is .None { return .None }
     peek_tab(w.drawn(), row)
 }

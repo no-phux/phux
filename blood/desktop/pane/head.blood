@@ -72,9 +72,7 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
         let title = std.num.min(width, std.num.max(40.0, width * 0.7))
         name(f, t, here, title, mut v)
         let free = width - t.name.len().to_f32() * desk.base.LETTER - 22.0
-        // The name leaves the folder out where most panes of the session are.
-        let folder = if t.folder.is_empty() { "" } else { bphux.screen.folder(t.folder) }
-        if !folder.is_empty() && !t.name.contains(folder) && folder != x.session && free > ENDS + folder.len().to_f32() * desk.base.LETTER { desk.base.one_line("folder", folder, .Hug, small(f.look.quiet), mut v) }
+        folder_label(f, x, t, free, mut v)
         // The name comes first, and the end of the row has the session.
         if !t.branch.is_empty() && free > ENDS + t.branch.len().to_f32() * desk.base.LETTER { desk.base.one_line("branch", t.branch, .Hug, small(f.look.quiet), mut v) }
         v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
@@ -83,6 +81,18 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
         notes(f, x, t, here && !taken, room - lasting_take(f, t) - news_take(t, room), mut v)
         buttons(f, t, room, mut v)
     }
+    // The space beside the title is a larger handle between splits.
+    if f.panes_shown() > 1 {
+        v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
+        v.describe_label("Move pane ${t.name}")
+    }
+}
+
+priv fn folder_label(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, free: f32, mut v: ui.View<Msg>) {
+    if t.folder.is_empty() { return }
+    let folder = bphux.screen.folder(t.folder)
+    if folder.is_empty() || t.name.contains(folder) || folder == x.session { return }
+    if free > ENDS + folder.len().to_f32() * desk.base.LETTER { desk.base.one_line("folder", folder, .Hug, small(f.look.quiet), mut v) }
 }
 
 /// What comes and goes by itself. It stands before the buttons, which stay at the end, and has the `left` that they leave.
@@ -138,7 +148,7 @@ priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Ms
     v.describe_label("New output below")
 }
 
-/// Drag, rename and the context menu belong to the name alone.
+/// The name always drags, even when the rest of the header moves the window.
 priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, width: f32, mut v: ui.View<Msg>) {
     let ink = if here { f.look.text } else { f.look.quiet }
     v.row("title", ui.Box { w: .Hug, h: .Fixed { pt: t.head.h }, min_w: std.num.min(40.0, width), max_w: width, gap: 6.0, align: .Center }) { mut v =>

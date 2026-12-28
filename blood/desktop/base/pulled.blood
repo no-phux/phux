@@ -6,6 +6,12 @@ priv const SLIP: f32 = 6.0
 
 pub fn is_pulled(drag: ui.DragEvent) -> bool { drag.dx.abs() + drag.dy.abs() > SLIP }
 
+pub fn outside_window(f: Facts, d: ui.DragEvent) -> bool {
+    let w = f.window
+    if w.w <= 0.0 || w.h <= 0.0 { return false }
+    d.x < 0.0 || d.y < 0.0 || d.x >= w.w || d.y >= w.h
+}
+
 /// In its own place it is dimmed until it has another.
 pub fn lifts<Msg>(f: Facts, r: ui.Rect, mut v: ui.View<Msg>) {
     placed(f, "lifted", r, ui.Style { bg: .Some(f.look.ground.with_alpha(0.6)), radius: f.look.finish.control }, mut v)

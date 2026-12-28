@@ -1,31 +1,83 @@
 namespace desk.list
 
 /// A connection may also report tabs of other sessions. MovePane addresses its attached session only.
-priv fn movable(f: desk.base.Facts, r: Row) -> bool {
-    r.names && attached_tab(f, r)
-}
-
 priv fn attached_tab(f: desk.base.Facts, r: Row) -> bool {
     r.count > 0 && !r.dim && r.pane is .Some(_) && f.frames.any({ x => x.line == r.line && x.session == r.session && !x.opening && x.notice is .None })
 }
 
-/// A session reorders by its heading. Only a single-pane tab carries a pane.
+/// A tab moves past a sibling when the pointer crosses its midpoint.
+priv fn tab_target(all: [Row], tall: [f32], start: u64, i: u64, y: f32) -> Option<u64> {
+    let at = i
+    let top = top_of(tall, start, 0)
+    for j in 0..all.len() {
+        let middle = top + tall[j] / 2.0
+        top += tall[j]
+        if all[j].tab is .None || all[j].line != all[i].line || all[j].session != all[i].session { continue }
+        if j < i && y <= middle { return .Some(j) }
+        if j > i && y >= middle { at = j }
+    }
+    if at == i { .None } else { .Some(at) }
+}
+
+priv fn tab_line(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start: u64) -> Option<Landing> {
+    let y = s.tab_y?
+    let i = pulled_row(s, all)?
+    let to: Option<(f32, str)> = .None
+    if tab_target(all, tall, start, i, y - tree_top(f)) is .Some(j) {
+        let edge = if j > i { j + 1 } else { j }
+        to = .Some((top_of(tall, start, edge), ""))
+    }
+    .Some(Landing { line: all[i].line, from: top_of(tall, start, i), high: tall[i], to })
+}
+
+priv fn over_list(f: desk.base.Facts, drag: ui.DragEvent) -> bool {
+    let .Some(r) = f.list else { return false }
+    drag.x >= r.x && drag.x < r.x + r.w && drag.y >= tree_top(f) - NEAR && drag.y < r.y + r.h
+}
+
+priv fn drop_row(s: State, f: desk.base.Facts, all: [Row], i: u64, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) {
+    if desk.base.outside_window(f, drag) { out.run_on("move-tab-to-window", .Some(on.clone())); return }
+    if !over_list(f, drag) { return }
+    let .Some(r) = f.list else { return }
+    let tall = heights(all, f.look.size)
+    let start = start_of(s, f, tall, tree_h(f, r.h))
+    let j = tab_target(all, tall, start, i, drag.y - tree_top(f)) ?? { return }
+    if all[j].tab is .Some(to) { out.asks.push(.MoveTab { on: on.clone(), to }) }
+}
+
+/// A split tab travels as a unit. Only a single pane can join another split.
+priv fn row_drag(mut s: State, f: desk.base.Facts, all: [Row], i: u64, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) {
+    let inside = over_list(f, drag)
+    let pane = all[i].count == 1 && !inside && !desk.base.outside_window(f, drag)
+    let kind = if pane { drag.kind } else { ui.DragKind.Cancel }
+    out.asks.push(.Carry { on: on.clone(), drag: ui.DragEvent { kind, ..drag } })
+    if drag.kind is .End && !pane { drop_row(s, f, all, i, on, drag, mut out) }
+    if !(drag.kind is .Move) { return }
+    s.carrying = .Some(all[i].same())
+    if inside {
+        s.tab_y = .Some(drag.y)
+        at_edge(mut s, f, all, mut out)
+    }
+}
+
+priv fn source_tab(f: desk.base.Facts, all: [Row], on: desk.base.PaneRef, session: str) -> Option<u64> {
+    all.find_index { r => r.line == on.line && r.session == session && r.pane == .Some(on.pane.clone()) && attached_tab(f, r) }
+}
+
 priv fn carry_row(mut s: State, f: desk.base.Facts, all: [Row], on: desk.base.PaneRef, session: str, drag: ui.DragEvent, mut out: desk.base.Out) {
     let previous = s.carrying
     s.carrying = .None
-    let i = all.find_index({ r => r.line == on.line && r.session == session && r.pane == .Some(on.pane.clone()) && movable(f, r) })
-    let .Some(at) = i else {
-        s.pull = .None
+    s.tab_y = .None
+    s.pull = .None
+    let .Some(at) = source_tab(f, all, on, session) else {
         out.asks.push(.Carry { on: on.clone(), drag: ui.DragEvent { kind: .Cancel, ..drag } })
         return
     }
     let r: view Row = all[at]
-    let active = previous == .Some(r.same()) && !(drag.kind is .Start)
-    s.pull = .None
-    if !active && drag.kind is .End && !desk.base.is_pulled(drag) && r.to is .Some(to) {
+    if drag.kind is .Start { return }
+    if previous == .Some(r.same()) || desk.base.is_pulled(drag) {
+        row_drag(mut s, f, all, at, on, drag, mut out)
+    } else if drag.kind is .End && r.to is .Some(to) {
         update(mut s, f, .Go { to: to.clone(), put: .Here }, mut out)
-        return
     }
-    out.asks.push(.Carry { on: on.clone(), drag })
-    if drag.kind is .Move && (active || desk.base.is_pulled(drag)) { s.carrying = .Some(r.same()) }
 }

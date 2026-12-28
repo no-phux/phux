@@ -176,7 +176,7 @@ priv fn row_press(r: Row, attached: bool, mut v: ui.View<Msg>) {
         v.on_click(.Go { to: to.clone(), put: .Here })
         if !(r.mark is .Quiet) || !r.muted.is_empty() { v.describe_click_label("${r.text} ${r.also}, ${r.mark.word()} ${r.lasts} ${r.muted}".trim()) }
     }
-    if attached && r.names && r.pane is .Some(pane) {
+    if attached && r.pane is .Some(pane) {
         v.on_drag { drag => .Some(.Carry { on: desk.base.PaneRef { line: r.line, pane: pane.clone() }, session: r.session.clone(), drag }) }
     } else if r.drag && r.key is .Some(key) { v.on_drag { e => .Some(.Pull { computer: r.computer.clone(), key: key.clone(), drag: e }) } }
 }

@@ -172,6 +172,15 @@ priv fn even_moves(n: Node, mut out: Vec<Moved>) {
     even_moves(second, mut out)
 }
 
+/// Reorder an inactive tab without changing the keyboard target.
+pub fn Core.move_tab_of(mut c: Core, pane: PaneId, to: u64) {
+    let .Some(s) = c.session() else { return }
+    let i = c.client.tabs.find_index({ t => t.root.holds(pane) }) ?? { return }
+    if i == to || to >= c.client.tabs.len() { return }
+    let .Some(k) = key_from(c.client.tabs[i].id) else { return }
+    c.ask_server(bphux.server.move_tab(k, s, to))
+}
+
 priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     let .Some(s) = c.session() else { return false }
     let i = c.client.active

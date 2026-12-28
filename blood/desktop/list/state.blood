@@ -79,6 +79,8 @@ pub struct State {
     pub pull: Option<Pull> = .None,
     /// Returning a pane to its row after a drag must not click or reorder it.
     pub carrying: Option<u64> = .None,
+    pub tab_y: Option<f32> = .None,
+    pub edge_pending: bool = false,
     /// The person has scrolled. The rows are then where they are at once, and not on their way.
     pub rolled: bool = false,
     pub still_ns: u64 = 0,
@@ -237,7 +239,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
     match news {
         .Due { what: "dropped" } => { if s.pull is .Some(p) && p.dropped { s.pull = .None } },
         .Due { what: "awaited" } => look_again(mut s, f, mut out),
-        .Due { what: "edge" } => at_edge(mut s, f, shown_rows(s, f), mut out),
+        .Due { what: "edge" } => { s.edge_pending = false; at_edge(mut s, f, shown_rows(s, f), mut out) },
         .Due { what } => if what == "preview-${s.serial}" && s.hovering is .Some(h) {
             let all = shown_rows(s, f)
             if all.find({ r => r.same() == h.0 }) is .Some(r) { s.preview = .Some((r.clone(), h.1)) }
