@@ -42,4 +42,7 @@ test "a program that ended is no shell: its row says so, here and in another ses
     assert called_elsewhere(bphux.state.OtherPane { id, session: [], ended: .Some("command") }, "") == "command"
     p.stopped = ""
     assert called(p).is_empty() && mark_of(p) == .Quiet
+    // Nor is a page that has said nothing yet.
+    p.is_content = true
+    assert called(p) == "command"
 }

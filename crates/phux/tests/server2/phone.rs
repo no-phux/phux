@@ -47,7 +47,7 @@ pub const PHONE: &str = phux_server::workload::PAIRED_DEVICE_SCOPE;
 pub struct Paired {
     pub here: Computer,
     pub quic: SocketAddr,
-    web: SocketAddr,
+    pub web: SocketAddr,
     /// The lines of its entry in the phone's config, but for the address.
     pub trust: String,
     /// Of its certificate.
@@ -115,7 +115,7 @@ fn doors() -> Option<(SocketAddr, SocketAddr)> {
 }
 
 impl Paired {
-    fn new() -> Result<Self, Box<dyn Error>> {
+    pub fn new() -> Result<Self, Box<dyn Error>> {
         Self::at(Computer::socket, |_| Ok(PHONE.to_owned()))
     }
 
@@ -239,7 +239,7 @@ impl Phone {
         serde_json::from_slice(&bytes)
     }
 
-    fn is(&mut self, what: &str, is: impl Fn(&State) -> bool) -> State {
+    pub fn is(&mut self, what: &str, is: impl Fn(&State) -> bool) -> State {
         self.until(what, |phone| Some(phone.computer.state()).filter(&is))
     }
 

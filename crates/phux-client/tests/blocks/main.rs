@@ -8,6 +8,7 @@
 )]
 
 mod asker;
+mod news;
 mod only;
 mod row;
 mod upgrade;

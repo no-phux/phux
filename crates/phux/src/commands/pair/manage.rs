@@ -299,8 +299,10 @@ fn run_pair_revoke(tokens: &std::path::Path, credential_id: &str, json: bool) ->
             "tokens_path": tokens.display().to_string(),
         }));
     }
-    outln!("Revoked credential {credential_id} for new connections.");
-    outln!("Established sessions remain active until disconnected.");
+    outln!("Revoked credential {credential_id}.");
+    outln!(
+        "A running server refuses it from its next connection attempt and ends its live connections; no restart is needed."
+    );
     ExitCode::SUCCESS
 }
 

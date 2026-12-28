@@ -5047,7 +5047,7 @@ Commands:
   ls       List stored credentials: id, minted, last seen, status, and expiry
   prune    Revoke credentials unused for at least DURATION
   reject   Refuse the `phux pair --confirm` claim whose device shows CODE
-  revoke   Revoke every generation of a credential for new connections
+  revoke   Revoke a credential: new connections are refused and live ones end
   rotate   Replace a credential's bearer secret with a bounded overlap
   help     Print this message or the help of the given subcommand(s)
 
@@ -5238,7 +5238,9 @@ Global flags:
 ## `phux pair revoke`
 
 ```text
-Revoke every generation of a credential for new connections
+Revoke a credential: new connections are refused and live ones end
+
+Every generation of it ends, and no restart is needed.
 
 A `sha256:` id names an enrolled workload client certificate (the id `phux host
 add` and `phux workload add-key` print); it is revoked in the workload registry,

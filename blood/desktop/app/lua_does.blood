@@ -31,7 +31,7 @@ pub fn App.do_for_lua(mut a: App, computer: str, v: bphux.lua.Wish) -> str {
     if !name.is_empty() {
         let where: Option<desk.base.PaneRef> = if on is .Some(p) { .Some(desk.base.PaneRef { line: a.lines[n].id, pane: p }) } else { .None }
         let command = desk.base.find_command(a.windows[w].facts.commands, name) ?? { return "${op} is not something this app does" }
-        let why = desk.base.why_not(a.windows[w].facts, command.needs)
+        let why = desk.base.why_not_on(a.windows[w].facts, if where is .Some(_) { where.clone() } else { a.windows[w].facts.focus.clone() }, command.needs)
         if !why.is_empty() { return why }
         // Where the keyboard is decides what is beside it, and that must not be another session by now.
         let by_keyboard = op == "focus" || op == "next-pane" || op == "previous-pane"

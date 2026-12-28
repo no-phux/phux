@@ -258,7 +258,7 @@ impl Server {
         ask: &Use,
     ) -> Result<(), No> {
         if !judges_itself(whose, spec) {
-            may_use(spec, &one.rights, self.on(whose))?;
+            may_use(spec, &one.rights, self.judged_on(whose, spec))?;
         }
         if matches!(whose, Whose::Host) && machine::is_owners(&ask.method) && !one.rights.approves()
         {
@@ -288,7 +288,16 @@ impl Server {
             return Ok(());
         }
         // It began, so what the owner had to approve was approved.
-        may_use(spec, &one.rights.approved(&self.known), on)
+        let rights = one.rights.approved(&self.known);
+        may_use(spec, &rights, self.judged_on(whose, spec))
+    }
+
+    /// Where a method takes its rights.
+    fn judged_on(&self, whose: &Whose, spec: &MethodSpec) -> On<'_> {
+        match self.on(whose) {
+            On::Block(block) if spec.on_session => On::Session(block.session),
+            on => on,
+        }
     }
 
     fn on(&self, whose: &Whose) -> On<'_> {
@@ -452,6 +461,7 @@ mod tests {
             need: Need::of(&[Verb::Input]),
             drives: false,
             names: None,
+            on_session: false,
             args_schema: None,
             result_schema: None,
             repeat: Repeat::Once,
