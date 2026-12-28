@@ -3,9 +3,10 @@
 use super::{
     Arc, AtomicU64, ClientId, Command, CommandResult, DirectoryListingResult, ErrorCode, FrameKind,
     Mutex, Ordering, Outbound, PathQueryResult, ProxySubscription, RELAY_COMMAND_TIMEOUT,
-    RELAY_LIST_DEADLINE, RELAY_MAILBOX, RelayCatalog, RelayHandle, RelayMailbox, RelayRequest,
-    SatelliteHost, SatelliteSpawn, SpawnError, SpawnResult, Unsubscribe, WithdrawalReceipt, debug,
-    listing_refusal, lock_withdrawal_outcome, mpsc, oneshot, path_refusal, trace, warn,
+    RELAY_INVENTORY_DEADLINE, RELAY_LIST_DEADLINE, RELAY_MAILBOX, RelayCatalog, RelayHandle,
+    RelayMailbox, RelayRequest, SatelliteHost, SatelliteSpawn, SpawnError, SpawnResult, StateScope,
+    Unsubscribe, WithdrawalReceipt, debug, listing_refusal, lock_withdrawal_outcome, mpsc, oneshot,
+    path_refusal, trace, warn,
 };
 
 mod catalog;
@@ -132,6 +133,26 @@ impl RelayHandle {
     /// consumer's read loop.
     pub(crate) async fn command(&self, command: Command) -> CommandResult {
         self.command_inner(command, None).await
+    }
+
+    /// Relay a whole-server `GET_STATE`, bounded at
+    /// [`RELAY_INVENTORY_DEADLINE`].
+    pub(crate) async fn inventory(&self) -> CommandResult {
+        let command = self.command(Command::GetState {
+            scope: StateScope::Server,
+        });
+        tokio::time::timeout(RELAY_INVENTORY_DEADLINE, command)
+            .await
+            .unwrap_or_else(|_| {
+                CommandResult::error(
+                    ErrorCode::SatelliteUnreachable,
+                    format!(
+                        "satellite {} did not answer within {}s",
+                        self.host,
+                        RELAY_INVENTORY_DEADLINE.as_secs()
+                    ),
+                )
+            })
     }
 
     /// Relay `command` and register `subscription` atomically with the
