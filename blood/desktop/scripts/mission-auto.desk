@@ -20,7 +20,7 @@ gone not in it
 shot auto-on.png
 sh touch "$HOME/limit"
 wait is not done
-wait Goes on: 2
+wait Task 2 still runs.
 wait Go on
 shot auto-stopped.png
 sleep 400

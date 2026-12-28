@@ -219,9 +219,11 @@ pub(super) fn switch(auto: Option<&Auto>, look: &Look, agents: bool) -> String {
     if let Some(why) = &auto.stopped {
         let mut line = format!("[Stopped](phux:as/bad): {}.", words(why));
         let others = auto.going_on(look);
-        if !others.is_empty() {
-            let _ = write!(line, " Goes on: {}.", numbers(&others));
-        }
+        let _ = match others.as_slice() {
+            [] => Ok(()),
+            [one] => write!(line, " Task {one} still runs."),
+            _ => write!(line, " Tasks {} still run.", numbers(&others)),
+        };
         let _ = write!(
             line,
             " {} [Turn off](phux:do/{AUTO_OFF})",
