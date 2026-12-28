@@ -26,6 +26,9 @@ move 420 400
 gone 2 panes
 run new-pane
 wait 6 of 6
+gone back-4
+run previous-tab
+wait back-4
 hold 96 243 960 320
 move 960 321
 shot held.png
