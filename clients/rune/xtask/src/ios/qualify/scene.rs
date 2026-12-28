@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::Value;
 
-use super::lane::{Lane, MARKER, QUERY_ATTEMPTS, marker_command, remove};
+use super::lane::{Lane, MARKER, QUERY_ATTEMPTS, marker_command, remove, strings, text};
 use super::reader::{READER_SIGNAL, validate_reader};
 use super::reports::{GLASS_SIGNAL, INPUT_GATE, PASTE_SIGNAL, SESSION, Scene, input_gate_reason};
 use super::reports::{require, validate_cycle, validate_glass, validate_report, validate_tree};
@@ -100,10 +100,15 @@ impl Lane {
     pub(super) fn hand(&mut self, documents: &Path, pid: u32) -> Result<()> {
         let source = documents.join("hand.json");
         for (at, name) in HAND_PICTURES.iter().enumerate() {
-            ensure!(
-                self.wait_for(&source, pid, 180.0)?,
-                "phux on the phone did not get to {name} within 180s"
-            );
+            if !self.wait_for(&source, pid, 180.0)? {
+                // Where it hangs, if it does.
+                let stacks = text(&self.out.join("ios-hand-stacks.txt"));
+                let sample = strings(["/usr/bin/sample", &pid.to_string(), "1", "-file", &stacks]);
+                if let Err(error) = self.quiet(&sample, None, 60) {
+                    eprintln!("no stacks of the app: {error:#}");
+                }
+                bail!("phux on the phone did not get to {name} within 180s");
+            }
             let proof = json(&source)?;
             let last = at + 1 == HAND_PICTURES.len();
             ensure!(
