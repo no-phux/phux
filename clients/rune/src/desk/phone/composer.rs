@@ -147,9 +147,9 @@ impl Desk {
     pub(crate) fn composer_terminal_owner(&self) -> Option<Owner> {
         self.native.as_ref()?;
         #[cfg(feature = "line2")]
-        if self.shows_two() {
+        if self.shows_server() {
             let is_written_to = self.has_line() || !self.reads_paper();
-            let place = self.place_of_two().filter(|_| is_written_to)?;
+            let place = self.place_of_server().filter(|_| is_written_to)?;
             return Some(Owner::Block(place.block()));
         }
         let shown = self.connection.shown.as_ref()?;
@@ -282,7 +282,7 @@ impl Desk {
         let text = draft.edit.text.clone();
         #[cfg(feature = "line2")]
         if let Owner::Block(block) = owner {
-            if let Some(id) = self.send_draft_to_two(*block, &text) {
+            if let Some(id) = self.send_draft_to_server(*block, &text) {
                 self.draft_is_sent(owner, id, text, true);
             }
             return;

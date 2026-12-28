@@ -10,8 +10,8 @@ use super::{State, composer_report};
 /// Qualification log: the probe observed `input_ready` and is about to type.
 pub fn trace_input_ready(rt: &rune::Runtime<State>) {
     #[cfg(feature = "line2")]
-    if let Some(two) = rt.state.two() {
-        two.computer.trace_input_ready();
+    if let Some(server) = rt.state.server() {
+        server.computer.trace_input_ready();
         return;
     }
     if let Some(client) = rt.state.connection.client.as_ref() {
@@ -33,8 +33,8 @@ struct OnScreen {
 
 fn on_screen(state: &State) -> OnScreen {
     #[cfg(feature = "line2")]
-    if let Some(two) = state.two() {
-        return over_two(two);
+    if let Some(server) = state.server() {
+        return over_server(server);
     }
     let connection = &state.connection;
     let shown = connection.client.as_ref().zip(connection.shown.as_ref());
@@ -49,17 +49,17 @@ fn on_screen(state: &State) -> OnScreen {
 }
 
 #[cfg(feature = "line2")]
-fn over_two(two: &crate::two::Two) -> OnScreen {
+fn over_server(server: &crate::server::Server) -> OnScreen {
     use phux_client::blocks::State as Link;
-    let pane = two.pane.as_ref().filter(|_| two.is_here());
+    let pane = server.pane.as_ref().filter(|_| server.is_here());
     let grid = pane.and_then(|pane| pane.frame.clone());
     OnScreen {
         protocol: 2,
         input_ready: pane.is_some_and(|pane| pane.run.is_some()),
-        session: two.look(|view, _| view.session().name.clone()),
+        session: server.look(|view, _| view.session().name.clone()),
         terminal: grid.as_ref().map(|grid| grid.terminal_id.to_string()),
         grid,
-        error: match two.computer.state() {
+        error: match server.computer.state() {
             Link::Refused(why) => Some(why),
             _ => None,
         },

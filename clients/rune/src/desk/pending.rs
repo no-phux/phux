@@ -14,7 +14,7 @@ pub enum Pending {
     Paste(ResourceId, String),
     /// The same over protocol 2, and the program it was meant for.
     #[cfg(feature = "line2")]
-    PasteInto(crate::two::given::Place, String),
+    PasteInto(crate::server::given::Place, String),
     /// A draft containing line breaks that may execute as separate commands.
     SendDraft(super::phone::composer::Owner),
     /// Closing a terminal that is running a command.

@@ -31,7 +31,7 @@ pub(super) fn source(d: &Desk, held: &Held) -> Option<String> {
     }
     let owner = owner(d, held)?;
     #[cfg(feature = "line2")]
-    if matches!(held, Held::Two(..)) {
+    if matches!(held, Held::Server(..)) {
         return Some(owner);
     }
     let client = d.connection.client.as_ref()?;
@@ -43,7 +43,7 @@ pub(super) fn source(d: &Desk, held: &Held) -> Option<String> {
             Held::Pane(id, _) => control.organization().resource_by_live(id).map(|r| r.key),
             Held::Session(_) => None,
             #[cfg(feature = "line2")]
-            Held::Two(..) => None,
+            Held::Server(..) => None,
         };
         Some(format!(
             "{}:{}:{}:{:?}:{}:{:?}:{held:?}:{owner}:{key:?}",
@@ -59,15 +59,15 @@ pub(super) fn source(d: &Desk, held: &Held) -> Option<String> {
 
 fn owner(d: &Desk, held: &Held) -> Option<String> {
     #[cfg(feature = "line2")]
-    if let Held::Two(session, thing) = held {
-        let two = d.two()?;
-        let is_there = d.is_in_two(*session, *thing);
-        return is_there.then(|| format!("{}:{}:{held:?}", two.name, two.came()));
+    if let Held::Server(session, thing) = held {
+        let server = d.server()?;
+        let is_there = d.is_on_server(*session, *thing);
+        return is_there.then(|| format!("{}:{}:{held:?}", server.name, server.came()));
     }
     let topology = d.connection.topology.as_ref()?;
     match held {
         #[cfg(feature = "line2")]
-        Held::Two(..) => None,
+        Held::Server(..) => None,
         Held::Session(id) => {
             let session = topology.sessions.iter().find(|s| s.id == *id)?;
             Some(format!("{:?}:{}", session.key, session.name))

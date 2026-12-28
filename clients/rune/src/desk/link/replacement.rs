@@ -35,7 +35,7 @@ impl Desk {
         let pane = self.shown_pane_key();
         #[cfg(feature = "line2")]
         if policy == Replacement::Machine {
-            self.leave_two();
+            self.leave_server();
         }
         // The picture stays on screen until the new connection's own lands.
         let held = self.hold_picture(policy == Replacement::Machine);

@@ -89,7 +89,7 @@ default = ["opencode-view"]
 # An OpenCode agent session's pane draws OpenCode's
 # timeline while `[labs] opencode-timeline` is on (OPENCODE.md).
 opencode-view = ["dep:session-view", "dep:opencode-kit", "dep:opencode-pickers", "dep:rune-knobs"]
-# The phone shows a computer with a 2.0 server over protocol 2 (src/two). No
+# The phone shows a computer whose server speaks protocol 2 (src/server). No
 # other feature turns it on (tools/src/policy/phone-name.test.ts).
 line2 = [
     "dep:phux-client",

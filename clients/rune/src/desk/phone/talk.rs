@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::super::{Desk, NoticeKind};
 use super::wait::{Over, Wait};
 #[cfg(feature = "line2")]
-use crate::two::Two;
+use crate::server::Server;
 
 /// The host new voice agents start on, by name.
 const DEFAULT_HOST: &str = "talk_host";
@@ -162,8 +162,8 @@ impl Desk {
     /// used first.
     pub(crate) fn talk_places(&self) -> Vec<Place> {
         #[cfg(feature = "line2")]
-        if let Some(two) = self.paired_two() {
-            return self.with_last_folders(self.places_on(two));
+        if let Some(server) = self.paired_server() {
+            return self.with_last_folders(self.places_on(server));
         }
         let here = self.machines.label().to_owned();
         let mut places = vec![Place {
@@ -197,8 +197,8 @@ impl Desk {
     /// The paired computer and those it has linked. Of a linked one the
     /// folders are known once it is on the screen.
     #[cfg(feature = "line2")]
-    fn places_on(&self, two: &Two) -> Vec<Place> {
-        let linked = two.linked_names().into_iter().map(|name| Place {
+    fn places_on(&self, server: &Server) -> Vec<Place> {
+        let linked = server.linked_names().into_iter().map(|name| Place {
             name,
             here: false,
             folders: Vec::new(),
@@ -206,7 +206,7 @@ impl Desk {
         let mut places = vec![Place {
             name: self.machines.label().to_owned(),
             here: true,
-            folders: two.folders(),
+            folders: server.folders(),
         }];
         places.extend(linked);
         places
@@ -243,9 +243,9 @@ impl Desk {
             .flat_map(|t| t.sessions.iter().map(|s| s.name.clone()))
             .collect();
         #[cfg(feature = "line2")]
-        let sessions = self
-            .paired_two()
-            .map_or(sessions, |two| two.session_names().unwrap_or_default());
+        let sessions = self.paired_server().map_or(sessions, |server| {
+            server.session_names().unwrap_or_default()
+        });
         json!({
             "host": self.talk_host(&places),
             "hosts": places.iter().map(|p| json!({"name": p.name, "here": p.here, "folders": p.folders})).collect::<Vec<_>>(),
@@ -312,7 +312,7 @@ impl Desk {
         if let Some(over) = self.wait_over(&mut agent.wait) {
             let late = "the computer didn't answer in time".to_owned();
             #[cfg(feature = "line2")]
-            let late = self.two().and_then(Two::why_away).unwrap_or(late);
+            let late = self.server().and_then(Server::why_away).unwrap_or(late);
             let why = match over {
                 Over::Late => late,
                 Over::Left(computer) => format!("you left {computer} before it began"),
@@ -321,8 +321,8 @@ impl Desk {
             return None;
         }
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.agent_step_on_two(agent);
+        if self.shows_server() {
+            return self.agent_step_on_server(agent);
         }
         let (Some(topology), Some(client)) =
             (&self.connection.topology, self.connection.client.clone())

@@ -16,7 +16,7 @@ use crate::ui::tokens::{Paint, Tokens};
 /// first frame. A program may supply its own background once it arrives.
 pub(super) fn terminal_ground(desk: &Desk) -> Color {
     #[cfg(feature = "line2")]
-    if let Some(ground) = super::two::ground(desk) {
+    if let Some(ground) = super::server::ground(desk) {
         return ground;
     }
     let frame = desk

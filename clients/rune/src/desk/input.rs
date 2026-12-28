@@ -325,7 +325,7 @@ impl Desk {
     pub fn ime(&mut self, event: &rune::Ime) -> bool {
         if self.modal().is_some()
             || self.active_composer().is_some()
-            || !(self.shows_two() || self.shows_view())
+            || !(self.shows_server() || self.shows_view())
         {
             self.connection.preedit = None;
             return false;

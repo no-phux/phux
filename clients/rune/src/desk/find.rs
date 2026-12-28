@@ -53,8 +53,8 @@ impl Desk {
     /// The search in what is on the screen.
     pub(crate) fn finding(&self) -> Option<Finding> {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            let (status, is_miss) = self.find_on_two()?.status();
+        if self.shows_server() {
+            let (status, is_miss) = self.find_on_server()?.status();
             return Some(Finding { status, is_miss });
         }
         let shown = self.connection.shown.as_ref()?;
@@ -76,8 +76,8 @@ impl Desk {
     )]
     pub(crate) fn is_finding(&self) -> bool {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.find_on_two().is_some();
+        if self.shows_server() {
+            return self.find_on_server().is_some();
         }
         self.connection.find.is_some()
     }
@@ -93,11 +93,11 @@ impl Desk {
     /// Open find on the focused pane, or focus its field again.
     pub fn open_find(&mut self) {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            self.open_find_on_two();
+        if self.shows_server() {
+            self.open_find_on_server();
             if self.is_finding() {
                 self.focus_find();
-                self.search_on_two();
+                self.search_on_server();
             }
             return;
         }
@@ -147,8 +147,8 @@ impl Desk {
     /// Search again for the field's text, landing on the newest match.
     pub fn run_search(&mut self) {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.search_on_two();
+        if self.shows_server() {
+            return self.search_on_server();
         }
         let Some(client) = self.connection.client.clone() else {
             return;
@@ -178,8 +178,8 @@ impl Desk {
     /// Older (`-1`) or newer (`1`) match, wrapping. With none, searches again.
     pub fn step_find(&mut self, delta: isize) {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
-            return self.step_find_on_two(delta);
+        if self.shows_server() {
+            return self.step_find_on_server(delta);
         }
         let Some(find) = &mut self.connection.find else {
             return self.open_find();
@@ -243,9 +243,9 @@ impl Desk {
     /// Close find, leaving the history where the last match put it.
     pub fn close_find(&mut self) {
         #[cfg(feature = "line2")]
-        if self.shows_two() {
+        if self.shows_server() {
             self.connection.find_query.focused = false;
-            return self.close_find_on_two();
+            return self.close_find_on_server();
         }
         let Some(find) = self.connection.find.take() else {
             return;

@@ -385,7 +385,7 @@ impl Desk {
             )
         });
         #[cfg(feature = "line2")]
-        let dragging = dragging || self.two_moves();
+        let dragging = dragging || self.server_moves();
         dragging || phone.fling.is_some()
     }
 

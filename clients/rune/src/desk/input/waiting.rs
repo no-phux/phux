@@ -246,7 +246,7 @@ impl Desk {
             return;
         }
         #[cfg(feature = "line2")]
-        if self.type_into_two(typed) {
+        if self.type_into_server(typed) {
             return;
         }
         if self.hold_typed(typed) {

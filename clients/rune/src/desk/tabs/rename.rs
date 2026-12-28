@@ -16,7 +16,7 @@ pub enum Renaming {
     Tab([u8; 16]),
     /// Something of this computer over protocol 2, in this session.
     #[cfg(feature = "line2")]
-    OnTwo(
+    OnServer(
         phux_protocol::v2::HostKey,
         phux_core::SessionKey,
         phux_core::block::CloseTarget,
@@ -59,9 +59,9 @@ impl Desk {
     /// has a name.
     pub fn rename_automatic(&self) -> Option<String> {
         #[cfg(feature = "line2")]
-        if let Some(Renaming::OnTwo(_, session, thing)) = &self.connection.tabs.renaming {
+        if let Some(Renaming::OnServer(_, session, thing)) = &self.connection.tabs.renaming {
             let is_named = !self.connection.tabs.rename_from.is_empty();
-            let name = (!is_named).then(|| self.two()?.name_of(*session, *thing));
+            let name = (!is_named).then(|| self.server()?.name_of(*session, *thing));
             return name.flatten();
         }
         let Some(Renaming::Tab(id)) = &self.connection.tabs.renaming else {
@@ -114,9 +114,9 @@ impl Desk {
         self.cancel_rename();
         tx.blur();
         #[cfg(feature = "line2")]
-        if let Some(Renaming::OnTwo(host, _, thing)) = target {
+        if let Some(Renaming::OnServer(host, _, thing)) = target {
             if name != from {
-                self.renamed_in_two(host, thing, &name);
+                self.renamed_on_server(host, thing, &name);
             }
             return;
         }
@@ -125,7 +125,7 @@ impl Desk {
         };
         match target {
             #[cfg(feature = "line2")]
-            Renaming::OnTwo(..) => {}
+            Renaming::OnServer(..) => {}
             Renaming::Session(_) if name.is_empty() => {}
             Renaming::Session(key) => {
                 if let Err(error) = client.with_control(|c| c.rename_session(key, &name)) {
