@@ -66,7 +66,7 @@ each run as a process with no shell:
 | The fleet | `phux agent list --json` |
 | Questions | `phux agent questions TARGET` for up to 32 targets per read, rotating through waiting panes and their conversations |
 | Held actions | `phux approvals --json` |
-| Answer a pane's question | `phux agent answer --id=ID --choice=N --json TARGET` |
+| Answer a pane's question | `phux agent answer --id=ID --revision=N --choice=N --json TARGET` |
 | Decide a held action | `phux approve --yes --json ID`, `phux deny --json ID` |
 | New session, jump | `phux new --json --session=NAME --cwd=DIR`, `phux attach NAME` |
 
@@ -78,8 +78,8 @@ unqueried targets and failed reads. Counts reflect the last known questions.
 current questions across linked hosts.
 
 Answers go through phux's stale-question gate: the command names the question's
-id, and phux types nothing unless the pane still asks it. The panel says "The
-agent moved on" for `no_active_ask`. After `outcome_unknown`,
+id and the revision that the panel shows, and phux sends nothing if the question
+changed since. The panel says "The agent moved on" for `no_active_ask`. After `outcome_unknown`,
 `server_disconnected` or a timeout it locks that question until phux stops listing it, so an answer is never sent
 twice. Questions without suggestions say to answer in the pane.
 

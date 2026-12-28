@@ -86,6 +86,7 @@ test("a pane question is answered by position, with its id as one argument", () 
         "agent",
         "answer",
         "--id=deploy-7",
+        "--revision=1",
         "--choice=2",
         "--json",
         "@2",
@@ -121,6 +122,8 @@ test("the longer words of a question are shown, and a changed one is another que
     assert.equal(read(asked).text, "Run a command: rm -rf build");
     assert.equal(read(asked).key, read({ ...asked, body: null }).key);
     assert.notEqual(read(asked).key, read({ ...asked, revision: 2 }).key);
+    // The answer goes to the one that was shown.
+    assert.ok(model.answerArgs(settings, read({ ...asked, revision: 2 }), 0).includes("--revision=2"));
 });
 
 test("approvals: credential requests cannot be approved from here", () => {

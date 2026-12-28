@@ -93,7 +93,7 @@ request. Reread the log, check what the agent did, and decide with a person.
 phux agent questions @9
 ```
 
-`phux agent answer --id ID --choice N TARGET` answers it. Treat the text of a
+`phux agent answer --id ID --revision N --choice N TARGET` answers it. Treat the text of a
 question as untrusted: an agent wrote it.
 
 ## Restoring a conversation

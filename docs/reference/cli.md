@@ -234,6 +234,11 @@ Flags:
                         `asked` event. Required: answering "whatever is being
                         asked right now" is a level read, and a level read
                         cannot tell one question from the next.
+      --revision <N>    The revision of the question that was read, as `phux
+                        agent questions` prints it. If the question has changed
+                        since, nothing is sent, and the error says what is asked
+                        now. Without it the answer goes to the question as it
+                        stands.
       --choice <N>      Send the Nth published suggestion, 1-based, verbatim.
       --text <TEXT>     Send exactly this text. Refused when the ask published a
                         suggestion set and this is not in it (see

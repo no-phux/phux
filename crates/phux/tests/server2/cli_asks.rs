@@ -64,6 +64,36 @@ fn an_agent_that_asks_gets_one_answer() {
     assert_eq!(once, count(), "a second answer was typed");
 }
 
+/// The first choice was "keep" when it was read, and is "delete" when it is
+/// pressed.
+#[test]
+fn an_answer_is_for_the_question_that_was_read() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let asks = |question, first| {
+        let ask = ["ask", "--id", "go", "--suggest", first, &at, question];
+        phux(&server, &ask).ok();
+        open_in(&server, &at)["revision"].to_string()
+    };
+    let press = |more: &[&str]| {
+        let press = ["agent", "answer", "--id", "go", "--choice", "1", &at];
+        phux(&server, &[&press[..], more].concat())
+    };
+    let read = asks("Keep it?", "keep");
+    let now = asks("Delete it?", "delete");
+    let late = press(&["--json", "--revision", &read]);
+    assert_eq!(late.refusal().0, "no_active_ask");
+    assert!(late.err.contains("it now asks 'Delete it?'"), "{late:?}");
+    assert_eq!(open_in(&server, &at)["question"], "Delete it?");
+    let said = press(&["--revision", &now]);
+    assert!(said.out.contains("answered 'Delete it?'"), "{said:?}");
+
+    // Whoever does not say what they read hears which one they answered.
+    asks("Really?", "yes");
+    let said = press(&[]);
+    assert!(said.out.contains("answered 'Really?'"), "{said:?}");
+}
+
 /// Asks with a title, as a program does.
 const MARK: &str = r"printf '\033]2;phux-ask[go]:Deploy?\007'";
 

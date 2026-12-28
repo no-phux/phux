@@ -92,8 +92,9 @@ phux agent answer --id Q7 --choice 2 %reviewer
   A 2.0 server types it only while that agent reads there. Behind `ssh` it sees
   only `ssh`: when the agent there has just ended, the remote shell gets the
   prompt.
-- **`agent answer` requires the current question's `--id`.** Use `--choice`
-  for a numbered suggestion or `--text` for your answer. Add
+- **`agent answer` requires the current question's `--id`.** With
+  `--revision`, a question that changed since you read it gets no answer. Use
+  `--choice` for a numbered suggestion or `--text` for your answer. Add
   `--allow-unlisted` only when your text falls outside a nonempty list of
   suggestions.
 - **`phux ask` asks the person,** and

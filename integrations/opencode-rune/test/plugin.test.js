@@ -167,7 +167,7 @@ test("a new question raises one notification, and none when notifications are of
 test("answering sends the choice by position and locks the question until phux drops it", async () => {
     const host = await create(fleet(ok("{}"))).start();
     await press(host, "no");
-    assert.ok(commands(host).includes("agent answer --id=deploy-7 --choice=2 --json @2"));
+    assert.ok(commands(host).includes("agent answer --id=deploy-7 --revision=1 --choice=2 --json @2"));
     assert.deepEqual(host.toasts.pop(), ["success", "Answered deployer", "no"]);
     const again = buttons(host.panel()).filter((b) => b.props.text === "yes" || b.props.text === "no");
     assert.ok(again.every((b) => b.props.disabled === true));

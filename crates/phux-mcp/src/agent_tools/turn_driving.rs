@@ -161,12 +161,25 @@ pub(super) async fn prompt(args: &Value, adapter: &CliAdapter) -> Result<Value, 
 pub(super) fn answer_schema() -> Value {
     schema(
         "phux_agent_answer",
-        "Answer one exact live agent ask. The ask id must still match, and the answer must be \
+        "Answer one exact live agent ask. The ask id must still match, and so must the \
+         `revision` that phux_agent_questions gave: pass it, so that a question that changed \
+         since is not answered. The answer must be \
          either a 1-based published choice or explicit text. Text outside the published \
          suggestions requires allow_unlisted=true. Delivery is one acknowledged, idempotent \
          paste-plus-Enter batch; stale or unidentified asks write nothing.",
-        &["target", "id", "choice", "text", "allow_unlisted", "socket"],
-        &json!({ "choice": { "type": "integer", "minimum": 1 } }),
+        &[
+            "target",
+            "id",
+            "revision",
+            "choice",
+            "text",
+            "allow_unlisted",
+            "socket",
+        ],
+        &json!({
+            "revision": { "type": "integer", "minimum": 0 },
+            "choice": { "type": "integer", "minimum": 1 },
+        }),
     )
 }
 

@@ -182,6 +182,7 @@ function usableId(id) {
 function parseQuestion(raw, target, agent) {
     if (!raw || typeof raw !== "object") return null;
     const id = typeof raw.id === "string" ? raw.id : "";
+    const revision = Number.isSafeInteger(raw.revision) && raw.revision >= 0 ? raw.revision : null;
     const suggestions = Array.isArray(raw.suggestions) ? raw.suggestions.slice(0, MAX_CHOICES) : [];
     const choices = suggestions.map(
         (/** @type {unknown} */ text, /** @type {number} */ i) => clean(text, 60) || `Option ${i + 1}`
@@ -190,12 +191,13 @@ function parseQuestion(raw, target, agent) {
     const text = [clean(raw.question, 600), clean(raw.body, 600)].filter((part) => part.length > 0).join(": ");
     return {
         // An agent that changes its question asks anew.
-        key: `${target}\n${id}\n${Number(raw.revision) || 0}`,
+        key: `${target}\n${id}\n${revision}`,
         target,
         terminal: agent.terminal,
         session: agent.session,
         agent: agent.label,
         id,
+        revision,
         text: text || "The agent is waiting for an answer.",
         choices: answerable ? choices : [],
         note: answerable ? "" : "Answer this one in its pane.",
@@ -306,6 +308,7 @@ function answerArgs(settings, question, index) {
     if (!question.choices[index] || !isTarget(question.target) || !usableId(question.id)) return null;
     return command(settings, ["agent", "answer"], [
         `--id=${question.id}`,
+        ...(question.revision === null ? [] : [`--revision=${question.revision}`]),
         `--choice=${index + 1}`,
         "--json",
         question.target,
