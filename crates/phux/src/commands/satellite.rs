@@ -129,6 +129,45 @@ pub(crate) fn remove_entry_at(path: &Path, entry: &SatelliteEntry) -> Result<(),
     toml_registry::remove_machine_entry(path, KEY, &entry.name, &entry.endpoint)
 }
 
+/// Name the pair `certificate` and `key` in every entry that names the one of
+/// `old`: a hub may present what this machine enrolled as a remote. Returns
+/// whether any did.
+pub(crate) fn replace_identity_at(
+    path: &Path,
+    old: &Path,
+    certificate: &Path,
+    key: &Path,
+) -> Result<bool, String> {
+    // A link to the file is as good as its name.
+    let is_old = |named: &Path| {
+        let real = |path: &Path| path.canonicalize().ok();
+        named == old || real(named).is_some_and(|named| Some(named) == real(old))
+    };
+    let mut doc = toml_registry::edit_document(path)?;
+    let mut tables = toml_registry::tables_mut(&mut doc, KEY)?;
+    let mut is_changed = false;
+    for index in 0..tables.len() {
+        let Some(table) = tables.get_mut(index) else {
+            continue;
+        };
+        let named = table.get("client-cert").and_then(toml_edit::Item::as_str);
+        if named.is_some_and(|named| is_old(Path::new(named))) {
+            table.insert("client-cert", value(certificate.display().to_string()));
+            table.insert("client-key", value(key.display().to_string()));
+            is_changed = true;
+        }
+    }
+    if is_changed {
+        doc.commit()?;
+    }
+    let left = config_loader::load_from(path).map_err(|err| err.to_string())?;
+    let mut left = left.satellites.iter();
+    let left = left.find(|entry| entry.client_cert.as_deref().is_some_and(is_old));
+    left.map_or(Ok(is_changed), |entry| {
+        Err(format!("{} is set in another file", entry.name))
+    })
+}
+
 fn entry_from_config(index: usize, satellite: SatelliteConfigEntry) -> SatelliteEntry {
     SatelliteEntry {
         index,
