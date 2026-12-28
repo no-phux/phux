@@ -329,7 +329,7 @@ fn codex_tells_the_files_of_a_patch_and_never_the_patch() {
         Some("codex"),
         no_transcript,
     )
-    .expect("an entry");
+    .unwrap_or_default();
     assert_eq!(data["provider"], "codex");
     assert_eq!(data["entry"]["tool"]["summary"], "src/a.rs b.md");
     assert!(!data.to_string().contains("SECRET") && !data.to_string().contains("BODY"));
