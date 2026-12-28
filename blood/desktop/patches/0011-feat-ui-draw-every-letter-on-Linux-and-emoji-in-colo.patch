@@ -459,7 +459,7 @@ index 058e02208c3f211c98ea50882af1bbee5cdfbf81..b82b9fedd461ba37f2ed543fd923a1c5
          if (txt && side > 1.0f) {
              const uint8_t *gb = glyph ? (const uint8_t *)glyph : name;
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 08c6ed1cceb2dec6e3981ad76706f279726df091..a04b9cfcdf7b313135400c8de760c6276274c188 100644
+index 4805cd08468c34c6f49547965f0251e827168d86..2df8d955e8c888b1b9ebbb093d3ac15643056750 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -178,7 +178,7 @@ typedef struct LinuxShell {

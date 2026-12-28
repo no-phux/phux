@@ -24,7 +24,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | Patch | What a program gets | Blood's issue |
 | --- | --- | --- |
 | 0001 | Linux, for the C in `../native`: `blood_linux_tap` hears what the display says to a window before `ui` does, `blood_linux_native` hands out the window, `blood_linux_ime` takes composed text | #159 |
-| 0002 | Linux: both axes, and the phases of a touchpad | #687 |
+| 0002 | Linux: both axes, and the phases of a touchpad, with the parts of a movement that one event cannot say | #687 |
 | 0003 | Linux: Ctrl+Shift+comma is the key of the comma. An app that taps the window gets Ctrl+Q and F11 | #5571, #4339 |
 | 0004 | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on | #6239 |
 | 0005 | The side buttons of a mouse, also for programs in a terminal | #3940 |
@@ -43,8 +43,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0018 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #6411 |
 | 0019 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
 | 0020 | `view_pane_at` draws one moving cursor while the terminal, its text and its input position stay on the grid | ours |
-| 0021 | Wayland keeps the fractions of a finger movement that one scroll event cannot express | ours |
-| 0022 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
+| 0021 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
 
 `bindings.sh` makes the C for the Wayland protocols of 0006, 0007 and `../native` out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.
