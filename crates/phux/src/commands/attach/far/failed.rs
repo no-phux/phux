@@ -139,7 +139,17 @@ pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
         return Refusal::new(codes::NO_SERVER, none_runs(computer, why), hint, exit);
     }
     let entry = remote::find(computer);
-    let (why, hint) = why_and_hint(entry.as_ref(), why);
+    not_had(computer, why_and_hint(entry.as_ref(), why), exit)
+}
+
+/// The refusal for a `computer` whose server hung up on this one's key. It was
+/// good for the connection, and taken back before the welcome.
+pub(crate) fn not_let_in(computer: &str) -> Refusal {
+    let entry = remote::find(computer);
+    not_had(computer, new_key(entry.as_ref()), EXIT_FAILURE)
+}
+
+fn not_had(computer: &str, (why, hint): (&str, String), exit: u8) -> Refusal {
     let message = format!("{}{why}", not_reached(computer));
     Refusal::new(codes::TRANSPORT, message, hint, exit)
 }
@@ -149,6 +159,10 @@ fn why_and_hint<'a>(entry: Option<&RemoteEntry>, why: &'a str) -> (&'a str, Stri
     if !is_refused_key_detail(why) {
         return (why, repairs(entry));
     }
+    new_key(entry)
+}
+
+fn new_key(entry: Option<&RemoteEntry>) -> (&'static str, String) {
     let hint = entry.map_or_else(|| repairs(None), RemoteEntry::new_key);
     (KEY_REFUSED, hint)
 }
