@@ -348,7 +348,7 @@ first. An action decided during the scan can disappear from the list.
 | `id` | 32 lowercase hex digits. Pass this string to `approve` or `deny`. |
 | `requester` | `client` (numeric connection ID), optional `credential_id` and optional untrusted `client_name` |
 | `method`, `subjects[]` | Command name and target selectors. A `HOLD_CLOSE` that ends a session lists `session:KEY` first; if its panes are in another session when approved, it is refused. A held signal adds `signal`. |
-| `says`, `sent` | Optional, from a 2.0 server: what a yes does, and the text that was sent with it, or what a start runs, with control characters escaped. What is longer than 4096 bytes is refused (`too_long`) and never waits. |
+| `says`, `sent` | Optional, from a 2.0 server: what a yes does, and the text that was sent with it, or what a start runs, with control characters escaped. What is longer than 4096 bytes is refused (`too_long`) and never waits, and so is what is neither text, JSON nor keys and clicks (`unreadable`). |
 | `requested_at_ms`, `expires_at_ms` | Unix milliseconds |
 | `credential` | Only for credential requests. `provider` has the same fields as `requester`. `request` contains the provider name (`provider`), 1–16 ordered `references[]` and untrusted `purpose` text. Values stay out of the record. |
 

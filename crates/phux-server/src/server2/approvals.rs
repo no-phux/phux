@@ -336,7 +336,7 @@ impl Server {
             let reach = Reach::of_change(&self.known, &asked.applied.transition);
             return Ok(Would {
                 says: self.says_change(&asked.command.op, &reach),
-                sent: Some(words::sent_with(&asked)),
+                sent: Some(words::sent_with(&asked)?),
                 reach,
             });
         }
@@ -348,10 +348,10 @@ impl Server {
                     Target::Block(block) => Some(*block),
                     Target::Creator(_) | Target::Host => None,
                 };
-                (block, words::calls(ask), Some(words::text_of(&ask.args)))
+                (block, words::calls(ask), Some(words::text_of(&ask.args)?))
             }
             FromClient::SendInput(ask) => {
-                let sent = Some(words::text_of(&ask.input));
+                let sent = Some(words::text_of(&ask.input)?);
                 (Some(ask.block), "Send input to".to_owned(), sent)
             }
             FromClient::AskAnswer(ask) => {

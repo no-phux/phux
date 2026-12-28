@@ -160,7 +160,8 @@ phux deny ID
 approving, check the exact method, signal and targets in `phux approve ID`
 or `phux approvals --json`. You always see all of what is sent or run: a
 request with more than 4096 bytes of it is refused, so put a long command in a
-script file.
+script file. Data that can't be shown as text is
+refused too.
 
 Only the verbs above support holds. An unrestricted grant for the same
 action and target takes precedence. You need that permission to decide,

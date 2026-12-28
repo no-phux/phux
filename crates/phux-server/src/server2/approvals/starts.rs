@@ -72,6 +72,7 @@ impl Server {
 mod tests {
     use phux_client_core::blocks::Request;
     use phux_core::block::RunState;
+    use phux_protocol::v2::Opaque;
     use phux_protocol::v2::client::Target;
     use phux_protocol::v2::server::ToClient;
     use tokio::task::LocalSet;
@@ -147,12 +148,43 @@ mod tests {
                 place.guest(&["observe,input,?signal@global", "observe,?input@display"])?;
             let at = guest.here(block);
             for (length, waiting) in [(MOST_SHOWN + 1, 0), (MOST_SHOWN, 1)] {
-                let text = phux_protocol::v2::Opaque::new("text/plain", "x".repeat(length));
+                let text = Opaque::new("text/plain", "x".repeat(length));
                 let ask = call(Target::Block(at), CLEAR, text);
                 guest.tell(ask);
                 assert_eq!(waits(&mut owner).await?.len(), waiting, "{length}");
             }
             assert_eq!(is_refused(&mut guest).await?, "too_long");
+            Ok(())
+        };
+        LocalSet::new().run_until(test).await
+    }
+
+    #[tokio::test]
+    async fn what_the_owner_cannot_read_does_not_wait() -> Tested {
+        let test = async {
+            let place = Place::new().await?;
+            let block = place.block(DISPLAY, place.ours).await?;
+            let mut owner = place.join(&ConnectionGrant::owner());
+            let asks = |at| {
+                let bytes = Opaque::new("image/png", &b"\x89PNG\xff"[..]);
+                call(Target::Block(at), CLEAR, bytes)
+            };
+            let mut guest =
+                place.guest(&["observe,input,?signal@global", "observe,?input@display"])?;
+            guest.tell(asks(guest.here(block)));
+            match guest.until(is_answer).await?.pop() {
+                Some(ToClient::Failed(no)) => {
+                    assert_eq!(why(&no), "unreadable");
+                    assert!(no.message.contains("JSON"), "{no:?}");
+                }
+                other => return Err(format!("{other:?}").into()),
+            }
+            assert!(waits(&mut owner).await?.is_empty());
+
+            // Whoever needs no yes sends what they like: only its creator, which
+            // has no such method, says no.
+            let ask = asks(owner.here(block));
+            assert_eq!(reason(owner.ask(|_| ask).await?), "refused");
             Ok(())
         };
         LocalSet::new().run_until(test).await

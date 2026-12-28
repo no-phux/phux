@@ -4,13 +4,17 @@
 
 use phux_core::block::{Block, BlockKey, CloseTarget, Op, TabKey};
 use phux_core::{SessionKey, escape_command};
+use phux_protocol::input::InputEvent;
+use phux_protocol::input::key::ModSet;
 use phux_protocol::text::{plain_message, quoted};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, Target};
+use phux_protocol::v2::terminal::{EVENT, EVENTS, read_event, read_events};
+use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::StartSummary;
 
 use super::Reach;
-use crate::edge2::Asked;
+use crate::edge2::{Asked, No};
 use crate::server2::host::Server;
 
 /// So many are named, and more are counted.
@@ -41,13 +45,67 @@ pub(super) fn calls(ask: &BlockCall) -> String {
     }
 }
 
-/// What an opaque value says. One that is no text is only measured.
-pub(super) fn text_of(value: &wire::Opaque) -> String {
-    let (bytes, format) = (&value.bytes, quoted(value.format.as_str()));
-    std::str::from_utf8(bytes).map_or_else(
-        |_| format!("{} bytes of {format}", bytes.len()),
-        plain_message,
-    )
+/// What a hand did, as a person reads it.
+fn does(event: &InputEvent) -> Option<String> {
+    let names = |mods: ModSet| {
+        let names: Vec<_> = mods.iter_names().map(|(name, _)| name).collect();
+        names.join("+")
+    };
+    let held = |mods: ModSet| {
+        if mods.is_empty() {
+            String::new()
+        } else {
+            format!(" with {}", names(mods))
+        }
+    };
+    let one = |text: &str| escape_command(&[text.to_owned()]);
+    Some(match event {
+        InputEvent::Key(key) => {
+            let (action, name, mods) = (key.action, key.key, held(key.mods));
+            let used = key.consumed_mods.difference(ModSet::SHIFT);
+            let used = if used.is_empty() {
+                String::new()
+            } else {
+                format!(", for its text {}", names(used))
+            };
+            let text = key.text.as_ref();
+            let text = text.map_or_else(String::new, |text| format!(": {}", one(text)));
+            format!("{action:?} {name:?}{mods}{used}{text}")
+        }
+        InputEvent::Mouse(mouse) => {
+            let (action, button, mods) = (mouse.action, mouse.button, held(mouse.mods));
+            format!("{action:?} {button:?}{mods} at {}, {}", mouse.x, mouse.y)
+        }
+        InputEvent::Paste(paste) => {
+            format!("Paste {}", one(std::str::from_utf8(&paste.data).ok()?))
+        }
+        InputEvent::Focus(focus) => format!("Focus {focus:?}"),
+        _ => return None,
+    })
+}
+
+/// What an opaque value says. Nobody says yes to what they can't read.
+pub(super) fn text_of(value: &wire::Opaque) -> Result<String, No> {
+    let events = match value.format.as_str() {
+        EVENT => Some(read_event(&value.bytes).map(|event| vec![event])),
+        EVENTS => Some(read_events(&value.bytes)),
+        _ => None,
+    };
+    let text = match events {
+        Some(events) => events.and_then(|all| all.iter().map(does).collect::<Option<Vec<_>>>()),
+        None => std::str::from_utf8(&value.bytes)
+            .ok()
+            .map(|text| vec![plain_message(text)]),
+    };
+    let text = text.ok_or_else(|| {
+        let format = quoted(value.format.as_str());
+        let why = format!(
+            "the owner has to read all of it before a yes, and this {format} is no text; what \
+             comes as text or JSON can be approved"
+        );
+        No::new(ErrorCode::InvalidCommand, "unreadable", why)
+    })?;
+    Ok(text.join("\n"))
 }
 
 /// Something of this protocol, as it is written.
@@ -57,10 +115,13 @@ pub(super) fn json_of(sent: &impl serde::Serialize) -> String {
 
 /// All that a change says beside what it does to what: the request itself, and
 /// the options that came with it, such as a program to run.
-pub(super) fn sent_with(asked: &Asked) -> String {
-    let options = asked.options.iter().map(text_of);
-    let all: Vec<_> = options.chain([json_of(&asked.command.op)]).collect();
-    all.join("\n")
+pub(super) fn sent_with(asked: &Asked) -> Result<String, No> {
+    let mut all = Vec::new();
+    for options in &asked.options {
+        all.push(text_of(options)?);
+    }
+    all.push(json_of(&asked.command.op));
+    Ok(all.join("\n"))
 }
 
 /// What a start runs, a line for each thing.
@@ -192,5 +253,71 @@ impl Server {
             Op::RunAgain { block, .. } => format!("Run {} again", self.block_called(*block)),
             _ => self.with_things("Change", reach),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_protocol::input::key::{KeyAction, KeyEvent, PhysicalKey};
+    use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
+    use phux_protocol::input::paste::{PasteEvent, PasteTrust};
+    use phux_protocol::v2::terminal::{event_bytes, events_bytes};
+
+    use super::*;
+
+    fn says(format: &str, bytes: impl Into<Vec<u8>>) -> Result<String, String> {
+        text_of(&wire::Opaque::new(format, bytes.into())).map_err(|no| no.refusal.reason)
+    }
+
+    #[test]
+    fn what_a_hand_does_is_said_in_words() {
+        let key = |key, mods, text: Option<&str>| {
+            InputEvent::Key(KeyEvent {
+                action: KeyAction::Press,
+                key,
+                mods,
+                consumed_mods: ModSet::empty(),
+                composing: false,
+                text: text.map(str::to_owned),
+                unshifted_codepoint: None,
+            })
+        };
+        let paste = |data: &[u8]| {
+            InputEvent::Paste(PasteEvent {
+                trust: PasteTrust::Untrusted,
+                data: data.to_vec(),
+            })
+        };
+        let click = InputEvent::Mouse(MouseEvent {
+            action: MouseAction::Press,
+            button: MouseButton::Left,
+            mods: ModSet::empty(),
+            x: 10.5,
+            y: 20.0,
+        });
+        // A key that writes something else than it is called shows both.
+        let all = [
+            key(PhysicalKey::Enter, ModSet::empty(), Some("a")),
+            key(PhysicalKey::C, ModSet::CTRL, None),
+            click,
+            paste(b"rm x\n\x1b[2J"),
+        ];
+        let said = says(EVENTS, events_bytes(&all)).unwrap();
+        let lines: Vec<_> = said.lines().collect();
+        assert_eq!(lines.len(), 4, "{said}");
+        assert_eq!(lines[0], "Press Enter: a");
+        assert_eq!(lines[1], "Press C with CTRL");
+        assert_eq!(lines[2], "Press Left at 10.5, 20");
+        assert!(lines[3].starts_with("Paste 'rm x\\u{a}\\u{1b}"), "{said}");
+
+        assert_eq!(says(EVENT, event_bytes(&all[0])).unwrap(), "Press Enter: a");
+        for (format, bytes) in [
+            (EVENT, event_bytes(&paste(b"\xff")).to_vec()),
+            (EVENTS, b"no events".to_vec()),
+            ("image/png", b"\x89PNG".to_vec()),
+        ] {
+            assert_eq!(says(format, bytes), Err("unreadable".to_owned()));
+        }
+        assert_eq!(says("text/plain", "ls"), Ok("ls".to_owned()));
     }
 }
