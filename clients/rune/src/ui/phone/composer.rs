@@ -19,8 +19,8 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
 }
 
 /// What the field and its button are called.
-fn names(desk: &Desk) -> (&'static str, &'static str) {
-    if desk.composer_stands() {
+const fn names(standing: bool) -> (&'static str, &'static str) {
+    if standing {
         ("Message", "Send")
     } else {
         ("Terminal message", "Send terminal message")
@@ -68,7 +68,7 @@ fn editor(desk: &Desk, owner: Owner, draft: &Draft, hint: String, p: &Look) -> E
     let enter_owner = owner.clone();
     let field = text_input(&draft.edit, p.phone.body)
         .key(FIELD)
-        .label(names(desk).0)
+        .label(names(desk.composer_stands()).0)
         .w_full()
         .min_h(p.round())
         .py(inset)
@@ -112,7 +112,11 @@ fn send(desk: &Desk, draft: &Draft, p: &Look) -> El {
         (false, false) => (rune::Color::TRANSPARENT, r.text.dim.paint()),
     };
     let key = "phone-compose-send";
-    let label = if busy { "Sending draft" } else { names(desk).1 };
+    let label = if busy {
+        "Sending draft"
+    } else {
+        names(desk.composer_stands()).1
+    };
     let content = if busy {
         rune_kit::Loader::new()
             .size(p.icon.size.lg)
