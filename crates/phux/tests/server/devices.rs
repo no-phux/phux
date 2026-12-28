@@ -13,6 +13,7 @@ use crate::client::Client;
 use crate::line::{Computer, named};
 use crate::paired;
 use crate::person::configure;
+use crate::phone::Paired;
 use crate::server::until;
 
 /// Add to the config: how a paired device dials this very server.
@@ -257,6 +258,17 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
         assert_eq!(said.code, Some(0), "{way}: {said:?}");
         assert!(named(&said.json(), "work"), "{way}: {said:?}");
     }
+    // A server that has it linked under the port that stays finds it too.
+    let known = std::fs::read_to_string(&config)?;
+    for at in [format!("quic://{quic}"), format!("wss://{web}")] {
+        let linked = format!("[[satellites]]\nname = \"linked\"\nendpoint = \"{at}\"\n{more}");
+        std::fs::write(&config, format!("{known}\n{linked}"))?;
+        let said = here.phux(&["ls", "linked"])?;
+        assert!(said.out.contains("work"), "{at}: {said:?}");
+        let all = here.phux(&["ls", "--all"])?;
+        assert!(all.out.contains("linked"), "{at}: {all:?}");
+        assert!(!all.out.contains("can't be listed"), "{at}: {all:?}");
+    }
     here.stops()?;
     new.wait()?;
     let mut stop = here.command(&["server", "stop", "--yes"]);
@@ -267,6 +279,30 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
             .success()
     );
     old.wait()?;
+    Ok(())
+}
+
+/// It is told why, and nobody looks for another server there.
+#[test]
+fn a_linked_computer_says_that_it_took_the_key_back() -> Result<(), Box<dyn Error>> {
+    let mut paired = Paired::new()?;
+    let beside = UdpSocket::bind(("127.0.0.1", paired.quic.port() + 2))?;
+    beside.set_nonblocking(true)?;
+    let here = &paired.here;
+    let config = here.home.path().join(".config/phux/config.toml");
+    let known = std::fs::read_to_string(&config)?;
+    let (at, trust) = (paired.quic, &paired.trust);
+    let linked = format!("[[satellites]]\nname = \"linked\"\nendpoint = \"quic://{at}\"\n{trust}");
+    std::fs::write(&config, format!("{known}\n{linked}"))?;
+    let said = here.phux(&["ls", "linked"])?;
+    assert!(said.out.contains("work"), "{said:?}");
+    here.does(&["workload", "revoke", &paired.device])?;
+    let said = here.phux(&["ls", "linked"])?;
+    assert!(said.err.contains("take this computer's key"), "{said:?}");
+    let looked = beside.recv(&mut [0; 1]).map_err(|why| why.kind());
+    assert_eq!(looked, Err(std::io::ErrorKind::WouldBlock));
+    here.stops()?;
+    paired.server.wait()?;
     Ok(())
 }
 
