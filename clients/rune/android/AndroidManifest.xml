@@ -59,6 +59,25 @@
                 <data android:scheme="https" android:host="phux.sh" android:path="/connect" />
             </intent-filter>
         </activity>
+        <!-- Shared sessions use the bundled client, isolated from paired computers. -->
+        <activity
+            android:name="dev.phux.phone.ShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="link.phux.computer" android:path="/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <provider
             android:name="dev.rune.RuneClipboardProvider"
             android:authorities="${applicationId}.rune.clipboard"
