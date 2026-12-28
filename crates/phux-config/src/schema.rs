@@ -85,6 +85,8 @@ pub struct Config {
     /// `[policy]`: the server's authorization posture
     /// (`docs/remote.md#who-can-connect`).
     pub policy: PolicyCfg,
+    /// `[browser]`: the certificate that browsers get.
+    pub browser: BrowserCfg,
     /// `[audit]`: the server's signed audit log (`docs/security.md#audit-log`).
     pub audit: AuditCfg,
     /// `[voice]`: the server-side transcriber behind `TRANSCRIBE`.
@@ -109,6 +111,7 @@ pub struct Config {
     pub lua: phux_config_core::LuaCfg,
 }
 
+mod browser;
 mod defaults;
 mod forward;
 mod keybindings;
@@ -116,6 +119,7 @@ mod restore;
 mod share;
 mod voice;
 
+pub use browser::*;
 pub use defaults::*;
 pub use forward::*;
 pub use keybindings::*;

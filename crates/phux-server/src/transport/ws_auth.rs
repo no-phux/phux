@@ -6,8 +6,10 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use tokio::net::TcpStream;
+use tokio_rustls::LazyConfigAcceptor;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 
+use super::tls::Browsers;
 use super::{
     HANDSHAKE_DEADLINE, ServerStream, WS_REJECTION_WARN_INTERVAL, WsAcceptStage, ws_accept_error,
 };
@@ -137,13 +139,14 @@ pub(super) fn admit_upgrade(
 /// certificate, if it sent one, for the workload registry lookup.
 pub(super) async fn tls_handshake(
     acceptor: &tokio_rustls::TlsAcceptor,
+    browsers: Option<&Browsers>,
     tcp: TcpStream,
     source_ip: IpAddr,
 ) -> io::Result<(
     ServerStream,
     Option<rustls::pki_types::CertificateDer<'static>>,
 )> {
-    let tls = tokio::time::timeout(HANDSHAKE_DEADLINE, acceptor.accept(tcp))
+    let tls = tokio::time::timeout(HANDSHAKE_DEADLINE, shakes_hands(acceptor, browsers, tcp))
         .await
         .map_err(|_| {
             tracing::debug!(%source_ip, "WebSocket TLS handshake timed out");
@@ -155,6 +158,22 @@ pub(super) async fn tls_handshake(
         })?;
     let leaf = peer_leaf_certificate(&tls);
     Ok((ServerStream::Right(Box::new(tls)), leaf))
+}
+
+/// The handshake, with the certificate for browsers when a browser asks for its
+/// name, and as without that one for everybody else.
+async fn shakes_hands(
+    acceptor: &tokio_rustls::TlsAcceptor,
+    browsers: Option<&Browsers>,
+    tcp: TcpStream,
+) -> io::Result<tokio_rustls::server::TlsStream<TcpStream>> {
+    let Some(browsers) = browsers else {
+        return acceptor.accept(tcp).await;
+    };
+    let start = LazyConfigAcceptor::new(rustls::server::Acceptor::default(), tcp).await?;
+    let config = browsers.config_for(&start.client_hello());
+    let config = config.unwrap_or_else(|| std::sync::Arc::clone(acceptor.config()));
+    start.into_stream(config).await
 }
 
 /// The leaf certificate a TLS client presented (chain already verified).

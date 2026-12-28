@@ -205,20 +205,59 @@ They see that and nothing else, and can't type or change anything. When a sessio
 and a block have the same name, give the number of the block. Make a link on the
 computer that it leads to.
 
-The server has to listen for browsers (`[policy] mode = "paired"`). A browser opens
-only an address whose certificate it trusts, and the one that phux makes for itself
-is none. So put something in front that has one, and name it with `--host`. With
-Tailscale, for people on your tailnet:
+The server has to listen for browsers (`[policy] mode = "paired"`), and to show them
+[a certificate that they trust](#a-certificate-that-browsers-trust). `phux share link`
+tries that as a browser would, and says so when the link does not open.
+
+**The link is a secret.** [Security](./security.md#share-links) says what it opens.
+
+### A certificate that browsers trust
+
+A browser opens only an address whose certificate it trusts, and the one that phux makes
+for itself is none. This holds for every link that opens in a browser: a share link, a
+guest's, an invitation to a chat. Give phux a second one, just for browsers:
+
+```toml
+[browser]
+certificate = "tailscale"
+```
+
+Then run `phux upgrade`, which keeps your panes. Tailscale gets the certificate and renews
+it, and phux keeps no copy on the disk. People on your tailnet can open links then.
+
+- **The names of your computer and tailnet become public, for good.** Every such
+  certificate is written into public logs. Nothing asks for one before you set this.
+- HTTPS has to be on for the tailnet, in [its DNS settings](https://login.tailscale.com/admin/dns).
+- On Linux, Tailscale gives it only to its operator: `sudo tailscale set --operator=$USER`.
+  That also lets your programs change Tailscale's settings.
+
+Any other certificate works too: from Let's Encrypt for a domain of yours, or from your
+company. Whatever renews the files, phux takes the new ones within a minute. The key may
+not be readable by everybody.
+
+```toml
+[browser]
+certificate = "/home/ana/certs/box.pem"   # the whole chain
+key = "/home/ana/certs/box.key"
+```
+
+Name the address in the link then: `phux share link api --host box.example.com:8787`.
+`phux doctor` says what is wrong with a certificate that does not come.
+
+Paired devices notice nothing. phux shows this certificate only to a program that asks for
+its name and offers `http/1.1`, as browsers do, and asks that one for no certificate of its
+own. So it comes in only with a link. A proxy that identifies itself to phux with a
+certificate has to dial another name.
+
+**Something in front** does as well, such as a web server with a domain, or on a tailnet:
 
 ```sh
 tailscale serve --bg --https=443 https+insecure://localhost:PORT   # the port of phux
 phux share link api --host COMPUTER.TAILNET.ts.net:443
 ```
 
-A web server with a domain does the same. It must not pass others on to a listener on
-`127.0.0.1`: phux takes whoever comes there for you, and asks for no link.
-
-**The link is a secret.** [Security](./security.md#share-links) says what it opens.
+It must not pass others on to a listener on `127.0.0.1`: phux takes whoever comes there
+for you, and asks for no link.
 
 ## Relays
 

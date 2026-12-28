@@ -1,7 +1,9 @@
 //! `phux share`: a folder that is a block of `phux.share`, and its files.
 
+mod certificate;
 mod link;
 mod made;
+mod opens;
 mod parts;
 
 use std::borrow::Cow;
@@ -24,6 +26,7 @@ use super::open::named;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, aim, codes};
 use crate::commands::attach::far;
 use crate::commands::share::{BaseFlag, ShareAction, ShareArgs};
+pub(crate) use certificate::{State as CertificateState, state as certificate_state};
 pub(crate) use link::{link_to, says_how_it_opens};
 use parts::Part;
 

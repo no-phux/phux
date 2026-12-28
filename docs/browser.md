@@ -43,9 +43,8 @@ guest. If the browser can't save the secret, reloading ends your access. Ask for
 Any other invitation is for a computer or a phone with phux. The page says so and leaves
 it unused.
 
-A browser connects only to a computer whose certificate it trusts, and the one that phux makes for itself is none. Put
-something with such a certificate in front of phux, such as `tailscale serve`: [how](./remote-reference.md#share-links).
-Giving phux the certificate is not enough: in paired mode it also asks for one of the client, and Chromium then gives up.
+A browser connects only to a computer whose certificate it trusts, and the one that phux makes for itself is none.
+[Give phux one for browsers](./remote-reference.md#a-certificate-that-browsers-trust), from Tailscale or your own.
 
 Some browsers ask first whether link.phux.computer may reach devices on your network, and your computer can be one of them, also over
 Tailscale. Allow it, or there is no connection. The page says so when that was refused.
