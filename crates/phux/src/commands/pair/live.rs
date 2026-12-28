@@ -164,15 +164,16 @@ mod tests {
     /// A device is paired with the port that stays. A machine that joins dials
     /// only what its ticket says, so that is the port open now.
     #[test]
-    fn a_port_that_stands_in_is_where_quic_is_open_now() {
+    fn a_port_that_stands_in_is_where_quic_is_open_now() -> Result<(), ListenerQueryError> {
         let quic = RemoteListenerTransport::Quic;
         let (held, open) = ("100.64.0.2:8788", "100.64.0.2:8790");
         let report = RemoteListenersReport::new().with_listeners(vec![
             RemoteListenerSlot::waiting(quic, held, "in use"),
             RemoteListenerSlot::bound(quic, open).standing_in_for(held),
         ]);
-        let live = live_listeners(Some(&report)).expect("one is bound");
+        let live = live_listeners(Some(&report))?;
         assert_eq!(live.quic_addr(), held.parse().ok());
         assert_eq!(live.quic_now_addr(), open.parse().ok());
+        Ok(())
     }
 }
