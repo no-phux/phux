@@ -273,15 +273,12 @@ async fn a_quiet_satellite_does_not_hold_up_the_rest_of_the_inventory() {
 
     let started = tokio::time::Instant::now();
     let answer = async {
-        let queued = healthy_mailbox.requests.recv().await.expect("asked");
-        let RelayRequest::Command { reply, .. } = queued.request else {
+        let queued = healthy_mailbox.requests.recv().await;
+        let Some(RelayRequest::Command { reply, .. }) = queued.map(|queued| queued.request) else {
             panic!("expected a relayed GET_STATE");
         };
-        reply
-            .send(CommandResult::OkWith(CommandValue::State(
-                satellite_snapshot(),
-            )))
-            .expect("the hub is waiting");
+        let state = CommandValue::State(satellite_snapshot());
+        assert!(reply.send(CommandResult::OkWith(state)).is_ok());
     };
     let (result, ()) = tokio::join!(
         super::state_query::handle_get_state_federated(
