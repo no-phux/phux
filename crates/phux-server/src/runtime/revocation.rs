@@ -7,6 +7,7 @@
 //! real verdicts count: a token store that loaded cleanly, and a broken
 //! registry only after it stays broken for `REGISTRY_GRACE`.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -28,7 +29,7 @@ use crate::workload::{
 mod tests;
 
 /// Re-read interval while a watched connection is live; each poll costs one
-/// `stat` per store.
+/// `stat` per store, and a read of the list of guests while one has a tab open.
 pub(crate) const POLL: Duration = Duration::from_millis(250);
 
 /// How long one broken registry state must persist before its empty
@@ -68,11 +69,15 @@ impl Watcher {
         registry: Option<&Arc<ReloadingWorkloadRegistry>>,
         watched: &[WatchedConnection],
     ) -> (Vec<Result<Option<RegistryStamp>, Revocation>>, Duration) {
+        let taken_back = taken_back(registry, watched);
         let registry = self.observe(registry);
         let mut stores = BearerStores::default();
         let now = Timestamp::now();
         let mut next_expiry = None;
         let verdicts = watched.iter().map(|one| {
+            if tab_of(one).is_some_and(|id| taken_back.contains(id)) {
+                return Err(Revocation::Revoked);
+            }
             let kept = judge(one, &registry, &mut stores, now)?;
             next_expiry = earliest(next_expiry, kept.expires_at);
             Ok(kept.refresh)
@@ -133,6 +138,24 @@ impl Watcher {
         }
         RegistryView::Broken
     }
+}
+
+/// The tabs of guests who were taken back. Their entry says it also when the
+/// token store could not be written. A list that can't be read is no verdict.
+fn taken_back(
+    registry: Option<&Arc<ReloadingWorkloadRegistry>>,
+    watched: &[WatchedConnection],
+) -> BTreeSet<String> {
+    let has_tabs = watched.iter().any(|one| tab_of(one).is_some());
+    let registry = registry.filter(|_| has_tabs);
+    let ended = registry.map(|registry| crate::workload::tickets::taken_back(registry.path()));
+    ended.and_then(Result::ok).unwrap_or_default()
+}
+
+/// What `connection` came with, if it is a guest's tab.
+fn tab_of(connection: &WatchedConnection) -> Option<&str> {
+    let bearer = connection.bearer.as_ref()?;
+    bearer.is_guest_tab.then_some(bearer.id.as_str())
 }
 
 /// What the watcher learned from the engine's workload registry this sweep.

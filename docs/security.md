@@ -106,7 +106,7 @@ a secret of its own, which only that tab has.
   and relays refuse them. `websocket-origins` holds.
 - They come for a day at most, from the invitation on. A reload does not make it longer.
 - `phux pair revoke ID` and the end of their time close an open tab too, within a
-  second. When the block is closed they see nothing more, and are out for good once that
+  second, also when the pairing store can't be read. When the block is closed they see nothing more, and are out for good once that
   can't be undone.
 - `phux pair rotate` makes no new secret for them: invite them again.
 - A tab that somebody duplicates has the same secret: both are the same guest, and end

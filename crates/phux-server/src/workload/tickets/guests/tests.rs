@@ -291,3 +291,21 @@ fn a_guest_is_never_called_like_somebody_else() -> Tested {
     place.invites(OTHER, Some("Ana"))?;
     Ok(())
 }
+
+/// A link for a program has a token too, and its guest a credential.
+#[test]
+fn who_is_only_half_ended_is_finished_when_the_other_store_is_broken() -> Tested {
+    let place = Place::new();
+    let registry = &place.paths.registry;
+    let ticket = place.invites(PLAN, None)?;
+    guest_came_with(registry, &ticket.id, "a-token")?;
+    let credential = place.comes(&ticket)?;
+    change(registry, &ticket.id, |ticket| {
+        ticket.revoked_at = Some(1);
+    })?;
+    std::fs::write(&place.tokens, "{")?;
+    assert!(place.is_active(&credential)?);
+    drop(end_guests(registry, &place.tokens, HERE, |_| false));
+    assert!(!place.is_active(&credential)?);
+    Ok(())
+}

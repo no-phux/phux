@@ -7,7 +7,7 @@
 //! A ticket stays in there for as long as its credential does. So it says who
 //! has been invited where, and what has to end with the block.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
@@ -292,6 +292,18 @@ pub(super) fn entry_with(
         .map(|guest| (guest.subject, guest.block, guest.may)))
 }
 
+/// What those come with who were taken back.
+///
+/// # Errors
+///
+/// A store failure.
+pub(crate) fn taken_back(registry: &Path) -> Result<BTreeSet<String>, WorkloadError> {
+    let file = load(&guests_path(registry))?;
+    let ended = file.tickets.into_iter();
+    let ended = ended.filter(|ticket| ticket.revoked_at.is_some());
+    Ok(ended.filter_map(|ticket| ticket.guest?.bearer).collect())
+}
+
 /// Enroll `public_key` with the ticket `id` of `guest`.
 pub(super) fn enroll(
     registry: &Path,
@@ -430,7 +442,11 @@ fn read(
             .as_ref()
             .and_then(|guest| guest.bearer.as_ref());
         let state = match (tab, tabs) {
-            (Some(_), None) => may_be_in(&ticket, now),
+            (Some(_), None) => match state(&ticket, &records, now) {
+                // A certificate still lets them in, and is to be ended.
+                GuestState::Active => GuestState::Active,
+                _ => may_be_in(&ticket, now),
+            },
             (Some(bearer), Some(tabs)) if let Some(tab) = tabs.get(bearer) => in_a_tab(*tab),
             _ => state(&ticket, &records, now),
         };
