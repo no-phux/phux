@@ -74,3 +74,20 @@ fn look(socket: &Path) -> String {
     let doctor = typed_at(socket, "doctor");
     format!("`{doctor}` looks for what is wrong")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// It is there, and to repair the way to it would not help.
+    #[test]
+    fn a_key_that_is_taken_back_late_is_told_from_a_server_that_is_gone() {
+        let socket = Path::new("/nowhere/taken-back.sock");
+        far::way_of_test(socket, "box");
+        let met = Ok(Err(LinkError::NotLetIn("it is revoked".to_owned())));
+        let refusal = judged(socket, Duration::ZERO, met).unwrap_err();
+        let said = refusal.err.message;
+        assert!(said.contains("doesn't take this computer's key"), "{said}");
+        assert!(said.contains("'box'"), "{said}");
+    }
+}

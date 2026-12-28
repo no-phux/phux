@@ -206,8 +206,8 @@ pub struct MethodSpec {
     /// creator hears of the call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<BlockArg>,
-    /// Whether a caller needs that on the session the block is in, and not
-    /// only on the block.
+    /// Whether a caller needs that on the session the block is in, instead of
+    /// on the block.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub on_session: bool,
     /// JSON Schema text for the arguments.
