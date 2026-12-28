@@ -19,6 +19,7 @@ const BUILD: &str = "\x1b[2J\x1b[H\x1b[32m$\x1b[0m cargo build --release\r\n   \
     \x1b[32m$\x1b[0m ";
 
 mod approvals;
+mod away;
 mod changes;
 mod chat;
 mod commands;

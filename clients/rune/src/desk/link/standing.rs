@@ -122,6 +122,18 @@ pub(super) fn plainly_on_phone(error: &str, name: &str) -> String {
     }
 }
 
+/// The same for a computer over protocol 2, under a heading that only says it
+/// is being looked for: what stopped is said here too.
+#[cfg(feature = "line2")]
+pub(crate) fn away_on_phone(error: &str, name: &str) -> String {
+    let words = plainly_on_phone(error, name);
+    if words == stopped_hint() {
+        format!("phux on {name} stopped. {words}")
+    } else {
+        words
+    }
+}
+
 /// Where the window stands when there is no terminal to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
