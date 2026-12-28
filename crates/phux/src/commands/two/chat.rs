@@ -362,9 +362,13 @@ impl Two {
     /// Wait for a line after that one.
     async fn waits(&mut self, chat: wire::BlockRef, after: u64) -> Result<Page, Refusal> {
         loop {
+            let before = self.link.news();
             let page = self.lines(chat, Some(after)).await?;
             if !page.lines.is_empty() {
                 return Ok(page);
+            }
+            if self.link.news() != before {
+                continue;
             }
             loop {
                 match self.link.next().await {

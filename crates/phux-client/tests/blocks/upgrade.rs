@@ -12,7 +12,7 @@ use phux_protocol::wire::framing::split_frame;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{UnixListener, UnixStream};
 
-async fn hears(client: &mut UnixStream) -> FromClient {
+pub(crate) async fn hears(client: &mut UnixStream) -> FromClient {
     let mut bytes = BytesMut::new();
     loop {
         if let Some(frame) = split_frame(&mut bytes).unwrap() {
@@ -25,13 +25,13 @@ async fn hears(client: &mut UnixStream) -> FromClient {
     }
 }
 
-async fn says(client: &mut UnixStream, message: impl Into<ToClient>) {
+pub(crate) async fn says(client: &mut UnixStream, message: impl Into<ToClient>) {
     let mut bytes = BytesMut::new();
     message.into().encode(&mut bytes).unwrap();
     client.write_all(&bytes).await.unwrap();
 }
 
-async fn greets(client: &mut UnixStream, process: u8) {
+pub(crate) async fn greets(client: &mut UnixStream, process: u8) {
     assert!(matches!(hears(client).await, FromClient::Hello(_)));
     let hello = server::HelloOk {
         major: VERSION.major,

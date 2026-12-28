@@ -90,6 +90,7 @@ pub struct Link {
     mirror: Mirror,
     /// Changes of a commit that is not all here.
     gathered: Vec<Change>,
+    news: u64,
 }
 
 impl Link {
@@ -154,7 +155,17 @@ impl Link {
             session: None,
             mirror: Mirror::new(),
             gathered: Vec::new(),
+            news: 0,
         }
+    }
+
+    /// How much the server told of changes so far. An event can come before
+    /// the answer to a read that has nothing of it yet, and the request that
+    /// waits for that answer passes it over. So whoever reads and then waits
+    /// for an event reads again when this is another than before.
+    #[must_use]
+    pub const fn news(&self) -> u64 {
+        self.news
     }
 
     /// This client's number on the server.
@@ -282,12 +293,16 @@ impl Link {
         let message = self.line.next().await?;
         match &message {
             ToClient::SessionViewed(viewed) => {
+                self.news += 1;
                 let view = viewed.view.read();
                 let view = view.map_err(|why| LinkError::Nonsense(why.to_string()))?;
                 let heard = self.mirror.read(read(&view)?);
                 self.read_again_if(heard)?;
             }
-            ToClient::EventSent(event) => self.event(event)?,
+            ToClient::EventSent(event) => {
+                self.news += 1;
+                self.event(event)?;
+            }
             _ => {}
         }
         Ok(message)
