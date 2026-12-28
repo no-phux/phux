@@ -191,7 +191,8 @@ fn a_connect_code_with_a_ticket_enrolls_once_and_reaches_a_paired_server() {
         run_in_pty(
             dir.path(),
             &["attach", "--remote", name, "--code", &link, "--no-enroll"],
-            &["enrolled a workload certificate", "could not enroll"],
+            // It says this once the computer and its identity are written down.
+            &["(from the connect code)"],
         )
     };
     let first = attach("mini");
