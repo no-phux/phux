@@ -243,6 +243,16 @@ impl HeldIdentity {
         Some(ClientIdentityFiles::existing(certificate, private_key))
     }
 
+    /// The files of both halves, also when the entry names one of them alone and
+    /// an enrollment left the other beside it.
+    pub(crate) fn whole(&self, dir: &Path, name: &str) -> Option<(PathBuf, PathBuf)> {
+        let named = self.certificate.clone().zip(self.private_key.clone());
+        named.or_else(|| {
+            let mut files = self.enrolled_files(dir, name).into_iter();
+            files.next().zip(files.next())
+        })
+    }
+
     /// The enrollment that replaces this identity for `name` under `dir`:
     /// its key in this machine's hardware when asked (`hardware_key`) or
     /// when the held key already is, so a renewal never moves a hardware
@@ -295,6 +305,19 @@ impl HeldIdentity {
                 .filter(|path| is_enrolled_file(path, dir, name, CERT_EXTENSION))
                 .find_map(|path| read(path))
         })
+    }
+
+    /// Remove those files, except what `fresh` names too.
+    pub(super) fn remove_enrolled_but(
+        &self,
+        fresh: &ClientIdentityFiles,
+        workload: &WorkloadEnrollment<'_>,
+    ) {
+        for path in self.enrolled_files(workload.dir, workload.name) {
+            if path != fresh.certificate && path != fresh.private_key {
+                phux_server::workload::remove_owned_file(&path);
+            }
+        }
     }
 
     /// The files an enrollment wrote for `name` under `dir` that this

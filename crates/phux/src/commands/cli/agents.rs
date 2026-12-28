@@ -65,7 +65,7 @@ pub(crate) struct LaunchArgs {
     pub(crate) cwd: Option<std::path::PathBuf>,
 
     /// Extra arguments appended to the agent command, after `--`.
-    #[usage(trailing_var_arg)]
+    #[usage(double_dash = "required")]
     pub(crate) extra: Vec<String>,
 }
 

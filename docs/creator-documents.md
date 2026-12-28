@@ -7,11 +7,13 @@ order: 9
 
 For a [creator](./creators.md) whose tile is a text, such as a list, a report or
 a board. An output with the format `text/markdown` is set as a document in the
-desktop app and in the terminal client, so send GitHub's Markdown: headings,
-lists, tasks, tables, quotes and code. A heading of the sixth level (`######`)
-is quieter than the text, with a line beside it, for the date over the messages
-of a day. A picture is a link, and HTML is shown
-as it is written.
+desktop app, in the terminal client and on the phone, so send GitHub's Markdown:
+headings, lists, tasks, tables, quotes and code. In the desktop app and in the
+terminal client a heading of the sixth level (`######`) is quieter than the text,
+with a line beside it, for the date over the messages of a day. A picture is a
+link, or on the phone its words, and HTML is shown as it is written. Where the
+phone has no room for the columns of a table, each row is an item: the first
+column with words is its title, the others a line below it, then its buttons.
 
 Four kinds of links do more, if the creator says that the words are all its
 own: with the format `text/markdown;by=creator`. Declare both formats, this one

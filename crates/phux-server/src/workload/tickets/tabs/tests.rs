@@ -165,7 +165,7 @@ fn it_ends_in_both_files_or_in_either() -> Tested {
         let tab = place.comes(&ticket)?.ok_or("not let in")?;
         if by_older_phux {
             // It knows of the list alone.
-            guests::end_entry(&place.registry, &ticket.id, Timestamp::now().as_second())?;
+            guests::ends::end_entry(&place.registry, &ticket.id, Timestamp::now().as_second())?;
             assert_eq!(place.scope(&tab), None);
             assert_eq!(place.state(&ticket.id)?, GuestState::Active, "to finish");
             let ended = end_guests(&place.registry, &place.tokens, HERE, |_| false)?;

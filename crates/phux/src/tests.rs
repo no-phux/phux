@@ -5,6 +5,7 @@ mod aliases;
 mod debug_format;
 mod help;
 mod scope;
+mod trailing;
 mod verbs;
 
 fn argv(words: &[&str]) -> Vec<std::ffi::OsString> {

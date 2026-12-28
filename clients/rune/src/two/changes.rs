@@ -10,6 +10,7 @@ use phux_core::{Attrs, OperationId, SessionKey, SessionLifetime};
 use phux_protocol::v2 as wire;
 
 use super::given::What;
+use super::way::Sought;
 use super::{Turn, Two, is_here};
 
 /// How long a close can be taken back, in seconds.
@@ -20,8 +21,10 @@ const NAME: &str = "phone";
 
 /// The way to something this phone asked for. It ends when the person goes
 /// somewhere else first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Going {
+    /// Which block it is, was asked.
+    Sought(Sought),
     Asked(wire::OperationId),
     /// It is made. Its session may not be in the list yet.
     To(SessionKey, Option<BlockKey>),
@@ -116,7 +119,7 @@ impl Two {
     }
 
     /// The person goes on here: what they asked for comes without them.
-    pub(crate) const fn stays(&mut self) {
+    pub(crate) fn stays(&mut self) {
         self.going = None;
     }
 

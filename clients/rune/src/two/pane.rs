@@ -1,5 +1,6 @@
 //! The block on the screen: its picture, and where the person is in it.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use phux_client_core::blocks::Card;
@@ -49,6 +50,8 @@ pub(crate) struct Pane {
     pub(crate) find: Option<Find>,
     /// The text that it shows, if it is one.
     pub(crate) paper: Option<Paper>,
+    /// Since when each button in it is where it is now, by its key.
+    pub(super) lain: BTreeMap<String, f64>,
     /// Who reads it.
     pub(super) you: Option<String>,
 }
@@ -128,6 +131,7 @@ impl Pane {
             at: None,
             find: None,
             paper: None,
+            lain: BTreeMap::new(),
             you: None,
         })
     }
@@ -193,6 +197,9 @@ impl Pane {
         if !std::mem::take(&mut self.stale) {
             return;
         }
+        // Not at each message: a button that is back before a frame was drawn
+        // never left its place, and nobody says again since when it is there.
+        self.forget_buttons();
         if let Some(picture) = self.shown.seen() {
             self.frame = self.frames.draw(picture).ok();
         }

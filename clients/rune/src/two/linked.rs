@@ -2,7 +2,7 @@
 //! that a person opens.
 
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::host::{COMPUTERS, Computer, JSON};
+use phux_protocol::v2::host::{AWAY, AwayAsked, COMPUTERS, Computer, JSON};
 use phux_protocol::v2::server::ToClient;
 
 use super::Two;
@@ -21,6 +21,21 @@ impl Linked {
 }
 
 impl Two {
+    /// Ask it to say what waits at `to` once this connection is gone. False:
+    /// it does not answer.
+    pub(crate) fn goes_away(&mut self, device: &str, to: serde_json::Value) -> bool {
+        let ask = AwayAsked {
+            device: device.to_owned(),
+            to: Some(to),
+        };
+        let Ok(args) = serde_json::to_vec(&ask) else {
+            return false;
+        };
+        let args = wire::Opaque::new(JSON, args);
+        self.away = self.computer.call(wire::Target::Host, AWAY, args);
+        self.away.is_some()
+    }
+
     /// Have the list. Asking for it opens a connection to each of them there,
     /// so it is asked for when somebody looks.
     pub(crate) fn ask_linked(&mut self) {
