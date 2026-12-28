@@ -11,6 +11,8 @@ use crate::two::pane::Pane;
 use crate::two::paper::Paper;
 use crate::two::scene::HOST;
 
+mod table;
+
 const OWN: &str = "text/markdown;by=creator";
 
 const CHAT: &str = "\
@@ -365,4 +367,26 @@ fn a_link_to_a_computer_beyond_is_asked_for_by_its_name() {
     phone.does(|desk| desk.open_linked_block(block));
     let words = "rack can't be reached from here";
     assert_eq!(notice(&phone.rt.state), words);
+}
+
+/// A creator may clear its text and write it again before the phone draws.
+#[test]
+fn a_button_that_was_gone_between_two_frames_can_be_pressed() {
+    let mut phone = Phone::reading(|scene| scene.board, PLAN);
+    phone.scene.writes_text(OWN, "# Plan\n");
+    phone.scene.writes_text(OWN, PLAN);
+    phone.turn();
+    phone.turn();
+    phone.tap(TAKE);
+    assert_eq!(phone.pressed().len(), 1);
+}
+
+/// Words of others may end with an address, and a button may follow at once.
+#[test]
+fn no_address_takes_the_mark_of_a_button_with_it() {
+    let text = "Read www\\.evil\\.example\\/[Take](phux:do/take)\n";
+    let phone = Phone::reading(|scene| scene.board, text);
+    let mark = crate::two::paper::read::MARK.as_str();
+    let taken = format!("http://www.evil.example/{mark}0z");
+    assert!(phone.rt.find(&taken).is_none(), "{taken}");
 }

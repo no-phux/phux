@@ -239,6 +239,18 @@ impl Desk {
         }
     }
 
+    /// The system turned dark or light, which brings no turn of its own.
+    pub(crate) fn dress_two_now(&mut self) {
+        let Some(mut on) = self.take_two() else {
+            return;
+        };
+        self.dress_two(&mut on);
+        if let Some(pane) = &mut on.two.pane {
+            pane.draw();
+        }
+        self.put_two(on);
+    }
+
     /// Say what a turn brought, and have its picture ready to paint.
     pub(crate) fn took_turn(&mut self, mut turn: Turn) -> bool {
         self.took_changes(&mut turn);

@@ -65,7 +65,13 @@ pub(super) fn ground(desk: &Desk) -> Option<Color> {
 
 /// The page between the bars, which a finger carries to the tab beside.
 pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
-    let page = col().w_full().h_full().child(standing(desk, p)?);
+    let [r, g, b] = desk.terminal_theme().background;
+    // It comes anew with each other ground, and has the picture follow.
+    let dresses = el()
+        .key(format!("phone-two-dress-{r}-{g}-{b}"))
+        .on_mount(|desk: &mut Desk, _| desk.dress_two_now());
+    let page = col().w_full().h_full();
+    let page = page.child(standing(desk, p)?).child(dresses);
     let key = desk.page_key();
     let phone = &desk.phone;
     let paged = crate::ui::spatial::paged(desk, phone, &key, page, p);

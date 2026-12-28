@@ -1,8 +1,10 @@
 use rune_kit::markdown::Rendered;
+use rune_markdown::{Event, LinkType, Tag, TagEnd};
 use serde::Deserialize;
 
-use super::{MARK, Page, events, visible};
+use super::{MARK, Page, Part, events, visible};
 use crate::two::paper::goal::{Goal, Tone, goal_of};
+use crate::two::paper::table::Written;
 
 /// One of `blood/client/paper/acts.json`, which `foreign_tests.blood` reads
 /// too.
@@ -18,16 +20,35 @@ struct Case {
     says: Option<String>,
 }
 
+fn written(page: &Page) -> Vec<&Written> {
+    let parts = page.parts.iter().map(|part| match part {
+        Part::Text(text) => text,
+        Part::Table(table) => &table.whole,
+    });
+    parts.collect()
+}
+
+/// All of it in one, as the component draws it.
+fn source(page: &Page) -> String {
+    let parts = written(page).into_iter().map(|part| &*part.source);
+    parts.collect::<Vec<_>>().join("\n")
+}
+
+fn tones(page: &Page) -> Vec<&'static str> {
+    let tones = written(page).into_iter().flat_map(|part| &part.tones);
+    tones.map(|(_, tone)| name(*tone)).collect()
+}
+
 /// What acts in it, in the order in which it stands there.
 fn acting(page: &Page) -> Vec<String> {
     let mut acts = Vec::new();
-    for (event, _) in events(&page.source) {
+    for (event, _) in events(&source(page)) {
         match event {
-            rune_markdown::Event::Start(rune_markdown::Tag::Link { dest_url, .. }) => {
+            Event::Start(Tag::Link { dest_url, .. }) => {
                 let way = dest_url.strip_prefix(&format!("{}:", *MARK));
                 acts.extend(way.map(str::to_owned));
             }
-            rune_markdown::Event::Text(text) => {
+            Event::Text(text) => {
                 let numbers = Page::buttons_in(&text).map(|(_, number)| number);
                 acts.extend(numbers.map(|number| page.buttons[number].link.clone()));
             }
@@ -39,7 +60,7 @@ fn acting(page: &Page) -> Vec<String> {
 
 /// Its words as the component draws them, with those of the buttons.
 fn says(page: &Page) -> String {
-    let words: Vec<_> = Rendered::new(&page.source)
+    let words: Vec<_> = Rendered::new(&source(page))
         .texts()
         .map(str::to_owned)
         .collect();
@@ -71,13 +92,12 @@ fn only_what_a_creator_wrote_out_itself_acts() {
     for case in cases {
         let page = Page::own(&case.text, case.you.as_deref());
         assert_eq!(acting(&page), case.acts, "{}", case.text);
-        let tones: Vec<_> = page.tones.iter().map(|(_, tone)| name(*tone)).collect();
-        assert_eq!(tones, case.tones, "{}", case.text);
+        assert_eq!(tones(&page), case.tones, "{}", case.text);
         if let Some(words) = case.says {
             assert_eq!(says(&page), words, "{}", case.text);
         }
         let page = Page::of_others(&case.text);
-        assert!(acting(&page).is_empty() && page.tones.is_empty());
+        assert!(acting(&page).is_empty() && tones(&page).is_empty());
         assert!(page.buttons.is_empty(), "{}", case.text);
     }
 }
@@ -102,10 +122,9 @@ fn a_button_says_what_it_calls_and_a_way_where_it_leads() {
 #[test]
 fn a_word_has_the_colour_of_its_meaning() {
     let page = Page::own("a [**very** bad](phux:as/bad) b", None);
-    let [(at, _)] = &page.tones[..] else {
-        panic!("{page:?}")
-    };
-    assert_eq!(&page.source[at.clone()], "**very** bad");
+    let text = written(&page)[0];
+    let (at, _) = &text.tones[0];
+    assert_eq!(&text.source[at.clone()], "**very** bad");
 }
 
 #[test]
@@ -117,4 +136,107 @@ fn what_nobody_would_see_is_shown() {
     assert_eq!(says(&of_others), "a\u{fffd}b c");
     let formula = Page::of_others("\\[a\\] $b$\n\n    $c\n");
     assert_eq!(says(&formula), "[a] $b$\n$c");
+}
+
+/// What acts by the rule itself, without anything being made of the text.
+fn by_rule(source: &str) -> Vec<String> {
+    let (mut closed, mut acts) = (0, Vec::new());
+    for (event, _) in events(source) {
+        match event {
+            Event::Start(Tag::BlockQuote(_) | Tag::Image { .. }) => closed += 1,
+            Event::End(TagEnd::BlockQuote(_) | TagEnd::Image) => closed -= 1,
+            Event::Start(Tag::Link {
+                link_type: LinkType::Inline,
+                dest_url,
+                ..
+            }) if closed == 0 && goal_of(&dest_url).is_some() => {
+                acts.push(dest_url.to_string());
+            }
+            _ => {}
+        }
+    }
+    acts
+}
+
+#[test]
+fn nothing_acts_in_random_text_that_the_rule_does_not_name() {
+    let parts = [
+        "[Go](phux:do/go)",
+        "[@2](phux://pane/@2)",
+        "[x](phux:as/bad)",
+        "[Pat](phux:who/owner)",
+        "[a][b]",
+        "[b]",
+        "[b]: phux:do/drop\n",
+        "> ",
+        "- ",
+        "1. ",
+        "\n",
+        "\n\n",
+        "| a |\n|---|\n| ",
+        " |",
+        "`",
+        "```\n",
+        "*",
+        "**",
+        "_",
+        "~~",
+        "$",
+        "\\",
+        "\\(",
+        "\\)",
+        "\\[",
+        "\\]",
+        "[",
+        "]",
+        "(",
+        ")",
+        "!",
+        "<",
+        ">",
+        "<b>",
+        "</b>",
+        "# ",
+        "    ",
+        "a",
+        "word ",
+        "&#91;",
+        "&#93;",
+        "&#x202e;",
+        "&",
+        "www.a.b/",
+        "https://a.b/",
+        "<phux:do/drop>",
+        "![p](phux:do/drop)",
+        "\r",
+        "\t",
+        "=",
+        "---\n",
+        "é",
+        "$$\n",
+    ];
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut wrong = Vec::new();
+    for _ in 0..20_000 {
+        let mut text = String::new();
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            usize::try_from(seed >> 33).unwrap()
+        };
+        for _ in 0..=(next() % 9) {
+            text.push_str(parts[next() % parts.len()]);
+        }
+        let read = visible(&text.replace("\r\n", "\n").replace('\r', " "));
+        assert!(acting(&Page::of_others(&text)).is_empty(), "{text:?}");
+        let page = Page::own(&text, Some("owner"));
+        let (is, must) = (acting(&page), by_rule(&read));
+        let mut named = must.iter();
+        if !is.iter().all(|one| named.any(|named| named == one)) {
+            wrong.push((text, is, must));
+        }
+    }
+    let shortest = wrong.iter().min_by_key(|one| one.0.len());
+    assert_eq!(shortest, None);
 }

@@ -159,7 +159,6 @@ impl Pane {
             if self.paper.is_some() {
                 self.frame = None;
             }
-            self.forget_buttons();
             self.no_picture = false;
         }
         self.no_picture |= is_none && self.frame.is_none();
@@ -198,6 +197,9 @@ impl Pane {
         if !std::mem::take(&mut self.stale) {
             return;
         }
+        // Not at each message: a button that is back before a frame was drawn
+        // never left its place, and nobody says again since when it is there.
+        self.forget_buttons();
         if let Some(picture) = self.shown.seen() {
             self.frame = self.frames.draw(picture).ok();
         }

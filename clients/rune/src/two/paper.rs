@@ -12,6 +12,7 @@ use super::pane::Pane;
 
 pub(crate) mod goal;
 pub(crate) mod read;
+pub(crate) mod table;
 
 use read::{Page, visible};
 
