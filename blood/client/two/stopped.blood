@@ -15,13 +15,15 @@ pub fn View.stopped(v: View, block: Key) -> Option<Stopped> {
     if run.state == "lost" {
         return .Some(Stopped { text: "The server lost hold of this. It may still be running. Press Enter to end it.", then: .Some(kill_run(block, run.id)) })
     }
-    let what = if run.how == "not_started" { "This could not be started${said(r, ": ")}." }
+    let what = if run.how == "not_started" { full_stop("This could not be started${said(r, ": ")}") }
         else if run.how == "unobserved" && run.server != v.server { and_note(r, "This ended when the server was restarted.") }
         else if run.signal is .Some(n) { "This was ended by signal ${n}." }
         else { match run.code { .Some(n) if n != 0 => "This ended with code ${n}.", _ => "This ended." } }
     if !b.can_run_again { return .Some(Stopped { text: what }) }
     .Some(Stopped { text: "${what} Press Enter to start it again.", then: .Some(run_again(block, b.revision)), starts: true })
 }
+
+priv fn full_stop(what: str) -> str { if what.ends_with(".") || what.ends_with("!") || what.ends_with("?") { what.clone() } else { "${what}." } }
 
 /// With what its creator says of starting it: nothing else says anything of it now.
 priv fn and_note(r: view Row, what: str) -> str {
