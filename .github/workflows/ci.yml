@@ -342,6 +342,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           compiler: "false"
+      - run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
       - run: cargo build --locked -p phux --bin phux
       - name: Standalone Neovim and two real TUI clients
         run: |
