@@ -235,11 +235,10 @@ async fn answer(mut two: Two, target: &str, flags: &AnswerFlags) -> Done {
         .await?;
     if answered.verdict == Verdict::TooLate {
         // It may have changed since it was read above.
-        let (at, asks) = open_asks(&mut two, target).await?;
-        if asks
-            .iter()
-            .any(|now| now.id == ask.id && now.revision != ask.revision)
-        {
+        let asks = open_asks(&mut two, target).await;
+        let asks = asks.map_or_default(|(_, asks)| asks);
+        let is_new = |now: &wire::Ask| now.id == ask.id && now.revision != ask.revision;
+        if asks.iter().any(is_new) {
             return Err(not_asked(&at, id, &asks));
         }
     }

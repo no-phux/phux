@@ -44,7 +44,7 @@ again after every update. Running the script again replaces the copy;
 `install.sh --remove` removes the plugin.
 
 `phux` must be on the `PATH` of your login shell, or set its path in Settings ›
-Plugins. With no phux server running the panel says so and does not start one;
+Plugins. Answering needs a phux whose `phux agent answer --help` lists `--revision`. With no phux server running the panel says so and does not start one;
 **New session** runs `phux new`, which starts a server when none runs.
 
 To try it without installing, or while changing it:
