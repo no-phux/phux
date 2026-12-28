@@ -134,7 +134,7 @@ priv fn note_toast(f: desk.base.Facts, x: desk.base.Frame, room: ui.Size, mut v:
     let actions = note_actions(x)
     if room.w < actions + NOTE_WORDS && room.h < desk.base.TOAST_H + 26.0 { return }
     desk.base.toast(f, "note", note_text(f, x), actions, room, mut v) { mut v =>
-        if x.offer is .Some(name) { desk.base.toast_action(f, "offer", "Show", mut v, .Run { name: name.clone() }) }
-        desk.base.toast_action(f, "away", "OK", mut v, .Dismiss { line: x.line })
+        if x.offer is .Some(name) { desk.base.toast_action(f, room, "offer", "Show", mut v, .Run { name: name.clone() }) }
+        desk.base.toast_action(f, room, "away", "OK", mut v, .Dismiss { line: x.line })
     }
 }
