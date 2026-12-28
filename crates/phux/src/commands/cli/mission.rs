@@ -44,7 +44,8 @@ pub(crate) struct MissionArgs {
 pub(crate) enum MissionAction {
     /// Give a session a goal
     ///
-    /// Without `-s` it is the session that this is typed in, else the only one.
+    /// Without `-s` it is the session that this is typed in, else the only one,
+    /// if no other mission runs there.
     /// Said again it changes the goal and keeps the tasks. The session stays
     /// from then on when its last block closes.
     New {
@@ -85,7 +86,7 @@ pub(crate) enum MissionAction {
         cwd: Option<PathBuf>,
         /// More arguments for the agent, after `--`. What it is told comes
         /// after them.
-        #[usage(trailing_var_arg)]
+        #[usage(double_dash = "required")]
         extra: Vec<String>,
     },
     /// Open the board as a block that every client shows

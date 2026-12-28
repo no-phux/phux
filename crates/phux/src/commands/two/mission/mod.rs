@@ -274,15 +274,47 @@ impl Two {
     }
 }
 
-/// The only session of this computer.
-async fn only_session(two: &mut Two) -> Result<wire::SessionKey, Refusal> {
+/// Nobody named the session, so what runs there is not to change.
+async fn is_free_for(
+    two: &mut Two,
+    session: wire::SessionKey,
+    name: &str,
+    goal: &str,
+) -> Result<(), Refusal> {
+    let Some(mission) = two.mission_at(session, name).await? else {
+        return Ok(());
+    };
+    let open = mission.tasks.iter().filter(|(_, task)| task.is_open());
+    // One that this phux can't read may be open.
+    let open = open.count() + mission.unread.len();
+    if open == 0 && mission.goal == goal {
+        return Ok(());
+    }
+    let message = format!(
+        "the session {} has the mission {} already, with {open} open {}",
+        quoted(name),
+        quoted(&mission.goal),
+        if open == 1 { "task" } else { "tasks" },
+    );
+    let session = phux_core::escape_command(&[name.to_owned()]);
+    let remedy =
+        format!("`phux mission new GOAL -s {session}` changes its goal and keeps the tasks");
+    let code = codes::AMBIGUOUS_TARGET;
+    Err(Refusal::new(code, message, remedy, EXIT_USAGE))
+}
+
+/// The only session of this computer, if it is free for this goal.
+async fn only_session(two: &mut Two, goal: &str) -> Result<wire::SessionKey, Refusal> {
     let host = two.host().await?;
     let here = host.sessions.iter().filter(|line| line.host == host.host);
     // The intake is there before anyone made a session.
     let made = here.filter(|line| line.session.key != host.intake);
     let all: Vec<_> = made.map(|line| &line.session).collect();
     let (message, remedy) = match all.as_slice() {
-        [only] => return Ok(only.key),
+        [only] => {
+            is_free_for(two, only.key, &only.name, goal).await?;
+            return Ok(only.key);
+        }
         [] => (
             "there is no session to give a goal to".to_owned(),
             "`phux new NAME` makes one",
@@ -303,7 +335,7 @@ async fn new(mut two: Two, named: Option<&str>, goal: &str) -> Done {
     let session = match (named, two.own_block().await?) {
         (Some(name), _) => two.known_session(name).await?.session.key,
         (None, Some(own)) => own.session,
-        (None, None) => only_session(&mut two).await?,
+        (None, None) => only_session(&mut two, goal).await?,
     };
     // Its tasks would go with its last block.
     let key = same(&session).map_err(LinkError::from)?;

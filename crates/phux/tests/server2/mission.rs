@@ -133,7 +133,23 @@ fn the_only_one_is_meant() {
     assert_eq!(phux(&server, &new).refusal().0, "ambiguous_target");
     with(&server, "work", &["cat"]);
     assert_eq!(phux(&server, &new).json()["missions"][0]["session"], "work");
+    // A mission that runs there is replaced only by who names its session.
+    phux(&server, &new).ok();
+    let another = ["mission", "new", "Another", "--json"];
+    assert_eq!(phux(&server, &another).refusal().0, "ambiguous_target");
     add(&server, "a");
+    for one in [&new, &another] {
+        let kept = phux(&server, one);
+        assert_eq!(kept.refusal().0, "ambiguous_target");
+        assert!(kept.err.contains("'Ship it'"), "{kept:?}");
+        assert!(kept.err.contains("-s work"), "{kept:?}");
+    }
+    assert_eq!(board(&server).len(), 1);
+    phux(&server, &["mission", "new", "Another", "-s", "work"]).ok();
+    let shown = phux(&server, &["mission", "--json"]).json();
+    assert_eq!(shown["missions"][0]["goal"], "Another");
+    assert_eq!(shown["missions"][0]["tasks"][0]["title"], "a");
+
     with(&server, "other", &["cat"]);
     let several = phux(&server, &new);
     assert_eq!(several.refusal().0, "ambiguous_target");
@@ -146,8 +162,15 @@ fn the_only_one_is_meant() {
     let start = ["mission", "start", "1", "--json"];
     assert_eq!(phux(&server, &start).refusal().0, "usage_error");
     plugin(&server);
+    // What follows `--` is for the agent, and never the integration's name.
+    let template = server.home.path().join("plugin/integrations/fake.toml");
+    let echoes = fs::read_to_string(&template).unwrap();
+    let echoes = echoes.replace("echo it-runs", "echo \\\"$0 $1\\\"");
+    fs::write(&template, echoes).unwrap();
+    let start = [&start[..], &["--", "--model", "x"]].concat();
     let started = phux(&server, &start).json();
-    assert_eq!(started["task"]["block"]["program"], "claude", "{started}");
+    let at = started["task"]["block"]["at"].as_str().unwrap();
+    shows(&server, at, "--model x");
 }
 
 #[test]
