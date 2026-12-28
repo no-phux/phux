@@ -57,6 +57,7 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
         MissionAction::Import { repo } => import::import(two, mission, repo.as_deref()).await,
         MissionAction::Add { title, brief } => add(two, &mission, title, brief).await,
         MissionAction::Show { task } => {
+            let task = two.task(&mission, task).await?;
             let board = two.board(mission).await?;
             let found = found(board.mission(), task)?;
             if two.json {
@@ -73,6 +74,10 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
             cwd,
             extra,
         } => {
+            let integration = match integration {
+                Some(named) => named,
+                None => open::only_agent()?,
+            };
             let launch = LaunchArgs {
                 integration: Some(integration),
                 list: false,
@@ -190,7 +195,7 @@ impl Two {
             0 => Err(Refusal::new(
                 codes::MISSION_NOT_FOUND,
                 "there is no mission yet",
-                "`phux mission new GOAL` gives this session a goal",
+                "`phux mission new GOAL` gives a session a goal",
                 EXIT_FAILURE,
             )),
             _ => {
@@ -211,22 +216,30 @@ impl Two {
             return found(mission, number).map(|_| number);
         }
         let own = self.own_block().await?.map(|own| own.block);
+        if own.is_none() {
+            return Err(Refusal::new(
+                codes::AMBIGUOUS_TARGET,
+                "this is typed in no block, so say which task you mean",
+                "`phux mission` lists them; `show N` or `-t N` names one",
+                EXIT_USAGE,
+            ));
+        }
         let mut mine = mission
             .tasks
             .iter()
-            .filter(|(_, task)| task.is_open() && task.block.is_some() && task.block == own);
+            .filter(|(_, task)| task.is_open() && task.block == own);
         match (mine.next(), mine.next()) {
             (Some((number, _)), None) => Ok(*number),
             (None, _) => Err(Refusal::new(
                 codes::AMBIGUOUS_TARGET,
                 "no open task is done by this block, so say which you mean",
-                "pass `-t N`, or take one with `phux mission take N`",
+                "`show N` or `-t N` names one; `phux mission take N` gives it to this block",
                 EXIT_USAGE,
             )),
             (Some((one, _)), Some((other, _))) => Err(Refusal::new(
                 codes::AMBIGUOUS_TARGET,
                 format!("this block does the tasks {one} and {other}, and maybe more"),
-                "pass `-t N`",
+                "`show N` or `-t N` names one",
                 EXIT_USAGE,
             )),
         }
@@ -262,17 +275,34 @@ impl Two {
     }
 }
 
+/// The only session of this computer.
+async fn only_session(two: &mut Two) -> Result<wire::SessionKey, Refusal> {
+    let host = two.host().await?;
+    let here = host.sessions.iter().filter(|line| line.host == host.host);
+    let all: Vec<_> = here.map(|line| &line.session).collect();
+    let (message, remedy) = match all.as_slice() {
+        [only] => return Ok(only.key),
+        [] => (
+            "there is no session to give a goal to".to_owned(),
+            "`phux new NAME` makes one",
+        ),
+        _ => {
+            let names: Vec<_> = all.iter().map(|one| quoted(&one.name)).collect();
+            let names = names.join(", ");
+            let message = format!("there are several sessions: {names}");
+            (message, "say which one gets the goal with `-s SESSION`")
+        }
+    };
+    let code = codes::AMBIGUOUS_TARGET;
+    Err(Refusal::new(code, message, remedy, EXIT_USAGE))
+}
+
 async fn new(mut two: Two, named: Option<&str>, goal: &str) -> Done {
     let goal = one_line("the goal", goal)?;
     let session = match (named, two.own_block().await?) {
         (Some(name), _) => two.known_session(name).await?.session.key,
         (None, Some(own)) => own.session,
-        (None, None) => {
-            let message = "this is typed in no session, so say which one gets the goal";
-            let remedy = "`phux new NAME` makes a session; then pass `-s NAME`";
-            let code = codes::AMBIGUOUS_TARGET;
-            return Err(Refusal::new(code, message, remedy, EXIT_USAGE));
-        }
+        (None, None) => only_session(&mut two).await?,
     };
     // Its tasks would go with its last block.
     let key = same(&session).map_err(LinkError::from)?;

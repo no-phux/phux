@@ -11,6 +11,7 @@ use super::super::{Done, EXIT_USAGE, Refusal, Two, codes};
 use super::creator::{BOARD, CREATOR, FORMAT, Options};
 use super::record::Mission;
 use crate::commands::SpawnSplit;
+use crate::commands::attach::far;
 use crate::output::quoted;
 
 /// What clients call it in their lists.
@@ -41,6 +42,34 @@ fn agent(named: Option<String>) -> Result<Option<String>, Refusal> {
     )))
 }
 
+/// The integration to start when none is named.
+pub(super) fn only_agent() -> Result<String, Refusal> {
+    let refused = |message: String, remedy| {
+        let code = codes::USAGE_ERROR;
+        Err(Refusal::new(code, message, remedy, EXIT_USAGE))
+    };
+    if far::asked().is_some() {
+        let message = "say which agent does it".to_owned();
+        return refused(message, "`phux launch --list` there names them");
+    }
+    let all = match list_launchable(&config_path(), LaunchMode::Terminal) {
+        Ok(all) => all,
+        Err(why) => return refused(why.to_string(), "`phux launch --list` names them"),
+    };
+    let mut ids: Vec<_> = all.into_iter().map(|one| one.integration_id).collect();
+    match ids.len() {
+        1 => Ok(ids.swap_remove(0)),
+        0 => refused(
+            "no agent integrations are enabled".to_owned(),
+            "`phux config distro use starter` turns on those that come with phux",
+        ),
+        _ => refused(
+            format!("say which agent does it: {}", ids.join(", ")),
+            "`phux mission start N INTEGRATION`",
+        ),
+    }
+}
+
 fn opening(options: &Options) -> Result<Opening, LinkError> {
     let broken = |why: &dyn std::fmt::Display| LinkError::Nonsense(why.to_string());
     let made_by = FlavorRef {
@@ -61,7 +90,7 @@ fn opening(options: &Options) -> Result<Opening, LinkError> {
 
 pub(super) async fn board(mut two: Two, mission: &Mission, with: Option<String>) -> Done {
     // Programs and folders here say nothing of another computer.
-    let is_here = crate::commands::attach::far::asked().is_none();
+    let is_here = far::asked().is_none();
     let options = Options {
         with: if is_here { agent(with)? } else { with },
         folder: std::env::current_dir().ok().filter(|_| is_here),

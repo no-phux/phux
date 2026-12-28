@@ -123,6 +123,30 @@ fn a_proof_names_the_commit() {
     assert_eq!(done("touch new")["clean"], false);
 }
 
+/// Where only one can be meant, nobody has to name it.
+#[test]
+fn the_only_one_is_meant() {
+    let server = Server::new();
+    let new = ["mission", "new", "Ship it", "--json"];
+    assert_eq!(phux(&server, &new).refusal().0, "ambiguous_target");
+    let at = with(&server, "work", &["cat"]);
+    assert_eq!(phux(&server, &new).json()["missions"][0]["session"], "work");
+    add(&server, "a");
+    with(&server, "other", &["cat"]);
+    let several = phux(&server, &new);
+    assert_eq!(several.refusal().0, "ambiguous_target");
+    assert!(several.err.contains("'work'"), "{several:?}");
+
+    // Outside of every block no task is this one's.
+    let none = phux(&server, &["mission", "show", "--json"]);
+    assert_eq!(none.refusal().0, "ambiguous_target");
+    phux(&server, &["mission", "take", "1", "--block", &at]).ok();
+    plugin(&server);
+    let which = phux(&server, &["mission", "start", "1", "--json"]);
+    assert_eq!(which.refusal().0, "usage_error");
+    assert!(which.err.contains("fake"), "{which:?}");
+}
+
 #[test]
 fn many_add_at_once_and_none_is_lost() {
     let server = Server::new();
@@ -175,13 +199,15 @@ fn a_block_speaks_of_its_own_task() {
     add(&server, "a");
     add(&server, "b");
     let phux = built("phux").into_string().unwrap();
-    let says = format!("{phux} mission take 2 && {phux} mission say here && cat");
+    let says =
+        format!("{phux} mission take 2 && {phux} mission say here && {phux} mission show && cat");
     let at = with(&server, "other", &["sh", "-c", &says]);
     until("it says so", || {
         let said = &board(&server)[1]["said"][0];
         (said["text"] == "here" && said["by"] == at.as_str()).then_some(())
     });
     assert_eq!(board(&server)[1]["block"]["at"], at.as_str());
+    shows(&server, &at, "2  b");
 }
 
 /// A terminal is only one kind of block.

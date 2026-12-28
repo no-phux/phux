@@ -44,6 +44,7 @@ pub(crate) struct MissionArgs {
 pub(crate) enum MissionAction {
     /// Give a session a goal
     ///
+    /// Without `-s` it is the session that this is typed in, else the only one.
     /// Said again it changes the goal and keeps the tasks. The session stays
     /// from then on when its last block closes.
     New {
@@ -63,9 +64,9 @@ pub(crate) enum MissionAction {
     },
     /// Show a task: its brief, what was said, and its proof
     Show {
-        /// The task's number.
+        /// The task's number. Default: the one that this block does.
         #[usage(value_name = "N")]
-        task: u32,
+        task: Option<u32>,
     },
     /// Start an agent in a new tab and give it a task
     ///
@@ -75,9 +76,10 @@ pub(crate) enum MissionAction {
         /// The task's number.
         #[usage(value_name = "N")]
         task: u32,
-        /// Integration to launch (from `phux launch --list`).
+        /// Integration to launch (from `phux launch --list`). Default: the
+        /// only one there is.
         #[usage(value_name = "INTEGRATION")]
-        integration: String,
+        integration: Option<String>,
         /// The folder it works in. Default: the current one.
         #[usage(short = 'c', long, value_name = "DIR")]
         cwd: Option<PathBuf>,

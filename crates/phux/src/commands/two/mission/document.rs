@@ -129,7 +129,7 @@ fn line(board: &Board, task: &Task) -> String {
     };
     let text = words(&done.said_by(None));
     match finisher(task).filter(|by| *by != who(board, task)) {
-        Some(by) if done.proof.is_some() => format!("{text} by {by}"),
+        Some(by) if done.proof.is_some() => format!("{text}, by {by}"),
         Some(by) => format!("{text}, says {by}"),
         None => text,
     }
