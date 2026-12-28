@@ -57,7 +57,7 @@ export function origin(sha: string, run: string): string {
 }
 
 /** The one target `phux Server.app` is built for. */
-export const SERVER_TARGET = "aarch64-apple-darwin";
+const SERVER_TARGET = "aarch64-apple-darwin";
 
 /**
  * `phux Server.app`'s archive beside the CLI's (docs/install.md#macos-permissions).

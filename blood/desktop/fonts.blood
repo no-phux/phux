@@ -13,7 +13,7 @@ priv const LEANS: u8 = 20
 priv struct Worn { win: u32, fonts: Vec<str> }
 
 /// Gives the font to the windows that do not have it yet. True when the letters may have another size now.
-priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mut worn: Vec<Worn>) -> bool needs { ui.WindowHost } {
+priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mut worn: Vec<Worn>) -> bool needs { ui.WindowHost, native.AppSys } {
     worn.retain { x => r.is_open(x.win) }
     let changed = false
     for win in [w.id for w in a.windows if r.is_open(w.id)] {
@@ -21,7 +21,10 @@ priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mu
         worn.retain { x => x.win != win }
         worn.push(Worn { win, fonts: a.fonts.clone() })
         let got = ""
-        let _ = r.with_window(win) { mut w => got = wear_first(mut w, a.fonts) }
+        let _ = r.with_window(win) { mut w =>
+            got = wear_first(mut w, a.fonts)
+            let _ = wear_icons(mut w, icon_files(native.program()))
+        }
         if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
         let leans = false
         let _ = r.with_window(win) { mut w => leans = lean(mut w) }
@@ -35,6 +38,22 @@ priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mu
 
 /// The system's own font with letters of one width.
 priv const USUAL: str = "monospace"
+
+/// Has the icons that no font of the system has. A package holds it beside the program, on a Mac with its other
+/// files, and a build of this tree in the folder above.
+priv const ICONS: str = "JetBrainsMonoNLNerdFontMono-Regular.ttf"
+
+/// Where that font may be for the program at `program`.
+priv fn icon_files(program: str) -> Vec<str> {
+    let at = program.rfind("/") ?? { return [] }
+    ["${program[..at + 1]}${place}${ICONS}" for place in ["", "../Resources/", "../"]]
+}
+
+/// Whatever font the panes have, an icon that it lacks comes from the app's own. False when that is not there.
+priv fn wear_icons(mut w: ui.Window, files: [str]) -> bool needs { ui.WindowHost } {
+    for file in files { if w.font(ui.FACE_ICONS, file, ui.FACE_REGULAR) { return true } }
+    false
+}
 
 /// The first of the fonts that is there, or the usual one. Empty when there is not even that.
 priv fn wear_first(mut w: ui.Window, fonts: [str]) -> str needs { ui.WindowHost } {

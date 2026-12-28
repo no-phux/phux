@@ -121,6 +121,8 @@ uint64_t phux_native_fixed_fonts(uint8_t *out, uint64_t cap);
  * which `once` or `twice` is added.
  * `second`: it was started like that itself. */
 int32_t phux_native_begin_again(const uint8_t *words, uint64_t len, uint32_t second);
+/* The path of this program: its size without room for it, 0 when the system does not say, and then its bytes. */
+uint64_t phux_native_program(uint8_t *out, uint64_t cap);
 /* The person quit. What goes wrong from here on ends the app. */
 void phux_native_quits(void);
 

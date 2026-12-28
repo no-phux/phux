@@ -42,8 +42,9 @@ pub(crate) fn page(log: &Log, at: &str, zone: &TimeZone) -> String {
     page
 }
 
+/// The least heading, which clients draw quieter than what people say.
 fn heading(date: Date) -> String {
-    format!("### {}\n\n", date.strftime("%A, %-d %B %Y"))
+    format!("###### {}\n\n", date.strftime("%A, %-d %B %Y"))
 }
 
 fn block(line: &Line, chat: &str, zone: &TimeZone) -> String {

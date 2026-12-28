@@ -188,8 +188,8 @@ pub struct Session {
     pub place: u64 = UNPLACED,
 }
 
-/// `unnamed`: nobody gave it its name, which says what runs in it.
-pub struct Tab { pub index: u64, pub name: str, pub unnamed: bool = false, pub in_view: bool = false, pub locked: bool = false, pub panes: Vec<PaneRow> = [] }
+/// `used` is the pane that had the keyboard last.
+pub struct Tab { pub index: u64, pub name: str, pub used: u64 = 0, pub in_view: bool = false, pub locked: bool = false, pub panes: Vec<PaneRow> = [] }
 
 pub struct PaneRow {
     pub pane: PaneRef,

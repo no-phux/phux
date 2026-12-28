@@ -363,7 +363,7 @@ priv fn window_keys(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
         overlay_keys(w, f, mut v)
         return
     }
-    for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) }
+    for k in f.keys { v.key(k.0.key, k.0.mods, w.meant_by(k.0, k.1)) }
     for c in f.firsts() { v.key(c.key, c.mods, .Settings(.First { chord: c })) }
 }
 

@@ -8473,7 +8473,7 @@
           "description": "What a caller needs."
         },
         "on_session": {
-          "description": "Whether a caller needs that on the session the block is in, and not\nonly on the block.",
+          "description": "Whether a caller needs that on the session the block is in, instead of\non the block.",
           "type": "boolean"
         },
         "repeat": {

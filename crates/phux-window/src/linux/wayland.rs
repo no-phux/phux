@@ -40,6 +40,8 @@ const TEXT: [&str; 4] = [
     "text/plain",
     "STRING",
 ];
+/// Of a pixel, for the pointer.
+const PARTS: u32 = 32;
 /// The left button, as the kernel counts them.
 const LEFT: u32 = 0x110;
 /// How far one notch of a wheel goes, in points.
@@ -254,9 +256,16 @@ impl Screen {
     /// Put the pointer at this pixel, of a screen of that size.
     pub(crate) fn points(&self, (x, y): (u32, u32), (width, height): (u32, u32)) -> Result<()> {
         let (x, y) = (x.min(width - 1), y.min(height - 1));
-        self.pointer
-            .motion_absolute(self.time(), x, y, width, height);
-        self.pointer.frame();
+        // Xwayland is told of the place and of the step to it, and adds them up
+        // until the next one: an X11 program would see a click too far off by
+        // the way that the pointer came. So the last step is next to none.
+        for part in [1, 0] {
+            let (x, y) = (x * PARTS + part, y * PARTS);
+            let (width, height) = (width * PARTS, height * PARTS);
+            self.pointer
+                .motion_absolute(self.time(), x, y, width, height);
+            self.pointer.frame();
+        }
         self.flush()
     }
 

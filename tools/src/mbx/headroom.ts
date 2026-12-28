@@ -39,7 +39,7 @@ const isDir = (path: string): boolean => existsSync(path) && statSync(path).isDi
 const warn = (message: string): void => status("warn", `${NAME}: ${message}`);
 
 /** The Cargo home to clean; an empty HOME would make it `/.cargo`, never the root. */
-export function cargoHome(env: Env): string {
+function cargoHome(env: Env): string {
   const home = env["CARGO_HOME"] || `${env["HOME"] ?? ""}/.cargo`;
   if (!home.startsWith("/") || ["/", "/.cargo", "//.cargo"].includes(home)) {
     throw new Failure(`${NAME}: refusing to clean an empty Cargo home`);
@@ -47,12 +47,12 @@ export function cargoHome(env: Env): string {
   return home;
 }
 
-export function mbxCacheDir(env: Env): string {
+function mbxCacheDir(env: Env): string {
   return env["MBX_CACHE_DIR"] || `${env["XDG_CACHE_HOME"] || `${env["HOME"] ?? ""}/.cache`}/mbx`;
 }
 
 /** The export copy, a zstd archive at about a quarter of the store, and a 1 GiB floor. */
-export function exportNeedKb(storeKb: number): number {
+function exportNeedKb(storeKb: number): number {
   return storeKb + Math.floor(storeKb / 4) + 1024 * 1024;
 }
 

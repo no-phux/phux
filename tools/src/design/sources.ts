@@ -85,7 +85,7 @@ function opaque(path: string, v: unknown): string {
   return v as string;
 }
 
-export const ROLE_KEYS = {
+const ROLE_KEYS = {
   layer: ["ground", "sidebar", "raised", "overlay", "scrim"],
   text: ["text", "dim", "faint", "inverse"],
   border: ["muted", "base", "strong", "control", "focus"],

@@ -9,8 +9,8 @@ import { isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
 import { isTable } from "../lib/value.ts";
 
-export const MAX_BODY = 32 * 1024;
-export const MAX_PROMPT = 4096; // phux agent prompt's text limit
+const MAX_BODY = 32 * 1024;
+const MAX_PROMPT = 4096; // phux agent prompt's text limit
 export const PROMPT_PREFIX = "Voice request: ";
 export const QUEUED = "Queued for the phux chief.";
 export const UNAVAILABLE = "The phux chief is unavailable. Nothing was sent.";
@@ -27,14 +27,14 @@ export interface Completed {
 }
 
 /** The program could not start (Python's OSError). */
-export class SpawnFailed extends Error {}
+class SpawnFailed extends Error {}
 /** The program outlived its timeout (Python's TimeoutExpired). */
 export class TimedOut extends Error {}
 
 /** Run argv with a timeout; throws SpawnFailed or TimedOut. The seam tests replace. */
 export type Runner = (argv: readonly string[], timeoutMs: number) => Completed;
 
-export const runPhux: Runner = (argv, timeoutMs) => {
+const runPhux: Runner = (argv, timeoutMs) => {
   let result;
   try {
     result = Bun.spawnSync([...argv], { stdout: "pipe", stderr: "pipe", timeout: timeoutMs });

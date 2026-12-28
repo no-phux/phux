@@ -173,6 +173,8 @@ pub extern service AppSys {
     @target(os = "macos", os = "linux")
     priv fn begin_again(words: [u8], second: u32) -> i32 = "phux_native_begin_again"
     @target(os = "macos", os = "linux")
+    priv fn program(mut out: [u8]) -> u64 = "phux_native_program"
+    @target(os = "macos", os = "linux")
     priv fn quits() = "phux_native_quits"
     @target(os = "macos")
     priv fn tell(title: [u8], text: [u8]) = "phux_native_tell"

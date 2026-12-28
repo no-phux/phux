@@ -27,6 +27,9 @@ pub enum Kind {
     Cells { table: u32 },
 }
 
+/// The least heading, such as a date between messages: quieter than the text, with a line to the end of its row.
+pub fn Kind.is_quiet(k: Kind) -> bool { k is .Head { level: 6 } }
+
 /// A paragraph, a line of code or a row of a table. `line` is where it begins in the source, from 1.
 pub struct Item { pub kind: Kind, pub line: u64, pub quotes: u64 = 0, pub lists: u64 = 0, pub mark: Option<Run> = .None, pub from: u64 = 0, pub to: u64 = 0 }
 

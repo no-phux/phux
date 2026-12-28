@@ -40,15 +40,6 @@ pub use correlation::{frame_request_id, inflated_frame, newer_server_fallback};
 pub use handshake::offered_version;
 use resource_frames::decode_flag;
 
-/// `SPAWN_RESOURCE`'s per-kind field rules under `catalog`, for the
-/// catalog's own fixture tests.
-#[cfg(test)]
-pub(crate) fn validate_spawn_for_kind_in(
-    catalog: &'static [crate::kinds::KindSpec],
-    frame: &FrameKind,
-) -> Result<(), DecodeError> {
-    spawn_rules::validate_spawn_for_kind_in(catalog, frame)
-}
 use spawn_rules::{absorb_spawn_resource_field, bind_spawn_result, validate_spawn_for_kind};
 
 /// A required field; absent is [`DecodeError::UnexpectedEof`].

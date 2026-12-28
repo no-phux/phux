@@ -11,7 +11,7 @@ const fixture = (name) => fs.readFileSync(path.join(__dirname, "fixtures", name)
 const ok = (stdout) => ({ ok: true, stdout });
 const refuse = (code) => ({
     ok: false,
-    code: code === "answer_delivery_unknown" ? 3 : 2,
+    code: code === "outcome_unknown" ? 1 : 2,
     stderr: JSON.stringify({ schema_version: 1, error: { code, message: "refused" }, exit_code: 2 }),
 });
 const noQuestions = ok(JSON.stringify({ schema_version: 1, questions: [] }));
@@ -21,7 +21,7 @@ function fleet(answered) {
     return (args) => {
         const verb = args.slice(0, 2).join(" ");
         if (verb === "agent list") return ok(fixture("agent-list.json"));
-        if (verb === "agent questions") return args.includes("@2") ? ok(fixture("questions-pty.json")) : noQuestions;
+        if (verb === "agent questions") return args.includes("@2") ? ok(fixture("questions.json")) : noQuestions;
         if (args[0] === "approvals") return ok(fixture("approvals.json"));
         if (verb === "agent answer") return answered;
         if (args[0] === "new") return ok(JSON.stringify({ schema_version: 1, session: "app", terminal_id: 4 }));
@@ -75,7 +75,7 @@ function pollingHost(rows, questions) {
 for (const [count, blocked, polls] of [[33, 33, 2], [1000, 1000, 32], [33, 32, 6], [1000, 32, 156]]) {
     test(`bounded polls reach ${count} targets (${blocked} blocked) in ${polls} reads`, async () => {
         const seen = new Set();
-        const asked = ok(fixture("questions-pty.json"));
+        const asked = ok(fixture("questions.json"));
         const host = pollingHost(agents(count, blocked), (target) => {
             seen.add(target);
             return target === "@1" || target === `@${count}` ? asked : noQuestions;
@@ -99,7 +99,7 @@ for (const [count, blocked, polls] of [[33, 33, 2], [1000, 1000, 32], [33, 32, 6
 test("partial reads retain questions until a valid empty reply or removal of the binding", async () => {
     const rows = agents(2, 2);
     rows[0].agent_session = { resource: "@3" };
-    let reply = ok(fixture("questions-pty.json"));
+    let reply = ok(fixture("questions.json"));
     const host = await pollingHost(rows, () => {
         if (reply instanceof Error) throw reply;
         return reply;
@@ -124,7 +124,7 @@ test("partial reads retain questions until a valid empty reply or removal of the
 });
 
 test("changing sockets discards cached questions even when terminal numbers match", async () => {
-    let reply = ok(fixture("questions-pty.json"));
+    let reply = ok(fixture("questions.json"));
     const host = await pollingHost(agents(33, 33), () => reply).start();
     assert.equal(snapshot(host).questions.length, 32);
     reply = refuse("unavailable");
@@ -167,14 +167,14 @@ test("a new question raises one notification, and none when notifications are of
 test("answering sends the choice by position and locks the question until phux drops it", async () => {
     const host = await create(fleet(ok("{}"))).start();
     await press(host, "no");
-    assert.ok(commands(host).includes("agent answer --id=deploy-7 --choice=2 --json @2"));
+    assert.ok(commands(host).includes("agent answer --id=deploy-7 --revision=1 --choice=2 --json @2"));
     assert.deepEqual(host.toasts.pop(), ["success", "Answered deployer", "no"]);
     const again = buttons(host.panel()).filter((b) => b.props.text === "yes" || b.props.text === "no");
     assert.ok(again.every((b) => b.props.disabled === true));
 });
 
 test("a stale question types nothing and says the agent moved on", async () => {
-    const host = await create(fleet(refuse("ask_stale"))).start();
+    const host = await create(fleet(refuse("no_active_ask"))).start();
     await press(host, "yes");
     assert.deepEqual(host.toasts.pop(), ["error", "The agent moved on", "Nothing was sent."]);
     const yes = buttons(host.panel()).find((b) => b.props.text === "yes");
@@ -182,9 +182,9 @@ test("a stale question types nothing and says the agent moved on", async () => {
 });
 
 test("an answer whose delivery is unknown is never sent twice", async () => {
-    const host = await create(fleet(refuse("answer_delivery_unknown"))).start();
+    const host = await create(fleet(refuse("outcome_unknown"))).start();
     await press(host, "yes");
-    assert.equal(host.toasts.pop()[1], "The answer may have partly arrived");
+    assert.equal(host.toasts.pop()[1], "The answer may have arrived");
     const sent = commands(host).filter((c) => c.startsWith("agent answer")).length;
     const yes = buttons(host.panel()).find((b) => b.props.text === "yes");
     assert.equal(yes.props.disabled, true);
@@ -268,7 +268,7 @@ test("agent text is drawn as plain text only", async () => {
             return ok(
                 JSON.stringify({
                     schema_version: 1,
-                    questions: [{ type: "pty_evidence", source: "hook", id: "q", question: hostile, suggestions: [hostile] }],
+                    questions: [{ id: "q", revision: 1, question: hostile, suggestions: [hostile] }],
                 })
             );
         }

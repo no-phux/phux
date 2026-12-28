@@ -89,11 +89,11 @@ priv fn on_pulled(mut p: Pulled, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.C
 }
 
 test "the sidebar actions remain clickable beside native buttons and at the narrowest list width" {
-    for width in [120.0f32, 90.0 + toolbar_width(), 220.0] {
+    for width in [120.0f32, 96.0 + toolbar_width(), 181.0, 202.0, 220.0] {
         let p = Pulled { f: three() }
         p.f.list = .Some(ui.Rect.new(0.0, 0.0, width, 600.0))
         p.f.held = 1
-        if width > 120.0 { p.f.corner = ui.Size { w: 90.0, h: 50.0 } }
+        if width > 120.0 { p.f.corner = ui.Size { w: 96.0, h: 50.0 } }
         let w = ui.Scene.open<Msg>(256, width, 600.0)
         w.prefer(.Instant)
         let letters = Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }
@@ -102,10 +102,19 @@ test "the sidebar actions remain clickable beside native buttons and at the narr
         let bottom = 600.0 - PAD - STRIP / 2.0
         let right = width - PAD
         let left = std.num.max(PAD, p.f.corner.w)
-        for (x, y, name) in [(left + 13.0, top, "toggle-list"), (right - 66.0, top, "waiting"), (right - 40.0, top, "find"), (right - 14.0, top, "new-pane"), (right - 44.0, bottom, "new-session"), (right - 14.0, bottom, "computers")] {
+        let compact = width > 120.0 && width < 202.0
+        let badge = if compact { (right - 74.0, bottom) } else { (right - 66.0, top) }
+        for (x, y, name) in [(left + 13.0, top, "toggle-list"), (badge.0, badge.1, "waiting"), (right - 40.0, top, "find"), (right - 14.0, top, "new-pane"), (right - 44.0, bottom, "new-session"), (right - 14.0, bottom, "computers")] {
             let _ = w.input_serial_with(mut p, .Down { x, y }, 1, draw_pulled, on_pulled)
             let _ = w.input_serial_with(mut p, .Up { x, y }, 1, draw_pulled, on_pulled)
             std.test.assert_eq("command", p.said, name)
+        }
+        p.f.held = 0
+        let _ = w.step_with(p, mut ui.Window.headless(.Dark), letters, draw_pulled)
+        for (x, name) in [(left + 13.0, "toggle-list"), (right - 40.0, "find"), (right - 14.0, "new-pane")] {
+            let _ = w.input_serial_with(mut p, .Down { x, y: top }, 1, draw_pulled, on_pulled)
+            let _ = w.input_serial_with(mut p, .Up { x, y: top }, 1, draw_pulled, on_pulled)
+            std.test.assert_eq("without badge", p.said, name)
         }
     }
 }

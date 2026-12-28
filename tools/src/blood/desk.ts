@@ -21,6 +21,8 @@ import { trimStore } from "./desk-store.ts";
 import { withLock } from "./lock.ts";
 
 export const DESKTOP = join(ROOT, "blood/desktop");
+/** The font of the icons, which the Rust app has too. A program built here looks for it in the folder above its own. */
+const ICONS = "clients/rune/assets/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf";
 const PATCHES = join(DESKTOP, "patches");
 /** Makes the Wayland bindings that the patches include. */
 const BINDINGS = join(PATCHES, "bindings.sh");
@@ -212,6 +214,7 @@ export function workspace(): void {
     ["rsync", "-a", "--delete", ...out, "blood/client", "blood/web", "blood/desktop", WORK],
     ROOT,
   );
+  done(["rsync", "-a", ICONS, "blood/.work/"], ROOT);
   const text = (path: string) => readFileSync(join(ROOT, "blood", path), "utf8");
   settle("client/package.blood", withMembers(text("client/package.blood")));
   settle("workspace.blood", text("desktop/workspace/workspace.blood"));

@@ -75,7 +75,7 @@ const SKIPPED_DOCS =
   /(^|\/)(CHANGELOG|THIRD-PARTY-NOTICES)\.md$|\/\.beads\/|\/node_modules\/|\/packaging\/skills\/package\//;
 
 /** Tracked and untracked-but-not-ignored Markdown; outside a Git checkout, every *.md. Sorted, absolute. */
-export function markdownFiles(root: string): string[] {
+function markdownFiles(root: string): string[] {
   const tracked = find(root, ["*.md"]);
   const files =
     tracked === undefined
@@ -297,7 +297,7 @@ class Gates {
 }
 
 /** Recipes and aliases from the root justfile and its just/*.just modules. */
-export function justRecipes(root: string): Set<string> {
+function justRecipes(root: string): Set<string> {
   const modules = readdirSync(`${root}/just`, { withFileTypes: true })
     .filter((e) => e.name.endsWith(".just") && !e.name.startsWith("."))
     .map((e) => `${root}/just/${e.name}`)
@@ -395,7 +395,7 @@ interface Known {
 }
 
 /** What is wrong with one call, or undefined when it names a real recipe or command. */
-export function callProblem({ tool, first, second }: Call, known: Known): string | undefined {
+function callProblem({ tool, first, second }: Call, known: Known): string | undefined {
   if (!/^[a-z][a-z0-9-]*$/.test(first)) return undefined;
   if (tool === "just") {
     return known.recipes.has(first) ? undefined : `\`just ${first}\` is not a recipe`;
@@ -413,7 +413,7 @@ export function callProblem({ tool, first, second }: Call, known: Known): string
 }
 
 /** The names in the root-crate table under "## Crates", sorted and unique. Prose elsewhere may name client-workspace packages. */
-export function crateTable(text: string): string[] {
+function crateTable(text: string): string[] {
   const named = new Set<string>();
   let inventory = false;
   for (const line of lines(text)) {
@@ -448,7 +448,7 @@ const SOURCE = /\.(rs|h|c|m|mm|swift|ts|tsx|js|mjs|kt|java|py|sh|toml|zig|go)$/;
 const SKIPPED_SOURCE = /(^|\/)(node_modules|target|vendor)\//;
 
 /** Source files under crates/ and clients/ whose comments may cite a doc, relative to `root`. */
-export function sourceFiles(root: string): string[] {
+function sourceFiles(root: string): string[] {
   const listed =
     find(root, ["crates", "clients"]) ??
     ["crates", "clients"].flatMap((dir) =>
@@ -502,7 +502,7 @@ export function citations(text: string): [number, string][] {
 }
 
 /** Nav groups. no-phux/website renders exactly these, in this order. */
-export const NAV_GROUPS = [
+const NAV_GROUPS = [
   "start",
   "agents",
   "everyday",
@@ -530,7 +530,7 @@ export function frontmatter(text: string): Map<string, string> {
   return fields;
 }
 
-export function navProblems(text: string): string[] {
+function navProblems(text: string): string[] {
   const fields = frontmatter(text);
   if (fields.get("publish") === "false") return [];
   const problems: string[] = [];

@@ -1,15 +1,13 @@
 //! Every frame and command in the sample corpus decodes back to itself.
 //!
-//! The corpus is the wire schema's [`frame_samples`] (client frames from the
-//! classifier's samples plus every server frame) and the classifier's
-//! per-variant [`command_samples`]. A value that encodes but decodes to
-//! something else is a silent codec asymmetry, which the schema's presence
-//! derivation cannot see.
+//! The corpus is the wire schema's [`frame_samples`] and the per-variant
+//! [`command_samples`]. A value that encodes but decodes to something else is a
+//! silent codec asymmetry, which the schema's presence derivation cannot see.
 
 use super::FrameKind;
+use super::client_samples::{self, command_samples};
 use super::derive::decodes;
 use super::samples::{encoded, frame_samples};
-use crate::kinds::samples::command_samples;
 use crate::wire::error::DecodeError;
 
 /// Client frame samples the decoder refuses on purpose: the four spawns that
@@ -36,7 +34,7 @@ fn every_frame_sample_round_trips() {
 
 #[test]
 fn every_command_sample_round_trips() {
-    for (command, _) in command_samples() {
+    for command in command_samples() {
         assert_round_trips(&FrameKind::Command {
             request_id: 1,
             command,
@@ -46,9 +44,8 @@ fn every_command_sample_round_trips() {
 
 #[test]
 fn only_the_contract_breaking_spawns_are_left_out() {
-    let refused: Vec<FrameKind> = crate::kinds::samples::frame_samples()
+    let refused: Vec<FrameKind> = client_samples::frame_samples()
         .into_iter()
-        .map(|(frame, _)| frame)
         .filter(|frame| !decodes(&encoded(frame)))
         .collect();
     assert_eq!(refused.len(), REFUSED_CLIENT_SAMPLES, "{refused:#?}");

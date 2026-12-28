@@ -144,7 +144,7 @@ impl Task {
 }
 
 impl Finished {
-    /// `just lint: ok in 40s at 0c5c850 by @7`, or `not checked, says @7`.
+    /// `just lint: ok in 40s at 0c5c850, by @7`, or `not checked, says @7`.
     pub(super) fn words(&self) -> String {
         self.said_by(self.by.as_deref())
     }
@@ -168,7 +168,7 @@ impl Finished {
         );
         if let Some(by) = by {
             let said = if self.proof.is_some() {
-                " by"
+                ", by"
             } else {
                 ", says"
             };
@@ -442,8 +442,8 @@ mod tests {
             }
             .words()
         };
-        assert_eq!(words(&proof), "just lint: ok in 40s at 0c5c850a8 by @7");
+        assert_eq!(words(&proof), "just lint: ok in 40s at 0c5c850a8, by @7");
         proof.clean = false;
-        assert!(words(&proof).ends_with("with changes by @7"));
+        assert!(words(&proof).ends_with("with changes, by @7"));
     }
 }

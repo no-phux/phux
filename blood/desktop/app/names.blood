@@ -59,24 +59,13 @@ pub fn name_panes(mut all: Vec<desk.base.Computer>) {
             tell_apart(mut rows)
             let at: u64 = 0
             for t in mut s.tabs {
-                let had = t.panes.len()
-                let called: Vec<str> = []
-                for i in 0..had { let p = t.panes[i].clone(); called.push(if p.name.is_empty() || p.idle && !p.given { SHELL.clone() } else { p.name.clone() }) }
                 for p in mut t.panes { p.name = rows[at].name.clone(); at += 1 }
-                // A split is called by what runs in it.
-                t.unnamed = t.name.is_empty()
-                if t.unnamed { t.name = if had == 1 { t.panes[0].name.clone() } else { counted(called) } }
+                // As the row above that pane says.
+                if t.name.is_empty() && t.used < t.panes.len() { t.name = t.panes[t.used].name.clone() }
             }
             for p in mut s.hidden { p.name = rows[at].name.clone(); at += 1 }
         }
     }
-}
-
-/// "vim, shell × 2".
-priv fn counted(names: [str]) -> str {
-    let all: Vec<(str, u64)> = []
-    for x in names { if all.find_index({ a => a.0 == x }) is .Some(i) { all[i].1 += 1 } else { all.push((x.clone(), 1)) } }
-    std.text.join([if a.1 > 1 { "${a.0} × ${a.1}" } else { a.0.clone() } for a in all], ", ")
 }
 
 /// The name that a pane was given there.

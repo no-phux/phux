@@ -96,12 +96,3 @@ export function classifyDetection(
   console.error("Release metadata only; ci compile lanes skipped");
   return NO_LANES;
 }
-
-/** Classify the complete event range, not only the head commit's parent diff. */
-export function classifyEvent(
-  eventName: string,
-  eventPath: string | undefined,
-  metadata: "skip" | "qualify-rune" = "skip",
-): Classification {
-  return classifyDetection(detect(eventName, eventPath), metadata);
-}

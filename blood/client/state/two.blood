@@ -289,7 +289,7 @@ pub fn Core.show_row(mut c: Core, i: u64, l: bphux.two.Link, v: bphux.two.View, 
     let boxed = match c.client.popup { .Some(p) => p.pane == c.client.panes[i].id, .None => false }
     // The box says it in its title.
     let key = r.block.key
-    c.note_stop(i, match move v.stopped(key) { .Some(s) if !boxed => s.text.clone(), _ => "" }, l.is_ending(v, key))
+    c.note_stop(i, match move v.stopped(key) { .Some(s) if !boxed => s.said(), _ => "" }, l.is_ending(v, key))
     c.say_state(i, l, r)
 }
 

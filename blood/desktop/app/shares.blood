@@ -32,8 +32,9 @@ priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
             if out.any({ x => x.on == on }) { continue }
             let line: Option<bphux.input.Line> = if a.lines[n].core.has_line(m.id) { .Some(m.draft.line.clone()) } else { .None }
             let composing = if line is .Some(_) && a.windows[w].facts.focus == .Some(on.clone()) { a.windows[w].areas.pane.composing.clone() } else { "" }
-            // Whatever stopped it, it can't be used, and it says why.
+            // Whatever stopped it, it can't be used, and it says why. Enter is for the one with the keyboard.
             let stopped = if a.lines[n].core.client.pane(m.id) is .Some(p) { p.stopped.clone() } else { "" }
+            if !stopped.is_empty() && a.windows[w].facts.focus != .Some(on.clone()) && a.lines[n].core.stopped_in(m.id) is .Some(s) { stopped = s.text }
             out.push(desk.base.Share { on, undoes: line is .Some(_) && m.draft.undoes(), line, composing, tells: [t.text.clone() for t in m.tells], picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone || !stopped.is_empty(), refused: m.refused.clone(), says: if stopped.is_empty() { m.says.clone() } else { stopped }, note: m.note.clone(), version: m.version })
         }
     }
@@ -69,7 +70,7 @@ pub fn App.tend_shares(mut a: App) -> bool {
     any || came
 }
 
-priv fn needs_letters(text: str, mut out: Map<u32, bool>) { for ch in text.chars() { let letter: u32 = ch; let _ = out.insert(letter, true) } }
+priv fn needs_letters(text: str, mut out: Map<u32, bool>) { for ch in text.chars() { let letter: u32 = ch; if letter >= 32 { let _ = out.insert(letter, true) } } }
 
 /// The letters in the windows that are set like a document, and that nobody measured yet.
 pub fn App.unknown_letters(a: App) -> Vec<u32> {
