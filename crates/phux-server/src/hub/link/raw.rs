@@ -31,6 +31,12 @@ impl RawReader {
     pub(crate) async fn next(&mut self) -> Result<Option<Vec<u8>>, String> {
         self.0.recv_frame().await
     }
+
+    /// That the server there does not let this one in, once it hung up for
+    /// that. Over the other transports the dial says so.
+    pub(crate) fn refusal(&self) -> Option<String> {
+        self.0.refusal()
+    }
 }
 
 /// Dropping it says that nothing more is sent.

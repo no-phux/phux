@@ -21,7 +21,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 use super::host::Host;
-use super::way::{DIAL_WITHIN, Ways};
+use super::way::Ways;
 use crate::hub::HubEntry;
 use crate::hub::link::{BACKOFF_BASE, BACKOFF_CAP, Backoff, RawReader, RawWriter};
 
@@ -161,15 +161,18 @@ struct There {
 
 impl There {
     async fn open(host: &Host, ways: &Ways, name: &str) -> Result<Self, String> {
-        let (mut from, mut to) = ways.dial(name).await?;
+        let way = ways.dial(name).await?;
         let hello = Hello {
             only_looks: Some(true),
             ..Hello::new("phux")
         };
-        to.send(&framed(hello)?).await?;
-        // ssh may still be signing in.
-        let first = timeout(DIAL_WITHIN, said(&mut from)).await;
-        match first.map_err(|_| "it did not answer".to_owned())?? {
+        let greeted = ways.greet(way, &framed(hello)?, name).await?;
+        let ((from, to), first) = greeted.ok_or("the server there ended")?;
+        let first = FromServer::decode(&Bytes::from(first)).map_err(|why| why.to_string())?;
+        let FromServer::Client(first) = first else {
+            return Err("it gave no welcome".to_owned());
+        };
+        match first {
             ToClient::HelloOk(hello) => {
                 host.with(|server, _| server.reached(name, hello.host));
                 Ok(Self { from, to, asked: 0 })

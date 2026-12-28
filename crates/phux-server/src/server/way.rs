@@ -46,14 +46,14 @@ use crate::transport::{FrameReader, FrameWriter};
 
 /// How long a computer may take to be reached: less than a client waits, so
 /// that it hears why.
-pub(super) const DIAL_WITHIN: Duration = Duration::from_secs(12);
+const DIAL_WITHIN: Duration = Duration::from_secs(12);
 
 /// How long the server beside a 1.x one may take: it is on a computer that has
 /// just answered.
 const BESIDE_WITHIN: Duration = Duration::from_secs(3);
 
 /// A way, and the first that came back on it.
-type Greeted = ((RawReader, RawWriter), Vec<u8>);
+pub(super) type Greeted = ((RawReader, RawWriter), Vec<u8>);
 
 /// Most ways that are open at once: of one program, and of all.
 const MOST_OF_ONE: usize = 32;
@@ -144,18 +144,24 @@ impl Ways {
             .map_err(|why| format!("'{computer}' is not reached: {why}"))
     }
 
-    /// Say `hello` on `way`, and beside it if a 1.x server has the port.
-    async fn greet(
+    /// Say `hello` on `way`, and beside it if a 1.x server has the port. Gives
+    /// the way on which a server answered, and what it said first.
+    pub(super) async fn greet(
         &self,
         mut way: (RawReader, RawWriter),
         hello: &[u8],
         computer: &str,
     ) -> Result<Option<Greeted>, String> {
-        let first = greet(&mut way, hello, computer).await;
+        let first = match greet(&mut way, hello, computer).await? {
+            Ok(Some(first)) if !is_old(&first) => return Ok(Some((way, first))),
+            first => first,
+        };
+        if let Some(why) = way.0.refusal() {
+            return Err(format!("'{computer}' is not reached: {why}"));
+        }
         // Over QUIC a 1.x server hangs up before its refusal is out. Nothing
         // but HELLO was said, so it can be said again.
-        let is_two = matches!(&first, Ok(Some(first)) if !is_old(first));
-        if !is_two && let Some(beside) = self.beside(computer, hello).await {
+        if let Some(beside) = self.beside(computer, hello).await {
             return Ok(Some(beside));
         }
         Ok(first?.map(|first| (way, first)))
@@ -168,7 +174,7 @@ impl Ways {
         let entry = self.linked().ok()?.get(&host)?.beside_old()?;
         let greeted = async {
             let mut there = dial_raw(&self.transport, &host, &entry).await.ok()?;
-            let first = greet(&mut there, hello, computer).await.ok()??;
+            let first = greet(&mut there, hello, computer).await.ok()?.ok()??;
             (!is_old(&first)).then_some((there, first))
         };
         tokio::time::timeout(BESIDE_WITHIN, greeted).await.ok()?
@@ -329,20 +335,22 @@ pub(super) async fn carry<R: FrameReader, W: FrameWriter>(
     }
 }
 
-/// Say the first message there, and hear what comes back.
+/// Say the first message there, and hear what comes back: a frame, its end, or
+/// why there is none. Fails when nothing comes in time.
 async fn greet(
     (from_there, to_there): &mut (RawReader, RawWriter),
     hello: &[u8],
     computer: &str,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Result<Option<Vec<u8>>, String>, String> {
     let sent = to_there.send(hello).await;
     // ssh may still be signing in. Where it has ended, this has the reason,
     // and the write failed only for that.
     let first = tokio::time::timeout(DIAL_WITHIN, from_there.next()).await;
     match (first, sent) {
-        (Err(_) | Ok(Ok(None)), Err(why)) => Err(why),
+        (Err(_), Err(why)) => Err(why),
         (Err(_), Ok(())) => Err(format!("'{computer}' did not answer")),
-        (Ok(first), _) => first,
+        (Ok(Ok(None)), Err(why)) => Ok(Err(why)),
+        (Ok(first), _) => Ok(first),
     }
 }
 

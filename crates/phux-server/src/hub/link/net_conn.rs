@@ -121,6 +121,7 @@ impl NetLinkConn {
             } => (
                 NetLinkReader::Quic {
                     _endpoint: endpoint,
+                    connection: connection.clone(),
                     recv,
                     buf,
                 },
