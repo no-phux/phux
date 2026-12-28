@@ -276,7 +276,7 @@ test "each split adds one back card until the icon is full" {
     for n in [1u64, 2, 3, 4, 5, 200] {
         let v = ui.View.new<Msg>(64, 220.0, 600.0)
         let icon = v.scope_id().child("tile")
-        tile(f.look, .Terminal, n, mut v)
+        tile(f, .Terminal, n, .None, mut v)
         for i in 0..5u64 {
             let id = icon.child("behind").index(i)
             assert v.decl.id.contains(id) == (i + 1 < n && i < 4)

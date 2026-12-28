@@ -164,7 +164,7 @@ priv fn words(s: State, f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>)
         row_press(r, attached, mut v)
         let close = can_close(s, f, r, attached) && v.hover_within(v.scope_id())
         let narrow = f.list is .Some(at) && at.w < WITH_ICON
-        if r.pane is .Some(_) && !narrow { tile(f.look, r.kind, r.count, mut v) }
+        if r.pane is .Some(_) && !narrow { tile(f, r.kind, r.count, r.program, mut v) }
         row_name(f, r, close, mut v)
         if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
         if close { row_close(f, r, mut v) } else { row_status(f, r, narrow, mut v) }
