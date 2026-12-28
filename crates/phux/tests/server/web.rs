@@ -77,6 +77,7 @@ fn page() -> Result<tempfile::TempDir, Box<dyn Error>> {
         "phux.css",
         "phux.js",
         "phux.wasm.gz",
+        "Icons.ttf.gz",
         "PaperMono-Regular.woff2",
     ] {
         std::fs::write(page.path().join(name), name)?;

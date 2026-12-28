@@ -3,6 +3,13 @@
   src: url("PaperMono-Regular.woff2") format("woff2");
   font-display: block;
 }
+/* The icons of programs. A browser fetches it when the first of them is drawn. */
+@font-face {
+  font-family: "Icons";
+  src: url("Icons.ttf") format("truetype");
+  font-display: block;
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD, U+100000-10FFFD;
+}
 :root {
   --paper: #111;
   --ink: #e6e6e6;

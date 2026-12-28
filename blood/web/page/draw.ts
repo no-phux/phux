@@ -138,6 +138,11 @@ for (let n = 1; n < 8; n++) {
   BLOCKS[String.fromCodePoint(0x2590 - n)] = [0, 0, n, 8];
 }
 
+/** Letters of private use, which only a font of icons has. */
+export function isIcon(letter: number): boolean {
+  return (letter >= 0xe000 && letter <= 0xf8ff) || (letter >= 0xf0000 && letter <= 0x10fffd);
+}
+
 type Cell = {
   x: number;
   y: number;
@@ -177,7 +182,7 @@ export class Painter {
   #size = 14;
 
   #font(marks: number, size = this.#size): string {
-    return `${marks & ITALIC ? "italic " : ""}${marks & BOLD ? "bold " : ""}${size}px "Paper Mono", monospace`;
+    return `${marks & ITALIC ? "italic " : ""}${marks & BOLD ? "bold " : ""}${size}px "Paper Mono", Icons, monospace`;
   }
 
   paint(rows: Rows): void {
@@ -268,18 +273,56 @@ export class Painter {
     const to = this.#to;
     to.globalAlpha = cell.marks & DIM ? 0.6 : 1;
     to.fillStyle = cell.ink;
-    if (cell.text.codePointAt(0) !== PICTURE && !this.#shape(cell)) {
+    const letter = cell.text.codePointAt(0) ?? 0;
+    if (letter !== PICTURE && !this.#shape(cell)) {
+      if (isIcon(letter)) this.#fetchIcons(cell.text);
       to.font = this.#font(cell.marks);
-      to.textBaseline = "middle";
-      to.fillText(
-        cell.text,
-        cell.x * this.width,
-        (cell.y + 0.5) * this.height,
-        cell.wide * this.width * 1.2,
-      );
+      if (letter >= 0xe0b0 && letter <= 0xe0d4) this.#separator(cell);
+      else {
+        to.textBaseline = "middle";
+        to.fillText(
+          cell.text,
+          cell.x * this.width,
+          (cell.y + 0.5) * this.height,
+          cell.wide * this.width * 1.2,
+        );
+      }
     }
     this.#lines(cell);
     to.globalAlpha = 1;
+  }
+
+  /** Once, and what was drawn without them is drawn again. */
+  #fetchIcons(text: string): void {
+    if (this.#fetched) return;
+    this.#fetched = true;
+    document.fonts.load("14px Icons", text).then(
+      () => {
+        for (const y of this.#rows.keys()) this.#row(y);
+        this.#drawCursor();
+      },
+      () => undefined,
+    );
+  }
+  #fetched = false;
+
+  /** A separator of a prompt meets its neighbours, so it is stretched a dot beyond the edges of its cell, whose soft
+   * edge would leave a line there. */
+  #separator({ x, y, text }: Cell): void {
+    const to = this.#to;
+    to.textBaseline = "alphabetic";
+    const ink = to.measureText(text);
+    const wide = ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight;
+    const high = ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent;
+    if (wide <= 0 || high <= 0) return;
+    to.save();
+    to.beginPath();
+    to.rect(x * this.width, y * this.height, this.width, this.height);
+    to.clip();
+    to.translate(x * this.width - 1, y * this.height - 1);
+    to.scale((this.width + 2) / wide, (this.height + 2) / high);
+    to.fillText(text, ink.actualBoundingBoxLeft, ink.actualBoundingBoxAscent);
+    to.restore();
   }
 
   /** Draws lines of boxes and blocks to the edges of their cell. */
