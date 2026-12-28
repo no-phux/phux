@@ -106,7 +106,7 @@ const ANNOUNCE_WAIT: Duration = Duration::from_secs(2);
 /// Tell attached clients that the server comes back. A server that cannot
 /// pass it on is restarted all the same.
 fn announce(socket_path: &Path) {
-    let ring = super::two::comes_back(socket_path);
+    let ring = super::serve::comes_back(socket_path);
     if let Ok(runtime) = crate::commands::cli_runtime() {
         let _ = runtime.block_on(async { tokio::time::timeout(ANNOUNCE_WAIT, ring).await });
     }

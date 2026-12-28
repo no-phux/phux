@@ -4,7 +4,7 @@ namespace bphux.state
 /// What was told to a block and has no answer yet. It is sent again on a new connection, and counts once.
 pub struct Telling {
     pub text: str,
-    priv operation: bphux.two.Key,
+    priv operation: bphux.server.Key,
     /// 0 while it is not sent.
     priv request: u32 = 0,
 }
@@ -66,7 +66,7 @@ priv fn Core.points_line(mut c: Core, i: u64, k: u64, at: (u64, u64), clicks: u6
 priv fn Core.tells(mut c: Core, k: u64) {
     let text = std.mem.replace(mut c.contents[k].draft, bphux.input.Draft.new()).line.text.trim().clone()
     if text.is_empty() { return }
-    let operation = bphux.two.operation(c.seed, c.number())
+    let operation = bphux.server.operation(c.seed, c.number())
     c.contents[k].tells.push(Telling { text, operation })
 }
 
@@ -86,8 +86,8 @@ pub fn Core.settle_telling(mut c: Core) {
 pub fn Content.tells_again(mut m: Content) { for t in mut m.tells { t.request = 0 } }
 
 /// Takes the answer to one of them, from the computer `far` or from the server here. What was refused is on the line again.
-pub fn Core.told_two(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> bool {
-    if kind != bphux.ERROR && kind != bphux.two.BLOCK_RESULT { return false }
+pub fn Core.told(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> bool {
+    if kind != bphux.ERROR && kind != bphux.server.BLOCK_RESULT { return false }
     let request = bphux.uint(body, 1).to_u32()
     for k in 0..c.contents.len() {
         let i = c.contents[k].tells.find_index({ t => t.request == request && request != 0 }) ?? { continue }

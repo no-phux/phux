@@ -239,7 +239,7 @@ pub fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) 
 pub fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
     let out: Vec<str> = []
     out.push("\"route\":${std.json.encode(if c.client.away.is_empty() { "local" } else { c.client.away })},\"transport\":${std.json.encode(c.client.transport)}")
-    if c.session_two() is .Some(s) { out.push("\"session\":\"${s.text()}\"") }
+    if c.session() is .Some(s) { out.push("\"session\":\"${s.text()}\"") }
     out.push("\"session_handle\":${c.client.session.id},\"session_name\":${std.json.encode(c.client.session.name)}")
     if id is .Some(p) {
         out.push("\"resource_handle\":${std.json.encode(p.address())}")

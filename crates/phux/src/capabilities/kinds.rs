@@ -9,18 +9,18 @@ use phux_client::blocks::same;
 use phux_protocol::v2::Declaration;
 use serde_json::{Value, json};
 
-use crate::commands::two;
+use crate::commands::verbs;
 
 /// How long a server that may run has to say what others declared to it.
 const SAYS_WITHIN: Duration = Duration::from_secs(2);
 
 /// What the creators that are part of phux declare, by name.
 pub(crate) fn built_in() -> Vec<Declaration> {
-    let own = phux_server::server2::declarations();
+    let own = phux_server::server::declarations();
     let beside = [
         phux_share::declaration(),
         phux_chat::declaration(),
-        two::mission_declaration(),
+        verbs::mission_declaration(),
     ];
     let mut all: Vec<_> = own.iter().chain(&beside).map(as_sent).collect();
     all.push(as_sent(&phux_page::declaration()));
@@ -38,7 +38,7 @@ fn as_sent(declaration: &impl serde::Serialize) -> Declaration {
 fn declared_to(socket: &Path) -> Option<Vec<Declaration>> {
     let runtime = crate::commands::cli_runtime().ok()?;
     let answer = runtime.block_on(async {
-        let asked = two::declared_to(socket, SAYS_WITHIN);
+        let asked = verbs::declared_to(socket, SAYS_WITHIN);
         tokio::time::timeout(SAYS_WITHIN, asked).await
     });
     runtime.shutdown_background();

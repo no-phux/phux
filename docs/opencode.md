@@ -35,13 +35,13 @@ you'll see:
 
 ```text
 $ phux ls
-SESSION  STATUS
-api      needs you (1 agent waiting)
+SESSION  TABS  BLOCKS  NEEDS YOU
+api      1     1       1
 ```
 
 `phux attach api` takes you to the question.
 
-**Still says `1 running` while OpenCode is asking?** Run `opencode plugin list`
+**No `NEEDS YOU` while OpenCode is asking?** Run `opencode plugin list`
 and look for `phux`, then quit OpenCode and start it again.
 
 ## What you get

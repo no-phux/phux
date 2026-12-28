@@ -12,7 +12,7 @@ use serde_json::json;
 use super::guest::{self, Whom};
 use super::paired_mode::refuse;
 use super::{Advertised, Expiry, PairHost, advertised_wss_url, format_rfc3339};
-use crate::commands::two::{link_to, says_how_it_opens};
+use crate::commands::verbs::{link_to, says_how_it_opens};
 
 /// What the command was given.
 pub(super) struct Asked<'a> {

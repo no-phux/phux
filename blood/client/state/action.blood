@@ -53,7 +53,7 @@ pub enum Action {
     ClosePanes { panes: Vec<PaneId>, undo: bool },
     Reopen { panes: Vec<PaneId> },
     NamePane { pane: PaneId, name: str },
-    TellOf { pane: PaneId, notices: bphux.two.Notices },
+    TellOf { pane: PaneId, notices: bphux.server.Notices },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
     /// Gives every pane of the session that no tab holds a tab of its own.
@@ -145,12 +145,12 @@ pub enum Action {
     /// Types an answer to the question `id`, or with none only puts it away.
     Answer { pane: PaneId, id: str, text: Option<str> },
     /// Answers a question of the session, with `reply` as its JSON.
-    Reply { to: bphux.two.Asked, reply: str },
+    Reply { to: bphux.server.Asked, reply: str },
     /// Asks the person for that answer in words, and gives it.
-    TypeReply { to: bphux.two.Asked, custom: bool, title: str },
+    TypeReply { to: bphux.server.Asked, custom: bool, title: str },
     TypedReply { text: str },
     /// Shows the page that a question is about.
-    ShowPage { to: bphux.two.Asked },
+    ShowPage { to: bphux.server.Asked },
     /// Opens a pane in a tab of its own, or on that side of another. Without `argv` it runs the shell.
     NewPaneIn { cwd: str, argv: Vec<str> },
     NewPaneBeside { pane: PaneId, side: Direction, cwd: str, argv: Vec<str> },

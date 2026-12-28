@@ -18,18 +18,18 @@ import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
 import { olderCheck } from "./live-older.ts";
 import { idleCheck } from "./live-idle.ts";
-import { luaCheck, luaTwoCheck } from "./live-lua.ts";
+import { luaCheck, luaServerCheck } from "./live-lua.ts";
 import { showsCheck } from "./live-shows.ts";
 import { talkCheck } from "./live-talk.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
-import { twoCheck } from "./live-two.ts";
-import { twoChatCheck } from "./live-two-chat.ts";
-import { twoFarCheck } from "./live-two-far.ts";
-import { twoTilesCheck } from "./live-two-tiles.ts";
+import { serverCheck } from "./live-server.ts";
+import { serverChatCheck } from "./live-server-chat.ts";
+import { serverFarCheck } from "./live-server-far.ts";
+import { serverTilesCheck } from "./live-server-tiles.ts";
 import { echoCheck, echoGate, parseSide } from "./echo.ts";
 import { oldPhux, readPin, TYPING_PIN } from "../dev/old-phux.ts";
 import { exitCheck } from "./outer-exits.ts";
-import { packedTwoCheck } from "./packed-two.ts";
+import { packedServerCheck } from "./packed-server.ts";
 import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
@@ -108,13 +108,19 @@ export const commands: Record<string, Command> = {
       return 0;
     },
   },
-  "blood-client-two": {
-    summary: "Drive the Blood client against a throwaway server of protocol 2.0",
+  "blood-client-check": {
+    summary: "Drive the Blood client against a throwaway server",
     usage: "CLIENT PHUX",
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const one of [twoCheck, twoFarCheck, twoTilesCheck, twoChatCheck, luaTwoCheck]) {
+      for (const one of [
+        serverCheck,
+        serverFarCheck,
+        serverTilesCheck,
+        serverChatCheck,
+        luaServerCheck,
+      ]) {
         await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -225,7 +231,7 @@ export const commands: Record<string, Command> = {
         console.log(line);
       };
       await packedCheck(required(archive, "ARCHIVE"), say);
-      await packedTwoCheck(required(archive, "ARCHIVE"), say);
+      await packedServerCheck(required(archive, "ARCHIVE"), say);
       return 0;
     },
   },

@@ -113,7 +113,7 @@ impl Fixture {
         serde_json::from_slice(&output.stdout).expect("status document")
     }
 
-    /// The names of the sessions with something in them. A 2.0 server has one
+    /// The names of the sessions with something in them. The server has one
     /// more from the start, for what comes without a session.
     fn sessions(&self) -> Vec<String> {
         let status = self.status();

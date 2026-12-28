@@ -59,16 +59,16 @@ test "a line that begins with 2.0 greets with it, and asks for its session at on
         s.fd = std.os.into_raw(move ours)
         let core = bphux.state.Core.new(80, 24, [1, 2])
         core.look_everywhere()
-        core.two = .Some(s.link())
+        core.link = .Some(s.link())
         let _ = s.greet(mut core)
         s.close()
-        assert core.two is .Some(_)
+        assert core.link is .Some(_)
         let got = std.bytes.Bytes.new()
         let _ = got.read_from_fd_upto(theirs, READ)?
         let kinds: Vec<u8> = []
         let at: u64 = 0
         while bphux.frame_len(got, at)? is .Some(n) { kinds.push(got.view_of()[at + 4]); at += 4 + n }
-        assert kinds[0..3] == [bphux.HELLO, bphux.two.SUBSCRIBE, bphux.two.SESSION_READ]
+        assert kinds[0..3] == [bphux.HELLO, bphux.server.SUBSCRIBE, bphux.server.SESSION_READ]
     } }
 }
 
@@ -169,9 +169,9 @@ test "a line stays where nothing is open, for as long as it can, and tries again
         let s = Server.at("/nowhere", "box", .Last)
         s.fd = std.os.into_raw(move ours)
         let core = bphux.state.Core.new(80, 24, [1, 2])
-        let link = bphux.two.Link.new("", .Joins)
-        link.host = bphux.two.Key { lo: 1 }
-        core.two = .Some(move link)
+        let link = bphux.server.Link.new("", .Joins)
+        link.host = bphux.server.Key { lo: 1 }
+        core.link = .Some(move link)
         core.no_session = true
         core.client.connection = .Ended { why: "nothing is open there" }
         assert !s.follow(mut core) && !s.left && s.stands == .Empty && !s.greets(core)

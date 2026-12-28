@@ -1,5 +1,5 @@
 // Tiles that are no terminal: a text and a picture of a program that phux never heard of, which
-// came through the door for creators, in the Blood client on a 2.0 server.
+// came through the door for creators, in the Blood client on the server.
 import { join, resolve } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { Failure } from "../lib/command.ts";

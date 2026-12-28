@@ -1,4 +1,4 @@
-// Kills a 2.0 server that has 20 panes at any moment, and looks at what the next `phux` finds: the same
+// Kills a server that has 20 panes at any moment, and looks at what the next `phux` finds: the same
 // sessions, tabs, names and places, a prompt in the folder of each shell, and no program of before.
 import {
   copyFileSync,

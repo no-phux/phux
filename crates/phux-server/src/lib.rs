@@ -18,8 +18,8 @@ pub mod connector;
 // Unused until lane 3.2 runs the first kind on it.
 pub mod creators;
 pub mod daemon;
-pub mod edge2;
-pub mod server2;
+pub mod edge;
+pub mod server;
 #[cfg(test)]
 mod test_support;
 pub use phux_terminal_api::launch::LaunchCommand;

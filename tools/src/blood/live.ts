@@ -191,7 +191,7 @@ export async function liveCheck(
   const says = (id: string, line: string): boolean => server.screen(id).lines.includes(line);
   /** The client's process id is left in a file, so it can be signalled. */
   const pidFile = join(desk.dir, "client.pid");
-  /** `bin` is what it starts a 2.0 server with that fell: nothing, so that one stays away. */
+  /** `bin` is what it starts the server with that fell: nothing, so that one stays away. */
   const start = (session = WORK, bin = "/bin/false"): void =>
     keys(
       `clear; sh -c 'echo $$ >${pidFile}; exec env ${server.home} PHUX_BIN=${bin} ${resolve(client)} attach ${server.socket} --name ${session}'; echo rc=$?`,
@@ -404,7 +404,7 @@ export async function liveCheck(
       shows(server.panes("short")[0] ?? "none"),
     );
     keys("exit 3", "Enter");
-    // A 2.0 server does not say how.
+    // The server does not say how.
     const over = /the last pane exited 3|the session has ended/;
     await step("ends the client", () => left(0) && over.test(text()));
 

@@ -2,11 +2,11 @@
 /// draws only when `settle` asks for it, and the other draws everything from nothing each time.
 namespace desk.app
 
-priv const HOST: bphux.two.Key = bphux.two.Key { hi: 1, lo: 1 }
-priv const FRONT: bphux.two.Key = bphux.two.Key { hi: 1, lo: 2 }
-priv const BACK: bphux.two.Key = bphux.two.Key { hi: 1, lo: 3 }
+priv const HOST: bphux.server.Key = bphux.server.Key { hi: 1, lo: 1 }
+priv const FRONT: bphux.server.Key = bphux.server.Key { hi: 1, lo: 2 }
+priv const BACK: bphux.server.Key = bphux.server.Key { hi: 1, lo: 3 }
 /// Two beside each other in the first tab, and one alone in the second.
-priv const BLOCKS: [bphux.two.Key; 3] = [bphux.two.Key { hi: 1, lo: 4 }, bphux.two.Key { hi: 1, lo: 5 }, bphux.two.Key { hi: 1, lo: 6 }]
+priv const BLOCKS: [bphux.server.Key; 3] = [bphux.server.Key { hi: 1, lo: 4 }, bphux.server.Key { hi: 1, lo: 5 }, bphux.server.Key { hi: 1, lo: 6 }]
 
 /// Bytes a program may write, each of which changes the picture in a way of its own.
 priv const WRITES: [str; 24] = [
@@ -25,7 +25,7 @@ priv fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
 }
 
 priv fn num(n: u64, width: u64) -> Vec<u8> { bphux.be(n, width).view_of().to_vec() }
-priv fn raw(k: bphux.two.Key) -> Vec<u8> { k.bytes().view_of().to_vec() }
+priv fn raw(k: bphux.server.Key) -> Vec<u8> { k.bytes().view_of().to_vec() }
 
 priv fn block_json(i: u64, name: str) -> str {
     "{\"key\":\"${BLOCKS[i].text()}\",\"alias\":${i + 1},\"session\":\"${HOST.text()}\",\"home\":\"here\",\"facts\":{},\"made_by\":{\"creator\":\"phux.terminal\",\"flavor\":\"shell\"},\"name\":\"${name}\",\"run\":{\"id\":1,\"state\":\"running\"}}"
@@ -33,7 +33,7 @@ priv fn block_json(i: u64, name: str) -> str {
 
 priv fn leaf_json(i: u64) -> str { "{\"leaf\":{\"blocks\":[\"${BLOCKS[i].text()}\"],\"front\":0}}" }
 
-priv fn tab_json(k: bphux.two.Key, layout: str) -> str { "{\"key\":\"${k.text()}\",\"session\":\"${HOST.text()}\",\"locked\":false,\"layout\":${layout}}" }
+priv fn tab_json(k: bphux.server.Key, layout: str) -> str { "{\"key\":\"${k.text()}\",\"session\":\"${HOST.text()}\",\"locked\":false,\"layout\":${layout}}" }
 
 priv fn session_json() -> str {
     let split = "{\"split\":{\"axis\":\"row\",\"share\":5000,\"first\":${leaf_json(0)},\"second\":${leaf_json(1)}}}"
@@ -44,10 +44,10 @@ priv fn session_json() -> str {
 priv fn met() -> Fake fails { std.Malformed } {
     let a = app_with("")
     let c = bphux.state.Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-    c.meet(bphux.two.Link.new("last", .Makes { what: bphux.Launch {} }))
+    c.meet(bphux.server.Link.new("last", .Makes { what: bphux.Launch {} }))
     c.apply(bphux.HELLO_OK, frame([(5, raw(HOST)), (12, raw(HOST)), (13, num(4, 4))]))?
-    c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${HOST.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
-    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
+    c.apply(bphux.server.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${HOST.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    c.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
     a.lines[0].core = move c
     let s = Fake { app: move a }
     for _ in 0..3u64 { let _ = s.turn(0)? }
@@ -57,12 +57,12 @@ priv fn met() -> Fake fails { std.Malformed } {
 /// Says what changed in the session, or in what runs.
 pub fn Fake.tell(mut s: Fake, change: str) fails { std.Malformed } {
     s.live += 1
-    s.app.lines[0].core.apply(bphux.two.EVENT, frame([(4, raw(HOST)), (5, raw(HOST)), (7, num(s.live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
+    s.app.lines[0].core.apply(bphux.server.EVENT, frame([(4, raw(HOST)), (5, raw(HOST)), (7, num(s.live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
 }
 
 pub fn Fake.prints(mut s: Fake, i: u64, text: str) fails { std.Malformed } {
     let k = s.streams.find_index({ x => x.block == raw(BLOCKS[i]) }) ?? { return }
-    s.app.lines[0].core.apply(bphux.two.OUTPUT, frame([(2, num(s.streams[k].n, 8)), (4, num(0, 4)), (5, num(s.streams[k].next, 8)), (6, std.bytes.of_str(text))]))?
+    s.app.lines[0].core.apply(bphux.server.OUTPUT, frame([(2, num(s.streams[k].n, 8)), (4, num(0, 4)), (5, num(s.streams[k].next, 8)), (6, std.bytes.of_str(text))]))?
     s.streams[k].next += 1
     s.printed += 1
 }
@@ -73,7 +73,7 @@ priv fn Fake.answer(mut s: Fake) fails { std.Malformed } {
     let at: u64 = 0
     while (bphux.frame_len(out, at) ?? .None) is .Some(n) {
         let body = out.view_of()[at + 5..at + 4 + n].to_vec()
-        if out.view_of()[at + 4] == bphux.two.VIEW_OPEN { s.open(body)? }
+        if out.view_of()[at + 4] == bphux.server.VIEW_OPEN { s.open(body)? }
         at += 4 + n
     }
 }
@@ -91,10 +91,10 @@ priv fn Fake.open(mut s: Fake, asked: [u8]) fails { std.Malformed } {
     size.push_u32_be(23)
     size.push_u32_be(0)
     size.push_str("cells")
-    s.app.lines[0].core.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked, 1) ?? b"").to_vec()), (2, num(n, 8)), (5, std.bytes.of_str(bphux.two.VT)), (7, input.view_of().to_vec())]))?
-    s.app.lines[0].core.apply(bphux.two.CUT_BEGIN, frame([(2, num(n, 8)), (4, num(0, 4)), (5, num(7, 8)), (6, size.view_of().to_vec())]))?
-    s.app.lines[0].core.apply(bphux.two.CUT_CHUNK, frame([(2, num(n, 8)), (4, num(0, 4)), (5, num(0, 4)), (6, std.bytes.of_str("view ${s.opened}\r\n$ "))]))?
-    s.app.lines[0].core.apply(bphux.two.CUT_READY, frame([(2, num(n, 8)), (4, num(0, 4))]))?
+    s.app.lines[0].core.apply(bphux.server.VIEW_OPENED, frame([(1, (bphux.field(asked, 1) ?? b"").to_vec()), (2, num(n, 8)), (5, std.bytes.of_str(bphux.server.VT)), (7, input.view_of().to_vec())]))?
+    s.app.lines[0].core.apply(bphux.server.CUT_BEGIN, frame([(2, num(n, 8)), (4, num(0, 4)), (5, num(7, 8)), (6, size.view_of().to_vec())]))?
+    s.app.lines[0].core.apply(bphux.server.CUT_CHUNK, frame([(2, num(n, 8)), (4, num(0, 4)), (5, num(0, 4)), (6, std.bytes.of_str("view ${s.opened}\r\n$ "))]))?
+    s.app.lines[0].core.apply(bphux.server.CUT_READY, frame([(2, num(n, 8)), (4, num(0, 4))]))?
     s.streams.retain { x => x.block != block }
     s.streams.push(Stream { block, n, next: 8 })
 }

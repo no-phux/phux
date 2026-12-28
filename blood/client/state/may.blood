@@ -11,10 +11,10 @@ pub fn Core.only_looks(c: Core) -> bool { c.role == bphux.VIEWER || c.client.wat
 /// Each greeting says it anew. `role` stays the person's own word: a next connection says that again, and not what a
 /// server said of this one, so that a grant which grew is seen.
 pub fn Core.learn_rights(mut c: Core, body: [u8]) fails { std.Malformed } {
-    let .Some(may) = bphux.two.may(body)? else { c.greeting = .Greeted; return }
+    let .Some(may) = bphux.server.may(body)? else { c.greeting = .Greeted; return }
     c.greeting = .Rights
     c.client.watches = c.role == bphux.VIEWER || !may.acts
     c.client.arranges = may.arranges && !c.client.watches
     let watches = c.client.watches
-    if std.mem.take(mut c.two) is .Some(l) { l.watches = watches; c.two = .Some(move l) }
+    if std.mem.take(mut c.link) is .Some(l) { l.watches = watches; c.link = .Some(move l) }
 }

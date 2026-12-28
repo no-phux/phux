@@ -86,7 +86,7 @@ fn the_checklist_document_is_the_versioned_contract() {
                     "id": "notifications",
                     "title": "Asks and notifications",
                     "status": "unknown",
-                    "reason": "a 2.0 server notifies no phones yet",
+                    "reason": "the server notifies no phones yet",
                     "fix_command": null,
                     "fix_action": null,
                     "push_devices": [],

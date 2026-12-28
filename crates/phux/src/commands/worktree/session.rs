@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use phux_config::socket::default_socket_path;
 
 use crate::commands::cli_runtime;
-use crate::commands::two;
+use crate::commands::verbs;
 
 use super::{binding_json, collect, fail_json, git_bytes, repo_root, session_name_for};
 
@@ -182,7 +182,7 @@ fn bind_session(req: Binding<'_>) -> ExitCode {
         attach,
         json,
     } = req;
-    let want = two::worktree::Wanted {
+    let want = verbs::worktree::Wanted {
         name,
         path: cwd,
         branch,
@@ -191,7 +191,7 @@ fn bind_session(req: Binding<'_>) -> ExitCode {
         json,
         open: false,
     };
-    two::worktree::bind(&socket.unwrap_or_else(default_socket_path), want)
+    verbs::worktree::bind(&socket.unwrap_or_else(default_socket_path), want)
 }
 
 /// Report what `new` / `open` just bound: the bare session name for a human,

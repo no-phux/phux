@@ -1,4 +1,4 @@
-//! The registry of creators, `phux_server::creators`, over a real 2.0 store.
+//! The registry of creators, `phux_server::creators`, over a real store.
 
 #![allow(
     clippy::expect_used,

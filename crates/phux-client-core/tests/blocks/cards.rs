@@ -290,7 +290,7 @@ fn a_title_is_never_made_up_from_a_number() {
     assert_eq!(card_of(&host, loose).title, "2024");
 }
 
-/// What a 2.0 server sends, down to the names of the fields.
+/// What the server sends, down to the names of the fields.
 #[test]
 fn live_facts_read_from_what_a_server_sends() {
     let status: Status = serde_json::from_value(json!({

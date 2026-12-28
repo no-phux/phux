@@ -20,7 +20,7 @@ pub(super) fn open(command: &mut Command) -> Result<Option<Far>, ExitCode> {
         return Ok(None);
     };
     let far = match command {
-        Command::New(_) => crate::commands::two::begin_there(&computer, ends, json),
+        Command::New(_) => crate::commands::verbs::begin_there(&computer, ends, json),
         _ => Far::open(&computer, Takes::Targets, ends),
     };
     far.map(Some).map_err(|refusal| refusal.emit(json))

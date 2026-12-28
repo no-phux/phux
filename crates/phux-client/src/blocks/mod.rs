@@ -1,4 +1,4 @@
-//! What every 2.0 command and tool shares: who is asking, that one block is
+//! What every command and tool shares: who is asking, that one block is
 //! meant, and how a block is written as JSON.
 //!
 //! The words themselves are read by [`phux_protocol::v2::words`]. Which block

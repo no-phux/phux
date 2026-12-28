@@ -1,4 +1,4 @@
-/// A client that watches a block and may read slowly: crates/phux-server/src/server2/views.rs. What the
+/// A client that watches a block and may read slowly: crates/phux-server/src/server/views.rs. What the
 /// block shows is a row of changes and now and then a large picture of all of it. It may be a terminal,
 /// a browser or a video. One view, whose client reads everything at once, is enough for what it comes to
 /// show; the test on the server has a second client that never reads. What two views of one client do to

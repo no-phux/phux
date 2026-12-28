@@ -38,15 +38,15 @@ priv const SIGN_NS: u64 = 59000000000
 /// Why the server's panes cannot use this machine's agent, or empty. A server that does not take it says so itself.
 pub fn Core.no_agent(c: Core) -> str { if c.only_looks() { "you only watch here" } else { "" } }
 
-pub fn Core.offer_agent(mut c: Core) { bphux.two.ask_host(mut c.out, c.ask(.Lent), "host.ssh_next", "{}") }
+pub fn Core.offer_agent(mut c: Core) { bphux.server.ask_host(mut c.out, c.ask(.Lent), "host.ssh_next", "{}") }
 
 /// The next request, or that there was none for a while: the server is asked for one at a time.
-pub fn Core.lent_two(mut c: Core, asked: [u8]) fails { std.Malformed } {
+pub fn Core.lent(mut c: Core, asked: [u8]) fails { std.Malformed } {
     c.offer_agent()
     if asked.is_empty() { return }
     let at: u64 = 0
     let id = bphux.read_uint(asked, mut at, 8)?
-    let from = bphux.two.Key.of(bphux.read_raw(asked, mut at, 16)?)?
+    let from = bphux.server.Key.of(bphux.read_raw(asked, mut at, 16)?)?
     c.agent_asked(c.shown_as(from), id, asked[at..])
 }
 
@@ -91,7 +91,7 @@ priv fn Core.answer_agent(mut c: Core, id: u64, message: [u8]) {
     let all = std.bytes.Bytes.new()
     all.push_u64_be(id)
     all.push_bytes(message)
-    c.call_host_two("host.ssh_reply", bphux.two.SSH_AGENT, all)
+    c.call_host("host.ssh_reply", bphux.server.SSH_AGENT, all)
 }
 
 /// phux beside the loop is gone: what was asked of it has failed, so that no pane waits for it.

@@ -21,8 +21,8 @@ use crate::spawn::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV, parse_terminal_id, same
 
 mod caller;
 mod check;
+mod server;
 mod tmux;
-mod two;
 
 pub use caller::{Caller, Refused};
 

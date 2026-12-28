@@ -122,7 +122,7 @@ fn dispatch(action: &PluginAction, socket: Option<PathBuf>) -> ExitCode {
 
 /// Where the server on `socket` keeps the logs of what it runs.
 fn state_beside(socket: &Path) -> Result<PathBuf, String> {
-    let dir = phux_server::server2::dir_of(socket);
+    let dir = phux_server::server::dir_of(socket);
     dir.map_err(|why| format!("the server's directory: {why}"))
 }
 

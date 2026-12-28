@@ -110,14 +110,14 @@ pub fn bench_crowd_switch(mut b: std.perf.Bencher) -> u64 {
 /// Pictures as tiles beside a terminal that has the keyboard, and what the server says of them.
 priv struct Moving { d: Desk, sent: u64 = 0 }
 
-priv fn picture_block(i: u64) -> bphux.two.Key { bphux.two.Key { hi: 1, lo: i } }
+priv fn picture_block(i: u64) -> bphux.server.Key { bphux.server.Key { hi: 1, lo: i } }
 
 priv fn moving(n: u64) -> Moving {
     let a = app_with("")
     a.restyle(.None, 13.0)
     with_panes(mut a, 0, [(i + 1).to_u32() for i in 0..=n])
     a.lines[0].core.client.connection = .Attached
-    a.lines[0].core.two = .Some(bphux.two.Link.looking())
+    a.lines[0].core.link = .Some(bphux.server.Link.looking())
     for i in 1..=n {
         a.lines[0].core.client.panes[i].key = raw(picture_block(i))
         a.lines[0].core.shows(picture_block(i), "image/png", .Nothing)
@@ -131,9 +131,9 @@ priv fn Moving.brings(mut m: Moving, i: u64, format: str, body: [u8]) {
     m.sent += 1
     m.d.app.now += 1000
     let block = picture_block(i)
-    let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_BEGIN, frame([(4, num(m.sent, 4)), (7, std.bytes.of_str(format))]))
-    let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_CHUNK, frame([(4, num(m.sent, 4)), (6, body.to_vec())]))
-    let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_READY, frame([(4, num(m.sent, 4))]))
+    let _ = m.d.app.lines[0].core.newest(block, bphux.server.CUT_BEGIN, frame([(4, num(m.sent, 4)), (7, std.bytes.of_str(format))]))
+    let _ = m.d.app.lines[0].core.newest(block, bphux.server.CUT_CHUNK, frame([(4, num(m.sent, 4)), (6, body.to_vec())]))
+    let _ = m.d.app.lines[0].core.newest(block, bphux.server.CUT_READY, frame([(4, num(m.sent, 4))]))
     let _ = m.d.app.catch_up(true)
 }
 

@@ -79,7 +79,7 @@ pub struct Tile {
     pub secret: bool = false,
     /// It rang while nobody looked.
     pub bell: bool = false,
-    pub notices: bphux.two.Notices = .On,
+    pub notices: bphux.server.Notices = .On,
     /// What its program wants of this computer, and waits for.
     pub wants: Option<Wants> = .None,
     /// How its program ended, or why it is out of reach.

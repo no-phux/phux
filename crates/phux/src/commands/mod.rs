@@ -123,10 +123,10 @@ pub(crate) mod supervise;
 pub(crate) mod terminfo;
 pub(crate) mod theme;
 pub(crate) mod toml_registry;
-pub(crate) mod two;
 pub(crate) mod update;
 pub(crate) mod upgrade;
 pub(crate) mod upload;
+pub(crate) mod verbs;
 pub(crate) mod wait;
 // Stalled peers for the run/wait deadline tests.
 pub(crate) mod version;
