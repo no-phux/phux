@@ -32,7 +32,9 @@ priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
             if out.any({ x => x.on == on }) { continue }
             let line: Option<bphux.input.Line> = if a.lines[n].core.has_line(m.id) { .Some(m.draft.line.clone()) } else { .None }
             let composing = if line is .Some(_) && a.windows[w].facts.focus == .Some(on.clone()) { a.windows[w].areas.pane.composing.clone() } else { "" }
-            out.push(desk.base.Share { on, undoes: line is .Some(_) && m.draft.undoes(), line, composing, tells: [t.text.clone() for t in m.tells], picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), note: m.note.clone(), version: m.version })
+            // Whatever stopped it, it can't be used, and it says why.
+            let stopped = if a.lines[n].core.client.pane(m.id) is .Some(p) { p.stopped.clone() } else { "" }
+            out.push(desk.base.Share { on, undoes: line is .Some(_) && m.draft.undoes(), line, composing, tells: [t.text.clone() for t in m.tells], picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone || !stopped.is_empty(), refused: m.refused.clone(), says: if stopped.is_empty() { m.says.clone() } else { stopped }, note: m.note.clone(), version: m.version })
         }
     }
     out

@@ -60,6 +60,8 @@ pub fn App.start_again(mut a: App, on: desk.base.PaneRef) {
     let n = a.line(on.line) ?? { return }
     let p = a.lines[n].core.client.pane(on.pane) ?? { return }
     if p.ended is .None { return }
+    // Anything but a terminal has no shell to come in its place.
+    if p.is_content && a.lines[n].core.can_start(on.pane) { let _ = a.lines[n].core.enter_two(on.pane); return }
     let cwd = p.cwd.clone()
     let by = a.lines[n].core.neighbour_of(on.pane)
     // First, so that the session is never without a pane.

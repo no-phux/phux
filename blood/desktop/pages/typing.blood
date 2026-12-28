@@ -98,7 +98,7 @@ priv fn told(x: desk.base.Share, f: desk.base.Facts, here: bool, whole: str, mut
     let field = ui.TextField {}
     field.set(l.text)
     field.select(l.from, l.at)
-    v.text_field("message", HINT, field, ui.FieldSpec { w: .Fill, h: .Fill, style: v.style(desk.base.words(desk.paper.prose(f), ui.Color.clear())) }) { move change => .Edit { change: move change } }
+    v.text_field("message", HINT, field, ui.FieldSpec { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), ..desk.base.words(desk.paper.prose(f), ui.Color.clear()) }) }) { move change => .Edit { change: move change } }
     // Announce the visible composition without committing it to the editable draft.
     if here { v.describe(ui.FOCUSED, whole) }
 }

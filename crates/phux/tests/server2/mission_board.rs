@@ -12,6 +12,7 @@ use crate::cli::{phux, phux_at, phux_command, with};
 use crate::client::{Client, rand_bytes, same};
 use crate::creators::{announce, block_id, list_done, register};
 use crate::door::Door;
+use crate::page::guest::Host;
 use crate::server::{Server, until};
 
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
@@ -25,7 +26,10 @@ struct Board {
 impl Board {
     fn open(server: &Server, args: &[&str]) -> Tested<Self> {
         let open = ["mission", "board", "-s", "work", "--json"];
-        let made = phux(server, &[&open, args].concat()).json();
+        Self::of(&phux(server, &[&open, args].concat()).json())
+    }
+
+    fn of(made: &Value) -> Tested<Self> {
         assert_eq!(made["block"]["creator"], "phux.mission", "{made}");
         assert_eq!(made["session"], "work", "{made}");
         let block: BlockKey = serde_json::from_value(made["block"]["id"].clone())?;
@@ -119,6 +123,34 @@ fn a_person_takes_a_task_and_says_that_it_is_done() -> Tested {
     assert!(board.press(&server, "drop_all", "1").is_some());
     let no = board.press(&server, "start", "1");
     assert!(no.is_some_and(|why| why.contains("without an integration")));
+    Ok(())
+}
+
+/// The tasks are the session's. Who was given only the board reads it.
+#[test]
+fn who_has_only_the_board_does_not_change_the_session() -> Tested {
+    let host = Host::new(&["/no/such/browser".to_owned()])?;
+    let here = &host.here;
+    here.does(&["mission", "new", "Ship it", "-s", "work"])?;
+    here.does(&["mission", "add", "a"])?;
+    let open = ["mission", "board", "-s", "work", "--json"];
+    let board = Board::of(&here.phux(&open)?.json())?;
+    let mut only = host.device("the board", &[&format!("*@resource:{}", board.block)]);
+    for method in ["take", "done", "reopen", "start"] {
+        let id = OperationId::from_bytes(rand_bytes());
+        let why = board.press_as(&mut only, id, method, "1");
+        let is_refused = why.as_ref().is_some_and(|why| why.contains("may not"));
+        assert!(is_refused, "{method}: {why:?}");
+    }
+    let tasks = || Ok::<_, Box<dyn Error>>(here.phux(&["mission", "--json"])?.json());
+    let state = |shown: &Value| shown["missions"][0]["tasks"][0]["state"].clone();
+    assert_eq!(state(&tasks()?), "open");
+
+    let session = format!("*@session:{}", host.session);
+    let mut all = host.device("the session", &[&session]);
+    let id = OperationId::from_bytes(rand_bytes());
+    assert_eq!(board.press_as(&mut all, id, "take", "1"), None);
+    assert_eq!(state(&tasks()?), "taken");
     Ok(())
 }
 

@@ -142,7 +142,8 @@ session it is in, also after it was moved to another one.
 | Reopen | Takes back Done, or `phux mission drop` |
 
 A button acts as the owner for whoever may press it. So it needs the rights that
-the command needs: `organize`, and `create` too for Start. Who may see the board
+the command needs: `organize`, and `create` too for Start, both for the session: a right to the
+board alone presses nothing. Who may see the board
 reads the goal and the tasks. What blocks of other sessions ask and say is left
 out of it.
 

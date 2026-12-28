@@ -37,6 +37,8 @@ pub(super) struct Reader<'a, S> {
     tail: Option<u64>,
     /// The number of the last that was read.
     last: Option<u64>,
+    /// [`phux_client::blocks::Link::news`] up to which nothing was missed.
+    news: u64,
     say: S,
     /// Whose session it is, once something was read.
     pub(super) about: Option<About>,
@@ -48,6 +50,7 @@ impl<'a, S: FnMut(AgentEventRecord)> Reader<'a, S> {
             session,
             tail: tail.map(|tail| u64::try_from(tail).unwrap_or(u64::MAX)),
             last: None,
+            news: 0,
             say,
             about: None,
         }
@@ -80,6 +83,7 @@ impl<'a, S: FnMut(AgentEventRecord)> Reader<'a, S> {
     /// Read everything that is kept and was not read yet.
     async fn read(&mut self, two: &mut Two) -> Result<End, Refusal> {
         loop {
+            self.news = two.link.news();
             let read = Read {
                 after: self.last,
                 tail: self.tail,
@@ -118,6 +122,13 @@ impl<'a, S: FnMut(AgentEventRecord)> Reader<'a, S> {
     /// Go on with what comes after [`Self::read`].
     async fn follow(&mut self, two: &mut Two) -> Result<End, Refusal> {
         loop {
+            // Something was told while the last read waited for its answer.
+            if two.link.news() != self.news {
+                match self.read(two).await? {
+                    End::Read => continue,
+                    end => return Ok(end),
+                }
+            }
             let news = match two.link.next().await {
                 Ok(message) => news(message, self.session.block.block),
                 Err(why) if why.is_lost() => {
@@ -129,6 +140,7 @@ impl<'a, S: FnMut(AgentEventRecord)> Reader<'a, S> {
                 Err(why) if is_missing(&why) => return Ok(End::Closed),
                 Err(why) => return Err(why.into()),
             };
+            self.news = two.link.news();
             let end = match news {
                 News::Record(record) if record.seq <= self.last.unwrap_or(0) + 1 => {
                     self.take(record)
