@@ -109,12 +109,12 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
                 guard !Task.isCancelled, let self else { return }
                 #if targetEnvironment(simulator)
                 if ProcessInfo.processInfo.arguments.contains("--qualification-blood") {
-                    self.open(configuration)
+                    self.open(configuration, terminal: true)
                     guard let terminal = self.blood else { throw NativeFailure.message("No Blood terminal") }
                     try await terminal.qualify(probe)
                 }
                 #endif
-                self.open(configuration, workspace: true)
+                self.open(configuration)
             } catch { probe.preparationFailure(error.localizedDescription); self?.show(error.localizedDescription) }
         }
     }
@@ -141,7 +141,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             guard started else { pendingCard = url.absoluteString; return }
             if blood != nil, let saved = try? HostSettings.load() {
                 pendingCard = url.absoluteString
-                open(saved, resuming: true, workspace: true)
+                open(saved, resuming: true)
             } else { surface?.openLink(url.absoluteString) }
             return
         }
@@ -212,7 +212,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         alert.addAction(UIAlertAction(title:"OK",style:.default))
         present(alert,animated:true)
     }
-    private func open(_ saved: [String: Any], resuming: Bool = false, workspace: Bool = false) {
+    private func open(_ saved: [String: Any], resuming: Bool = false, terminal: Bool = false) {
         surface?.close(); surface?.removeFromSuperview(); surface = nil
         blood?.session.close(); blood?.removeFromSuperview(); blood = nil
         DictationCenter.shared.present = nil
@@ -225,9 +225,8 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             let hostname = name.contains(where: \.isLetter) && !name.contains(" ")
             configuration["name"] = hostname ? label : name
         }
-        if workspace || pendingCard != nil || configuration["endpoint"] as? String == "phux-demo:" {
-            openWorkspace(configuration)
-        } else { openTerminal(configuration) }
+        // The app opens on its own views. Only the simulator's check asks for the grid.
+        if terminal { openTerminal(configuration) } else { openWorkspace(configuration) }
     }
 
     private func openTerminal(_ configuration: [String: Any]) {
@@ -235,7 +234,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         terminal.frame = view.bounds
         terminal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         terminal.changeComputer = { [weak self] in self?.showConnection() }
-        terminal.openWorkspace = { [weak self] in self?.open(configuration, workspace: true) }
+        terminal.openWorkspace = { [weak self] in self?.open(configuration) }
         terminal.openSession = { [weak self] in self?.chooseSession(configuration) }
         terminal.explainLink = { [weak self] in self?.confirmLink($0) }
         blood = terminal
@@ -246,7 +245,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         showNotice()
         if probe == nil {
             DictationCenter.shared.present = { [weak self] request in
-                self?.open(configuration, workspace: true)
+                self?.open(configuration)
                 self?.dictate(to: request)
             }
         }
@@ -265,7 +264,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             guard let text = alert?.textFields?.first?.text, !text.isEmpty else { return }
             var next = configuration
             next["session"] = text
-            self?.open(next)
+            self?.open(next, terminal: true)
         })
         present(alert, animated: true)
     }

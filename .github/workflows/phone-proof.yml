@@ -1,0 +1,51 @@
+# Builds the phone's Blood library for the simulator on a Mac, and lists the symbols that nothing gives it.
+# By hand: `gh workflow run phone-proof.yml --ref phone/ci`. All of phux shares five Mac runners, so there
+# is one run at a time. No secrets.
+name: phone-proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "The package to build: `phone`, or `web` for the client of today"
+        default: phone
+
+permissions:
+  # Finds the Blood compiler an earlier run built.
+  actions: read
+  contents: read
+
+concurrency:
+  group: phone-proof
+  cancel-in-progress: false
+
+jobs:
+  link:
+    if: github.repository == 'no-phux/phux'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Build the library
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          bun tools/src/blood/phone.ts ios-sim-arm64 "$RUNNER_TEMP/phone" "$PACKAGE"
+      - name: List what it lacks
+        run: bun tools/src/blood/phone-link.ts "$RUNNER_TEMP/phone" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: ./.github/actions/keep-evidence
+        if: always()
+        with:
+          name: phone-link
+          path: |
+            ${{ runner.temp }}/phone/BloodPhone.h
+            ${{ runner.temp }}/phone/*.txt
+            ${{ runner.temp }}/phone/*.log
