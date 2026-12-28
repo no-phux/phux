@@ -239,6 +239,10 @@ fn what_is_changed_is_changed() {
     );
     let asks = json!({ "target": at, "id": "q1", "question": "Go on?", "suggestions": ["yes"] });
     mcp.does("phux_ask", &asks);
+    let stale = json!({ "target": at, "id": "q1", "revision": 1, "choice": 1 });
+    let (code, now) = mcp.refuses("phux_agent_answer", &stale);
+    assert_eq!(code, "no_active_ask");
+    assert!(now.contains("Go on?"), "{now}");
     let named = json!({ "target": at, "name": "ann" });
     mcp.does("phux_agent_set", &named);
 
