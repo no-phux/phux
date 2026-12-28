@@ -3,12 +3,14 @@
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::block::{BlockKey, OnEnd, RunState};
 use phux_protocol::v2::server::{Failed, ToClient};
+use phux_resource::creator::{Creator as _, FromCreator, ToCreator};
 use tokio::task::LocalSet;
 
 use super::super::again;
 use super::super::approvals::tests::{decides, waits};
 use super::super::rights::tests::guest::{Guest, Place, Tested, is_answer, opening, reason};
 use super::*;
+use crate::creators::Line;
 use crate::policy::ConnectionGrant;
 
 const LATE: &str = "toy.late";
@@ -118,6 +120,56 @@ async fn what_ended_with_a_server_comes_back_with_its_program() -> Tested {
         while !runs(&place, block) {
             tokio::task::yield_now().await;
         }
+        Ok(())
+    };
+    LocalSet::new().run_until(test).await
+}
+
+/// It is there, and says in a moment what it has. A second one beside it would
+/// take what is asked for.
+#[tokio::test(start_paused = true)]
+async fn one_that_a_person_started_is_waited_for() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let late: CreatorName = LATE.parse()?;
+        let says = |id, said: &FromCreator| {
+            let line = serde_json::to_string(said)?;
+            place
+                .host
+                .with(|server, now| server.registry.hear_line(id, &line, now));
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let mut declared = phux_creator_kit::toy::Echo::default().declare();
+        declared.name = late.clone();
+        let (line, mut hears) = Line::new();
+        let id = place.host.with(|server, _| {
+            // It would end at once.
+            let args = vec!["--help".into()];
+            server.makers.programs.insert(late.clone(), args);
+            server.registry.connect(&late, Box::new(line))
+        });
+        let declaration = serde_json::to_value(&declared)?;
+        says(
+            id,
+            &FromCreator::CreatorRegister {
+                declaration,
+                proof: None,
+            },
+        )?;
+        let ready = hears.next().await.ok_or("it was let go")?;
+        let ToCreator::CreatorReady(ready) = serde_json::from_str(&ready)? else {
+            return Err(ready.into());
+        };
+        let lists = async {
+            tokio::task::yield_now().await;
+            let started = place.host.with(|server, _| server.makers.started.len());
+            assert_eq!(started, 0, "another one was started");
+            let generation = ready.generation;
+            says(id, &FromCreator::ListDone { generation })
+        };
+        let (came, listed) = tokio::join!(place.host.come(&late), lists);
+        listed?;
+        came?;
         Ok(())
     };
     LocalSet::new().run_until(test).await

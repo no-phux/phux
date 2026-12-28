@@ -68,8 +68,7 @@ impl Host {
         let mut is_ours = false;
         while !is_ours && !self.with(|server, _| is_ready(server)) {
             is_ours = self.with(|server, _| server.start_maker(creator))?;
-            let is_decided =
-                |server: &Server| is_ready(server) || !server.makers.started.contains_key(creator);
+            let is_decided = |server: &Server| is_ready(server) || !server.is_coming(creator);
             if !self.until(COMES_WITHIN, is_decided).await {
                 return Err(format!("{creator} was started and does not answer"));
             }
@@ -102,11 +101,17 @@ impl Host {
 }
 
 impl Server {
+    /// Whether one was started here, or by somebody else and is there but has
+    /// not said yet what it has.
+    fn is_coming(&self, creator: &CreatorName) -> bool {
+        self.makers.started.contains_key(creator) || self.registry.is_up(creator)
+    }
+
     /// `false`: it was started before and is still there.
     fn start_maker(&mut self, creator: &CreatorName) -> Result<bool, String> {
         let args = self.makers.programs.get(creator);
         let args = args.ok_or_else(|| Refusal::CreatorAway(creator.clone()).to_string())?;
-        if self.makers.started.contains_key(creator) {
+        if self.is_coming(creator) {
             return Ok(false);
         }
         let child = running_executable().and_then(|program| {

@@ -345,6 +345,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.ready.get(creator).is_some_and(|up| !up.is_empty())
     }
 
+    /// Whether a creator is there, even if it has not said its whole list yet.
+    #[must_use]
+    pub fn is_up(&self, creator: &CreatorName) -> bool {
+        self.up.contains_key(creator)
+    }
+
     /// The newest registration of a creator that starts things.
     pub(super) fn newest(&self, creator: &CreatorName) -> Option<(ConnId, &Registration)> {
         newest_of(&self.conns, creator)
