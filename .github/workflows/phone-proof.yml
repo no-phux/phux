@@ -9,10 +9,6 @@ on:
       package:
         description: "The package to build: `phone`, or `web` for the client of today"
         default: phone
-  # GitHub knows a workflow that is not on main only once it has run.
-  push:
-    branches: [phone/ci]
-    paths: [.github/workflows/phone-proof.yml]
 
 permissions:
   # Finds the Blood compiler an earlier run built.
@@ -41,8 +37,7 @@ jobs:
           PACKAGE: ${{ inputs.package }}
         run: |
           set -euo pipefail
-          package="${PACKAGE:-$(if [ -d blood/phone ]; then echo phone; else echo web; fi)}"
-          bun tools/src/blood/phone.ts ios-sim-arm64 "$RUNNER_TEMP/phone" "$package"
+          bun tools/src/blood/phone.ts ios-sim-arm64 "$RUNNER_TEMP/phone" "$PACKAGE"
       - name: List what it lacks
         run: bun tools/src/blood/phone-link.ts "$RUNNER_TEMP/phone" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
