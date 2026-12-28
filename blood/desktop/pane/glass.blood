@@ -60,6 +60,7 @@ pub struct Panes {
     /// The height of a row in text sizes, as it was asked for.
     pub line: f32 = 0.0,
     pub faces: desk.base.Faces = desk.base.Faces {},
+    pub icons: Option<IconFont> = .None,
     priv manner: desk.base.Manner = desk.base.Manner {},
     pub kind: ui.terminal.ThemeKind = .Dark,
     /// The theme's own colours, under those that programs set.
@@ -82,27 +83,6 @@ pub fn Panes.of(p: Panes, pane: desk.base.PaneRef) -> Option<view Glass> {
     p.all.get_view(i)
 }
 
-pub fn Panes.miniature(p: Panes, pane: desk.base.PaneRef, visible: bool) -> Option<view Glass> {
-    if visible { return p.of(pane) }
-    let i = p.previews.find_index({ g => g.pane == pane })?
-    p.previews.get_view(i)
-}
-
-pub fn Panes.preview(mut p: Panes, on: desk.base.PaneRef, rows: u64, cols: u64, bytes: [u8], scale: f32) {
-    let g = p.fresh(on)
-    g.view.term.resize(rows, cols)
-    g.view.term.palette = p.palette.clone()
-    g.view.term.feed(bytes)
-    preview_colors(mut g.view.term.palette)
-    g.view.set_metrics(p.cell_on(scale), p.size)
-    g.view.snap_dirty = true
-    g.view.flush_snapshot()
-    // Keep only the snapshot. Nothing the terminal requests goes back to the server or window.
-    g.view.term = vt.Terminal.new(1, 1)
-    p.previews.retain { x => x.pane != on }
-    p.previews.push(move g)
-}
-
 /// Lets go of all but these.
 pub fn Panes.keep(mut p: Panes, kept: [desk.base.PaneRef]) {
     let i: u64 = 0
@@ -121,12 +101,15 @@ pub fn Panes.release(mut p: Panes, win: u32, mut to: ui.Window) needs { ui.Windo
 /// Hands new images to the window. True when it has to be drawn again.
 pub fn Panes.sync(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, win: u32, mut to: ui.Window) -> bool needs { ui.WindowHost } {
     let i = p.all.find_index({ g => g.pane == on }) ?? { return false }
+    teach(p.icons, mut pane.replica.screen, mut p.all[i].view)
     if !p.all[i].view.media.needs_sync { return false }
     std.mem.swap(mut p.all[i].view.term, mut pane.replica.screen)
     let waits = p.all[i].view.has_pending_media_sync()
+    // An icon that was only told changes no picture.
+    p.all[i].view.dirty = false
     if waits { p.all[i].view.sync_gpu_media(mut to); p.all[i].win = .Some(win) }
     std.mem.swap(mut p.all[i].view.term, mut pane.replica.screen)
-    waits
+    p.all[i].view.dirty
 }
 
 /// Whether text is selected in the pane.

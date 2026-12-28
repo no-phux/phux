@@ -7,7 +7,7 @@ Keep the logical cursor for input and accessibility. Only the row paint
 and its inverted ink give way to the moving cursor.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index a10b5b4109035e55fe5c1ce75013e0ee63c8281f..73cb0f5b114b49685c08fdbea4e82f32acdc3b9f 100644
+index a10b5b4109035e55fe5c1ce75013e0ee63c8281f..e69d1810af503b5050402951b17a9cb33aeb63ea 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -1633,6 +1633,8 @@ priv fn rn_a11y_root_desc(state: PaneState) -> str {
@@ -67,7 +67,7 @@ index a10b5b4109035e55fe5c1ce75013e0ee63c8281f..73cb0f5b114b49685c08fdbea4e82f32
                                  fill: srgb_to_ui(eff_cursor, 1.0),
                              })
                          }
-@@ -3280,6 +3286,84 @@ priv fn rn_close_raised<Msg>(mut v: ui.View<Msg>, move raised: Option<(ui.Group,
+@@ -3280,6 +3286,91 @@ priv fn rn_close_raised<Msg>(mut v: ui.View<Msg>, move raised: Option<(ui.Group,
  /// Renders `state` strictly from its published snapshot (`state.snap` and `state.snap_palette`)
  /// into the open `ui.View<Msg>`.
  pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
@@ -75,14 +75,21 @@ index a10b5b4109035e55fe5c1ce75013e0ee63c8281f..73cb0f5b114b49685c08fdbea4e82f32
 +}
 +
 +/// A visible caret on an ordinary grid. Leave special line sizes, reordered cells and
-+/// custom glyph textures (whose keys include the cursor ink) to the row renderer.
++/// a custom glyph texture under it (whose key includes the cursor ink) to the row renderer.
 +pub fn PaneState.movable_cursor(state: PaneState) -> Option<(f32, f32)> {
 +    if !state.focused || state.bidi_enabled || state.snap_shift_pt > 0.0 { return .None }
-+    if state.media.glyph_entries.len() > 0 { return .None }
 +    let .Visible { row, col, blink, .. } = state.snap.cursor else { return .None }
 +    if !rn_cursor_visible_now(state, blink) || row >= state.snap.rows.len() { return .None }
 +    if !(state.snap.rows[row].line_size is .Single) || col >= state.snap.size.cols { return .None }
++    if state.snap.rows[row].runs.any({ r => r.pinned && r.start_col <= col && col < r.end_col && rn_has_form(state.media, r.text) }) { return .None }
 +    .Some((col.to_f32(), row.to_f32()))
++}
++
++priv fn rn_has_form(media: MediaSnapshot, text: str) -> bool {
++    for ch in text.chars() {
++        if media.find_glyph(ch) is .Some(i) && !media.glyph_entries[i].outline.points.is_empty() { return true }
++    }
++    false
 +}
 +
 +/// Both positions are in cells. The tail can finish after the block has landed.
@@ -152,7 +159,7 @@ index a10b5b4109035e55fe5c1ce75013e0ee63c8281f..73cb0f5b114b49685c08fdbea4e82f32
      let cw: f32 = rn_safe_pos(state.metrics.cell_w, rn_SAFE_CELL_W)
      let ch: f32 = rn_safe_pos(state.metrics.cell_h, rn_SAFE_CELL_H)
      let pad_x: f32 = rn_safe_nonneg(state.metrics.pad_x)
-@@ -3342,6 +3426,8 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -3342,6 +3433,8 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
                  rn_emit_row(
                      mut v,
                      state,
@@ -161,7 +168,7 @@ index a10b5b4109035e55fe5c1ce75013e0ee63c8281f..73cb0f5b114b49685c08fdbea4e82f32
                      r,
                      cols,
                      cw,
-@@ -3364,6 +3450,9 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -3364,6 +3457,9 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
              }
          }
  

@@ -1,5 +1,27 @@
 namespace desk.pane
 
+pub fn Panes.miniature(p: Panes, pane: desk.base.PaneRef, visible: bool) -> Option<view Glass> {
+    if visible { return p.of(pane) }
+    let i = p.previews.find_index({ g => g.pane == pane })?
+    p.previews.get_view(i)
+}
+
+pub fn Panes.preview(mut p: Panes, on: desk.base.PaneRef, rows: u64, cols: u64, bytes: [u8], scale: f32) {
+    let g = p.fresh(on)
+    g.view.term.resize(rows, cols)
+    g.view.term.palette = p.palette.clone()
+    g.view.term.feed(bytes)
+    preview_colors(mut g.view.term.palette)
+    g.view.set_metrics(p.cell_on(scale), p.size)
+    g.view.snap_dirty = true
+    g.view.flush_snapshot()
+    teach_own(p.icons, mut g.view)
+    // Keep only the snapshot. Nothing the terminal requests goes back to the server or window.
+    g.view.term = vt.Terminal.new(1, 1)
+    p.previews.retain { x => x.pane != on }
+    p.previews.push(move g)
+}
+
 /// Unlike a live replica, a VT screen includes OSC 4 for every palette entry.
 /// Undo the engine's defaults so the chosen theme shows through, retaining
 /// any custom entries the program has set.

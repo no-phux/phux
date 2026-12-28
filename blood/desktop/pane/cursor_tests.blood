@@ -9,7 +9,8 @@ priv struct CursorTest {
 }
 
 priv fn cursor_picture(p: Panes, mut v: ui.View<Msg>) {
-    if p.of(on()) is .Some(g) { picture(tile_of(), g, true, p.manner, mut v) }
+    // As in `tile`: its parts lie over each other.
+    v.stack("terminal", ui.Box.fill()) { mut v => if p.of(on()) is .Some(g) { picture(tile_of(), g, true, p, mut v) } }
 }
 
 priv fn CursorTest.frame(mut c: CursorTest, ns: u64) {
@@ -22,6 +23,7 @@ priv fn CursorTest.write(mut c: CursorTest, text: str) {
     c.pane.replica.screen.feed(std.bytes.of_str(text))
     c.pane.replica.seq += 1
     let _ = c.panes.look_at(on(), mut c.pane, true, 1.0, c.now)
+    teach(c.panes.icons, mut c.pane.replica.screen, mut c.panes.all[0].view)
     c.scene.invalidate()
     c.frame(0)
 }
@@ -240,5 +242,94 @@ test "reduced motion and scripts paint the new cell immediately" {
         c.write("\x1b[C")
         assert c.block() == (10.0, 0.0) && !c.scene.wants_frame()
         assert c.shell.core.fb.tris.is_empty()
+    }
+}
+
+/// The build puts it there.
+priv fn CursorTest.icons(mut c: CursorTest) needs { std.sys.Fs } {
+    c.panes.icons = IconFont.read(std.sys.Fs.read("../../JetBrainsMonoNLNerdFontMono-Regular.ttf") ?? [])
+    assert c.panes.icons is .Some(_)
+}
+
+/// The colour of the text in that column, in the font of the icons or not.
+priv fn CursorTest.ink(c: CursorTest, col: f32, icon: bool) -> [u8; 4] {
+    let out: Option<[u8; 4]> = .None
+    for run in c.shell.core.fb.runs {
+        let r = std.simd.f32x4.to_array(run.rect)
+        let at = col * 10.0 + 5.0
+        if (run.face == desk.base.ICONS) == icon && r[0] < at && at < r[0] + r[2] { out = .Some(run.rgba) }
+    }
+    assert out is .Some(_)
+    out ?? [0; 4]
+}
+
+test "the cursor goes on moving in a pane that has shown an icon, and over one" {
+    provide { std.sys.Host } {
+        let c = cursor_test(.Full)
+        c.icons()
+        c.write("\x1b[2K\u{f07b} \u{f07b} abc\r")
+        let rests = c.ink(2.0, true)
+        c.write("\x1b[2C")
+        c.frame(8_333_333)
+        let x = c.block().0
+        assert x > 0.0 && x < 20.0 && c.ink(2.0, true) == rests
+        c.frame(150_000_000)
+        assert c.block() == (20.0, 0.0) && c.ink(2.0, true) != rests
+        // A form that a program told is drawn with the cursor's ink in it.
+        c.write("\x1b_25a1;r;cp=f115;AAEAAAAAAGQAZAACAAAAAQEBAAAAAAAAAAAAMgBkAGQAAA==\x1b\\\r\u{f115}\r")
+        assert c.panes.all[0].view.movable_cursor() is .None
+        c.write("\x1b[4C")
+        assert c.panes.all[0].view.movable_cursor() is .Some(_)
+    }
+}
+
+test "an icon has the colour that a letter has" {
+    provide { std.sys.Host } {
+        for style in ["", "\x1b[31m", "\x1b[38;5;200;48;5;17m", "\x1b[7m", "\x1b[2;32m", "\x1b[7;2;38;2;10;200;30m", "\x1b[?5h", "\x1b[37;47m"] {
+            for least in [1.0f32, 4.5] {
+                let c = cursor_test(.Instant)
+                c.icons()
+                c.panes.all[0].view.min_contrast = least
+                // The cursor stays off them, then goes on each.
+                c.write("\x1b[2K$style\u{f07b}\x1b[0m ${style}Z\x1b[0m  ")
+                assert c.ink(0.0, true) == c.ink(2.0, false)
+                c.write("\r")
+                let on = c.ink(0.0, true)
+                c.write("\x1b[2C")
+                assert on == c.ink(2.0, false)
+            }
+        }
+    }
+}
+
+test "a picked icon has the ink that a program gives what is picked" {
+    let c = cursor_test(.Instant)
+    c.panes.all[0].view.selection_fg_override = .Some(ui.terminal.Srgb { r: 1, g: 2, b: 3 })
+    c.panes.all[0].view.selection = .Some(vt.Selection { anchor: vt.AbsPoint.new(1, 3), focus: vt.AbsPoint.new(0, 4), kind: .Char })
+    for (x, y, picked) in [(3u64, 0u64, false), (4, 0, true), (9, 0, true), (3, 1, true), (4, 1, false)] {
+        assert (ink_at(c.panes.all[0].view, vt.Style.default(), x, y, false) == ui.terminal.Srgb { r: 1, g: 2, b: 3 }) == picked
+    }
+}
+
+test "a picked line is picked in all its rows" {
+    let c = cursor_test(.Instant)
+    c.write("${"x".repeat(30)}\r\nnext")
+    c.panes.all[0].view.selection_fg_override = .Some(ui.terminal.Srgb { r: 1, g: 2, b: 3 })
+    let _ = c.panes.touch(on(), mut c.pane, .Input { input: .PointerDown { button: .Left, col: 3, row: 1, x_pt: 35.0, y_pt: 30.0, clicks: .Triple, mods: vt.KeyMods {} } }, 0)
+    for (y, picked) in [(0u64, true), (1, true), (2, false)] { assert is_picked(c.panes.all[0].view, 5, y) == picked }
+}
+
+test "a full store of forms loses ours and not a program's" {
+    provide { std.sys.Host } {
+        let c = cursor_test(.Instant)
+        c.icons()
+        c.write("\x1b_25a1;r;cp=f8ff;AAEAAAAAAGQAZAACAAAAAQEBAAAAAAAAAAAAMgBkAGQAAA==\x1b\\")
+        for page in 0..90u32 {
+            let text = "\r"
+            for i in 0..18u32 { std.text.push_scalar(mut text, 0xf0001 + page * 18 + i) }
+            c.write(text)
+            assert c.panes.all[0].view.media.find_glyph(0xf0001 + page * 18) is .Some(_)
+        }
+        assert c.pane.replica.screen.glyph_contains(0xf8ff)
     }
 }

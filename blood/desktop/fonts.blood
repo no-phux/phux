@@ -13,7 +13,7 @@ priv const LEANS: u8 = 20
 priv struct Worn { win: u32, fonts: Vec<str> }
 
 /// Gives the font to the windows that do not have it yet. True when the letters may have another size now.
-priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mut worn: Vec<Worn>) -> bool needs { ui.WindowHost, native.AppSys } {
+priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mut worn: Vec<Worn>) -> bool needs { ui.WindowHost, native.AppSys, std.sys.Fs } {
     worn.retain { x => r.is_open(x.win) }
     let changed = false
     for win in [w.id for w in a.windows if r.is_open(w.id)] {
@@ -23,7 +23,7 @@ priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mu
         let got = ""
         let _ = r.with_window(win) { mut w =>
             got = wear_first(mut w, a.fonts)
-            let _ = wear_icons(mut w, icon_files(native.program()))
+            wear_icons(mut w, icon_files(native.program()), mut a.panes.icons)
         }
         if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
         let leans = false
@@ -49,10 +49,17 @@ priv fn icon_files(program: str) -> Vec<str> {
     ["${program[..at + 1]}${place}${ICONS}" for place in ["", "../Resources/", "../"]]
 }
 
-/// Whatever font the panes have, an icon that it lacks comes from the app's own. False when that is not there.
-priv fn wear_icons(mut w: ui.Window, files: [str]) -> bool needs { ui.WindowHost } {
-    for file in files { if w.font(ui.FACE_ICONS, file, ui.FACE_REGULAR) { return true } }
-    false
+/// Whatever font the panes have, icons come from the app's own. The first window that finds it reads its forms.
+priv fn wear_icons(mut w: ui.Window, files: [str], mut icons: Option<desk.pane.IconFont>) needs { ui.WindowHost, std.sys.Fs } {
+    for file in files {
+        if !w.font(desk.base.ICONS, file, ui.FACE_REGULAR) { continue }
+        let found = std.mem.replace(mut icons, .None)
+        if found is .None { found = desk.pane.IconFont.read(std.sys.Fs.read(file) ?? []) }
+        let .Some(f) = move found else { return }
+        f.lift = if w.font_metrics(100.0, PLAIN) is .Some(m) { (m.cap_height - m.ascent + m.descent) / 200.0 } else { 0.0 }
+        icons = .Some(move f)
+        return
+    }
 }
 
 /// The first of the fonts that is there, or the usual one. Empty when there is not even that.
@@ -92,6 +99,7 @@ priv fn measure_letters(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.a
         for ch in all[..std.num.min(all.len(), AT_ONCE)] {
             let text = ""
             std.text.push_scalar(mut text, ch)
+            if desk.base.is_icon(ch) { let wide = one(w, text, desk.base.ICONS) * desk.base.ICON_SIZE; a.letters.learn(ch, [wide, wide, wide]); continue }
             a.letters.learn(ch, [one(w, text, ui.FACE_REGULAR), one(w, text, ui.FACE_BOLD), one(w, text, leans)])
         }
     }
