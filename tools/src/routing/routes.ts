@@ -96,6 +96,8 @@ const ROUTES: Record<string, Surface[]> = {
   ".agents/lib/**": ["integrations"],
   // The Rune client has its own workspace, lock and lane (rune-build.yml).
   "clients/rune/**": ["rune"],
+  // The cases that both clients read a document by.
+  "blood/client/paper/acts.json": ["rune"],
   ".github/workflows/rune-build.yml": ["rune"],
   ".github/workflows/rune-macos.yml": ["rune"],
   "just/rune.just": ["rune"],

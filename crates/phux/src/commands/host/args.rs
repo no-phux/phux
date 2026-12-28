@@ -240,10 +240,12 @@ pub(crate) enum HostAction {
 
     /// Renew a remote's workload client certificate over ssh
     ///
-    /// Enrolls a fresh certificate the way `phux host add` does, records it
-    /// in the entry, and only then revokes the one it replaces on the far
-    /// host. Certificates are issued for 90 days; `phux doctor` reports one
-    /// within 14 days of expiry.
+    /// The new key takes the place of the old one on the far host, may do what
+    /// that one might, and lasts as long as it was made for. What breaks off,
+    /// the next `phux host renew` finishes. For other rights, or once the key was
+    /// revoked, add the computer again with `phux host add`; one that was
+    /// added by a link takes a new link. `phux host add` makes keys for 90 days;
+    /// `phux doctor` reports one within 14 days of expiry.
     Renew {
         /// Registered remote name.
         name: String,

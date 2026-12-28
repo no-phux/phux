@@ -16,6 +16,8 @@ use crate::line::Computer;
 use crate::paired;
 use crate::server::{built, until};
 
+mod renewed;
+
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 /// Two computers of which `near` was given `far` as `box`.
@@ -27,7 +29,10 @@ struct Enrolled {
 }
 
 /// It runs phux on the other computer and keeps what went there. While the
-/// file `spoils` is there, the certificate that comes back is none.
+/// file `spoils` is there, the certificate that comes back is none. When a new
+/// key is to take its place, `cut` lets nothing through, `lost` loses the first
+/// answer and `deaf` every one, and with `stopped` phux is stopped meanwhile.
+/// It takes as long as there is `held`.
 fn ssh(near: &Computer, far: &Computer) -> Tested {
     let mut env = String::new();
     for (name, value) in far.command(&[]).get_envs() {
@@ -44,6 +49,13 @@ fn ssh(near: &Computer, far: &Computer) -> Tested {
          runs() {{ env -i{env} PATH='{programs}:/usr/bin:/bin' /bin/sh -c \"$*\"; }}\nspoil=cat\n\
          [ -f spoils ] && spoil='sed s/BEGIN.CERTIFICATE/BEGIN_PRIVATE_KEY/'\n\
          case \"$*\" in *'workload add-key'*) tee -a sent | runs \"$@\" | $spoil;;\n\
+         *'workload renew'*) cat > asked; cat asked >> sent\n\
+         if ! grep -q 'CERTIFICATE REQUEST' asked; then [ -f cut ] && exit 255\n\
+         [ -f held ] && {{ touch holds; while [ -f held ]; do sleep 0.1; done; }}\n\
+         [ -f stopped ] && {{ kill -INT $PPID; exit 255; }}\n\
+         [ -f deaf ] && {{ runs \"$@\" < asked > answer; exit 255; }}\n\
+         [ -f lost ] && {{ rm lost; runs \"$@\" < asked > answer; exit 255; }}; fi\n\
+         runs \"$@\" < asked > answer; code=$?; $spoil < answer; exit $code;;\n\
          *) runs \"$@\";; esac\n"
     );
     let path = near.home.path().join("ssh");
@@ -133,6 +145,20 @@ impl Enrolled {
         Ok(all.map(|one| one["credential_id"].clone()).collect())
     }
 
+    /// What the other computer has of it.
+    fn record(&self, id: &Value) -> Tested<Value> {
+        let listed = self.far.phux(&["workload", "list", "--json"])?.json();
+        let mut all = listed["credentials"].as_array().ok_or("no list")?.iter();
+        let one = all.find(|one| one["credential_id"] == *id);
+        Ok(one.ok_or("no record")?.clone())
+    }
+
+    fn is_let_in_as(&self, id: &Value) -> Tested {
+        assert_eq!(self.is()?, *id);
+        assert_eq!(self.known("active")?, std::slice::from_ref(id));
+        Ok(())
+    }
+
     /// The new one is let in, and only after that the one before is not.
     fn went_on(&self, enrollment: &Value, before: &Value) -> Tested<Value> {
         assert_eq!(enrollment["status"], "enrolled", "{enrollment}");
@@ -212,16 +238,7 @@ fn another_one_takes_its_place_once_it_works() -> Tested {
     let second = both.went_on(&both.adds()?, &first)?;
     assert!(!was.exists());
 
-    // Renewed when asked for, and nothing else in the entry is another.
-    let before = both.entry()?;
-    let renewed = both.phux(&["host", "renew", "box", "--json"])?.json();
-    both.went_on(&renewed["enrollment"], &second)?;
-    let after = both.entry()?;
-    for key in ["endpoint", "token-file", "cert-fingerprint", "ssh"] {
-        assert_eq!(before.get(key), after.get(key), "{key}");
-    }
-    let missing = both.phux(&["host", "renew", "nosuch", "--json"])?;
-    assert_ne!(missing.code, Some(0));
+    both.is_let_in_as(&second)?;
     both.ends()
 }
 

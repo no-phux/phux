@@ -328,3 +328,25 @@ fn assert_rolled_forward(host: &Enrolled, doc: &serde_json::Value, previous: &st
     assert!(!calls.contains("--replace "), "{calls}");
     current
 }
+
+/// A renewal: the new key has the place of `previous`, and nothing else was
+/// asked of the far host. Returns the new id.
+fn assert_renewed(host: &Enrolled, doc: &serde_json::Value, previous: &str) -> String {
+    let enrollment = &doc["enrollment"];
+    assert_eq!(enrollment["status"], "enrolled", "{doc}");
+    assert_eq!(enrollment["previous_credential_id"], previous, "{doc}");
+    assert_eq!(enrollment["previous_revoked"], true, "{doc}");
+    assert_eq!(enrollment["warnings"], serde_json::json!([]), "{doc}");
+    let current = enrollment["credential_id"]
+        .as_str()
+        .expect("credential_id")
+        .to_owned();
+    let credentials = host.far.credentials();
+    let is_listed = |id: &str| credentials.iter().any(|one| one["credential_id"] == id);
+    assert!(is_listed(&current) && !is_listed(previous), "{credentials:?}");
+    assert_eq!(host.whoami(), current);
+    let calls = host.calls();
+    assert_eq!(calls.matches("workload ").count(), 2, "{calls}");
+    assert_eq!(calls.matches("workload renew").count(), 2, "{calls}");
+    current
+}

@@ -13,7 +13,8 @@ use rune::Tx;
 
 use super::OnPhone;
 use super::version::NAME;
-use crate::desk::Desk;
+use crate::desk::{Desk, NoticeKind};
+use crate::two::way::BlockThere;
 use crate::two::{Turn, Two};
 
 /// Longer than the server there tries, so that it can say why not.
@@ -53,6 +54,25 @@ impl Desk {
     /// Go to a computer that the one on the screen has linked, to that
     /// session or where this person was last.
     pub(crate) fn open_linked(&mut self, computer: &str, session: Option<SessionKey>) {
+        self.open_beyond(computer, |two| {
+            if let Some(session) = session {
+                two.pick_session(session);
+            }
+        });
+    }
+
+    /// The same, to a block there.
+    pub(crate) fn open_linked_block(&mut self, (computer, session, block): BlockThere) {
+        if self.shows_linked() {
+            let words = format!("{computer} can't be reached from here");
+            return self.say(NoticeKind::Error, words);
+        }
+        self.open_beyond(&computer, |two| {
+            two.show_block(session, block);
+        });
+    }
+
+    fn open_beyond(&mut self, computer: &str, goes: impl FnOnce(&mut Two)) {
         let on = self.on_two().filter(|_| !self.shows_linked());
         let target = on.and_then(|on| on.way_to(computer));
         let Some((target, waker)) = target.zip(self.waker.clone()) else {
@@ -67,9 +87,7 @@ impl Desk {
             return;
         };
         let mut two = Two::new(there, computer.to_owned());
-        if let Some(session) = session {
-            two.pick_session(session);
-        }
+        goes(&mut two);
         let mut on = OnPhone::new(two);
         on.target = Some(target);
         self.put_before(on);
@@ -115,6 +133,7 @@ impl Desk {
         self.took_turn(Turn {
             moved: false,
             arrived: false,
+            beyond: None,
             ..turn
         })
     }

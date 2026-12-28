@@ -51,6 +51,7 @@ pub(in crate::ui) use swipeable::{lifts_with_swipe, swipeable};
 /// What the phone styles with: the phone form's tokens for a ground, its
 /// own type roles in [`Tokens::phone`] at the reported text size. Reads
 /// as its [`Tokens`].
+#[derive(Clone)]
 pub(super) struct Look {
     t: Rc<Tokens>,
 }

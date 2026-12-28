@@ -16,7 +16,6 @@ use phux_core::SessionKey;
 use phux_core::block::{BlockKey, TabKey};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hold, Showing, SizeClaim, ViewClose};
-use phux_protocol::v2::host::{AWAY, AwayAsked, JSON};
 use phux_protocol::v2::server::ToClient;
 
 pub(crate) mod approvals;
@@ -33,6 +32,7 @@ pub(crate) mod paper;
 mod peek;
 mod ports;
 mod talk;
+pub(crate) mod way;
 
 use approvals::Approvals;
 use changes::{Closed, Going};
@@ -43,6 +43,7 @@ use linked::Linked;
 use pane::Pane;
 use peek::Peek;
 use ports::Pages;
+use way::BlockThere;
 
 /// One computer over protocol 2, and what this phone shows of it.
 #[derive(Debug)]
@@ -102,6 +103,8 @@ pub(crate) struct Turn {
     pub(crate) arrived: bool,
     /// Something closes, which can be taken back.
     pub(crate) closed: Option<Closed>,
+    /// The way leads to a block of a computer that this one has linked.
+    pub(crate) beyond: Option<BlockThere>,
     /// Drafts whose fate is known, by their numbers.
     pub(crate) drafts: Vec<(u64, Became)>,
 }
@@ -178,7 +181,10 @@ impl Two {
                 self.push_file_again();
                 self.listen_for_approvals(None);
             }
-            News::Away => self.leave_view(),
+            News::Away => {
+                self.leave_view();
+                self.loses_way(turn);
+            }
             News::Records => self.read += 1,
             News::Became { operation, how } => {
                 self.follow(operation, &how, turn);
@@ -209,6 +215,7 @@ impl Two {
             || self.hear_pages(message)
             || self.hear_peek(message)
             || self.hear_chat(message)
+            || self.hear_way(message, turn)
         {
             return;
         }
@@ -526,21 +533,6 @@ impl Two {
     /// How often its records were news, to tell when they may have changed.
     pub(crate) const fn read(&self) -> u64 {
         self.read
-    }
-
-    /// Ask it to say what waits at `to` once this connection is gone. False:
-    /// it does not answer.
-    pub(crate) fn goes_away(&mut self, device: &str, to: serde_json::Value) -> bool {
-        let ask = AwayAsked {
-            device: device.to_owned(),
-            to: Some(to),
-        };
-        let Ok(args) = serde_json::to_vec(&ask) else {
-            return false;
-        };
-        let args = wire::Opaque::new(JSON, args);
-        self.away = self.computer.call(wire::Target::Host, AWAY, args);
-        self.away.is_some()
     }
 
     /// How the connection to it is, on the ladder of every mark.

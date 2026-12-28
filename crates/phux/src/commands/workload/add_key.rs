@@ -119,7 +119,7 @@ pub(super) fn add_key(paths: &WorkloadPaths, args: &AddKey) -> Result<Report, Cl
 /// Enrollment input is public by contract, but a mistaken pipe can carry a
 /// private key: the buffer is preallocated (so no reallocation leaves a copy
 /// behind) and overwritten when dropped, on every path.
-struct Scrubbed(Vec<u8>);
+pub(super) struct Scrubbed(pub(super) Vec<u8>);
 
 impl Drop for Scrubbed {
     fn drop(&mut self) {
@@ -139,12 +139,12 @@ pub(crate) fn read_material(file: Option<&Path>) -> Result<ClientMaterial, CliEr
     ClientMaterial::from_pem(&input.0).map_err(|error| cli_error(&WorkloadError::from(error)))
 }
 
-fn read_stdin() -> Result<Scrubbed, CliError> {
+pub(super) fn read_stdin() -> Result<Scrubbed, CliError> {
     let stdin = io::stdin();
     if stdin.is_terminal() {
         return Err(CliError::new(
             codes::WORKLOAD,
-            "add-key reads a certificate or CSR on stdin, and stdin is a terminal",
+            "a certificate or CSR is read from stdin, and stdin is a terminal",
             "pipe it in (`phux workload add-key --scope observe@global --cert-out client.pem < client.csr`) or pass --file PATH",
         ));
     }

@@ -153,6 +153,21 @@ fn verify_issued_by_authority(
         .map_err(|_| WorkloadError::NotIssuedByAuthority)
 }
 
+/// Whether the authority issued `leaf`, which was valid `at` that time.
+pub(super) fn is_issued_by_authority(
+    paths: &WorkloadPaths,
+    leaf: &CertificateDer<'_>,
+    at: i64,
+) -> Result<bool, WorkloadError> {
+    let (ca_certificate, _) = load_authority_certificate(&paths.ca_cert)?;
+    let verifier = crate::transport::tls::client_verifier(&ca_certificate).map_err(|_| {
+        WorkloadError::MalformedAuthority("the CA certificate cannot verify client certificates")
+    })?;
+    let at = std::time::Duration::from_secs(u64::try_from(at).unwrap_or_default());
+    let at = UnixTime::since_unix_epoch(at);
+    Ok(verifier.verify_client_cert(leaf, &[], at).is_ok())
+}
+
 fn sign_request(
     ca_key_path: &Path,
     ca_certificate: &CertificateDer<'static>,
@@ -206,10 +221,14 @@ pub(super) fn client_certificate_params(
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
     params.use_authority_key_identifier_extension = true;
-    // Day granularity with a day of slack on each side: the registry expiry,
-    // not the certificate, is the authoritative policy time.
-    let (year, month, day) = calendar_day(Timestamp::now() - jiff::SignedDuration::from_hours(24));
-    params.not_before = rcgen::date_time_ymd(year, month, day);
+    // A day of slack on each side: the registry expiry, not the certificate, is
+    // the authoritative policy time. It ends with a day. It begins with the
+    // second, which says how long the key was made for when it is renewed.
+    let begins = Timestamp::now() - jiff::SignedDuration::from_hours(24);
+    let (year, month, day) = calendar_day(begins);
+    let second = u64::try_from(begins.as_second().rem_euclid(24 * 60 * 60)).unwrap_or_default();
+    params.not_before =
+        rcgen::date_time_ymd(year, month, day) + std::time::Duration::from_secs(second);
     let (year, month, day) = calendar_day(expiry + jiff::SignedDuration::from_hours(24));
     params.not_after = rcgen::date_time_ymd(year, month, day);
     Ok(params)
