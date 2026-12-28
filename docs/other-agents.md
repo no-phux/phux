@@ -61,8 +61,8 @@ phux catches that line, so it never shows on screen. Now you'll see:
 
 ```text
 $ phux ls
-SESSION  STATUS
-api      needs you (1 agent waiting)
+SESSION  TABS  BLOCKS  NEEDS YOU
+api      1     1       1
 ```
 
 Print it again with `state=working` when it gets going, and `state=done` when

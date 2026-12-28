@@ -93,7 +93,7 @@ bloat *ARGS:
 # `--update` rewrites the baseline; see docs/development.md#performance before
 # committing that file.
 #
-# Builds the benches `icount` and `icount2` (a 2.0 server) of phux-server and
+# Builds the benches `icount` of phux-server and
 # `terminal_icount` of phux-terminal with the `icount` profile, runs them under
 # callgrind, and compares their combined Ir to the baseline. Valgrind comes from
 # the flake's nixpkgs so its libc matches the devshell that built the bench.
@@ -137,10 +137,10 @@ perf-icount *ARGS:
     executables="$(
       cargo build --locked --profile icount --message-format=json-render-diagnostics \
         --features phux-server/testing \
-        -p phux-server --bench icount2 -p phux-terminal --bench terminal_icount \
+        -p phux-server --bench icount -p phux-terminal --bench terminal_icount \
         | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | "\(.target.name)\t\(.executable)"'
     )"
-    for bench in icount2 terminal_icount; do
+    for bench in icount terminal_icount; do
       executable="$(awk -F '\t' -v bench="$bench" '$1 == bench { print $2 }' <<<"$executables" | tail -1)"
       if [[ -z ${executable} || ! -x ${executable} ]]; then
         echo "perf-icount: cargo reported no ${bench} bench executable" >&2

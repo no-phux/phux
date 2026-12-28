@@ -1,4 +1,4 @@
-//! The 2.0 model: records, the rules they keep, and a tab's layout.
+//! The model: records, the rules they keep, and a tab's layout.
 
 #![allow(
     clippy::expect_used,

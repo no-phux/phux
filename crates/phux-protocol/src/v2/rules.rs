@@ -1,7 +1,7 @@
 //! What no shape can show: how the protocol grows, and what a server must do.
 //!
 //! Each rule has the name of the test that holds a server to it. The server
-//! that speaks 2.0 (`crates/phux-server/src/edge2`) must have every one of
+//! that speaks 2.0 (`crates/phux-server/src/edge`) must have every one of
 //! them before it ships.
 //!
 //! # Growing

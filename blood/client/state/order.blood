@@ -7,8 +7,8 @@ pub const NO_PLACE: u64 = 0xFFFFFFFF
 
 /// The stored key of the session `id`, or empty when this connection has not heard it.
 pub fn Core.order_key(c: Core, id: u32) -> str {
-    let .Some(l) = c.two else { return "" }
-    for s in l.sessions.lines { if id_of_two(s.key) == id { return s.key.text() } }
+    let .Some(l) = c.link else { return "" }
+    for s in l.sessions.lines { if id_of_key(s.key) == id { return s.key.text() } }
     ""
 }
 
@@ -20,12 +20,12 @@ pub fn Core.move_session(mut c: Core, key: str, onto: str) {
     let a = keys.find_index({ k => k == key && !k.is_empty() }) ?? { c.say(.Warning, "this session cannot be moved yet: the server has not listed it"); return }
     let b = keys.find_index({ k => k == onto }) ?? { return }
     if a == b { return }
-    let .Some(session) = two_key(key) else { return }
+    let .Some(session) = key_in(key) else { return }
     let before = if a > b { b } else { b + 1 }
-    c.ask_two(bphux.two.move_session(session, if before < keys.len() { two_key(keys[before]) } else { .None }))
+    c.ask_server(bphux.server.move_session(session, if before < keys.len() { key_in(keys[before]) } else { .None }))
 }
 
-priv fn two_key(text: str) -> Option<bphux.two.Key> { (try bphux.two.Key.parse(text)).ok() }
+priv fn key_in(text: str) -> Option<bphux.server.Key> { (try bphux.server.Key.parse(text)).ok() }
 
 priv fn by_place(rows: [SessionRow]) -> Vec<SessionRow> {
     let out = rows.to_vec()

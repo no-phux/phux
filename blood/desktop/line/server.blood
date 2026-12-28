@@ -198,10 +198,10 @@ pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
 /// Says who this is and which session it wants, over a way that is open.
 pub fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     s.tx.clear()
-    let two = std.mem.take(mut core.two) ?? s.link()
+    let link = std.mem.take(mut core.link) ?? s.link()
     // Taking the wheel is one deliberate act: a later attach does not seize it again.
     let role = if core.role == bphux.TAKE { 0 } else { core.role }
-    if s.dials > 0 { core = bphux.net.renewed(mut core, .Some(move two), role) } else { core.meet(move two) }
+    if s.dials > 0 { core = bphux.net.renewed(mut core, .Some(move link), role) } else { core.meet(move link) }
     core.client.away = s.host.clone()
     s.dials += 1
     s.asked_ns = core.now_ns
@@ -322,8 +322,8 @@ pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Lib
     s.tx.consume(sent)
 }
 
-/// What greets a 2.0 server.
-pub fn Server.link(s: Server) -> bphux.two.Link { bphux.net.link_to(s.target, .None, if s.host.is_empty() { .Begins {} } else { .Joins }) }
+/// What greets the server.
+pub fn Server.link(s: Server) -> bphux.server.Link { bphux.net.link_to(s.target, .None, if s.host.is_empty() { .Begins {} } else { .Joins }) }
 
 /// Goes where the person or the server says: another session, or away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
@@ -340,7 +340,7 @@ pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { 
     let go = std.mem.take(mut core.go)
     if go is .Some(to) {
         s.target = to.clone()
-        core.two = .Some(bphux.net.link_to(to, std.mem.take(mut core.two), .Begins {}))
+        core.link = .Some(bphux.net.link_to(to, std.mem.take(mut core.link), .Begins {}))
         return s.again(mut core)
     }
     if core.retry { core.retry = false; s.forget_keys(mut core); return s.again(mut core) }

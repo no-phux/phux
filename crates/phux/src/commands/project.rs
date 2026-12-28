@@ -14,7 +14,7 @@ use phux_config::socket::default_socket_path;
 
 use crate::commands::ProjectAction;
 use crate::commands::json_err::{self, codes};
-use crate::commands::two::project::{Checkout, link, open};
+use crate::commands::verbs::project::{Checkout, link, open};
 use crate::commands::worktree::session_name_for;
 
 mod manage;

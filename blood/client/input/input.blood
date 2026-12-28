@@ -367,7 +367,7 @@ pub fn Input.paste(mut i: Input, c: bphux.state.Client, data: Vec<u8>) {
         return
     }
     let .Some(t) = c.tab() else { return }
-    // One of a 2.0 server may be starting again, and then keeps it.
+    // One of its own may be starting again, and then keeps it.
     if c.pane(t.focus) is .Some(p) { if p.ended is .Some(_) && p.stopped.is_empty() { return } }
     let act = bphux.state.Action.Paste { text: data.clone() }
     i.out.push(if asks_about(c, data) is .Some(question) { confirm(question, act) } else { act })

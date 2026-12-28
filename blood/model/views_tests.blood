@@ -10,7 +10,7 @@ test "however slowly a client reads, it comes to show the newest and what it wan
 
 test "the server's test walks the graph of this model" {
     provide { std.sys.Host } {
-        let file = "../../crates/phux-server/src/server2/views.graph"
+        let file = "../../crates/phux-server/src/server/views.graph"
         assert std.sys.Fs.read_text(file)? == models.graph(Views {})
     }
 }

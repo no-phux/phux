@@ -11,7 +11,7 @@ use usage::{Args, Subcommands};
 
 use super::duration::DurationArg;
 use super::json_err::{Refusal, codes};
-use super::{Command, JsonOpt, pair, remote, remote_target, two};
+use super::{Command, JsonOpt, pair, remote, remote_target, verbs};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// Words between people and agents
@@ -149,7 +149,7 @@ pub(crate) fn run(args: ChatArgs, socket: Option<PathBuf>) -> ExitCode {
             Ok(code) => code,
             Err(why) => why.emit(false),
         },
-        other => two::refused(&Command::Chat(ChatArgs { action: other })),
+        other => verbs::refused(&Command::Chat(ChatArgs { action: other })),
     }
 }
 
@@ -169,7 +169,7 @@ fn invite(
     socket: Option<PathBuf>,
 ) -> Result<ExitCode, ExitCode> {
     let at = (socket.clone()).unwrap_or_else(phux_config::socket::default_socket_path);
-    let found = two::chat_to_share(chat, &at)?;
+    let found = verbs::chat_to_share(chat, &at)?;
     let mut line = vec![
         "phux".to_owned(),
         "pair".to_owned(),

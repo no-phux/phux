@@ -1,7 +1,7 @@
 //! What a client asks over protocol 2, in one step with everything the
 //! registry has to say about it.
 //!
-//! [`edge2::Asked::carry_out`] checks a request against what its sender can
+//! [`edge::Asked::carry_out`] checks a request against what its sender can
 //! see and has core carry it out, on records that must not change in between.
 //! The registry owns those records and is the only one that commits, so the
 //! two meet here.
@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use super::registry::{Failed, Registry, base_of, newest_of};
 use super::request::{May, new_blocks, options_of};
 use super::{Around, Beside, Keep, Opening};
-use crate::edge2::{self, Ground, No, Viewer};
+use crate::edge::{self, Ground, No, Viewer};
 
 /// A block that somebody starts.
 #[derive(Debug, Clone, Copy)]
@@ -76,12 +76,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
     /// Carry out what a client asks and store it. Its effects have run when
     /// this returns, and [`Around::news`] has heard of it.
     ///
-    /// Answer with [`edge2::applied`] on [`Self::model`].
+    /// Answer with [`edge::applied`] on [`Self::model`].
     ///
     /// # Errors
     ///
     /// [`No`], ready to be sent; nothing changed.
-    pub fn apply_for(&mut self, mut ask: Apply<'_>, now: Stamp) -> Result<edge2::Asked, No> {
+    pub fn apply_for(&mut self, mut ask: Apply<'_>, now: Stamp) -> Result<edge::Asked, No> {
         let (opening, runs) = (ask.opening.clone(), ask.runs.take());
         let mut asked = self.would(ask, now)?;
         if asked.applied.replayed {
@@ -120,7 +120,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
     /// # Errors
     ///
     /// [`No`], as it would be refused.
-    pub fn would(&mut self, ask: Apply<'_>, now: Stamp) -> Result<edge2::Asked, No> {
+    pub fn would(&mut self, ask: Apply<'_>, now: Stamp) -> Result<edge::Asked, No> {
         let conns = &self.conns;
         let ground = Ground {
             model: &self.model,
@@ -134,7 +134,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             viewer: ask.viewer,
             may: ask.may,
         };
-        let asked = edge2::Asked::carry_out(
+        let asked = edge::Asked::carry_out(
             ask.operation,
             ask.op,
             ask.options,
@@ -171,7 +171,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
     }
 
     /// Ask for every block that this starts whether its sender may.
-    fn check_starts(&self, asked: &edge2::Asked, may: MayOpen<'_>) -> Result<(), No> {
+    fn check_starts(&self, asked: &edge::Asked, may: MayOpen<'_>) -> Result<(), No> {
         for starts in puts(asked).filter_map(|row| starts(asked, row)) {
             let (Starts::New(row) | Starts::Again(row)) = starts;
             let made_by = self.newest(&row.made_by.creator);
@@ -219,7 +219,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
 }
 
 /// Every block that this writes.
-fn puts(asked: &edge2::Asked) -> impl Iterator<Item = &Block> {
+fn puts(asked: &edge::Asked) -> impl Iterator<Item = &Block> {
     let deltas = asked.applied.transition.deltas.iter();
     deltas.filter_map(|delta| match delta {
         Delta::PutBlock(row) => Some(&**row),
@@ -229,7 +229,7 @@ fn puts(asked: &edge2::Asked) -> impl Iterator<Item = &Block> {
 
 /// How this starts that block, if it does. Other options make it a new one: a
 /// right on what it was says nothing of what it will be.
-fn starts<'a>(asked: &edge2::Asked, row: &'a Block) -> Option<Starts<'a>> {
+fn starts<'a>(asked: &edge::Asked, row: &'a Block) -> Option<Starts<'a>> {
     match &asked.command.op {
         Op::RunAgain {
             block,

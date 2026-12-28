@@ -43,7 +43,7 @@ export function outcomes(text: string): Map<string, boolean> {
 }
 
 /** The programs that have the judging tests. */
-export const BINARIES = ["automation_e2e", "lifecycle_e2e", "server2", "terminal_e2e"];
+export const BINARIES = ["automation_e2e", "lifecycle_e2e", "server", "terminal_e2e"];
 const BUILD = ["-p", "phux", ...BINARIES.flatMap((name) => ["--test", name])];
 
 /** Whether each judging test passed with the Blood client. One that did not run has not. */

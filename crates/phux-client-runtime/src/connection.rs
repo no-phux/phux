@@ -40,7 +40,7 @@ pub enum Transport {
         /// The `phux` to run on the host.
         remote_phux: String,
     },
-    /// A computer that a 2.0 server has linked.
+    /// A computer that the server has linked.
     #[cfg(unix)]
     Linked {
         /// Where that server is.
@@ -132,7 +132,7 @@ impl Target {
         target
     }
 
-    /// A computer that the 2.0 server at this target has linked. That server
+    /// A computer that the server at this target has linked. That server
     /// holds the pin and the token.
     #[cfg(unix)]
     #[must_use]

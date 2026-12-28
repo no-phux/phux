@@ -1,4 +1,4 @@
-//! The 2.0 model: everything on a screen or behind it is a [`Block`].
+//! The model: everything on a screen or behind it is a [`Block`].
 //!
 //! A creator makes a block; core knows who made it, where it is and how it
 //! ended, and never what it is. The records here are the stored shape and

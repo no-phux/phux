@@ -324,7 +324,7 @@ untrusted record or missing directory starts a shell instead. `tried` is saved
 before start, so a crash during resume does not retry. Precedence: agent
 integration resume, trusted OSC 7577 record, legacy `resume=`, shell.
 
-A 2.0 server also reads which conversation an agent's own report names, as Codex
+The server also reads which conversation an agent's own report names, as Codex
 sends it, and starts that agent through its integration. None of the reported
 command runs then, so it needs no `[[restore.trust]]` entry; `program-resume`
 has to be on.

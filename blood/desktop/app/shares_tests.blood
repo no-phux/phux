@@ -22,7 +22,7 @@ test "a letter typed under a text is drawn, and nothing is when nothing was type
 priv fn chat_app() -> App {
     let a = app_with("")
     attached(mut a, 0, [1, 2])
-    let block = bphux.two.Key { hi: 1, lo: 1 }
+    let block = bphux.server.Key { hi: 1, lo: 1 }
     for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) { p.key = raw(block); p.converses = true } }
     a.lines[0].core.shows(block, "text/markdown", .Nothing)
     let _ = a.settle()

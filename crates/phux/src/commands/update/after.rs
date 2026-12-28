@@ -54,7 +54,7 @@ pub(super) fn say() -> ExitCode {
 }
 
 fn words() -> Option<String> {
-    crate::commands::two::after_update()
+    crate::commands::verbs::after_update()
 }
 
 #[cfg(test)]

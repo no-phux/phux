@@ -5,19 +5,19 @@
 # tools/src/blood/suites.test.ts fails when a file attaches a client and has no line here.
 
 judges = [
-  "server2::box_there::a_person_attaches_to_another_computer",
-  "server2::by_address::tabs_that_were_made_there_stay",
-  "server2::by_address::what_is_left_after_a_block_ended_has_all_the_room",
-  "server2::cut::a_link_that_breaks_is_made_again",
-  "server2::cut::a_server_is_shown_by_its_address",
-  "server2::cut::a_signal_gives_the_terminal_back",
-  "server2::cut::what_is_typed_without_a_link_waits_for_the_next",
-  "server2::first_use::a_key_that_is_none_leaves_the_others",
-  "server2::first_use::the_first_command_starts_it_and_the_next_comes_back",
-  "server2::line::reads_back::the_server_here_gives_the_older_lines_also_after_an_upgrade",
-  "server2::line::reads_back::who_loses_the_way_to_a_server_still_reads_all_that_came",
-  "server2::no_server::a_client_that_loses_the_server_does_not_start_it_again",
-  "server2::no_server::who_goes_there_starts_it_and_who_only_looks_does_not",
+  "server::box_there::a_person_attaches_to_another_computer",
+  "server::by_address::tabs_that_were_made_there_stay",
+  "server::by_address::what_is_left_after_a_block_ended_has_all_the_room",
+  "server::cut::a_link_that_breaks_is_made_again",
+  "server::cut::a_server_is_shown_by_its_address",
+  "server::cut::a_signal_gives_the_terminal_back",
+  "server::cut::what_is_typed_without_a_link_waits_for_the_next",
+  "server::first_use::a_key_that_is_none_leaves_the_others",
+  "server::first_use::the_first_command_starts_it_and_the_next_comes_back",
+  "server::line::reads_back::the_server_here_gives_the_older_lines_also_after_an_upgrade",
+  "server::line::reads_back::who_loses_the_way_to_a_server_still_reads_all_that_came",
+  "server::no_server::a_client_that_loses_the_server_does_not_start_it_again",
+  "server::no_server::who_goes_there_starts_it_and_who_only_looks_does_not",
   "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not",
   "lifecycle_e2e::host_add_e2e::a_stopped_server_comes_back_with_its_websocket",
   "lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server",
@@ -46,4 +46,4 @@ judges = [
 "lifecycle_e2e::host_add_e2e::far_host" = "the computer that host_add_e2e adds"
 "lifecycle_e2e::remote_target_e2e" = "attaches to another machine"
 "lifecycle_e2e::workload_e2e" = "`phux workload`, not an attach"
-"server2::line" = "the computer that first_use and cut attach on"
+"server::line" = "the computer that first_use and cut attach on"

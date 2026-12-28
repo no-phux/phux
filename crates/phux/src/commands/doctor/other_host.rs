@@ -12,7 +12,7 @@ use crate::commands::sh_quote;
 /// Exit 0 when the list came back (an item that is off is not a failure, as
 /// locally), 1 when it could not be had.
 pub(crate) fn run(json: bool, host: &str) -> ExitCode {
-    match crate::commands::two::checklist_of(host, CHECKS_TAKE) {
+    match crate::commands::verbs::checklist_of(host, CHECKS_TAKE) {
         Ok(doc) => show(json, host, &doc),
         Err(refusal) => refusal.emit(json),
     }
@@ -49,7 +49,7 @@ pub(crate) fn fix_from_here(host: &str, command: &str) -> String {
 
 /// For `host add`: what works on the new host. Bounded.
 pub(crate) fn checklist_for_add(host: &str) -> Result<serde_json::Value, Refusal> {
-    crate::commands::two::checklist_of(host, ASK_TIMEOUT)
+    crate::commands::verbs::checklist_of(host, ASK_TIMEOUT)
 }
 
 /// What `host`'s checklist `doc` says about its agent integrations when some

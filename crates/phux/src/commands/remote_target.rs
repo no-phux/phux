@@ -201,7 +201,7 @@ fn attach_to(args: &RemoteAttach<'_>, entry: &RemoteEntry, may_start: bool) -> E
     let computer = (args.target.port).map_or_else(|| name.clone(), |port| format!("{name}:{port}"));
     let session = args.session.clone().or_else(|| entry.session.clone());
     let stopped = may_start.then(|| Stopped::new(&args.target, entry));
-    crate::commands::two::attach_there(&computer, session, stopped.as_ref(), args.rec)
+    crate::commands::verbs::attach_there(&computer, session, stopped.as_ref(), args.rec)
 }
 
 /// Why a target did not resolve, and the exit code that says so.

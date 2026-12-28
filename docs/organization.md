@@ -91,7 +91,7 @@ phux mission --watch                 # who does what, who asks you, what is done
 phux mission board                   # the same as a tile with buttons
 ```
 
-The goal and the tasks are [values kept at the session](../crates/phux/src/commands/two/mission/record.rs),
+The goal and the tasks are [values kept at the session](../crates/phux/src/commands/verbs/mission/record.rs),
 under `mission` and `mission/N`. They are there after a restart of the server,
 who may read the session reads them, and they go when the session is killed;
 `phux kill` names the open ones in its question. Two that write at once cannot
@@ -129,7 +129,7 @@ The brief is on no command line, and no shell reads it.
 
 ### The board as a tile
 
-`phux mission board` opens a block of the [creator `phux.mission`](../crates/phux/src/commands/two/mission/creator.rs).
+`phux mission board` opens a block of the [creator `phux.mission`](../crates/phux/src/commands/verbs/mission/creator.rs).
 It is a [document that acts](./creator-documents.md), so each client that shows
 documents shows it. It has no settings to say which mission: it shows that of the
 session it is in, also after it was moved to another one.

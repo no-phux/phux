@@ -31,12 +31,10 @@ Names you give tabs or panes take priority. The pane ID stays the same.
 
 ```text
 $ phux ls
-SESSION  STATUS
-web      needs you (1 agent waiting)
-api      1 running
+SESSION  TABS  BLOCKS  NEEDS YOU
+web      1     1       1
+api      1     1
 ```
-
-On a phux 2.0 server the column `NEEDS YOU` counts them instead.
 
 Inside phux, `C-a q` jumps to the agent that needs you, and `C-a Q` takes you
 back to what you were doing.

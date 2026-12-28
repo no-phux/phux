@@ -97,7 +97,7 @@ pub fn commands() -> Vec<desk.base.Command> {
     ]
 }
 
-priv fn muting(name: str) -> Option<bphux.two.Notices> {
+priv fn muting(name: str) -> Option<bphux.server.Notices> {
     match name { "mute-pane" => .Some(.Off), "mute-pane-keep-count" => .Some(.UnreadOnly), "unmute-pane" => .Some(.On), _ => .None }
 }
 

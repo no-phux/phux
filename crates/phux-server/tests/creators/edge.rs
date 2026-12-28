@@ -4,7 +4,7 @@ use phux_core::block::{BlockKey, FlavorName, NewBlock, Op, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::Failure;
 use phux_server::creators::{Apply, Opening};
-use phux_server::edge2::{Asked, No, Viewer};
+use phux_server::edge::{Asked, No, Viewer};
 use serde_json::Value;
 
 use crate::core::{Server, new_block, nowhere, owner, run};

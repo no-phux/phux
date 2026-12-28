@@ -1,0 +1,85 @@
+/// What is in the sessions of the server that this client does not show.
+namespace bphux.state
+
+/// Makes tabs, panes and agents of them. Those who count and list them are told by `count_elsewhere`.
+pub fn Core.show_elsewhere(mut c: Core, l: bphux.server.Link) {
+    if !c.elsewhere.on { return }
+    c.peers.clear()
+    c.elsewhere.sessions.clear()
+    c.elsewhere.panes.clear()
+    for o in l.others {
+        let .Some(v) = o.mirror.view else { continue }
+        c.elsewhere.sessions.push(other_session(v))
+        for r in v.blocks {
+            if v.popup_of(r.block.key) is .Some(_) || v.closing(r.block.key) is .Some(_) { continue }
+            let p = c.other_pane(l, v, r)
+            c.peers.push(peer_of(p, r))
+            c.mark(p.id, row_unseen(r))
+            c.elsewhere.panes.push(move p)
+        }
+    }
+}
+
+/// What `old` showed of the server stays until it is read again.
+pub fn Core.keep_shown(mut c: Core, mut old: Core) {
+    c.client.sessions = std.mem.take(mut old.client.sessions)
+    // On the way to another session it has nothing of that one yet.
+    if c.link is .Some(l) && l.comes_back() {
+        c.client.session = old.client.session.clone()
+        c.client.tabs = std.mem.take(mut old.client.tabs)
+        c.client.active = old.client.active
+        c.client.last_tab = old.client.last_tab
+        c.client.popup = std.mem.take(mut old.client.popup)
+        c.client.sync_panes = old.client.sync_panes
+    }
+    c.elsewhere = std.mem.take(mut old.elsewhere)
+    c.peers = std.mem.take(mut old.peers)
+}
+
+/// After the sessions are listed: which of them wait for the person, and which finished.
+pub fn Core.count_elsewhere(mut c: Core) { if c.elsewhere.on { c.count_peers() } }
+
+priv fn other_session(v: bphux.server.View) -> OtherSession {
+    let s = OtherSession { id: id_of_key(v.session.key), known: true }
+    for key in v.session.tabs {
+        let .Some(t) = v.tab(key) else { continue }
+        let .Some(drawn) = v.drawn(key) else { continue }
+        s.tabs.push(OtherTab { name: t.name.clone(), panes: [PaneId.local(number_of(v, b)) for b in drawn.blocks()] })
+    }
+    for key in v.off_screen() { s.hidden.push(PaneId.local(number_of(v, key))) }
+    s
+}
+
+priv fn Core.other_pane(c: Core, l: bphux.server.Link, v: bphux.server.View, r: bphux.server.Row) -> OtherPane {
+    let status = if r.live.status is .Some(s) { s.clone() } else { bphux.server.Status {} }
+    OtherPane {
+        id: PaneId.local(number_of(v, r.block.key)),
+        key: .Some(r.block.key),
+        session: v.session.key.bytes().view_of().to_vec(),
+        title: r.block.name.clone(),
+        program_title: status.title.clone(),
+        cwd: status.directory.clone(),
+        foreground: status.detail.occupant.foreground.clone(),
+        script: status.detail.occupant.script.clone(),
+        own_shell: status.detail.occupant.own_shell,
+        command: status.detail.occupant.command.clone(),
+        asker_gone: status.detail.occupant.shell_waits(),
+        ask: c.question(l, r.block.key, r.live.asks),
+        ended: if v.stopped(r.block.key) is .Some(_) { .Some(r.block.flavor.clone()) } else { .None },
+        made: shown_by(r.block),
+        notices: r.block.notices,
+    }
+}
+
+priv fn peer_of(p: OtherPane, r: bphux.server.Row) -> Peer {
+    let (name, state) = row_agent(r)
+    Peer {
+        pane: p.id.clone(),
+        session: p.session.clone(),
+        name,
+        state,
+        question: match p.ask { .Some(q) => q.text.clone(), .None => "" },
+        seen: row_seen(r),
+        notices: r.block.notices,
+    }
+}

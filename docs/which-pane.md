@@ -38,7 +38,7 @@ phux says why when the pane is not confirmed.
 Codex and Claude Code can run shell commands in a sandbox that hides the
 pane's processes. The server still sees the command, and confirms it. When it
 cannot (it is older than this check, or tmux is in between), the pane is
-trusted, and the doubt is printed and shown as `pane_doubt`. A 2.0 server
+trusted, and the doubt is printed and shown as `pane_doubt`. The server
 cannot when it runs in a container and the command does not, or when `/proc`
 hides the processes of others (`hidepid`). Such a command does not count as
 you ([below](#what-only-you-may-do)). If that happens to you, run the server
@@ -61,7 +61,7 @@ give each its own `PHUX_AGENT_ADDRESS`.
 
 ## What only you may do
 
-A 2.0 server takes four things from you alone, and not from a program in a
+The server takes four things from you alone, and not from a program in a
 pane:
 
 - to have a command run again that needs your yes (`phux relaunch`)

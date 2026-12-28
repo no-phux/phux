@@ -1,4 +1,4 @@
-//! The 2.0 store as the registry's storage, and a way to make it fail.
+//! The store as the registry's storage, and a way to make it fail.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};

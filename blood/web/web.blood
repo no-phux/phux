@@ -86,7 +86,7 @@ pub fn open(cols: u32, rows: u32, seed: [u8], name: [u8], comes: u32, now_ns: u6
     core.role = if watches { bphux.VIEWER } else { 0 }
     core.opens = true
     core.look_everywhere()
-    core.meet(bphux.two.Link.new(std.text.from_utf8_lossy(name), .Joins))
+    core.meet(bphux.server.Link.new(std.text.from_utf8_lossy(name), .Joins))
     let config: Vec<str> = []
     let input = bphux.input.Input.new(config)
     let screen = bphux.screen.Screen.new(layers(core.client), outer(false))
@@ -181,7 +181,7 @@ pub fn again(handle: u64, seed: [u8], now_ns: u64) {
     defer std.hot.box_put<Tab>(handle, move t)
     t.anew = false
     t.greeted = false
-    let link = std.mem.take(mut t.core.two)
+    let link = std.mem.take(mut t.core.link)
     if std.mem.take(mut t.core.go) is .Some(to) { link = .Some(bphux.net.link_to(to, link, .Joins)) }
     let role = if t.watches { bphux.VIEWER } else { 0u8 }
     let cell = t.core.cell
