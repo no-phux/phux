@@ -140,7 +140,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     func importPairing(_ url: URL) {
         if Self.isCardLink(url) {
             guard started else { pendingCard = url.absoluteString; return }
-            surface?.openLink(url.absoluteString)
+            if hand != nil { openWorkspace(link: url.absoluteString) } else { surface?.openLink(url.absoluteString) }
             return
         }
         guard let scheme = url.scheme, Self.pairingSchemes.contains(scheme) || Self.isPairingWebLink(url) else { return }
@@ -168,7 +168,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     /// Setup went away without pairing. Opened by a pairing link at launch,
     /// it came before the saved computer did: backing out returns to it.
     private func setupClosed() {
-        if surface == nil, let saved = try? HostSettings.load() { open(saved, resuming: true) }
+        if surface == nil, hand == nil, let saved = try? HostSettings.load() { open(saved, resuming: true) }
         setSceneActive(UIApplication.shared.applicationState == .active)
     }
 
@@ -180,7 +180,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             deliver(link, to: form, navigation: nav)
             return
         }
-        if surface == nil, empty.isHidden { showDisconnected() }
+        if surface == nil, hand == nil, empty.isHidden { showDisconnected() }
         // Unreadable saved settings must not block pairing again.
         let form = OnboardingController(values: try? HostSettings.load())
         form.closed = { [weak self] in self?.setupClosed() }
@@ -188,7 +188,10 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         form.connected = { [weak self] configuration in
             AgentCard.shared.forget()
             EarlierHosts.notice = nil // Its own pairing replaced what that described.
-            self?.dismiss(animated:true) { self?.open(configuration) }
+            self?.dismiss(animated:true) {
+                // The computers that it shows already stay as they are.
+                if let hand = self?.hand { hand.run("refresh") } else { self?.open(configuration) }
+            }
         }
         let nav = UINavigationController(rootViewController: form)
         if let link { form.receive(link) }
@@ -208,7 +211,15 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         alert.addAction(UIAlertAction(title:"OK",style:.default))
         present(alert,animated:true)
     }
-    private func open(_ saved: [String: Any], resuming: Bool = false) {
+    /// The full workspace is one computer in Rune's views: agents' own screens, attachments and dictation.
+    private func openWorkspace(link: String? = nil) {
+        do {
+            guard let saved = try HostSettings.load() else { return showConnection() }
+            pendingCard = link
+            open(saved, resuming: true, workspace: true)
+        } catch { show(error.localizedDescription) }
+    }
+    private func open(_ saved: [String: Any], resuming: Bool = false, workspace: Bool = false) {
         surface?.close(); surface?.removeFromSuperview(); surface = nil
         hand?.close(); hand?.removeFromSuperview(); hand = nil
         DictationCenter.shared.present = nil
@@ -221,20 +232,31 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             let hostname = name.contains(where: \.isLetter) && !name.contains(" ")
             configuration["name"] = hostname ? label : name
         }
-        openWorkspace(configuration)
+        if workspace || probe != nil || pendingCard != nil || configuration["endpoint"] as? String == "phux-demo:" {
+            openWorkspace(configuration)
+        } else { openHand() }
     }
 
-    /// phux itself, with every paired computer. Only the simulator's check opens it yet.
-    private func openHand() -> HandSurface {
+    /// phux itself, with every paired computer.
+    @discardableResult private func openHand() -> HandSurface {
         let hand = HandSurface()
         hand.frame = view.bounds
         hand.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         hand.failed = { [weak self] in self?.showFailure($0) }
+        hand.computersRequested = { [weak self] in self?.showConnection() }
+        hand.workspaceRequested = { [weak self] in self?.openWorkspace() }
         self.hand = hand
         empty.isHidden = true
         view.addSubview(hand)
         matchThemeMode()
         setNeedsStatusBarAppearanceUpdate()
+        showNotice()
+        if probe == nil {
+            DictationCenter.shared.present = { [weak self] request in
+                self?.openWorkspace()
+                self?.dictate(to: request)
+            }
+        }
         return hand
     }
 

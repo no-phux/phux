@@ -11,8 +11,8 @@
 ## The native client
 
 `Hand*.swift` hosts [`blood/phone`](../../../blood/phone), the desktop's own
-state and drawing in Blood. Only the simulator's check opens it yet; the app
-opens every computer on Rune's views.
+state and drawing in Blood, with every paired computer. Rune's views, the full
+workspace, open from it, and by themselves for a card, dictation and the demo.
 
 ## Input ownership
 

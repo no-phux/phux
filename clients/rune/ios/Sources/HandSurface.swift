@@ -17,6 +17,9 @@ final class HandSurface: UIView {
     private(set) lazy var haptics = Haptics(view: self)
     private(set) lazy var reader = HandReader(self)
     var failed: ((String) -> Void)?
+    /// The person wants to pair or change a computer, or Rune's views.
+    var computersRequested: (() -> Void)?
+    var workspaceRequested: (() -> Void)?
 
     private let edge = KeyboardEdge()
     private(set) lazy var keyboard = HandKeyboard(self)

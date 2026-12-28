@@ -21,6 +21,8 @@ struct HandOrders {
         case "copy": UIPasteboard.general.string = order.text
         case "paste": surface.answer(order.n, UIPasteboard.general.string)
         case "link": open(order.text)
+        case "computers": surface.computersRequested?()
+        case "workspace": surface.workspaceRequested?()
         case "ring": surface.haptics.play(["soft"])
         default: NSLog("Phux: the app asked for %@, which this phone does not know", order.what)
         }
