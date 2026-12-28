@@ -13,6 +13,8 @@ wait slanted
 shot icons.png
 size 900 460
 sh phux rename work "$(printf '\357\201\273 phux \356\230\206')"
+wait ended 0
+wait  phux 
 type clear; cat ~/prompts ~/files
 key enter
 gone slanted
