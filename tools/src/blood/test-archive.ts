@@ -8,9 +8,10 @@ import { E2E_BINARIES, selectE2e } from "../dev/e2e.ts";
 const LIST = "target/nextest/binaries-metadata.json";
 
 /** The programs in FILE. nextest puts its list first, so the rest is not read. */
-export function programsIn(file: string): string[] {
-  const first = process.platform === "darwin" ? "-q" : "--occurrence=1";
-  const read = `zstd -dc --long=27 "$1" 2> /dev/null | tar -xO ${first} -f - "$2"`;
+function programsIn(file: string): string[] {
+  // A Mac may have GNU's tar first on its PATH, so the system's own is named.
+  const tar = process.platform === "darwin" ? "/usr/bin/tar -q" : "tar --occurrence=1";
+  const read = `zstd -dc --long=27 "$1" 2> /dev/null | ${tar} -xO -f - "$2"`;
   const said: unknown = JSON.parse(capture(["sh", "-c", read, "sh", file, LIST]));
   return Object.keys(table(table(said)["rust-binaries"]));
 }
