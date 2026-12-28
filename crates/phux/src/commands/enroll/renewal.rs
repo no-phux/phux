@@ -66,6 +66,16 @@ impl Waiting {
         Self::begin(dir, name).map(Some)
     }
 
+    /// Whether it is the one of `name` as well: on most Macs `Box` and `box` are
+    /// one file. To begin that one would wait for this one for ever.
+    pub(crate) fn is_also(&self, dir: &Path, name: &str) -> bool {
+        let there = fs::metadata(path_of(dir, name)).ok();
+        let held = self.file.metadata().ok();
+        there
+            .zip(held)
+            .is_some_and(|(there, held)| (there.dev(), there.ino()) == (held.dev(), held.ino()))
+    }
+
     /// The same for the name `to`, with files of its own. Both are there until
     /// one of them is [forgotten](Self::forget).
     pub(crate) fn also_as(&mut self, dir: &Path, name: &str, to: &str) -> io::Result<Self> {

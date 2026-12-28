@@ -160,6 +160,37 @@ fn a_renewal_that_broke_off_goes_along_with_the_name() -> Tested {
     both.ends()
 }
 
+/// Where `Box` and `box` are one file, as on most Macs, a rename doesn't wait for
+/// itself and loses nothing. Second names for the files stand for that here.
+#[test]
+fn a_name_that_is_the_same_file_is_taken_as_well() -> Tested {
+    let (both, first) = narrow()?;
+    let home = both.near.home.path();
+    let was = both.path("client-cert")?;
+    let dir = was.parent().ok_or("no folder")?;
+    fs::write(home.join("deaf"), "")?;
+    both.phux(&["host", "renew", "box", "--json"])?;
+    fs::remove_file(home.join("deaf"))?;
+    let names = fs::read_dir(dir)?.map(|file| Ok(file?.file_name().into_string().ok()));
+    for name in names.collect::<Tested<Vec<_>>>()?.into_iter().flatten() {
+        if let Some(rest) = name.strip_prefix("box.") {
+            fs::hard_link(dir.join(&name), dir.join(format!("Box.{rest}")))?;
+        }
+    }
+    let mut rename = both.near.command(&["host", "rename", "box", "Box"]);
+    let mut rename = rename.spawn()?;
+    until("the new name", || rename.try_wait().ok()?);
+    assert!(rename.wait()?.success());
+
+    let renewed = both.phux(&["host", "renew", "Box", "--json"])?.json();
+    let enrollment = &renewed["enrollment"];
+    assert_eq!(enrollment["previous_credential_id"], first, "{renewed}");
+    let id = &enrollment["credential_id"];
+    assert_eq!(both.known("active")?, std::slice::from_ref(id));
+    assert_eq!(both.record(id)?["scopes"], serde_json::json!([LESS]));
+    both.ends()
+}
+
 /// Nothing of it stays here, and what stays there is named.
 #[test]
 fn a_renewal_that_broke_off_is_removed_with_its_host() -> Tested {

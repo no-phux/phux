@@ -327,6 +327,9 @@ fn give_name(row: &HostRow, new_name: &str) -> Result<(), String> {
         return rename();
     };
     let dir = remotes_dir();
+    if waiting.is_also(&dir, new_name) {
+        return rename();
+    }
     let moved = waiting.also_as(&dir, &row.name, new_name);
     let moved = moved.map_err(|error| format!("its renewal can't be taken along: {error}"))?;
     if let Err(why) = rename() {
