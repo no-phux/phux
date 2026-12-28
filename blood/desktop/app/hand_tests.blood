@@ -85,6 +85,22 @@ test "a finger that rests selects the word, and an end that is pulled leaves the
     assert q.from == (6, 0) && q.to == (14, 0)
 }
 
+test "a line that comes while the person looks back shows the way down at once" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    for i in 0..100u64 { s.prints(0, "line ${i}\r\n")? }
+    s.did = true
+    let _ = s.turn(2)?
+    s.app.lines[0].core.scroll_pane(0, .Delta(50))
+    s.did = true
+    let _ = s.turn(3)?
+    assert s.app.windows[0].facts.frames[0].tiles[0].below == 0
+    s.prints(0, "more\r\n")?
+    s.did = true
+    let _ = s.turn(4)?
+    assert s.app.windows[0].facts.frames[0].tiles[0].below == 1
+}
+
 test "a phone has no computer of its own to reach or to show" {
     for far in [false, true] {
         let a = App.new(true)
