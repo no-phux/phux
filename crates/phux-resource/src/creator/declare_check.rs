@@ -117,6 +117,9 @@ impl Declaration {
             out.when(method.drives, &join(&at, "drives"), || {
                 "only a method of a block can drive one".to_owned()
             });
+            out.when(method.on_session, &join(&at, "on_session"), || {
+                "only a block is in a session".to_owned()
+            });
         }
         out.0
     }

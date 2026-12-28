@@ -6,8 +6,8 @@
 //! client of its own server, which does not count it as somebody who is there.
 //!
 //! It acts for whoever presses, as the owner. So what a method needs is what
-//! the same change needs of a client: `Organize`, and `Create` to start an
-//! agent.
+//! the same change needs of a client, in the session and not only on the board:
+//! `Organize`, and `Create` to start an agent.
 
 mod acts;
 
@@ -150,6 +150,7 @@ fn method(name: &str, verbs: &[Verb]) -> MethodSpec {
         drives: false,
         // The argument is a mission task name, never a block selector.
         names: None,
+        on_session: true,
         args_schema: Some(args.to_string()),
         result_schema: None,
         repeat: Repeat::Once,

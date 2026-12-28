@@ -8468,6 +8468,10 @@
           "$ref": "#/$defs/Need",
           "description": "What a caller needs."
         },
+        "on_session": {
+          "description": "Whether a caller needs that on the session the block is in, and not\nonly on the block.",
+          "type": "boolean"
+        },
         "repeat": {
           "anyOf": [
             {

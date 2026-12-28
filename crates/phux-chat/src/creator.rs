@@ -156,6 +156,7 @@ fn method(name: &str, effect: Effect, verb: Verb, repeat: Repeat) -> MethodSpec 
         need: Need::of(&[verb]),
         drives: false,
         names: None,
+        on_session: false,
         args_schema: None,
         result_schema: None,
         repeat,
@@ -191,6 +192,7 @@ fn flavor() -> Flavor {
                     arg: named("block"),
                     need: Need::of(&[Verb::Input]),
                 }),
+                on_session: false,
                 ..method(ADD, Effect::Write, Verb::Organize, Repeat::Once)
             },
             method(REMOVE, Effect::Write, Verb::Organize, Repeat::Once),

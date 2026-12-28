@@ -91,12 +91,13 @@ Say what you offer. Leave `proof` out the first time.
 - A method whose argument is another block's key declares
   `"names": {"arg": "block", "need": {"verbs": ["input"]}}`. phux checks that
   right there. Take the block from the call's `names`, not from `args`.
+- `"on_session": true` asks for a method's `need` on the block's session.
 - `converses`: true if it can be told things or asks questions. What is
   `controllable` may ask without it, as a program in a terminal does.
 - `ends_with`: `itself` if it lives elsewhere and goes on without phux.
   `creator` if you run it: **a server that stops sends `block_stop`**. An
-  upgrade or a crash comes without a word. Then keep the run, and end it if no
-  server is back within 30 seconds.
+  upgrade or a crash says nothing: keep the run, but end it if no server is
+  back within 30 seconds.
 
 **phux sends**
 

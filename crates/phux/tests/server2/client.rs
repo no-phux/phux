@@ -557,6 +557,7 @@ fn change(change: &wire::Change) -> Vec<Change> {
         Told::Down { block, down } => Change::Down(same(block), same(down)),
         // Nothing these records keep.
         Told::Other
+        | Told::Data { .. }
         | Told::Custom { .. }
         | Told::Ending(_)
         | Told::EndingOver { .. }
