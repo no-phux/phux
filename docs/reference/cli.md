@@ -4527,8 +4527,9 @@ Global flags:
 ```text
 Give a session a goal
 
-Said again it changes the goal and keeps the tasks. The session stays from then
-on when its last block closes.
+Without `-s` it is the session that this is typed in, else the only one. Said
+again it changes the goal and keeps the tasks. The session stays from then on
+when its last block closes.
 
 Usage: phux mission new <GOAL>
 
@@ -4592,10 +4593,10 @@ Global flags:
 ```text
 Show a task: its brief, what was said, and its proof
 
-Usage: phux mission show <N>
+Usage: phux mission show [N]
 
 Arguments:
-  <N>  The task's number.
+  [N]  The task's number. Default: the one that this block does.
 
 Flags:
   -h, --help               Print help
@@ -4619,7 +4620,8 @@ Usage: phux mission start [-c --cwd <DIR>] <ARGS>…
 
 Arguments:
   <N>            The task's number.
-  <INTEGRATION>  Integration to launch (from `phux launch --list`).
+  [INTEGRATION]  Integration to launch (from `phux launch --list`). Default: the
+                 only one there is.
   [EXTRA]…       More arguments for the agent, after `--`. What it is told comes
                  after them.
 

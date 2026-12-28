@@ -297,12 +297,19 @@ impl Board {
                 printable(&self.line(task)),
             ]);
         }
-        if table.is_empty() {
+        if mission.tasks.is_empty() {
             table.line("No task yet: `phux mission add TITLE`");
         }
         lines.extend(table.lines());
-        if self.count(State::Dropped) > 0 {
-            lines.push(format!("{} dropped", self.count(State::Dropped)));
+        let dropped = mission.tasks.iter().filter(|(_, task)| {
+            // By name, for a count reads like the number of a task.
+            self.state(task) == State::Dropped
+        });
+        let dropped: Vec<_> = dropped
+            .map(|(number, task)| format!("{number} {}", printable(&task.title)))
+            .collect();
+        if !dropped.is_empty() {
+            lines.push(format!("dropped: {}", dropped.join(", ")));
         }
         if !mission.unread.is_empty() {
             let each: Vec<_> = mission.unread.iter().map(u32::to_string).collect();
