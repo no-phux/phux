@@ -305,7 +305,7 @@ The hub must run `paired`; the satellite may stay `local`. A satellite credentia
 
 On a joined satellite, `phux mail`, `phux claim`, and MCP mail/claim tools use the hub's store, sharing mail and claims ([mail and path claims](./agent-reference.md#mail-and-path-claims)). Address as at home: in box `min-api`, hub `@749` is `hub/@749`; on the hub, box `@3` is `min-api/@3`.
 
-Hub files satellite work under its name. A satellite writes any address, lists every claim, but cannot read, take, or acknowledge hub mail or renew/release claims. An unreachable hub fails the command; never fall back locally. `phux host add --role satellite` keeps its own mail. Claims compare paths as written, so another mount path doesn't conflict with the hub.
+Hub files satellite work under its name. A satellite writes any address, lists every claim, but cannot read, take, or acknowledge hub mail or renew/release claims. An unreachable hub fails the command; never fall back locally. A machine linked with `phux host add --role satellite` keeps its own mail: `mail send` to it, or to any machine that has not joined, exits 1 with `mail_not_joined` and sends nothing. Claims compare paths as written, so another mount path doesn't conflict with the hub.
 
 ### Minimal boxes
 

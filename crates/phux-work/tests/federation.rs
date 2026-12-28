@@ -60,7 +60,12 @@ impl Federation {
 
 fn keeper(endpoint: &Endpoint) {
     let serving = endpoint.clone();
-    thread::spawn(move || run_keeper(&serving, Duration::from_secs(30)).expect("keeper"));
+    thread::spawn(move || {
+        run_keeper(&serving, Duration::from_secs(30), &|| {
+            Ok(vec!["min-api".into(), "min-web".into()])
+        })
+        .expect("keeper")
+    });
     let deadline = Instant::now() + Duration::from_secs(5);
     while UnixStream::connect(&endpoint.socket).is_err() {
         assert!(Instant::now() < deadline, "keeper never bound its socket");
@@ -154,6 +159,20 @@ fn satellites_reach_each_other_through_the_hub() {
     let mail = read(&net.satellite("min-web"), "@2").unwrap();
     assert_eq!(mail[0].from, "min-api/@3");
     assert_eq!(mail[0].to, ["@2"]);
+}
+
+#[test]
+fn mail_to_a_machine_that_did_not_join_is_refused_from_either_side() {
+    let net = Federation::new();
+    for from in [&net.hub, &net.satellite("min-api")] {
+        let refused = send(from, "@3", &["min-web/@2", "edge/@2"], "hi").unwrap_err();
+        assert!(
+            matches!(&refused, Error::NotJoined { address } if address == "edge/@2"),
+            "{refused}"
+        );
+        assert!(!refused.write_outcome_unknown());
+    }
+    assert!(read(&net.satellite("min-web"), "@2").unwrap().is_empty());
 }
 
 #[test]

@@ -33,11 +33,25 @@ pub(crate) fn client() -> Result<Client, phux_work::Error> {
     Ok(Client::new(endpoint, Some(launcher)))
 }
 
+/// The machines whose mail is in this store: those with a satellite credential
+/// that still opens it, as the hub's listener asks for.
+fn joined() -> Result<Vec<String>, String> {
+    let path = phux_server::workload::WorkloadPaths::from_env().registry;
+    let registry = phux_server::workload::WorkloadRegistry::load(&path)
+        .map_err(|why| format!("could not read which machines joined: {why}"))?;
+    let now = jiff::Timestamp::now().as_second();
+    let live = registry.credentials().iter();
+    Ok(live
+        .filter(|credential| credential.is_active_at(now))
+        .filter_map(|credential| credential.satellite().map(str::to_owned))
+        .collect())
+}
+
 pub(crate) fn keeper(idle_exit: Option<u64>) -> ExitCode {
     let idle = idle_exit
         .or_else(|| std::env::var(KEEPER_IDLE_ENV).ok()?.parse().ok())
         .map_or(KEEPER_IDLE_EXIT, Duration::from_secs);
-    match phux_work::run_keeper(&endpoint(), idle) {
+    match phux_work::run_keeper(&endpoint(), idle, &joined) {
         Ok(KeeperExit::StoreFailed) => ExitCode::from(1),
         Ok(
             KeeperExit::Idle | KeeperExit::AlreadyRunning | KeeperExit::Stale | KeeperExit::Gone,
@@ -117,6 +131,12 @@ const fn classify(err: &phux_work::Error) -> (&'static str, u8, &'static str) {
             codes::MAIL_NOT_FOUND,
             1,
             "check the id with `phux mail read --all`",
+        ),
+        phux_work::Error::NotJoined { .. } => (
+            codes::MAIL_NOT_JOINED,
+            1,
+            "on the hub run `phux host ticket --mail-only NAME`, then on that machine \
+             `phux host join --mail-only -` with the code it prints",
         ),
         phux_work::Error::InvalidOperationId(_) | phux_work::Error::InvalidText { .. } => (
             codes::USAGE_ERROR,

@@ -509,3 +509,63 @@ fn a_claim_after_the_state_was_deleted_is_in_the_new_store() {
     assert_eq!(cli.json("@750", &take, 1)["claim"]["outcome"], "conflict");
     assert!(cli.keeper.wait().unwrap().success(), "the first one left");
 }
+
+/// A machine that this host dials is a `[[satellites]]` entry, and reads its
+/// own mail; only one that joined reads the mail of this host.
+#[test]
+fn mail_to_a_machine_that_did_not_join_is_refused_and_not_kept() {
+    let cli = CliStore::new();
+    let config = cli.root.path().join("config/phux-lease-test");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("config.toml"),
+        "[[satellites]]\nname = \"edge\"\nendpoint = \"ssh://edge\"\n",
+    )
+    .unwrap();
+    for to in ["edge/worker", "hub/worker"] {
+        send_refused(&cli, to);
+        let said = cli.run("@749", &mail_send(to, "pr-1", "hi", &[]));
+        assert_eq!(said.status.code(), Some(1));
+        assert!(said.stdout.is_empty(), "nothing was sent");
+        let hint = String::from_utf8_lossy(&said.stderr);
+        assert!(hint.contains("phux host join --mail-only"), "{hint}");
+    }
+    // Not to the one here either, when another cannot have it.
+    let both = ["mail", "send", "@730", "edge/worker", "-t", "a", "-m", "hi"];
+    assert_eq!(cli.run("@749", &both).status.code(), Some(1));
+    for reader in ["edge/worker", "worker", "@730"] {
+        let read = cli.json(reader, &["mail", "read", "--all", "--json"], 0);
+        assert_eq!(read["mail"], serde_json::json!([]), "{reader}");
+    }
+
+    join(cli.root.path(), "edge");
+    for to in ["edge/worker", "hub/worker"] {
+        send_mail(&cli, to, "hi");
+    }
+    send_refused(&cli, "egde/worker");
+}
+
+fn send_refused(cli: &CliStore, to: &str) {
+    let refused = cli.json("@749", &mail_send(to, "pr-1", "hi", &["--json"]), 1);
+    assert_eq!(refused["error"]["code"], "mail_not_joined", "{refused}");
+}
+
+/// Enroll `name` as `phux host ticket` and `phux host join` do.
+fn join(root: &Path, name: &str) {
+    use phux_server::workload::{WorkloadPaths, tickets};
+    let state = root.join("state/phux-lease-test");
+    let paths = WorkloadPaths::with_overrides(
+        Some(state.join("workload-ca.pem")),
+        Some(state.join("workload-ca.key")),
+        Some(state.join("workload-keys")),
+    );
+    let tickets = tickets::tickets_path(&paths.registry);
+    let ticket = tickets::mint_satellite_ticket(&tickets, name, 3600, 600).unwrap();
+    let key = rcgen::KeyPair::generate().unwrap();
+    let csr = rcgen::CertificateParams::new(vec!["client".to_owned()])
+        .unwrap()
+        .serialize_request(&key)
+        .unwrap();
+    let secret = hex::decode(&ticket.secret_hex).unwrap();
+    tickets::enroll_with_ticket(&paths, &secret, csr.der()).unwrap();
+}

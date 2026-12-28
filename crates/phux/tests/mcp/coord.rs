@@ -83,8 +83,9 @@ fn mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_r
         socket: root.path().join("phux2.sock"),
     };
     let serving = actual.clone();
-    let keeper =
-        std::thread::spawn(move || phux_work::run_keeper(&serving, Duration::from_secs(5)));
+    let keeper = std::thread::spawn(move || {
+        phux_work::run_keeper(&serving, Duration::from_secs(5), &|| Ok(Vec::new()))
+    });
     let deadline = Instant::now() + Duration::from_secs(5);
     while UnixStream::connect(&actual.socket).is_err() {
         assert!(Instant::now() < deadline, "keeper never bound");
@@ -174,7 +175,9 @@ fn mail_and_claims_reach_the_store_without_the_cli() {
     );
     let keeper = {
         let endpoint = endpoint.clone();
-        std::thread::spawn(move || phux_work::run_keeper(&endpoint, Duration::from_secs(2)))
+        std::thread::spawn(move || {
+            phux_work::run_keeper(&endpoint, Duration::from_secs(2), &|| Ok(Vec::new()))
+        })
     };
     let deadline = Instant::now() + Duration::from_secs(5);
     while UnixStream::connect(&endpoint.socket).is_err() {
