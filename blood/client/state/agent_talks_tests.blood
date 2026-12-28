@@ -1,0 +1,177 @@
+/// An agent runs in the first pane and keeps a session on the server.
+namespace bphux.state
+
+priv const G: bphux.server.Key = bphux.server.Key { hi: 1, lo: 9 }
+
+priv fn agent_json(k: bphux.server.Key, created: u64, over: bool) -> str {
+    "{\"block\":{\"key\":\"${k.text()}\",\"alias\":0,\"session\":\"${S.text()}\",\"home\":\"here\",\"facts\":{},\"made_by\":{\"creator\":\"phux.agent\",\"flavor\":\"session\"},\"bound_to\":\"${A.text()}\",\"created\":${created},\"run\":{\"id\":1,\"state\":\"running\"}},\"status\":{\"activity\":\"unknown\",\"detail\":{\"provider\":\"claude\",\"over\":${over}}}}"
+}
+
+priv fn reread(mut c: Core, json: str) fails { std.Malformed } { c.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(json))]))? }
+
+priv fn hello(features: [str]) -> std.bytes.Bytes {
+    let words = std.bytes.Bytes.new()
+    for w in features { words.push_u16_be(w.len().to_u16()); words.push_str(w) }
+    frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4)), (15, words.view_of().to_vec())])
+}
+
+/// The first pane is shown as a conversation, and what was asked for it is still in `out`.
+priv fn with_agent_of(features: [str]) -> Core fails { std.Malformed } {
+    let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    c.meet(bphux.server.Link.new("work", .Makes { what: bphux.Launch {} }))
+    c.apply(bphux.HELLO_OK, hello(features))?
+    c.apply(bphux.server.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    reread(mut c, session_of(4, leaf_json(B), ",${agent_json(G, 5, false)}"))?
+    let _ = gone_out(mut c)
+    c.act(.ShowTalk { pane: PaneId.local(1), on: true })
+    c.settle()
+    c
+}
+
+priv fn with_agent() -> Core fails { std.Malformed } { with_agent_of(["for_reader", "for_run"])? }
+
+priv fn entry(seq: u64, id: str, role: str, text: str) -> str {
+    "{\"seq\":${seq},\"ts_ms\":1,\"type\":\"provider_raw\",\"data\":{\"provider\":\"claude\",\"schema\":\"phux.transcript/v1\",\"entry\":{\"id\":\"${id}\",\"role\":\"${role}\",\"text\":${std.json.encode(text)},\"truncated\":false,\"final\":true}}}"
+}
+
+priv fn form(name: str, body: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u16_be(name.len().to_u16())
+    b.push_str(name)
+    b.push_str(body)
+    b.view_of().to_vec()
+}
+
+/// The reads that went out: each with its request and what it asks.
+priv fn reads_out(all: [(u8, Vec<u8>)]) -> Vec<(Vec<u8>, str)> {
+    [((bphux.field(f.1, 1) ?? b"").to_vec(), std.text.from_utf8_lossy(bphux.field(f.1, 6) ?? b"")) for f in all if f.0 == bphux.server.BLOCK_READ && std.text.from_utf8_lossy(bphux.field(f.1, 6) ?? b"").contains("agent.read/1")]
+}
+
+priv fn pages(mut c: Core, request: [u8], before: u64, records: str, more: bool) fails { std.Malformed } {
+    c.apply(bphux.server.BLOCK_RESULT, frame([(1, request.to_vec()), (4, form("agent.page/1", "{\"about\":{\"provider\":\"claude\"},\"before\":${before},\"records\":[${records}],\"more\":${more}}"))]))?
+    c.settle()
+}
+
+priv fn records(mut c: Core, session: bphux.server.Key, record: str) fails { std.Malformed } {
+    let event = "{\"change\":{\"custom\":{\"block\":\"${session.text()}\",\"name\":\"recorded\"}}}"
+    c.apply(bphux.server.EVENT, frame([(5, S.bytes().view_of().to_vec()), (8, std.bytes.of_str(event)), (9, form("agent.records/1", record))]))?
+    c.settle()
+}
+
+priv fn texts(c: Core) -> Vec<str> { [s.text.clone() for s in c.agent_talks[0].said] }
+
+/// Its conversation was read up to record 2.
+priv fn read_agent() -> Core fails { std.Malformed } {
+    let c = with_agent()?
+    let asked = reads_out(gone_out(mut c))
+    assert asked.len() == 1 && asked[0].1.ends_with("{\"tail\":512}")
+    pages(mut c, asked[0].0, 0, "${entry(1, "a", "user", "hello")},${entry(2, "b", "assistant", "hi")}", false)?
+    c
+}
+
+test "a conversation is read once and then followed, and a newer entry takes the place of its older one" {
+    let c = read_agent()?
+    assert c.agent_talks[0].known && c.agent_talks[0].provider == "claude" && texts(c) == ["hello", "hi"]
+    records(mut c, G, entry(3, "b", "assistant", "hi there"))?
+    records(mut c, B, entry(4, "x", "assistant", "of another"))?
+    assert texts(c) == ["hello", "hi there"] && reads_out(gone_out(mut c)).is_empty()
+}
+
+test "after a hole it is read again from the last record, and what came twice counts once" {
+    let c = read_agent()?
+    records(mut c, G, entry(5, "e", "assistant", "five"))?
+    let asked = reads_out(gone_out(mut c))
+    assert texts(c).len() == 2 && asked.len() == 1 && asked[0].1.ends_with("{\"after\":2}")
+    // While that is on its way another comes.
+    records(mut c, G, entry(6, "f", "assistant", "six"))?
+    pages(mut c, asked[0].0, 2, "${entry(3, "c", "assistant", "three")},${entry(4, "d", "assistant", "four")},${entry(5, "e", "assistant", "five")}", false)?
+    let next = reads_out(gone_out(mut c))
+    assert next.len() == 1 && next[0].1.ends_with("{\"after\":5}")
+    pages(mut c, next[0].0, 5, entry(6, "f", "assistant", "six"), false)?
+    assert texts(c) == ["hello", "hi", "three", "four", "five", "six"] && reads_out(gone_out(mut c)).is_empty()
+}
+
+test "a page that brings nothing new does not ask for ever" {
+    let c = with_agent()?
+    pages(mut c, reads_out(gone_out(mut c))[0].0, 7, "", true)?
+    let asked = reads_out(gone_out(mut c))
+    assert asked.len() == 1
+    pages(mut c, asked[0].0, 7, "", true)?
+    assert reads_out(gone_out(mut c)).is_empty()
+}
+
+test "the newest session that is not over is the one that is read" {
+    let newer = bphux.server.Key { hi: 1, lo: 10 }
+    let more = ",${agent_json(G, 5, true)},${agent_json(newer, 9, false)},${agent_json(bphux.server.Key { hi: 1, lo: 11 }, 12, true)}"
+    let v = bphux.server.View.of(bphux.server.read_view(std.bytes.of_str(session_of(4, leaf_json(B), more))) ?? { assert false; return })
+    assert (if v.agent_of(A) is .Some(r) { r.block.key == newer } else { false }) && v.agent_of(B) is .None
+}
+
+/// The messages that went out: request, operation, reader, run and the events.
+priv fn told_out(mut c: Core) -> Vec<(Vec<u8>, Vec<u8>, str, u64, str)> {
+    [((bphux.field(f.1, 1) ?? b"").to_vec(), (bphux.field(f.1, 4) ?? b"").to_vec(), std.text.from_utf8_lossy(bphux.field(f.1, 9) ?? b""), bphux.uint(f.1, 10), std.text.from_utf8_lossy(bphux.field(f.1, 7) ?? b"")) for f in gone_out(mut c) if f.0 == bphux.server.SEND_INPUT]
+}
+
+priv fn types(mut c: Core, text: str) { c.act(.Paste { text: std.bytes.of_str(text) }); c.settle() }
+
+priv fn presses(mut c: Core, mods: u16) { c.act(.SendKey { key: Key { code: bphux.KEY_ENTER, mods } }); c.settle() }
+
+test "a message goes to the agent that reads there, with its Enter, and only once" {
+    let c = read_agent()?
+    let _ = gone_out(mut c)
+    types(mut c, "is it")
+    presses(mut c, bphux.input.SHIFT)
+    types(mut c, "ready?")
+    assert told_out(mut c).is_empty() && c.agent_talks[0].draft.line.text == "is it\nready?"
+    presses(mut c, 0)
+    let first = told_out(mut c)
+    assert first.len() == 1 && first[0].2 == "claude" && first[0].3 == 1 && first[0].4.contains("is it\nready?")
+    assert c.agent_talks[0].draft.line.text.is_empty() && c.agent_talks[0].sending() == ["is it\nready?"]
+    // The connection is another one: it is asked about under the same operation.
+    c.agent_talks[0].again()
+    c.settle()
+    let again = told_out(mut c)
+    assert again.len() == 1 && again[0].1 == first[0].1 && again[0].0 != first[0].0
+    c.apply(bphux.server.DONE, frame([(1, again[0].0.clone())]))?
+    assert c.agent_talks[0].sending().is_empty() && c.agent_talks[0].draft.line.text.is_empty() && c.agent_talks[0].well
+}
+
+test "a message that was refused, or nobody knows of, is on the line again and is not sent by itself" {
+    for (reason, says) in [("no_reader", "does not read"), ("other_run", "another program"), ("unknown", "Look at the terminal"), ("busy", "too much")] {
+        let c = read_agent()?
+        types(mut c, "one")
+        presses(mut c, 0)
+        types(mut c, "two")
+        let sent = told_out(mut c)
+        c.apply(bphux.ERROR, frame([(1, sent[0].0.clone()), (2, num(1, 2)), (3, b"too much".to_vec()), (4, std.bytes.of_str("{\"reason\":\"${reason}\"}").view_of().to_vec())]))?
+        c.settle()
+        assert c.agent_talks[0].draft.line.text == "one\ntwo" && c.agent_talks[0].says.contains(says) && !c.agent_talks[0].well
+        assert told_out(mut c).is_empty()
+    }
+}
+
+test "nothing is sent past an open question, nor to a server that can't say who reads" {
+    let c = read_agent()?
+    let asks = session_of(4, leaf_json(B), ",${agent_json(G, 5, false)}").replace("\"name\":\"n1\",\"run\":{\"id\":1,\"state\":\"running\"}}", "\"name\":\"n1\",\"run\":{\"id\":1,\"state\":\"running\"}},\"asks\":[{\"id\":\"q\",\"revision\":1,\"title\":\"May I?\",\"form\":\"confirm\",\"answerable\":true}]")
+    assert asks.contains("May I?")
+    c.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(asks.replace("\"view\":4", "\"view\":5")))]))?
+    let _ = gone_out(mut c)
+    types(mut c, "go on")
+    presses(mut c, 0)
+    assert told_out(mut c).is_empty() && c.agent_talks[0].draft.line.text == "go on" && c.agent_talks[0].says.contains("Answer the question first")
+    let old = with_agent_of([])?
+    types(mut old, "go on")
+    presses(mut old, 0)
+    assert told_out(mut old).is_empty() && old.agent_talks[0].draft.line.text == "go on" && old.agent_talks[0].says.contains("too old")
+}
+
+test "with the terminal shown again keys go there, and the draft waits" {
+    let c = read_agent()?
+    types(mut c, "later")
+    c.act(.ShowTalk { pane: PaneId.local(1), on: false })
+    assert !c.shows_talk(PaneId.local(1))
+    types(mut c, "ls")
+    assert c.agent_talks[0].draft.line.text == "later"
+    c.act(.ShowTalk { pane: PaneId.local(1), on: true })
+    assert c.shows_talk(PaneId.local(1)) && c.has_agent(PaneId.local(1)) && !c.has_agent(PaneId.local(2))
+}

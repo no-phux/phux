@@ -386,6 +386,7 @@ priv fn in_window(f: desk.base.Facts, name: str) -> bool {
 priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
     if !in_window(f, c.name) { return false }
     match c.needs {
+        .Agent => desk.base.why_not_on(f, if on is .Some(_) { on.clone() } else { f.focus.clone() }, .Agent).is_empty(),
         .Ended | .Wanted | .Heard | .Muted => {
             let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }
             match c.needs { .Ended => t.ended, .Wanted => t.wants is .Some(_), .Heard => t.notices is .On, _ => !(t.notices is .On) }

@@ -4,23 +4,48 @@ namespace bphux.server
 pub const SEND_INPUT: u8 = 0x64
 priv const GET_SCREEN: str = "GET_SCREEN"
 priv const SCREEN_JSON: str = "terminal.screen/1"
+/// Several events with nothing between them, each after its length.
+priv const TERMINAL_EVENTS: str = "terminal.events/1"
 
 /// Gives a block one event, once however often it arrives. The answer is `DONE`, or why it did not get there.
 pub fn Link.send_into(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, act: u8, event: [u8]) -> u32 {
     let n = l.number()
+    bphux.put_frame(mut out, SEND_INPUT, l.input_body(n, operation(seed, n), block, act, TERMINAL_EVENT, event))
+    n
+}
+
+/// For whom a message is: only that run of the block, and only while the program of that name reads there.
+@derive(Eq, Show)
+pub struct Reads { pub run: u64, pub name: str }
+
+/// Gives a program a message and Enter, as one. Under the same `operation` it types nothing twice, not even when the
+/// server was replaced meanwhile, and answers what became of the first.
+pub fn Link.send_message(mut l: Link, mut out: std.bytes.Bytes, operation: Key, block: Key, to: Reads, text: str) -> u32 {
+    let n = l.number()
+    let events = std.bytes.Bytes.new()
+    let paste: bphux.Typed = .Paste { text: std.bytes.of_str(text).view_of().to_vec(), trusted: true }
+    let enter: bphux.Typed = .Key { key: bphux.state.Key { code: bphux.KEY_ENTER } }
+    for e in [paste.bytes(.None), enter.bytes(.None)] { events.push_u32_be(e.len().to_u32()); events.push_bytes(e) }
+    let body = l.input_body(n, operation, block, PASTED, TERMINAL_EVENTS, events)
+    bphux.put_field(mut body, 9, std.bytes.of_str(to.name))
+    put_uint(mut body, 10, to.run, 8)
+    bphux.put_frame(mut out, SEND_INPUT, body)
+    n
+}
+
+priv fn Link.input_body(l: Link, n: u32, operation: Key, block: Key, act: u8, form: str, given: [u8]) -> std.bytes.Bytes {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, n.to_u64(), 4)
-    put_key(mut body, 4, operation(seed, n))
+    put_key(mut body, 4, operation)
     let at = l.host.bytes()
     block.put(mut at)
     bphux.put_field(mut body, 5, at)
     bphux.put_field(mut body, 6, [act])
-    let given = std.bytes.Bytes.new()
-    put_word(mut given, TERMINAL_EVENT)
-    given.push_bytes(event)
-    bphux.put_field(mut body, 7, given)
-    bphux.put_frame(mut out, SEND_INPUT, body)
-    n
+    let input = std.bytes.Bytes.new()
+    put_word(mut input, form)
+    input.push_bytes(given)
+    bphux.put_field(mut body, 7, input)
+    body
 }
 
 /// Asks what a block shows, as text.

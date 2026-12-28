@@ -13,7 +13,12 @@ pub fn tile(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut 
     v.col("tile", ui.Box.fixed(room.w, room.h)) { mut v =>
         body(p, f, x, mut v)
         v.spacer("rest", .Fill, .Fill)
-        if typing(f, x, room.w, room.h) is .Some(t) { line(t, f, x, room.w, p.points, mut v) }
+        if asked(f, x, room.w) is .Some(q) { v.scope("ask", |move m: desk.talk.Msg| -> Msg { match move m { .Answer { id, text } => .Answer { id, text }, .Card => .Card } }, |mut v: ui.View<desk.talk.Msg>| desk.talk.draw(q, f, room.w, mut v)) }
+        if typing(f, x, room.w, room.h) is .Some(t) {
+            if x.talk is .None { line(t, f, x, room.w, p.points, mut v) } else {
+                v.row("writes", ui.Box { w: .Fill, h: .Hug }) { mut v => line(t, f, x, room.w, p.points, mut v); send(t, f, x, mut v) }
+            }
+        }
         if !has_words(x) { return }
         v.row("state", ui.Box { h: .Fixed { pt: FOOT }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) }) { mut v =>
             let (words, ink) = how(f, x)

@@ -49,6 +49,8 @@ pub struct Link {
     pub watches: bool = false,
     /// Pages can be opened for the person here.
     pub opens: bool = false,
+    /// The server types for one run and one program alone when it is asked to.
+    pub knows_readers: bool = false,
     /// Nobody else types into what it draws, until it lets go.
     pub takes: bool = false,
     priv typed: u64 = 0,
@@ -249,6 +251,7 @@ pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
     l.host = w.host
     l.server = w.server
     l.you = who(body)
+    l.knows_readers = has_feature(body, "for_reader") && has_feature(body, "for_run")
     l.own.us = .Some(w.client)
     if l.session is .Some(s) { if asked { l.stage = .Watching } else { l.watch(mut out, s) }; l.reply_again(mut out); return }
     if l.stage is .Greeting { l.settle_on(mut out, seed) }

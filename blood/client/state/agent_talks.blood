@@ -1,0 +1,257 @@
+/// An agent in a pane, read as a conversation in place of its terminal, and written to: what it says of itself on this
+/// server, whichever program it is. Only what the person reads so is followed.
+namespace bphux.state
+
+/// So many entries are kept, the last ones.
+priv const MOST_SAID: u64 = 512
+
+/// A message on its way. It is asked about again on a new connection under the same `operation`, and counts once.
+priv struct Sending {
+    text: str,
+    operation: bphux.server.Key,
+    to: bphux.server.Reads,
+    /// 0 while it is not sent.
+    request: u32 = 0,
+}
+
+pub struct AgentTalk {
+    pub pane: PaneId,
+    /// It stands in place of the terminal.
+    pub shown: bool = true,
+    /// Who runs the agent, such as `claude`.
+    pub provider: str = "",
+    pub said: Vec<bphux.server.Said> = [],
+    /// What is there was read. Before that nothing is known of it.
+    pub known: bool = false,
+    /// Counts what changed in `said`.
+    pub version: u64 = 0,
+    pub draft: bphux.input.Draft = bphux.input.Draft.new(),
+    /// What became of the last message, or empty.
+    pub says: str = "",
+    /// That is nothing to worry about.
+    pub well: bool = false,
+    priv of: Option<bphux.server.Key> = .None,
+    /// The number of the last record that was read.
+    priv last: Option<u64> = .None,
+    /// The request for more, and whether more is to be asked for.
+    priv asked: u32 = 0,
+    priv behind: bool = false,
+    priv sends: Vec<Sending> = [],
+}
+
+/// The messages that have no answer yet.
+pub fn AgentTalk.sending(t: AgentTalk) -> Vec<str> { [s.text.clone() for s in t.sends] }
+
+pub fn Core.agent_talk_at(c: Core, pane: PaneId) -> Option<u64> { c.agent_talks.find_index { t => t.pane == pane } }
+
+/// Whether an agent there keeps a session on its server, so that it can be read.
+pub fn Core.has_agent(c: Core, pane: PaneId) -> bool {
+    let block = c.block_of(pane) ?? { return false }
+    if c.link_of(block) is .Some(l) && l.with_block(block) is .Some(v) { v.agent_of(block) is .Some(_) } else { false }
+}
+
+pub fn Core.shows_talk(c: Core, pane: PaneId) -> bool { if c.agent_talk_at(pane) is .Some(i) { c.agent_talks[i].shown } else { false } }
+
+/// Between the conversation and the terminal. What was typed stays with it.
+pub fn Core.show_talk(mut c: Core, pane: PaneId, on: bool) {
+    if c.agent_talk_at(pane) is .Some(i) { c.agent_talks[i].shown = on } else if on { c.agent_talks.push(AgentTalk { pane: pane.clone() }) }
+    c.touched = true
+}
+
+/// Asks for what is not read yet and sends what waits. Once after every change.
+pub fn Core.settle_agents(mut c: Core) {
+    if c.agent_talks.is_empty() { return }
+    let gone: Vec<PaneId> = []
+    for i in 0..c.agent_talks.len() {
+        let block = c.block_of(c.agent_talks[i].pane) ?? { if c.placed { gone.push(c.agent_talks[i].pane.clone()) }; continue }
+        c.find_agent(i, block)
+        c.read_agent(i, block)
+        c.send_messages(i, block)
+    }
+    c.agent_talks.retain { t => !gone.contains(t.pane) }
+}
+
+/// Another agent there, or the same one begun anew, has another conversation.
+priv fn Core.find_agent(mut c: Core, i: u64, block: bphux.server.Key) {
+    let found: Option<(bphux.server.Key, str)> = if c.link_of(block) is .Some(l) && l.with_block(block) is .Some(v) && v.agent_of(block) is .Some(r) { .Some((r.block.key, if r.live.status is .Some(s) { s.detail.provider.clone() } else { "" })) } else { .None }
+    let .Some((key, provider)) = found else { return }
+    c.agent_talks[i].provider = provider
+    if c.agent_talks[i].of != .Some(key) { c.agent_talks[i].begins(key) }
+}
+
+priv fn AgentTalk.begins(mut t: AgentTalk, session: bphux.server.Key) {
+    t.of = .Some(session)
+    t.said.clear()
+    t.version += 1
+    t.known = false
+    t.last = .None
+    t.asked = 0
+    t.behind = true
+}
+
+/// Only while somebody reads it.
+priv fn Core.read_agent(mut c: Core, i: u64, block: bphux.server.Key) {
+    let (shown, asked, behind) = (c.agent_talks[i].shown, c.agent_talks[i].asked, c.agent_talks[i].behind)
+    if !shown || asked != 0 || !behind { return }
+    let session = c.agent_talks[i].of ?? { return }
+    let last = c.agent_talks[i].last
+    let request: u32 = 0
+    c.on_link(block) { mut l, mut out => request = l.read_agent(mut out, session, last, MOST_SAID) }
+    c.agent_talks[i].asked = request
+    c.agent_talks[i].behind = false
+}
+
+priv fn Core.send_messages(mut c: Core, i: u64, block: bphux.server.Key) {
+    if !c.agent_talks[i].sends.any({ s => s.request == 0 }) { return }
+    let sends = std.mem.take(mut c.agent_talks[i].sends)
+    c.on_link(block) { mut l, mut out => for s in mut sends { if s.request == 0 { s.request = l.send_message(mut out, s.operation, block, s.to, s.text) } } }
+    c.agent_talks[i].sends = move sends
+}
+
+/// The connection is another one. What was asked on the last is asked again, and what came meanwhile is read.
+pub fn AgentTalk.again(mut t: AgentTalk) {
+    t.asked = 0
+    t.behind = true
+    for s in mut t.sends { s.request = 0 }
+}
+
+/// Takes a frame that is about one of them, from the computer `far` or from the server here. False for any other, and for
+/// one that others want to hear too.
+pub fn Core.agent_heard(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> bool {
+    if c.agent_talks.is_empty() { return false }
+    if kind == bphux.server.EVENT { c.agent_event(far, body); return false }
+    if kind != bphux.server.DONE && kind != bphux.server.BLOCK_RESULT && kind != bphux.ERROR { return false }
+    let request = bphux.uint(body, 1).to_u32()
+    if request == 0 { return false }
+    for i in 0..c.agent_talks.len() {
+        if c.computer_of(c.agent_talks[i].pane) != far { continue }
+        if c.agent_talks[i].asked == request { c.agent_talks[i].page(kind, body); c.touched = true; return true }
+        let k = c.agent_talks[i].sends.find_index({ s => s.request == request }) ?? { continue }
+        let s = c.agent_talks[i].sends.remove(k) ?? { return true }
+        c.agent_talks[i].became(s, kind == bphux.ERROR, body)
+        c.touched = true
+        return true
+    }
+    false
+}
+
+priv fn Core.computer_of(c: Core, pane: PaneId) -> Option<u64> { if c.block_of(pane) is .Some(b) { c.far_of(b) } else { .None } }
+
+priv fn Core.agent_event(mut c: Core, far: Option<u64>, body: [u8]) {
+    let happened = bphux.server.agent_event(body) ?? { return }
+    for i in 0..c.agent_talks.len() {
+        match happened {
+            .Missed => if c.computer_of(c.agent_talks[i].pane) == far { c.agent_talks[i].behind = true },
+            .Recorded { session } => if c.agent_talks[i].of == .Some(session) { c.agent_talks[i].hears(bphux.server.agent_record(body)); c.touched = true },
+        }
+    }
+}
+
+/// A record by itself counts only when it follows on the last one. While a read is on its way, that may have it too.
+priv fn AgentTalk.hears(mut t: AgentTalk, r: Option<bphux.server.Record>) {
+    let follows = if t.last is .Some(n) && r is .Some(new) { new.seq == n + 1 } else { false }
+    if t.asked == 0 && follows && r is .Some(new) { t.takes(new) } else { t.behind = true }
+}
+
+priv fn AgentTalk.page(mut t: AgentTalk, kind: u8, body: [u8]) {
+    t.asked = 0
+    // It may have gone just now. Then the session says so.
+    if kind == bphux.ERROR { t.known = true; return }
+    let p = try { bphux.server.agent_page(body)? } catch { std.json.Bad => { return }, std.Malformed { .. } => { return } }
+    let was = t.last
+    t.known = true
+    if t.last is .None || p.before > (t.last ?? 0) { t.last = .Some(p.before) }
+    for r in p.records { if r.seq > (t.last ?? 0) { t.takes(r) } }
+    // One that brought nothing new would ask for ever.
+    t.behind = (p.more || t.behind) && t.last != was
+}
+
+priv fn AgentTalk.takes(mut t: AgentTalk, r: bphux.server.Record) {
+    t.last = .Some(r.seq)
+    let .Some(said) = r.said else { return }
+    if t.well { t.says = "" }
+    t.version += 1
+    if t.said.find_index({ s => s.id == said.id }) is .Some(i) { t.said[i] = said.clone(); return }
+    t.said.push(said.clone())
+    if t.said.len() > MOST_SAID { let _ = t.said.remove(0) ?? { return } }
+}
+
+/// What became of a message. One that was not taken is on the line again, before what was typed since.
+priv fn AgentTalk.became(mut t: AgentTalk, s: Sending, failed: bool, body: [u8]) {
+    t.well = !failed
+    if !failed { t.says = "Sent. It shows here once the agent reads it."; return }
+    let more = !t.draft.line.text.is_empty()
+    t.draft.does(.Select { from: 0, to: 0 })
+    t.draft.does(.Insert { text: if more { "${s.text}\n" } else { s.text.clone() } })
+    t.draft.does(.Move { unit: .Line, right: true, extend: false })
+    t.says = match bphux.server.reason_in(body) ?? "" {
+        "unknown" => "Nobody can say whether that arrived. Look at the terminal before you send it again.",
+        "no_reader" => "Not sent: the agent does not read there now. Your message is kept.",
+        "other_run" => "Not sent: another program runs there now. Your message is kept.",
+        _ => "Not sent: ${one_line(text_of(body, 3))}",
+    }
+}
+
+/// Does what a key, a paste or the pointer does while it is shown. False when the terminal is.
+pub fn Core.types_to_agent(mut c: Core, i: u64, a: Action) -> bool {
+    let k = c.agent_talk_at(c.client.panes[i].id) ?? { return false }
+    if !c.agent_talks[k].shown { return false }
+    if c.only_looks() { if !(a is .SendKey { key } && key.press is .Release) { c.only_watches() }; return true }
+    match a {
+        .Paste { text } => c.agent_talks[k].draft.does(.Insert { text: std.text.from_utf8_lossy(text) }),
+        .EditLine { edit, .. } => c.edits_to_agent(k, edit),
+        .SendKey { key } => {
+            if key.press is .Release { return true }
+            if key.code == bphux.KEY_ENTER && bphux.input.is_bare(key) { c.says_to_agent(k) }
+            else if key.code == bphux.KEY_ENTER { c.edits_to_agent(k, .Insert { text: "\n" }) }
+            else if bphux.input.edit_of(key) is .Some(e) { c.edits_to_agent(k, e) }
+        },
+        // Nothing else that is done there is for the program behind it.
+        _ => {},
+    }
+    true
+}
+
+priv fn Core.edits_to_agent(mut c: Core, k: u64, e: bphux.input.Edit) {
+    if e is .Copy | .Cut {
+        let text = c.agent_talks[k].draft.line.selected()
+        if text.is_empty() { return }
+        if c.kind is .App { c.content_copy = .Some(text) } else { c.act(.CopyText { text }) }
+    }
+    c.agent_talks[k].draft.does(e)
+}
+
+/// Sends what is typed. A question that is open there would take the Enter for an answer, which has rights of its own, so
+/// nothing is sent past one.
+pub fn Core.says_to_agent(mut c: Core, k: u64) {
+    if c.agent_talks[k].draft.line.text.trim().is_empty() { return }
+    let to = c.agent_reads(c.agent_talks[k].pane)
+    c.agent_talks[k].well = false
+    match to {
+        .No { why } => c.agent_talks[k].says = why.clone(),
+        .Yes { to } => {
+            let operation = bphux.server.operation(c.seed, c.number())
+            let text = std.mem.replace(mut c.agent_talks[k].draft, bphux.input.Draft.new()).line.text.trim().clone()
+            c.agent_talks[k].says = ""
+            c.agent_talks[k].sends.push(Sending { text, operation, to: to.clone() })
+        },
+    }
+}
+
+priv enum Reader { Yes { to: bphux.server.Reads }, No { why: str } }
+
+/// Whether an agent can be told something there now.
+priv fn Core.agent_reads(c: Core, pane: PaneId) -> Reader {
+    let block = c.block_of(pane) ?? { return .No { why: "Not sent: this pane is not reached now. Your message is kept." } }
+    let .Some(l) = c.link_of(block) else { return .No { why: "Not sent: there is no connection now. Your message is kept." } }
+    if !l.knows_readers { return .No { why: "Not sent: the phux server there is too old for this. Type in the terminal." } }
+    let .Some(v) = l.with_block(block) else { return .No { why: "Not sent: this pane is not reached now. Your message is kept." } }
+    let r = v.row(block) ?? { return .No { why: "Not sent: this pane is not reached now. Your message is kept." } }
+    if !r.live.asks.is_empty() { return .No { why: "Answer the question first. Your message is kept." } }
+    let agent = v.agent_of(block) ?? { return .No { why: "Not sent: no agent runs there now. Your message is kept." } }
+    let .Some(run) = r.block.run else { return .No { why: "Not sent: nothing runs there now. Your message is kept." } }
+    let seen = if r.live.status is .Some(s) { s.detail.agent.clone() } else { "" }
+    let name = if seen.is_empty() && agent.live.status is .Some(s) { s.detail.provider.clone() } else { seen }
+    if name.is_empty() { return .No { why: "Not sent: the agent there has no name. Type in the terminal." } }
+    .Yes { to: bphux.server.Reads { run: run.id, name } }
+}

@@ -239,7 +239,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         .Shut { what } => s.shut(what, mut out),
         .Due { what } if what.starts_with("phone-late ") => s.code_late(what[11..].clone()),
         .Due { what: "phones-again" } => s.watch_phones(mut out),
-        .Due { .. } | .Copied { .. } | .Saved { .. } | .Under { .. } | .Folder { .. } | .Checkout { .. } | .Published { .. } | .AtLogin { .. } => {},
+        .Due { .. } | .Copied { .. } | .Saved { .. } | .Under { .. } | .Folder { .. } | .Checkout { .. } | .Published { .. } | .Said { .. } | .AtLogin { .. } => {},
     }
 }
 

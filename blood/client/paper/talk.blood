@@ -1,0 +1,119 @@
+/// A conversation with an agent as one document. Each entry is read by itself, so that nothing in one, such as a block
+/// of code that is never closed, goes on in the next, and only what the person said is in the person's voice.
+namespace bphux.paper
+
+/// The tools that an agent used in a row are one line, which opens. This is what its link leads to, before the entry
+/// that the row begins with. Nothing else does anything for such a link.
+priv const FOLD: str = "phux:fold/"
+
+/// So much of a tool's line is shown in the row while it is closed.
+priv const MOST_ABOUT: u64 = 80
+
+/// The row that a link opens or closes.
+pub fn fold_of(link: str) -> Option<str> { if link.starts_with(FOLD) { .Some(link[FOLD.len..].clone()) } else { .None } }
+
+/// `open` has the first entry of each row that is open.
+pub fn Doc.talk(said: [bphux.server.Said], open: [str]) -> Doc {
+    let out = Doc {}
+    let i: u64 = 0
+    while i < said.len {
+        let s: view bphux.server.Said = said[i]
+        if s.by is .Thinking || !(s.by is .Tool) && s.text.trim().is_empty() { i += 1; continue }
+        if !out.items.is_empty() { out.gap() }
+        if s.by is .Tool {
+            let end = tools_end(said, i)
+            out.tools(said[i..end], open.any({ o => o == s.id }))
+            i = end
+            continue
+        }
+        out.entry(s)
+        i += 1
+    }
+    out
+}
+
+/// What the agent thought between two calls is left out, and parts no row.
+priv fn tools_end(said: [bphux.server.Said], from: u64) -> u64 {
+    let end = from + 1
+    for i in from + 1..said.len {
+        if said[i].by is .Tool { end = i + 1 } else if !(said[i].by is .Thinking) { break }
+    }
+    end
+}
+
+priv fn Doc.line(d: Doc) -> u64 { if d.items.is_empty() { 1 } else { d.items[d.items.len() - 1].line + 1 } }
+
+priv fn Doc.gap(mut d: Doc) { let line = d.line(); d.items.push(Item { kind: .Space, line }) }
+
+priv fn Doc.row(mut d: Doc, kind: Kind, voice: Voice, from: u64) { let line = d.line(); d.items.push(Item { kind, line, voice, from, to: d.runs.len() }) }
+
+priv fn Doc.says(mut d: Doc, ink: Ink, link: u64, text: str) { d.add(ink, link, std.bytes.of_str(text).view_of()) }
+
+priv fn Doc.entry(mut d: Doc, s: bphux.server.Said) {
+    match s.by {
+        .Agent => d.join(Doc.of(s.text, .Other)),
+        // A person writes to a program and not a document.
+        .Person => for row in s.text.trim().split("\n") { let from = d.runs.len(); d.says(.Plain, 0, row); d.row(.Text, .Person, from) },
+        _ => for row in s.text.trim().split("\n") { let from = d.runs.len(); d.says(.Quiet, 0, row); d.row(.Text, .None, from) },
+    }
+    if s.cut { let from = d.runs.len(); d.says(.Quiet, 0, "The rest is only in the terminal."); d.row(.Text, if s.by is .Person { .Person } else { .None }, from) }
+}
+
+priv fn Run.moved(r: Run, text: u64, links: u64) -> Run { Run { from: r.from + text, to: r.to + text, ink: r.ink, link: if r.link > 0 { r.link + links } else { 0 } } }
+
+/// Puts another one below it.
+priv fn Doc.join(mut d: Doc, move o: Doc) {
+    let (text, runs, cells, tables, links, line) = (d.text.len(), d.runs.len(), d.cells.len(), d.tables.len(), d.links.len(), d.line() - 1)
+    d.text.push(o.text)
+    for r in o.runs { d.runs.push(r.moved(text, links)) }
+    for c in o.cells { d.cells.push(Cell { from: c.from + runs, to: c.to + runs }) }
+    for t in o.tables { d.tables.push(Table { aligns: t.aligns.clone() }) }
+    for l in o.links { d.links.push(l.clone()) }
+    for x in o.items {
+        let (kind, by): (Kind, u64) = if x.kind is .Cells { table } { (.Cells { table: table + tables.to_u32() }, cells) } else { (x.kind, runs) }
+        d.items.push(Item { kind, line: x.line + line, quotes: x.quotes, lists: x.lists, mark: if x.mark is .Some(m) { .Some(m.moved(text, links)) } else { .None }, from: x.from + by, to: x.to + by })
+    }
+}
+
+/// One line for all of them, and when it is open one for each below it.
+priv fn Doc.tools(mut d: Doc, all: [bphux.server.Said], open: bool) {
+    let calls = [c.clone() for s in all if s.call is .Some(c)]
+    if calls.is_empty() { return }
+    let link = d.link_to("${FOLD}${all[0].id}")
+    let from = d.runs.len()
+    d.says(.Fold, link, "${if open { "▾" } else { "▸" }} ${headline(calls)}")
+    let bad = calls.count { c => c.went is .Badly }
+    if bad > 0 { d.says(.Bad, 0, if calls.len() == 1 { "  failed" } else { "  ${bad} failed" }) }
+    d.row(.Text, .None, from)
+    if !open { return }
+    for c in calls { d.call(c) }
+}
+
+priv fn headline(calls: [bphux.server.ToolCall]) -> str {
+    let last: view bphux.server.ToolCall = calls[calls.len - 1]
+    if last.went is .Running { return "Working: ${short(last)}" }
+    if calls.len == 1 { short(last) } else { "Worked, ${calls.len} steps" }
+}
+
+priv fn short(c: bphux.server.ToolCall) -> str {
+    let about = bphux.state.one_line(c.about)
+    if about.is_empty() { return bphux.state.one_line(c.name) }
+    let n: u64 = 0
+    let end = about.len()
+    let at: u64 = 0
+    for ch in about.chars() { if n == MOST_ABOUT { end = at; break }; at += scalar_len(ch); n += 1 }
+    "${bphux.state.one_line(c.name)}  ${about[..end]}${if end < about.len() { "…" } else { "" }}"
+}
+
+priv fn Doc.call(mut d: Doc, c: bphux.server.ToolCall) {
+    let from = d.runs.len()
+    d.says(.Strong, 0, bphux.state.one_line(c.name))
+    if c.went is .Badly { d.says(.Bad, 0, "  failed") }
+    if c.went is .Running { d.says(.Busy, 0, "  runs") }
+    let line = d.line()
+    d.items.push(Item { kind: .Text, line, lists: 1, from, to: d.runs.len() })
+    for text in [c.about.clone(), c.output.clone()] {
+        if text.trim().is_empty() { continue }
+        for row in text.trim_end().split("\n") { let from = d.runs.len(); let line = d.line(); d.says(.Code, 0, row); d.items.push(Item { kind: .Code, line, lists: 1, from, to: d.runs.len() }) }
+    }
+}

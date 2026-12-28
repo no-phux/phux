@@ -12,6 +12,10 @@ pub enum Action {
     Paste { text: Vec<u8> },
     /// To the line of a tile that converses.
     EditLine { pane: PaneId, edit: bphux.input.Edit },
+    /// The agent there as a conversation, or its terminal again.
+    ShowTalk { pane: PaneId, on: bool },
+    /// Sends what was typed there, as Enter does.
+    SayToAgent { pane: PaneId },
     /// The pointer on it, in the cells of `pane`. No `clicks` when it is dragged.
     PointLine { pane: PaneId, row: u64, col: u64, clicks: u64 },
     /// The pointer is over that button, or none.

@@ -32,6 +32,11 @@ priv fn marks(p: Paper, f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
         let (above, below) = (if r.begins { 0.0 } else { round }, if r.ends { 0.0 } else { round })
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.left, -above, p.edge - r.left, r.high + above + below), fill: f.look.under, radius: round })
     }
+    if r.voice is .Person {
+        let round = desk.base.ROUNDER
+        let (above, below) = (if r.begins { 0.0 } else { round }, if r.ends { 0.0 } else { round })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.left, -above, p.edge - r.left, r.high + above + below), fill: f.look.accent.with_alpha(0.16), radius: round })
+    }
     for q in 0..r.quotes { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(p.quote_at(f, q), 0.0, 3.0, r.high), fill: f.look.line }) }
     let low: Option<f32> = match r.kind {
         .Rule => .Some((r.high / 2.0).floor()),
@@ -48,10 +53,10 @@ priv fn marks(p: Paper, f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
 priv fn Row.is_head(r: Row, p: Paper) -> bool { r.from < r.to && r.kind is .Cells { .. } && p.parts[r.from].ink is .Head }
 
 priv fn colour(f: desk.base.Facts, kind: bphux.paper.Kind, x: Part) -> ui.Color {
-    if x.link > 0 && !(x.ink is .Button) { return f.look.accent }
+    if x.link > 0 && !(x.ink is .Button | .Fold) { return f.look.accent }
     match x.ink {
         .Head if kind.is_quiet() => f.look.quiet,
-        .Quiet => f.look.quiet, .Good => f.look.good, .Warn => f.look.warn, .Bad => f.look.bad, .Busy => f.look.accent,
+        .Quiet | .Fold => f.look.quiet, .Good => f.look.good, .Warn => f.look.warn, .Bad => f.look.bad, .Busy => f.look.accent,
         .Plain | .Strong | .Slant | .Struck | .Code | .Head | .Done | .Open | .Button => f.look.text,
     }
 }
@@ -67,7 +72,7 @@ priv fn ground(p: Paper, f: desk.base.Facts, r: Row, x: Part, chosen: bool, mut 
         let more = if x.ink is .Button { 0.0 } else { BUTTON }
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - more, (mid - size * 0.72).round(), x.wide + 2.0 * more, (size * 1.44).round()), fill: ink, radius: f.look.finish.control, border_w: ring, border_color: f.look.accent })
     }
-    if x.ink is .Button { return }
+    if x.ink is .Button | .Fold { return }
     if x.ink is .Code && !(r.kind is .Code) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - 2.0, (mid - size * 0.75).round(), x.wide + 4.0, (size * 1.5).round()), fill: f.look.under, radius: f.look.finish.icon }) }
     underline(f, r, x, mid, size, mut v)
 }

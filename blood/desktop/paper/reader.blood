@@ -75,6 +75,15 @@ pub fn Reader.set(mut r: Reader, f: desk.base.Facts, room: ui.Size, raw: str, by
     }
 }
 
+/// One that is no text of somebody, but made of many. `stays`: the person turned something in it, so what is in view stays.
+pub fn Reader.show(mut r: Reader, f: desk.base.Facts, room: ui.Size, move doc: bphux.paper.Doc, stays: bool) {
+    let ends = !stays && (r.ends() || r.follows && r.paper.rows.is_empty())
+    r.raw = doc.text.clone()
+    r.by = .None
+    r.puts(f, room, Paper { doc: move doc })
+    if ends { r.go(r.paper.rows.len()) }
+}
+
 /// The buttons, each with its place in the room.
 priv fn Reader.buttons(r: Reader) -> Vec<(str, i64, i64)> {
     let out: Vec<(str, i64, i64)> = []
@@ -87,8 +96,13 @@ priv fn Reader.buttons(r: Reader) -> Vec<(str, i64, i64)> {
 }
 
 priv fn Reader.lay(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
+    let paper = if r.by is .Some(by) && r.shows is .Drawn { Paper.of(r.raw, by) } else { Paper.plain(r.raw) }
+    r.puts(f, room, move paper)
+}
+
+priv fn Reader.puts(mut r: Reader, f: desk.base.Facts, room: ui.Size, move paper: Paper) {
     let to = if r.chosen > 0 { r.paper.doc.links[r.chosen - 1].clone() } else { "" }
-    r.paper = if r.by is .Some(by) && r.shows is .Drawn { Paper.of(r.raw, by) } else { Paper.plain(r.raw) }
+    r.paper = move paper
     r.marked = .None
     r.begun = .None
     r.chosen = r.paper.doc.still(r.chosen, to)

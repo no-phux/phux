@@ -114,6 +114,7 @@ pub fn Core.lose_far(mut c: Core, i: u64, why: str) {
     c.far[i].stands = .Lost { why: one_line(why) }
     c.forgets_drives(c.far[i].host)
     for m in mut c.contents { if m.id.host == name { m.tells_again() } }
+    for t in mut c.agent_talks { if t.pane.host == name { t.again() } }
     c.touched = true
     if waits { c.reach = .None; c.say(.Warning, "what was typed last on ${name} may not have arrived") }
     c.show_session()
@@ -135,6 +136,7 @@ pub fn Core.hear_far(mut c: Core, i: u64, kind: u8, body: [u8]) fails { std.Malf
         c.lose_far(i, if bphux.uint(body, 2) == VERSION_REFUSED { far_version(text_of(body, 3)) } else { text_of(body, 3) })
         return
     }
+    if c.agent_heard(.Some(i), kind, body) { return }
     if kind == bphux.server.OUTPUT { c.printed = true } else { c.touched = true }
     if (kind == bphux.server.BLOCK_RESULT || kind == bphux.ERROR) && c.drive_answered(.Some(i), kind, body)? || c.told(.Some(i), kind, body) { return }
     let seed = c.seed.clone()

@@ -1,0 +1,45 @@
+/// What is shown in a tile that is no terminal.
+namespace desk.base
+
+/// A page or a document that a program publishes. `on` is itself, and `parent` the pane of the program.
+pub struct Share {
+    pub on: PaneRef,
+    /// It is seen as a picture, not read as text.
+    pub picture: bool,
+    pub name: str = "",
+    pub media: str = "",
+    /// It can be clicked and typed into.
+    pub takes: bool = false,
+    /// Its program has ended.
+    pub gone: bool = false,
+    /// Why this person may only look, and what came of the last input. Empty mostly.
+    pub refused: str = "",
+    pub says: str = "",
+    /// What it says of itself beside its name, such as an address.
+    pub note: str = "",
+    pub version: u64 = 0,
+    /// Its computer is out of reach, and this is the last of it.
+    pub away: bool = false,
+    /// What is typed on the line at its end, when it has one, and what was told and has no answer.
+    pub line: Option<bphux.input.Line> = .None,
+    /// Something was typed there that can be taken back.
+    pub undoes: bool = false,
+    /// Letters that an input method still puts together, at the cursor of that line.
+    pub composing: str = "",
+    pub tells: Vec<str> = [],
+    /// The agent whose conversation this is, in place of its terminal.
+    pub talk: Option<str> = .None,
+}
+
+/// Of a page, or of the file at that path on the computer of the pane `on`. No width when it could not be read.
+pub struct Picture { pub on: PaneRef, pub file: Option<str>, pub image: ui.ImageId, pub w: u64, pub h: u64 }
+
+pub fn Facts.share(f: Facts, on: PaneRef) -> Option<view Share> {
+    let i = f.shares.find_index({ x => x.on == on })?
+    .Some(f.shares[i])
+}
+
+pub fn Facts.picture_of(f: Facts, on: PaneRef, file: Option<str>) -> Option<view Picture> {
+    let i = f.pictures.find_index({ p => p.on == on && p.file == file })?
+    .Some(f.pictures[i])
+}

@@ -1,0 +1,39 @@
+namespace desk.talk
+
+priv fn at(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id } } }
+
+priv fn facts(text: str, answers: [str]) -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.waiting = [desk.base.Waiting { computer: "", name: "", place: desk.base.Place { line: at(1).line, pane: .Some(at(1).pane) }, id: .Some("q1"), text: .Some(text.clone()), answers: [a.clone() for a in answers] }]
+    f
+}
+
+priv fn prompted(texts: [str]) -> Talk {
+    let t = Talk {}
+    for i in 0..texts.len { t.said.push(bphux.server.Said { id: "${i}", by: .Person, text: texts[i].clone() }) }
+    t
+}
+
+test "up brings the earlier prompts, down comes back, and a draft stays" {
+    let t = prompted(["one", "two", "two"])
+    assert t.recalls("a draft", true) is .None
+    assert t.recalls("", true) == .Some("two") && t.recalls("two", true) == .Some("one")
+    assert t.recalls("one", true) is .None
+    assert t.recalls("one", false) == .Some("two") && t.recalls("two", false) == .Some("")
+    assert t.recalls("", false) is .None
+    // One that was changed is a draft.
+    assert t.recalls("", true) == .Some("two") && t.recalls("two!", true) is .None
+}
+
+test "the question of the pane has its answers in reach on a phone" {
+    let f = facts("Run the tests?", ["Yes", "No, and say what to do instead"])
+    assert question(f, at(2), 320.0) is .None
+    let small = question(f, at(1), 320.0)
+    let wide = question(f, at(1), 900.0)
+    assert small is .Some(s) && wide is .Some(w) && !s.beside && w.beside && s.high > w.high && s.answers.len() == 2
+}
+
+test "who can't read all of a question here is led to its card" {
+    let long = question(facts(" word".repeat(400), ["Yes", "No"]), at(1), 320.0)
+    assert long is .Some(q) && q.more && q.answers.is_empty() && q.rows.len() == LINES
+}

@@ -1,0 +1,36 @@
+/// Brings the conversations of agents to the windows, as what stands in the tile of their terminal.
+namespace desk.app
+
+/// Those that the person reads in place of the terminal.
+pub fn App.talks(a: App, w: u64, n: u64, mut out: Vec<desk.base.Share>) {
+    let core: view bphux.state.Core = a.lines[n].core
+    for t in core.agent_talks {
+        if !t.shown { continue }
+        let on = desk.base.PaneRef { line: a.lines[n].id, pane: t.pane.clone() }
+        if out.any({ x => x.on == on }) { continue }
+        let types = !core.only_looks()
+        let composing = if types && a.windows[w].facts.focus == .Some(on.clone()) { a.windows[w].areas.pane.composing.clone() } else { "" }
+        out.push(desk.base.Share {
+            on, picture: false, name: t.provider.clone(), talk: .Some(t.provider.clone()), version: t.version, composing, tells: t.sending(),
+            line: if types { .Some(t.draft.line.clone()) } else { .None }, undoes: types && t.draft.undoes(),
+            says: if t.well { "" } else { t.says.clone() }, note: if t.well { t.says.clone() } else { "" },
+            refused: if types { "" } else { "You only watch here." },
+        })
+    }
+}
+
+/// Gives the page `k` what was said, when it is not what it has. All of a long one is laid out anew, so not too often.
+pub fn App.tell_talk(mut a: App, w: u64, k: u64, n: u64) -> bool {
+    let on = a.windows[w].areas.pages.pages[k].on.clone()
+    let i = a.lines[n].core.agent_talk_at(on.pane) ?? { return false }
+    let t: view bphux.state.AgentTalk = a.lines[n].core.agent_talks[i]
+    // Counted from 1 there, so that nothing is taken for the first that was read.
+    let version = t.version + 1
+    if !t.known || version == a.windows[w].areas.pages.pages[k].version { return false }
+    if a.now < a.windows[w].areas.pages.pages[k].rests_ns { a.windows[w].areas.pages.pages[k].rests = true; return false }
+    let size: u64 = 0
+    for s in t.said { size += s.text.len() }
+    if size > LARGE { a.windows[w].areas.pages.pages[k].rests_ns = a.now + REST_NS }
+    a.heard(w, Asker { win: a.windows[w].id, area: "pages", what: "" }, .Said { on, version, said: t.said.clone() })
+    true
+}

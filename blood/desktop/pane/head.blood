@@ -124,6 +124,11 @@ priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View
     let lasting = lasting_take(f, t)
     let available = room - lasting
     if t.below > 0 && (lasting == 0.0 || news_take(t, available) <= available) { news(f, t, available, mut v) }
+    if t.has_talk && !t.ended {
+        let talks = t.kind is .Talk
+        desk.base.small_button(f, "talk", if talks { "Terminal" } else { "Chat" }, .Calm, mut v, .HeaderAction { on: t.pane.clone(), name: "show-conversation" })
+        v.describe_label(if talks { "Show the terminal" } else { "Show the conversation" })
+    }
     if waits(f, t) {
         desk.base.small_button(f, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
         v.describe_label("Answer what this pane asks")
@@ -144,6 +149,7 @@ priv fn has_button(f: desk.base.Facts, t: desk.base.Tile) -> bool { lasting_take
 /// About how wide the buttons are that stay when they are not pressed, with the gaps between them.
 pub fn lasting_take(f: desk.base.Facts, t: desk.base.Tile) -> f32 {
     let wide: f32 = 0.0
+    if t.has_talk && !t.ended { wide += if t.kind is .Talk { 74.0 } else { 52.0 } }
     if waits(f, t) { wide += 66.0 }
     if t.over is .Some(over) { wide += over.len().to_f32() * desk.base.LETTER + if t.ended { 146.0 } else { 67.0 } }
     wide

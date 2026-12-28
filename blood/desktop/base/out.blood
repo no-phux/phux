@@ -266,6 +266,8 @@ pub enum News {
     AtLogin { state: native.AtLogin, why: str },
     /// A newer document. No text when it has none. `you` is who reads it, as its computer knows them.
     Published { on: PaneRef, version: u64, media: str, text: Option<str>, you: str = "" },
+    /// What an agent and the person said to each other, all that is kept.
+    Said { on: PaneRef, version: u64, said: Vec<bphux.server.Said> },
     /// What the area had open over the window was closed.
     Shut { what: str },
 }

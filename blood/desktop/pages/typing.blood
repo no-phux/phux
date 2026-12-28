@@ -18,7 +18,7 @@ priv const AROUND: f32 = 10.0
 pub fn typing(f: desk.base.Facts, x: desk.base.Share, wide: f32, high: f32) -> Option<Typing> {
     let l: view bphux.input.Line = x.line?
     let (first_at, last_at) = l.span()
-    let (from, to) = desk.paper.column(f, wide)
+    let (from, to) = field(f, x, wide)
     let room = to - from - 2.0 * PAD
     let out = Typing {}
     for t in x.tells { for s in desk.paper.lines_of(f, t, room) { out.rows.push(t[s.0..s.1].clone()); out.from.push(0) } }
@@ -52,15 +52,51 @@ pub fn types_at(f: desk.base.Facts, t: desk.base.Tile) -> Option<ui.Rect> {
     .Some(ui.Rect.new(t.at.x + from + PAD + desk.paper.wide_of(f, line.before), top + line.row.to_f32() * tall(f), 2.0, tall(f)))
 }
 
+/// Where the field of a line begins and ends. In a conversation the button that sends is beside it.
+priv fn field(f: desk.base.Facts, x: desk.base.Share, wide: f32) -> (f32, f32) {
+    let (from, to) = desk.paper.column(f, wide)
+    (from, if x.talk is .Some(_) { to - SEND - desk.base.AROUND } else { to })
+}
+
+/// The button that sends, as wide and as high as this.
+priv const SEND: f32 = 34.0
+
+/// Up or down by a row. `extend` selects on the way.
+@derive(Copy, Eq)
+pub struct Step { pub up: bool, pub extend: bool }
+
+/// At the end of the rows of a conversation it goes on to the earlier prompts.
+pub fn State.steps(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, by: Step, mut out: desk.base.Out) {
+    let (x, t) = (f.share(on) ?? { return }, f.tile(on) ?? { return })
+    let l: view bphux.input.Line = x.line ?? { return }
+    let (from, to) = field(f, x, t.at.w)
+    if beside(f, l, to - from - 2.0 * PAD, by.up) is .Some(to) { edits(on, .Select { from: if by.extend { l.from } else { to }, to }, mut out); return }
+    if x.talk is .None || by.extend { return }
+    let i = s.index(on) ?? { return }
+    let text = s.pages[i].talk.recalls(l.text, by.up) ?? { return }
+    edits(on, .All, mut out)
+    edits(on, if text.is_empty() { .Delete { unit: .Letter, right: false } } else { .Insert { text } }, mut out)
+}
+
+/// Where the cursor comes to stand in the row above or below, when there is one.
+priv fn beside(f: desk.base.Facts, l: bphux.input.Line, room: f32, up: bool) -> Option<u64> {
+    let rows = desk.paper.lines_of(f, l.text, room)
+    let k: u64 = 0
+    for j in 0..rows.len() { if l.at >= rows[j].0 { k = j } }
+    if up && k == 0 || !up && k + 1 >= rows.len() { return .None }
+    let to = rows[if up { k - 1 } else { k + 1 }]
+    .Some(to.0 + desk.paper.nearest(f, l.text[to.0..to.1], desk.paper.wide_of(f, l.text[rows[k].0..std.num.min(l.at, rows[k].1)])))
+}
+
 /// A row of it.
 priv fn tall(f: desk.base.Facts) -> f32 { (desk.paper.prose(f) * 1.5).round() }
 
 pub fn Typing.high(t: Typing, f: desk.base.Facts) -> f32 { t.rows.len().to_f32() * tall(f) + 2.0 * (ABOVE + AROUND) }
 
 pub fn line(t: Typing, f: desk.base.Facts, x: desk.base.Share, wide: f32, points: bool, mut v: ui.View<Msg>) {
-    let (from, to) = desk.paper.column(f, wide)
+    let (from, to) = field(f, x, wide)
     let here = f.focus == .Some(x.on.clone())
-    v.col("line", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: t.high(f) }, style: v.style(ui.Style { pad: ui.Insets { left: from, top: AROUND, right: wide - to, bottom: AROUND } }) }) { mut v =>
+    v.col("line", ui.Box { w: .Fixed { pt: if x.talk is .Some(_) { to } else { wide } }, h: .Fixed { pt: t.high(f) }, style: v.style(ui.Style { pad: ui.Insets { left: from, top: AROUND, right: if x.talk is .Some(_) { 0.0 } else { wide - to }, bottom: AROUND } }) }) { mut v =>
         let field = ui.Style { pad: ui.Insets.xy(PAD, ABOVE), ..desk.base.field_look(f, here, f.look.text) }
         v.stack("both", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             told(x, f, here, t.whole, mut v)
@@ -73,6 +109,26 @@ pub fn line(t: Typing, f: desk.base.Facts, x: desk.base.Share, wide: f32, points
         .Up { button: .Left } | .Cancel => if points { .Send(.Leave) } else { .Pass },
         _ => .Pass,
     } }
+}
+
+/// Sends what is typed, for who has no Return at hand.
+pub fn send(t: Typing, f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg>) {
+    let ready = if x.line is .Some(l) { !l.text.trim().is_empty() } else { false }
+    v.col("send", ui.Box { w: .Fixed { pt: SEND + desk.base.AROUND }, h: .Fixed { pt: t.high(f) }, justify: .End, style: v.style(ui.Style { pad: ui.Insets { left: desk.base.AROUND, top: AROUND, right: 0.0, bottom: AROUND } }) }) { mut v =>
+        v.stack("button", ui.Box.fixed(SEND, SEND)) { mut v =>
+            let look = desk.base.button_look(f, if ready { .Main } else { .Calm })
+            v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { radius: SEND / 2.0, pad: ui.Insets.all(0.0), ..look }), .Send)
+            v.describe_label("Send")
+            if !ready { v.describe(ui.DISABLED, "") }
+            v.canvas_static("arrow", ui.Size { w: SEND, h: SEND }) { mut c =>
+                let pen = ui.canvas.StrokeStyle { width: 1.8, ink: if ready { f.look.ground } else { f.look.quiet } }
+                let mid = SEND / 2.0
+                c.line(ui.canvas.Pt.new(mid, mid + 6.0), ui.canvas.Pt.new(mid, mid - 6.0), pen)
+                c.line(ui.canvas.Pt.new(mid - 5.0, mid - 1.0), ui.canvas.Pt.new(mid, mid - 6.0), pen)
+                c.line(ui.canvas.Pt.new(mid + 5.0, mid - 1.0), ui.canvas.Pt.new(mid, mid - 6.0), pen)
+            }
+        }
+    }
 }
 
 priv const HINT: str = "Write a message"

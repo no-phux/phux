@@ -130,6 +130,8 @@ pub struct Core {
     pub placed: bool = false,
     /// The unseen marks as the server has them, and the panes whose marks are followed.
     pub marks: Vec<Mark> = [],
+    /// The agents that are read as conversations, or were.
+    pub agent_talks: Vec<AgentTalk> = [],
     /// Notes that are for the person wherever they look, for the event loop to take.
     pub notes: Vec<PaneNote> = [],
     /// The client shows notes in its own way: all of them go to `notes`, and no box opens.

@@ -10,7 +10,7 @@ pub struct Part { pub at: f32, pub from: u64, pub to: u64, pub wide: f32, pub in
 /// `text`, which begins `pad` below its top and `left` of the room's edge.
 @derive(Copy)
 pub struct Row {
-    pub kind: bphux.paper.Kind, pub line: u64, pub quotes: u64, pub from: u64, pub to: u64,
+    pub kind: bphux.paper.Kind, pub voice: bphux.paper.Voice = .None, pub line: u64, pub quotes: u64, pub from: u64, pub to: u64,
     /// The last of its paragraph, and whether it begins and ends its block of code or table.
     pub last: bool = true, pub begins: bool = false, pub ends: bool = false,
     pub y: f32 = 0.0, pub pad: f32 = 0.0, pub text: f32 = 0.0, pub high: f32 = 0.0, pub left: f32 = 0.0,

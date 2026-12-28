@@ -1,0 +1,48 @@
+/// A conversation as one document.
+namespace bphux.paper
+
+priv fn said(id: str, by: bphux.server.Speaker, text: str) -> bphux.server.Said { bphux.server.Said { id: id.clone(), by, text: text.clone() } }
+
+priv fn tool(id: str, about: str, went: bphux.server.Went) -> bphux.server.Said {
+    bphux.server.Said { id: id.clone(), by: .Tool, call: .Some(bphux.server.ToolCall { name: "Bash", about: about.clone(), went }) }
+}
+
+/// The text of each line that has some.
+priv fn spoken(d: Doc) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in d.items {
+        if x.kind is .Space { continue }
+        let row = ""
+        for r in d.runs[x.from..x.to] { row.push(d.text[r.from..r.to]) }
+        out.push(row)
+    }
+    out
+}
+
+test "what one said does not go on in the next, and nobody else gets the person's voice" {
+    let d = Doc.talk([said("1", .Person, "**do** it\nnow"), said("2", .Agent, "```\nnever closed"), said("3", .Agent, "**Done.** [x](phux:fold/1)")], [])
+    std.test.assert_eq("rows", spoken(d), ["**do** it", "now", "never closed", "Done. x"])
+    let mine = [x.voice is .Person for x in d.items if !(x.kind is .Space)]
+    assert mine == [true, true, false, false]
+    // The link of a text is no fold.
+    assert !d.links.any({ l => fold_of(l) is .Some(_) })
+}
+
+test "links and tables keep to their own entry" {
+    let d = Doc.talk([said("1", .Agent, "[a](https://a.example)\n\n| x | y |\n|---|---|\n| 1 | 2 |"), said("2", .Agent, "[b](https://b.example)\n\n| z |\n|---|\n| 3 |")], [])
+    assert d.links == ["https://a.example", "https://b.example"] && d.tables.len() == 2
+    let last = d.items[d.items.len() - 1]
+    assert last.kind is .Cells { table: 1 }
+    let c = d.cells[last.from]
+    assert d.text[d.runs[c.from].from..d.runs[c.from].to] == "3"
+    for i in 1..d.items.len() { assert d.items[i].line >= d.items[i - 1].line }
+}
+
+test "tools in a row are one line that opens, whatever was thought between them" {
+    let all = [tool("t1", "just test", .Well), said("h", .Thinking, "hm"), tool("t2", "just lint", .Badly), said("a", .Agent, "Fixed."), tool("t3", "git\nstatus", .Running)]
+    let shut = Doc.talk(all, [])
+    std.test.assert_eq("shut", spoken(shut), ["▸ Worked, 2 steps  1 failed", "Fixed.", "▸ Working: Bash  git status"])
+    assert fold_of(shut.links[0]) == .Some("t1") && fold_of(shut.links[1]) == .Some("t3")
+    let open = spoken(Doc.talk(all, ["t1"]))
+    assert open[0].starts_with("▾") && open[1..5] == ["Bash", "just test", "Bash  failed", "just lint"]
+}

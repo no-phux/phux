@@ -1,0 +1,137 @@
+/// The session of an agent: a block of its own without a view, bound to the block that the agent runs in, of whatever
+/// kind that is. Whoever runs the agent adds records there, and those of a conversation are read here.
+/// The Rust code this follows is `phux-protocol/src/v2/agent.rs` and `phux-client-core/src/session/agent_transcript.rs`.
+namespace bphux.server
+
+priv const AGENTS: str = "phux.agent"
+priv const READ: str = "read"
+priv const READ_ARGS: str = "agent.read/1"
+priv const RECORDED: str = "recorded"
+priv const RECORDS: str = "agent.records/1"
+priv const TRANSCRIPT: str = "phux.transcript/v1"
+
+@derive(Copy, Eq, Show)
+pub enum Speaker { Person, Agent, Thinking, Tool, System }
+
+@derive(Copy, Eq, Show)
+pub enum Went { Running, Well, Badly }
+
+/// One call of a tool. `about` is one line on what it was asked, and `output` is mostly empty.
+@derive(Eq, Show)
+pub struct ToolCall { pub name: str, pub about: str = "", pub went: Went = .Running, pub output: str = "" }
+
+/// One entry of a conversation. A later one of the same `id` takes its place.
+@derive(Eq, Show)
+pub struct Said {
+    pub id: str,
+    pub by: Speaker,
+    pub text: str = "",
+    /// The end of it was left out.
+    pub cut: bool = false,
+    /// Nothing more of it comes.
+    pub whole: bool = true,
+    pub call: Option<ToolCall> = .None,
+}
+
+/// A record by its number. Most say something else than a conversation does.
+pub struct Record { pub seq: u64, pub said: Option<Said> = .None }
+
+/// `before` is the number before the first of them.
+pub struct Page { pub before: u64, pub records: Vec<Record> = [], pub more: bool = false }
+
+/// The session of the agent in that block: the newest, and one that is over only when there is no other.
+pub fn View.agent_of(v: View, block: Key) -> Option<view Row> {
+    let best: Option<u64> = .None
+    for i in 0..v.blocks.len() {
+        let r: view Row = v.blocks[i]
+        if r.block.creator != AGENTS || r.block.bound_to != .Some(block) { continue }
+        if best is .Some(b) && !r.is_after(v.blocks[b]) { continue }
+        best = .Some(i)
+    }
+    .Some(v.blocks[best?])
+}
+
+priv fn Row.is_over(r: Row) -> bool { if r.live.status is .Some(s) { s.detail.over } else { false } }
+
+priv fn Row.is_after(r: Row, other: Row) -> bool {
+    if r.is_over() != other.is_over() { return !r.is_over() }
+    if r.block.created != other.block.created { return r.block.created > other.block.created }
+    before(other.block.key, r.block.key)
+}
+
+/// The session of this computer that has the block, of those that are followed here.
+pub fn Link.with_block(l: Link, block: Key) -> Option<view View> {
+    let v = l.records(block)?
+    if v.row(block) is .Some(_) { .Some(v) } else { .None }
+}
+
+/// Asks for what came after the record `after`, or for the last `tail` when nothing was read.
+pub fn Link.read_agent(mut l: Link, mut out: std.bytes.Bytes, session: Key, after: Option<u64>, tail: u64) -> u32 {
+    let n = l.number()
+    let args = if after is .Some(last) { "{\"after\":${last}}" } else { "{\"tail\":${tail}}" }
+    bphux.put_frame(mut out, BLOCK_READ, method_body(n, std.bytes.of_str(block_name((l.host, session))), READ, READ_ARGS, std.bytes.of_str(args)))
+    n
+}
+
+/// What `read` answered. One of its records that can't be read is passed over: it would never be another.
+pub fn agent_page(body: [u8]) -> Page fails { std.json.Bad, std.Malformed } {
+    let c = std.json.Cursor.new(block_result(body)?.1)
+    let p = Page { before: c.field("before")?.as_u64()?, more: c.bool_or("more", false)? }
+    let all = c.field("records")?
+    while all.next_elem()? is .Some(x) { p.records.push(read_record(x)?) }
+    p
+}
+
+/// What an EVENT says of a session of an agent.
+@derive(Copy, Eq)
+pub enum Happened {
+    /// Events were left out, whoever they were about.
+    Missed,
+    /// A record of that session.
+    Recorded { session: Key },
+}
+
+pub fn agent_event(body: [u8]) -> Option<Happened> {
+    try { happened(bphux.field(body, 8)?)? } catch { std.json.Bad => .None, std.Malformed { .. } => .None }
+}
+
+priv fn happened(event: [u8]) -> Option<Happened> fails { std.json.Bad, std.Malformed } {
+    let change = std.json.Cursor.new(event).field("change")?
+    if word_of(change)? == "missed" { return .Some(.Missed) }
+    let .Some(x) = carried(change, "custom")? else { return .None }
+    if x.field("name")?.as_str()? != RECORDED { return .None }
+    .Some(.Recorded { session: key_of(x, "block")? })
+}
+
+/// The record that such an EVENT carries. None when it can't be read here, so that it is asked for.
+pub fn agent_record(body: [u8]) -> Option<Record> {
+    let sent = bphux.field(body, 9)?
+    try {
+        let at: u64 = 0
+        let n = bphux.read_uint(sent, mut at, 2)?
+        if bphux.read_raw(sent, mut at, n)? != std.bytes.of_str(RECORDS) { return .None }
+        .Some(read_record(std.json.Cursor.new(sent[at..]))?)
+    } catch { std.json.Bad => .None, std.Malformed { .. } => .None }
+}
+
+priv fn read_record(c: std.json.Cursor) -> Record fails { std.json.Bad } {
+    let r = Record { seq: c.field("seq")?.as_u64()? }
+    if c.field("type")?.as_str()? != "provider_raw" { return r }
+    r.said = try { read_said(c.field("data")?)? } catch { std.json.Bad => .None }
+    r
+}
+
+priv fn read_said(data: std.json.Cursor) -> Option<Said> fails { std.json.Bad } {
+    if data.opt_str("schema")? != .Some(TRANSCRIPT) { return .None }
+    let c = data.field("entry")?
+    let by: Speaker = match c.field("role")?.as_str()? { "user" => .Person, "assistant" => .Agent, "thinking" => .Thinking, "tool" => .Tool, "system" => .System, _ => return .None }
+    let said = Said { id: c.field("id")?.as_str()?, by, text: c.opt_str("text")? ?? "", cut: c.bool_or("truncated", false)?, whole: c.bool_or("final", true)? }
+    if c.opt_field("tool")? is .Some(t) { said.call = .Some(read_call(t)?) }
+    if by is .Tool && said.call is .None { return .None }
+    .Some(said)
+}
+
+priv fn read_call(c: std.json.Cursor) -> ToolCall fails { std.json.Bad } {
+    let went: Went = match c.opt_str("status")? ?? "" { "ok" => .Well, "error" => .Badly, _ => .Running }
+    ToolCall { name: c.field("name")?.as_str()?, about: c.opt_str("summary")? ?? "", went, output: c.opt_str("output")? ?? "" }
+}

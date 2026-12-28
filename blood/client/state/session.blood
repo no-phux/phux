@@ -51,6 +51,7 @@ pub fn Core.pane_of(c: Core, block: bphux.server.Key) -> Option<u64> {
 }
 
 pub fn Core.frame(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
+    if c.agent_heard(.None, kind, body) { return }
     if kind == bphux.PING { bphux.pong(mut c.out, bphux.uint(body, 1)); return }
     if kind == bphux.DETACHED {
         c.detached(bphux.uint(body, 1), text_of(body, 2))
@@ -305,6 +306,7 @@ pub fn Core.settle_attached(mut c: Core) {
     c.settle_older()
     c.ask_reach()
     c.settle_telling()
+    c.settle_agents()
     c.draw_contents()
     c.pack_history()
     c.trim_pictures(MOST_PICTURES)
