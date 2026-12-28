@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use super::super::{Refusal, Server};
 use super::auto::{Look, Seen};
 use super::record::{Mission, Task};
+use crate::commands::attach::far;
 use crate::human::{Table, printable};
 
 /// Where a task stands.
@@ -122,7 +123,7 @@ impl Server {
                 }
             }
         }
-        Ok(Board { mission, doers })
+        Ok(Board { mission, doers }.named_from_here())
     }
 
     /// The session a block is in. Nothing when it has gone.
@@ -185,6 +186,26 @@ impl Board {
     pub(super) const fn with_nobody(mission: Mission) -> Self {
         let doers = BTreeMap::new();
         Self { mission, doers }
+    }
+
+    /// Every block with the address that means it on this computer. What is
+    /// kept has only its number, which is another block here or none.
+    fn named_from_here(mut self) -> Self {
+        let rows = self
+            .doers
+            .values_mut()
+            .filter_map(|doer| doer.row.at.as_mut());
+        let tasks = self.mission.tasks.iter_mut();
+        let typed_in = tasks.flat_map(|(_, task)| {
+            // A person did the one that has a principal.
+            let done = task.done.iter_mut().filter(|done| done.principal.is_none());
+            let said = task.said.iter_mut().filter_map(|said| said.by.as_mut());
+            said.chain(done.filter_map(|done| done.by.as_mut()))
+        });
+        for at in rows.chain(typed_in) {
+            *at = far::as_written(at);
+        }
+        self
     }
 
     pub(super) const fn mission(&self) -> &Mission {

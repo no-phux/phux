@@ -12,7 +12,7 @@ use crate::box_there::Any;
 use crate::client::Client;
 use crate::line::Computer;
 use crate::looks::{dismissed, not_allowed};
-use crate::server::until;
+use crate::server::{built, until};
 
 /// A server that has linked another.
 fn pair() -> (Any, Any) {
@@ -104,6 +104,55 @@ fn an_answer_about_a_block_there_names_the_computer() {
         serde_json::from_str(&far.does(&["take", "--json", "--ttl", "30s", "@1"])).unwrap();
     assert_eq!(own["terminal_id"], 1, "{own}");
     assert_eq!(far.does(&["ls", "--quiet", "work"]).trim(), "@1");
+}
+
+#[test]
+fn a_mission_there_names_the_computer_of_its_blocks() {
+    let (near, far) = pair();
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    far.does(&["mission", "new", "Ship it", "-s", "work"]);
+    for title in ["a", "b"] {
+        far.does(&["mission", "add", title]);
+    }
+    // Typed in that block, so its number is written down there.
+    let phux = built("phux");
+    let phux = phux.to_str().unwrap();
+    let typed = format!(
+        "{phux} mission take 1; {phux} mission say half; {phux} mission done -t 2; exec cat"
+    );
+    let own = [
+        "spawn",
+        "--json",
+        "--session",
+        "work",
+        "--",
+        "/bin/sh",
+        "-c",
+    ];
+    far.does(&[&own[..], &[&typed]].concat());
+    let tasks = |on: &Any, args: &[&str]| -> serde_json::Value {
+        let shown: serde_json::Value = serde_json::from_str(&on.does(args)).unwrap();
+        shown["missions"][0]["tasks"].clone()
+    };
+    let own = ["mission", "--json", "-s", "work"];
+    until("all of it is typed", || {
+        (tasks(&far, &own)[1]["state"] == "done").then_some(())
+    });
+    let names = |tasks: &serde_json::Value, at: &str| {
+        assert_eq!(tasks[0]["task"], 1, "{tasks}");
+        assert_eq!(tasks[0]["block"]["at"], at, "{tasks}");
+        assert_eq!(tasks[0]["said"][0]["by"], at, "{tasks}");
+        assert_eq!(tasks[1]["done"]["by"], at, "{tasks}");
+    };
+    names(
+        &tasks(&near, &["mission", "--json", "-s", "box/work"]),
+        "box/@2",
+    );
+    let shown = near.does(&["mission", "show", "1", "--json", "-s", "box/work"]);
+    let shown: serde_json::Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(shown["task"]["block"]["at"], "box/@2", "{shown}");
+    // There it is as it was, for a script that asks there.
+    names(&tasks(&far, &own), "@2");
 }
 
 #[test]
