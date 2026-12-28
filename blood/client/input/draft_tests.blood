@@ -71,3 +71,23 @@ test "a place inside a letter is the place before it" {
         std.test.assert_eq("text", l.text, want)
     }
 }
+
+test "a message keeps its line breaks, and a name has none" {
+    let d = Draft.new()
+    d.does(.Insert { text: "one\r\ntwo\tx\rthree" })
+    assert d.line.text == "one\ntwo x\nthree"
+    d.does(.Select { from: 6, to: 6 })
+    pressed(mut d, K_HOME, 0)
+    assert d.line.at == 4
+    pressed(mut d, K_LEFT, 0)
+    assert d.line.at == 3
+    pressed(mut d, K_RIGHT, 0)
+    pressed(mut d, K_END, 0)
+    assert d.line.at == 9
+    // The line it is on, and not the message.
+    pressed(mut d, K_U, CTRL)
+    assert d.line.text == "one\n\nthree"
+    let l = Line.of("", 0)
+    l.insert("a\nb")
+    assert l.text == "ab"
+}
