@@ -17,7 +17,7 @@ use super::super::ssh_bootstrap::shell_quote;
 
 use super::HostRole;
 use super::add::{add_failure_error, registry_failure, reject_entry};
-use super::hub::{add_hub_reload, reload_local_hub, report_local_hub};
+use super::hub::{add_hub_reload, give_hub, reload_local_hub, report_local_hub};
 use super::list::{HostRow, row_json};
 
 /// Token, pin, and client identity already held for `name`, when
@@ -128,13 +128,17 @@ pub(super) fn register_enrollment(
         return registered.map(|row| (row, Settlement::default()));
     };
     let fresh = outcome.identity.as_ref();
+    let is_recorded = |fresh: &&ClientIdentityFiles| recorded == Some(fresh.certificate.as_path());
+    if let Some(fresh) = fresh.filter(is_recorded) {
+        give_hub(held.certificate.as_deref(), fresh);
+    }
     let settlement = enroll::settle_identity(
         &FarHost {
             ssh_host: req.ssh_host,
             remote_phux: req.remote_phux,
         },
         fresh,
-        fresh.is_some_and(|identity| recorded == Some(identity.certificate.as_path())),
+        fresh.is_some_and(|fresh| is_recorded(&fresh)),
         held,
         workload,
         &mut |event| narrate(&event),
