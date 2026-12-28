@@ -129,6 +129,7 @@ impl Creator for Films {
                     need: Need::of(&[Verb::Observe]),
                     drives: false,
                     names: None,
+                    on_session: false,
                     args_schema: None,
                     result_schema: None,
                     repeat: Repeat::Safe,

@@ -3,6 +3,7 @@
 
 use std::error::Error;
 
+use phux_core::block::BlockKey;
 use serde_json::{Value, json};
 
 use super::{block_id, declaration, list_done};
@@ -10,21 +11,32 @@ use crate::cli::{phux, with};
 use crate::door::Door;
 use crate::guests::Host;
 use crate::line::Computer;
+use crate::page::call;
+use crate::page::guest::Host as Devices;
 use crate::phone::Paired;
 use crate::server::{Server, built, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
-/// A program with two blocks in one session, the first of them shared.
+const GOES_WITH: &str = "goes_with";
+
+/// A program with three blocks in one session, all but one of them shared.
 struct Rooms {
     door: Door,
     shared: Value,
     private: String,
+    other: String,
 }
 
 fn declared() -> Value {
     let mut declared = declaration("acme.rooms");
-    declared["flavors"][0]["facts"]["can_be_bound_to"] = json!(true);
+    let flavor = &mut declared["flavors"][0];
+    flavor["facts"]["can_be_bound_to"] = json!(true);
+    flavor["methods"] = json!([{
+        "name": GOES_WITH, "effect": "write", "need": {"verbs": ["organize"]},
+        "names": {"arg": "block", "need": {"verbs": ["organize"]}, "ties": true},
+        "timeout_ms": 30_000,
+    }]);
     declared
 }
 
@@ -34,7 +46,12 @@ impl Rooms {
         let register = json!({"type": "creator_register", "declaration": declared()});
         door.send_line(&register.to_string());
         let ready = door.until_type("creator_ready");
-        let [shared, private] = [("shared", "granted"), ("private", "owner_only")].map(|room| {
+        let rooms = [
+            ("shared", "granted"),
+            ("private", "owner_only"),
+            ("other", "granted"),
+        ];
+        let [shared, private, other] = rooms.map(|room| {
             let (name, reach) = room;
             let announce = json!({
                 "type": "block_announce", "generation": ready["generation"],
@@ -56,14 +73,20 @@ impl Rooms {
             door,
             shared,
             private: private.0,
+            other: other.0,
         }
+    }
+
+    fn rebinds(&mut self, to: &str) {
+        let mut rebind = self.shared.clone();
+        rebind["bound_to"] = json!(to);
+        self.door.send_line(&rebind.to_string());
     }
 
     /// Why the shared one is not tied to the private one.
     fn ties(&mut self) -> String {
-        let mut rebind = self.shared.clone();
-        rebind["bound_to"] = json!(self.private);
-        self.door.send_line(&rebind.to_string());
+        let private = self.private.clone();
+        self.rebinds(&private);
         self.door.until_type("refused")["why"].to_string()
     }
 }
@@ -104,6 +127,52 @@ fn a_block_that_a_narrow_device_has_is_not_tied_to_one_it_has_not() -> Tested {
     drop(rooms);
     paired.here.stops()?;
     paired.server.wait()?;
+    Ok(())
+}
+
+/// Whoever has the method called may tie the two that they may arrange, and
+/// nothing goes further on the program's word.
+#[test]
+fn a_call_ties_only_what_its_caller_may_arrange() -> Tested {
+    let host = Devices::new(&["/no/such/browser".to_owned()])?;
+    let mut rooms = Rooms::new(&host.here, "work");
+    let shared: BlockKey = rooms.shared["block"].as_str().ok_or("no key")?.parse()?;
+    let [private, other] = [&rooms.private, &rooms.other].map(|to| json!({"block": to}));
+    let session = format!("@session:{}", host.session);
+
+    let one = format!("*@resource:{shared}");
+    let mut narrow = host.device("one block", &[&one, &format!("inventory,observe{session}")]);
+    let mut wide = host.device("the session", &[&format!("*{session}")]);
+    for (who, to) in [(&mut narrow, &other), (&mut wide, &private)] {
+        assert!(call(who, shared, GOES_WITH, to).is_err(), "{to}");
+    }
+    assert!(rooms.door.is_quiet());
+
+    let private = rooms.private.clone();
+    let named = rooms.other.clone();
+    std::thread::scope(|scope| {
+        let asked = scope.spawn(|| call(&mut wide, shared, GOES_WITH, &other));
+        let heard = rooms.door.until_type("block_call");
+        assert_eq!(heard["call"]["names"]["block"], named);
+        rooms.rebinds(&private);
+        rooms.door.until_type("refused");
+        rooms.rebinds(&named);
+        let answer = json!({
+            "type": "block_result", "request": heard["request"],
+            "answer": {"ok": {"format": "application/json", "bytes": "e30="}},
+        });
+        rooms.door.send_line(&answer.to_string());
+        let answered = asked.join().map_err(|_| "no answer")?;
+        assert_eq!(answered.map_err(|why| why.message)?, json!({}));
+        Ok::<_, Box<dyn Error>>(())
+    })?;
+    // It ends with the one that it is tied to.
+    host.here.does(&["kill", "--yes", &format!("^{named}")])?;
+    let left = host.here.phux(&["ls", "--json", "--all"])?.out;
+    assert!(
+        !left.contains("shared") && left.contains("private"),
+        "{left}"
+    );
     Ok(())
 }
 

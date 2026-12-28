@@ -39,8 +39,7 @@ mod ways;
 
 use ends::Carried;
 pub(crate) use ends::{Ends, leave};
-pub(crate) use failed::failed;
-pub(crate) use failed::why_alone;
+pub(crate) use failed::{failed, not_let_in, why_alone};
 pub(crate) use failed::{given_up, last_try};
 use failed::{lost, refused};
 pub(super) use failed::{none_runs, tried};
