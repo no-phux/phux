@@ -21,6 +21,7 @@ use phux_config::uplink::split_host_port;
 use phux_dial::{CertTrust, QuicDial, TlsClientIdentity};
 use phux_protocol::policy::SATELLITE_ALPN;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use tracing::{debug, info, warn};
 
 mod enroll;
@@ -167,6 +168,8 @@ pub(crate) struct Uplinks {
     /// Parent of every supervisor; `None` until the runtime arms them.
     cancel: Option<CancellationToken>,
     running: BTreeMap<String, (UplinkSpec, CancellationToken)>,
+    /// What goes over them, until the hub has the last of it.
+    streams: TaskTracker,
 }
 
 impl Uplinks {
@@ -181,6 +184,11 @@ impl Uplinks {
         self.source = source;
         self.socket = Some(socket);
         self.cancel = Some(cancel);
+    }
+
+    /// What goes over the links now. Each ends once the hub has all of it.
+    pub(crate) fn streams(&self) -> TaskTracker {
+        self.streams.clone()
     }
 
     /// Re-read `[[uplink]]` and apply it. A source that fails to read or
@@ -225,7 +233,12 @@ impl Uplinks {
                 continue;
             }
             let cancel = parent.child_token();
-            tokio::task::spawn_local(supervise(spec.clone(), socket.clone(), cancel.clone()));
+            tokio::task::spawn_local(supervise(
+                spec.clone(),
+                socket.clone(),
+                self.streams.clone(),
+                cancel.clone(),
+            ));
             self.running.insert(key, (spec, cancel));
             started += 1;
         }
@@ -234,7 +247,12 @@ impl Uplinks {
 }
 
 /// Keep one uplink up until `cancel`.
-async fn supervise(spec: UplinkSpec, socket: PathBuf, cancel: CancellationToken) {
+async fn supervise(
+    spec: UplinkSpec,
+    socket: PathBuf,
+    streams: TaskTracker,
+    cancel: CancellationToken,
+) {
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
     loop {
         let attempt = backoff.failures().saturating_add(1);
@@ -266,7 +284,7 @@ async fn supervise(spec: UplinkSpec, socket: PathBuf, cancel: CancellationToken)
             Ok((endpoint, connection)) => {
                 info!(satellite = %spec.name, hub = %spec.hub, attempt, "uplink to the hub established");
                 let up_at = tokio::time::Instant::now();
-                let lost = serve(&connection, &socket, &cancel).await;
+                let lost = serve(&connection, &socket, &streams, &cancel).await;
                 drop(endpoint);
                 let Some(lost) = lost else {
                     return;
@@ -295,6 +313,7 @@ async fn supervise(spec: UplinkSpec, socket: PathBuf, cancel: CancellationToken)
 async fn serve(
     connection: &quinn::Connection,
     socket: &Path,
+    streams: &TaskTracker,
     cancel: &CancellationToken,
 ) -> Option<String> {
     let open = Arc::new(AtomicUsize::new(0));
@@ -319,7 +338,7 @@ async fn serve(
         open.fetch_add(1, Ordering::SeqCst);
         let open = Arc::clone(&open);
         let socket = socket.to_path_buf();
-        tokio::spawn(async move {
+        streams.spawn(async move {
             splice(send, recv, &socket).await;
             open.fetch_sub(1, Ordering::SeqCst);
         });
@@ -327,7 +346,8 @@ async fn serve(
 }
 
 /// Splice one hub stream to the owner socket, byte for byte, until either
-/// side ends.
+/// side ends and the hub has all that was said to it. A connection that closes
+/// before drops the rest.
 async fn splice(send: quinn::SendStream, recv: quinn::RecvStream, socket: &Path) {
     let mut uds = match tokio::net::UnixStream::connect(socket).await {
         Ok(uds) => uds,
@@ -340,6 +360,10 @@ async fn splice(send: quinn::SendStream, recv: quinn::RecvStream, socket: &Path)
     if let Err(err) = tokio::io::copy_bidirectional(&mut hub, &mut uds).await {
         debug!(%err, "uplink stream ended");
     }
+    let (_, mut send) = hub.into_inner();
+    // It is finished already, unless the copy failed.
+    drop(send.finish());
+    drop(send.stopped().await);
 }
 
 fn loss_reason(err: &quinn::ConnectionError) -> String {
