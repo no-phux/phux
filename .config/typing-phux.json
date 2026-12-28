@@ -1,10 +1,10 @@
 {
   "about": "What a letter is timed against before a blood build is published. Move it by hand alone, and only to a build that is as fast or faster on Intel and on AMD. The blood channel must still have it then, and keeps it as long as it is named here.",
-  "version": "blood.dfc7b7c94e4244e3ad52a9b64683787f11666843",
+  "version": "blood.e4e94a9c7759745081955f0da8b47917eabaac11",
   "archives": {
     "x86_64-unknown-linux-gnu": {
-      "archive": "47eb0b8c147fbf8b12da2e012bcee871f7a568cc07e520bebe09934ce3f678a7",
-      "phux": "b29d6c5ed1c8953970a845ad9bade469d934754b1e3cdeba394f4de16d41c7f4",
+      "archive": "96d7f5924ec973f585c66db7c5fc2ce4ed4e7685278fae5826cb652bce48f058",
+      "phux": "cc67aaab092abdd6eb8273c161510a1ab98ca11cf15c13f6b1e095e8b13d0034",
       "phux-mcp": "dae596f99a357a672f7a2ca5e597c083b231352537d0c462e53e4a93a6b15738"
     }
   }
