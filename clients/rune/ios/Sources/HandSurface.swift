@@ -19,7 +19,7 @@ final class HandSurface: UIView {
     var failed: ((String) -> Void)?
 
     private let edge = KeyboardEdge()
-    private lazy var keyboard = HandKeyboard(self)
+    private(set) lazy var keyboard = HandKeyboard(self)
     private lazy var clock = HandClock(self)
     private var active = UIApplication.shared.applicationState == .active
     private var turning = false

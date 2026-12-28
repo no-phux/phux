@@ -56,6 +56,9 @@ impl Lane {
     pub(crate) fn collect_report(&mut self, pid: u32, resumed: bool) -> Result<Value> {
         let prefix = if resumed { "resume-" } else { "" };
         let documents = self.documents()?;
+        if self.line_two && !resumed {
+            self.hand(&documents, pid)?;
+        }
         let source = documents.join("rune-qualification.json");
         if !self.wait_for(&source, pid, 90.0)? {
             let reason = input_gate_reason(&documents);
@@ -65,9 +68,6 @@ impl Lane {
         fs::copy(&source, &kept)?;
         let report = json(&kept)?;
         validate_report(&report, &self.transport, resumed, self.line_two)?;
-        if self.line_two && !resumed {
-            self.blood_terminal(&documents)?;
-        }
         let tree = self.out.join(format!("{prefix}rune-tree.json"));
         fs::copy(documents.join("rune-tree.json"), &tree)?;
         let marker = if resumed {
@@ -86,18 +86,23 @@ impl Lane {
         Ok(report)
     }
 
-    fn blood_terminal(&self, documents: &Path) -> Result<()> {
-        let name = "blood-terminal.json";
-        let proof = json(&documents.join(name))?;
+    /// phux itself on the phone, drawn by Blood. The app goes on once its
+    /// report is taken away, so the picture still shows it.
+    fn hand(&mut self, documents: &Path, pid: u32) -> Result<()> {
+        let name = "hand.json";
+        let source = documents.join(name);
+        ensure!(
+            self.wait_for(&source, pid, 90.0)?,
+            "phux on the phone showed no fresh output of a shell within 90s"
+        );
+        let proof = json(&source)?;
         ensure!(
             proof["schema"] == 1 && proof["marker_seen"] == true && proof["keyboard"] == true,
-            "Blood did not show fresh terminal output through native keyboard input"
+            "phux on the phone did not take its input from the system keyboard"
         );
-        fs::copy(documents.join(name), self.out.join(name))?;
-        let image = "blood-terminal.png";
-        let bytes = fs::copy(documents.join(image), self.out.join(image))?;
-        ensure!(bytes > 0, "empty Blood terminal screenshot");
-        Ok(())
+        self.screenshot("ios-hand.png")?;
+        fs::copy(&source, self.out.join(name))?;
+        remove(&source)
     }
 
     /// Home is already running and Home twice is still Home. Retry only

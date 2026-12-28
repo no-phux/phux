@@ -8,11 +8,11 @@
 - Check [what the simulator verifies](./docs/qualification.md) and [what needs a device](../MOBILE_GAPS.md#iphone).
 - [Diagnose a connection](./connection-diagnostics.md).
 
-## Blood terminal
+## The native client
 
-The app opens every computer on its own views. The grid of the terminal client
-(`BloodTerminal`) is opened by the simulator's check alone, which holds the
-Blood transport and keyboard to a real shell.
+`Hand*.swift` hosts [`blood/phone`](../../../blood/phone), the desktop's own
+state and drawing in Blood. Only the simulator's check opens it yet; the app
+opens every computer on Rune's views.
 
 ## Input ownership
 

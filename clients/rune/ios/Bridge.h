@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "BloodPhone.h"
+#include "ui/mac/ui_abi.h"
 
 // All host calls are on the UIKit main thread. The CAMetalLayer must outlive
 // the host. Strings are UTF-8, NUL-terminated and borrowed for the call only.
@@ -37,21 +38,10 @@ void *phux_rune_ios_identity_create(const uint8_t *point, size_t length, void *c
 // Callers must not destroy a wrapper during a call borrowing it. Host creation
 // clones its signer; the wrapper may then be destroyed independently.
 void phux_rune_ios_identity_destroy(void *identity);
-// Blood transport. Serialize calls per handle. Open validates configuration,
-// clones the optional signer and starts dialing. NULL means validation/start
-// failed. Blood owns the protocol handshake and reconnects.
-void *phux_blood_way_open(const char *configuration, void *identity);
-// Copies exactly one frame including its 4-byte big-endian length prefix.
-// May queue before connected. 1 accepted, 0 full (retry), -1 closed/invalid.
-int32_t phux_blood_way_send(void *way, const uint8_t *data, size_t length);
-// Nonblocking: 0 idle, -2 connected once, -1 temporary failure, -3 permanent
-// refusal or malformed frame. Read phux_rune_ios_error for -1 and -3.
-// Positive: frame size including prefix; *data borrowed until next poll/close.
-intptr_t phux_blood_way_poll(void *way, const uint8_t **data);
-// Cancel dial or I/O without waiting. Consume the handle once.
-void phux_blood_way_close(void *way);
-// The same as one end of a socket: a descriptor that the caller owns and that
-// ends the dial or the connection when it is closed, or -1 as for open.
+// The way to a paired computer as one end of a socket: a descriptor that the
+// caller owns and that ends the dial or the connection when it is closed, or
+// -1 when the configuration is refused (read phux_rune_ios_error). Validates
+// the configuration and clones the optional signer.
 // First comes one line: empty once connected, or "refused WHY" or "lost WHY".
 // Then whole frames go both ways, and the end of the stream ends them.
 int32_t phux_blood_way_pipe(const char *configuration, void *identity);

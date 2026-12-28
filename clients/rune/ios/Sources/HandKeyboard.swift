@@ -23,6 +23,15 @@ final class HandKeyboard {
         input.didDismiss = { [weak self] _ in self?.dismissedByPerson() }
     }
 
+    #if targetEnvironment(simulator)
+    /// What a person does: tap the pane, then type.
+    func qualify(_ line: String) {
+        tapped()
+        input.insertText(line)
+        input.insertText("\n")
+    }
+    #endif
+
     /// A tap that was no scroll and no long press.
     func tapped() {
         wanted = into == .pane || wanted

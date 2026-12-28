@@ -10,7 +10,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     /// phux keeps config.toml (developer mode, Labs) under
-    /// `$XDG_CONFIG_HOME`, else `$HOME/.config`. A device's `$HOME` is the
+    /// `$XDG_CONFIG_HOME`, else `$HOME/.config`, and what its views
+    /// remember under `$XDG_STATE_HOME`. A device's `$HOME` is the
     /// app container, whose root an app may not write, so Settings could
     /// not save a switch there. Application Support is the app's own.
     /// Set once, before Rust or any other thread starts; an inherited
@@ -19,6 +20,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory,
                                                       in: .userDomainMask).first else { return }
         setenv("XDG_CONFIG_HOME", support.path, 0)
+        setenv("XDG_STATE_HOME", support.path, 0)
     }
 
     func application(_ application: UIApplication,
