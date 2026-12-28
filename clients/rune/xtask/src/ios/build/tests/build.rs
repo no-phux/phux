@@ -85,17 +85,17 @@ fn linking_host(root: &Path) -> Fake {
     fs::create_dir_all(ios.join("Sources")).unwrap();
     fs::create_dir_all(ios.join("Assets/AccentColor.colorset")).unwrap();
     fs::create_dir_all(rune.join("assets/fonts")).unwrap();
-    fs::create_dir_all(rune.join("ios/Settings.bundle")).unwrap();
+    fs::create_dir_all(ios.join("Settings.bundle")).unwrap();
     for file in [
         "Sources/Host.swift",
         "Bridge.h",
         "AppIcon.png",
+        "Settings.bundle/Root.plist",
         "Assets/AccentColor.colorset/Contents.json",
     ] {
         fs::write(ios.join(file), "").unwrap();
     }
     fs::write(rune.join("assets/fonts/Font.ttf"), "").unwrap();
-    fs::write(rune.join("ios/Settings.bundle/Root.plist"), "").unwrap();
     let stale = rune.join("target/aarch64-apple-ios-sim/debug/libphux_rune_ios.a");
     fs::create_dir_all(stale.parent().unwrap()).unwrap();
     fs::write(&stale, b"stale").unwrap();
