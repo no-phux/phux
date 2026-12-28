@@ -146,7 +146,11 @@ pub fn Core.change(mut c: Core, a: Action) -> bool {
         },
         .HidePane { pane } => {
             let .Some(s) = c.session() else { return true }
-            if c.spot(pane) is .Some(k) { c.send_away([pane.clone()], bphux.server.hide(k, s)) }
+            if c.spot(pane) is .Some(k) {
+                c.hid.retain { h => h.0 != k }
+                if c.neighbour_of(pane) is .Some(by) { c.hid.push((k, by.0.clone(), by.1)) }
+                c.send_away([pane.clone()], bphux.server.hide(k, s))
+            }
         },
         .EvenOut => c.even(),
         _ => return c.change_tabs(a),
@@ -225,9 +229,10 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
             if hidden.is_empty() { c.say(.Info, "no hidden panes"); return true }
             c.expect_tabs(hidden.len())
             let last = hidden[hidden.len() - 1]
-            for k in hidden { if k != last { c.ask_server(bphux.server.place_in_tab(k, s)) } }
+            for k in hidden { if k != last { let back = c.put_back(k, s); c.ask_server(back) } }
             // The person asked for them, so one gets the keyboard once it is here.
-            let _ = c.opens(bphux.server.place_in_tab(last, s), .Some(last)) ?? { return true }
+            let back = c.put_back(last, s)
+            let _ = c.opens(back, .Some(last)) ?? { return true }
         },
         .CloseTab { index } => {
             if index >= c.client.tabs.len() { return true }
@@ -249,6 +254,15 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Puts a hidden pane back beside the one it stood by, or in a tab of its own when that is in none.
+priv fn Core.put_back(mut c: Core, k: bphux.server.Key, session: bphux.server.Key) -> bphux.server.Request {
+    let i = c.hid.find_index({ h => h.0 == k }) ?? { return bphux.server.place_in_tab(k, session) }
+    let (by, side) = (c.hid[i].1.clone(), c.hid[i].2)
+    c.hid.retain { h => h.0 != k }
+    let to = c.side_of(by) ?? { return bphux.server.place_in_tab(k, session) }
+    bphux.server.place_beside(k, to, two_side(side))
 }
 
 /// Takes back the closes that these panes go with. A tab's panes have one together.

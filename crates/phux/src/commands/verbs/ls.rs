@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::blocks::{BlockRow, row, same};
+use phux_client::blocks::{BlockRow, RowPlace, row, same};
 use phux_core::activation::SessionLifetime;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::host::{COMPUTERS, Computer};
@@ -334,7 +334,7 @@ fn print_tables(
         let folder = block.directory.as_deref().map_or_default(home_relative);
         table.row([
             block.at.clone().unwrap_or_default(),
-            heard(state, block.notices),
+            placed(heard(state, block.notices), block.place.as_ref()),
             program,
             name_cell(title),
             folder,
@@ -350,6 +350,14 @@ fn heard(state: &str, notices: &str) -> String {
         "on" => state,
         "off" => format!("{state}, muted"),
         how => format!("{state}, {}", how.replace('_', " ")),
+    }
+}
+
+/// That someone took it off the screen, while it runs on.
+fn placed(state: String, place: Option<&RowPlace>) -> String {
+    match place {
+        Some(RowPlace::Detached { reason, .. }) if reason == "hidden" => format!("{state}, hidden"),
+        _ => state,
     }
 }
 

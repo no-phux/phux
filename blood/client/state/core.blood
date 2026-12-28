@@ -40,6 +40,8 @@ pub struct Core {
     priv reading: Option<Reading> = .None,
     priv declines: bool = false,
     pub opening: Option<Opening> = .None,
+    /// Where the panes that this client hid stood: on that side of that pane.
+    priv hid: Vec<(bphux.server.Key, PaneId, Direction)> = [],
     pub signing: Signing = Signing {},
     /// What is shown that is no terminal, and what was copied from it, for the app to take.
     pub contents: Vec<Content> = [],
