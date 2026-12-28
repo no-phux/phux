@@ -51,12 +51,10 @@ see it at their next step. Codex looks when you ask it to.
 `phux ls` tells you if anyone is stuck:
 
 ```text
-SESSION  STATUS
-web      needs you (1 agent waiting)
-api      1 running
+SESSION  TABS  BLOCKS  NEEDS YOU
+web      1     1       1
+api      1     1
 ```
-
-On a phux 2.0 server the column `NEEDS YOU` counts them instead.
 
 ## Send one yourself
 
