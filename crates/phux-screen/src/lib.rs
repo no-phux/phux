@@ -9,11 +9,19 @@
 //! without `unsafe`, which `phux-window` has none of. Nothing unsafe is in what
 //! it offers. On other systems it is empty.
 
-#![deny(missing_docs)]
+#![deny(missing_docs, unsafe_code)]
 
 #[cfg(target_os = "macos")]
+#[allow(
+    unsafe_code,
+    reason = "Apple's frameworks; each block says why it holds"
+)]
 mod film;
 #[cfg(target_os = "macos")]
+#[allow(
+    unsafe_code,
+    reason = "Apple's frameworks; each block says why it holds"
+)]
 mod picture;
 
 #[cfg(target_os = "macos")]
