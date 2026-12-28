@@ -202,7 +202,10 @@ test "a key for the program alone is not to be seen, and one that brings the pic
     assert only_types(a, key)
     for p in mut a.lines[0].core.client.panes { p.scroll = 3 }
     assert !only_types(a, key)
-    for p in mut a.lines[0].core.client.panes { p.scroll = 0 }
+    for p in mut a.lines[0].core.client.panes { p.scroll = 0; p.is_content = true }
+    assert !only_types(a, key)
+    for p in mut a.lines[0].core.client.panes { p.takes = true }
+    assert only_types(a, key)
     // It waits for a pane that is on its way, which may have to be said.
     a.show(0, place_of(a, "b"), .Here)
     dialled(mut a)
