@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::commands::json_err::{self, CliError, codes};
 use crate::commands::published::{self, NotKept};
-use crate::commands::two::agents_there;
+use crate::commands::verbs::agents_there;
 
 /// The Global key the document is published under.
 const STATS_KEY: &str = "phux.host-stats/v1";
