@@ -31,14 +31,14 @@ const BUILDERS = [
   "clients/rune/assets/fonts/JetBrainsMono*",
 ];
 
-/** The classifier builds phux to run them; none is in it. */
-const TESTS = ["crates/*/tests/**"];
+/** They need phux or lie beside its parts; none is in it. */
+const TESTS = ["crates/*/tests/**", "blood/**/*{_tests.blood,.test.ts}"];
 
 /** Why the CLI needs a build, or undefined when `paths` cannot change it. */
 export function reason(paths: readonly string[]): string | undefined {
-  const builder = paths.find((path) => matchesAny(path, BUILDERS));
-  if (builder !== undefined) return `${builder} changed`;
   const product = paths.filter((path) => !matchesAny(path, TESTS));
+  const builder = product.find((path) => matchesAny(path, BUILDERS));
+  if (builder !== undefined) return `${builder} changed`;
   // Of no path at all the classifier asks for everything.
   if (product.length === 0 && paths.length > 0) return undefined;
   const { needed } = new Classifier().classify(product);

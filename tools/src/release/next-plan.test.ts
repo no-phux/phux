@@ -20,6 +20,7 @@ test.each<[string[], boolean]>([
   [["clients/rune/assets/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf"], true],
   [["blood/README.md"], false],
   [["crates/phux/tests/server/devices.rs"], false],
+  [["blood/client/app/app_tests.blood", "blood/web/page/page.test.ts"], false],
   [["crates/phux/tests/server/devices.rs", "crates/phux/src/main.rs"], true],
   [[".config/blood-toolchain.json"], true],
   // The desktop app has builds of its own.
