@@ -126,6 +126,69 @@ fn a_renewal_that_broke_off_is_finished_by_the_next() -> Tested {
     both.ends()
 }
 
+/// Under another name it is finished as well.
+#[test]
+fn a_renewal_that_broke_off_goes_along_with_the_name() -> Tested {
+    let (both, first) = narrow()?;
+    let home = both.near.home.path();
+    let was = both.path("client-cert")?;
+    let dir = was.parent().ok_or("no folder")?;
+    fs::write(home.join("deaf"), "")?;
+    both.phux(&["host", "renew", "box", "--json"])?;
+    fs::remove_file(home.join("deaf"))?;
+    let named = both.phux(&["host", "rename", "box", "crate"])?;
+    assert_eq!(named.code, Some(0), "{named:?}");
+    assert!(!dir.join("box.renewal").exists() && dir.join("crate.renewal").exists());
+    // Of the old name only the pair is left that the entry has.
+    let files = fs::read_dir(dir)?.filter_map(Result::ok);
+    let of_box = files.filter(|file| {
+        file.file_name()
+            .to_string_lossy()
+            .starts_with("box.client.")
+    });
+    assert_eq!(of_box.count(), 2);
+
+    let renewed = both.phux(&["host", "renew", "crate", "--json"])?.json();
+    let enrollment = &renewed["enrollment"];
+    assert_eq!(enrollment["previous_credential_id"], first, "{renewed}");
+    let id = &enrollment["credential_id"];
+    let said = both.phux(&["whoami", "--remote", "crate", "--json"])?;
+    assert_eq!(said.json()["credential_id"], *id);
+    assert_eq!(both.known("active")?, std::slice::from_ref(id));
+    assert_eq!(both.record(id)?["scopes"], serde_json::json!([LESS]));
+    assert!(!dir.join("crate.renewal").exists());
+    both.ends()
+}
+
+/// Nothing of it stays here, and what stays there is named.
+#[test]
+fn a_renewal_that_broke_off_is_removed_with_its_host() -> Tested {
+    let (both, first) = narrow()?;
+    let home = both.near.home.path();
+    let was = both.path("client-cert")?;
+    let dir = was.parent().ok_or("no folder")?;
+    fs::write(home.join("deaf"), "")?;
+    both.phux(&["host", "renew", "box", "--json"])?;
+    let new = both.known("active")?.pop().ok_or("no key")?;
+    assert_ne!(new, first);
+    let removed = both.phux(&["host", "rm", "box", "--json"])?.json();
+    let left = &removed["unfinished_renewal"];
+    assert_eq!(left["credential_id"], new, "{removed}");
+    let revoke = left["revoke"].as_str().ok_or("no command")?;
+    let id = new.as_str().ok_or("no id")?;
+    assert!(
+        revoke.ends_with(&format!("workload revoke {id}")),
+        "{revoke}"
+    );
+
+    assert!(!dir.join("box.renewal").exists());
+    let stem = format!("box.client.{}", &id["sha256:".len()..][..16]);
+    for end in ["pem", "key"] {
+        assert!(!dir.join(format!("{stem}.{end}")).exists(), "{end}");
+    }
+    both.ends()
+}
+
 /// Two at once are one after the other, and each leaves a key that works.
 #[test]
 fn two_renewals_at_once_do_not_harm_each_other() -> Tested {

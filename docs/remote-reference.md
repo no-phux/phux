@@ -320,7 +320,7 @@ phux workload revoke sha256:...
 phux host renew mini
 ```
 
-Revoking refuses new connections and closes admitted live ones without restart, but keeps pane programs running. `phux host rm` only forgets a machine locally; it revokes nothing. [File locations](./reference/files.md) lists every credential file.
+Revoking refuses new connections and closes admitted live ones without restart, but keeps pane programs running. `phux host rm` only forgets a machine locally; it revokes nothing. If a renewal had broken off, it prints the command that ends the new key there. [File locations](./reference/files.md) lists every credential file.
 
 ## Troubleshooting
 

@@ -55,6 +55,48 @@ impl Waiting {
         }
     }
 
+    /// The one of `name`, if there is any, once nobody renews it.
+    pub(crate) fn left(dir: &Path, name: &str) -> io::Result<Option<Self>> {
+        if path_of(dir, name).exists() {
+            Self::begin(dir, name).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// The same for the name `to`, with files of its own. Both are there until
+    /// one of them is [forgotten](Self::forget).
+    pub(crate) fn also_as(&mut self, dir: &Path, name: &str, to: &str) -> io::Result<Self> {
+        let mut other = Self::begin(dir, to)?;
+        if let Some((old, new)) = self.ids() {
+            let (files, to_files) = (files_of(dir, name, &new), files_of(dir, to, &new));
+            for (from, to) in [
+                (&files.certificate, &to_files.certificate),
+                (&files.private_key, &to_files.private_key),
+            ] {
+                // One that is lost already keeps nobody from the new name.
+                let is_lost = !from.exists();
+                if let Err(error) = fs::hard_link(from, to)
+                    && !is_lost
+                    && error.kind() != io::ErrorKind::AlreadyExists
+                {
+                    to_files.discard_if_fresh();
+                    return Err(error);
+                }
+            }
+            other.waits(&old, &to_files)?;
+        }
+        Ok(other)
+    }
+
+    /// Remove it and the files of the key that waits, and give that key's id.
+    pub(crate) fn forget(mut self, dir: &Path, name: &str) -> Option<String> {
+        let (_, new) = self.ids()?;
+        files_of(dir, name, &new).discard_if_fresh();
+        self.is_over();
+        Some(new)
+    }
+
     /// The old key and the new one, if one waits.
     pub(crate) fn ids(&mut self) -> Option<(String, String)> {
         let mut text = String::new();
