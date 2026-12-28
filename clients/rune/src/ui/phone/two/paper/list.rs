@@ -30,8 +30,9 @@ fn width(column: &Column, page: &Page, room: f32, p: &Look) -> f32 {
         .map(|button| act(button, room, p).0[0] + p.space.s2)
         .sum();
     let words = wide(&column.words, font) + buttons;
-    // The component leaves a little less than this at each side.
-    words.max(wide(&column.head, font.semibold())).ceil() + 2.0 * p.space.s3
+    // More than the component leaves at each side. It takes the width of the
+    // marks for that of the buttons, which may be a point too little.
+    words.max(wide(&column.head, font.semibold())).ceil() + 2.0 * p.space.s4
 }
 
 /// The part `at` of `page`, which is a table.
@@ -58,6 +59,8 @@ pub(super) fn view(page: &Arc<Page>, at: usize, room: f32, p: &Look) -> El {
                     return el();
                 };
                 let row = item(&table.items[nth], &page, room, &look);
+                // VoiceOver calls the actions of nothing that has no key.
+                let row = row.key(format!("phone-two-item-{at}-{nth}"));
                 let is_first = nth == 0;
                 let rule = (!is_first).then(|| Rule::Muted.line(&look));
                 col().w_full().children(rule).child(row)
@@ -67,7 +70,7 @@ pub(super) fn view(page: &Arc<Page>, at: usize, room: f32, p: &Look) -> El {
 
 fn item(item: &Item, page: &Arc<Page>, room: f32, p: &Look) -> El {
     let (s, ty) = (&p.space, &p.phone);
-    let title = style(p).body_font(ty.body.medium());
+    let title = style(p).body_font(ty.body.semibold());
     let line = style(p).body_font(ty.label).text(p.roles.text.dim.paint());
     let words = [(&item.title, title), (&item.line, line)];
     let words = words

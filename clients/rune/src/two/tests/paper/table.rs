@@ -66,6 +66,19 @@ fn a_table_that_fits_has_its_words_beside_the_buttons() {
 }
 
 #[test]
+fn buttons_of_a_table_that_fits_stand_side_by_side() {
+    let table = "| | task | state | |\n|---|---|---|---|\n| 1 | Fix | [open](phux:as/quiet) | [Start](phux:do/start) [Take](phux:do/take) |\n";
+    let mut phone = Phone::reading(|scene| scene.board, table);
+    phone.picture("paper-two-buttons");
+    let top = |link: &str| element(&phone.rt, &format!("phone-two-do-1:phux:do/{link}")).rect[1];
+    assert!((top("start") - top("take")).abs() < 1.0);
+    let texts = phone.rt.elements().into_iter();
+    let cells = texts.filter(|one| one.text.as_ref().is_some_and(|text| text.contains("<phux")));
+    let heights: Vec<_> = cells.map(|one| one.rect[3]).collect();
+    assert_eq!(heights, [44.0; 4], "each is one line");
+}
+
+#[test]
 fn a_row_is_read_aloud_as_one_thing_with_its_actions() {
     let phone = Phone::reading(|scene| scene.board, TASKS);
     let tree = phone.rt.accessibility_json();
@@ -73,6 +86,7 @@ fn a_row_is_read_aloud_as_one_thing_with_its_actions() {
     assert_eq!(row["role"].as_str(), Some("list-item"));
     let name = "3 Sign the build, state asks you, who @12, since now, Which key is it to be?";
     assert_eq!(row["name"].as_str(), Some(name));
+    assert_eq!(row["key"].as_str(), Some("phone-two-item-1-2"));
     let actions = row["customActions"].as_array().unwrap().iter();
     let actions: Vec<_> = actions.map(|one| one["description"].as_str()).collect();
     assert_eq!(actions, [Some("Done"), Some("@12")]);

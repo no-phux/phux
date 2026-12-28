@@ -5,7 +5,7 @@ fn table(text: &str) -> (Page, Table) {
     let page = Page::own(text, None);
     let tables = page.parts.iter().filter_map(|part| match part {
         Part::Table(table) => Some(table.clone()),
-        Part::Text(_) => None,
+        Part::Text(_) | Part::Quiet(_) => None,
     });
     let [table] = tables.collect::<Vec<_>>().try_into().unwrap();
     (page, table)
@@ -36,6 +36,7 @@ fn a_row_is_a_title_a_line_and_its_buttons() {
         panic!("{board:?}")
     };
     assert_eq!(open.title.source, "1 Fix *it*");
+    assert_eq!(coloured(&open.title), ["1"], "its number is quiet");
     assert_eq!(open.buttons, [0, 1]);
     assert_eq!(open.spoken, "1 Fix it, state open");
     assert_eq!(running.title.source, "2 Test it");
@@ -67,6 +68,23 @@ fn a_cell_that_begins_a_line_stays_words() {
     assert!(first.line.source.starts_with("1&#46; `p|q` [y]"));
     assert_eq!(coloured(&first.line), ["y"]);
     assert_eq!(lines(second), ["1&#46; z", "b -"]);
+}
+
+/// A button before it is gone from the list's words, and its space too.
+#[test]
+fn words_behind_a_button_stay_words() {
+    let (_, table) = table(
+        "| a |\n|---|\n| [Go](phux:do/go) # [x](phux:as/bad) |\n| [Go](phux:do/go) [x]: note |\n",
+    );
+    let titles = table.items.iter().map(|item| &item.title);
+    let titles: Vec<_> = titles.collect();
+    assert!(titles[0].source.starts_with("&#35; [x]"));
+    assert_eq!(coloured(titles[0]), ["x"]);
+    assert!(
+        titles[1].source.starts_with("&#91;x]"),
+        "{}",
+        titles[1].source
+    );
 }
 
 /// Each part is drawn for itself, and what a link means may stand in another.

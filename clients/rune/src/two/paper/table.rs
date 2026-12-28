@@ -56,9 +56,13 @@ pub(crate) struct Item {
 
 impl Written {
     /// Write a part of a cell behind this, where no table is around it.
-    fn add(&mut self, from: &Self, part: Range<usize>) {
-        let words = &from.source[part.clone()];
+    fn add(&mut self, from: &Self, mut part: Range<usize>) {
         let base = self.source.len();
+        if base == 0 {
+            // A button that stood before it leaves a space.
+            part.start = part.end - from.source[part.clone()].trim_start().len();
+        }
+        let words = &from.source[part.clone()];
         // Letters that are written in another way here, in their order.
         let mut others: Vec<(usize, String)> = Vec::new();
         if let Some(at) = block_mark(words).filter(|_| base == 0) {
@@ -192,9 +196,12 @@ fn items(head: &[Cell], rows: &[Vec<Cell>], kept: &[usize]) -> Vec<Item> {
     let before = before.filter(is_short);
     let item = |row: &Vec<Cell>| {
         let mut item = Item::default();
-        for at in before.iter().chain([title]) {
-            item.add_title(&row[*at]);
+        if let Some(at) = before {
+            item.add_title(&row[at]);
+            let number = 0..item.title.source.len();
+            item.title.tones.push((number, Tone::Quiet));
         }
+        item.add_title(&row[*title]);
         let others = kept
             .iter()
             .filter(|at| *at != title && Some(**at) != before);
