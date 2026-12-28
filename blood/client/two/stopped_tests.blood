@@ -32,6 +32,7 @@ test "a block that does not run says why, and Enter starts it where it can" {
     now.put_row(row)
     let .Some(s) = now.stopped(shell) else { assert false; return }
     assert s.text.starts_with("This could not be started: no such browser. ")
+    assert full_stop("This could not be started: no usable sandbox!") == "This could not be started: no usable sandbox!"
     assert s.text.ends_with(" Press Enter to start it again.")
     assert s.then is .Some(r) && r.op == "{\"run_again\":{\"block\":\"${shell.text()}\",\"expected\":5}}"
     row.block.run = .Some(Run { id: 2, state: "lost" })
