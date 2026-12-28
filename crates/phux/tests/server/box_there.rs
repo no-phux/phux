@@ -80,7 +80,12 @@ impl Any {
         })
     }
 
+    /// At a 1.x server its own program does it. This phux would only start that,
+    /// and on a Mac not from where the tests have it.
     pub fn does(&self, args: &[&str]) -> String {
+        if let Self::One { server, .. } = self {
+            return server.phux(args).unwrap();
+        }
         let said = self.says(args);
         assert_eq!(said.code, Some(0), "{args:?}: {said:?}");
         said.out
