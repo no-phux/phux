@@ -280,7 +280,9 @@ fn is_refused(know: fn(&Any, &Any), unlisted: &str) {
     let near = Any::start(2);
     let far = Any::start(1);
     know(&near, &far);
-    far.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
+    // It prints nothing by itself. The prompt of a shell may come after the first
+    // look, and output that nobody saw is in the list.
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
     let is_there = || (far.does(&["ls", "--json"]), files_in(far.home()));
     let before = is_there();
     refuses_all(&near);
