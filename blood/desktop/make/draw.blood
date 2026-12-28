@@ -30,8 +30,9 @@ pub fn undo_size(f: desk.base.Facts, undo: str, wide: f32) -> ui.Size {
 pub fn draw(s: State, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Msg>) {
     let .Some(undo) = says_undo(s, f) else { return }
     let (text, label, button) = undo_words(f, undo, room.w)
-    desk.base.toast(f, "closed", text, button, ui.Size { w: room.w, h: std.num.min(room.h, desk.base.TOAST_H) }, mut v) { mut v =>
-        desk.base.toast_action(f, "undo", label, mut v, .Undo)
+    let line = ui.Size { w: room.w, h: std.num.min(room.h, desk.base.TOAST_H) }
+    desk.base.toast(f, "closed", text, button, line, mut v) { mut v =>
+        desk.base.toast_action(f, line, "undo", label, mut v, .Undo)
     }
 }
 

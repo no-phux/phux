@@ -126,6 +126,20 @@ test "feedback and Undo stack from the bottom right, clear of cards and each oth
     assert a.lines[0].notes.is_empty() && a.lines[0].offer is .None
 }
 
+test "in the row of a name a note and its button are in the middle, clear of the window's edge" {
+    let f = split()?.windows[0].facts
+    let shell = ui.Window.headless(.Dark)
+    let room = ui.Size { w: 500.0, h: HEAD }
+    let scene = ui.Scene.open<Msg>(64, room.w, room.h)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(f, mut shell, ui.OutlineText {}, |f: desk.base.Facts, mut v: ui.View<Msg>| desk.base.toast(f, "note", "Saved", 38.0, room, mut v) { mut v => desk.base.toast_action(f, room, "away", "OK", mut v, .Dismiss { line: f.frames[0].line }) })
+    let note = ui.Id.root().child("note").child("toast")
+    for id in [note, note.child("away")] {
+        let at = scene.rect_of(id) ?? { assert false; return }
+        assert at.y >= 3.0 && at.y == HEAD - at.bottom()
+    }
+}
+
 priv fn words(text: str) -> desk.base.Words { desk.base.Words { key: "t", text: text.clone(), ink: ui.Color.clear() } }
 
 test "a card is high enough for its words" {
