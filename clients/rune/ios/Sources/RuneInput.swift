@@ -245,9 +245,13 @@ final class RuneInput: UITextView, UITextViewDelegate {
         if raw, clipboardCommand(characters, flags: flags) { return true }
         let names = [UIKeyCommand.inputUpArrow:"Up", UIKeyCommand.inputDownArrow:"Down",
             UIKeyCommand.inputLeftArrow:"Left", UIKeyCommand.inputRightArrow:"Right",
+            UIKeyCommand.inputHome:"Home", UIKeyCommand.inputEnd:"End",
+            UIKeyCommand.inputPageUp:"PageUp", UIKeyCommand.inputPageDown:"PageDown",
             UIKeyCommand.inputEscape:"Escape", "\r":"Enter", "\t":"Tab", "\u{7F}":"Backspace"]
         let name = names[characters]
-        guard routesKey(name, flags: flags) else { return false }
+        // Ctrl or Command going down has no character, and a function key
+        // has a long name. Rust refuses both, and a refusal drops the keyboard.
+        guard name != nil || characters.count == 1, routesKey(name, flags: flags) else { return false }
         named(name ?? characters, ctrl:flags.contains(.control),
               alt:flags.contains(.alternate), shift:flags.contains(.shift), command:flags.contains(.command))
         return true
