@@ -250,3 +250,67 @@ fn a_chained_recent_or_first_terminal_does_not_fall_through() {
     assert_eq!(row.sessions[1].active_resource, None);
     assert_eq!(row.sessions[1].members, [ResourceId::satellite(host, 200)]);
 }
+
+/// A satellite that goes quiet (its server restarted, and the link has not
+/// noticed) costs the caller its row, not the whole answer: the hub replies
+/// inside the CLI's default 10 s reply deadline (#4026).
+#[tokio::test(start_paused = true)]
+async fn a_quiet_satellite_does_not_hold_up_the_rest_of_the_inventory() {
+    use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode, FrameKind};
+
+    use crate::hub::relay::{HubRelays, RelayHandle, RelayRequest};
+    use crate::state::{ClientId, Outbound, SharedState};
+
+    let state = SharedState::new();
+    let relays = HubRelays::default();
+    let (healthy, mut healthy_mailbox) = RelayHandle::new(SatelliteHost::from("healthy"));
+    // Its mailbox stays open, and nothing ever answers.
+    let (quiet, _quiet_mailbox) = RelayHandle::new(SatelliteHost::from("quiet"));
+    relays.insert(healthy);
+    relays.insert(quiet);
+    state.with_mut(|s| s.federation_mut().set_relays(relays));
+    let (out_tx, mut out_rx) = tokio::sync::mpsc::channel(8);
+
+    let started = tokio::time::Instant::now();
+    let answer = async {
+        let queued = healthy_mailbox.requests.recv().await.expect("asked");
+        let RelayRequest::Command { reply, .. } = queued.request else {
+            panic!("expected a relayed GET_STATE");
+        };
+        reply
+            .send(CommandResult::OkWith(CommandValue::State(
+                satellite_snapshot(),
+            )))
+            .expect("the hub is waiting");
+    };
+    let (result, ()) = tokio::join!(
+        super::state_query::handle_get_state_federated(
+            &state,
+            ClientId(1),
+            &phux_protocol::wire::frame::StateScope::Server,
+            &out_tx,
+        ),
+        answer,
+    );
+
+    let waited = started.elapsed();
+    assert!(waited < std::time::Duration::from_secs(10), "{waited:?}");
+    let CommandResult::OkWith(CommandValue::State(snapshot)) = result else {
+        panic!("a quiet satellite failed the aggregate: {result:?}");
+    };
+    let rows: Vec<_> = snapshot
+        .hosts()
+        .iter()
+        .map(|row| (row.host.as_str(), row.is_reachable()))
+        .collect();
+    assert_eq!(rows, [("healthy", true), ("quiet", false)]);
+    assert_eq!(snapshot.hosts()[0].sessions.len(), 2);
+    assert!(matches!(
+        out_rx.try_recv(),
+        Ok(Outbound::Frame(FrameKind::Error {
+            request_id: None,
+            code: ErrorCode::SatelliteUnreachable,
+            message,
+        })) if message.starts_with("satellite quiet did not answer ")
+    ));
+}

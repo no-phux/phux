@@ -27,7 +27,8 @@ use phux_protocol::ids::{BootstrapId, GroupId, ResourceId, SatelliteHost, Stream
 use phux_protocol::wire::frame::{
     AgentEvent, Command, CommandResult, ControlAction, DirectoryErrorCode, DirectoryListingError,
     DirectoryListingResult, ErrorCode, FrameKind, HistoryTombstoneReason, PathErrorCode,
-    PathQueryError, PathQueryResult, RolePolicy, Scope, SpawnError, SpawnResult, TombstoneReason,
+    PathQueryError, PathQueryResult, RolePolicy, Scope, SpawnError, SpawnResult, StateScope,
+    TombstoneReason,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -64,6 +65,11 @@ const MAX_BOOTSTRAP_ASKS: u32 = 4;
 /// bound plus link time. Shorter than [`RELAY_COMMAND_TIMEOUT`] because a
 /// person is waiting on the picker.
 pub(crate) const RELAY_LIST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Upper bound on one satellite's part of a hub's inventory. Under the CLI's
+/// default 10 s reply deadline, so a satellite that went quiet costs the
+/// caller that satellite's row and not the whole answer.
+pub(crate) const RELAY_INVENTORY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Whether a relayed stream of `kind` needs the connection's Terminal
 /// bootstrap profile, which the relay forwards without transcoding: its

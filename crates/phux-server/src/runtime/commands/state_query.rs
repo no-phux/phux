@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use phux_protocol::ids::{ResourceId, SatelliteHost, SessionId, WindowId};
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, StateScope};
+use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode, StateScope};
 use phux_protocol::wire::info::{
     HostInventory, HostSessionInfo, SessionInfo, SessionSnapshot, WindowInfo,
 };
@@ -120,13 +120,9 @@ pub(crate) async fn handle_get_state_federated(
         return local;
     };
     // Query every satellite concurrently: the aggregate's latency bound
-    // is one relay deadline, not one per satellite.
+    // is one inventory deadline, not one per satellite.
     let queries = relays.into_iter().map(|relay| async move {
-        let result = relay
-            .command(Command::GetState {
-                scope: StateScope::Server,
-            })
-            .await;
+        let result = relay.inventory().await;
         (relay.host().clone(), result)
     });
     let mut hosts = Vec::new();
