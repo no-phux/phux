@@ -79,6 +79,8 @@ pub struct State {
     pub pull: Option<Pull> = .None,
     /// Returning a pane to its row after a drag must not click or reorder it.
     pub carrying: Option<u64> = .None,
+    pub pressed: Option<u64> = .None,
+    pub lifted: Option<Lifted> = .None,
     pub tab_y: Option<f32> = .None,
     pub edge_pending: bool = false,
     /// The person has scrolled. The rows are then where they are at once, and not on their way.
@@ -101,7 +103,6 @@ pub enum Msg {
     UseSession { close: bool },
     Hover { id: u64, y: f32 },
     Leave { id: u64 },
-    PopOut { on: desk.base.PaneRef },
     ToggleFilter,
     Filter { text: str },
     VisitMatch,
@@ -193,7 +194,6 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .PickSession { close } => s.closing = close,
         .UseSession { close } => use_session(mut s, f, close, mut out),
         .Hover { .. } | .Leave { .. } => {},
-        .PopOut { on } => out.run_on("move-tab-to-window", .Some(on)),
         .ToggleFilter => if s.filtering { stop_filter(mut s) } else { s.filtering = true },
         .Filter { text } => {
             s.query = text
@@ -249,7 +249,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
 }
 
 priv fn hover(mut s: State, id: u64, y: f32, mut out: desk.base.Out) {
-    if s.pull is .Some(_) || s.carrying is .Some(_) || s.hovering == .Some((id, y)) { return }
+    if s.pressed is .Some(_) || s.pull is .Some(_) || s.carrying is .Some(_) || s.hovering == .Some((id, y)) { return }
     s.preview = .None
     s.hovering = .Some((id, y))
     s.serial += 1

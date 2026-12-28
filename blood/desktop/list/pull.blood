@@ -100,7 +100,7 @@ priv fn pull(mut s: State, f: desk.base.Facts, all: [Row], computer: str, key: s
 priv fn at_edge(mut s: State, f: desk.base.Facts, all: [Row], mut out: desk.base.Out) {
     if s.edge_pending { return }
     let y = if s.pull is .Some(p) && !p.dropped { p.y } else { s.tab_y ?? { return } }
-    if pulled_row(s, all) is .None { s.pull = .None; s.tab_y = .None; s.carrying = .None; return }
+    if pulled_row(s, all) is .None { s.pull = .None; s.tab_y = .None; s.carrying = .None; s.lifted = .None; return }
     let down = y - tree_top(f)
     let room = tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })
     if down < NEAR { scroll(mut s, f, all, -1) } else if down > room - NEAR { scroll(mut s, f, all, 1) }

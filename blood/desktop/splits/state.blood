@@ -119,27 +119,11 @@ priv fn finish_drag(f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.DragEven
 
 /// Where a pane lands that is let go at this point: on the nearest side of the pane there.
 pub fn land(f: desk.base.Facts, on: desk.base.PaneRef, x: f32, y: f32) -> Option<Landing> {
-    for i in 0..f.frames.len() { for t in f.frames[i].tiles {
-        // With the name above it.
-        let top = std.num.min(t.head.y, t.at.y)
-        let end = t.at.y + t.at.h
-        if x < t.at.x || x >= t.at.x + t.at.w || y < top || y >= end { continue }
-        if t.pane == on { return .None }
-        let (across, down) = ((x - t.at.x) / t.at.w - 0.5, (y - top) / (end - top) - 0.5)
-        let side: bphux.state.Direction = if across.abs() > down.abs() { if across < 0.0 { .Left } else { .Right } } else if down < 0.0 { .Up } else { .Down }
-        let local = one_computer(f, on, i)
-        // A drop across computers moves a visible frame. An inactive tab
-        // has no frame of its own; never offer the selected tab in its place.
-        if !local && f.tile(on) is .None { return .None }
-        let place = if local { t.at } else { outer(f, i, side) }
-        return .Some(Landing { beside: t.pane.clone(), side, at: half(place, side) })
-    } }
-    .None
-}
-
-priv fn one_computer(f: desk.base.Facts, on: desk.base.PaneRef, i: u64) -> bool {
-    for x in f.frames { if x.line == on.line { return x.computer == f.frames[i].computer } }
-    true
+    let hit = desk.base.drop_target(f, on, x, y)?
+    let t: view desk.base.Tile = f.frames[hit.frame].tiles[hit.tile]
+    let side: bphux.state.Direction = if hit.across.abs() > hit.down.abs() { if hit.across < 0.0 { .Left } else { .Right } } else if hit.down < 0.0 { .Up } else { .Down }
+    let place = if hit.local { t.at } else { outer(f, hit.frame, side) }
+    .Some(Landing { beside: t.pane.clone(), side, at: half(place, side) })
 }
 
 /// A pane of another computer goes beside all that is above and below that session, or above or below all of it.

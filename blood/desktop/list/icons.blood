@@ -3,7 +3,7 @@ namespace desk.list
 priv const TARGET: f32 = 28.0
 
 @derive(Copy)
-priv enum Icon { Command, Lens, Plus, Stack, Globe, Filter, Pop, Close }
+priv enum Icon { Command, Lens, Plus, Stack, Globe, Filter, Close }
 
 /// The button owns the name, keyboard focus and hover. The drawing has no hit area.
 priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active: bool, wide: f32, mut v: ui.View<Msg>, move msg: Msg) {
@@ -12,7 +12,7 @@ priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active:
         let style = ui.Style { radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(f.look.under) }
         v.button_box("press", "", .Fill, .Fill, v.style(style), move msg)
         v.describe_label(name)
-        let side: f32 = if icon is .Pop | .Close { 16.0 } else { 18.0 }
+        let side: f32 = if icon is .Close { 16.0 } else { 18.0 }
         let color = if active || v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }
         v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.canvas_static("icon", ui.Size { w: side, h: side }) { mut p => symbol(icon, color, mut p) }
@@ -37,7 +37,6 @@ priv fn symbol(icon: Icon, color: ui.Color, mut p: ui.canvas.Ctx) {
             p.arc(ui.canvas.Pt.new(8.0, 8.0), 5.0, 0.0, 6.284, pen)
             stroke(mut p, pen, 11.6, 11.6, 15.5, 15.5)
         },
-        .Pop => desk.base.pop_icon(mut p, pen),
         .Close => {
             stroke(mut p, pen, 3.5, 3.5, 12.5, 12.5)
             stroke(mut p, pen, 3.5, 12.5, 12.5, 3.5)

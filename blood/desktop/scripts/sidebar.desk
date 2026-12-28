@@ -26,10 +26,11 @@ move 420 400
 gone 2 panes
 run new-pane
 wait 6 of 6
-hold 96 243 800 450
-move 800 451
+hold 96 243 960 320
+move 960 321
 shot held.png
-drop 800 451
+drop 960 321
+wait 5 of 5
 type echo moved$((1+1))
 key enter
 wait moved2

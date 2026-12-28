@@ -12,12 +12,18 @@ key enter
 wait second-4
 shot before.png
 hold 85 209 85 248
+move 85 249
 shot order.png
 drop 85 248
 wait shell @3, button @ 8,184
 wait second-4
 shot moved.png
-drag 85 238 965 320
+hold 85 238 600 320
+wait New window
+move 965 320
+gone New window
+shot edge.png
+drop 965 320
 wait first-2
 wait second-4
 shot joined.png

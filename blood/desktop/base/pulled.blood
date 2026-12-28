@@ -12,6 +12,39 @@ pub fn outside_window(f: Facts, d: ui.DragEvent) -> bool {
     d.x < 0.0 || d.y < 0.0 || d.x >= w.w || d.y >= w.h
 }
 
+/// Pane titles and bodies share a drop target. Reserve the middle for a new window.
+pub fn drop_bounds(t: Tile) -> ui.Rect {
+    let top = std.num.min(t.head.y, t.at.y)
+    ui.Rect.new(t.at.x, top, t.at.w, t.at.y + t.at.h - top)
+}
+
+@derive(Copy)
+pub struct Target { pub frame: u64, pub tile: u64, pub local: bool, pub across: f32, pub down: f32 }
+
+pub fn drop_target(f: Facts, on: PaneRef, x: f32, y: f32) -> Option<Target> {
+    for i in 0..f.frames.len() { for j in 0..f.frames[i].tiles.len() {
+        let t: view Tile = f.frames[i].tiles[j]
+        let r = drop_bounds(t)
+        if x < r.x || x >= r.right() || y < r.y || y >= r.y + r.h { continue }
+        if t.pane == on { return .None }
+        let local = one_computer(f, on, i)
+        // An inactive tab cannot move the visible frame across computers.
+        if !local && f.tile(on) is .None { return .None }
+        return .Some(Target { frame: i, tile: j, local, across: (x - r.x) / r.w - 0.5, down: (y - r.y) / r.h - 0.5 })
+    } }
+    .None
+}
+
+priv fn one_computer(f: Facts, on: PaneRef, i: u64) -> bool {
+    for x in f.frames { if x.line == on.line { return x.computer == f.frames[i].computer } }
+    true
+}
+
+pub fn split_edge(f: Facts, on: PaneRef, d: ui.DragEvent) -> bool {
+    let .Some(t) = drop_target(f, on, d.x, d.y) else { return false }
+    t.across.abs() >= 0.25 || t.down.abs() >= 0.25
+}
+
 /// In its own place it is dimmed until it has another.
 pub fn lifts<Msg>(f: Facts, r: ui.Rect, mut v: ui.View<Msg>) {
     placed(f, "lifted", r, ui.Style { bg: .Some(f.look.ground.with_alpha(0.6)), radius: f.look.finish.control }, mut v)

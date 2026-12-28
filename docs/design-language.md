@@ -26,6 +26,14 @@ Use the point sizes in `blood/desktop/base/scale.blood` for both drawing and dec
 Check `settings.desk` at 420×400, `sidebar.desk` and `new.desk` for alignment, `waiting.desk` for keyboard
 actions, and `glass.desk` for nested splits. Check the compact sidebar at 159, 160 and 181 points in the list tests.
 
+## Desktop drag feedback
+
+Press a tab to highlight it. A click selects it on release. Drag within the sidebar to move it
+past a sibling; the line shows where it will land. Drag into the workspace and release when
+the label says **New window** to take the whole tab with you. A single-pane tab can also dock
+in the highlighted half of another pane by dropping near its edge. Drag a pane by its name
+to move just that pane. The same window commands remain available in Find.
+
 ## Tokens
 
 Sources are in `crates/phux-design/tokens/src`: house look, solver

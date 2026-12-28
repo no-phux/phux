@@ -12,10 +12,12 @@ type echo right-$((2+3))
 key enter
 wait right-5
 move 96 243
-wait Move tab to new window
-click Move tab to new window
-blur
 gone Move tab to new window
+hold 96 243 600 320
+wait New window
+shot lifting.png
+drop 600 320
+blur
 wait group, left-4
 wait group, right-5
 gone This computer

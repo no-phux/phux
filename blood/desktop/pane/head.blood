@@ -42,19 +42,27 @@ priv fn here_mark(f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn strip_width(x: desk.base.Frame, t: desk.base.Tile) -> f32 {
+    let .Some(r) = x.aside() else { return t.head.w }
+    if r.y == t.head.y && r.x > t.head.x && r.x < t.head.right() { return r.x - t.head.x }
+    t.head.w
+}
+
+priv fn strip_tools(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, end: f32, show: bool) -> f32 {
+    if t.ended || x.opening || x.notice is .Some(_) || f.focus is .None { return 0.0 }
+    // Reserve room beside a persistent button so a second click cannot hit a newly revealed tool.
+    if !show && !has_button(f, t) { return 0.0 }
+    let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 }
+    tool_count(f.detached, spare)
+}
+
 priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bool, mut v: ui.View<Msg>) {
     let here = f.focus == .Some(t.pane.clone())
-    let end = if x.aside() is .Some(r) && r.y == t.head.y && r.x > t.head.x && r.x < t.head.x + t.head.w { r.x - t.head.x } else { t.head.w }
+    let end = strip_width(x, t)
     v.row("strip", ui.Box.fixed(end, t.head.h)) { mut v =>
-        // One that ended has its own buttons at the end, and nothing else is pressed there by the way.
-        let show = !t.ended && (here || over || v.hover_within(v.scope_id()))
-        let live = !x.opening && x.notice is .None && f.focus is .Some(_)
-        // Keep a drag handle. Drop the split pair first, then maximize and close.
-        let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 }
-        let fits: f32 = if !live || spare < TOOL { 0.0 } else if spare >= TOOL * 5.0 { 5.0 } else if spare >= TOOL * 3.0 { 3.0 } else { 1.0 }
-        // A button of the head keeps the room of the tools beside it. It never moves under the pointer, and when it
-        // goes no tool takes its place, where the second press of a double click would hit it.
-        let kept = if show || !t.ended && has_button(f, t) { fits * TOOL } else { 0.0 }
+        let show = here || over || v.hover_within(v.scope_id())
+        let fits = strip_tools(f, x, t, end, show)
+        let kept = fits * TOOL
         // As far from the first tool as the tools are from each other, or from what is beside the pane.
         let apart = std.num.min(if kept > 0.0 { (TOOL - 16.0) / 2.0 } else { desk.base.PAD }, end - kept)
         let width = end - kept - apart
@@ -78,7 +86,8 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
         v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
         if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f.look.warn))) }
         let room = width - std.num.min(t.name.len().to_f32() * desk.base.LETTER + 22.0, title) - 20.0
-        notes(f, x, t, here && !taken, room - lasting_take(f, t) - news_take(t, room), mut v)
+        let available = room - lasting_take(f, t)
+        notes(f, x, t, here && !taken, available - news_take(t, available), mut v)
         buttons(f, t, room, mut v)
     }
     // The space beside the title is a larger handle between splits.
@@ -113,7 +122,8 @@ priv fn notes(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: b
 priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
     // It gives way where Close would be cut off. The wheel gets there too.
     let lasting = lasting_take(f, t)
-    if t.below > 0 && (lasting == 0.0 || lasting + news_take(t, room) <= room) { news(f, t, room, mut v) }
+    let available = room - lasting
+    if t.below > 0 && (lasting == 0.0 || news_take(t, available) <= available) { news(f, t, available, mut v) }
     if waits(f, t) {
         desk.base.small_button(f, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
         v.describe_label("Answer what this pane asks")

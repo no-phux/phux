@@ -27,17 +27,18 @@ test "hovering a pane body reveals its controls and leaves the title draggable" 
     let shell = ui.Window.headless(.Dark)
     let strip = strip_id(t)
     let label = strip.child("label")
-    let pop = strip.child("move-to-window").child("press")
+    let maximize = strip.child("fill-window").child("press")
     let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
-    assert scene.rect_of(pop) is .None
+    assert scene.rect_of(maximize) is .None
     scene.input_with(mut h, .Move { x: 5.0, y: 80.0 }, draw_header, press_header)
     let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
-    let r = scene.rect_of(pop) ?? { assert false; return }
-    assert r.x == 300.0 - 3.0 * TOOL
+    let r = scene.rect_of(maximize) ?? { assert false; return }
+    assert r.x == 300.0 - 2.0 * TOOL
+    assert scene.rect_of(strip.child("move-to-window")) is .None
     scene.input_with(mut h, .Move { x: 120.0, y: 10.0 }, draw_header, press_header)
     let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
-    let right: f32 = 300.0 - 5.0 * TOOL
-    for name in ["split-right", "split-down", "move-to-window", "fill-window", "close-pane"] {
+    let right: f32 = 300.0 - 4.0 * TOOL
+    for name in ["split-right", "split-down", "fill-window", "close-pane"] {
         let button = scene.rect_of(strip.child(name).child("press")) ?? { assert false; return }
         assert button.x == right && button.w == TOOL
         right += TOOL
@@ -55,10 +56,10 @@ test "hovering a pane body reveals its controls and leaves the title draggable" 
     }
     scene.input_with(mut h, .Move { x: 310.0, y: 10.0 }, draw_header, press_header)
     let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
-    assert scene.rect_of(pop) is .None
+    assert scene.rect_of(maximize) is .None
     scene.input_with(mut h, .Move { x: 5.0, y: 10.0 }, draw_header, press_header)
     let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
-    assert scene.rect_of(pop) is .Some(_)
+    assert scene.rect_of(maximize) is .Some(_)
     assert scene.rect_of(label.child("title").child("kind")) is .Some(_)
     let _ = scene.input_serial_with(mut h, .Down { x: 5.0, y: 10.0 }, 2, draw_header, press_header)
     scene.input_with(mut h, .Move { x: 100.0, y: 10.0 }, draw_header, press_header)

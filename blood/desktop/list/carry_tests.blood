@@ -3,6 +3,7 @@ namespace desk.list
 priv fn attached_rows() -> desk.base.Facts {
     let f = three()
     f.frames = [desk.base.Frame { line: HERE, session: "a" }]
+    f.frames[0].tiles.push(desk.base.Tile { pane: pane_row(HERE, 1).pane, at: ui.Rect.new(220.0, 30.0, 780.0, 570.0), head: ui.Rect.new(220.0, 0.0, 780.0, 30.0), cols: 80, rows: 30 })
     f.computers[0].sessions[0].tabs.push(desk.base.Tab { index: 1, name: "other", panes: [pane_row(HERE, 12)] })
     f
 }
@@ -51,16 +52,46 @@ test "single and split tabs reorder without activating or tearing off the first 
     f.window = ui.WindowInfo { w: 1000.0, h: 600.0 }
     assert from_sidebar(f.clone(), 2, 90.0, middle_of(f, 3) + 5.0) == "tab 1 to 1"
     assert from_sidebar(f.clone(), 3, 90.0, middle_of(f, 2) - 5.0) == "tab 12 to 0"
-    assert from_sidebar(f.clone(), 2, 500.0, 360.0) == ""
+    assert from_sidebar(f.clone(), 2, 500.0, 360.0) == "move-tab-to-window"
+    assert from_sidebar(f.clone(), 3, 600.0, 300.0) == "move-tab-to-window"
+    assert from_sidebar(f.clone(), 3, 221.0, 300.0) == ""
+    for at in [(260.0f32, 300.0f32), (950.0, 300.0), (600.0, 20.0), (600.0, 570.0)] {
+        assert from_sidebar(f.clone(), 3, at.0, at.1) == "drop 12"
+    }
     assert from_sidebar(f.clone(), 2, 1005.0, 360.0) == "move-tab-to-window"
     assert from_sidebar(move f, 3, -15.0, 360.0) == "move-tab-to-window"
+}
+
+test "press, lift, leave, return and cancel keep the keyboard with its owner" {
+    let f = attached_rows()
+    let s = State {}
+    let on = pane_row(HERE, 12).pane
+    let out = desk.base.Out {}
+    let y = middle_of(f, 3)
+    let d = hand(.Start, y)
+    d.start_y = y
+    d.dy = 0.0
+    update(mut s, f, .Carry { on: on.clone(), session: "a", drag: d }, mut out)
+    assert s.pressed == .Some(rows(f)[3].same()) && s.lifted is .None
+    for x in [600.0f32, 90.0] {
+        d.kind = .Move
+        d.x = x
+        d.dx = x - d.start_x
+        update(mut s, f, .Carry { on: on.clone(), session: "a", drag: d }, mut out)
+        assert s.pressed is .None && s.lifted is .Some(l) && l.window == (x > 220.0)
+    }
+    d.kind = .Cancel
+    update(mut s, f, .Carry { on, session: "a", drag: d }, mut out)
+    assert s.carrying is .None && s.lifted is .None
+    for a in out.asks { assert a is .Carry { .. } | .After { .. } }
 }
 
 test "a session reorders by its header and carries a pane by its tab" {
     let f = attached_rows()
     f.computers[0].sessions[0].tabs = only(HERE, 1)
     assert from_sidebar(f.clone(), 1, 90.0, middle_of(f, 6)) == "reorder a"
-    assert from_sidebar(move f, 2, 420.0, 560.0) == "drop 1"
+    // A pane cannot split against itself.
+    assert from_sidebar(move f, 2, 420.0, 560.0) == "move-tab-to-window"
 }
 
 test "a session row scrolled out of view stays mounted when carried into the panes" {

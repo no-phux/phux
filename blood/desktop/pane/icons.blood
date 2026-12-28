@@ -1,13 +1,20 @@
 namespace desk.pane
 
+priv fn tool_count(detached: bool, spare: f32) -> f32 {
+    if spare < TOOL { return 0.0 }
+    let back: f32 = if detached { 1.0 } else { 0.0 }
+    if spare >= (back + 4.0) * TOOL { return back + 4.0 }
+    if spare >= (back + 2.0) * TOOL { return back + 2.0 }
+    back
+}
+
 priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, mut v: ui.View<Msg>) {
-    if count == 5.0 {
+    if count >= 4.0 {
         tool(f, t, "split-right", "Split right", mut v)
         tool(f, t, "split-down", "Split down", mut v)
     }
     if f.detached { tool(f, t, "pop-back", "Return pane to original window", mut v) }
-    else { tool(f, t, "move-to-window", "Move pane to new window", mut v) }
-    if count >= 3.0 {
+    if count >= 2.0 {
         tool(f, t, "fill-window", if f.filled { "Restore pane" } else { "Maximize pane" }, mut v)
         let label = if f.detached && f.panes_shown() == 1 { "Close window and return pane" } else { "Close pane" }
         tool(f, t, "close-pane", label, mut v)
@@ -50,7 +57,6 @@ priv fn symbol(mut p: ui.canvas.Ctx, name: str, filled: bool, pen: ui.canvas.Str
             if name == "split-right" { stroke(mut p, pen, 8.0, 2.5, 8.0, 13.5) }
             else { stroke(mut p, pen, 1.5, 8.0, 14.5, 8.0) }
         },
-        "move-to-window" => desk.base.pop_icon(mut p, pen),
         "pop-back" => {
             outline(mut p, pen, 1.5, 5.5, 10.5, 14.5)
             diagonal(mut p, pen, 6.0, 10.0)
