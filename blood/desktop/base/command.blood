@@ -70,22 +70,25 @@ pub fn find_command(all: [Command], name: str) -> Option<view Command> {
 }
 
 /// Why it cannot be done now, or empty.
-pub fn why_not(f: Facts, needs: Needs) -> str {
+pub fn why_not(f: Facts, needs: Needs) -> str { why_not_on(f, f.focus, needs) }
+
+/// The same of a command that is pressed on the pane `on`, which need not have the keyboard.
+pub fn why_not_on(f: Facts, on: Option<PaneRef>, needs: Needs) -> str {
     match needs {
         .Nothing => "",
-        .Pane => if f.focus is .Some(_) { "" } else { "no pane has the focus" },
+        .Pane => if on is .Some(_) { "" } else { "no pane has the focus" },
         .Split => if f.panes_shown() > 1 { "" } else { "there is one pane here" },
-        .Undo => if f.undo is .None && !(if f.focus is .Some(p) && f.share(p) is .Some(x) { x.undoes } else { false }) { "nothing was closed or moved" } else { "" },
+        .Undo => if f.undo is .None && !(if on is .Some(p) && f.share(p) is .Some(x) { x.undoes } else { false }) { "nothing was closed or moved" } else { "" },
         .Kept => if f.kept() { "" } else { "every pane that runs is on the screen" },
         .Waiting => if f.waiting_n() > 0 { "" } else { "nothing is waiting" },
-        .Ended => if f.focus is .Some(p) && f.tile(p) is .Some(t) && t.ended { "" } else { "its program still runs" },
+        .Ended => if on is .Some(p) && f.tile(p) is .Some(t) && t.ended { "" } else { "its program still runs" },
         .Old => if f.computers.any({ c => c.old is .Some(_) }) { "" } else { "no phux from before 2.0 runs" },
         .Sign => if f.sign is .Some(_) { "" } else { "nothing asks for a key" },
         .PluginAsks => if f.plugin_card is .Some(.May { .. }) { "" } else { "no plugin asks for anything" },
         .PluginFailed => if f.plugin_card is .Some(.Failed { .. }) { "" } else { "no plugin failed" },
-        .Wanted => if f.focus is .Some(p) && f.tile(p) is .Some(t) && t.wants is .Some(_) { "" } else { "its program asks for nothing" },
-        .Heard => if f.focus is .Some(p) && f.tile(p) is .Some(t) && t.notices is .On { "" } else { "this pane is muted" },
-        .Muted => if f.focus is .Some(p) && f.tile(p) is .Some(t) && !(t.notices is .On) { "" } else { "this pane is not muted" },
+        .Wanted => if on is .Some(p) && f.tile(p) is .Some(t) && t.wants is .Some(_) { "" } else { "its program asks for nothing" },
+        .Heard => if on is .Some(p) && f.tile(p) is .Some(t) && t.notices is .On { "" } else { "this pane is muted" },
+        .Muted => if on is .Some(p) && f.tile(p) is .Some(t) && !(t.notices is .On) { "" } else { "this pane is not muted" },
         .Document => if f.shares.any({ x => !x.picture }) { "" } else { "no document is shown" },
         .Selection => if f.selection is .Some(_) { "" } else { "nothing is selected" },
     }

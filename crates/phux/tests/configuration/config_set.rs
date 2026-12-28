@@ -1,7 +1,7 @@
 //! `phux config settings`, `set` and `unset` on a real config file.
 
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
@@ -174,16 +174,25 @@ fn writers_at_the_same_time_lose_no_change() -> Outcome {
         ("status.position", "top"),
         ("theme.accent", "cyan"),
     ];
+    let set = |key: &'static str, value: &str| {
+        let mut writer = home.command(&["set", key, value]);
+        writer.stdout(Stdio::null()).stderr(Stdio::piped()).spawn()
+    };
     let mut writers = Vec::new();
     for (key, value) in edits {
-        let writer = home
-            .command(&["set", key, value])
-            .stdout(std::process::Stdio::null())
-            .spawn()?;
-        writers.push((key, writer));
+        writers.push((key, value, set(key, value)?));
     }
-    for (key, mut writer) in writers {
-        assert!(writer.wait()?.success(), "{key}");
+    let mut again = 0;
+    while let Some((key, value, writer)) = writers.pop() {
+        let ended = writer.wait_with_output()?;
+        if !ended.status.success() {
+            // Who had to wait too long for the others is told to do it again.
+            let said = String::from_utf8(ended.stderr)?;
+            assert!(said.contains("config is busy"), "{key}: {said}");
+            again += 1;
+            assert!(again <= 60, "nobody ever gets the file: {said}");
+            writers.push((key, value, set(key, value)?));
+        }
     }
     let (_, all) = home.run(&["settings"])?;
     let rows = all["settings"].as_array().ok_or("no settings")?;

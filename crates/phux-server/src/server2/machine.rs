@@ -81,6 +81,7 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         need: Need::of(need),
         drives: false,
         names: None,
+        on_session: false,
         args_schema: None,
         result_schema: None,
         repeat: Repeat::Safe,
