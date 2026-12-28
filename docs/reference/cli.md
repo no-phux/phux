@@ -3732,11 +3732,11 @@ enabled plugin's integration template and creates a pane running it, with its
 agent name and kind set. Extra agent arguments follow `--`: `phux launch codex
 -- --model o3`.
 
-Usage: phux launch [FLAGS] [INTEGRATION] [EXTRA]…
+Usage: phux launch [FLAGS] [INTEGRATION] [-- EXTRA]…
 
 Arguments:
   [INTEGRATION]  Integration id to launch (from `phux launch --list`).
-  [EXTRA]…       Extra arguments appended to the agent command, after `--`.
+  [-- EXTRA]…    Extra arguments appended to the agent command, after `--`.
 
 Flags:
       --list               List launchable integrations from enabled plugins and

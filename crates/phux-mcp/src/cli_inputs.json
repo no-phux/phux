@@ -615,6 +615,7 @@
     }
   },
   "launch": {
+    "after_dashes": "extra",
     "positionals": [
       "integration",
       "extra"
@@ -696,6 +697,7 @@
     }
   },
   "new": {
+    "after_dashes": "command",
     "positionals": [
       "name",
       "command"
