@@ -482,7 +482,7 @@ const fn in_a_tab(tab: TabState) -> GuestState {
 }
 
 /// The same when that can't be read. They count as in, and so can be ended.
-fn may_be_in(ticket: &TicketRecord, now: i64) -> GuestState {
+const fn may_be_in(ticket: &TicketRecord, now: i64) -> GuestState {
     if ticket.revoked_at.is_some() {
         GuestState::Revoked
     } else if ticket.is_over_at() <= now {
