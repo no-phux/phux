@@ -215,7 +215,8 @@ fn shown(desk: &Desk, on: &OnPhone, pane: &Pane, room: El, p: &Look) -> El {
 fn paper_of(on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
     let paper = pane.paper.as_ref()?;
     let key = format!("phone-two-paper-{}", pane.block);
-    Some(sideways(paper::view(key, paper, on.two.converses(), p)))
+    let view = paper::view(key, paper, on.two.converses(), on.room[0], p);
+    Some(sideways(view))
 }
 
 /// A page without a picture, which a finger carries to the one beside as it

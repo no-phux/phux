@@ -1,11 +1,15 @@
 //! Tiles that show a text, and the line under one that converses.
 
 use phux_client::blocks::{Became, Once, State};
+use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::{OperationId, TELL, Tell};
 
 use super::Phone;
 use crate::desk::{Desk, Pending};
 use crate::test_support::notice;
+use crate::two::pane::Pane;
+use crate::two::paper::Paper;
+use crate::two::scene::HOST;
 
 const OWN: &str = "text/markdown;by=creator";
 
@@ -181,9 +185,8 @@ fn a_link_shows_where_it_leads_before_it_is_opened() {
 /// New lines are followed at the end, and nobody who reads further up is moved.
 #[test]
 fn a_chat_stays_where_the_person_reads() {
-    let long: String = (0..60)
-        .map(|n| format!("**Claude** 14:03\n\n> line {n}\n\n"))
-        .collect();
+    let lines: Vec<_> = (0..60).map(|n| format!("> line {n}\n")).collect();
+    let long = lines.join("\n**Claude** 14:03\n\n");
     let mut phone = Phone::reading(|scene| scene.agent, &long);
     assert!(phone.words().contains("line 59"), "it begins at its end");
     let more = format!("{long}> line 60\n");
@@ -222,4 +225,144 @@ fn a_new_view_replaces_the_previous_format() {
     assert!(phone.words().contains("Fix the login test"));
     let pane = phone.rt.state.two().unwrap().pane.as_ref().unwrap();
     assert!(pane.frame.is_none() && pane.seen().is_none());
+}
+
+const PLAN: &str = "\
+# Plan\n\n\
+[Start](phux:do/start?task=1), or look at [@7](phux://pane/@7) and \
+[@9](phux://pane/mini/@9), or at [work](phux://session/work) and \
+[gone](phux://session/gone).\n\n\
+| Task | State | |\n\
+|---|---|---|\n\
+| Fix the login test | [failed](phux:as/bad) | [Take](phux:do/take?task=3) |\n\n\
+> [Help](phux:do/drop)\n";
+const START: &str = "phone-two-do-1:phux:do/start?task=1";
+const TAKE: &str = "phone-two-do-1:phux:do/take?task=3";
+const TAKE_KEY: &str = "1:phux:do/take?task=3";
+
+impl Phone {
+    fn pane(&self) -> &Pane {
+        self.rt.state.two().unwrap().pane.as_ref().unwrap()
+    }
+
+    /// What was asked of a block since: what for, and with what.
+    fn pressed(&self) -> Vec<(OperationId, String, String)> {
+        let (once, _) = self.scene.asked();
+        let calls = once.into_iter().map(|(operation, once)| match once {
+            Once::Call { method, args, .. } => {
+                assert_eq!(args.format.as_str(), "application/json");
+                (
+                    operation,
+                    method,
+                    String::from_utf8(args.bytes.to_vec()).unwrap(),
+                )
+            }
+            other => panic!("{other:?}"),
+        });
+        calls.collect()
+    }
+
+    /// Follows a link of the creator's own. The number of what is asked.
+    fn follows(&mut self, link: &str) -> Option<u32> {
+        let marked = format!("{}:{link}", *crate::two::paper::read::MARK);
+        let (x, y) = self.rt.find(&marked).unwrap();
+        self.clock += 1.0;
+        let at = self.clock;
+        self.rt.touch(1, rune::TouchPhase::Started, x, y, at);
+        self.rt.touch(1, rune::TouchPhase::Ended, x, y, at + 0.05);
+        self.turn();
+        let said = self.scene.asked().1.into_iter();
+        let mut asked = said.filter_map(|message| match message {
+            FromClient::Resolve(asked) => Some(asked.request_id),
+            _ => None,
+        });
+        asked.next()
+    }
+}
+
+#[test]
+fn a_button_has_its_own_block_do_it_once() {
+    let mut phone = Phone::reading(|scene| scene.board, PLAN);
+    phone.picture("paper-plan");
+    phone.tap(TAKE);
+    let [(operation, method, args)] = phone.pressed().try_into().unwrap();
+    assert_eq!((&method[..], &args[..]), ("take", r#"{"task":"3"}"#));
+    let why = "Kim has it".to_owned();
+    phone.scene.became(operation, Became::NotTaken(why));
+    phone.turn();
+    assert_eq!(notice(&phone.rt.state), "Not done: Kim has it");
+
+    phone.scene.goes(State::Looking { why: None });
+    phone.turn();
+    phone.tap(START);
+    assert!(phone.pressed().is_empty());
+    assert_eq!(notice(&phone.rt.state), "Not done: studio doesn't answer");
+}
+
+#[test]
+fn a_button_that_just_came_there_is_not_pressed() {
+    let mut phone = Phone::reading(|scene| scene.board, PLAN);
+    let plan = |phone: &mut Phone, text: &str| {
+        phone.scene.writes_text(OWN, text);
+        phone.turn();
+    };
+    let press = |phone: &mut Phone, after: f64| {
+        let pane = phone.pane();
+        let Some(Paper::Markdown(text)) = &pane.paper else {
+            panic!("no text");
+        };
+        let mut buttons = text.buttons.iter();
+        let take = buttons.find(|one| one.key == TAKE_KEY).unwrap().clone();
+        let came = pane.lain[TAKE_KEY];
+        phone.does(|desk| desk.press_in_paper(&take, came + after));
+        phone.pressed().len()
+    };
+    assert_eq!(press(&mut phone, 0.2), 0);
+    assert_eq!(press(&mut phone, 0.4), 1);
+    let was = phone.pane().lain[TAKE_KEY];
+    plan(&mut phone, &PLAN.replace("# Plan", "# Plan\n\nIt is late."));
+    assert!(phone.pane().lain[TAKE_KEY] > was, "it is lower now");
+    plan(&mut phone, "# Plan\n");
+    assert!(phone.pane().lain.is_empty());
+}
+
+#[test]
+fn a_link_leads_to_a_block_or_a_session() {
+    let mut phone = Phone::reading(|scene| scene.board, PLAN);
+    let _ = phone.follows("phux://session/gone");
+    assert_eq!(notice(&phone.rt.state), "There is no session gone");
+
+    let asked = phone.follows("phux://pane/@7").unwrap();
+    phone.scene.finds(asked, None);
+    phone.turn();
+    assert_eq!(notice(&phone.rt.state), "There is no pane @7");
+
+    let asked = phone.follows("phux://pane/@7").unwrap();
+    let (work, agent) = (phone.scene.work, phone.scene.agent);
+    let here = *HOST.as_bytes();
+    phone.scene.finds(asked, Some((here, work, agent)));
+    phone.turn();
+    assert_eq!(phone.shown().1, Some(agent));
+}
+
+#[test]
+fn a_link_to_a_computer_beyond_is_asked_for_by_its_name() {
+    let mut phone = Phone::reading(|scene| scene.board, PLAN);
+    let asked = phone.follows("phux://pane/mini/@9").unwrap();
+    phone.scene.goes(State::Looking { why: None });
+    phone.turn();
+    assert_eq!(notice(&phone.rt.state), "studio doesn't answer now");
+    let (work, agent) = (phone.scene.work, phone.scene.agent);
+    let there = Some(([0xbb; 16], work, agent));
+    phone.scene.finds(asked, there);
+    phone.turn();
+    assert_ne!(phone.shown().1, Some(agent), "nobody waits for it any more");
+    phone.scene.comes();
+    phone.turn();
+
+    let _mini = phone.goes_behind();
+    let block = ("rack".to_owned(), work, agent);
+    phone.does(|desk| desk.open_linked_block(block));
+    let words = "rack can't be reached from here";
+    assert_eq!(notice(&phone.rt.state), words);
 }

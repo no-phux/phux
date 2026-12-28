@@ -250,6 +250,9 @@ impl Desk {
         for (why, said) in turn.unheard {
             self.keep_words(&format!("{why}. It was for: {said}"), said);
         }
+        if let Some(there) = turn.beyond {
+            self.open_linked_block(there);
+        }
         if let Some(on) = self.phone.two_mut() {
             if turn.moved {
                 on.touch = None;
