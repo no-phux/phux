@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-28",
+    "title": "Let a phone type into a screen it drives",
+    "body": "In 0.1.110."
+  },
+  {
     "date": "2026-12-27",
     "title": "Move zbus to 6.9.0",
     "body": "In 0.1.109."
@@ -392,11 +397,6 @@
   {
     "date": "2026-12-21",
     "title": "Send a phone pane's size with its attach",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Stay on the open tab when the server upgrades in place",
     "body": "In 0.1.100."
   }
 ]
