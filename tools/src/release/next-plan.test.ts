@@ -10,6 +10,9 @@ test.each<[string[], boolean]>([
   [["packaging/make-server-app.sh"], true],
   [["blood/engine/grid/grid.blood"], true],
   [["blood/client/main.blood"], true],
+  [["blood/web/page/draw.ts"], true],
+  [["tools/src/blood/web-app.ts"], true],
+  [["clients/rune/assets/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf"], true],
   [["blood/README.md"], false],
   [[".config/blood-toolchain.json"], true],
   // The desktop app has builds of its own.

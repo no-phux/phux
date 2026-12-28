@@ -18,8 +18,11 @@ const BUILDERS = [
   "packaging/setup-linux-release-userspace.sh",
   ".github/actions/blood-engine/**",
   ".config/blood-toolchain.json",
-  "blood/{client,engine}/**",
+  "blood/{client,engine,web}/**",
   "tools/src/dev/blood-client.ts",
+  // The page of `phux web` is in the program, and brings the font of the icons.
+  "tools/src/blood/web-app.ts",
+  "clients/rune/assets/fonts/JetBrainsMono*",
 ];
 
 /** Why the CLI needs a build, or undefined when `paths` cannot change it. */
