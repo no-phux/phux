@@ -135,7 +135,9 @@ pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<Reloaded, R
     use phux_protocol::v2::host::RELOAD;
 
     let failed = |why| match why {
-        LinkError::Io(why) => ReloadRingError::NoServer(phux_client::attach::AttachError::Io(why)),
+        LinkError::Unreached(why) | LinkError::Io(why) => {
+            ReloadRingError::NoServer(phux_client::attach::AttachError::Io(why))
+        }
         LinkError::Refused(no) => ReloadRingError::Refused(no.message),
         other => ReloadRingError::Unconfirmed(other.to_string()),
     };

@@ -233,7 +233,10 @@ impl From<LinkError> for Refusal {
             LinkError::NotLetIn(_) => Self::new(codes::PERMISSION_DENIED, message, "", EXIT_USAGE),
             LinkError::Old => super::old::there(None),
             LinkError::Newer => Self::new(codes::UNSUPPORTED_SERVER, message, "", EXIT_FAILURE),
-            LinkError::Io(_) | LinkError::Over(_) | LinkError::Dismissed => {
+            LinkError::Unreached(_)
+            | LinkError::Io(_)
+            | LinkError::Over(_)
+            | LinkError::Dismissed => {
                 let remedy = "`phux status` says whether the server still runs";
                 Self::new(codes::SERVER_DISCONNECTED, message, remedy, EXIT_FAILURE)
             }

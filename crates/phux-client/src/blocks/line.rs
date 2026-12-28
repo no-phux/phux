@@ -56,7 +56,11 @@ impl Line {
         name: &str,
         within: Duration,
     ) -> Result<Self, LinkError> {
-        let way = Way::dial(target, within).await?;
+        let way = Way::dial(target, within).await;
+        let way = way.map_err(|why| match why {
+            WayError::Broke(why) => LinkError::Unreached(why),
+            why => why.into(),
+        })?;
         let greeted = tokio::time::timeout(within, Self::greet(way, name)).await;
         let late = |_| {
             phase("hello_deadline");
@@ -124,10 +128,13 @@ async fn is_old(target: &Target, name: &str, within: Duration) -> bool {
 }
 
 async fn local(socket: &Path) -> Result<Way, LinkError> {
-    phux_config::socket::refuse_dev_on_production(socket)
-        .map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, why))?;
-    phux_config::socket::refuse_shared_tmp(socket)?;
-    Ok(Way::unix(UnixStream::connect(socket).await?))
+    let reached = async {
+        phux_config::socket::refuse_dev_on_production(socket)
+            .map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, why))?;
+        phux_config::socket::refuse_shared_tmp(socket)?;
+        UnixStream::connect(socket).await
+    };
+    reached.await.map(Way::unix).map_err(LinkError::Unreached)
 }
 
 fn queue(way: &mut Way, message: impl Into<FromClient>) -> Result<(), LinkError> {
