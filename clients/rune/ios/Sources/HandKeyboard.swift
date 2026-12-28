@@ -1,0 +1,102 @@
+import UIKit
+
+/// The system's keyboard for whatever takes letters in Blood: a pane once a
+/// person taps it, and a field as long as it has the focus. `RuneInput` holds
+/// the input methods, dictation and hardware keys; Blood holds the text.
+@MainActor
+final class HandKeyboard {
+    let input = RuneInput()
+    private unowned let surface: HandSurface
+    private enum Into: UInt32 { case nothing, pane, field }
+    /// The person has it up for the panes.
+    private var wanted = false
+    /// The person put it away while a field had the focus.
+    private var dismissed = false
+    private var into = Into.nothing
+    private var token: UInt64 = 0
+
+    var isUp: Bool { input.isFirstResponder }
+
+    init(_ surface: HandSurface) {
+        self.surface = surface
+        input.send = { [weak self] operation, _ in self?.take(operation); return nil }
+        input.didDismiss = { [weak self] _ in self?.dismissedByPerson() }
+    }
+
+    /// A tap that was no scroll and no long press.
+    func tapped() {
+        wanted = into == .pane || wanted
+        dismissed = false
+        follow()
+    }
+
+    private func dismissedByPerson() {
+        if into == .field { dismissed = true } else { wanted = false }
+        surface.setNeedsLayout()
+    }
+
+    /// Up or down, as what has the focus in Blood now wants it.
+    func follow() {
+        let now = Into(rawValue: phux_native_writes(surface.handle)) ?? .nothing
+        if now != into { into = now; dismissed = false }
+        let shown = into == .field ? !dismissed : into == .pane && wanted
+        if shown { place() }
+        guard shown != isUp else { return }
+        // UIKit may put it away by itself. A new token brings it back.
+        token &+= 1
+        input.synchronize(InputContext([
+            "token": token, "revision": UInt64(0), "kind": "terminal",
+            "text": "", "anchor": 0, "focus": 0, "wanted": shown
+        ])!)
+        surface.setNeedsLayout()
+    }
+
+    /// Where the candidates of an input method open.
+    private func place() {
+        var at: [Float] = [4, Float(surface.bounds.midY), 1, 20]
+        _ = phux_native_caret(surface.handle, &at, at.count)
+        let frame = CGRect(x: CGFloat(at[0]), y: CGFloat(at[1]), width: 1, height: max(1, CGFloat(at[3])))
+        if input.frame != frame { input.frame = frame }
+    }
+
+    private func take(_ operation: [String: Any]) {
+        let text = operation["text"] as? String ?? ""
+        switch operation["op"] as? String {
+        case "text": write(text, done: true)
+        case "preedit": write(text, done: false, from: operation["anchor"] as? Int ?? 0, to: operation["focus"] as? Int ?? 0)
+        case "cancel": write("", done: false)
+        case "key": press(operation)
+        // Blood asks for the pasteboard itself, so that a paste goes the same way from here as from its menu.
+        case "paste": surface.run("paste")
+        case "copy": surface.run("copy")
+        case "select_all": surface.run("select-all")
+        default: return
+        }
+        surface.wake()
+    }
+
+    /// The selection comes in UTF-16, and Blood counts bytes.
+    private func write(_ text: String, done: Bool, from: Int = 0, to: Int = 0) {
+        let bytes = Array(text.utf8)
+        func at(_ units: Int) -> UInt32 {
+            let index = text.utf16.index(text.startIndex, offsetBy: units, limitedBy: text.endIndex) ?? text.endIndex
+            return UInt32(text[..<index].utf8.count)
+        }
+        phux_native_text(surface.handle, bytes, bytes.count, done, at(from), at(to))
+    }
+
+    private static let named: [String: Int32] = [
+        "Enter": 13, "Tab": 9, "Backspace": 127, "Escape": 27,
+        "Up": 63232, "Down": 63233, "Left": 63234, "Right": 63235
+    ]
+
+    private func press(_ operation: [String: Any]) {
+        guard let name = operation["name"] as? String else { return }
+        let scalars = name.lowercased().unicodeScalars
+        guard let key = Self.named[name] ?? (scalars.count == 1 ? scalars.first.map { Int32($0.value) } : nil) else { return }
+        var mods: UInt32 = 0
+        for (word, bit) in [("command", 1), ("shift", 2), ("alt", 4), ("ctrl", 8)] as [(String, UInt32)]
+        where operation[word] as? Bool == true { mods |= bit }
+        surface.send(7, mods: mods, a: key)
+    }
+}
