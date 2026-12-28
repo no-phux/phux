@@ -16,7 +16,7 @@ pub struct Span { pub from: u64, pub to: u64 }
 pub struct Sought { pub text: str = "", pub exact: bool = false, pub hits: Vec<Span> = [], pub at: u64 = 0 }
 
 pub struct Reader {
-    /// As it came, to copy and to look at.
+    /// As it came, to copy and to look at. Empty for one that was made of many.
     pub raw: str = "",
     pub paper: Paper = Paper {},
     priv by: Option<bphux.paper.By> = .None,
@@ -78,7 +78,7 @@ pub fn Reader.set(mut r: Reader, f: desk.base.Facts, room: ui.Size, raw: str, by
 /// One that is no text of somebody, but made of many. `stays`: the person turned something in it, so what is in view stays.
 pub fn Reader.show(mut r: Reader, f: desk.base.Facts, room: ui.Size, move doc: bphux.paper.Doc, stays: bool) {
     let ends = !stays && (r.ends() || r.follows && r.paper.rows.is_empty())
-    r.raw = doc.text.clone()
+    r.raw = ""
     r.by = .None
     r.puts(f, room, Paper { doc: move doc })
     if ends { r.go(r.paper.rows.len()) }
@@ -167,7 +167,7 @@ priv fn Reader.turn_over(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
 }
 
 priv fn Reader.give(mut r: Reader, mut out: desk.base.Out) {
-    let text = if r.marked is .Some(s) { r.paper.words_in(s) } else { r.raw.clone() }
+    let text = if r.marked is .Some(s) { r.paper.words_in(s) } else if r.raw.is_empty() { r.paper.words_in(Span { from: 0, to: r.paper.doc.text.len() }) } else { r.raw.clone() }
     if text.is_empty() { return }
     r.said = if r.marked is .Some(_) { "Copied what is marked." } else { "Copied this document." }
     out.asks.push(.Copy { text })

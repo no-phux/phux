@@ -235,6 +235,13 @@ test "tools in a conversation open and close where they stand" {
     assert s.pages[0].reader.paper.rows.len() == shut
 }
 
+test "all of a conversation is copied in lines" {
+    let (f, s) = talking("")
+    let out = desk.base.Out {}
+    update(mut s, f, at(11), .Read(.Copy), mut out)
+    assert out.asks[0] is .Copy { text } && text.starts_with("the first\n") && text.contains("Bash")
+}
+
 test "up goes through the rows of a draft, and from an empty one to the prompts" {
     let up = ui.InputEvent { kind: .Key { key: .Up, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 400.0, 160.0), mods: ui.Mods {}, time_ns: 0 }
     let (f, s) = talking("one\ntwo")

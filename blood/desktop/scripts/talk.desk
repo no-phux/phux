@@ -29,6 +29,13 @@ mac key cmd-a
 type thank y{ou}
 key enter
 wait Heard: thank y{ou}.
+# A file that is dropped there is named on the line.
+files 600 300 /tmp/notes.txt
+wait notes.txt
+linux key ctrl-shift-a
+mac key cmd-a
+key backspace
+gone notes.txt
 # Up has the prompts of before.
 key up
 key up
