@@ -49,7 +49,7 @@ priv fn read_hosts(text: str) -> Option<Vec<Host>> {
 pub fn App.reach_hosts(mut a: App) {
     let new: Vec<str> = []
     // This one is in no registry. The windows may all show far sessions.
-    if a.unreached("") { new.push("") }
+    if !a.is_far() && a.unreached("") { new.push("") }
     for h in a.hosts { if !h.paused && a.unreached(h.name) { new.push(h.name.clone()) } }
     for name in new { let _ = a.dial(name, .Last) }
 }

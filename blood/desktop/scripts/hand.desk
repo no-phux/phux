@@ -1,0 +1,49 @@
+# On a phone: the list, one pane, typing with the keys above the keyboard, scrolling, selecting, and back.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+gone Hide the List
+shot list.png
+click work
+wait Back to the sessions
+wait $
+phone 59 336 1
+wait Escape
+type echo $((6*7))
+key enter
+wait 42
+shot keys.png
+type seq 101 299
+key enter
+wait 299
+gone 42
+phone 59 34
+gone Escape
+swipe 200 400 5000
+wait 42
+wait New output below
+shot scrolled.png
+click New output below
+gone 42
+hold 14 300 14 300
+rest 14 300
+drop 14 300
+wait End of the selection
+shot selected.png
+click Copy
+wait copied: 2
+click More
+wait Rename Pane
+gone Fill Window
+shot menu.png
+key escape
+run back
+wait Sessions
+size 320 568
+phone 20 0
+sleep 200
+shot small-list.png
+click work
+wait Back to the sessions
+shot small-pane.png

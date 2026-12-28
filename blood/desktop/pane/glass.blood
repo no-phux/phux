@@ -333,6 +333,8 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
         .Deselect => { v.term.clear_selection(); v.snap_dirty = true },
         .SelectAll => pick_all(mut v),
         .CopyMode => {},
+        .Word { col, row } => select_word(mut v, col, row),
+        .Pick { from, to } => select_cells(mut v, from, to),
         .Bottom => { v.term.scroll(.Bottom); v.snap_dirty = true },
         .By { points } => { let _ = v.scroll_by(points, now_ns) },
         .Find { text, exact } => search(mut v, text, exact, from),
@@ -344,7 +346,7 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     p.all[i].moved(mut pane, now_ns)
     match touch {
         .SelectAll => { p.all[i].whole = true; p.all[i].copied = .Not },
-        .Deselect | .Find { .. } | .Step { .. } | .Found | .CopyMode | .Input { input: .PointerDown { .. } } => { p.all[i].whole = false },
+        .Deselect | .Word { .. } | .Pick { .. } | .Find { .. } | .Step { .. } | .Found | .CopyMode | .Input { input: .PointerDown { .. } } => { p.all[i].whole = false },
         .Input { .. } | .Bottom | .By { .. } | .Leave => {},
     }
     pane.searched = p.all[i].view.overlay is .Find(_) || p.all[i].whole || p.all[i].to_prompt

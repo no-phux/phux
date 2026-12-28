@@ -15,7 +15,7 @@ priv fn scroll_room(high: f32, answers: bool) -> f32 {
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let _ = o
     let all = cards(s, f)
-    let high = f.window.h * 0.55
+    let high = f.low() * 0.55
     let answers = answering(s, all)
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })

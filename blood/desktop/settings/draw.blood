@@ -46,9 +46,9 @@ priv fn navigation(key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
 
 /// How many rows have room in the window.
 priv fn fit(f: desk.base.Facts, what: str) -> u64 {
-    let room = if f.settings_page() { desk.base.settings_room(f) - desk.base.TITLE_H - desk.base.HINT_H } else { f.window.h - desk.base.dialog_top(f, .High) - REST }
+    let room = if f.settings_page() { desk.base.settings_room(f) - desk.base.TITLE_H - desk.base.HINT_H } else { f.low() - desk.base.dialog_top(f, .High) - REST }
     let free = if what == "themes" { room - SAMPLE - 6.0 } else { room }
-    std.num.min(std.num.max(free / desk.base.ROW, 1.0).to_u64(), 11)
+    std.num.min(std.num.max(free / f.row_high(), 1.0).to_u64(), 11)
 }
 
 /// Reserve the same tab tracks, preview and gaps for drawing and scrolling.
@@ -57,7 +57,7 @@ priv fn sheet_room(f: desk.base.Facts, group: str) -> f32 {
     let room = if wide(f) {
         desk.base.settings_height(f) - 2.0 * desk.base.ASKS - desk.base.TITLE_H - desk.base.HINT_H - 3.0 * gap
     } else {
-        f.window.h - desk.base.dialog_top(f, .High) - REST - SEARCH_H - desk.base.AROUND - TAB_H - gap
+        f.low() - desk.base.dialog_top(f, .High) - REST - SEARCH_H - desk.base.AROUND - TAB_H - gap
     }
     if terminal_group(group) { room -= TAB_H + gap }
     if group == "group-cursor" { room -= 52.0 + gap }
@@ -219,7 +219,7 @@ priv fn swatch(c: vt.Rgb) -> ui.Color { ui.Color.srgb(c.r, c.g, c.b, 1.0) }
 
 priv fn theme_row(f: desk.base.Facts, t: Theme, title: str, value: str, i: u64, mut v: ui.View<Msg>) {
     let style = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, false) }
-    v.row("theme${i}", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.ROW }, align: .Center, gap: 4.0, style: v.style(style) }) { mut v =>
+    v.row("theme${i}", ui.Box { w: .Fill, h: .Fixed { pt: f.row_high() }, align: .Center, gap: 4.0, style: v.style(style) }) { mut v =>
         v.on_click(.Pick { row: i })
         v.describe(0, value)
         v.describe_label(title)

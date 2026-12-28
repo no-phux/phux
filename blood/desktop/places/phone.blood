@@ -178,7 +178,7 @@ priv fn phone_code(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(c) = s.phones.code else { return }
     let n = (c.lines.len() + 8).to_f32()
     // Squares of whole pixels, so that no line runs between them.
-    let one = std.num.max((std.num.min(300.0, f.window.h * 0.45) * f.window.scale / n).floor(), 1.0) / f.window.scale
+    let one = std.num.max((std.num.min(300.0, f.low() * 0.45) * f.window.scale / n).floor(), 1.0) / f.window.scale
     v.row("middle", ui.Box { w: .Fill, h: .Hug, justify: .Center, style: v.style(ui.Style { pad: ui.Insets.all(8.0) }) }) { mut v =>
         let white = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(16777215, 1.0)), radius: 6.0, pad: ui.Insets.all(one * 4.0) })
         v.col("code", ui.Box { w: .Fixed { pt: one * n }, h: .Fixed { pt: one * n }, style: white }) { mut v =>

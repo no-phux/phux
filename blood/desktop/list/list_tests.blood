@@ -92,8 +92,8 @@ test "two hundred panes in one tab take one row with an exact count" {
     let here: u64 = 0
     for i in 0..all.len() { if all[i].here { here = i } }
     assert all.len() == 3 && here == 2 && all[here].count == 200
-    let tall = heights(all, 13.0)
-    let room = row_h(13.0) * 8.0
+    let tall = heights(all, f)
+    let room = row_h(f) * 8.0
     let start = shown_from(0, tall, room, here, true)
     assert start <= here && here < start + 8
     assert window_end(start, tall, room) <= start + 9
@@ -130,7 +130,7 @@ test "a session is set apart from the panes above it" {
     let line = desk.base.LineId { n: 1, gen: 0 }
     let f = facts()
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line }, desk.base.Session { name: "b", line }] }]
-    let tall = heights(rows(f), 13.0)
+    let tall = heights(rows(f), f)
     assert tall[1] > tall[0] && tall[1] == tall[3]
 }
 

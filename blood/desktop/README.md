@@ -238,6 +238,8 @@ A script has one step a line. `#` starts a comment.
 | `held key CHORD` | The key again, as a key that stays down gives it. Comes after `key CHORD`. |
 | `files X Y PATH, PATH` | Drops files there, as another app would. |
 | `size W H` | |
+| `phone TOP FOOT [1]` | It is held in a hand: the bars take that much, or with `1` the keyboard at the foot. |
+| `rest X Y`, `swipe X Y DY` | A finger that rests there, and one that pulls the text by so many points. |
 | `motion` | From here on things move as they do for a person. Without it each picture shows the end. |
 | `run COMMAND` | `run show-beside session=other` |
 | `open ITEM` | The system opens the app with a folder, a file or a `phux://` link. |
