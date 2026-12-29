@@ -143,8 +143,9 @@ fn assert_reconnect_targets(plane: &mut ControlPlane, same: &AttachTarget) {
     );
 }
 
-#[test]
-fn consumer_validated_sessions_browse_before_replaying_any_terminal_on_reconnect() {
+/// A caller-validated plane selected session 1 and opened one of its
+/// terminals, then lost the link. Returns the plane, between connections.
+fn validated_selection_lost() -> ControlPlane {
     let mut plane = ControlPlane::new(
         std::time::Instant::now(),
         ControlOptions {
@@ -155,47 +156,94 @@ fn consumer_validated_sessions_browse_before_replaying_any_terminal_on_reconnect
         },
     );
     reopen(&mut plane, hello_ok(PROTOCOL_VERSION.patch));
-    let initial = outbound(&mut plane);
-    let request_id = initial
-        .iter()
-        .find_map(|frame| match frame {
-            FrameKind::Command {
-                request_id,
-                command: Command::GetState { .. },
-            } => Some(*request_id),
-            _ => None,
-        })
-        .expect("inventory before selecting work");
+    let request_id = state_read(&outbound(&mut plane)).expect("inventory before selecting work");
     answer_state(&mut plane, request_id, two_session_snapshot(false));
     let _ = plane.take_outbound();
     assert!(!plane.attach_session(AttachTarget::ById(SessionId::new(1))));
     let _ = plane.take_outbound();
     plane.attach_terminal_preserving_geometry(&ResourceId::local(1));
     let _ = plane.take_outbound();
-    for incarnation in [0xAB, 0xCD] {
-        plane.connection_lost(None);
-        reopen(&mut plane, replacement_hello(incarnation));
-        let frames = outbound(&mut plane);
-        assert!(frames.iter().any(|frame| matches!(
+    plane.connection_lost(None);
+    plane
+}
+
+fn replays_a_terminal(frames: &[FrameKind]) -> bool {
+    frames.iter().any(|frame| {
+        matches!(
             frame,
             FrameKind::Command {
-                command: Command::GetState { .. },
+                command: Command::AttachResource { .. },
                 ..
             }
-        )));
+        )
+    })
+}
+
+/// Back on the same server incarnation, which never reuses a session id,
+/// the selected session is attached again straight after `HELLO_OK`: no
+/// inventory round trip first (a phone's resume). Its terminals come with
+/// the session, never as an unvalidated per-terminal replay.
+#[test]
+fn caller_validated_sessions_reattach_at_once_on_the_same_incarnation() {
+    let mut plane = validated_selection_lost();
+    reopen(&mut plane, hello_ok(PROTOCOL_VERSION.patch));
+    let frames = outbound(&mut plane);
+    let targets: Vec<_> = frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Attach { target, .. } => Some(target.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        targets,
+        [AttachTarget::ById(SessionId::new(1))],
+        "{frames:?}"
+    );
+    assert!(!replays_a_terminal(&frames), "{frames:?}");
+}
+
+/// Another incarnation may reuse the id, so the plane browses and the
+/// caller validates its persistent keys before selecting anything.
+#[test]
+fn caller_validated_sessions_browse_first_on_another_incarnation() {
+    let mut plane = validated_selection_lost();
+    for incarnation in [0xCD, 0xEF] {
+        reopen(&mut plane, replacement_hello(incarnation));
+        let frames = outbound(&mut plane);
+        assert!(state_read(&frames).is_some(), "{frames:?}");
         assert!(
-            frames.iter().all(|frame| !matches!(
-                frame,
-                FrameKind::Attach { .. }
-                    | FrameKind::Command {
-                        command: Command::AttachResource { .. },
-                        ..
-                    }
-            )),
+            !frames
+                .iter()
+                .any(|frame| matches!(frame, FrameKind::Attach { .. }))
+                && !replays_a_terminal(&frames),
             "unvalidated replay: {frames:?}"
         );
         assert!(plane.selected_session().is_none());
+        plane.connection_lost(None);
     }
+}
+
+/// The session re-attached after `HELLO_OK` was killed while the link was
+/// down: the refusal leaves the connection browsing, not failed.
+#[test]
+fn a_gone_reattached_session_falls_back_to_browsing() {
+    let mut plane = validated_selection_lost();
+    reopen(&mut plane, hello_ok(PROTOCOL_VERSION.patch));
+    let _ = outbound(&mut plane);
+    plane
+        .feed(FrameKind::Error {
+            request_id: None,
+            code: ErrorCode::SessionNotFound,
+            message: "no such session".to_owned(),
+        })
+        .expect("a gone session is no connection failure");
+    let frames = outbound(&mut plane);
+    let request_id = state_read(&frames).expect("the inventory, to choose from");
+    answer_state(&mut plane, request_id, two_session_snapshot(false));
+    assert_eq!(plane.status(), Status::Attached);
+    assert_eq!(plane.attached_session(), None);
+    assert!(plane.selected_session().is_none());
 }
 
 #[test]

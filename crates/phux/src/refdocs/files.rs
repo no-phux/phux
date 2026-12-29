@@ -44,7 +44,10 @@ pub(crate) fn page() -> Page {
             by this user (sessions such as Tailscale SSH or cron that omit \
             the variable still reach the systemd `--user` server);\n\
          4. `/tmp/phux-<user>[-<profile>]/phux2.sock` otherwise.\n\n\
-         The parent directory is created mode `0700`. Its sibling \
+         The parent directory is created mode `0700`. A default one that is \
+         yours but writable by others is made `0700` at the next start, \
+         unless it holds another user's file; a directory `--socket` or \
+         `PHUX_SOCKET` names elsewhere is refused instead. Its sibling \
          `phux2.sock.spawn.lock` serialises auto-spawn so concurrent invocations elect \
          one server rather than racing to bind.\n\n\
          A socket file whose server has died is *stale*, not a server: \

@@ -8,7 +8,8 @@ use std::sync::Arc;
 use super::{
     AttachTarget, BootstrapLimits, BootstrapProfile, Command, CommandResult, ControlError,
     ControlPlane, EngineConfig, EngineEvent, EngineHandle, ErrorCode, Event, FrameKind, HashSet,
-    Pending, ResourceId, ResourceKind, SessionSnapshot, StateScope, Status, topology,
+    Pending, ResourceId, ResourceKind, SessionRecovery, SessionSnapshot, StateScope, Status,
+    topology,
 };
 use crate::control::topology::View;
 use crate::handshake::HelloOk;
@@ -153,7 +154,19 @@ impl ControlPlane {
         });
         let target = self.attach_target.clone();
         match target {
-            Some(target) => self.queue_session_attach(target),
+            Some(target) => {
+                // A caller-validated re-ATTACH is the connection's first
+                // selection, as a browsing one's is: it covers the session's
+                // terminals, and a hinted one's size goes just ahead of it.
+                if self.options.session_recovery == SessionRecovery::CallerValidated
+                    && let AttachTarget::ById(id) = &target
+                {
+                    let id = id.get();
+                    self.selected_session = Some(id);
+                    self.pending_attach = Some((id, self.session_terminals(id)));
+                }
+                self.queue_session_attach(target);
+            }
             None => {
                 self.queue_refresh_topology();
             }
@@ -353,6 +366,17 @@ impl ControlPlane {
         // even when its request_id numerically equals the active attach_id.
         // End this attempt instead of waiting forever for ATTACH_READY.
         if self.is_attach_refusal(request_id) {
+            if self.options.session_recovery == SessionRecovery::CallerValidated {
+                // The session re-attached after HELLO_OK is gone: browse,
+                // and let the caller choose from the inventory.
+                self.attach_target = None;
+                self.active_attach_id = None;
+                self.pending_attach = None;
+                self.selected_session = None;
+                self.attach_size = None;
+                self.queue_refresh_topology();
+                return Ok(());
+            }
             self.pending_attach = None;
             self.error = Some(rendered.clone());
             self.push_event(Event::ServerError {

@@ -74,8 +74,13 @@ fn greet_as(client: &phux_client_runtime::Client, server: u8) {
         .feed(crate::wire_fixture::hello(server, true))
         .expect("hello");
     let sent = sent_without_typing(client);
-    let state = request(&sent, |c| matches!(c, Command::GetState { .. })).expect("an inventory");
-    answer(client, state, CommandValue::State(inventory(server)));
+    if let Some(state) = request(&sent, |c| matches!(c, Command::GetState { .. })) {
+        answer(client, state, CommandValue::State(inventory(server)));
+    } else {
+        // The same incarnation re-attached the session: `stream` answers.
+        let attach_id = crate::wire_fixture::attach_id(&sent).expect("an inventory or an attach");
+        super::HELD_ATTACH.with(|held| held.set(Some(attach_id)));
+    }
     organization(client, &sent, records(server));
 }
 
@@ -83,7 +88,8 @@ fn greet_as(client: &phux_client_runtime::Client, server: u8) {
 /// both tabs, a single subscription brings `terminal`.
 fn stream(client: &phux_client_runtime::Client, server: u8, terminal: &ResourceId, round: u64) {
     let frames = sent_without_typing(client);
-    if let Some(attach_id) = crate::wire_fixture::attach_id(&frames) {
+    let held = super::HELD_ATTACH.with(std::cell::Cell::take);
+    if let Some(attach_id) = held.or_else(|| crate::wire_fixture::attach_id(&frames)) {
         attached(client, attach_id, inventory(server));
         for id in ids(server) {
             bootstrap(client, &id, [round; 2], [80, 24], b"x");
