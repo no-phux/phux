@@ -164,48 +164,94 @@ fn which_key(rt: &mut Runtime<Desk>) {
     assert!(rt.state.features.typing.shown);
 }
 
-/// Right-click a sidebar row: its tab's menu when the tab is the shown
-/// session's, else its session's menu; it never selects the row.
-#[test]
-fn a_sidebar_row_right_click_opens_its_tab_or_session_menu() -> Result<(), String> {
-    let mut rt = window((1100, 720), true, "normal");
-    let key = (rt.state.ordered_sessions().iter())
-        .find(|s| s.id == 1)
-        .and_then(|s| s.key)
-        .ok_or("session 1 has a key")?;
-    let row = crate::ui::element_keys::sidebar_row(&ResourceId::local(1));
-    let click = |rt: &mut Runtime<Desk>| -> Result<(), String> {
-        rt.update(|d, _| d.pointer.menu = None);
-        crate::test_support::drive::settle(rt);
-        let (x, y) = rt.find(&row).ok_or("a sidebar row")?;
-        rt.secondary_down(x, y);
-        rt.secondary_up(x, y);
-        crate::test_support::drive::settle(rt);
-        Ok(())
-    };
-    let selected = rt.state.selected_session_name();
-    click(&mut rt)?;
-    if rt.state.pointer.menu.is_none() || rt.state.pointer.menu_for != MenuFor::Session(key) {
-        return Err(format!("no session menu: {:?}", rt.state.pointer.menu_for));
-    }
-    if rt.state.selected_session_name() != selected {
-        return Err("the right-click selected the row".to_owned());
-    }
-    let tab = crate::desk::Tab {
-        id: [9; 16],
+fn right_click(rt: &mut Runtime<Desk>, resource: u32) {
+    let row = crate::ui::element_keys::sidebar_row(&ResourceId::local(resource));
+    rt.update(|d, _| d.close_menu());
+    crate::test_support::drive::settle(rt);
+    let (x, y) = rt.find(&row).expect("a sidebar row");
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    crate::test_support::drive::settle(rt);
+}
+
+fn tab(id: u8, resource: u32) -> crate::desk::Tab {
+    crate::desk::Tab {
+        id: [id; 16],
         name: "1".into(),
-        resources: vec![ResourceId::local(1)],
-        active: true,
+        resources: vec![ResourceId::local(resource)],
+        active: false,
         stacked: Vec::new(),
         locked: false,
-    };
-    rt.update(|d, _| {
-        d.connection.tabs.by_session.insert(1, vec![tab.clone()]);
-        d.connection.tabs.list = vec![tab.clone()];
-    });
-    click(&mut rt)?;
-    if rt.state.pointer.menu_for != MenuFor::Tab([9; 16]) {
-        return Err(format!("no tab menu: {:?}", rt.state.pointer.menu_for));
     }
-    Ok(())
+}
+
+fn titles(rt: &Runtime<Desk>) -> Vec<String> {
+    (rt.state.context_entries().into_iter())
+        .filter_map(|entry| match entry {
+            MenuEntry::Row(row) if row.disabled => Some(format!("{} (off)", row.title)),
+            MenuEntry::Row(row) => Some(row.title),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Right-click a sidebar row: the tab strip's menu when the tab is the
+/// shown session's; it never selects the row.
+#[test]
+fn a_shown_session_s_row_opens_its_tab_menu() {
+    let mut rt = window((1100, 720), true, "normal");
+    let selected = rt.state.selected_session_name();
+    rt.update(|d, _| {
+        d.connection.tabs.by_session.insert(1, vec![tab(9, 1)]);
+        d.connection.tabs.list = vec![tab(9, 1)];
+    });
+    right_click(&mut rt, 1);
+    assert_eq!(rt.state.pointer.menu_for, MenuFor::Tab([9; 16]));
+    assert_eq!(rt.state.selected_session_name(), selected, "never selects");
+}
+
+/// A row of a session that is not on screen closes its own tab, never the
+/// session around it.
+#[test]
+fn a_background_row_closes_its_tab_not_its_session() {
+    let mut rt = window((1100, 720), true, "normal");
+    rt.update(|d, _| {
+        let tabs = vec![tab(8, 1), tab(9, 2)];
+        d.connection.tabs.by_session.insert(1, tabs);
+        d.settings.confirm_close = true;
+    });
+    let shown = rt.state.shown_resource().cloned();
+    right_click(&mut rt, 2);
+    assert_eq!(
+        titles(&rt),
+        ["New Tab in Session", "Rename Session…", "Close Tab"]
+    );
+    pick(&mut rt, "Close Tab");
+    assert_eq!(
+        rt.state.pending,
+        Some(Pending::CloseTab(vec![ResourceId::local(2)])),
+        "the question is about that tab alone"
+    );
+    assert_eq!(rt.state.shown_resource().cloned(), shown, "never selects");
+
+    rt.update(|d, _| {
+        d.cancel_pending();
+        d.connection.tabs.by_session.get_mut(&1).unwrap()[1].locked = true;
+    });
+    right_click(&mut rt, 2);
+    assert_eq!(titles(&rt).last().unwrap(), "Close Tab (off)");
+}
+
+/// A pane no tab holds closes alone too.
+#[test]
+fn a_tabless_row_closes_its_pane_not_its_session() {
+    let mut rt = window((1100, 720), true, "normal");
+    rt.update(|d, _| d.settings.confirm_close = true);
+    right_click(&mut rt, 2);
+    assert_eq!(
+        titles(&rt),
+        ["New Tab in Session", "Rename Session…", "Close Pane"]
+    );
+    pick(&mut rt, "Close Pane");
+    assert_eq!(rt.state.pending, Some(Pending::Close(ResourceId::local(2))));
 }

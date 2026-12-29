@@ -8,7 +8,7 @@ use rune_kit::{MenuEntry as KitEntry, MenuItem, context_menu as kit_menu};
 use super::super::kit_overlay;
 use super::super::tokens::Tokens;
 use super::super::tokens::layout::OVERLAY;
-use crate::desk::{Desk, MenuEntry, MenuFor, MenuRow};
+use crate::desk::{Desk, MenuEntry, MenuFor, MenuRow, RowTarget};
 
 /// The right-click menu (kit `context_menu`): it opens at the press, flips
 /// to stay inside the window, takes the keyboard (arrows, Home and End,
@@ -17,8 +17,8 @@ use crate::desk::{Desk, MenuEntry, MenuFor, MenuRow};
 /// place.
 pub(crate) fn context_menu(desk: &Desk, at: PointerPress, t: &Tokens) -> El {
     let label = match desk.pointer.menu_for {
-        MenuFor::Pane => "Pane actions",
-        MenuFor::Tab(_) => "Tab actions",
+        MenuFor::Pane | MenuFor::Row(RowTarget::Pane(_), _) => "Pane actions",
+        MenuFor::Tab(_) | MenuFor::Row(RowTarget::Tab(_), _) => "Tab actions",
         MenuFor::Session(_) => "Session actions",
     };
     let mut menu = kit_menu("context", el(), Some(at))

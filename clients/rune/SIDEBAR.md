@@ -86,6 +86,11 @@ Session**, **Rename Session…**, **Move Up**, **Move Down** (the same order a
 drag writes) and **Close Session**. It acts on that session without selecting
 it.
 
+Right-click a row for that row alone. A tab of the session on screen has
+[the tab menu](./KEYBOARD.md); a row of another session offers **New Tab in
+Session**, **Rename Session…** and **Close Tab** (**Close Pane** for a pane no
+tab holds), which leaves the rest of its session open.
+
 When a terminal has one paired OpenCode conversation, the terminal keeps its
 name. Click the conversation title beside it to open OpenCode, or the
 terminal name to go back; discovering a conversation does not open it.

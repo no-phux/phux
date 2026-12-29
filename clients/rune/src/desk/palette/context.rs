@@ -34,6 +34,18 @@ pub enum MenuFor {
     Tab([u8; 16]),
     /// A sidebar session's, by its key.
     Session(SessionKey),
+    /// A sidebar row's that is no tab of the strip on screen, with its
+    /// session's key.
+    Row(RowTarget, SessionKey),
+}
+
+/// What a sidebar row outside the strip on screen stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowTarget {
+    /// A tab of another session, by its group id.
+    Tab([u8; 16]),
+    /// A pane no tab holds, by its local id.
+    Pane(u32),
 }
 
 /// What a tab menu row does to its tab.
@@ -66,6 +78,8 @@ pub enum Pick {
     /// Move the tab to another session.
     MoveTab([u8; 16], SessionKey),
     Session(SessionPick, SessionKey),
+    /// Close what a sidebar row stands for, and nothing beside it.
+    CloseRow(RowTarget, SessionKey),
 }
 
 /// One row of a menu.
@@ -167,18 +181,17 @@ impl Desk {
     }
 
     /// A sidebar row's right-click menu, without selecting it: its tab's
-    /// where the tab is the shown session's, else its session's.
-    pub fn open_row_menu(
-        &mut self,
-        tab: Option<[u8; 16]>,
-        key: SessionKey,
-        at: rune::PointerPress,
-    ) {
-        let tabs = &self.connection.tabs.list;
-        match tab.and_then(|id| tabs.iter().position(|t| t.id == id)) {
-            Some(index) => self.open_tab_menu(index, at),
-            None => self.open_session_menu(key, at),
+    /// where the tab is the shown session's, else the row's own. Its close
+    /// ends that row alone; closing the session is its heading's to offer.
+    pub fn open_row_menu(&mut self, row: RowTarget, key: SessionKey, at: rune::PointerPress) {
+        if let RowTarget::Tab(id) = row
+            && let Some(index) = self.tab_index(id)
+        {
+            return self.open_tab_menu(index, at);
         }
+        self.pointer.menu_for = MenuFor::Row(row, key);
+        self.pointer.submenu = false;
+        self.pointer.menu = Some(at);
     }
 
     /// The right-click menu of a sidebar session, without selecting it.
@@ -194,7 +207,27 @@ impl Desk {
             MenuFor::Pane => self.pane_entries(),
             MenuFor::Tab(id) => self.tab_entries(id),
             MenuFor::Session(key) => self.session_entries(key),
+            MenuFor::Row(row, key) => self.row_entries(row, key),
         }
+    }
+
+    fn row_entries(&self, row: RowTarget, key: SessionKey) -> Vec<MenuEntry> {
+        let (action, locked) = match row {
+            RowTarget::Tab(id) => match self.session_tab(key, id) {
+                Some(tab) => (Shortcut::CloseTab, tab.locked),
+                None => return Vec::new(),
+            },
+            RowTarget::Pane(_) => (Shortcut::CloseTerminal, false),
+        };
+        let session = |words: &str, pick| MenuRow::new(words, Pick::Session(pick, key));
+        let close = MenuRow::new(title(action), Pick::CloseRow(row, key));
+        vec![
+            MenuEntry::Row(session("New Tab in Session", SessionPick::NewTab)),
+            MenuEntry::Row(session("Rename Session…", SessionPick::Rename)),
+            MenuEntry::Separator,
+            // A locked tab refuses to close: say so before the press.
+            MenuEntry::Row(close.danger().disabled(locked)),
+        ]
     }
 
     fn pane_entries(&self) -> Vec<MenuEntry> {
@@ -388,6 +421,8 @@ impl Desk {
             Pick::Tab(pick, id) => self.tab_pick(pick, id),
             Pick::MoveTab(id, to) => self.move_sidebar_tab(id, to),
             Pick::Session(pick, key) => self.session_pick(pick, key),
+            Pick::CloseRow(RowTarget::Tab(id), key) => self.close_session_tab(key, id),
+            Pick::CloseRow(RowTarget::Pane(id), _) => self.close_resource(ResourceId::local(id)),
         }
     }
 

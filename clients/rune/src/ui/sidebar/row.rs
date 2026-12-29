@@ -17,7 +17,7 @@ mod place;
 mod status;
 use crate::activity::Mark;
 use crate::addressable::Identity;
-use crate::desk::Desk;
+use crate::desk::{Desk, RowTarget};
 use crate::ui::tokens::Voice;
 pub(super) use member::Member;
 use member::{member, member_keys};
@@ -450,12 +450,12 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
         .level(pane.level);
     let row = drag::row(member_keys(row, pane), pane);
     // A relayed pane has no session here to offer a menu for.
-    let (tab, key) = (pane.tab, pane.key);
-    match key {
-        Some(key) => row.on_secondary_press_local(move |d: &mut Desk, event, _| {
-            d.open_row_menu(tab, key, event.window());
+    let target = (pane.tab.map(RowTarget::Tab)).or_else(|| pane.id.local_id().map(RowTarget::Pane));
+    match (target, pane.key) {
+        (Some(target), Some(key)) => row.on_secondary_press_local(move |d: &mut Desk, event, _| {
+            d.open_row_menu(target, key, event.window());
         }),
-        None => row,
+        _ => row,
     }
 }
 

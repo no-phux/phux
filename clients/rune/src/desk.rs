@@ -103,7 +103,7 @@ pub(crate) use layout::SplitPath;
 pub(crate) use notice::{Notice, NoticeKind};
 #[cfg(test)]
 pub(crate) use palette::CONTEXT_MENU;
-pub(crate) use palette::{MenuBar, MenuEntry, MenuFor, MenuRow, with_menus};
+pub(crate) use palette::{MenuBar, MenuEntry, MenuFor, MenuRow, RowTarget, with_menus};
 pub(crate) use reorder::{Grab, Lift, Stance};
 pub(crate) use settings::Category as SettingsCategory;
 pub(crate) use settings::{

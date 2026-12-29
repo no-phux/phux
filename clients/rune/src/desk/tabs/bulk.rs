@@ -3,7 +3,7 @@
 //! split into a tab of its own, and close the other panes of a tab.
 
 use phux_client_core::layout::{kill_pane, leaves};
-use phux_protocol::ids::ResourceId;
+use phux_protocol::ids::{ResourceId, SessionKey};
 
 use super::{LOCKED, Tab};
 use crate::desk::{Desk, NoticeKind, Pending};
@@ -106,6 +106,26 @@ impl Desk {
     pub fn close_tab_id(&mut self, id: [u8; 16]) {
         if let Some(index) = self.tab_index(id) {
             self.close_tab(index);
+        }
+    }
+
+    /// The tab `id` of the session `key`, whichever session is on screen.
+    pub(in crate::desk) fn session_tab(&self, key: SessionKey, id: [u8; 16]) -> Option<&Tab> {
+        let session = self.connection.topology.as_ref()?.session_keyed(&key)?.id;
+        let tabs = self.connection.tabs.by_session.get(&session)?;
+        tabs.iter().find(|tab| tab.id == id)
+    }
+
+    /// Close the tab `id` of the session `key` where it stands: asking about
+    /// one in another session leaves the session on screen.
+    pub(in crate::desk) fn close_session_tab(&mut self, key: SessionKey, id: [u8; 16]) {
+        if let Some(index) = self.tab_index(id) {
+            return self.close_tab(index);
+        }
+        if let Some(tab) = self.session_tab(key, id).cloned()
+            && let Some(asked) = self.close_tab_unless_busy(&tab)
+        {
+            self.pending = Some(Pending::CloseTab(asked));
         }
     }
 

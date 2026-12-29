@@ -65,9 +65,10 @@ impl Names for On<'_> {
     }
 
     fn tab(&self, panes: &[ResourceId]) -> Option<String> {
-        let tabs = &self.0.connection.tabs.list;
-        let tab = tabs
-            .iter()
+        let tabs = &self.0.connection.tabs;
+        // A sidebar row closes a tab of a session that is not on screen.
+        let tab = (tabs.list.iter())
+            .chain(tabs.by_session.values().flatten())
             .find(|tab| panes.iter().all(|id| tab.holds(id)))?;
         Some(self.0.tab_label(tab))
     }
@@ -206,7 +207,10 @@ pub(in crate::ui) fn question(pending: &Pending, touch: bool, names: &dyn Names)
         ),
         Pending::SshSign(text) => ask(text.clone(), "Sign"),
         Pending::CloseSession(key, name) => Question::new(
-            format!("Close session {}?", quoted(name)),
+            match names.session_panes(*key).len() {
+                0 | 1 => format!("Close session {}?", quoted(name)),
+                n => format!("Close session {} and its {n} panes?", quoted(name)),
+            },
             Some(close_session_body(*key, names)),
             "Close session",
         ),

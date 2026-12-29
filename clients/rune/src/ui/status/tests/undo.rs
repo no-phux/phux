@@ -59,7 +59,10 @@ fn an_undoable_session_close_says_it_can_be_undone() {
         Some("Its program keeps running for a minute, so you can undo this.")
     );
 
+    assert_eq!(one.title, "Close session 'work'?");
+
     let many = question(&pending, false, &Held::panes(&[1, 2]));
+    assert_eq!(many.title, "Close session 'work' and its 2 panes?");
     assert_eq!(
         many.body.as_deref(),
         Some("Its programs keep running for a minute, so you can undo this.")
