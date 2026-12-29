@@ -58,7 +58,8 @@ so. Only whole screens can be shown there, not one window that is open already.
 On a Mac, phux Server needs two
 [permissions](./install-options.md#macos-permissions): Screen Recording to show
 a program or a screen, and Accessibility to type, click and read its tree. macOS asks when
-you open the first one, and not before. Later it may ask from time to time whether phux
+you open the first one, and not before. Once you allowed it, open the
+tile again; the server needs no restart for that. Later it may ask from time to time whether phux
 may go on to see the screen, and until somebody answers there may be no picture.
 
 A key that is typed there is let go at once, so holding one down does nothing

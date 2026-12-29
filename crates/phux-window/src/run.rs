@@ -80,6 +80,11 @@ impl Kind for Windows {
             voice.say(said);
         });
     }
+
+    #[cfg(target_os = "macos")]
+    fn is_spent(&self) -> bool {
+        crate::mac::allowed::is_refused()
+    }
 }
 
 #[cfg(test)]
