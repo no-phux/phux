@@ -7,7 +7,7 @@ priv const MOST_SAID: u64 = 512
 priv const ASKS: str = "Answer the question first."
 
 /// A message on its way. It is asked about again on a new connection under the same `operation`, and counts once.
-priv struct Sending {
+priv struct Saying {
     text: str,
     operation: bphux.server.Key,
     to: bphux.server.Reads,
@@ -37,7 +37,7 @@ pub struct AgentTalk {
     /// The request for more, and whether more is to be asked for.
     priv asked: u32 = 0,
     priv behind: bool = false,
-    priv sends: Vec<Sending> = [],
+    priv sends: Vec<Saying> = [],
 }
 
 /// The messages that have no answer yet.
@@ -183,7 +183,7 @@ priv fn AgentTalk.takes(mut t: AgentTalk, r: bphux.server.Record) {
 }
 
 /// What became of a message. One that was not taken is on the line again, before what was typed since.
-priv fn AgentTalk.became(mut t: AgentTalk, s: Sending, failed: bool, body: [u8]) {
+priv fn AgentTalk.became(mut t: AgentTalk, s: Saying, failed: bool, body: [u8]) {
     t.well = !failed
     if !failed { t.says = "Sent. It shows here once the agent reads it."; return }
     let more = !t.draft.line.text.is_empty()
@@ -239,7 +239,7 @@ pub fn Core.says_to_agent(mut c: Core, k: u64) {
             let operation = bphux.server.operation(c.seed, c.number())
             let text = std.mem.replace(mut c.agent_talks[k].draft, bphux.input.Draft.new()).line.text.trim().clone()
             c.agent_talks[k].says = ""
-            c.agent_talks[k].sends.push(Sending { text, operation, to: to.clone() })
+            c.agent_talks[k].sends.push(Saying { text, operation, to: to.clone() })
         },
     }
 }
