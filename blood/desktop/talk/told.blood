@@ -30,8 +30,7 @@ pub enum Turns { By { id: str, points: f32, row: f32, n: u64, fit: u64 }, Fold {
 pub fn told(f: desk.base.Facts, m: bphux.state.More, wide: f32) -> Told {
     if m.body.is_empty() { return Told {} }
     if !m.code { return Told { words: broken(f, m.body, wide) } }
-    let at = try { m.body.find("\n\n")? } catch { std.NotFound { .. } => 0 }
-    let (about, does) = if at > 0 { (m.body[..at].clone(), m.body[at + 2..].clone()) } else { ("", m.body.clone()) }
+    let (about, does) = parts(m.body)
     let sheet = desk.changes.Sheet.told([], does)
     let above: Vec<str> = []
     let lines = [l.clone() for l in about.split("\n") if !l.is_empty() && !sheet.names(l)]
@@ -44,6 +43,13 @@ pub fn told(f: desk.base.Facts, m: bphux.state.More, wide: f32) -> Told {
     let numbers = if sheet.digits > 0 && desk.changes.letters_in(f, room, 0) >= NUMBERED { sheet.digits + 1 } else { 0 }
     let _ = sheet.fit(desk.changes.letters_in(f, room, numbers))
     Told { about: above, code: .Some(move sheet), numbers }
+}
+
+/// It begins with that line when it is about nothing.
+priv fn parts(body: str) -> (str, str) {
+    if body.starts_with("\n") { return ("", body[1..].clone()) }
+    let at = try { body.find("\n\n")? } catch { std.NotFound { .. } => return ("", body.clone()) }
+    (body[..at].clone(), body[at + 2..].clone())
 }
 
 pub fn Told.len(t: Told) -> u64 { if t.code is .Some(s) { s.rows.len() } else { t.words.len() } }

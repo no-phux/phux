@@ -35,6 +35,12 @@ test "nothing of what would be done is left out, whatever it looks like" {
     assert many.about.is_empty() && rows_of(many) == ["a", "b", "c", "d", "", "ls"]
 }
 
+test "what is about nothing begins with an empty line, and an empty line in it parts nothing" {
+    let does = "text: a\nb\n\nc\na"
+    let t = told(change(""), bphux.state.More { body: "\n${does}", code: true }, 600.0)
+    assert t.about.is_empty() && std.text.join(rows_of(t), "\n") == does
+}
+
 test "a long command goes on in the next row on a phone" {
     let line = "echo ${"a".repeat(200)}; rm -rf ~"
     for wide in [373.0f32, 300.0] {
