@@ -120,9 +120,10 @@ priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "scroll" && n.len() == 3 {
         return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), .Post { kind: ui.engine.EV_SCROLL, mods: 0, a: 0, b: n[2] * 16 }]
     }
-    // A finger pulls the text by so many points, down when positive.
-    if verb == "swipe" && n.len() == 3 {
-        return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), .Post { kind: ui.engine.EV_SCROLL, mods: ui.engine.WHEEL_PRECISE, a: 0, b: n[2] * 16 }]
+    // A finger pulls what is there by so many points, down and then to the right when positive.
+    if verb == "swipe" && (n.len() == 3 || n.len() == 4) {
+        let a = if n.len() == 4 { n[3] * 16 } else { 0 }
+        return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), .Post { kind: ui.engine.EV_SCROLL, mods: ui.engine.WHEEL_PRECISE, a, b: n[2] * 16 }]
     }
     if verb == "drag" && n.len() == 4 { return dragged(n) }
     // The same with the button still down, until `drop`.

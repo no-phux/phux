@@ -15,6 +15,24 @@ type echo first$((6*7))
 key enter
 wait first42
 shot keys.png
+# The row of keys goes sideways to those that do not fit.
+swipe 200 494 0 -300
+gone Escape
+click Pipe
+wait $ |
+shot keys-end.png
+swipe 200 494 0 300
+wait Escape
+# Control is for one key.
+click Control for the next key
+hold 78 494 78 494
+shot keys-ctrl.png
+# The finger that slides off it pulls the row, and the keyboard stays with the pane.
+drop 300 494
+swipe 200 494 0 -40
+type u
+gone $ |
+swipe 200 494 0 300
 type seq 101 $((300-1))
 key enter
 wait 299
@@ -51,3 +69,6 @@ shot small-list.png
 click work
 wait Show the List
 shot small-pane.png
+phone 20 216 1
+wait Escape
+shot small-keys.png

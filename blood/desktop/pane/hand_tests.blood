@@ -29,3 +29,16 @@ test "Control holds for one key" {
     update(mut s, f, .Extra { name: "esc" }, mut out)
     assert out.asks[2] is .Type { key } && key.code == bphux.input.K_ESCAPE
 }
+
+test "every key above the keyboard can be reached, and a cut one says that there are more" {
+    for wide in [320.0f32, 375.0, 393.0, 430.0, 466.0, 700.0, 1024.0] {
+        let k = keys_in(wide)
+        assert k.slot >= desk.base.TOUCH && k.slot <= WIDEST
+        let all = KEYS.len.to_f32() * k.slot + 2.0 * END
+        if k.most == 0.0 { assert all <= wide + 0.5; continue }
+        // At its end the last one is whole. At its start about half of one shows.
+        assert (all - k.most - wide).abs() < 0.5
+        let part = ((wide - END) / k.slot).fract()
+        assert part > 0.4 && part < 0.6
+    }
+}
