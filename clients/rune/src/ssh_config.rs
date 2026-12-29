@@ -17,7 +17,14 @@ fn forge(host: &str) -> bool {
         .any(|forge| host == *forge || host.ends_with(&format!(".{forge}")))
 }
 
+/// Tests list no hosts of the person who runs them.
+#[cfg(test)]
+pub(crate) const fn read() -> Vec<String> {
+    Vec::new()
+}
+
 /// The hosts in `$HOME/.ssh/config`; none when it can't be read.
+#[cfg(not(test))]
 pub(crate) fn read() -> Vec<String> {
     let Some(home) = std::env::var_os("HOME") else {
         return Vec::new();
