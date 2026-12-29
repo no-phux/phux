@@ -253,24 +253,26 @@ test "under a finger a head has every tool or one button for the menu" {
 }
 
 test "under a finger every button of the head is as high as it, wide enough and inside it" {
-    for wide in [349.0f32, 276.0] { for ended in [false, true] { for waits in [false, true] {
+    for (window, wide) in [(393.0f32, 349.0f32), (320.0f32, 276.0f32), (951.0f32, 700.0f32)] { for ended in [false, true] { for waits in [false, true] {
         let (h, _) = with_buttons(ended, waits, wide)
         h.f.frames[0].tiles[0].head.h = desk.base.TOUCH
         let t = h.f.frames[0].tiles[0].clone()
         h.f.focus = .Some(t.pane.clone())
         h.f.hand = .Some(desk.base.Hand {})
-        h.f.window = ui.WindowInfo { w: wide + 44.0, h: 400.0, scale: 3.0, focused: true }
-        let scene = ui.Scene.open<Msg>(256, wide + 44.0, 400.0)
+        h.f.window = ui.WindowInfo { w: window, h: 400.0, scale: 3.0, focused: true }
+        let scene = ui.Scene.open<Msg>(256, window, 400.0)
         scene.prefer(.Instant)
         let shell = ui.Window.headless(.Dark)
         drawn(h, mut scene, mut shell)
         let end = if scene.rect_of(strip_id(t).child("more")) is .Some(m) { m.x } else { wide }
-        let seen: u64 = 0
+        let seen: Vec<str> = []
         for name in ["answer", "again", "shut", "below"] {
             let r = scene.rect_of(strip_id(t).child("label").child(name)) ?? { continue }
-            seen += 1
+            seen.push(name.clone())
             assert r.h == desk.base.TOUCH && r.w >= desk.base.TOUCH && r.right() <= end
         }
-        assert seen >= if ended { 2 } else { 1 }
+        assert seen.contains("answer") == waits && seen.contains("shut") == ended && seen.contains("again") == ended
+        // In a small window the round arrow at the foot of the pane is there for it.
+        assert seen.contains("below") == (window > 600.0)
     } } }
 }
