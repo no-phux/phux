@@ -47,11 +47,40 @@ extension HandSurface {
         pin(CGSize(width: 320, height: 568))
         try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand-small", probe)
+        try await claudePane(probe, session: session)
         keyboard.qualify("")
         run("back")
         try await wait("the list on a small phone") { session() != nil }
         try await picture("ios-hand-small-list", probe, last: true)
         try probe.finish(["marker": marker, "older": older])
+    }
+
+    /// A pane in Claude's state: mouse reporting, the alternate screen, bracketed paste, focus reporting, and the
+    /// agent blocked. A tap must bring the keyboard up after the person put it away, after a few points of drift,
+    /// and after leaving the pane and opening it again.
+    private func claudePane(_ probe: QualificationProbe, session: () -> HandReader.Element?) async throws {
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        keyboard.qualify("phux agent set --name claude --kind claude --state blocked .")
+        keyboard.qualify("printf '\\033[?1049h\\033[?1000h\\033[?1006h\\033[?2004h\\033[?1004h'")
+        try await wait("a pane that takes letters in Claude's state") { phux_native_writes(self.handle) == 1 }
+        _ = keyboard.input.resignFirstResponder()
+        try await wait("the keyboard put away") { !self.keyboard.isUp }
+        await touch([center])
+        try await wait("the keyboard after a tap") { self.keyboard.isUp }
+        try probe.checkpoint("claude tap")
+        _ = keyboard.input.resignFirstResponder()
+        try await wait("the keyboard put away again") { !self.keyboard.isUp }
+        await touch([center, CGPoint(x: center.x + 4, y: center.y + 4), center])
+        try await wait("the keyboard after a tap with drift") { self.keyboard.isUp }
+        try probe.checkpoint("claude drift")
+        run("back")
+        try await wait("the list after leaving the pane") { session() != nil }
+        try await wait("the session opened again") { session()?.accessibilityActivate() == true }
+        try await wait("a pane that takes letters after reopening") { phux_native_writes(self.handle) == 1 }
+        await touch([center])
+        try await wait("the keyboard after reopening") { self.keyboard.isUp }
+        try probe.checkpoint("claude reopened")
+        keyboard.qualify("printf '\\033[?1049l\\033[?1000l\\033[?1006l\\033[?2004l\\033[?1004l'")
     }
 
     private func upgradeShown(for computer: String) -> Bool {
