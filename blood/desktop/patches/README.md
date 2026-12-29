@@ -25,7 +25,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | --- | --- | --- |
 | 0001 | Linux, for the C in `../native`: `blood_linux_tap` hears what the display says to a window before `ui` does, `blood_linux_native` hands out the window, `blood_linux_ime` takes composed text | #159 |
 | 0002 | Linux: both axes, and the phases of a touchpad, with the parts of a movement that one event cannot say | #687 |
-| 0003 | Linux: Ctrl+Shift+comma is the key of the comma. An app that taps the window gets Ctrl+Q and F11 | #5571, #4339 |
+| 0003 | Linux: an app that taps the window gets Ctrl+Q and F11 | #4339 |
 | 0004 | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on | #6239 |
 | 0005 | The side buttons of a mouse, also for programs in a terminal | #3940 |
 | 0006 | Wayland: `EV_PREEDIT` and `EV_COMMIT` through text-input-v3 | #174 |
@@ -33,11 +33,11 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0008 | `PaneState.scroll_by(points, now)`: the scrollback stops between two rows | #6236 |
 | 0009 | `PaneState.own_overlays`: the app draws the find bar and the paste question | #6237 |
 | 0010 | `Cmds.unseen`: a message that changed nothing to be seen causes no frame | #6238 |
-| 0011 | Linux: letters that the font lacks come from an installed one; colour emoji; marks join their letters; no "fi" in one cell | #2861, #6234 |
-| 0012 | The lines of boxes in a terminal are equally thick, and meet | #6235 |
+| 0011 | Linux: letters that the font lacks come from an installed one; colour emoji; marks join their letters | #2861 |
+| 0012 | The lines of boxes in a terminal lie on whole pixels of the screen, equally thick in every cell | #6235 |
 | 0013 | macOS: screen readers get every row of a terminal, and the focus on it | #4340 |
 | 0014 | `Runner.with_access(window)`: what a screen reader gets, which `../native` tells the readers of a Linux, and tests read | #173 |
-| 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font | #6419 |
+| 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and on macOS `monospace` for the system's own font | #6419 |
 | 0016 | macOS: a window that nobody sees draws nothing | #6241 |
 | 0017 | Wayland without Vulkan draws through OpenGL | #2572 |
 | 0018 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #6411 |

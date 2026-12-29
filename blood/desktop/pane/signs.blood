@@ -128,11 +128,11 @@ priv fn under_link(view: ui.terminal.PaneState, x: u64, y: u64) -> bool {
 }
 
 /// The colour that `ui.terminal` gives a letter there. It keeps that rule to itself.
-priv fn ink_at(view: ui.terminal.PaneState, style: vt.Style, x: u64, y: u64, moves: bool) -> ui.terminal.Srgb {
+priv fn ink_at(view: ui.terminal.PaneState, style: vt.Style, x: u64, y: u64, moves: bool) -> vt.Rgb {
     let shown: view vt.Palette = view.snap_palette
-    let (front, back) = (rgb(shown.get(.Foreground)), rgb(shown.get(.Background)))
+    let (front, back) = (shown.get(.Foreground), shown.get(.Background))
     if !moves && is_under_block(view, x, y) {
-        return if shown.bg_override is .Some(c) { rgb(c) } else { view.snap_theme.cursor_text }
+        return if shown.bg_override is .Some(c) { c } else { view.snap_theme.cursor_text }
     }
     if view.selection_fg_override is .Some(c) && is_picked(view, x, y) { return c }
     let (plain, ground) = if view.snap_reverse_video { (back, front) } else { (front, back) }
@@ -161,10 +161,8 @@ priv fn is_picked(view: ui.terminal.PaneState, x: u64, y: u64) -> bool {
     }
 }
 
-priv fn rgb(c: vt.Rgb) -> ui.terminal.Srgb { ui.terminal.Srgb { r: c.r, g: c.g, b: c.b } }
-
-priv fn one_of(p: vt.Palette, c: vt.Color, usual: ui.terminal.Srgb) -> ui.terminal.Srgb {
-    match c { .Default => usual, .Indexed(n) => rgb(p.get(.Palette(n))), .Rgb { r, g, b } => ui.terminal.Srgb { r, g, b } }
+priv fn one_of(p: vt.Palette, c: vt.Color, usual: vt.Rgb) -> vt.Rgb {
+    match c { .Default => usual, .Indexed(n) => p.get(.Palette(n)), .Rgb { r, g, b } => vt.Rgb { r, g, b } }
 }
 
 priv fn coded(form: [u8]) -> std.bytes.Bytes {

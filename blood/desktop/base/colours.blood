@@ -34,13 +34,13 @@ pub fn blank(kind: ui.terminal.ThemeKind) -> ui.terminal.PaneState {
     view
 }
 
-priv fn sixteen(bits: [u32; 16]) -> [ui.terminal.Srgb; 16] {
-    let out: [ui.terminal.Srgb; 16] = [srgb(0); 16]
+priv fn sixteen(bits: [u32; 16]) -> [vt.Rgb; 16] {
+    let out: [vt.Rgb; 16] = [srgb(0); 16]
     for i in 0..16 { out[i] = srgb(bits[i]) }
     out
 }
 
-priv fn srgb(bits: u32) -> ui.terminal.Srgb {
+priv fn srgb(bits: u32) -> vt.Rgb {
     let c = rgb_of(bits)
-    ui.terminal.Srgb { r: c.r, g: c.g, b: c.b }
+    vt.Rgb { r: c.r, g: c.g, b: c.b }
 }

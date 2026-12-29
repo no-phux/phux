@@ -8031,55 +8031,59 @@ Arguments:
               follow `--`: `phux spawn -- htop`.
 
 Flags:
-      --satellite <NAME>         Route the spawn to a machine linked to this hub
-                                 (a name from `phux host ls --role satellite`).
-      --target <TARGET>          Existing local pane beside which to place the
-                                 new pane.
-      --session <NAME>           Open a new tab in this existing local session.
-      --split <SPLIT>            Placement axis: `horizontal` stacks the panes,
-                                 `vertical` places them side-by-side (requires
-                                 `--target`).
-                                 [possible values: horizontal, h, vertical, v]
-                                 (default: horizontal)
-      --ratio <RATIO>            Fraction of the split retained by TARGET
-                                 (requires `--target`).
-                                 (default: 0.5)
-  -c, --cwd <CWD>                Working directory for the new pane.
-      --retain [DURATION]        Keep the pane inspectable after its process
-                                 exits, for this long (a bare number is seconds;
-                                 bare `--retain`: the server's default), through
-                                 `phux resource show` and `wait`. Placed: also
-                                 in its layout.
-      --idempotency-key <HEX32>  Make the spawn safe to retry: a repeat with the
-                                 same key (32 hex digits) and the same request
-                                 answers the first pane instead of spawning
-                                 another.
-      --parent <PANE>            The pane the new one is a child of, folded
-                                 under it in lists; `none` for no parent.
-                                 Default: the pane this runs in.
-      --app <NAME>               Open a desktop app as a tile; its arguments
-                                 follow `--`. On Linux it has a screen of its
-                                 own, on a Mac it is also on yours.
-      --window <SCREEN>          Show and use what is on the screen of that
-                                 computer already: `screen`, or `screen:DP-1`
-                                 for one of several. On a Mac use
-                                 `screen:NUMBER`, counting from 1. A notice
-                                 there says when somebody begins to look, and
-                                 while it is used.
-      --browser [URL]            With `--app`, open the web page at URL (default
-                                 `about:blank`) in that browser, with a fresh
-                                 profile.
-      --headless                 With `--app`, keep it off your screen. On Linux
-                                 it always is.
-      --display                  Put a screen of its own beside the new terminal
-                                 (Linux): desktop apps that are started in it
-                                 open there, not on your screen.
-      --json                     Print JSON instead of text (`phux help json`).
-  -h, --help                     Print help
+      --satellite <NAME>          Route the spawn to a machine linked to this
+                                  hub (a name from `phux host ls --role
+                                  satellite`).
+      --target <TARGET>           Existing local pane beside which to place the
+                                  new pane.
+      --session <NAME>            Open a new tab in this existing local session.
+      --split <SPLIT>             Placement axis: `horizontal` stacks the panes,
+                                  `vertical` places them side-by-side (requires
+                                  `--target`).
+                                  [possible values: horizontal, h, vertical, v]
+                                  (default: horizontal)
+      --ratio <RATIO>             Fraction of the split retained by TARGET
+                                  (requires `--target`).
+                                  (default: 0.5)
+  -c, --cwd <CWD>                 Working directory for the new pane.
+      --retain [DURATION]         Keep the pane inspectable after its process
+                                  exits, for this long (a bare number is
+                                  seconds; bare `--retain`: the server's
+                                  default), through `phux resource show` and
+                                  `wait`. Placed: also in its layout.
+      --idempotency-key <HEX32>   Make the spawn safe to retry: a repeat with
+                                  the same key (32 hex digits) and the same
+                                  request answers the first pane instead of
+                                  spawning another.
+      --parent <PANE>             The pane the new one is a child of, folded
+                                  under it in lists; `none` for no parent.
+                                  Default: the pane this runs in.
+      --app <NAME>                Open a desktop app as a tile; its arguments
+                                  follow `--`. On Linux it has a screen of its
+                                  own, on a Mac it is also on yours.
+      --window <SCREEN|PROGRAM[:TITLE]>  Show and use what is on the screen of
+                                  that computer already: `screen`, or
+                                  `screen:DP-1` for one of several. On a
+                                  Mac use `screen:NUMBER`, counting from
+                                  1, or `PROGRAM` or `PROGRAM:TITLE` for
+                                  what one program shows there, as
+                                  `Safari:Docs`. A notice there says when
+                                  somebody begins to look, and while it
+                                  is used.
+      --browser [URL]             With `--app`, open the web page at URL
+                                  (default `about:blank`) in that browser, with
+                                  a fresh profile.
+      --headless                  With `--app`, keep it off your screen. On
+                                  Linux it always is.
+      --display                   Put a screen of its own beside the new
+                                  terminal (Linux): desktop apps that are
+                                  started in it open there, not on your screen.
+      --json                      Print JSON instead of text (`phux help json`).
+  -h, --help                      Print help
 
 Global flags:
-      --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>             Colour: auto (default), always, never
+      --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
 
 Examples:
     $ phux spawn -- htop

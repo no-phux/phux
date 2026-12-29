@@ -5,7 +5,7 @@ Package {
     src: "."
     caps: []
     test_caps: []
-    deps: []
+    deps: [Dep { name: "abi" }]
     ffi: Ffi {
         symbols: ["phux_native_*"]
         common: Link { include_dirs: ["."] }

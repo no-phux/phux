@@ -23,8 +23,8 @@ priv fn go(mut out: std.bytes.Bytes, x: u64, y: u64) {
     out.push_byte('H')
 }
 
-priv fn push_color(mut out: std.bytes.Bytes, color: vt.PackedColor, base: u64) {
-    match color.to_color() {
+priv fn push_color(mut out: std.bytes.Bytes, color: ui.tokens.PackedColor, base: u64) {
+    match vt.Color.from_packed(color) {
         .Default => {},
         .Indexed(i) => {
             out.push_byte(';')
@@ -78,7 +78,7 @@ priv fn push_style(mut out: std.bytes.Bytes, s: vt.Style) {
         }
         push_color(mut out, s.fg, 30)
         push_color(mut out, s.bg, 40)
-        match s.underline_color.to_color() {
+        match vt.Color.from_packed(s.underline_color) {
             .Default => {},
             .Indexed(i) => {
                 out.push_str(";58:5:")

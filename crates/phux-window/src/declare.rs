@@ -11,6 +11,8 @@ pub const CREATOR: &str = "sh.phux.window";
 pub const APP: &str = "app";
 /// The screen of whoever sits at this computer.
 pub const SCREEN: &str = "screen";
+/// One window that is open already. Only a Mac shows such a one.
+pub const WINDOW: &str = "window";
 /// The method that says what a program needs in its environment to be on a screen.
 pub const ENV: &str = "env";
 /// The method that has a screen live and die with another block.
@@ -42,19 +44,42 @@ pub struct Of {
     pub of: Option<String>,
 }
 
+/// Which window that is open already.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Open {
+    /// What its program is called.
+    pub program: String,
+    /// A part of its title. Without one it is the front window of the program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) use said::JPEG;
 pub use said::declaration;
-pub(crate) use said::{LOOK, PICTURE, PNG, SIZE};
+pub(crate) use said::{LOOK, OUTPUTS, PNG, SIZE};
 
 mod said {
     use phux_resource::creator::{CONTRACT, Size, SizeUnit};
     use serde_json::{Value, json};
 
-    use super::{APP, CREATOR, ENDS_WITH, ENV, FORMAT, SCREEN};
+    use super::{APP, CREATOR, ENDS_WITH, ENV, FORMAT, SCREEN, WINDOW};
 
-    pub(crate) const PICTURE: &str = "picture";
+    const PICTURE: &str = "picture";
     /// The method that answers with a picture of now.
     pub(crate) const LOOK: &str = "look";
     pub(crate) const PNG: &str = "image/png";
+    /// What a picture comes as: the name of the output, and its format.
+    pub(crate) type Output = (&'static str, &'static str);
+    #[cfg(target_os = "linux")]
+    pub(crate) const OUTPUTS: &[Output] = &[(PICTURE, PNG)];
+    #[cfg(target_os = "macos")]
+    pub(crate) const JPEG: &str = "image/jpeg";
+    /// On a Mac one that moves well, and one without loss for who can draw nothing
+    /// else.
+    #[cfg(target_os = "macos")]
+    pub(crate) const OUTPUTS: &[Output] = &[(PICTURE, JPEG), ("sharp", PNG)];
     /// How large it is until somebody looks at it.
     pub(crate) const SIZE: Size = Size {
         width: 1280,
@@ -123,14 +148,17 @@ mod said {
     type Made = (&'static str, &'static str, Option<&'static str>);
 
     #[cfg(target_os = "linux")]
-    const FLAVORS: [Made; 2] = [
+    const FLAVORS: [Made; 3] = [
         (APP, "Program with windows", None),
+        // It says why there is none.
+        (WINDOW, "Window of this computer", Some("window")),
         (SCREEN, "Screen of this computer", Some("display")),
     ];
     /// A Mac has no private screens: what runs there is on the person's own.
     #[cfg(target_os = "macos")]
-    const FLAVORS: [Made; 2] = [
+    const FLAVORS: [Made; 3] = [
         (APP, "Program with windows", Some("window")),
+        (WINDOW, "Window of this computer", Some("window")),
         (SCREEN, "Screen of this computer", Some("display")),
     ];
 
@@ -196,6 +224,12 @@ mod said {
             "properties": {"of": {"type": "string"}},
             "additionalProperties": false,
         });
+        let open = json!({
+            "type": "object",
+            "properties": {"program": {"type": "string"}, "title": {"type": "string"}},
+            "required": ["program"],
+            "additionalProperties": false,
+        });
         json!({
             "name": CREATOR,
             "version": env!("CARGO_PKG_VERSION"),
@@ -203,7 +237,11 @@ mod said {
             "flavors": FLAVORS
                 .iter()
                 .map(|(name, title, class)| {
-                    let options = if *name == APP { &options } else { &of };
+                    let options = match *name {
+                        APP => &options,
+                        SCREEN => &of,
+                        _ => &open,
+                    };
                     flavor(name, title, options, *class)
                 })
                 .collect::<Vec<_>>(),
@@ -221,10 +259,10 @@ mod said {
             "open_need": need("create", class),
             "options_schema": options.to_string(),
             "options_format": FORMAT,
-            "outputs": [{
-                "name": PICTURE, "delivery": "snapshot", "formats": [PNG],
+            "outputs": OUTPUTS.iter().map(|(name, format)| json!({
+                "name": name, "delivery": "snapshot", "formats": [format],
                 "watch": need("observe", class),
-            }],
+            })).collect::<Vec<_>>(),
             "input": [phux_protocol::v2::terminal::EVENT],
             "input_need": need("input", class),
             "size": "pixels",
@@ -232,7 +270,9 @@ mod said {
             "methods": methods.collect::<Vec<_>>(),
             "facts": {
                 "placeable": true, "needs_binding": false, "can_be_bound_to": is_own,
-                "can_run_again": true, "controllable": true, "ends_with": "creator",
+                // What is found under that name later may be another window, which
+                // nobody chose to show.
+                "can_run_again": name != WINDOW, "controllable": true, "ends_with": "creator",
                 "holds_server": is_own, "converses": false,
             },
         })
@@ -272,7 +312,9 @@ mod said {
             let mut seen = std::collections::BTreeSet::new();
             for flavor in flavors {
                 let class = &flavor["open_need"]["class"];
-                assert_eq!(flavor["outputs"][0]["watch"]["verbs"][0], "observe");
+                for output in flavor["outputs"].as_array().into_iter().flatten() {
+                    assert_eq!(output["watch"]["verbs"][0], "observe");
+                }
                 assert_eq!(flavor["input_need"]["verbs"][0], "input");
                 for method in flavor["methods"].as_array().into_iter().flatten() {
                     let name = method["name"].as_str().unwrap_or_default();

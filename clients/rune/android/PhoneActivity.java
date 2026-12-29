@@ -14,7 +14,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -96,7 +95,7 @@ public final class PhoneActivity extends Activity {
         int turn = generation;
         worker.execute(() -> {
             try {
-                JSONArray saved = computers.load();
+                Computers.Listing saved = computers.list();
                 deliver(turn, () -> show(saved));
             } catch (Exception error) {
                 deliver(turn, () -> {
@@ -107,19 +106,66 @@ public final class PhoneActivity extends Activity {
         });
     }
 
-    private void show(JSONArray saved) {
-        for (int i = 0; i < saved.length(); i++) {
-            JSONObject entry = saved.optJSONObject(i);
-            JSONObject host = entry.optJSONObject("configuration");
+    private void show(Computers.Listing saved) {
+        if (saved.cleanupPending) {
+            text("Some old credentials still need to be removed. Unlock the phone and retry.", 17);
+            button("Retry cleanup", () -> home(""));
+        }
+        for (int i = 0; i < saved.hosts.length(); i++) {
+            JSONObject host = saved.hosts.optJSONObject(i);
             String endpoint = host.optString("endpoint");
             String label = host.isNull("name") ? endpoint : host.optString("name") + "\n" + endpoint;
-            button(label, () -> open(entry));
+            button(label, () -> unlock(host));
+            button("Forget " + endpoint, () -> confirmForget(host));
         }
         text("Run phux pair --enroll on your computer, then open or paste the link here.", 17);
-        button("Paste pairing link", () -> {
-            ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
-            CharSequence value = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
-            review(value == null ? "" : value.toString().trim());
+        button("Paste pairing link", this::paste);
+    }
+
+    private void paste() {
+        ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
+        CharSequence value = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
+        review(value == null ? "" : value.toString().trim());
+    }
+
+    private void unlock(JSONObject host) {
+        screen("Opening computer…", host.optString("endpoint"));
+        int turn = generation;
+        worker.execute(() -> {
+            try {
+                JSONObject entry = computers.open(host);
+                deliver(turn, () -> open(entry));
+            } catch (Exception error) {
+                deliver(turn, () -> {
+                    screen("Couldn’t open " + host.optString("endpoint"),
+                            "Unlock this phone and retry, or pair this computer again.");
+                    button("Try again", () -> unlock(host));
+                    button("Paste pairing link", this::paste);
+                    button("Computers", () -> home(""));
+                });
+            }
+        });
+    }
+
+    private void confirmForget(JSONObject host) {
+        review = new AlertDialog.Builder(this).setTitle("Forget this computer?")
+                .setMessage(host.optString("endpoint") +
+                        "\n\nRemove its pairing from this phone? You’ll need a new link to reconnect.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Forget", (dialog, which) -> forget(host)).show();
+    }
+
+    private void forget(JSONObject host) {
+        screen("Forgetting computer…", "");
+        int turn = generation;
+        worker.execute(() -> {
+            try {
+                computers.forget(host);
+                // home() retries interrupted cleanup and shows any remaining failure.
+                deliver(turn, () -> home(""));
+            } catch (Exception error) {
+                deliver(turn, () -> home("Couldn’t verify removal. Check the list and try again."));
+            }
         });
     }
 
@@ -169,16 +215,12 @@ public final class PhoneActivity extends Activity {
         worker.execute(() -> {
             try {
                 JSONObject entry = new JSONObject(new String(issued, UTF_8));
-                String endpoint = entry.getJSONObject("configuration").getString("endpoint");
-                JSONArray old = computers.load();
-                JSONArray next = new JSONArray().put(entry);
-                for (int i = 0; i < old.length(); i++) {
-                    JSONObject item = old.getJSONObject(i);
-                    if (!endpoint.equals(item.getJSONObject("configuration").getString("endpoint")))
-                        next.put(item);
-                }
-                computers.save(next);
-                deliver(turn, () -> { enrolling = false; open(entry); });
+                boolean clean = computers.save(entry);
+                deliver(turn, () -> {
+                    enrolling = false;
+                    if (clean) open(entry);
+                    else home("Pairing saved. Checking old credentials…");
+                });
             } catch (Exception error) {
                 deliver(turn, () -> {
                     screen("Couldn’t save this pairing", "Unlock your phone and try again.");

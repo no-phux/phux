@@ -34,11 +34,14 @@ test("a member keeps its packages and loses its tests", () => {
 });
 
 test("the client takes Blood's packages from the workspace", () => {
-  const manifest = `deps: [
+  const manifest = `name: "bphux"
+    entry: "bphux.main"
+    deps: [
         Dep { name: "toml", source: .Git { url: "u", rev: "r", path: "pkg/toml" }, caps: [] }
         Dep { name: "vt", source: .Blood, caps: [.Env] }
     ]`;
-  expect(withMembers(manifest)).toBe(`deps: [
+  expect(withMembers(manifest)).toBe(`name: "bphux"
+    deps: [
         Dep { name: "toml" }
         Dep { name: "vt" }
     ]`);

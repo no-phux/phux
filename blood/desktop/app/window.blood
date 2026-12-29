@@ -234,6 +234,16 @@ priv fn back(f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     }
 }
 
+/// Keep cached row heights separate when switching between pointer and touch.
+priv fn list_key(f: desk.base.Facts) -> str { if f.hand is .Some(_) { "drawer" } else { "beside" } }
+
+priv fn side_box(f: desk.base.Facts, at: ui.Rect, out: f32) -> (f32, ui.Style) {
+    let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }
+    if !f.compact() { return (at.bottom(), ui.Style { pad, opacity: 1.0 - out * out }) }
+    pad.bottom = std.num.max(f.window.h - at.bottom(), 0.0)
+    (f.window.h, ui.Style { pad, bg: .Some(f.look.ground), blocks_input: true })
+}
+
 /// The list. It comes in from the edge of the window and goes back there, while the panes have their new place at once.
 priv fn side(w: Window, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.drawn()
@@ -242,11 +252,8 @@ priv fn side(w: Window, mut v: ui.View<Msg>) {
     let at = f.list ?? w.last_list ?? { return }
     let visible = at.right() * (1.0 - out)
     let panel = ui.Style { clip_children: true, snap_children: out > 0.0 }
-    let high = if f.compact() { f.window.h } else { at.bottom() }
-    let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: std.num.max(0.0, high - at.bottom()) }
-    let sheet = ui.Style { opacity: 1.0 - out * out, pad }
-    if f.compact() { sheet.bg = .Some(f.look.ground); sheet.blocks_input = true }
-    v.row("beside", ui.Box.fill()) { mut v =>
+    let (high, sheet) = side_box(f, at, out)
+    v.row(list_key(f), ui.Box.fill()) { mut v =>
         // Nothing is as wide as less than nothing, so it is pushed out of the window from its own end.
         v.row("shown", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: high }, justify: .End, style: v.style(panel) }) { mut v =>
             v.stack("side", ui.Box { w: .Fixed { pt: at.right() }, h: .Fill, style: v.style(sheet) }) { mut v =>

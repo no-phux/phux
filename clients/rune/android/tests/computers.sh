@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Run from any directory with Java 17 and an Android SDK. Only the host test
+# uses the standalone Android JSON implementation; the app uses the platform.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.local/share/phux-mobile/android-sdk}}
+platforms=("$sdk"/platforms/android-*/android.jar)
+api=${ANDROID_JAR:-${platforms[${#platforms[@]}-1]}}
+[[ -f "$api" ]] || { echo "Set ANDROID_JAR to an SDK platform android.jar" >&2; exit 1; }
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/phux-computers.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+json=${ANDROID_JSON_JAR:-$tmp/json.jar}
+if [[ -z "${ANDROID_JSON_JAR:-}" ]]; then
+    curl -fsSL --max-time 30 -o "$json" \
+        https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar
+fi
+echo "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79  $json" | shasum -a 256 -c -
+javac --release 8 -cp "$api" -d "$tmp" ./*.java tests/ComputersTest.java
+java -ea -cp "$tmp:$json:$api" dev.phux.phone.ComputersTest "$tmp"

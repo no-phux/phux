@@ -7,10 +7,10 @@ Subject: [PATCH] feat(ui): draw a Wayland window through OpenGL where there is
 wgpu's OpenGL cannot present to an XCB window, so X11 without Vulkan still opens none and says why.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 81025201e8618f28cb08800ed31bb7d9f01e6842..5f7660c92ee943ccfea70b7b4299ba533a328e36 100644
+index 80743a34689ca05a81238d083232b03011c203fc..d3f928203d13e72e2ab29a583fe6a7e0dd74d9fa 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -910,7 +910,8 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
+@@ -1104,7 +1104,8 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
          const char *wl = getenv("WAYLAND_DISPLAY");
          const char *x = getenv("DISPLAY");
          ok = (wl && wl[0] && open_wayland(s)) || (x && x[0] && open_x11(s));
@@ -21,7 +21,7 @@ index 81025201e8618f28cb08800ed31bb7d9f01e6842..5f7660c92ee943ccfea70b7b4299ba53
      if (!ok) {
          destroy_shell(s, false);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index a67e038ade9984e5e308372bf4acd4417c14642d..2dfdc47771804242bd8e47f26f32bc569df7be80 100644
+index 418f1edf5f779d056af628aa8794b483032581d7..86b9758d42a4064bca6bcbe8373c09dac0bb90ba 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -91,6 +91,7 @@ struct UiGpu {
@@ -32,7 +32,7 @@ index a67e038ade9984e5e308372bf4acd4417c14642d..2dfdc47771804242bd8e47f26f32bc56
      WGPUSurface         surface;
      WGPUAdapter         adapter;
      WGPUDevice          device;
-@@ -778,12 +779,30 @@ static pthread_mutex_t g_instance_mu = PTHREAD_MUTEX_INITIALIZER;
+@@ -784,12 +785,30 @@ static pthread_mutex_t g_instance_mu = PTHREAD_MUTEX_INITIALIZER;
  static WGPUInstance    g_instance;
  static uint32_t        g_instance_refs;
  
@@ -67,7 +67,7 @@ index a67e038ade9984e5e308372bf4acd4417c14642d..2dfdc47771804242bd8e47f26f32bc56
      WGPUInstance instance = g_instance;
      if (instance) g_instance_refs++;
      pthread_mutex_unlock(&g_instance_mu);
-@@ -799,7 +818,10 @@ static void release_instance(void) {
+@@ -805,7 +824,10 @@ static void release_instance(void) {
      pthread_mutex_unlock(&g_instance_mu);
  }
  
@@ -79,7 +79,7 @@ index a67e038ade9984e5e308372bf4acd4417c14642d..2dfdc47771804242bd8e47f26f32bc56
      UiGpu *g = calloc(1, sizeof(UiGpu));
      if (!g) return NULL;
      g->width_pt = width_pt > 0 ? width_pt : 1u;
-@@ -809,8 +831,14 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -815,8 +837,14 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
      g->surface_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
      g->view_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
  
@@ -95,7 +95,7 @@ index a67e038ade9984e5e308372bf4acd4417c14642d..2dfdc47771804242bd8e47f26f32bc56
      if (!g->headless) {
          WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
          WGPUSurfaceSourceWaylandSurface wl = WGPU_SURFACE_SOURCE_WAYLAND_SURFACE_INIT;
-@@ -828,19 +856,6 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -834,19 +862,6 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
              ui_gpu_destroy(g);
              return NULL;
          }
@@ -115,7 +115,7 @@ index a67e038ade9984e5e308372bf4acd4417c14642d..2dfdc47771804242bd8e47f26f32bc56
          g->surface = wgpuInstanceCreateSurface(g->instance, &sd);
          if (!g->surface) {
              fprintf(stderr, "ui wgpu: no surface for the window\n");
-@@ -850,7 +865,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -856,7 +871,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
      }
  
      WGPURequestAdapterOptions aopts = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
@@ -124,7 +124,7 @@ index a67e038ade9984e5e308372bf4acd4417c14642d..2dfdc47771804242bd8e47f26f32bc56
      aopts.compatibleSurface = g->surface;
      AdapterWait *aw = calloc(1, sizeof(*aw));
      if (!aw) { ui_gpu_destroy(g); return NULL; }
-@@ -873,7 +888,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -879,7 +894,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
          aw->adapter = NULL;
      }
      adapter_wait_release(aw);
@@ -133,7 +133,7 @@ index a67e038ade9984e5e308372bf4acd4417c14642d..2dfdc47771804242bd8e47f26f32bc56
  
      // A device allows textures up to 8192 pixels a side unless asked for more.
      WGPULimits lim = WGPU_LIMITS_INIT;
-@@ -931,6 +946,18 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -937,6 +952,18 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
      return g;
  }
  
@@ -152,7 +152,7 @@ index a67e038ade9984e5e308372bf4acd4417c14642d..2dfdc47771804242bd8e47f26f32bc56
  void ui_gpu_enable_transparency(UiGpu *g) {
      if (!g) return;
      if (g->panel_alpha_mode != WGPUCompositeAlphaMode_Auto && g->alpha_mode != g->panel_alpha_mode) {
-@@ -2063,7 +2090,8 @@ void ui_gpu_destroy(UiGpu *g) {
+@@ -2075,7 +2102,8 @@ void ui_gpu_destroy(UiGpu *g) {
      if (g->surface) wgpuSurfaceRelease(g->surface);
      device_lost_release(g->device_lost);
      g->device_lost = NULL;

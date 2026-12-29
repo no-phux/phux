@@ -5,11 +5,11 @@ namespace bphux.screen
 /// colors show the moved fill in reverse.
 priv fn moved(t: Theme, slot: u64, light: bool, percent: u64, ink: u64) -> vt.Style {
     let to: u64 = if light { 255 } else { 0 }
-    let c = if t.slots[slot].to_color() is .Rgb { r, g, b } { Rgb { r, g, b } }
-        else if t.slots[slot].to_color() is .Indexed(n) && n >= 16 && t.depth == .Palette256 { xterm(n.to_u64()) }
-        else { return vt.Style { fg: vt.PackedColor.default(), attrs: vt.ATTR_REVERSE, ..vt.Style.default() } }
+    let c = if vt.Color.from_packed(t.slots[slot]) is .Rgb { r, g, b } { Rgb { r, g, b } }
+        else if vt.Color.from_packed(t.slots[slot]) is .Indexed(n) && n >= 16 && t.depth == .Palette256 { xterm(n.to_u64()) }
+        else { return vt.Style { fg: ui.tokens.PackedColor.default(), attrs: vt.ATTR_REVERSE, ..vt.Style.default() } }
     let out = Rgb { r: shift(c.r, to, percent), g: shift(c.g, to, percent), b: shift(c.b, to, percent) }
-    let bg = if t.depth == .Palette256 { vt.PackedColor.indexed(nearest256(out)) } else { vt.PackedColor.rgb(out.r, out.g, out.b) }
+    let bg = if t.depth == .Palette256 { ui.tokens.PackedColor.indexed(nearest256(out)) } else { ui.tokens.PackedColor.rgb(out.r, out.g, out.b) }
     vt.Style { fg: t.slots[ink], bg, ..vt.Style.default() }
 }
 
@@ -17,7 +17,7 @@ priv fn shift(v: u8, to: u64, percent: u64) -> u8 { ((v.to_u64() * (100 - percen
 
 /// Dark chrome has light text, and raises things by lightening them.
 priv fn dark_sheet(t: Theme) -> bool {
-    let c = t.slots[SURFACE].to_color()
+    let c = vt.Color.from_packed(t.slots[SURFACE])
     if c is .Rgb { r, g, b } { return is_dark(Rgb { r, g, b }) }
     if c is .Indexed(n) { if n >= 16 { return is_dark(xterm(n.to_u64())) } }
     true

@@ -218,7 +218,7 @@ priv fn style_of(e: toml.Value, key: str, t: Theme) -> Option<vt.Style> {
     if s.is_default() { .None } else { .Some(s) }
 }
 
-priv fn color_of(v: toml.Value, key: str, t: Theme) -> Option<vt.PackedColor> {
+priv fn color_of(v: toml.Value, key: str, t: Theme) -> Option<ui.tokens.PackedColor> {
     let .Some(spec) = v.get_str(key) else { return .None }
     if spec.starts_with("theme.") {
         let .Some(i) = slot_named(spec[6..]) else { return .None }

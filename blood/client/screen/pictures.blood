@@ -343,7 +343,7 @@ pub fn Pictures.dye(mut s: Pictures, mut f: Frame, p: bphux.state.Pane, part: Pa
             let .Some(image) = image_of(t, y, x, marks) else { continue }
             let at = (inner.y + y - part.first) * f.cols + inner.x + x
             let .Some(id) = s.promise(p.id, image) else { continue }
-            f.cells[at].style.fg = vt.PackedColor.rgb((id >> 16).to_u8(), ((id >> 8) & 255).to_u8(), (id & 255).to_u8())
+            f.cells[at].style.fg = ui.tokens.PackedColor.rgb((id >> 16).to_u8(), ((id >> 8) & 255).to_u8(), (id & 255).to_u8())
             let text = ""
             let n: u32 = 0
             for ch in marks.chars() { if n < 3 { std.text.push_scalar(mut text, ch) }; n += 1 }
@@ -354,7 +354,7 @@ pub fn Pictures.dye(mut s: Pictures, mut f: Frame, p: bphux.state.Pane, part: Pa
 
 /// The picture that the cell belongs to, by the number in its colour and marks.
 priv fn image_of(t: vt.Terminal, y: u64, x: u64, marks: str) -> Option<u32> {
-    let low: u32 = match t.style_at(y, x).fg.to_color() {
+    let low: u32 = match vt.Color.from_packed(t.style_at(y, x).fg) {
         .Default => 0,
         .Indexed(i) => i.to_u32(),
         .Rgb { r, g, b } => (r.to_u32() << 16) | (g.to_u32() << 8) | b.to_u32(),

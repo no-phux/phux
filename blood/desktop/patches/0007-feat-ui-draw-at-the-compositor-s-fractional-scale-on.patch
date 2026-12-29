@@ -22,10 +22,10 @@ index dc442daf133deb6e42a0767dc9346ef57e7a5f0d..37c132f9ade4a555d3061eb9c380eecc
  // Only get_pointer is used. Let real tablet-v2 bindings override this unused request type.
  WL_PRIVATE __attribute__((weak)) const struct wl_interface zwp_tablet_tool_v2_interface = {
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 13289fbf0c93318f74454bdb87554c7ceb8b0571..058e02208c3f211c98ea50882af1bbee5cdfbf81 100644
+index 6c08025dfb9fb9fac8bfbb98da65d34793fceb85..36d3432c2594dcc0ddb58940123e5451951e70da 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -451,7 +451,17 @@ static void compute_wayland_gpu_dims(
+@@ -474,7 +474,17 @@ static void compute_wayland_gpu_dims(
  
  static void wayland_gpu_dims(LinuxShell *s, float es, uint32_t *gw_out, uint32_t *gh_out, float *es_out) {
      int32_t want_bs = 1;
@@ -45,7 +45,7 @@ index 13289fbf0c93318f74454bdb87554c7ceb8b0571..058e02208c3f211c98ea50882af1bbee
          wl_surface_set_buffer_scale(s->wl_surf, want_bs);
          s->wl_buffer_scale = want_bs;
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 0ed81303e2aed0c727dc7ca101cab1e273736c51..4805cd08468c34c6f49547965f0251e827168d86 100644
+index a476f9160b4ca4bafbbd09c39ffbbd17afa73aba..cf95bc65e55e5a0932287459cd5c5a4255afcb64 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -11,6 +11,8 @@
@@ -57,7 +57,7 @@ index 0ed81303e2aed0c727dc7ca101cab1e273736c51..4805cd08468c34c6f49547965f0251e8
  #if UI_LINUX_HAS_TEXT_INPUT
  #include "third_party/text-input-unstable-v3-client-protocol.h"
  #endif
-@@ -137,6 +139,11 @@ typedef struct LinuxShell {
+@@ -133,6 +135,11 @@ typedef struct LinuxShell {
      uint32_t              wl_comp_ver;
      int32_t               wl_buffer_scale;
      bool                  wl_scale_pending; // a new buffer scale waits for a buffer that fits it
@@ -70,10 +70,10 @@ index 0ed81303e2aed0c727dc7ca101cab1e273736c51..4805cd08468c34c6f49547965f0251e8
      struct zxdg_decoration_manager_v1 *deco_mgr;
      struct zxdg_toplevel_decoration_v1 *deco;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 939b2893e150996b59e383d12975256e9e1f770e..cb9d24ec53e1d008df882f95c39e6cc711926519 100644
+index 4fc8f973f904d73a27032891a5837761ed2b0ea9..297fc9ed53c302106fd9081192df78ce46717667 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -859,7 +859,7 @@ static void out_mode(void *d, struct wl_output *o, uint32_t flags, int32_t w, in
+@@ -1044,7 +1044,7 @@ static void out_mode(void *d, struct wl_output *o, uint32_t flags, int32_t w, in
  }
  // As sharp as the sharpest output the window is on; on none, it keeps the scale it has.
  static void follow_output_scale(LinuxShell *s) {
@@ -82,7 +82,7 @@ index 939b2893e150996b59e383d12975256e9e1f770e..cb9d24ec53e1d008df882f95c39e6cc7
      int32_t sc = 0;
      for (uint32_t i = 0; i < s->out_n; i++) if (s->out_shows[i] && s->out_scale[i] > sc) sc = s->out_scale[i];
      if (sc > 4) sc = 4;
-@@ -869,6 +869,19 @@ static void follow_output_scale(LinuxShell *s) {
+@@ -1054,6 +1054,19 @@ static void follow_output_scale(LinuxShell *s) {
      resize_gpu_for_shell(s);
      ui_linux_request_repaint(s);
  }
@@ -102,7 +102,7 @@ index 939b2893e150996b59e383d12975256e9e1f770e..cb9d24ec53e1d008df882f95c39e6cc7
  static void out_done(void *d, struct wl_output *o) { (void)o; follow_output_scale(d); }
  static void out_scale(void *d, struct wl_output *o, int32_t factor) {
      LinuxShell *s = d;
-@@ -1162,6 +1175,10 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
+@@ -1406,6 +1419,10 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
          s->deco_mgr = wl_registry_bind(reg, name, &zxdg_decoration_manager_v1_interface, 1);
      } else if (strcmp(iface, wp_cursor_shape_manager_v1_interface.name) == 0 && !s->cur_mgr) {
          s->cur_mgr = wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
@@ -113,7 +113,7 @@ index 939b2893e150996b59e383d12975256e9e1f770e..cb9d24ec53e1d008df882f95c39e6cc7
  #if UI_LINUX_HAS_TEXT_INPUT
      } else if (strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0 && !s->ti_mgr) {
          s->ti_mgr = wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1);
-@@ -1288,6 +1305,10 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
+@@ -1533,6 +1550,10 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
      }
      destroy_toplevel(s);
      wayland_drop_frame(s);
@@ -124,7 +124,7 @@ index 939b2893e150996b59e383d12975256e9e1f770e..cb9d24ec53e1d008df882f95c39e6cc7
      if (s->wl_surf) { wl_surface_destroy(s->wl_surf); s->wl_surf = NULL; }
      release_wl_keyboard(s);
      release_wl_pointer(s);
-@@ -1344,6 +1365,11 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
+@@ -1589,6 +1610,11 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
      s->wl_surf = wl_compositor_create_surface(s->wl_comp);
      if (!s->wl_surf) goto fail;
      wl_surface_add_listener(s->wl_surf, &wl_surf_l, s);
@@ -136,7 +136,7 @@ index 939b2893e150996b59e383d12975256e9e1f770e..cb9d24ec53e1d008df882f95c39e6cc7
      if (s->wl_comp_ver >= 3u) {
          wl_surface_set_buffer_scale(s->wl_surf, sc);
          s->wl_buffer_scale = sc;
-@@ -1581,7 +1607,7 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
+@@ -1859,7 +1885,7 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
          w_px = h_px;
          h_px = tmp;
      }
