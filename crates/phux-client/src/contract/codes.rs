@@ -257,6 +257,9 @@ pub const UNKNOWN_EVENT_NAME: &str = "unknown_event_name";
 pub const STREAM_ENDED: &str = "stream_ended";
 /// `phux mail ack` named a message not sent to the reader. Exit 1.
 pub const MAIL_NOT_FOUND: &str = "mail_not_found";
+/// `phux mail send` named a machine that does not read its mail in this
+/// store, because it has not joined the hub. Exit 1; nothing was sent.
+pub const MAIL_NOT_JOINED: &str = "mail_not_joined";
 /// Renewal named an expired, foreign or superseded lease. Exit 1.
 pub const CLAIM_NOT_FOUND: &str = "claim_not_found";
 /// A bounded `run`, `wait`, `watch`, or `agent wait` gave up before its

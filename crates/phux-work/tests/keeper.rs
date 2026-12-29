@@ -46,7 +46,7 @@ fn start_keeper(idle: Duration) -> (tempfile::TempDir, Endpoint, Keeper) {
     let endpoint = endpoint(root.path());
     let keeper = {
         let endpoint = endpoint.clone();
-        thread::spawn(move || run_keeper(&endpoint, idle))
+        thread::spawn(move || run_keeper(&endpoint, idle, &|| Ok(Vec::new())))
     };
     wait_for_socket(&endpoint);
     (root, endpoint, keeper)
@@ -91,7 +91,8 @@ fn concurrent_callers_share_one_keeper_and_lose_nothing() {
 #[test]
 fn a_second_keeper_for_the_same_store_steps_aside() {
     let (_root, endpoint, first) = start_keeper(Duration::from_millis(500));
-    let second = run_keeper(&endpoint, Duration::from_secs(30)).expect("second");
+    let second =
+        run_keeper(&endpoint, Duration::from_secs(30), &|| Ok(Vec::new())).expect("second");
     assert_eq!(second, KeeperExit::AlreadyRunning);
     assert!(
         endpoint.socket.exists(),
@@ -250,7 +251,7 @@ fn a_keeper_whose_socket_is_gone_ends_and_leaves_the_next_ones() {
     std::fs::write(&endpoint.socket, "of another").expect("write");
     assert_eq!(leaves(keeper), KeeperExit::Gone);
     assert!(endpoint.socket.exists(), "that one was not its own");
-    let next = run_keeper(&endpoint, Duration::from_millis(50));
+    let next = run_keeper(&endpoint, Duration::from_millis(50), &|| Ok(Vec::new()));
     assert_eq!(next.expect("the store is free"), KeeperExit::Idle);
 }
 
