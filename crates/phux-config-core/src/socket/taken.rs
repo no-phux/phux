@@ -55,7 +55,7 @@ pub const fn not_a_socket(_path: &Path) -> Option<String> {
 /// could not be removed.
 pub fn unlink_socket(path: &Path) -> io::Result<bool> {
     if let Some(what) = not_a_socket(path) {
-        let why = format!("{what}; {ANOTHER_PATH}");
+        let why = format!("{what}; phux leaves it as it is");
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, why));
     }
     match std::fs::remove_file(path) {
