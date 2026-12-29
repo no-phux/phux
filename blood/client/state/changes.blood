@@ -228,8 +228,9 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
             c.expect_tabs(1)
             c.open_with(bphux.server.open_tab(s, c.next_live(), bphux.Launch { cwd: cwd.clone() }, ""))
         },
-        .ShowHidden => {
+        .ShowHidden { only } => {
             let hidden = c.hidden_keys()
+            if only is .Some(p) { let one = c.block_of(p); hidden.retain { k => one == .Some(k) } }
             if hidden.is_empty() { c.say(.Info, "no hidden panes"); return true }
             // The one hidden last stood in what is there now, and any hidden before it may have stood beside it.
             let order = [k for k in hidden if !c.hid.any({ h => h.0 == k })]

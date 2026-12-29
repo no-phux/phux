@@ -65,7 +65,7 @@ test "a pane that is brought back gets the keyboard" {
 
 test "hidden panes that are shown again get the keyboard, with what was typed meanwhile" {
     let c = hidden_one()?
-    c.act(.ShowHidden)
+    c.act(.ShowHidden {})
     c.act(typed_a())
     let out = gone_out(mut c)
     assert !out.any({ f => f.0 == bphux.server.INPUT })
@@ -145,10 +145,21 @@ test "a hidden pane is shown beside the one it stood by, and in a tab of its own
         let c = a_typed_core()
         c.act(.HidePane { pane: at(2) })
         c.has_panes("work", [left.clone()], [2])
-        c.act(.ShowHidden)
+        c.act(.ShowHidden {})
         let asks = [text_of(f.1, 5) for f in gone_out(mut c) if f.0 == bphux.server.APPLY]
         assert asks.len() == 1 && asks[0].contains("\"block\":\"${block(2).text()}\"") && asks[0].contains(want)
     }
+}
+
+test "one hidden pane that is asked for is shown in its split, and the other stays hidden" {
+    let c = a_typed_core()
+    c.act(.HidePane { pane: at(1) })
+    c.has_panes("work", [[2, 3]], [1])
+    c.act(.HidePane { pane: at(3) })
+    c.has_panes("work", [[2]], [1, 3])
+    c.act(.ShowHidden { only: .Some(at(1)) })
+    let asks = [text_of(f.1, 5) for f in gone_out(mut c) if f.0 == bphux.server.APPLY]
+    assert asks.len() == 1 && asks[0].contains("\"block\":\"${block(1).text()}\"") && asks[0].contains("\"beside\":{\"block\":\"${block(2).text()}\"")
 }
 
 test "two hidden panes come back in one tab, whichever of them was hidden first" {
@@ -158,7 +169,7 @@ test "two hidden panes come back in one tab, whichever of them was hidden first"
         c.has_panes("work", [[n for n in 1u64..=3 if n != first.to_u64()]], [first.to_u64()])
         c.act(.HidePane { pane: at(second) })
         c.has_panes("work", [[6 - first.to_u64() - second.to_u64()]], [first.to_u64(), second.to_u64()])
-        c.act(.ShowHidden)
+        c.act(.ShowHidden {})
         let asks = [text_of(f.1, 5) for f in gone_out(mut c) if f.0 == bphux.server.APPLY]
         assert asks.len() == 2 && !asks.any({ a => a.contains("new_tab") })
         for (ask, pane, by) in [(asks[0].clone(), second, by_second), (asks[1].clone(), first, by_first)] {
