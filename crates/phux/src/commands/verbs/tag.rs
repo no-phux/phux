@@ -15,6 +15,7 @@ use phux_protocol::v2::words::Target;
 use super::aim::read;
 use super::change::Thing;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
+use crate::commands::attach::far::from_here;
 
 pub(super) async fn run(mut server: Server, args: crate::commands::TagArgs) -> Done {
     let action = args.action;
@@ -110,7 +111,7 @@ async fn read_back(
             let view = blocks.iter().find(|view| view.block.key == one.block.block);
             view.map(|view| view.block.tags.iter().map(ToString::to_string).collect())
         });
-        rows.push((ResourceId::local(one.alias.0), tags.unwrap_or_default()));
+        rows.push((from_here(one.alias.0), tags.unwrap_or_default()));
     }
     Ok(rows)
 }
@@ -141,7 +142,7 @@ fn names(tags: &[String]) -> Result<BTreeSet<TagName>, Refusal> {
 fn print_table(rows: &[(ResourceId, Vec<String>)]) {
     let mut table = crate::human::Table::new(&["PANE", "TAGS"]);
     for (id, tags) in rows {
-        table.row([crate::commands::attach::far::address(id), tags.join(" ")]);
+        table.row([id.to_string(), tags.join(" ")]);
     }
     table.print();
 }
