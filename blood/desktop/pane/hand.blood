@@ -1,8 +1,5 @@
-/// What a finger does in a pane, and the keys that a phone's keyboard lacks.
+/// What a finger does in a pane.
 namespace desk.pane
-
-/// The keys above the keyboard. The first ones matter most, and a narrow screen shows no more than fit.
-priv const KEYS: [(str, str); 10] = [("esc", "Escape"), ("tab", "Tab"), ("ctrl", "Control for the next key"), ("←", "Left"), ("↓", "Down"), ("↑", "Up"), ("→", "Right"), ("paste", "Paste"), ("/", "Slash"), ("|", "Pipe")]
 
 /// Above the pane: the way back to the newest line, and the keys.
 pub fn hand_over(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
@@ -58,44 +55,4 @@ priv fn hand_ended(t: desk.base.Tile, f: desk.base.Facts, low: f32, mut v: ui.Vi
 /// A word that a finger can hit.
 priv fn hand_button(f: desk.base.Facts, key: str, label: str, mut v: ui.View<Msg>, move msg: Msg) {
     v.button_box(key, label, .Hug, .Fixed { pt: desk.base.TOUCH }, v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.TITLE, f.look.accent) }), move msg)
-}
-
-priv fn key_row(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.View<Msg>) {
-    let room = f.window.w - h.safe.left - h.safe.right
-    let n = std.num.min((room / desk.base.TOUCH).to_u64(), KEYS.len)
-    at_foot(mut v, "keys", h, h.safe.bottom) { mut v =>
-        v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.TOUCH }, style: v.style(ui.Style { bg: .Some(f.look.side) }) }) { mut v =>
-            for i in 0..n {
-                let held = KEYS[i].0 == "ctrl" && s.ctrl
-                let arrow = i >= 3 && i <= 6
-                let ink = if held { f.look.ground } else if arrow { f.look.text } else { f.look.accent }
-                let ground = if held { f.look.accent } else { ui.Color.clear() }
-                let size: f32 = if arrow { 19.0 } else { 14.0 }
-                let look = ui.Style { bg: .Some(ground), radius: f.look.finish.control, font: ui.Font.sized(size, ui.FACE_MEDIUM), ..desk.base.words(size, ink) }
-                desk.base.wide_press(KEYS[i].1, KEYS[i].0, KEYS[i].1, look, mut v, .Extra { name: KEYS[i].0.clone() })
-            }
-        }
-    }
-}
-
-/// One of those keys was pressed.
-priv fn extra(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
-    if name == "ctrl" { s.ctrl = !s.ctrl; return }
-    if name == "paste" { out.run("paste"); return }
-    let key: ui.KeyIn = match name {
-        "esc" => .Escape, "tab" => .Tab, "←" => .Left, "↓" => .Down, "↑" => .Up, "→" => .Right,
-        _ => .Char { ch: name.byte(0).to_u32() },
-    }
-    let mods = ui.Mods { ctrl: std.mem.replace(mut s.ctrl, false) }
-    if desk.base.key_press(key, mods, .Down, f.mac) is .Some(k) { out.asks.push(.Type { key: k }) }
-}
-
-/// The key with the Control that was pressed before it, once.
-priv fn with_ctrl(mut s: State, f: desk.base.Facts, key: bphux.state.Key) -> bphux.state.Key {
-    if !s.ctrl || key.press is .Release { return key.clone() }
-    s.ctrl = false
-    if key.text.len() == 1 { return desk.base.key_press(.Char { ch: key.text.byte(0).to_u32() }, ui.Mods { ctrl: true }, .Down, f.mac) ?? key.clone() }
-    let out = key.clone()
-    out.mods |= bphux.input.CTRL
-    out
 }

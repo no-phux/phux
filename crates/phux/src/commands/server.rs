@@ -205,7 +205,11 @@ fn may_be_there(socket: &Path) -> Result<(), String> {
 /// `crate::run`; `server permissions` needs no server.
 pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) -> ExitCode {
     match args.action {
-        Some(crate::commands::ServerAction::Permissions { json, open }) => {
+        Some(crate::commands::ServerAction::Permissions { itself: true, .. }) => {
+            outln!("{}", phux_server::permissions_here());
+            return ExitCode::SUCCESS;
+        }
+        Some(crate::commands::ServerAction::Permissions { json, open, .. }) => {
             return run_permissions(socket, json.json, open);
         }
         Some(crate::commands::ServerAction::Restart { json }) => {

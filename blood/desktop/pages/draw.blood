@@ -23,8 +23,11 @@ priv fn body(p: Page, f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg
     if x.picture { picture(f, p.room, x, mut v) } else { document(p, f, x, mut v) }
 }
 
+/// What stands where no picture is yet: why, if its program says so.
+pub fn waits(x: desk.base.Share) -> str { if x.note.is_empty() { "Waiting for the first picture…" } else { x.note.clone() } }
+
 priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui.View<Msg>) {
-    let .Some(p) = f.picture_of(x.on, .None) else { said(f, "wait", "Waiting for the first picture…", f.look.quiet, mut v); return }
+    let .Some(p) = f.picture_of(x.on, .None) else { said(f, "wait", waits(x), f.look.quiet, mut v); return }
     if p.w == 0 { said(f, "bad", "This is no picture that can be shown.", f.look.warn, mut v); return }
     let size = desk.base.fitted(room, p.w, p.h)
     let scale = p.w.to_f32() / size.w

@@ -5,13 +5,14 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use phux_core::block::BlockKey;
+use phux_protocol::ids::StreamId;
 use phux_protocol::v2::client::ViewClose;
 use serde_json::json;
 
 use crate::cli::phux;
 use crate::client::Client;
 use crate::life::session;
-use crate::page::{call, look, measure, picture, pixels, read};
+use crate::page::{call, look, measure, note, picture, pixels, read};
 use crate::server::{Server, until};
 
 /// Have one made, as `how` says, and somebody who sees the session.
@@ -163,4 +164,63 @@ fn a_program_is_filmed_too() {
         .0;
     phux(&server, &["kill", "--yes", &format!("@{at}")]).ok();
     until("its end", || (!is_open()).then_some(()));
+}
+
+/// Nothing comes of a window behind a lock, and the tile says why.
+#[test]
+#[ignore = "needs a Mac that is locked with a window of Safari open, and Screen Recording"]
+fn a_mac_that_is_locked_says_so() {
+    let server = Server::new();
+    let (mut client, window) = shows(&server, &["--window", "Safari"]);
+    look(&mut client, window, "image/jpeg", pixels(300, 200, 100));
+    client.until("why there is no picture", |client| {
+        note(client, window).is_some_and(|why| why.contains("lock"))
+    });
+}
+
+/// Take every picture, as an app does, until its note is as `so` has it.
+#[track_caller]
+fn noted(client: &mut Client, block: BlockKey, film: StreamId, so: impl Fn(Option<&str>) -> bool) {
+    let ends = Instant::now() + Duration::from_secs(20);
+    loop {
+        let now = note(client, block);
+        if so(now.as_deref()) {
+            return;
+        }
+        assert!(Instant::now() < ends, "its note stays {now:?}");
+        if client.newest.iter().any(|newest| newest.stream == film) {
+            picture(client, film);
+        } else {
+            client.hear();
+        }
+    }
+}
+
+/// It falls asleep while somebody looks, says so, and goes on once it is awake.
+fn sleeps_and_wakes(how: &[&str]) {
+    let server = Server::new();
+    let (mut client, shown) = shows(&server, how);
+    let film = look(&mut client, shown, "image/jpeg", pixels(300, 200, 100));
+    picture(&mut client, film);
+    noted(&mut client, shown, film, |note| note.is_none());
+    let sleeps = Command::new("pmset").arg("displaysleepnow").status();
+    assert!(sleeps.unwrap().success());
+    noted(&mut client, shown, film, |note| {
+        note.is_some_and(|why| why.contains("asleep"))
+    });
+    let wakes = Command::new("caffeinate").args(["-u", "-t", "5"]).status();
+    assert!(wakes.unwrap().success());
+    noted(&mut client, shown, film, |note| note.is_none());
+}
+
+#[test]
+#[ignore = "needs a screen that is on and asks for no password, and Screen Recording"]
+fn a_screen_that_falls_asleep_says_so_and_comes_back() {
+    sleeps_and_wakes(&["--window", "screen"]);
+}
+
+#[test]
+#[ignore = "needs a screen that is on and asks for no password, and Screen Recording"]
+fn a_window_whose_screen_falls_asleep_says_so_and_comes_back() {
+    sleeps_and_wakes(&["--app", "Calculator"]);
 }

@@ -47,6 +47,11 @@ const LEFT: u32 = 0x110;
 /// How far one notch of a wheel goes, in points.
 const NOTCH: f64 = 15.0;
 
+/// Why there is no picture, for whoever waits for one.
+pub(crate) const fn nothing() -> &'static str {
+    "That screen shows nothing now. It may be asleep."
+}
+
 /// What a shot was asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Why {

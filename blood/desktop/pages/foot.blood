@@ -100,6 +100,7 @@ priv fn how(f: desk.base.Facts, x: desk.base.Share) -> (str, ui.Color) {
     if x.gone && x.version > 0 { return ("Its program has ended. This is the last of it.", f.look.warn) }
     if !x.refused.is_empty() { return (x.refused.clone(), f.look.quiet) }
     let use_it = if x.takes && x.picture { "Click in it to use it yourself." } else { "" }
-    if !x.note.is_empty() { return ("${x.note} ${use_it}".trim(), f.look.quiet) }
+    // Without a picture the note stands in its place.
+    if !x.note.is_empty() && !(x.picture && x.version == 0) { return ("${x.note} ${use_it}".trim(), f.look.quiet) }
     (use_it, f.look.quiet)
 }

@@ -410,4 +410,3 @@ priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.P
         _ => desk.base.why_not(f, c.needs).is_empty(),
     }
 }
-

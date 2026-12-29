@@ -23,6 +23,8 @@ pub struct State {
     pub pressed: bool = false,
     /// The next key is typed with Control.
     pub ctrl: bool = false,
+    /// How far the row of extra keys was pulled to the left.
+    pub keys_at: f32 = 0.0,
     /// Where a finger went down, until it moves, and the cell that a selection is pulled from.
     pub tapped: Option<(f32, f32)> = .None,
     pub pivot: Option<(u64, u64)> = .None,
@@ -39,6 +41,7 @@ pub enum Msg {
     Key { key: bphux.state.Key },
     /// One of the keys that a phone's keyboard lacks.
     Extra { name: str },
+    KeysGo { by: f32 },
     /// A finger rests at that point of the window.
     Rest { on: desk.base.PaneRef, x: f32, y: f32 },
     PullEnd { on: desk.base.PaneRef, last: bool, drag: ui.DragEvent },
@@ -173,6 +176,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Rest { on, x, y } => rested(mut s, f, on, x, y, mut out),
         .PullEnd { on, last, drag } => pulled_end(mut s, f, on, last, drag, mut out),
         .Extra { name } => extra(mut s, f, name, mut out),
+        .KeysGo { by } => keys_go(mut s, f, by),
         .Composing { text } => s.composing = text,
         .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
         .Rename { on } => out.run_on("rename-pane", .Some(on)),

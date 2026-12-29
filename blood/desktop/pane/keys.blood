@@ -1,0 +1,121 @@
+/// The keys that a phone's own keyboard lacks, in a row above it. The row goes sideways where not all of them fit.
+namespace desk.pane
+
+/// What is on it, and what a screen reader says. The most used come first.
+priv const KEYS: [(str, str); 10] = [("esc", "Escape"), ("tab", "Tab"), ("ctrl", "Control for the next key"), ("←", "Left"), ("↓", "Down"), ("↑", "Up"), ("→", "Right"), ("paste", "Paste"), ("/", "Slash"), ("|", "Pipe")]
+
+/// The least that one takes of the row, and the most.
+priv const SLOT: f32 = 46.0
+priv const WIDEST: f32 = 64.0
+/// Between the shape of a key and the end of what a finger can hit.
+priv const APART: f32 = 3.0
+/// Beside the first and the last.
+priv const END: f32 = 5.0
+
+@derive(Copy)
+priv struct Keys { slot: f32, wide: f32, most: f32 }
+
+/// How many times as wide as the others: a word of five letters wants the room beside it that three have.
+priv fn wide_of(i: u64) -> f32 { if KEYS[i].0 == "paste" { 1.3 } else { 1.0 } }
+
+/// How many such widths the first `n` take.
+priv fn widths(n: u64) -> f32 { let sum: f32 = 0.0; for i in 0..n { sum += wide_of(i) }; sum }
+
+/// How wide a key is in that room, and how far the row goes sideways. Where it does, half a key at the end says so.
+priv fn keys_in(room: f32) -> Keys {
+    let n = widths(KEYS.len)
+    let all = room - 2.0 * END
+    if all >= n * SLOT { return Keys { slot: std.num.min(all / n, WIDEST), wide: room, most: 0.0 } }
+    let whole = KEYS.len - 1
+    while whole > 1 && (widths(whole) + wide_of(whole) / 2.0) * SLOT > room - END { whole -= 1 }
+    let slot = (room - END) / (widths(whole) + wide_of(whole) / 2.0)
+    Keys { slot, wide: room, most: std.num.max(n * slot + 2.0 * END - room, 0.0) }
+}
+
+priv fn keys_room(f: desk.base.Facts) -> f32 { let h = f.hand ?? { return 0.0 }; f.window.w - h.safe.left - h.safe.right }
+
+/// A finger pulls the row along.
+priv fn keys_go(mut s: State, f: desk.base.Facts, by: f32) { s.keys_at = std.num.clamp(s.keys_at + by, 0.0, keys_in(keys_room(f)).most) }
+
+priv fn key_row(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.View<Msg>) {
+    let k = keys_in(keys_room(f))
+    let at = std.num.clamp(s.keys_at, 0.0, k.most)
+    at_foot(mut v, "keys", h, h.safe.bottom) { mut v =>
+        let strip = v.style(ui.Style { bg: .Some(f.look.side), clip_children: true })
+        v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.TOUCH }, justify: if k.most > 0.0 { .Start } else { .Center }, style: strip }) { mut v =>
+            if at < END { v.spacer("start", .Fixed { pt: END - at }, .Fill) }
+            for i in 0..KEYS.len {
+                let wide = wide_of(i) * k.slot
+                let left = END + widths(i) * k.slot - at
+                // What is out of the row on the left is cut off there, as nothing starts before a row does.
+                let shown = std.num.min(wide, left + wide)
+                if shown <= 0.0 { continue }
+                v.row(KEYS[i].1, ui.Box { w: .Fixed { pt: shown }, h: .Fill, justify: .End, style: v.style(ui.Style { clip_children: true }) }) { mut v => one_key(s, f, KEYS[i].0, KEYS[i].1, wide, mut v) }
+            }
+        }
+    }
+}
+
+/// All of the slot takes the finger. The shape in it shows that it did.
+priv fn one_key(s: State, f: desk.base.Facts, name: str, says: str, wide: f32, mut v: ui.View<Msg>) {
+    let lit = name == "ctrl" && s.ctrl
+    let ink = if lit { f.look.ground } else { f.look.text }
+    let shape = ui.Style {
+        bg: .Some(if lit { f.look.accent } else { f.look.raised }), pressed_bg: .Some(if lit { f.look.accent } else { f.look.picked }), inherit_hover: true,
+        radius: f.look.finish.control, border_w: desk.base.RULE, border: .Some(if lit { f.look.accent } else { f.look.edge }),
+        shadow_blur: 1.5, shadow_dy: 1.0, shadow_alpha: 0.25 * f.look.finish.depth,
+    }
+    v.stack("key", ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v =>
+        v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Extra { name: name.clone() })
+        v.describe_label(says)
+        v.row("inset", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets.xy(APART, APART + 1.0) }) }) { mut v =>
+            v.row("shape", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(shape) }) { mut v =>
+                if turn_of(name) is .Some(way) { v.canvas_static("arrow-${lit}", ui.Size { w: 16.0, h: 16.0 }) { mut p => arrow(mut p, way, ui.canvas.StrokeStyle { width: 1.6, ink }) } }
+                else { v.text("label", name, v.style(ui.Style { font: ui.Font.sized(KEY_TEXT, ui.FACE_MEDIUM), ..desk.base.words(KEY_TEXT, ink) })) }
+            }
+        }
+    }
+    // Here and not on the row, which would light all of its keys for one that is pressed.
+    v.on_input { move e => if e.kind is .Wheel { dx, .. } { .Send(.KeysGo { by: dx }) } else { .Pass } }
+}
+
+priv const KEY_TEXT: f32 = 14.0
+
+/// Where an arrow points, as a step to the right and one down.
+priv fn turn_of(name: str) -> Option<(f32, f32)> {
+    match name { "←" => .Some((-1.0, 0.0)), "→" => .Some((1.0, 0.0)), "↑" => .Some((0.0, -1.0)), "↓" => .Some((0.0, 1.0)), _ => .None }
+}
+
+/// Drawn, since those of a font are of another size and weight than the words beside them.
+priv fn arrow(mut p: ui.canvas.Ctx, way: (f32, f32), pen: ui.canvas.StrokeStyle) {
+    let (x, y) = way
+    let tip = ui.canvas.Pt.new(8.0 + 5.5 * x, 8.0 + 5.5 * y)
+    p.line(ui.canvas.Pt.new(8.0 - 5.5 * x, 8.0 - 5.5 * y), tip, pen)
+    for side in [-1.0f32, 1.0] { p.line(ui.canvas.Pt.new(8.0 + 1.5 * x + 4.0 * side * y, 8.0 + 1.5 * y + 4.0 * side * x), tip, pen) }
+}
+
+/// One of those keys was pressed.
+priv fn extra(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
+    out.asks.push(.Tap)
+    if name == "ctrl" { s.ctrl = !s.ctrl; return }
+    if name == "paste" { out.run("paste"); return }
+    let key: ui.KeyIn = match name {
+        "esc" => .Escape, "tab" => .Tab, "←" => .Left, "↓" => .Down, "↑" => .Up, "→" => .Right,
+        _ => .Char { ch: name.byte(0).to_u32() },
+    }
+    let mods = if std.mem.replace(mut s.ctrl, false) { control(f) } else { ui.Mods {} }
+    if desk.base.key_press(key, mods, .Down, f.mac) is .Some(k) { out.asks.push(.Type { key: k }) }
+}
+
+/// Control, which is the command key of `ui` where that is not a Mac's.
+priv fn control(f: desk.base.Facts) -> ui.Mods { ui.Mods { ctrl: f.mac, cmd: !f.mac } }
+
+/// The key with the Control that was pressed before it, once.
+priv fn with_ctrl(mut s: State, f: desk.base.Facts, key: bphux.state.Key) -> bphux.state.Key {
+    if !s.ctrl || key.press is .Release { return key.clone() }
+    s.ctrl = false
+    if key.text.len() == 1 { return desk.base.key_press(.Char { ch: key.text.byte(0).to_u32() }, control(f), .Down, f.mac) ?? key.clone() }
+    let out = key.clone()
+    out.mods |= bphux.input.CTRL
+    out
+}

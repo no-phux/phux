@@ -1,0 +1,55 @@
+namespace desk.app
+
+/// Keep cached row heights separate when switching between pointer and touch.
+priv fn list_key(f: desk.base.Facts) -> str { if f.hand is .Some(_) { "drawer" } else { "beside" } }
+
+/// How dark the panes are behind the drawer.
+priv const DIM: f32 = 0.72
+
+/// The list beside the panes, and as a drawer over them: a sheet of its own with an edge and a shadow.
+priv fn side_box(f: desk.base.Facts, at: ui.Rect, out: f32, over: bool) -> (f32, ui.Style) {
+    let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }
+    if !f.compact() { return (at.bottom(), ui.Style { pad, opacity: 1.0 - out * out }) }
+    pad.bottom = std.num.max(f.window.h - at.bottom(), 0.0)
+    let sheet = ui.Style { pad, bg: .Some(if over { f.look.raised } else { f.look.ground }), blocks_input: true }
+    if over { sheet = ui.Style { border_w: desk.base.RULE, border: .Some(f.look.edge), shadow_blur: 28.0, shadow_alpha: 0.6, ..sheet } }
+    (f.window.h, sheet)
+}
+
+/// The list. It comes in from the edge of the window and goes back there, while the panes have their new place at once.
+priv fn side(w: Window, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = w.drawn()
+    let out = gone_by(f, "side", f.list is .Some(_), mut v)
+    if out >= 1.0 { return }
+    let at = f.list ?? w.last_list ?? { return }
+    // Without a pane behind it the list is all there is, as wide as the window.
+    let over = f.compact() && at.right() < f.window.w
+    if over { dim(w, 1.0 - out, mut v) }
+    let visible = at.right() * (1.0 - out)
+    let (high, sheet) = side_box(f, at, out, over)
+    v.row(list_key(f), ui.Box.fill()) { mut v =>
+        // Nothing is as wide as less than nothing, so it is pushed out of the window from its own end.
+        v.row("shown", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: high }, justify: .End, style: v.style(ui.Style { clip_children: !over, snap_children: out > 0.0 }) }) { mut v =>
+            v.stack("side", ui.Box { w: .Fixed { pt: at.right() }, h: .Fill, style: v.style(sheet) }) { mut v =>
+                v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
+            }
+        }
+        if w.covers_panes() && w.left is .Some(_) {
+            v.button_box("dismiss", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Run { name: "dismiss-sessions" })
+            v.describe_label("Dismiss sessions")
+        }
+    }
+    untouched(f.list is .Some(_), mut v)
+}
+
+/// It gets dark and light again with the drawer that comes and goes.
+priv fn dim(w: Window, there: f32, mut v: ui.View<Msg>) {
+    v.rect("dim", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, DIM * there)) })))
+    untouched(w.covers_panes(), mut v)
+}
+
+/// How far one of the sides is out of the window: 0 when it is there, 1 when it is not.
+priv fn gone_by(f: desk.base.Facts, key: str, there: bool, mut v: ui.View<Msg>) -> f32 {
+    let target: f32 = if there { 0.0 } else { 1.0 }
+    if f.smoothing.level is .Off { target } else { v.spring(key, target, f.smoothing.token(desk.base.SIDEBAR)) }
+}

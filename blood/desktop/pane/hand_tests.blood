@@ -20,12 +20,25 @@ test "Control holds for one key" {
     let s = State {}
     let out = desk.base.Out {}
     update(mut s, f, .Extra { name: "ctrl" }, mut out)
-    assert s.ctrl && out.asks.is_empty()
+    // Each hit is felt.
+    assert s.ctrl && out.asks.len() == 1 && out.asks[0] is .Tap
     update(mut s, f, .Key { key: desk.base.text_key("c") }, mut out)
     update(mut s, f, .Key { key: desk.base.text_key("c") }, mut out)
-    assert !s.ctrl && out.asks.len() == 2
-    assert out.asks[0] is .Type { key } && key.mods & bphux.input.CTRL != 0 && key.text.is_empty()
-    assert out.asks[1] is .Type { key } && key.mods & bphux.input.CTRL == 0 && key.text == "c"
+    assert !s.ctrl && out.asks.len() == 3
+    assert out.asks[1] is .Type { key } && key.mods & bphux.input.CTRL != 0 && key.text.is_empty()
+    assert out.asks[2] is .Type { key } && key.mods & bphux.input.CTRL == 0 && key.text == "c"
     update(mut s, f, .Extra { name: "esc" }, mut out)
-    assert out.asks[2] is .Type { key } && key.code == bphux.input.K_ESCAPE
+    assert out.asks[3] is .Tap && out.asks[4] is .Type { key } && key.code == bphux.input.K_ESCAPE
+}
+
+test "every key above the keyboard can be reached, and a cut one says that there are more" {
+    for wide in [320.0f32, 375.0, 393.0, 430.0, 466.0, 480.0, 700.0, 1024.0] {
+        let k = keys_in(wide)
+        assert k.slot >= desk.base.TOUCH && k.slot <= WIDEST
+        let ends: Vec<f32> = [END + widths(i + 1) * k.slot for i in 0..KEYS.len]
+        if k.most == 0.0 { assert ends[KEYS.len - 1] <= wide + 0.5; continue }
+        // At its end the last one is whole. At its start half of one shows.
+        assert (ends[KEYS.len - 1] + END - k.most - wide).abs() < 0.5
+        assert [ends[i] - wide_of(i) * k.slot / 2.0 for i in 0..KEYS.len].any({ x => (x - wide).abs() < 0.5 })
+    }
 }

@@ -289,3 +289,14 @@ test "up goes through the rows of a draft, and from an empty one to the prompts"
     update(mut t, g, at(11), .Step(Step { up: true, extend: false }), mut recalled)
     assert recalled.asks.len() == 2 && recalled.asks[1] is .Input { act: .EditLine { edit: .Insert { text: "the first" }, .. }, .. }
 }
+
+test "a tile without a picture says why, once and in its place" {
+    let f = facts()
+    let x = desk.base.Share { on: at(12), picture: true, takes: true }
+    assert waits(x) == "Waiting for the first picture…"
+    x.note = "That Mac is locked."
+    assert waits(x) == "That Mac is locked." && !how(f, x).0.contains("locked")
+    // The last picture stays, and the note is below it.
+    x.version = 3
+    assert how(f, x).0.starts_with("That Mac is locked.")
+}

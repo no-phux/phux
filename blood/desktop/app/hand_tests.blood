@@ -89,6 +89,21 @@ test "the sidebar filter owns the keyboard while a wide pane stays visible" {
     assert s.app.types_at(win) is .Some(_)
 }
 
+/// What a screen reader or a hand could find in the whole window.
+priv fn Fake.has(s: Fake, label: str) -> bool { std.text.from_utf8_lossy(picture(s.app).letters.view_of()).contains(label) }
+
+test "the drawer lies over panes without buttons, so none looks like one of its own" {
+    let s = held(466.0, 678.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
+    s.does("back")?
+    assert s.app.windows[0].covers_panes() && s.has("Dismiss sessions") && !s.has("More")
+    s.does("dismiss-sessions")?
+    assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
+}
+
 test "back shows the list and nothing types into the pane that went" {
     let s = held(393.0, 852.0)?
     s.app.windows[0].to_front()
