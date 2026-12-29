@@ -14,6 +14,13 @@ export function whyNot(local: PermissionState | undefined, once: boolean): strin
   return `No connection. T${rest.slice(1)}`;
 }
 
+/** What to say while the first dial has no answer. A browser that asks holds it back until then. */
+export function whatItWaitsFor(local: PermissionState | undefined): string {
+  if (local === "prompt")
+    return "Connecting. If the browser asks whether this page may reach devices on your network, allow it: the computer may be one of them.";
+  return "Connecting.";
+}
+
 /** Fails where the browser does not know the question. */
 export async function mayReachLocal(): Promise<PermissionState> {
   return (await navigator.permissions.query({ name: "local-network" as PermissionName })).state;

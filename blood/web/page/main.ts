@@ -7,7 +7,7 @@ import { Link, type Line } from "./link.ts";
 import { ELSEWHERE, ENDED, GREETED, load, MORE, WATCHES, type Client } from "./module.ts";
 import { Pictures } from "./pictures.ts";
 import { listen } from "./pointer.ts";
-import { mayReachLocal, whyNot } from "./refused.ts";
+import { mayReachLocal, whatItWaitsFor, whyNot } from "./refused.ts";
 import { toldIn } from "./told.ts";
 import { typing } from "./typing.ts";
 
@@ -92,6 +92,8 @@ function start(aim: Aim, client: Client): void {
 
   const line: Line = {
     opened() {
+      if (waits) says.hidden = true;
+      waits = false;
       letIn(aim, tab);
       if (greeted) client.again();
       greeted = true;
@@ -115,7 +117,16 @@ function start(aim: Aim, client: Client): void {
       over = true;
       say("Another page shows phux now.", "Show it here", dial);
     },
+    waits() {
+      const tell = (local?: PermissionState) => {
+        if (!link.dials) return;
+        waits = true;
+        say(whatItWaitsFor(local), "OK", () => {});
+      };
+      mayReachLocal().then(tell, () => tell());
+    },
     refused() {
+      waits = false;
       over = true;
       const tell = (local?: PermissionState) =>
         say(whyNot(local, aim.ticket !== ""), "Try again", dial);
@@ -124,6 +135,8 @@ function start(aim: Aim, client: Client): void {
   };
   let link: Link;
   let greeted = false;
+  /** What the page says is that it waits. */
+  let waits = false;
   /** One that is over stays so until the new connection stands, and says so when there is none. */
   function dial(): void {
     link = new Link(aim, greeted && !over, line);
