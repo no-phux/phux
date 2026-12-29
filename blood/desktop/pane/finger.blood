@@ -24,11 +24,17 @@ priv fn finger(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputE
     }
 }
 
-/// What was selected is let go first. Else it is a click for the program that wants it.
+/// What was selected is let go first. Else it is a click for the program that wants it, or opens a link.
 priv fn tapped(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
     if f.focus != .Some(t.pane.clone()) { out.asks.push(.Focus { on: t.pane.clone() }) }
     if t.picked is .Some(_) { out.asks.push(.Touch { on: t.pane.clone(), touch: .Deselect }); return }
-    if !t.mouse { return }
+    if !t.mouse {
+        // A link asks first, and anything else does nothing.
+        let mods = ui.Mods { cmd: true }
+        for_person(mut s, f, t, ui.InputEvent { kind: .Down { button: .Left, clicks: 1 }, mods, ..e }, mut out)
+        for_person(mut s, f, t, ui.InputEvent { kind: .Up { button: .Left }, mods, ..e }, mut out)
+        return
+    }
     for_program(mut s, f, t, ui.InputEvent { kind: .Down { button: .Left, clicks: 1 }, ..e }, mut out)
     for_program(mut s, f, t, ui.InputEvent { kind: .Up { button: .Left }, ..e }, mut out)
 }
@@ -132,7 +138,7 @@ priv fn pick_menu(f: desk.base.Facts, t: desk.base.Tile, top: f32, end: f32, mut
     at(mut v, "pick-menu", 0, ui.Rect.new((f.window.w - wide) / 2.0, y, wide, desk.base.TOUCH)) { mut v =>
         v.row("menu", ui.Box.fixed(wide, desk.base.TOUCH).with_style(v.style(desk.base.raised(f)))) { mut v =>
             for w in words {
-                let look = ui.Style { bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.TITLE, f.look.text) }
+                let look = ui.Style { bg: .Some(ui.Color.clear()), ..desk.base.words(f.text_size(desk.base.BODY), f.look.text) }
                 desk.base.wide_press(w.0, w.1, w.1, look, mut v, .HeaderAction { on: t.pane.clone(), name: w.0.clone() })
             }
         }

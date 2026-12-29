@@ -14,11 +14,16 @@ priv fn badge_fits(f: desk.base.Facts, width: f32) -> bool {
 priv fn waiting(f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
     let n = f.waiting_n()
     v.stack("wait", ui.Box.fixed(wide, target(f))) { mut v =>
-        let style = ui.Style { pad: ui.Insets.zero(), ..desk.base.button_look(f, .Warns) }
+        let look = ui.Style { pad: ui.Insets.zero(), ..desk.base.button_look(f, .Warns) }
+        let style = if f.hand is .Some(_) { ui.Style { bg: .Some(ui.Color.clear()) } } else { look }
         v.button_box("press", "", .Fill, .Fill, v.style(style), .Run { name: "waiting" })
         v.describe_label("Waiting ${n}")
         v.row("badge", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.text("count", if n > 99 { "99+" } else { "${n}" }, v.style(desk.base.words(11.0, f.look.warn)))
+            let count = if n > 99 { "99+" } else { "${n}" }
+            if f.hand is .None { v.text("count", count, v.style(desk.base.words(11.0, f.look.warn))); return }
+            // As wide as high for one digit.
+            let pill = ui.Style { pad: ui.Insets.xy(8.0, 0.0), radius: 13.0, bg: look.bg }
+            v.row("pill", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: v.style(pill) }) { mut v => v.text("count", count, v.style(ui.Style { font: ui.Font.sized(f.text_size(desk.base.TITLE), ui.FACE_SEMIBOLD), color: .Some(f.look.warn) })) }
         }
     }
 }
@@ -48,11 +53,11 @@ priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
 /// The list is a screen here, so it has a title and no button that hides it.
 priv fn hand_head(f: desk.base.Facts, mut v: ui.View<Msg>) {
     v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center }) { mut v =>
-        desk.base.one_line("title", "Sessions", .Fill, ui.Style { font: ui.Font.sized(HAND_TITLE, ui.FACE_SEMIBOLD), pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.text) }, mut v)
+        desk.base.one_line("title", "Sessions", .Fill, ui.Style { font: ui.Font.sized(f.text_size(HAND_TITLE), ui.FACE_SEMIBOLD), pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.text) }, mut v)
         if f.waiting_n() > 0 { waiting(f, desk.base.TOUCH, mut v) }
         icon_button(f, "find", "Find", .Lens, false, desk.base.TOUCH, mut v, .Run { name: "find" })
         icon_button(f, "new", "+ New pane", .Plus, false, desk.base.TOUCH, mut v, .Run { name: "new-pane" })
     }
 }
 
-priv const HAND_TITLE: f32 = 22.0
+priv const HAND_TITLE: f32 = 20.0

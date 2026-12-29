@@ -63,6 +63,7 @@ priv fn App.show_tile(mut a: App, w: u64, n: u64, k: u64, t: desk.base.Tile, foc
     let here = focus == .Some(t.pane.clone())
     let typed = (here || focus is .None && a.windows[w].drawn().focus == .Some(t.pane.clone())) && a.windows[w].facts.window.focused && a.windows[w].facts.over.is_empty()
     a.show_copying(n, k, t.pane, here)
+    a.panes.part = t.small
     if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], typed, scale, a.now) { a.text_in(w, t.pane) }
     if a.windows[w].facts.tile(t.pane) is .Some(was) { was.wants != t.wants } else { false }
 }
@@ -117,9 +118,11 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     a.size_cells(n, m, scale)
     let tiling = if a.lines[n].core.client.tab() is .Some(t) { if a.hand is .Some(_) { bphux.screen.tile_one(t, content) } else { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) } } else { return out }
     let spots = [bphux.state.Spot { pane: t.pane.clone(), rect: t.rect } for t in tiling.tiles]
+    a.lines[n].core.yields = a.hand is .Some(_)
     if gives { a.lines[n].core.fit(spots) }
     for t in tiling.tiles {
         let tile = placed_tile(desk.base.PaneRef { line: id, pane: t.pane.clone() }, grid, t.rect, head, whole, glass)
+        if a.hand is .Some(_) { a.shrink(mut tile, a.lines[n].core, body, m) }
         a.describe_tile(mut tile, a.lines[n].core)
         out.tiles.push(move tile)
     }
@@ -154,7 +157,7 @@ priv fn App.describe_tile(a: App, mut tile: desk.base.Tile, core: bphux.state.Co
     tile.ended = p.ended is .Some(_)
     tile.again = tile.ended && p.is_content && core.can_start(p.id)
     terminal_state(mut tile, p)
-    if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found(); tile.copying = g.has_all(p.replica); if a.hand is .Some(_) { tile.picked = desk.pane.picked_in(g, p.replica.screen, p.replica.screen.rows()) } }
+    if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found(); tile.copying = g.has_all(p.replica); if a.hand is .Some(_) { tile.up = p.replica.screen.viewport_offset() > 0; tile.picked = desk.pane.picked_in(g, p.replica.screen, p.replica.screen.rows()) } }
     if core.client.copy is .Some(c) && c.pane == p.id { tile.copying = .Some(copying(c)) }
 }
 

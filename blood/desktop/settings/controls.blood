@@ -137,7 +137,7 @@ priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.Vie
         return
     }
     let box = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), radius: f.look.finish.control, bg: .Some(f.look.side) }
-    v.row("choice", ui.Box { w: .Hug, max_w: std.num.min(f.window.w * 0.44, 240.0), h: .Fixed { pt: desk.base.BUTTON }, align: .Center, gap: desk.base.PAD, style: v.style(box) }) { mut v =>
+    v.row("choice", ui.Box { w: .Hug, max_w: std.num.min(f.window.w * 0.44, 240.0), h: .Fixed { pt: f.press_high() }, align: .Center, gap: desk.base.PAD, style: v.style(box) }) { mut v =>
         desk.base.one_line("value", value, .Hug, ink, mut v)
         v.text("arrow", "›", v.style(desk.base.words(desk.base.TITLE, f.look.quiet)))
     }

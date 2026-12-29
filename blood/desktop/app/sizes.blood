@@ -33,6 +33,36 @@ priv fn App.goes_before(a: App, k: u64, j: u64, w: u64, i: u64) -> bool {
     a.windows[w].id != a.keyed_win && k < w
 }
 
+/// Letters any smaller than this part of the usual ones are not read.
+priv const READABLE: f32 = 0.55
+
+/// Another screen has its size, and a hand takes that from nobody: all its columns are shown in smaller letters, as far as those are read.
+pub fn App.shrink(a: App, mut t: desk.base.Tile, core: bphux.state.Core, room: ui.Rect, m: ui.terminal.CellMetrics) {
+    t.fitted = a.fitted == .Some(t.pane.clone())
+    let .Some(p) = core.client.pane(t.pane.pane) else { return }
+    if p.is_content || p.replica.gen.bootstrap == 0 { return }
+    let (cols, rows) = (p.replica.screen.cols(), p.replica.screen.rows())
+    t.theirs = cols > t.cols || rows > t.rows
+    if cols <= t.cols { return }
+    // Whole pixels, so that all the columns have room.
+    let wide = (room.w * m.scale_factor / cols.to_f32()).floor() / m.scale_factor
+    t.small = std.num.max(wide / m.cell_w, READABLE)
+    let cell = desk.pane.smaller(m, t.small)
+    t.cols = std.num.min((room.w / cell.cell_w).to_u64(), cols)
+    t.rows = std.num.min((room.h / cell.cell_h).to_u64(), rows)
+    t.at.w = t.cols.to_f32() * cell.cell_w
+    t.at.h = t.rows.to_f32() * cell.cell_h
+}
+
+/// One pane at a time has the size of this hand for everybody, and only while it is in view here.
+pub fn App.fit_here(mut a: App, on: Option<desk.base.PaneRef>) {
+    if a.fitted == on { return }
+    if std.mem.take(mut a.fitted) is .Some(was) { a.tell_size(was, false) }
+    if on is .Some(now) { a.tell_size(now, true); a.fitted = on.clone() }
+}
+
+priv fn App.tell_size(mut a: App, on: desk.base.PaneRef, wanted: bool) { if a.line(on.line) is .Some(i) { a.lines[i].core.want_size(on.pane, wanted) } }
+
 /// How many pixels a cell of a window takes, as a program is told and as a tile that is no terminal is drawn.
 pub fn App.size_cells(mut a: App, n: u64, m: ui.terminal.CellMetrics, scale: f32) {
     a.lines[n].core.cell = .Some(((m.cell_w * scale).round().to_u64(), (m.cell_h * scale).round().to_u64()))

@@ -43,18 +43,28 @@ priv fn card(a: Areas, f: desk.base.Facts, o: desk.base.Over, there: bool, top: 
     untouched(there, mut v)
 }
 
+/// The same in a hand: near the thumb and above the keyboard. A tap beside it closes it.
+priv fn low_card(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let h = f.hand ?? { return }
+    let pad = ui.Insets { left: h.safe.left + EDGE, top: 0.0, right: h.safe.right + EDGE, bottom: h.safe.bottom + EDGE }
+    v.col("low", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+        v.stack("card", ui.Box { w: .Fixed { pt: desk.waiting.card_width(f) }, h: .Hug }) { mut v => draw_over(a, f, o, mut v) }
+    }
+}
+
 /// A dialog, a menu or the card of what waits: the one that is open, or the picture of the one that was.
 priv fn lies_over(a: Areas, f: desk.base.Facts, there: bool, top: f32, mut v: ui.View<Msg>) {
     if f.over.is_empty() { return }
     let o = f.over[f.over.len() - 1].clone()
     if desk.base.is_beside(o.area) { return }
-    if o.area == "waiting" { card(a, f, o, there, top, mut v); return }
+    if o.area == "waiting" && f.hand is .None { card(a, f, o, there, top, mut v); return }
     v.rect("veil", ui.Box.fill().with_style(v.style(veil(f, o, there))))
     v.stack("over", ui.Box.fill().with_style(v.style(fading(desk.base.comes(f, 6.0), there)))) { mut v =>
         v.rect("behind", ui.Box.fill())
         v.describe_label("Close")
         v.on_click(.Away)
         if o.in_settings { settings_page(a, f, o, mut v) }
+        else if o.area == "waiting" { low_card(a, f, o, mut v) }
         else { draw_over(a, f, o, mut v) }
     }
     untouched(there, mut v)

@@ -88,9 +88,12 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
     }
 }
 
+/// Where a finger has no keys, the foot has the ways to commands and places.
+priv fn foot_high(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { desk.base.HINT_H } }
+
 /// How many rows have room in the window.
 pub fn room(f: desk.base.Facts) -> u64 {
-    let bars = search_height(f) + desk.base.HINT_H + 2.0 * desk.base.RULE
+    let bars = search_height(f) + foot_high(f) + 2.0 * desk.base.RULE
     if f.settings_page() { return std.num.max((desk.base.settings_room(f) - bars) / height(f), 1.0).to_u64() }
     let rest = bars + 2.0 * desk.base.AROUND
     let n = std.num.max((f.low() - desk.base.dialog_top(f, .High) - rest - 16.0) / height(f), 1.0).to_u64()
@@ -141,11 +144,12 @@ priv fn shortcuts(f: desk.base.Facts, o: desk.base.Over, all: [Row], at: u64, sw
 
 priv fn finder_hint(f: desk.base.Facts, switching: bool, below: str, move keys: Vec<(str, str)>, mut v: ui.View<Msg>) {
     let wide = desk.base.dialog_wide(f, FINDER_W) - 2.0 * (desk.base.AROUND + desk.base.PAD)
-    let modes = switching && wide >= 310.0
-    if !modes || keys.is_empty() { keys.push(("Esc", "close")) }
-    v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.HINT_H }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
+    let modes = switching && (wide >= 310.0 || f.hand is .Some(_))
+    if f.hand is .Some(_) { if !modes && below.is_empty() { return }; keys = [] }
+    else if !modes || keys.is_empty() { keys.push(("Esc", "close")) }
+    v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: foot_high(f) }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
         if modes {
-            let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(5.0, 2.0), ..desk.base.words(desk.base.TINY, f.look.quiet) })
+            let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(5.0, 2.0), ..desk.base.words(if f.hand is .Some(_) { f.text_size(desk.base.BODY) } else { desk.base.TINY }, f.look.quiet) })
             v.button_box("commands", "> Commands", .Hug, .Fill, style, .Typed { text: ">" })
             v.button_box("places", "@ Places", .Hug, .Fill, style, .Typed { text: "@" })
             v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
@@ -195,7 +199,7 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
             v.decorative()
             marked_title(r, ink, if lit { ink } else { f.look.accent }, mut v)
             if !r.detail.is_empty() {
-                desk.base.one_line("detail", r.detail, .Fill, ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..desk.base.words(desk.base.SMALL, quiet) }, mut v)
+                desk.base.one_line("detail", r.detail, .Fill, ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..desk.base.words(f.text_size(desk.base.SMALL), quiet) }, mut v)
             }
         }
         trailing(f, r, finder, quiet, mut v)

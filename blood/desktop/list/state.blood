@@ -122,6 +122,8 @@ pub enum Msg {
     Sign { computer: str },
     /// Tries to reach a computer at once, and not when its turn comes.
     Again { computer: str },
+    /// Its phux is from before 2.0, and only the phone's own views show it.
+    Old { computer: str },
     /// The session of that key is dragged.
     Pull { computer: str, key: str, drag: ui.DragEvent },
     Carry { on: desk.base.PaneRef, session: str, drag: ui.DragEvent },
@@ -129,7 +131,7 @@ pub enum Msg {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Help { SignIn, TryNow }
+pub enum Help { SignIn, TryNow, Open }
 
 pub fn commands() -> Vec<desk.base.Command> {
     [
@@ -223,6 +225,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Roll { points } => roll(mut s, f, all, points),
         .Rename { row } => name_pane(s, f, all, row, mut out),
         .Sign { computer } => sign_in(computer, mut out),
+        .Old { computer } => out.run_on("workspace computer=${std.json.encode(computer)}", .None),
         .Again { computer } => out.asks.push(.Connect { computer, starts: true }),
         .Pull { computer, key, drag } => pull(mut s, f, all, computer, key, drag, mut out),
         .Carry { on, session, drag } => {

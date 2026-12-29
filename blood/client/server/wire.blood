@@ -135,8 +135,12 @@ priv const FORMATS: [str; 10] = [VT, "image/jpeg", "image/png", "image/webp", "i
 /// The only pictures that a terminal takes.
 priv const PNG: str = "image/png"
 
-/// Asks for whatever there is to see of a block, `size.0` by `size.1` if it counts in cells. `paints` is whether this client draws any picture.
-pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, size: (u64, u64), cell: Option<(u64, u64)>, paints: bool, up: [u8]) {
+/// `paints`: this client draws any picture. `yields`: the size counts only while no other view has one.
+@derive(Copy)
+pub struct Looks { pub paints: bool = false, pub yields: bool = false }
+
+/// Asks for whatever there is to see of a block, `size.0` by `size.1` if it counts in cells.
+pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, size: (u64, u64), cell: Option<(u64, u64)>, way: Looks, up: [u8]) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
     let at = host.bytes()
@@ -145,12 +149,13 @@ pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, 
     // Which output that is, only the server knows.
     bphux.put_field(mut body, 5, b"")
     let formats = std.bytes.Bytes.new()
-    for f in FORMATS { if paints || f == PNG || !f.starts_with("image/") { put_word(mut formats, f) } }
+    for f in FORMATS { if way.paints || f == PNG || !f.starts_with("image/") { put_word(mut formats, f) } }
     bphux.put_field(mut body, 6, formats)
     bphux.put_field(mut body, 7, cells(size.0, size.1, cell))
     if !up.is_empty() { bphux.put_field(mut body, 12, up) }
     // It answers each picture of a tile with `shown_view`.
     put_uint(mut body, 13, 1, 1)
+    if way.yields { put_uint(mut body, 16, 1, 1) }
     bphux.put_frame(mut out, VIEW_OPEN, body)
 }
 

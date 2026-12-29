@@ -127,7 +127,8 @@ priv fn link_card(f: desk.base.Facts, l: Link, mut v: ui.View<Msg>) {
     let shown = desk.base.visible(l.shown)
     if l.line is .Some(n) { shown.push(", line ${n}") }
     card(f, title, why, [shown], mut v) { mut v =>
-        desk.base.button(f, "no", "Cancel", .Calm, mut v, .No)
+        // A phone has no room for five, and a tap beside it says no.
+        if f.hand is .None || !edits || !views { desk.base.button(f, "no", "Cancel", .Calm, mut v, .No) }
         desk.base.button(f, "copy", "Copy", if !l.opens && !edits && !views { .Main } else { .Calm }, mut v, .CopyIt)
         if l.opens { desk.base.button(f, "yes", "Open", if !edits && !views { .Main } else { .Calm }, mut v, .OpenIt) }
         if edits { desk.base.button(f, "edit", "Edit", if !views { .Main } else { .Calm }, mut v, .Edit) }

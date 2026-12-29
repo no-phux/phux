@@ -1,0 +1,28 @@
+# A phone leaves a pane the size that a larger screen gave it, fits it with one tap, and gives it back when it leaves.
+focus
+sh (sleep 45 | script -qc "stty cols 120 rows 44; exec phux attach work" "$HOME/desk.out" > /dev/null 2>&1 &) ; sleep 2
+size 393 852
+phone 59 34
+wait Sessions
+click work
+wait Fit to This Phone
+type clear; stty size
+key enter
+wait 120
+shot small.png
+click Fit to This Phone
+gone Fit to This Phone
+type clear; stty size
+key enter
+gone 120
+shot fitted.png
+click More
+wait Give the Size Back
+click Give the Size Back
+wait Fit to This Phone
+click Fit to This Phone
+gone Fit to This Phone
+run back
+wait Sessions
+click work
+wait Fit to This Phone

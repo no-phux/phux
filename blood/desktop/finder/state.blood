@@ -311,7 +311,7 @@ priv fn places(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u64
 
 priv fn actions(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted) {
     for c in f.commands {
-        if !c.given.is_empty() || !in_window(f, c.name) { continue }
+        if !c.given.is_empty() || !in_window(f, c) { continue }
         let why = desk.base.why_not(f, c.needs)
         let detail = if why.is_empty() { c.from.clone() } else { why.clone() }
         add(mut rows, mut scored, mut wanted, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
@@ -374,10 +374,20 @@ priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.i
     rows.push(row)
 }
 
-priv fn in_window(f: desk.base.Facts, name: str) -> bool {
-    match name {
+/// What a program of this computer does. A phone has none.
+priv const PROGRAMS: [str; 24] = [
+    "check-computer", "channels", "check-update", "install-update", "links-here", "links-to-phux", "load-plugins", "plugins", "old-app", "open-old", "pair-phone", "phones",
+    "copy-diagnostics", "paste-screenshot", "insert-file", "quit", "restart-app", "restore-sessions", "start-server", "lend-keys", "get-tailscale", "sign-in", "update-channel", "choose-font",
+]
+
+priv fn in_window(f: desk.base.Facts, c: desk.base.Command) -> bool {
+    let far = if f.hand is .Some(h) { h.far } else { false }
+    if far && (c.group is .Plugin || PROGRAMS.any({ n => n == c.name })) { return false }
+    match c.name {
+        "workspace" => far,
+        "fit-there" => f.frames.any({ x => x.tiles.any({ t => t.fitted }) }),
         // A hand holds one window that one pane fills.
-        "fill-window" | "even-out" | "new-window" | "close-window" | "full-screen" | "quick-terminal" | "list-wider" | "list-narrower" | "just-tui" => f.hand is .None,
+        "fill-window" | "even-out" | "new-window" | "close-window" | "full-screen" | "quick-terminal" | "list-wider" | "list-narrower" | "just-tui" | "take-size" | "give-size" => f.hand is .None,
         "move-to-window" | "move-tab-to-window" | "toggle-list" if f.hand is .Some(_) => false,
         "pop-back" => f.detached,
         "move-to-window" | "move-tab-to-window" | "toggle-list" => !f.detached,
@@ -387,7 +397,7 @@ priv fn in_window(f: desk.base.Facts, name: str) -> bool {
 
 /// Whether the command means something for the pane that was clicked, or the one with the keyboard.
 priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
-    if !in_window(f, c.name) { return false }
+    if !in_window(f, c) { return false }
     match c.needs {
         .Ended | .Wanted | .Heard | .Muted => {
             let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }

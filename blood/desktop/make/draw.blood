@@ -197,7 +197,7 @@ priv fn all_proposals(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     if all.is_empty() { return }
     v.col("proposals", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: LABEL_W, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         for i in 0..all.len() {
-            v.row_at("proposal", i, ui.Box { w: .Fill, h: .Fixed { pt: desk.base.BUTTON } }) { mut v =>
+            v.row_at("proposal", i, ui.Box { w: .Fill, h: .Fixed { pt: f.press_high() } }) { mut v =>
                 // Its text is under the text of the field.
                 let look = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, s.form.pick == .Some(i)) }
                 v.button_box("take", all[i].0, .Fill, .Fill, v.style(desk.base.with_words(look, desk.base.BODY, f.look.text)), .Take { row: i })

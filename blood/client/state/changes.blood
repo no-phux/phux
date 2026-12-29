@@ -196,6 +196,7 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         },
         .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.send_away([p.clone()], bphux.server.close_for(.Block { key }, if undo { KEPT_MS } else { 0 })) } } },
         .Reopen { panes } => c.reopen(panes),
+        .Approve { id, yes } => c.decide_approval(id, yes),
         .KeepAwake { mode } => c.call_host("host.keep_awake", bphux.server.HOST_JSON, std.bytes.of_str("{\"mode\":${std.json.encode(mode)}}")),
         .NamePane { pane, name } => { if c.block_of(pane) is .Some(key) { c.ask_server(bphux.server.rename(.Block { key }, name)) } },
         .TellOf { pane, notices } => { if c.block_of(pane) is .Some(key) { c.ask_server(bphux.server.tell_of(key, notices)) } },

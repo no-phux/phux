@@ -10,7 +10,7 @@ pub fn hand_over(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let low = h.safe.bottom + if h.keys { desk.base.TOUCH } else { 0.0 }
     if f.focus is .Some(on) && f.tile(on) is .Some(t) {
         if t.ended { hand_ended(t, f, low, mut v) }
-        else if t.below > 0 { newest(f, on, h, low, mut v) }
+        else if t.up || t.theirs { at_hand(f, t, h, low, mut v) }
         picked_marks(s, f, t, mut v)
     }
     if h.keys && f.focus is .Some(_) { key_row(s, f, h, mut v) }
@@ -22,15 +22,21 @@ priv fn at_foot(mut v: ui.View<Msg>, name: str, h: desk.base.Hand, low: f32, bod
     v.col(name, ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { pad }) }) { mut v => body(mut v) }
 }
 
-priv fn newest(f: desk.base.Facts, on: desk.base.PaneRef, h: desk.base.Hand, low: f32, mut v: ui.View<Msg>) {
+/// What is at the thumb: the size of this phone for a pane that has another one, and the way to the newest line.
+priv fn at_hand(f: desk.base.Facts, t: desk.base.Tile, h: desk.base.Hand, low: f32, mut v: ui.View<Msg>) {
     at_foot(mut v, "newest", h, low + desk.base.AROUND) { mut v =>
-        v.row("line", ui.Box { w: .Fill, h: .Hug, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(SECTION_EDGE, 0.0) }) }) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Hug, justify: .End, gap: desk.base.AROUND, style: v.style(ui.Style { pad: ui.Insets.xy(SECTION_EDGE, 0.0) }) }) { mut v =>
+            if t.theirs {
+                let look = ui.Style { pad: ui.Insets.xy(16.0, 0.0), radius: desk.base.TOUCH / 2.0, ..desk.base.raised(f) }
+                v.button_box("fit", "Fit to This Phone", .Hug, .Fixed { pt: desk.base.TOUCH }, v.style(ui.Style { font: ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MEDIUM), color: .Some(f.look.text), text_trim: .Cap, ..look }), .HeaderAction { on: t.pane.clone(), name: "fit-here" })
+            }
+            if !t.up { return }
             v.stack("button", ui.Box.fixed(desk.base.TOUCH, desk.base.TOUCH)) { mut v =>
-                v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { radius: desk.base.TOUCH / 2.0, ..desk.base.raised(f) }), .Bottom { on: on.clone() })
-                v.describe_label("New output below")
+                v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { radius: desk.base.TOUCH / 2.0, ..desk.base.raised(f) }), .Bottom { on: t.pane.clone() })
+                v.describe_label(if t.below > 0 { "New output below" } else { "Newest line" })
                 v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                     v.canvas_static("down", ui.Size { w: 16.0, h: 16.0 }) { mut p =>
-                        let pen = ui.canvas.StrokeStyle { width: 2.0, ink: f.look.accent }
+                        let pen = ui.canvas.StrokeStyle { width: 2.0, ink: if t.below > 0 { f.look.accent } else { f.look.text } }
                         p.line(ui.canvas.Pt.new(8.0, 2.0), ui.canvas.Pt.new(8.0, 14.0), pen)
                         p.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(8.0, 14.0), pen)
                         p.line(ui.canvas.Pt.new(13.0, 9.0), ui.canvas.Pt.new(8.0, 14.0), pen)

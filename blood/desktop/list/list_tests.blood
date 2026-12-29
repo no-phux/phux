@@ -160,9 +160,18 @@ test "a row says that its pane is muted, and one that is has no say in a tab of 
 
 test "a computer that is lost can be tried at once, and one that is up needs no help" {
     let lost = desk.base.Computer { name: "box", up: false, stands: .Lost }
-    assert help_for(lost) == .Some(.TryNow)
+    assert help_for(facts(), lost) == .Some(.TryNow)
     lost.up = true
-    assert help_for(lost) is .None
+    assert help_for(facts(), lost) is .None
+}
+
+test "a phone offers its own views for a phux from before 2.0, and no way that needs ssh" {
+    let old = desk.base.Computer { name: "box", up: false, stands: .Old }
+    let locked = desk.base.Computer { name: "far", up: false, stands: .Login }
+    let f = facts()
+    assert help_for(f, old) is .None && help_for(f, locked) == .Some(.SignIn)
+    f.hand = .Some(desk.base.Hand { far: true })
+    assert help_for(f, old) == .Some(.Open) && help_for(f, locked) is .None
 }
 
 test "an empty session says whether it has no panes or is not loaded yet" {

@@ -116,11 +116,11 @@ pub fn Core.check_out(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
 /// Takes what the server's machine answered. False when nobody asked it that.
 pub fn Core.host_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
     let request = bphux.uint(body, 1).to_u32()
-    let .Some(i) = c.waiting.find_index({ w => w.request == request && (w.why is .Checkout | .Hunt { .. } | .Installed | .Lent | .Approvals { .. }) }) else { return false }
+    let .Some(i) = c.waiting.find_index({ w => w.request == request && (w.why is .Checkout | .Hunt { .. } | .Installed | .Lent | .Approvals { .. } | .Decided { .. }) }) else { return false }
     let w = c.waiting.remove(i) ?? { return false }
     if kind == bphux.ERROR {
         let why = text_of(body, 3)
-        match w.why { .Hunt { run } => c.hunted(run, "", one_line(why)), .Installed | .Approvals { .. } => {}, .Lent => c.say(.Warning, "ssh-agent not forwarded: ${one_line(why)}"), _ => c.not_checked_out(request, why) }
+        match w.why { .Hunt { run } => c.hunted(run, "", one_line(why)), .Installed | .Approvals { .. } => {}, .Decided { id } => c.approval_decided(id, one_line(why)), .Lent => c.say(.Warning, "ssh-agent not forwarded: ${one_line(why)}"), _ => c.not_checked_out(request, why) }
         return true
     }
     let (form, bytes) = bphux.server.block_result(body)?
@@ -129,7 +129,8 @@ pub fn Core.host_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Mal
         .Hunt { run } => c.hunted(run, std.text.from_utf8_lossy(bytes), ""),
         .Installed => c.agents_there(bytes),
         .Lent => c.lent(bytes)?,
-        .Approvals { seen } => c.approvals(seen, bytes),
+        .Approvals { seen } => c.approvals_said(seen, bytes),
+        .Decided { id } => c.approval_decided(id, ""),
         _ => if form == bphux.server.PIECE { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) },
     }
     true

@@ -12,6 +12,8 @@ pub struct Hand {
     pub keys: bool = false,
     /// It runs no phux itself, so there is no `This computer`.
     pub far: bool = false,
+    /// How large the person wants the text of a list, for the whole device.
+    pub letters: f32 = READ,
 }
 
 /// The first and the last cell that are selected, each a column and a row of the screen in view. Where it goes on
@@ -20,7 +22,10 @@ pub struct Hand {
 pub struct Picked { pub from: (u64, u64), pub to: (u64, u64), pub above: bool = false, pub below: bool = false }
 
 /// The letters of what is read and pressed. Those of the panes keep the size that the person chose.
-pub fn Facts.letters_size(f: Facts) -> f32 { if f.hand is .Some(_) { std.num.max(f.look.size, READ) } else { f.look.size } }
+pub fn Facts.letters_size(f: Facts) -> f32 { if f.hand is .Some(h) { h.letters } else { f.look.size } }
+
+/// The size of other words, which on a computer is `size`. A phone is held further away than its size says.
+pub fn Facts.text_size(f: Facts, size: f32) -> f32 { if f.hand is .Some(h) { size * 1.15 * h.letters / READ } else { size } }
 
 /// What an iPhone gives the text of a list at its usual size.
 priv const READ: f32 = 16.0
@@ -29,4 +34,7 @@ priv const READ: f32 = 16.0
 pub fn Facts.low(f: Facts) -> f32 { if f.hand is .Some(h) { f.window.h - h.safe.bottom } else { f.window.h } }
 
 /// How high a row of a panel is.
-pub fn Facts.row_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { ROW } }
+pub fn Facts.row_high(f: Facts) -> f32 { if f.hand is .Some(_) { std.num.max(TOUCH, f.text_size(BODY) + 28.0) } else { ROW } }
+
+/// How high a button is.
+pub fn Facts.press_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { BUTTON } }

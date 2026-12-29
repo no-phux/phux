@@ -49,6 +49,8 @@ pub struct Glass {
 pub fn Glass.selected(g: Glass) -> bool { g.view.selection is .Some(_) }
 
 pub struct Panes {
+    /// How large the letters are in the pane that is looked at next, against the usual ones.
+    pub part: f32 = 1.0,
     pub all: Vec<Glass>,
     /// Offscreen pictures never become an input target or a pane's next real snapshot.
     pub previews: Vec<Glass> = [],
@@ -206,6 +208,13 @@ pub fn Panes.cell_on(p: Panes, scale: f32) -> ui.terminal.CellMetrics {
     p.cells.get(0) ?? ui.terminal.CellMetrics.default_mono()
 }
 
+/// Letters that are `part` of their usual size.
+pub fn smaller(m: ui.terminal.CellMetrics, part: f32) -> ui.terminal.CellMetrics {
+    if part == 1.0 { return m }
+    let on = m.scale_factor
+    ui.terminal.CellMetrics { cell_w: std.num.max((m.cell_w * part * on).round(), 1.0) / on, cell_h: std.num.max((m.cell_h * part * on).round(), 1.0) / on, ascent: m.ascent * part, descent: m.descent * part, ..m }
+}
+
 /// Another size: all has to be measured anew.
 pub fn Panes.resize(mut p: Panes, size: f32, line: f32) {
     if size == p.size && line == p.line { return }
@@ -268,12 +277,12 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     p.all[i].reach_up(mut pane)
     p.all[i].count_below(pane.replica.screen)
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows(), held: pane.replica.screen.total_rows() }
-    let metrics = p.cell_on(scale)
+    let metrics = smaller(p.cell_on(scale), p.part)
     let fitted = p.all[i].fits(metrics, pane.replica.screen)
     if fitted && p.all[i].unchanged(now, now_ns, pane.replica.screen) { return changed }
     let before = p.all[i].view.snap.cursor
     p.all[i].drawn_ns = now_ns
-    let size = p.size
+    let size = p.size * p.part
     let shape = p.shape
     let block = pane.scan.block
     let cursor = p.all[i].cursor
@@ -297,7 +306,7 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
 }
 
 priv fn Glass.fits(g: Glass, metrics: ui.terminal.CellMetrics, screen: vt.Terminal) -> bool {
-    g.fitted && g.cell.scale_factor == metrics.scale_factor && g.view.snap.size == screen.size()
+    g.fitted && g.cell.scale_factor == metrics.scale_factor && g.cell.cell_w == metrics.cell_w && g.view.snap.size == screen.size()
 }
 
 priv fn Glass.unchanged(mut g: Glass, now: Seen, now_ns: u64, screen: vt.Terminal) -> bool {

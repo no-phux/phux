@@ -99,6 +99,8 @@ priv fn more(f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
 
 /// The moving selection has a lit upper edge and casts a short shadow.
 priv fn here_ground(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start: u64, end: u64, mut v: ui.View<Msg>) {
+    // Where the list is a screen, no pane is shown beside it.
+    if f.hand is .Some(_) { return }
     let i = all.find_index({ r => r.here }) ?? { return }
     if i < start || i >= end { return }
     let top = space_above(all[i])
@@ -269,6 +271,7 @@ priv fn parts_of(name: str) -> (str, str) {
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
     match help {
         .SignIn => desk.base.small_button(f, "sign", "Sign In", .Calm, mut v, .Sign { computer: computer.clone() }),
+        .Open => desk.base.small_button(f, "open", "Open", .Calm, mut v, .Old { computer: computer.clone() }),
         .TryNow => desk.base.small_button(f, "again", "Try Now", .Calm, mut v, .Again { computer: computer.clone() }),
     }
 }
@@ -282,7 +285,7 @@ priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
     let left = if r.folded is .Some(_) { ARROW } else if r.pane is .None { inset(r.depth) + name_space(f, r) } else { inset(r.depth) }
     ui.Style {
         pad: ui.Insets { left, top: 0.0, right: PAD, bottom: 0.0 },
-        radius: f.look.finish.control, hover_bg: if r.here || r.to is .None { .None } else { .Some(f.look.under) },
+        radius: f.look.finish.control, hover_bg: if r.here || r.to is .None || f.hand is .Some(_) { .None } else { .Some(f.look.under) },
         opacity: if r.dim { 0.6 } else { 1.0 },
     }
 }

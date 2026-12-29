@@ -148,6 +148,8 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Forget { path } => e.forget(path),
             .Shoot => e.shoot(now_ns, mut out),
             .Choose => e.choose(mut out),
+            // Only a phone has such screens.
+            .Device { .. } => {},
             .Ring => e.ring(now_ns, mut out),
             .Fonts { to } => e.fonts(to, now_ns, mut out),
             .Login { to, change } => e.ask_login(to, change),

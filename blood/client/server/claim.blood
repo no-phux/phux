@@ -30,5 +30,15 @@ pub fn Link.claim(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
     put_claim(mut out, SIZE_CLAIM, l.number(), l.host, block, if l.locked { PIN } else { UNPIN })
 }
 
+/// Every screen is to show the block at the size it has here, or that is over. A view that closes gives it back by itself.
+pub fn Link.want_size(mut l: Link, mut out: std.bytes.Bytes, block: Key, wanted: bool) {
+    if l.watches { return }
+    l.wants = if wanted { .Some(block) } else { .None }
+    let i = l.look_at(block) ?? { return }
+    if l.looks[i].view is .Open { cells: true, .. } { l.claim_size(mut out, block, wanted) }
+}
+
+pub fn Link.claim_size(mut l: Link, mut out: std.bytes.Bytes, block: Key, wanted: bool) { put_claim(mut out, SIZE_CLAIM, l.number(), l.host, block, if wanted { TAKE } else { RELEASE }) }
+
 /// Nobody else can type into the block until this client lets go or leaves.
 pub fn Link.take_keyboard(mut l: Link, mut out: std.bytes.Bytes, block: Key, taken: bool) { put_claim(mut out, LEASE_CLAIM, l.number(), l.host, block, if taken { TAKE } else { RELEASE }) }

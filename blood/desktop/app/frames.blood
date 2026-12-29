@@ -145,6 +145,8 @@ priv fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "put-away", title: "Put the Message Away", group: .Pane },
         desk.base.Command { name: "new-window", title: "New Window", group: .Window, mac: "cmd-n", linux: "ctrl-shift-n" },
         desk.base.Command { name: "close-window", title: "Close Window", group: .Window, mac: "cmd-shift-w", linux: "" },
+        desk.base.Command { name: "fit-there", title: "Give the Size Back", group: .Pane, also: "fit phone resize", menu: true },
+        desk.base.Command { name: "workspace", title: "Full Workspace", group: .App, also: "classic views" },
         desk.base.Command { name: "full-screen", title: "Full Screen", group: .Window, mac: "ctrl-cmd-f", linux: "f11" },
         desk.base.Command { name: "restart-app", title: "Open the App Again", group: .App },
         desk.base.Command { name: "start-server", title: "Start phux on This Computer", group: .App },

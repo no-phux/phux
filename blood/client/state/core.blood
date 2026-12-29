@@ -45,7 +45,11 @@ pub struct Core {
     pub contents: Vec<Content> = [],
     pub content_copy: Option<str> = .None,
     priv buttons: bphux.paper.Buttons = bphux.paper.Buttons {},
-    /// The server announced an approval, and the list has not been read since.
+    /// What waits on that computer until its owner says yes, the oldest first.
+    pub approvals: Vec<bphux.input.ApprovalRow> = [],
+    /// What came of those that this client decided.
+    pub decided: Vec<ApprovalDecided> = [],
+    /// One of the two is another than when somebody last looked.
     pub approvals_due: bool = false,
     pub reach: Option<Reach> = .None,
     /// The server said that it stops only to start again.
@@ -58,6 +62,8 @@ pub struct Core {
     priv colors: Vec<u8> = [],
     /// This view keeps its pane sizes, whoever else attaches.
     pub locked: bool = false,
+    /// It is a small screen beside others, and takes nobody's size without being told to.
+    pub yields: bool = false,
     /// What phux itself is to be run for, for the event loop to take.
     pub errands: Vec<Errand> = [],
     /// The welcome is asked for, and a report with this note.

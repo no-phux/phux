@@ -21,10 +21,8 @@ pub struct State {
     pub answered: Vec<str> = [],
     /// An approval whose decision was refused because the held list had changed.
     pub stale: str = "",
-    /// The approval list has been asked for once.
-    pub asked: bool = false,
-    /// Something was decided, and what is still held has not been read since.
-    pub unread: bool = false,
+    /// The approval that the person decided, until the server has said what came of it.
+    pub deciding: str = "",
     /// What the open list showed last, and what the person themselves finished since it was opened.
     pub listed: Vec<str> = [],
     pub done: Vec<str> = [],
@@ -40,7 +38,8 @@ priv const QUIET_MS: u64 = 500
 pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask: str }
 /// Typed before a crash, and for what question.
 pub struct Brought { pub id: str, pub name: str, pub ask: str, pub text: str }
-pub struct Held { pub id: str, pub title: str, priv who: str, priv sent: str = "" }
+/// `computer` is empty for this one.
+pub struct Held { pub id: str, pub line: desk.base.LineId, pub computer: str = "", pub title: str, pub who: str = "", pub sent: str = "", pub secret: bool = false }
 pub struct Left { pub id: str, pub name: str, pub text: str }
 
 pub enum Msg {
@@ -82,7 +81,6 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         if s.held.is_empty() { s.fault = "No approval is waiting."; ensure(mut s, all) }
         else if !s.held.any({ h => h.id == s.chosen }) { s.chosen = s.held[0].id.clone(); s.fault = "" }
         place(s, f, mut out)
-        ask_approvals(mut out)
         wait_quiet(mut s, mut out)
         return
     }
@@ -95,7 +93,6 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     ensure(mut s, all)
     s.fault = ""
     place(s, f, mut out)
-    ask_approvals(mut out)
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
@@ -152,14 +149,6 @@ pub fn saw(mut s: State, waiting: [desk.base.Waiting], shown: [desk.base.PaneRef
     }
 }
 
-/// Reads the approval list again. The server announces one by an event; the first call also covers what
-/// was already held when the app started.
-pub fn poke(mut s: State, due: bool, mut out: desk.base.Out) {
-    if !due && s.asked { return }
-    s.asked = true
-    ask_approvals(mut out)
-}
-
 priv fn withdraw_gone(mut s: State, waiting: [desk.base.Waiting], mut out: desk.base.Out) {
     let gone: Vec<str> = []
     for id in s.told {
@@ -183,34 +172,29 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         if s.pressed { s.fresh = false; wait_quiet(mut s, mut out) } else { s.fresh = false }
         return
     }
-    let .Ran { what, status, out: text, err } = news else { return }
-    if what == "approvals" {
-        if status is .None { s.unread = false; s.fault = "phux cannot be started. Check that it is installed, then try again."; return }
-        // A list that could not be read is not an empty one: what is held stays.
-        let rows: Option<Vec<bphux.input.ApprovalRow>> = if status == .Some(0) { bphux.input.approval_rows(text) } else { .None }
-        let .Some(all) = rows else {
-            if open(f) { s.fault = if err.is_empty() { "The approvals could not be read." } else { err.clone() } }
-            return
-        }
-        let before = held_ids(s)
-        s.unread = false
-        s.held = [Held { id: a.id.clone(), title: a.title.clone(), who: a.who.clone(), sent: a.sent.clone() } for a in all]
-        if open(f) && !s.held.is_empty() && held_ids(s) != before { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
-        for h in s.held {
-            if s.told.any({ x => x == h.id }) { continue }
-            s.told.push(h.id.clone())
-            out.asks.push(.Notice { note: approval_notice(h, with_names(f, h.title)) })
-        }
-        return
+}
+
+/// What the owner's computers hold now.
+pub fn holds(mut s: State, f: desk.base.Facts, move all: Vec<Held>, mut out: desk.base.Out) {
+    let before = held_ids(s)
+    s.held = move all
+    // Its computer may be gone before it said what came of it.
+    if !s.held.any({ h => h.id == s.deciding }) { s.deciding = "" }
+    if held_ids(s) == before { return }
+    if open(f) && !s.held.is_empty() { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
+    for h in s.held {
+        if s.told.any({ x => x == h.id }) { continue }
+        s.told.push(h.id.clone())
+        out.asks.push(.Notice { note: approval_notice(h, with_names(f, h.computer, h.title)) })
     }
-    if what == "decide" {
-        if status == .Some(0) { s.held = []; s.unread = true; s.stale = ""; s.fault = ""; ask_approvals(mut out) }
-        else {
-            s.fault = if err.is_empty() { "Could not decide. Read the pane, then try again." } else { err.clone() }
-            // It was decided in a notice, so that is where one looks.
-            if !open(f) { out.asks.push(.Notice { note: desk.base.Notice { id: "undecided", title: "Nothing was decided", body: s.fault.clone() } }) }
-        }
-    }
+}
+
+/// What came of a decision. `why` is empty when it was carried out.
+pub fn decided(mut s: State, f: desk.base.Facts, id: str, why: str, mut out: desk.base.Out) {
+    if s.deciding == id { s.deciding = "" }
+    s.fault = why.clone()
+    // It was decided in a notice, so that is where one looks.
+    if !why.is_empty() && !open(f) { out.asks.push(.Notice { note: desk.base.Notice { id: "undecided", title: "Nothing was decided", body: why.clone() } }) }
 }
 
 /// What becomes of an open list after a change.
@@ -227,7 +211,7 @@ pub fn tend(mut s: State, f: desk.base.Facts) -> Next {
         ensure(mut s, all)
         return .Moves
     }
-    if s.unread || !s.fault.is_empty() { return .Stays }
+    if !s.deciding.is_empty() || !s.fault.is_empty() { return .Stays }
     // One that went before it was listed was not finished by them either.
     if s.listed.is_empty() || s.listed.any({ id => !s.done.any({ x => x == id }) }) { return .Stays }
     s.listed = []
@@ -359,10 +343,6 @@ priv fn dismiss(mut s: State, f: desk.base.Facts, id: str, mut out: desk.base.Ou
     s.moved.retain { m => m.id != id }
     s.done.push(id.clone())
     s.fault = ""
-}
-
-priv fn ask_approvals(mut out: desk.base.Out) {
-    out.asks.push(.Exec { area: "waiting", what: "approvals", args: ["phux", "approvals", "--json"], cwd: "" })
 }
 
 pub fn held_ids(s: State) -> Vec<str> {

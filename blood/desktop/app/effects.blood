@@ -40,6 +40,8 @@ pub enum Effect {
     /// Lets the person pick a part of the screen, or files. The answer comes for `FETCHED`.
     Shoot,
     Choose,
+    /// Opens a screen of the phone's own app: `computers`, or `workspace`, which may be that of one computer.
+    Device { what: str, computer: str = "" },
 }
 
 /// Who hears what became of it.

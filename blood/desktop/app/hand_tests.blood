@@ -95,3 +95,13 @@ test "a phone has no computer of its own to reach or to show" {
         assert a.computers().is_empty() == far
     }
 }
+
+test "a phone's own screens open from the words for them, and only there" {
+    for far in [false, true] {
+        let s = held(393.0, 852.0)?
+        s.app.hand = .Some(desk.base.Hand { safe: BARS, far })
+        s.app.effects.clear()
+        s.app.command("computers")
+        assert s.app.effects.any({ e => e is .Device { what } && what == "computers" }) == far
+    }
+}

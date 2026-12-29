@@ -179,7 +179,9 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             if (name == "split-right" || name == "split-down" || name == "fill-window") && f.focus != .Some(on.clone()) {
                 out.asks.push(.Focus { on: on.clone() })
             }
-            out.run_on(name, .Some(on))
+            out.run_on(name, .Some(on.clone()))
+            // Its little menu stays only as long as it is of use.
+            if name == "copy" && f.hand is .Some(_) { out.asks.push(.Touch { on, touch: .Deselect }) }
         },
         .Pull { on, drag } => {
             if drag.kind is .Start { out.asks.push(.Focus { on: on.clone() }) }
