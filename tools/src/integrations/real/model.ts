@@ -92,7 +92,10 @@ function turnOf(request: Request): Turn {
   const before = messages.findLastIndex(
     (one: Message) => one.role === "assistant" || one.type === "function_call",
   );
-  const fresh = messages.slice(before + 1);
+  // What was said after a tool that was stopped is a new prompt.
+  const stopped = messages.findLastIndex((one: Message) => one.role === "tool");
+  const isPrompt = stopped > before && stopped < messages.length - 1;
+  const fresh = messages.slice((isPrompt ? stopped : before) + 1);
   const words = fresh.flatMap(textsIn).join("\n");
   const ran = /tool_result|function_call_output|"role":"tool"/.test(JSON.stringify(fresh));
   const slowly = /\bcount (\w+)\s*$/m.exec(words)?.[1];

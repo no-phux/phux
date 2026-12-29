@@ -113,7 +113,7 @@ export async function start(
  * Say yes until `isDone`. An agent says that it asks before it has drawn the
  * question, and takes keys that come fast for pasted text.
  */
-export async function yes(what: string, isDone: () => boolean): Promise<void> {
+export async function yes(what: string, isDone: Look<true>): Promise<void> {
   let last = Date.now();
   await until(what, () => {
     if (needsPerson() && Date.now() - last > 1000) {

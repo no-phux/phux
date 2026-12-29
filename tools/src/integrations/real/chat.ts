@@ -100,7 +100,7 @@ export class Chat {
   added = 0;
   cuts = 0;
   readonly phases: string[] = [];
-  /** Why the view is over. */
+  /** Why the view is over, in the server's word or, when it says more, in a sentence. */
   end: string | undefined;
   private stream: Buffer | undefined;
   private parts: Buffer[] = [];
@@ -227,7 +227,7 @@ export class Chat {
     if (name === "CUT_CHUNK") this.parts.push(bytes);
     if (name === "CUT_READY") this.show(JSON.parse(Buffer.concat(this.parts).toString()) as Cut);
     if (name === "OUTPUT") this.change(JSON.parse(bytes.toString()) as { changes: Change[] });
-    if (name === "VIEW_END") this.end = String(fields["why"]);
+    if (name === "VIEW_END") this.end = String(fields["message"] ?? fields["why"]);
   }
 
   private show(cut: Cut): void {

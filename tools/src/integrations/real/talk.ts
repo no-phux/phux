@@ -27,6 +27,7 @@ import {
   start,
   type,
   until,
+  yes,
 } from "./pane.ts";
 
 const BEGUN = "/work/asked.begun";
@@ -64,8 +65,8 @@ async function opens(chat: Chat): Promise<void> {
 
 const asked = (chat: Chat, what: string) =>
   until(`the chat has the question of ${what}`, async () => (await chat.asks())[0]);
-const isAnswered = (chat: Chat) =>
-  until("no question is open", async () => (await chat.asks()).length === 0);
+const asksNothing = async (chat: Chat) => (await chat.asks()).length === 0;
+const isAnswered = (chat: Chat) => until("no question is open", () => asksNothing(chat));
 
 async function begins(): Promise<Chat> {
   const chat = await client();
@@ -136,9 +137,7 @@ async function answersThere(chat: Chat): Promise<void> {
   await type("run asked");
   await asked(chat, "a command");
   await until("the TUI asks", () => screen().includes(PERMISSION));
-  await quiet();
-  phux("send-keys", pane, "Enter");
-  await isAnswered(chat);
+  await yes("no question is open", () => asksNothing(chat));
   await until("its turn is over", () => isIdle(chat));
   passed("a permission that is given in the TUI closes the chat's question");
 }
@@ -333,7 +332,10 @@ async function alone(chat: Chat, agent: Agent): Promise<void> {
   const why = await until("phux says why", async () => {
     return (await chat.session())?.status.detail?.talk?.why;
   });
-  same("there is no chat", await refusal(() => chat.open()), "refused");
+  await chat.open();
+  await until("there is no chat", () => chat.end === why);
+  same("nor was there one", chat.cut, undefined);
+  same("nothing is said to it", await refusal(() => chat.tell("say no")), "refused");
   await leaves(agent);
   passed(`with a server of its own it can't be shown, "${why}"`);
 }
@@ -362,9 +364,32 @@ function secret(password: string): void {
   passed("OpenCode's password is in nothing that phux sent or wrote down");
 }
 
+/** What each client shows, for whoever has to find out why a check failed. */
+function shown(): string {
+  const all = clients.map(({ wire, end, phases, cut }) =>
+    JSON.stringify({
+      isOpen: wire.isOpen,
+      end,
+      phases,
+      state: cut?.state,
+      last: cut?.entries.at(-1),
+    }),
+  );
+  return `the clients, the newest last:\n${all.join("\n")}`;
+}
+
 /** All of it, for an agent whose conversation phux can show. */
 export async function talks(name: string, agent: Agent): Promise<void> {
   console.log("in the TUI and in the chat:");
+  try {
+    await flips(name, agent);
+  } catch (error) {
+    console.log(shown());
+    throw error;
+  }
+}
+
+async function flips(name: string, agent: Agent): Promise<void> {
   await start(name, agent, true);
   const chat = await begins();
   const service = `${HOME}/.local/state/opencode/service.json`;
