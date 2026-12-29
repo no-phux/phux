@@ -4,7 +4,9 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::blocks::{BlockRow, row, same};
+use phux_client::blocks::{BlockRow, RowPlace, row, same};
+use phux_client::org::KeyNames;
+use phux_core::ResourceKey;
 use phux_core::activation::SessionLifetime;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::host::{COMPUTERS, Computer};
@@ -104,7 +106,11 @@ pub(super) async fn run(mut server: Server, args: LsArgs) -> Done {
     if args.quiet {
         print_names(args.session.is_some(), &sessions, &blocks);
     } else {
-        print_tables(args.session.is_some(), &sessions, &computers, &blocks);
+        let shown = Shown {
+            of_one: args.session.is_some(),
+            detail: args.detail,
+        };
+        print_tables(shown, &sessions, &computers, &blocks);
         old::say(&server.socket);
     }
     Ok(ExitCode::SUCCESS)
@@ -289,14 +295,61 @@ fn print_names(of_one: bool, sessions: &[SessionRow], blocks: &[BlockRow]) {
     }
 }
 
-fn print_tables(
+/// What the tables have in them.
+#[derive(Clone, Copy)]
+struct Shown {
+    /// One session was asked for, so there is no table of sessions.
     of_one: bool,
+    /// `--detail`: keys, tabs and lifetimes too.
+    detail: bool,
+}
+
+/// The shortest names of all keys that `--detail` prints, as other commands
+/// take them.
+fn key_names(sessions: &[SessionRow], computers: &[ComputerRow], blocks: &[BlockRow]) -> KeyNames {
+    let far = computers.iter().flat_map(|computer| &computer.sessions);
+    let sessions = sessions.iter().chain(far).map(|session| &session.key);
+    let blocks = blocks
+        .iter()
+        .flat_map(|block| [Some(&block.id), tab_of(block)]);
+    let keys = sessions.chain(blocks.flatten());
+    KeyNames::new(keys.filter_map(|key| bytes_of(key)))
+}
+
+fn bytes_of(key: &str) -> Option<[u8; 16]> {
+    let key: ResourceKey = key.parse().ok()?;
+    Some(*key.as_bytes())
+}
+
+const fn tab_of(block: &BlockRow) -> Option<&String> {
+    match &block.place {
+        Some(RowPlace::Tab { tab, .. }) => Some(tab),
+        _ => None,
+    }
+}
+
+fn print_tables(
+    shown: Shown,
     sessions: &[SessionRow],
     computers: &[ComputerRow],
     blocks: &[BlockRow],
 ) {
-    if !of_one {
-        let mut table = Table::new(&["SESSION", "TABS", "BLOCKS", "CLIENTS", "NEEDS YOU"]);
+    let names = shown.detail.then(|| key_names(sessions, computers, blocks));
+    let short = |key: &str| {
+        let names = names.as_ref()?;
+        Some(bytes_of(key).map_or_else(|| key.to_owned(), |key| names.display(key)))
+    };
+    if !shown.of_one {
+        let mut headers = vec!["SESSION", "TABS", "BLOCKS", "CLIENTS", "NEEDS YOU"];
+        if shown.detail {
+            headers.extend(["KEY", "LIFETIME"]);
+        }
+        let mut table = Table::new(&headers);
+        let cells = |session: &SessionRow, name: String| {
+            let more = short(&session.key).map(|key| [key, session.lifetime.as_str().to_owned()]);
+            let cells = cells(session, name).into_iter();
+            cells.chain(more.into_iter().flatten()).collect::<Vec<_>>()
+        };
         for session in sessions {
             table.row(cells(session, name_cell(&session.name)));
         }
@@ -320,7 +373,11 @@ fn print_tables(
     if blocks.is_empty() {
         return;
     }
-    let mut table = Table::new(&["BLOCK", "STATE", "RUNS", "TITLE", "FOLDER"]);
+    let mut headers = vec!["BLOCK", "STATE", "RUNS", "TITLE", "FOLDER"];
+    if shown.detail {
+        headers.extend(["KEY", "TAB"]);
+    }
+    let mut table = Table::new(&headers);
     for block in blocks {
         let state = block.activity.unwrap_or(block.state);
         // Its kind is no title, where what runs is there to see.
@@ -332,13 +389,18 @@ fn print_tables(
         };
         let program = block.program.as_deref().map_or_default(name_cell);
         let folder = block.directory.as_deref().map_or_default(home_relative);
-        table.row([
+        let mut cells = vec![
             block.at.clone().unwrap_or_default(),
             heard(state, block.notices),
             program,
             name_cell(title),
             folder,
-        ]);
+        ];
+        if let Some(key) = short(&block.id) {
+            let tab = tab_of(block).and_then(|tab| short(tab));
+            cells.extend([key, tab.unwrap_or_default()]);
+        }
+        table.row(cells);
     }
     table.print();
 }
