@@ -94,6 +94,11 @@ in this TUI and clears the prior claim on navigation or exit, so
 phux knows which conversation the pane shows. It tells phux the session's id, whether it
 works, and that it asks something, never what is said: phux reads
 [the chat](../../docs/opencode.md#flip-between-the-terminal-and-a-chat) from OpenCode itself.
+At OpenCode's first screen, where there is no session, it names the next one to phux: an id that
+it picks, with the directory, agent and model that the TUI would begin with. When the chat says
+the first thing, phux makes that session and the TUI goes to it. When the person does, OpenCode
+makes its own. An agent that is only chosen there with Tab is not known to plugins, so the chat
+names the one it runs with. A phux that is too old for this offers the chat after the first message.
 A call that fails is tried again until phux has what is on the screen, and a session that a
 killed TUI left in the pane is closed by the next one. For a CLI connected to a remote service without this plugin, load the
 companion locally through `cli.json` using the same package target; do not also

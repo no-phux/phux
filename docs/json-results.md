@@ -61,7 +61,7 @@ For input receipts, save `operation_id` first. A state change alone cannot prove
 | `agent explain --file` | Offline `capture` metadata and `explain` evidence. |
 | `agent set`, `agent clear` | `action`, `terminal`, `record` (null on clear). |
 | `agent fork` | `terminal_id`, `parent`, `placement`, `integration`, `plugin`, `argv`. |
-| `agent session open` | `resource`, `parent`, `provider`, `native_id?`. |
+| `agent session open` | `resource`, `parent`, `provider`, `native_id?` (null with `--fresh`). |
 | `agent session close` | `resource`, `closed: true`. No session: `no_agent_session`, exit 2. |
 | `agent report-state`, `agent install-claude`, `agent uninstall-claude` | `command`, `ok`, `lines[]`. |
 | `agent native-command` | `agent_session_id`, `activation`, `result` (`operation_id`, `disposition`, nullable `detail`). |

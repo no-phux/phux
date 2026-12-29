@@ -126,6 +126,9 @@ bound to the terminal's block).
 
 - **Is it there?** `detail.talk` in the block's status: absent, there is only the terminal;
   `{}`, open it; `{"why":"..."}`, it can't be, and that is why.
+- **Did it begin?** An agent at its first screen has no conversation, and OpenCode names the
+  next one: `detail.fresh` is that, in place of `detail.native_id`. It is `live` with no entries, and
+  the first `tell` begins it. The block stays the same. What the agent refuses leaves nothing there.
 - **Read:** `VIEW_OPEN` of the output `conversation` in the format `talk/1`. The cut is
   `{"entries","older","state"}`, each piece of output `{"changes":[...]}`. A cut can come
   again at any time and replaces all. Never sort entries, and never read an id.
