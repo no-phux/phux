@@ -154,7 +154,7 @@ pub fn summary(s: State) -> str {
 }
 
 /// A wheel that turns in steps goes three rows at each.
-priv fn points(dy: f32, precise: bool, high: f32) -> f32 { if precise { dy } else if dy > 0.0 { 3.0 * high } else if dy < 0.0 { -3.0 * high } else { 0.0 } }
+pub fn points(dy: f32, precise: bool, high: f32) -> f32 { if precise { dy } else if dy > 0.0 { 3.0 * high } else if dy < 0.0 { -3.0 * high } else { 0.0 } }
 
 priv fn files(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let .Some(all) = s.all else { return }

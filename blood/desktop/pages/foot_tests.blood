@@ -59,6 +59,31 @@ test "all that can be pressed in a conversation fits a finger, on both phones" {
     }
 }
 
+test "that there is more to read stands above the answers, and a finger gets to it" {
+    for (lines, says) in [(5u64, false), (200, true)] {
+        let h = in_hand(393.0, 700.0)
+        h.f.shares[0].says = ""
+        h.f.waiting[0].more = bphux.state.More { body: std.text.join(["line ${i}" for i in 0..lines], "\n"), code: true, notes: ["Always allow: npm *"], no: "Deny" }
+        look(mut h.s, h.f)
+        let scene = ui.Scene.open<Msg>(1024, 393.0, 700.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draws)
+        assert to_press(scene).len() == 5
+        let box = ui.Id.root().child("tile").child("ask").child("question").child("box")
+        let told = box.child("body").child("told")
+        assert scene.rect_of(told.child("ground")) is .Some(_)
+        assert scene.rect_of(told.child("where").child("text")) is .Some(_) == says
+        if scene.rect_of(told.child("where").child("fold")) is .Some(r) {
+            assert says && r.h >= desk.base.TOUCH && r.w >= desk.base.TOUCH
+            assert scene.rect_of(box.child("answers")) is .Some(a) && r.bottom() <= a.y
+            let _ = scene.input_serial_with(mut h, .Down { x: r.x + 5.0, y: r.y + 5.0 }, 1, draws, takes)
+            let _ = scene.input_serial_with(mut h, .Up { x: r.x + 5.0, y: r.y + 5.0 }, 1, draws, takes)
+            assert h.s.pages[0].talk.reads.wants_more("q")
+        } else { assert !says }
+    }
+}
+
 test "an agent that begins or ends its work moves nothing" {
     let h = in_hand(393.0, 700.0)
     let room = h.s.pages[0].room

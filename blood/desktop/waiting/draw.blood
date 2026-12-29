@@ -74,8 +74,8 @@ priv fn wide_in(f: desk.base.Facts) -> f32 { std.num.max(card_width(f) - 2.0 * (
 priv fn part_of(f: desk.base.Facts, told: desk.talk.Told) -> desk.talk.Part { told.part(f, std.num.max(f.low() * 0.55 - AROUND_BODY, LEAST_BODY), true) ?? desk.talk.Part { shown: told.len() } }
 
 /// What else a card has, and what is left for a body at least.
-priv const AROUND_BODY: f32 = 230.0
-priv const LEAST_BODY: f32 = 150.0
+priv const AROUND_BODY: f32 = 240.0
+priv const LEAST_BODY: f32 = 132.0
 
 priv fn question(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, mut v: ui.View<Msg>) {
     identity(f, c, mut v)
@@ -153,14 +153,15 @@ priv fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Ms
 }
 
 priv fn field(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, here: bool, mut v: ui.View<Msg>) {
+    let hint = if c.more.words || c.choices.is_empty() { "Type an answer" } else { "Type one of these answers" }
     if !here {
-        let shown = if draft_for(s, c.id).is_empty() { "Type an answer" } else { draft_for(s, c.id) }
+        let shown = if draft_for(s, c.id).is_empty() { hint } else { draft_for(s, c.id) }
         v.text("field", shown, v.style(ink(f, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text })))
         return
     }
     let id = c.id.clone()
     let look = v.style(ui.Style { font: face(f), ..desk.base.field_look(f, true, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text }) })
-    v.text_field("answer", desk.base.hinted("Type an answer"), field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 17.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
+    v.text_field("answer", desk.base.hinted(hint), field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 17.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
     // The field has the keyboard, so these win over its own keys. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
     v.on_key(.Enter, ui.Mods {}, .Send)
     v.on_key(.Enter, ui.Mods { shift: true }, .Hold)
