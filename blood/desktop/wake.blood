@@ -10,6 +10,13 @@ priv fn consider(mut wake: Option<u64>, due: Option<u64>) {
 /// When the next turn is due although nothing happens, but for the connections, which see to that themselves.
 pub fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     let wake = e.wake(now)
+    consider(mut wake, app_wake(a, now))
+    wake
+}
+
+/// The same for the app alone, whatever its edge is.
+pub fn app_wake(a: desk.app.App, now: u64) -> Option<u64> {
+    let wake: Option<u64> = .None
     if !a.effects.is_empty() || a.behind || a.lines.any({ l => l.core.touched }) || a.opened is .Some(_) { wake = .Some(now) }
     consider(mut wake, a.between_wake())
     consider(mut wake, a.closing_wake())

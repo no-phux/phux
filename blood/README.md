@@ -7,7 +7,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`engine/`](./engine/README.md) | The terminal engine, behind libghostty's C interface | In every shipped build that Blood can make a library for |
 | [`client/`](./client) | The terminal client, `bphux` | What `phux attach` runs; `just blood-tui-check` tries it |
 | [`web/`](./web) | The client in a browser: `client/` as WebAssembly, and its page | What `phux web` gives out |
-| [`mobile/`](./mobile/README.md) | Phone bindings to the same session loop | Shared sessions on Android; on the iPhone only a check opens it, and the native client is to replace it |
+| [`phone/`](./phone) | The desktop app on an iPhone, behind a C interface | A preview in the iPhone app, off until a person turns it on |
 | [`desktop/`](./desktop/README.md) | The desktop app | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |

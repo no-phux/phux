@@ -183,7 +183,7 @@ async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
         .await
         .map_err(|why| failed(computer, &why.into()))?;
     // Not asked, as in an attach: a verb asks [`is_old`] once it hears nothing.
-    Bridge::open(&dial, first).map_err(|why| failed(computer, &why.into()))
+    Bridge::open(&dial, at.beside_old(), first).map_err(|why| failed(computer, &why.into()))
 }
 
 /// Where `computer` is reached: through the server here, or as it was added.

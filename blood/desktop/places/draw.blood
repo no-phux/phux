@@ -14,7 +14,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         head(s, f, o.what, mut v)
         if o.what == "check" && s.doing.is_empty() { check_list(s, f, mut v) }
         if o.what == "phone-code" { phone_code(s, f, mut v) }
-        v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * desk.base.ROW, f.window.h * 0.5) } }) { mut v =>
+        v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * f.row_high(), f.low() * 0.5) } }) { mut v =>
             desk.base.rows(f, 0, all.len(), .Some(s.at), mut v) { i, mut v => desk.base.row(f, i, all[i].title, [(all[i].detail.clone(), if all[i].warns { f.look.warn } else { f.look.quiet })], Msg.Take { row: .Some(i) }, mut v) }
         }
         foot(s, f, mut v)

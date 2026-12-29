@@ -41,9 +41,9 @@ pub(crate) fn run(host: &str, socket: Option<&Path>, no_server: NoServer) -> Exi
         near.set_nonblocking(true)?;
         let mut last = UnixStream::from_std(near.try_clone()?)?;
         let why = match reach(host, no_server).await {
-            Ok((dial, session)) => {
+            Ok((dial, beside, session)) => {
                 last.write_all(b"\n").await?;
-                let ended = session.relay(UnixStream::from_std(near)?).await;
+                let ended = session.relay(UnixStream::from_std(near)?, beside).await;
                 match ended.failure {
                     Some(failure) if !ended.answered => {
                         told(host, &dial, AttachError::from(failure))
@@ -118,13 +118,14 @@ fn plain(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A connection on which nothing was said yet, or the line that says why not.
-async fn reach(host: &str, no_server: NoServer) -> Result<(Dial, Session), String> {
+/// A connection on which nothing was said yet, and where a 2.0 server is while a
+/// 1.x one has its port; or the line that says why there is none.
+async fn reach(host: &str, no_server: NoServer) -> Result<(Dial, Option<Target>, Session), String> {
     let target = resolve(host).map_err(|why| line("refused", &why))?;
     let dial = plan(&target).await.map_err(|why| line("lost", &why))?;
     let dial = dial.without_a_server(no_server);
     match Box::pin(Session::dial(&dial)).await {
-        Ok(session) => Ok((dial, session)),
+        Ok(session) => Ok((dial, target.beside_old(), session)),
         Err(failure) => Err(told(host, &dial, AttachError::from(failure))),
     }
 }

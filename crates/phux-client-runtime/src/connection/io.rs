@@ -145,6 +145,7 @@ impl Io {
 
     /// A client's connection that somebody else may still write to: its end
     /// here does not end it for them.
+    #[cfg(unix)]
     pub(crate) fn shared(stream: tokio::net::UnixStream) -> Self {
         let (reader, writer) = tokio::io::split(stream);
         Self::framed(Box::new(reader), Box::new(writer), None, None)

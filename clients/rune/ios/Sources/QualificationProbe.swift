@@ -10,7 +10,7 @@ final class QualificationProbe {
     private let pairingLink: String?
     private let resuming: Bool
     let connectionEndpoint: String?
-    private let session: String
+    let session: String
     private let command: String
     private let marker: String
     private let openCodePrompt: String?

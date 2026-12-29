@@ -21,13 +21,21 @@ impl<H: Host> Build<'_, H> {
         let licenses = glob(&rune.join("assets/fonts"), |name| {
             name.ends_with("-OFL.txt")
         });
-        for source in [repo.join("LICENSE"), repo.join("NOTICE")]
+        // The view of Blood opens this one by its path.
+        let marks = repo.join("packaging/blood-desktop/PhuxMarks.ttf");
+        for source in [repo.join("LICENSE"), repo.join("NOTICE"), marks]
             .iter()
             .chain(&fonts)
             .chain(&licenses)
         {
             copy_into(source, app)?;
         }
+        let settings = app.join("Settings.bundle");
+        fs::create_dir_all(&settings)?;
+        copy_into(
+            &self.layout.ios.join("Settings.bundle/Root.plist"),
+            &settings,
+        )?;
         // Resolve from the bridge manifest: the desktop root graph can omit
         // native bridge-only dependencies. Reuse the packaging notice renderer.
         let script = |name: &str| serde_json::to_string(&rune.join("scripts").join(name));

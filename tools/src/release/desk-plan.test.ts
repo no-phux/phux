@@ -6,6 +6,8 @@ test.each<[string, boolean]>([
   ["blood/client/state/core.blood", true],
   [".config/blood-toolchain.json", true],
   ["packaging/blood-desktop/bundle.sh", true],
+  ["packaging/blood-desktop/PhuxMarks.ttf", true],
+  ["clients/rune/assets/identity/LICENSE", true],
   ["packaging/sign-macos-desktop.sh", true],
   ["clients/rune/assets/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf", true],
   ["clients/rune/assets/fonts/Inter.ttf", false],

@@ -214,3 +214,38 @@ test "once the server is there, it is not said any more that none answers" {
         std.os.unlink(l.server.path)?
     } }
 }
+
+test "a way that is handed over needs no door, and says how it stands as one that called does" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "box", "", .Last)
+        l.server.handed = true
+        let _ = l.turn()
+        assert std.mem.take(mut l.server.calls) is .Some(_) && l.server.door < 0
+        // It is asked for once, however long it takes.
+        assert !l.turn() && l.server.calls is .None && l.server.wake(l.core.now_ns) is .Some(_)
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        l.server.take_way(std.os.into_raw(move ours))
+        assert (try std.os.send(theirs, std.bytes.of_str("refused No.\n"))) is .Ok(_)
+        let _ = l.turn()
+        assert l.server.stands is .Refused && l.server.fd < 0
+        std.test.assert_eq("why", l.why() ?? "", "No.")
+        std.os.close_quiet(move theirs)
+        // One that is open greets the server.
+        l.server.try_now()
+        let _ = l.turn()
+        let (near, far) = std.os.unix_pair_nonblocking()?
+        l.server.take_way(std.os.into_raw(move near))
+        assert (try std.os.send(far, std.bytes.of_str("\n"))) is .Ok(_)
+        let _ = l.turn()
+        assert l.server.is_open()
+        let got = std.bytes.Bytes.new()
+        assert (try got.read_from_fd_upto(far, READ)) is .Ok(n) && n > 0
+        std.os.close_quiet(move far)
+        // Nobody waits for one that comes too late.
+        let (late, end) = std.os.unix_pair_nonblocking()?
+        l.server.leave()
+        l.server.take_way(std.os.into_raw(move late))
+        assert l.server.fd < 0
+        std.os.close_quiet(move end)
+    } }
+}

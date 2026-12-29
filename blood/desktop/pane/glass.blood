@@ -37,6 +37,8 @@ pub struct Glass {
     pub held: Option<Hold> = .None,
     /// How many came since.
     pub below: u64 = 0,
+    /// The row of the cursor when they were counted.
+    pub end: u64 = 0,
     /// Where the cursor is that copies with the keyboard.
     pub cursor: Option<bphux.state.Pos> = .None,
     /// Everything was selected, and what is older still comes.
@@ -262,9 +264,10 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     let changed = p.all[i].view.focused != focused || p.all[i].private != private
     p.all[i].private = private
     p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
-    if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
     p.all[i].put_back(mut pane)
+    // Only now: what was seen says where things were, and a new terminal always has to be painted.
+    if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].reach_up(mut pane)
     p.all[i].count_below(pane.replica.screen)
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows(), held: pane.replica.screen.total_rows() }
@@ -333,6 +336,8 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
         .Deselect => { v.term.clear_selection(); v.snap_dirty = true },
         .SelectAll => pick_all(mut v),
         .CopyMode => {},
+        .Word { col, row } => select_word(mut v, col, row),
+        .Pick { from, to } => select_cells(mut v, from, to),
         .Bottom => { v.term.scroll(.Bottom); v.snap_dirty = true },
         .By { points } => { let _ = v.scroll_by(points, now_ns) },
         .Find { text, exact } => search(mut v, text, exact, from),
@@ -344,7 +349,7 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     p.all[i].moved(mut pane, now_ns)
     match touch {
         .SelectAll => { p.all[i].whole = true; p.all[i].copied = .Not },
-        .Deselect | .Find { .. } | .Step { .. } | .Found | .CopyMode | .Input { input: .PointerDown { .. } } => { p.all[i].whole = false },
+        .Deselect | .Word { .. } | .Pick { .. } | .Find { .. } | .Step { .. } | .Found | .CopyMode | .Input { input: .PointerDown { .. } } => { p.all[i].whole = false },
         .Input { .. } | .Bottom | .By { .. } | .Leave => {},
     }
     pane.searched = p.all[i].view.overlay is .Find(_) || p.all[i].whole || p.all[i].to_prompt
@@ -424,6 +429,7 @@ priv fn Glass.only_grew(mut g: Glass, now: Seen, now_ns: u64) -> bool {
 pub fn ever(t: vt.Terminal) -> u64 { t.primary.evicted_rows + t.primary.pages.total_rows }
 
 priv fn Glass.count_below(mut g: Glass, t: vt.Terminal) {
+    g.end = cursor_row(t)
     if t.viewport_offset() == 0 { g.left = .None; g.below = 0; return }
     let now = ever(t)
     let left = g.left ?? now

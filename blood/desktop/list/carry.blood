@@ -1,6 +1,6 @@
 namespace desk.list
 
-pub struct Lifted { pub name: str, pub kind: bphux.state.Shown, pub count: u64, pub x: f32, pub y: f32, pub window: bool }
+pub struct Lifted { pub name: str, pub kind: bphux.state.Shown, pub program: Option<u64>, pub count: u64, pub x: f32, pub y: f32, pub window: bool }
 
 /// A connection may also report tabs of other sessions. MovePane addresses its attached session only.
 priv fn attached_tab(f: desk.base.Facts, r: Row) -> bool {
@@ -39,7 +39,7 @@ priv fn over_list(f: desk.base.Facts, drag: ui.DragEvent) -> bool {
 
 priv fn drop_row(s: State, f: desk.base.Facts, all: [Row], i: u64, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) {
     let .Some(r) = f.list else { return }
-    let tall = heights(all, f.look.size)
+    let tall = heights(all, f)
     let start = start_of(s, f, tall, tree_h(f, r.h))
     let j = tab_target(all, tall, start, i, drag.y - tree_top(f)) ?? { return }
     if all[j].tab is .Some(to) { out.asks.push(.MoveTab { on: on.clone(), to }) }
@@ -70,7 +70,7 @@ priv fn row_drag(mut s: State, f: desk.base.Facts, all: [Row], i: u64, on: desk.
     s.carrying = .Some(all[i].same())
     if !(to is .Split) {
         let r: view Row = all[i]
-        s.lifted = .Some(Lifted { name: r.text.clone(), kind: r.kind, count: r.count, x: drag.x, y: drag.y, window: to is .Window })
+        s.lifted = .Some(Lifted { name: r.text.clone(), kind: r.kind, program: r.program, count: r.count, x: drag.x, y: drag.y, window: to is .Window })
     }
     if to is .Order {
         s.tab_y = .Some(drag.y)

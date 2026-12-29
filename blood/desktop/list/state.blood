@@ -23,11 +23,13 @@ priv fn icon_space(depth: u64, width: f32) -> f32 {
     if depth == 2 && width >= WITH_ICON { ICON + GAP } else { 0.0 }
 }
 
-/// How high a row is, for letters of that size.
-pub fn row_h(size: f32) -> f32 { size + ROOM }
+/// How high a row is for its letters, and at the least for a finger.
+pub fn row_h(f: desk.base.Facts) -> f32 { let high = f.letters_size() + ROOM; if f.hand is .Some(_) { std.num.max(high, desk.base.TOUCH) } else { high } }
+
+priv fn strip_h(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { STRIP } }
 
 /// How high each row is with the space above it.
-pub fn heights(all: [Row], size: f32) -> Vec<f32> { [row_h(size) + space_above(r) for r in all] }
+pub fn heights(all: [Row], f: desk.base.Facts) -> Vec<f32> { let high = row_h(f); [high + space_above(r) for r in all] }
 
 priv fn space_above(r: Row) -> f32 { if r.apart || r.depth == 0 && !r.computer.is_empty() { APART } else { 0.0 } }
 
@@ -39,13 +41,13 @@ pub fn tree_h(f: desk.base.Facts, h: f32) -> f32 {
 }
 
 /// The upper strip. Beside the window's own buttons it is as high as they need it, so that all are level.
-pub fn head_h(f: desk.base.Facts) -> f32 { if f.corner.h > 0.0 { std.num.max(f.corner.h - 2.0 * TOP, STRIP) } else { STRIP } }
+pub fn head_h(f: desk.base.Facts) -> f32 { if f.corner.h > 0.0 { std.num.max(f.corner.h - 2.0 * TOP, STRIP) } else { strip_h(f) } }
 
 /// The same without what the plugins show.
 priv fn list_h(f: desk.base.Facts, h: f32) -> f32 {
-    let more = (if f.newer is .None { 0.0 } else { STRIP + PAD }) + (if f.widgets.is_empty() { 0.0 } else { row_h(f.look.size) + PAD })
+    let more = (if f.newer is .None { 0.0 } else { strip_h(f) + PAD }) + (if f.widgets.is_empty() { 0.0 } else { row_h(f) + PAD })
     let cards = if f.list_gives > 0.0 { f.list_gives + PAD } else { 0.0 }
-    std.num.max(h - TOP - head_h(f) - STRIP - 3.0 * PAD - more - cards, 0.0)
+    std.num.max(h - TOP - head_h(f) - strip_h(f) - 3.0 * PAD - more - cards, 0.0)
 }
 
 /// How many rows of its own the list keeps, whatever the plugins show.
@@ -53,13 +55,13 @@ priv const KEPT: f32 = 8.0
 
 /// How many of the plugins' sections there is room for. Their rows are always as many, so that nothing moves.
 pub fn sections_in(f: desk.base.Facts, h: f32) -> u64 {
-    let left = list_h(f, h) - KEPT * row_h(f.look.size)
+    let left = list_h(f, h) - KEPT * row_h(f)
     let n: u64 = 0
     for s in f.sections { left -= section_h(f, s) + PAD; if left < 0.0 { break }; n += 1 }
     n
 }
 
-priv fn section_h(f: desk.base.Facts, s: desk.base.Section) -> f32 { (s.rows + 1).to_f32() * row_h(f.look.size) }
+priv fn section_h(f: desk.base.Facts, s: desk.base.Section) -> f32 { (s.rows + 1).to_f32() * row_h(f) }
 
 pub struct State {
     /// Capture the heading at pointer down. Rows can move while the menu is open.
@@ -72,6 +74,8 @@ pub struct State {
     pub query: str = "",
     /// The first row of the tree that the person scrolled to.
     pub anchor: u64 = 0,
+    /// How much of that row a finger has pushed out at the top.
+    pub rest: f32 = 0.0,
     /// The pane that had the keyboard when they last scrolled. A different one is brought into view.
     pub seen: Option<desk.base.PaneRef> = .None,
     pub fault: str = "",
@@ -110,6 +114,8 @@ pub enum Msg {
     Run { name: str },
     Close { on: desk.base.PaneRef },
     Scroll { by: i64 },
+    /// As far as a finger moved.
+    Roll { points: f32 },
     /// Double-click: the same naming as `rename-pane`, in this row.
     Rename { row: u64 },
     /// Sign in to a computer that is waiting for a person.
@@ -214,6 +220,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Run { name } => out.run(name),
         .Close { on } => out.run_on("close-pane", .Some(on)),
         .Scroll { by } => scroll(mut s, f, all, by),
+        .Roll { points } => roll(mut s, f, all, points),
         .Rename { row } => name_pane(s, f, all, row, mut out),
         .Sign { computer } => sign_in(computer, mut out),
         .Again { computer } => out.asks.push(.Connect { computer, starts: true }),
@@ -257,9 +264,27 @@ priv fn hover(mut s: State, id: u64, y: f32, mut out: desk.base.Out) {
 }
 
 priv fn scroll(mut s: State, f: desk.base.Facts, all: [Row], by: i64) {
-    let tall = heights(all, f.look.size)
+    let tall = heights(all, f)
     let room = tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })
     s.anchor = shift(start_of(s, f, tall, room), by, tall, room)
+    s.seen = f.focus.clone()
+    s.rolled = true
+    s.slides = false
+}
+
+/// The rows stay under the finger, up to the first and the last one.
+priv fn roll(mut s: State, f: desk.base.Facts, all: [Row], points: f32) {
+    let tall = heights(all, f)
+    let room = tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })
+    let whole: f32 = 0.0
+    for h in tall { whole += h }
+    let far = s.rest + points
+    for h in tall[..start_of(s, f, tall, room)] { far += h }
+    far = std.num.clamp(far, 0.0, std.num.max(whole - room, 0.0))
+    let first: u64 = 0
+    while first < tall.len() && far >= tall[first] { far -= tall[first]; first += 1 }
+    s.anchor = first
+    s.rest = far
     s.seen = f.focus.clone()
     s.rolled = true
     s.slides = false
@@ -338,12 +363,12 @@ pub fn current(f: desk.base.Facts) -> u64 {
 /// Where `rename-pane`'s field sits for that row, in the window. The same naming, in the row.
 pub fn field_at(s: State, f: desk.base.Facts, at: ui.Rect, row: u64, depth: u64) -> (f32, f32) {
     let all = shown_rows(s, f)
-    let tall = heights(all, f.look.size)
+    let tall = heights(all, f)
     let start = shown_from(s.anchor, tall, tree_h(f, at.h), row, true)
-    let down: f32 = 0.0
+    let down = -s.rest
     if row > start { for h in tall[start..row] { down += h } }
     if row < all.len() { down += space_above(all[row]) }
-    let y = at.y + TOP + head_h(f) + PAD + down + (row_h(f.look.size) - 24.0) / 2.0
+    let y = at.y + TOP + head_h(f) + PAD + down + (row_h(f) - 24.0) / 2.0
     let x = at.x + PAD + inset(depth) + icon_space(depth, at.w)
     (x, y)
 }

@@ -1,0 +1,110 @@
+# The iPhone app with phux itself on it (blood/phone), tried on a Mac. By hand only:
+# `gh workflow run phone-proof.yml --ref BRANCH -f what=app`. All of phux shares five Mac runners, so there is
+# one run at a time. No secrets.
+#   library  builds the Blood library for the simulator and lists the symbols that nothing gives. Minutes.
+#   app      builds the app, pairs it with a 2.0 server on a simulator, opens a session, types, selects and
+#            copies, and keeps the pictures.
+name: phone-proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to try
+        type: choice
+        options: [library, app]
+        default: library
+
+permissions:
+  # Finds the Blood compiler an earlier run built.
+  actions: read
+  contents: read
+
+concurrency:
+  group: phone-proof
+  cancel-in-progress: false
+
+jobs:
+  library:
+    if: github.repository == 'no-phux/phux' && inputs.what == 'library'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Build the library
+        run: bun tools/src/blood/phone.ts ios-sim-arm64 "$RUNNER_TEMP/phone" phone
+      - name: List what it lacks
+        run: bun tools/src/blood/phone-link.ts "$RUNNER_TEMP/phone" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: ./.github/actions/keep-evidence
+        if: always()
+        with:
+          name: phone-link
+          path: |
+            ${{ runner.temp }}/phone/BloodPhone.h
+            ${{ runner.temp }}/phone/*.txt
+            ${{ runner.temp }}/phone/*.log
+
+  app:
+    if: github.repository == 'no-phux/phux' && inputs.what == 'app'
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - name: Toolchains
+        run: |
+          bun tools/main.ts setup-rust core
+          rustup target add aarch64-apple-ios-sim
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Get the 2.0 server of the Blood channel
+        id: server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/released" && cd "$RUNNER_TEMP/released"
+          gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
+          named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
+          archive="$(named name)"
+          gh release download blood -R "$GITHUB_REPOSITORY" -p "$archive"
+          echo "$(named sha256)  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" "${archive%.tar.gz}/phux"
+          echo "phux=$PWD/${archive%.tar.gz}/phux" >>"$GITHUB_OUTPUT"
+      - name: Build the app
+        run: |
+          cd clients/rune
+          cargo xtask ios build --features phux-rune/line2 --target simulator --out "$RUNNER_TEMP/app"
+      - name: Use the app
+        env:
+          PHUX: ${{ steps.server.outputs.phux }}
+        run: |
+          cd clients/rune
+          app="$(find "$RUNNER_TEMP/app" -maxdepth 1 -name 'Phux*.app' -print -quit)"
+          cargo xtask ios qualify --server 2 --app "$app" --phux "$PHUX" --out "$RUNNER_TEMP/proof"
+      - name: What Swift says
+        if: failure()
+        run: |
+          grep -hE '(error|warning): ' "$RUNNER_TEMP"/app/swift*.log | sort -u | sed "s|$GITHUB_WORKSPACE/||g" |
+            head -200 | tee -a "$GITHUB_STEP_SUMMARY" || true
+      - uses: ./.github/actions/keep-evidence
+        if: always()
+        with:
+          name: phone-app
+          path: |
+            ${{ runner.temp }}/proof
+            ${{ runner.temp }}/app/*.log
+            ${{ runner.temp }}/app/*.json

@@ -25,10 +25,10 @@ priv const LEAST_DOCK: f32 = 300.0
 
 /// Where the changes go. `rest` is what the list leaves. In a narrow window they take the panes' place.
 @derive(Copy, Eq)
-priv enum Dock { None, Beside { wide: f32 }, Over }
+pub enum Dock { None, Beside { wide: f32 }, Over }
 
 /// Drawn over the panes only while the panel has the keyboard, so that nobody types into what is not seen.
-priv fn Window.docked(w: Window) -> Dock {
+pub fn Window.docked(w: Window) -> Dock {
     if !w.areas.changes.open { return .None }
     let rest = room_of(w.facts.window, w.list_wide())
     if rest < 2.0 * LEAST_DOCK { return if w.facts.over.any({ o => desk.base.is_beside(o.area) }) { .Over } else { .None } }
@@ -76,6 +76,7 @@ priv fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes,
 
 /// The whole window: the list, `held` beside it, and the changes. `size` is that of the text.
 priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
+    if w.facts.hand is .Some(h) { return hand_plan(w, h, held) }
     let room = w.room()
     room.h = std.num.max(room.h - w.low(), 0.0)
     let out = plan(room, w.corner, w.list_wide(), size, held, w.facts.detached, w.facts.glass)
@@ -205,62 +206,6 @@ priv fn back(f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     }
 }
 
-/// Where the pane is that the card asks for. The one with the keyboard when that is out of view.
-priv fn read_now(a: Areas, f: desk.base.Facts) -> Option<ui.Rect> {
-    for x in f.waiting {
-        if !x.is(a.waiting.chosen) { continue }
-        let pane = x.place.pane.clone() ?? { continue }
-        if f.tile(desk.base.PaneRef { line: x.place.line, pane }) is .Some(t) { return .Some(t.at) }
-    }
-    let on = f.focus.clone()?
-    f.tile(on).map({ move t => t.at })
-}
-
-/// Where the card of what waits begins, and how wide it is. It stands over the panes, so that it hides no row
-/// and moves none. It keeps off the pane that the person reads before they answer. Where that leaves no room
-/// it covers the end of its lines.
-priv fn card_at(a: Areas, f: desk.base.Facts) -> (f32, f32) {
-    let left = if f.list is .Some(at) { at.x + at.w + EDGE } else { EDGE }
-    let wide = desk.waiting.card_width(f)
-    if read_now(a, f) is .Some(at) && left + wide > at.x {
-        let end = at.x + at.w
-        left = if end + EDGE + wide <= f.window.w - EDGE { end + EDGE } else { std.num.max(left, end - EDGE - wide) }
-    }
-    (left, wide)
-}
-
-priv fn card(a: Areas, f: desk.base.Facts, o: desk.base.Over, there: bool, top: f32, mut v: ui.View<Msg>) {
-    let (left, wide) = card_at(a, f)
-    v.stack("card", ui.Box { w: .Fixed { pt: left + wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 }, ..fading(desk.base.comes(f, 6.0), there) }) }) { mut v =>
-        v.scope("over", |move m: Msg| -> Msg { move m }, |mut v: ui.View<Msg>| draw_over(a, f, o, mut v))
-    }
-    untouched(there, mut v)
-}
-
-/// A dialog, a menu or the card of what waits: the one that is open, or the picture of the one that was.
-priv fn lies_over(a: Areas, f: desk.base.Facts, there: bool, top: f32, mut v: ui.View<Msg>) {
-    if f.over.is_empty() { return }
-    let o = f.over[f.over.len() - 1].clone()
-    if desk.base.is_beside(o.area) { return }
-    if o.area == "waiting" { card(a, f, o, there, top, mut v); return }
-    v.rect("veil", ui.Box.fill().with_style(v.style(veil(f, o, there))))
-    v.stack("over", ui.Box.fill().with_style(v.style(fading(desk.base.comes(f, 6.0), there)))) { mut v =>
-        v.rect("behind", ui.Box.fill())
-        v.describe_label("Close")
-        v.on_click(.Away)
-        if o.in_settings { settings_page(a, f, o, mut v) }
-        else { draw_over(a, f, o, mut v) }
-    }
-    untouched(there, mut v)
-}
-
-/// The rest of the window steps back behind a dialog, but not behind a menu or a name that is typed in its place.
-priv fn veil(f: desk.base.Facts, o: desk.base.Over, there: bool) -> ui.Style {
-    if o.at is .Some(_) || o.what == "find" || o.what == "rename-pane" { return ui.Style.plain() }
-    let part: f32 = if f.look.kind is .Dark { 0.38 } else { 0.16 }
-    ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, part)), ..fading(desk.base.comes(f, 0.0), there) }
-}
-
 /// The list. It comes in from the edge of the window and goes back there, while the panes have their new place at once.
 priv fn side(w: Window, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.drawn()
@@ -298,24 +243,29 @@ priv fn dock(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
     untouched(there, mut v)
 }
 
-priv fn desktop(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.base.Facts, mut v: ui.View<Msg>) {
-        if was.glass { surfaces(was, w.frosted, mut v) }
-        bar(w, mut v)
-        // The header of a lower pane lies on the divider above it, and is pressed first.
-        v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
-        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v))
-        if f.show is .Some(at) { back(f, at, mut v) }
-        side(w, mut v)
-        dock(w, f, mut v)
-        // Above all panes, since these are about them.
-        v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, was, mut v))
-        w.draw_return(mut v)
-        peek(w, panes, mut v)
-        drag_preview(w, panes, mut v)
-        v.scope("wants", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.questions(f, mut v))
-        toasts(w, mut v)
-        v.scope("plugin", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.draw(f, mut v))
-        v.scope("asks", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.draw(f, mut v))
+/// All that is in it. Only the panes and the list have another place in a hand.
+priv fn within(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.base.Facts, mut v: ui.View<Msg>) {
+    if f.hand is .Some(_) { hand_screens(w, panes, f, was, mut v) } else { desktop(w, panes, was, mut v) }
+    dock(w, f, mut v)
+    // Above all panes, since these are about them.
+    v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, was, mut v))
+    w.draw_return(mut v)
+    peek(w, panes, mut v)
+    drag_preview(w, panes, mut v)
+    v.scope("wants", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.questions(f, mut v))
+    toasts(w, mut v)
+    v.scope("plugin", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.draw(f, mut v))
+    v.scope("asks", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.draw(f, mut v))
+}
+
+priv fn desktop(w: Window, panes: desk.pane.Panes, was: desk.base.Facts, mut v: ui.View<Msg>) {
+    if was.glass { surfaces(was, w.frosted, mut v) }
+    bar(w, mut v)
+    // The header of a lower pane lies on the divider above it, and is pressed first.
+    v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
+    v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v))
+    if w.facts.show is .Some(at) { back(w.facts, at, mut v) }
+    side(w, mut v)
 }
 
 priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
@@ -327,9 +277,9 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     } else { ui.Style {} }
     v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(ground), ..entrance }))) { mut v =>
         if w.tui is .Some(t) && t.ready {
-            if t.fading_until > 0 { desktop(w, panes, f, was, mut v) }
+            if t.fading_until > 0 { within(w, panes, f, was, mut v) }
             draw_tui(f, t, panes.icons, mut v)
-        } else { desktop(w, panes, f, was, mut v) }
+        } else { within(w, panes, f, was, mut v) }
         window_overlay(w, f, mut v)
         // It has no title bar, and what is behind it may look the same.
         if w.is_quick() { v.rect("edge", ui.Box.fill().with_style(v.style(ui.Style { border_w: 1.0, border: .Some(f.look.line) }))) }
@@ -337,17 +287,9 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     window_keys(w, f, mut v)
 }
 
-priv fn window_overlay(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let top = std.num.max(HEAD, w.corner.h)
-    let open = f.over.any({ o => !desk.base.is_beside(o.area) })
-    if !open && w.closing is .Some(c) {
-        lies_over(c.areas, c.facts, false, top, mut v)
-    } else {
-        lies_over(w.areas, f, true, top, mut v)
-    }
-}
-
 priv fn window_input(w: Window, f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
+    // On the list nobody sees where it would be typed.
+    if f.hand is .Some(_) && f.list is .Some(_) { return .Pass }
     if desk.pages.key(w.areas.pages, f, e) is .Some(m) && f.focus is .Some(on) {
         return .Send(.Pane(.Page { on: on.clone(), does: .Read(move m) }))
     }

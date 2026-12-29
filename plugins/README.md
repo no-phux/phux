@@ -5,6 +5,7 @@
 | [agent-tools](./agent-tools/README.md) | Launch agents and identify their panes | [Starter](../distros/starter/README.md) or built-in |
 | [continuum](./continuum/README.md) | Save and restore workspace layouts | Starter or built-in |
 | [agent-stats](./agent-stats/README.md) | Track completed tasks and time worked | Built-in |
+| [host-stats](./host-stats/README.md) | Sample load, memory, swap and disk with a day of history | Built-in |
 | [usage](./usage/README.md) | Check plan limits with vendors using local sign-ins | Built-in |
 | [agent-panes](./agent-panes/README.md) | Show individual agents and a session overview | [Install separately](./agent-panes/README.md#turning-it-on) |
 | [nvim](./nvim/README.md) | Open Neovim splits as phux panes | `phux plugin install no-phux/phux/plugins/nvim` |

@@ -1,0 +1,129 @@
+#if targetEnvironment(simulator)
+import UIKit
+
+extension HandSurface {
+    /// Opens the check's session from the list as VoiceOver does, taps the
+    /// pane, types into its shell with the keyboard, and selects, copies and
+    /// scrolls with a finger. The answer never stands in the typed line. It
+    /// ends as large as the smallest phone, where a finger selects too.
+    func qualify(_ probe: QualificationProbe) async throws {
+        let marker = "B" + UUID().uuidString.prefix(8)
+        let coded = marker.utf8.map { String(format: "\\%03o", $0) }.joined()
+        pin(CGSize(width: 393, height: 852))
+        // The computer has the same name, and is no button.
+        func session() -> HandReader.Element? {
+            reader.elements.first { $0.accessibilityTraits.contains(.button) && $0.accessibilityLabel?.hasPrefix(probe.session) == true }
+        }
+        try await wait("the session in the list") { session() != nil }
+        try await picture("ios-hand-list", probe)
+        try await wait("the session in the list") { session()?.accessibilityActivate() == true }
+        try await wait("a pane that takes letters") { phux_native_writes(self.handle) == 1 }
+        await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
+        try await wait("the keyboard") { self.keyboard.isUp }
+        // The shell waits below the answer, so its place is known.
+        keyboard.qualify("seq 200; printf '\(coded)\\n'; read x")
+        try await until("the shell's answer") { try await self.wordAboveCaret() } is: { $0 == marker }
+        let place = aboveCaret()
+        let far = bounds.height / 4
+        await touch(line(from: place, by: far))
+        try await until("older lines after a scroll") { try await self.word(at: place) } is: { Int($0) != nil }
+        await touch(line(from: place, by: -far))
+        try await until("the newest line after a scroll back") { try await self.wordAboveCaret() } is: { $0 == marker }
+        try await picture("ios-hand", probe)
+        pin(CGSize(width: 320, height: 568))
+        try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
+        try await picture("ios-hand-small", probe)
+        keyboard.qualify("")
+        run("back")
+        try await wait("the list on a small phone") { session() != nil }
+        try await picture("ios-hand-small-list", probe, last: true)
+    }
+
+    private func pin(_ size: CGSize) {
+        autoresizingMask = []
+        frame = CGRect(origin: .zero, size: size)
+        layoutIfNeeded()
+    }
+
+    /// The lane takes the file away once it has its picture. It tries three
+    /// times, for 30 seconds each.
+    private func picture(_ name: String, _ probe: QualificationProbe, last: Bool = false) async throws {
+        // What moves has come to rest by then.
+        try await Task.sleep(for: .seconds(1))
+        try probe.write(["schema": 1, "shown": name, "last": last], name: "hand.json")
+        let taken = URL.documentsDirectory.appending(path: "hand.json")
+        try await wait("the picture", seconds: 120) { !FileManager.default.fileExists(atPath: taken.path) }
+    }
+
+    /// The second letter of the row above the one where the next letter comes.
+    private func aboveCaret() -> CGPoint {
+        var at: [Float] = [0, 0, 0, 0]
+        _ = phux_native_caret(handle, &at, at.count)
+        return CGPoint(x: CGFloat(at[0] + at[2] * 1.5), y: CGFloat(at[1] - at[3] / 2))
+    }
+
+    /// The keyboard comes up in its own time, and the lines move with it.
+    private func wordAboveCaret() async throws -> String {
+        var place = aboveCaret()
+        for _ in 0..<10 {
+            try await Task.sleep(for: .seconds(1))
+            let now = aboveCaret()
+            if now == place { break }
+            place = now
+        }
+        return try await word(at: place)
+    }
+
+    /// Rests a finger there and presses Copy above what that selects.
+    private func word(at place: CGPoint) async throws -> String {
+        UIPasteboard.general.string = ""
+        await touch([place], resting: HandTouches.hold + 0.2)
+        var copy: CGRect?
+        for _ in 0..<10 where copy == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            copy = reader.elements.first { $0.accessibilityLabel == "Copy" }?.accessibilityFrameInContainerSpace
+        }
+        guard let copy else { return "" }
+        await touch([CGPoint(x: copy.midX, y: copy.midY)])
+        try await Task.sleep(for: .milliseconds(200))
+        // Lets go of the selection, away from its ends.
+        await touch([CGPoint(x: bounds.midX, y: place.y - 90)])
+        return UIPasteboard.general.string ?? ""
+    }
+
+    private func line(from: CGPoint, by far: CGFloat) -> [CGPoint] {
+        let start = far > 0 ? from.y - far : from.y
+        return (0...12).map { CGPoint(x: bounds.midX, y: start + far * CGFloat($0) / 12) }
+    }
+
+    /// One finger along these points, a point a frame.
+    private func touch(_ path: [CGPoint], resting: TimeInterval = 0.05) async {
+        landed(at: path[0])
+        try? await Task.sleep(for: .seconds(path.count > 1 ? 0.016 : resting))
+        for point in path.dropFirst() {
+            moved(to: point, at: ProcessInfo.processInfo.systemUptime)
+            wake()
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        lifted(at: path[path.count - 1], at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    private func wait(_ what: String, seconds: Int = 30, until done: () -> Bool) async throws {
+        for _ in 0..<seconds * 10 {
+            if done() { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw NativeFailure.message("Phux on the phone did not show \(what)")
+    }
+
+    private func until(_ what: String, _ read: () async throws -> String, is wanted: (String) -> Bool) async throws {
+        var last = ""
+        for _ in 0..<8 {
+            last = try await read()
+            if wanted(last) { return }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        throw NativeFailure.message("Phux on the phone did not show \(what), but \"\(last)\"")
+    }
+}
+#endif

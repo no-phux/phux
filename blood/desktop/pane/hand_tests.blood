@@ -1,0 +1,17 @@
+namespace desk.pane
+
+test "Control holds for one key" {
+    let panes = Panes.new()
+    let f = desk.base.Facts.new(panes.themed(.Dark, 13.0), true)
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Extra { name: "ctrl" }, mut out)
+    assert s.ctrl && out.asks.is_empty()
+    update(mut s, f, .Key { key: desk.base.text_key("c") }, mut out)
+    update(mut s, f, .Key { key: desk.base.text_key("c") }, mut out)
+    assert !s.ctrl && out.asks.len() == 2
+    assert out.asks[0] is .Type { key } && key.mods & bphux.input.CTRL != 0 && key.text.is_empty()
+    assert out.asks[1] is .Type { key } && key.mods & bphux.input.CTRL == 0 && key.text == "c"
+    update(mut s, f, .Extra { name: "esc" }, mut out)
+    assert out.asks[2] is .Type { key } && key.code == bphux.input.K_ESCAPE
+}
