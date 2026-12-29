@@ -15,7 +15,7 @@ pub(super) fn pane(desk: &Desk, id: &ResourceId, host: El, frame: &GridFrame, t:
     let ground = grid::background(frame);
     // Touches still reach it: a swipe begun now must not be lost.
     let host = terminal_input(host.fill(ground), desk, id);
-    keyed(desk, id, stage(host).fill(ground), t)
+    keyed(desk, id, stage(host), t)
 }
 
 /// The grid of a pane held until now: it fades in onto the ground it was
