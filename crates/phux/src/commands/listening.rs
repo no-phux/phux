@@ -32,7 +32,7 @@ pub(crate) async fn listening(socket: &Path) -> Result<Listening, AttachError> {
         Ok(Listening { server, report })
     };
     asked.await.map_err(|why| match why {
-        LinkError::Io(why) => AttachError::Io(why),
+        LinkError::Unreached(why) | LinkError::Io(why) => AttachError::Io(why),
         LinkError::Refused(no) => AttachError::Refused(no.message),
         why => AttachError::Protocol(why.to_string()),
     })
