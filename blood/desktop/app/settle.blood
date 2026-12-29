@@ -62,6 +62,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     let changed = looked || less || waited != a.asked.len() + a.early.len()
     let called = a.names_shown()
     a.say_kept()
+    a.unsay_no_talk()
     for w in 0..a.windows.len() {
         if a.stand_still(w) { changed = true }
         a.arrive(w)
