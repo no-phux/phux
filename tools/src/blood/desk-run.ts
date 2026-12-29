@@ -166,6 +166,8 @@ async function drive(
   const env: Record<string, string> = {
     ...server.env,
     DESK: program,
+    // For a script that runs one of the tools of this tree.
+    BUN: process.execPath,
     REPO: ROOT,
     SOCK: SOCKET,
     DESK_STATE: state,
