@@ -4,12 +4,13 @@
 //! satellite credential, the one it joined with. Each stream it opens is one
 //! call: a work-store request line, answered with one reply line by a
 //! [`Gateway`] for the satellite the credential names, against the server's
-//! work store (`ServerConfig::work_store`). The gateway keeps the satellite to its own addresses, and nothing
-//! here reaches a terminal. A wait whose stream the satellite stops is
+//! work store ([`Config::work_store`]). The gateway keeps the satellite to its
+//! own addresses, and nothing here reaches a terminal. A wait whose stream the satellite stops is
 //! abandoned, taking nothing; a revoked credential closes the connection
 //! within [`super::REVOCATION_POLL`].
 //!
 //! [`COORD_ALPN`]: phux_protocol::policy::COORD_ALPN
+//! [`Config::work_store`]: crate::server::Config::work_store
 
 use std::os::fd::AsFd as _;
 use std::sync::Arc;

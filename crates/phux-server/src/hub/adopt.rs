@@ -55,20 +55,26 @@ struct Slot {
 pub(crate) struct SatelliteAdopter {
     slots: Arc<Mutex<BTreeMap<SatelliteHost, Slot>>>,
     /// The store satellites' mail and claims go to ([`coord`]).
-    work_store: Arc<Mutex<Option<phux_work::Client>>>,
+    work_store: Option<phux_work::Client>,
 }
 
 impl SatelliteAdopter {
+    /// One that answers satellites' mail and claims from `work_store`. Without
+    /// it every such call is refused.
+    pub(crate) fn new(work_store: Option<phux_work::Client>) -> Self {
+        Self {
+            slots: Arc::default(),
+            work_store,
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, BTreeMap<SatelliteHost, Slot>> {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The store satellites' mail and claims go to, if any.
     pub(crate) fn work_store(&self) -> Option<phux_work::Client> {
-        self.work_store
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.work_store.clone()
     }
 
     /// Accept exactly `hosts` from now on. One that was accepted already keeps
