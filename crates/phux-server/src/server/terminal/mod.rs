@@ -154,6 +154,20 @@ impl Terminals {
         }
     }
 
+    /// The process group that has the terminal of a block now, or `None` when
+    /// nobody can say.
+    pub(super) async fn leader(&self, block: BlockKey) -> Option<i32> {
+        self.newest(block)?.leader().await
+    }
+
+    fn newest(&self, block: BlockKey) -> Option<Arc<Run>> {
+        let runs = lock(&self.runs);
+        let newest = runs.range((block, RunId(0))..=(block, RunId(u64::MAX)));
+        let newest = newest.last().map(|(_, run)| run.clone());
+        drop(runs);
+        newest
+    }
+
     /// End every program, because the server does. Waits until they are gone,
     /// at most so long.
     pub(super) async fn shut(&self, host: &Host, within: Duration) {
