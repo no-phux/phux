@@ -11,6 +11,7 @@
 #![deny(rustdoc::private_intra_doc_links)]
 
 mod about;
+pub use about::privacy::here as permissions_here;
 pub mod atomic;
 pub mod audit;
 pub mod auth;

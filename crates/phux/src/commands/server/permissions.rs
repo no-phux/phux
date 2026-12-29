@@ -84,11 +84,12 @@ pub(crate) fn status_label(status: &str) -> String {
     status.replace('_', " ")
 }
 
-/// Whether a row was granted after the server started.
-/// macOS gives the server, and every program in its panes, the answers it
-/// had at start, so such a grant applies only once a new server runs.
+/// Whether a row was granted after the server started, and may apply only once
+/// a new server runs. Screen Recording does not wait for that: programs that
+/// are started after the grant have it.
 pub(crate) fn granted_after_start(row: &serde_json::Value) -> bool {
     row["status"] == "granted"
+        && row["service"] != "screen_recording"
         && matches!(row["at_start"].as_str(), Some("denied" | "not_determined"))
 }
 
@@ -195,8 +196,12 @@ fn open_pane(
         }
         match &target {
             Some(path) => outln!(
-                "In Privacy & Security > {}, turn on (or add with +) and restart the server:\n  {}",
+                "In Privacy & Security > {}, turn on (or add with +){}:\n  {}",
                 service.label(),
+                match service {
+                    PrivacyService::ScreenRecording => "",
+                    _ => " and restart the server",
+                },
                 path.display()
             ),
             None => outln!(
@@ -241,6 +246,20 @@ impl serde::Serialize for PrivacyService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_grant_that_needs_a_new_server_asks_for_one() {
+        let row = |service, status, at_start| {
+            let row = serde_json::json!({
+                "service": service, "status": status, "at_start": at_start,
+            });
+            granted_after_start(&row)
+        };
+        assert!(row("full_disk_access", "granted", "denied"));
+        assert!(!row("full_disk_access", "granted", "granted"));
+        assert!(!row("full_disk_access", "denied", "denied"));
+        assert!(!row("screen_recording", "granted", "not_determined"));
+    }
 
     #[test]
     fn a_grant_names_the_bundle_through_current() {
