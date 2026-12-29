@@ -8,7 +8,7 @@ use phux_core::block::Opaque;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::ModSet;
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
-use phux_resource::creator::{CallFailed, Size};
+use phux_resource::creator::{CallFailed, Report, Size, Status};
 use phux_tile::{Hands, Order, Outlet, Said, Voice};
 use tokio::sync::mpsc;
 
@@ -16,12 +16,12 @@ use crate::declare::{LOOK, PNG, SIZE};
 #[cfg(target_os = "linux")]
 use crate::linux::{
     keys::Keyboard,
-    wayland::{Screen, Taken, Why},
+    wayland::{Screen, Taken, Why, nothing},
 };
 #[cfg(target_os = "macos")]
 use crate::mac::{
     keys::Keyboard,
-    screen::{Screen, Taken, Why},
+    screen::{Screen, Taken, Why, nothing},
 };
 
 /// No screen is larger.
@@ -51,6 +51,9 @@ pub(crate) struct View {
     pub(crate) keyboard: Keyboard,
     pub(crate) size: Size,
     pub(crate) voice: Voice,
+    /// What is said of one that somebody sits at. Its note is why there is no
+    /// picture.
+    pub(crate) status: Status,
     /// It is one that somebody sits at. Its size is what it is, and not what
     /// whoever looks at it asks for.
     is_theirs: bool,
@@ -101,6 +104,7 @@ impl View {
             keyboard,
             size: size.unwrap_or(SIZE),
             voice: voice.clone(),
+            status: Status::default(),
             is_theirs: size.is_none(),
             every: 1,
             hands: Hands::default(),
@@ -233,6 +237,9 @@ impl View {
             let since = *self.dark.get_or_insert(self.shot);
             if since.elapsed() >= GIVES_UP {
                 self.shows_nothing();
+                if self.is_theirs {
+                    self.notes(Some(nothing()));
+                }
             }
             if !self.looks.is_empty() {
                 self.looks_at = Some(self.next_at());
@@ -240,6 +247,7 @@ impl View {
             return;
         };
         self.dark = None;
+        self.notes(None);
         if self.is_theirs && (self.size.width, self.size.height) != (shot.width, shot.height) {
             (self.size.width, self.size.height) = (shot.width, shot.height);
             self.every = 1;
@@ -272,6 +280,19 @@ impl View {
                 formats,
             })
         });
+    }
+
+    /// Say what is known of it.
+    pub(crate) fn tells(&self) {
+        let status = Report::BlockStatus(self.status.clone());
+        self.voice.say(Said::Report(status));
+    }
+
+    fn notes(&mut self, note: Option<&str>) {
+        if self.status.note.as_deref() != note {
+            self.status.note = note.map(str::to_owned);
+            self.tells();
+        }
     }
 
     /// Who waits for a picture, and waits no longer.
