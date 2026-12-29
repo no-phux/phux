@@ -22,16 +22,29 @@ closes the session. This page has a separate origin and no native message port.
 ## Upgrading
 
 Install over the existing app with the same application ID and signing key.
-`Computers.java` reads `files/handset/computers.json` version 1 and opens the
-old encrypted entries using the original Android Keystore alias, service and
-account. The first successful save writes all records together in an encrypted
-file under `noBackupFilesDir`. It leaves the old records untouched. Downgrading
-does not expose later changes to the older app.
+The app lists `files/handset/computers.json` version 1 without opening any
+old secrets. Selecting a computer reads its pairing and key using the original
+Android Keystore alias, service and account. If that fails, unlock the phone
+and tap **Try again**, or pair the same endpoint again. Other computers remain
+usable. A fresh pairing replaces the old one only after enrollment succeeds.
 
-If any old record fails authentication the import stops, and no records are
-overwritten. Unlock the phone and retry. Clearing app data, uninstalling or
-losing the original Keystore key requires fresh pairing. The app opens at the
-computer list and does not restore the old last-opened session.
+**Forget** asks for confirmation and removes the pairing from this phone.
+It does not revoke the credential on the server. Forget and replacement first
+commit an encrypted list under `noBackupFilesDir`, including references to
+untouched legacy entries. They then remove the old pairing secret, the device
+key when no remaining computer uses it, and the public record. If cleanup
+fails, returning to the list retries it. **Retry cleanup** remains available
+until it succeeds. Even an empty encrypted list takes precedence over the old
+index. If the encrypted list cannot be opened, the app refuses changes.
+
+The app opens at the computer list and does not restore the last session.
+Clearing app data or uninstalling requires fresh pairing.
+
+Run `bash clients/rune/android/tests/computers.sh` with Java 17 and
+`ANDROID_HOME` or `ANDROID_JAR`. It compiles the host and exercises real
+encrypted files with in-memory substitutes for Keystore and preferences.
+The script downloads a checksum-pinned Android JSON jar for the JVM test
+only. Set `ANDROID_JSON_JAR` to a local copy for offline use.
 
 ## Build
 
