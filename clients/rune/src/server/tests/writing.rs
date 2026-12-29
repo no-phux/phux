@@ -61,7 +61,7 @@ fn presses(phone: &mut Phone, bridge: &mut Bridge, name: &str) {
     does(phone, bridge, key);
 }
 
-fn sent(phone: &mut Phone) -> Option<Reply> {
+fn sent(phone: &Phone) -> Option<Reply> {
     let (once, _) = phone.scene.asked();
     once.into_iter().find_map(|(_, once)| match once {
         Once::Answer { reply, .. } => Some(reply),
@@ -80,7 +80,7 @@ fn an_answer_is_written_with_the_phones_keyboard_and_sent_with_return() {
     let now = keyboard(&mut phone, &mut bridge);
     assert_eq!((now.kind, &*now.text), ("field", "wait for Ana"));
     presses(&mut phone, &mut bridge, "Enter");
-    let reply = sent(&mut phone);
+    let reply = sent(&phone);
     assert!(
         matches!(&reply, Some(Reply::Text(text)) if text == "wait for Ana"),
         "{reply:?}"
@@ -98,7 +98,7 @@ fn return_makes_a_line_where_there_are_several() {
     writes(&mut phone, &mut bridge, "one");
     presses(&mut phone, &mut bridge, "Enter");
     assert_eq!(keyboard(&mut phone, &mut bridge).text, "one\n");
-    assert!(sent(&mut phone).is_none());
+    assert!(sent(&phone).is_none());
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn return_does_not_send_a_form_and_leaving_it_gives_the_keyboard_back() {
     phone.tap(&name);
     writes(&mut phone, &mut bridge, "blood");
     presses(&mut phone, &mut bridge, "Enter");
-    assert!(sent(&mut phone).is_none());
+    assert!(sent(&phone).is_none());
     phone.tap("inbox-close");
     assert_eq!(keyboard(&mut phone, &mut bridge).kind, "terminal");
     let server = phone.rt.state.server().unwrap();

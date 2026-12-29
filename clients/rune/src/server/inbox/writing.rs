@@ -26,7 +26,7 @@ impl AskKey {
 
 impl Writing {
     /// Whether Return makes a new line.
-    pub(crate) fn is_multiline(&self) -> bool {
+    pub(crate) const fn is_multiline(&self) -> bool {
         matches!(
             self.ask.form.known(),
             Some(AskForm::Text { multiline: true })
