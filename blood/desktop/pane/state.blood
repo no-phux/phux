@@ -21,6 +21,13 @@ pub struct State {
     /// A button at the end of a head was pressed just now. Another may have come to where it was, here or of the pane
     /// beside it, and must not get the second press of a double click.
     pub pressed: bool = false,
+    /// The next key is typed with Control.
+    pub ctrl: bool = false,
+    /// Where a finger went down, until it moves, and the cell that a selection is pulled from.
+    pub tapped: Option<(f32, f32)> = .None,
+    pub pivot: Option<(u64, u64)> = .None,
+    /// The first and the last cell of the word that a finger rested on, once it moves.
+    pub word: Option<((u64, u64), (u64, u64))> = .None,
 }
 
 priv const DOUBLE_MS: u64 = 600
@@ -30,6 +37,11 @@ pub struct Held { pub pane: desk.base.PaneRef, pub button: u32, priv theirs: boo
 
 pub enum Msg {
     Key { key: bphux.state.Key },
+    /// One of the keys that a phone's keyboard lacks.
+    Extra { name: str },
+    /// A finger rests at that point of the window.
+    Rest { on: desk.base.PaneRef, x: f32, y: f32 },
+    PullEnd { on: desk.base.PaneRef, last: bool, drag: ui.DragEvent },
     /// To the newest line.
     Bottom { on: desk.base.PaneRef },
     Mouse { on: desk.base.PaneRef, event: ui.InputEvent },
@@ -156,8 +168,11 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Key { key } => {
             // Whoever types is done with what they selected.
             if !(key.press is .Release) { if f.selection is .Some(p) { out.asks.push(.Touch { on: p.clone(), touch: .Deselect }) } }
-            out.asks.push(.Type { key })
+            out.asks.push(.Type { key: with_ctrl(mut s, f, key) })
         },
+        .Rest { on, x, y } => rested(mut s, f, on, x, y, mut out),
+        .PullEnd { on, last, drag } => pulled_end(mut s, f, on, last, drag, mut out),
+        .Extra { name } => extra(mut s, f, name, mut out),
         .Composing { text } => s.composing = text,
         .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
         .Rename { on } => out.run_on("rename-pane", .Some(on)),

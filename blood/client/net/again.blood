@@ -57,6 +57,7 @@ pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move link:
     core.agent_talks = std.mem.take(mut old.agent_talks)
     for t in mut core.agent_talks { t.again() }
     core.keep_answers(mut old)
+    core.keep_sent(mut old)
     core.keep_shown(mut old)
     core
 }

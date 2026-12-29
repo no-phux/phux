@@ -36,6 +36,8 @@ pub struct Window {
     /// Keep the last measured panel while it slides out, including the width allowed by the dock.
     priv last_list: Option<ui.Rect> = .None,
     priv last_dock: Option<ui.Rect> = .None,
+    /// What a hand went back from, as long as it can be seen.
+    left: Option<desk.base.Facts> = .None,
     /// Only the hovered background tab needs a projected layout.
     priv preview_rects: Vec<(desk.base.PaneRef, ui.Rect)> = [],
     /// Of the changes, once the person has dragged them. 0: a part of the window.
@@ -243,6 +245,7 @@ pub fn App.used(a: App, n: u32) -> bool {
 /// Shows a place on a computer with a connection.
 pub fn App.show(mut a: App, w: u64, place: desk.base.Place, put: desk.base.Put) {
     a.windows[w].to_panes()
+    a.windows[w].to_front()
     let from = a.line(place.line) ?? { return }
     let computer = a.lines[from].computer.clone()
     let known: Option<str> = if place.session.is_empty() { if place.pane is .Some(p) { a.lines[from].core.session_of(p) } else { .None } } else { .Some(place.session.clone()) }
@@ -267,6 +270,7 @@ pub fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<
 
 /// Shows a connection beside or below the frame that has the keyboard, or in its place.
 pub fn App.put_frame(mut a: App, w: u64, line: u32, put: desk.base.Put) {
+    a.windows[w].to_front()
     let at = a.windows[w].facts.at
     if !(put is .Here) || a.windows[w].frames.is_empty() {
         let i = std.num.min(at + 1, a.windows[w].frames.len())
@@ -304,6 +308,7 @@ pub fn App.drop_frame(mut a: App, w: u64, at: u64) {
 
 pub fn App.focus(mut a: App, w: u64, on: desk.base.PaneRef) {
     a.windows[w].to_panes()
+    a.windows[w].to_front()
     let n = a.line(on.line) ?? { return }
     // Who picks a pane out of several wants to go on seeing the others.
     if a.windows[w].facts.focus != .Some(on.clone()) { a.windows[w].unfill(a.lines[n].core.lasting(on.pane)) }

@@ -82,9 +82,9 @@ test "an empty search keeps the filter field in place with room to type in a nar
 
 test "the wheel over a row scrolls the list, a notch by more than a finger's step" {
     let notch = ui.InputKind.Wheel { dx: 0.0, dy: 1.0, precise: false }
-    assert scrolled(notch) is .Send(.Scroll { by }) && by == 3
+    assert scrolled(three(), notch) is .Send(.Scroll { by }) && by == 3
     let step = ui.InputKind.Wheel { dx: 0.0, dy: -4.0, precise: true }
-    assert scrolled(step) is .Send(.Scroll { by }) && by == -1
+    assert scrolled(three(), step) is .Send(.Scroll { by }) && by == -1
 }
 
 priv struct Pulled { f: desk.base.Facts, s: State = State {}, said: str = "" }
@@ -194,6 +194,25 @@ priv fn right_click() -> ui.InputEvent {
     ui.InputEvent { kind: .Down { button: .Right, clicks: 1 }, x: 40.0, y: 8.0, rect: ui.Rect.new(8.0, 100.0, 200.0, 32.0), mods: ui.Mods {}, time_ns: 0 }
 }
 
+test "a finger moves the rows by as much as itself, up to both ends" {
+    let f = three()
+    f.hand = .Some(desk.base.Hand {})
+    f.list = .Some(ui.Rect.new(0.0, 0.0, 320.0, 260.0))
+    assert row_h(f) >= desk.base.TOUCH && strip_h(f) == desk.base.TOUCH
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Roll { points: 20.0 }, mut out)
+    assert s.anchor == 0 && s.rest == 20.0
+    update(mut s, f, .Roll { points: 10000.0 }, mut out)
+    let (all, room) = (heights(rows(f), f), tree_h(f, 260.0))
+    let down = s.rest
+    let whole: f32 = 0.0
+    for i in 0..all.len() { whole += all[i]; if i < s.anchor { down += all[i] } }
+    assert std.f32.abs(down - (whole - room)) < 0.01
+    update(mut s, f, .Roll { points: -10000.0 }, mut out)
+    assert s.anchor == 0 && s.rest == 0.0
+}
+
 test "right click asks to end the inactive session on its own computer without showing it" {
     for computer in ["", "other box"] {
         let f = three()
@@ -201,8 +220,8 @@ test "right click asks to end the inactive session on its own computer without s
         f.computers[0].name = computer.clone()
         f.computers[0].sessions[1].name = "two words"
         let all = rows(f)
-        assert row_input(all[2], 2, right_click()) is .Pass
-        let .Send(msg) = row_input(all[3], 3, right_click()) else { assert false; return }
+        assert row_input(f, all[2], 2, right_click()) is .Pass
+        let .Send(msg) = row_input(f, all[3], 3, right_click()) else { assert false; return }
         let s = State {}
         let out = desk.base.Out {}
         update(mut s, f, move msg, mut out)
@@ -290,7 +309,7 @@ test "a flat pack keeps the picked fill without the bevel or shadow" {
     f.focus = .Some(pane_row(HERE, 1).pane.clone())
     let all = rows(f)
     let v = ui.View.new<Msg>(32, 220.0, 600.0)
-    here_ground(State {}, f, all, heights(all, f.look.size), 0, all.len(), mut v)
+    here_ground(State {}, f, all, heights(all, f), 0, all.len(), mut v)
     let fills: u64 = 0
     for i in 0..v.decl.len() {
         let style = v.decl.style_of(i)

@@ -8,13 +8,21 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::Value;
 
-use super::lane::{Lane, MARKER, QUERY_ATTEMPTS, marker_command, remove};
+use super::lane::{Lane, MARKER, QUERY_ATTEMPTS, marker_command, remove, strings, text};
 use super::reader::{READER_SIGNAL, validate_reader};
 use super::reports::{GLASS_SIGNAL, INPUT_GATE, PASTE_SIGNAL, SESSION, Scene, input_gate_reason};
 use super::reports::{require, validate_cycle, validate_glass, validate_report, validate_tree};
 
 /// Tries of bringing the running app forward.
 const FOREGROUND_ATTEMPTS: u32 = 2;
+
+/// What Blood's view on the phone shows, in the order the app gets there.
+pub(super) const HAND_PICTURES: [&str; 4] = [
+    "ios-hand-list",
+    "ios-hand",
+    "ios-hand-small",
+    "ios-hand-small-list",
+];
 
 fn json(path: &Path) -> Result<Value> {
     let data = fs::read(path)?;
@@ -56,6 +64,9 @@ impl Lane {
     pub(crate) fn collect_report(&mut self, pid: u32, resumed: bool) -> Result<Value> {
         let prefix = if resumed { "resume-" } else { "" };
         let documents = self.documents()?;
+        if self.line_two && !resumed {
+            self.hand(&documents, pid)?;
+        }
         let source = documents.join("rune-qualification.json");
         if !self.wait_for(&source, pid, 90.0)? {
             let reason = input_gate_reason(&documents);
@@ -65,9 +76,6 @@ impl Lane {
         fs::copy(&source, &kept)?;
         let report = json(&kept)?;
         validate_report(&report, &self.transport, resumed, self.line_two)?;
-        if self.line_two && !resumed {
-            self.blood_terminal(&documents)?;
-        }
         let tree = self.out.join(format!("{prefix}rune-tree.json"));
         fs::copy(documents.join("rune-tree.json"), &tree)?;
         let marker = if resumed {
@@ -86,17 +94,30 @@ impl Lane {
         Ok(report)
     }
 
-    fn blood_terminal(&self, documents: &Path) -> Result<()> {
-        let name = "blood-terminal.json";
-        let proof = json(&documents.join(name))?;
-        ensure!(
-            proof["schema"] == 1 && proof["marker_seen"] == true && proof["keyboard"] == true,
-            "Blood did not show fresh terminal output through native keyboard input"
-        );
-        fs::copy(documents.join(name), self.out.join(name))?;
-        let image = "blood-terminal.png";
-        let bytes = fs::copy(documents.join(image), self.out.join(image))?;
-        ensure!(bytes > 0, "empty Blood terminal screenshot");
+    /// phux itself on the phone, drawn by Blood. The app goes on once its
+    /// report is taken away, so the picture still shows it. It writes the last
+    /// one only when it has typed, copied and scrolled.
+    pub(super) fn hand(&mut self, documents: &Path, pid: u32) -> Result<()> {
+        let source = documents.join("hand.json");
+        for (at, name) in HAND_PICTURES.iter().enumerate() {
+            if !self.wait_for(&source, pid, 180.0)? {
+                // Where it hangs, if it does.
+                let stacks = text(&self.out.join("ios-hand-stacks.txt"));
+                let sample = strings(["/usr/bin/sample", &pid.to_string(), "1", "-file", &stacks]);
+                if let Err(error) = self.quiet(&sample, None, 60) {
+                    eprintln!("no stacks of the app: {error:#}");
+                }
+                bail!("phux on the phone did not get to {name} within 180s");
+            }
+            let proof = json(&source)?;
+            let last = at + 1 == HAND_PICTURES.len();
+            ensure!(
+                proof["schema"] == 1 && proof["shown"] == *name && proof["last"] == last,
+                "phux on the phone skipped {name}: {proof}"
+            );
+            self.screenshot(&format!("{name}.png"))?;
+            remove(&source)?;
+        }
         Ok(())
     }
 

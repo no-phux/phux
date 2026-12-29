@@ -11,6 +11,8 @@ priv const TOOL: f32 = 26.0
 /// The name of each pane, in the row above it. The one with the keyboard also says what its program does
 /// and what session it is in.
 priv fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
+    // The bar of the screen has it.
+    if f.hand is .Some(_) { return }
     v.stack_at("names", i, ui.Box.fill()) { mut v =>
         if x.opening && x.still.is_empty() { at(mut v, "opening", 0, x.head) { mut v =>
             v.row("strip", ui.Box { w: .Fill, h: .Fixed { pt: x.head.h }, align: .Center }) { mut v => desk.base.one_line("name", x.session, .Hug, small(f.look.quiet), mut v) }

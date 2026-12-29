@@ -39,7 +39,7 @@ priv fn over_list(f: desk.base.Facts, drag: ui.DragEvent) -> bool {
 
 priv fn drop_row(s: State, f: desk.base.Facts, all: [Row], i: u64, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) {
     let .Some(r) = f.list else { return }
-    let tall = heights(all, f.look.size)
+    let tall = heights(all, f)
     let start = start_of(s, f, tall, tree_h(f, r.h))
     let j = tab_target(all, tall, start, i, drag.y - tree_top(f)) ?? { return }
     if all[j].tab is .Some(to) { out.asks.push(.MoveTab { on: on.clone(), to }) }

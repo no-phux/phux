@@ -53,6 +53,8 @@ priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.
             a.opened = .Some(win)
             r.invalidate_all()
         },
+        .Hand { top, foot, keys } => { a.hand = .Some(desk.base.Hand { safe: ui.Insets { left: 0.0, top, right: 0.0, bottom: foot }, keys }); a.behind = true; r.invalidate_all() },
+        .Rest { x, y } => a.hold(win, x, y),
         .Compose { text } => {
             let _ = r.send(mut a, win, .In { win, msg: .Pane(.Composing { text: text.clone() }) }, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
         },

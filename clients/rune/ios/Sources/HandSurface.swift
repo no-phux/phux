@@ -1,0 +1,382 @@
+import QuartzCore
+import UIKit
+
+/// phux itself on a phone: the desktop app's own state and drawing in Blood
+/// (blood/phone), which this view gives touches, keys, sizes and time. It is
+/// drawn under the bars and the keyboard, and Blood lays out beside them.
+@MainActor
+final class HandSurface: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+
+    private(set) var handle: UInt64 = 0
+    /// Blood's `UiMetal`.
+    private(set) var renderer: OpaquePointer?
+    private(set) var laysOut = false
+    /// The last frame found no drawable, so it is drawn once more.
+    var owesFrame = false
+    private(set) lazy var haptics = Haptics(view: self)
+    private(set) lazy var reader = HandReader(self)
+    var failed: ((String) -> Void)?
+    /// The person wants to pair or change a computer, or Rune's views.
+    var computersRequested: (() -> Void)?
+    var workspaceRequested: (() -> Void)?
+    /// The person went to a computer with a phux before 2.0, by its name in the list.
+    var olderServer: ((String) -> Void)?
+
+    private let onList: Bool
+    private let edge = KeyboardEdge()
+    private(set) lazy var keyboard = HandKeyboard(self)
+    private lazy var clock = HandClock(self)
+    private var active = UIApplication.shared.applicationState == .active
+    private var turning = false
+    private var asks: UInt32 = 0
+    private var finger: UITouch?
+    private var touches = HandTouches()
+    private var holding: DispatchWorkItem?
+    private var coast: HandCoast?
+    /// What a scroll in whole sixteenths of a point left out.
+    private var rest = CGVector.zero
+    private var link: CADisplayLink?
+
+    /// `onList`: with the list, and not with what was open last.
+    init(onList: Bool = false) {
+        self.onList = onList
+        super.init(frame: .zero)
+        backgroundColor = UIColor(named: "LaunchGround") ?? .black
+        layer.contentsGravity = .topLeft
+        edge.install(in: self)
+        addSubview(keyboard.input)
+        addGestureRecognizer(HandWheel { [weak self] in self?.wheel($0, by: $1, at: $2) })
+        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered)))
+        let back = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(swipedBack))
+        back.edges = .left
+        addGestureRecognizer(back)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: HandSurface, _: UITraitCollection) in view.look() }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(look), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(rests), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(resumes), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    isolated deinit { close() }
+
+    func close() {
+        clock.stop()
+        link?.invalidate(); link = nil
+        holding?.cancel()
+        keyboard.input.retire()
+        if handle != 0 { phux_native_close(handle); HandHosts.remove(handle); handle = 0 }
+        if let renderer { ui_metal_destroy(renderer) }
+        renderer = nil
+    }
+
+    // MARK: Size and look
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        link?.invalidate(); link = nil
+        guard window != nil else { return }
+        let link = CADisplayLink(target: HandTick(self), selector: #selector(HandTick.tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
+        link.isPaused = true
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard active, let scale = window?.screen.scale, bounds.width >= 1, bounds.height >= 1 else { return }
+        let size = CGSize(width: bounds.width.rounded(.down), height: bounds.height.rounded(.down))
+        layer.contentsScale = scale
+        if let renderer {
+            ui_metal_resize(renderer, UInt32(size.width), UInt32(size.height), Float(scale))
+        } else {
+            let layer = Unmanaged.passUnretained(layer).toOpaque()
+            renderer = ui_metal_create(layer, UInt32(size.width), UInt32(size.height), Float(scale), false)
+            guard renderer != nil else { failed?("This phone's screen could not be drawn on."); return }
+        }
+        if handle == 0 { open() }
+        phux_native_resize(handle, Float(size.width), Float(size.height), Float(scale), true)
+        let keys = edge.overlap(of: bounds.height).target
+        let up = keyboard.isUp && keys > safeAreaInsets.bottom
+        phux_native_hand(handle, Float(safeAreaInsets.top), Float(safeAreaInsets.left),
+                         Float(up ? keys : safeAreaInsets.bottom), Float(safeAreaInsets.right), up)
+        laysOut = true
+        turn()
+        laysOut = false
+    }
+
+    private func open() {
+        let icons = Bundle.main.path(forResource: "JetBrainsMonoNLNerdFontMono-Regular", ofType: "ttf") ?? ""
+        handle = Array(icons.utf8).withUnsafeBufferPointer { phux_native_open(isDark, onList, $0.baseAddress, $0.count) }
+        HandHosts.add(self, handle)
+        look()
+    }
+
+    private var isDark: Bool { traitCollection.userInterfaceStyle != .light }
+
+    @objc private func look() {
+        phux_native_look(handle, isDark, UIAccessibility.isReduceMotionEnabled)
+        keyboard.input.match(dark: isDark)
+        wake()
+    }
+
+    @objc private func rests() {
+        guard active else { return }
+        endTouch()
+        coast = nil
+        keyboard.input.suspend()
+        turn()
+        active = false
+        clock.stop()
+        link?.isPaused = true
+    }
+
+    @objc private func resumes() {
+        active = true
+        setNeedsLayout()
+    }
+
+    // MARK: Turns
+
+    /// A turn soon: before the next frame when frames are being drawn, or else as soon as this event is over.
+    func wake() {
+        if link?.isPaused == false { return }
+        clock.soon()
+    }
+
+    func turn() {
+        guard active, !turning, handle != 0, renderer != nil else { return }
+        turning = true
+        asks = phux_native_turn(handle)
+        turning = false
+        carryOut()
+        keyboard.follow()
+        clock.follow(handle)
+        link?.isPaused = !(owesFrame || coast != nil || asks & 1 != 0)
+    }
+
+    private func carryOut() {
+        let orders = HandOrders(surface: self)
+        var bytes = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = phux_native_order(handle, &bytes, bytes.count)
+            guard count > 0 else { return }
+            if count > UInt64(bytes.count) { bytes = [UInt8](repeating: 0, count: Int(count)); continue }
+            guard let order = try? JSONDecoder().decode(HandOrder.self, from: Data(bytes.prefix(Int(count)))) else { continue }
+            orders.carryOut(order)
+        }
+    }
+
+    fileprivate func ticked(_ link: CADisplayLink) {
+        if let step = coast?.next(at: link.targetTimestamp) {
+            scroll(by: step, UI_WHEEL_PHASE_CHANGED << UI_WHEEL_MOMENTUM_SHIFT)
+        } else if coast != nil {
+            coast = nil
+            scroll(by: .zero, UI_WHEEL_PHASE_ENDED << UI_WHEEL_MOMENTUM_SHIFT)
+        }
+        if owesFrame, let renderer, let scale = window?.screen.scale {
+            ui_metal_resize(renderer, UInt32(bounds.width), UInt32(bounds.height), Float(scale))
+        }
+        send(1)
+        turn()
+    }
+
+    // MARK: What the orders bring
+
+    func answer(_ n: UInt32, _ text: String?) {
+        let bytes = Array((text ?? "").utf8)
+        phux_native_answer(handle, n, text != nil, bytes, bytes.count)
+        wake()
+    }
+
+    func answer(_ n: UInt32, picture path: String) {
+        let bytes = Array(path.utf8)
+        phux_native_picture(handle, n, bytes, bytes.count)
+        wake()
+    }
+
+    func took(_ way: Int32, line: UInt32) {
+        phux_native_way(handle, line, way)
+        wake()
+    }
+
+    func refused(_ why: String, line: UInt32) {
+        let bytes = Array(why.utf8)
+        phux_native_no_way(handle, line, bytes, bytes.count)
+        wake()
+    }
+
+    // MARK: Events
+
+    func send(_ kind: UInt32, mods: UInt32 = 0, a: Int32 = 0, b: Int32 = 0) {
+        phux_native_event(handle, kind, mods, a, b, UInt64(CACurrentMediaTime() * 1e9))
+    }
+
+    private func point(_ kind: UInt32, _ at: CGPoint, mods: UInt32 = 0) {
+        send(kind, mods: mods, a: Int32((at.x * 16).rounded()), b: Int32((at.y * 16).rounded()))
+    }
+
+    private func scroll(by step: CGVector, _ phase: UInt32) {
+        let x = step.dx * 16 + rest.dx, y = step.dy * 16 + rest.dy
+        rest = CGVector(dx: x - x.rounded(.towardZero), dy: y - y.rounded(.towardZero))
+        send(6, mods: phase | UI_WHEEL_PRECISE, a: Int32(x), b: Int32(y))
+    }
+
+    func run(_ command: String) {
+        let bytes = Array(command.utf8)
+        phux_native_run(handle, bytes, bytes.count)
+        wake()
+    }
+
+    func act(_ action: UInt32, on node: UInt64) -> Bool {
+        guard active, handle != 0 else { return false }
+        send(UI_EV_A11Y_ACTION, mods: action, a: Int32(truncatingIfNeeded: node), b: Int32(truncatingIfNeeded: node >> 32))
+        wake()
+        return true
+    }
+
+    // MARK: Fingers
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard active, finger == nil, let touch = touches.first else { return }
+        let at = touch.location(in: self)
+        if event?.buttonMask.contains(.secondary) == true {
+            point(4, at, mods: 1 << 16)
+            point(5, at, mods: 1 << 16)
+            return turn()
+        }
+        finger = touch
+        landed(at: at)
+    }
+
+    /// The first finger is down. These three are what a touch comes to, and what the simulator's check does.
+    func landed(at: CGPoint) {
+        haptics.prepare()
+        coast = nil
+        touches.began(at: at)
+        point(3, at)
+        point(4, at)
+        let work = DispatchWorkItem { [weak self] in self?.held() }
+        holding = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + HandTouches.hold, execute: work)
+        // Now, so that `asks` says whether Blood drags with this finger.
+        turn()
+    }
+
+    private func held() {
+        guard touches.state == .pressed, !carries else { return }
+        touches.holds()
+        phux_native_hold(handle, Float(touches.origin.x), Float(touches.origin.y))
+        haptics.play(["medium"])
+        turn()
+    }
+
+    /// Blood drags something with the finger.
+    private var carries: Bool { asks & 16 != 0 }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let finger, touches.contains(finger) else { return }
+        for sample in event?.coalescedTouches(for: finger) ?? [finger] { moved(to: sample.location(in: self), at: sample.timestamp) }
+        wake()
+    }
+
+    func moved(to at: CGPoint, at time: TimeInterval) {
+        let before = touches.state
+        let step = touches.moved(to: at, at: time, carries: carries)
+        if touches.state != .pressed { holding?.cancel() }
+        if let step {
+            // The press that it began as is off.
+            if before == .pressed { send(UI_EV_BLUR); point(3, touches.origin); rest = .zero }
+            scroll(by: step, (before == .pressed ? UI_WHEEL_PHASE_BEGAN : UI_WHEEL_PHASE_CHANGED) << UI_WHEEL_PHASE_SHIFT)
+        } else if touches.state == .held { point(3, at) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let finger, touches.contains(finger) else { return }
+        self.finger = nil
+        lifted(at: finger.location(in: self), at: finger.timestamp)
+    }
+
+    func lifted(at: CGPoint, at time: TimeInterval) {
+        moved(to: at, at: time)
+        holding?.cancel()
+        let state = touches.state
+        coast = touches.ended(at: time)
+        if state == .scrolling {
+            scroll(by: .zero, UI_WHEEL_PHASE_ENDED << UI_WHEEL_PHASE_SHIFT)
+            if coast != nil { scroll(by: .zero, UI_WHEEL_PHASE_BEGAN << UI_WHEEL_MOMENTUM_SHIFT) }
+        } else { point(5, at) }
+        turn()
+        if state == .pressed { keyboard.tapped() }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let finger, touches.contains(finger) else { return }
+        endTouch()
+        wake()
+    }
+
+    private func endTouch() {
+        holding?.cancel()
+        guard finger != nil else { return }
+        finger = nil
+        touches.cancelled()
+        send(UI_EV_BLUR)
+    }
+
+    @objc private func swipedBack(_ swipe: UIScreenEdgePanGestureRecognizer) {
+        if swipe.state == .recognized { run("back") }
+    }
+
+    @objc private func hovered(_ hover: UIHoverGestureRecognizer) {
+        guard finger == nil else { return }
+        point(3, hover.state == .ended ? CGPoint(x: -1, y: -1) : hover.location(in: self))
+        wake()
+    }
+
+    private func wheel(_ state: UIGestureRecognizer.State, by step: CGPoint, at place: CGPoint) {
+        let phase: UInt32 = switch state {
+        case .began: UI_WHEEL_PHASE_BEGAN
+        case .changed: UI_WHEEL_PHASE_CHANGED
+        default: UI_WHEEL_PHASE_ENDED
+        }
+        coast = nil
+        point(3, place)
+        scroll(by: CGVector(dx: step.x, dy: step.y), phase << UI_WHEEL_PHASE_SHIFT)
+        wake()
+    }
+
+    // MARK: Accessibility
+
+    override var accessibilityElements: [Any]? { get { reader.elements } set {} }
+
+    override func accessibilityPerformEscape() -> Bool { run("back"); return true }
+
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        let step: CGFloat
+        switch direction {
+        case .down: step = -bounds.height / 2
+        case .up: step = bounds.height / 2
+        default: return false
+        }
+        point(3, CGPoint(x: bounds.midX, y: bounds.midY))
+        scroll(by: CGVector(dx: 0, dy: step), 0)
+        turn()
+        UIAccessibility.post(notification: .pageScrolled, argument: nil)
+        return true
+    }
+}
+
+/// A display link keeps its target, which must not be the view.
+@MainActor
+private final class HandTick: NSObject {
+    private weak var surface: HandSurface?
+    init(_ surface: HandSurface) { self.surface = surface }
+    @objc func tick(_ link: CADisplayLink) { surface?.ticked(link) }
+}

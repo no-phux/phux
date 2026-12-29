@@ -10,7 +10,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     /// phux keeps config.toml (developer mode, Labs) under
-    /// `$XDG_CONFIG_HOME`, else `$HOME/.config`. A device's `$HOME` is the
+    /// `$XDG_CONFIG_HOME`, else `$HOME/.config`, and what its views
+    /// remember under `$XDG_STATE_HOME`. A device's `$HOME` is the
     /// app container, whose root an app may not write, so Settings could
     /// not save a switch there. Application Support is the app's own.
     /// Set once, before Rust or any other thread starts; an inherited
@@ -19,6 +20,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory,
                                                       in: .userDomainMask).first else { return }
         setenv("XDG_CONFIG_HOME", support.path, 0)
+        setenv("XDG_STATE_HOME", support.path, 0)
     }
 
     func application(_ application: UIApplication,
@@ -86,14 +88,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         AgentCard.shared.leave(connected: root?.surface?.attached == true)
         root?.setSceneActive(false)
     }
-    func sceneDidEnterBackground(_ scene: UIScene) {
-        root?.blood?.pause()
-        root?.surface?.setActive(false)
-    }
+    func sceneDidEnterBackground(_ scene: UIScene) { root?.surface?.setActive(false) }
     // A quarter second before it is active: the link starts back meanwhile.
     func sceneWillEnterForeground(_ scene: UIScene) { root?.surface?.bridge?.foreground() }
     func sceneDidDisconnect(_ scene: UIScene) {
-        root?.blood?.session.close()
+        root?.hand?.close()
         root?.surface?.close()
     }
 }

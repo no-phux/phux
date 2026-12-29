@@ -212,7 +212,7 @@ priv fn move_by(mut s: State, f: desk.base.Facts, what: str, by: i64) {
 
 priv fn wheel(mut s: State, f: desk.base.Facts, what: str, dy: f32) {
     if page(s, what) is .Some((_, n)) {
-        s.pick = s.scroll.turn(dy, desk.base.ROW, n, fit(f, what), s.pick)
+        s.pick = s.scroll.turn(dy, f.row_high(), n, fit(f, what), s.pick)
         return
     }
     let rows = rows_of(s, f.mac)

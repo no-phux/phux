@@ -4,16 +4,32 @@ namespace desk.line
 /// Opens a socket for `phux host-pipe` to call at. It lies beside the socket of this computer's server, in a
 /// directory that no other person can enter.
 pub fn Server.open_door(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+    if s.handed { s.due = true; return s.ask_way(core, []) }
     s.door_path = "${s.path[..s.path.rfind("/") ?? 0]}/d${core.now_ns}"
     match try std.os.unix_listen(s.door_path, 1) {
         .Ok(fd) => { std.os.set_nonblocking(fd) ?? {}; s.door = std.os.into_raw(move fd) },
         .Err(e) => return s.no_way(mut core, .Lost, "cannot open a socket at ${s.door_path} (${e.code})"),
     }
+    s.ask_way(core, if s.starts && !s.untold { ["--start", "--", s.host.clone(), s.door_path.clone()] } else { ["--", s.host.clone(), s.door_path.clone()] })
+}
+
+priv fn Server.ask_way(mut s: Server, core: bphux.state.Core, move words: Vec<str>) -> bool {
     s.opened_ns = core.now_ns
-    s.calls = .Some(if s.starts && !s.untold { ["--start", "--", s.host.clone(), s.door_path.clone()] } else { ["--", s.host.clone(), s.door_path.clone()] })
+    s.calls = .Some(words)
     let was = s.stands
     if s.tries == 0 { s.stands = .Trying }
     was != s.stands
+}
+
+/// `fd` is the way that `calls` asked for. It is closed if nobody waits for it any longer.
+pub fn Server.take_way(mut s: Server, fd: i32) needs { std.os.Libc } {
+    let way = std.os.from_raw(fd)
+    if !s.due { std.os.close_quiet(move way); return }
+    std.os.set_nonblocking(way) ?? {}
+    s.due = false
+    s.fd = std.os.into_raw(move way)
+    s.rx.clear()
+    s.asking = true
 }
 
 pub fn Server.shut_door(mut s: Server) needs { std.os.Libc } {
@@ -98,18 +114,20 @@ pub fn Server.no_way(mut s: Server, mut core: bphux.state.Core, how: desk.base.S
 
 /// The program that should have called has ended without doing so.
 pub fn Server.never_called(mut s: Server, mut core: bphux.state.Core, said: str) needs { Io } {
-    if s.door < 0 { return }
+    if !s.is_opening() { return }
     if s.starts && !s.untold && said.contains(NO_START) { s.untold = true; let _ = s.again(mut core); return }
     if said.contains(UNKNOWN) { let _ = s.no_way(mut core, .Old, APP_TOO_OLD); return }
     let _ = s.no_way(mut core, .Lost, if said.is_empty() { "phux cannot be started here, and the way to ${s.host} is its work" } else { said })
 }
+
+priv fn Server.is_opening(s: Server) -> bool { s.door >= 0 || s.due }
 
 /// The person asks for another try, now.
 pub fn Server.try_now(mut s: Server) {
     if s.stuck { s.renews = true; return }
     if s.left || s.is_open() && !s.waits { return }
     s.stands = .Trying
-    if s.fd >= 0 || s.door >= 0 { s.wished = true; return }
+    if s.fd >= 0 || s.is_opening() { s.wished = true; return }
     // It may be another phux by now.
     s.untold = false
     s.tries = 0
@@ -118,7 +136,7 @@ pub fn Server.try_now(mut s: Server) {
 
 /// The person is back at the app, and so may be the network.
 pub fn Server.try_sooner(mut s: Server, now_ns: u64) {
-    if s.fd < 0 && s.door < 0 && !s.left && s.stands is .Lost { s.retry_ns = std.num.min(s.retry_ns, now_ns) }
+    if s.fd < 0 && !s.is_opening() && !s.left && s.stands is .Lost { s.retry_ns = std.num.min(s.retry_ns, now_ns) }
 }
 
 /// There is no next connection, and no more talk over this one.

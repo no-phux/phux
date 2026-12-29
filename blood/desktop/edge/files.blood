@@ -67,7 +67,7 @@ priv fn stamp_of(path: str) -> str needs { std.sys.Fs } {
     }
 }
 
-priv fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
+pub fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
     match look(path) {
         .Text { text } => .Loaded { what: what.clone(), text: .Some(text), fault: "" },
         .Missing => .Loaded { what: what.clone(), text: .None, fault: "" },
@@ -80,7 +80,7 @@ priv const THEMES: u64 = 256
 priv const THEME: u64 = 262144
 
 /// The files of a folder that are named like a theme, in the order of their names.
-priv fn themes_in(path: str) -> Vec<str> needs { std.sys.Fs } {
+pub fn themes_in(path: str) -> Vec<str> needs { std.sys.Fs } {
     let names = [x.name.clone() for x in std.sys.Fs.list(path) ?? [] if bphux.screen.is_theme_file(x.name)]
     names.sort()
     names
@@ -91,7 +91,7 @@ priv fn stamp_of_all(path: str, names: [str]) -> str needs { std.sys.Fs } {
     "${names.len}\n${std.text.join(["${x}\n${stamp_of("${path}/${x}")}" for x in read], "\n")}"
 }
 
-priv fn read_folder(path: str, names: [str], what: str) -> desk.base.News needs { std.sys.Fs } {
+pub fn read_folder(path: str, names: [str], what: str) -> desk.base.News needs { std.sys.Fs } {
     let files = [(n.clone(), read_theme("${path}/${n}")) for n in names[..std.num.min(names.len, THEMES)]]
     if names.len > THEMES { files.push(("${names.len - THEMES} more", .Err("only the first $THEMES files are read"))) }
     .Folder { what: what.clone(), files }

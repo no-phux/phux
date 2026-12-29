@@ -28,7 +28,7 @@ const PATCHES = join(DESKTOP, "patches");
 const BINDINGS = join(PATCHES, "bindings.sh");
 export const WORK = join(ROOT, "blood/.work/desk");
 /** The packages of phux that are members. What they name decides which of Blood's are. */
-const OURS = ["client", "web", "desktop", "desktop/native"];
+const OURS = ["client", "web", "phone", "desktop", "desktop/native"];
 /** What of Blood's packages no desktop needs. */
 const LEFT_OUT =
   "web android examples inbox cabi h3 export_tests refusals *_tests.blood .blood".split(" ");
@@ -211,7 +211,17 @@ export function workspace(): void {
     "--exclude=third_party",
   ];
   done(
-    ["rsync", "-a", "--delete", ...out, "blood/client", "blood/web", "blood/desktop", WORK],
+    [
+      "rsync",
+      "-a",
+      "--delete",
+      ...out,
+      "blood/client",
+      "blood/web",
+      "blood/phone",
+      "blood/desktop",
+      WORK,
+    ],
     ROOT,
   );
   done(["rsync", "-a", ICONS, "packaging/blood-desktop/PhuxMarks.ttf", "blood/.work/"], ROOT);
