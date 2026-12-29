@@ -105,12 +105,12 @@ impl Service {
 
     /// One whose file is `file`.
     #[cfg(test)]
-    pub(crate) fn at(file: PathBuf) -> Self {
-        Self {
-            spec: for_provider(OPENCODE).unwrap(),
+    pub(crate) fn at(file: PathBuf) -> Option<Self> {
+        Some(Self {
+            spec: for_provider(OPENCODE)?,
             files: vec![file],
             program: (1, None),
-        }
+        })
     }
 }
 

@@ -22,7 +22,7 @@ use tokio::task::{JoinSet, LocalSet, spawn_local};
 use tokio::time::timeout;
 
 use crate::service::Service;
-use crate::{Heard, News, Question, Talk, pair};
+use crate::{Heard, News, Question, Talk, Tested, pair};
 
 pub(super) const ROOT: &str = "ses_1";
 pub(super) const PASSWORD: &str = "hunter2";
@@ -44,16 +44,20 @@ pub(super) struct World {
 
 pub(super) struct Fake {
     dir: TempDir,
+    service: Service,
     pub(super) world: Rc<RefCell<World>>,
     listens: JoinSet<()>,
 }
 
 /// Run a test on one thread.
-pub(super) fn run<F: Future<Output = ()>>(test: impl FnOnce(Fake) -> F) {
-    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+pub(super) fn run<F: Future<Output = Tested>>(test: impl FnOnce(Fake) -> F) -> Tested {
+    let runtime = Builder::new_current_thread().enable_all().build()?;
     LocalSet::new().block_on(&runtime, async {
+        let dir = tempdir()?;
+        let service = Service::at(dir.path().join("service.json"));
         let mut fake = Fake {
-            dir: tempdir().unwrap(),
+            dir,
+            service: service.ok_or("no rules")?,
             world: Rc::default(),
             listens: JoinSet::new(),
         };
@@ -72,9 +76,9 @@ pub(super) fn run<F: Future<Output = ()>>(test: impl FnOnce(Fake) -> F) {
             fake.has(path, answer);
         }
         fake.says(json!([]));
-        fake.start(PASSWORD).await;
-        test(fake).await;
-    });
+        fake.start(PASSWORD).await?;
+        test(fake).await
+    })
 }
 
 impl Fake {
@@ -83,28 +87,29 @@ impl Fake {
     }
 
     /// Start it, as another process with another address.
-    pub(super) async fn start(&mut self, password: &str) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
+    pub(super) async fn start(&mut self, password: &str) -> Tested {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
         self.world.borrow_mut().password = password.to_owned();
         let world = Rc::clone(&self.world);
         self.listens = JoinSet::new();
         self.listens.spawn_local(async move {
-            loop {
-                let (stream, _) = listener.accept().await.unwrap();
+            while let Ok((stream, _)) = listener.accept().await {
                 spawn_local(serve(stream, Rc::clone(&world)));
             }
         });
         let text = json!({ "url": format!("http://{address}"), "password": password,
             "pid": std::process::id() });
-        fs::write(self.file(), text.to_string()).unwrap();
-        fs::set_permissions(self.file(), Permissions::from_mode(0o600)).unwrap();
+        fs::write(self.file(), text.to_string())?;
+        fs::set_permissions(self.file(), Permissions::from_mode(0o600))?;
+        Ok(())
     }
 
-    pub(super) fn stop(&mut self) {
+    pub(super) fn stop(&mut self) -> Tested {
         self.listens = JoinSet::new();
         self.world.borrow_mut().streams.clear();
-        fs::remove_file(self.file()).unwrap();
+        fs::remove_file(self.file())?;
+        Ok(())
     }
 
     /// End the stream alone.
@@ -151,8 +156,11 @@ impl Fake {
 
     pub(super) fn talk(&self) -> Sees {
         let (talk, heard, far) = pair();
-        let service = Service::at(self.file());
-        spawn_local(super::super::talk(service, ROOT.to_owned(), far));
+        spawn_local(super::super::talk(
+            self.service.clone(),
+            ROOT.to_owned(),
+            far,
+        ));
         Sees {
             talk,
             heard,
@@ -212,7 +220,7 @@ async fn request(stream: &mut TcpStream) -> Option<(String, String, Value)> {
                     .find(|(key, _)| *key == name)
                     .map(|(_, value)| value.to_owned())
             };
-            let length = header("content-length").map_or(0, |length| length.parse().unwrap());
+            let length = header("content-length").map_or(Some(0), |length| length.parse().ok())?;
             if body.len() >= length {
                 let mut first = head.split(' ');
                 let (method, path) = (first.next()?, first.next()?);
@@ -232,7 +240,7 @@ impl World {
         let nothing = (404, json!({ "message": "nothing is there" }));
         let mut answer = self.answers.get(&asked).cloned();
         if asked == "POST /session/ses_1/prompt" && answer.is_none() {
-            let id = body["id"].as_str().unwrap().to_owned();
+            let id = body["id"].to_string();
             let text = self.texts.entry(id).or_insert_with(|| body["text"].clone());
             let data = json!({ "id": body["id"], "payload": { "text": text } });
             answer = Some((200, json!({ "data": data })));
@@ -266,21 +274,21 @@ impl Sees {
         while !is_so(self) {
             let next = timeout(Duration::from_secs(20), self.heard.next()).await;
             let next = next.unwrap_or_else(|_| panic!("never: {:?} {:?}", self.cut, self.asked));
-            let next = next.expect("the talk is over");
             assert!(!format!("{next:?}").contains(PASSWORD));
             match next {
-                News::Cut(cut) => {
+                None => panic!("the talk is over"),
+                Some(News::Cut(cut)) => {
                     self.cut = cut;
                     self.cuts += 1;
                     self.news.push("cut");
                 }
-                News::Changes(changes) => {
+                Some(News::Changes(changes)) => {
                     for change in changes {
                         self.cut.take(change);
                     }
                     self.news.push("changes");
                 }
-                News::Questions(asked) => {
+                Some(News::Questions(asked)) => {
                     self.asked = asked;
                     self.news.push("questions");
                 }

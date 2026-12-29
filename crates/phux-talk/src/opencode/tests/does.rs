@@ -8,6 +8,8 @@ use phux_resource::creator::{AnswerVerdict, AskId, CallFailed, Reply};
 use serde_json::{Value, json};
 use tokio::join;
 
+use crate::Tested;
+
 use super::fake::{Fake, ROOT, run};
 
 const FIRST: OperationId = OperationId::from_bytes([1; 16]);
@@ -21,8 +23,8 @@ fn choice(id: &str) -> Reply {
     }
 }
 
-fn ask(id: &str) -> AskId {
-    AskId::new(id).unwrap()
+fn ask(id: &str) -> Tested<AskId> {
+    Ok(AskId::new(id)?)
 }
 
 fn paths(fake: &Fake) -> Vec<String> {
@@ -37,7 +39,7 @@ fn refused<T: std::fmt::Debug>(result: Result<T, CallFailed>) -> String {
 }
 
 #[test]
-fn a_message_is_said_once() {
+fn a_message_is_said_once() -> Tested {
     run(async |fake| {
         let sees = fake.talk();
         fake.world.borrow_mut().cuts = 2;
@@ -45,7 +47,7 @@ fn a_message_is_said_once() {
         let second = sees.talk.tell(SECOND, "two".to_owned());
         // The first gets no answer twice, and the second does not overtake it.
         let (first, second) = join!(first, second);
-        assert_eq!(first.unwrap(), FIRST_ID);
+        assert_eq!(first?, FIRST_ID);
         assert!(second.is_ok());
         let texts: Vec<_> = fake
             .posts()
@@ -56,14 +58,15 @@ fn a_message_is_said_once() {
         assert_eq!(fake.posts()[0].1, json!({ "id": FIRST_ID, "text": "one" }));
 
         let again = sees.talk.tell(FIRST, "one".to_owned()).await;
-        assert_eq!(again.unwrap(), FIRST_ID);
+        assert_eq!(again?, FIRST_ID);
         let other = sees.talk.tell(FIRST, "other".to_owned()).await;
         assert_eq!(refused(other), "OpenCode has another message of this name");
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn a_message_that_is_refused_is_not_said_again() {
+fn a_message_that_is_refused_is_not_said_again() -> Tested {
     run(async |fake| {
         let sees = fake.talk();
         for text in ["", " \n", &"x".repeat(MAX_TELL_BYTES + 1)] {
@@ -77,12 +80,13 @@ fn a_message_that_is_refused_is_not_said_again() {
             assert_eq!(refused(told), "no!");
         }
         assert_eq!(fake.posts().len(), 3);
-    });
+        Ok(())
+    })
 }
 
 /// Whether it may have arrived is said as it is.
 #[test]
-fn a_message_that_gets_no_answer() {
+fn a_message_that_gets_no_answer() -> Tested {
     run(async |mut fake| {
         let sees = fake.talk();
         // Nobody has to wait for that.
@@ -94,15 +98,16 @@ fn a_message_that_gets_no_answer() {
             "{unknown:?}"
         );
         assert!(fake.posts().len() > 5);
-        fake.stop();
+        fake.stop()?;
         let why = refused(sees.talk.tell(FIRST, "a".to_owned()).await);
         assert_eq!(why, "OpenCode's background service is not running");
         refused(sees.talk.stop().await);
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn nothing_is_done_in_a_session_that_is_gone() {
+fn nothing_is_done_in_a_session_that_is_gone() -> Tested {
     run(async |fake| {
         fake.answers("GET /session/ses_1", 404, json!({}));
         let mut sees = fake.talk();
@@ -114,7 +119,8 @@ fn nothing_is_done_in_a_session_that_is_gone() {
         // It ends when nobody asks any more.
         drop(sees.talk);
         assert!(sees.heard.next().await.is_none());
-    });
+        Ok(())
+    })
 }
 
 fn asks(session: &str, id: &str) -> Value {
@@ -124,7 +130,7 @@ fn asks(session: &str, id: &str) -> Value {
 /// The agent started another one, which started one more. All are its own, and
 /// a stranger is not.
 #[test]
-fn those_that_the_agent_started_belong_to_it() {
+fn those_that_the_agent_started_belong_to_it() -> Tested {
     run(async |fake| {
         let session = |id: &str, parent: Value| {
             let data = json!({ "data": { "id": id, "parentID": parent } });
@@ -141,7 +147,7 @@ fn those_that_the_agent_started_belong_to_it() {
         let mut sees = fake.talk();
         sees.is_live().await;
         assert!(sees.cut.state.busy);
-        assert_eq!(sees.asked[0].id, ask("per_3"));
+        assert_eq!(sees.asked[0].id, ask("per_3")?);
 
         // Another begins, and one that was there works again.
         fake.event("session.created", "ses_4", json!({ "parentID": "ses_3" }));
@@ -159,7 +165,7 @@ fn those_that_the_agent_started_belong_to_it() {
         let yes = "POST /session/ses_4/permission/per_4/reply";
         fake.answers(yes, 204, Value::Null);
         assert_eq!(
-            sees.talk.answer(ask("per_4"), choice("once")).await,
+            sees.talk.answer(ask("per_4")?, choice("once")).await,
             AnswerVerdict::Taken
         );
         assert_eq!(
@@ -168,7 +174,7 @@ fn those_that_the_agent_started_belong_to_it() {
         );
         sees.until(|sees| sees.asked.len() == 2).await;
         assert_eq!(
-            sees.talk.answer(ask("per_6"), choice("once")).await,
+            sees.talk.answer(ask("per_6")?, choice("once")).await,
             AnswerVerdict::TooLate
         );
 
@@ -192,18 +198,20 @@ fn those_that_the_agent_started_belong_to_it() {
             .await;
         fake.has("/session/active", json!({ "data": {} }));
         assert_eq!(sees.talk.stop().await, Ok(false));
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn an_answer_says_what_became_of_it() {
+fn an_answer_says_what_became_of_it() -> Tested {
     run(async |fake| {
         let asked = json!([asks(ROOT, "per_1"), asks(ROOT, "per_2")]);
         fake.has("/session/ses_1/permission", json!({ "data": asked }));
         let mut sees = fake.talk();
         sees.is_live().await;
         let path = "POST /session/ses_1/permission/per_1/reply";
-        let answer = || sees.talk.answer(ask("per_1"), choice("reject"));
+        let first = ask("per_1")?;
+        let answer = || sees.talk.answer(first.clone(), choice("reject"));
         fake.answers(path, 400, json!({ "message": "no" }));
         assert_eq!(
             answer().await,
@@ -222,9 +230,10 @@ fn an_answer_says_what_became_of_it() {
         let form = json!({ "id": "frm_1", "sessionID": ROOT, "title": "Q",
             "fields": [{ "key": "a", "type": "string" }] });
         fake.raw(&json!({ "type": "form.created", "data": { "form": form } }).to_string());
-        sees.until(|sees| sees.asked.len() == 1 && sees.asked[0].id == ask("frm_1"))
+        sees.until(|sees| sees.asked.len() == 1 && sees.asked[0].id.as_str() == "frm_1")
             .await;
         fake.event("form.cancelled", ROOT, json!({ "id": "frm_1" }));
         sees.until(|sees| sees.asked.is_empty()).await;
-    });
+        Ok(())
+    })
 }

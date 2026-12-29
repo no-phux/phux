@@ -1,6 +1,7 @@
 use phux_protocol::v2::talk::Entry;
 
 use super::*;
+use crate::Tested;
 
 const ID: &str = "msg_1/text/0";
 
@@ -43,14 +44,15 @@ fn text(read: Option<&str>, what: impl IntoIterator<Item = What>) -> Option<Stri
 }
 
 #[test]
-fn a_text_grows_and_ends() {
+fn a_text_grows_and_ends() -> Tested {
     assert_eq!(text(None, [began(), more("\n")]), None);
     let all = [began(), more("\n"), more("a\x1b["), more("1mb")];
     assert_eq!(text(None, all).as_deref(), Some("\nab"));
     let all = [began(), more("a"), ended("whole")];
-    let entry = after(None, all).unwrap();
+    let entry = after(None, all).ok_or("nothing")?;
     assert_eq!((entry.text.as_str(), entry.is_final), ("whole", true));
     assert_eq!(after(None, [began(), ended(" \n")]), None);
+    Ok(())
 }
 
 /// It was read in the middle, and the stream held pieces of before and after.
@@ -75,14 +77,17 @@ fn a_text_that_was_read_is_not_doubled() {
     assert_eq!(text(Some(""), [more("one")]).as_deref(), Some("one"));
     // The end is always right.
     let entry = said(ID, Role::Assistant, "wrong", false);
-    assert_eq!(after(Some(entry), [ended("right")]).unwrap().text, "right");
+    assert_eq!(
+        after(Some(entry), [ended("right")]),
+        Some(said(ID, Role::Assistant, "right", true))
+    );
 }
 
 #[test]
 fn what_is_over_or_left_out_stays_so() {
     let over = said(ID, Role::Assistant, "over", true);
     let late = [began(), more("late")];
-    assert_eq!(after(Some(over.clone()), late).unwrap(), over);
+    assert_eq!(after(Some(over.clone()), late), Some(over));
     assert_eq!(after(None, [more("late"), ended("late")]), None);
 }
 
@@ -94,7 +99,7 @@ fn a_text_may_begin_again() {
 }
 
 #[test]
-fn a_tool_is_used() {
+fn a_tool_is_used() -> Tested {
     let id = || ID.to_owned();
     let tool = || What::Tool {
         id: id(),
@@ -109,7 +114,7 @@ fn a_tool_is_used() {
         status: ToolStatus::Ok,
         output: output.to_owned(),
     };
-    let entry = after(None, [tool(), called()]).unwrap();
+    let entry = after(None, [tool(), called()]).ok_or("nothing")?;
     assert!(!entry.is_final && entry.text.is_empty());
     let all = [
         tool(),
@@ -119,16 +124,15 @@ fn a_tool_is_used() {
         called(),
         tool(),
     ];
-    let entry = after(None, all).unwrap();
+    let entry = after(None, all).ok_or("nothing")?;
     assert!(entry.is_final);
-    let used = entry.tool.unwrap();
-    let ToolStatus::Ok = used.status else {
-        panic!("{used:?}");
-    };
+    let used = entry.tool.ok_or("no tool")?;
+    assert_eq!(used.status, ToolStatus::Ok);
     assert_eq!((used.name.as_str(), used.summary.as_str()), ("shell", "ls"));
     assert_eq!(used.output, "a");
     assert_eq!(
         after(None, [called(), gave("of one that was left out")]),
         None
     );
+    Ok(())
 }

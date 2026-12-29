@@ -8,6 +8,8 @@ mod fake;
 use phux_protocol::v2::talk::{MAX_ENTRIES, Phase, Role};
 use serde_json::{Value, json};
 
+use crate::Tested;
+
 use self::fake::{Fake, PASSWORD, ROOT, run};
 
 fn user(id: &str, text: &str) -> Value {
@@ -29,7 +31,7 @@ fn writes(fake: &Fake, id: &str, what: &str, mut data: Value) {
 }
 
 #[test]
-fn a_talk_is_read_and_followed() {
+fn a_talk_is_read_and_followed() -> Tested {
     run(async |fake| {
         fake.says(json!([
             assistant("msg_2", "one two", json!({ "created": 1 })),
@@ -53,8 +55,11 @@ fn a_talk_is_read_and_followed() {
         assert_eq!(sees.texts(), ["count", "one two", "[later]"]);
         let state = sees.cut.state.clone();
         assert!(state.busy);
-        let about = [state.title, state.agent, state.model].map(Option::unwrap);
-        assert_eq!(about, ["A talk", "build", "m"]);
+        let about = [state.title, state.agent, state.model];
+        assert_eq!(
+            about,
+            ["A talk", "build", "m"].map(|text| Some(text.to_owned()))
+        );
 
         // The stream still brings what was read, and what cannot be read.
         writes(&fake, "msg_2", "delta", json!({ "delta": " two" }));
@@ -82,11 +87,12 @@ fn a_talk_is_read_and_followed() {
         assert!(!sees.cut.state.busy && sees.cut.entries[1].is_final);
         assert_eq!(sees.cuts, 1);
         assert!(fake.posts().is_empty());
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn what_waits_may_be_taken_before_anybody_saw_it() {
+fn what_waits_may_be_taken_before_anybody_saw_it() -> Tested {
     run(async |fake| {
         let mut sees = fake.talk();
         sees.is_live().await;
@@ -115,12 +121,13 @@ fn what_waits_may_be_taken_before_anybody_saw_it() {
             json!({ "inboxID": "msg_2" }),
         );
         sees.until(|sees| sees.texts() == ["seen", "[msg_3]"]).await;
-    });
+        Ok(())
+    })
 }
 
 /// Some events say only that there is something, and a step may miss.
 #[test]
-fn the_newest_are_read_when_an_event_does_not_say_them() {
+fn the_newest_are_read_when_an_event_does_not_say_them() -> Tested {
     run(async |fake| {
         let first = user("msg_1", "a");
         fake.says(json!([first]));
@@ -150,11 +157,12 @@ fn the_newest_are_read_when_an_event_does_not_say_them() {
         fake.event("session.revert.committed", ROOT, json!({ "to": "msg_1" }));
         sees.until(|sees| sees.texts() == ["z"]).await;
         assert_eq!(sees.cuts, 2);
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn a_person_went_back() {
+fn a_person_went_back() -> Tested {
     run(async |fake| {
         let messages = [user("msg_3", "c"), user("msg_2", "b"), user("msg_1", "a")];
         fake.says(json!(messages));
@@ -163,11 +171,12 @@ fn a_person_went_back() {
         let mut sees = fake.talk();
         sees.is_live().await;
         assert_eq!(sees.texts(), ["a"]);
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn a_long_talk_is_read_from_its_end() {
+fn a_long_talk_is_read_from_its_end() -> Tested {
     run(async |fake| {
         let page = |from: usize| {
             let ids = (from..from + 20).rev();
@@ -188,12 +197,13 @@ fn a_long_talk_is_read_from_its_end() {
         assert_eq!(sees.cut.entries.len(), MAX_ENTRIES);
         let texts = sees.texts();
         assert_eq!((texts[0].as_str(), texts[199].as_str()), ("220", "419"));
-    });
+        Ok(())
+    })
 }
 
 /// One message is larger than all that phux takes. The others are there.
 #[test]
-fn a_message_that_is_too_large_hides_only_the_older() {
+fn a_message_that_is_too_large_hides_only_the_older() -> Tested {
     run(async |fake| {
         let page = |data: Vec<Value>| json!({ "data": data, "cursor": { "next": "c" } });
         let large = page(vec![user("msg_1", &"x".repeat(33 * 1024 * 1024))]);
@@ -214,11 +224,12 @@ fn a_message_that_is_too_large_hides_only_the_older() {
         );
         assert!(sees.cut.older && sees.cut.entries[0].truncated);
         assert_eq!(sees.cut.entries[0].role, Role::System);
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn a_service_that_starts_again_is_found_again() {
+fn a_service_that_starts_again_is_found_again() -> Tested {
     run(async |mut fake| {
         fake.says(json!([user("msg_1", "a")]));
         let asked = json!([{ "id": "per_1", "sessionID": ROOT, "action": "shell" }]);
@@ -227,7 +238,7 @@ fn a_service_that_starts_again_is_found_again() {
         sees.is_live().await;
         assert_eq!(sees.asked.len(), 1);
 
-        fake.stop();
+        fake.stop()?;
         sees.until(|sees| sees.phase() == Phase::Away).await;
         assert!(sees.asked.is_empty());
         assert_eq!(sees.news[2..], ["questions", "changes"]);
@@ -237,7 +248,7 @@ fn a_service_that_starts_again_is_found_again() {
 
         fake.has("/session/ses_1/permission", json!({ "data": [] }));
         fake.says(json!([user("msg_2", "b"), user("msg_1", "a")]));
-        fake.start("another").await;
+        fake.start("another").await?;
         sees.is_live().await;
         assert_eq!(sees.texts(), ["a", "b"]);
         assert_eq!(sees.cuts, 2);
@@ -247,11 +258,12 @@ fn a_service_that_starts_again_is_found_again() {
         fake.hang_up();
         sees.is_live().await;
         assert_eq!(sees.cuts, 3);
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn a_password_that_does_not_fit_is_no_end() {
+fn a_password_that_does_not_fit_is_no_end() -> Tested {
     run(async |fake| {
         fake.world.borrow_mut().password = "another".to_owned();
         let mut sees = fake.talk();
@@ -259,11 +271,12 @@ fn a_password_that_does_not_fit_is_no_end() {
         assert_eq!(sees.why(), "OpenCode does not take phux's password");
         fake.world.borrow_mut().password = PASSWORD.to_owned();
         sees.is_live().await;
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn a_session_that_is_gone_is_the_end() {
+fn a_session_that_is_gone_is_the_end() -> Tested {
     run(async |fake| {
         let mut sees = fake.talk();
         sees.is_live().await;
@@ -275,11 +288,12 @@ fn a_session_that_is_gone_is_the_end() {
         let mut sees = fake.talk();
         sees.until(|sees| sees.phase() == Phase::Refused).await;
         assert_eq!(sees.news, ["cut"]);
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn another_opencode_is_refused() {
+fn another_opencode_is_refused() -> Tested {
     run(async |fake| {
         for (status, answer, version) in [
             (404, json!({}), "1"),
@@ -295,5 +309,6 @@ fn another_opencode_is_refused() {
         let mut sees = fake.talk();
         sees.until(|sees| sees.phase() == Phase::Away).await;
         assert_eq!(sees.why(), "phux does not understand this OpenCode");
-    });
+        Ok(())
+    })
 }

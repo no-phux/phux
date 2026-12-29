@@ -32,6 +32,9 @@ mod service;
 mod talk;
 mod words;
 
+#[cfg(test)]
+type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
 use std::sync::{Mutex, PoisonError};
 use std::{fmt, io, thread};
 
@@ -138,8 +141,8 @@ mod tests {
 
     /// The whole way over the thread, and no one waits for anybody.
     #[tokio::test]
-    async fn a_talk_begins_and_ends() {
-        let service = Service::at(PathBuf::from("/nobody/has/this"));
+    async fn a_talk_begins_and_ends() -> Tested {
+        let service = Service::at(PathBuf::from("/nobody/has/this")).ok_or("no rules")?;
         let talks = Talks::new();
         for _ in 0..2 {
             let (talk, mut heard) = talks.start(service.clone(), "ses_1");
@@ -154,5 +157,6 @@ mod tests {
         assert!(heard.next().await.is_some());
         drop(talks);
         assert!(heard.next().await.is_none());
+        Ok(())
     }
 }

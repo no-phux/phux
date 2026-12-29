@@ -101,6 +101,7 @@ pub(crate) fn overlap(text: &str, news: &[String]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Tested;
 
     #[test]
     fn a_terminal_gets_nothing_to_do() {
@@ -134,10 +135,11 @@ mod tests {
     }
 
     #[test]
-    fn the_size_in_json_is_known() {
+    fn the_size_in_json_is_known() -> Tested {
         let text = "a\"\\\n\té";
-        let json = serde_json::to_string(text).unwrap();
+        let json = serde_json::to_string(text)?;
         assert_eq!(written(text), json.len() - 2);
+        Ok(())
     }
 
     #[test]

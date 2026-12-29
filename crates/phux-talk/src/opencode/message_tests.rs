@@ -3,11 +3,11 @@
 use serde_json::json;
 
 use super::*;
+use crate::Tested;
 
 fn entries(message: Value) -> Vec<Entry> {
-    serde_json::from_value::<Message>(message)
-        .unwrap()
-        .entries()
+    let message = serde_json::from_value(message);
+    message.map_or_else(|error| panic!("{error}"), Message::entries)
 }
 
 /// Id, role and text of each.
@@ -37,7 +37,7 @@ fn a_prompt_names_what_comes_with_it() {
 }
 
 #[test]
-fn a_step_is_its_parts() {
+fn a_step_is_its_parts() -> Tested {
     let message = json!({
         "id": "msg_1", "type": "assistant", "agent": "build",
         "model": { "id": "m", "providerID": "p", "variant": "high" },
@@ -55,12 +55,15 @@ fn a_step_is_its_parts() {
                 "error": { "type": "t", "message": "not there" } } },
         ],
     });
-    let message: Message = serde_json::from_value(message).unwrap();
+    let message: Message = serde_json::from_value(message)?;
     assert!(message.is_open());
     let Message::Assistant(said) = &message else {
         panic!("{message:?}");
     };
-    assert_eq!(said.model.as_ref().unwrap().label(), "m (high)");
+    assert_eq!(
+        said.model.as_ref().map(Model::label).as_deref(),
+        Some("m (high)")
+    );
     let entries = message.entries();
     let ids: Vec<_> = entries.iter().map(|entry| entry.id.as_str()).collect();
     let parts = ["reasoning/0", "text/1", "call_1", "call_2"].map(|id| format!("msg_1/{id}"));
@@ -76,6 +79,7 @@ fn a_step_is_its_parts() {
         (tools[1].output.as_str(), tools[1].status),
         ("a\nnot there", ToolStatus::Error)
     );
+    Ok(())
 }
 
 /// One that is written has an end only when that is said.
@@ -99,12 +103,10 @@ fn a_step_that_is_written_is_open() {
 /// What only the model reads is not shown.
 #[test]
 fn notices_are_for_people() {
-    let notice = |kind: &str, more: Value| {
-        let mut message = json!({ "id": "msg_1", "type": kind, "text": "for the model" });
-        message
-            .as_object_mut()
-            .unwrap()
-            .extend(more.as_object().unwrap().clone());
+    let notice = |kind: &str, mut message: Value| {
+        message["id"] = json!("msg_1");
+        message["type"] = json!(kind);
+        message["text"] = json!("for the model");
         message
     };
     let system = |text| one("msg_1", Role::System, text);
@@ -156,21 +158,22 @@ fn an_end_is_told_when_it_is_no_good_one() {
 }
 
 #[test]
-fn a_command_of_a_person_is_a_tool() {
+fn a_command_of_a_person_is_a_tool() -> Tested {
     let shell = |status: &str, exit: i32| {
         let message = json!({ "id": "msg_1", "type": "shell", "command": "ls", "status": status,
             "exit": exit, "output": { "output": "x".repeat(5000) + "end", "cursor": 1 } });
-        entries(message).remove(0).tool.unwrap()
+        entries(message).remove(0).tool.ok_or("no tool")
     };
-    let used = shell("exited", 0);
+    let used = shell("exited", 0)?;
     assert_eq!(
         (used.status, used.output.len()),
         (ToolStatus::Ok, MAX_OUTPUT_BYTES)
     );
     assert!(used.output.ends_with("end"));
-    assert_eq!(shell("exited", 1).status, ToolStatus::Error);
-    assert_eq!(shell("killed", 0).status, ToolStatus::Error);
-    assert_eq!(shell("running", 0).status, ToolStatus::Running);
+    assert_eq!(shell("exited", 1)?.status, ToolStatus::Error);
+    assert_eq!(shell("killed", 0)?.status, ToolStatus::Error);
+    assert_eq!(shell("running", 0)?.status, ToolStatus::Running);
+    Ok(())
 }
 
 #[test]

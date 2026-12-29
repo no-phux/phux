@@ -1,8 +1,11 @@
+use std::fmt;
+
 use phux_protocol::v2::talk::{Chunk, Role};
 
 use super::*;
+use crate::Tested;
 
-fn entry(id: usize, text: &str, queued: bool) -> Entry {
+fn entry(id: impl fmt::Display, text: &str, queued: bool) -> Entry {
     Entry {
         id: format!("e{id}"),
         role: Role::User,
@@ -19,28 +22,29 @@ fn ids(cut: &Cut) -> Vec<&str> {
 }
 
 /// Take all news, and check what each chunk weighs.
-fn tell(picture: &mut Picture, known: &mut Cut) {
+fn tell(picture: &mut Picture, known: &mut Cut) -> Tested {
     while picture.has_news() {
         let changes = picture.changes();
         assert!(!changes.is_empty());
         let chunk = Chunk { changes };
-        assert!(serde_json::to_vec(&chunk).unwrap().len() <= MAX_CHUNK_BYTES);
+        assert!(serde_json::to_vec(&chunk)?.len() <= MAX_CHUNK_BYTES);
         for change in chunk.changes {
             known.take(change);
         }
     }
+    Ok(())
 }
 
 /// However it changes and whenever somebody asks, they get to the same picture,
 /// and it is the one that the same changes make without this in between.
 #[test]
-fn whoever_takes_the_changes_has_the_picture() {
+fn whoever_takes_the_changes_has_the_picture() -> Tested {
     let mut number: u64 = 7;
-    let mut any = |most: usize| {
+    let mut any = |most: u64| {
         number = number
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1);
-        usize::try_from(number >> 33).unwrap() % most
+        (number >> 33) % most
     };
     for _ in 0..200 {
         let mut picture = Picture::default();
@@ -75,7 +79,7 @@ fn whoever_takes_the_changes_has_the_picture() {
             }
             plain.take(change);
             if any(5) == 0 {
-                tell(&mut picture, &mut known);
+                tell(&mut picture, &mut known)?;
                 assert_eq!(known, plain);
             }
         }
@@ -84,10 +88,11 @@ fn whoever_takes_the_changes_has_the_picture() {
         }
         assert_eq!(picture.cut(), plain);
     }
+    Ok(())
 }
 
 #[test]
-fn the_oldest_go_first() {
+fn the_oldest_go_first() -> Tested {
     let mut picture = Picture::default();
     picture.put(entry(0, "waits", true));
     for id in 1..=MAX_ENTRIES {
@@ -99,43 +104,46 @@ fn the_oldest_go_first() {
     assert_eq!(ids(&known).first(), Some(&"e2"));
     assert_eq!(ids(&known).last(), Some(&"e0"));
     picture.put(entry(500, "", false));
-    tell(&mut picture, &mut known);
+    tell(&mut picture, &mut known)?;
     assert_eq!(known, picture.cut());
+    Ok(())
 }
 
 /// Even when each character takes two in JSON.
 #[test]
-fn a_cut_and_each_chunk_keep_their_weight() {
+fn a_cut_and_each_chunk_keep_their_weight() -> Tested {
     let text = "\n".repeat(MAX_TEXT_BYTES);
     let mut picture = Picture::default();
     let mut known = picture.cut();
     for id in 0..10 {
         picture.put(entry(id, &text, false));
     }
-    tell(&mut picture, &mut known);
+    tell(&mut picture, &mut known)?;
     let cut = picture.cut();
-    assert!(serde_json::to_vec(&cut).unwrap().len() <= MAX_CUT_BYTES);
+    assert!(serde_json::to_vec(&cut)?.len() <= MAX_CUT_BYTES);
     assert_eq!(ids(&cut), ["e7", "e8", "e9"]);
     assert_eq!(cut, known);
+    Ok(())
 }
 
 #[test]
-fn a_text_ends_where_its_limit_is() {
+fn a_text_ends_where_its_limit_is() -> Tested {
     let mut picture = Picture::default();
     picture.put(entry(1, &"x".repeat(MAX_TEXT_BYTES - 1), false));
     let mut known = picture.cut();
     picture.add("e1", "éa");
     picture.add("e1", "b");
-    tell(&mut picture, &mut known);
-    let had = picture.get("e1").unwrap();
+    tell(&mut picture, &mut known)?;
+    let had = picture.get("e1").ok_or("nothing")?;
     assert!(had.truncated);
     assert_eq!(had.text.len(), MAX_TEXT_BYTES - 1);
     assert_eq!(known, picture.cut());
+    Ok(())
 }
 
 #[test]
 fn the_newest_follow_what_is_there() {
-    let newest = |ids: &[usize]| {
+    let newest = |ids: &[u64]| {
         ids.iter()
             .map(|id| entry(*id, "", false))
             .collect::<Vec<_>>()
