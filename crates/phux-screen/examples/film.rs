@@ -15,6 +15,7 @@ fn main() -> std::io::Result<()> {
     let (to, program) = (args.next(), args.next());
     let began = Instant::now();
     let all = phux_screen::windows();
+    println!("locked: {}", phux_screen::is_locked());
     println!("{} windows, listed in {:?}", all.len(), began.elapsed());
     let of = match program {
         None => Of::screen(objc2_core_graphics::CGMainDisplayID()),

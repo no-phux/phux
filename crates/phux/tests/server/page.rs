@@ -291,7 +291,7 @@ pub fn title(client: &Client, block: BlockKey) -> Option<String> {
     view.live_of(block)?.status.as_ref()?.title.clone()
 }
 
-fn note(client: &Client, block: BlockKey) -> Option<String> {
+pub fn note(client: &Client, block: BlockKey) -> Option<String> {
     let view = client.mirror.view()?;
     view.live_of(block)?.status.as_ref()?.note.clone()
 }

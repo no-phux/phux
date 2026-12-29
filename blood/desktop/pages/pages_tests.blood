@@ -212,3 +212,14 @@ test "the pointer selects on the line, in any of its rows" {
     assert marks.len() == 1 && marks[0].2 == "word"
     assert on_line(mut s, mut f, .Read(.Press { x: 20.0, y: 20.0, clicks: 1 })).starts_with(" ") && !s.selected(f, at(11), true)
 }
+
+test "a tile without a picture says why, once and in its place" {
+    let f = facts()
+    let x = desk.base.Share { on: at(12), picture: true, takes: true }
+    assert waits(x) == "Waiting for the first picture…"
+    x.note = "That Mac is locked."
+    assert waits(x) == "That Mac is locked." && !how(f, x).0.contains("locked")
+    // The last picture stays, and the note is below it.
+    x.version = 3
+    assert how(f, x).0.starts_with("That Mac is locked.")
+}
