@@ -4,7 +4,12 @@ import type { AgentEventType, AgentPane } from "../../runtime/src/schemas.js";
 import { lifecycleRecord, type OpenCodeLifecycleAdapter, type OpenCodeLifecycleState } from "./lifecycle.js";
 
 const PROVIDER = "opencode";
+const REPORTS = Symbol.for("phux.opencode.reports");
 const LEAVES_WITHIN_MS = 1_000;
+/** OpenCode loads a plugin again well within this. */
+const LOADED_AGAIN_WITHIN_MS = 10_000;
+/** Where the one that reports for this TUI now is found, also by a copy of this module. */
+const here = globalThis as { [REPORTS]?: { settled(): Promise<void> } };
 const FIRST_WAIT_MS = 500;
 const MOST_WAIT_MS = 30_000;
 /** The record that says what a session does. */
@@ -17,6 +22,8 @@ export interface ActivePaneOptions {
   readonly onError?: (error: unknown) => void;
   /** Waits before the next try after a failure. Tests set it. */
   readonly wait?: (ms: number) => Promise<void>;
+  /** How long an unloaded one keeps its session. Tests set it. */
+  readonly loadedAgainWithinMs?: number;
 }
 
 /** What phux has of this pane, as far as this TUI knows. */
@@ -45,8 +52,8 @@ export class ActivePane {
   private events: AgentEventType[] = [];
   /** Unknown until phux was asked, and after a call that failed. */
   private had: Had | undefined;
-  /** What is there at first is of a TUI that was killed here. */
-  private isFirst = true;
+  /** The one before it in this TUI, which may still be telling. */
+  private before = here[REPORTS];
   private hasSessions = true;
   private failures = 0;
   private isTelling = false;
@@ -58,7 +65,7 @@ export class ActivePane {
     this.cli = options.cli ?? new PhuxCli();
     this.onError = options.onError ?? (() => {});
     this.wait = options.wait ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref(); }));
-    this.start();
+    here[REPORTS] = this;
   }
 
   show(sessionID: string | undefined, state: OpenCodeLifecycleState = "idle"): void {
@@ -82,11 +89,24 @@ export class ActivePane {
 
   /** This TUI ends. A phux that hangs holds that up for a moment only. */
   async dispose(): Promise<void> {
+    if (here[REPORTS] === this) delete here[REPORTS];
     this.isDisposed = true;
     this.show(undefined);
     let timer: ReturnType<typeof setTimeout>;
     await Promise.race([this.work, new Promise<void>((resolve) => { timer = setTimeout(resolve, LEAVES_WITHIN_MS); })]);
     clearTimeout(timer!);
+  }
+
+  /**
+   * The plugin is unloaded and the TUI goes on, as when OpenCode's service
+   * starts again. The session stays for the next one that is loaded, so
+   * nobody who shows it notices. When none comes the pane is nobody's.
+   */
+  unload(): void {
+    this.isDisposed = true;
+    setTimeout(() => {
+      if (here[REPORTS] === this) void this.dispose();
+    }, this.options.loadedAgainWithinMs ?? LOADED_AGAIN_WITHIN_MS).unref();
   }
 
   /** All that phux could be told so far. */
@@ -140,13 +160,13 @@ export class ActivePane {
   }
 
   private async look(): Promise<void> {
+    await this.before?.settled();
+    this.before = undefined;
     const pane = await this.pane();
     const its = pane?.agent_session;
     const named = pane === undefined ? undefined : namedSession(pane);
-    const id = this.isFirst ? "" : its?.native_id ?? "";
-    this.isFirst = false;
     this.had = {
-      ...(its?.provider === PROVIDER && { session: { block: its.resource, id } }),
+      ...(its?.provider === PROVIDER && { session: { block: its.resource, id: its.native_id ?? "" } }),
       ...(named !== undefined && { named }),
     };
   }

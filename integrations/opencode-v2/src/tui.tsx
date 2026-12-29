@@ -62,7 +62,9 @@ export default Plugin.define({
       stopPermission();
       removeSlot();
       removeSidebar();
-      await active.dispose();
+      // Only at the end of the TUI itself is its screen gone by now.
+      if (ctx.renderer.isDestroyed) await active.dispose();
+      else active.unload();
     };
   },
 });

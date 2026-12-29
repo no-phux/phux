@@ -150,3 +150,9 @@ test("an ordinary pane retains visible-session lifecycle, permissions, and mail"
   expect(result.admitted).toHaveLength(1);
   expect(result.errors).toEqual([]);
 });
+
+test("a pane keeps its session while OpenCode loads the plugin again", async () => {
+  const result = await launch({ PHUX_TERMINAL_ID: "42", TEST_RELOAD: "1" });
+  expect(result.remainingSubscriptions).toBe(0);
+  expect(result.lifecycle.at(-1)).toBe("unload");
+});

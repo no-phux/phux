@@ -11,6 +11,7 @@ mock.module("../../src/active-pane.js", () => ({
     constructor({ target }: { target: string }) { lifecycle.push(`pane ${target}`); }
     show(id: string | undefined, state: string) { lifecycle.push(`show ${id} ${state}`); }
     ask(id: string) { lifecycle.push(`ask ${id}`); }
+    unload() { lifecycle.push("unload"); }
     async dispose() { lifecycle.push("dispose"); }
   },
 }));
@@ -28,6 +29,7 @@ const cleanup = await plugin.setup({
     admitted.push(input);
     if (process.env.TEST_REFUSE === "1") throw new Error("service refused synthetic input");
   } } },
+  renderer: { isDestroyed: process.env.TEST_RELOAD !== "1" },
   ui: {
     slot: (slot: typeof slots[number]) => { slots.push(slot); return () => {}; },
     router: { current: () => route },

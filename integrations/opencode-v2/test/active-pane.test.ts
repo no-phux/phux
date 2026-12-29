@@ -65,8 +65,10 @@ class Phux {
     }),
   };
 
-  tui(wait: () => Promise<void> = async () => {}): ActivePane {
-    return new ActivePane({ cli: this.cli, target: "@2", onError: (error) => this.errors.push(error), wait });
+  tui(): ActivePane {
+    return new ActivePane({
+      cli: this.cli, target: "@2", onError: (error) => this.errors.push(error), wait: async () => {}, loadedAgainWithinMs: 20,
+    });
   }
 
   get shown(): string[] {
@@ -144,15 +146,39 @@ test("a TUI that was killed here leaves nothing to the next one", async () => {
   const phux = new Phux();
   phux.add("old");
   phux.record = JSON.stringify({ name: "opencode", kind: "opencode", session: "opencode:old" });
-  await phux.tui().settled();
+  const pane = phux.tui();
+  pane.show(undefined);
+  await pane.settled();
   expect([phux.shown, phux.record]).toEqual([[], undefined]);
 
   // That of another agent is none of its business.
   const other = new Phux();
   other.add("its", "claude");
   other.record = JSON.stringify({ name: "claude", kind: "claude" });
-  await other.tui().settled();
+  const its = other.tui();
+  its.show(undefined);
+  await its.settled();
   expect(other.calls).toEqual(["look"]);
+});
+
+test("a plugin that is loaded again goes on with the same session", async () => {
+  const phux = new Phux();
+  const pane = phux.tui();
+  pane.show("first");
+  // The last one may still be telling.
+  pane.unload();
+  const next = phux.tui();
+  next.show("first", "working");
+  await next.settled();
+  await Bun.sleep(40);
+  expect(phux.calls).toEqual([
+    "look", "open first", "name opencode:first", "stop first", "look", "prompt first",
+  ]);
+
+  // One that is not loaded again reports nothing any more.
+  next.unload();
+  await Bun.sleep(40);
+  expect([phux.shown, phux.record]).toEqual([[], undefined]);
 });
 
 test("a phux that hangs holds a TUI that leaves up for a moment only", async () => {
