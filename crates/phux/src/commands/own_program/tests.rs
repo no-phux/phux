@@ -27,6 +27,7 @@ a
 agent list
 agent-pipe box
 agent-stats-worker
+host-stats-worker
 api describe
 approvals
 approve 1

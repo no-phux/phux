@@ -101,6 +101,7 @@ fn only_internal_commands_are_hidden_from_the_inventory() {
             "creator",
             "gen-reference-docs",
             "host-pipe",
+            "host-stats-worker",
             "keeper",
             "preview-upgrade",
             "stdio-bridge",
