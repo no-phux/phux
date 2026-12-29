@@ -51,7 +51,7 @@ fn what_a_person_starts_meanwhile_runs_once() -> Tested {
         opening.block.on_end = OnEnd::Keep;
         made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))))
     };
-    let others = [(); 40].map(|()| keeps(command(&["/bin/true"])));
+    let others = [(); 40].map(|()| keeps(command(&["/usr/bin/true"])));
     let block = keeps(shell());
     let is = |client: &Client, block, wanted| state(client, block) == Some(wanted);
     client.until("all of it is on record", |client| {

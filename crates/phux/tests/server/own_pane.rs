@@ -160,7 +160,7 @@ fn what_the_browser_of_a_page_starts_is_not_the_person() -> Tested {
     let browser = home.join("browser");
     configure(
         home,
-        &format!("[defaults]\nbrowser = [\"sh\", {browser:?}]\n"),
+        &format!("[defaults]\nbrowser = [\"/bin/sh\", {browser:?}]\n"),
     )?;
     // The first asks while all above it run. No process has the number that it
     // waits for.

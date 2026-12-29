@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::Child;
 
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 use crate::box_there::Any;
 use crate::cli::{Said, phux, phux_command};
@@ -17,14 +18,24 @@ use crate::server::{Server, until};
 
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
-/// A server that shares `~/notes`, which has one file.
-fn with_notes() -> Tested<(Server, PathBuf)> {
-    let server = Server::new();
-    let folder = server.home.path().join("notes");
+/// Where a folder may be shared. A Mac's own temporary folder is in `/private`,
+/// which never is; beside this program is a folder of whoever builds it.
+fn place() -> Tested<TempDir> {
+    if !cfg!(target_os = "macos") {
+        return Ok(tempfile::tempdir()?);
+    }
+    let program = std::env::current_exe()?;
+    Ok(tempfile::tempdir_in(program.parent().ok_or("no folder")?)?)
+}
+
+/// A server that shares `notes`, which has one file, and where that is.
+fn with_notes() -> Tested<(Server, PathBuf, TempDir)> {
+    let (server, place) = (Server::new(), place()?);
+    let folder = place.path().join("notes");
     std::fs::create_dir(&folder)?;
     std::fs::write(folder.join("plan.md"), "one\ntwo\n")?;
     share(&server, &["create", folder.to_str().ok_or("no text")?]).ok();
-    Ok((server, folder))
+    Ok((server, folder, place))
 }
 
 fn share(server: &Server, args: &[&str]) -> Said {
@@ -49,7 +60,7 @@ fn writes(server: &Server, text: &str, args: &[&str]) -> Said {
 /// A day with a shared folder, as a person and an agent have it.
 #[test]
 fn two_work_in_one_folder() -> Tested {
-    let (server, folder) = with_notes()?;
+    let (server, folder, _place) = with_notes()?;
     assert_eq!(share(&server, &["ls", "notes"]).out, "plan.md\n");
     assert_eq!(
         share(&server, &["read", "notes", "plan.md"]).out,
@@ -109,8 +120,8 @@ fn two_work_in_one_folder() -> Tested {
 
 #[test]
 fn no_path_leaves_a_share() -> Tested {
-    let (server, folder) = with_notes()?;
-    let secret = server.home.path().join("secret");
+    let (server, folder, _place) = with_notes()?;
+    let secret = folder.with_file_name("secret");
     std::fs::write(&secret, "secret")?;
     std::os::unix::fs::symlink(&secret, folder.join("link"))?;
     std::fs::hard_link(&secret, folder.join("hard"))?;
@@ -144,8 +155,8 @@ fn no_path_leaves_a_share() -> Tested {
 /// The real server, which starts again what ended with the one before.
 #[test]
 fn a_share_goes_on_after_the_server_was_away() -> Tested {
-    let here = Computer::new()?;
-    let folder = here.home.path().join("notes");
+    let (here, place) = (Computer::new()?, place()?);
+    let folder = place.path().join("notes");
     let away = folder.with_file_name("away");
     std::fs::create_dir(&folder)?;
     std::fs::write(folder.join("plan.md"), "one\ntwo\n")?;
@@ -190,7 +201,7 @@ fn a_share_goes_on_after_the_server_was_away() -> Tested {
 
 #[test]
 fn a_share_of_one_file_has_that_file_alone() -> Tested {
-    let (server, folder) = with_notes()?;
+    let (server, folder, _place) = with_notes()?;
     std::fs::write(folder.join("other.md"), "other")?;
     let file = folder.join("plan.md");
     let file = file.to_str().ok_or("no text")?;
@@ -207,7 +218,7 @@ fn a_share_of_one_file_has_that_file_alone() -> Tested {
 /// it names that command too.
 #[test]
 fn the_help_says_what_ends_a_share() -> Tested {
-    let (server, folder) = with_notes()?;
+    let (server, folder, _place) = with_notes()?;
     let help = share(&server, &["--help"]).out;
     assert!(help.contains("`phux kill SHARE`"), "{help}");
     assert!(!help.contains("phux rm"), "{help}");
@@ -232,7 +243,8 @@ fn the_help_says_what_ends_a_share() -> Tested {
 fn a_share_of_another_computer_is_worked_in_from_here() -> Tested {
     for reaches in [Any::adds, Any::links] {
         let (near, far) = (Any::start(2), Any::start(2));
-        let folder = far.home().join("notes");
+        let place = place()?;
+        let folder = place.path().join("notes");
         std::fs::create_dir(&folder)?;
         std::fs::write(folder.join("a.md"), "one")?;
         far.does(&["share", "create", folder.to_str().ok_or("no text")?]);
@@ -262,9 +274,9 @@ fn key_of(here: &Computer, name: &str) -> Tested<String> {
 }
 
 /// Two folders, and the key of the first.
-fn two_shares(here: &Computer) -> Tested<String> {
+fn two_shares(here: &Computer, place: &TempDir) -> Tested<String> {
     for name in ["notes", "private"] {
-        let folder = here.home.path().join(name);
+        let folder = place.path().join(name);
         std::fs::create_dir(&folder)?;
         std::fs::write(folder.join("a.md"), name)?;
         let folder = folder.to_str().ok_or("no text")?;
@@ -276,11 +288,8 @@ fn two_shares(here: &Computer) -> Tested<String> {
 #[test]
 fn a_guest_has_the_share_they_were_given() -> Tested {
     for (verbs, writes) in [("observe", false), ("observe,input", true)] {
-        let scope: fn(&Computer) -> Tested<String> = if writes {
-            |here| Ok(format!("observe,input@resource:{}", two_shares(here)?))
-        } else {
-            |here| Ok(format!("observe@resource:{}", two_shares(here)?))
-        };
+        let place = place()?;
+        let scope = |here: &Computer| Ok(format!("{verbs}@resource:{}", two_shares(here, &place)?));
         let mut paired = Paired::at(Computer::socket, scope)?;
         let here = &paired.here;
         let config = here.home.path().join(".config/phux/config.toml");
@@ -309,7 +318,7 @@ fn a_guest_has_the_share_they_were_given() -> Tested {
         assert_eq!(said.code == Some(0), writes, "{verbs}: {said:?}");
         let ends = here.phux(&["kill", "--yes", &at])?;
         assert_ne!(ends.code, Some(0), "{verbs}: {ends:?}");
-        let there = std::fs::read_to_string(here.home.path().join("notes/a.md"))?;
+        let there = std::fs::read_to_string(place.path().join("notes/a.md"))?;
         assert_eq!(there, if writes { "ours" } else { "notes" });
         paired.here.stops()?;
         paired.server.wait()?;
@@ -320,7 +329,8 @@ fn a_guest_has_the_share_they_were_given() -> Tested {
 /// A link names the one block, and goes with it.
 #[test]
 fn a_link_ends_with_its_share() -> Tested {
-    let scope = |here: &Computer| Ok(format!("observe@resource:{}", two_shares(here)?));
+    let place = place()?;
+    let scope = |here: &Computer| Ok(format!("observe@resource:{}", two_shares(here, &place)?));
     let mut paired = Paired::at(Computer::socket, scope)?;
     let here = &paired.here;
     let made = here.phux(&[
@@ -378,9 +388,9 @@ fn a_link_ends_with_its_share() -> Tested {
 /// Two agents hand a file over, and neither writes over the other.
 #[test]
 fn agents_work_in_a_share() {
-    let server = Server::new();
+    let (server, place) = (Server::new(), place().unwrap());
     let mut mcp = Mcp::on(&server);
-    let folder = server.home.path().join("notes");
+    let folder = place.path().join("notes");
     let create = ["share", "create", folder.to_str().unwrap()];
     phux(&server, &create).ok();
     let write = |more: Value| {

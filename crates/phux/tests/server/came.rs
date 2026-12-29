@@ -243,6 +243,8 @@ fn what_was_made_in_the_old_server_since_is_named() -> Tested {
     let old = old.to_str().ok_or("no text")?;
     let my_work = here.home.path().join("my work");
     fs::create_dir(&my_work)?;
+    // As the shell there names it: a Mac's temporary folder is behind a link.
+    let my_work = my_work.canonicalize()?;
     let my_work = my_work.to_str().ok_or("no text")?;
     let in_old = |args: &[&str]| here.does(&[&["--socket", old], args].concat());
     here.starts_1x()?;
