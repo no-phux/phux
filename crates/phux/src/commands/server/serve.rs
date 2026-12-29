@@ -87,6 +87,13 @@ fn allowed(policy: &MachinePolicy) -> Result<(), String> {
     unix.map_err(|why| why.to_string())
 }
 
+/// Where computers that joined this one have their mail and claims.
+fn work_store() -> Option<phux_work::Client> {
+    crate::commands::store::client()
+        .inspect_err(|why| tracing::error!(%why, "joined computers have no mail or claims here"))
+        .ok()
+}
+
 fn prepared(
     args: &ServerArgs,
     socket: Option<PathBuf>,
@@ -135,6 +142,7 @@ fn prepared(
         start,
         listen,
         uplinks: Some(machine_policy::uplink_source()),
+        work_store: work_store(),
         audit_reads: policy.effective_audit_reads(theirs.audit.reads),
         again: Some(again),
         ..config
@@ -201,6 +209,7 @@ fn listens(
     machine_policy::apply_env(policy, &mut env);
     env.ws_addr = ws.or(env.ws_addr);
     env.quic_addr = quic.or(env.quic_addr);
+    env.browser = theirs.browser.clone();
     let relays = match relay_urls(&theirs.iroh.relays) {
         Ok(relays) => theirs.iroh.enabled.then_some(relays),
         // What runs in it is worth more than one way to it.

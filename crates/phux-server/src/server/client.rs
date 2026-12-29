@@ -1,7 +1,7 @@
 //! One connected client, and what waits to be written to it.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use bytes::{Bytes, BytesMut};
@@ -32,6 +32,10 @@ pub(super) const BEHIND_BYTES: usize = if cfg!(test) { 16 * 1024 } else { 1024 *
 /// Bytes that may wait before it is given up. One picture of the longest
 /// history sent fits several times. An estimate too.
 const MOST_BYTES: usize = 32 * 1024 * 1024;
+
+/// Room for a message to begin with. Most need no more, and one that does
+/// gets it.
+const SMALL: usize = 64;
 
 /// A client.
 #[derive(Debug)]
@@ -84,9 +88,9 @@ pub(super) struct Out {
     /// And so much is carried for its forwards.
     carried: Rc<Cell<usize>>,
     /// How much waits for each view besides pictures.
-    views: Rc<RefCell<HashMap<StreamId, usize>>>,
+    views: Rc<RefCell<Waiting>>,
     /// The block that each view shows.
-    shown: Rc<RefCell<HashMap<StreamId, wire::BlockKey>>>,
+    shown: Rc<RefCell<BTreeMap<StreamId, wire::BlockKey>>>,
     /// The view that was typed into last.
     typed: Rc<Cell<Option<StreamId>>>,
     /// It is to be let go.
@@ -106,6 +110,37 @@ struct Queued {
     frame: Bytes,
     about: About,
     turn: Turn,
+}
+
+/// Bytes that wait for each view that has some. Those are few, and this is
+/// asked for each message to each client.
+#[derive(Debug, Default)]
+struct Waiting(Vec<(StreamId, usize)>);
+
+impl Waiting {
+    fn of(&self, view: StreamId) -> usize {
+        let its = self.0.iter().find(|(of, _)| *of == view);
+        its.map_or(0, |(_, bytes)| *bytes)
+    }
+
+    fn add(&mut self, view: StreamId, bytes: usize) {
+        match self.0.iter_mut().find(|(of, _)| *of == view) {
+            Some((_, waits)) => *waits += bytes,
+            None => self.0.push((view, bytes)),
+        }
+    }
+
+    fn take(&mut self, view: StreamId, bytes: usize) {
+        let Some(at) = self.0.iter().position(|(of, _)| *of == view) else {
+            return;
+        };
+        let left = self.0[at].1.saturating_sub(bytes);
+        if left > 0 {
+            self.0[at].1 = left;
+        } else {
+            self.0.swap_remove(at);
+        }
+    }
 }
 
 /// What a message is about. It stays in order with all else about that.
@@ -189,7 +224,7 @@ impl Out {
         if self.is_cut.get() {
             return;
         }
-        let mut frame = BytesMut::new();
+        let mut frame = BytesMut::with_capacity(SMALL);
         if let Err(fault) = message.encode(&mut frame) {
             // It would wait for this forever, or go on without it.
             tracing::error!(%fault, what = message.spec().name, "a message can't be written");
@@ -201,7 +236,7 @@ impl Out {
         match turn {
             Turn::Soon => {
                 if let Some(view) = about.view() {
-                    *self.views.borrow_mut().entry(view).or_default() += frame.len();
+                    self.views.borrow_mut().add(view, frame.len());
                 }
             }
             Turn::Picture => self.pictures.set(self.pictures.get() + frame.len()),
@@ -305,14 +340,17 @@ impl Out {
     /// into with as much as they all had, until twice that waits.
     pub(super) fn is_behind(&self, view: StreamId) -> bool {
         let all = self.waits.get() - self.pictures.get() - self.carried.get();
-        let its = self.views.borrow().get(&view).copied().unwrap_or(0);
+        if all <= BEHIND_BYTES {
+            return false;
+        }
+        let its = self.views.borrow().of(view);
         let is_typed = self.typed.get() == Some(view);
         let room = if is_typed {
             BEHIND_BYTES
         } else {
             BEHIND_BYTES / 16
         };
-        all > 2 * BEHIND_BYTES || (all > BEHIND_BYTES && its > room)
+        all > 2 * BEHIND_BYTES || its > room
     }
 
     fn about(&self, message: &ToClient) -> About {

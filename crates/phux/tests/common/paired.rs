@@ -10,6 +10,7 @@
 #![allow(unreachable_pub, reason = "shared by sibling integration-test crates")]
 #![allow(clippy::expect_used, clippy::panic, reason = "test harness")]
 
+use std::net::{SocketAddr, TcpListener, UdpSocket};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -127,4 +128,20 @@ pub fn enroll(
             .expect("credential_id")
             .to_owned(),
     }
+}
+
+/// A port for QUIC and one for the web. The two after them are free as well: a 2.0
+/// server listens there while a 1.x one has these. A system gives none of them to
+/// whoever asks for any port, and tests beside each other look in different places.
+pub fn doors() -> Option<(SocketAddr, SocketAddr)> {
+    let first = 20_000 + u16::try_from(std::process::id() % 600).ok()? * 20;
+    let is_free = |port| {
+        let at = ("127.0.0.1", port);
+        UdpSocket::bind(at).is_ok() && TcpListener::bind(at).is_ok()
+    };
+    let quic = (first..32_000)
+        .step_by(4)
+        .find(|quic| (*quic..quic + 4).all(is_free))?;
+    let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
+    Some((at(quic), at(quic + 1)))
 }

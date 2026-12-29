@@ -375,14 +375,21 @@ impl ControlPlane {
         self.round_trip = None;
         self.park_agent_delivery();
         if self.options.session_recovery == SessionRecovery::CallerValidated {
-            self.attach_target = None;
+            // The attach target stays: HELLO_OK re-attaches it at once on the
+            // same server incarnation, which never reuses a session id, and
+            // drops it otherwise (`requalify_attach_target`).
             self.preserve_terminal_geometry.clear();
         }
         self.invalidate_questions();
         self.roster = roster::RosterRecovery::default();
         self.geometry_bootstrapped.clear();
-        // A hint, sent or not, was for the connection that just ended.
-        self.attach_size = None;
+        if self.options.session_recovery == SessionRecovery::CallerValidated {
+            // The hint rides the session's re-ATTACH, which has yet to send it.
+            self.unsend_attach_size();
+        } else {
+            // A hint, sent or not, was for the connection that just ended.
+            self.attach_size = None;
+        }
         self.connection_epoch = self.connection_epoch.saturating_add(1);
         self.live_connection_epoch = Some(self.connection_epoch);
         self.typed_connection_opened();

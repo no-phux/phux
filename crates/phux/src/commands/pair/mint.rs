@@ -378,5 +378,20 @@ pub(super) fn mint_pairing_bundle(
             return None;
         }
     }
+    if output.json && ticket.is_none() && !output.no_enroll && certificate_demanded() {
+        warn!(
+            "pair: only a device that is already enrolled can connect with this link: it carries \
+             no enrollment ticket, and [policy] mode is \"paired\"; for a new device, mint it with \
+             `phux pair --json --enroll`"
+        );
+    }
     Some((credential, ticket))
+}
+
+/// Whether the config admits a remote device only with an enrolled
+/// certificate. `tailnet-owner` lets the owner's own devices in without one.
+fn certificate_demanded() -> bool {
+    phux_config::loader::load().is_ok_and(|config| {
+        config.policy.mode == Some(phux_config::PolicyMode::Paired) && !config.policy.tailnet_owner
+    })
 }

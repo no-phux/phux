@@ -282,6 +282,12 @@ fn failure(err: &phux_work::Error) -> ToolError {
             1,
             "the write may have committed; reconcile before retrying. For mail, keep operation_id and identical arguments in the same work store; never blindly use a fresh durable id. Check keeper.log beside the work store",
         ),
+        Error::NotJoined { .. } => (
+            "mail_not_joined",
+            1,
+            "on the hub run `phux host ticket --mail-only NAME`, then on that machine \
+             `phux host join --mail-only -` with the code it prints",
+        ),
         Error::InvalidOperationId(_) | Error::InvalidText { .. } => (
             "usage_error",
             2,

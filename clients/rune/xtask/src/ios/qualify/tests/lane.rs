@@ -45,6 +45,20 @@ fn cli_refuses_relative_paths_and_unknown_transports() {
     };
     let cli = parse(&["--app", "/a.app", "--phux", "/phux", "--out", "/tmp/out"]).unwrap();
     assert_eq!(cli.transport, "quic");
+    assert_eq!(cli.server, "2");
+    assert!(
+        parse(&[
+            "--app",
+            "/a",
+            "--phux",
+            "/p",
+            "--out",
+            "/o",
+            "--opencode",
+            "/bin/tool"
+        ])
+        .is_err()
+    );
     for relative in [["--app", "a.app"], ["--phux", "phux"], ["--out", "out"]] {
         let mut items = vec!["--app", "/a.app", "--phux", "/phux", "--out", "/tmp/out"];
         let at = items.iter().position(|item| *item == relative[0]).unwrap();
@@ -89,7 +103,7 @@ fn cli_refuses_relative_paths_and_unknown_transports() {
 fn entry_refuses_device_bundles_bad_ids_and_stale_output() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let (app, phux, out) = (root.join("Rune.app"), root.join("phux"), root.join("out"));
+    let (app, phux, out) = (root.join("Phux.app"), root.join("phux"), root.join("out"));
     assert!(error(simulator_bundle_id(&app)).contains("Info.plist"));
     fs::create_dir_all(&app).unwrap();
     fs::write(app.join("Info.plist"), "not a plist").unwrap();
@@ -116,29 +130,12 @@ fn entry_refuses_device_bundles_bad_ids_and_stale_output() {
             "{id:?}"
         );
     }
-    write_app(&app, "sh.phux-dev.Rune2", &["iPhoneSimulator"]);
-    assert_eq!(simulator_bundle_id(&app).unwrap(), "sh.phux-dev.Rune2");
+    write_app(&app, "sh.phux-dev.Phone2", &["iPhoneSimulator"]);
+    assert_eq!(simulator_bundle_id(&app).unwrap(), "sh.phux-dev.Phone2");
     fs::create_dir(&out).unwrap();
     fs::write(out.join("stale.json"), "{}").unwrap();
     assert!(error(qualify(&app, &phux, &out, "quic", false)).contains("must be empty"));
     assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
-}
-
-#[test]
-fn marker_not_in_echo_but_printf_outputs_it() {
-    for marker in [MARKER.to_owned(), format!("{MARKER}_RESUMED")] {
-        let command = marker_command(&marker);
-        assert!(!command.contains(&marker) && !command.contains('[') && !command.contains(']'));
-        let output = Command::new("/bin/sh")
-            .args(["-c", &command])
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        assert_eq!(
-            String::from_utf8(output.stdout).unwrap(),
-            format!("[[{marker}]]\n")
-        );
-    }
 }
 
 #[test]
@@ -167,7 +164,7 @@ fn server_environment_is_new_and_never_inherits_production() {
         get("HOME").unwrap(),
         dir.path().join("home").to_string_lossy()
     );
-    assert_eq!(get("PHUX_PROFILE").unwrap(), "rune-ios-qualification");
+    assert_eq!(get("PHUX_PROFILE").unwrap(), "blood-ios-qualification");
     // The fixture requires enrolled identity and bearer auth even on loopback.
     assert_eq!(get("PHUX_WS_SECURE").unwrap(), "1");
     assert!(

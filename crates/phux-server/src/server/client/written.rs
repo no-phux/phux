@@ -1,14 +1,14 @@
 //! What waits for a client's writer, and what of it goes first.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use bytes::BytesMut;
 use phux_protocol::ids::StreamId;
 use tokio::sync::mpsc;
 
-use super::{BEHIND_BYTES, Out, Queued, Turn};
+use super::{BEHIND_BYTES, Out, Queued, Turn, Waiting};
 
 /// Most bytes written at once, so that many small messages are one write. A
 /// part of a picture comes on top.
@@ -16,6 +16,9 @@ const WRITE_BYTES: usize = 64 * 1024;
 
 /// After so much of one view another has its turn, when one waits.
 const VIEW_BYTES: usize = WRITE_BYTES / 4;
+
+/// The longest line that is kept for the next view, so that few are made anew.
+const SPARE: usize = 64;
 
 /// The writer's end.
 #[derive(Debug)]
@@ -40,7 +43,7 @@ pub(in crate::server) struct Written {
     pictures: Rc<Cell<usize>>,
     carried: Rc<Cell<usize>>,
     typed: Rc<Cell<Option<StreamId>>>,
-    views: Rc<RefCell<HashMap<StreamId, usize>>>,
+    views: Rc<RefCell<Waiting>>,
     last: Rc<Cell<bool>>,
     is_cut: Rc<Cell<bool>>,
     /// Bytes of pictures that were taken and not written yet.
@@ -51,6 +54,8 @@ pub(in crate::server) struct Written {
     taken_views: Vec<(StreamId, usize)>,
     /// Where each message of the last batch ends in it.
     ends: Vec<usize>,
+    /// An empty line.
+    spare: VecDeque<Queued>,
 }
 
 impl Written {
@@ -72,30 +77,67 @@ impl Written {
             taken_last: 0,
             taken_views: Vec::new(),
             ends: Vec::new(),
+            spare: VecDeque::new(),
         }
     }
 
     /// Put what to write next into `batch`, once there is something. `false`
     /// when nothing more comes.
     pub(in crate::server) async fn fill(&mut self, batch: &mut BytesMut) -> bool {
-        let messages = [&self.soon, &self.last_of_all];
-        let lines = [&self.turns, &self.later];
-        if messages.iter().all(|line| line.is_empty()) && lines.iter().all(|all| all.is_empty()) {
-            let next = if self.last.get() {
-                self.recv.try_recv().ok()
-            } else {
-                self.recv.recv().await
-            };
-            match next {
-                Some(first) => self.sort(first),
-                None => return false,
-            }
+        if !self.is_empty() {
+            return self.pull(batch);
         }
-        self.pull(batch)
+        let next = if self.last.get() {
+            self.recv.try_recv().ok()
+        } else {
+            self.recv.recv().await
+        };
+        let Some(first) = next else {
+            return false;
+        };
+        self.pull_from(first, batch)
     }
 
     /// The same for what is there now. `false` when nothing is.
     pub(in crate::server) fn pull(&mut self, batch: &mut BytesMut) -> bool {
+        if !self.is_empty() {
+            return self.pull_sorted(batch);
+        }
+        if let Ok(first) = self.recv.try_recv() {
+            return self.pull_from(first, batch);
+        }
+        self.ends.clear();
+        false
+    }
+
+    /// Whether nothing waits here. More may have been queued.
+    fn is_empty(&self) -> bool {
+        self.turns.is_empty()
+            && self.soon.is_empty()
+            && self.later.is_empty()
+            && self.last_of_all.is_empty()
+    }
+
+    /// The same when nothing waits but `first` and what was queued after it.
+    /// Mostly that is nothing, and one message has no order.
+    fn pull_from(&mut self, first: Queued, batch: &mut BytesMut) -> bool {
+        match self.recv.try_recv() {
+            Ok(second) => {
+                self.sort(first);
+                self.sort(second);
+            }
+            Err(_) if self.is_cut.get() => self.sort(first),
+            Err(_) => {
+                self.ends.clear();
+                self.write(&first, batch);
+                return !first.frame.is_empty();
+            }
+        }
+        self.pull_sorted(batch)
+    }
+
+    /// The same for what waits here and what was queued since.
+    fn pull_sorted(&mut self, batch: &mut BytesMut) -> bool {
         let had = batch.len();
         self.ends.clear();
         while let Ok(more) = self.recv.try_recv() {
@@ -107,6 +149,10 @@ impl Written {
             self.last_of_all.clear();
             let last = self.soon.len().saturating_sub(1);
             self.soon.drain(..last);
+        }
+        if self.is_one_view() {
+            self.write_one_view(batch);
+            return batch.len() > had;
         }
         loop {
             if batch.len() < WRITE_BYTES {
@@ -141,6 +187,32 @@ impl Written {
             self.write(&piece, batch);
         }
         batch.len() > had
+    }
+
+    /// Whether all that waits is what one view shows, and no large picture.
+    fn is_one_view(&self) -> bool {
+        self.turns.len() == 1
+            && self.soon.is_empty()
+            && self.later.is_empty()
+            && self.last_of_all.is_empty()
+    }
+
+    /// Write that. It has every turn, and waits for nothing.
+    fn write_one_view(&mut self, batch: &mut BytesMut) {
+        let Some(mut line) = self.turns.pop_front() else {
+            return;
+        };
+        while let Some(next) = line.pop_front() {
+            self.write(&next, batch);
+            if batch.len() >= WRITE_BYTES {
+                break;
+            }
+        }
+        if !line.is_empty() {
+            self.turns.push_back(line);
+        } else if line.capacity() <= SPARE {
+            self.spare = line;
+        }
     }
 
     /// Write what a view shows, the one typed into or the next of the others,
@@ -222,10 +294,15 @@ impl Written {
         match self.later.iter_mut().find(is_its) {
             Some(view) => view.push_back(queued),
             None if queued.turn == Turn::Picture => self.later.push_back(VecDeque::from([queued])),
-            None if of.is_some() => match self.turns.iter_mut().find(is_its) {
-                Some(view) => view.push_back(queued),
-                None => self.turns.push_back(VecDeque::from([queued])),
-            },
+            None if of.is_some() => {
+                if let Some(view) = self.turns.iter_mut().find(is_its) {
+                    view.push_back(queued);
+                } else {
+                    let mut line = std::mem::take(&mut self.spare);
+                    line.push_back(queued);
+                    self.turns.push_back(line);
+                }
+            }
             None => self.soon.push_back(queued),
         }
     }
@@ -244,10 +321,7 @@ impl Written {
         self.carried.set(self.carried.get().saturating_sub(taken));
         let mut views = self.views.borrow_mut();
         for (view, taken) in self.taken_views.drain(..) {
-            let left = views.remove(&view).unwrap_or(0).saturating_sub(taken);
-            if left > 0 {
-                views.insert(view, left);
-            }
+            views.take(view, taken);
         }
         drop(views);
         self.waits.get() - self.carried.get() < BEHIND_BYTES / 4

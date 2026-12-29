@@ -20,7 +20,8 @@ fn endpoint(root: &Path) -> Endpoint {
 
 fn keeper(endpoint: &Endpoint, idle: Duration) -> thread::JoinHandle<KeeperExit> {
     let serving = endpoint.clone();
-    let handle = thread::spawn(move || run_keeper(&serving, idle).expect("keeper"));
+    let handle =
+        thread::spawn(move || run_keeper(&serving, idle, &|| Ok(Vec::new())).expect("keeper"));
     let deadline = Instant::now() + Duration::from_secs(5);
     while UnixStream::connect(&endpoint.socket).is_err() {
         assert!(Instant::now() < deadline, "keeper never bound its socket");

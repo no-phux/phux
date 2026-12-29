@@ -154,7 +154,7 @@ fn a_dialog_of_an_agent_is_answered_in_its_pane_alone() {
     assert_eq!(refused.code, Some(1), "{refused:?}");
     assert!(refused.err.contains("no agent"), "{refused:?}");
 
-    let script = "stty -icanon; echo rea''dy; cat";
+    let script = "stty -icanon; echo rea''dy; cat; :";
     let at = with(&server, "agent", &[&claude(&server), "-c", script]);
     shows(&server, &at, "ready");
     until("the agent in front", || {

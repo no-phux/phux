@@ -208,8 +208,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, ink: &Tokens) -> El {
         .child(grid_layer)
         .children(overlay::history(desk, id, &frame, area, ink))
         .children(super::pane_marks::marks(desk, id, t));
-    let frame = stage(host).fill(ground);
-    keyed(desk, id, frame, t)
+    keyed(desk, id, stage(host), t)
 }
 
 /// `content` filling its pane, shrinking with it rather than overflowing.

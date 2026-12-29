@@ -19,6 +19,7 @@
 pub use quictun::cert;
 pub mod addrs;
 pub mod enroll;
+pub mod hub;
 #[cfg(feature = "iroh")]
 pub mod iroh;
 pub mod quic;

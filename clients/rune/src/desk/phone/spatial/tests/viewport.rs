@@ -178,3 +178,28 @@ fn every_proposed_column_is_drawn_whole_at_iphone_sizes() {
         }
     }
 }
+
+/// A terminal's pane is painted over once with its ground, by its host:
+/// each more such fill is a whole layer of overdraw on a phone (#4095).
+#[test]
+fn a_terminals_pane_fills_its_ground_once() {
+    let (_client, mut rt) = fixture();
+    let fills = |rt: &rune::Runtime<Desk>, n: u32| {
+        let pane = geometry(rt, &crate::ui::element_keys::pane_card(&id(n))).rect;
+        let scale = rt.env().scale;
+        let covers = |rect: [f32; 4]| {
+            (rect.iter().zip(pane)).all(|(side, points)| (side - points * scale).abs() < 1.0)
+        };
+        (rt.instances.iter())
+            .filter(|i| covers(i.rect) && i.fill[3] >= 1.0)
+            .count()
+    };
+    assert_eq!(fills(&rt, 1), 1, "at rest");
+    // A pane just opened, held on its ground until its size comes.
+    rt.poll = Some(Desk::poll);
+    rt.frame(0.01);
+    rt.update(|d, _| d.focus_pane(&id(2)));
+    rt.frame(0.01);
+    assert!(rt.state.phone_holds_grid(&id(2), (80, 24)));
+    assert_eq!(fills(&rt, 2), 1, "held");
+}

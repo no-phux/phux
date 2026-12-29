@@ -375,7 +375,7 @@ fn an_agent_is_started_asked_and_heard_with_the_tools() {
     // It takes each key, and goes on.
     let template = server.home.path().join("plugin/integrations/fake.toml");
     let was = std::fs::read_to_string(&template).unwrap();
-    std::fs::write(&template, was.replace("read line", "stty -icanon; cat")).unwrap();
+    std::fs::write(&template, was.replace("read line", "stty -icanon; cat; :")).unwrap();
     let mut mcp = Mcp::on(&server);
     let at = shell(&mut mcp);
     let mut tried = std::collections::BTreeSet::new();

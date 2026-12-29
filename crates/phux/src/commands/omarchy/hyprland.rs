@@ -4,9 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-/// The desktop app's Wayland `app_id`, escaped for the regex both dialects match a
-/// window's class against in full.
-const RUNE_CLASS: &str = "sh\\.phux\\.rune";
+/// The Wayland `app_id` of Phux Blood, its quick window and the older desktop app,
+/// as the regex both dialects match a window's class against in full.
+const APP_CLASS: &str = "sh\\.phux\\.(rune|blood(\\.quick)?)";
 
 pub(super) struct Hyprland {
     lua: bool,
@@ -50,7 +50,7 @@ impl Hyprland {
             // A Lua string spells a regex backslash twice. Omarchy's helpers
             // have no rebind: unbind its key, then bind ours, as the
             // bindings.lua it ships says.
-            let class = RUNE_CLASS.replace('\\', "\\\\");
+            let class = APP_CLASS.replace('\\', "\\\\");
             format!(
                 "hl.unbind(\"SUPER + CTRL + RETURN\")\n\
                  o.bind(\"SUPER + CTRL + RETURN\", \"Phux\", \"omarchy-launch-terminal {phux}\")\n\
@@ -64,7 +64,7 @@ impl Hyprland {
                  bindd = SUPER CTRL, RETURN, Phux, exec, uwsm-app -- xdg-terminal-exec {phux}\n\
                  unbind = SUPER CTRL, K\n\
                  bindd = SUPER CTRL, K, Phux keybindings, exec, {menu}\n\
-                 windowrule = tag +terminal, class:^({RUNE_CLASS})$"
+                 windowrule = tag +terminal, class:^({APP_CLASS})$"
             )
         }
     }
@@ -111,7 +111,9 @@ mod tests {
             );
         }
         assert!(binds.contains("[[sh -c '/usr/bin/phux omarchy keys | omarchy-menu-select"));
-        assert!(binds.contains("o.window(\"sh\\\\.phux\\\\.rune\", { tag = \"+terminal\" })"));
+        assert!(binds.contains(
+            "o.window(\"sh\\\\.phux\\\\.(rune|blood(\\\\.quick)?)\", { tag = \"+terminal\" })"
+        ));
         assert_eq!(
             lua.autostart_block("phux"),
             "o.launch_on_start(\"phux server --ensure\")"
@@ -121,8 +123,9 @@ mod tests {
             "bindd = SUPER CTRL, RETURN, Phux, exec, uwsm-app -- xdg-terminal-exec phux"
         ));
         assert!(
-            conf.bindings_block("phux")
-                .contains("windowrule = tag +terminal, class:^(sh\\.phux\\.rune)$")
+            conf.bindings_block("phux").contains(
+                "windowrule = tag +terminal, class:^(sh\\.phux\\.(rune|blood(\\.quick)?))$"
+            )
         );
         assert_eq!(
             conf.autostart_block("phux"),

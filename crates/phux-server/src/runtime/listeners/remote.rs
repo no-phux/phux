@@ -87,6 +87,7 @@ pub(in crate::runtime) async fn build_ws_listener(
     .await
     {
         Ok(ws) => {
+            let ws = ws.with_browsers(for_browsers(env));
             let bound = ws.local_addr().map_or(addr_s, |a| a.to_string());
             info!(addr = %bound, tokens = token_count, workload_mtls, "WebSocket listening with TLS + token auth");
             (Some(ws), RemoteListenerSlot::bound(WSS, bound))
@@ -96,6 +97,16 @@ pub(in crate::runtime) async fn build_ws_listener(
             disabled(WSS, addr_s, ListenerDisabledReason::BindFailed)
         }
     }
+}
+
+/// The certificate of `[browser]`. Without a good one browsers stay out, and
+/// devices come in as ever.
+fn for_browsers(env: &ServerEnv) -> Option<crate::transport::tls::Browsers> {
+    let source = env.browser.source().unwrap_or_else(|why| {
+        error!("[browser]: {why}; browsers get no certificate that they trust");
+        None
+    });
+    source.map(crate::transport::tls::Browsers::from)
 }
 
 /// The credential store a secure remote listener gates admission on. Loaded

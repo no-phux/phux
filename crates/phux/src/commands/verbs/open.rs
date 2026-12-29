@@ -38,9 +38,9 @@ pub(super) struct Made {
     /// The number of the new block, `@N`. Absent when nothing was made in the
     /// session.
     pub(super) terminal_id: Option<u64>,
-    /// Always null: a 2.0 server opens on itself alone. 1.x names it, and the
-    /// integrations read it.
-    satellite: (),
+    /// The computer it is on, when that is another one: from here the block is
+    /// `SATELLITE/@N`.
+    satellite: Option<String>,
     /// The session it is in. Absent when a repeated request finds its block
     /// gone.
     session: Option<String>,
@@ -219,7 +219,7 @@ impl Server {
         let line = lines.find(|line| Some(line.session.key) == session);
         Ok(Made {
             schema_version: 1,
-            satellite: (),
+            satellite: far::asked(),
             terminal_id: block.as_ref().map(|(alias, _)| alias.0.into()),
             session: line.map(|line| line.session.name.clone()),
             replayed: applied.again,

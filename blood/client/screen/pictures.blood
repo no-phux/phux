@@ -16,6 +16,8 @@ priv const MOST: u64 = 128
 /// What one round writes of a picture's pixels, before base64.
 priv const PIECE: u64 = 3072
 priv const ROUND: u64 = 3 * PIECE
+/// The same for a page, which takes no more than one round for each frame it draws, but has the pixels at hand.
+priv const PAGE_ROUND: u64 = 1024 * 1024
 
 /// A terminal may drop a picture without a word, so each is sent again after this.
 priv const HEAL_NS: u64 = 60_000_000_000
@@ -209,7 +211,7 @@ pub fn Pictures.settle(mut s: Pictures, c: bphux.state.Client, mut out: std.byte
 
 /// Goes on with the picture under way, then with the next, until the round is full.
 pub fn Pictures.advance(mut s: Pictures, c: bphux.state.Client, mut out: std.bytes.Bytes) {
-    let room = ROUND
+    let room = if std.os.target() is .Wasm { PAGE_ROUND } else { ROUND }
     loop {
         if std.mem.take(mut s.moving) is .Some(t) {
             while t.at < t.body.len() && room > 0 {
@@ -309,7 +311,8 @@ priv fn printed(img: vt.KittyImage) -> (Print, u64) {
     (Print { w: img.width, h: img.height, len: b.len(), sum: std.hash.crc32c(b) }, b.len())
 }
 
-/// The command that sends a picture's pixels, and those: deflated where that makes them fewer.
+/// The command that sends a picture's pixels, and those: deflated where that makes them fewer. A page is in the same
+/// process and would only inflate them again, so its download goes without the code for it.
 priv fn transmission(img: vt.KittyImage, id: u32) -> (str, Vec<u8>) {
     let size = "s=${img.width},v=${img.height},i=$id"
     let (format, raw): (u32, [u8]) = match data_of(img) {
@@ -317,6 +320,7 @@ priv fn transmission(img: vt.KittyImage, id: u32) -> (str, Vec<u8>) {
         .Rgb(b) => (24, b.view_of()),
         .Rgba(b) => (32, b.view_of()),
     }
+    if std.os.target() is .Wasm { return ("a=t,f=$format,$size", raw.to_vec()) }
     let small: Vec<u8> = []
     let _ = std.compress.deflate.deflate_zlib_level_into(raw, 1, mut small)
     if small.len() < raw.len() { ("a=t,f=$format,o=z,$size", move small) } else { ("a=t,f=$format,$size", raw.to_vec()) }
@@ -339,7 +343,7 @@ pub fn Pictures.dye(mut s: Pictures, mut f: Frame, p: bphux.state.Pane, part: Pa
             let .Some(image) = image_of(t, y, x, marks) else { continue }
             let at = (inner.y + y - part.first) * f.cols + inner.x + x
             let .Some(id) = s.promise(p.id, image) else { continue }
-            f.cells[at].style.fg = vt.PackedColor.rgb((id >> 16).to_u8(), ((id >> 8) & 255).to_u8(), (id & 255).to_u8())
+            f.cells[at].style.fg = ui.tokens.PackedColor.rgb((id >> 16).to_u8(), ((id >> 8) & 255).to_u8(), (id & 255).to_u8())
             let text = ""
             let n: u32 = 0
             for ch in marks.chars() { if n < 3 { std.text.push_scalar(mut text, ch) }; n += 1 }
@@ -350,7 +354,7 @@ pub fn Pictures.dye(mut s: Pictures, mut f: Frame, p: bphux.state.Pane, part: Pa
 
 /// The picture that the cell belongs to, by the number in its colour and marks.
 priv fn image_of(t: vt.Terminal, y: u64, x: u64, marks: str) -> Option<u32> {
-    let low: u32 = match t.style_at(y, x).fg.to_color() {
+    let low: u32 = match vt.Color.from_packed(t.style_at(y, x).fg) {
         .Default => 0,
         .Indexed(i) => i.to_u32(),
         .Rgb { r, g, b } => (r.to_u32() << 16) | (g.to_u32() << 8) | b.to_u32(),

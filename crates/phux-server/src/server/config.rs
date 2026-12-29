@@ -43,6 +43,9 @@ pub struct Config {
     pub linked: SatelliteSource,
     /// Reads which computers this one connects to for them to reach it.
     pub uplinks: Option<UplinkSource>,
+    /// Where the mail and claims go of computers that joined this one. Without
+    /// it they are refused.
+    pub work_store: Option<phux_work::Client>,
     /// The program that reaches those behind ssh.
     pub ssh: OsString,
     /// What runs beside it: scripts of plugins, and commands on an event.
@@ -84,6 +87,7 @@ impl Config {
                 Ok(config.satellites)
             }),
             uplinks: None,
+            work_store: None,
             ssh: ServerEnv::from_process().ssh_program(),
             plugins: Some(plugins),
             listen: Listen::default(),

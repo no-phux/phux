@@ -190,8 +190,8 @@ impl FarHost {
     /// From its next start it listens for WebSocket too, and the entry `box`
     /// goes there.
     pub(super) fn moves_to_ws(&self) -> String {
-        let free = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
-        let addr = free.local_addr().expect("its address").to_string();
+        let (_, web) = crate::paired::doors().expect("a free port");
+        let addr = web.to_string();
         std::fs::write(self.dir.path().join("ws-addr"), &addr).expect("the address of WebSocket");
         let (quic, wss) = (
             format!("quic://127.0.0.1:{}", self.port),

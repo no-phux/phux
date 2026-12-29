@@ -88,8 +88,12 @@ impl Drop for Counted {
 }
 
 impl Ways {
-    pub(super) fn new(linked: SatelliteSource, ssh: OsString) -> Rc<Self> {
-        let inbound = SatelliteAdopter::default();
+    pub(super) fn new(
+        linked: SatelliteSource,
+        ssh: OsString,
+        work_store: Option<phux_work::Client>,
+    ) -> Rc<Self> {
+        let inbound = SatelliteAdopter::new(work_store);
         Rc::new(Self {
             linked,
             transport: NetLinkTransport::new(ssh, inbound.clone()),

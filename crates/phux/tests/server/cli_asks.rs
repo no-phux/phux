@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use phux_config::is_executable;
 use serde_json::Value;
 
 use crate::cli::{Said, claude, phux, shows, with};
@@ -45,7 +46,7 @@ fn a_question_is_asked_and_stays_open() {
 #[test]
 fn an_agent_that_asks_gets_one_answer() {
     let server = Server::new();
-    let script = format!("stty -icanon; {MARK}; cat");
+    let script = format!("stty -icanon; {MARK}; cat; :");
     let at = with(&server, "work", &[&claude(&server), "-c", &script]);
     let id = asks_in(&server, &at);
     answer(&server, &at, &id, "certainly").ok();
@@ -154,7 +155,7 @@ fn shells() -> Vec<Vec<String>> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let found = |name: &str| {
         let mut dirs = std::env::split_paths(&path);
-        dirs.find_map(|dir| Some(dir.join(name)).filter(|at| at.is_file()))
+        dirs.find_map(|dir| Some(dir.join(name)).filter(|at| is_executable(at)))
     };
     let slow = |prompt| ["env", prompt, "bash", "--norc", "-i"];
     let all: [&[&str]; 9] = [
@@ -359,7 +360,7 @@ fn who_asks_is_blocked() {
     answer(&server, &plain, "go", "yes").ok();
     is(&plain, "unknown");
 
-    let agent = [&claude(&server), "-c", "stty -icanon; cat"];
+    let agent = [&claude(&server), "-c", "stty -icanon; cat; :"];
     let agent = with(&server, "other", &agent);
     is(&agent, "idle");
     asks(&agent);

@@ -1,0 +1,51 @@
+# Keep one live split across a fold, an input method change and an unfold.
+focus
+size 402 874
+phone 59 34
+wait Sessions
+wait work
+shot compact-list.png
+click work
+wait $
+type echo left$((6*7))
+key enter
+wait left42
+run split-right
+type echo right$((6*7))
+key enter
+wait right42
+size 951 669
+phone 24 21
+wait left42
+wait right42
+shot expanded.png
+click Back to the sessions
+wait Dismiss sessions
+shot expanded-drawer.png
+click 700 300
+gone Dismiss sessions
+wait right42
+size 466 678
+phone 59 34
+gone left42
+wait right42
+shot folded.png
+click Back to the sessions
+wait Dismiss sessions
+shot folded-drawer.png
+click Dismiss sessions
+gone Dismiss sessions
+wait right42
+phone 59 310 1
+wait Escape
+type echo typing$((7*7))
+key enter
+wait typing49
+shot keyboard.png
+phone 59 34
+gone Escape
+size 951 669
+phone 24 21
+wait left42
+wait typing49
+shot reopened.png

@@ -6,6 +6,7 @@ use phux_protocol::v2::server::{Failed, ToClient};
 use tokio::task::JoinHandle;
 
 use super::*;
+use crate::Target;
 use crate::session::Relayed;
 
 /// `relay` on its own task, with the client's end and the server's.
@@ -149,4 +150,65 @@ fn a_client_can_still_be_told_after_it() -> io::Result<()> {
         assert_eq!(said, "why");
         Ok(())
     })
+}
+
+/// What `unheard_refusal` makes of a server that answers a 1.x client so.
+fn unheard(
+    answer: impl FnOnce(&ClientCapabilities) -> Option<BytesMut> + 'static,
+) -> io::Result<Option<Bytes>> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("s");
+        let listener = tokio::net::UnixListener::bind(&path)?;
+        let target = Target::uds(&path);
+        let served = async {
+            let (mut server, _) = listener.accept().await?;
+            let mut hello = BytesMut::new();
+            let offer = loop {
+                server.read_buf(&mut hello).await?;
+                if let Ok((FrameKind::Hello { client_caps, .. }, _)) = FrameKind::decode(&hello) {
+                    break client_caps;
+                }
+            };
+            if let Some(frames) = answer(&offer) {
+                server.write_all(&frames).await?;
+            }
+            Ok::<_, io::Error>(())
+        };
+        let (served, unheard) = tokio::join!(served, target.unheard_refusal());
+        served.map(|()| unheard)
+    })
+}
+
+#[test]
+fn a_server_that_takes_a_1x_client_is_old() -> io::Result<()> {
+    let caps = phux_protocol::caps::ServerCapabilities::new();
+    let refusal = unheard(move |offer| Some(bytes_of([hello_ok(offer, caps)])))?;
+    let said = refusal.map(|frame| phux_protocol::v2::FromServer::decode(&frame));
+    let Some(Ok(phux_protocol::v2::FromServer::Client(ToClient::Failed(no)))) = said else {
+        panic!("{said:?}")
+    };
+    assert_eq!(no.code, ErrorCode::VersionIncompatible);
+    assert!(no.message.contains("server requires 1.x"), "{}", no.message);
+    Ok(())
+}
+
+/// Nobody is told to update a computer that restarts, is away, or runs 2.0.
+#[test]
+fn a_server_that_is_lost_or_new_is_not_old() -> io::Result<()> {
+    assert_eq!(unheard(|_| None)?, None);
+    let new = unheard(|_| {
+        let mut said = BytesMut::new();
+        let offered = phux_protocol::Version {
+            major: 1,
+            minor: 0,
+            patch: 0,
+        };
+        phux_protocol::v2::refuse_version(offered, &mut said).ok()?;
+        Some(said)
+    })?;
+    assert_eq!(new, None);
+    let gone = Target::uds("/nonexistent/phux.sock");
+    assert_eq!(block_on(gone.unheard_refusal()), None);
+    Ok(())
 }

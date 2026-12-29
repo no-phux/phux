@@ -9,10 +9,10 @@ and fingers bring their phases, as on macOS. Parts of a movement that one event
 cannot say are kept for the next.
 
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index dbd0b4b8408fc25bb4067c9f9ef42c0959ace842..e37e7cbaaf4896c50386ff0f0db3f16e75f82f0f 100644
+index 6336df05d6cf9100fa6e07e5f8452fa3b124c0ec..b8b058f7fa781e5709afc7680b6822265131f7db 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -183,7 +183,11 @@ typedef struct LinuxShell {
+@@ -179,7 +179,11 @@ typedef struct LinuxShell {
      bool                  pending_full;
      bool                  acked_full; // the last acked configure was fullscreen
      double                ptr_x, ptr_y;
@@ -26,10 +26,10 @@ index dbd0b4b8408fc25bb4067c9f9ef42c0959ace842..e37e7cbaaf4896c50386ff0f0db3f16e
      // Keyboard: xkbcommon state, and key repeat on Wayland (X11 repeats on its own).
      struct xkb_context   *xkb_ctx;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index dd21bbf161d8cb5e28cfbd670ae6d372d1a156be..1ad221d3d73cff17a3a1ad95fdc8c0057d5ded4b 100644
+index 1cf81d00986d228f0ee04e0b884398ddaa9ed10c..dcfefc16dd116cfab5eadb75e7d77ba20cf37344 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -679,10 +679,16 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
+@@ -864,10 +864,16 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
      // Report the entry point so hover and a wheel before motion hit what is under the pointer.
      push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
  }
@@ -46,7 +46,7 @@ index dd21bbf161d8cb5e28cfbd670ae6d372d1a156be..1ad221d3d73cff17a3a1ad95fdc8c005
      s->ptr_inside = false;
      s->ptr_buttons = 0u;
      if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
-@@ -722,20 +728,66 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
+@@ -907,20 +913,66 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
          push_point(s, pressed ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | (btn << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y);
      }
  }
@@ -122,10 +122,10 @@ index dd21bbf161d8cb5e28cfbd670ae6d372d1a156be..1ad221d3d73cff17a3a1ad95fdc8c005
  static const struct wl_pointer_listener ptr_l = {
      .enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button, .axis = ptr_axis,
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 2c02cad7c417324d78f45e8264feaa2b37d3a2ea..05f019485cb56b81b7cbe77cec6a09e1026fc7b2 100644
+index 09347c70f8c21c0d6a0232c4d65f22f9045ceb26..c89512d7350e4d1d8e96d1d2984baf1f5347cff0 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
-@@ -1510,9 +1510,12 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1574,9 +1574,12 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
                  if (x11_button_code(bp->detail, &btn)) {
                      push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, x11_pointer_mods(s, bp->state) | (btn << UI_BUTTON_SHIFT),
                          bp->event_x / effective_scale(s), bp->event_y / effective_scale(s));
@@ -139,7 +139,7 @@ index 2c02cad7c417324d78f45e8264feaa2b37d3a2ea..05f019485cb56b81b7cbe77cec6a09e1
                      uint32_t mods = x11_pointer_mods(s, bp->state);
                      float es = effective_scale(s);
                      uint64_t ts = mono_ns();
-@@ -1520,7 +1523,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1584,7 +1587,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
                                                    .a = clamp_fp16(bp->event_x / es),
                                                    .b = clamp_fp16(bp->event_y / es), .t_ns = ts });
                      ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = mods,

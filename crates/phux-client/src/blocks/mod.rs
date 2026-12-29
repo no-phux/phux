@@ -43,7 +43,7 @@ pub use launch::terminal;
 pub use link::{Link, LinkError};
 pub use only::{NotOne, only_one};
 pub use requests::{DataRow, Upload};
-pub use row::{BlockRow, Placed, Who, row};
+pub use row::{BlockRow, Placed, RowPlace, Who, row};
 pub use runs::Runs;
 pub use same::{changes, read, same};
 pub use sending::Sending;

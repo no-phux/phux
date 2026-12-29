@@ -205,10 +205,11 @@ done
 
   async panes(session: string): Promise<string[]> {
     const { blocks } = await this.json("ls", session, "--json");
-    // An agent's conversation is a block too, and has nothing to show.
+    // An agent's conversation is a block too, and has nothing to show. A killed pane can still be undone.
     const shown = list(blocks)
       .map(table)
-      .filter((block) => table(block["place"])["reason"] !== "no_view");
+      .filter((block) => table(block["place"])["reason"] !== "no_view")
+      .filter((block) => block["state"] !== "closing");
     return shown.map((block) => str(block["at"]) ?? "");
   }
 

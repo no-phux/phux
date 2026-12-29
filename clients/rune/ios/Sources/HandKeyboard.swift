@@ -1,11 +1,11 @@
 import UIKit
 
 /// The system's keyboard for whatever takes letters in Blood: a pane once a
-/// person taps it, and a field as long as it has the focus. `RuneInput` holds
+/// person taps it, and a field as long as it has the focus. `PhoneInput` holds
 /// the input methods, dictation and hardware keys; Blood holds the text.
 @MainActor
 final class HandKeyboard {
-    let input = RuneInput()
+    let input = PhoneInput()
     private unowned let surface: HandSurface
     private enum Into: UInt32 { case nothing, pane, field }
     /// The person has it up for the panes.

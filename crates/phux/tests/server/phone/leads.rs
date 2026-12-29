@@ -102,6 +102,8 @@ fn the_phone_starts_an_agent_on_what_a_person_said() -> Tested {
     std::fs::write(home.join(".profile"), claude)?;
     let folder = home.join("tennis");
     std::fs::create_dir(&folder)?;
+    // As a shell names it: a Mac's temporary folder is behind a link.
+    let folder = folder.canonicalize()?;
     let mut phone = Phone::new(paired.target(&format!("quic://{}", paired.quic))?)?;
     phone.shows();
     let script = r#"exec "${SHELL:-/bin/sh}" -lic "$0""#;

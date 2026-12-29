@@ -102,6 +102,10 @@ Only the WebSocket listener takes such a link. It ends when its time is over, wi
 `phux pair revoke ID`, and with the block: when that is closed and can't be brought
 back. Open views end then too. A phux from before 2.0 refuses a link to a block.
 
+The [certificate for browsers](./remote-reference.md#a-certificate-that-browsers-trust) lets
+nobody in. Who gets it is asked for no certificate, and the server then takes only a share
+link or a guest's tab from them; a device's token alone is refused as ever.
+
 ## Guests in a browser
 
 A link made with `--browser` lets one person into one block from a web page, to look or

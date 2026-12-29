@@ -35,11 +35,11 @@ pub(super) fn judged(
         Ok(Err(why @ LinkError::NotLetIn(_))) => {
             far::asked_at(socket).map_or_else(|| why.into(), |asked| far::not_let_in(&asked))
         }
-        Ok(Err(LinkError::Io(why))) if old::is_nobody(&why) && !far::is_way(socket) => {
+        Ok(Err(LinkError::Unreached(why))) if old::is_nobody(&why) && !far::is_way(socket) => {
             old::none_answers(socket)
         }
         // One runs there, as far as this can tell.
-        Ok(Err(LinkError::Io(why))) if why.kind() == io::ErrorKind::PermissionDenied => {
+        Ok(Err(LinkError::Unreached(why))) if why.kind() == io::ErrorKind::PermissionDenied => {
             let forbids = "a sandbox may forbid it: allow this socket there, or run phux outside";
             let remedy = socket_denied_remedy(&why, socket).unwrap_or_else(|| forbids.to_owned());
             let message = format!("phux may not open the socket {}: {why}", socket.display());

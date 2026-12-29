@@ -12,9 +12,22 @@ pub(super) struct LiveListeners {
     pub(super) wss: Option<String>,
     /// The bound QUIC listener's address.
     pub(super) quic: Option<String>,
+    /// Where QUIC is open right now. It is not `quic` while phux 1.x has that
+    /// port and another stands in for it.
+    pub(super) quic_now: Option<String>,
 }
 
 impl LiveListeners {
+    /// Open where they are configured.
+    #[cfg(test)]
+    pub(super) fn at(wss: Option<&str>, quic: Option<&str>) -> Self {
+        Self {
+            wss: wss.map(str::to_owned),
+            quic: quic.map(str::to_owned),
+            quic_now: quic.map(str::to_owned),
+        }
+    }
+
     /// The wss bind as a socket address, when it parses as one.
     pub(super) fn wss_addr(&self) -> Option<SocketAddr> {
         self.wss.as_deref().and_then(|addr| addr.parse().ok())
@@ -23,6 +36,11 @@ impl LiveListeners {
     /// The QUIC bind as a socket address, when it parses as one.
     pub(super) fn quic_addr(&self) -> Option<SocketAddr> {
         self.quic.as_deref().and_then(|addr| addr.parse().ok())
+    }
+
+    /// Where QUIC is open right now, when it parses as a socket address.
+    pub(super) fn quic_now_addr(&self) -> Option<SocketAddr> {
+        self.quic_now.as_deref().and_then(|addr| addr.parse().ok())
     }
 }
 
@@ -74,11 +92,12 @@ pub(super) fn live_listeners(
 ) -> Result<LiveListeners, ListenerQueryError> {
     use phux_protocol::wire::RemoteListenerTransport;
 
+    let bound = |transport| {
+        let mut rows = report?.listeners.iter();
+        rows.find(|slot| slot.transport == transport && slot.bound)
+    };
     let bound_addr = |transport| {
-        report?
-            .listeners
-            .iter()
-            .find(|slot| slot.transport == transport && slot.bound)
+        bound(transport)
             // A device keeps the address it is paired with, and finds the port
             // that stands in for it by itself.
             .map(|slot| slot.instead_of.as_ref().or(slot.addr.as_ref()))
@@ -87,6 +106,7 @@ pub(super) fn live_listeners(
     let live = LiveListeners {
         wss: bound_addr(RemoteListenerTransport::Wss),
         quic: bound_addr(RemoteListenerTransport::Quic),
+        quic_now: bound(RemoteListenerTransport::Quic).and_then(|slot| slot.addr.clone()),
     };
     // A relay tunnel or an iroh endpoint is not a listener a direct link
     // can dial; they pair through `--relay-route` and `--iroh` instead.
@@ -125,7 +145,7 @@ pub(super) fn live_listeners(
 
 #[cfg(test)]
 mod tests {
-    use phux_protocol::wire::{RemoteListenerSlot, RemoteListenersReport};
+    use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
 
     use super::{ListenerQueryError, live_listeners};
 
@@ -139,5 +159,21 @@ mod tests {
             live_listeners(Some(&report)),
             Err(ListenerQueryError::Unbound { ref disabled }) if disabled.is_empty()
         ));
+    }
+
+    /// A device is paired with the port that stays. A machine that joins dials
+    /// only what its ticket says, so that is the port open now.
+    #[test]
+    fn a_port_that_stands_in_is_where_quic_is_open_now() -> Result<(), ListenerQueryError> {
+        let quic = RemoteListenerTransport::Quic;
+        let (held, open) = ("100.64.0.2:8788", "100.64.0.2:8790");
+        let report = RemoteListenersReport::new().with_listeners(vec![
+            RemoteListenerSlot::waiting(quic, held, "in use"),
+            RemoteListenerSlot::bound(quic, open).standing_in_for(held),
+        ]);
+        let live = live_listeners(Some(&report))?;
+        assert_eq!(live.quic_addr(), held.parse().ok());
+        assert_eq!(live.quic_now_addr(), open.parse().ok());
+        Ok(())
     }
 }

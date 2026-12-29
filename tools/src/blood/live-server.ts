@@ -132,11 +132,11 @@ export async function serverCheck(
       "a hidden pane leaves both clients",
       () => !divided() && !text(OTHER).includes("8000"),
     );
-    // The number of its tab is pressed at once, so it comes before the tab does.
-    keys("C-a", "E", "C-a", "1");
-    // The clock has digits too, and a name has spaces.
-    await step("it comes back in a tab of its own", () => /│ 0 \S.* 1 \S.* \+/.test(text()));
-    await step("which is shown, with what it showed", () => text().includes("8000"));
+    keys("C-a", "E");
+    await step(
+      "it comes back in its split, with what it showed",
+      () => divided() && right().join("\n").includes("8000"),
+    );
     keys("C-a", "M");
     await step("where to move it is asked", () => /pane 1/i.test(text()));
     keys("Enter");

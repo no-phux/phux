@@ -331,12 +331,16 @@ fn unmounted_fields(d: &Desk, mounted: &HashSet<String>) -> Vec<(Owner, String)>
     hidden
 }
 
-const fn held(d: &Desk) -> bool {
+pub(super) const fn held(d: &Desk) -> bool {
     d.phone.ctrl || d.phone.alt || d.phone.shift || d.phone.capital
 }
 
 pub(super) fn text(d: &mut Desk, text: String, tx: &mut Tx) {
     d.connection.preedit = None;
+    if d.document_text(&text) {
+        d.phone.release();
+        return;
+    }
     if held(d) && text.chars().count() == 1 {
         if let Some(c) = text.chars().next() {
             d.soft(&Soft::Char(c), tx);

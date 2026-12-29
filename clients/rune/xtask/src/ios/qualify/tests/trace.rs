@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::super::diagnostics::{PHASES, row as parse_row, validate_trace};
 use super::{Fixture, error, ok, read, row, trace, write};
 
-mod two;
+mod preparation;
 
 /// Both fixture processes launched and reported, each with a sealed trace.
 fn diagnostics_lane() -> Fixture {
@@ -17,7 +17,8 @@ fn diagnostics_lane() -> Fixture {
     fixture.lane.diagnostic_prefixes = vec!["", "resume-"];
     fixture.lane.diagnostic_reports = ["", "resume-"].into();
     for prefix in ["", "resume-"] {
-        seed(&fixture, prefix, &trace(true), 11);
+        let data = trace(prefix.is_empty());
+        seed(&fixture, prefix, &data, data.lines().count());
     }
     fixture
 }
@@ -25,7 +26,7 @@ fn diagnostics_lane() -> Fixture {
 fn seed(fixture: &Fixture, prefix: &str, data: &str, events: usize) {
     let stem = fixture
         .documents()
-        .join(format!("{prefix}rune-connection-diagnostics"));
+        .join(format!("{prefix}blood-connection-diagnostics"));
     fs::write(stem.with_extension("jsonl"), data).unwrap();
     let sealed = json!({"complete": true, "failed": false, "events": events});
     write(&stem.with_extension("status.json"), &sealed);
@@ -52,7 +53,7 @@ fn rows(phases: &[&str]) -> String {
 #[test]
 fn real_phase_chain_and_allowlists_stay_aligned() {
     let summary = validate_trace(trace(true).as_bytes(), true).unwrap();
-    assert_eq!(summary.ready_attempts, 1);
+    assert_eq!(summary.connected_attempts, 1);
     let bridge = crate::paths::ios().join("bridge/src/diagnostics.rs");
     let source = fs::read_to_string(bridge).unwrap();
     let (_, literal) = source.split_once("const PHASES: &[&str] = &[").unwrap();
@@ -70,7 +71,41 @@ fn real_phase_chain_and_allowlists_stay_aligned() {
 }
 
 #[test]
-fn establishment_stages_do_not_claim_inventory_or_input_readiness() {
+fn transport_and_dial_must_belong_to_the_same_ordered_attempt() {
+    for phases in [
+        &[
+            "attempt_started",
+            "over_quic",
+            "dial_started",
+            "dial_connected",
+        ][..],
+        &[
+            "attempt_started",
+            "dial_started",
+            "over_ws",
+            "over_quic",
+            "dial_connected",
+        ],
+        &[
+            "attempt_started",
+            "dial_started",
+            "dial_connected",
+            "over_ws",
+        ],
+        &[
+            "attempt_started",
+            "dial_started",
+            "over_ws",
+            "dial_connected",
+            "dial_connected",
+        ],
+    ] {
+        assert!(validate_trace(rows(phases).as_bytes(), true).is_err());
+    }
+}
+
+#[test]
+fn establishment_stages_do_not_prove_a_connected_dial() {
     #[rustfmt::skip]
     let data = rows(&["attempt_started", "dial_plan_started", "dial_plan_ready", "ws_resolve",
         "ws_tcp_connect", "ws_tls_config", "ws_tls_handshake", "tls_sign_started",
@@ -78,10 +113,33 @@ fn establishment_stages_do_not_claim_inventory_or_input_readiness() {
     assert_eq!(
         validate_trace(data.as_bytes(), false)
             .unwrap()
-            .ready_attempts,
+            .connected_attempts,
         0
     );
-    assert!(error(validate_trace(data.as_bytes(), true)).contains("missing usable inventory"));
+    assert!(error(validate_trace(data.as_bytes(), true)).contains("missing connected dial"));
+}
+
+#[test]
+fn both_processes_must_dial_the_requested_transport_and_only_the_first_enrolls() {
+    for (transport, phase, resume_enrolls, valid) in [
+        ("quic", "over_quic", false, true),
+        ("wss", "over_ws", false, true),
+        ("wss", "over_quic", false, false),
+        ("quic", "over_ws", false, false),
+        ("quic", "over_quic", true, false),
+    ] {
+        let mut fixture = diagnostics_lane();
+        fixture.lane.transport = transport.to_owned();
+        for prefix in ["", "resume-"] {
+            let data = trace(prefix.is_empty() || resume_enrolls).replace("over_quic", phase);
+            seed(&fixture, prefix, &data, data.lines().count());
+        }
+        fixture
+            .lane
+            .preserve_connection_diagnostics(None, true)
+            .unwrap();
+        assert_eq!(fixture.lane.require_connection_diagnostics().is_ok(), valid);
+    }
 }
 
 #[test]
@@ -116,7 +174,7 @@ fn unknown_duplicate_wrong_type_and_nonmonotonic_rows_are_rejected() {
     let orphan = row(1, 1, 0, 0, "dial_started") + "\n";
     assert!(error(validate_trace(orphan.as_bytes(), false)).contains("missing diagnostic attempt"));
     let head = row(1, 1, 0, 0, "attempt_started") + "\n";
-    assert!(error(validate_trace(head.as_bytes(), true)).contains("missing usable inventory"));
+    assert!(error(validate_trace(head.as_bytes(), true)).contains("missing connected dial"));
     for partial in ["", "{}", "\u{ff}\n"] {
         assert!(
             validate_trace(partial.as_bytes(), false).is_err(),
@@ -145,61 +203,6 @@ fn a_later_consumer_cannot_erase_an_enrollment_failure() {
     assert!(error(validate_trace(data.as_bytes(), true)).contains("cannot be erased"));
 }
 
-fn with_input(events: &[(&str, u64, u64)]) -> String {
-    let mut data = trace(false);
-    for (index, (phase, connection, attempt)) in (8..).zip(events) {
-        data += &(row(*connection, *attempt, index, index, phase) + "\n");
-    }
-    data
-}
-
-#[test]
-fn success_rejects_absent_pre_ready_wrong_attempt_and_refused_input() {
-    let variants: [&[(&str, u64, u64)]; 6] = [
-        &[],
-        &[("input_injected", 1, 1)],
-        &[
-            ("input_injected", 1, 1),
-            ("input_ready", 1, 1),
-            ("input_injected", 1, 1),
-        ],
-        &[
-            ("input_refused", 1, 1),
-            ("input_ready", 1, 1),
-            ("input_injected", 1, 1),
-        ],
-        &[
-            ("input_ready", 1, 1),
-            ("attempt_started", 2, 1),
-            ("input_injected", 2, 1),
-        ],
-        &[
-            ("input_ready", 1, 1),
-            ("attempt_started", 1, 2),
-            ("input_injected", 1, 2),
-        ],
-    ];
-    for events in variants {
-        let data = with_input(events);
-        validate_trace(data.as_bytes(), false).unwrap(); // Failure capture stays available.
-        assert!(validate_trace(data.as_bytes(), true).is_err(), "{events:?}");
-    }
-}
-
-#[test]
-fn same_attempt_readiness_covers_command_and_enter_with_equal_times() {
-    let mut data = trace(false);
-    for phase in [
-        "input_ready",
-        "input_injected",
-        "nudge_requested",
-        "input_injected",
-    ] {
-        data += &(row(1, 1, 12, 12, phase) + "\n");
-    }
-    assert_eq!(validate_trace(data.as_bytes(), true).unwrap().events, 12);
-}
-
 #[test]
 fn only_initial_and_resumed_traces_are_copied_once_and_receipted() {
     let mut fixture = diagnostics_lane();
@@ -218,17 +221,18 @@ fn only_initial_and_resumed_traces_are_copied_once_and_receipted() {
     assert_eq!(fs::read_dir(&fixture.lane.out).unwrap().count(), 5);
     for file in files(&status) {
         let copy = fixture.out(file["file"].as_str().unwrap());
-        assert_eq!(fs::read_to_string(&copy).unwrap(), trace(true));
+        let fresh = !file["file"].as_str().unwrap().starts_with("resume-");
+        assert_eq!(fs::read_to_string(&copy).unwrap(), trace(fresh));
         assert_eq!(
             fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
             0o600
         );
-        assert_eq!(file["events"], 11);
+        assert_eq!(file["events"], trace(fresh).lines().count());
     }
     // Never overwritten, even if the producer path changes later.
     let source = fixture
         .documents()
-        .join("rune-connection-diagnostics.jsonl");
+        .join("blood-connection-diagnostics.jsonl");
     fs::write(source, "changed\n").unwrap();
     assert_eq!(
         fixture
@@ -237,7 +241,7 @@ fn only_initial_and_resumed_traces_are_copied_once_and_receipted() {
             .unwrap(),
         status
     );
-    let copy = fixture.out("rune-connection-diagnostics.jsonl");
+    let copy = fixture.out("blood-connection-diagnostics.jsonl");
     assert_eq!(fs::read_to_string(copy).unwrap(), trace(true));
 }
 
@@ -248,7 +252,7 @@ fn missing_or_malformed_trace_cannot_claim_diagnostic_success() {
         let mut fixture = diagnostics_lane();
         let source = fixture
             .documents()
-            .join("rune-connection-diagnostics.jsonl");
+            .join("blood-connection-diagnostics.jsonl");
         fs::remove_file(&source).unwrap();
         if let Some(data) = data {
             fs::write(&source, data).unwrap();
@@ -266,7 +270,7 @@ fn missing_or_malformed_trace_cannot_claim_diagnostic_success() {
 #[test]
 fn no_clobber_and_nonquiescent_capture_are_invalid() {
     let mut fixture = diagnostics_lane();
-    let retained = fixture.out("rune-connection-diagnostics.jsonl");
+    let retained = fixture.out("blood-connection-diagnostics.jsonl");
     fs::write(&retained, "original-sentinel").unwrap();
     let status = fixture
         .lane
@@ -291,14 +295,14 @@ fn sticky_lost_write_receipt_rejects_valid_prefix_and_later_recovery() {
                 .collect();
             for (at, line) in (6..).zip(trace(true).lines()) {
                 let mut event: Value = serde_json::from_str(line).unwrap();
-                event["connection"] = 2.into();
+                event["connection"] = (event["connection"].as_u64().unwrap() + 2).into();
                 event["process_elapsed_ms"] = at.into();
                 writeln!(data, "{event}").unwrap();
             }
             fs::write(
                 fixture
                     .documents()
-                    .join("rune-connection-diagnostics.jsonl"),
+                    .join("blood-connection-diagnostics.jsonl"),
                 data,
             )
             .unwrap();
@@ -310,7 +314,7 @@ fn sticky_lost_write_receipt_rejects_valid_prefix_and_later_recovery() {
         write(
             &fixture
                 .documents()
-                .join("rune-connection-diagnostics.status.json"),
+                .join("blood-connection-diagnostics.status.json"),
             &lost,
         );
         let mut fixture = fixture;
@@ -323,7 +327,7 @@ fn sticky_lost_write_receipt_rejects_valid_prefix_and_later_recovery() {
         assert!(first["error"].as_str().unwrap().contains("lost events"));
         assert!(
             fixture
-                .out("rune-connection-diagnostics.status.json")
+                .out("blood-connection-diagnostics.status.json")
                 .is_file()
         );
         assert!(fixture.lane.require_connection_diagnostics().is_err());
@@ -345,7 +349,7 @@ fn missing_malformed_duplicate_or_mismatched_completion_is_invalid() {
         let mut fixture = diagnostics_lane();
         let path = fixture
             .documents()
-            .join("rune-connection-diagnostics.status.json");
+            .join("blood-connection-diagnostics.status.json");
         fs::remove_file(&path).unwrap();
         if let Some(data) = data {
             fs::write(&path, data).unwrap();
@@ -362,7 +366,7 @@ fn missing_malformed_duplicate_or_mismatched_completion_is_invalid() {
 #[test]
 fn pending_completion_is_retained_and_never_certifies_capture() {
     let mut fixture = diagnostics_lane();
-    let pending = "rune-connection-diagnostics.status.pending";
+    let pending = "blood-connection-diagnostics.status.pending";
     fs::write(fixture.documents().join(pending), "{\"complete\":").unwrap();
     let status = fixture
         .lane
@@ -413,7 +417,7 @@ fn final_background_handshake_is_once_before_owned_shutdown() {
     fs::remove_file(
         fixture
             .documents()
-            .join("rune-connection-diagnostics.status.json"),
+            .join("blood-connection-diagnostics.status.json"),
     )
     .unwrap();
     fixture.lane.finish_connection_diagnostics().unwrap();
@@ -428,115 +432,4 @@ fn final_background_handshake_is_once_before_owned_shutdown() {
     assert_eq!(statuses(&status), ["retained"]);
     fixture.lane.diagnostic_prefixes.push("resume-");
     assert!(fixture.lane.require_connection_diagnostics().is_err());
-}
-
-fn preparation_failure() -> Value {
-    json!({"schema": 1, "error": "original sanitized failure", "preparation_failed": true})
-}
-
-#[test]
-fn preparation_failure_report_acknowledges_the_seal_without_a_consumer() {
-    let mut fixture = Fixture::launched(|argv| {
-        assert!(
-            argv[0] != "simctl",
-            "no competing background transition: {argv:?}"
-        );
-        ok()
-    });
-    #[rustfmt::skip]
-    let phases = ["attempt_started", "enroll_runtime", "enroll_validate", "enroll_plan",
-        "enroll_prepare", "enroll_connect", "enroll_read", "enroll_deadline", "enroll_failed"];
-    let data = rows(&phases);
-    seed(&fixture, "", &data, phases.len());
-    write(
-        &fixture.out("rune-qualification.json"),
-        &preparation_failure(),
-    );
-    fixture.lane.finish_connection_diagnostics().unwrap();
-    let status = fixture
-        .lane
-        .preserve_connection_diagnostics(None, true)
-        .unwrap();
-    let first = &files(&status)[0];
-    assert_eq!(first["status"], "retained");
-    assert_eq!(
-        (
-            first["enrollment_failures"].clone(),
-            first["enrollment_deadlines"].clone()
-        ),
-        (json!(1), json!(1))
-    );
-    assert_eq!(first["ready_attempts"], 0);
-    assert!(error(validate_trace(data.as_bytes(), true)).contains("missing usable inventory"));
-    let both = error(fixture.lane.require_connection_diagnostics());
-    assert!(both.contains("both fixture processes"));
-}
-
-#[test]
-fn shortcut_requires_the_exact_post_seal_failure_report() {
-    let fixture = diagnostics_lane();
-    let stem = "rune-connection-diagnostics";
-    let report = fixture.out("rune-qualification.json");
-    let variants = [
-        json!({}),
-        json!({"schema": 1, "error": "", "preparation_failed": true}),
-        json!({"schema": true, "error": "failure", "preparation_failed": true}),
-        json!({"schema": 1, "error": "failure", "preparation_failed": 1}),
-        json!({"schema": 1, "error": "failure", "preparation_failed": true, "frames": 1}),
-    ];
-    for value in variants {
-        write(&report, &value);
-        assert!(
-            !fixture.lane.preparation_failure_sealed("", stem),
-            "{value}"
-        );
-    }
-    let doubled =
-        r#"{"schema":1,"error":"failure","preparation_failed":true,"preparation_failed":true}"#;
-    fs::write(&report, doubled).unwrap();
-    assert!(!fixture.lane.preparation_failure_sealed("", stem));
-    fs::write(
-        &report,
-        r#"{"schema":1,"error":"failure","preparation_failed":true}"#,
-    )
-    .unwrap();
-    assert!(fixture.lane.preparation_failure_sealed("", stem));
-    fs::remove_file(fixture.documents().join(format!("{stem}.status.json"))).unwrap();
-    assert!(!fixture.lane.preparation_failure_sealed("", stem));
-}
-
-#[test]
-fn preparation_shortcut_never_bypasses_success_or_invalid_completion() {
-    for (successful, pending, lost) in [
-        (true, false, false),
-        (false, true, false),
-        (false, false, true),
-    ] {
-        let mut fixture = Fixture::cooperative(|argv, app| app(argv));
-        seed(&fixture, "", &trace(true), 11);
-        if successful {
-            fixture.lane.diagnostic_reports.insert("");
-        }
-        write(
-            &fixture.out("rune-qualification.json"),
-            &preparation_failure(),
-        );
-        let stem = fixture.documents().join("rune-connection-diagnostics");
-        if pending {
-            fs::write(stem.with_extension("status.pending"), "{\"complete\":").unwrap();
-        }
-        if lost {
-            let lost = json!({"complete": true, "failed": true, "events": 11});
-            write(&stem.with_extension("status.json"), &lost);
-        }
-        fixture.lane.finish_connection_diagnostics().unwrap();
-        assert_eq!(fixture.simctl().len(), usize::from(successful));
-        if !successful {
-            let status = fixture
-                .lane
-                .preserve_connection_diagnostics(None, true)
-                .unwrap();
-            assert_eq!(statuses(&status), ["invalid"]);
-        }
-    }
 }

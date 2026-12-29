@@ -87,7 +87,7 @@ fn dying_keeper(
             std::fs::remove_file(&endpoint.socket)?;
         }
         drop(listener);
-        crate::service::run_keeper(&endpoint, Duration::from_secs(60))?;
+        crate::service::run_keeper(&endpoint, Duration::from_secs(60), &|| Ok(Vec::new()))?;
         Ok(())
     }))
 }
@@ -221,7 +221,7 @@ fn other_builds(
             (&stream).write_all((serde_json::to_string(&stale)? + "\n").as_bytes())?;
         }
         drop(listener);
-        crate::service::run_keeper(&endpoint, Duration::from_secs(60))?;
+        crate::service::run_keeper(&endpoint, Duration::from_secs(60), &|| Ok(Vec::new()))?;
         Ok(())
     }))
 }
@@ -234,7 +234,7 @@ fn a_leaving_keeper_carries_out_what_its_own_build_has_waiting() -> Tested {
     let endpoint = Endpoint::new(dir.path(), dir.path());
     let serving = endpoint.clone();
     let keeper = std::thread::spawn(move || {
-        crate::service::run_keeper(&serving, Duration::from_secs(60)).map(drop)
+        crate::service::run_keeper(&serving, Duration::from_secs(60), &|| Ok(Vec::new())).map(drop)
     });
     // Accepted first, and read until its line is there: the next one waits.
     let mut other = connect_when_up(&endpoint)?;
@@ -260,7 +260,7 @@ fn a_caller_too_slow_for_a_leaving_keeper_is_told_to_ask_again() -> Tested {
     let endpoint = Endpoint::new(dir.path(), dir.path());
     let serving = endpoint.clone();
     let keeper = std::thread::spawn(move || {
-        crate::service::run_keeper(&serving, Duration::from_secs(60)).map(drop)
+        crate::service::run_keeper(&serving, Duration::from_secs(60), &|| Ok(Vec::new())).map(drop)
     });
     let mut other = connect_when_up(&endpoint)?;
     let silent = connect_when_up(&endpoint)?;

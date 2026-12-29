@@ -1,8 +1,11 @@
 //! Servers that greet, and then say little or nothing.
 
+use std::io::ErrorKind;
 use std::time::Duration;
 
 use bytes::BytesMut;
+use phux_client_runtime::Target;
+use phux_client_runtime::connection::WayError;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{Done, HelloOk, Pong, ToClient};
@@ -109,5 +112,31 @@ async fn a_request_that_takes_long_is_waited_for() -> Result<(), Broke> {
     let (said, took) = waited(4, true).await?;
     said?;
     assert!(took > WITHIN, "{took:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_a_connection_that_was_made_is_said_to_break() -> Result<(), Broke> {
+    let home = tempfile::tempdir()?;
+    let nobody = home.path().join("s");
+    let target = Target::uds(&nobody);
+    let never = [
+        Link::connect(&nobody, "test").await.map(drop),
+        Link::answers(&target, "test").await,
+    ];
+    for never in never {
+        let why = never.err().ok_or("nobody is there")?;
+        assert!(why.is_lost(), "{why:?}");
+        let why = why.to_string();
+        assert!(why.contains("No such file"), "{why}");
+        assert!(!why.contains("broke"), "{why}");
+    }
+
+    // What a read or a write of a connection that is there fails with.
+    let broke = WayError::Broke(ErrorKind::BrokenPipe.into());
+    assert_eq!(
+        LinkError::from(broke).to_string(),
+        "the connection to the server broke: broken pipe"
+    );
     Ok(())
 }

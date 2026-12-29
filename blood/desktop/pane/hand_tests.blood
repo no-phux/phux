@@ -1,5 +1,19 @@
 namespace desk.pane
 
+test "a selection outside the phone viewport leaves the navigation and keyboard clear" {
+    let t = tile_of()
+    t.top = 2
+    let f = facts(t)
+    f.hand = .Some(desk.base.Hand {})
+    for row in [1u64, 2, 25, 26] {
+        t.picked = .Some(desk.base.Picked { from: (2, row), to: (4, row) })
+        let v = ui.View.new<Msg>(64, 800.0, 600.0)
+        let before = v.decl.len()
+        picked_marks(State {}, f, t, mut v)
+        assert (v.decl.len() > before) == (row == 2 || row == 25)
+    }
+}
+
 test "Control holds for one key" {
     let panes = Panes.new()
     let f = desk.base.Facts.new(panes.themed(.Dark, 13.0), true)

@@ -2,7 +2,7 @@
 namespace phone
 
 /// The things of the app that live as long as its view.
-struct Held {
+pub struct Held {
     app: desk.app.App,
     surface: ui.ios.Surface<desk.app.Event>,
     /// The same view, for what only a window measures and uploads.
@@ -23,6 +23,7 @@ struct Held {
     /// It begins with the list, whatever was open.
     on_list: bool = false,
     saved: str = "",
+    save_at: Option<u64> = .None,
     due: Option<u64> = .Some(0),
 }
 
@@ -40,14 +41,14 @@ priv fn Held.give(mut h: Held, move e: desk.app.Event) {
         |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
 }
 
-fn Held.route(mut h: Held, ev: ui.engine.HostEvent) {
+pub fn Held.route(mut h: Held, ev: ui.engine.HostEvent) {
     ui.ios.route_with(mut h.surface.window, mut h.app, ev,
         |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v),
         |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
 }
 
 /// What is no event of the host: a size, and what an input method wrote.
-fn Held.put(mut h: Held, what: ui.Input) {
+pub fn Held.put(mut h: Held, what: ui.Input) {
     h.surface.window.input_with(mut h.app, what,
         |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v),
         |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
@@ -65,9 +66,19 @@ priv fn Held.begin(mut h: Held) needs { Io } {
 
 priv fn kept_at() -> str needs { std.sys.Env, std.sys.Fs } { "${bphux.net.state_dir()}/phone.json" }
 
-priv fn Held.keep(mut h: Held) needs { Io } {
+/// Batch the JSON snapshot across a burst of input. The deadline never moves
+/// while scrolling, and the last turn of a burst has its own wake.
+pub fn Held.snapshot_due(mut h: Held, now: u64) -> bool {
+    let at = h.save_at ?? { h.save_at = .Some(now + 500_000_000); return false }
+    if now < at { return false }
+    h.save_at = .None
+    true
+}
+
+pub fn Held.keep(mut h: Held) needs { Io } {
+    if !h.begun { return }
     let text = h.app.kept()
-    if !h.begun || text.is_empty() || text == h.saved { return }
+    if text.is_empty() || text == h.saved { return }
     let fault = desk.edge.save(kept_at(), text)
     if !fault.is_empty() { h.app.say(fault) }
     h.saved = text
@@ -98,7 +109,7 @@ priv fn Held.deliver(mut h: Held, move more: Vec<desk.app.Event>) -> bool {
 }
 
 /// Tells every window what the view has and how large it is, also one that has opened since that was last known. True when one had to be told.
-fn Held.fit(mut h: Held) -> bool {
+pub fn Held.fit(mut h: Held) -> bool {
     let info = h.room
     for w in mut h.app.windows { w.facts.marks_loaded = h.marks }
     let late = [w.id for w in h.app.windows if w.facts.window != info]
@@ -120,7 +131,7 @@ priv fn Held.paint(mut h: Held) -> bool needs { ui.WindowHost } {
 }
 
 /// Hears the servers, brings the app up to date and shows it.
-fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
+pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     let now = std.sys.Clock.now()
     h.app.now = now
     let news = h.edge.turn(mut h.app)
@@ -142,18 +153,18 @@ fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     if h.paint() { changed = true }
     let soon = h.app.tell_seen()
     for l in mut h.app.lines { l.send() }
-    h.keep()
     let fresh = h.app.news(changed)
     if h.pace.draws(fresh, now) { let _ = h.app.take_text_windows(); h.surface.window.invalidate() }
     let until = h.pace.reads_at(now)
     for l in mut h.app.lines { l.rest(until) }
     h.surface.frame_with(h.app, handle, |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v))
+    if h.begun && h.snapshot_due(now) { h.keep() }
     h.due = if soon || !h.came.is_empty() { .Some(now) } else { desk.app_wake(h.app, now) }
 }
 
 /// When the next turn is due although nothing happens.
-fn Held.wake(h: Held) -> Option<u64> {
-    let all: Vec<Option<u64>> = [h.due, h.edge.wake(), h.pace.wake()]
+pub fn Held.wake(h: Held) -> Option<u64> {
+    let all: Vec<Option<u64>> = [h.due, h.save_at, h.edge.wake(), h.pace.wake()]
     for l in h.app.lines { all.push(l.wake()) }
     let at: Option<u64> = .None
     for x in all { if x is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }

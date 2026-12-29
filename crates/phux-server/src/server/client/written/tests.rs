@@ -6,6 +6,8 @@ use phux_protocol::v2::{self as wire, Change, Data, Event, Extra, FromServer, Op
 use phux_protocol::wire::framing::split_frame;
 
 use super::super::About;
+use crate::policy::Revocation;
+
 use super::{BEHIND_BYTES, Out, WRITE_BYTES, Written};
 
 fn piece(request_id: u32, bytes: usize) -> BlockResult {
@@ -159,6 +161,47 @@ fn a_picture_stays_behind_what_came_before_it() {
     assert_eq!(next(&mut written), all);
 }
 
+/// One view alone fills a batch at a time too, so that what comes meanwhile
+/// does not wait for all of it.
+#[test]
+fn one_view_alone_leaves_room_for_what_comes_meanwhile() {
+    for typed in [1, 2] {
+        let (out, mut written) = views();
+        out.types_into(view(typed));
+        for seq in 1..=3 {
+            out.say(output(1, seq, WRITE_BYTES / 2));
+        }
+        assert_eq!(next(&mut written), [(1, 1), (1, 2)]);
+        out.types_into(view(3));
+        out.say(output(3, 1, 1));
+        assert_eq!(next(&mut written), [(3, 1), (1, 3)]);
+        assert_eq!(next(&mut written), []);
+        assert!(out.views.borrow().0.is_empty() && out.waits.get() == 0);
+    }
+}
+
+/// Also when just one thing waits.
+#[test]
+fn a_client_that_is_cut_hears_only_why() {
+    for waits in 0..=2 {
+        let (out, mut written) = views();
+        for seq in 1..=waits {
+            out.say(output(1, seq, 1));
+        }
+        out.cut(Revocation::Revoked);
+        out.say(output(1, 9, 1));
+        let mut batch = BytesMut::new();
+        assert!(written.pull(&mut batch));
+        let first = split_frame(&mut batch).ok().flatten();
+        let first = first.map(|frame| FromServer::decode(&frame.freeze()));
+        assert!(
+            matches!(first, Some(Ok(FromServer::Client(ToClient::Detached(_))))),
+            "{first:?}"
+        );
+        assert!(batch.is_empty() && !written.pull(&mut batch));
+    }
+}
+
 /// Also when what is typed into fills more than one batch.
 #[test]
 fn a_full_batch_keeps_the_order_too() {
@@ -310,7 +353,7 @@ fn goes_on(seed: u64) {
     line.check(seed);
     let left = [&out.waits, &out.pictures].map(|bytes| bytes.get());
     assert_eq!(left, [0; 2], "seed {seed}");
-    assert!(out.views.borrow().is_empty(), "seed {seed}");
+    assert!(out.views.borrow().0.is_empty(), "seed {seed}");
 }
 
 /// Everything comes, no more waits than may, and only what has nothing to do

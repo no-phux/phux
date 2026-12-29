@@ -199,7 +199,7 @@ priv fn put_kitty_keyboard(mut b: std.bytes.Bytes, stack: vt.KittyStack) {
 priv fn wire_semantic(bits: u64) -> u64 { match bits { 1 => 2, 2 => 1, _ => 0 } }
 
 pub fn put_style(mut b: std.bytes.Bytes, s: vt.Style) {
-    for c in [s.fg.to_color(), s.bg.to_color(), s.underline_color.to_color()] {
+    for c in [vt.Color.from_packed(s.fg), vt.Color.from_packed(s.bg), vt.Color.from_packed(s.underline_color)] {
         match c {
             .Default => b.push_u32_le(0),
             .Indexed(i) => b.push_u32_le(1 | (i.to_u32() << 8)),

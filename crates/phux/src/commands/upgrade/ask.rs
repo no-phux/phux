@@ -29,7 +29,9 @@ impl LiveUpgrade<'_> {
                     return Ok(UpgradeAck::Unexpected(why.to_owned()));
                 }
                 Err(LinkError::Refused(no)) => return Ok(UpgradeAck::Refused(no.message.clone())),
-                Err(LinkError::Io(why)) => return Err(AttachError::Io(why)),
+                Err(LinkError::Unreached(why) | LinkError::Io(why)) => {
+                    return Err(AttachError::Io(why));
+                }
                 Err(why) => return Err(AttachError::Io(std::io::Error::other(why))),
             };
             let named = named(&ends);
