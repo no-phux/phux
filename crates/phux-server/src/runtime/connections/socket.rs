@@ -4,7 +4,7 @@
 use std::io;
 use std::path::Path;
 use tokio::net::UnixStream;
-use tracing::debug;
+use tracing::{debug, warn};
 
 use std::os::unix::fs::{
     DirBuilderExt, FileTypeExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
@@ -15,11 +15,17 @@ use crate::runtime::{STALE_PROBE_TIMEOUT, ServerError};
 /// Prepare and validate the parent directory of `socket_path`, so no other
 /// user can plant or swap the socket.
 ///
-/// A directory we create is made `0o700` and verified. An existing one is
-/// validated, never mutated: it must be ours and not writable by others, or
-/// sticky (like `/tmp`). Symlinks are resolved (macOS `/tmp` is one) and
-/// the checks run against the canonical target.
+/// A directory we create is made `0o700` and verified. An existing one must be
+/// ours and not writable by others, or sticky (like `/tmp`). Symlinks are
+/// resolved (macOS `/tmp` is one) and the checks run against the canonical
+/// target. Only phux's own default runtime directory is ever repaired
+/// ([`make_private`]); a directory someone else chose is never mutated.
 pub(crate) fn prepare_socket_dir(socket_path: &Path) -> Result<(), ServerError> {
+    prepare_socket_dir_in(socket_path, &phux_config::instance::runtime_dir())
+}
+
+/// [`prepare_socket_dir`], with `runtime_dir` as the directory phux may repair.
+fn prepare_socket_dir_in(socket_path: &Path, runtime_dir: &Path) -> Result<(), ServerError> {
     let Some(parent) = socket_path.parent() else {
         return Ok(());
     };
@@ -53,10 +59,17 @@ pub(crate) fn prepare_socket_dir(socket_path: &Path) -> Result<(), ServerError> 
     let others_may_write = mode & 0o022 != 0;
 
     if pre_existing {
-        // Validate only. Ours-and-private, or sticky (the /tmp arrangement),
+        // Ours-and-private, or sticky (the /tmp arrangement),
         // are both safe; anything else lets another user swap the socket.
         let ours_and_private = metadata.uid() == expected_uid && !others_may_write;
         if !ours_and_private && !sticky {
+            if parent == runtime_dir && make_private(parent, expected_uid).map_err(fail)? {
+                warn!(
+                    path = %parent.display(),
+                    "the runtime directory was writable by other users; made it private",
+                );
+                return Ok(());
+            }
             return Err(fail(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "socket parent is writable by other users and not sticky; \
@@ -75,6 +88,53 @@ pub(crate) fn prepare_socket_dir(socket_path: &Path) -> Result<(), ServerError> 
         )));
     }
     Ok(())
+}
+
+/// Make phux's own runtime directory `0o700` when a umask of 002 left it
+/// writable by others, as releases before 0.144.0 did. `false`, with its mode
+/// as it was, when it is not a real directory of `uid`'s or holds an entry of
+/// another user's, who may have planted a socket there.
+///
+/// The mode changes before the entries are read, so nobody can add one after
+/// the check. It all goes through one descriptor, never the path again.
+fn make_private(dir: &Path, uid: u32) -> io::Result<bool> {
+    use rustix::fs::{Mode, OFlags, fchmod, fstat, open};
+
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let Ok(fd) = open(dir, flags, Mode::empty()) else {
+        return Ok(false);
+    };
+    let stat = fstat(&fd)?;
+    if stat.st_uid != uid {
+        return Ok(false);
+    }
+    fchmod(&fd, Mode::RWXU)?;
+    let ours = holds_only(&fd, uid);
+    if !matches!(ours, Ok(true)) {
+        // Left private, the next start would accept it, planted entry and all.
+        fchmod(&fd, Mode::from_raw_mode(stat.st_mode))?;
+    }
+    ours
+}
+
+/// Whether every entry of the open directory `dir` belongs to `uid`.
+fn holds_only(dir: &std::os::fd::OwnedFd, uid: u32) -> io::Result<bool> {
+    use rustix::fs::{AtFlags, Dir, statat};
+
+    for entry in Dir::read_from(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(stat) if stat.st_uid == uid => {}
+            Ok(_) => return Ok(false),
+            Err(rustix::io::Errno::NOENT) => {}
+            Err(errno) => return Err(errno.into()),
+        }
+    }
+    Ok(true)
 }
 
 /// Restrict a freshly bound UDS to its owning user.
@@ -187,8 +247,8 @@ impl SocketLock {
 mod socket_security_tests {
     use super::*;
 
-    /// A directory phux creates is private; an existing one is validated and
-    /// never chmod-ed: ours-and-private or sticky (like `/tmp`) is accepted,
+    /// A directory phux creates is private; an existing one that is not phux's
+    /// own runtime directory is validated and never chmod-ed: ours-and-private or sticky (like `/tmp`) is accepted,
     /// anything writable by others is refused. Symlinks are judged by their
     /// target (macOS `/tmp` is one).
     #[test]
@@ -232,5 +292,68 @@ mod socket_security_tests {
             let actual = std::fs::metadata(&target).expect("metadata").mode() & 0o7777;
             assert_eq!(actual, mode.unwrap_or(0o700), "{case:?} mode changed");
         }
+    }
+
+    fn mode_of(path: &Path) -> io::Result<u32> {
+        Ok(std::fs::metadata(path)?.mode() & 0o7777)
+    }
+
+    fn dir_with_mode(path: &Path, mode: u32) -> io::Result<()> {
+        std::fs::create_dir(path)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+    }
+
+    /// A runtime directory an older phux made under a umask of 002 is made
+    /// private, so a plain `phux` or `phux server` starts there.
+    #[test]
+    fn a_group_writable_runtime_dir_of_ours_is_made_private() -> Result<(), ServerError> {
+        let root = tempfile::tempdir()?;
+        let runtime = root.path().join("phux");
+        dir_with_mode(&runtime, 0o775)?;
+        std::fs::write(runtime.join("spawn.lock"), b"")?;
+        prepare_socket_dir_in(&runtime.join("phux.sock"), &runtime)?;
+        assert_eq!(mode_of(&runtime)?, 0o700);
+        assert!(runtime.join("spawn.lock").exists());
+        Ok(())
+    }
+
+    /// The repair reaches no directory but the runtime one itself: not one
+    /// `--socket` names, nor one a symlink in its place leads to.
+    #[test]
+    fn only_the_runtime_dir_itself_is_repaired() -> Result<(), ServerError> {
+        let root = tempfile::tempdir()?;
+        let runtime = root.path().join("phux");
+        let other = root.path().join("shared");
+        dir_with_mode(&other, 0o775)?;
+        assert!(prepare_socket_dir_in(&other.join("phux.sock"), &runtime).is_err());
+        std::os::unix::fs::symlink(&other, &runtime)?;
+        assert!(prepare_socket_dir_in(&runtime.join("phux.sock"), &runtime).is_err());
+        assert_eq!(mode_of(&other)?, 0o775);
+        Ok(())
+    }
+
+    /// Another user's directory is refused with its mode as it was.
+    #[test]
+    fn another_users_runtime_dir_is_not_repaired() -> Result<(), ServerError> {
+        let root = tempfile::tempdir()?;
+        let runtime = root.path().join("phux");
+        dir_with_mode(&runtime, 0o775)?;
+        let uid = rustix::process::geteuid().as_raw();
+        assert!(!make_private(&runtime, uid.wrapping_add(1))?);
+        assert_eq!(mode_of(&runtime)?, 0o775);
+        Ok(())
+    }
+
+    /// An entry of another user's, a planted socket say, is found.
+    #[test]
+    fn another_users_entry_is_found() -> Result<(), ServerError> {
+        let root = tempfile::tempdir()?;
+        let dir = std::os::fd::OwnedFd::from(std::fs::File::open(root.path())?);
+        let uid = rustix::process::geteuid().as_raw();
+        assert!(holds_only(&dir, uid.wrapping_add(1))?);
+        std::fs::write(root.path().join("phux.sock"), b"")?;
+        assert!(holds_only(&dir, uid)?);
+        assert!(!holds_only(&dir, uid.wrapping_add(1))?);
+        Ok(())
     }
 }
