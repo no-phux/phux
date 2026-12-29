@@ -22,7 +22,8 @@ pub(crate) const UNANSWERED_SOCKET_HINT: &str = "see the server log for why this
 pub(crate) enum SocketFailure {
     /// A live server of another version. `lines` says which side to update.
     Incompatible(Vec<String>),
-    /// `ConnectionRefused` or `NotFound`: nothing is listening.
+    /// `ConnectionRefused` or `NotFound`: nothing is listening on
+    /// the socket. What is no socket is never called stale: it stays.
     Dead,
     /// Any other failure. Not a dead socket.
     Other,
@@ -32,7 +33,7 @@ pub(crate) enum SocketFailure {
 pub(crate) fn socket_failure(socket: &Path, err: &AttachError, pid: Option<i32>) -> SocketFailure {
     if let AttachError::IncompatibleProtocol(message) = err {
         SocketFailure::Incompatible(other_version_lines(socket, message, pid))
-    } else if err.is_no_server() {
+    } else if err.is_no_server() && phux_config::socket::not_a_socket(socket).is_none() {
         SocketFailure::Dead
     } else {
         SocketFailure::Other

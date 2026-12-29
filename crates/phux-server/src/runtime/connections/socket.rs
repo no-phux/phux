@@ -109,16 +109,15 @@ const STALE_PROBE_RETRY: std::time::Duration = std::time::Duration::from_millis(
 
 /// Handle the case where `socket_path` already exists. If something accepts a
 /// connection on it within the probe budget, treat it as live and refuse to
-/// start. Otherwise unlink the stale entry so `bind` can succeed. Callers hold
-/// the [`SocketLock`] first, so no lock-holding server can be behind it.
+/// start. Otherwise unlink the stale entry so `bind` can succeed; what is no
+/// socket stays, and is an error. Callers hold the [`SocketLock`] first, so no
+/// lock-holding server can be behind it.
 pub(crate) async fn handle_existing_socket(socket_path: &Path) -> Result<(), ServerError> {
     let metadata = match std::fs::symlink_metadata(socket_path) {
         Ok(m) => m,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(err) => return Err(ServerError::Io(err)),
     };
-    // Anything sitting in the way — socket, file, symlink — gets probed and
-    // either rejected or removed.
     for attempt in 0..STALE_PROBE_ATTEMPTS {
         if attempt > 0 {
             tokio::time::sleep(STALE_PROBE_RETRY).await;
@@ -134,7 +133,7 @@ pub(crate) async fn handle_existing_socket(socket_path: &Path) -> Result<(), Ser
         file_type = ?metadata.file_type(),
         "removing stale socket entry",
     );
-    std::fs::remove_file(socket_path).map_err(ServerError::Io)?;
+    phux_config::socket::unlink_socket(socket_path)?;
     Ok(())
 }
 
