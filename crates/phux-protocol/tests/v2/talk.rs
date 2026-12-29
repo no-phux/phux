@@ -1,7 +1,7 @@
 //! What `talk/1` looks like and what each change does. The clients in Blood
 //! are held to the same `talk.json`.
 
-use phux_protocol::v2::agent::Detail;
+use phux_protocol::v2::agent::{About, Detail};
 use phux_protocol::v2::talk::{Chunk, Cut, Offer, Phase, State, Stop, Stopped, Tell, Told};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -63,6 +63,43 @@ fn a_session_says_whether_it_can_be_talked_with() {
     assert_eq!(talks.talk, Some(Offer::default()));
     let why = read::<Detail>("/details/says_why").talk.unwrap().why;
     assert!(why.is_some());
+}
+
+#[test]
+fn a_conversation_that_begins_has_its_id_only_then() {
+    let Detail { mut about, .. } = read("/details/begins");
+    assert_eq!((about.check(), &about.native_id), (Ok(()), &None));
+    about.begins();
+    assert_eq!(about.native_id.as_deref(), Some("ses_2"));
+    assert_eq!(about.fresh, None);
+    let begun = about.clone();
+    about.begins();
+    assert_eq!(about, begun);
+}
+
+#[test]
+fn what_is_to_begin_is_checked() {
+    let about = written("/details/begins");
+    let refused = |path: &str, value: Value| {
+        let mut about = about.clone();
+        *about.pointer_mut(path).unwrap() = value;
+        serde_json::from_value::<About>(about).unwrap().check()
+    };
+    for name in ["id", "agent", "model/provider", "model/id", "model/variant"] {
+        for text in [" ".to_owned(), "x".repeat(257)] {
+            let why = refused(&format!("/fresh/{name}"), text.into()).unwrap_err();
+            assert!(why.contains("name"), "{name}: {why}");
+        }
+    }
+    for directory in ["work".to_owned(), format!("/{}", "x".repeat(4096))] {
+        let why = refused("/fresh/directory", directory.into()).unwrap_err();
+        assert!(why.contains("directory"), "{why}");
+    }
+    assert!(refused("/provider", " ".into()).is_err());
+    let mut both = about;
+    both["native_id"] = "ses_1".into();
+    let both: About = serde_json::from_value(both).unwrap();
+    assert!(both.check().is_err());
 }
 
 #[test]

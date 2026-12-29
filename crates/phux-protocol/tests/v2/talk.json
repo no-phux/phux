@@ -102,6 +102,17 @@
   "details": {
     "terminal_only": { "provider": "claude", "activity": "unknown" },
     "talks": { "provider": "opencode", "native_id": "ses_1", "activity": "working", "talk": {} },
+    "begins": {
+      "provider": "opencode",
+      "fresh": {
+        "id": "ses_2",
+        "directory": "/home/ada/parser",
+        "agent": "build",
+        "model": { "provider": "here", "id": "m", "variant": "high" }
+      },
+      "activity": "unknown",
+      "talk": {}
+    },
     "says_why": {
       "provider": "opencode",
       "native_id": "ses_1",
