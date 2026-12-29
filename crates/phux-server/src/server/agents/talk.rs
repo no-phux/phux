@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use phux_core::OperationId;
 use phux_core::block::{BlockKey, Open};
+use phux_protocol::v2::agent::About;
 use phux_protocol::v2::talk::{
     CONVERSATION, MAX_TELL_BYTES, Offer, Phase, STOP_ARGS, STOPPED, Stop, Stopped, TALK, TELL_ARGS,
     TOLD, Tell, Told,
@@ -116,11 +117,12 @@ impl<R: Reach> Session<R> {
             talking.search.is_due = false;
             talking.host.ok_or(NoService::NotInFront)?
         };
-        let found = if self.native_id().is_empty() {
+        let about = lock(&self.log).about();
+        let found = if subject(&about).is_empty() {
             // Nobody could say which of its conversations is meant.
             Err(NoService::NoApi)
         } else {
-            self.reach.find(host, &self.about.provider).await
+            self.reach.find(host, &about.provider).await
         };
         let was_other = self.found(host, &found);
         found.map(|service| (service, was_other))
@@ -199,13 +201,10 @@ impl<R: Reach> Session<R> {
         talking.search.goes_on
     }
 
-    /// What the agent calls this session, or nothing.
-    fn native_id(&self) -> &str {
-        self.about.native_id.as_deref().unwrap_or_default()
-    }
-
     fn begin(&self, talking: &mut Talking<R::Service>, service: &R::Service) {
-        let (talk, heard) = self.reach.start(service.clone(), self.native_id());
+        let about = lock(&self.log).about();
+        let session = subject(&about).to_owned();
+        let (talk, heard) = self.reach.start(service.clone(), &session, about.fresh);
         let number = talking.begins(service.clone(), talk);
         tokio::task::spawn_local(follow(self.me.clone(), number, heard));
     }
@@ -289,7 +288,7 @@ impl<R: Reach> Session<R> {
     /// Refuse what is meant for another agent: this one is over, a newer one
     /// is there, or the one who asks looks at another block.
     fn is_the_one(&self, pane: Option<BlockKey>) -> Result<(), Refused> {
-        if lock(&self.log).says().1 {
+        if lock(&self.log).is_over() {
             return Err(Refused::new("the agent has ended this conversation"));
         }
         let Some(host) = lock(&self.talking).host else {
@@ -435,6 +434,13 @@ async fn follow<R: Reach>(session: Weak<Session<R>>, number: u64, mut heard: Hea
         }
     }
     while heard.next().await.is_some() {}
+}
+
+/// What the agent calls this session, or will call it. Empty when nobody knows.
+fn subject(about: &About) -> &str {
+    let fresh = about.fresh.as_ref().map(|fresh| &fresh.id);
+    let id = about.native_id.as_ref().or(fresh);
+    id.map_or("", String::as_str)
 }
 
 /// Its number, and what it asks.

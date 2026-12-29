@@ -72,8 +72,8 @@ type Stopped = Result<bool, CallFailed>;
 
 /// What its records say. Whether it can be talked with is not in here: that is
 /// found out in each server process anew.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Says {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Says {
     #[serde(flatten)]
     about: About,
     #[serde(default)]
@@ -140,9 +140,13 @@ impl Log {
         }
     }
 
-    /// What its records say that the agent does, and whether it is over.
-    pub(super) const fn says(&self) -> (Activity, bool) {
-        (self.head.says.activity, self.head.says.over)
+    /// What its records say.
+    pub(super) const fn says(&self) -> &Says {
+        &self.head.says
+    }
+
+    pub(super) const fn is_over(&self) -> bool {
+        self.head.says.over
     }
 
     /// Whose it is.
@@ -272,6 +276,10 @@ impl Log {
             self.push(line.clone());
         }
         self.head.seq = seq;
+        if !records.is_empty() {
+            // Before that there was nothing to record.
+            self.head.says.about.begins();
+        }
         if records.iter().any(ValidRecord::ends_session) {
             self.head.ended = Some(ts_ms);
             self.head.says.over = true;
@@ -372,6 +380,7 @@ mod tests {
         let about = About {
             provider: "test".to_owned(),
             native_id: None,
+            fresh: None,
         };
         Log::new(about, RecordRing::new(MOST_KEPT), Arc::clone(total))
     }

@@ -1,6 +1,7 @@
 //! Talks with an agent that a test plays, in a server without sockets.
 
 mod asks;
+mod begins;
 mod refuses;
 mod scene;
 

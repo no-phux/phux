@@ -70,7 +70,6 @@ type Sessions<R> = BTreeMap<(BlockKey, RunId), Weak<Session<R>>>;
 struct Session<R: Reach> {
     me: Weak<Self>,
     port: BlockPort,
-    about: About,
     log: Mutex<Log>,
     /// It is on its way to the next server process.
     is_carried: watch::Sender<bool>,
@@ -225,7 +224,6 @@ impl<R: Reach> Agents<R> {
             me: me.clone(),
             talking: Mutex::new(Talking::new(port.clone(), out)),
             port,
-            about: log.about(),
             log: Mutex::new(log),
             is_carried: watch::Sender::new(false),
             reach: self.reach.clone(),
@@ -257,9 +255,7 @@ impl<R: Reach> Agents<R> {
             return Err(failed(format!("its options are {OPTIONS}")));
         }
         let about: About = serde_json::from_slice(&options.bytes).map_err(failed)?;
-        if about.provider.trim().is_empty() {
-            return Err(failed("it does not say what runs the agent"));
-        }
+        about.check().map_err(failed)?;
         let log = Log::new(about, self.records(), Arc::clone(&self.total));
         // Whose it is stands in there, and may be too long.
         log.status().check().map_err(failed)?;
@@ -398,9 +394,9 @@ impl<R: Reach> Session<R> {
         if let Some(had) = log.had(operation) {
             return json(ADDED, &had);
         }
-        let before = log.says();
+        let before = log.says().clone();
         let (added, lines) = log.add(operation, bytes)?;
-        let status = (log.says() != before).then(|| log.status());
+        let status = (*log.says() != before).then(|| log.status());
         drop(log);
         if let Some(status) = status {
             self.port.status(status);

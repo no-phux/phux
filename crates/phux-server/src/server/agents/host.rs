@@ -83,7 +83,7 @@ impl Server {
         if let Some(agents) = &self.agents.agents {
             agents.newest_in(host, newest.map(|(session, _)| session));
         }
-        let says = newest.map(|(_, says)| says);
+        let says = newest.and_then(|(_, says)| says);
         if says.is_none() && !self.agents.all.contains_key(&host) {
             return;
         }
@@ -127,8 +127,9 @@ impl Server {
 
     /// The newest session in a block, and what it says that its agent does.
     /// While it asks something, its agent waits. A session whose agent is over
-    /// says nothing any more.
-    fn newest_session(&self, host: BlockKey) -> Option<(BlockKey, Activity)> {
+    /// says nothing any more, and one that has no conversation yet nothing so
+    /// far.
+    fn newest_session(&self, host: BlockKey) -> Option<(BlockKey, Option<Activity>)> {
         let bound = self.known.with_bound(host).into_iter();
         let bound = bound.filter(|block| host_of(&self.known, *block) == Some(host));
         let open = bound.filter_map(|block| {
@@ -139,6 +140,7 @@ impl Server {
                 Waits::NeedsYou => Activity::NeedsYou,
                 _ => detail.activity,
             };
+            let says = detail.about.fresh.is_none().then_some(says);
             (!detail.over).then_some((alias, (block, says)))
         });
         open.max_by_key(|(alias, _)| *alias)

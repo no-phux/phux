@@ -4,6 +4,7 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 use phux_core::block::BlockKey;
+use phux_protocol::v2::agent::Fresh;
 use phux_resource::creator::Local;
 use phux_talk::{Heard, NoService, Service, Talk, Talks};
 
@@ -19,8 +20,9 @@ pub(in crate::server) trait Reach: Debug + Send + Sync + 'static {
     /// made.
     fn find(&self, host: BlockKey, provider: &str) -> Local<Result<Self::Service, NoService>>;
 
-    /// Follow one session of it.
-    fn start(&self, service: Self::Service, session: &str) -> (Talk, Heard);
+    /// Follow one session of it, or the one that is `fresh` and that the first
+    /// thing that is told begins.
+    fn start(&self, service: Self::Service, session: &str, fresh: Option<Fresh>) -> (Talk, Heard);
 }
 
 /// The agents in the terminals of this server.
@@ -53,7 +55,7 @@ impl Reach for Here {
         })
     }
 
-    fn start(&self, service: Service, session: &str) -> (Talk, Heard) {
-        self.talks.start(service, session)
+    fn start(&self, service: Service, session: &str, fresh: Option<Fresh>) -> (Talk, Heard) {
+        self.talks.start(service, session, fresh)
     }
 }

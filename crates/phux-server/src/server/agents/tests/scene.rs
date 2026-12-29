@@ -8,12 +8,13 @@ use phux_client_core::blocks::{Opening, Request};
 use phux_core::block::{BlockKey, CloseTarget, FlavorRef, Opaque, PlaceAt, Why};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
+use phux_protocol::v2::agent::Fresh;
 use phux_protocol::v2::client::{self as ask, FromClient};
 use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::v2::talk::{
     CONVERSATION, Change, Chunk, Cut, STOP, STOP_ARGS, TALK, TELL, TELL_ARGS,
 };
-use phux_resource::creator::Local;
+use phux_resource::creator::{Local, Status};
 use phux_talk::{Far, Heard, NoService, Talk, pair};
 use serde_json::{Value, json};
 use tokio::task::LocalSet;
@@ -55,6 +56,8 @@ pub(super) struct Played {
     looked: Mutex<usize>,
     /// The sessions that were followed.
     started: Mutex<Vec<String>>,
+    /// Those of them that were still to begin.
+    begun: Mutex<Vec<Fresh>>,
     /// The other ends of the talks that the test did not take yet.
     lines: Mutex<Vec<Far>>,
 }
@@ -70,6 +73,10 @@ impl Played {
 
     pub(super) fn started(&self) -> Vec<String> {
         lock(&self.started).clone()
+    }
+
+    pub(super) fn begun(&self) -> Vec<Fresh> {
+        lock(&self.begun).clone()
     }
 
     pub(super) fn last_far(&self) -> Option<Far> {
@@ -95,8 +102,9 @@ impl Reach for Arc<Played> {
         ready(*lock(&self.found))
     }
 
-    fn start(&self, _: u8, session: &str) -> (Talk, Heard) {
+    fn start(&self, _: u8, session: &str, fresh: Option<Fresh>) -> (Talk, Heard) {
         let (talk, heard, far) = pair();
+        lock(&self.begun).extend(fresh);
         lock(&self.started).push(session.to_owned());
         lock(&self.lines).push(far);
         (talk, heard)
@@ -118,6 +126,7 @@ impl Scene {
             found: Mutex::new(Ok(1)),
             looked: Mutex::default(),
             started: Mutex::default(),
+            begun: Mutex::default(),
             lines: Mutex::default(),
         });
         let settings = place.host.with(|server, _| server.settings.clone());
@@ -171,14 +180,26 @@ impl Scene {
 
     /// The agent says that this one is over.
     pub(super) async fn ends(&self, session: BlockKey) -> Tested {
+        self.records(session, "session_end").await
+    }
+
+    /// Whoever runs the agent adds a record of this kind.
+    pub(super) async fn records(&self, session: BlockKey, kind: &str) -> Tested {
         let mut owner = self.owner();
-        let records = br#"{"type":"session_end","data":{}}"#;
-        let args = wire::Opaque::new(super::super::RECORDS, &records[..]);
+        let records = json!({"type": kind, "data": {}}).to_string();
+        let args = wire::Opaque::new(super::super::RECORDS, records);
         let to = owner.here(session);
         let ended = owner.ask(|id| call(id, to, "add", args, 99)).await?;
         ended.map_err(|no| no.message)?;
         a_moment().await;
         Ok(())
+    }
+
+    /// What everyone is told of the session, or of the block it is in.
+    pub(super) fn status(&self, block: BlockKey) -> Status {
+        self.place
+            .host
+            .with(|server, _| server.registry.status(block))
     }
 
     pub(super) async fn closes(&self, block: BlockKey) -> Tested {
@@ -191,11 +212,7 @@ impl Scene {
 
     /// Whether everyone is told that one can talk with it.
     pub(super) fn offer(&self, session: BlockKey) -> Option<Value> {
-        let status = self
-            .place
-            .host
-            .with(|server, _| server.registry.status(session));
-        status.detail?.get("talk").cloned()
+        self.status(session).detail?.get("talk").cloned()
     }
 
     /// The other end of the last talk that began.
