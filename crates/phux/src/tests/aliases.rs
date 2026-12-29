@@ -105,6 +105,8 @@ fn no_unregistered_hidden_cli_surface() {
         "phux update --after",
         // The Blood client asks it for the line about a newer phux.
         "phux update --notice",
+        // The server asks macOS through a process of its own each time.
+        "phux server permissions --itself",
         // Auto-spawn / upgrade plumbing on `phux server`.
         "phux server --daemonize",
         "phux server --seed-command",
