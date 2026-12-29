@@ -71,9 +71,9 @@ pub(super) fn sessions(desk: &Desk, query: &[String], p: &Look) -> Option<El> {
 
 fn not_yet(server: &Server) -> String {
     let doing = format!("{} {}", server.looking(), server.name);
-    match server.computer.state() {
-        Link::Refused(why) => why,
-        Link::Looking { why: Some(why) } => format!("{doing}. {why}"),
+    match (server.computer.state(), server.why_away()) {
+        (Link::Refused(why), _) => why,
+        (_, Some(why)) => format!("{doing}. {why}"),
         _ => format!("{doing}…"),
     }
 }

@@ -116,7 +116,11 @@ fn place(desk: &Desk, p: &Look) -> El {
             .color(ink.paint())
             .truncate()
     };
-    let label = format!("{title}, {detail}. Switch session");
+    let label = if detail.is_empty() {
+        format!("{title}. Switch session")
+    } else {
+        format!("{title}, {detail}. Switch session")
+    };
     let lines = col()
         .min_w(0.0)
         .shrink()

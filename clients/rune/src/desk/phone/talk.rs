@@ -425,6 +425,7 @@ impl Desk {
     }
 
     pub(in crate::desk::phone) fn not_started(&mut self, why: &str, task: String) {
+        let why = why.trim_end_matches('.');
         let text = format!("Agent not started: {why}. It was for: {task}");
         self.keep_words(&text, task);
     }
