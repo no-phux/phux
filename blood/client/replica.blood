@@ -26,8 +26,11 @@ pub struct Replica {
     priv size: (u64, u64),
     /// A screen has been published before.
     priv shown: bool = false,
-    /// The words it shows and nothing else, or empty.
+    /// The words of ours that it shows, or empty.
     priv says: str = "",
+    /// How many of the last rows they take, laid out for so many cells. No row: they are all there is.
+    priv says_rows: u64 = 0,
+    priv says_cols: u64 = 0,
     /// This one replaced another.
     pub again: bool = false,
     pub phase: Phase,

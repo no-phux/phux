@@ -175,3 +175,18 @@ test "why a pane is empty is all there to read, however narrow the pane is" {
         assert second_says(c) == "This ended when the server was restarted. Press Enter to start it again."
     }
 }
+
+test "why a program ended is there to read under what it showed, however narrow the pane gets" {
+    let c = met()?
+    let why = "This ended with code 3. Press Enter to start it again."
+    c.fit([Spot { pane: PaneId.local(2), rect: Rect { x: 41, w: 40, h: 23 } }])
+    c.client.panes[1].replica.screen.feed(b"\x1b[10;1Hlast words")
+    c.client.panes[1].replica.add_note(why, 40)
+    for w in [40u64, 24, 12, 30, 200] {
+        c.fit([Spot { pane: PaneId.local(2), rect: Rect { x: 41, w, h: 23 } }])
+        assert second_says(c).starts_with("last words") && second_says(c).ends_with(" ${why}")
+        let t: view vt.Terminal = c.client.panes[1].replica.screen
+        for y in 1..t.rows() { assert std.text.str_width(t.row_text(y).trim()) <= w }
+        assert !t.row_text(t.rows() - 1).trim().is_empty()
+    }
+}
