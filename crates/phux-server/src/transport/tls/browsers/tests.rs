@@ -11,12 +11,16 @@ use rustls::sign::CertifiedKey;
 use rustls::{ClientConfig, ServerConfig, SignatureScheme};
 use tokio_rustls::{LazyConfigAcceptor, TlsConnector};
 
-use super::{Browsers, HTTP, Shown, pair_in, renew};
+use super::{Browsers, HTTP, Shown, pair_in};
 use crate::transport::tls::{ClientAuth, server_config};
 
 type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const NAME: &str = "box.tail12.ts.net";
+
+fn renew(source: &BrowserCertificate, shown: &Shown) -> Result<bool, String> {
+    super::renew(source, shown, &|| false)
+}
 
 /// Whether the server asked for a certificate of the client.
 #[derive(Debug, Default)]
@@ -149,6 +153,25 @@ async fn one_that_is_no_good_leaves_the_last() -> Tested {
         assert!(renew(&BrowserCertificate::Files { cert, key }, &shown).is_err());
         assert_eq!(meets(&shown, &own, NAME, &[HTTP]).await?.0, leaf);
     }
+    Ok(())
+}
+
+#[test]
+fn the_rest_of_a_chain_is_taken_for_the_same_certificate() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let shown = Shown::default();
+    let source = pair(dir.path(), "one", &[NAME])?;
+    assert_eq!(renew(&source, &shown), Ok(true));
+    let BrowserCertificate::Files { cert, .. } = &source else {
+        return Err("no files".into());
+    };
+    let issuer = rcgen::generate_simple_self_signed(["issuer".to_owned()])?;
+    let whole = std::fs::read_to_string(cert)? + &issuer.cert.pem();
+    std::fs::write(cert, whole)?;
+    assert_eq!(renew(&source, &shown), Ok(true));
+    let chain = shown.now().ok_or("none")?.chain.clone();
+    assert_eq!(chain.get(1), Some(issuer.cert.der()));
+    assert_eq!(renew(&source, &shown), Ok(false));
     Ok(())
 }
 

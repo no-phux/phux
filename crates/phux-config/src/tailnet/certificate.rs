@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use super::{STATUS_DEADLINE, TailnetState};
-use crate::overlay::{run_tailscale_output, tailscale_cli};
+use crate::overlay::{run_tailscale_output, tailscale_cli, within};
 
 /// A public authority has to see the name's proof first.
 const ISSUE_DEADLINE: Duration = Duration::from_secs(120);
@@ -32,22 +32,30 @@ impl std::fmt::Debug for TailnetCertificate {
     }
 }
 
-/// Get the certificate for this machine's own name. It may take minutes.
+/// Get the certificate for this machine's own name. It may take minutes, and
+/// ends soon after `is_unwanted` says so.
 ///
 /// # Errors
 ///
 /// Why there is none, and what helps.
-pub fn certificate() -> Result<TailnetCertificate, String> {
+pub fn certificate(is_unwanted: &dyn Fn() -> bool) -> Result<TailnetCertificate, String> {
     let cli = tailscale_cli().ok_or("there is no Tailscale on this machine that phux may use")?;
-    certificate_with(cli.as_os_str())
+    certificate_with(cli.as_os_str(), is_unwanted)
 }
 
-fn certificate_with(cli: &std::ffi::OsStr) -> Result<TailnetCertificate, String> {
+fn certificate_with(
+    cli: &std::ffi::OsStr,
+    is_unwanted: &dyn Fn() -> bool,
+) -> Result<TailnetCertificate, String> {
+    let runs = |args: &[&str], time| {
+        let is_late = within(time);
+        run_tailscale_output(cli, args, &|| is_late() || is_unwanted())
+    };
     let silent = "Tailscale does not answer: is it running?";
-    let status = run_tailscale_output(cli, &["status", "--json", "--peers=false"], STATUS_DEADLINE);
+    let status = runs(&["status", "--json", "--peers=false"], STATUS_DEADLINE);
     let name = own_name(&status.ok_or(silent)?.stdout)?;
     let args = ["cert", "--cert-file=-", "--key-file=-", &name];
-    let made = run_tailscale_output(cli, &args, ISSUE_DEADLINE)
+    let made = runs(&args, ISSUE_DEADLINE)
         .ok_or("Tailscale did not get a certificate in time; phux tries again")?;
     if made.success {
         let pem = made.stdout;
@@ -107,7 +115,7 @@ mod tests {
         );
         std::fs::write(&cli, script)?;
         std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700))?;
-        let made = certificate_with(cli.as_os_str());
+        let made = certificate_with(cli.as_os_str(), &|| false);
         Ok(made.map(|made| (made.name, made.pem)))
     }
 

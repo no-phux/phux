@@ -21,7 +21,7 @@ pub(crate) fn state(browser: &BrowserCfg) -> State {
     };
     let found = match source {
         BrowserCertificate::Tailscale => {
-            phux_config::tailnet::certificate().map(|made| Some(made.name))
+            phux_config::tailnet::certificate(&|| false).map(|made| Some(made.name))
         }
         BrowserCertificate::Files { cert, key } => cert::load_certs(&cert)
             .map_err(|why| format!("{}: {why}", cert.display()))

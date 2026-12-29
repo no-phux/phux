@@ -234,7 +234,7 @@ pub(crate) fn run_tailscale_capture(
     args: &[&str],
     deadline: std::time::Duration,
 ) -> Option<(bool, String)> {
-    run_tailscale_output(program, args, deadline).map(|ran| (ran.success, ran.stdout))
+    run_tailscale_output(program, args, &within(deadline)).map(|ran| (ran.success, ran.stdout))
 }
 
 /// What a `tailscale` subcommand did.
@@ -243,6 +243,15 @@ pub(crate) struct Ran {
     pub(crate) stdout: String,
     pub(crate) stderr: String,
 }
+
+/// Says from now on whether this much time is over.
+pub(crate) fn within(time: std::time::Duration) -> impl Fn() -> bool {
+    let end = std::time::Instant::now() + time;
+    move || std::time::Instant::now() >= end
+}
+
+/// How often a running command is looked at.
+const LOOKS: std::time::Duration = std::time::Duration::from_millis(25);
 
 /// Read a pipe to its end on a thread of its own.
 fn drained(
@@ -257,11 +266,12 @@ fn drained(
     output
 }
 
-/// [`run_tailscale_capture`], with what it said on stderr.
+/// [`run_tailscale_capture`], with what it said on stderr. The command is killed
+/// once `is_over` says so.
 pub(crate) fn run_tailscale_output(
     program: &std::ffi::OsStr,
     args: &[&str],
-    deadline: std::time::Duration,
+    is_over: &dyn Fn() -> bool,
 ) -> Option<Ran> {
     let mut child = std::process::Command::new(program)
         .args(args)
@@ -276,14 +286,11 @@ pub(crate) fn run_tailscale_output(
     let stdout = drained(child.stdout.take()?);
     let stderr = drained(child.stderr.take()?);
 
-    let deadline = std::time::Instant::now() + deadline;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-            // Deadline expired: kill and reap so no zombie outlives us. The
+            Ok(None) if !is_over() => std::thread::sleep(LOOKS),
+            // Its time is over: kill and reap so no zombie outlives us. The
             // reader ends when the last holder of the pipe exits; it is not
             // waited for.
             _ => {
@@ -294,10 +301,15 @@ pub(crate) fn run_tailscale_output(
         }
     };
     // A descendant that inherited the pipe could hold it open past the exit;
-    // the deadline bounds the wait for end-of-file too.
+    // the wait for end-of-file has the same end.
     let text = |output: std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>| {
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        let buf = output.recv_timeout(remaining).ok()?.ok()?;
+        let buf = loop {
+            match output.recv_timeout(LOOKS) {
+                Ok(read) => break read.ok()?,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !is_over() => {}
+                Err(_) => return None,
+            }
+        };
         Some(String::from_utf8_lossy(&buf).into_owned())
     };
     let success = status.success();
