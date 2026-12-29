@@ -290,5 +290,5 @@ test-cargo: worktree-claim old-phux
 # no network, nobody's home. Needs bubblewrap and the agent on PATH.
 [group('test')]
 [doc('Check which conversation phux knows of a real agent: claude, codex, grok, opencode, pi, omp.')]
-agent-real AGENT PHUX="target/debug/phux" SERVER="1": worktree-claim
-    bun tools/main.ts agent-real "{{AGENT}}" --phux "{{PHUX}}" --server "{{SERVER}}"
+agent-real AGENT PHUX="target/debug/phux" *MORE: worktree-claim
+    bun tools/main.ts agent-real "{{AGENT}}" --phux "{{PHUX}}" {{MORE}}
