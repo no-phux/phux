@@ -227,6 +227,14 @@ fn a_computer_that_joined_on_the_port_of_1x_finds_the_hub_beside_it() -> Result<
         other.wait()?;
     }
 
+    // To join again at the other port changes the entry, or mail would not
+    // know which of the two to take.
+    joins(&far, &hub, "box", &beside, &[])?;
+    let written = std::fs::read_to_string(&config)?;
+    assert_eq!(written.matches("[[uplink]]").count(), 1, "{written}");
+    assert!(written.contains(&beside), "{written}");
+    far.does(&["claim", "take", "/there", "--as", "w"])?;
+
     let stop = hub.in_1x(&["kill", "--server"]).output()?;
     assert!(stop.status.success(), "{stop:?}");
     old.wait()?;
