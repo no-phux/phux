@@ -97,11 +97,11 @@ test "the drawer lies over panes without buttons, so none looks like one of its 
     s.app.windows[0].to_front()
     s.did = true
     let _ = s.turn(2)?
-    assert s.app.windows[0].facts.focus is .Some(_) && s.has("Close pane")
+    assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
     s.does("back")?
-    assert s.app.windows[0].covers_panes() && s.has("Dismiss sessions") && !s.has("Close pane")
+    assert s.app.windows[0].covers_panes() && s.has("Dismiss sessions") && !s.has("More")
     s.does("dismiss-sessions")?
-    assert s.app.windows[0].facts.focus is .Some(_) && s.has("Close pane")
+    assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
 }
 
 test "back shows the list and nothing types into the pane that went" {
