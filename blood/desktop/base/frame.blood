@@ -94,8 +94,10 @@ pub struct Tile {
     pub again: bool = false,
     /// The folder it is in.
     pub cwd: str = "",
-    /// An agent in it keeps a conversation, which can be shown in place of its terminal.
+    /// The conversation of an agent in it can be shown in place of its terminal.
     pub has_talk: bool = false,
+    /// Why not, when an agent is there. Empty for no agent.
+    pub no_talk: str = "",
     /// It asked to be told of keys that are let go.
     pub releases: bool = false,
 }

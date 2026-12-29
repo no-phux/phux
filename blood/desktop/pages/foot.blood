@@ -1,0 +1,105 @@
+/// What stands below what is shown: in a conversation the question of the agent, what is in the way, the line with its
+/// button, and who answers. Each has its own height, so that what is above keeps the rest.
+namespace desk.pages
+
+/// The row of words below one that can be used.
+pub const FOOT: f32 = desk.base.PANEL_FOOT
+/// What a conversation keeps in view however much asks for room.
+priv const LEAST: f32 = 40.0
+/// More rows of what is in the way are not shown.
+priv const MOST_SAID: u64 = 4
+
+/// A tile of one that can be used has a row below it from the start, so that its picture never changes its size.
+/// One that has nothing to show says it above instead.
+pub fn has_words(x: desk.base.Share) -> bool {
+    if x.talk is .Some(_) { return true }
+    if x.gone && x.version == 0 { x.away } else { x.takes || x.away || x.gone || !x.says.is_empty() || !x.refused.is_empty() }
+}
+
+/// How high that row is. The button that stops an agent is in it, for a finger too, and nothing moves when that comes.
+priv fn state_high(f: desk.base.Facts, x: desk.base.Share) -> f32 { if !has_words(x) { 0.0 } else if x.talk is .Some(_) && f.hand is .Some(_) { desk.base.TOUCH } else { FOOT } }
+
+/// Why nothing goes to the agent, or what became of what did, in the rows that it takes.
+priv fn in_the_way(f: desk.base.Facts, x: desk.base.Share, wide: f32) -> Vec<str> {
+    let says = if x.says.is_empty() { x.refused } else { x.says }
+    if x.talk is .None || says.is_empty() { return [] }
+    let (from, to) = desk.paper.column(f, wide)
+    let rows = desk.paper.lines_of(f, says, to - from)
+    [says[s.0..s.1].clone() for s in rows[..std.num.min(rows.len(), MOST_SAID)]]
+}
+
+priv fn says_high(f: desk.base.Facts, rows: [str]) -> f32 { if rows.is_empty() { 0.0 } else { rows.len.to_f32() * tall(f) + desk.base.TIGHT } }
+
+/// How high the row and the line are, below which nothing comes.
+priv fn writes_high(f: desk.base.Facts, x: desk.base.Share, room: ui.Size) -> f32 { state_high(f, x) + if typing(f, x, room.w, room.h) is .Some(line) { line.high(f) } else { 0.0 } }
+
+/// The question at the end of a conversation, in the room that the rest leaves it.
+priv fn asked(f: desk.base.Facts, x: desk.base.Share, room: ui.Size) -> Option<desk.talk.Question> {
+    if x.talk is .None { return .None }
+    desk.talk.question(f, x.on, ui.Size { w: room.w, h: room.h - writes_high(f, x, room) - says_high(f, in_the_way(f, x, room.w)) - LEAST })
+}
+
+/// How high all of it is.
+priv fn foot_high(f: desk.base.Facts, x: desk.base.Share, room: ui.Size) -> f32 {
+    writes_high(f, x, room) + says_high(f, in_the_way(f, x, room.w)) + if asked(f, x, room) is .Some(q) { q.high } else { 0.0 }
+}
+
+pub fn foot(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut v: ui.View<Msg>) {
+    if asked(f, x, room) is .Some(q) { v.scope("ask", |move m: desk.talk.Msg| -> Msg { .Asks(move m) }, |mut v: ui.View<desk.talk.Msg>| desk.talk.draw(q, f, room.w, mut v)) }
+    warns(f, in_the_way(f, x, room.w), room.w, mut v)
+    if typing(f, x, room.w, room.h) is .Some(t) {
+        if x.talk is .None { line(t, f, x, room.w, p.points, mut v) } else {
+            v.row("writes", ui.Box { w: .Fill, h: .Hug }) { mut v => line(t, f, x, room.w, p.points, mut v); send(t, f, x, mut v) }
+        }
+    }
+    if x.talk is .Some(a) { who(f, a, state_high(f, x), room.w, mut v) } else if has_words(x) { state(f, x, mut v) }
+}
+
+priv fn warns(f: desk.base.Facts, rows: [str], wide: f32, mut v: ui.View<Msg>) {
+    if rows.is_empty() { return }
+    let (from, to) = desk.paper.column(f, wide)
+    let pad = ui.Insets { left: from, top: desk.base.TIGHT, right: wide - to, bottom: 0.0 }
+    v.col("warns", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: says_high(f, rows) }, style: v.style(ui.Style { pad, ..desk.base.fades(f) }) }) { mut v =>
+        for i in 0..rows.len { v.row_at("row", i, ui.Box { w: .Fill, h: .Fixed { pt: tall(f) }, align: .Center }) { mut v => desk.base.one_line("text", rows[i], .Fill, desk.base.words(desk.paper.prose(f), f.look.warn), mut v) } }
+    }
+}
+
+/// Who answers and what they do, under the line, and the button that stops them.
+priv fn who(f: desk.base.Facts, a: desk.base.Agent, high: f32, wide: f32, mut v: ui.View<Msg>) {
+    let (from, to) = desk.paper.column(f, wide)
+    let pad = ui.Insets { left: from + desk.base.PAD, top: 0.0, right: wide - to, bottom: 0.0 }
+    v.row("state", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, gap: desk.base.AROUND, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+        let does = if a.stopping { " · stops" } else if a.busy { " · works" } else if a.joining { " · connects" } else { "" }
+        desk.base.one_line("text", "${a.who}${does}", .Fill, desk.base.words(if f.hand is .Some(_) { desk.base.BODY } else { desk.base.SMALL }, f.look.quiet), mut v)
+        if a.busy { stop(f, a.stopping, high, mut v) }
+    }
+}
+
+priv fn stop(f: desk.base.Facts, stopping: bool, high: f32, mut v: ui.View<Msg>) {
+    v.col("stop", ui.Box { w: .Hug, h: .Hug, style: v.style(desk.base.fades(f)) }) { mut v =>
+        if f.hand is .Some(_) {
+            let look = ui.Style { pad: ui.Insets.xy(desk.base.SECTION, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.TITLE, f.look.accent) }
+            v.button_box("press", "Stop", .Hug, .Fixed { pt: high }, v.style(look), .Stop)
+        } else { desk.base.small_button(f, "press", "Stop", .Calm, mut v, .Stop) }
+        v.describe_label("Stop the agent")
+        if stopping { v.describe(ui.DISABLED, "") }
+    }
+}
+
+priv fn state(f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg>) {
+    v.row("state", ui.Box { h: .Fixed { pt: FOOT }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) }) { mut v =>
+        let (words, ink) = how(f, x)
+        desk.base.one_line("text", words, .Fill, face(f, ink), mut v)
+    }
+}
+
+/// Whose it is just now.
+priv fn how(f: desk.base.Facts, x: desk.base.Share) -> (str, ui.Color) {
+    if x.away { return ("Its computer is not reached. This is the last of it.", f.look.warn) }
+    if !x.says.is_empty() { return (x.says.clone(), f.look.warn) }
+    if x.gone && x.version > 0 { return ("Its program has ended. This is the last of it.", f.look.warn) }
+    if !x.refused.is_empty() { return (x.refused.clone(), f.look.quiet) }
+    let use_it = if x.takes && x.picture { "Click in it to use it yourself." } else { "" }
+    if !x.note.is_empty() { return ("${x.note} ${use_it}".trim(), f.look.quiet) }
+    (use_it, f.look.quiet)
+}

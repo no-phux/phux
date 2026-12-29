@@ -219,10 +219,10 @@ priv fn talking(draft: str) -> (desk.base.Facts, State) {
     f.focus = .Some(at(11))
     let line = bphux.input.Line.message()
     line.does(.Insert { text: draft.clone() })
-    f.shares[0] = desk.base.Share { on: at(11), picture: false, talk: .Some("claude"), line: .Some(line) }
+    f.shares[0] = desk.base.Share { on: at(11), picture: false, talk: .Some(desk.base.Agent { who: "build · m1" }), line: .Some(line) }
     let s = opened(mut f, 11)
     let said: Vec<bphux.server.Said> = [bphux.server.Said { id: "1", by: .Person, text: "the first" }, bphux.server.Said { id: "2", by: .Tool, call: .Some(bphux.server.ToolCall { name: "Bash", went: .Well }) }]
-    heard(mut s, f, .Said { on: at(11), version: 1, said }, mut desk.base.Out {})
+    heard(mut s, f, .Said { on: at(11), version: 1, talk: bphux.server.Talk { said } }, mut desk.base.Out {})
     (move f, move s)
 }
 

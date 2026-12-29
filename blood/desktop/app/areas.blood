@@ -90,7 +90,7 @@ pub fn Areas.carry(mut a: Areas, f: desk.base.Facts, on: desk.base.PaneRef, drag
 pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
     match move msg {
         // As a card has it, with the same checks.
-        .Pane(.Page { does: .Answer { id, text }, .. }) => desk.waiting.replied(mut a.waiting, f, id, .Typed { text }, mut out),
+        .Pane(.Page { does: .Asks(.Answer { id, text }), .. }) => desk.waiting.replied(mut a.waiting, f, id, .Typed { text }, mut out),
         .Pane(.Page { on, does }) => desk.pages.update(mut a.pages, f, on, move does, mut out),
         .Pane(m) => desk.pane.update(mut a.pane, f, move m, mut out),
         .Splits(m) => desk.splits.update(mut a.splits, f, move m, mut out),

@@ -2,43 +2,59 @@
 /// answered as there.
 namespace desk.talk
 
-priv const LINES: u64 = 5
+/// More of it is read on its card.
+priv const LINES: u64 = 12
 priv const GAP: f32 = 6.0
-priv const HIGH: f32 = 32.0
-/// What a button has around its words, and about how wide a letter is.
+/// What a button has around its words.
 priv const AROUND: f32 = 24.0
 
 pub enum Msg {
     Answer { id: str, text: str },
     /// To its card, where an answer can be typed and all of it is read.
     Card,
+    /// To the only place where it can be answered.
+    Terminal,
 }
 
-/// How it is laid out. `rows` are the parts of its text.
-pub struct Question { priv id: str, priv rows: Vec<str>, priv more: bool, priv answers: Vec<str>, priv beside: bool, pub high: f32 }
+/// How it is laid out. `rows` are the parts of its text, and the first `asks` of them are what is asked.
+pub struct Question { priv id: str, priv rows: Vec<str>, priv asks: u64, priv more: bool, priv answers: Vec<str>, priv beside: bool, priv at: bphux.state.AnswerAt, pub high: f32 }
 
-/// The first one of that pane, in a room so wide.
-pub fn question(f: desk.base.Facts, on: desk.base.PaneRef, wide: f32) -> Option<Question> {
+/// The first one of that pane, in the room that it may take.
+pub fn question(f: desk.base.Facts, on: desk.base.PaneRef, room: ui.Size) -> Option<Question> {
     let i = f.waiting.find_index({ w => w.place.line == on.line && w.place.pane == .Some(on.pane.clone()) && w.open() })?
     let w: view desk.base.Waiting = f.waiting[i]
-    let (from, to) = desk.paper.column(f, wide)
-    let room = to - from - 2.0 * desk.base.PAD
-    let text = w.text ?? "It waits for you."
-    let spans = desk.paper.lines_of(f, text, room)
-    let more = spans.len() > LINES
-    let rows = [text[s.0..s.1].clone() for s in spans[..std.num.min(spans.len(), LINES)]]
+    let (from, to) = desk.paper.column(f, room.w)
+    let wide = to - from - 2.0 * desk.base.PAD
+    let rows = broken(f, w.text ?? "It waits for you.", wide)
+    let asks = rows.len()
+    if !w.more.is_empty() { rows.append_move(broken(f, w.more, wide)) }
+    let answers = if w.at is .Here && !w.answers.any({ a => desk.paper.wide_of(f, a) + AROUND > wide }) { w.answers.clone() } else { [] }
+    let beside = across(f, answers) <= wide
+    let most = lines_in(f, room.h - around(f, w.at, if beside { 1 } else { answers.len() }))
+    let more = rows.len() > most
     // Nobody agrees to what they could not read.
-    let fits = !more && !w.answers.is_empty() && !w.answers.any({ a => desk.paper.wide_of(f, a) + AROUND > room })
-    let answers = if fits { w.answers.clone() } else { [] }
-    let need: f32 = 0.0
-    for a in answers { need += desk.paper.wide_of(f, a) + AROUND + GAP }
-    let beside = need <= room + GAP
-    let lines = if beside { 1 } else { answers.len() }
-    let high = 2.0 * desk.base.PAD + rows.len().to_f32() * line_high(f) + lines.to_f32() * (HIGH + GAP) + desk.base.AROUND
-    .Some(Question { id: if w.id is .Some(id) { id.clone() } else { "" }, rows, more, answers, beside, high })
+    if more { answers = []; most = lines_in(f, room.h - around(f, w.at, 1)); rows.truncate(most) }
+    let high = around(f, w.at, if beside || more { 1 } else { answers.len() }) + rows.len().to_f32() * line_high(f)
+    .Some(Question { id: if w.id is .Some(id) { id.clone() } else { "" }, rows, asks, more, answers, beside: beside || more, at: w.at, high })
 }
 
+priv fn broken(f: desk.base.Facts, text: str, wide: f32) -> Vec<str> { [text[s.0..s.1].clone() for s in desk.paper.lines_of(f, text, wide)] }
+
+/// The answers next to each other.
+priv fn across(f: desk.base.Facts, answers: [str]) -> f32 {
+    let need = 0.0f32
+    for a in answers { need += desk.paper.wide_of(f, a) + AROUND + GAP }
+    std.num.max(need - GAP, 0.0)
+}
+
+/// All of it that is not its text, with so many rows of buttons.
+priv fn around(f: desk.base.Facts, at: bphux.state.AnswerAt, buttons: u64) -> f32 { 2.0 * desk.base.PAD + desk.base.AROUND + if at is .Sent { 0.0 } else { buttons.to_f32() * (button_high(f) + GAP) } }
+
+priv fn lines_in(f: desk.base.Facts, high: f32) -> u64 { std.num.clamp(std.num.max(high, 0.0) / line_high(f), 1.0, LINES.to_f32()).to_u64() }
+
 priv fn line_high(f: desk.base.Facts) -> f32 { (desk.paper.prose(f) * 1.5).round() }
+
+priv fn button_high(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { 32.0 } }
 
 pub fn draw(q: Question, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
     let (from, to) = desk.paper.column(f, wide)
@@ -48,7 +64,8 @@ pub fn draw(q: Question, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
         v.col("box", ui.Box { w: .Fill, h: .Fill, style: v.style(box) }) { mut v =>
             for i in 0..q.rows.len() {
                 let said = if q.more && i + 1 == q.rows.len() { "${q.rows[i]} …" } else { q.rows[i].clone() }
-                v.row_at("row", i, ui.Box { w: .Fill, h: .Fixed { pt: line_high(f) }, align: .Center }) { mut v => v.text_box("text", said, .Fill, .Hug, v.style(desk.base.words(desk.paper.prose(f), f.look.text))) }
+                let ink = if i < q.asks { f.look.text } else { f.look.quiet }
+                v.row_at("row", i, ui.Box { w: .Fill, h: .Fixed { pt: line_high(f) }, align: .Center }) { mut v => v.text_box("text", said, .Fill, .Hug, v.style(desk.base.words(desk.paper.prose(f), ink))) }
             }
             answers(q, f, mut v)
         }
@@ -57,18 +74,17 @@ pub fn draw(q: Question, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
 }
 
 priv fn answers(q: Question, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    if q.answers.is_empty() {
-        v.row("answers", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: GAP, right: 0.0, bottom: 0.0 } }) }) { mut v => press(f, "card", "Answer…", .Hug, mut v, .Card) }
-        return
-    }
+    if q.at is .Sent { return }
     let look = ui.Box { w: .Fill, h: .Hug, gap: GAP, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: GAP, right: 0.0, bottom: 0.0 } }) }
     if q.beside { v.row("answers", look) { mut v => each(q, f, .Hug, mut v) } } else { v.col("answers", look) { mut v => each(q, f, .Fill, mut v) } }
 }
 
 priv fn each(q: Question, f: desk.base.Facts, wide: ui.Sizing, mut v: ui.View<Msg>) {
+    if q.at is .Program { press(f, "terminal", "Answer in the Terminal", wide, mut v, .Terminal); return }
+    if q.answers.is_empty() { press(f, "card", "Answer…", wide, mut v, .Card) }
     for i in 0..q.answers.len() { press(f, "answer${i}", q.answers[i], wide, mut v, .Answer { id: q.id.clone(), text: q.answers[i].clone() }) }
 }
 
 priv fn press(f: desk.base.Facts, key: str, says: str, wide: ui.Sizing, mut v: ui.View<Msg>, move msg: Msg) {
-    v.button_box(key, says, wide, .Fixed { pt: HIGH }, v.style(desk.base.button_look(f, .Calm)), move msg)
+    v.button_box(key, says, wide, .Fixed { pt: button_high(f) }, v.style(desk.base.button_look(f, .Calm)), move msg)
 }

@@ -56,9 +56,10 @@ pub enum Msg {
     /// The arrows on that line: to the row above or below, and in a conversation on to the prompts of before.
     Step(Step),
     Send,
-    /// What the person answers to the question at the end of a conversation. The waiting list takes it.
-    Answer { id: str, text: str },
-    Card,
+    /// The question at the end of a conversation. The waiting list takes the answer.
+    Asks(desk.talk.Msg),
+    /// The agent is to stop what it does.
+    Stop,
 }
 
 pub fn commands() -> Vec<desk.base.Command> {
@@ -102,8 +103,7 @@ priv fn State.look_at_tiles(mut s: State, f: desk.base.Facts) {
         s.add(t.pane)
         let i = s.index(t.pane) ?? { continue }
         s.pages[i].tile = true
-        let foot = (if has_words(share) { FOOT } else { 0.0 }) + (if typing(f, share, t.at.w, t.at.h) is .Some(line) { line.high(f) } else { 0.0 }) + (if asked(f, share, t.at.w) is .Some(q) { q.high } else { 0.0 })
-        s.pages[i].room = ui.Size { w: t.at.w, h: std.num.max(t.at.h - foot, 1.0) }
+        s.pages[i].room = ui.Size { w: t.at.w, h: std.num.max(t.at.h - foot_high(f, share, ui.Size { w: t.at.w, h: t.at.h }), 1.0) }
         s.pages[i].reader.follows = share.line is .Some(_)
         s.pages[i].fit(f)
         s.pages[i].goes_on(f, share)
@@ -122,13 +122,6 @@ priv fn Page.goes_on(mut p: Page, f: desk.base.Facts, x: desk.base.Share) {
 
 priv fn State.is_tile(s: State, on: desk.base.PaneRef) -> bool { s.pages.any({ p => p.tile && p.on == on }) }
 
-/// A tile of one that can be used has a row below it from the start, so that its picture never changes its size.
-/// One that has nothing to show says it above instead.
-pub fn has_words(x: desk.base.Share) -> bool { if x.gone && x.version == 0 { x.away } else { x.takes || x.away || x.gone || !x.says.is_empty() || !x.refused.is_empty() || x.talk is .Some(_) && !x.note.is_empty() } }
-
-/// The question at the end of a conversation.
-priv fn asked(f: desk.base.Facts, x: desk.base.Share, wide: f32) -> Option<desk.talk.Question> { if x.talk is .Some(_) { desk.talk.question(f, x.on, wide) } else { .None } }
-
 priv fn State.add(mut s: State, on: desk.base.PaneRef) { if s.index(on) is .None { s.pages.push(Page { on: on.clone() }) } }
 
 /// The person may use it now.
@@ -137,7 +130,7 @@ pub fn may_use(x: desk.base.Share) -> bool { x.takes && !x.gone && !x.away && x.
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     match move news {
         .Published { on, version, media, text, you } => for p in mut s.pages { if p.on == on { p.version = version; p.known = true; p.read(f, bphux.paper.By.format(media, you), media, text) } },
-        .Said { on, version, said } => for p in mut s.pages { if p.on == on { p.version = version; p.known = true; p.talk.said = said.clone(); p.shows_talk(f, false) } },
+        .Said { on, version, talk } => for p in mut s.pages { if p.on == on { p.version = version; p.known = true; p.hears(f, talk) } },
         _ => {},
     }
 }
@@ -147,9 +140,17 @@ priv fn Page.read(mut p: Page, f: desk.base.Facts, by: Option<bphux.paper.By>, m
     p.reader.set(f, p.room, text ?? "", by)
 }
 
-priv fn Page.shows_talk(mut p: Page, f: desk.base.Facts, stays: bool) {
+/// Only what changed in the conversation is laid out.
+priv fn Page.hears(mut p: Page, f: desk.base.Facts, new: bphux.server.Talk) {
+    let was = std.mem.replace(mut p.talk.all, new.clone())
     p.note = p.talk.empty()
-    p.reader.show(f, p.room, p.talk.doc(), stays)
+    p.reader.goes_on(f, p.room, was, new, p.talk.open, false)
+}
+
+/// Opens a row of tools, or closes it, where it stands.
+priv fn Page.folds(mut p: Page, f: desk.base.Facts, id: str) {
+    p.talk.fold(id)
+    p.reader.goes_on(f, p.room, p.talk.all, p.talk.all, p.talk.open, true)
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, move msg: Msg, mut out: desk.base.Out) {
@@ -161,9 +162,13 @@ pub fn update(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, move msg:
         .Redo => edits(on, .Redo, mut out),
         .Step(by) => s.steps(f, on, by, mut out),
         .Send => { take_keys(f, on, mut out); out.input(on.line, .SayToAgent { pane: on.pane.clone() }) },
-        .Card => out.run_on("waiting", .Some(on.clone())),
-        // Before it comes here.
-        .Answer { .. } => {},
+        .Stop => out.input(on.line, .StopAgent { pane: on.pane.clone() }),
+        .Asks(m) => match m {
+            .Card => out.run_on("waiting", .Some(on.clone())),
+            .Terminal => out.run_on("show-conversation", .Some(on.clone())),
+            // Before it comes here.
+            .Answer { .. } => {},
+        },
         .Edit { change } => for e in edits_of(change) { edits(on, e.clone(), mut out) },
         .Press { x, y, scale } => {
             take_keys(f, on, mut out)
@@ -194,7 +199,7 @@ priv fn State.reads(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, mov
     }
     let room = s.pages[i].room
     if desk.paper.update(mut s.pages[i].reader, f, room, move does, mut out) is .Some(link) {
-        if s.pages[i].is_talk(f) && bphux.paper.fold_of(link) is .Some(id) { s.pages[i].talk.fold(id); s.pages[i].shows_talk(f, true) } else { follow(f, on, link, mut out) }
+        if s.pages[i].is_talk(f) && bphux.paper.fold_of(link) is .Some(id) { s.pages[i].folds(f, id) } else { follow(f, on, link, mut out) }
     }
 }
 
@@ -287,6 +292,4 @@ priv fn follow(f: desk.base.Facts, on: desk.base.PaneRef, to: str, mut out: desk
     else { desk.paper.leave(f, on, to, mut out) }
 }
 
-/// The row of words below one that can be used.
-pub const FOOT: f32 = desk.base.PANEL_FOOT
 priv const EDGE: f32 = desk.base.AROUND

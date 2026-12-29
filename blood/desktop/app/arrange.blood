@@ -142,6 +142,7 @@ priv fn App.describe_tile(a: App, mut tile: desk.base.Tile, core: bphux.state.Co
     tile.name = called(p)
     tile.kind = if core.shows_talk(p.id) { .Talk } else { core.shown_in(p.id) }
     tile.has_talk = core.has_agent(p.id) || core.shows_talk(p.id)
+    if !tile.has_talk { tile.no_talk = core.why_no_talk(p.id) }
     tile.state = desk.base.if_any(p.agent_state)
     tile.runs = runs_of(core, p)
     tile.folder = folder_of(core.client, p)

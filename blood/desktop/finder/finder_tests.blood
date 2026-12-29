@@ -351,3 +351,15 @@ test "the buttons at the foot of Find lie on its card, not on the kit's own dark
         assert v.decl.style_of(i).bg == .Some(ui.Color.clear())
     }
 }
+
+test "the menu of an agent's pane leads to its conversation, or shows that there is only its terminal" {
+    let f = some_facts()
+    let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
+    f.commands = [desk.base.Command { name: "show-conversation", title: "Show", group: .Pane, needs: .Agent, menu: true }]
+    f.frames = [desk.base.Frame { line: pane(2).line, tiles: [desk.base.Tile { pane: pane(2), at: ui.Rect.new(0.0, 0.0, 9.0, 9.0) }] }]
+    assert rows(State {}, f, menu).is_empty()
+    f.frames[0].tiles[0].no_talk = "It is too old."
+    assert rows(State {}, f, menu)[0].detail == "terminal only"
+    f.frames[0].tiles[0].has_talk = true
+    assert rows(State {}, f, menu)[0].detail.is_empty()
+}
