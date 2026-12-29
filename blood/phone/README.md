@@ -7,8 +7,8 @@ gives it touches, keys, sizes, time and connections, and carries out what
 [`Hand*.swift`](../../clients/rune/ios/README.md).
 
 The desktop and iPhone use the same session sidebar, pane headers, dividers
-and terminal drawing. The phone reserves space for Back, More and the keyboard.
-Below 640 points wide or 240 points high in the remaining space, it shows
+and terminal drawing. The phone reserves space for the keyboard and system bars.
+Below 600 usable points wide or 240 points high in the pane body, it shows
 the focused pane and preserves the split tree. Opening the session drawer
 blocks input to the workspace underneath.
 
@@ -16,6 +16,58 @@ Run `bun tools/main.ts desk run blood/desktop/scripts/hand-resize.desk` with
 `PHUX` set to a phux 2 binary to exercise folding, typing and reopening.
 The [Android app](../../clients/rune/android) uses the Blood web client
 and does not yet share this desktop layout.
+
+## Goal: one mobile workspace in Blood
+
+Ship the same session list, panes, split tree, selection and commands on native
+iOS and Android surfaces. Keep the workspace alive across folds, rotation and
+keyboard changes. Choose the layout from usable space. Keep the host responsible
+for rendering, system input, accessibility, credentials and lifecycle. A feature
+that changes how the workspace behaves belongs in shared Blood.
+
+Track work in the fleet thread `phone-in-blood`. Close each item with a commit
+and reproducible evidence. The Android WebView does not exercise this workspace.
+
+- [ ] Prove the same session list on both hosts. Separate `ui.ios.Surface`
+  from the shared loop. Try `ui.android` in an Activity with an arm64 `cdylib`.
+  Verify text, tap, input method, resize, reconnect and state restoration.
+  Keep Android API 26 and x86_64 support until a tested replacement exists;
+  the current Blood Android host requires API 28.
+- [ ] Make the local preview repeatable. Replay the same workspace at compact,
+  folded and expanded sizes, with and without the keyboard. Save pictures and
+  measure warm edit-to-picture time. Verify on both native hosts.
+- [x] Give one layout plan ownership of visible panes, sidebar and dividers.
+  Use its geometry for drawing, input, accessibility and terminal sizing.
+  Show a dismissible drawer on narrow screens and a collapsible sidebar when
+  it fits. Preserve the selected pane and prevent typing through the drawer.
+- [ ] Show usable splits together, with touch resizing and tap to focus.
+  Provide an overview and focused pane when space runs out. Test nested splits,
+  selection, scrolling and keyboard transitions without changing the split tree.
+- [ ] Gate changes with Blood lint, type checks, shared tests, desktop and
+  mobile replays, native host builds and device journeys. Check frame cost,
+  large text, screen readers, reduced motion and 44-point minimum touch targets.
+- [ ] Replace each remaining Rune path only after its behavior and upgrade
+  journey pass on both platforms. Preserve saved computers, credentials,
+  settings and existing sessions. Verify rollback before changing defaults.
+
+For fast UI work, run from the repository root with a local 2.0 phux binary:
+
+```sh
+bun tools/main.ts desk live --preview duo
+# For a compact window use --preview phone. For a repeatable check:
+PHUX="$(command -v phux)" bun tools/main.ts desk run --out blood/.work/desk/scripts \
+  blood/desktop/scripts/hand-resize.desk
+```
+
+The preview rebuilds and reopens a Mac window with simulated safe areas.
+Below 600 usable points, tap the list icon for the drawer and swipe the pane
+title to switch panes. On a wide screen, drag titles to move panes and drag
+divider grips to resize them. Tap a title at either width for the pane menu.
+
+The replay uses an isolated server. It checks filter focus in both layouts,
+rearranges a live split, then folds and reopens three shells. Pictures go to
+`blood/.work/desk/scripts/hand-resize/`. Use the [iOS qualification
+instructions](../../clients/rune/ios/docs/build.md) to verify the platform host.
 
 Build the library on a Mac with Xcode:
 

@@ -21,12 +21,12 @@ pub fn button_center(glass: bool) -> u32 {
 priv fn place_surface(mut t: desk.base.Tile, grid: Cells, cells: bphux.state.Rect, head: ui.Rect, whole: ui.Rect) {
     let span = grid.whole(cells)
     let left = if cells.x == 0 { whole.x } else { span.x - SURFACE_PAD }
-    let top = if cells.y == 0 { head.y + EDGE } else { span.y - SURFACE_HEAD }
+    let top = if cells.y == 0 { head.y + EDGE } else { span.y - grid.header }
     let right = if cells.x + cells.w == grid.cols { whole.right() } else { span.right() + SURFACE_PAD }
     let end = if cells.y + cells.h == grid.rows { whole.bottom() } else { span.bottom() + SURFACE_PAD }
     t.surface = .Some(ui.Rect.new(left, top, right - left, end - top))
     let start = if cells.y == 0 { std.num.max(head.x, t.at.x) } else { t.at.x }
-    t.head = ui.Rect.new(start, top, std.num.max(right - start - 6.0, 0.0), SURFACE_HEAD)
+    t.head = ui.Rect.new(start, top, std.num.max(right - start - 6.0, 0.0), grid.header)
 }
 
 /// Apply the host material only when the preference or light appearance changes.

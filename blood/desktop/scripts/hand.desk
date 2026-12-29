@@ -7,7 +7,7 @@ gone Hide the List
 shot list.png
 wait work
 click work
-wait Back to the sessions
+wait Show the List
 wait $
 phone 59 336 1
 wait Escape
@@ -48,5 +48,5 @@ phone 20 0
 wait work
 shot small-list.png
 click work
-wait Back to the sessions
+wait Show the List
 shot small-pane.png

@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { counts, shown } from "./desk-live.ts";
+import { counts, previewArgs, shown } from "./desk-live.ts";
+
+test("mobile previews keep desktop launches unchanged and reject unknown devices", () => {
+  expect(previewArgs()).toEqual([]);
+  expect(previewArgs("phone")).toEqual(["--preview", "phone", "--size", "402x874"]);
+  expect(previewArgs("duo")).toEqual(["--preview", "duo", "--size", "951x669"]);
+  expect(() => previewArgs("tablet")).toThrow("phone or duo");
+});
 
 test("only what is built into the app starts it again", () => {
   for (const file of [

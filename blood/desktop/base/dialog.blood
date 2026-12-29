@@ -14,6 +14,16 @@ pub fn dialog_wide(f: Facts, wide: f32) -> f32 { std.num.min(wide, std.num.max(f
 pub fn menu_rect(f: Facts, x: f32, y: f32, wide: f32, rows: u64) -> ui.Rect {
     let w = std.num.min(wide, std.num.max(f.window.w - 2.0 * AROUND, 0.0))
     let h = rows.to_f32() * f.row_high() + 2.0 * AROUND
+    if f.hand is .Some(hand) {
+        let edge = hand.safe.left + AROUND
+        let space = std.num.max(0.0, f.window.w - hand.safe.right - AROUND - edge)
+        let sheet = f.compact()
+        let width = if sheet { space } else { std.num.min(wide, space) }
+        let start = std.num.clamp(x, edge, edge + space - width)
+        let top = hand.safe.top + AROUND
+        let bottom = std.num.max(top, f.low() - h - AROUND)
+        return ui.Rect.new(start, if sheet { bottom } else { std.num.clamp(y, top, bottom) }, width, h)
+    }
     let left = std.num.clamp(x, AROUND, std.num.max(AROUND, f.window.w - w - AROUND))
     let top = std.num.clamp(y, AROUND, std.num.max(AROUND, f.low() - h - AROUND))
     ui.Rect.new(left, top, w, h)

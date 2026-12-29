@@ -137,15 +137,29 @@ test "the sidebar changes pace, reverses and keeps its measured layout until it 
     assert d.app.windows[0].facts.list == measured && !d.scene.wants_frame_now()
 }
 
-/// How far down each box that is drawn starts.
-priv fn Desk.tops(d: Desk) -> Vec<f32> { [std.simd.f32x4.to_array(q.rect)[1] for q in d.shell.core.fb.quads] }
+/// The pane beside a wide list animates independently of the list rows.
+priv fn Desk.tops(d: Desk) -> Vec<f32> {
+    let list = d.app.windows[0].facts.list ?? { return [] }
+    let tops: Vec<f32> = []
+    for q in d.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if d.app.windows[0].facts.compact() || list.contains(r[0], r[1]) && r[0] + r[2] <= list.right() { tops.push(r[1]) }
+    }
+    tops
+}
 
 test "a window that becomes a phone has its rows at a finger's height in the first picture" {
+    first_rows(402.0)?
+    first_rows(1000.0)?
+}
+
+priv fn first_rows(width: f32) fails { std.Malformed } {
     let d = desk_with("find")?
     d.press(.Escape, ui.Mods {})
     let now: u64 = 0
     let _ = d.app.settle()
     let _ = d.runs(mut now)
+    d.app.windows[0].facts.window.w = width
     d.app.hand = .Some(desk.base.Hand {})
     d.app.behind = true
     let _ = d.app.settle()

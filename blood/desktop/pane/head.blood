@@ -49,12 +49,11 @@ priv fn strip_width(x: desk.base.Frame, t: desk.base.Tile) -> f32 {
 }
 
 priv fn strip_tools(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, end: f32, show: bool) -> f32 {
-    if f.hand is .Some(_) { return 0.0 }
     if t.ended || x.opening || x.notice is .Some(_) || f.focus is .None { return 0.0 }
     // Reserve room beside a persistent button so a second click cannot hit a newly revealed tool.
     if !show && !has_button(f, t) { return 0.0 }
     let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 }
-    tool_count(f.detached, spare)
+    tool_count(f.detached, spare, tool_width(f))
 }
 
 priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bool, mut v: ui.View<Msg>) {
@@ -63,7 +62,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
     v.row("strip", ui.Box.fixed(end, t.head.h)) { mut v =>
         let show = here || over || v.hover_within(v.scope_id())
         let fits = strip_tools(f, x, t, end, show)
-        let kept = fits * TOOL
+        let kept = fits * tool_width(f)
         // As far from the first tool as the tools are from each other, or from what is beside the pane.
         let apart = std.num.min(if kept > 0.0 { (TOOL - 16.0) / 2.0 } else { desk.base.PAD }, end - kept)
         let width = end - kept - apart
@@ -92,10 +91,26 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
         buttons(f, t, room, mut v)
     }
     // The space beside the title is a larger handle between splits.
-    if f.panes_shown() > 1 {
+    if f.hand is .Some(_) {
+        v.on_drag { e => touch_title(f, t, e) }
+        v.describe_label("More")
+    } else if f.panes_shown() > 1 {
         v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
         v.describe_label("Move pane ${t.name}")
     }
+}
+
+/// Tap for the same context menu as a secondary click. A horizontal pull
+/// on a folded title steps through the panes without moving their splits.
+priv fn touch_title(f: desk.base.Facts, t: desk.base.Tile, e: ui.DragEvent) -> Option<Msg> {
+    if !f.compact() {
+        if e.kind is .End && !desk.base.is_pulled(e) { return .Some(.Menu { on: t.pane.clone(), x: e.x, y: e.y }) }
+        return .Some(.Pull { on: t.pane.clone(), drag: e })
+    }
+    if !(e.kind is .End) { return .None }
+    if !desk.base.is_pulled(e) { return .Some(.Menu { on: t.pane.clone(), x: e.x, y: e.y }) }
+    if e.dx.abs() < 32.0 || e.dx.abs() <= e.dy.abs() { return .None }
+    .Some(.HeaderAction { on: t.pane.clone(), name: if e.dx < 0.0 { "next-pane" } else { "previous-pane" } })
 }
 
 priv fn folder_label(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, free: f32, mut v: ui.View<Msg>) {
@@ -121,8 +136,6 @@ priv fn notes(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: b
 /// They end at the right, so one that goes moves only what stands before it. News comes first, as it goes when it is
 /// pressed: a second click must not find Close there.
 priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
-    // Touch actions live in More and in the full-size controls over the pane.
-    if f.hand is .Some(_) { return }
     // It gives way where Close would be cut off. The wheel gets there too.
     let lasting = lasting_take(f, t)
     let available = room - lasting
@@ -172,6 +185,7 @@ priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, width: f32, mut 
         desk.base.one_line("name", ui.tokens.fit(t.name, (letters / desk.base.LETTER).to_u64(), .Right), .Hug, small(ink), mut v)
     }
     v.describe_label(t.name)
+    if f.hand is .Some(_) { return }
     v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, clicks } => if clicks % 2 == 0 { .Send(.Rename { on: t.pane.clone() }) } else { .Pass },

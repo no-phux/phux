@@ -4,11 +4,11 @@ namespace desk.app
 /// Lays one window out. True when it has to be drawn again at once; new text in a pane only sets `flowed`.
 pub fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.detached = a.windows[w].detached is .Some(_)
-    a.windows[w].facts.glass = a.manner.glass && a.hand is .None
     a.windows[w].facts.hand = a.hand
+    a.windows[w].facts.glass = a.manner.glass
     let at = a.windows[w].facts.at
-    let filled = a.windows[w].facts.filled || a.hand is .Some(_)
-    let away = a.hand is .Some(_) && a.windows[w].list
+    let filled = a.windows[w].facts.filled || a.windows[w].facts.compact()
+    let away = a.windows[w].covers_panes()
     let scale = a.windows[w].facts.window.scale
     let cell = a.panes.cell_on(scale)
     let shown: Vec<u64> = []
@@ -21,7 +21,7 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     for i in 0..shown.len() {
         let n = a.numbered(a.windows[w].frames[shown[i]].line) ?? { continue }
         let (head, body) = p.frames[i]
-        let frame = a.frame(n, head, body, scale, a.gives_size(w, shown[i]), mut dividers)
+        let frame = a.frame(n, head, body, scale, a.gives_size(w, shown[i]), mut dividers, a.windows[w].facts.compact())
         if frame.tiles.is_empty() && !a.lines[n].core.placed { frame.still = last_of(a.windows[w].facts.frames, frame) }
         let has: Option<view bphux.state.PaneId> = if shown[i] == at && a.lines[n].core.awaits() is .None { a.lines[n].core.client.focus() } else { .None }
         if has is .Some(id) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: id.to_owned() }) }
@@ -99,32 +99,28 @@ priv fn last_of(before: [desk.base.Frame], now: desk.base.Frame) -> Vec<desk.bas
     []
 }
 
-/// Keep the focused pane when a phone has less than two 320-point panes
-/// or too little height above the keyboard. The tab itself stays intact.
-priv fn App.focus_only(a: App, body: ui.Rect) -> bool {
-    if a.hand is .None { return false }
-    return body.w < 640.0 || body.h < 240.0
-}
-
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets
 /// here, so what is out of sight never sizes anything.
-priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
+priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>, compact: bool = false) -> desk.base.Frame {
     let m = a.panes.cell_on(scale)
-    let glass = a.manner.glass && a.hand is .None && glass_fits(whole)
-    let body = grid_body(whole, head, if a.hand is .Some(_) { 0.0 } else { a.manner.pad }, glass)
+    let glass = a.manner.glass && glass_fits(whole)
+    let body = grid_body(whole, head, a.manner.pad, glass, a.hand is .Some(_))
     let id = a.lines[n].id
     let (notice, help) = a.trouble(n)
     let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, calm: a.is_starting(a.lines[n]), help, note: desk.base.if_any(a.lines[n].note()), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
-    let single = a.focus_only(body)
-    let grid = frame_grid(body, m, glass, scale, if single { .None } else { a.lines[n].core.client.tab() })
+    let single = compact || a.hand is .Some(_) && body.h < 240.0
+    let grid = frame_grid(body, m, glass, scale, if single { .None } else { a.lines[n].core.client.tab() }, a.hand is .Some(_))
     let (cols, rows) = (grid.cols, grid.rows)
     a.lines[n].core.resize_window(cols, rows)
     let content = bphux.state.Rect { w: cols, h: rows }
     a.lines[n].core.area = content
     a.size_cells(n, m, scale)
     let .Some(t) = a.lines[n].core.client.tab() else { return out }
+    if single && !t.zoomed {
+        out.folded = [desk.base.PaneRef { line: id, pane: slot.pane().to_owned() } for slot in t.root.slots()]
+    }
     let tiling = if single { bphux.screen.tile_one(t, content) } else { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) }
     let spots = [bphux.state.Spot { pane: t.pane.clone(), rect: t.rect } for t in tiling.tiles]
     if gives { a.lines[n].core.fit(spots) }

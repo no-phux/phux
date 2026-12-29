@@ -146,6 +146,8 @@ Draw with `f.look` and `f.look.finish`. Keep hit areas, keyboard behavior and ac
 ```sh
 bun tools/main.ts desk live                  # against a server and a home of its own, which end with it
 bun tools/main.ts desk live --own            # against your own server, with your settings
+bun tools/main.ts desk live --preview phone  # compact mobile UI in a resizable native window
+bun tools/main.ts desk live --preview duo    # wide mobile UI with a persistent sidebar
 ```
 
 This builds the app and opens it as `Phux Live` beside the installed one. Save a file in `blood/desktop` or
@@ -153,6 +155,10 @@ This builds the app and opens it as `Phux Live` beside the installed one. Save a
 and the app stays. Quit the app, or press ctrl-c, to end it. The first time takes minutes: it fetches the pinned
 compiler. `--socket PATH` is any other server. The server's phux is `PHUX`, else `target/debug/phux`, else the installed
 one. The code is not optimized, so judge speed and long motion with `--release`, which builds slower.
+
+The previews use Blood's mobile layout and desktop input. Resize across 600 usable points
+to switch layouts. Each preset supplies fixed safe insets. Use the simulator for the
+software keyboard, folding, actual safe insets, touch arbitration and accessibility.
 
 To look at one state as a picture, write the way to it as a script and open what it wrote. A new script needs no more:
 
