@@ -59,10 +59,16 @@ test "folding and raising the keyboard preserve the split and focused pane" {
 test "back shows the list and nothing types into the pane that went" {
     let s = held(393.0, 852.0)?
     s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let focus = s.app.windows[0].facts.focus.clone()
     s.does("back")?
-    assert s.app.windows[0].facts.list is .Some(_)
+    let drawer = s.app.windows[0].facts.list ?? { assert false; return }
+    assert drawer.w == 336.0 && drawer.right() <= 393.0 - desk.base.TOUCH
     let typed = ui.InputEvent { kind: .Text { text: "x" }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 0.0, 0.0), mods: ui.Mods {}, time_ns: 0 }
     assert window_input(s.app.windows[0], s.app.windows[0].facts, typed) is .Pass
+    s.does("dismiss-sessions")?
+    assert s.app.windows[0].facts.list is .None && s.app.windows[0].facts.focus == focus
     // On a computer the same word is no command, and changes nothing.
     s.app.hand = .None
     s.does("back")?

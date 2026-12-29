@@ -19,11 +19,23 @@ phone 24 21
 wait left42
 wait right42
 shot expanded.png
+click Back to the sessions
+wait Dismiss sessions
+shot expanded-drawer.png
+click 700 300
+gone Dismiss sessions
+wait right42
 size 466 678
 phone 59 34
 gone left42
 wait right42
 shot folded.png
+click Back to the sessions
+wait Dismiss sessions
+shot folded-drawer.png
+click Dismiss sessions
+gone Dismiss sessions
+wait right42
 phone 59 310 1
 wait Escape
 type echo typing$((7*7))
