@@ -117,6 +117,8 @@ async fn stay(host: Host, ways: Rc<Ways>, name: String, mut asks: mpsc::Unbounde
     let mut asked = Instant::now();
     // Why it is away, once that is known.
     let mut away: Option<String> = None;
+    // Who asked while that was not known. The next try answers it.
+    let mut waits: Option<Ask> = None;
     while asked.elapsed() < STAYS {
         let mut opened = std::pin::pin!(There::open(&host, &ways, &name));
         let opened = loop {
@@ -132,21 +134,30 @@ async fn stay(host: Host, ways: Rc<Ways>, name: String, mut asks: mpsc::Unbounde
         match opened {
             Ok(mut there) => {
                 let since = Instant::now();
-                let why = there.serve(&mut asks, &mut asked).await;
+                let why = there.serve(waits.take(), &mut asks, &mut asked).await;
                 tracing::info!(computer = name, %why, "no longer listed from there");
                 backoff.settle_after_loss(since.elapsed());
                 // It may only have been started anew.
                 away = None;
             }
-            Err(why) => away = Some(why),
+            Err(why) => {
+                if let Some(ask) = waits.take() {
+                    drop(ask.send(Err(why.clone())));
+                }
+                away = Some(why);
+            }
         }
         let next = sleep(backoff.next_delay());
         tokio::select! {
             () = next => {}
-            ask = asks.recv(), if away.is_some() => {
-                let (Some(ask), Some(why)) = (ask, &away) else { return };
+            // Whoever asks has it tried again now, however long it was to wait.
+            ask = asks.recv() => {
+                let Some(ask) = ask else { return };
                 asked = Instant::now();
-                drop(ask.send(Err(why.clone())));
+                match &away {
+                    Some(why) => drop(ask.send(Err(why.clone()))),
+                    None => waits = Some(ask),
+                }
             }
         }
     }
@@ -188,12 +199,18 @@ impl There {
     /// Answer who asks. Returns why that is over.
     async fn serve(
         &mut self,
+        mut first: Option<Ask>,
         asks: &mut mpsc::UnboundedReceiver<Ask>,
         asked: &mut Instant,
     ) -> String {
         loop {
             tokio::select! {
-                ask = asks.recv() => {
+                ask = async {
+                    match first.take() {
+                        Some(ask) => Some(ask),
+                        None => asks.recv().await,
+                    }
+                } => {
                     let Some(ask) = ask else {
                         return "nobody asks".to_owned();
                     };
