@@ -34,8 +34,9 @@ pub(crate) fn page() -> Page {
     }
     body.push_str(
         "\nOn Linux, `sh.phux.window` also offers `env` and `ends_with` on `app` for private \
-         screens. On macOS, `app` uses the person's screen and requires the `window` class. On \
-         both systems, `screen` requires the `display` class.\n",
+         screens. On macOS, `app` uses the person's screen and requires the `window` class. \
+         `window` is one window that is open already, which only macOS shows, and requires that \
+         class too. On both systems, `screen` requires the `display` class.\n",
     );
     Page {
         file: "kinds.md",

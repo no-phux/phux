@@ -1,4 +1,4 @@
-//! A screen, or a program that was started for its tile.
+//! A screen, a window that is open, or a program that was started for its tile.
 
 use std::future::pending;
 use std::io::{Error, Result};
@@ -7,12 +7,13 @@ use std::time::{Duration, Instant};
 
 use phux_resource::creator::{Call, CallFailed, Start, Stop};
 use phux_tile::{Said, Voice};
+use tokio::sync::watch;
 use tokio::task::spawn_blocking;
 
 use super::keys::Keyboard;
-use super::screen::{Screen, Target};
+use super::screen::{Screen, Target, window};
 use super::{allowed, desktop, tree};
-use crate::declare::{APP, FILM, OUTPUTS, Of, Options};
+use crate::declare::{APP, OUTPUTS, Of, Open, Options, WINDOW};
 use crate::desk::Joined;
 use crate::methods::{Node, args, failed, says};
 use crate::view::View;
@@ -26,6 +27,23 @@ const ENDS_EVERY: Duration = Duration::from_millis(50);
 #[derive(Debug)]
 pub(crate) struct Theirs {
     target: Target,
+    /// Whether the window that is shown was closed.
+    closed: Option<watch::Receiver<bool>>,
+}
+
+/// Look now and then whether that window was closed, until nobody asks any more.
+fn watches(window: phux_screen::Window) -> watch::Receiver<bool> {
+    let (says, closed) = watch::channel(false);
+    std::thread::spawn(move || {
+        let held = tree::Held::of(&window);
+        let is_there =
+            || desktop::runs(window.pid) && phux_screen::is_open(window.id) && !held.is_closed();
+        while is_there() && !says.is_closed() {
+            std::thread::park_timeout(LOOKS_EVERY);
+        }
+        says.send_replace(true);
+    });
+    closed
 }
 
 impl Drop for Theirs {
@@ -44,25 +62,38 @@ async fn waits<T: Send + 'static>(what: impl FnOnce() -> Result<T> + Send + 'sta
         .unwrap_or_else(|why| Err(Error::other(why)))
 }
 
-/// The tree of that program. Its frames are in pixels of the picture of its
-/// front window, which is so many of them wide.
-fn read(pid: i32, width: f64) -> Result<serde_json::Value> {
-    let all = desktop::windows()?;
-    let window = all
-        .iter()
-        .find(|window| window.pid == pid && window.is_seen);
-    let window = window.ok_or_else(|| Error::other("it shows no window"))?;
-    tree::read(pid, (window.x, window.y), width / window.width)
+/// What of a program is read and pressed: all of it if it was started for the
+/// tile, and else that window alone. And the window that is seen.
+fn root(target: Target) -> Result<(tree::Root, phux_screen::Window)> {
+    let shown = window(target).ok_or_else(|| Error::other("it shows no window"))?;
+    let root = match target {
+        Target::Program(pid) => tree::Root::Program(pid),
+        _ => tree::Root::Window(shown.meant),
+    };
+    Ok((root, shown.seen))
+}
+
+/// The tree of that. Its frames are in pixels of the picture of the window, which
+/// is so many of them wide.
+fn read(target: Target, width: f64) -> Result<serde_json::Value> {
+    let (root, window) = root(target)?;
+    tree::read(&root, (window.x, window.y), width / window.width)
 }
 
 impl Theirs {
     /// Wait until it is no longer there.
     pub(crate) async fn gone(&self) -> Error {
-        let Target::Program(pid) = self.target else {
-            return pending().await;
-        };
-        while desktop::runs(pid) {
-            tokio::time::sleep(LOOKS_EVERY).await;
+        match (&self.closed, self.target) {
+            (Some(closed), _) => {
+                // It always says so before it goes.
+                let _ = closed.clone().wait_for(|is_closed| *is_closed).await;
+            }
+            (None, Target::Program(pid)) => {
+                while desktop::runs(pid) {
+                    tokio::time::sleep(LOOKS_EVERY).await;
+                }
+            }
+            (None, _) => return pending().await,
         }
         Error::other("it was closed")
     }
@@ -79,15 +110,16 @@ impl Theirs {
         request: u64,
         call: &Call,
     ) -> std::result::Result<bool, CallFailed> {
-        let Target::Program(pid) = self.target else {
+        let target = self.target;
+        if target.pid().is_none() {
             return Ok(false);
-        };
+        }
         match call.method.as_str() {
             "tree" => {
                 let (voice, width) = (view.voice.clone(), f64::from(view.size.width));
                 // That takes a while, and the film goes on.
                 tokio::task::spawn_local(async move {
-                    match waits(move || read(pid, width)).await {
+                    match waits(move || read(target, width)).await {
                         Ok(tree) => says(&voice, request, &tree),
                         Err(why) => voice.say(Said::Answer(request, Err(failed(why)))),
                     }
@@ -98,7 +130,7 @@ impl Theirs {
                 let Ok(Node { node }) = args(call) else {
                     return Ok(false);
                 };
-                let pressed = waits(move || tree::press(pid, &node)).await;
+                let pressed = waits(move || tree::press(&root(target)?.0, &node)).await;
                 if let Some((x, y)) = pressed.map_err(failed)? {
                     view.screen.clicks_at(x, y).map_err(failed)?;
                 }
@@ -125,9 +157,33 @@ impl Theirs {
     }
 }
 
+/// The front window of the program that is called so, or the front one of those
+/// with `title` in theirs.
+fn named<'a>(
+    all: &'a [phux_screen::Window],
+    program: &str,
+    title: Option<&str>,
+) -> Result<&'a phux_screen::Window> {
+    let (name, part) = (program.to_lowercase(), title.unwrap_or("").to_lowercase());
+    let mut of_it = all
+        .iter()
+        .filter(|one| one.program.to_lowercase() == name)
+        .peekable();
+    if of_it.peek().is_none() {
+        return Err(Error::other(format!(
+            "no window of {program} is seen on that Mac now"
+        )));
+    }
+    let found = of_it.find(|one| one.title.to_lowercase().contains(&part));
+    found.ok_or_else(|| Error::other(format!("no window of {program} has that in its title")))
+}
+
 /// Which one is meant, and what it is called.
 fn target(start: &Start) -> Result<(Theirs, String)> {
-    let is = |target, name| Ok((Theirs { target }, name));
+    let is = |target, name| {
+        let closed = None;
+        Ok((Theirs { target, closed }, name))
+    };
     if start.flavor.as_str() == APP {
         let Options { argv, cwd, .. } = serde_json::from_slice(&start.options.bytes)?;
         let cwd = cwd.or_else(|| start.hints.directory.clone());
@@ -136,6 +192,18 @@ fn target(start: &Start) -> Result<(Theirs, String)> {
         let name = name.unwrap_or_default().to_string_lossy().into_owned();
         return is(Target::Program(pid), name);
     }
+    if start.flavor.as_str() == WINDOW {
+        let Open { program, title } = serde_json::from_slice(&start.options.bytes)?;
+        let all = phux_screen::windows();
+        let window = named(&all, &program, title.as_deref())?;
+        // Everyone in the session reads this, so it is not the title of the window.
+        let name = window.program.clone();
+        let theirs = Theirs {
+            target: Target::Window(window.id, window.pid),
+            closed: Some(watches(window.clone())),
+        };
+        return Ok((theirs, name));
+    }
     let Of { of } = serde_json::from_slice(&start.options.bytes)?;
     let number = of.as_deref().unwrap_or("1").parse::<usize>();
     let number = number.ok().and_then(|number| number.checked_sub(1));
@@ -143,7 +211,7 @@ fn target(start: &Start) -> Result<(Theirs, String)> {
     is(Target::Screen(number), "Screen".to_owned())
 }
 
-pub(crate) async fn join(start: &Start, home: &Path, voice: &Voice) -> Result<Joined> {
+pub(crate) async fn join(start: &Start, _: &Path, voice: &Voice) -> Result<Joined> {
     if start.flavor.as_str() == APP {
         // Nobody is asked for a permission that would not help.
         let options: Options = serde_json::from_slice(&start.options.bytes)?;
@@ -151,17 +219,42 @@ pub(crate) async fn join(start: &Start, home: &Path, voice: &Voice) -> Result<Jo
     }
     // Nothing is started that could not be shown.
     allowed::sees().map_err(Error::other)?;
-    let (start, home) = (start.clone(), home.to_owned());
+    let start = start.clone();
     let (theirs, title) = waits(move || target(&start)).await?;
     let target = theirs.target;
-    let screen = waits(move || Screen::of(target, home)).await?;
-    let outputs = match target {
-        Target::Screen(_) => FILM,
-        Target::Program(_) => OUTPUTS,
-    };
+    let screen = waits(move || Screen::of(target)).await?;
     Ok(Joined {
-        view: View::of(screen, Keyboard::default(), None, outputs, voice)?,
+        view: View::of(screen, Keyboard::default(), None, OUTPUTS, voice)?,
         title,
         theirs,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_is_found_by_its_program_and_its_title() -> Result<()> {
+        let window = |id, program: &str, title: &str| phux_screen::Window {
+            id,
+            pid: 1,
+            program: program.to_owned(),
+            title: title.to_owned(),
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        };
+        let all = [
+            window(1, "Mail", "Inbox"),
+            window(2, "Safari", "News"),
+            window(3, "Safari", "phux Docs"),
+        ];
+        assert_eq!(named(&all, "safari", None)?.id, 2);
+        assert_eq!(named(&all, "Safari", Some("docs"))?.id, 3);
+        assert!(named(&all, "Safari", Some("Inbox")).is_err());
+        assert!(named(&all, "Saf", None).is_err());
+        Ok(())
+    }
 }

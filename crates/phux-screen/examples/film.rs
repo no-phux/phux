@@ -1,15 +1,31 @@
-//! Films a screen for some seconds and says how that went:
-//! `cargo run --release -p phux-screen --example film -- SECONDS FILE.jpg`.
+//! Films a screen, or the front window of a program, for some seconds and says how
+//! that went: `cargo run --release -p phux-screen --example film -- SECONDS FILE.jpg
+//! PROGRAM`.
 #![allow(clippy::print_stdout, reason = "that is what it is for")]
 
 #[cfg(target_os = "macos")]
 fn main() -> std::io::Result<()> {
+    use std::io::Error;
     use std::time::{Duration, Instant};
+
+    use phux_screen::{Film, Of};
 
     let mut args = std::env::args().skip(1);
     let seconds = args.next().and_then(|said| said.parse().ok()).unwrap_or(5);
+    let (to, program) = (args.next(), args.next());
     let began = Instant::now();
-    let film = phux_screen::Film::of(objc2_core_graphics::CGMainDisplayID(), 60, 2560)?;
+    let all = phux_screen::windows();
+    println!("{} windows, listed in {:?}", all.len(), began.elapsed());
+    let of = match program {
+        None => Of::screen(objc2_core_graphics::CGMainDisplayID()),
+        Some(name) => {
+            let window = all.iter().find(|window| window.program == name);
+            Of::window(window.ok_or_else(|| Error::other("it has no window"))?)
+        }
+    };
+    println!("{of:?}");
+    let began = Instant::now();
+    let film = Film::of(of, 60, 2560)?;
     println!("began after {:?}", began.elapsed());
     let ends = Instant::now() + Duration::from_secs(seconds);
     let (mut after, mut count, mut jpeg, mut png) = (0, 0_u32, Duration::ZERO, Duration::ZERO);
@@ -49,8 +65,8 @@ fn main() -> std::io::Result<()> {
         png / some.min(10),
         bytes.1 / 1000 / some.min(10) as usize
     );
-    if let (Some(to), Some(file)) = (args.next(), last) {
-        std::fs::write(to, file)?;
+    if let (Some(to), Some(jpeg)) = (to, last) {
+        std::fs::write(to, jpeg)?;
     }
     Ok(())
 }
