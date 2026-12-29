@@ -21,6 +21,9 @@ pub(in crate::desk) enum Field {
         field: String,
         multiline: bool,
     },
+    /// Part of an answer to a computer over protocol 2.
+    #[cfg(feature = "line2")]
+    Answer(Box<crate::server::inbox::writing::Writing>),
     Feature(crate::features::NativeField),
 }
 
@@ -65,6 +68,12 @@ impl Field {
             }
             (_, None) => {
                 return Self::question(d, key).or_else(|| Self::feature(d, key, connection));
+            }
+            #[cfg(feature = "line2")]
+            (_, Some(Modal::Inbox)) if d.server().is_some() => {
+                let server = d.server()?;
+                let writing = server.answers.named(&server.computer, key)?;
+                (Self::Answer(Box::new(writing)), key.to_owned())
             }
             (_, Some(Modal::Inbox)) => return Self::question(d, key),
             _ => return None,
@@ -114,6 +123,8 @@ impl Field {
             Self::PhoneSessions => &d.phone.query,
             Self::Composer(owner) => &d.composer_draft(owner)?.edit,
             Self::Question { owner, field, .. } => d.inbox.questions.field(owner, field)?,
+            #[cfg(feature = "line2")]
+            Self::Answer(writing) => d.server()?.answers.text(writing)?,
             Self::Feature(field) => field.edit(d)?,
         })
     }
@@ -129,6 +140,8 @@ impl Field {
             Self::PhoneSessions => &mut d.phone.query,
             Self::Composer(owner) => &mut d.phone.composer.draft_mut(owner)?.edit,
             Self::Question { owner, field, .. } => d.inbox.questions.field_mut(owner, field)?,
+            #[cfg(feature = "line2")]
+            Self::Answer(writing) => (d.phone.server_mut()?.server.answers).writes(writing)?,
             Self::Feature(field) => field.edit_mut(d)?,
         })
     }
@@ -172,6 +185,8 @@ impl Field {
             | Self::Question {
                 multiline: true, ..
             } => true,
+            #[cfg(feature = "line2")]
+            Self::Answer(writing) => writing.is_multiline(),
             Self::Feature(field) => field.multiline(),
             _ => false,
         }
@@ -199,6 +214,10 @@ impl Field {
             Self::Settings => d.settings_field_key(event, tx),
             Self::Rename => d.rename_key(event, tx),
             Self::Inbox => d.inbox_key(event, tx),
+            #[cfg(feature = "line2")]
+            Self::Answer(_) if event.key == Key::Escape => d.inbox_key(event, tx),
+            #[cfg(feature = "line2")]
+            Self::Answer(_) => false,
             Self::Machine if event.key == Key::Escape && d.dismiss_surface(Modal::Machines) => {
                 tx.blur();
                 true
@@ -240,6 +259,12 @@ impl Field {
             Self::Machine => d.add_typed_machine(),
             Self::PhoneSessions => d.blur_phone_search(tx),
             Self::Question { owner, .. } => d.answer_question(owner, None),
+            #[cfg(feature = "line2")]
+            Self::Answer(writing) if writing.is_whole() => {
+                if let Some(on) = d.phone.server_mut() {
+                    on.server.answer(writing.key.block, &writing.ask);
+                }
+            }
             _ => {}
         }
     }

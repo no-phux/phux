@@ -37,6 +37,7 @@ mod swipe;
 mod switcher;
 mod talk;
 mod version;
+mod writing;
 
 struct Phone {
     rt: Runtime<Desk>,
