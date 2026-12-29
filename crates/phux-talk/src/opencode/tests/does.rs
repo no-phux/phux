@@ -1,0 +1,230 @@
+//! What is done in `OpenCode` for a talk.
+
+use std::collections::BTreeSet;
+
+use phux_core::OperationId;
+use phux_protocol::v2::talk::{MAX_TELL_BYTES, Phase};
+use phux_resource::creator::{AnswerVerdict, AskId, CallFailed, Reply};
+use serde_json::{Value, json};
+use tokio::join;
+
+use super::fake::{Fake, ROOT, run};
+
+const FIRST: OperationId = OperationId::from_bytes([1; 16]);
+const SECOND: OperationId = OperationId::from_bytes([2; 16]);
+const FIRST_ID: &str = "msg_01010101010101010101010101010101";
+
+fn choice(id: &str) -> Reply {
+    Reply::Choice {
+        chosen: BTreeSet::from([id.to_owned()]),
+        custom: None,
+    }
+}
+
+fn ask(id: &str) -> AskId {
+    AskId::new(id).unwrap()
+}
+
+fn paths(fake: &Fake) -> Vec<String> {
+    fake.posts().into_iter().map(|(path, _)| path).collect()
+}
+
+fn refused<T: std::fmt::Debug>(result: Result<T, CallFailed>) -> String {
+    match result {
+        Err(CallFailed::Refused { why }) => why,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_message_is_said_once() {
+    run(async |fake| {
+        let sees = fake.talk();
+        fake.world.borrow_mut().cuts = 2;
+        let first = sees.talk.tell(FIRST, "one".to_owned());
+        let second = sees.talk.tell(SECOND, "two".to_owned());
+        // The first gets no answer twice, and the second does not overtake it.
+        let (first, second) = join!(first, second);
+        assert_eq!(first.unwrap(), FIRST_ID);
+        assert!(second.is_ok());
+        let texts: Vec<_> = fake
+            .posts()
+            .into_iter()
+            .map(|(_, body)| body["text"].clone())
+            .collect();
+        assert_eq!(texts, ["one", "one", "one", "two"]);
+        assert_eq!(fake.posts()[0].1, json!({ "id": FIRST_ID, "text": "one" }));
+
+        let again = sees.talk.tell(FIRST, "one".to_owned()).await;
+        assert_eq!(again.unwrap(), FIRST_ID);
+        let other = sees.talk.tell(FIRST, "other".to_owned()).await;
+        assert_eq!(refused(other), "OpenCode has another message of this name");
+    });
+}
+
+#[test]
+fn a_message_that_is_refused_is_not_said_again() {
+    run(async |fake| {
+        let sees = fake.talk();
+        for text in ["", " \n", &"x".repeat(MAX_TELL_BYTES + 1)] {
+            refused(sees.talk.tell(FIRST, text.to_owned()).await);
+        }
+        assert!(fake.posts().is_empty());
+        for status in [400, 404, 409] {
+            let no = json!({ "_tag": "Error", "message": "no\u{1b}[1m!" });
+            fake.answers("POST /session/ses_1/prompt", status, no);
+            let told = sees.talk.tell(FIRST, "a".to_owned()).await;
+            assert_eq!(refused(told), "no!");
+        }
+        assert_eq!(fake.posts().len(), 3);
+    });
+}
+
+/// Whether it may have arrived is said as it is.
+#[test]
+fn a_message_that_gets_no_answer() {
+    run(async |mut fake| {
+        let sees = fake.talk();
+        // Nobody has to wait for that.
+        tokio::time::pause();
+        fake.world.borrow_mut().cuts = usize::MAX;
+        let unknown = sees.talk.tell(FIRST, "a".to_owned()).await;
+        assert!(
+            matches!(unknown, Err(CallFailed::Unknown { .. })),
+            "{unknown:?}"
+        );
+        assert!(fake.posts().len() > 5);
+        fake.stop();
+        let why = refused(sees.talk.tell(FIRST, "a".to_owned()).await);
+        assert_eq!(why, "OpenCode's background service is not running");
+        refused(sees.talk.stop().await);
+    });
+}
+
+#[test]
+fn nothing_is_done_in_a_session_that_is_gone() {
+    run(async |fake| {
+        fake.answers("GET /session/ses_1", 404, json!({}));
+        let mut sees = fake.talk();
+        sees.until(|sees| sees.phase() == Phase::Refused).await;
+        let gone = "this session is not there any more";
+        assert_eq!(refused(sees.talk.tell(FIRST, "a".to_owned()).await), gone);
+        assert_eq!(refused(sees.talk.stop().await), gone);
+        assert!(fake.posts().is_empty());
+        // It ends when nobody asks any more.
+        drop(sees.talk);
+        assert!(sees.heard.next().await.is_none());
+    });
+}
+
+fn asks(session: &str, id: &str) -> Value {
+    json!({ "id": id, "sessionID": session, "action": "shell", "resources": ["ls"] })
+}
+
+/// The agent started another one, which started one more. All are its own, and
+/// a stranger is not.
+#[test]
+fn those_that_the_agent_started_belong_to_it() {
+    run(async |fake| {
+        let session = |id: &str, parent: Value| {
+            let data = json!({ "data": { "id": id, "parentID": parent } });
+            fake.has(&format!("/session/{id}"), data);
+        };
+        session("ses_2", json!(ROOT));
+        session("ses_3", json!("ses_2"));
+        session("ses_other", Value::Null);
+        let active = json!({ "ses_3": {}, "ses_other": {} });
+        fake.has("/session/active", json!({ "data": active }));
+        let asked = json!([asks("ses_3", "per_3")]);
+        fake.has("/session/ses_3/permission", json!({ "data": asked }));
+        fake.has("/session/ses_3/form", json!({ "data": [] }));
+        let mut sees = fake.talk();
+        sees.is_live().await;
+        assert!(sees.cut.state.busy);
+        assert_eq!(sees.asked[0].id, ask("per_3"));
+
+        // Another begins, and one that was there works again.
+        fake.event("session.created", "ses_4", json!({ "parentID": "ses_3" }));
+        fake.event("permission.asked", "ses_4", asks("ses_4", "per_4"));
+        fake.event("permission.asked", "ses_2", asks("ses_2", "per_2"));
+        fake.event(
+            "session.created",
+            "ses_5",
+            json!({ "parentID": "ses_other" }),
+        );
+        fake.event("permission.asked", "ses_5", asks("ses_5", "per_5"));
+        fake.event("permission.asked", "ses_other", asks("ses_other", "per_6"));
+        sees.until(|sees| sees.asked.len() == 3).await;
+
+        let yes = "POST /session/ses_4/permission/per_4/reply";
+        fake.answers(yes, 204, Value::Null);
+        assert_eq!(
+            sees.talk.answer(ask("per_4"), choice("once")).await,
+            AnswerVerdict::Taken
+        );
+        assert_eq!(
+            fake.posts(),
+            [(yes.to_owned(), json!({ "decision": "once" }))]
+        );
+        sees.until(|sees| sees.asked.len() == 2).await;
+        assert_eq!(
+            sees.talk.answer(ask("per_6"), choice("once")).await,
+            AnswerVerdict::TooLate
+        );
+
+        fake.world.borrow_mut().posts.clear();
+        fake.has(
+            "/session/active",
+            json!({ "data": { "ses_1": {}, "ses_3": {}, "ses_other": {} } }),
+        );
+        for id in ["ses_1", "ses_3"] {
+            let path = format!("POST /session/{id}/interrupt?resume=true");
+            fake.answers(&path, 200, json!({ "interrupted": id == "ses_3" }));
+        }
+        assert_eq!(sees.talk.stop().await, Ok(true));
+        let stopped = ["ses_3", ROOT].map(|id| format!("POST /session/{id}/interrupt?resume=true"));
+        assert_eq!(paths(&fake), stopped);
+
+        // Nobody says that its question went with it.
+        fake.has("/session/ses_3/permission", json!({ "data": [] }));
+        fake.event("session.execution.interrupted", "ses_3", json!({}));
+        sees.until(|sees| !sees.cut.state.busy && sees.asked.len() == 1)
+            .await;
+        fake.has("/session/active", json!({ "data": {} }));
+        assert_eq!(sees.talk.stop().await, Ok(false));
+    });
+}
+
+#[test]
+fn an_answer_says_what_became_of_it() {
+    run(async |fake| {
+        let asked = json!([asks(ROOT, "per_1"), asks(ROOT, "per_2")]);
+        fake.has("/session/ses_1/permission", json!({ "data": asked }));
+        let mut sees = fake.talk();
+        sees.is_live().await;
+        let path = "POST /session/ses_1/permission/per_1/reply";
+        let answer = || sees.talk.answer(ask("per_1"), choice("reject"));
+        fake.answers(path, 400, json!({ "message": "no" }));
+        assert_eq!(
+            answer().await,
+            AnswerVerdict::Refused {
+                why: "no".to_owned()
+            }
+        );
+        fake.world.borrow_mut().cuts = 1;
+        assert_eq!(answer().await, AnswerVerdict::Unknown);
+        fake.answers(path, 409, json!({ "message": "late" }));
+        assert_eq!(answer().await, AnswerVerdict::TooLate);
+        sees.until(|sees| sees.asked.len() == 1).await;
+
+        // Somebody answered in the terminal.
+        fake.event("permission.replied", ROOT, json!({ "requestID": "per_2" }));
+        let form = json!({ "id": "frm_1", "sessionID": ROOT, "title": "Q",
+            "fields": [{ "key": "a", "type": "string" }] });
+        fake.raw(&json!({ "type": "form.created", "data": { "form": form } }).to_string());
+        sees.until(|sees| sees.asked.len() == 1 && sees.asked[0].id == ask("frm_1"))
+            .await;
+        fake.event("form.cancelled", ROOT, json!({ "id": "frm_1" }));
+        sees.until(|sees| sees.asked.is_empty()).await;
+    });
+}

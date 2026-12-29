@@ -27,7 +27,8 @@ hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 # Whose a file is.
 nix = { version = "0.31", default-features = false, features = ["fs", "user"] }
 serde.workspace = true
-serde_json.workspace = true
+# What phux does not know is skipped without a look into it.
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

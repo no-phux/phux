@@ -26,17 +26,43 @@
     clippy::string_slice
 )]
 
+mod opencode;
+mod picture;
 mod service;
 mod talk;
+mod words;
+
+use std::sync::{Mutex, PoisonError};
+use std::{fmt, io, thread};
 
 use phux_protocol::v2::talk::{Cut, Phase, State};
+use tokio::runtime::Builder;
+use tokio::sync::mpsc;
+use tokio::task::LocalSet;
 
 pub use service::{NoService, Service};
 pub use talk::{Far, Heard, News, Question, Talk, Work, pair};
 
-/// Everyone that is talked with now. There is one in a server.
-#[derive(Debug, Default)]
-pub struct Talks {}
+/// Everyone that is talked with now. There is one in a server. When it is
+/// dropped, all talks end at once.
+#[derive(Default)]
+pub struct Talks {
+    /// The thread that they run on, once there was one.
+    thread: Mutex<Option<mpsc::UnboundedSender<Begin>>>,
+}
+
+/// A talk that begins.
+struct Begin {
+    service: Service,
+    session: String,
+    far: Far,
+}
+
+impl fmt::Debug for Talks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Talks")
+    }
+}
 
 impl Talks {
     /// Nobody yet.
@@ -49,36 +75,84 @@ impl Talks {
     /// goes is the news. The talk ends when the last [`Talk`] is dropped and
     /// what was asked through it has its answers, or when [`Heard`] is dropped.
     #[must_use]
-    #[expect(clippy::unused_self, reason = "nobody is talked with yet")]
-    pub fn start(&self, _service: Service, _session: &str) -> (Talk, Heard) {
+    pub fn start(&self, service: Service, session: &str) -> (Talk, Heard) {
         let (talk, heard, far) = pair();
-        let state = State {
-            phase: Phase::Refused,
-            why: Some("phux can't talk with agents yet".to_owned()),
-            ..State::default()
+        let news = far.news.clone();
+        let session = session.to_owned();
+        let begin = Begin {
+            service,
+            session,
+            far,
         };
-        let cut = Cut {
-            state,
-            ..Cut::default()
-        };
-        // It is the first, so there is room.
-        let _ = far.news.try_send(News::Cut(cut));
+        if let Err(error) = self.begin(begin) {
+            tracing::warn!(%error, "no thread for talks with agents");
+            let state = State {
+                phase: Phase::Refused,
+                why: Some("this computer has no room for another thread".to_owned()),
+                ..State::default()
+            };
+            let cut = Cut {
+                state,
+                ..Cut::default()
+            };
+            // It is the first, so there is room.
+            let _ = news.try_send(News::Cut(cut));
+        }
         (talk, heard)
+    }
+
+    fn begin(&self, begin: Begin) -> io::Result<()> {
+        let mut thread = self.thread.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(to) = &*thread {
+            return to.send(begin).map_err(|_| io::ErrorKind::BrokenPipe.into());
+        }
+        let (to, begins) = mpsc::unbounded_channel();
+        let runtime = Builder::new_current_thread().enable_all().build()?;
+        thread::Builder::new()
+            .name("phux-talks".to_owned())
+            .spawn(move || LocalSet::new().block_on(&runtime, run(begins)))?;
+        let sent = to.send(begin);
+        *thread = Some(to);
+        drop(thread);
+        sent.map_err(|_| io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+/// Runs each talk that begins, until there are no [`Talks`] any more.
+async fn run(mut begins: mpsc::UnboundedReceiver<Begin>) {
+    while let Some(begin) = begins.recv().await {
+        let Begin {
+            service,
+            session,
+            far,
+        } = begin;
+        tokio::task::spawn_local(opencode::talk(service, session, far));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
+    /// The whole way over the thread, and no one waits for anybody.
     #[tokio::test]
-    async fn it_says_that_it_is_not_there_yet() {
-        let service = Service::default();
-        let (_talk, mut heard) = Talks::new().start(service, "ses_1");
-        let Some(News::Cut(cut)) = heard.next().await else {
-            panic!("no cut");
-        };
-        assert_eq!(cut.state.phase, Phase::Refused);
+    async fn a_talk_begins_and_ends() {
+        let service = Service::at(PathBuf::from("/nobody/has/this"));
+        let talks = Talks::new();
+        for _ in 0..2 {
+            let (talk, mut heard) = talks.start(service.clone(), "ses_1");
+            let Some(News::Cut(cut)) = heard.next().await else {
+                panic!("no cut");
+            };
+            assert_eq!(cut.state.phase, Phase::Away);
+            drop(talk);
+            assert!(heard.next().await.is_none());
+        }
+        let (_talk, mut heard) = talks.start(service, "ses_1");
+        assert!(heard.next().await.is_some());
+        drop(talks);
         assert!(heard.next().await.is_none());
     }
 }

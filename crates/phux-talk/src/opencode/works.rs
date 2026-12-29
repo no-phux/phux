@@ -1,0 +1,218 @@
+//! What is done in `OpenCode` for a talk: saying something, stopping it and
+//! answering what it asks.
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use hyper::StatusCode;
+use phux_core::OperationId;
+use phux_protocol::v2::talk::MAX_TELL_BYTES;
+use phux_resource::creator::{AnswerVerdict, AskId, CallFailed, Reply};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
+use tokio::time::{Instant, sleep, timeout, timeout_at};
+
+use super::Shared;
+use super::http::{Failed, segment};
+use super::read::Data;
+use crate::{News, Work};
+
+/// How long something is tried. phux's server waits 10 s for a method.
+const TRIES_FOR: Duration = Duration::from_secs(8);
+/// How long to wait before it is tried again.
+const PAUSE: Duration = Duration::from_millis(250);
+
+/// Do what comes, each beside the others, until nobody asks for more or listens
+/// any more. What came by then is done.
+pub(super) async fn serve(
+    mut works: mpsc::Receiver<Work>,
+    news: &mpsc::Sender<News>,
+    shared: &Rc<Shared>,
+) {
+    let mut doing = JoinSet::new();
+    loop {
+        tokio::select! {
+            work = works.recv() => match work {
+                Some(work) => {
+                    doing.spawn_local(work.run(Rc::clone(shared)));
+                }
+                None => break,
+            },
+            () = news.closed(), if !works.is_closed() => works.close(),
+            Some(_) = doing.join_next() => {}
+        }
+    }
+    while doing.join_next().await.is_some() {}
+}
+
+impl Work {
+    async fn run(self, shared: Rc<Shared>) {
+        // Who does not wait for an answer any more gets none.
+        match self {
+            Self::Tell {
+                operation,
+                text,
+                done,
+            } => drop(done.send(shared.tell(operation, &text).await)),
+            Self::Stop { done } => {
+                let unknown = Err(CallFailed::Unknown {
+                    why: Failed::Lost.to_string(),
+                });
+                let stopped = timeout(TRIES_FOR, shared.stop()).await;
+                drop(done.send(stopped.unwrap_or(unknown)));
+            }
+            Self::Answer { ask, reply, done } => {
+                drop(done.send(shared.answer(&ask, &reply).await));
+            }
+        }
+    }
+}
+
+/// What `OpenCode` has under the name of a message.
+#[derive(Deserialize)]
+struct Told {
+    payload: Payload,
+}
+
+#[derive(Deserialize)]
+struct Payload {
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct Interrupted {
+    interrupted: bool,
+}
+
+impl Shared {
+    /// It has a name of its own, so `OpenCode` takes it once however often it is
+    /// said.
+    async fn tell(&self, operation: OperationId, text: &str) -> Result<String, CallFailed> {
+        self.may_do()?;
+        if text.trim().is_empty() {
+            return refused("there is nothing to say");
+        }
+        if text.len() > MAX_TELL_BYTES {
+            return refused("the message is too long");
+        }
+        let id = entry_id(operation);
+        let path = format!("/session/{}/prompt", segment(&self.root));
+        let body = json!({ "id": id, "text": text });
+        let until = Instant::now() + TRIES_FOR;
+        // One after the other, so that they arrive in their order.
+        let Ok(_turn) = timeout_at(until, self.speaks.lock()).await else {
+            return refused(&Failed::NotReached.to_string());
+        };
+        let mut is_known = true;
+        loop {
+            let said = timeout_at(until, self.http.post(&path, Some(&body))).await;
+            let failed = match said.unwrap_or(Err(Failed::Lost)) {
+                Ok(answer) => return told(&answer, id, text),
+                Err(failed) => failed,
+            };
+            is_known &= !failed.may_have_worked();
+            if failed.is_final() {
+                return refused(&failed.to_string());
+            }
+            if Instant::now() + PAUSE >= until {
+                let why = failed.to_string();
+                return Err(if is_known {
+                    CallFailed::Refused { why }
+                } else {
+                    CallFailed::Unknown { why }
+                });
+            }
+            sleep(PAUSE).await;
+        }
+    }
+
+    /// Stop every one of its agents that works. What waits is taken up then, as
+    /// `OpenCode`'s own terminal program has it.
+    async fn stop(&self) -> Result<bool, CallFailed> {
+        self.may_do()?;
+        let active = self.active().await;
+        let active = active.map_err(|failed| CallFailed::Refused {
+            why: failed.to_string(),
+        })?;
+        let mut stopped = false;
+        for session in active {
+            let path = format!("/session/{}/interrupt?resume=true", segment(&session));
+            match self.http.post(&path, None).await {
+                Ok(answer) => {
+                    let answer = serde_json::from_slice::<Interrupted>(&answer);
+                    stopped |= answer.is_ok_and(|answer| answer.interrupted);
+                }
+                // One that was deleted works no more.
+                Err(Failed::Refused { status, .. }) if status == StatusCode::NOT_FOUND => {}
+                Err(failed) => {
+                    let why = failed.to_string();
+                    return Err(if failed.may_have_worked() {
+                        CallFailed::Unknown { why }
+                    } else {
+                        CallFailed::Failed { why }
+                    });
+                }
+            }
+        }
+        Ok(stopped)
+    }
+
+    async fn answer(&self, id: &AskId, reply: &Reply) -> AnswerVerdict {
+        let asked = self.asks.borrow().get(id);
+        let Some(asked) = asked else {
+            return AnswerVerdict::TooLate;
+        };
+        let sent = match asked.sent(reply) {
+            Ok(sent) => sent,
+            Err(why) => return AnswerVerdict::Refused { why },
+        };
+        let path = sent.path.map(|part| segment(&part)).join("/");
+        let verdict = match self.http.post(&format!("/{path}"), Some(&sent.body)).await {
+            Ok(_) => AnswerVerdict::Taken,
+            Err(Failed::Refused {
+                status: StatusCode::NOT_FOUND | StatusCode::CONFLICT,
+                ..
+            }) => AnswerVerdict::TooLate,
+            Err(failed) if failed.may_have_worked() => AnswerVerdict::Unknown,
+            Err(failed) => AnswerVerdict::Refused {
+                why: failed.to_string(),
+            },
+        };
+        if matches!(verdict, AnswerVerdict::Taken | AnswerVerdict::TooLate) {
+            self.asks.borrow_mut().remove(id.as_str());
+            self.answered.notify_one();
+        }
+        verdict
+    }
+
+    fn may_do(&self) -> Result<(), CallFailed> {
+        self.refused
+            .borrow()
+            .as_ref()
+            .map_or(Ok(()), |why| refused(why))
+    }
+}
+
+fn refused<T>(why: &str) -> Result<T, CallFailed> {
+    let why = why.to_owned();
+    Err(CallFailed::Refused { why })
+}
+
+/// The name of a message that `operation` says.
+fn entry_id(operation: OperationId) -> String {
+    let number = u128::from_be_bytes(*operation.as_bytes());
+    format!("msg_{number:032x}")
+}
+
+/// Whether what `OpenCode` has is what was said.
+fn told(answer: &[u8], id: String, text: &str) -> Result<String, CallFailed> {
+    match serde_json::from_slice::<Data<Told>>(answer) {
+        Ok(told) if told.data.payload.text == text => Ok(id),
+        Ok(_) => refused("OpenCode has another message of this name"),
+        Err(_) => Err(CallFailed::Unknown {
+            why: Failed::Unreadable.to_string(),
+        }),
+    }
+}
