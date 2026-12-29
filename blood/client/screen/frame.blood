@@ -223,7 +223,7 @@ pub fn Frame.fill(mut f: Frame, r: bphux.state.Rect, style: vt.Style) {
 }
 
 /// Gives every cell of `r` that has no background of its own this one.
-pub fn Frame.ground(mut f: Frame, r: bphux.state.Rect, color: vt.PackedColor) {
+pub fn Frame.ground(mut f: Frame, r: bphux.state.Rect, color: ui.tokens.PackedColor) {
     for y in r.y..std.num.min(r.y + r.h, f.rows) {
         for x in r.x..std.num.min(r.x + r.w, f.cols) {
             let at = y * f.cols + x

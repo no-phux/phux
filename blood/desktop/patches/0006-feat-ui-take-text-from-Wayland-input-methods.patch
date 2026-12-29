@@ -8,10 +8,10 @@ also sent `enable` with each move of the cursor, which drops what is being
 composed, and did not send it again when a window got its focus back.
 
 diff --git a/pkg/ui/linux/AGENTS.md b/pkg/ui/linux/AGENTS.md
-index b0e230b9c0aad7cb700baea02dd14f83ad2c962c..26b565c54dcff8f4420e11c45b5d05b318375837 100644
+index 4f788bf58344cf5c2a64cd5437ad384a4adc5612..8b73056807c9592a2c49fd0d721541c0f0a8a585 100644
 --- a/pkg/ui/linux/AGENTS.md
 +++ b/pkg/ui/linux/AGENTS.md
-@@ -32,6 +32,6 @@ Run `blood test pkg/ui/window/wayland_tests.blood` with `DISPLAY` unset and `WAY
+@@ -35,6 +35,6 @@ Run `blood test pkg/ui/window/wayland_tests.blood` with `DISPLAY` unset and `WAY
  
  ## Traps
  - `shaders_wgsl.h` embeds `shaders.wgsl.inc` directly with C23 `#embed`. Keep the `.inc` suffix: the native object cache tracks it as a header dependency.
@@ -20,10 +20,10 @@ index b0e230b9c0aad7cb700baea02dd14f83ad2c962c..26b565c54dcff8f4420e11c45b5d05b3
  - WGSL storage carries no f16: each `f16x4` is `vec2<u32>` read by `unpack2x16float`; `meta` is `info` (reserved word).
  - App-specific desktop host pieces (icons, SVG, dictionary, media, notifications, tabs, file watching, daemon socket) stay in each app's own host layer.
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 1e1eab15129f33a76e93c62a741bc745dbe4c789..0ed81303e2aed0c727dc7ca101cab1e273736c51 100644
+index 39362b5a6e722ecdb7ec70b958ea6dcc4e62edf3..a476f9160b4ca4bafbbd09c39ffbbd17afa73aba 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -168,6 +168,10 @@ typedef struct LinuxShell {
+@@ -164,6 +164,10 @@ typedef struct LinuxShell {
  #if UI_LINUX_HAS_TEXT_INPUT
      struct zwp_text_input_manager_v3 *ti_mgr;
      struct zwp_text_input_v3         *ti;
@@ -35,10 +35,10 @@ index 1e1eab15129f33a76e93c62a741bc745dbe4c789..0ed81303e2aed0c727dc7ca101cab1e2
      bool                              ti_pending_commit;
      bool                              ti_commit_failed;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index cbe3a5c0f8be524364c92e22e4643847c2771ff3..939b2893e150996b59e383d12975256e9e1f770e 100644
+index f507d06eeb9ae40f7fdebd32f268999724a430b4..4fc8f973f904d73a27032891a5837761ed2b0ea9 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -949,6 +949,31 @@ static void surf_configure(void *d, struct xdg_surface *xs, uint32_t ser) {
+@@ -1134,6 +1134,31 @@ static void surf_configure(void *d, struct xdg_surface *xs, uint32_t ser) {
  }
  static const struct xdg_surface_listener surf_l = { .configure = surf_configure };
  
@@ -70,7 +70,7 @@ index cbe3a5c0f8be524364c92e22e4643847c2771ff3..939b2893e150996b59e383d12975256e
  #if UI_LINUX_HAS_TEXT_INPUT
  static bool ti_copy_str(UiImeBuf *dst, const char *src) {
      if (!src) {
-@@ -958,12 +983,18 @@ static bool ti_copy_str(UiImeBuf *dst, const char *src) {
+@@ -1143,12 +1168,18 @@ static bool ti_copy_str(UiImeBuf *dst, const char *src) {
      return ui_ime_buf_set(dst, (const uint8_t *)src, strlen(src));
  }
  
@@ -90,7 +90,7 @@ index cbe3a5c0f8be524364c92e22e4643847c2771ff3..939b2893e150996b59e383d12975256e
      pthread_mutex_lock(&s->mu);
      ui_linux_ti_clear_pending_locked(s);
      bool had = s->ime_preedit.len > 0u;
-@@ -1020,21 +1051,19 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
+@@ -1205,21 +1236,19 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
      pthread_mutex_lock(&s->mu);
      bool commit_ok = !s->ti_commit_failed;
      if (commit_ok && s->ti_pending_commit && s->ti_commit_pend.len > 0u) {
@@ -125,7 +125,7 @@ index cbe3a5c0f8be524364c92e22e4643847c2771ff3..939b2893e150996b59e383d12975256e
      }
      if (commit_ok && s->ti_pending_preedit) {
          // UiImeBuf has no self-pointers; swap so a committed batch cannot leave stale preedit
-@@ -1568,23 +1597,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
+@@ -1846,23 +1875,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
  #if UI_LINUX_HAS_TEXT_INPUT
  UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor next) {
      if (!s->ti) return 0u;

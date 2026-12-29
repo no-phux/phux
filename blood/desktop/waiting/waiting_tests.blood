@@ -187,7 +187,7 @@ test "a field edit is the answer, and a line break is not one" {
     f.waiting = [wait(line, 1, "ship", "Ship it?")]
     let s = State {}
     let out = desk.base.Out {}
-    let change = ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: "Yes\n" }
+    let change = ui.FieldChange { operation: .Type, selection: ui.doc.Selection {}, text: "Yes\n" }
     update(mut s, f, .Edited { id: "q1", change }, mut out)
     assert !draft_for(s, "q1").contains("\n")
     update(mut s, f, .Send, mut out)

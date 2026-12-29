@@ -3,12 +3,12 @@
 /// stays the terminal's, even when the program named another (OSC 10, 11).
 namespace bphux.screen
 
-priv fn in_ink(p: vt.Palette, c: vt.PackedColor) -> vt.PackedColor {
-    let .Indexed(n) = c.to_color() else { return c }
+priv fn in_ink(p: vt.Palette, c: ui.tokens.PackedColor) -> ui.tokens.PackedColor {
+    let .Indexed(n) = vt.Color.from_packed(c) else { return c }
     let i = n.to_u64()
     if i >= p.overrides.len() { return c }
     let .Some(x) = p.overrides[i] else { return c }
-    vt.PackedColor.rgb(x.r, x.g, x.b)
+    ui.tokens.PackedColor.rgb(x.r, x.g, x.b)
 }
 
 /// `s` with its text and ground in ink. The color of an underline keeps its number.

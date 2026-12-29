@@ -135,8 +135,8 @@ priv fn output_pieces(line: str, ansi: bool, t: Theme) -> Vec<Piece> {
 /// What SGR has set so far.
 @derive(Copy, Eq)
 pub struct Sgr {
-    priv fg: Option<vt.PackedColor> = .None,
-    priv bg: Option<vt.PackedColor> = .None,
+    priv fg: Option<ui.tokens.PackedColor> = .None,
+    priv bg: Option<ui.tokens.PackedColor> = .None,
     priv bold: bool = false,
     priv dim: bool = false,
     priv italic: bool = false,
@@ -185,19 +185,19 @@ pub fn Sgr.apply(mut p: Sgr, params: str) {
         if n == 23 { p.italic = false }
         if n == 24 { p.underline = false }
         if n == 27 { p.reverse = false }
-        if n >= 30 && n <= 37 { p.fg = .Some(vt.PackedColor.indexed((n - 30).to_u8())) }
+        if n >= 30 && n <= 37 { p.fg = .Some(ui.tokens.PackedColor.indexed((n - 30).to_u8())) }
         if n == 39 { p.fg = .None }
-        if n >= 40 && n <= 47 { p.bg = .Some(vt.PackedColor.indexed((n - 40).to_u8())) }
+        if n >= 40 && n <= 47 { p.bg = .Some(ui.tokens.PackedColor.indexed((n - 40).to_u8())) }
         if n == 49 { p.bg = .None }
-        if n >= 90 && n <= 97 { p.fg = .Some(vt.PackedColor.indexed((n - 82).to_u8())) }
-        if n >= 100 && n <= 107 { p.bg = .Some(vt.PackedColor.indexed((n - 92).to_u8())) }
+        if n >= 90 && n <= 97 { p.fg = .Some(ui.tokens.PackedColor.indexed((n - 82).to_u8())) }
+        if n >= 100 && n <= 107 { p.bg = .Some(ui.tokens.PackedColor.indexed((n - 92).to_u8())) }
         if n != 38 && n != 48 { continue }
-        let color: Option<vt.PackedColor> = .None
+        let color: Option<ui.tokens.PackedColor> = .None
         if i + 1 < ns.len() && ns[i] == 5 && ns[i + 1] < 256 {
-            color = .Some(vt.PackedColor.indexed(ns[i + 1].to_u8()))
+            color = .Some(ui.tokens.PackedColor.indexed(ns[i + 1].to_u8()))
             i += 2
         } else if i + 3 < ns.len() && ns[i] == 2 && ns[i + 1] < 256 && ns[i + 2] < 256 && ns[i + 3] < 256 {
-            color = .Some(vt.PackedColor.rgb(ns[i + 1].to_u8(), ns[i + 2].to_u8(), ns[i + 3].to_u8()))
+            color = .Some(ui.tokens.PackedColor.rgb(ns[i + 1].to_u8(), ns[i + 2].to_u8(), ns[i + 3].to_u8()))
             i += 4
         }
         if color is .None { return }

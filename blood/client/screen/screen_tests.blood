@@ -65,7 +65,7 @@ test "two panes with a sidebar and the bar on top" {
     assert f.at(50, 1).style.fg == t.slots[DIVIDER_FOCUS]
     assert f.at(20, 1).style.fg == t.slots[DIVIDER]
     assert f.at(50, 4).glyph == 0x2502 && f.at(50, 4).style.fg == t.slots[DIVIDER_FOCUS]
-    assert f.at(51, 2).style.fg == vt.PackedColor.indexed(1)
+    assert f.at(51, 2).style.fg == ui.tokens.PackedColor.indexed(1)
     // The cursor follows the prompt of the focused pane, whose terminal is wider than its cells.
     assert f.cursor == .Some(Cursor { x: 58, y: 2, code: 2 })
 }
@@ -106,7 +106,7 @@ test "a wide character cut by a pane's edge is a blank" {
     c.panes[0] = pane_with(1, 11, 5, "\x1b[44m123456789日")
     let f = s.frame(c, NOON)
     assert f.text_at(8, 2) == "9" && f.text_at(9, 2) == " "
-    assert f.at(9, 2).style.bg == vt.PackedColor.indexed(4)
+    assert f.at(9, 2).style.bg == ui.tokens.PackedColor.indexed(4)
     assert f.at(10, 2).glyph == 0x2502
 }
 
