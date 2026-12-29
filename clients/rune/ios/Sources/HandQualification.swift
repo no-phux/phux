@@ -28,6 +28,7 @@ extension HandSurface {
         await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
         try await wait("the keyboard") { self.keyboard.isUp }
         try probe.checkpoint("shell output")
+        try await resumeKeepsTyping()
         // The shell waits below the answer, so its place is known.
         keyboard.qualify("seq 200; printf '\(coded)\\n'; read x")
         try await until("the shell's answer") { try await self.wordAboveCaret() } is: { $0 == marker }
@@ -52,6 +53,19 @@ extension HandSurface {
         try await wait("the list on a small phone") { session() != nil }
         try await picture("ios-hand-small-list", probe, last: true)
         try probe.finish(["marker": marker, "older": older])
+    }
+
+    /// The app loses focus and gets it back with the keyboard up: a letter typed after that must still reach the pane.
+    /// rests() drops the input's document and resumes() does not give it back, so this fails until the keyboard
+    /// takes its document again on resume.
+    private func resumeKeepsTyping() async throws {
+        let word = "W" + UUID().uuidString.prefix(8)
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        keyboard.qualify("echo \(word)")
+        try await until("the word typed after resume") { try await self.wordAboveCaret() } is: { $0 == word }
     }
 
     private func upgradeShown(for computer: String) -> Bool {
