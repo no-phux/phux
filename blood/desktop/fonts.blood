@@ -20,20 +20,33 @@ priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mu
         if worn.any({ x => x.win == win && x.fonts == a.fonts }) { continue }
         worn.retain { x => x.win != win }
         worn.push(Worn { win, fonts: a.fonts.clone() })
-        let got = ""
-        let _ = r.with_window(win) { mut w =>
-            got = wear_first(mut w, a.fonts)
-            wear_icons(mut w, icon_files(native.program()), mut a.panes.icons)
-        }
-        if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
-        let leans = false
-        let _ = r.with_window(win) { mut w => leans = lean(mut w) }
-        let own = if leans { desk.base.Faces { leans: LEANS } } else { desk.base.Faces {} }
-        a.panes.dress(if got.is_empty() { own } else { desk.base.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH, ..own } })
-        a.letters.forget()
+        dress_window(mut r, mut a, win)
         changed = true
     }
     changed
+}
+
+priv fn dress_window(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, win: u32) needs { ui.WindowHost, native.AppSys, std.sys.Fs } {
+    let got = ""
+    let marks = false
+    let leans = false
+    let _ = r.with_window(win) { mut w =>
+        let program = native.program()
+        got = wear_first(mut w, a.fonts)
+        wear_icons(mut w, icon_files(program), mut a.panes.icons)
+        marks = wear_marks(mut w, icon_files(program, "PhuxMarks.ttf"))
+        leans = lean(mut w)
+    }
+    if a.window(win) is .Some(i) { a.windows[i].facts.marks_loaded = marks }
+    if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
+    let own = if leans { desk.base.Faces { leans: LEANS } } else { desk.base.Faces {} }
+    a.panes.dress(if got.is_empty() { own } else { desk.base.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH, ..own } })
+    a.letters.forget()
+}
+
+priv fn wear_marks(mut w: ui.Window, files: [str]) -> bool needs { ui.WindowHost } {
+    for file in files { if w.font(desk.base.MARKS, file, ui.FACE_REGULAR) { return true } }
+    false
 }
 
 /// The system's own font with letters of one width.
@@ -44,9 +57,9 @@ priv const USUAL: str = "monospace"
 priv const ICONS: str = "JetBrainsMonoNLNerdFontMono-Regular.ttf"
 
 /// Where that font may be for the program at `program`.
-priv fn icon_files(program: str) -> Vec<str> {
+priv fn icon_files(program: str, file: str = ICONS) -> Vec<str> {
     let at = program.rfind("/") ?? { return [] }
-    ["${program[..at + 1]}${place}${ICONS}" for place in ["", "../Resources/", "../"]]
+    ["${program[..at + 1]}${place}${file}" for place in ["", "../Resources/", "../"]]
 }
 
 /// Whatever font the panes have, icons come from the app's own. The first window that finds it reads its forms.
