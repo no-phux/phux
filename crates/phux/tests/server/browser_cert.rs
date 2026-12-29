@@ -1,9 +1,12 @@
-//! A certificate for browsers beside the one that devices know. Only files here,
-//! never `tailscale`: that would ask for a real one, with this machine's name.
+//! A certificate for browsers beside the one that devices know. Only files and a
+//! `tailscale` of the test's own: the real one would ask for a real certificate,
+//! with this machine's name.
 
 use std::error::Error;
 use std::fmt::Write as _;
+use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
+use std::time::Duration;
 
 use phux_client::blocks::State;
 use phux_dial::cert;
@@ -14,8 +17,10 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 
 use crate::browsers::dials;
-use crate::phone::{Paired, Phone};
-use crate::server::until;
+use crate::line::Computer;
+use crate::paired::write_paired_policy;
+use crate::phone::{Paired, Phone, doors};
+use crate::server::{runs, tell, until, until_within};
 
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -89,5 +94,46 @@ fn browsers_get_their_own_and_devices_the_one_that_they_know() -> Tested {
 
     paired.here.stops()?;
     paired.server.wait()?;
+    Ok(())
+}
+
+#[test]
+fn a_server_does_not_wait_for_tailscale_to_end() -> Tested {
+    let here = Computer::new()?;
+    let home = here.home.path();
+    let config = home.join(".config/phux/config.toml");
+    write_paired_policy(&config);
+    let policy = std::fs::read_to_string(&config)?;
+    let browser = "[browser]\ncertificate = \"tailscale\"\n";
+    std::fs::write(&config, format!("{policy}\n{browser}"))?;
+    here.does(&["workload", "authority", "--init"])?;
+
+    // It has a name, and never comes back with the certificate.
+    let cli = home.join("tailscale");
+    let status = r#"{"BackendState":"Running","CertDomains":["box.tail12.ts.net"]}"#;
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = status ] && echo '{status}' && exit\n\
+         [ \"$1\" = cert ] || exit 1\necho $$ > asked.new\nmv asked.new asked\nexec sleep 100\n"
+    );
+    std::fs::write(&cli, script)?;
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700))?;
+    let (quic, web) = doors().ok_or("no free ports")?;
+    let mut server = here
+        .command(&["server", "--session", "work"])
+        .args(["--quic", &quic.to_string(), "--listen", &web.to_string()])
+        .env("PHUX_WS_SECURE", "1")
+        .env("PHUX_TAILSCALE", &cli)
+        .spawn()?;
+    let asked: u32 = until("the question to Tailscale", || {
+        let pid = std::fs::read_to_string(home.join("asked")).ok()?;
+        pid.trim().parse().ok()
+    });
+
+    tell(&server, libc::SIGTERM);
+    let ended = until_within(Duration::from_secs(20), "the end of the server", || {
+        server.try_wait().ok()?
+    });
+    assert!(ended.success(), "{ended}");
+    assert!(!runs(asked), "nobody is left who asks");
     Ok(())
 }

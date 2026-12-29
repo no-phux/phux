@@ -17,6 +17,7 @@ use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::server::{ClientHello, ParsedCertificate};
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::TlsError;
@@ -37,31 +38,31 @@ const TAILSCALE_RETRY: Duration = Duration::from_mins(15);
 type Pair = (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>);
 
 struct Ready {
-    leaf: CertificateDer<'static>,
+    chain: Vec<CertificateDer<'static>>,
     config: Arc<ServerConfig>,
 }
 
 impl Ready {
     fn of((chain, key): Pair) -> Result<Self, TlsError> {
-        let leaf = chain.first().cloned();
-        let leaf = leaf.ok_or_else(|| TlsError::NoCerts("the browser certificate".to_owned()))?;
-        ParsedCertificate::try_from(&leaf)?;
+        let none = || TlsError::NoCerts("the browser certificate".to_owned());
+        ParsedCertificate::try_from(chain.first().ok_or_else(none)?)?;
         let provider = Arc::new(phux_dial::tls::provider());
         let mut config = ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])?
             .with_no_client_auth()
-            .with_single_cert(chain, key)?;
+            .with_single_cert(chain.clone(), key)?;
         config.alpn_protocols = vec![HTTP.to_vec()];
         let config = Arc::new(config);
-        Ok(Self { leaf, config })
+        Ok(Self { chain, config })
     }
 
     fn is_for(&self, name: &str) -> bool {
         let Ok(name) = ServerName::try_from(name) else {
             return false;
         };
-        ParsedCertificate::try_from(&self.leaf)
-            .is_ok_and(|leaf| rustls::client::verify_server_name(&leaf, &name).is_ok())
+        let leaf = self.chain.first();
+        leaf.and_then(|leaf| ParsedCertificate::try_from(leaf).ok())
+            .is_some_and(|leaf| rustls::client::verify_server_name(&leaf, &name).is_ok())
     }
 }
 
@@ -84,9 +85,9 @@ impl Shown {
         Some(Arc::clone(&ready.config))
     }
 
-    fn has(&self, leaf: Option<&CertificateDer<'_>>) -> bool {
-        let is_it = |ready: Arc<Ready>| leaf.is_some_and(|leaf| ready.leaf == *leaf);
-        self.now().is_some_and(is_it)
+    /// Whether it is this one, with the same certificates behind it.
+    fn has(&self, chain: &[CertificateDer<'_>]) -> bool {
+        self.now().is_some_and(|ready| ready.chain == chain)
     }
 
     /// Take a pair. One that is no good leaves the last in its place.
@@ -122,10 +123,14 @@ impl Browsers {
 }
 
 async fn renews(shown: Arc<Shown>, source: BrowserCertificate) {
+    // A runtime waits at its end for what blocks, so that has to end with this.
+    let ended = CancellationToken::new();
+    let _ends = ended.clone().drop_guard();
     let mut last = None;
     loop {
-        let (from, to) = (source.clone(), Arc::clone(&shown));
-        let taken = tokio::task::spawn_blocking(move || renew(&from, &to)).await;
+        let (from, to, ended) = (source.clone(), Arc::clone(&shown), ended.clone());
+        let taken =
+            tokio::task::spawn_blocking(move || renew(&from, &to, &|| ended.is_cancelled())).await;
         let taken = taken.unwrap_or_else(|why| Err(why.to_string()));
         let again = match (&source, &taken) {
             (BrowserCertificate::Files { .. }, _) => FILES_AGAIN,
@@ -146,24 +151,29 @@ async fn renews(shown: Arc<Shown>, source: BrowserCertificate) {
 }
 
 /// Read the certificate, and take it when it is another. Whether it was.
-fn renew(source: &BrowserCertificate, shown: &Shown) -> Result<bool, String> {
+/// Tailscale is not waited for once `is_unwanted` says so.
+fn renew(
+    source: &BrowserCertificate,
+    shown: &Shown,
+    is_unwanted: &dyn Fn() -> bool,
+) -> Result<bool, String> {
     let pair = match source {
         BrowserCertificate::Files { cert, key } => {
             let chain = cert::load_certs(cert);
             let chain = chain.map_err(|why| format!("{}: {why}", cert.display()))?;
-            if shown.has(chain.first()) {
+            if shown.has(&chain) {
                 return Ok(false);
             }
             let of_key = |why| format!("{}: {why}", key.display());
             (chain, cert::load_key(key).map_err(of_key)?)
         }
         BrowserCertificate::Tailscale => {
-            let made = phux_config::tailnet::certificate()?;
+            let made = phux_config::tailnet::certificate(is_unwanted)?;
             // Why it can't be read says nothing of what is in it.
             pair_in(made.pem.as_bytes()).map_err(|why| format!("for {}: {why}", made.name))?
         }
     };
-    if shown.has(pair.0.first()) {
+    if shown.has(&pair.0) {
         return Ok(false);
     }
     shown.take(pair).map_err(|why| why.to_string())?;
