@@ -17,7 +17,7 @@ use tempfile::{TempDir, tempdir};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Builder;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::{JoinSet, LocalSet, spawn_local};
 use tokio::time::timeout;
 
@@ -37,9 +37,31 @@ pub(super) struct World {
     pub(super) posts: Vec<(String, Value)>,
     /// So many posts are done and get no answer.
     pub(super) cuts: usize,
+    /// What was asked without a body.
+    pub(super) gets: Vec<String>,
+    /// What is not answered before somebody lets it go on.
+    holds: HashMap<String, Rc<Held>>,
     /// The first text of each message.
     texts: HashMap<String, Value>,
     streams: Vec<mpsc::UnboundedSender<String>>,
+}
+
+/// Something that is asked and waits for its answer.
+#[derive(Default)]
+pub(super) struct Held {
+    came: Notify,
+    goes_on: Notify,
+}
+
+impl Held {
+    /// Wait until it is asked.
+    pub(super) async fn is_asked(&self) {
+        self.came.notified().await;
+    }
+
+    pub(super) fn go_on(&self) {
+        self.goes_on.notify_one();
+    }
 }
 
 pub(super) struct Fake {
@@ -65,7 +87,7 @@ pub(super) fn run<F: Future<Output = Tested>>(test: impl FnOnce(Fake) -> F) -> T
             ("/info", json!({ "version": "2.6.7" })),
             (
                 "/session/ses_1",
-                json!({ "data": { "id": ROOT, "title": "A talk" } }),
+                json!({ "data": { "id": ROOT, "title": "A talk", "location": { "directory": "/a" } } }),
             ),
             ("/session/active", json!({ "data": {} })),
             ("/session/ses_1/permission", json!({ "data": [] })),
@@ -129,6 +151,24 @@ impl Fake {
         self.answers(&format!("GET {path}"), 200, answer);
     }
 
+    /// It does not answer this before it is let go on, once.
+    pub(super) fn holds(&self, asked: &str) -> Rc<Held> {
+        let held = Rc::<Held>::default();
+        let mut world = self.world.borrow_mut();
+        world.holds.insert(asked.to_owned(), Rc::clone(&held));
+        held
+    }
+
+    /// This session asks to run `ls`, once it is told or read.
+    pub(super) fn asks(&self, session: &str, id: &str) -> Value {
+        let call = json!({ "type": "tool", "id": "call_1", "name": "shell",
+            "state": { "status": "running", "input": { "command": "ls", "workdir": "/tmp" } } });
+        let message = json!({ "data": { "type": "assistant", "content": [call] } });
+        self.has(&format!("/session/{session}/message/msg_asks"), message);
+        json!({ "id": id, "sessionID": session, "action": "shell", "resources": ["ls"],
+            "source": { "type": "tool", "messageID": "msg_asks", "id": "call_1" } })
+    }
+
     /// These are its messages, the newest first.
     pub(super) fn says(&self, messages: Value) {
         let mut page = json!({ "cursor": {} });
@@ -185,6 +225,11 @@ async fn serve(mut stream: TcpStream, world: Rc<RefCell<World>>) {
         stream_events(stream, events).await;
         return;
     } else {
+        let held = world.borrow_mut().holds.remove(&asked);
+        if let Some(held) = held {
+            held.came.notify_one();
+            held.goes_on.notified().await;
+        }
         world.borrow_mut().answer(asked, body)
     };
     let Some((status, answer)) = answer else {
@@ -251,6 +296,8 @@ impl World {
                 self.cuts -= 1;
                 return None;
             }
+        } else {
+            self.gets.push(asked);
         }
         Some(answer.unwrap_or(nothing))
     }

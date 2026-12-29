@@ -14,12 +14,13 @@ mod follow;
 mod http;
 mod message;
 mod parts;
+mod permission;
 mod read;
 #[cfg(test)]
 mod tests;
 mod works;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -61,6 +62,8 @@ struct Shared {
     speaks: Mutex<()>,
     /// Why nothing goes any more.
     refused: RefCell<Option<String>>,
+    /// Messages that are asked for at a time, fewer once that was too large.
+    page: Cell<usize>,
 }
 
 impl Shared {
@@ -73,6 +76,7 @@ impl Shared {
             answered: Notify::new(),
             speaks: Mutex::default(),
             refused: RefCell::default(),
+            page: Cell::new(read::PAGE),
         }
     }
 

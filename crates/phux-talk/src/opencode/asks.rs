@@ -2,7 +2,7 @@
 //!
 //! A person who agrees has to see to what. So a question is shown whole or it
 //! can't be answered here, and characters that would hide a part of it are
-//! written out.
+//! written out. [`super::permission`] finds the whole of a permission.
 
 use phux_core::block::Open;
 use phux_protocol::text::plain_message;
@@ -15,30 +15,15 @@ use serde::de::IgnoredAny;
 use serde_json::{Map, Value, json};
 
 use super::message::name;
+use super::permission::{Around, Permission};
 use crate::Question;
 
 /// Most bytes in the body of a question.
 const MAX_BODY_BYTES: usize = 16 * 1024;
-/// Most bytes in the list of what "always" allows. Longer, nobody reads it.
-const MAX_SAVED_BYTES: usize = 2 * 1024;
 
-const ONCE: &str = "once";
-const ALWAYS: &str = "always";
-const REJECT: &str = "reject";
-
-/// The agent may not do something without a yes.
-#[derive(Debug, Clone, Deserialize)]
-pub(super) struct Permission {
-    id: String,
-    #[serde(rename = "sessionID")]
-    pub(super) session: String,
-    action: String,
-    #[serde(default)]
-    resources: Vec<String>,
-    #[serde(default)]
-    save: Vec<String>,
-    message: Option<String>,
-}
+pub(super) const ONCE: &str = "once";
+pub(super) const ALWAYS: &str = "always";
+pub(super) const REJECT: &str = "reject";
 
 /// It wants to know something.
 #[derive(Debug, Clone, Deserialize)]
@@ -97,15 +82,23 @@ pub(super) struct Sent {
     pub(super) body: Value,
 }
 
+impl Sent {
+    /// The answer to what `id` asks in `session`.
+    pub(super) fn of(session: &str, kind: &str, id: &str, body: Value) -> Self {
+        let path = ["session", session, kind, id, "reply"].map(str::to_owned);
+        Self { path, body }
+    }
+}
+
 impl Asks {
     pub(super) fn clear(&mut self) {
         self.0.clear();
     }
 
     /// Ask this too, or again. `child` when one asks that the agent started.
-    pub(super) fn permission(&mut self, asked: Permission, child: bool) {
+    pub(super) fn permission(&mut self, asked: Permission, around: Around, child: bool) {
         let session = asked.session.clone();
-        if let Some(question) = asked.question(child) {
+        if let Some(question) = asked.question(around, child) {
             self.put(Asked {
                 question,
                 session,
@@ -145,6 +138,12 @@ impl Asks {
     /// All of this session are over.
     pub(super) fn remove_of(&mut self, session: &str) {
         self.0.retain(|asked| asked.session != session);
+    }
+
+    /// Those of every other session are over.
+    pub(super) fn keep_of(&mut self, sessions: &[&str]) {
+        self.0
+            .retain(|asked| sessions.contains(&asked.session.as_str()));
     }
 
     pub(super) fn has_of(&self, session: &str) -> bool {
@@ -198,9 +197,7 @@ impl Asked {
     }
 
     fn send(&self, kind: &str, body: Value) -> Sent {
-        let id = self.question.id.as_str();
-        let path = ["session", &self.session, kind, id, "reply"].map(str::to_owned);
-        Sent { path, body }
+        Sent::of(&self.session, kind, self.question.id.as_str(), body)
     }
 }
 
@@ -231,36 +228,6 @@ fn filled(fields: &[Field], reply: &Reply) -> Result<Map<String, Value>, String>
     Ok(answer)
 }
 
-impl Permission {
-    fn question(self, child: bool) -> Option<Question> {
-        let mut body = Vec::new();
-        if child {
-            body.push("Asked by an agent that this one started".to_owned());
-        }
-        body.extend(self.message.as_deref().map(plain_message));
-        body.extend(self.resources.iter().map(|what| plain_message(what)));
-        let mut options = vec![option(ONCE, "Allow once", None)];
-        let saved: Vec<_> = self.save.iter().map(|what| plain_message(what)).collect();
-        let saved = saved.join(", ");
-        if !saved.is_empty() && saved.len() <= MAX_SAVED_BYTES {
-            options.push(option(ALWAYS, "Always allow", Some(saved)));
-        }
-        options.push(option(REJECT, "Reject", None));
-        let question = Question {
-            id: named(&self.id)?,
-            title: name(&format!("Allow {}?", self.action)),
-            body: some(body.join("\n")),
-            form: AskForm::Choice {
-                options,
-                many: false,
-                custom: false,
-            },
-            answerable: true,
-        };
-        Some(whole(question))
-    }
-}
-
 impl Form {
     fn question(self) -> Option<Question> {
         let id = named(&self.id)?;
@@ -280,12 +247,9 @@ impl Form {
             title,
             body,
             form,
-            answerable: true,
+            answerable: simple,
         };
-        if simple {
-            return Some(whole(question));
-        }
-        Some(short(question))
+        Some(whole(question))
     }
 }
 
@@ -378,7 +342,7 @@ impl Field {
     }
 }
 
-fn option(id: &str, label: &str, note: Option<String>) -> AskOption {
+pub(super) fn option(id: &str, label: &str, note: Option<String>) -> AskOption {
     AskOption {
         id: id.to_owned(),
         label: label.to_owned(),
@@ -386,11 +350,11 @@ fn option(id: &str, label: &str, note: Option<String>) -> AskOption {
     }
 }
 
-fn named(id: &str) -> Option<AskId> {
+pub(super) fn named(id: &str) -> Option<AskId> {
     AskId::new(id).ok()
 }
 
-fn some(text: String) -> Option<String> {
+pub(super) fn some(text: String) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
@@ -398,10 +362,11 @@ fn is_title(text: &str) -> bool {
     text.len() <= MAX_NAME_BYTES && !text.contains('\n')
 }
 
-/// It, when all of it can be shown.
-fn whole(question: Question) -> Question {
+/// It, when it can be answered here and all of it be shown.
+pub(super) fn whole(question: Question) -> Question {
     let body = question.body.as_ref().map_or(0, String::len);
-    let fits = body <= MAX_BODY_BYTES
+    let fits = question.answerable
+        && body <= MAX_BODY_BYTES
         && is_title(&question.title)
         && question.clone().ask(1).check().is_ok();
     if fits { question } else { short(question) }

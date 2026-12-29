@@ -123,17 +123,14 @@ fn nothing_is_done_in_a_session_that_is_gone() -> Tested {
     })
 }
 
-fn asks(session: &str, id: &str) -> Value {
-    json!({ "id": id, "sessionID": session, "action": "shell", "resources": ["ls"] })
-}
-
 /// The agent started another one, which started one more. All are its own, and
 /// a stranger is not.
 #[test]
 fn those_that_the_agent_started_belong_to_it() -> Tested {
     run(async |fake| {
         let session = |id: &str, parent: Value| {
-            let data = json!({ "data": { "id": id, "parentID": parent } });
+            let location = json!({ "directory": "/a" });
+            let data = json!({ "data": { "id": id, "parentID": parent, "location": location } });
             fake.has(&format!("/session/{id}"), data);
         };
         session("ses_2", json!(ROOT));
@@ -141,25 +138,31 @@ fn those_that_the_agent_started_belong_to_it() -> Tested {
         session("ses_other", Value::Null);
         let active = json!({ "ses_3": {}, "ses_other": {} });
         fake.has("/session/active", json!({ "data": active }));
-        let asked = json!([asks("ses_3", "per_3")]);
+        let asked = json!([fake.asks("ses_3", "per_3")]);
         fake.has("/session/ses_3/permission", json!({ "data": asked }));
         fake.has("/session/ses_3/form", json!({ "data": [] }));
         let mut sees = fake.talk();
         sees.is_live().await;
         assert!(sees.cut.state.busy);
         assert_eq!(sees.asked[0].id, ask("per_3")?);
+        let body = "Asked by an agent that this one started\nDirectory: /tmp\n\nls";
+        assert_eq!(sees.asked[0].body.as_deref(), Some(body));
 
         // Another begins, and one that was there works again.
         fake.event("session.created", "ses_4", json!({ "parentID": "ses_3" }));
-        fake.event("permission.asked", "ses_4", asks("ses_4", "per_4"));
-        fake.event("permission.asked", "ses_2", asks("ses_2", "per_2"));
+        fake.event("permission.asked", "ses_4", fake.asks("ses_4", "per_4"));
+        fake.event("permission.asked", "ses_2", fake.asks("ses_2", "per_2"));
         fake.event(
             "session.created",
             "ses_5",
             json!({ "parentID": "ses_other" }),
         );
-        fake.event("permission.asked", "ses_5", asks("ses_5", "per_5"));
-        fake.event("permission.asked", "ses_other", asks("ses_other", "per_6"));
+        fake.event("permission.asked", "ses_5", fake.asks("ses_5", "per_5"));
+        fake.event(
+            "permission.asked",
+            "ses_other",
+            fake.asks("ses_other", "per_6"),
+        );
         sees.until(|sees| sees.asked.len() == 3).await;
 
         let yes = "POST /session/ses_4/permission/per_4/reply";
@@ -209,7 +212,7 @@ fn those_that_the_agent_started_belong_to_it() -> Tested {
 #[test]
 fn an_answer_says_what_became_of_it() -> Tested {
     run(async |fake| {
-        let asked = json!([asks(ROOT, "per_1"), asks(ROOT, "per_2")]);
+        let asked = json!([fake.asks(ROOT, "per_1"), fake.asks(ROOT, "per_2")]);
         fake.has("/session/ses_1/permission", json!({ "data": asked }));
         let mut sees = fake.talk();
         sees.is_live().await;
@@ -238,6 +241,51 @@ fn an_answer_says_what_became_of_it() -> Tested {
             .await;
         fake.event("form.cancelled", ROOT, json!({ "id": "frm_1" }));
         sees.until(|sees| sees.asked.is_empty()).await;
+        Ok(())
+    })
+}
+
+/// All is read again when a message changes, and somebody answers meanwhile.
+#[test]
+fn a_question_stays_while_all_is_read_again() -> Tested {
+    run(async |fake| {
+        let asked = json!([fake.asks(ROOT, "per_1"), fake.asks(ROOT, "per_2")]);
+        fake.has("/session/ses_1/permission", json!({ "data": asked }));
+        let mut sees = fake.talk();
+        sees.is_live().await;
+        let yes = "POST /session/ses_1/permission/per_1/reply";
+        fake.answers(yes, 204, Value::Null);
+
+        let held = fake.holds("GET /session/ses_1/form");
+        fake.event("session.message.content.updated", ROOT, json!({}));
+        held.is_asked().await;
+        let answered = sees.talk.answer(ask("per_1")?, choice("once")).await;
+        assert_eq!(answered, AnswerVerdict::Taken);
+        assert_eq!(paths(&fake), [yes]);
+        fake.has("/session/ses_1/permission", json!({ "data": [] }));
+        fake.event("session.message.content.updated", ROOT, json!({}));
+        held.go_on();
+        sees.until(|sees| sees.cuts > 1 && sees.asked.is_empty())
+            .await;
+        Ok(())
+    })
+}
+
+/// It asks something that nobody here has read yet.
+#[test]
+fn a_stop_says_no_to_what_was_not_read() -> Tested {
+    run(async |fake| {
+        fake.has("/session/active", json!({ "data": { "ses_1": {} } }));
+        let asked = json!([fake.asks(ROOT, "per_1")]);
+        fake.has("/session/ses_1/permission", json!({ "data": asked }));
+        let stop = "POST /session/ses_1/interrupt?resume=true";
+        fake.answers(stop, 200, json!({ "interrupted": true }));
+        let _held = fake.holds("GET /info");
+        let sees = fake.talk();
+        assert_eq!(sees.talk.stop().await, Ok(true));
+        let no = "POST /session/ses_1/permission/per_1/reply";
+        assert_eq!(paths(&fake), [no, stop]);
+        assert_eq!(fake.posts()[0].1, json!({ "decision": "reject" }));
         Ok(())
     })
 }

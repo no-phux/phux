@@ -228,11 +228,79 @@ fn a_message_that_is_too_large_hides_only_the_older() -> Tested {
     })
 }
 
+/// A message with large pictures, which is read again when a turn is stopped.
+#[test]
+fn a_page_that_is_too_large_ends_nothing() -> Tested {
+    run(async |fake| {
+        let first = user("msg_1", "a");
+        fake.says(json!([first]));
+        fake.has(
+            "/session/ses_1/permission",
+            json!({ "data": [fake.asks(ROOT, "per_1")] }),
+        );
+        let mut sees = fake.talk();
+        sees.is_live().await;
+        assert!(sees.asked[0].answerable);
+
+        let page = |data: Value, next: &str| json!({ "data": data, "cursor": { "next": next } });
+        let path = |ask: &str| format!("/session/ses_1/message?{ask}");
+        let newest = path("order=desc&limit=20");
+        let large = page(json!([user("msg_x", &"x".repeat(33 * 1024 * 1024))]), "c");
+        fake.has(&newest, large.clone());
+        let idle = |id: &str| json!({ "id": id, "type": "idle", "outcome": "interrupted" });
+        fake.has(
+            &path("order=desc&limit=5"),
+            page(json!([idle("msg_2")]), "d"),
+        );
+        fake.has(
+            &path("cursor=d&limit=5"),
+            json!({ "data": [first], "cursor": {} }),
+        );
+        fake.event("session.execution.interrupted", ROOT, json!({}));
+        sees.until(|sees| sees.texts() == ["a", "Interrupted"])
+            .await;
+        fake.has(
+            &path("order=desc&limit=5"),
+            page(json!([idle("msg_3"), idle("msg_2")]), "d"),
+        );
+        fake.event("session.shell.ended", ROOT, json!({}));
+        sees.until(|sees| sees.texts().len() == 3).await;
+        assert_eq!((sees.cuts, sees.asked.len()), (1, 1));
+        assert!(sees.news[2..].iter().all(|news| *news == "changes"));
+        // It is not fetched again each time.
+        let asked = format!("GET {newest}");
+        let gets = fake.world.borrow().gets.clone();
+        assert_eq!(gets.iter().filter(|get| **get == asked).count(), 2);
+
+        // Of one message that is itself too large only what follows is there.
+        fake.has(&path("order=desc&limit=5"), large.clone());
+        fake.has(
+            &path("order=desc&limit=1"),
+            page(json!([idle("msg_4")]), "e"),
+        );
+        fake.has(&path("cursor=e&limit=1"), large);
+        fake.event("session.shell.ended", ROOT, json!({}));
+        let hidden = "A message here is too large to be shown";
+        sees.until(|sees| sees.texts() == [hidden, "Interrupted"])
+            .await;
+        assert_eq!(sees.cuts, 2);
+        fake.has(
+            &path("order=desc&limit=1"),
+            page(json!([idle("msg_5")]), "f"),
+        );
+        fake.has(&path("cursor=f&limit=1"), page(json!([idle("msg_4")]), "e"));
+        fake.event("session.shell.ended", ROOT, json!({}));
+        sees.until(|sees| sees.texts().len() == 3).await;
+        assert_eq!((sees.cuts, sees.phase()), (2, Phase::Live));
+        Ok(())
+    })
+}
+
 #[test]
 fn a_service_that_starts_again_is_found_again() -> Tested {
     run(async |mut fake| {
         fake.says(json!([user("msg_1", "a")]));
-        let asked = json!([{ "id": "per_1", "sessionID": ROOT, "action": "shell" }]);
+        let asked = json!([fake.asks(ROOT, "per_1")]);
         fake.has("/session/ses_1/permission", json!({ "data": asked }));
         let mut sees = fake.talk();
         sees.is_live().await;
