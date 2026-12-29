@@ -28,6 +28,13 @@ struct Known {
     session: SessionKey,
     /// The run that may still be going.
     runs: Option<wire::RunId>,
+    /// The block that it is a part of.
+    part_of: Option<BlockKey>,
+    /// What it says that it does.
+    says: Activity,
+    /// The kind and the name of the agent in it, as its creator calls them.
+    agent: [String; 2],
+    /// What hooks heard last that it does, with all its parts.
     activity: Activity,
 }
 
@@ -45,6 +52,9 @@ impl Known {
             alias: block.alias.0,
             session: block.session,
             runs: runs(block),
+            part_of: block.bound_to.filter(|_| !block.facts.placeable),
+            says: Activity::Unknown,
+            agent: <[String; 2]>::default(),
             activity: Activity::Unknown,
         }
     }
@@ -129,6 +139,7 @@ impl Heard {
         let ended = had.runs.is_some() && is.runs.is_none();
         had.runs = is.runs;
         had.session = is.session;
+        had.part_of = is.part_of;
         let outcome = block.run.as_ref().and_then(|run| run.outcome.as_ref());
         ended.then(|| HookEvent::pane_exit(&is.id(), code(outcome)))
     }
@@ -163,24 +174,54 @@ impl Heard {
             .collect()
     }
 
+    /// The block that this one is a part of, or itself.
+    fn whole(&self, block: BlockKey) -> BlockKey {
+        let part_of = self.blocks.get(&block).and_then(|known| known.part_of);
+        let part_of = part_of.filter(|whole| self.blocks.contains_key(whole));
+        part_of.unwrap_or(block)
+    }
+
+    /// What a block does with all its parts. It waits when one of them does,
+    /// and it knows better what it does than they do.
+    fn does(&self, whole: BlockKey) -> Activity {
+        let parts = self.blocks.values();
+        let parts = parts.filter(|known| known.part_of == Some(whole));
+        let own = self.blocks.get(&whole).into_iter();
+        let mut does = own.chain(parts).map(|known| known.says);
+        let first = does.next().unwrap_or(Activity::Unknown);
+        does.fold(first, |does, says| match (does, says) {
+            (_, Activity::NeedsYou) | (Activity::Unknown, _) => says,
+            _ => does,
+        })
+    }
+
+    /// A block and its parts are told of as one: each says of the same agent
+    /// what it does.
     fn status(&mut self, block: BlockKey, status: &wire::Status) -> Option<HookEvent> {
-        let known = self.blocks.get_mut(&block)?;
-        let Open::Known(activity) = status.activity else {
+        let Open::Known(says) = status.activity else {
             return None;
         };
+        // Its creator's own words, which others may leave out.
+        let detail = |key: &str| {
+            let detail = status.detail.as_ref().and_then(|detail| detail.get(key));
+            let word = detail.and_then(serde_json::Value::as_str);
+            word.unwrap_or_default().to_owned()
+        };
+        let known = self.blocks.get_mut(&block)?;
+        known.says = says;
+        known.agent = ["agent_kind", "agent"].map(detail);
+        let whole = self.whole(block);
+        let activity = self.does(whole);
+        let known = self.blocks.get_mut(&whole)?;
         let had = std::mem::replace(&mut known.activity, activity);
         if had == activity {
             return None;
         }
-        // Its creator's own words, which others may leave out.
-        let detail = |key: &str| {
-            let detail = status.detail.as_ref()?;
-            detail.get(key)?.as_str()
-        };
+        let [kind, agent] = &known.agent;
         Some(HookEvent::agent_state_changed(
             &known.id(),
-            detail("agent_kind").unwrap_or_default(),
-            detail("agent").unwrap_or_default(),
+            kind,
+            agent,
             (had != Activity::Unknown).then(|| word(had)),
             word(activity),
         ))
@@ -234,6 +275,9 @@ mod tests {
             alias: 7,
             session: HERE,
             runs: Some(wire::RunId(1)),
+            part_of: None,
+            says: Activity::Unknown,
+            agent: <[String; 2]>::default(),
             activity: Activity::Unknown,
         };
         Heard {
@@ -270,6 +314,34 @@ mod tests {
         assert_eq!(told(Activity::NeedsYou), blocked);
         let unknown = (word("blocked"), word("unknown"), kind());
         assert_eq!(told(Activity::Unknown), unknown);
+    }
+
+    /// A pane and the session of its agent are one to a hook.
+    #[test]
+    fn a_question_of_a_part_is_told_once() {
+        const PART: BlockKey = BlockKey::from_bytes([8; 16]);
+        let mut heard = heard();
+        let part = Known {
+            alias: 8,
+            part_of: Some(BLOCK),
+            ..heard.blocks[&BLOCK].clone()
+        };
+        heard.blocks.insert(PART, part);
+        let mut told = |block, activity| {
+            let Change::Status { status, .. } = status(activity) else {
+                return None;
+            };
+            let events = heard.hear(Some(HERE), &Change::Status { block, status });
+            let event = events.first()?;
+            let word = |key: &str| event.context.get(key).cloned().unwrap_or_default();
+            Some((word("terminal-id"), word("to")))
+        };
+        let of_whole = |word: &str| Some(("7".to_owned(), word.to_owned()));
+        assert_eq!(told(BLOCK, Activity::Working), of_whole("working"));
+        assert_eq!(told(PART, Activity::NeedsYou), of_whole("blocked"));
+        assert_eq!(told(BLOCK, Activity::NeedsYou), None);
+        assert_eq!(told(PART, Activity::Unknown), None);
+        assert_eq!(told(BLOCK, Activity::Working), of_whole("working"));
     }
 
     #[test]

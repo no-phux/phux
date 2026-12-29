@@ -1,12 +1,12 @@
 //! What is true and not stored: who is told, and what a person has not seen.
 
 use phux_core::Stamp;
-use phux_core::block::{BlockKey, Notices, OnEnd, Op, PlaceAt, Reach};
+use phux_core::block::{BlockKey, Notices, OnEnd, Op, PlaceAt, Reach, Why};
 use phux_protocol::v2::{BlockView, Change, Open, Unseen, UnseenWhat};
 use phux_server::edge::{News, Viewer};
 
 use crate::facts;
-use crate::host::{Host, is_shared, new_block, session};
+use crate::host::{Host, PART, is_shared, new_block, session};
 
 const PERSON: Viewer<'static> = Viewer::owner();
 const AGENT: Viewer<'static> = Viewer::program();
@@ -245,6 +245,75 @@ fn a_silent_block_is_counted_by_how_silent_it_is() {
         assert_eq!(host.live.counted_working(&host.model), works, "{notices:?}");
         assert_eq!(host.live.working(), 1, "it keeps the computer awake");
     }
+}
+
+/// A pane and the session of the agent in it are one to a person.
+#[test]
+fn a_part_is_counted_and_seen_as_the_block_it_is_bound_to() {
+    let mut one = one(Reach::Granted);
+    let (pane, session) = (one.block, one.session);
+    let mut part = new_block(None, Reach::Granted, Some(pane));
+    part.made_by.flavor = PART.parse().unwrap();
+    part.on_end = OnEnd::Keep;
+    let at = PlaceAt::Detached {
+        session,
+        why: Why::NoView,
+    };
+    let (block, on) = (Box::new(part), None);
+    let done = one.host.ask(Op::Open { block, at, on }).unwrap();
+    let part = done.applied.reply.blocks[0].block;
+    let called = |one: &One| one.host.live.call(&one.host.model);
+    let working = |one: &One| one.host.live.counted_working(&one.host.model);
+
+    // Whichever says that it waits, and when both do.
+    for (says, of) in [(pane, "working"), (part, "needs_you"), (pane, "needs_you")] {
+        one.block = says;
+        let _ = one.says(of, 1);
+        assert_eq!((called(&one), one.count(&PERSON).0), {
+            let waits = u32::from(of == "needs_you");
+            (waits as usize, waits)
+        });
+    }
+    let _ = one.says("working", 2);
+    assert_eq!((called(&one), working(&one)), (1, 1));
+    one.block = part;
+    let _ = one.says("working", 2);
+    assert_eq!((called(&one), working(&one)), (0, 1));
+
+    // What it brings marks the pane alone, until either is looked at.
+    let _ = one.says("done", 3);
+    assert_eq!((one.unseen(&PERSON), one.count(&PERSON)), (None, (0, 1)));
+    one.block = pane;
+    assert_eq!(one.unseen(&PERSON), Some(UnseenWhat::Finished));
+    one.block = part;
+    let _ = one.looks(&PERSON, 3, 4);
+    assert_eq!(one.count(&PERSON), (0, 0));
+    let _ = one.rings(5);
+    assert_eq!(one.count(&PERSON), (0, 1));
+    let _ = one.shows(1, &PERSON, true);
+    assert_eq!(one.count(&PERSON), (0, 0));
+    let _ = one.rings(6);
+    one.block = pane;
+    let _ = one.rings(6);
+    assert_eq!(one.count(&PERSON), (0, 0), "both are on that screen");
+}
+
+/// Who may see the part alone has only that to count.
+#[test]
+fn a_part_of_a_hidden_block_counts_as_itself() {
+    let mut one = one(Reach::OwnerOnly);
+    let mut part = new_block(None, Reach::Granted, Some(one.block));
+    part.made_by.flavor = PART.parse().unwrap();
+    let at = PlaceAt::Detached {
+        session: one.session,
+        why: Why::NoView,
+    };
+    let (block, on) = (Box::new(part), None);
+    let done = one.host.ask(Op::Open { block, at, on }).unwrap();
+    one.block = done.applied.reply.blocks[0].block;
+    let _ = one.says("needs_you", 1);
+    let guest = Viewer::only(&|_| true, &is_shared);
+    assert_eq!((one.count(&guest).0, one.count(&PERSON).0), (1, 1));
 }
 
 /// Someone who may not see a block only counts.
