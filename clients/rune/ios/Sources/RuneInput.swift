@@ -323,7 +323,9 @@ final class RuneInput: UITextView, UITextViewDelegate {
     }
 
     func textViewDidEndEditing(_ textView: UITextView) {
-        guard !synchronizing, !covered, let captured = context else { return }
+        // UIKit lays the surface out while the keyboard goes, which can give
+        // it the next document before it says here that the last one ended.
+        guard mutationDepth == 0, !synchronizing, !covered, let captured = context else { return }
         dismissedToken = captured.token
         context = nil
         composition = nil
