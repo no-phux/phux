@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use phux_core::block::Outcome;
-use phux_resource::creator::{Call, CallFailed, Report, Start, Status, Stop, status_line};
+use phux_resource::creator::{Call, CallFailed, Start, Stop, status_line};
 use phux_tile::{Order, Said, Voice, failed_at};
 use tokio::sync::mpsc;
 
@@ -42,13 +42,9 @@ pub(crate) async fn lives(
         Ok(joined) => joined,
         Err(why) => return failed_at("screen", why.to_string()),
     };
-    let status = Status {
-        title: status_line(&joined.title),
-        ..Status::default()
-    };
-    let tell = || voice.say(Said::Report(Report::BlockStatus(status.clone())));
+    joined.view.status.title = status_line(&joined.title);
     voice.say(Said::Started(Ok(())));
-    tell();
+    joined.view.tells();
     let mut notice = Notice::default();
     let stop = loop {
         let quiet = notice.ends();
@@ -64,7 +60,7 @@ pub(crate) async fn lives(
                 Some(Order::Stop(stop)) => break Some(stop),
                 Some(order) => {
                     if matches!(order, Order::Again) {
-                        tell();
+                        joined.view.tells();
                     }
                     joined.does(&mut notice, order).await
                 }

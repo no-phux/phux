@@ -44,6 +44,18 @@ pub(crate) enum Target {
     Window(u32, i32),
 }
 
+/// Why there is no picture, for whoever waits for one. macOS says of a screen that
+/// is asleep that it is locked too, whether or not it asks for a password.
+pub(crate) fn nothing() -> &'static str {
+    if CGDisplay::main().is_asleep() {
+        "The screen of that Mac is asleep. Wake it, and unlock it if it asks."
+    } else if phux_screen::is_locked() {
+        "That Mac is locked. Unlock it to see this."
+    } else {
+        "macOS gives no picture of this now. It may be minimized or on another space."
+    }
+}
+
 impl Target {
     /// Whose windows those are.
     pub(crate) const fn pid(self) -> Option<i32> {
