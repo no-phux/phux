@@ -19,6 +19,31 @@ pub(super) fn editor_candidate(element: &rune::ElementInfo) -> bool {
     matches!(element.role, "textbox" | "combobox")
 }
 
+/// A key under Rune's own phone host, where no [`Bridge`] sits in front of
+/// the desk: the key bar's latches hold for it as they do on iOS.
+pub(crate) fn hosted_key(d: &mut Desk, event: &KeyEvent, tx: &mut rune::Tx) -> bool {
+    if !accessory::held(d) || event.mods.cmd || matches!(event.key, Key::Modifier { .. }) {
+        return d.key(event, tx);
+    }
+    match &event.key {
+        Key::Text(text) => accessory::text(d, text.clone(), tx),
+        _ => accessory::key(d, event, tx),
+    }
+    true
+}
+
+/// What the input method sent under Rune's own phone host: a soft keyboard
+/// commits even plain letters as text, so ⌃ then C arrives here.
+pub(crate) fn hosted_ime(d: &mut Desk, event: &rune::Ime, tx: &mut rune::Tx) -> bool {
+    match event {
+        rune::Ime::Commit(text) if accessory::held(d) && !d.focus_takes_ime(tx) => {
+            accessory::text(d, text.clone(), tx);
+            true
+        }
+        _ => d.runtime_ime(event, tx),
+    }
+}
+
 /// Whether a feature-owned text field (not a permission-only dock) currently
 /// holds editing focus.
 pub(crate) fn feature_field_focused(d: &Desk) -> bool {

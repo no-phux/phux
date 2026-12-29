@@ -4,6 +4,7 @@ use rune::a11y::Action as Accessibility;
 
 mod answers;
 mod composition;
+mod hosted;
 mod question_owners;
 mod retirement;
 
