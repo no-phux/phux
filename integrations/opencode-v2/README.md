@@ -46,15 +46,6 @@ fi
 This matches direct interactive zsh children of `opencode-pty`, including ones
 outside Desktop, and leaves noninteractive shell commands alone.
 
-## The conversation
-
-The terminal companion sends the session on the screen to the phux server of the
-pane: what you and OpenCode say, and one line on each tool call. Of a session
-that you open again it sends the last messages. The server keeps this in its
-memory until the pane closes, for whoever may see the pane.
-`PHUX_AGENT_TRANSCRIPT=0` turns it off, and `full` adds what tools wrote. The
-server part and OpenCode 1.x send none.
-
 ## OpenCode 1.x
 
 OpenCode 1.x loads the server part. In a phux pane it reports the pane's

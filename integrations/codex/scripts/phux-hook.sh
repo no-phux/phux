@@ -2,9 +2,7 @@
 # The plugin's lifecycle hook. One arm per registration in hooks/hooks.json.
 # Codex's payload arrives on stdin and is read through `phux agent
 # hook-payload`, which prints shell-safe tokens and never the prompt text,
-# tool input, or tool output. Conversation text reaches phux only on stdin: the
-# entry `phux agent hook-transcript` prints (ADR-0156), which
-# PHUX_AGENT_TRANSCRIPT=0 turns off. Best effort and silent: every phux call is
+# tool input, or tool output. Best effort and silent: every phux call is
 # allowed to fail, and nothing is printed back to Codex.
 set -u
 
@@ -80,17 +78,8 @@ case $major:$status in
   *) exit 0 ;;
 esac
 
-# Two helpers read the payload. The copy goes however the hook leaves, including
-# Codex killing it at its timeout.
-payload=
-trap 'rm -f ${payload:+"$payload"}' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
-payload=$(mktemp 2>/dev/null) || payload=
-[ -z "$payload" ] || cat > "$payload" 2>/dev/null || :
 # shellcheck disable=SC2046 # the helper prints tokens with no IFS or glob characters
-set -- "$1" $("$phux" agent hook-payload < "${payload:-/dev/null}" 2>/dev/null)
+set -- "$1" $("$phux" agent hook-payload 2>/dev/null)
 session=${2:--}
 tool=${4:--}
 chars=${6:-0}
@@ -159,14 +148,6 @@ emit() {
   done
 }
 
-# The prompt, a finished tool call or the last reply of the turn, for whoever
-# reads the conversation. Its text is never on a command line.
-emit_transcript() {
-  [ "$streams" = yes ] && [ "${PHUX_AGENT_TRANSCRIPT:-1}" != 0 ] && [ -s "$payload" ] || return 0
-  entry=$("$phux" agent hook-transcript < "$payload" 2>/dev/null)
-  [ -z "$entry" ] || printf '%s\n' "$entry" | run_phux agent emit "$stream" --type provider_raw --data -
-}
-
 emit_tool() {
   if [ "$tool" = - ]; then
     emit "$1"
@@ -186,13 +167,9 @@ case "$1" in
   working | back)
     [ "$1" = working ] || [ "$streams" = no ] || begin
     emit prompt --data "{\"chars\":$chars}"
-    emit_transcript
     ;;
   tool-start) emit_tool tool_start ;;
-  tool-end)
-    emit_tool tool_end
-    emit_transcript
-    ;;
+  tool-end) emit_tool tool_end ;;
   blocked)
     emit ask
     ask_for_dialog "Codex needs attention"
@@ -201,7 +178,6 @@ case "$1" in
     # Another one that was here for a while took the name along. On a 1.x server
     # this would take a name away that a person gave.
     [ "$major" != 2 ] || name_pane
-    emit_transcript
     emit stop
     ;;
   clear)

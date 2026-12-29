@@ -311,26 +311,3 @@ fn the_last_assistant_message_joins_its_text_blocks() {
     );
     assert_eq!(read_last_assistant(&dir.path().join("missing")), None);
 }
-
-#[test]
-fn codex_tells_the_files_of_a_patch_and_never_the_patch() {
-    let patch = "*** Begin Patch\n*** Update File: src/a.rs\n@@\n-old\n+SECRET\n*** Add File: b.md\n+BODY\n*** End Patch";
-    let raw = json!({
-        "hook_event_name": "PostToolUse",
-        "tool_name": "apply_patch",
-        "tool_use_id": "t1",
-        "tool_input": { "command": patch },
-        "tool_response": "Done!"
-    });
-    let data = render(
-        raw.to_string().as_bytes(),
-        1,
-        false,
-        Some("codex"),
-        no_transcript,
-    )
-    .unwrap_or_default();
-    assert_eq!(data["provider"], "codex");
-    assert_eq!(data["entry"]["tool"]["summary"], "src/a.rs b.md");
-    assert!(!data.to_string().contains("SECRET") && !data.to_string().contains("BODY"));
-}

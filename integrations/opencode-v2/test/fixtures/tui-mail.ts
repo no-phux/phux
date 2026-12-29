@@ -11,7 +11,6 @@ mock.module("../../src/lifecycle.js", () => ({
     constructor() { lifecycle.push("construct"); }
     async observeState(id: string, state: string) { lifecycle.push(`show ${id} ${state}`); }
     async ask(id: string) { lifecycle.push(`ask ${id}`); }
-    async say(id: string, data: { entry: { text: string } }) { lifecycle.push(`say ${id} ${data.entry.text}`); }
     async deleteSession(id: string) { lifecycle.push(`clear ${id}`); }
     async dispose() { lifecycle.push("dispose"); }
   },
@@ -34,7 +33,7 @@ const cleanup = await plugin.setup({
     router: { current: () => route },
   },
   data: {
-    session: { status: () => "idle", message: { list: () => [{ type: "user", id: "u", time: { created: 1 }, text: "from the person" }] } },
+    session: { status: () => "idle" },
     on: (name: string, handler: (event: unknown) => void) => {
       handlers.set(name, handler);
       return () => { handlers.delete(name); };

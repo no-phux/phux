@@ -53,10 +53,6 @@ and look for `phux`, then quit OpenCode and start it again.
 - **A list of who's waiting.** <kbd>Ctrl+A</kbd> then <kbd>q</kbd> jumps to the
   agent that needs you.
 
-OpenCode 2.2 and later also passes the conversation to the phux server on your
-computer, so that you can read it in the app and on your phone. Start OpenCode
-with `PHUX_AGENT_TRANSCRIPT=0` to turn that off.
-
 <a id="verify-and-reconnect"></a>
 
 ## In OpenCode Desktop

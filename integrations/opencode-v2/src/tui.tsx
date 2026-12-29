@@ -9,8 +9,6 @@ import { openCodeMail } from "./mail.js";
 import { confirmOwnPane } from "../../runtime/src/own-pane.js";
 import { reportOnce, setIntegrationUpdate } from "../../runtime/src/version-gate.js";
 import { parentPane } from "./parent.js";
-import { transcriptMode } from "../../runtime/src/transcript.js";
-import { OpenCodeTranscript } from "./transcript.js";
 
 /** The pane's identity belongs to the TUI process, never to the shared service. */
 export default Plugin.define({
@@ -32,9 +30,6 @@ export default Plugin.define({
       onError: report,
     }));
     let visibleSession: string | undefined;
-    const mode = transcriptMode(env.PHUX_AGENT_TRANSCRIPT);
-    // Each time that a session is shown phux has a new record of it.
-    let said: { readonly sessionID: string; readonly transcript: OpenCodeTranscript } | undefined;
     // Mail goes to the session this TUI shows, never into its terminal.
     const mail = openCodeMail({
       sessions: ctx.client.session,
@@ -53,12 +48,6 @@ export default Plugin.define({
             ? "working" : "idle");
           if (sessionID === undefined) mail.stop();
           else mail.start();
-        });
-        if (mode !== "off") createEffect(() => {
-          const route = ctx.ui.router.current();
-          if (route.type !== "session") { said = undefined; return; }
-          if (said?.sessionID !== route.sessionID) said = { sessionID: route.sessionID, transcript: new OpenCodeTranscript(mode) };
-          active.say(route.sessionID, said.transcript.look(ctx.data.session.message.list(route.sessionID)));
         });
         return null!;
       },

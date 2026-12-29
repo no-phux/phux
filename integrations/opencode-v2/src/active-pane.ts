@@ -1,10 +1,8 @@
-import type { TranscriptData } from "../../runtime/src/transcript.js";
 import type { OpenCodeLifecycleState } from "./lifecycle.js";
 
 export interface PaneLifecycle {
   observeState(sessionID: string, state: OpenCodeLifecycleState): Promise<void>;
   ask(sessionID: string): Promise<void>;
-  say(sessionID: string, data: TranscriptData): Promise<void>;
   deleteSession(sessionID: string): Promise<void>;
   dispose(): Promise<void>;
 }
@@ -38,11 +36,6 @@ export class ActivePane {
 
   ask(sessionID: string): void {
     if (sessionID === this.sessionID) void this.lifecycle.ask(sessionID);
-  }
-
-  say(sessionID: string, records: readonly TranscriptData[]): void {
-    if (sessionID !== this.sessionID) return;
-    for (const data of records) void this.lifecycle.say(sessionID, data);
   }
 
   async dispose(): Promise<void> {

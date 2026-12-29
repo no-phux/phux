@@ -1,4 +1,4 @@
-//! `phux agent hook-transcript`: transcript reader for Claude-compatible hooks (Claude, Grok, Codex).
+//! `phux agent hook-transcript`: transcript reader for Claude-compatible hooks.
 //!
 //! Reads one Claude Code hook payload on stdin and prints at most one line:
 //! the `data` object of a `provider_raw` record in the `phux.transcript/v1`
@@ -56,7 +56,6 @@ const CONTENT_KEYS: &[&str] = &[
     "body",
     "data",
     "patch",
-    "patchText",
     "diff",
 ];
 
@@ -106,7 +105,6 @@ fn render(
     };
     let provider = match kind {
         Some("grok") => "grok",
-        Some("codex") => "codex",
         _ => "claude",
     };
     Some(entry.into_data(provider))
@@ -158,7 +156,7 @@ fn tool_entry(payload: &Value, failed: bool, full: bool) -> Option<TranscriptEnt
         tool: Some(TranscriptTool {
             name: name.to_owned(),
             call_id: call_id.to_owned(),
-            summary: summarize_call(name, payload.get("tool_input").unwrap_or(&Value::Null)),
+            summary: summarize_input(payload.get("tool_input").unwrap_or(&Value::Null)),
             status,
             output,
         }),
@@ -189,24 +187,6 @@ fn assistant_entry(
         TranscriptRole::Assistant,
         &text,
     ))
-}
-
-/// What a call acts on. Codex gives a whole patch as the `command` of
-/// `apply_patch`, so only the files it names are told.
-fn summarize_call(name: &str, input: &Value) -> String {
-    if name != "apply_patch" {
-        return summarize_input(input);
-    }
-    let patch = input.get("command").and_then(Value::as_str).unwrap_or("");
-    let files: Vec<_> = patch
-        .lines()
-        .filter_map(|line| line.strip_prefix("*** ")?.split_once(" File: "))
-        .map(|(_, file)| file.trim())
-        .collect();
-    one_line(
-        &files.join(" "),
-        phux_client::agent_transcript::MAX_TOOL_SUMMARY_CHARS,
-    )
 }
 
 /// A one-line summary of a tool's arguments: the first naming argument (a

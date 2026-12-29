@@ -111,12 +111,6 @@ test("outside a pane the integration does nothing", async () => {
   }
 });
 
-test("PHUX_AGENT_TRANSCRIPT=0 keeps what was said to itself", async () => {
-  const result = await launch({ PHUX_TERMINAL_ID: "42", PHUX_AGENT_TRANSCRIPT: "0" });
-  expect(result.lifecycle).toContain("show visible idle");
-  expect(result.lifecycle.filter((call: string) => call.startsWith("say "))).toEqual([]);
-});
-
 test("a service refusal releases mail for the same pane with the pinned binary", async () => {
   const result = await launch({
     PHUX_TERMINAL_ID: "42", PHUX_AGENT_ADDRESS: "buddy", TEST_REFUSE: "1",
@@ -151,7 +145,7 @@ test("an ordinary pane retains visible-session lifecycle, permissions, and mail"
   expect(result.subscriptions).toEqual(["session.status", "session.idle", "permission.asked"]);
   expect(result.remainingSubscriptions).toBe(0);
   expect(result.lifecycle).toEqual([
-    "construct", "show visible idle", "say visible from the person", "show visible working", "ask visible",
+    "construct", "show visible idle", "show visible working", "ask visible",
     "show visible idle", "clear visible", "dispose",
   ]);
   expect(result.admitted).toHaveLength(1);
