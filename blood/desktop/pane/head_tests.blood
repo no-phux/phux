@@ -296,8 +296,9 @@ test "under a finger every button of the head is as high as it, wide enough and 
             seen.push(name.clone())
             assert r.h == desk.base.TOUCH && r.w >= desk.base.TOUCH && r.right() <= end
         }
-        assert seen.contains("answer") == waits && seen.contains("shut") == ended && seen.contains("again") == ended
-        // In a small window the round arrow at the foot of the pane is there for it.
-        assert seen.contains("below") == (window > 600.0)
+        // In a small window the foot of the pane has the others.
+        let large = window > 600.0
+        assert seen.contains("answer") == waits && seen.contains("shut") == (ended && large) && seen.contains("again") == (ended && large)
+        assert seen.contains("below") == large && (scene.rect_of(strip_id(t).child("more")) is .Some(_)) == !large
     } } }
 }

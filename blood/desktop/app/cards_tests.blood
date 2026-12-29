@@ -151,3 +151,36 @@ test "a card is high enough for its words" {
     assert desk.base.lines_in(words(std.text.join(["x" for _ in 0..40u64], "")), 100.0) == 3
     assert desk.base.lines_in(words("日本語日本語日本語"), 100.0) == 2
 }
+
+priv fn foot_frame(a: App, mut v: ui.View<Msg>) {
+    let w: view Window = a.windows[0]
+    v.stack("window", ui.Box.fill()) { mut v =>
+        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.hand_over(w.areas.pane, w.facts, mut v))
+        toasts(w, mut v)
+    }
+}
+
+test "in a hand a notice stands above the arrow to new output, and above how a program ended" {
+    let a = split()?
+    a.old = .Some(desk.base.Older { socket: "socket", holds: "1 pane", id: "old", says: "a word" })
+    a.rests()
+    let shell = ui.Window.headless(.Dark)
+    let root = ui.Id.root().child("window")
+    let on = a.windows[0].facts.focus ?? { assert false; return }
+    let k = a.windows[0].facts.frames[0].tiles.find_index({ t => t.pane == on }) ?? { assert false; return }
+    for (wide, high, keys) in [(393.0f32, 852.0f32, false), (320.0f32, 568.0f32, true)] { for ended in [false, true] {
+        a.windows[0].facts.window = ui.WindowInfo { w: wide, h: high, scale: 3.0, focused: true }
+        a.windows[0].facts.hand = .Some(desk.base.Hand { safe: ui.Insets { left: 0.0, top: 59.0, right: 0.0, bottom: if keys { 253.0 } else { 34.0 } }, keys })
+        a.windows[0].facts.list = .None
+        a.windows[0].facts.frames[0].tiles[k].ended = ended
+        a.windows[0].facts.frames[0].tiles[k].over = if ended { .Some("exited 0") } else { .None }
+        a.windows[0].facts.frames[0].tiles[k].below = if ended { 0 } else { 3 }
+        let scene = ui.Scene.open<Msg>(256, wide, high)
+        scene.prefer(.Instant)
+        let _ = scene.step_with(a, mut shell, ui.OutlineText {}, foot_frame)
+        let note = scene.rect_of(root.child("toasts").child("note").child("toast")) ?? { assert false; return }
+        let foot = root.child("panes").child(if ended { "ended" } else { "newest" }).child("line")
+        let line = scene.rect_of(foot) ?? { assert false; return }
+        assert note.h > 0.0 && note.y >= 59.0 && note.bottom() <= line.y && line.h == desk.base.TOUCH
+    } }
+}
