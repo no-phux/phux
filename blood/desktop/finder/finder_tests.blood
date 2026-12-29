@@ -351,3 +351,14 @@ test "the buttons at the foot of Find lie on its card, not on the kit's own dark
         assert v.decl.style_of(i).bg == .Some(ui.Color.clear())
     }
 }
+
+test "in a hand the menu fills the window with a pane only where it shows several" {
+    let f = some_facts()
+    f.commands = [desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, needs: .Pane, menu: true }]
+    f.hand = .Some(desk.base.Hand {})
+    let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
+    f.window = ui.WindowInfo { w: 951.0, h: 669.0, scale: 3.0, focused: true }
+    assert names(rows(State {}, f, menu)) == "Fill Window"
+    f.window.w = 393.0
+    assert names(rows(State {}, f, menu)).is_empty()
+}

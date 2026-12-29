@@ -53,7 +53,7 @@ priv fn strip_tools(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, e
     // Reserve room beside a persistent button so a second click cannot hit a newly revealed tool.
     if !show && !has_button(f, t) { return 0.0 }
     let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 }
-    tool_count(f.detached, spare, tool_width(f))
+    if folds_tools(f, spare) { if spare >= tool_width(f) { 1.0 } else { 0.0 } } else { tool_count(f.detached, spare, tool_width(f)) }
 }
 
 priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bool, mut v: ui.View<Msg>) {
@@ -68,7 +68,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
         let width = end - kept - apart
         caption(f, x, t, here, width, end < t.head.w, mut v)
         if apart > 0.0 { v.spacer("apart", .Fixed { pt: apart }, .Fixed { pt: 1.0 }) }
-        if show && fits > 0.0 { tools(f, t, fits, mut v) }
+        if show && fits > 0.0 { if f.hand is .Some(_) && fits < 4.0 { more(f, t, mut v) } else { tools(f, t, fits, mut v) } }
     }
     // Keep the controls visible across blank space between the name and the buttons.
     v.describe_label("Pane header")
@@ -93,7 +93,7 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
     // The space beside the title is a larger handle between splits.
     if f.hand is .Some(_) {
         v.on_drag { e => touch_title(f, t, e) }
-        v.describe_label("More")
+        v.describe_label("Menu of ${t.name}")
     } else if f.panes_shown() > 1 {
         v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
         v.describe_label("Move pane ${t.name}")
