@@ -25,6 +25,10 @@ pub struct Held {
     saved: str = "",
     save_at: Option<u64> = .None,
     due: Option<u64> = .Some(0),
+    /// Words that wait for the computer of their agent, and where agents were last started.
+    waiting: Vec<Waiting> = [],
+    last: Vec<LastFolder> = [],
+    last_changed: bool = false,
 }
 
 priv fn draw_all(a: desk.app.App, mut v: ui.View<desk.app.Event>) { for w in a.windows { desk.app.draw(w, a.panes, mut v) } }
@@ -143,6 +147,7 @@ pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     if h.measure() { changed = true }
     if h.deliver(move news) { changed = true }
     h.begin()
+    if h.start_words(now) { h.keep_last(); changed = true }
     if h.fit() { changed = true }
     h.app.hear_programs()
     h.app.hear_bells()
@@ -164,7 +169,7 @@ pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
 
 /// When the next turn is due although nothing happens.
 pub fn Held.wake(h: Held) -> Option<u64> {
-    let all: Vec<Option<u64>> = [h.due, h.save_at, h.edge.wake(), h.pace.wake()]
+    let all: Vec<Option<u64>> = [h.due, h.save_at, h.edge.wake(), h.pace.wake(), h.words_wake()]
     for l in h.app.lines { all.push(l.wake()) }
     let at: Option<u64> = .None
     for x in all { if x is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }

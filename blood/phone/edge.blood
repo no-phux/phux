@@ -4,7 +4,7 @@ namespace phone
 
 bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
 
-/// `what` is `dial`, `hosts`, `copy`, `paste`, `link`, `ring` or `old`, which names a computer with a phux before 2.0. `n` is the line to dial for, or what to answer to.
+/// `what` is `dial`, `hosts`, `copy`, `paste`, `link`, `ring`, `words` (a `Returned`) or `old`, which names a computer with a phux before 2.0. `n` is the line to dial for, or what to answer to.
 @derive(std.Json)
 pub struct Order { what: str, n: u32 = 0, text: str = "" }
 
@@ -30,7 +30,7 @@ pub struct Edge {
 
 priv const NO_PROGRAMS: str = "A phone runs no programs. Do this on a computer."
 
-priv fn Edge.order(mut e: Edge, what: str, text: str) { e.orders.push(Order { what: what.clone(), text: text.clone() }) }
+pub fn Edge.order(mut e: Edge, what: str, text: str) { e.orders.push(Order { what: what.clone(), text: text.clone() }) }
 
 /// Its answer goes to `to`.
 priv fn Edge.ask(mut e: Edge, what: str, to: desk.app.Asker) {
