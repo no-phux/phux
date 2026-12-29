@@ -295,8 +295,9 @@ mod tests {
     use crate::hub::SatelliteSource;
     use crate::policy::ScopedPolicy;
     use crate::server::listeners::Guests;
+    use crate::server::peer::own_peer;
     use crate::server::rights::tests::guest::Tested;
-    use crate::server::socket::{Entry, own_peer, serve};
+    use crate::server::socket::{Entry, serve};
     use crate::server::{fixture, way};
 
     /// The holder still has its side open, so only a write tells that it is
@@ -309,7 +310,7 @@ mod tests {
         let entry = Entry {
             host: host.clone(),
             guests: Guests::new(Arc::new(ScopedPolicy::local())),
-            ways: way::Ways::new(SatelliteSource::new(|| Ok(Vec::new())), "ssh".into()),
+            ways: way::Ways::new(SatelliteSource::new(|| Ok(Vec::new())), "ssh".into(), None),
             is_open,
         };
         let (here, mut there) = UnixStream::pair()?;
