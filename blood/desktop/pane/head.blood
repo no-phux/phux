@@ -49,7 +49,7 @@ priv fn strip_width(x: desk.base.Frame, t: desk.base.Tile) -> f32 {
 }
 
 priv fn strip_tools(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, end: f32, show: bool) -> f32 {
-    if t.ended || x.opening || x.notice is .Some(_) || f.focus is .None { return 0.0 }
+    if t.ended && !f.compact() || x.opening || x.notice is .Some(_) || f.focus is .None { return 0.0 }
     // Reserve room beside a persistent button so a second click cannot hit a newly revealed tool.
     if !show && !has_button(f, t) { return 0.0 }
     let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 }
@@ -144,7 +144,7 @@ priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View
         head_button(f, t, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
         v.describe_label("Answer what this pane asks")
     }
-    if t.over is .Some(over) { exit_controls(f, t, over, lasting <= room, mut v) }
+    if t.over is .Some(over) && !ends_below(f, t) { exit_controls(f, t, over, lasting <= room, mut v) }
 }
 
 /// In a narrow row keep the buttons. The pane also shows how its program ended.
@@ -169,6 +169,9 @@ priv fn waits(f: desk.base.Facts, t: desk.base.Tile) -> bool { f.waiting.any({ w
 /// Its row has something to press beside the name and the tools.
 priv fn has_button(f: desk.base.Facts, t: desk.base.Tile) -> bool { lasting_take(f, t) > 0.0 || has_news(f, t) }
 
+/// There the bar at its foot says how the program ended, and has what can be done.
+priv fn ends_below(f: desk.base.Facts, t: desk.base.Tile) -> bool { t.ended && f.compact() }
+
 /// Where one pane fills a small window in a hand, the round arrow at its foot says so.
 priv fn has_news(f: desk.base.Facts, t: desk.base.Tile) -> bool { t.below > 0 && !f.compact() }
 
@@ -177,7 +180,7 @@ pub fn lasting_take(f: desk.base.Facts, t: desk.base.Tile) -> f32 {
     let wide: f32 = 0.0
     let extra: f32 = if f.hand is .Some(_) { 2.0 * (HAND_PAD - 8.0) } else { 0.0 }
     if waits(f, t) { wide += 66.0 + extra }
-    if t.over is .Some(over) { wide += over.len().to_f32() * desk.base.LETTER + if t.ended { 146.0 + 2.0 * extra } else { 67.0 + extra } }
+    if t.over is .Some(over) && !ends_below(f, t) { wide += over.len().to_f32() * desk.base.LETTER + if t.ended { 146.0 + 2.0 * extra } else { 67.0 + extra } }
     wide
 }
 
