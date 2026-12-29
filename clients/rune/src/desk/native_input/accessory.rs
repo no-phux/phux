@@ -337,6 +337,10 @@ const fn held(d: &Desk) -> bool {
 
 pub(super) fn text(d: &mut Desk, text: String, tx: &mut Tx) {
     d.connection.preedit = None;
+    if d.document_text(&text) {
+        d.phone.release();
+        return;
+    }
     if held(d) && text.chars().count() == 1 {
         if let Some(c) = text.chars().next() {
             d.soft(&Soft::Char(c), tx);

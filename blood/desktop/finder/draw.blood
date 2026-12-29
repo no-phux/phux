@@ -9,7 +9,7 @@ priv const RESULT: f32 = 28.0
 priv fn showing(f: desk.base.Facts, what: str) -> bool { !f.over.is_empty() && f.over[f.over.len() - 1].what == what }
 
 priv fn height(f: desk.base.Facts) -> f32 {
-    if showing(f, "menu") { desk.base.ROW } else if showing(f, "keys") { 36.0 } else { RESULT }
+    if showing(f, "menu") || f.hand is .Some(_) { f.row_high() } else if showing(f, "keys") { 36.0 } else { RESULT }
 }
 
 priv fn search_height(f: desk.base.Facts) -> f32 { if showing(f, "all") { 40.0 } else { 48.0 } }
@@ -93,7 +93,7 @@ pub fn room(f: desk.base.Facts) -> u64 {
     let bars = search_height(f) + desk.base.HINT_H + 2.0 * desk.base.RULE
     if f.settings_page() { return std.num.max((desk.base.settings_room(f) - bars) / height(f), 1.0).to_u64() }
     let rest = bars + 2.0 * desk.base.AROUND
-    let n = std.num.max((f.window.h - desk.base.dialog_top(f, .High) - rest - 16.0) / height(f), 1.0).to_u64()
+    let n = std.num.max((f.low() - desk.base.dialog_top(f, .High) - rest - 16.0) / height(f), 1.0).to_u64()
     if showing(f, "menu") { n } else { std.num.min(n, if showing(f, "keys") { 12 } else { 14 }) }
 }
 

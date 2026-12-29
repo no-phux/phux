@@ -258,11 +258,12 @@ priv fn draw_title(mut f: Frame, t: Theme, p: bphux.state.Pane, slot: (u64, u64)
     }
 }
 
+/// The pane with the keyboard alone, whatever is beside it.
+pub fn tile_one(tab: bphux.state.Tab, content: bphux.state.Rect) -> Tiling { Tiling { tiles: [Placed { pane: tab.focus.clone(), rect: content }], rules: [], grabs: [] } }
+
 /// Where each pane of the tab goes. A zoomed pane has all of it, with no rules.
 pub fn tile_tab(tab: bphux.state.Tab, a: Areas, cols: u64, rows: u64) -> Tiling {
-    if tab.zoomed {
-        return Tiling { tiles: [Placed { pane: tab.focus.clone(), rect: a.content }], rules: [], grabs: [] }
-    }
+    if tab.zoomed { return tile_one(tab, a.content) }
     tile(tab.root, a.content, cols, rows)
 }
 

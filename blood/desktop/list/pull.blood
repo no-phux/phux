@@ -85,7 +85,7 @@ priv fn pull(mut s: State, f: desk.base.Facts, all: [Row], computer: str, key: s
                 for r in all { if r.drag && r.computer == computer && r.key == .Some(key.clone()) && r.to is .Some(to) { update(mut s, f, .Go { to: to.clone(), put: .Here }, mut out); return } }
                 return
             }
-            let tall = heights(all, f.look.size)
+            let tall = heights(all, f)
             s.pull = .Some(Pull { computer: computer.clone(), key: key.clone(), y: drag.y, dropped: true })
             let there = landing(s, f, all, tall, start_of(s, f, tall, tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })))
             if there is .Some(l) && l.to is .Some(to) {

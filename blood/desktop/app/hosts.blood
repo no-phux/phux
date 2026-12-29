@@ -49,7 +49,7 @@ priv fn read_hosts(text: str) -> Option<Vec<Host>> {
 pub fn App.reach_hosts(mut a: App) {
     let new: Vec<str> = []
     // This one is in no registry. The windows may all show far sessions.
-    if a.unreached("") { new.push("") }
+    if !a.is_far() && a.unreached("") { new.push("") }
     for h in a.hosts { if !h.paused && a.unreached(h.name) { new.push(h.name.clone()) } }
     for name in new { let _ = a.dial(name, .Last) }
 }
@@ -88,3 +88,6 @@ priv fn App.dial_as(mut a: App, computer: str, move target: bphux.Target, starts
 
 /// A link to open here, once `port` of `computer`, which is at `endpoint`, is. `asked` is the program that waits for the answer.
 pub struct Reach { pub line: u32, pub computer: str, pub url: str, pub port: Option<u16> = .None, pub endpoint: str = "" }
+
+/// The other computers that the person wants to reach.
+pub fn App.reached_hosts(a: App) -> Vec<str> { [h.name.clone() for h in a.hosts if !h.paused] }

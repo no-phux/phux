@@ -72,7 +72,7 @@ pub fn Core.meet_far(mut c: Core, l: bphux.server.Link, v: bphux.server.View) {
     let here: Vec<(bphux.server.Key, bphux.server.Key)> = []
     for r in v.blocks { if r.block.home is .On { host } { here.push((host, r.block.key)) } }
     for f in mut c.far { let host = f.host; f.tiles.retain { t => here.contains((host, t.block)) } }
-    for host in [f.host for f in c.far if f.tiles.is_empty()] { c.forgets_drives(host) }
+    for host in [f.host for f in c.far if f.tiles.is_empty()] { c.forgets_drives(host); c.forgets_sends(.Some(host)) }
     c.far.retain { f => !f.tiles.is_empty() }
     for h in here {
         let i = c.far_at(h.0) ?? {
@@ -113,6 +113,7 @@ pub fn Core.lose_far(mut c: Core, i: u64, why: str) {
     let waits = c.far[i].link.drop_typed() > 0 || (if c.reach is .Some(r) { r.pane.host == name } else { false })
     c.far[i].stands = .Lost { why: one_line(why) }
     c.forgets_drives(c.far[i].host)
+    c.forgets_sends(.Some(c.far[i].host))
     for m in mut c.contents { if m.id.host == name { m.tells_again() } }
     c.touched = true
     if waits { c.reach = .None; c.say(.Warning, "what was typed last on ${name} may not have arrived") }
@@ -136,7 +137,7 @@ pub fn Core.hear_far(mut c: Core, i: u64, kind: u8, body: [u8]) fails { std.Malf
         return
     }
     if kind == bphux.server.OUTPUT { c.printed = true } else { c.touched = true }
-    if (kind == bphux.server.BLOCK_RESULT || kind == bphux.ERROR) && c.drive_answered(.Some(i), kind, body)? || c.told(.Some(i), kind, body) { return }
+    if (kind == bphux.server.BLOCK_RESULT || kind == bphux.ERROR) && (c.drive_answered(.Some(i), kind, body)? || c.send_answered(.Some(i), kind, body)?) || c.told(.Some(i), kind, body) { return }
     let seed = c.seed.clone()
     let l = std.mem.replace(mut c.far[i].link, bphux.server.Link.looking())
     let news = l.hear(mut c.far[i].out, seed, kind, body)?

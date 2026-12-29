@@ -1,0 +1,151 @@
+/// A window for one hand. The list is a screen of its own, and one pane has the whole of the other. The same state
+/// as on a desktop, laid out anew: what is out of the hand's sight is out of the window too.
+namespace desk.app
+
+/// Across the whole window, so longer than what moves on a desktop.
+priv const PUSH: motion.Spring = motion.Spring { duration: 0.24, bounce: 0.0 }
+
+/// The list or the one pane, and what lies over the panes elsewhere takes their place.
+priv fn hand_plan(w: Window, h: desk.base.Hand, held: [Held]) -> Plan {
+    let info = w.facts.window
+    let (x, wide) = (h.safe.left, std.num.max(info.w - h.safe.left - h.safe.right, 0.0))
+    let high = std.num.max(info.h - h.safe.top - h.safe.bottom, 0.0)
+    let screen = ui.Rect.new(x, h.safe.top, wide, high)
+    if w.list { return Plan { list: .Some(screen) } }
+    let out = Plan {}
+    if !(w.docked() is .None) { out.dock = .Some(screen) }
+    let bar = desk.base.TOUCH
+    let keys = if h.keys { bar } else { 0.0 }
+    let body = ui.Rect.new(x + HAND_EDGE, h.safe.top + bar + HAND_EDGE, std.num.max(wide - 2.0 * HAND_EDGE, 0.0), std.num.max(high - bar - HAND_EDGE - keys, 0.0))
+    for _ in held { out.frames.push((ui.Rect.new(x, h.safe.top, wide, bar), body)) }
+    out
+}
+
+/// Beside the text and above it. Every column counts on a narrow screen.
+priv const HAND_EDGE: f32 = 6.0
+
+/// Every computer is another one.
+pub fn App.is_far(a: App) -> bool { if a.hand is .Some(h) { h.far } else { false } }
+
+/// What a hand can ask for beside the commands. True when it was one of those.
+pub fn App.hand_command(mut a: App, w: u64, name: str) -> bool {
+    if a.hand is .None { return false }
+    match name {
+        // What they make is what the person wants to see.
+        "new-pane" | "split-right" | "split-down" | "go-back" => { a.windows[w].to_front(); return false },
+        "back" => a.windows[w].to_list(),
+        "refresh" => { a.ask_hosts(); for l in mut a.lines { l.server.try_sooner(a.now) } },
+        _ => return false,
+    }
+    true
+}
+
+/// From the pane to the list. What the pane showed goes along until it is out of sight.
+pub fn Window.to_list(mut w: Window) {
+    if w.list { return }
+    w.left = .Some(w.facts.clone())
+    w.facts.over = []
+    w.list = true
+}
+
+/// Something is to be seen, and on a hand that is never beside the list.
+pub fn Window.to_front(mut w: Window) { if w.facts.hand is .Some(_) { w.list = false; w.left = .None } }
+
+/// The pane slides in over the list from the right, and goes back there.
+priv fn hand_screens(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.base.Facts, mut v: ui.View<Msg>) {
+    let there: f32 = if f.list is .Some(_) { 0.0 } else { 1.0 }
+    let part = if f.smoothing.level is .Off { there } else { v.spring("pushed", there, f.smoothing.token(PUSH)) }
+    let at: Option<ui.Rect> = if f.list is .Some(_) { f.list } else { w.last_list }
+    if part < 1.0 && at is .Some(at) {
+        hand_list(w, f, at, mut v)
+        // It is still there while the pane comes. A finger that is fast means the pane.
+        untouched(there == 0.0, mut v)
+    }
+    if part <= 0.0 { return }
+    let far = (f.window.w * (1.0 - part)).round()
+    if there == 0.0 && w.left is .Some(left) { hand_front(w, panes, left, far, mut v) } else { hand_front(w, panes, was, far, mut v) }
+    untouched(there == 1.0, mut v)
+}
+
+priv fn hand_front(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, far: f32, mut v: ui.View<Msg>) {
+    v.stack("front", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: far, top: 0.0, right: 0.0, bottom: 0.0 } }))) { mut v =>
+        v.rect("ground", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(f.look.ground) })))
+        hand_bar(f, mut v)
+        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| {
+            desk.pane.draw(w.areas.pane, f, panes, w.areas.pages, mut v)
+            desk.pane.hand_over(w.areas.pane, f, mut v)
+        })
+    }
+}
+
+priv fn hand_list(w: Window, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    let pad = ui.Insets { left: at.x, top: at.y, right: std.num.max(f.window.w - at.right(), 0.0), bottom: std.num.max(f.window.h - at.bottom(), 0.0) }
+    v.stack("side", ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
+        v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
+    }
+}
+
+/// Back, what the pane is, and all else in one menu.
+priv fn hand_bar(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let h = f.hand ?? { return }
+    let size = desk.base.TOUCH
+    let pad = ui.Insets { left: h.safe.left, top: h.safe.top, right: h.safe.right, bottom: 0.0 }
+    v.col("bar", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad }) }) { mut v =>
+        v.row("in", ui.Box { w: .Fill, h: .Fixed { pt: size }, align: .Center }) { mut v =>
+            hand_back(f, mut v)
+            hand_title(f, mut v)
+            if f.focus is .Some(on) {
+                let right = f.window.w - h.safe.right
+                v.stack("more", ui.Box.fixed(size, size)) { mut v =>
+                    v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Pane(.Menu { on: on.clone(), x: right, y: h.safe.top + size }))
+                    v.describe_label("More")
+                    v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        v.canvas_static("dots", ui.Size { w: 20.0, h: 20.0 }) { mut p => for i in 0..3u64 { p.arc(ui.canvas.Pt.new(3.0 + i.to_f32() * 7.0, 10.0), 0.9, 0.0, 6.284, ui.canvas.StrokeStyle { width: 1.8, ink: f.look.text }) } }
+                    }
+                }
+            } else { v.spacer("none", .Fixed { pt: size }, .Fill) }
+        }
+        desk.base.rule(f, "rule", mut v)
+    }
+}
+
+priv fn hand_back(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let n = f.waiting_n()
+    v.stack("back", ui.Box { w: .Fixed { pt: if n > 0 { 60.0 } else { desk.base.TOUCH } }, h: .Fill }) { mut v =>
+        v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Run { name: "back" })
+        v.describe_label(if n == 0 { "Back to the sessions" } else { "Back to the sessions, ${n} waiting" })
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 5.0, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
+            v.canvas_static("arrow", ui.Size { w: 12.0, h: 20.0 }) { mut p =>
+                let pen = ui.canvas.StrokeStyle { width: 2.2, ink: f.look.accent }
+                p.line(ui.canvas.Pt.new(10.0, 2.0), ui.canvas.Pt.new(2.0, 10.0), pen)
+                p.line(ui.canvas.Pt.new(2.0, 10.0), ui.canvas.Pt.new(10.0, 18.0), pen)
+            }
+            if n > 0 { v.text("waits", if n > 99 { "99+" } else { "${n}" }, v.style(desk.base.words(desk.base.TITLE, f.look.warn))) }
+        }
+    }
+}
+
+/// The name, and below it where that is.
+priv fn hand_title(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    if f.at >= f.frames.len() { v.spacer("title", .Fill, .Fill); return }
+    let x: view desk.base.Frame = f.frames[f.at]
+    let place = x.place()
+    let name = place.clone()
+    if f.focus is .Some(on) && f.tile(on) is .Some(t) && !t.name.is_empty() {
+        name = t.name.clone()
+        if t.state is .Some(state) { place = "${place} · ${state}" }
+    }
+    v.col("title", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 1.0 }) { mut v =>
+        desk.base.one_line("name", name, .Hug, ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }, mut v)
+        if place != name { desk.base.one_line("place", place, .Hug, desk.base.words(desk.base.TINY, f.look.quiet), mut v) }
+    }
+}
+
+/// A finger has rested there: the word below it is selected, and what the finger does until it goes up selects more.
+pub fn App.hold(mut a: App, win: u32, x: f32, y: f32) {
+    let w = a.window(win) ?? { return }
+    if !a.windows[w].facts.over.is_empty() { return }
+    let on = a.windows[w].facts.focus.clone() ?? { return }
+    a.told(w, .Pane(.Rest { on, x, y }))
+    a.behind = true
+}

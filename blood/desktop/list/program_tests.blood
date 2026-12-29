@@ -1,0 +1,46 @@
+namespace desk.list
+
+test "the running tool wins over the tab name and goes away at the prompt" {
+    let p = pane_row(HERE, 1)
+    p.name = "claude"
+    p.title = "codex"
+    assert program_of(p) is .None
+    p.runs = .Some("/usr/bin/node")
+    p.agent = .Some("claude-code")
+    assert program_of(p) == .Some(5)
+    p.agent = .None
+    p.runs = .Some("/opt/bin/codex.js")
+    assert program_of(p) == .Some(7)
+    p.runs = .Some("OpenCode")
+    assert program_of(p) == .Some(25)
+    p.idle = true
+    assert program_of(p) is .None
+    p.idle = false
+    p.runs = .Some("codex-notes")
+    assert program_of(p) is .None
+}
+
+test "a split shows its focused program and keeps its stable drag identity" {
+    let f = three()
+    f.computers[0].sessions[0].tabs[0].panes[0].agent = .Some("claude")
+    f.computers[0].sessions[0].tabs[0].panes[1].runs = .Some("nvim")
+    let before = rows(f)
+    assert before[2].program == program_id("claude")
+    f.computers[0].sessions[0].tabs[0].used = 1
+    let after = rows(f)
+    assert after[2].program == program_id("neovim")
+    assert before[2].same() == after[2].same()
+}
+
+test "program artwork keeps the split stack and falls back if the font is missing" {
+    let f = facts()
+    for loaded in [false, true] {
+        f.marks_loaded = loaded
+        let v = ui.View.new<Msg>(64, 220.0, 600.0)
+        let icon = v.scope_id().child("tile")
+        tile(f, .Terminal, 2, program_id("codex"), mut v)
+        assert v.decl.id.contains(icon.child("behind").index(0))
+        assert v.decl.id.contains(icon.child("front").child("program")) == loaded
+        assert v.decl.id.contains(icon.child("front").child("screen")) != loaded
+    }
+}

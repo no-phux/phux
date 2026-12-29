@@ -2,12 +2,14 @@ namespace desk.list
 
 priv const TARGET: f32 = 28.0
 
+priv fn target(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { TARGET } }
+
 @derive(Copy)
 priv enum Icon { Command, Lens, Plus, Stack, Globe, Filter, Close }
 
 /// The button owns the name, keyboard focus and hover. The drawing has no hit area.
 priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active: bool, wide: f32, mut v: ui.View<Msg>, move msg: Msg) {
-    v.stack(key, ui.Box.fixed(wide, TARGET)) { mut v =>
+    v.stack(key, ui.Box.fixed(wide, target(f))) { mut v =>
         let ground = if active { f.look.picked } else { ui.Color.clear() }
         let style = ui.Style { radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(f.look.under) }
         v.button_box("press", "", .Fill, .Fill, v.style(style), move msg)

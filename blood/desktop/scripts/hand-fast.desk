@@ -1,0 +1,13 @@
+# On a phone: a tap while the pane still slides in over the list is for the pane, and what is typed then arrives.
+focus
+motion
+size 393 852
+phone 59 34
+wait work
+click work
+# One picture later. No finger is faster.
+sleep 10
+click 200 500
+type echo fast$((6*7))
+key enter
+wait fast42

@@ -13,7 +13,7 @@ priv fn badge_fits(f: desk.base.Facts, width: f32) -> bool {
 
 priv fn waiting(f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
     let n = f.waiting_n()
-    v.stack("wait", ui.Box.fixed(wide, TARGET)) { mut v =>
+    v.stack("wait", ui.Box.fixed(wide, target(f))) { mut v =>
         let style = ui.Style { pad: ui.Insets.zero(), ..desk.base.button_look(f, .Warns) }
         v.button_box("press", "", .Fill, .Fill, v.style(style), .Run { name: "waiting" })
         v.describe_label("Waiting ${n}")
@@ -25,9 +25,10 @@ priv fn waiting(f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
 
 /// What waits stands here while something does. The strip keeps its height, so no row moves.
 priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
+    if f.hand is .Some(_) { hand_head(f, mut v); return }
     let show_wait = f.waiting_n() > 0 && badge_fits(f, width)
     let room = std.num.max(width - std.num.max(f.corner.w, PAD) - PAD - desk.base.PICTURE, 0.0)
-    let wide = std.num.min(TARGET, room / if show_wait { 3.0 } else { 2.0 })
+    let wide = std.num.min(target(f), room / if show_wait { 3.0 } else { 2.0 })
     v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center }) { mut v =>
         if f.corner.w > PAD { v.spacer("buttons", .Fixed { pt: f.corner.w - PAD }, .Fixed { pt: 1.0 }) }
         desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
@@ -43,3 +44,15 @@ priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
         icon_button(f, "new", "+ New pane", .Plus, false, wide, mut v, .Run { name: "new-pane" })
     }
 }
+
+/// The list is a screen here, so it has a title and no button that hides it.
+priv fn hand_head(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center }) { mut v =>
+        desk.base.one_line("title", "Sessions", .Fill, ui.Style { font: ui.Font.sized(HAND_TITLE, ui.FACE_SEMIBOLD), pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.text) }, mut v)
+        if f.waiting_n() > 0 { waiting(f, desk.base.TOUCH, mut v) }
+        icon_button(f, "find", "Find", .Lens, false, desk.base.TOUCH, mut v, .Run { name: "find" })
+        icon_button(f, "new", "+ New pane", .Plus, false, desk.base.TOUCH, mut v, .Run { name: "new-pane" })
+    }
+}
+
+priv const HAND_TITLE: f32 = 22.0

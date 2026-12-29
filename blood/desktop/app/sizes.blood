@@ -10,7 +10,7 @@ pub fn App.gives_size(a: App, w: u64, i: u64) -> bool {
     for k in 0..a.windows.len() {
         let x: view Window = a.windows[k]
         for j in 0..x.frames.len() {
-            if k == w && j == i || x.closed || x.facts.filled && j != x.facts.at { continue }
+            if k == w && j == i || x.closed || (x.facts.filled || a.hand is .Some(_)) && j != x.facts.at { continue }
             let n = a.numbered(x.frames[j].line) ?? { continue }
             if a.shows_same(mine, n) && a.goes_before(k, j, w, i) { return false }
         }

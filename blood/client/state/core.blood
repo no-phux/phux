@@ -116,6 +116,9 @@ pub struct Core {
     pub installed: Vec<str> = [],
     priv browsing: Option<(u32, str)> = .None,
     priv waiting: Vec<Waiting> = [],
+    priv sending: Vec<Sending> = [],
+    /// What became of the files of `send_file`. The client takes them.
+    pub sent: Vec<Sent> = [],
     /// Random bytes that keep this connection's operation ids apart from any other's.
     priv seed: Vec<u8>,
     /// `[chrome] new-tab-after-current`: a tab this client opens goes right after the one in view.

@@ -1,0 +1,18 @@
+/// What a turn does before anything is drawn.
+namespace phone
+
+priv fn held() -> Held {
+    let theme: ui.tokens.Theme = .Dark
+    Held { app: desk.app.App.new(true), surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: "" }
+}
+
+test "a window that opens after the size was told has it too, and is told once" {
+    let h = held()
+    h.room = ui.WindowInfo { w: 393.0, h: 852.0, scale: 3.0, focused: true }
+    assert !h.fit()
+    h.app.open_window("mac", .Last)
+    assert h.fit() && h.app.windows[0].facts.window == h.room
+    assert !h.fit()
+    h.room = ui.WindowInfo { w: 852.0, h: 393.0, scale: 3.0, focused: true }
+    assert h.fit() && h.app.windows[0].facts.window.w == 852.0
+}

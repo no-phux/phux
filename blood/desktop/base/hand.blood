@@ -1,0 +1,32 @@
+/// A window that is held in one hand and worked with a finger.
+namespace desk.base
+
+/// The least that a finger can be asked to hit.
+pub const TOUCH: f32 = 44.0
+
+/// What the device takes of the window. `safe` is what lies under its bars, or under the keyboard while that is
+/// up (`keys`). The ground is drawn there, and nothing else.
+@derive(Copy, Eq)
+pub struct Hand {
+    pub safe: ui.Insets = ui.Insets.zero(),
+    pub keys: bool = false,
+    /// It runs no phux itself, so there is no `This computer`.
+    pub far: bool = false,
+}
+
+/// The first and the last cell that are selected, each a column and a row of the screen in view. Where it goes on
+/// `above` or `below` that, it is cut there.
+@derive(Copy, Eq)
+pub struct Picked { pub from: (u64, u64), pub to: (u64, u64), pub above: bool = false, pub below: bool = false }
+
+/// The letters of what is read and pressed. Those of the panes keep the size that the person chose.
+pub fn Facts.letters_size(f: Facts) -> f32 { if f.hand is .Some(_) { std.num.max(f.look.size, READ) } else { f.look.size } }
+
+/// What an iPhone gives the text of a list at its usual size.
+priv const READ: f32 = 16.0
+
+/// The lower end of what can be seen: above the bars, or above the keyboard.
+pub fn Facts.low(f: Facts) -> f32 { if f.hand is .Some(h) { f.window.h - h.safe.bottom } else { f.window.h } }
+
+/// How high a row of a panel is.
+pub fn Facts.row_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { ROW } }

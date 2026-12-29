@@ -25,6 +25,8 @@ pub struct App {
     /// The keymap of the shared client, which carries out what a command `does`.
     priv shared: bphux.input.Keymap,
     pub mac: bool,
+    /// It is held in a hand. None on a computer.
+    pub hand: Option<desk.base.Hand> = .None,
     pub effects: Vec<Effect> = [],
     /// The person has a quick terminal, whose session is kept apart. Known before the first window is opened.
     pub quick: bool = false,
@@ -321,6 +323,7 @@ pub fn App.front(a: App) -> Option<u64> {
 }
 
 pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    if a.hand_command(w, act.name) { return }
     if act.name == "just-tui" { a.toggle_tui(w); return }
     if act.name == "paste" && a.windows[w].tui is .Some(_) {
         out.asks.push(.Paste { area: "tui", what: "paste" })
