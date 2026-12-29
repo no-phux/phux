@@ -186,3 +186,15 @@ test "the word below a resting finger stays whole, and selects more as far as th
         assert p.from == (from, 0) && p.to == (to, 0)
     }
 }
+
+test "the name of a pane leaves room for the button to its conversation" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let was = s.app.windows[0].facts.frames[0].head
+    s.has_agent(",\"talk\":{}")?
+    let _ = s.turn(2)?
+    let now = s.app.windows[0].facts.frames[0].head
+    assert now.x == was.x && now.w == was.w - desk.base.TOUCH
+}

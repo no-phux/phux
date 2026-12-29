@@ -26,6 +26,12 @@ priv fn hand_plan(w: Window, h: desk.base.Hand, held: [Held]) -> Plan {
     out
 }
 
+/// The row of names without the room of the button that flips the pane with the keyboard.
+pub fn App.beside_flip(a: App, core: bphux.state.Core, mut head: ui.Rect) {
+    let on = core.client.focus() ?? { return }
+    if a.hand is .Some(_) && has_talk(core, on) { head.w = std.num.max(head.w - desk.base.TOUCH, 0.0) }
+}
+
 /// Beside the text and above it. Every column counts on a narrow screen.
 priv const HAND_EDGE: f32 = 6.0
 
@@ -92,7 +98,7 @@ priv fn hand_bar(f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.row("in", ui.Box { w: .Fill, h: .Fixed { pt: size }, align: .Center }) { mut v =>
             hand_back(f, side, mut v)
             v.spacer("title", .Fill, .Fill)
-            if f.focus is .Some(on) && f.tile(on) is .Some(t) && t.has_talk { hand_flip(f, on, t.kind is .Talk, mut v) }
+            if flips_to(f) is .Some(to) && f.focus is .Some(on) { hand_flip(f, on, to, mut v) }
             if f.focus is .Some(on) {
                 let right = f.window.w - h.safe.right
                 v.stack("more", ui.Box.fixed(side, size)) { mut v =>
@@ -108,14 +114,20 @@ priv fn hand_bar(f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
 }
 
-/// To the conversation of the agent there, and back to its terminal: the picture is where it leads.
-priv fn hand_flip(f: desk.base.Facts, on: desk.base.PaneRef, talks: bool, mut v: ui.View<Msg>) {
+/// What the pane with the keyboard can show in place of what it shows: its agent's conversation, or its terminal.
+priv fn flips_to(f: desk.base.Facts) -> Option<bphux.state.Shown> {
+    let t = f.tile(f.focus?)?
+    if !t.has_talk { .None } else if t.kind is .Talk { .Some(.Terminal) } else { .Some(.Talk) }
+}
+
+/// Its picture is where it leads.
+priv fn hand_flip(f: desk.base.Facts, on: desk.base.PaneRef, to: bphux.state.Shown, mut v: ui.View<Msg>) {
+    let talks = to is .Terminal
     v.stack("flip", ui.Box.fixed(desk.base.TOUCH, desk.base.TOUCH)) { mut v =>
         v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Pane(.HeaderAction { on: on.clone(), name: "show-conversation" }))
         v.describe_label(if talks { "Show the terminal" } else { "Show the conversation" })
         v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            let kind: bphux.state.Shown = if talks { .Terminal } else { .Talk }
-            v.canvas_static(if talks { "terminal" } else { "talk" }, ui.Size { w: 20.0, h: 20.0 }) { mut p => desk.base.kind_mark(mut p, kind, ui.canvas.Pt.new(2.0, 2.0), 1.0, f.look.accent) }
+            v.canvas_static(if talks { "terminal" } else { "talk" }, ui.Size { w: 20.0, h: 20.0 }) { mut p => desk.base.kind_mark(mut p, to, ui.canvas.Pt.new(2.0, 2.0), 1.0, f.look.accent) }
         }
     }
 }
