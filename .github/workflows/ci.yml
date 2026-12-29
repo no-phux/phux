@@ -251,12 +251,17 @@ jobs:
     needs: plan
     if: needs.plan.outputs.icount == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # As in blood-counts.yml: the baseline is of the Blood engine.
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+          compiler: "false"
       - uses: ./.github/actions/setup-rust-lane
         id: lane
         with:
