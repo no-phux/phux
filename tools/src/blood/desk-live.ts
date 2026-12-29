@@ -117,8 +117,7 @@ async function keepOpen(program: string, where: Where, build: () => number): Pro
 
 export function previewArgs(device?: string): string[] {
   if (device === undefined) return [];
-  if (device !== "phone" && device !== "duo")
-    throw new UsageError("--preview takes phone or duo");
+  if (device !== "phone" && device !== "duo") throw new UsageError("--preview takes phone or duo");
   return ["--preview", device, "--size", device === "phone" ? "402x874" : "951x669"];
 }
 
@@ -146,7 +145,9 @@ export async function deskLive(args: readonly string[]): Promise<number> {
   const built = build();
   if (built !== 0) return built;
   const where =
-    values.own || values.socket !== undefined ? owned(values.socket, values.preview ?? "desktop") : await throwaway();
+    values.own || values.socket !== undefined
+      ? owned(values.socket, values.preview ?? "desktop")
+      : await throwaway();
   try {
     await keepOpen(program, { ...where, args: [...where.args, ...preview] }, build);
     return 0;
