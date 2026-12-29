@@ -58,6 +58,8 @@ pub enum Action {
     HidePane { pane: PaneId },
     /// Puts every pane of the session that no tab holds back where this client hid it, or in a tab of its own.
     ShowHidden,
+    /// The same for one of them.
+    PutBack { pane: PaneId },
     /// Rows; negative scrolls towards the live screen.
     Scroll { pane: PaneId, rows: i64 },
     ScrollToTop,

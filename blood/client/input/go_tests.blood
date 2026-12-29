@@ -39,7 +39,7 @@ test "last-session goes back and forth, by the session's name now" {
     assert !r.did.any({ a => a is .SwitchSession { .. } })
 }
 
-priv fn Rig.finds(mut r: Rig, text: str, pane: bphux.state.PaneId, session: str, lines: [(u64, str)]) {
+pub fn Rig.finds(mut r: Rig, text: str, pane: bphux.state.PaneId, session: str, lines: [(u64, str)]) {
     let h = bphux.state.Hunt { text: text.clone(), each: 20, most: 500 }
     for (up, line) in lines { h.lines.push(bphux.state.FoundLine { pane: pane.clone(), up, text: line.clone(), at: 0, count: 1 }) }
     r.core.act(found(h, [(pane.clone(), session.clone())]))

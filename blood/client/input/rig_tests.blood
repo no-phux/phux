@@ -23,8 +23,11 @@ pub fn Rig.still_asks(mut r: Rig) {
 }
 
 /// The client is in this session now.
-pub fn Rig.goes_to(mut r: Rig, name: str, tabs: [Vec<u64>]) {
-    r.core.has_tabs(name, tabs)
+pub fn Rig.goes_to(mut r: Rig, name: str, tabs: [Vec<u64>]) { r.hides(name, tabs, []) }
+
+/// The same, and these panes run without being shown.
+pub fn Rig.hides(mut r: Rig, name: str, tabs: [Vec<u64>], hidden: [u64]) {
+    r.core.has_panes(name, tabs, hidden)
     r.pictures_come()
 }
 

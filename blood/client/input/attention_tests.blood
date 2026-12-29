@@ -19,6 +19,28 @@ test "find-jump crosses to the session it names, and opens a pane of another mac
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
 }
 
+priv fn Rig.puts_back(r: Rig, n: u32) -> u64 { r.did.count({ a => if a is .PutBack { pane } { pane == pid(n) } else { false } }) }
+
+test "a line found in a hidden pane shows the pane again and is gone to, here and in another session" {
+    for (session, pane) in [("one", 3u32), ("two", 9)] {
+        let r = Rig.new("")
+        if session == "one" { r.hides("one", [[1, 2]], [3]) }
+        r.finds("boom", pid(pane), session, [(1, "boom")])
+        r.send("\r")
+        let asked = r.puts_back(pane)
+        if session == "two" { r.hides("two", [[2]], [9]); r.wait(50); asked += r.puts_back(pane) }
+        // It is asked for once, however long it takes.
+        r.wait(50)
+        asked += r.puts_back(pane)
+        std.test.assert_eq("asked for in ${session}", asked, 1)
+        r.goes_to(session, [[2, pane.to_u64()]])
+        r.print(2, "boom\r\n")
+        r.wait(50)
+        assert r.core.client.focus() == .Some(pid(pane))
+        assert r.core.client.copy is .Some(k) && k.pane == pid(pane) && k.cursor.row == 0
+    }
+}
+
 test "return-from-attention goes back to where the first question was opened from" {
     let r = Rig.new("[keybindings.global]\n\"F1\" = \"return-from-attention\"\n")
     r.send(F1)

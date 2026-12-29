@@ -46,6 +46,8 @@ pub fn Visits.step(mut v: Visits, c: bphux.state.Client, back: bool) -> Option<P
 
 priv fn shows(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { c.tabs.any({ t => t.root.holds(pane) }) }
 
+priv fn is_hidden(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { if c.pane(pane) is .Some(p) { p.hidden } else { false } }
+
 /// What to go to a pane for: it alone, its question, or a text in it, where `nth` counts from the last match.
 priv enum Errand { Pane, Question, Text { text: str, nth: u64 } }
 
@@ -53,6 +55,8 @@ priv enum Errand { Pane, Question, Text { text: str, nth: u64 } }
 priv struct Trip {
     pane: bphux.state.PaneId,
     errand: Errand,
+    /// It was hidden, and is asked for.
+    asked: bool = false,
     /// When it is given up, and when it is next looked at.
     until_ns: u64,
     look_ns: u64,
@@ -68,7 +72,7 @@ pub fn Input.travel(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneI
     if !shows(c, pane) && !pane.host.is_empty() {
         // Its session's name could be that of one here, so it is opened and not switched to.
         i.out.push(.OpenPane { pane: pane.clone(), dir: .None, name: if session.is_empty() { pane.address() } else { "${pane.host}/${session}" } })
-    } else if !shows(c, pane) {
+    } else if !shows(c, pane) && !is_hidden(c, pane) {
         if session.is_empty() || session == c.session.name {
             i.out.push(.Say { text: "${pane.address()} is not on screen in any session" })
             return
@@ -88,7 +92,13 @@ pub fn Input.arrive(mut i: Input, c: bphux.state.Client) {
             i.trip = .None
             i.out.push(.Say { text: "${t.pane.address()} is gone" })
             if t.errand is .Question { i.miss() }
-        } else { i.look_again() }
+            return
+        }
+        if !t.asked && is_hidden(c, t.pane) {
+            i.out.push(.PutBack { pane: t.pane.clone() })
+            i.trip = .Some(Trip { asked: true, ..t.clone() })
+        }
+        i.look_again()
         return
     }
     if focus_of(c) != .Some(t.pane.clone()) { i.out.push(.FocusPane { pane: t.pane.clone() }) }
