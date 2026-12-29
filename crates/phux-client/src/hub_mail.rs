@@ -115,7 +115,7 @@ impl HubLink {
             }),
             inner: None,
         };
-        phux_dial::quic::connect_with_alpn(&dial, COORD_ALPN)
+        phux_dial::hub::connect(&dial, COORD_ALPN)
             .await
             .map_err(|err| err.to_string())
     }

@@ -111,6 +111,7 @@ mod shown;
 mod signals;
 #[cfg(target_os = "linux")]
 mod soak;
+mod stand_in;
 mod start;
 mod starting;
 mod storms;
