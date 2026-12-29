@@ -1,4 +1,4 @@
-/// A phone in the hand: one screen at a time, a finger's targets, and touches that select.
+/// A phone in the hand: folding, a finger's targets, and touches that select.
 namespace desk.app
 
 /// An iPhone's bars, and the size of one.
@@ -19,7 +19,7 @@ priv fn Fake.does(mut s: Fake, name: str) fails { std.Malformed } {
     let _ = s.turn(2)?
 }
 
-test "a hand has the list or one pane, never both, and a split gives the pane all of it" {
+test "a compact phone has the list or one pane, and a split gives the pane all of it" {
     for size in [(393.0f32, 852.0f32), (320.0f32, 568.0f32)] {
         let s = held(size.0, size.1)?
         let list = s.app.windows[0].facts.list ?? { assert false; return }
@@ -33,6 +33,26 @@ test "a hand has the list or one pane, never both, and a split gives the pane al
         let t: view desk.base.Tile = f.frames[0].tiles[0]
         assert t.at.x >= 0.0 && t.at.right() <= size.0 && t.at.w > size.0 - 24.0
         assert t.at.y >= 59.0 + desk.base.TOUCH && t.at.bottom() <= size.1 - 34.0
+    }
+}
+
+test "folding and raising the keyboard preserve the split and focused pane" {
+    let s = held(951.0, 669.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let focus = s.app.windows[0].facts.focus.clone()
+    assert focus is .Some(_)
+    for size in [(466.0f32, 678.0f32, 34.0f32, 1u64), (951.0, 669.0, 34.0, 2), (951.0, 669.0, 360.0, 1), (951.0, 669.0, 34.0, 2)] {
+        s.app.windows[0].facts.window.w = size.0
+        s.app.windows[0].facts.window.h = size.1
+        s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: size.2, ..BARS }, keys: size.2 > 34.0 })
+        s.did = true
+        let _ = s.turn(3)?
+        let f: view desk.base.Facts = s.app.windows[0].facts
+        assert f.focus == focus
+        assert f.frames[0].tiles.len() == size.3
+        assert f.dividers.len() == size.3 - 1
     }
 }
 
