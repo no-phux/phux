@@ -40,6 +40,7 @@ mod look;
 pub(crate) mod ls;
 mod met;
 mod migrate;
+#[path = "../../../../../plugins/missions/native/mod.rs"]
 mod mission;
 mod named;
 mod notices;
