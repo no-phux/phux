@@ -156,9 +156,20 @@ export interface AgentTargetOptions extends ExecutionOptions {
   readonly target: string;
 }
 
+/** A conversation that the first message begins, and what it begins with. */
+export interface FreshSession {
+  /** The id that it will have at the provider. */
+  readonly id: string;
+  readonly directory: string;
+  readonly agent: string;
+  readonly model: { readonly provider: string; readonly id: string; readonly variant?: string };
+}
+
 export interface AgentSessionOpenOptions extends ExecutionOptions {
   readonly provider: string;
   readonly nativeId?: string;
+  /** In place of `nativeId`, while the agent has no conversation. */
+  readonly fresh?: FreshSession;
 }
 
 export interface AgentEmitOptions extends ExecutionOptions {
@@ -442,6 +453,7 @@ export class PhuxCli {
       if (options.nativeId.trim().length === 0) throw new TypeError("nativeId must be non-empty");
       args.push("--native-id", options.nativeId);
     }
+    if (options.fresh !== undefined) args.push("--fresh", JSON.stringify(options.fresh));
     args.push("--json");
     this.pushSocket(args);
     return this.jsonCommand("agent session open", args, options, parseAgentSessionOpenResult);

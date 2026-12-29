@@ -4,6 +4,7 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid
 
 import { PhuxCli } from "../../runtime/src/adapter.js";
 import { ActivePane } from "./active-pane.js";
+import { firstScreen } from "./first-screen.js";
 import { openCodeMail } from "./mail.js";
 import { confirmOwnPane } from "../../runtime/src/own-pane.js";
 import { reportOnce, setIntegrationUpdate } from "../../runtime/src/version-gate.js";
@@ -35,14 +36,14 @@ export default Plugin.define({
     const removeSlot = ctx.ui.slot({
       append: "app",
       render: () => {
+        createEffect(firstScreen(ctx, active));
         createEffect(() => {
           const route = ctx.ui.router.current();
           const sessionID = route.type === "session" ? route.sessionID : undefined;
           visibleSession = sessionID;
-          active.show(sessionID, sessionID !== undefined && ctx.data.session.status(sessionID) === "running"
-            ? "working" : "idle");
+          // It is started again when a turn begins or ends, as it stops after repeated failures.
+          if (sessionID !== undefined) ctx.data.session.status(sessionID);
           if (sessionID === undefined) mail.stop();
-          // At each change too: it re-arms a mail loop that stopped on repeated failures.
           else mail.start();
         });
         return null!;

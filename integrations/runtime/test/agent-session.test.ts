@@ -42,6 +42,18 @@ test("agent session open/emit/close use documented argv and parse confirmations"
   assert.equal(requests[0]?.stdin, undefined);
 });
 
+test("a session that is to begin is opened with what begins it", async () => {
+  const { runner, requests } = scriptedRunner([completed(JSON.stringify({
+    schema_version: 1, resource: "@9", parent: "@3", provider: "opencode", native_id: null,
+  }))]);
+  const fresh = { id: "ses_1", directory: "/work", agent: "build", model: { provider: "here", id: "m" } };
+  const opened = await new PhuxCli({ runner }).agentSessionOpen("@3", { provider: "opencode", fresh });
+  assert.equal(opened.native_id, null);
+  assert.deepEqual(requests[0]?.args, [
+    "agent", "session", "open", "@3", "--provider", "opencode", "--fresh", JSON.stringify(fresh), "--json",
+  ]);
+});
+
 test("AgentSessionEmitter opens once per pane, emits ask as blocked, and fails closed without identity writes", async () => {
   const requests: RunRequest[] = [];
   const cli = new PhuxCli({

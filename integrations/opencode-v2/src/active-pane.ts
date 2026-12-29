@@ -1,4 +1,4 @@
-import { isAgentSessionUnsupported, PhuxCli } from "../../runtime/src/adapter.js";
+import { type FreshSession, isAgentSessionUnsupported, PhuxCli } from "../../runtime/src/adapter.js";
 import { PhuxError } from "../../runtime/src/errors.js";
 import type { AgentEventType, AgentPane } from "../../runtime/src/schemas.js";
 import { lifecycleRecord, type OpenCodeLifecycleAdapter, type OpenCodeLifecycleState } from "./lifecycle.js";
@@ -14,6 +14,8 @@ const FIRST_WAIT_MS = 500;
 const MOST_WAIT_MS = 30_000;
 /** The record that says what a session does. */
 const EVENT = { working: "prompt", idle: "stop" } as const satisfies Record<OpenCodeLifecycleState, AgentEventType>;
+/** phux or its server is older than such a session, or can't take this one. */
+const NO_OFFERS: readonly string[] = ["usage_error", "unsupported_server", "record_invalid"];
 
 export interface ActivePaneOptions {
   readonly cli?: OpenCodeLifecycleAdapter;
@@ -26,10 +28,16 @@ export interface ActivePaneOptions {
   readonly loadedAgainWithinMs?: number;
 }
 
+/** A session on the screen, or the next one at the first screen, with what begins it. */
+interface Shown {
+  readonly id: string;
+  readonly fresh?: FreshSession;
+}
+
 /** What phux has of this pane, as far as this TUI knows. */
 interface Had {
   /** The block of the session, and which session that is. */
-  session?: { readonly block: string; readonly id: string };
+  session?: Shown & { readonly block: string };
   /** The session that the pane's agent record names. */
   named?: string;
 }
@@ -41,12 +49,16 @@ interface Had {
  * session. So a call that fails is not left at that. phux is asked what it
  * has, which may be from a TUI that was killed here, and is told until it has
  * what is on the screen. Sessions that were shown meanwhile are passed over.
+ *
+ * At the first screen that is the session that a chat may begin. The pane is
+ * nobody's then, and what is told of the session is only what it begins with.
+ * Once it is on the screen it stays the same block, so a chat goes on in it.
  */
 export class ActivePane {
   private readonly cli: OpenCodeLifecycleAdapter;
   private readonly onError: (error: unknown) => void;
   private readonly wait: (ms: number) => Promise<void>;
-  private shown: string | undefined;
+  private shown: Shown | undefined;
   private state: OpenCodeLifecycleState | undefined;
   /** What the session on the screen did and phux was not told yet. */
   private events: AgentEventType[] = [];
@@ -55,6 +67,7 @@ export class ActivePane {
   /** The one before it in this TUI, which may still be telling. */
   private before = here[REPORTS];
   private hasSessions = true;
+  private hasOffers = true;
   private failures = 0;
   private isTelling = false;
   private isDisposed = false;
@@ -69,10 +82,8 @@ export class ActivePane {
   }
 
   show(sessionID: string | undefined, state: OpenCodeLifecycleState = "idle"): void {
-    if (sessionID !== this.shown) {
-      this.shown = sessionID;
-      this.state = undefined;
-      this.events = [];
+    if (sessionID !== this.shown?.id || this.shown?.fresh !== undefined) {
+      this.turnsTo(sessionID === undefined ? undefined : { id: sessionID });
     }
     if (sessionID !== undefined && this.state !== state) {
       this.state = state;
@@ -81,8 +92,20 @@ export class ActivePane {
     this.start();
   }
 
+  /** The first screen is there. The first message begins this session, or nobody can say which. */
+  offer(fresh: FreshSession | undefined): void {
+    this.turnsTo(fresh === undefined ? undefined : { id: fresh.id, fresh });
+    this.start();
+  }
+
+  private turnsTo(shown: Shown | undefined): void {
+    this.shown = shown;
+    this.state = undefined;
+    this.events = [];
+  }
+
   ask(sessionID: string): void {
-    if (sessionID !== this.shown) return;
+    if (sessionID !== this.shown?.id) return;
     this.events.push("ask");
     this.start();
   }
@@ -150,10 +173,13 @@ export class ActivePane {
     const { had, shown } = this;
     if (had === undefined) return () => this.look();
     const { session } = had;
-    if (session !== undefined && session.id !== shown) return () => this.close(had, session.block);
-    if (shown === undefined) return had.named === undefined ? undefined : () => this.unname(had);
+    if (session !== undefined && !isSame(session, shown)) return () => this.close(had, session.block);
+    if (shown?.fresh !== undefined && session === undefined && this.hasOffers) return () => this.open(had, shown);
+    if (shown === undefined || shown.fresh !== undefined) {
+      return had.named === undefined ? undefined : () => this.unname(had);
+    }
     if (session === undefined && this.hasSessions) return () => this.open(had, shown);
-    if (had.named !== shown) return () => this.name(had, shown);
+    if (had.named !== shown.id) return () => this.name(had, shown.id);
     const [event] = this.events;
     if (event === undefined) return undefined;
     return () => this.emit(event, session?.block);
@@ -175,17 +201,20 @@ export class ActivePane {
     return (await this.cli.agentShow({ target: this.options.target })).agents[0];
   }
 
-  private async open(had: Had, id: string): Promise<void> {
+  private async open(had: Had, shown: Shown): Promise<void> {
+    const { id, fresh } = shown;
+    const of = fresh === undefined ? { nativeId: id } : { fresh };
     try {
-      const opened = await this.cli.agentSessionOpen?.(this.options.target, { provider: PROVIDER, nativeId: id });
-      if (opened === undefined) this.hasSessions = false;
-      else had.session = { block: opened.resource, id };
+      const opened = await this.cli.agentSessionOpen?.(this.options.target, { provider: PROVIDER, ...of });
+      if (opened === undefined) this.hasSessions = this.hasOffers = false;
+      else had.session = { block: opened.resource, ...shown };
     } catch (error) {
-      if (!isAgentSessionUnsupported(error)) throw error;
-      this.hasSessions = false;
+      if (fresh !== undefined && NO_OFFERS.includes(codeOf(error))) this.hasOffers = false;
+      else if (isAgentSessionUnsupported(error)) this.hasSessions = this.hasOffers = false;
+      else throw error;
     }
     // One that was opened again knows nothing of what the last one was told.
-    if (this.shown === id && this.state !== undefined && this.events.length === 0) this.events.push(EVENT[this.state]);
+    if (this.shown?.id === id && this.state !== undefined && this.events.length === 0) this.events.push(EVENT[this.state]);
   }
 
   private async close(had: Had, block: string): Promise<void> {
@@ -220,12 +249,21 @@ export class ActivePane {
   }
 }
 
-/** phux said that this is not there, and not that it could not tell. */
-function isGone(error: unknown): boolean {
-  if (!(error instanceof PhuxError)) return false;
-  const detail = error.cliError?.["error"] as { readonly code?: unknown } | undefined;
-  return detail?.code === "no_such_target";
+/** What phux has is what is shown. One that was offered may have begun since, and none is offered again after that. */
+function isSame(had: Shown, shown: Shown | undefined): boolean {
+  if (had.id !== shown?.id) return false;
+  return shown.fresh === undefined || JSON.stringify(had.fresh) === JSON.stringify(shown.fresh);
 }
+
+/** The word that phux has for why it does not do something, or nothing when it did not say. */
+function codeOf(error: unknown): string {
+  if (!(error instanceof PhuxError)) return "";
+  const detail = error.cliError?.["error"] as { readonly code?: unknown } | undefined;
+  return String(detail?.code ?? "");
+}
+
+/** phux said that this is not there, and not that it could not tell. */
+const isGone = (error: unknown): boolean => codeOf(error) === "no_such_target";
 
 /** The session that a record of this plugin names, if the pane has one. */
 function namedSession(pane: AgentPane): string | undefined {

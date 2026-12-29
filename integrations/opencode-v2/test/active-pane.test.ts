@@ -1,11 +1,16 @@
 import { expect, test } from "bun:test";
 
 import { PhuxError } from "../../runtime/src/errors.js";
+import type { FreshSession } from "../../runtime/src/adapter.js";
 import type { AgentPane } from "../../runtime/src/schemas.js";
 import { ActivePane } from "../src/active-pane.js";
 import type { OpenCodeLifecycleAdapter } from "../src/lifecycle.js";
 
-interface Session { block: string; provider: string; native_id: string }
+interface Session { block: string; provider: string; native_id: string | null; fresh?: FreshSession }
+
+const fresh = (id: string, directory = "/work"): FreshSession =>
+  ({ id, directory, agent: "build", model: { provider: "here", id: "m" } });
+const refuses = (code: string) => new PhuxError("command_failed", code, { cliError: { error: { code } } });
 
 const unanswered = () => new PhuxError("timeout", "phux did not answer");
 const gone = () => new PhuxError("command_failed", "gone", { cliError: { error: { code: "no_such_target" } } });
@@ -16,6 +21,8 @@ class Phux {
   readonly errors: unknown[] = [];
   sessions: Session[] = [];
   record: string | undefined;
+  /** Why it takes no session that is to begin. */
+  tooOld: string | undefined;
   /** For each of the next calls: it fails, and whether it was done all the same. */
   readonly fails: ("before" | "after")[] = [];
   private blocks = 2;
@@ -41,6 +48,11 @@ class Phux {
     return session;
   }
 
+  private named(block: string): string | undefined {
+    const session = this.sessions.find((one) => one.block === block);
+    return session?.native_id ?? session?.fresh?.id;
+  }
+
   /** As `phux agent show` does, it names a session only when it is the only one. */
   private pane(): AgentPane {
     const [only] = this.sessions.length === 1 ? this.sessions : [];
@@ -53,13 +65,18 @@ class Phux {
     agentShow: () => this.do("look", () => ({ schema_version: 1, agents: [this.pane()] })),
     agentSet: (_, record) => this.do(`name ${record.session}`, () => { this.record = JSON.stringify(record); return record; }),
     agentClear: () => this.do("unname", () => { this.record = undefined; }),
-    agentSessionOpen: (parent, { provider, nativeId = "" }) => this.do(`open ${nativeId}`, () =>
-      ({ schema_version: 1, resource: this.add(nativeId, provider).block, parent, provider, native_id: nativeId })),
-    agentEmit: (block, type) => this.do(`${type} ${this.sessions.find((one) => one.block === block)?.native_id}`, () => {
-      this.find(block);
+    agentSessionOpen: (parent, { provider, nativeId = null, fresh }) =>
+      this.do(fresh === undefined ? `open ${nativeId}` : `offer ${fresh.id} in ${fresh.directory}`, () => {
+        if (fresh !== undefined && this.tooOld !== undefined) throw refuses(this.tooOld);
+        const session = Object.assign(this.add("", provider), { native_id: nativeId }, fresh && { fresh });
+        return { schema_version: 1, resource: session.block, parent, provider, native_id: nativeId };
+      }),
+    agentEmit: (block, type) => this.do(`${type} ${this.named(block)}`, () => {
+      const session = this.find(block);
+      session.native_id ??= session.fresh?.id ?? null;
       return { schema_version: 1, resource: block, seq: 1, ts_ms: 1, type };
     }),
-    agentSessionClose: (block) => this.do(`close ${this.sessions.find((one) => one.block === block)?.native_id}`, () => {
+    agentSessionClose: (block) => this.do(`close ${this.named(block)}`, () => {
       this.sessions.splice(this.sessions.indexOf(this.find(block)), 1);
       return { resource: block, closed: true };
     }),
@@ -71,7 +88,7 @@ class Phux {
     });
   }
 
-  get shown(): string[] {
+  get shown(): (string | null)[] {
     return this.sessions.map((session) => session.native_id);
   }
 }
@@ -199,4 +216,73 @@ test("a TUI that has left does not try again: the pane may be another one's", as
   phux.fails.push("before");
   await pane.dispose();
   expect(phux.calls.at(-1)).toBe("close first");
+});
+
+test("the next session is offered at the first screen, and is the same block once it begins", async () => {
+  const phux = new Phux();
+  const pane = phux.tui();
+  pane.offer(fresh("next"));
+  await pane.settled();
+  // The pane is nobody's, and nothing was said.
+  expect(phux.calls).toEqual(["look", "offer next in /work"]);
+  expect([phux.shown, phux.record]).toEqual([[null], undefined]);
+  const [{ block } = { block: "none" }] = phux.sessions;
+  pane.offer(fresh("next"));
+  pane.show("next", "working");
+  await pane.settled();
+  expect(phux.calls.slice(2)).toEqual(["name opencode:next", "prompt next"]);
+  expect([phux.shown, phux.sessions[0]?.block]).toEqual([["next"], block]);
+
+  // `/new`, and then the person is first there.
+  pane.offer(fresh("third"));
+  await pane.settled();
+  pane.show("its own", "working");
+  await pane.settled();
+  expect(phux.calls.slice(4)).toEqual([
+    "close next", "offer third in /work", "look", "unname",
+    "close third", "open its own", "name opencode:its own", "prompt its own",
+  ]);
+});
+
+test("what begins it is told again when that changes", async () => {
+  const phux = new Phux();
+  const pane = phux.tui();
+  pane.offer(fresh("next"));
+  await pane.settled();
+  pane.offer(fresh("next", "/other"));
+  await pane.settled();
+  pane.offer(undefined);
+  await pane.settled();
+  expect(phux.calls).toEqual(["look", "offer next in /work", "close next", "offer next in /other", "close next"]);
+  expect(phux.errors).toEqual([]);
+});
+
+test("a phux that is too old for that is asked once, and hears of sessions as before", async () => {
+  for (const why of ["usage_error", "unsupported_server"]) {
+    const phux = new Phux();
+    phux.tooOld = why;
+    const pane = phux.tui();
+    pane.offer(fresh("next"));
+    await pane.settled();
+    pane.offer(fresh("next", "/other"));
+    await pane.settled();
+    pane.show("first");
+    await pane.settled();
+    expect(phux.calls).toEqual(["look", "offer next in /work", "open first", "name opencode:first", "stop first"]);
+    expect(phux.errors).toEqual([]);
+  }
+});
+
+test("a plugin that is loaded again at the first screen offers anew", async () => {
+  const phux = new Phux();
+  const pane = phux.tui();
+  pane.offer(fresh("next"));
+  await pane.settled();
+  pane.unload();
+  const next = phux.tui();
+  next.offer(fresh("next"));
+  await next.settled();
+  await Bun.sleep(40);
+  expect(phux.calls).toEqual(["look", "offer next in /work", "look", "close next", "offer next in /work"]);
+  expect(phux.shown).toEqual([null]);
 });

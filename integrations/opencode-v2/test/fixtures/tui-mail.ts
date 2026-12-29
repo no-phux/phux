@@ -10,6 +10,7 @@ mock.module("../../src/active-pane.js", () => ({
   ActivePane: class {
     constructor({ target }: { target: string }) { lifecycle.push(`pane ${target}`); }
     show(id: string | undefined, state: string) { lifecycle.push(`show ${id} ${state}`); }
+    offer() { lifecycle.push("offer"); }
     ask(id: string) { lifecycle.push(`ask ${id}`); }
     unload() { lifecycle.push("unload"); }
     async dispose() { lifecycle.push("dispose"); }
@@ -33,9 +34,12 @@ const cleanup = await plugin.setup({
   ui: {
     slot: (slot: typeof slots[number]) => { slots.push(slot); return () => {}; },
     router: { current: () => route },
+    model: { current: () => undefined },
   },
+  storage: { memory: (_: string, { initial }: { initial: object }) => [initial, (change: (draft: object) => void) => change(initial)] },
   data: {
-    session: { status: () => status },
+    session: { status: () => status, get: () => undefined },
+    location: { default: () => ({ directory: "/" }), agent: { list: () => undefined } },
     on: (name: string, handler: (event: unknown) => void) => {
       handlers.set(name, handler);
       return () => { handlers.delete(name); };

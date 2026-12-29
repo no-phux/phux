@@ -145,7 +145,7 @@ test("an ordinary pane retains visible-session lifecycle, permissions, and mail"
   expect(result.subscriptions).toEqual(["permission.asked"]);
   expect(result.remainingSubscriptions).toBe(0);
   expect(result.lifecycle).toEqual([
-    "pane @42", "show visible idle", "show visible working", "ask visible", "show undefined idle", "dispose",
+    "pane @42", "show visible idle", "show visible working", "ask visible", "offer", "dispose",
   ]);
   expect(result.admitted).toHaveLength(1);
   expect(result.errors).toEqual([]);
