@@ -227,12 +227,16 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         .ShowHidden => {
             let hidden = c.hidden_keys()
             if hidden.is_empty() { c.say(.Info, "no hidden panes"); return true }
-            c.expect_tabs(hidden.len())
-            let last = hidden[hidden.len() - 1]
-            for k in hidden { if k != last { let back = c.put_back(k, s); c.ask_server(back) } }
+            // The one hidden last stood in what is there now, and any hidden before it may have stood beside it.
+            let order = [k for k in hidden if !c.hid.any({ h => h.0 == k })]
+            for i in 0..c.hid.len() { let k = c.hid[c.hid.len() - 1 - i].0; if hidden.any({ x => x == k }) { order.push(k) } }
+            let asks = [c.put_back(k, s, order) for k in order]
+            let tabs = asks.count({ a => a.op.contains("\"new_tab\"") })
+            if tabs > 0 { c.expect_tabs(tabs) }
             // The person asked for them, so one gets the keyboard once it is here.
-            let back = c.put_back(last, s)
-            let _ = c.opens(back, .Some(last)) ?? { return true }
+            let last = asks.pop() ?? { return true }
+            for r in asks { c.ask_server(r) }
+            let _ = c.opens(last, .Some(order[order.len() - 1])) ?? { return true }
         },
         .CloseTab { index } => {
             if index >= c.client.tabs.len() { return true }
@@ -256,12 +260,14 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     true
 }
 
-/// Puts a hidden pane back beside the one it stood by, or in a tab of its own when that is in none.
-priv fn Core.put_back(mut c: Core, k: bphux.server.Key, session: bphux.server.Key) -> bphux.server.Request {
+/// Puts a hidden pane back beside the one it stood by, or in a tab of its own when that is in none. `with` come back too,
+/// those that it may stand beside before it.
+priv fn Core.put_back(mut c: Core, k: bphux.server.Key, session: bphux.server.Key, with: [bphux.server.Key]) -> bphux.server.Request {
     let i = c.hid.find_index({ h => h.0 == k }) ?? { return bphux.server.place_in_tab(k, session) }
     let (by, side) = (c.hid[i].1.clone(), c.hid[i].2)
     c.hid.retain { h => h.0 != k }
-    let to = c.side_of(by) ?? { return bphux.server.place_in_tab(k, session) }
+    let comes = c.block_of(by) ?? k
+    let to = if comes != k && with.any({ x => x == comes }) { comes } else { c.side_of(by) ?? { return bphux.server.place_in_tab(k, session) } }
     bphux.server.place_beside(k, to, two_side(side))
 }
 
