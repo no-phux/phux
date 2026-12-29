@@ -371,6 +371,30 @@ fn only_what_says_it_converses_may_ask() {
     });
 }
 
+/// One that is there only for the block it is bound to asks for that one.
+#[test]
+fn what_needs_a_block_to_be_bound_to_may_ask() {
+    run(async {
+        let host = Host::new();
+        let mut json = declaration();
+        let mut part = json["flavors"][0].clone();
+        part["name"] = json!("part");
+        part["facts"]["placeable"] = json!(false);
+        part["facts"]["needs_binding"] = json!(true);
+        part["facts"]["converses"] = json!(false);
+        json["flavors"] = json!([json["flavors"][0], part]);
+        let mut puppet = Puppet::with(&host, &json, json!(null)).await;
+        let whole = puppet.announce("t", &json!({})).await;
+        let of = json!({"flavor": "part", "bound_to": whole["block"]});
+        let part = puppet.announce("p", &of).await;
+        let ask = json!({"id": "q", "revision": 1, "title": "?", "form": "confirm"});
+        puppet.about(&part, "block_ask", &ask).await;
+        host.settle().await;
+        assert_eq!(host.asks(key(&part)).len(), 1);
+        assert_eq!(host.faults(), none());
+    });
+}
+
 /// Another instance is offered what nobody holds. That it has none of it says
 /// nothing about whoever is only away for a moment.
 #[test]
