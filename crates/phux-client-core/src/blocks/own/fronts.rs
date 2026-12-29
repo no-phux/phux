@@ -79,5 +79,25 @@ impl Own {
         {
             self.choose(view, tab, focus);
         }
+        // What came forward on screen for one that is closing has been seen
+        // there, and stays in front if that one comes back.
+        let Some(now) = self.now(view).filter(|_| self.is_alone(view).is_none()) else {
+            return;
+        };
+        let Some(tab) = view.tab(now.tab) else {
+            return;
+        };
+        let seen = now.layout.leaves().into_iter();
+        let seen = seen.filter(|stack| !now.zoomed || stack.holds(now.focus));
+        let stood_in: Vec<_> = seen
+            .filter_map(|stack| {
+                let member = self.in_front(stack, Some(now.focus));
+                let all = tab.layout.stack_of(member)?;
+                (self.in_front(all, None) != member).then_some(member)
+            })
+            .collect();
+        for member in stood_in {
+            self.choose(view, now.tab, member);
+        }
     }
 }

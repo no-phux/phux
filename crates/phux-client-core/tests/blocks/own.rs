@@ -416,3 +416,28 @@ fn a_tab_whose_block_closes_out_of_sight_has_it_back_after_an_undo() {
     client.listen(&host);
     assert_eq!(left(&client), (chosen, true));
 }
+
+/// On screen it is different: what came forward when the chosen one closed
+/// was seen, and stays in front when that one is back. Also when the keyboard
+/// had already gone, or went, to another spot.
+#[test]
+fn what_came_forward_on_screen_stays_in_front_after_an_undo() {
+    for leaves_first in [false, true] {
+        let (mut host, session, top) = Host::with_shell();
+        let mate = host.open(SHELL, at(top, Side::Below));
+        let chosen = host.open(SHELL, with(mate));
+        let mut client = Client::new(&host, session);
+        client.focus(mate);
+        client.focus(chosen);
+        if leaves_first {
+            client.focus(top);
+        }
+        host.does(Request::close(CloseTarget::Block(chosen), 5000));
+        client.listen(&host);
+        assert_eq!(client.screen().drawn(), [top, mate]);
+        client.focus(top);
+        host.does(Request::undo_close(None));
+        client.listen(&host);
+        assert_eq!(client.screen().drawn(), [top, mate], "{leaves_first}");
+    }
+}
