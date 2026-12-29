@@ -1,4 +1,4 @@
-//! A run that fails while it is prepared, and the shortcut it may take.
+//! A failure before the app has a connection: what its report says for the sealed trace.
 
 use super::*;
 

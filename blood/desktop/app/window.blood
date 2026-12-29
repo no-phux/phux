@@ -206,19 +206,25 @@ priv fn back(f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     }
 }
 
+/// The drawer covers the safe area; the desktop sidebar stops at the list's edge.
+priv fn side_box(f: desk.base.Facts, at: ui.Rect, out: f32) -> (f32, f32, ui.Style) {
+    let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }
+    if f.hand is .None { return (at.w, at.bottom(), ui.Style { pad, opacity: 1.0 - out * out }) }
+    pad.bottom = std.num.max(f.window.h - at.bottom(), 0.0)
+    (at.right(), f.window.h, ui.Style { pad, bg: .Some(f.look.ground) })
+}
+
 /// The list. It comes in from the edge of the window and goes back there, while the panes have their new place at once.
 priv fn side(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let out = gone_by(f, "side", f.list is .Some(_), mut v)
     if out >= 1.0 { return }
     let at = f.list ?? w.last_list ?? { return }
     let touch = f.hand is .Some(_)
-    let wide = if touch { at.right() } else { at.w }
-    let high = if touch { f.window.h } else { at.bottom() }
-    let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: std.num.max(high - at.bottom(), 0.0) }
-    let style = if touch { ui.Style { pad, bg: .Some(f.look.ground) } } else { ui.Style { pad, opacity: 1.0 - out * out } }
+    let (wide, high, style) = side_box(f, at, out)
     let visible = wide * (1.0 - out)
     let panel = ui.Style { clip_children: true, snap_children: out > 0.0 }
-    v.row("beside", ui.Box.fill()) { mut v =>
+    // Two lists with rows of their own: those of a computer would grow to a finger's height below the finger.
+    v.row(if touch { "drawer" } else { "beside" }, ui.Box.fill()) { mut v =>
         // Nothing is as wide as less than nothing, so it is pushed out of the window from its own end.
         v.row("shown", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: high }, justify: .End, style: v.style(panel) }) { mut v =>
             v.stack("side", ui.Box { w: .Fixed { pt: wide }, h: .Fill, style: v.style(style) }) { mut v =>

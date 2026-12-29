@@ -18,6 +18,8 @@ use crate::tile::{Key, Kind, Order, Said, Voice};
 
 /// It ends itself once there was no tile for this long.
 const IDLE: Duration = Duration::from_secs(60);
+/// The same for one that is spent: long enough for its last words to go out.
+const SPENT: Duration = Duration::from_secs(1);
 /// How long tiles wait for a server that went without a word, as every creator
 /// waits with what it has in hand.
 const AWAY: Duration = Duration::from_secs(30);
@@ -205,6 +207,7 @@ impl<K: Kind> Host<K> {
             if !self.tiles.is_empty() {
                 idle = Instant::now();
             }
+            let lasts = if self.kind.is_spent() { SPENT } else { IDLE };
             if door.is_free() {
                 self.show(&mut door);
             }
@@ -215,7 +218,7 @@ impl<K: Kind> Host<K> {
                     None => {}
                 },
                 Some((key, said)) = tiles.recv() => self.pass_on(&mut door, key, said),
-                () = tokio::time::sleep_until((idle + IDLE).into()) => {
+                () = tokio::time::sleep_until((idle + lasts).into()) => {
                     if self.tiles.is_empty() && door.is_free() {
                         return Ok(Over::Idle);
                     }
@@ -428,5 +431,97 @@ impl<K: Kind> Host<K> {
             door.say(&self.report(key, Report::BlockOutput { output, item }));
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::path::PathBuf;
+
+    use phux_resource::creator::StartSummary;
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+    use tokio::net::UnixListener;
+
+    use super::*;
+    use crate::tile::failed_at;
+
+    /// Its first tile cannot begin, and after that none ever can.
+    #[derive(Default)]
+    struct Spends {
+        is_spent: Cell<bool>,
+    }
+
+    impl Kind for Spends {
+        const FOLDER: &'static str = "spends";
+
+        fn declaration(&self) -> Value {
+            json!({"name": "acme.spends", "version": "1", "contract": 1, "flavors": []})
+        }
+
+        fn review(&self, _: &str, saved: Opaque, _: Option<&Opaque>) -> (Opaque, StartSummary) {
+            (saved, StartSummary::default())
+        }
+
+        fn begin(&self, _: Start, _: PathBuf, voice: Voice, _: mpsc::UnboundedReceiver<Order>) {
+            self.is_spent.set(true);
+            voice.say(failed_at("screen", "not allowed".to_owned()));
+        }
+
+        fn is_spent(&self) -> bool {
+            self.is_spent.get()
+        }
+    }
+
+    /// Start one tile as the server does, and hear all that is said until it hangs up.
+    async fn serves(at: UnixListener) -> std::io::Result<String> {
+        let (from, mut to) = at.accept().await?.0.into_split();
+        let mut lines = BufReader::new(from).lines();
+        lines.next_line().await?;
+        let host = "mnzgkylun5zhgaaaaaaaaaaaae";
+        let ready = json!({
+            "type": "creator_ready", "generation": 1, "host": host, "server": host, "runs": [],
+            "proof": "Y3JlYXRvcnMAAAAAAAAABGNyZWF0b3JzAAAAAAAAAAU=",
+            "limits": {
+                "line": 8_388_608, "record": 65536, "snapshot": 4_194_304, "event": 65536,
+                "asks": 32, "blocks": 4096, "credit": 16_777_216,
+            },
+        });
+        let start = json!({
+            "type": "block_start", "generation": 1,
+            "start": {
+                "block": {"host": host, "block": host}, "run": 1, "flavor": "screen",
+                "options": {"format": "none/1", "bytes": ""},
+            },
+        });
+        let both = format!("{ready}\n{start}\n");
+        to.write_all(both.as_bytes()).await?;
+        let mut all = String::new();
+        while let Some(line) = lines.next_line().await? {
+            all += &line;
+        }
+        Ok(all)
+    }
+
+    #[test]
+    fn one_that_is_spent_says_why_and_makes_room_for_another()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let beside = tempfile::tempdir()?;
+        let socket = beside.path().join("a.sock");
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let (done, all) = runtime.block_on(async {
+            let at = UnixListener::bind(&socket)?;
+            let both = async { tokio::join!(run(&socket, Spends::default()), serves(at)) };
+            let both = tokio::time::timeout(IDLE / 4, both).await;
+            both.map_err(std::io::Error::from)
+        })?;
+        done?;
+        let all = all?;
+        assert!(all.contains("block_failed"), "{all}");
+        assert!(all.contains("not allowed"), "{all}");
+        Ok(())
     }
 }

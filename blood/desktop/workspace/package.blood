@@ -1,0 +1,8 @@
+/// The root of the workspace. It names the program there: `phone` uses the packages of `desk` too, and only the entry
+/// of the root may then still take what a program needs from the system.
+Package {
+    name: "phux-desk"
+    version: "0.1.0"
+    entry: "desk.main"
+    deps: []
+}

@@ -64,7 +64,7 @@ priv fn number(s: str) -> Option<u64> {
 
 /// The themed slots, in the order of `SLOTS`.
 pub struct Theme {
-    pub slots: [vt.PackedColor; 24],
+    pub slots: [ui.tokens.PackedColor; 24],
     pub depth: Depth,
     pub ascii: bool,
     /// The colors were worked out against the terminal's real background, so chrome may sit on it.
@@ -103,7 +103,7 @@ pub const PANE_TITLE: u64 = 21
 pub const PANE_TITLE_FOCUS: u64 = 22
 pub const TEXT: u64 = 23
 
-priv fn packed(c: Rgb) -> vt.PackedColor { vt.PackedColor.rgb(c.r, c.g, c.b) }
+priv fn packed(c: Rgb) -> ui.tokens.PackedColor { ui.tokens.PackedColor.rgb(c.r, c.g, c.b) }
 
 /// The chosen theme for this terminal, or the house look.
 pub fn Theme.chosen(o: Outer) -> Theme {
@@ -122,7 +122,7 @@ pub fn Theme.house(o: Outer) -> Theme {
 }
 
 pub fn Theme.of(r: Roles, o: Outer, grounded: bool) -> Theme {
-    let reset = vt.PackedColor.default()
+    let reset = ui.tokens.PackedColor.default()
     let slots: [Option<Rgb>; 24] = [
         .Some(r.accent), .Some(r.text), .Some(r.accent), .Some(r.dim), .Some(r.faint), .Some(r.text),
         .Some(r.dim), .Some(r.failed), .Some(r.surface), .None, .Some(r.selection_fg),
@@ -135,7 +135,7 @@ pub fn Theme.of(r: Roles, o: Outer, grounded: bool) -> Theme {
         let .Some(c) = slots[i] else { continue }
         t.slots[i] = match o.depth {
             .True => packed(c),
-            .Palette256 => vt.PackedColor.indexed(fit256(r, grounded, i, c)),
+            .Palette256 => ui.tokens.PackedColor.indexed(fit256(r, grounded, i, c)),
             .Named16 => named16(i, r.dark, grounded),
             .Mono => reset,
         }
@@ -143,20 +143,20 @@ pub fn Theme.of(r: Roles, o: Outer, grounded: bool) -> Theme {
     t
 }
 
-priv fn named16(slot: u64, dark: bool, grounded: bool) -> vt.PackedColor {
+priv fn named16(slot: u64, dark: bool, grounded: bool) -> ui.tokens.PackedColor {
     let gray: u8 = 7
     let faint: u8 = if dark { gray } else { 8 }
     if slot == DIM || slot == SECTION_HEADER || slot == PANE_TITLE {
-        return if dark && grounded { vt.PackedColor.indexed(gray) } else { vt.PackedColor.default() }
+        return if dark && grounded { ui.tokens.PackedColor.indexed(gray) } else { ui.tokens.PackedColor.default() }
     }
-    if slot == SIDEBAR_SECTION || slot == BORDER || slot == DIVIDER || slot == AGENT_IDLE { return vt.PackedColor.indexed(faint) }
-    if slot == ACCENT || slot == ACTION || slot == DIVIDER_FOCUS || slot == PANE_TITLE_FOCUS { return vt.PackedColor.indexed(6) }
-    if slot == ATTENTION || slot == AGENT_BLOCKED { return vt.PackedColor.indexed(3) }
-    if slot == AGENT_WORKING { return vt.PackedColor.indexed(if dark { 12 } else { 4 }) }
-    if slot == AGENT_DONE { return vt.PackedColor.indexed(2) }
-    if slot == AGENT_FAILED || slot == ERROR { return vt.PackedColor.indexed(1) }
+    if slot == SIDEBAR_SECTION || slot == BORDER || slot == DIVIDER || slot == AGENT_IDLE { return ui.tokens.PackedColor.indexed(faint) }
+    if slot == ACCENT || slot == ACTION || slot == DIVIDER_FOCUS || slot == PANE_TITLE_FOCUS { return ui.tokens.PackedColor.indexed(6) }
+    if slot == ATTENTION || slot == AGENT_BLOCKED { return ui.tokens.PackedColor.indexed(3) }
+    if slot == AGENT_WORKING { return ui.tokens.PackedColor.indexed(if dark { 12 } else { 4 }) }
+    if slot == AGENT_DONE { return ui.tokens.PackedColor.indexed(2) }
+    if slot == AGENT_FAILED || slot == ERROR { return ui.tokens.PackedColor.indexed(1) }
     // No fill is safe under every color of an unknown palette, so a selection is reverse video.
-    vt.PackedColor.default()
+    ui.tokens.PackedColor.default()
 }
 
 /// One of the 256 palette's fixed colors, 16 to 255.
@@ -203,7 +203,7 @@ priv fn fit256(r: Roles, grounded: bool, slot: u64, c: Rgb) -> u8 {
 }
 
 /// A color as the config writes it: a name, `#rrggbb`, or a palette index.
-pub fn parse_color(spec: str) -> Option<vt.PackedColor> {
+pub fn parse_color(spec: str) -> Option<ui.tokens.PackedColor> {
     let names = [
         "black", "red", "green", "yellow", "blue", "magenta", "cyan", "gray", "darkgray", "lightred",
         "lightgreen", "lightyellow", "lightblue", "lightmagenta", "lightcyan", "white",
@@ -211,10 +211,10 @@ pub fn parse_color(spec: str) -> Option<vt.PackedColor> {
     let name = std.text.ascii_lower_str(spec).replace(" ", "").replace("-", "").replace("_", "").replace("bright", "light")
         .replace("grey", "gray").replace("silver", "gray").replace("lightblack", "darkgray")
         .replace("lightwhite", "white").replace("lightgray", "white")
-    if name == "reset" { return .Some(vt.PackedColor.default()) }
-    for i in 0..16 { if names[i] == name { return .Some(vt.PackedColor.indexed(i.to_u8())) } }
+    if name == "reset" { return .Some(ui.tokens.PackedColor.default()) }
+    for i in 0..16 { if names[i] == name { return .Some(ui.tokens.PackedColor.indexed(i.to_u8())) } }
     if number(spec) is .Some(n) {
-        return if n < 256 { .Some(vt.PackedColor.indexed(n.to_u8())) } else { .None }
+        return if n < 256 { .Some(ui.tokens.PackedColor.indexed(n.to_u8())) } else { .None }
     }
     if spec.len() != 7 || !spec.starts_with("#") { return .None }
     let digits: Option<u64> = try std.num.parse_u64_radix(spec[1..7], 16)
@@ -240,14 +240,14 @@ pub fn Theme.bed(t: Theme) -> vt.Style {
 
 /// What goes under rules and titles: nothing when the colors suit the terminal's own background,
 /// else the surface, because no color is safe on an unknown one.
-pub fn Theme.ground(t: Theme) -> vt.PackedColor {
-    if !t.grounded && (t.depth == .True || t.depth == .Palette256) { t.slots[SURFACE] } else { vt.PackedColor.default() }
+pub fn Theme.ground(t: Theme) -> ui.tokens.PackedColor {
+    if !t.grounded && (t.depth == .True || t.depth == .Palette256) { t.slots[SURFACE] } else { ui.tokens.PackedColor.default() }
 }
 
 /// How the buttons of a document look: the ink of a link on a quiet ground, or in brackets where no ground is safe.
 pub fn Theme.buttons(t: Theme) -> bphux.paper.Buttons {
     let plain = t.reverses()
-    let style = vt.Style { bg: if plain { vt.PackedColor.default() } else { t.slots[SURFACE] }, ..if t.depth is .Mono { t.bold(ACCENT) } else { t.fg(ACCENT) } }
+    let style = vt.Style { bg: if plain { ui.tokens.PackedColor.default() } else { t.slots[SURFACE] }, ..if t.depth is .Mono { t.bold(ACCENT) } else { t.fg(ACCENT) } }
     bphux.paper.Buttons { look: codes_of(style), brackets: plain }
 }
 

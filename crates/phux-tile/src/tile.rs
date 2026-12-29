@@ -36,6 +36,12 @@ pub trait Kind {
         voice: Voice,
         told: mpsc::UnboundedReceiver<Order>,
     );
+
+    /// Whether this program can make nothing more, and one that is started anew
+    /// might. It then ends soon after its last tile.
+    fn is_spent(&self) -> bool {
+        false
+    }
 }
 
 /// What a tile is told.
