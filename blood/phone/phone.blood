@@ -4,7 +4,8 @@
 /// after `phux_native_rests`. After a turn it carries out each `phux_native_order`.
 namespace phone
 
-/// The handle is also the name of the view in the calls of `ui.WindowHost`. `icons` is the file of the icons' font.
+/// The handle is also the name of the view in the calls of `ui.WindowHost`. `icons` is the file of the icons' font,
+/// with that of the marks beside it.
 @export("phux_native_open")
 pub fn open(dark: bool, on_list: bool, icons: [u8]) -> u64 {
     let theme: ui.tokens.Theme = if dark { .Dark } else { .Light }

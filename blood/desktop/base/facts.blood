@@ -15,6 +15,7 @@ pub struct PaneRef { pub line: LineId, pub pane: bphux.state.PaneId }
 pub fn if_any(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
 
 pub struct Facts {
+    pub marks_loaded: bool = false,
     pub detached: bool = false,
     pub glass: bool = false,
     pub hand: Option<Hand> = .None,

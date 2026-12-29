@@ -21,7 +21,9 @@ impl<H: Host> Build<'_, H> {
         let licenses = glob(&rune.join("assets/fonts"), |name| {
             name.ends_with("-OFL.txt")
         });
-        for source in [repo.join("LICENSE"), repo.join("NOTICE")]
+        // The view of Blood opens this one by its path.
+        let marks = repo.join("packaging/blood-desktop/PhuxMarks.ttf");
+        for source in [repo.join("LICENSE"), repo.join("NOTICE"), marks]
             .iter()
             .chain(&fonts)
             .chain(&licenses)

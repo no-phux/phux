@@ -224,7 +224,7 @@ export function workspace(): void {
     ],
     ROOT,
   );
-  done(["rsync", "-a", ICONS, "blood/.work/"], ROOT);
+  done(["rsync", "-a", ICONS, "packaging/blood-desktop/PhuxMarks.ttf", "blood/.work/"], ROOT);
   const text = (path: string) => readFileSync(join(ROOT, "blood", path), "utf8");
   settle("client/package.blood", withMembers(text("client/package.blood")));
   settle("workspace.blood", text("desktop/workspace/workspace.blood"));

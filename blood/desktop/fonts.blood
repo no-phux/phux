@@ -20,20 +20,33 @@ priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mu
         if worn.any({ x => x.win == win && x.fonts == a.fonts }) { continue }
         worn.retain { x => x.win != win }
         worn.push(Worn { win, fonts: a.fonts.clone() })
-        let _ = r.with_window(win) { mut w => clothe(mut w, mut a, icon_files(native.program())) }
+        let marks = false
+        let _ = r.with_window(win) { mut w =>
+            let program = native.program()
+            marks = clothe(mut w, mut a, icon_files(program), icon_files(program, MARKS))
+        }
+        if a.window(win) is .Some(i) { a.windows[i].facts.marks_loaded = marks }
         changed = true
     }
     changed
 }
 
-/// Gives a window the fonts of the app. `icons` is where the font with the icons may be.
-pub fn clothe(mut w: ui.Window, mut a: desk.app.App, icons: [str]) needs { ui.WindowHost, std.sys.Fs } {
+/// Gives a window the fonts of the app. `icons` and `marks` are where the fonts with those may be. True when the marks
+/// of programs are there.
+pub fn clothe(mut w: ui.Window, mut a: desk.app.App, icons: [str], marks: [str]) -> bool needs { ui.WindowHost, std.sys.Fs } {
     let got = wear_first(mut w, a.fonts)
     wear_icons(mut w, icons, mut a.panes.icons)
+    let marked = wear_marks(mut w, marks)
     if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
     let own = if lean(mut w) { desk.base.Faces { leans: LEANS } } else { desk.base.Faces {} }
     a.panes.dress(if got.is_empty() { own } else { desk.base.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH, ..own } })
     a.letters.forget()
+    marked
+}
+
+priv fn wear_marks(mut w: ui.Window, files: [str]) -> bool needs { ui.WindowHost } {
+    for file in files { if w.font(desk.base.MARKS, file, ui.FACE_REGULAR) { return true } }
+    false
 }
 
 /// The system's own font with letters of one width.
@@ -42,11 +55,13 @@ priv const USUAL: str = "monospace"
 /// Has the icons that no font of the system has. A package holds it beside the program, on a Mac with its other
 /// files, and a build of this tree in the folder above.
 priv const ICONS: str = "JetBrainsMonoNLNerdFontMono-Regular.ttf"
+/// The marks of programs, beside it.
+pub const MARKS: str = "PhuxMarks.ttf"
 
 /// Where that font may be for the program at `program`.
-priv fn icon_files(program: str) -> Vec<str> {
+priv fn icon_files(program: str, file: str = ICONS) -> Vec<str> {
     let at = program.rfind("/") ?? { return [] }
-    ["${program[..at + 1]}${place}${ICONS}" for place in ["", "../Resources/", "../"]]
+    ["${program[..at + 1]}${place}${file}" for place in ["", "../Resources/", "../"]]
 }
 
 /// Whatever font the panes have, icons come from the app's own. The first window that finds it reads its forms.

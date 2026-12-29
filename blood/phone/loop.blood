@@ -11,6 +11,8 @@ struct Held {
     pace: desk.app.Pace,
     /// Where the icons' font is.
     icons: str,
+    /// The font with the marks of programs is beside it, and could be read.
+    marks: bool = false,
     /// The fonts it was dressed in.
     worn: Option<Vec<str>> = .None,
     room: ui.WindowInfo = ui.WindowInfo {},
@@ -75,7 +77,9 @@ priv fn Held.measure(mut h: Held) -> bool needs { Io, ui.WindowHost } {
     let changed = false
     if h.worn != .Some(h.app.fonts.clone()) {
         h.worn = .Some(h.app.fonts.clone())
-        desk.clothe(mut h.view, mut h.app, [h.icons.clone()])
+        let at: Option<u64> = try h.icons.rfind("/")
+        let folder = if at is .Some(n) { h.icons[..n + 1].clone() } else { "" }
+        h.marks = desk.clothe(mut h.view, mut h.app, [h.icons.clone()], ["${folder}${desk.MARKS}"])
         changed = true
     }
     h.app.panes.resize(h.app.look.size, h.app.manner.line)
@@ -93,9 +97,10 @@ priv fn Held.deliver(mut h: Held, move more: Vec<desk.app.Event>) -> bool {
     any
 }
 
-/// Tells every window how large the view is, also one that has opened since that was last known. True when one had to be told.
+/// Tells every window what the view has and how large it is, also one that has opened since that was last known. True when one had to be told.
 fn Held.fit(mut h: Held) -> bool {
     let info = h.room
+    for w in mut h.app.windows { w.facts.marks_loaded = h.marks }
     let late = [w.id for w in h.app.windows if w.facts.window != info]
     for win in late { h.give(.In { win, msg: .Window { info } }) }
     !late.is_empty()
