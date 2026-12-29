@@ -128,7 +128,11 @@ pub fn Core.change(mut c: Core, a: Action) -> bool {
     let focus = c.client.tabs[i].focus.clone()
     match a {
         .Split { dir } => c.split(focus, dir),
-        .ClosePane { pane } => { if c.block_of(pane) is .Some(key) { c.send_away([pane.clone()], bphux.server.close(.Block { key })) } },
+        .ClosePane { pane } => {
+            // One whose program ended has nothing left to come back to.
+            let ended = if c.client.pane(pane) is .Some(p) { p.ended is .Some(_) } else { false }
+            if c.block_of(pane) is .Some(key) { c.send_away([pane.clone()], bphux.server.close_for(.Block { key }, if ended { 0 } else { KEPT_MS })) }
+        },
         .Popup { command, cwd, host } => c.open_box(command, cwd, host),
         .ClosePopup => c.close_box(),
         .ResizePane { to, cells } => {
@@ -233,7 +237,7 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
             if index >= c.client.tabs.len() { return true }
             let panes: Vec<PaneId> = []
             for s in c.client.tabs[index].root.slots() { for e in s.entries { panes.push(e.pane.clone()) } }
-            if key_from(c.client.tabs[index].id) is .Some(key) { c.send_away(panes, bphux.server.close(.Tab { key })) }
+            if key_from(c.client.tabs[index].id) is .Some(key) { c.send_away(panes, bphux.server.close_for(.Tab { key }, KEPT_MS)) }
         },
         .MoveTab { to } => {
             let index = std.num.min(to, std.num.max(c.client.tabs.len(), 1) - 1)

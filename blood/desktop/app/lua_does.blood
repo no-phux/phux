@@ -65,7 +65,7 @@ priv fn App.go_for_lua(mut a: App, w: u64, n: u64, op: str, v: bphux.lua.Wish, o
         "close-tab" => { let index = a.lines[n].core.client.active; a.lines[n].core.act(.CloseTab { index }) },
         "close-float" => {
             let p = named_pane(live_panes(a.lines[n]), v.pane) ?? { return "that pane is not there any more" }
-            a.lines[n].core.act(.ClosePane { pane: p })
+            a.lines[n].core.act(.ClosePanes { panes: [p], undo: false })
         },
         "focus-pane" => {
             for c in a.windows[w].facts.computers.clone() {
