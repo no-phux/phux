@@ -22,6 +22,7 @@ const LAYERS = [
       "phux-plugin",
       "phux-record",
       "phux-resource",
+      "phux-screen",
       "phux-terminal-api",
       "phux-tile",
       "phux-usage",

@@ -38,7 +38,7 @@ pub mod moves;
 mod show;
 mod whole;
 
-use image::measure;
+pub use image::measure;
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
 /// says what was typed and how far it was scrolled.

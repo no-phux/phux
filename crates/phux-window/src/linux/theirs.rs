@@ -10,7 +10,7 @@ use phux_tile::Voice;
 
 use super::keys::Keyboard;
 use super::wayland::Screen;
-use crate::declare::Of;
+use crate::declare::{OUTPUTS, Of};
 use crate::desk::Joined;
 use crate::view::View;
 
@@ -58,7 +58,7 @@ pub(crate) async fn join(start: &Start, _: &Path, voice: &Voice) -> Result<Joine
     let keyboard = Keyboard::default();
     let screen = Screen::join(&socket, of.as_deref(), &keyboard.keymap()).await?;
     Ok(Joined {
-        view: View::of(screen, keyboard, None, voice)?,
+        view: View::of(screen, keyboard, None, OUTPUTS, voice)?,
         title: of.unwrap_or_else(|| "Screen".to_owned()),
         theirs: Theirs,
     })
