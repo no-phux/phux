@@ -78,6 +78,9 @@ priv fn AgentTalk.sends_draft(mut t: AgentTalk, fresh: bphux.server.Key) {
     t.sends.push(Saying { text, operation })
 }
 
+/// It is on no way to the agent yet. One that was sent before goes out again on a new connection, whatever the agent does.
+priv fn Saying.goes_out(s: Saying, live: bool) -> bool { s.request == 0 && s.entry is .None && (live || s.to is .Some(_)) }
+
 /// Sends what waits. One that never went out waits until the agent is reached, and comes back when it can't be.
 pub fn Core.send_to_agent(mut c: Core, i: u64, block: bphux.server.Key) {
     let is_ready = if c.link_of(block) is .Some(l) { l.is_ready() && l.with_block(block) is .Some(_) } else { false }
@@ -90,7 +93,7 @@ pub fn Core.send_to_agent(mut c: Core, i: u64, block: bphux.server.Key) {
     if stops is .Some(s) && s.request == 0 && c.now_ns > s.since_ns + STOPS_NS { stops = .None }
     c.on_link(block) { mut l, mut out =>
         for s in mut sends {
-            if s.request != 0 || s.entry is .Some(_) || s.to is .None && !live { continue }
+            if !s.goes_out(live) { continue }
             let to = s.to ?? session
             s.to = .Some(to)
             s.request = l.tell_agent(mut out, s.operation, to, block, s.text)

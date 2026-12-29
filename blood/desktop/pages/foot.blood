@@ -69,7 +69,7 @@ priv fn who(f: desk.base.Facts, a: desk.base.Agent, high: f32, wide: f32, mut v:
     let (from, to) = desk.paper.column(f, wide)
     let pad = ui.Insets { left: from + desk.base.PAD, top: 0.0, right: wide - to, bottom: 0.0 }
     v.row("state", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, gap: desk.base.AROUND, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
-        let does = if a.stopping { " · stops" } else if a.busy { " · works" } else if a.joining { " · connects" } else { "" }
+        let does = if a.stopping { " · stopping" } else if a.busy { " · working" } else if a.joining { " · connecting" } else { "" }
         desk.base.one_line("text", "${a.who}${does}", .Fill, desk.base.words(if f.hand is .Some(_) { desk.base.BODY } else { desk.base.SMALL }, f.look.quiet), mut v)
         if a.busy { stop(f, a.stopping, high, mut v) }
     }

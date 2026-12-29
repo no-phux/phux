@@ -4,7 +4,7 @@ namespace desk.paper
 
 /// What rows were made for: the room, the size, a letter of the panes, and what was known of the others.
 @derive(Copy, Eq)
-priv struct Laid { wide: f32, size: f32, cell: f32, turn: u64 }
+priv struct Laid { wide: f32, prose: f32, size: f32, cell: f32, turn: u64 }
 
 /// The column that is read: longer lines are hard to follow with the eye. In sizes of the text, as all of these.
 priv const WIDEST: f32 = 44.0
@@ -88,9 +88,9 @@ pub fn Paper.size(p: Paper, f: desk.base.Facts, kind: bphux.paper.Kind, ink: bph
 
 /// Lays it out for a room that is `wide`. False when it was laid out for that already.
 pub fn Paper.fit(mut p: Paper, f: desk.base.Facts, wide: f32) -> bool {
-    let laid = Laid { wide, size: f.look.size, cell: f.cell.w, turn: f.letters.turn }
+    let laid = Laid { wide, prose: prose(f), size: f.look.size, cell: f.cell.w, turn: f.letters.turn }
     if p.laid == .Some(laid) { return false }
-    if !(p.laid is .Some(was) && was.turn == laid.turn) { p.look_for_unknown(f) }
+    if !(p.laid is .Some(was) && was.turn == laid.turn) { p.unknown.clear(); p.look_for_unknown(f, 0, 0) }
     p.laid = .Some(laid)
     p.rows.clear()
     p.parts.clear()
@@ -111,9 +111,7 @@ pub fn Paper.goes_on(mut p: Paper, f: desk.base.Facts, was: bphux.server.Talk, n
     if p.rows.find_index({ r => r.line >= line }) is .Some(k) { p.parts.truncate(p.rows[k].from); p.rows.truncate(k) }
     if i == p.doc.sections.len() { return }
     p.fars.truncate(p.doc.sections[i].tables)
-    let unknown = std.mem.replace(mut p.unknown, Map.new())
-    for r in p.doc.runs[p.doc.sections[i].runs..] { if !(r.ink is .Code) { p.not_known(f, r, mut unknown) } }
-    p.unknown = move unknown
+    p.look_for_unknown(f, p.doc.sections[i].runs, first)
     p.lays_from(f, first)
 }
 
@@ -156,13 +154,12 @@ priv fn Paper.begins_table(mut p: Paper, f: desk.base.Facts, items: [bphux.paper
     columns
 }
 
-/// Which letters nobody measured yet.
-priv fn Paper.look_for_unknown(mut p: Paper, f: desk.base.Facts) {
-    let out: Map<u32, bool> = Map.new()
-    if !p.doc.plain {
-        for r in p.doc.runs { if !(r.ink is .Code) { p.not_known(f, r, mut out) } }
-        for x in p.doc.items { if x.mark is .Some(m) { p.not_known(f, m, mut out) } }
-    }
+/// Which letters nobody measured yet, from that run and that item on.
+priv fn Paper.look_for_unknown(mut p: Paper, f: desk.base.Facts, run: u64, item: u64) {
+    if p.doc.plain { return }
+    let out = std.mem.replace(mut p.unknown, Map.new())
+    for r in p.doc.runs[run..] { if !(r.ink is .Code) { p.not_known(f, r, mut out) } }
+    for x in p.doc.items[item..] { if x.mark is .Some(m) { p.not_known(f, m, mut out) } }
     p.unknown = move out
 }
 
