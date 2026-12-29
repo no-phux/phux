@@ -339,6 +339,28 @@ fn each_flavor_has_methods_of_its_own() {
     assert!(read.declaration.flavors[2].method("click").is_none());
 }
 
+/// What drives a part of a block drives that block, whose input it is. It may
+/// ask for it as well.
+#[test]
+fn a_part_is_not_driven_itself() {
+    let mut json = declaration();
+    json["flavors"][0]["input"] = json!([]);
+    json["flavors"][0]["methods"] = json!([{
+        "name": "tell", "effect": "write", "drives": true,
+        "need": {"verbs": ["input"]}, "timeout_ms": 5,
+    }]);
+    json["flavors"][0]["facts"] = facts(false);
+    assert!(Declaration::read(&json).is_err());
+    json["flavors"][0]["facts"]["placeable"] = json!(false);
+    json["flavors"][0]["facts"]["needs_binding"] = json!(true);
+    let read = Declaration::read(&json).unwrap().declaration;
+    let part = &read.flavors[0];
+    assert!(part.is_part() && part.may_ask() && !part.is_driven());
+    json["flavors"][0]["facts"] = facts(true);
+    let whole = Declaration::read(&json).unwrap().declaration;
+    assert!(!whole.flavors[0].is_part() && whole.flavors[0].is_driven());
+}
+
 /// The only thing that drove it is left out, so it is not driven here. That
 /// is no reason to refuse everything else.
 #[test]

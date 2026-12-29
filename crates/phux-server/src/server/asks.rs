@@ -329,8 +329,7 @@ impl Server {
         let (run, run_state) = run.ok_or_else(away)?;
         let flavor = self.registry.flavor_of(key).ok_or_else(away)?;
         let (output, format) = to_show(flavor, ask)?;
-        let what = format!("look at {} here", output.name);
-        one.rights.check(&output.watch, On::Block(block), &what)?;
+        self.may_watch(one, block, output)?;
         let (state, delivery) = match output.delivery {
             Delivery::Stream => (State::Behind, DeliveryKind::Stream),
             Delivery::Snapshot => (State::Shows(0), DeliveryKind::Snapshot),

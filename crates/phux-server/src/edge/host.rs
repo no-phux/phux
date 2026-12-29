@@ -2,9 +2,9 @@
 //! to and what has yet to end.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use phux_core::block::{HostKey, Model, Session};
+use phux_core::block::{Block, BlockKey, HostKey, Model, Session};
 use phux_core::{SessionKey, Stamp};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::Change;
@@ -15,6 +15,7 @@ use super::news::{HostChange, News};
 use super::now::Now;
 use super::seen::{Seen, Viewer};
 use super::view::Moment;
+use super::whole::whole_of;
 
 /// What the host's lists hold beside its records.
 #[derive(Debug, Clone, Default)]
@@ -109,18 +110,30 @@ impl Live {
     /// How many blocks wait for the person, of those that may call them.
     #[must_use]
     pub fn call(&self, model: &Model) -> usize {
-        let told = model.blocks().filter(|block| block.is_told());
-        told.filter(|block| self.blocks.get(&block.key).is_some_and(Now::waits))
-            .count()
+        self.wholes(model, Now::waits, Block::is_told).len()
     }
 
     /// How many blocks work now, of those that a person has counted.
     #[must_use]
     pub fn counted_working(&self, model: &Model) -> usize {
-        let counted = model.blocks().filter(|block| block.is_counted());
-        counted
-            .filter(|block| self.blocks.get(&block.key).is_some_and(Now::works))
-            .count()
+        self.wholes(model, Now::works, Block::is_counted).len()
+    }
+
+    /// The blocks of which that `is_so`, or of a part of them, if they `may` be
+    /// counted.
+    fn wholes(
+        &self,
+        model: &Model,
+        is_so: impl Fn(&Now) -> bool,
+        may: impl Fn(&Block) -> bool,
+    ) -> BTreeSet<BlockKey> {
+        let so = self.blocks.iter().filter(|(_, now)| is_so(now));
+        let so = so.filter_map(|(key, _)| model.block(*key));
+        let wholes = so.map(|block| whole_of(model, block));
+        wholes
+            .filter(|block| may(block))
+            .map(|block| block.key)
+            .collect()
     }
 
     /// A session in the host's list, counting only what the viewer can see.
@@ -132,26 +145,34 @@ impl Live {
         let Some(session) = seen.session(key) else {
             return Ok(None);
         };
-        let (mut blocks, mut needs_you, mut unseen) = (0, 0, 0);
-        for block in seen.model.blocks_of(key) {
-            if !seen.viewer.sees_row(block) {
-                continue;
-            }
+        let theirs = seen.model.blocks_of(key);
+        let theirs = theirs.filter(|block| seen.viewer.sees_row(block));
+        let mut blocks = 0;
+        let (mut needs_you, mut unseen) = (BTreeSet::new(), BTreeSet::new());
+        for block in theirs {
             blocks += 1;
-            if !block.is_counted() {
+            let whole = whole_of(seen.model, block);
+            // Of what it is a part of, this viewer may not know.
+            let whole = Some(whole).filter(|whole| seen.viewer.sees_row(whole));
+            let whole = whole.unwrap_or(block);
+            let now = self.blocks.get(&block.key);
+            let Some(now) = now.filter(|_| whole.is_counted()) else {
                 continue;
+            };
+            if now.waits() {
+                needs_you.insert(whole.key);
             }
-            if let Some(now) = self.blocks.get(&block.key) {
-                needs_you += u32::from(now.waits());
-                unseen += u32::from(seen.viewer.is_person() && now.calls());
+            if seen.viewer.is_person() && now.calls() {
+                unseen.insert(whole.key);
             }
         }
+        let count = |all: BTreeSet<_>| u32::try_from(all.len()).unwrap_or(u32::MAX);
         Ok(Some(wire::SessionLine {
             host: convert::host(seen.model.host()),
             session: same(&*session)?,
             blocks,
-            needs_you,
-            unseen,
+            needs_you: count(needs_you),
+            unseen: count(unseen),
             shown_at: None,
         }))
     }

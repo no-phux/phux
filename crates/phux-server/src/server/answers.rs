@@ -195,7 +195,7 @@ impl Server {
         match self.answers.ask(id, &question, waiter) {
             // An answer is typed, or as good as that.
             Known::New => {
-                if let Some(no) = self.held_from(block, client) {
+                if let Some(no) = self.held_from(self.leased_as(block), client) {
                     return Err(no);
                 }
             }

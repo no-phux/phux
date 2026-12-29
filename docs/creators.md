@@ -5,7 +5,7 @@ publish: false
 # Write a creator
 
 Show things from your own program as blocks in phux: conversations, jobs,
-boards. This page is all you need to begin.
+boards.
 
 On phux 2.0, run your program with:
 
@@ -23,7 +23,7 @@ Keep the proof. Without it your blocks don't come back, and another program
 of yours can take the name.
 
 You send and read **one JSON object a line**, in UTF-8. `type` names the
-message. phux tests every example below.
+message.
 
 [What to remember](#what-to-remember) · [Every message](#every-message) ·
 [Rules](#rules) · [Mistakes](#mistakes-we-have-seen)
@@ -93,7 +93,7 @@ Say what you offer. Leave `proof` out the first time.
   right there. Take the block from the call's `names`, not from `args`.
 - `"on_session": true` asks for a method's `need` on the block's session.
 - `converses`: true if it can be told things or asks questions. What is
-  `controllable` may ask without it.
+  `controllable` or `needs_binding` may ask without it.
 - `ends_with`: `itself` if it lives elsewhere and goes on without phux.
   `creator` if you run it: **a server that stops sends `block_stop`**. An
   upgrade or a crash says nothing: keep the run, but end it if no server is
@@ -328,8 +328,7 @@ and give the first answer again. **Remember finished operations for 24 hours.**
 }
 ```
 
-phux withdraws it at its `until`, if you gave one. To ask again, raise
-`revision`.
+phux withdraws it at its `until`, if you gave one.
 
 **phux sends**
 
@@ -355,7 +354,7 @@ phux withdraws it at its `until`, if you gave one. To ask again, raise
 
 You decide whether it counts. The first one you take closes the question
 everywhere. To ask under the same `id` again, raise `revision` above the last
-one: an answer names both, so an old answer never meets a new question.
+one, so an old answer never meets a new question.
 
 **You send**
 
@@ -545,8 +544,8 @@ goes on in your service, so:
 | `block_ended` | It ended. Always this for something phux asked you to start |
 | `block_lost` | You know nothing of it |
 
-Say no more about it. If you announce it again you get `closed_here`, unless
-you add who asked for it: `"again": {"party": …, "label": …}`, a person.
+If you announce it again you get `closed_here`, unless you add who asked for
+it: `"again": {"party": …, "label": …}`, a person.
 
 ### Going private
 
@@ -601,7 +600,7 @@ It is missing where the config (`[forward] agent`) turns that off.
 
 | Keep | How long |
 | --- | --- |
-| `proof` | For good, in a file only its owner can read |
+| `proof` | For good |
 | `block` and `run` of everything phux asked you to start | Until phux knows that it ended |
 | Finished operations and what you answered | 24 hours |
 | Your open questions | Until they are answered |
@@ -689,10 +688,13 @@ The exact JSON of each is in the
   and its `request` if it has one. Go on.
 - **A field you don't know:** ignore it.
 - **Nobody watches an output:** draw nothing for it, and go on with everything
-  else: a page loads, a job runs. Once `block_watched` says `true`, send what is
-  true then. `block_read` is always answered from what is true then.
+  else. Once `block_watched` says `true`, send what is true then. `block_read` is
+  always answered from what is true then.
 - **To open a web page for the person**, ask with the form `open_link` and the
   address in `open_in`. Their client opens it on a yes.
+- **What `needs_binding` and is not `placeable`** is a part of the block it is
+  bound to: it counts as that one, a method that `drives` drives that one, and
+  `controllable` is false.
 - **Input `for_reader`** comes only if your flavor `knows_reader`. Does another
   program read? Answer `{"no_reader":{"name":"claude"}}`.
 - **`bound_to` and `runs_in`** name a block of yours, or the one you run in.

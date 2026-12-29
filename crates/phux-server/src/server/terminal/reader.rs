@@ -22,6 +22,11 @@ pub(super) async fn agent_in_front(terminal: &TerminalHandle) -> Option<AgentInF
     front(terminal).await?.agent
 }
 
+/// The process group that has the terminal, or `None` when nobody can say.
+pub(super) async fn leader(terminal: &TerminalHandle) -> Option<i32> {
+    Some(front(terminal).await?.foreground?.pgid)
+}
+
 /// The program that says itself what it is, as it was when it said so.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Speaker(Arc<Mutex<Option<(String, ForegroundProcess)>>>);

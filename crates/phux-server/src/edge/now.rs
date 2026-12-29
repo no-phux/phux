@@ -12,6 +12,7 @@ use super::convert;
 use super::live::Live;
 use super::news::{Gathered, News};
 use super::seen::Viewer;
+use super::whole::whole_of;
 
 /// Everything about one block that is not stored.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -204,8 +205,9 @@ impl Live {
         status: wire::Kept<wire::Status>,
         at: Stamp,
     ) -> News {
-        let watched = self.is_shown(block);
-        self.change_one(model, block, |now, out| {
+        let mut finished = false;
+        let mut gathered = Gathered::default();
+        self.change(model, block, &mut gathered, |now, out| {
             if now.status.as_ref() == Some(&status) {
                 return;
             }
@@ -214,7 +216,7 @@ impl Live {
                 had,
                 Some(Open::Known(Activity::Working | Activity::NeedsYou))
             );
-            let finished = busy && status.activity == Open::Known(Activity::Done);
+            finished = busy && status.activity == Open::Known(Activity::Done);
             now.status = Some(status.clone());
             let key = convert::block(block);
             out.push(Change::Status { block: key, status });
@@ -225,16 +227,21 @@ impl Live {
                     block: key,
                     at: at_wire,
                 });
-                if !watched {
-                    now.mark(block, UnseenWhat::Finished, at, out);
-                }
             }
-        })
+        });
+        let whole = whole(model, block);
+        if finished && !self.is_shown(whole) {
+            self.change(model, whole, &mut gathered, |now, out| {
+                now.mark(whole, UnseenWhat::Finished, at, out);
+            });
+        }
+        self.publish(gathered)
     }
 
     /// It put something out. `None` when that is nothing to tell: it is
     /// looked at, or something in it is unseen already.
     pub fn put_out(&mut self, model: &Model, block: BlockKey, at: Stamp) -> Option<News> {
+        let block = whole(model, block);
         let now = self.blocks.get(&block);
         if now.is_some_and(|now| now.unseen.is_some()) || self.is_shown(block) {
             return None;
@@ -252,6 +259,7 @@ impl Live {
         what: UnseenWhat,
         at: Stamp,
     ) -> News {
+        let block = whole(model, block);
         if self.is_shown(block) {
             return News::default();
         }
@@ -349,17 +357,20 @@ impl Live {
     }
 
     /// A client draws exactly these blocks now. A person's client has seen
-    /// them, and goes on seeing them until it says something else.
+    /// them, and goes on seeing them until it says something else. Who sees a
+    /// part of a block, such as the conversation of a pane, sees that block.
     pub fn showing(
         &mut self,
         model: &Model,
         client: u32,
         viewer: &Viewer<'_>,
-        visible: BTreeSet<BlockKey>,
+        mut visible: BTreeSet<BlockKey>,
     ) -> News {
         if !viewer.is_person() {
             return News::default();
         }
+        let wholes: Vec<_> = visible.iter().map(|key| whole(model, *key)).collect();
+        visible.extend(wholes);
         let mut gathered = Gathered::default();
         for key in &visible {
             if self.blocks.contains_key(key) {
@@ -388,7 +399,7 @@ impl Live {
         let now_at = convert::stamp(at);
         let mut gathered = Gathered::default();
         for one in &looked.blocks {
-            let key = BlockKey::from_bytes(*one.block.block.as_bytes());
+            let key = whole(model, BlockKey::from_bytes(*one.block.block.as_bytes()));
             let here = one.block.host == convert::host(model.host());
             if !here || !self.blocks.contains_key(&key) {
                 continue;
@@ -406,6 +417,13 @@ impl Live {
     fn is_shown(&self, block: BlockKey) -> bool {
         self.showing.values().any(|shown| shown.contains(&block))
     }
+}
+
+/// The block that is marked when something happens in this one. A part of a
+/// block has no marks of its own.
+fn whole(model: &Model, block: BlockKey) -> BlockKey {
+    let of = model.block(block).map(|block| whole_of(model, block));
+    of.map_or(block, |whole| whole.key)
 }
 
 /// What every client that a person looks at draws, by the client's number.
