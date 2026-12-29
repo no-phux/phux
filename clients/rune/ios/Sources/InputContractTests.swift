@@ -250,9 +250,9 @@ enum InputContractTests {
 
     /// Ends an input as UIKit does when it lays the surface out meanwhile.
     private final class LayoutWhileEnding: NSObject, UITextViewDelegate {
-        let input: RuneInput
+        let input: PhoneInput
         var layout: (() -> Void)?
-        init(_ input: RuneInput) { self.input = input }
+        init(_ input: PhoneInput) { self.input = input }
 
         func textViewShouldEndEditing(_ textView: UITextView) -> Bool {
             let layout = layout
