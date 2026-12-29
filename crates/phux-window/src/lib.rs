@@ -33,6 +33,8 @@ mod notice;
 mod run;
 mod view;
 
-pub use declare::{APP, CREATOR, ENDS_WITH, ENV, FORMAT, Of, Options, SCREEN, declaration};
-pub use open::{app, screen};
+pub use declare::{
+    APP, CREATOR, ENDS_WITH, ENV, FORMAT, Of, Open, Options, SCREEN, WINDOW, declaration,
+};
+pub use open::{app, screen, window};
 pub use run::run;

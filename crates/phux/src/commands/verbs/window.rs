@@ -8,7 +8,7 @@ use phux_client::blocks::{LinkError, same};
 use phux_client_core::blocks::{Opening, Request};
 use phux_core::block::{Block, BlockKey, CloseTarget, PlaceAt, Side};
 use phux_protocol::v2 as wire;
-use phux_window::{ENDS_WITH, ENV, FORMAT, Of, Options};
+use phux_window::{ENDS_WITH, ENV, FORMAT, Of, Open, Options};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -37,17 +37,23 @@ pub(super) fn app(
 
 /// What somebody has in front of them at that computer.
 pub(super) fn shown(name: &str) -> Result<Opening, Refusal> {
-    let (kind, of) = name.split_once(':').unwrap_or((name, ""));
-    if kind != "screen" {
+    let (what, which) = name.split_once(':').unwrap_or((name, ""));
+    let which = (!which.is_empty()).then(|| which.to_owned());
+    if what == "screen" {
+        return Ok(phux_window::screen(&Of { of: which })?);
+    }
+    if what.is_empty() {
         return Err(Refusal::new(
             codes::USAGE_ERROR,
-            "phux cannot show one window that is open already",
-            "`--window screen` shows the whole screen, and `--app NAME` opens a program in a tile of its own",
+            "that names no window",
+            "name a screen, as `screen`, or on a Mac a program that is open, as `Safari` or `Safari:TITLE`",
             EXIT_USAGE,
         ));
     }
-    let of = (!of.is_empty()).then(|| of.to_owned());
-    Ok(phux_window::screen(&Of { of })?)
+    Ok(phux_window::window(&Open {
+        program: what.to_owned(),
+        title: which,
+    })?)
 }
 
 /// How to be on a screen.

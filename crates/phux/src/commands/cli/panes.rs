@@ -82,9 +82,14 @@ pub(crate) struct SpawnArgs {
     pub(crate) app: Option<String>,
 
     /// Show and use what is on the screen of that computer already: `screen`,
-    /// or `screen:DP-1` for one of several. On a Mac use `screen:NUMBER`, counting from 1.
+    /// or `screen:DP-1` for one of several. On a Mac use `screen:NUMBER`, counting from 1,
+    /// or `PROGRAM` or `PROGRAM:TITLE` for what one program shows there, as `Safari:Docs`.
     /// A notice there says when somebody begins to look, and while it is used.
-    #[usage(long, value_name = "SCREEN", conflicts("--app", "--display"))]
+    #[usage(
+        long,
+        value_name = "SCREEN|PROGRAM[:TITLE]",
+        conflicts("--app", "--display")
+    )]
     pub(crate) window: Option<String>,
 
     /// With `--app`, open the web page at URL (default `about:blank`) in that

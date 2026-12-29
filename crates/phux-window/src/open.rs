@@ -6,7 +6,7 @@ use phux_core::block::{FlavorRef, Opaque};
 
 use serde::Serialize;
 
-use crate::declare::{APP, CREATOR, FORMAT, Of, Options, SCREEN};
+use crate::declare::{APP, CREATOR, FORMAT, Of, Open, Options, SCREEN, WINDOW};
 
 /// A screen of its own, as `options` say.
 ///
@@ -24,6 +24,15 @@ pub fn app(options: &Options) -> Result<Opening, LinkError> {
 /// When `of` cannot be written.
 pub fn screen(of: &Of) -> Result<Opening, LinkError> {
     opens(SCREEN, of)
+}
+
+/// One window that is open already at that computer, a Mac.
+///
+/// # Errors
+///
+/// When `open` cannot be written.
+pub fn window(open: &Open) -> Result<Opening, LinkError> {
+    opens(WINDOW, open)
 }
 
 fn opens(flavor: &str, options: &impl Serialize) -> Result<Opening, LinkError> {

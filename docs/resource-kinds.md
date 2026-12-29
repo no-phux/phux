@@ -136,7 +136,7 @@ after them.
 | --- | --- |
 | `agent doc serve`: a document over a pipe | [`phux show`](#show-a-file-or-a-page), or [a creator](./creators.md) of your own |
 | The ready-made tiles of a folder and of notifications | |
-| `phux agent tree mirror`, `phux agent surface mirror`: a window or a whole screen | [`phux spawn --window screen`](./private-displays.md#your-own-screen) for a whole screen; `phux spawn --app NAME` for a program, and `phux agent tree` reads it |
+| `phux agent tree mirror`, `phux agent surface mirror`: a window or a whole screen | [`phux spawn --window screen`](./private-displays.md#your-own-screen) for a whole screen, on a Mac `--window PROGRAM:TITLE` for a window; `phux spawn --app NAME` for a program, and `phux agent tree` reads it |
 | `[[mirrors]]` | The tile comes back by itself with its session |
 | Picking a screen in an app | `phux spawn --window screen` |
 | `[[producers]]` | `phux creator run` in a pane. It connects again by itself, but nothing starts it |

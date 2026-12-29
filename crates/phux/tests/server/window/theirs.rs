@@ -92,7 +92,9 @@ fn the_screen_of_whoever_sits_here_is_a_tile_too() {
 
     let no = shown(&here.server, "screen:DP-9");
     assert!(no.err.contains("HEADLESS-1"), "{no:?}");
-    assert_eq!(shown(&here.server, "Safari").code, Some(2));
+    let no = shown(&here.server, "Safari");
+    assert!(no.err.contains("only a Mac shows one window"), "{no:?}");
+    assert_eq!(shown(&here.server, ":Docs").code, Some(2));
 
     // Closing the tile leaves the screen as it is.
     phux(&here.server, &["kill", "--yes", &at]).ok();

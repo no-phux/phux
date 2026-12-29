@@ -1,4 +1,4 @@
-//! The windows and programs of this Mac, asked for through the system's own
+//! The programs of this Mac, asked for through the system's own
 //! JavaScript. It needs no code of ours that the compiler cannot check.
 
 use std::io::{Error, Result};
@@ -7,25 +7,7 @@ use std::process::Command;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
-
-/// The windows of all programs: those that are seen, the front one first, and then
-/// those that are minimized or on another space.
-const WINDOWS: &str = r#"function run() {
-  ObjC.import("CoreGraphics");
-  const list = which => (ObjC.deepUnwrap(ObjC.castRefToObject(
-    $.CGWindowListCopyWindowInfo(which | $.kCGWindowListExcludeDesktopElements, 0))) || [])
-    .filter(w => w.kCGWindowLayer === 0);
-  const seen = list($.kCGWindowListOptionOnScreenOnly);
-  const ids = new Set(seen.map(w => w.kCGWindowNumber));
-  const rest = list($.kCGWindowListOptionAll).filter(w => !ids.has(w.kCGWindowNumber));
-  return JSON.stringify(seen.concat(rest).map(w => ({
-    id: w.kCGWindowNumber, pid: w.kCGWindowOwnerPID, is_seen: ids.has(w.kCGWindowNumber),
-    x: w.kCGWindowBounds.X, y: w.kCGWindowBounds.Y,
-    width: w.kCGWindowBounds.Width, height: w.kCGWindowBounds.Height,
-  })));
-}"#;
 
 /// The programs that run and are called this, or are at this path.
 const PROGRAMS: &str = r#"function run(argv) {
@@ -48,18 +30,6 @@ const TELL: &str = r#"function run(argv) {
   return JSON.stringify(argv[1] === "quit" ? app.terminate : app.activateWithOptions(2));
 }"#;
 
-/// A window, in points of the whole desktop.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub(crate) struct Window {
-    pub(crate) id: u32,
-    pub(crate) pid: i32,
-    pub(super) is_seen: bool,
-    pub(crate) x: f64,
-    pub(crate) y: f64,
-    pub(crate) width: f64,
-    pub(crate) height: f64,
-}
-
 /// Run a script and read what it says. This waits for it.
 fn asks<T: DeserializeOwned>(script: &str, args: &[&str]) -> Result<T> {
     let mut command = Command::new("/usr/bin/osascript");
@@ -70,10 +40,6 @@ fn asks<T: DeserializeOwned>(script: &str, args: &[&str]) -> Result<T> {
         return Err(Error::other(why.trim().to_owned()));
     }
     Ok(serde_json::from_slice(&said.stdout)?)
-}
-
-pub(crate) fn windows() -> Result<Vec<Window>> {
-    asks(WINDOWS, &[])
 }
 
 pub(crate) fn programs(name: &str) -> Result<Vec<i32>> {
