@@ -138,6 +138,23 @@ fn machine_setup_drawn_return_waits_for_an_address_and_no_pending_setup() {
     }
 }
 
+/// More hosts than fit push the address field down; the sheet scrolls it
+/// back above the keyboard by itself.
+#[test]
+fn a_long_host_list_keeps_the_setup_field_above_the_keyboard() {
+    for size in [(393.0, 852.0), (320.0, 568.0)] {
+        for count in [1, 12] {
+            let (_client, mut rt) = phone(size);
+            rt.state.machines.phux = None;
+            rt.state.toggle_machines();
+            rt.state.machines.ssh.hosts = (0..count).map(|n| format!("box-{n}")).collect();
+            settle_ticks(&mut rt);
+            assert!(rt.find("ssh-host-box-0").is_some(), "the hosts are listed");
+            visible_editor(&rt, "machine-field");
+        }
+    }
+}
+
 #[test]
 fn inbox_reply_types_and_stale_or_missing_editors_fail_closed() {
     for size in [(393.0, 852.0), (320.0, 568.0)] {

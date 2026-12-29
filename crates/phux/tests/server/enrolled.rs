@@ -4,7 +4,6 @@
 use std::error::Error;
 use std::fmt::Write as _;
 use std::fs;
-use std::net::UdpSocket;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -14,6 +13,7 @@ use serde_json::Value;
 use crate::cli::Said;
 use crate::line::Computer;
 use crate::paired;
+use crate::phone::doors;
 use crate::server::{built, until};
 
 mod renewed;
@@ -69,7 +69,7 @@ impl Enrolled {
         let (near, far) = (Computer::new()?, Computer::new()?);
         paired::write_paired_policy(&far.home.path().join(".config/phux/config.toml"));
         ssh(&near, &far)?;
-        let port = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.port();
+        let port = doors().ok_or("no free ports")?.0.port();
         // On every address, as a computer that is really elsewhere.
         let server = far.starts(&["--session", "work", "--quic", &format!("0.0.0.0:{port}")])?;
         until("its port", || {

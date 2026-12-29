@@ -184,7 +184,7 @@ fn native_field_ink_follows_live_themes_in_both_forms() {
             key: Key::Command('a'),
             mods: Mods {
                 cmd: true,
-                ctrl: true,
+                ctrl: !cfg!(target_os = "macos"),
                 ..Mods::default()
             },
         });

@@ -186,3 +186,16 @@ test "an older close is taken back by its own name, and one that landed by none"
     c.act(.Reopen { panes: [PaneId.local(9)] })
     assert asked(mut c).is_empty()
 }
+
+test "a pane or a tab that is killed can be brought back for a while, and one that ended goes at once" {
+    for (what, ended, kept) in [("block", false, "600000"), ("tab", false, "600000"), ("block", true, "0")] {
+        let c = met()?
+        let _ = gone_out(mut c)
+        let on = c.focused() ?? { assert false; return }
+        if ended { if c.pane_at(on) is .Some(i) { c.client.panes[i].ended = .Some(Ended { status: .Some(0) }) } }
+        c.act(if what == "tab" { .CloseTab { index: 0 } } else { .ClosePane { pane: on } })
+        let ops = asked(mut c)
+        assert ops.len() == 1 && ops[0].contains("{\"$what\":")
+        std.test.assert_eq("$what $ended", ops[0].contains("\"undo_for_ms\":$kept,"), true)
+    }
+}

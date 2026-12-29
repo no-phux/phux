@@ -29,8 +29,11 @@ done
 cp "$SERVED/${url##*/}" "$out"
 CURL
 chmod 755 "$TMP/bin/curl"
+# shellcheck source=install/lib/test-install-host-cli.sh
+source "$ROOT/install/lib/test-install-host-cli.sh"
+installer_without_host_cli "$TMP/host-free.sh"
 # Launch Services must not learn of a test bundle.
-sed "s|^  lsregister=/.*|  lsregister=/usr/bin/true|" "$ROOT/scripts/install.sh" > "$TMP/install.sh"
+sed "s|^  lsregister=/.*|  lsregister=/usr/bin/true|" "$TMP/host-free.sh" > "$TMP/install.sh"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() {

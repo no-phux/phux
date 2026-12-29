@@ -8,6 +8,7 @@ use phux_core::{Attrs, SessionLifetime};
 use super::changes::terminal;
 use super::given::What;
 use super::{Server, is_here};
+use crate::desk::link::away_on_phone;
 
 impl Server {
     /// Its sessions by name, once they are known.
@@ -60,10 +61,10 @@ impl Server {
         .flatten()
     }
 
-    /// Why it does not answer, where that is known.
+    /// Why it does not answer, where that is known, in words for a person.
     pub(crate) fn why_away(&self) -> Option<String> {
         match self.computer.state() {
-            State::Looking { why } => why,
+            State::Looking { why } => why.map(|why| away_on_phone(&why, &self.name)),
             _ => self.why_never(),
         }
     }

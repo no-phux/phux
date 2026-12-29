@@ -237,7 +237,7 @@ pub(super) fn refused(why: &LinkError) -> ApiError {
         },
         LinkError::NotOne(NotOne { candidates, .. }) if candidates.is_empty() => "not_found",
         LinkError::NotOne(_) => "bad_request",
-        LinkError::Io(why) if matches!(why.kind(), NotFound | ConnectionRefused) => {
+        LinkError::Unreached(why) if matches!(why.kind(), NotFound | ConnectionRefused) => {
             return ApiError::new("no_server", "no phux server is running");
         }
         _ => return internal(format!("phux server: {why}")),

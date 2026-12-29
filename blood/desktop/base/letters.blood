@@ -5,8 +5,8 @@ namespace desk.base
 @derive(Copy, Eq)
 pub enum Cut { Plain, Strong, Slanted }
 
-/// `turn` is another number after each change.
-pub struct Letters { known: Map<u32, [f32; 3]> = Map.new(), pub turn: u64 = 0 }
+/// `turn` is another number after each change, and `size` that of the text they were measured for.
+pub struct Letters { known: Map<u32, [f32; 3]> = Map.new(), pub turn: u64 = 0, pub size: f32 = 0.0 }
 
 /// The width of a letter whose size is 1 point. None when it was not measured.
 pub fn Letters.wide(l: Letters, letter: u32, cut: Cut) -> Option<f32> {

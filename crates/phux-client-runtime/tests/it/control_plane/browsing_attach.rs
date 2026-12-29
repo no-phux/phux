@@ -291,18 +291,17 @@ fn attach_sizes(
         .collect()
 }
 
-/// A sized attach lost with its connection: the attach after the redial
-/// carries no size, so the size is not reported as sent and the caller
-/// resizes. A resize then goes out.
+/// A sized attach lost with its connection: the same incarnation takes the
+/// session's ATTACH again straight after `HELLO_OK`, and the hinted size
+/// goes just ahead of it again, so the first screen still comes at it.
 #[test]
-fn a_sized_attach_lost_with_its_connection_leaves_the_resize_to_the_caller() {
+fn a_sized_attach_lost_with_its_connection_sends_its_size_again() {
     let mut plane = sized_server_home();
     let second = ResourceId::local(8);
     plane.set_attach_size(&second, phone_size());
     assert!(!plane.attach_session(AttachTarget::ById(SessionId::new(2))));
     assert_eq!(plane.attach_sent_size(&second), Some(phone_size()));
 
-    // The link drops before the server saw it; the redial re-reads state.
     reopen(
         &mut plane,
         server_hello()
@@ -311,33 +310,23 @@ fn a_sized_attach_lost_with_its_connection_leaves_the_resize_to_the_caller() {
             ]))
             .build(),
     );
-    let request_id = outbound(&mut plane)
-        .into_iter()
-        .find_map(|frame| match frame {
-            FrameKind::Command {
-                request_id,
-                command: Command::GetState { .. },
-            } => Some(request_id),
-            _ => None,
-        })
-        .expect("the redial reads server state");
-    answer_state(&mut plane, request_id, two_session_snapshot(false));
-    let _ = plane.take_outbound();
-
-    assert_ne!(plane.attach_terminal(&second), 0);
-    assert_eq!(attach_sizes(&mut plane), vec![(second.clone(), None)]);
-    assert_eq!(plane.attach_sent_size(&second), None);
-    // What a caller does with no size sent: the ahead-of-frame resize.
-    plane.queue_frame(&FrameKind::ResizeTerminal {
-        terminal_id: second.clone(),
-        cols: 44,
-        rows: 30,
-        cell_px: Some((18, 36)),
+    let frames = outbound(&mut plane);
+    let resize = frames.iter().position(|frame| {
+        matches!(frame, FrameKind::ResizeTerminal { terminal_id, .. } if *terminal_id == second)
     });
-    assert!(outbound(&mut plane).iter().any(|frame| matches!(
-        frame,
-        FrameKind::ResizeTerminal { terminal_id, .. } if *terminal_id == second
-    )));
+    let attach = frames.iter().position(|frame| {
+        matches!(
+            frame,
+            FrameKind::Attach { target: AttachTarget::ById(id), .. } if *id == SessionId::new(2)
+        )
+    });
+    assert!(
+        resize
+            .zip(attach)
+            .is_some_and(|(resize, attach)| resize < attach),
+        "{frames:?}"
+    );
+    assert_eq!(plane.attach_sent_size(&second), Some(phone_size()));
 }
 
 /// A prefetch casts no geometry vote: a pending hint does not ride it, and

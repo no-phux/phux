@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use bytes::BytesMut;
 use phux_protocol::kinds::Verb;
-use phux_protocol::policy::PeerIdentity;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello, To};
 use phux_protocol::v2::server::{Detached, HelloOk};
@@ -26,6 +25,7 @@ use super::client::{Client, Out, Written};
 use super::door;
 use super::host::Host;
 use super::listeners::{self, Guests, SEATS, Visit, Who};
+use super::peer::own_peer;
 use super::rights::{On, Rights};
 use super::same;
 use super::shown::Drawn;
@@ -34,7 +34,7 @@ use super::within;
 use crate::auth::ConnectionIdentity;
 use crate::policy::WatchedConnection;
 use crate::runtime::note_accept_error;
-use crate::transport::{FrameReader, FrameWriter, Incoming, UdsWriter, peer_identity_from_uds};
+use crate::transport::{FrameReader, FrameWriter, Incoming, UdsWriter};
 
 /// Most bytes of a picture in one message.
 const CHUNK_BYTES: u32 = 256 * 1024;
@@ -79,21 +79,6 @@ impl Entry {
             }
         }
     }
-}
-
-/// Who is at the other end, as the kernel says it. `None` for another user, who
-/// is not let in.
-pub(super) fn own_peer(stream: &UnixStream) -> Option<ConnectionIdentity> {
-    let peer = peer_identity_from_uds(stream).ok();
-    let own = peer.filter(|peer| is_of(peer, nix::unistd::geteuid().as_raw()));
-    if own.is_none() {
-        tracing::warn!("someone else tried to connect");
-    }
-    own.map(ConnectionIdentity::from)
-}
-
-const fn is_of(peer: &PeerIdentity, user: u32) -> bool {
-    peer.uid == user
 }
 
 /// Take connections of this user until the task is stopped.
@@ -554,19 +539,5 @@ impl super::host::Server {
         }
         let news = self.live.client_gone(id);
         self.announce(&news);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn another_user_is_nobody_here() -> io::Result<()> {
-        let (here, _there) = UnixStream::pair()?;
-        let own = own_peer(&here).ok_or(io::ErrorKind::NotFound)?;
-        assert_eq!(own.peer.pid, Some(std::process::id()));
-        assert!(!is_of(&own.peer, own.peer.uid + 1));
-        Ok(())
     }
 }

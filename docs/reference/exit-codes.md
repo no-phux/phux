@@ -8,7 +8,7 @@ against `phux gen-reference-docs` output and fails on any drift, so
 hand edits do not survive. Regenerate with `just docs-gen`.
 -->
 
-Every exit code the `phux` binary uses, from the canonical in-code table that also renders `phux help exit-codes`. The codes are chosen so a script can branch: `3` is distinct from `1` because retry is right for `3` and wrong for `1`; `run`'s timeout is `125` rather than `124` because `run` mirrors the exit code of the command it ran, and the child itself may legitimately exit `124`.
+Every exit code the `phux` binary uses, from the canonical in-code table that also renders `phux help exit-codes`. The codes are chosen so a script can branch: `4` is distinct from `1` because retry is right for `4` and wrong for `1`; `run`'s timeout is `125` rather than `124` because `run` mirrors the exit code of the command it ran, and the child itself may legitimately exit `124`.
 
 | Code | Meaning |
 |---|---|

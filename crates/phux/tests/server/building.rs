@@ -54,7 +54,7 @@ fn assert_documented(name: &str, printed: &Value) {
 #[test]
 fn an_agent_that_waits_is_listed_as_the_page_shows() {
     let server = Server::new();
-    let script = r"stty -icanon; printf '\033]2;Deploy the app\007'; cat";
+    let script = r"stty -icanon; printf '\033]2;Deploy the app\007'; cat; :";
     let at = with(&server, "demo", &[&claude(&server), "-c", script]);
     let listed = |state: &str| {
         until(state, || {

@@ -108,6 +108,9 @@ export const PANES: Record<string, Probe> = {
       await has(c, 1);
       await width(c, first, (cols) => cols > 60, "the other pane to take the room");
       await reaches(c, "after", first, "the focus to move to it");
+      await c.server.run("reopen");
+      await has(c, 2);
+      await width(c, first, (cols) => cols < 60, "the killed pane to be back in its split");
     },
   },
   "program-exits": {

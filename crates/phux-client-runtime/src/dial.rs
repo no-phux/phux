@@ -349,11 +349,14 @@ pub fn unpinned(name: &str) -> String {
     format!("{name} has no certificate pin in the registry; re-pair it with `phux host add {name}`")
 }
 
+/// What to do about a host that may be down or out of reach.
+pub(crate) const CHECK_HOST: &str = "; check that it is up and its network is connected";
+
 /// A dial that outlasted `timeout`.
 #[must_use]
 pub fn timed_out(name: &str, timeout: Duration) -> String {
     format!(
-        "{name} did not answer within {}s; check that it is up and its network is connected",
+        "{name} did not answer within {}s{CHECK_HOST}",
         timeout.as_secs_f64()
     )
 }
@@ -363,9 +366,9 @@ pub fn timed_out(name: &str, timeout: Duration) -> String {
 #[must_use]
 pub fn dial_message(name: &str, err: &DialError) -> String {
     match err {
-        DialError::Unreachable(detail) => format!(
-            "{name} did not answer ({detail}); check that it is up and its network is connected"
-        ),
+        DialError::Unreachable(detail) => {
+            format!("{name} did not answer ({detail}){CHECK_HOST}")
+        }
         DialError::Connect(detail) => format!("{name}: {detail}"),
         DialError::AuthRefused(detail) => format!(
             "{name} {HOST_REFUSED_TOKEN} or this device's certificate ({detail}); re-pair it with `phux host add {name}`"

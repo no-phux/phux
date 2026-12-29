@@ -174,7 +174,11 @@ fn a_name_that_is_the_same_file_is_taken_as_well() -> Tested {
     let names = fs::read_dir(dir)?.map(|file| Ok(file?.file_name().into_string().ok()));
     for name in names.collect::<Tested<Vec<_>>>()?.into_iter().flatten() {
         if let Some(rest) = name.strip_prefix("box.") {
-            fs::hard_link(dir.join(&name), dir.join(format!("Box.{rest}")))?;
+            // A Mac's disk has them under both names already.
+            let other = dir.join(format!("Box.{rest}"));
+            if !other.exists() {
+                fs::hard_link(dir.join(&name), other)?;
+            }
         }
     }
     let mut rename = both.near.command(&["host", "rename", "box", "Box"]);

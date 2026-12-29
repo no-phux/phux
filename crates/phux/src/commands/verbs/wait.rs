@@ -6,18 +6,20 @@ use std::time::Duration;
 use phux_client::agent_meta::{
     PANE_OCCUPANT_WAIT, PaneOccupantRecord, ShellAvailability, shell_availability, shell_check,
 };
-use phux_client::blocks::LinkError;
+use phux_client::blocks::{LinkError, same};
 use phux_client::deadline::Deadline;
 use phux_client::run::{
-    RunOutcome, SUBMIT_GRACE, Submission, command_line, timed_out, watch_for_end,
+    RunOutcome, SUBMIT_GRACE, Submission, command_line, ended_its_shell, timed_out, watch_for_end,
 };
 use phux_client::send_keys::events_for;
 use phux_client::snapshot::ScreenState;
 use phux_client::wait::{DEFAULT_POLL_INTERVAL, MatchScope, Screens, has_semantic_marks, poll};
+use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{Detail, ScreenAsked};
 
-use super::{Done, EXIT_USAGE, Refusal, Server, codes};
+use super::refusals::has_ended;
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
 use crate::commands::duration::DurationArg;
 use crate::commands::run::{patience, report, run_nonce};
 use crate::commands::wait::{NO_MARKS_NOTE, condition_for, missed, report_result};
@@ -65,12 +67,23 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
     let ready = async {
         let found = server.block(&args.target).await?;
         server.runs_lines(&found).await?;
+        let key = same(&found.block.block).map_err(LinkError::from)?;
+        let session = same(&found.session).map_err(LinkError::from)?;
+        // The records say how the shell ends, if the command ends it. Whoever
+        // may not read them can still run it.
+        match server.link.watch(session).await {
+            Ok(()) | Err(LinkError::Refused(_)) => {}
+            Err(why) => return Err(why.into()),
+        }
+        if server.ended(key).is_some() {
+            return Err(has_ended(&args.target));
+        }
         let shell = if args.force {
             (None, ShellAvailability::Available)
         } else {
             server.shell_in(&found).await?
         };
-        Ok::<_, Refusal>((found, shell))
+        Ok::<_, Refusal>((found, key, shell))
     };
     let Some(ready) = deadline.run(ready).await else {
         let nothing = timed_out(
@@ -81,7 +94,7 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
         );
         return Ok(report(nothing, &args.target, json));
     };
-    let (found, (occupant, availability)) = ready?;
+    let (found, key, (occupant, availability)) = ready?;
     if availability != ShellAvailability::Available {
         let refused = RunOutcome::Refused {
             command,
@@ -105,12 +118,70 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
         return Ok(report(unknown, &args.target, json));
     };
     typed?;
-    let screens = Watched {
+    let mut shell = Shell {
         server,
         block: found,
+        key,
+        over: false,
+        last: ScreenState::default(),
     };
-    let ended = watch_for_end(&command, &nonce, deadline, screens).await?;
+    let ended = match watch_for_end(&command, &nonce, deadline, &mut shell).await {
+        Err(_) if shell.over => {
+            // With `--force` it may have run in another shell than the block's.
+            let code = if args.force {
+                None
+            } else {
+                shell.server.status(key).await
+            };
+            let code = code.ok_or_else(|| shell_ended(&args.target, &command))?;
+            ended_its_shell(&command, &nonce, deadline, code, &shell.last)
+        }
+        ended => ended?,
+    };
     Ok(report(ended, &args.target, json))
+}
+
+/// The shell went away under a command, and nothing says how that ended.
+fn shell_ended(target: &str, command: &str) -> Refusal {
+    let message = format!(
+        "the shell in '{target}' ended while '{command}' ran, so its exit code is not known"
+    );
+    let remedy = "a command that calls `exit` keeps the shell when it is in parentheses, \
+                  as in `phux run TARGET \"(exit 3)\"`";
+    Refusal::new(codes::OUTCOME_UNKNOWN, message, remedy, EXIT_FAILURE)
+}
+
+/// The shell that a command was typed in, until one of the two ends.
+struct Shell {
+    server: Server,
+    block: wire::Match,
+    key: BlockKey,
+    /// It has ended, and the last read was of after that.
+    over: bool,
+    last: ScreenState,
+}
+
+impl Screens for &mut Shell {
+    type Error = Refusal;
+
+    async fn read(&mut self, history: Option<u32>, cells: bool) -> Result<ScreenState, Refusal> {
+        // A block that is kept still has its screen, which says nothing new.
+        if self.over && history.is_none() {
+            return Err(shell_ended(
+                &format!("@{}", self.block.alias.0),
+                "a command",
+            ));
+        }
+        let over = self.server.ended(self.key).is_some();
+        let read = self.server.read(&self.block, history, cells).await;
+        self.over = match &read {
+            Ok(_) => over,
+            Err(why) => over || why.err.code == codes::NO_SUCH_TARGET,
+        };
+        let screen = read?;
+        self.last = screen.clone();
+        Ok(screen)
+    }
 }
 
 /// A block whose screen is read again and again.

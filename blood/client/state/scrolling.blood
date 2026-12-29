@@ -12,6 +12,15 @@ pub fn Core.scroll_down(mut c: Core) {
     if c.pane_at(p) is .Some(i) { if !c.client.panes[i].is_content { c.scroll_pane(i, .Bottom) } }
 }
 
+/// Copy mode is over once another pane has the keyboard.
+pub fn Core.copy_stays(mut c: Core) {
+    let .Some(k) = c.client.copy else { return }
+    let pane = k.pane.clone()
+    if c.focused() == .Some(pane.clone()) { return }
+    c.client.copy = .None
+    if c.pane_at(pane) is .Some(i) { c.scroll_pane(i, .Bottom) }
+}
+
 pub fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
     // Also while another terminal is on its way: what is on screen until then moves, and it says where they were.
     c.client.panes[i].goal = if to is .Bottom { .Newest } else if to is .Top { .Oldest } else { .Nowhere }

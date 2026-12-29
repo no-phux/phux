@@ -18,7 +18,8 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Semaphore;
 
 use super::listeners::pid_of;
-use super::socket::{Entry, TRIES_AGAIN, own_peer, serve};
+use super::peer::own_peer;
+use super::socket::{Entry, TRIES_AGAIN, serve};
 use crate::auth::ConnectionIdentity;
 use crate::ssh_agent::bind;
 

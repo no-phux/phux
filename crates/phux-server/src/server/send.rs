@@ -7,7 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-use phux_core::block::BlockKey;
+use phux_core::block::{BlockKey, RunState};
 use phux_core::{OperationId, PrincipalId};
 use phux_protocol::v2::RunId;
 use phux_protocol::v2::client::SendInput;
@@ -199,7 +199,7 @@ impl Server {
             Became::Waiting(waiting) => waiting.push(waiter),
             Became::Said(verdict) => {
                 let verdict = verdict.clone();
-                self.say_became(waiter, operation, &verdict);
+                self.say_became(waiter, (operation, block), &verdict);
             }
         }
         Ok(true)
@@ -264,15 +264,34 @@ impl Server {
         let Some(one) = all.find(|one| one.operation == operation) else {
             return;
         };
+        let block = one.block;
         let was = std::mem::replace(&mut one.became, Became::Said(verdict.clone()));
         if let Became::Waiting(waiting) = was {
             for waiter in waiting {
-                self.say_became(waiter, operation, verdict);
+                self.say_became(waiter, (operation, block), verdict);
             }
         }
     }
 
-    fn say_became(&self, waiter: Waiter, operation: OperationId, verdict: &InputVerdict) {
+    /// Why a block took nothing. One that has ended never will, so nobody is to
+    /// try again until it is started.
+    fn not_taken(&self, block: BlockKey) -> No {
+        let run = self.known.block(block).and_then(|block| block.run.as_ref());
+        let (reason, why) = if run.is_some_and(|run| run.state == RunState::Ended) {
+            ("ended", "what ran there has ended, so nothing was typed")
+        } else {
+            let why = "there was no room for it, or someone had just typed";
+            ("not_taken", why)
+        };
+        No::new(ErrorCode::PreconditionFailed, reason, why)
+    }
+
+    fn say_became(
+        &self,
+        waiter: Waiter,
+        (operation, block): (OperationId, BlockKey),
+        verdict: &InputVerdict,
+    ) {
         let (client, request_id) = waiter;
         let operation = Some(phux_protocol::v2::OperationId::from_bytes(
             *operation.as_bytes(),
@@ -288,10 +307,7 @@ impl Server {
                 );
             }
             InputVerdict::Refused { why } => No::new(ErrorCode::InvalidCommand, "refused", why),
-            InputVerdict::NotTaken => {
-                let why = "there was no room for it, or someone had just typed";
-                No::new(ErrorCode::PreconditionFailed, "not_taken", why)
-            }
+            InputVerdict::NotTaken => self.not_taken(block),
             InputVerdict::NoReader { name } => no_reader(name),
             InputVerdict::Unknown => No {
                 outcome: Failure::Unknown,

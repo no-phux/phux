@@ -18,7 +18,7 @@ use super::retry::{IsBehind, Retried, is_transient, probe_bind, retry_until_bind
 
 /// How far it is from the configured port. Next to it is often the port of the
 /// other transport.
-pub(crate) const BESIDE: u16 = 2;
+pub(crate) const BESIDE: u16 = phux_dial::hub::BESIDE_OLD;
 
 /// Take devices in there until this is dropped, which ends no connection. While
 /// that one is held too it waits for it, and looks for no third.

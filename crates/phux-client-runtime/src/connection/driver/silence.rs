@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use super::{ConnectionEnd, Target, Transport};
+use crate::dial::CHECK_HOST;
 use crate::reconnect::NOT_LISTENING;
 
 /// A refusal is one round trip; an unreachable host never answers.
@@ -53,6 +54,8 @@ pub(in crate::connection) async fn diagnose(target: &Target, end: ConnectionEnd)
         Err(_) => false,
     };
     if up {
+        // It is up: nobody is to check that.
+        let why = why.strip_suffix(CHECK_HOST).unwrap_or(why);
         ConnectionEnd::Dropped(Some(format!("{} {NOT_LISTENING} ({why})", target.name)))
     } else {
         end
@@ -69,9 +72,10 @@ fn silent(why: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dial::timed_out;
 
     fn silence(target: &Target) -> ConnectionEnd {
-        ConnectionEnd::Dropped(Some(format!("{} did not answer within 15s", target.name)))
+        ConnectionEnd::Dropped(Some(timed_out(&target.name, Duration::from_secs(15))))
     }
 
     fn said(end: ConnectionEnd) -> String {
@@ -100,7 +104,10 @@ mod tests {
         let mut target = Target::quic(format!("127.0.0.1:{port}"));
         target.name = "mini".to_owned();
         let why = said(diagnose(&target, silence(&target)).await);
-        assert!(why.starts_with(&format!("mini {NOT_LISTENING}")), "{why}");
+        assert_eq!(
+            why,
+            format!("mini {NOT_LISTENING} (mini did not answer within 15s)")
+        );
     }
 
     #[tokio::test]

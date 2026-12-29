@@ -119,11 +119,13 @@ export class Server {
     };
   }
 
-  /** The panes of `session`, oldest first. The server lists them by place. */
+  /** The panes of `session`, oldest first, without those that are killed and can still be undone. The server lists them by place. */
   panes(session: string): string[] {
     const all = table(JSON.parse(this.run("ls", "--json", session)));
     return list(all["blocks"])
-      .map((block) => str(table(block)["at"]) ?? "")
+      .map(table)
+      .filter((block) => block["state"] !== "closing")
+      .map((block) => str(block["at"]) ?? "")
       .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
   }
 }

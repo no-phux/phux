@@ -93,7 +93,7 @@ links never show it.
   the share, or with `phux pair revoke ID`. The browser opens it at
   link.phux.computer and connects from there straight to your computer. For that it
   needs an address with a certificate that it trusts, and the one that phux makes for
-  itself is none: [what to put in front, and `--host`](./remote-reference.md#share-links).
+  itself is none: [how to get one](./remote-reference.md#a-certificate-that-browsers-trust).
   See also [what a link opens](./security.md#share-links).
 - **To somebody else, to work in it:** `phux pair --only notes --may type --as Ana`.
   They read and write in that share, and have [nothing else](./remote-reference.md#inviting-somebody-to-one-block).

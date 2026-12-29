@@ -10,6 +10,7 @@ use phux_protocol::v2::{OperationId, Reply};
 
 use super::between::Between;
 use super::{Block, Paired, Phone, Tested};
+use crate::cli::claude_in;
 use crate::line::Computer;
 
 impl Phone {
@@ -29,9 +30,7 @@ impl Phone {
 
 /// Start an agent that asks something, then writes down what it is told.
 pub fn an_agent_asks(here: &Computer) -> Tested {
-    let agent = here.home.path().join("claude");
-    std::fs::copy("/bin/sh", &agent)?;
-    let agent = agent.to_str().ok_or("not text")?;
+    let agent = &claude_in(here.home.path());
     let script = "stty -icanon; printf '\\033]2;phux-ask[go]:Go on\\033\\\\'; read go; \
                   printf '\\033]2;done\\033\\\\'; echo \"go $go\" >>got; \
                   while read line; do echo \"$line\" >>got; done";

@@ -22,9 +22,19 @@ impl std::fmt::Display for crate::folder::No {
     }
 }
 
+/// Where a folder may be shared. A Mac's own temporary folder is in `/private`,
+/// which never is; beside this program is a folder of whoever builds it.
+pub(crate) fn place() -> Tested<TempDir> {
+    if !cfg!(target_os = "macos") {
+        return Ok(tempfile::tempdir()?);
+    }
+    let program = std::env::current_exe()?;
+    Ok(tempfile::tempdir_in(program.parent().ok_or("no folder")?)?)
+}
+
 /// A home with a folder `notes` in it, and a secret beside that.
 fn home() -> Tested<TempDir> {
-    let home = tempfile::tempdir()?;
+    let home = place()?;
     fs::create_dir(home.path().join("notes"))?;
     fs::write(home.path().join("secret"), "secret")?;
     Ok(home)

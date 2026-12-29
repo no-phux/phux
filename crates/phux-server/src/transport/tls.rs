@@ -378,6 +378,9 @@ fn server_config(
     Ok(config)
 }
 
+mod browsers;
+pub(crate) use browsers::Browsers;
+
 mod workload_verifier;
 use workload_verifier::WorkloadVerifier;
 pub(crate) use workload_verifier::{client_verifier, roots_verifier};

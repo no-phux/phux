@@ -54,14 +54,18 @@ async fn the_write_deadline_does_not_disconnect_an_idle_bridge() {
 /// sent next, and writing that fails. Its answer still arrives.
 #[tokio::test]
 async fn a_refusal_arrives_when_the_server_stopped_reading() -> std::io::Result<()> {
-    use tokio::io::AsyncWriteExt as _;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
     let (stream, mut server) = tokio::net::UnixStream::pair()?;
     server.write_all(b"why it refuses").await?;
     drop(server);
     let hello = hello(ClientCapabilities::new());
+    // The client waits for the answer. If it left, the bridge could end before
+    // the answer: a program that another test starts can hold the server's end
+    // for a moment, and then writing to it does not fail.
+    let (waits, _client) = tokio::io::duplex(1);
     let mut output = Vec::new();
-    let ended = super::splice(&hello[..], &mut output, stream, None).await;
+    let ended = super::splice(hello.chain(waits), &mut output, stream, None).await;
     assert_eq!(output, b"why it refuses", "{ended:?}");
     Ok(())
 }

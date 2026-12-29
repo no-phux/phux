@@ -1,6 +1,6 @@
 //! What is to be done once, until it is known what became of it.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, SystemTime};
 
 use phux_client_core::blocks::Request;
@@ -197,6 +197,18 @@ fn is_other_run(no: &Failed) -> bool {
     refusal.is_some_and(|refusal| refusal.reason == "other_run")
 }
 
+/// Why what waited behind it does not go in either. Where nobody can tell what
+/// became of it, its reason is none for what surely stayed here.
+fn why_behind(first: &Became) -> String {
+    match first {
+        Became::Refused(no) => no.message.clone(),
+        Became::NotTaken(why) | Became::NotSent(why) => why.clone(),
+        Became::Done(_) | Became::Unknown(_) => {
+            "what was typed before it may not have gone in".to_owned()
+        }
+    }
+}
+
 fn unknown() -> Became {
     Became::Unknown("the connection broke before it was known whether it arrived".to_owned())
 }
@@ -228,7 +240,7 @@ impl Owed {
     /// but for what is over with the one before.
     pub(super) fn again(&mut self, hello: &HelloOk) -> Vec<Settled> {
         self.breaks();
-        self.gives_up(BTreeSet::new(), |one| {
+        self.gives_up(BTreeMap::new(), |one| {
             one.is_old().or_else(|| one.is_over(hello))
         })
     }
@@ -236,12 +248,12 @@ impl Owed {
     /// No connection is there: what nobody waits for any more is over.
     pub(super) fn runs_out(&mut self) -> Vec<Settled> {
         self.breaks();
-        self.gives_up(BTreeSet::new(), One::is_old)
+        self.gives_up(BTreeMap::new(), One::is_old)
     }
 
     /// No connection is to come: everything is over.
     pub(super) fn ends(&mut self, why: &str) -> Vec<Settled> {
-        self.gives_up(BTreeSet::new(), |one| Some(one.given_up(why)))
+        self.gives_up(BTreeMap::new(), |one| Some(one.given_up(why)))
     }
 
     /// Nobody answers on the connection before any more.
@@ -253,24 +265,25 @@ impl Owed {
 
     /// Forget each one that something became of, and what is still to go into
     /// the same block after it, or into one that is `stopped`: without what was
-    /// before, it may mean something else.
+    /// before, it may mean something else. That has the reason of the first,
+    /// which is the one that helps.
     fn gives_up(
         &mut self,
-        mut stopped: BTreeSet<wire::BlockRef>,
+        mut stopped: BTreeMap<wire::BlockRef, String>,
         what: impl Fn(&One) -> Option<Became>,
     ) -> Vec<Settled> {
         let mut over = Vec::new();
         self.0.retain(|one| {
             let into = one.typed_into();
-            let is_behind =
-                one.request.is_none() && into.is_some_and(|block| stopped.contains(&block));
-            let became = what(one).or_else(|| {
-                is_behind.then(|| one.given_up("what was typed before it did not go in"))
-            });
+            let behind = into.filter(|_| one.request.is_none());
+            let behind = behind.and_then(|block| stopped.get(&block));
+            let became = what(one).or_else(|| behind.map(|why| one.given_up(why)));
             let Some(became) = became else {
                 return true;
             };
-            stopped.extend(into);
+            if let Some(block) = into {
+                stopped.entry(block).or_insert_with(|| why_behind(&became));
+            }
             one.is_refused();
             over.push((one.operation, became));
             false
@@ -317,7 +330,8 @@ impl Owed {
             return vec![(one.operation, became)];
         }
         one.is_refused();
-        let stopped = one.typed_into().into_iter().collect();
+        let stopped = one.typed_into().map(|block| (block, why_behind(&became)));
+        let stopped = stopped.into_iter().collect();
         let mut over = vec![(one.operation, one.did_not(server, became))];
         over.extend(self.gives_up(stopped, |_| None));
         over

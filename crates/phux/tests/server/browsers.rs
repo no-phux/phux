@@ -66,7 +66,8 @@ pub fn dials(at: &str, protocols: &str) -> Tested<Client> {
         .enable_all()
         .build()?;
     let ws = runtime.block_on(async {
-        let trust = client_config(&CertTrust::SkipVerify, None)?;
+        let mut trust = client_config(&CertTrust::SkipVerify, None)?;
+        trust.alpn_protocols = vec![b"http/1.1".to_vec()];
         let name = ServerName::try_from("localhost")?;
         let tcp = TcpStream::connect(&at).await?;
         let tls = TlsConnector::from(Arc::new(trust))

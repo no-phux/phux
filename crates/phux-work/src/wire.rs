@@ -16,7 +16,7 @@ use crate::error::Error;
 /// Keeper compatibility includes a semantic epoch, even during development
 /// within one package version. Bump the epoch for incompatible request or
 /// mutation semantics; otherwise an already-running keeper could retain them.
-pub(crate) const BUILD: &str = concat!(env!("CARGO_PKG_VERSION"), "/keeper-8");
+pub(crate) const BUILD: &str = concat!(env!("CARGO_PKG_VERSION"), "/keeper-9");
 
 /// Longest request or response line, in bytes.
 pub(crate) const MAX_LINE: u64 = 1 << 20;
@@ -96,6 +96,9 @@ pub(crate) enum Fault {
     NoClaim {
         fence: u64,
     },
+    NotJoined {
+        address: String,
+    },
     Busy,
     Stale {
         keeper: String,
@@ -122,6 +125,7 @@ impl From<Error> for Fault {
             Error::InvalidText { field, reason } => Self::InvalidText { field, reason },
             Error::NoMail { id, reader } => Self::NoMail { id, reader },
             Error::NoClaim { fence } => Self::NoClaim { fence },
+            Error::NotJoined { address } => Self::NotJoined { address },
             Error::Busy => Self::Busy,
             Error::OtherBuild { keeper } => Self::Stale { keeper },
             other @ (Error::Io(_)
@@ -148,6 +152,7 @@ impl From<Fault> for Error {
             Fault::InvalidText { field, reason } => Self::InvalidText { field, reason },
             Fault::NoMail { id, reader } => Self::NoMail { id, reader },
             Fault::NoClaim { fence } => Self::NoClaim { fence },
+            Fault::NotJoined { address } => Self::NotJoined { address },
             Fault::Busy => Self::Busy,
             Fault::Stale { keeper } => Self::OtherBuild { keeper },
             Fault::BadRequest { message, .. } => Self::Keeper(message),

@@ -233,7 +233,7 @@ impl Server {
 
     /// The status of a run that just ended, if it had one and the records say
     /// so soon.
-    async fn status(&mut self, block: BlockKey) -> Option<i32> {
+    pub(super) async fn status(&mut self, block: BlockKey) -> Option<i32> {
         let deadline = Deadline::new(Some(TOLD_WITHIN));
         loop {
             if let Some(outcome) = self.ended(block) {
@@ -247,7 +247,7 @@ impl Server {
     }
 
     /// How a block's run ended, once the records say that it did.
-    fn ended(&self, block: BlockKey) -> Option<Outcome> {
+    pub(super) fn ended(&self, block: BlockKey) -> Option<Outcome> {
         let view = self.link.mirror().view()?;
         let outcome = match view.block(block) {
             Some(block) => {

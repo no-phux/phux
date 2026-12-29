@@ -126,6 +126,9 @@ fn on(home: &Path, wayland: &Path, x11: &str, bus: &str) -> Env {
         // These two say what they show only when told to.
         ("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1".to_owned()),
         ("ACCESSIBILITY_ENABLED", "1".to_owned()),
+        // Where dbus-broker is there, their bus would be one. That starts its
+        // services by way of systemd, which is not in this runtime folder.
+        ("ATSPI_DBUS_IMPLEMENTATION", "dbus-daemon".to_owned()),
     ];
     all.map(|(name, value)| (name.to_owned(), value)).to_vec()
 }

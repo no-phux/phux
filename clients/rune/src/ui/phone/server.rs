@@ -156,7 +156,10 @@ fn empty(server: &Server) -> String {
 fn no_session(desk: &Desk, server: &Server, p: &Look) -> El {
     let name = &server.name;
     match server.computer.state() {
-        Link::Looking { why } => waits(format!("{} {name}…", server.looking()), why, p),
+        Link::Looking { .. } => {
+            let title = format!("{} {name}…", server.looking());
+            waits(title, server.why_away(), p)
+        }
         Link::Refused(why) => middle(refused(desk, name, &why, p)),
         Link::Here(_) | Link::Old => waits(format!("Nothing runs on {name}"), None, p),
     }

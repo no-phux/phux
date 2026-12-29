@@ -93,7 +93,8 @@ impl Rooms {
 
 fn sees(who: &Computer, computer: &str) -> Result<(), Box<dyn Error>> {
     let listed = who.phux(&["ls", "--json", "--remote", computer])?;
-    let is_right = listed.out.contains("shared") && !listed.out.contains("private");
+    // In quotes, as a name is: a Mac's temporary folder is in `/private`.
+    let is_right = listed.out.contains(r#""shared""#) && !listed.out.contains(r#""private""#);
     assert!(is_right, "{listed:?}");
     Ok(())
 }
@@ -170,7 +171,7 @@ fn a_call_ties_only_what_its_caller_may_arrange() -> Tested {
     host.here.does(&["kill", "--yes", &format!("^{named}")])?;
     let left = host.here.phux(&["ls", "--json", "--all"])?.out;
     assert!(
-        !left.contains("shared") && left.contains("private"),
+        !left.contains(r#""shared""#) && left.contains(r#""private""#),
         "{left}"
     );
     Ok(())

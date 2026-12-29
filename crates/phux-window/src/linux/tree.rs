@@ -67,8 +67,20 @@ struct Shown {
 impl Shown {
     /// `top` is all of the window, in itself and on the screen.
     fn new(window: Option<&Window>, top: Option<(Frame, Frame)>) -> Self {
-        let window = window.map_or((0, 0), |window| window.at);
+        let (at, size) = window.map_or_else(Default::default, |window| (window.at, window.size));
         let (inside, on) = top.unwrap_or_default();
+        // GTK 3 counts the shadow that it draws around a window as part of it,
+        // and sway does not. It is as wide on both sides.
+        // ponytail: half of what is more, wrong by the skew of an uneven shadow.
+        let shadow = |all: i32, size: i64| (i64::from(all) - size).max(0) / 2;
+        let window = if size == (0, 0) {
+            at
+        } else {
+            (
+                at.0 - shadow(inside.2, size.0),
+                at.1 - shadow(inside.3, size.1),
+            )
+        };
         let from = |at: i64, inside: i32, on: i32| at + i64::from(inside) - i64::from(on);
         Self {
             window,
@@ -373,6 +385,7 @@ mod tests {
             pid: 2,
             title: String::new(),
             at: (100, 50),
+            size: (900, 600),
             is_focused: true,
         };
         let of = |scale, every| {
@@ -382,6 +395,29 @@ mod tests {
         };
         assert_eq!(of(200, 1), Some([220, 110, 40, 16]));
         assert_eq!(of(100, 2), Some([55, 27, 10, 4]));
+    }
+
+    #[test]
+    fn a_shadow_around_a_window_is_not_in_the_picture() {
+        let window = Window {
+            id: 1,
+            pid: 2,
+            title: String::new(),
+            at: (0, 0),
+            size: (1280, 800),
+            is_focused: true,
+        };
+        let dense = Dense {
+            scale: 100,
+            every: 1,
+        };
+        let top = (0, 0, 1320, 840);
+        let shown = Shown::new(Some(&window), Some((top, top)));
+        let place = |inside, on| shown.in_picture((inside, on), dense);
+        let row = (20, 187, 270, 39);
+        assert_eq!(place(row, row), Some([0, 167, 270, 39]));
+        // This program knows of no screen.
+        assert_eq!(place(row, (0, 0, 270, 39)), Some([0, 167, 270, 39]));
     }
 
     #[test]

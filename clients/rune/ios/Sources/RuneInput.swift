@@ -243,11 +243,19 @@ final class RuneInput: UITextView, UITextViewDelegate {
     func handleKey(_ characters: String, flags: UIKeyModifierFlags) -> Bool {
         guard !composing, context != nil else { return false }
         if raw, clipboardCommand(characters, flags: flags) { return true }
-        let names = [UIKeyCommand.inputUpArrow:"Up", UIKeyCommand.inputDownArrow:"Down",
+        // UIKit calls the Backspace key "delete" and gives forward Delete DEL.
+        var names = [UIKeyCommand.inputUpArrow:"Up", UIKeyCommand.inputDownArrow:"Down",
             UIKeyCommand.inputLeftArrow:"Left", UIKeyCommand.inputRightArrow:"Right",
-            UIKeyCommand.inputEscape:"Escape", "\r":"Enter", "\t":"Tab", "\u{7F}":"Backspace"]
+            UIKeyCommand.inputHome:"Home", UIKeyCommand.inputEnd:"End",
+            UIKeyCommand.inputPageUp:"PageUp", UIKeyCommand.inputPageDown:"PageDown",
+            UIKeyCommand.inputEscape:"Escape", "\r":"Enter", "\t":"Tab",
+            UIKeyCommand.inputDelete:"Backspace", "\u{7F}":"Delete"]
+        for n in 1...12 { names["UIKeyInputF\(n)"] = "F\(n)" }
         let name = names[characters]
-        guard routesKey(name, flags: flags) else { return false }
+        // Ctrl or Command going down has no character, and a key not named
+        // here can have a long one. Rust refuses both, and a refusal drops
+        // the keyboard.
+        guard name != nil || characters.count == 1, routesKey(name, flags: flags) else { return false }
         named(name ?? characters, ctrl:flags.contains(.control),
               alt:flags.contains(.alternate), shift:flags.contains(.shift), command:flags.contains(.command))
         return true

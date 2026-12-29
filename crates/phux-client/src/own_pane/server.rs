@@ -16,7 +16,7 @@ use crate::blocks::{Asker, Link, LinkError, same};
 impl From<LinkError> for AttachError {
     fn from(why: LinkError) -> Self {
         match why {
-            LinkError::Io(why) => Self::Io(why),
+            LinkError::Unreached(why) | LinkError::Io(why) => Self::Io(why),
             LinkError::Over(_) => Self::Disconnected,
             why => Self::Protocol(why.to_string()),
         }

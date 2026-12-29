@@ -199,6 +199,13 @@ const SECTIONS: &[Section] = &[
                   ceilings enforced at dispatch).",
     },
     Section {
+        key: "browser",
+        header: "[browser]",
+        summary: "A certificate that browsers trust, beside the one that \
+                  paired devices know: `certificate = \"tailscale\"`, or \
+                  the paths of two PEM files as `certificate` and `key`.",
+    },
+    Section {
         key: "audit",
         header: "[audit]",
         summary: "How the server writes its signed audit log: `reads` is \

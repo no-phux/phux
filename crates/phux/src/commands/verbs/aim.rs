@@ -7,7 +7,7 @@
 //! - A session stands for the block in it that the last client to show it has
 //!   its keyboard in, or for its only block. Otherwise its blocks are listed.
 
-use phux_client::blocks::{Asker, LinkError, NotOne, only_one, row, same};
+use phux_client::blocks::{Asker, BlockRow, LinkError, NotOne, only_one, row, same};
 use phux_client_core::blocks::{Request, SessionView};
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, Facts};
@@ -16,6 +16,7 @@ use phux_protocol::v2::words::{Phrase, Target};
 use phux_protocol::wire::frame::ErrorCode;
 
 use super::{EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Server, codes};
+use crate::commands::attach::far;
 use crate::commands::json_err::CliError;
 
 /// A session, as the host's list has it.
@@ -339,17 +340,14 @@ impl Server {
     }
 
     /// The JSON of a block. Its session's records are read for it.
-    pub(crate) async fn row(
-        &mut self,
-        found: &wire::Match,
-    ) -> Result<phux_client::blocks::BlockRow, Refusal> {
+    pub(crate) async fn row(&mut self, found: &wire::Match) -> Result<BlockRow, Refusal> {
         let session = same(&found.session).map_err(LinkError::from)?;
         let key: BlockKey = same(&found.block.block).map_err(LinkError::from)?;
         self.link.watch(session).await?;
         let gone = || Refusal::new(codes::NO_SUCH_TARGET, "it has just gone", "", EXIT_FAILURE);
         let view = self.link.mirror().view().ok_or_else(gone)?;
         view.block(key).ok_or_else(gone)?;
-        Ok(row(view, key))
+        Ok(row_from_here(view, key))
     }
 
     /// Every block a `#tag` names. Other words are the one block they mean.
@@ -385,6 +383,13 @@ pub(super) fn last_shown(
     // The greatest number is the last that came.
     let last = host.clients.iter().filter(shows);
     last.max_by_key(|client| client.client.id)?.block
+}
+
+/// The JSON of a block, with the address that means it on this computer.
+pub(super) fn row_from_here(view: &SessionView, key: BlockKey) -> BlockRow {
+    let mut row = row(view, key);
+    row.at = row.at.map(|at| far::as_written(&at));
+    row
 }
 
 fn found(
