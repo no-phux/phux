@@ -16,10 +16,22 @@ use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 pub(super) const LIST: &str =
     "`phux ls` lists the sessions, and with the name of one what is in it";
 
+/// How to go on where a program has ended.
+const START_AGAIN: &str = "`phux relaunch --help` says how to start it again, `phux restore` starts \
+                           all that a restart of the server ended, and `phux spawn` opens a new block";
+
 /// Does what the JSON requests of 1.x were for. Those name arrangements and
 /// activations, which 2.0 does not have.
 const ONCE: &str = "`phux spawn --help` says how `--idempotency-key` opens a terminal only once \
                     and `--retain` keeps it when its program ends, and `phux resource wait --help` how to wait for the end of its program";
+
+/// Nothing can be run in `target`, because what ran there has ended. The server
+/// says the same of what is typed there.
+pub(super) fn has_ended(target: &str) -> Refusal {
+    let message = format!("what ran in '{target}' has ended, so nothing was typed");
+    let error = CliError::new(codes::CLI_ERROR, message, START_AGAIN);
+    Refusal::from_error(error.with_cause_code("ended"), EXIT_USAGE)
+}
 
 /// Whether what was asked may have been done all the same.
 pub(super) fn is_unknown(why: &Refusal) -> bool {
@@ -210,6 +222,7 @@ impl From<LinkError> for Refusal {
                     Some("nothing_to_show") => {
                         Some("if it has ended, `phux relaunch --help` says how to start it again")
                     }
+                    Some("ended") => Some(START_AGAIN),
                     Some("still_running") => {
                         Some("`phux signal --help` says how to end what runs there")
                     }
