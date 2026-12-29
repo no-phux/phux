@@ -55,18 +55,19 @@ extension HandSurface {
         try probe.finish(["marker": marker, "older": older])
     }
 
-    /// A pane in Claude's state: mouse reporting, the alternate screen, bracketed paste, focus reporting, and the
-    /// agent blocked. A tap must bring the keyboard up after the person put it away, after a few points of drift,
-    /// and after leaving the pane and opening it again. Each failure says what the app held at that moment.
+    /// A pane in Claude's modes: mouse reporting, the alternate screen, bracketed paste and focus reporting. The agent
+    /// is not set: phux 2.0 reports blocked only from a program it has seen as an agent, and typing ends it. A tap must
+    /// bring the keyboard up after the person put it away, after a few points of drift, and after leaving the pane and
+    /// opening it again. Each failure says what the app held at that moment.
     private func claudePane(_ probe: QualificationProbe, session: () -> HandReader.Element?) async throws {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let watch = KeyboardWatch()
         let marker = "C" + UUID().uuidString.prefix(8)
         try probe.checkpoint("claude pane start")
-        let agent = try await setAgentBlocked(marker: marker)
+        try await readyShell(marker: marker)
         keyboard.qualify("printf '\\033[?1049h\\033[?1000h\\033[?1006h\\033[?2004h\\033[?1004h'")
-        try await expect("a pane that takes letters in Claude's state", watch) { phux_native_writes(self.handle) == 1 }
-        try probe.checkpoint(agent == .blocked ? "claude state" : "claude state without phux")
+        try await expect("a pane that takes letters in Claude's modes", watch) { phux_native_writes(self.handle) == 1 }
+        try probe.checkpoint("claude modes only")
         _ = keyboard.input.resignFirstResponder()
         try await expect("the keyboard put away", watch) { !self.keyboard.isUp }
         await touch([center])
@@ -87,23 +88,12 @@ extension HandSurface {
         keyboard.qualify("printf '\\033[?1049l\\033[?1000l\\033[?1006l\\033[?2004l\\033[?1004l'")
     }
 
-    private enum AgentState { case blocked, unavailable }
-
-    /// Sets the pane's agent to blocked, through the phux on the probe's PATH, and reads it back. Without phux on the
-    /// PATH it says so and the modes are set alone.
-    private func setAgentBlocked(marker: String) async throws -> AgentState {
-        let blocked = "S\(marker)BLOCKED", missing = "S\(marker)NOPHUX", unset = "S\(marker)NOSTATE"
-        // qualify() leaves the shell in `read x`: an empty line ends that read, and the echo shows the prompt is back.
+    /// qualify() leaves the shell in `read x`: an empty line ends that read, and the echo shows the prompt is back.
+    private func readyShell(marker: String) async throws {
         let ready = "READY\(marker)"
         keyboard.qualify("")
         keyboard.qualify("echo \(ready)")
         _ = try await until("the shell's prompt") { try await self.wordAboveCaret() } is: { $0 == ready }
-        keyboard.qualify("phux agent set --name claude --kind claude --state blocked .")
-        keyboard.qualify("if command -v phux >/dev/null; then if phux agent show --json . | grep -q blocked; then echo \(blocked); else echo \(unset); fi; else echo \(missing); fi")
-        let read = try await until("the agent readback") { try await self.wordAboveCaret() } is: { [blocked, missing, unset].contains($0) }
-        if read == blocked { return .blocked }
-        if read == missing { return .unavailable }
-        throw NativeFailure.message("The pane's agent is not blocked after phux agent set: read \(read), \(diagnostics(nil))")
     }
 
     /// The tap is taken: the keyboard is up and UIKit has shown it, and it stays shown after a moment.
