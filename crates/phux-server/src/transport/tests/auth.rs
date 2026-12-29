@@ -112,6 +112,6 @@ async fn a_token_minted_after_bind_upgrades_without_a_restart() {
     let (_, response) = refused_handshake(&listener, addr, bearer_request(addr, &paired)).await;
     assert_generic_unauthorized(response);
 
-    crate::auth::write_test_credential(tokens.path(), &paired_bytes);
+    crate::auth::write_test_credential(&tokens.path().join("tokens"), &paired_bytes);
     exchange(&listener, addr, bearer_request(addr, &paired), &[]).await;
 }
