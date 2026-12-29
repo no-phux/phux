@@ -13,7 +13,7 @@ mod record;
 
 use std::error::Error;
 use std::io;
-use std::net::{SocketAddr, TcpListener, UdpSocket};
+use std::net::SocketAddr;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -35,6 +35,7 @@ use serde_json::Value;
 
 use crate::line::Computer;
 use crate::paired;
+pub use crate::paired::doors;
 use crate::server::{SOON, until};
 use between::Between;
 
@@ -96,22 +97,6 @@ fn lets_in(here: &Computer, name: &str, scope: &str, pin: &str) -> (String, Stri
         enrolled.remote_lines()
     );
     (enrolled.credential_id, trust)
-}
-
-/// A port for QUIC and one for the web. The two after them are free as well: a 2.0
-/// server listens there while a 1.x one has these. A system gives none of them to
-/// whoever asks for any port, and tests beside each other look in different places.
-pub fn doors() -> Option<(SocketAddr, SocketAddr)> {
-    let first = 20_000 + u16::try_from(std::process::id() % 600).ok()? * 20;
-    let is_free = |port| {
-        let at = ("127.0.0.1", port);
-        UdpSocket::bind(at).is_ok() && TcpListener::bind(at).is_ok()
-    };
-    let quic = (first..32_000)
-        .step_by(4)
-        .find(|quic| (*quic..quic + 4).all(is_free))?;
-    let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
-    Some((at(quic), at(quic + 1)))
 }
 
 impl Paired {
