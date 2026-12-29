@@ -14,6 +14,7 @@ mod about;
 mod again;
 mod agent_log;
 mod agent_read;
+mod agent_session;
 mod agents;
 mod aim;
 mod approvals;

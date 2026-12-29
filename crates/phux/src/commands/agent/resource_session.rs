@@ -46,6 +46,14 @@ pub(crate) enum SessionAction {
         /// The provider's own opaque session id, when it has one.
         #[usage(long, value_name = "ID")]
         native_id: Option<String>,
+        /// The conversation that the first message begins, as JSON.
+        ///
+        /// For an agent that has none yet: `{"id","directory","agent",
+        /// "model":{"provider","id","variant"}}`. A client can say the first
+        /// thing then. The first record says that the conversation has begun,
+        /// and its `id` is the session's native id from there on.
+        #[usage(long, value_name = "JSON", conflicts("--native-id"))]
+        fresh: Option<String>,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
