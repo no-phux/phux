@@ -56,36 +56,56 @@ extension HandSurface {
     }
 
     /// A pane in Claude's modes: mouse reporting, the alternate screen, bracketed paste and focus reporting. The agent
-    /// is not set: phux 2.0 reports blocked only from a program it has seen as an agent, and typing ends it. A tap must
-    /// bring the keyboard up after the person put it away, after a few points of drift, and after leaving the pane and
-    /// opening it again. Each failure says what the app held at that moment.
+    /// is not set: phux 2.0 reports blocked only from a program it has seen as an agent, and typing ends it. Every tap
+    /// is checked on its own: plain, a second plain one after a put-away, drift at once, drift after a pause, and after
+    /// leaving the pane and opening it again. Each checkpoint names the tap-path flags before the wait it precedes.
     private func claudePane(_ probe: QualificationProbe, session: () -> HandReader.Element?) async throws {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let drift = [center, CGPoint(x: center.x + 4, y: center.y + 4), center]
         let watch = KeyboardWatch()
         let marker = "C" + UUID().uuidString.prefix(8)
         try probe.checkpoint("claude pane start")
         try await readyShell(marker: marker)
         keyboard.qualify("printf '\\033[?1049h\\033[?1000h\\033[?1006h\\033[?2004h\\033[?1004h'")
         try await expect("a pane that takes letters in Claude's modes", watch) { phux_native_writes(self.handle) == 1 }
-        try probe.checkpoint("claude modes only")
-        _ = keyboard.input.resignFirstResponder()
-        try await expect("the keyboard put away", watch) { !self.keyboard.isUp }
+        try probe.checkpoint(flags("modes set"))
+        try await putAway("first put-away", watch)
+        try probe.checkpoint(flags("first tap, plain"))
         await touch([center])
-        try await expectTapped("the keyboard after a tap", watch)
-        try probe.checkpoint("claude tap")
-        _ = keyboard.input.resignFirstResponder()
-        try await expect("the keyboard put away again", watch) { !self.keyboard.isUp }
-        await touch([center, CGPoint(x: center.x + 4, y: center.y + 4), center])
-        try await expectTapped("the keyboard after a tap with drift", watch)
-        try probe.checkpoint("claude drift")
+        try await expectTapped("the keyboard after a first plain tap", watch)
+        try await putAway("second put-away", watch)
+        try probe.checkpoint(flags("second tap, plain"))
+        await touch([center])
+        try await expectTapped("the keyboard after a second plain tap", watch)
+        try await putAway("third put-away", watch)
+        try probe.checkpoint(flags("drift, at once"))
+        await touch(drift)
+        try await expectTapped("the keyboard after drift at once", watch)
+        try await putAway("fourth put-away", watch)
+        try await Task.sleep(for: .seconds(1))
+        try probe.checkpoint(flags("drift, after a pause"))
+        await touch(drift)
+        try await expectTapped("the keyboard after drift after a pause", watch)
         run("back")
         try await expect("the list after leaving the pane", watch) { session() != nil }
         try await expect("the session opened again", watch) { session()?.accessibilityActivate() == true }
         try await expect("a pane that takes letters after reopening", watch) { phux_native_writes(self.handle) == 1 }
+        try probe.checkpoint(flags("reopened, before tap"))
         await touch([center])
         try await expectTapped("the keyboard after reopening", watch)
-        try probe.checkpoint("claude reopened")
+        try probe.checkpoint(flags("reopened, after tap"))
         keyboard.qualify("printf '\\033[?1049l\\033[?1000l\\033[?1006l\\033[?2004l\\033[?1004l'")
+    }
+
+    /// Puts the keyboard away as the person does, and waits for UIKit to have done it.
+    private func putAway(_ what: String, _ watch: KeyboardWatch) async throws {
+        _ = keyboard.input.resignFirstResponder()
+        try await expect("the keyboard put away: \(what)", watch) { !self.keyboard.isUp }
+    }
+
+    /// The tap-path flags, as plain words for a checkpoint name: what the app held when this step began.
+    private func flags(_ step: String) -> String {
+        "\(step) wanted=\(keyboard.wanted) isUp=\(keyboard.isUp) into=\(keyboard.intoState) began=\(beganInPane) writes=\(phux_native_writes(handle)) touches=\(touches.state)"
     }
 
     /// qualify() leaves the shell in `read x`: an empty line ends that read, and the echo shows the prompt is back.

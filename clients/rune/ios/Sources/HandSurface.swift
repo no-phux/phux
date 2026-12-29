@@ -32,7 +32,7 @@ final class HandSurface: UIView {
     private var asks: UInt32 = 0
     private var finger: UITouch?
     private(set) var touches = HandTouches()
-    private var beganInPane = false
+    private(set) var beganInPane = false
     private var holding: DispatchWorkItem?
     private var coast: HandCoast?
     /// What a scroll in whole sixteenths of a point left out.

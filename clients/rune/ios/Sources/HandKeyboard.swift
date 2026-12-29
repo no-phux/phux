@@ -17,6 +17,8 @@ final class HandKeyboard {
     private var following = false
 
     var isUp: Bool { input.isFirstResponder }
+    /// Where the keyboard was last told to go, for the simulator check.
+    var intoState: String { "\(into)" }
 
     init(_ surface: HandSurface) {
         self.surface = surface
