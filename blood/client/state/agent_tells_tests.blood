@@ -221,3 +221,20 @@ test "what its terminal looks like is no question beside a conversation that is 
         assert c.client.panes[0].ask is .Some(_)
     }
 }
+
+test "a message that began a conversation of its own, beside the one in the terminal, is not lost without a word" {
+    provide { std.sys.Host } {
+        let c = with_agent(TALKS)?
+        shows(mut c, true)
+        opens(mut c, asked_views(gone_out(mut c))[0].0, STREAM)?
+        cuts(mut c, STREAM, 0, 0, b"{\"entries\":[],\"state\":{\"phase\":\"live\"}}")?
+        types(mut c, "hello")
+        presses(mut c, 0)
+        is_told(mut c, calls(mut c, "tell")[0].0, "{\"entry\":\"u1\"}")?
+        assert c.agent_talks[0].sending() == ["hello"] && c.agent_talks[0].says.is_empty()
+        // The person sent the first message in the terminal at the same moment.
+        reread(mut c, 6, ",${agent_json(H, 9, TALKS, "")}")?
+        assert c.agent_talks[0].sending().is_empty() && c.agent_talks[0].says.contains("/sessions")
+        assert calls(mut c, "tell").is_empty()
+    }
+}

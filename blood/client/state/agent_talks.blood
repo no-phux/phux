@@ -75,7 +75,7 @@ pub fn Core.why_no_talk(c: Core, pane: PaneId) -> str {
         return "this agent can only be shown in its terminal"
     }
     let name = if c.pane_at(pane) is .Some(i) { c.client.panes[i].agent.clone() } else { "" }
-    if name == "opencode" { return "nothing was said to OpenCode yet. If something was, it has no phux plugin: run opencode plugin add @phux/opencode" }
+    if name == "opencode" { return "OpenCode offers no chat here yet: send it a first message. To chat at once it needs phux's newest plugin: opencode plugin update @phux/opencode, or add in place of update" }
     if name.is_empty() { "" } else { "this agent can only be shown in its terminal" }
 }
 
@@ -135,6 +135,10 @@ priv fn AgentTalk.meets(mut t: AgentTalk, session: Option<bphux.server.Key>, pro
 
 /// What it follows is of the session before.
 priv fn AgentTalk.begins_anew(mut t: AgentTalk) {
+    // It was the first one there, and the terminal is in another conversation than the one that it began.
+    if t.known && t.talk.said.is_empty() && t.sends.any({ s => s.entry is .Some(_) }) {
+        t.says = "Your last message began a conversation of its own. In the terminal, /sessions has it."
+    }
     // What was meant for that one is not said in the next.
     if t.takes_back("Another conversation began here.") { t.waits = false }
     t.view = match t.view { .Open { stream, .. } | .Broken { stream } => .Broken { stream }, _ => .None }

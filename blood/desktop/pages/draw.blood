@@ -45,10 +45,15 @@ priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui
 priv fn turned(by: f32, precise: bool) -> f32 { if precise { by } else if by > 0.0 { 60.0 } else if by < 0.0 { -60.0 } else { 0.0 } }
 
 priv fn document(p: Page, f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg>) {
-    if !p.note.is_empty() { said(f, "note", p.note, f.look.quiet, mut v); return }
+    if !p.note.is_empty() { if x.talk is .None { said(f, "note", p.note, f.look.quiet, mut v) } else { rests(f, p.room, p.note, mut v) }; return }
     // What stands in the way of a conversation is said below.
     if !p.known { if x.talk is .None || x.says.is_empty() { said(f, "wait", "Reading…", f.look.quiet, mut v) }; return }
     v.scope("text", |move m: desk.paper.Reading| -> Msg { .Read(move m) }, |mut v: ui.View<desk.paper.Reading>| desk.paper.draw(p.reader, f, p.room, mut v))
+}
+
+/// A conversation that is still to begin: its line is what counts, so the rest is calm.
+priv fn rests(f: desk.base.Facts, room: ui.Size, text: str, mut v: ui.View<Msg>) {
+    v.row("rests", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: room.h }, align: .Center, justify: .Center, style: v.style(desk.base.comes(f, 0.0)) }) { mut v => v.text("text", text, v.style(face(f, f.look.quiet))) }
 }
 
 priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }

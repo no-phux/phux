@@ -104,6 +104,10 @@ test "only an agent that offers it can be shown so, and the others say why" {
     assert !over.has_agent(first()) && over.why_no_talk(first()).is_empty()
     // Its session is no pane beside the one that it runs in.
     assert c.client.panes.len() == 2
+    // OpenCode without phux's newest plugin.
+    reread(mut c, 5, "")?
+    c.client.panes[0].agent = "opencode"
+    assert c.why_no_talk(first()).contains("plugin update @phux/opencode")
 }
 
 test "after a change that was lost all of it is asked for again, and what was read stays meanwhile" {

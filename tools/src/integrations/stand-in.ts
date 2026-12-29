@@ -7,6 +7,9 @@
 //   count    says one word after the other, until it is stopped
 //   restart  its service is away for a while
 //   else     says what it heard
+//
+// With `new` it is at its first screen: the first message begins its session,
+// from whichever side that comes.
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,6 +21,7 @@ type Part = Json & { readonly type: string; text?: string };
 type Message = Json & { readonly id: string; readonly type: string; readonly text?: string };
 
 const SESSION = "ses_standin";
+const IS_NEW = process.argv[2] === "new";
 const FILE = join(process.env["XDG_STATE_HOME"] ?? "", "opencode/service.json");
 const AWAY_MS = 6_000;
 const WORD_MS = 200;
@@ -34,7 +38,7 @@ const tool = (id: string, name: string, input: Json, status = "completed"): Part
 const says = (text: string): Part => ({ type: "text", text });
 
 /** What was said before anybody looked. */
-const messages: Message[] = [
+const BEFORE: readonly Message[] = [
   {
     id: "msg_1",
     type: "user",
@@ -83,6 +87,9 @@ All is **green**.`),
   },
 ];
 
+const messages: Message[] = IS_NEW ? [] : [...BEFORE];
+let isThere = !IS_NEW;
+
 interface Waiting {
   readonly id: string;
   readonly type: "user";
@@ -98,7 +105,7 @@ const listeners = new Set<ReadableStreamDefaultController<Uint8Array>>();
 let works: AbortController | undefined;
 let service: Bun.Server<undefined> | undefined;
 let password = "";
-let last = messages.length;
+let last = BEFORE.length;
 
 /** What goes wrong in here ends it, for whoever runs it to see. */
 function ends(error: unknown): never {
@@ -115,6 +122,7 @@ function tells(type: string, data: Json = {}): void {
 
 /** Take a prompt once, whoever has it and however often it comes. */
 function takes(text: string, id = `msg_${randomBytes(16).toString("hex")}`): Waiting {
+  begins();
   const item: Waiting = { id, type: "user", payload: { text } };
   const before = messages.find((one) => one.id === id)?.text;
   if (before !== undefined) return { ...item, payload: { text: before } };
@@ -122,6 +130,14 @@ function takes(text: string, id = `msg_${randomBytes(16).toString("hex")}`): Wai
   tells("session.inbox.enqueued", { inboxID: id, item });
   if (works === undefined) worksOff().catch(ends);
   return item;
+}
+
+/** There is a session from now on, and phux is told of the first thing in it. */
+function begins(): void {
+  if (isThere) return;
+  isThere = true;
+  tells("session.created");
+  phux("agent", "emit", ".", "--type", "prompt");
 }
 
 async function worksOff(): Promise<void> {
@@ -149,7 +165,7 @@ async function answers(text: string, stops: AbortSignal): Promise<void> {
   messages.push(message);
   const of = { assistantMessageID: id, ordinal: 0 };
   tells("session.text.started", of);
-  for await (const some of answer(text, stops)) {
+  for await (const some of answer(text, message, stops)) {
     part.text += some;
     tells("session.text.delta", { ...of, delta: some });
   }
@@ -159,9 +175,18 @@ async function answers(text: string, stops: AbortSignal): Promise<void> {
   console.log("  answered");
 }
 
-async function* answer(text: string, stops: AbortSignal): AsyncGenerator<string> {
+async function* answer(
+  text: string,
+  { id, content }: { readonly id: string; readonly content: Part[] },
+  stops: AbortSignal,
+): AsyncGenerator<string> {
   if (text === "ask") {
-    const is = await may("git push origin main", "git push *", stops);
+    const command = "git push origin main";
+    const uses = tool(`call_${++last}`, "bash", { command }, "running");
+    content.unshift(uses);
+    const source = { type: "tool", messageID: id, id: uses["id"] };
+    const is = await may({ resources: [command], save: ["git push *"], source }, stops);
+    content[0] = { ...uses, state: { ...(uses["state"] as Json), status: "completed" } };
     if (is !== undefined) yield `You said ${is}.`;
   } else if (text === "count") {
     for (let at = 0; !stops.aborted; at += 1) {
@@ -177,20 +202,10 @@ async function* answer(text: string, stops: AbortSignal): AsyncGenerator<string>
   }
 }
 
-/** Ask whether `command` may run. Nobody answers when it is stopped. */
-async function may(
-  command: string,
-  saves: string,
-  stops: AbortSignal,
-): Promise<string | undefined> {
+/** Ask whether `what` may run. Nobody answers when it is stopped. */
+async function may(what: Json, stops: AbortSignal): Promise<string | undefined> {
   const id = `per_${++last}`;
-  const permission = {
-    id,
-    sessionID: SESSION,
-    action: "bash",
-    resources: [command],
-    save: [saves],
-  };
+  const permission = { id, sessionID: SESSION, action: "bash", ...what };
   const { promise, resolve } = Promise.withResolvers<string | undefined>();
   stops.addEventListener("abort", () => resolve(undefined));
   asked.set(id, { permission, answer: resolve });
@@ -203,6 +218,13 @@ async function may(
 
 const data = (value: unknown) => Response.json({ data: value });
 const no = (status: number, message: string) => Response.json({ message }, { status });
+
+const session = () => ({
+  id: SESSION,
+  title: IS_NEW ? "A new one" : "The parser's tests",
+  location: { directory: process.cwd() },
+  ...by,
+});
 
 const reads: Readonly<Record<string, () => Response>> = {
   "/api/info": () => Response.json({ version: "2.6.7" }),
@@ -217,7 +239,7 @@ const reads: Readonly<Record<string, () => Response>> = {
     return new Response(stream, { headers: { "content-type": "text/event-stream" } });
   },
   "/api/session/active": () => data(works === undefined ? {} : { [SESSION]: { type: "running" } }),
-  [`/api/session/${SESSION}`]: () => data({ id: SESSION, title: "The parser's tests", ...by }),
+  [`/api/session/${SESSION}`]: () => data(session()),
   [`/api/session/${SESSION}/inbox`]: () => data(inbox),
   [`/api/session/${SESSION}/form`]: () => data([]),
   [`/api/session/${SESSION}/permission`]: () =>
@@ -227,6 +249,11 @@ const reads: Readonly<Record<string, () => Response>> = {
 };
 
 async function does(path: string, incoming: Request): Promise<Response> {
+  if (path === "/api/session") {
+    begins();
+    return data(session());
+  }
+  if (!isThere) return no(404, "Session not found");
   if (path.endsWith("/prompt")) {
     const { id, text } = (await incoming.json()) as { id: string; text: string };
     return data(takes(text, id));
@@ -248,13 +275,16 @@ function serves(incoming: Request): Response | Promise<Response> {
   }
   const { pathname } = new URL(incoming.url);
   if (incoming.method === "POST") return does(pathname, incoming);
+  if (!isThere && pathname.startsWith(`/api/session/${SESSION}`)) {
+    return no(404, "Session not found");
+  }
   const message = messages.find((one) => pathname.endsWith(`/message/${one.id}`));
   if (message !== undefined) return data(message);
   return reads[pathname]?.() ?? no(404, "Not found");
 }
 
-/** Begin, and say where in the file that OpenCode has for that. */
-function begins(): void {
+/** Serve, and say where in the file that OpenCode has for that. */
+function opens(): void {
   password = randomBytes(16).toString("hex");
   service = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch: serves });
   mkdirSync(dirname(FILE), { recursive: true, mode: 0o700 });
@@ -269,7 +299,7 @@ async function isAway(): Promise<void> {
   listeners.clear();
   await service?.stop(true);
   await sleep(AWAY_MS);
-  begins();
+  opens();
 }
 
 function phux(...args: string[]): void {
@@ -277,8 +307,15 @@ function phux(...args: string[]): void {
   if (!success) throw new Error(`phux ${args.join(" ")}: ${stderr.toString()}`);
 }
 
-begins();
-phux("agent", "session", "open", "--provider", "opencode", "--native-id", SESSION, ".");
+opens();
+const fresh = {
+  id: SESSION,
+  directory: process.cwd(),
+  agent: by.agent,
+  model: { provider: by.model.providerID, id: by.model.id },
+};
+const its = IS_NEW ? ["--fresh", JSON.stringify(fresh)] : ["--native-id", SESSION];
+phux("agent", "session", "open", "--provider", "opencode", ...its, ".");
 console.log("opencode stands ready");
 for await (const typed of createInterface({ input: process.stdin })) takes(typed);
 rmSync(FILE, { force: true });
