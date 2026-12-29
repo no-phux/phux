@@ -49,7 +49,7 @@ pub(super) struct Log {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Head {
-    says: Detail,
+    says: Says,
     /// The number of the last record.
     seq: u64,
     /// When its agent said that it is over. Nothing is added any more then.
@@ -59,6 +59,18 @@ struct Head {
     /// added twice.
     #[serde(default)]
     added: VecDeque<Addition>,
+}
+
+/// What its records say. Whether it can be talked with is not in here: that is
+/// found out in each server process anew.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Says {
+    #[serde(flatten)]
+    about: About,
+    #[serde(default)]
+    activity: Activity,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    over: bool,
 }
 
 /// One addition. The question that it asked is read from its record.
@@ -83,7 +95,7 @@ impl Log {
     /// An empty one. `records` says how much goes into it.
     pub(super) const fn new(about: About, records: RecordRing, total: Total) -> Self {
         let head = Head {
-            says: Detail {
+            says: Says {
                 about,
                 activity: Activity::Unknown,
                 over: false,
@@ -100,8 +112,19 @@ impl Log {
     }
 
     pub(super) fn status(&self) -> Status {
+        let Says {
+            about,
+            activity,
+            over,
+        } = self.head.says.clone();
+        let detail = Detail {
+            about,
+            activity,
+            over,
+            talk: None,
+        };
         Status {
-            detail: serde_json::to_value(&self.head.says).ok(),
+            detail: serde_json::to_value(detail).ok(),
             ..Status::default()
         }
     }

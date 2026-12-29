@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Activity;
+use super::talk::Offer;
 use super::terminal::Asked;
 
 /// The creator.
@@ -57,6 +58,10 @@ pub struct Detail {
     /// It said that it is over. Nothing is added any more.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub over: bool,
+    /// Whether it can be talked with without its terminal. Said for the newest
+    /// session of a block alone, and left out where that can't be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talk: Option<Offer>,
 }
 
 /// What became of the records that were added.

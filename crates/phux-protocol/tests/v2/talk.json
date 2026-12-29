@@ -1,0 +1,112 @@
+{
+  "cut": {
+    "entries": [
+      { "id": "u1", "role": "user", "text": "Fix the\n\"typo\"", "truncated": false, "final": true, "queued": false },
+      { "id": "a1/think", "role": "thinking", "text": "Where is it?", "truncated": false, "final": true, "queued": false },
+      {
+        "id": "a1/call",
+        "role": "tool",
+        "text": "",
+        "truncated": false,
+        "final": false,
+        "queued": false,
+        "tool": { "name": "shell", "summary": "grep -n typo", "status": "running", "output": "" }
+      },
+      { "id": "u2", "role": "user", "text": "and the docs", "truncated": false, "final": true, "queued": true }
+    ],
+    "older": false,
+    "state": { "phase": "live", "busy": true, "title": "A typo", "agent": "build", "model": "Some model" }
+  },
+  "chunks": [
+    {
+      "changes": [
+        {
+          "put": {
+            "id": "a1/call",
+            "role": "tool",
+            "text": "",
+            "truncated": false,
+            "final": true,
+            "queued": false,
+            "tool": { "name": "shell", "summary": "grep -n typo", "status": "ok", "output": "3: typo\n" }
+          }
+        },
+        { "put": { "id": "a1/text", "role": "assistant", "text": "It is", "truncated": false, "final": false, "queued": false } },
+        { "add": { "id": "a1/text", "text": " in líne 3" } },
+        { "add": { "id": "gone", "text": "nothing" } }
+      ]
+    },
+    {
+      "changes": [
+        { "put": { "id": "u3", "role": "user", "text": "stop", "truncated": false, "final": true, "queued": true } },
+        { "put": { "id": "u3", "role": "user", "text": "never mind", "truncated": false, "final": true, "queued": true } },
+        { "put": { "id": "u2", "role": "user", "text": "and the docs", "truncated": false, "final": true, "queued": false } },
+        { "put": { "id": "n1", "role": "system", "text": "The model was busy", "truncated": true, "final": true, "queued": false } }
+      ]
+    },
+    {
+      "changes": [
+        { "put": { "id": "a1/text", "role": "assistant", "text": "It is in line 3.", "truncated": false, "final": true, "queued": false } },
+        { "drop": "u3" },
+        { "drop": "u1" },
+        { "older": true },
+        { "state": { "phase": "away", "why": "It restarts", "busy": false, "agent": "plan" } }
+      ]
+    }
+  ],
+  "after": {
+    "entries": [
+      { "id": "a1/think", "role": "thinking", "text": "Where is it?", "truncated": false, "final": true, "queued": false },
+      {
+        "id": "a1/call",
+        "role": "tool",
+        "text": "",
+        "truncated": false,
+        "final": true,
+        "queued": false,
+        "tool": { "name": "shell", "summary": "grep -n typo", "status": "ok", "output": "3: typo\n" }
+      },
+      { "id": "a1/text", "role": "assistant", "text": "It is in line 3.", "truncated": false, "final": true, "queued": false },
+      { "id": "u2", "role": "user", "text": "and the docs", "truncated": false, "final": true, "queued": false },
+      { "id": "n1", "role": "system", "text": "The model was busy", "truncated": true, "final": true, "queued": false }
+    ],
+    "older": true,
+    "state": { "phase": "away", "why": "It restarts", "busy": false, "agent": "plan" }
+  },
+  "joining": { "entries": [], "older": false, "state": { "phase": "joining", "busy": false } },
+  "refused": { "entries": [], "older": false, "state": { "phase": "refused", "why": "The session was deleted", "busy": false } },
+  "short": {
+    "entries": [{ "id": "x", "role": "tool", "final": true, "later": 1, "tool": { "name": "read", "status": "error" } }],
+    "state": { "phase": "live", "later": {} },
+    "later": []
+  },
+  "short_means": {
+    "entries": [
+      {
+        "id": "x",
+        "role": "tool",
+        "text": "",
+        "truncated": false,
+        "final": true,
+        "queued": false,
+        "tool": { "name": "read", "summary": "", "status": "error", "output": "" }
+      }
+    ],
+    "older": false,
+    "state": { "phase": "live", "busy": false }
+  },
+  "tell": { "pane": "aeaqcaibaeaqcaibaeaqcaibae", "text": "Go on" },
+  "told": { "entry": "msg_01010101010101010101010101010101" },
+  "stop": { "pane": "aeaqcaibaeaqcaibaeaqcaibae" },
+  "stopped": { "stopped": true },
+  "details": {
+    "terminal_only": { "provider": "claude", "activity": "unknown" },
+    "talks": { "provider": "opencode", "native_id": "ses_1", "activity": "working", "talk": {} },
+    "says_why": {
+      "provider": "opencode",
+      "native_id": "ses_1",
+      "activity": "unknown",
+      "talk": { "why": "This OpenCode runs a server of its own" }
+    }
+  }
+}
