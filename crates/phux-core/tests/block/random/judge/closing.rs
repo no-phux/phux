@@ -175,12 +175,15 @@ fn closes(case: &Case<'_>, out: &mut Faults) {
     let new: BTreeMap<_, _> = new
         .filter(|(key, _)| !case.before.closes.contains_key(key))
         .collect();
-    let Op::Close {
-        target,
-        undo_for_ms: undo @ 1..,
-        force,
-        ..
-    } = case.op
+    let (
+        Op::Close {
+            target,
+            undo_for_ms: undo @ 1..,
+            force,
+            ..
+        },
+        None,
+    ) = (case.op, case.landing())
     else {
         hold(out, new.is_empty(), RECORD, || format!("{new:?} appeared"));
         return;
