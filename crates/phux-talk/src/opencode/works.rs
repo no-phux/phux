@@ -15,6 +15,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use super::Shared;
+use super::asks::Sent;
 use super::http::{Failed, segment};
 use super::read::Data;
 use crate::{News, Work};
@@ -136,7 +137,7 @@ impl Shared {
         let active = active.map_err(|failed| CallFailed::Refused {
             why: failed.to_string(),
         })?;
-        let mut stopped = false;
+        let mut stopped = self.reject_all().await;
         for session in active {
             let path = format!("/session/{}/interrupt?resume=true", segment(&session));
             match self.http.post(&path, None).await {
@@ -157,6 +158,24 @@ impl Shared {
             }
         }
         Ok(stopped)
+    }
+
+    /// Say no to what it asks to do. `OpenCode` forgets a permission when its
+    /// agent is stopped and tells nobody, so its terminal program would go on
+    /// asking. Whether there was one.
+    async fn reject_all(&self) -> bool {
+        let asked = self.asks.borrow().rejections();
+        let mut rejected = false;
+        for Sent { path, body } in asked {
+            let path = path.map(|part| segment(&part)).join("/");
+            // One that is over needs no answer, and the stop comes in any case.
+            rejected |= self
+                .http
+                .post(&format!("/{path}"), Some(&body))
+                .await
+                .is_ok();
+        }
+        rejected
     }
 
     async fn answer(&self, id: &AskId, reply: &Reply) -> AnswerVerdict {

@@ -189,7 +189,11 @@ fn those_that_the_agent_started_belong_to_it() -> Tested {
         }
         assert_eq!(sees.talk.stop().await, Ok(true));
         let stopped = ["ses_3", ROOT].map(|id| format!("POST /session/{id}/interrupt?resume=true"));
-        assert_eq!(paths(&fake), stopped);
+        // A permission that is left open stays on the screen of its terminal.
+        let rejected = [("ses_3", "per_3"), ("ses_2", "per_2")];
+        let rejected =
+            rejected.map(|(id, ask)| format!("POST /session/{id}/permission/{ask}/reply"));
+        assert_eq!(paths(&fake), [rejected, stopped].concat());
 
         // Nobody says that its question went with it.
         fake.has("/session/ses_3/permission", json!({ "data": [] }));

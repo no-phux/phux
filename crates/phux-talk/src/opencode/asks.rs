@@ -151,6 +151,14 @@ impl Asks {
         self.0.iter().any(|asked| asked.session == session)
     }
 
+    /// What says no to every permission.
+    pub(super) fn rejections(&self) -> Vec<Sent> {
+        let permissions = self.0.iter().filter(|asked| asked.form.is_none());
+        permissions
+            .map(|asked| asked.send("permission", json!({ "decision": REJECT })))
+            .collect()
+    }
+
     pub(super) fn get(&self, id: &AskId) -> Option<Asked> {
         self.0
             .iter()
@@ -186,9 +194,13 @@ impl Asked {
             None => ("permission", json!({ "decision": decision(reply)? })),
             Some(fields) => ("form", json!({ "answer": filled(fields, reply)? })),
         };
+        Ok(self.send(kind, body))
+    }
+
+    fn send(&self, kind: &str, body: Value) -> Sent {
         let id = self.question.id.as_str();
         let path = ["session", &self.session, kind, id, "reply"].map(str::to_owned);
-        Ok(Sent { path, body })
+        Sent { path, body }
     }
 }
 
