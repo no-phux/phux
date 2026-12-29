@@ -101,7 +101,7 @@ fn lets_in(here: &Computer, name: &str, scope: &str, pin: &str) -> (String, Stri
 /// A port for QUIC and one for the web. The two after them are free as well: a 2.0
 /// server listens there while a 1.x one has these. A system gives none of them to
 /// whoever asks for any port, and tests beside each other look in different places.
-fn doors() -> Option<(SocketAddr, SocketAddr)> {
+pub fn doors() -> Option<(SocketAddr, SocketAddr)> {
     let first = 20_000 + u16::try_from(std::process::id() % 600).ok()? * 20;
     let is_free = |port| {
         let at = ("127.0.0.1", port);

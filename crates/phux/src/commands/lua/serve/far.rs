@@ -5,7 +5,7 @@ use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use phux_config::socket::LINE_TWO_SOCKET;
+use phux_config::socket::{LINE_TWO_SOCKET, temp_dir_for_socket};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
@@ -18,9 +18,10 @@ pub(super) struct Door {
 
 impl Door {
     fn new() -> std::io::Result<Self> {
-        let all = std::env::temp_dir();
+        let own = PathBuf::from(format!("{NAME}{}", uuid::Uuid::new_v4().simple()));
+        let all = temp_dir_for_socket(&own.join(LINE_TWO_SOCKET));
         sweep(&all);
-        let dir = all.join(format!("{NAME}{}", uuid::Uuid::new_v4().simple()));
+        let dir = all.join(own);
         // Fails on one that exists, so nobody can have prepared it.
         std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
         Ok(Self { dir })
