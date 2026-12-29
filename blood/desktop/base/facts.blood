@@ -251,8 +251,7 @@ pub struct Waiting {
     /// What the program calls it, which only the answer has to say.
     pub asked: str = "",
     pub text: Option<str> = .None,
-    /// What is to be read beside that before it is answered.
-    pub more: str = "",
+    pub more: bphux.state.More = bphux.state.More {},
     pub at: bphux.state.AnswerAt = .Here,
     pub answers: Vec<str> = [],
     /// The person wants to find it here, and no notice of it.

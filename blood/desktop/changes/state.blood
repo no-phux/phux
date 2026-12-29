@@ -409,9 +409,7 @@ priv fn dock(f: desk.base.Facts) -> ui.Rect { f.dock ?? ui.Rect.new(0.0, 0.0, 48
 
 /// What the numbers and the signs leave for the text.
 priv fn columns(s: State, f: desk.base.Facts) -> u64 {
-    let all = ((dock(f).w - 2.0 * EDGE) / std.num.max(f.cell.w, 1.0)).to_u64()
-    let taken = s.page.sheet.digits + 3
-    if all > taken { all - taken } else { 1 }
+    letters_in(f, dock(f).w - 2.0 * EDGE, s.page.sheet.digits + 1)
 }
 
 priv fn last_top(s: State, f: desk.base.Facts) -> u64 {

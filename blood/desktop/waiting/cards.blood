@@ -10,8 +10,7 @@ pub struct Card {
     pub about: About,
     pub name: str,
     pub text: str,
-    /// What is to be read beside that before it is answered.
-    pub more: str = "",
+    pub more: bphux.state.More = bphux.state.More {},
     pub choices: Vec<str> = [],
     pub id: str = "",
     /// What the program calls its question.

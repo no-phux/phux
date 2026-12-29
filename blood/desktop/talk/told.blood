@@ -1,0 +1,132 @@
+/// What there is to read before an answer: a command, a change or words. As many rows of it are shown as have room, the
+/// rest of them scroll, and it is said which are in view. So nobody agrees to what they don't know of.
+namespace desk.talk
+
+/// So many rows are shown until the person wants to see more of them.
+priv const FOLD: u64 = 8
+/// In fewer nobody reads something longer.
+priv const FEWEST: u64 = 3
+/// More rows of what it is about scroll with the rest.
+priv const MOST_ABOUT: u64 = 3
+/// A diff has the numbers of its lines where so many letters have room.
+priv const NUMBERED: u64 = 60
+
+pub struct Told {
+    /// What it is about, above that.
+    pub about: Vec<str> = [],
+    priv code: Option<desk.changes.Sheet> = .None,
+    priv words: Vec<str> = [],
+    priv numbers: u64 = 0,
+}
+
+/// Which question the person reads, and how far they are in it.
+pub struct Reads { priv id: str = "", priv more: bool = false, priv scroll: desk.base.Scroll = desk.base.Scroll {} }
+
+/// It turns by `points` where `fit` of its `n` rows are in view, or shows more or less of them.
+pub enum Turns { By { id: str, points: f32, row: f32, n: u64, fit: u64 }, Fold { id: str } }
+
+/// The body of a permission says what it is about before its first empty line, and then what would be done.
+pub fn told(f: desk.base.Facts, m: bphux.state.More, wide: f32) -> Told {
+    if m.body.is_empty() { return Told {} }
+    if !m.code { return Told { words: broken(f, m.body, wide) } }
+    let at = try { m.body.find("\n\n")? } catch { std.NotFound { .. } => 0 }
+    let (about, does) = if at > 0 { (m.body[..at].clone(), m.body[at + 2..].clone()) } else { ("", m.body.clone()) }
+    let sheet = desk.changes.Sheet.told([], does)
+    let above: Vec<str> = []
+    let lines = [l.clone() for l in about.split("\n") if !l.is_empty() && !sheet.names(l)]
+    for line in lines { above.append_move(broken(f, line, wide)) }
+    if above.len() > MOST_ABOUT {
+        above = []
+        sheet = desk.changes.Sheet.told(lines, does)
+    }
+    let room = wide - 2.0 * desk.base.AROUND
+    let numbers = if sheet.digits > 0 && desk.changes.letters_in(f, room, 0) >= NUMBERED { sheet.digits + 1 } else { 0 }
+    let _ = sheet.fit(desk.changes.letters_in(f, room, numbers))
+    Told { about: above, code: .Some(move sheet), numbers }
+}
+
+pub fn Told.len(t: Told) -> u64 { if t.code is .Some(s) { s.rows.len() } else { t.words.len() } }
+
+priv fn Told.row_high(t: Told, f: desk.base.Facts) -> f32 { if t.code is .Some(_) { f.cell.h } else { line_high(f) } }
+
+/// Around its rows.
+priv fn Told.around(t: Told) -> f32 { if t.code is .Some(_) { 4.0 * desk.base.TIGHT } else { 0.0 } }
+
+priv fn foot_high(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { desk.base.PANEL_FOOT } }
+
+priv fn Told.rows_in(t: Told, f: desk.base.Facts, high: f32) -> u64 { (std.num.max(high - t.around(), 0.0) / t.row_high(f)).to_u64() }
+
+/// How many of its rows are in view, and whether the person can have more or fewer of them.
+@derive(Copy, Eq)
+pub struct Part { pub shown: u64, pub folds: bool = false }
+
+/// What of it has room. None when that is too little to read it in.
+pub fn Told.part(t: Told, f: desk.base.Facts, high: f32, more: bool) -> Option<Part> {
+    let n = t.len()
+    if n <= FOLD && n <= t.rows_in(f, high) { return .Some(Part { shown: n }) }
+    let all = t.rows_in(f, high - foot_high(f))
+    if all < std.num.min(n, FEWEST) { return .None }
+    .Some(Part { shown: std.num.min(std.num.min(all, n), if more { n } else { FOLD }), folds: n > FOLD && all > FOLD })
+}
+
+/// How high that is.
+pub fn Told.high(t: Told, f: desk.base.Facts, p: Part) -> f32 {
+    if t.len() == 0 { return 0.0 }
+    p.shown.to_f32() * t.row_high(f) + t.around() + if p.folds || p.shown < t.len() { foot_high(f) } else { 0.0 }
+}
+
+pub fn Reads.new() -> Reads { Reads {} }
+
+pub fn Reads.wants_more(r: Reads, id: str) -> bool { r.id == id && r.more }
+
+pub fn Reads.top(r: Reads, id: str, n: u64, fit: u64) -> u64 { if r.id == id { std.num.min(r.scroll.top, n.saturating_sub(fit)) } else { 0 } }
+
+pub fn Reads.turn(mut r: Reads, move m: Turns) {
+    let id = match m { .By { id, .. } | .Fold { id } => id.clone() }
+    if r.id != id { r = Reads { id: move id } }
+    match m {
+        .By { points, row, n, fit, .. } => { let _ = r.scroll.turn(points, row, n, fit, r.scroll.top) },
+        .Fold { .. } => r.more = !r.more,
+    }
+}
+
+/// A page of it further on, or back.
+pub fn Told.page(t: Told, f: desk.base.Facts, id: str, p: Part, back: bool) -> Turns {
+    let points = std.num.max(p.shown, 2).to_f32() * t.row_high(f) - t.row_high(f)
+    .By { id: id.clone(), points: if back { -points } else { points }, row: t.row_high(f), n: t.len(), fit: p.shown }
+}
+
+pub fn draw_told(t: Told, r: Reads, f: desk.base.Facts, id: str, p: Part, wide: f32, mut v: ui.View<Turns>) {
+    let n = t.len()
+    if n == 0 { return }
+    let (row, top) = (t.row_high(f), r.top(id, n, p.shown))
+    let end = std.num.min(top + p.shown, n)
+    let room = ui.Style { pad: ui.Insets.xy(0.0, if t.code is .Some(_) { desk.base.TIGHT } else { 0.0 }) }
+    v.col("told", ui.Box { w: .Fill, h: .Fixed { pt: t.high(f, p) }, style: v.style(room) }) { mut v =>
+        let ground = if t.code is .Some(_) { ui.Style { pad: ui.Insets.xy(0.0, desk.base.TIGHT), radius: f.look.finish.control, bg: .Some(f.look.ground), clip_children: true } } else { ui.Style {} }
+        v.col("ground", ui.Box { w: .Fill, h: .Hug, style: v.style(ground) }) { mut v =>
+            v.list("rows", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: p.shown.to_f32() * row }, style: v.style(ui.Style { clip_children: true }) }, ui.ListAt { first: top, end, anchor: top, top: 0.0, sticky: .None, count: n }) { mut v =>
+                for i in top..end { t.row(f, i, mut v) }
+            }
+        }
+        if p.shown < n { v.on_input { move e => if e.kind is .Wheel { dy, precise, .. } { .Send(.By { id: id.clone(), points: if precise { dy } else if dy > 0.0 { 3.0 * row } else if dy < 0.0 { -3.0 * row } else { 0.0 }, row, n, fit: p.shown }) } else { .Pass } } }
+        if p.folds || p.shown < n { where_it_is(f, id, p, (top, end, n), wide, mut v) }
+    }
+}
+
+priv fn Told.row(t: Told, f: desk.base.Facts, i: u64, mut v: ui.View<Turns>) {
+    if t.code is .Some(s) { desk.changes.sheet_row(s, f, i, false, t.numbers, desk.base.AROUND, mut v); return }
+    v.row_at("row", i, ui.Box { w: .Fill, h: .Fixed { pt: line_high(f) }, align: .Center }) { mut v => v.text_box("text", t.words[i], .Fill, .Hug, v.style(desk.base.words(desk.paper.prose(f), f.look.quiet))) }
+}
+
+/// Which rows are in view, and that there are more.
+priv fn where_it_is(f: desk.base.Facts, id: str, p: Part, at: (u64, u64, u64), wide: f32, mut v: ui.View<Turns>) {
+    let says = "Lines ${at.0 + 1}–${at.1} of ${at.2}"
+    let ink = if at.1 < at.2 { f.look.warn } else { f.look.quiet }
+    v.row("where", ui.Box { w: .Fill, h: .Fixed { pt: foot_high(f) }, gap: desk.base.AROUND, align: .Center }) { mut v =>
+        let long = "${says}. Scroll for the rest."
+        let room = wide - if p.folds { 90.0 } else { 0.0 }
+        desk.base.one_line("text", if at.1 < at.2 && desk.paper.wide_of(f, long) < room { long } else { says }, .Fill, desk.base.words(if f.hand is .Some(_) { desk.base.BODY } else { desk.base.SMALL }, ink), mut v)
+        if p.folds { link(f, "fold", if p.shown > FOLD { "Show Less" } else { "Show More" }, mut v, .Fold { id: id.clone() }) }
+    }
+}

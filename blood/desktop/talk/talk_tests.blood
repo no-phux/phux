@@ -25,38 +25,40 @@ test "up brings the earlier prompts, down comes back, and a draft stays" {
     assert t.recalls("", true) == .Some("two") && t.recalls("two!", true) is .None
 }
 
+priv fn asked(f: desk.base.Facts, wide: f32, high: f32) -> Option<Question> { question(f, at(1), ui.Size { w: wide, h: high }, Reads {}) }
+
 test "the question of the pane has its answers in reach on a phone" {
     let f = facts("Run the tests?", ["Yes", "No, and say what to do instead"])
-    assert question(f, at(2), ui.Size { w: 320.0, h: 400.0 }) is .None
-    let small = question(f, at(1), ui.Size { w: 320.0, h: 400.0 })
-    let wide = question(f, at(1), ui.Size { w: 900.0, h: 400.0 })
+    assert question(f, at(2), ui.Size { w: 320.0, h: 400.0 }, Reads {}) is .None
+    let small = asked(f, 320.0, 400.0)
+    let wide = asked(f, 900.0, 400.0)
     assert small is .Some(s) && wide is .Some(w) && !s.beside && w.beside && s.high > w.high && s.answers.len() == 2
 }
 
 test "who can't read all of a question here is led to its card" {
-    let long = question(facts(" word".repeat(400), ["Yes", "No"]), at(1), ui.Size { w: 320.0, h: 900.0 })
+    let long = asked(facts(" word".repeat(400), ["Yes", "No"]), 320.0, 900.0)
     assert long is .Some(q) && q.more && q.answers.is_empty() && q.rows.len() == LINES
 }
 
 test "what an answer does beyond this once is read before it, and what is answered elsewhere leads there" {
     let f = facts("Run npm test?", ["Yes", "No"])
-    f.waiting[0].more = "npm test\nAlways allow: npm *"
-    let q = question(f, at(1), ui.Size { w: 393.0, h: 400.0 }) ?? { assert false; return }
-    assert q.rows == ["Run npm test?", "npm test", "Always allow: npm *"] && q.asks == 1 && q.answers.len() == 2
+    f.waiting[0].more = bphux.state.More { body: "Directory: /work\n\ncd sub && npm test", code: true, notes: ["Always allow: npm *"], no: "No" }
+    let q = asked(f, 393.0, 400.0) ?? { assert false; return }
+    assert q.rows == ["Run npm test?", "Directory: /work"] && q.asks == 1 && q.told.len() == 1 && q.notes == ["Always allow: npm *"] && q.answers.len() == 2
     // With no room for all of it nobody agrees to it.
-    let low = question(f, at(1), ui.Size { w: 393.0, h: 90.0 }) ?? { assert false; return }
+    let low = asked(f, 393.0, 90.0) ?? { assert false; return }
     assert low.more && low.answers.is_empty()
     f.waiting[0].at = .Program
     f.waiting[0].answers = []
-    assert question(f, at(1), ui.Size { w: 393.0, h: 400.0 }) is .Some(p) && p.at is .Program && p.high == q.high
+    assert asked(f, 393.0, 400.0) is .Some(p) && p.at is .Program && p.high == q.high
     f.waiting[0].at = .Sent
-    assert question(f, at(1), ui.Size { w: 393.0, h: 400.0 }) is .Some(s) && s.high < q.high
+    assert asked(f, 393.0, 400.0) is .Some(s) && s.high < q.high
 }
 
 test "a finger finds the answers" {
     let f = facts("Go on?", ["Yes", "No"])
-    let desk_q = question(f, at(1), ui.Size { w: 320.0, h: 400.0 }) ?? { assert false; return }
+    let desk_q = asked(f, 320.0, 400.0) ?? { assert false; return }
     f.hand = .Some(desk.base.Hand { safe: ui.Insets.all(0.0) })
-    let hand_q = question(f, at(1), ui.Size { w: 320.0, h: 400.0 }) ?? { assert false; return }
+    let hand_q = asked(f, 320.0, 400.0) ?? { assert false; return }
     assert button_high(f) == desk.base.TOUCH && hand_q.high > desk_q.high
 }

@@ -280,9 +280,29 @@ test "a notice has no buttons when the system would cut one of them" {
     let line = desk.base.LineId { n: 1, gen: 0 }
     let out = desk.base.Out {}
     let long = "Yes, install the update and all that it needs; rm -r work"
-    saw(mut State {}, [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }, desk.base.Waiting { answers: [long, "No"], ..wait(line, 2, "two", "Go on?") }], [], mut out)
-    assert out.asks[0] is .Notice { note } && note.answers.len() == 2
+    saw(mut State {}, [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }, desk.base.Waiting { answers: [long, "No"], more: bphux.state.More { words: true }, ..wait(line, 2, "two", "Go on?") }], [], mut out)
+    assert out.asks[0] is .Notice { note } && note.answers.len() == 2 && note.typed is .None
     assert out.asks[1] is .Notice { note } && note.answers.is_empty() && note.typed is .Some(_)
+}
+
+test "a notice says all that a yes does, or has only the no" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let f = facts()
+    let more = bphux.state.More { body: "Directory: /work\n\nrm -rf build", code: true, notes: ["Always allow: rm *"], no: "Reject" }
+    f.waiting = [desk.base.Waiting { answers: ["Allow once", "Always allow", "Reject"], more, ..wait(line, 1, "one", "Allow shell?") }]
+    let out = desk.base.Out {}
+    saw(mut State {}, f.waiting, [], mut out)
+    assert out.asks[0] is .Notice { note } && note.answers.len() == 3 && note.typed is .None && note.body == "Allow shell? · Directory: /work · rm -rf build · Always allow: rm *"
+    f.waiting[0].more.body = "Directory: /work\n\n${"echo é; ".repeat(40)}rm -rf ~"
+    let long = desk.base.Out {}
+    saw(mut State {}, f.waiting, [], mut long)
+    assert long.asks[0] is .Notice { note } && note.answers == ["Reject"] && note.body.ends_with("Open it to read all of it.")
+    // What was the first button of another notice agrees to nothing here.
+    let sent = desk.base.Out {}
+    replied(mut State {}, f, "q1", .Chose { at: 1 }, mut sent)
+    assert sent.asks.is_empty()
+    replied(mut State {}, f, "q1", .Chose { at: 0 }, mut sent)
+    assert sent.asks[0] is .Input { act: .Answer { text: .Some(text), .. }, .. } && text == "Reject"
 }
 
 test "a notice answers its own question, and approves only what it showed whole" {

@@ -103,7 +103,7 @@ priv fn State.look_at_tiles(mut s: State, f: desk.base.Facts) {
         s.add(t.pane)
         let i = s.index(t.pane) ?? { continue }
         s.pages[i].tile = true
-        s.pages[i].room = ui.Size { w: t.at.w, h: std.num.max(t.at.h - foot_high(f, share, ui.Size { w: t.at.w, h: t.at.h }), 1.0) }
+        s.pages[i].room = ui.Size { w: t.at.w, h: std.num.max(t.at.h - foot_high(f, share, ui.Size { w: t.at.w, h: t.at.h }, s.pages[i].talk.reads), 1.0) }
         s.pages[i].reader.follows = share.line is .Some(_)
         s.pages[i].fit(f)
         s.pages[i].goes_on(f, share)
@@ -168,6 +168,7 @@ pub fn update(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, move msg:
         .Asks(m) => match m {
             .Card => out.run_on("waiting", .Some(on.clone())),
             .Terminal => out.run_on("show-conversation", .Some(on.clone())),
+            .Reads(turns) => if s.index(on) is .Some(i) { s.pages[i].talk.reads.turn(move turns) },
             // Before it comes here.
             .Answer { .. } => {},
         },

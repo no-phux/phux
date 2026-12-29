@@ -196,7 +196,7 @@ test "what the agent asks is asked in its pane, once, and answered there" {
         let c = reading()?
         reread(mut c, 5, ",${agent_json(G, 5, TALKS, RULE)}")?
         let q = c.client.panes[0].ask.clone() ?? { assert false; return }
-        assert q.text == "Run npm test?" && q.answers == ["Allow once", "Always allow", "Reject"] && q.more == "npm test\nAlways allow: npm *"
+        assert q.text == "Run npm test?" && q.answers == ["Allow once", "Always allow", "Reject"] && q.more == More { body: "npm test", code: true, notes: ["Always allow: npm *"], no: "Reject" }
         assert c.client.panes.count({ p => p.ask is .Some(_) }) == 1
         // It does not keep anybody from writing.
         types(mut c, "go on")
