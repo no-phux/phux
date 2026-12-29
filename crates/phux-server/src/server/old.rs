@@ -9,6 +9,7 @@ use rusqlite::Connection;
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketType};
 
 use crate::org_store::store_in;
+use crate::runtime::First;
 
 /// A 1.x server that runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +33,18 @@ impl Old {
             net::connect(&caller, &at)
         };
         matches!(calls(), Ok(()) | Err(Errno::AGAIN | Errno::INPROGRESS))
+    }
+
+    /// What is there of one beside the server on `socket`. One that is stopped
+    /// takes its socket away, and one that breaks down leaves it.
+    pub(crate) fn looked_for(socket: &Path) -> First {
+        if Self::is_beside(socket) {
+            First::Runs
+        } else if socket.with_file_name(LINE_ONE_SOCKET).exists() {
+            First::Broke
+        } else {
+            First::Gone
+        }
     }
 
     /// The one beside the 2.0 server on `socket`, while it runs.
@@ -96,7 +109,7 @@ mod tests {
     fn one_that_is_frozen_is_seen_without_waiting_for_it() -> std::io::Result<()> {
         let dir = tempfile::tempdir()?;
         let new = dir.path().join("phux2.sock");
-        assert!(!Old::is_beside(&new));
+        assert_eq!(Old::looked_for(&new), First::Gone);
         let old = UnixListener::bind(dir.path().join(LINE_ONE_SOCKET))?;
         net::listen(&old, 1)?;
         // Nobody takes these in. One that waits would never end on Linux, and
@@ -104,7 +117,7 @@ mod tests {
         let seen: Vec<bool> = (0..8).map(|_| Old::is_beside(&new)).collect();
         assert!(seen[0], "{seen:?}");
         drop(old);
-        assert!(!Old::is_beside(&new));
+        assert_eq!(Old::looked_for(&new), First::Broke);
         Ok(())
     }
 

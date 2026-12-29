@@ -3,7 +3,7 @@
 use crate::runtime::ServerEnv;
 use crate::runtime::config::ServerError;
 use crate::runtime::listeners::remote::{build_quic_listener_for, build_ws_listener};
-pub(crate) use crate::runtime::listeners::retry::IsBehind;
+pub(crate) use crate::runtime::listeners::retry::{ComesFirst, First};
 use crate::transport::quic::QuicListener;
 use crate::transport::{Incoming, WsListener};
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot, RemoteListenerTransport};
@@ -32,8 +32,8 @@ pub(crate) trait Home: Clone {
     fn record(&self, slot: RemoteListenerSlot);
     /// Add to a new QUIC listener what this server has.
     fn adopt(&self, listener: QuicListener) -> QuicListener;
-    /// Whether another server lives that comes first at a port.
-    fn comes_first(&self) -> IsBehind;
+    /// Looks for another server that comes first at a port.
+    fn comes_first(&self) -> ComesFirst;
     /// Fires when the server stops.
     fn stops(&self) -> &CancellationToken;
     /// Serve whoever comes in on it until the server stops.
@@ -127,7 +127,7 @@ impl RemoteListeners {
         }
         for &(transport, addr, first) in &self.waiting {
             let is_held = first == std::io::ErrorKind::AddrInUse;
-            let stands_in = is_held && home.comes_first()();
+            let stands_in = is_held && home.comes_first()() == First::Runs;
             let serves = serve_when_bindable(transport, addr, first, stands_in, home);
             accepts.push(Box::pin(serves));
         }
