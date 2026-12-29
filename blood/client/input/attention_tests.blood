@@ -19,7 +19,7 @@ test "find-jump crosses to the session it names, and opens a pane of another mac
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
 }
 
-priv fn Rig.puts_back(r: Rig, n: u32) -> u64 { r.did.count({ a => if a is .PutBack { pane } { pane == pid(n) } else { false } }) }
+priv fn Rig.puts_back(r: Rig, n: u32) -> u64 { r.did.count({ a => if a is .ShowHidden { only } { only == .Some(pid(n)) } else { false } }) }
 
 test "a line found in a hidden pane shows the pane again and is gone to, here and in another session" {
     for (session, pane) in [("one", 3u32), ("two", 9)] {

@@ -224,14 +224,20 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
             c.expect_tabs(1)
             c.open_with(bphux.server.open_tab(s, c.next_live(), bphux.Launch { cwd: cwd.clone() }, ""))
         },
-        .PutBack { pane } => { if c.block_of(pane) is .Some(k) && c.hidden_keys().contains(k) { c.show_again([k], s) } },
-        .ShowHidden => {
+        .ShowHidden { only } => {
             let hidden = c.hidden_keys()
+            if only is .Some(p) { let one = c.block_of(p); hidden.retain { k => one == .Some(k) } }
             if hidden.is_empty() { c.say(.Info, "no hidden panes"); return true }
             // The one hidden last stood in what is there now, and any hidden before it may have stood beside it.
             let order = [k for k in hidden if !c.hid.any({ h => h.0 == k })]
             for i in 0..c.hid.len() { let k = c.hid[c.hid.len() - 1 - i].0; if hidden.any({ x => x == k }) { order.push(k) } }
-            c.show_again(order, s)
+            let asks = [c.put_back(k, s, order) for k in order]
+            let tabs = asks.count({ a => a.op.contains("\"new_tab\"") })
+            if tabs > 0 { c.expect_tabs(tabs) }
+            // The person asked for them, so one gets the keyboard once it is here.
+            let last = asks.pop() ?? { return true }
+            for r in asks { c.ask_server(r) }
+            let _ = c.opens(last, .Some(order[order.len() - 1])) ?? { return true }
         },
         .CloseTab { index } => {
             if index >= c.client.tabs.len() { return true }
@@ -253,16 +259,6 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         _ => return false,
     }
     true
-}
-
-/// Shows these hidden panes again, in this order. The person asked for them, so the last gets the keyboard once it is here.
-priv fn Core.show_again(mut c: Core, order: [bphux.server.Key], session: bphux.server.Key) {
-    let asks = [c.put_back(k, session, order) for k in order]
-    let tabs = asks.count({ a => a.op.contains("\"new_tab\"") })
-    if tabs > 0 { c.expect_tabs(tabs) }
-    let last = asks.pop() ?? { return }
-    for r in asks { c.ask_server(r) }
-    let _ = c.opens(last, .Some(order[order.len() - 1])) ?? { return }
 }
 
 /// Puts a hidden pane back beside the one it stood by, or in a tab of its own when that is in none. `with` come back too,

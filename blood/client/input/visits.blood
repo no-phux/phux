@@ -95,8 +95,9 @@ pub fn Input.arrive(mut i: Input, c: bphux.state.Client) {
             return
         }
         if !t.asked && is_hidden(c, t.pane) {
-            i.out.push(.PutBack { pane: t.pane.clone() })
-            i.trip = .Some(Trip { asked: true, ..t.clone() })
+            i.out.push(.ShowHidden { only: .Some(t.pane.clone()) })
+            t.asked = true
+            i.trip = .Some(t)
         }
         i.look_again()
         return

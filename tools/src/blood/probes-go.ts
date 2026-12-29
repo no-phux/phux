@@ -147,7 +147,6 @@ export const GO: Record<string, Probe> = {
       // Copy mode has the match selected: y copies it.
       await answered(c, () => c.type("y"));
       await copies(c, "needle");
-      await answered(c, () => c.type("q"));
       await reaches(c, "back", second, "the pane to have the focus");
     },
   },

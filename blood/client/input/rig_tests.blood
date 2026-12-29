@@ -50,7 +50,7 @@ priv fn leaf(n: u8) -> bphux.state.Node {
 pub fn Rig.settle(mut r: Rig) {
     while r.input.next(r.core.client, r.screen, r.now) is .Some(acts) {
         for a in acts {
-            if !(a is .ResizePane { .. } || a is .SetRatio { .. } || a is .MoveTab { .. } || a is .RenameTab { .. } || a is .MovePane { .. } || a is .HidePane { .. } || a is .ShowHidden
+            if !(a is .ResizePane { .. } || a is .SetRatio { .. } || a is .MoveTab { .. } || a is .RenameTab { .. } || a is .MovePane { .. } || a is .HidePane { .. } || a is .ShowHidden { .. }
                 || a is .ListFolder { .. } || a is .FindPaths { .. } || a is .PasteTo { .. } || a is .NewTabIn { .. }) { r.core.act(a); r.still_asks() }
             if a is .Answer { pane, .. } { r.asked.retain { q => q.0 != pane } }
             r.did.push(a.clone())
