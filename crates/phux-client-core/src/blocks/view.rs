@@ -270,6 +270,19 @@ impl SessionView {
             .collect()
     }
 
+    /// The block that this one is a part of, or itself. One that no tab may
+    /// hold and that is bound to another waits for a person as that one: a pane
+    /// and the session of the agent in it are one to them.
+    #[must_use]
+    pub fn whole_of(&self, key: BlockKey) -> BlockKey {
+        let of = |key: &BlockKey| {
+            let part = self.block(*key).filter(|block| !block.facts.placeable)?;
+            part.bound_to.filter(|whole| self.block(*whole).is_some())
+        };
+        let all = std::iter::successors(Some(key), of);
+        all.take(MAX_BOUND_DEPTH).last().unwrap_or(key)
+    }
+
     /// The client a block floats over ([`super::Port::client`]), if it is a
     /// popup. It closes with that client.
     #[must_use]
