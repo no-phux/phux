@@ -43,6 +43,11 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
         Err(code) => return code,
     };
 
+    if let Some(what) = phux_config::socket::not_a_socket(&socket_path) {
+        error!("{what}; {}", phux_config::socket::ANOTHER_PATH);
+        return ExitCode::FAILURE;
+    }
+
     // Nothing listening is success, not an error: the caller asked for the
     // server to be stopped, and it is. Reap a stale entry on the way past so
     // the next auto-spawn does not have to.

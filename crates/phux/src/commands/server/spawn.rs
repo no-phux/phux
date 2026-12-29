@@ -285,6 +285,11 @@ pub(super) fn ensure_server_with(
     if is_way(socket_path) {
         return Ok(EnsureDisposition::Reused);
     }
+    if let Some(what) = socket::not_a_socket(socket_path) {
+        let why = format!("{what}; {}", socket::ANOTHER_PATH);
+        let why = std::io::Error::new(std::io::ErrorKind::AlreadyExists, why);
+        return noting_failure(socket_path, Err(why));
+    }
     if socket::probe_settled(socket_path) == SocketState::Live {
         // A live socket may be a supervised server login started; retire a
         // leftover `--adopt` marker.

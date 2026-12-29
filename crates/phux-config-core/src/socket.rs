@@ -15,6 +15,7 @@ mod denied;
 mod line_two;
 mod path_len;
 mod shared_tmp;
+mod taken;
 pub use denied::denied_remedy;
 pub use line_two::{DEFAULT_SOCKET, LINE_ONE_SOCKET, LINE_TWO_SOCKET, is_line_one, is_line_two};
 /// What the socket of a server can be called.
@@ -25,6 +26,7 @@ const BOTH: [&str; 2] = [LINE_ONE_SOCKET, LINE_TWO_SOCKET];
 pub use path_len::temp_dir_for_socket;
 pub use path_len::{MAX_SOCKET_PATH_LEN, path_too_long, path_too_long_message};
 pub use shared_tmp::refuse_shared_tmp;
+pub use taken::{ANOTHER_PATH, not_a_socket, unlink_socket};
 
 /// The environment variable the server injects into every pane: that pane's
 /// local wire id, written as bare digits (`5`) so shell hooks can prefix `@`
@@ -384,8 +386,7 @@ const REAP_PROBE_RETRY: std::time::Duration = std::time::Duration::from_millis(1
 /// reported as `Ok(false)`.
 ///
 /// # Errors
-/// Propagates the unlink failure, except `NotFound` — another party winning
-/// the same cleanup is success, not an error.
+/// Those of [`unlink_socket`]: what is no socket stays.
 pub fn reap_stale(path: &Path) -> io::Result<bool> {
     // Unlinking is the one irreversible step, so a refusal must repeat
     // before it counts: a server too old to hold the lock still refuses
@@ -398,11 +399,7 @@ pub fn reap_stale(path: &Path) -> io::Result<bool> {
             return Ok(false);
         }
     }
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(true),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(err) => Err(err),
-    }
+    unlink_socket(path)
 }
 
 #[cfg(test)]
