@@ -3,7 +3,9 @@
 use std::error::Error;
 use std::fs;
 
+use phux_client_core::blocks::Request;
 use phux_core::OperationId;
+use phux_core::block::CloseTarget;
 use phux_protocol::v2::DataAt;
 use serde_json::{Value, json};
 
@@ -137,6 +139,39 @@ fn an_agent_that_ends_says_how_and_stays_until_the_next() -> Tested {
     phux(&server, &["mission", "start", "2", "fake"]).ok();
     assert!(is_there(&ended(2)));
     assert!(!is_there(&second), "what is done keeps none");
+    Ok(())
+}
+
+/// As in the terminal client, where a kill can be undone for ten minutes.
+#[test]
+fn a_killed_agent_frees_its_task_and_an_undo_brings_no_second() -> Tested {
+    let (server, board) = begin(&["a", "b"])?;
+    phux(&server, &["mission", "auto", "1"]).ok();
+    is_begun(&server, 1);
+    let block = task(&server, 1)["block"].clone();
+    let key = CloseTarget::Block(serde_json::from_value(block["id"].clone())?);
+    let kill = Request::close(key, 600_000);
+    let mut client = Client::new(&server.socket());
+    client.done(&kill);
+    assert_eq!(task(&server, 1)["state"], "closing");
+    board.shows(&server, "[closing](phux:as/quiet)");
+    is_begun(&server, 2);
+
+    phux(&server, &["reopen"]).ok();
+    let back = task(&server, 1);
+    assert_eq!(back["block"]["at"], block["at"], "{back}");
+    assert_ne!(back["state"], "closing", "{back}");
+    let no = phux(&server, &["mission", "start", "1", "fake"]);
+    assert!(no.err.contains("does task 1 already"), "{no:?}");
+
+    client.done(&kill);
+    phux(&server, &["mission", "start", "1", "fake"]).ok();
+    let next = task(&server, 1);
+    assert_ne!(next["block"]["at"], block["at"], "{next}");
+    let none = phux(&server, &["reopen", "--json"]).refusal();
+    assert_eq!(none.1.as_deref(), Some("nothing_to_undo"));
+    let at = block["at"].as_str().unwrap_or_default();
+    assert_ne!(phux(&server, &["snapshot", at]).code, Some(0));
     Ok(())
 }
 

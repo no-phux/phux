@@ -31,6 +31,8 @@ pub(super) enum State {
     /// The agent says that it finished, and the task is not marked done.
     SaysDone,
     Stopped,
+    /// A person killed it, and can still undo that.
+    Closing,
     /// Its creator or computer can't be reached now.
     Away,
     Done,
@@ -49,6 +51,7 @@ impl State {
             Self::Idle => "idle",
             Self::SaysDone => "says_done",
             Self::Stopped => "stopped",
+            Self::Closing => "closing",
             Self::Away => "away",
             Self::Done => "done",
             Self::Dropped => "dropped",
@@ -66,7 +69,7 @@ impl State {
                 AnsiColor::Blue.on_default()
             }
             Self::Done => AnsiColor::Green.on_default(),
-            Self::Open | Self::Idle | Self::Dropped => Style::new().dimmed(),
+            Self::Open | Self::Idle | Self::Closing | Self::Dropped => Style::new().dimmed(),
         }
     }
 }
@@ -161,6 +164,7 @@ impl Doer {
     fn state(&self) -> State {
         match self.row.state {
             "ended" | "lost" | "not_started" => return State::Stopped,
+            "closing" => return State::Closing,
             "down" | "no_access" => return State::Away,
             "starting" => return State::Starting,
             _ => {}
@@ -216,13 +220,14 @@ impl Board {
         self.doers.get(&task.block?.block)
     }
 
-    /// The block that does this task now, as `@7`. One that has stopped does
-    /// nothing any more.
+    /// The block that does this task now, as `@7`. One that has stopped or
+    /// was killed does nothing any more.
     pub(super) fn who_is_at(&self, number: u32) -> Option<String> {
         let mut tasks = self.mission.tasks.iter();
         let (_, task) = tasks.find(|(one, _)| *one == number)?;
         let doer = self.doer(task)?;
-        (doer.state() != State::Stopped).then(|| doer.at())
+        let is_over = matches!(doer.state(), State::Stopped | State::Closing);
+        (!is_over).then(|| doer.at())
     }
 
     /// Blocks that have ended and that the next start of this task takes away:
@@ -236,6 +241,15 @@ impl Board {
             (doer.state() == State::Stopped).then_some(task.block?.block)
         });
         ended.filter_map(|block| same(&block).ok()).collect()
+    }
+
+    /// The block of this task that was killed and could come back.
+    pub(super) fn closing(&self, number: u32) -> Option<BlockKey> {
+        let mut tasks = self.mission.tasks.iter();
+        let (_, task) = tasks.find(|(one, _)| *one == number)?;
+        let doer = self.doer(task)?;
+        let block = task.block.filter(|_| doer.state() == State::Closing)?;
+        same(&block.block).ok()
     }
 
     pub(super) fn state(&self, task: &Task) -> State {
@@ -313,6 +327,7 @@ impl Board {
                 || "nothing is checked yet".to_owned(),
                 |said| format!("{said} (nothing is checked yet)"),
             )),
+            State::Closing => Some("killed; `phux reopen` can still bring it back".to_owned()),
             _ => said.or_else(|| doer.row.note.clone()),
         };
         let parts = [doer.ended.clone(), line];
