@@ -175,6 +175,7 @@ fn notices_are_resolved_from_native_bridge_not_desktop() {
     );
     assert!(fonts.iter().any(|font| font == "Inter.ttf"));
     assert!(app.join("LICENSE").is_file() && app.join("Inter.ttf").is_file());
+    assert!(app.join("Settings.bundle/Root.plist").is_file());
 }
 
 #[test]

@@ -10,6 +10,10 @@ pub enum Step {
     /// A line with places in the pane that has the keyboard, which are worked out when its turn comes.
     Cells { line: str },
     Size { w: u32, h: u32 },
+    /// It is a phone, whose bars, or bar and keyboard, take that much at the top and the foot.
+    Hand { top: f32, foot: f32, keys: bool },
+    /// A finger rests there.
+    Rest { x: f32, y: f32 },
     Run { name: str },
     /// What an input method has put together so far, in the pane that has the keyboard. Nothing ends it.
     Compose { text: str },
@@ -37,7 +41,7 @@ priv const HELD: [(str, u32); 4] = [("shift", 2), ("alt", 4), ("ctrl", 8), ("hel
 
 priv const BUTTONS: [(str, u32); 5] = [("left", 0), ("right", 1), ("middle", 2), ("back", 3), ("forward", 4)]
 
-priv const POINTERS: [str; 10] = ["click", "right", "middle", "back", "forward", "move", "scroll", "drag", "hold", "drop"]
+priv const POINTERS: [str; 11] = ["click", "right", "middle", "back", "forward", "move", "scroll", "swipe", "drag", "hold", "drop"]
 
 /// Reads a whole script. Says which line it could not read.
 pub fn read_script(text: str, mac: bool) -> Result<Vec<Step>, str> {
@@ -108,11 +112,17 @@ priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "sleep" && n.len() == 1 { return [.Sleep { ms: n[0].to_u64() }] }
     if verb == "files" { return given(rest) }
     if verb == "size" && n.len() == 2 { return [.Size { w: n[0].to_u32(), h: n[1].to_u32() }] }
+    if verb == "phone" && n.len() >= 2 { return [.Hand { top: n[0].to_f32(), foot: n[1].to_f32(), keys: n.len() == 3 }] }
+    if verb == "rest" && n.len() == 2 { return [.Rest { x: n[0].to_f32(), y: n[1].to_f32() }] }
     if verb == "focus" { return [.Post { kind: ui.engine.EV_FOCUS, mods: 0, a: 1, b: 0 }] }
     if verb == "blur" { return [.Post { kind: ui.engine.EV_BLUR, mods: 0, a: 0, b: 0 }] }
     if verb == "move" && n.len() == 2 { return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1])] }
     if verb == "scroll" && n.len() == 3 {
         return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), .Post { kind: ui.engine.EV_SCROLL, mods: 0, a: 0, b: n[2] * 16 }]
+    }
+    // A finger pulls the text by so many points, down when positive.
+    if verb == "swipe" && n.len() == 3 {
+        return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), .Post { kind: ui.engine.EV_SCROLL, mods: ui.engine.WHEEL_PRECISE, a: 0, b: n[2] * 16 }]
     }
     if verb == "drag" && n.len() == 4 { return dragged(n) }
     // The same with the button still down, until `drop`.

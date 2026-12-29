@@ -4,13 +4,15 @@ namespace desk.app
 /// Lays one window out. True when it has to be drawn again at once; new text in a pane only sets `flowed`.
 pub fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.detached = a.windows[w].detached is .Some(_)
-    a.windows[w].facts.glass = a.manner.glass
+    a.windows[w].facts.glass = a.manner.glass && a.hand is .None
+    a.windows[w].facts.hand = a.hand
     let at = a.windows[w].facts.at
-    let filled = a.windows[w].facts.filled
+    let filled = a.windows[w].facts.filled || a.hand is .Some(_)
+    let away = a.hand is .Some(_) && a.windows[w].list
     let scale = a.windows[w].facts.window.scale
     let cell = a.panes.cell_on(scale)
     let shown: Vec<u64> = []
-    for i in 0..a.windows[w].frames.len() { if !filled || i == at { shown.push(i) } }
+    for i in 0..a.windows[w].frames.len() { if !away && (!filled || i == at) { shown.push(i) } }
     let p = plan_of(a.windows[w], a.look.size, [a.windows[w].frames[i] for i in shown])
     let frames: Vec<desk.base.Frame> = []
     let dividers = p.dividers.clone()
@@ -27,6 +29,8 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
             let k = a.lines[n].core.client.panes.find_index({ x => x.id == t.pane.pane }) ?? { continue }
             if a.show_tile(w, n, k, t, focus, scale) { changed = true }
         }
+        // Counted as each was looked at. Nothing may come after that would tell it later.
+        for t in mut frame.tiles { if a.panes.of(t.pane) is .Some(g) { t.below = g.below } }
         if !frame.tiles.is_empty() { a.windows[w].frames[shown[i]].had = true }
         a.windows[w].tell_found(mut frame)
         frames.push(move frame)
@@ -99,20 +103,21 @@ priv fn last_of(before: [desk.base.Frame], now: desk.base.Frame) -> Vec<desk.bas
 /// here, so what is out of sight never sizes anything.
 priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
     let m = a.panes.cell_on(scale)
-    let glass = a.manner.glass && glass_fits(whole)
-    let body = grid_body(whole, head, a.manner.pad, glass)
+    let glass = a.manner.glass && a.hand is .None && glass_fits(whole)
+    let body = grid_body(whole, head, if a.hand is .Some(_) { 0.0 } else { a.manner.pad }, glass)
     let id = a.lines[n].id
     let (notice, help) = a.trouble(n)
     let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, calm: a.is_starting(a.lines[n]), help, note: desk.base.if_any(a.lines[n].note()), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
-    let grid = frame_grid(body, m, glass, scale, a.lines[n].core.client.tab())
+    // One pane has all of it in a hand, so no line between two needs room.
+    let grid = frame_grid(body, m, glass, scale, if a.hand is .Some(_) { .None } else { a.lines[n].core.client.tab() })
     let (cols, rows) = (grid.cols, grid.rows)
     a.lines[n].core.resize_window(cols, rows)
     let content = bphux.state.Rect { w: cols, h: rows }
     a.lines[n].core.area = content
     a.size_cells(n, m, scale)
-    let tiling = if a.lines[n].core.client.tab() is .Some(t) { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) } else { return out }
+    let tiling = if a.lines[n].core.client.tab() is .Some(t) { if a.hand is .Some(_) { bphux.screen.tile_one(t, content) } else { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) } } else { return out }
     let spots = [bphux.state.Spot { pane: t.pane.clone(), rect: t.rect } for t in tiling.tiles]
     if gives { a.lines[n].core.fit(spots) }
     for t in tiling.tiles {
@@ -151,7 +156,7 @@ priv fn App.describe_tile(a: App, mut tile: desk.base.Tile, core: bphux.state.Co
     tile.ended = p.ended is .Some(_)
     tile.again = tile.ended && p.is_content && core.can_start(p.id)
     terminal_state(mut tile, p)
-    if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found(); tile.copying = g.has_all(p.replica) }
+    if a.panes.of(tile.pane) is .Some(g) { tile.found = g.found(); tile.copying = g.has_all(p.replica); if a.hand is .Some(_) { tile.picked = desk.pane.picked_in(g, p.replica.screen, p.replica.screen.rows()) } }
     if core.client.copy is .Some(c) && c.pane == p.id { tile.copying = .Some(copying(c)) }
 }
 

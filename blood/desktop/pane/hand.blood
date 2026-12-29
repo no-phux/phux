@@ -1,0 +1,99 @@
+/// What a finger does in a pane, and the keys that a phone's keyboard lacks.
+namespace desk.pane
+
+/// The keys above the keyboard. The first ones matter most, and a narrow screen shows no more than fit.
+priv const KEYS: [(str, str); 10] = [("esc", "Escape"), ("tab", "Tab"), ("ctrl", "Control for the next key"), ("←", "Left"), ("↓", "Down"), ("↑", "Up"), ("→", "Right"), ("paste", "Paste"), ("/", "Slash"), ("|", "Pipe")]
+
+/// Above the pane: the way back to the newest line, and the keys.
+pub fn hand_over(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let h = f.hand ?? { return }
+    let low = h.safe.bottom + if h.keys { desk.base.TOUCH } else { 0.0 }
+    if f.focus is .Some(on) && f.tile(on) is .Some(t) {
+        if t.ended { hand_ended(t, f, low, mut v) }
+        else if t.below > 0 { newest(f, on, h, low, mut v) }
+        picked_marks(s, f, t, mut v)
+    }
+    if h.keys && f.focus is .Some(_) { key_row(s, f, h, mut v) }
+}
+
+/// At that distance from the lower end of the window.
+priv fn at_foot(mut v: ui.View<Msg>, name: str, h: desk.base.Hand, low: f32, body: |mut ui.View<Msg>| -> ()) {
+    let pad = ui.Insets { left: h.safe.left, top: 0.0, right: h.safe.right, bottom: low }
+    v.col(name, ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { pad }) }) { mut v => body(mut v) }
+}
+
+priv fn newest(f: desk.base.Facts, on: desk.base.PaneRef, h: desk.base.Hand, low: f32, mut v: ui.View<Msg>) {
+    at_foot(mut v, "newest", h, low + desk.base.AROUND) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Hug, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(SECTION_EDGE, 0.0) }) }) { mut v =>
+            v.stack("button", ui.Box.fixed(desk.base.TOUCH, desk.base.TOUCH)) { mut v =>
+                v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { radius: desk.base.TOUCH / 2.0, ..desk.base.raised(f) }), .Bottom { on: on.clone() })
+                v.describe_label("New output below")
+                v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.canvas_static("down", ui.Size { w: 16.0, h: 16.0 }) { mut p =>
+                        let pen = ui.canvas.StrokeStyle { width: 2.0, ink: f.look.accent }
+                        p.line(ui.canvas.Pt.new(8.0, 2.0), ui.canvas.Pt.new(8.0, 14.0), pen)
+                        p.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(8.0, 14.0), pen)
+                        p.line(ui.canvas.Pt.new(13.0, 9.0), ui.canvas.Pt.new(8.0, 14.0), pen)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv const SECTION_EDGE: f32 = 12.0
+
+/// How the program ended, and what a person can do about it.
+priv fn hand_ended(t: desk.base.Tile, f: desk.base.Facts, low: f32, mut v: ui.View<Msg>) {
+    let h = f.hand ?? { return }
+    at_foot(mut v, "ended", h, low) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.TOUCH }, gap: desk.base.AROUND, align: .Center, style: v.style(ui.Style { bg: .Some(f.look.raised), pad: ui.Insets.xy(SECTION_EDGE, 0.0) }) }) { mut v =>
+            desk.base.one_line("over", t.over.clone() ?? "", .Fill, desk.base.words(desk.base.BODY, if t.well { f.look.quiet } else { f.look.warn }), mut v)
+            hand_button(f, "again", if t.again { "Start Again" } else { "New Shell" }, mut v, .Again { on: t.pane.clone() })
+            hand_button(f, "shut", "Close", mut v, .Shut { on: t.pane.clone() })
+        }
+    }
+}
+
+/// A word that a finger can hit.
+priv fn hand_button(f: desk.base.Facts, key: str, label: str, mut v: ui.View<Msg>, move msg: Msg) {
+    v.button_box(key, label, .Hug, .Fixed { pt: desk.base.TOUCH }, v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.TITLE, f.look.accent) }), move msg)
+}
+
+priv fn key_row(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.View<Msg>) {
+    let room = f.window.w - h.safe.left - h.safe.right
+    let n = std.num.min((room / desk.base.TOUCH).to_u64(), KEYS.len)
+    at_foot(mut v, "keys", h, h.safe.bottom) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.TOUCH }, style: v.style(ui.Style { bg: .Some(f.look.side) }) }) { mut v =>
+            for i in 0..n {
+                let held = KEYS[i].0 == "ctrl" && s.ctrl
+                let ink = if held { f.look.ground } else { f.look.text }
+                let ground = if held { f.look.accent } else { ui.Color.clear() }
+                let look = ui.Style { bg: .Some(ground), radius: f.look.finish.control, ..desk.base.words(desk.base.TITLE, ink) }
+                desk.base.wide_press(KEYS[i].1, KEYS[i].0, KEYS[i].1, look, mut v, .Extra { name: KEYS[i].0.clone() })
+            }
+        }
+    }
+}
+
+/// One of those keys was pressed.
+priv fn extra(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
+    if name == "ctrl" { s.ctrl = !s.ctrl; return }
+    if name == "paste" { out.run("paste"); return }
+    let key: ui.KeyIn = match name {
+        "esc" => .Escape, "tab" => .Tab, "←" => .Left, "↓" => .Down, "↑" => .Up, "→" => .Right,
+        _ => .Char { ch: name.byte(0).to_u32() },
+    }
+    let mods = ui.Mods { ctrl: std.mem.replace(mut s.ctrl, false) }
+    if desk.base.key_press(key, mods, .Down, f.mac) is .Some(k) { out.asks.push(.Type { key: k }) }
+}
+
+/// The key with the Control that was pressed before it, once.
+priv fn with_ctrl(mut s: State, f: desk.base.Facts, key: bphux.state.Key) -> bphux.state.Key {
+    if !s.ctrl || key.press is .Release { return key.clone() }
+    s.ctrl = false
+    if key.text.len() == 1 { return desk.base.key_press(.Char { ch: key.text.byte(0).to_u32() }, ui.Mods { ctrl: true }, .Down, f.mac) ?? key.clone() }
+    let out = key.clone()
+    out.mods |= bphux.input.CTRL
+    out
+}

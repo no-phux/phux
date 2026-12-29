@@ -201,8 +201,7 @@ impl Lane {
         }
         let secret = documents.join("qualification-connection.json");
         if self.line_two {
-            super::lane::remove(&documents.join("blood-terminal.json"))?;
-            super::lane::remove(&documents.join("blood-terminal.png"))?;
+            super::lane::remove(&documents.join("hand.json"))?;
         }
         self.documents = Some(documents);
         copy_private(&secret, serde_json::to_string(configuration)?.as_bytes())?;

@@ -21,8 +21,8 @@ priv fn hand(kind: ui.DragKind, y: f32) -> ui.DragEvent {
 
 /// Where in the window the middle of that row is.
 priv fn middle_of(f: desk.base.Facts, row: u64) -> f32 {
-    let down = tree_top(f) - row_h(f.look.size) / 2.0
-    for h in heights(rows(f), f.look.size)[..row + 1] { down += h }
+    let down = tree_top(f) - row_h(f) / 2.0
+    for h in heights(rows(f), f)[..row + 1] { down += h }
     down
 }
 
@@ -31,7 +31,7 @@ priv fn held_over(mut s: State, f: desk.base.Facts, key: str, y: f32) -> str {
     let out = desk.base.Out {}
     update(mut s, f, .Pull { computer: "", key: key.clone(), drag: hand(.Move, y) }, mut out)
     let all = rows(f)
-    match landing(s, f, all, heights(all, f.look.size), 0) { .Some(l) => if l.to is .Some(to) { to.1 } else { "stays" }, .None => "nothing" }
+    match landing(s, f, all, heights(all, f), 0) { .Some(l) => if l.to is .Some(to) { to.1 } else { "stays" }, .None => "nothing" }
 }
 
 test "while a session is dragged, a line shows between which others it lands" {

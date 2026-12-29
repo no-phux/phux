@@ -3,7 +3,7 @@ import UIKit
 @MainActor
 final class RuneController: UIViewController, UIAdaptivePresentationControllerDelegate {
     private(set) var surface: RuneView?
-    private(set) var blood: BloodTerminal?
+    private(set) var hand: HandSurface?
     private let probe = QualificationProbe(arguments:ProcessInfo.processInfo.arguments)
     private var started = false
     private var pendingLink: String?
@@ -22,7 +22,9 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         ground.getRed(&red, green: &green, blue: &blue, alpha: nil)
         return 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5
     }
-    override var preferredStatusBarStyle: UIStatusBarStyle { groundIsDark ? .lightContent : .darkContent }
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        hand != nil ? .default : groundIsDark ? .lightContent : .darkContent
+    }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = ground
@@ -47,7 +49,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     /// (`RuneView.systemDark`).
     private func matchThemeMode() {
         let themed: UIUserInterfaceStyle = groundIsDark ? .dark : .light
-        view.window?.overrideUserInterfaceStyle = blood != nil ? .dark : (surface == nil ? .unspecified : themed)
+        view.window?.overrideUserInterfaceStyle = surface == nil ? .unspecified : themed
     }
     private func showDisconnected() {
         if let refusal {
@@ -68,6 +70,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     /// an alert: retrying builds a new one from the saved computer.
     private func showFailure(_ message: String) {
         surface?.close(); surface?.removeFromSuperview(); surface = nil
+        hand?.close(); hand?.removeFromSuperview(); hand = nil
         paint(Self.launchGround)
         empty.show(title: "Couldn't open the terminal", detail: message, primary: "Try Again",
             action: { [weak self] in self?.reopen() },
@@ -109,9 +112,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
                 guard !Task.isCancelled, let self else { return }
                 #if targetEnvironment(simulator)
                 if ProcessInfo.processInfo.arguments.contains("--qualification-blood") {
-                    self.open(configuration, terminal: true)
-                    guard let terminal = self.blood else { throw NativeFailure.message("No Blood terminal") }
-                    try await terminal.qualify(probe)
+                    try await self.openHand().qualify(probe)
                 }
                 #endif
                 self.open(configuration)
@@ -139,10 +140,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     func importPairing(_ url: URL) {
         if Self.isCardLink(url) {
             guard started else { pendingCard = url.absoluteString; return }
-            if blood != nil, let saved = try? HostSettings.load() {
-                pendingCard = url.absoluteString
-                open(saved, resuming: true)
-            } else { surface?.openLink(url.absoluteString) }
+            if hand != nil { openWorkspace(link: url.absoluteString) } else { surface?.openLink(url.absoluteString) }
             return
         }
         guard let scheme = url.scheme, Self.pairingSchemes.contains(scheme) || Self.isPairingWebLink(url) else { return }
@@ -161,7 +159,6 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         let covered = presentedViewController is UINavigationController
             && !(presentedViewController is UIImagePickerController)
         surface?.setActive(active && !covered, keepingKeyboard: !covered)
-        if active && !covered { blood?.session.resume() }
     }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
@@ -171,7 +168,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     /// Setup went away without pairing. Opened by a pairing link at launch,
     /// it came before the saved computer did: backing out returns to it.
     private func setupClosed() {
-        if surface == nil, blood == nil, let saved = try? HostSettings.load() { open(saved, resuming: true) }
+        if surface == nil, hand == nil, let saved = try? HostSettings.load() { open(saved, resuming: true) }
         setSceneActive(UIApplication.shared.applicationState == .active)
     }
 
@@ -183,7 +180,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             deliver(link, to: form, navigation: nav)
             return
         }
-        if surface == nil, blood == nil, empty.isHidden { showDisconnected() }
+        if surface == nil, hand == nil, empty.isHidden { showDisconnected() }
         // Unreadable saved settings must not block pairing again.
         let form = OnboardingController(values: try? HostSettings.load())
         form.closed = { [weak self] in self?.setupClosed() }
@@ -191,12 +188,14 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         form.connected = { [weak self] configuration in
             AgentCard.shared.forget()
             EarlierHosts.notice = nil // Its own pairing replaced what that described.
-            self?.dismiss(animated:true) { self?.open(configuration) }
+            self?.dismiss(animated:true) {
+                // The computers that it shows already stay as they are.
+                if let hand = self?.hand { hand.run("refresh") } else { self?.open(configuration) }
+            }
         }
         let nav = UINavigationController(rootViewController: form)
         if let link { form.receive(link) }
         surface?.setActive(false)
-        blood?.pause()
         present(nav, animated:true)
         nav.presentationController?.delegate = self
     }
@@ -212,9 +211,17 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         alert.addAction(UIAlertAction(title:"OK",style:.default))
         present(alert,animated:true)
     }
-    private func open(_ saved: [String: Any], resuming: Bool = false, terminal: Bool = false) {
+    /// The full workspace is one computer in Rune's views: agents' own screens, attachments and dictation.
+    private func openWorkspace(link: String? = nil) {
+        do {
+            guard let saved = try HostSettings.load() else { return showConnection() }
+            pendingCard = link
+            open(saved, resuming: true, workspace: true)
+        } catch { show(error.localizedDescription) }
+    }
+    private func open(_ saved: [String: Any], resuming: Bool = false, workspace: Bool = false) {
         surface?.close(); surface?.removeFromSuperview(); surface = nil
-        blood?.session.close(); blood?.removeFromSuperview(); blood = nil
+        hand?.close(); hand?.removeFromSuperview(); hand = nil
         DictationCenter.shared.present = nil
         // Words only: what banners call the computer. A tailnet name reads
         // best as its first label; an address stays whole.
@@ -225,57 +232,50 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             let hostname = name.contains(where: \.isLetter) && !name.contains(" ")
             configuration["name"] = hostname ? label : name
         }
-        // The app opens on its own views. Only the simulator's check asks for the grid.
-        if terminal { openTerminal(configuration) } else { openWorkspace(configuration) }
+        let opensRune = workspace || !Self.prefersHand || probe != nil || pendingCard != nil
+        if opensRune || configuration["endpoint"] as? String == "phux-demo:" { openWorkspace(configuration) } else { openHand() }
     }
 
-    private func openTerminal(_ configuration: [String: Any]) {
-        let terminal = BloodTerminal(configuration: configuration)
-        terminal.frame = view.bounds
-        terminal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        terminal.changeComputer = { [weak self] in self?.showConnection() }
-        terminal.openWorkspace = { [weak self] in self?.open(configuration) }
-        terminal.openSession = { [weak self] in self?.chooseSession(configuration) }
-        terminal.explainLink = { [weak self] in self?.confirmLink($0) }
-        blood = terminal
+    /// The switch in the app's page of iOS Settings (Settings.bundle).
+    private static var prefersHand: Bool { UserDefaults.standard.bool(forKey: "session-view-preview") }
+
+    /// A phux from before 2.0 opens in Rune's views.
+    private func openOlder(_ name: String) {
+        guard let endpoint = HandOrders.endpoint(name) else { return }
+        do {
+            _ = try HostSettings.select(endpoint)
+            openWorkspace()
+        } catch { show(error.localizedDescription) }
+    }
+
+    private func returnToHand() {
+        surface?.close(); surface?.removeFromSuperview(); surface = nil
+        paint(Self.launchGround)
+        openHand(onList: true)
+    }
+
+    /// phux itself, with every paired computer.
+    @discardableResult private func openHand(onList: Bool = false) -> HandSurface {
+        let hand = HandSurface(onList: onList)
+        hand.frame = view.bounds
+        hand.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        hand.failed = { [weak self] in self?.showFailure($0) }
+        hand.computersRequested = { [weak self] in self?.showConnection() }
+        hand.workspaceRequested = { [weak self] in self?.openWorkspace() }
+        hand.olderServer = { [weak self] in self?.openOlder($0) }
+        self.hand = hand
         empty.isHidden = true
-        view.addSubview(terminal)
-        paint(terminal.backgroundColor ?? .black)
+        view.addSubview(hand)
         matchThemeMode()
+        setNeedsStatusBarAppearanceUpdate()
         showNotice()
         if probe == nil {
             DictationCenter.shared.present = { [weak self] request in
-                self?.open(configuration)
+                self?.openWorkspace()
                 self?.dictate(to: request)
             }
         }
-    }
-
-    private func chooseSession(_ configuration: [String: Any]) {
-        let alert = UIAlertController(title: "Open session", message: nil, preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "Session name"
-            field.autocapitalizationType = .none
-            field.autocorrectionType = .no
-            field.text = configuration["session"] as? String
-        }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Open", style: .default) { [weak self, weak alert] _ in
-            guard let text = alert?.textFields?.first?.text, !text.isEmpty else { return }
-            var next = configuration
-            next["session"] = text
-            self?.open(next, terminal: true)
-        })
-        present(alert, animated: true)
-    }
-
-    private func confirmLink(_ text: String) {
-        guard presentedViewController == nil, let url = URL(string: text),
-              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host else { return }
-        let alert = UIAlertController(title: "Open \(host)?", message: text, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Open", style: .default) { _ in UIApplication.shared.open(url) })
-        present(alert, animated: true)
+        return hand
     }
 
     private func openWorkspace(_ saved: [String: Any]) {
@@ -301,7 +301,10 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             self?.showFailure(message)
         }
         surface.editor.match(dark: groundIsDark)
-        surface.connectionRequested = { [weak self] in self?.showConnection() }
+        surface.connectionRequested = { [weak self] in
+            // The list of the session view has every computer, and pairing.
+            if Self.prefersHand, self?.probe == nil { self?.returnToHand() } else { self?.showConnection() }
+        }
         surface.groundChanged = { [weak self] ground in self?.paint(ground) }
         empty.isHidden = true
         surface.translatesAutoresizingMaskIntoConstraints = false
