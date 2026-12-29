@@ -264,18 +264,13 @@ if PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --os linux --a
 fi
 grep -Fq 'no Phux app digest for aarch64-unknown-linux-gnu' "$TMP/err" || fail "arm64: $(cat "$TMP/err")"
 
-# With no CLI anywhere the plan installs one first. The installer also looks
-# at fixed host paths (has_cli), so a machine with a Homebrew or system phux
-# has a CLI here and this case cannot be staged on it.
+# With no CLI anywhere the plan installs one first.
 rm "$HOME/.local/bin/phux"
-host_cli=""
-for candidate in /opt/homebrew/bin/phux /usr/local/bin/phux /usr/bin/phux; do
-  [ ! -x "$candidate" ] || host_cli="$candidate"
-done
-if [ -z "$host_cli" ]; then
-  cp "$ROOT/packaging/release-manifest/stable.json" "$SERVED/stable.json"
-  out="$(PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --dry-run --os linux --arch x86_64 --rune 2>/dev/null)"
-  grep -Fxq 'product: phux' <<<"$out" || fail "no CLI plan: $out"
-  grep -Fxq 'product: rune' <<<"$out" || fail "no app plan: $out"
-fi
+# shellcheck source=install/lib/test-install-host-cli.sh
+source "$ROOT/install/lib/test-install-host-cli.sh"
+installer_without_host_cli "$TMP/host-free.sh"
+cp "$ROOT/packaging/release-manifest/stable.json" "$SERVED/stable.json"
+out="$(PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$TMP/host-free.sh" --dry-run --os linux --arch x86_64 --rune 2>/dev/null)"
+grep -Fxq 'product: phux' <<<"$out" || fail "no CLI plan: $out"
+grep -Fxq 'product: rune' <<<"$out" || fail "no app plan: $out"
 echo "install --app checks passed"

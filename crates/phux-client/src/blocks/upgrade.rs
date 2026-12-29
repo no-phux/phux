@@ -59,7 +59,7 @@ pub async fn upgrade(socket: &Path, may_end: &[wire::BlockKey]) -> Result<Upgrad
 /// Nobody has the socket open.
 fn has_ended(why: &LinkError) -> bool {
     use std::io::ErrorKind::{ConnectionRefused, NotFound};
-    matches!(why, LinkError::Io(why) if matches!(why.kind(), ConnectionRefused | NotFound))
+    matches!(why, LinkError::Unreached(why) if matches!(why.kind(), ConnectionRefused | NotFound))
 }
 
 fn nonsense(why: &serde_json::Error) -> LinkError {

@@ -21,6 +21,32 @@ test "with no font chosen a cell is as wide as the letters that are drawn in it"
     }
 }
 
+test "a line of a document is as long as its letters were measured" {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<u32, u32>(.Scale1x)
+        defer r.close()
+        let nothing: u32 = 0
+        let _ = r.next(mut nothing, { _s, mut sh => { sh.window(1, "Letters", 200.0, 100.0) } }, { _w, _s, mut _v => {} }, { mut _s, move _msg, mut _cmds => {} })
+        if !r.is_open(1) { return }
+        let line = "what somebody else wrote: 1 of 3 done, running"
+        for size in [12.0f32, 14.0, 17.0, 21.0] {
+            for face in [ui.FACE_REGULAR, ui.FACE_BOLD] {
+                let (whole, sum): (f32, f32) = (0.0, 0.0)
+                let _ = r.with_window(1) { mut w =>
+                    whole = w.measure_text(line, size, face, "")
+                    for ch in line.chars() {
+                        let text = ""
+                        std.text.push_scalar(mut text, ch)
+                        sum += one(w, text, size, face) * size
+                    }
+                }
+                // As much as `paper` gives a part more than was reckoned.
+                assert whole > 0.0 && whole <= sum * 1.03 + 2.0
+            }
+        }
+    }
+}
+
 test "rows are whole pixels high on a screen of any scale" {
     provide { ui.WindowHost } {
         let r = ui.app.Runner.open_headless<u32, u32>(.Scale1x)

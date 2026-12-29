@@ -224,7 +224,7 @@ test "a picture made of text keeps its cells and gets the number they name" {
     let id = d.outer.sink.kitty.images[0].id
     let (y, x) = top_of(d, 1)
     for i in 0..2 {
-        assert d.outer.style_at(y, x + i).fg.to_color() == vt.Color.Rgb { r: (id >> 16).to_u8(), g: ((id >> 8) & 255).to_u8(), b: (id & 255).to_u8() }
+        assert vt.Color.from_packed(d.outer.style_at(y, x + i).fg) == vt.Color.Rgb { r: (id >> 16).to_u8(), g: ((id >> 8) & 255).to_u8(), b: (id & 255).to_u8() }
         assert first_of(d.outer, y, x + i, 80) == PLACEHOLDER
     }
     assert d.seen().contains("text")

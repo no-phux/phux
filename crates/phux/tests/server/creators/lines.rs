@@ -91,21 +91,23 @@ fn a_program_that_never_reads_is_let_go() {
     client.until("the other block", |client| named(client, "Other").is_some());
 
     // A timeout is `WouldBlock` here, not success. The server lets go when
-    // what waits to be written no longer fits, which takes more than one burst.
+    // what waits to be written no longer fits, which takes more than one burst:
+    // a Mac's socket holds 256 KiB each way, of lines not read yet and of answers.
     mute.stream
         .set_write_timeout(Some(Duration::from_secs(10)))
         .unwrap();
+    // Now, for a Mac sets nothing on one that was let go.
+    mute.stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     let mut sent = 0;
-    for n in 0..8_000 {
+    for n in 0..40_000 {
         let line = format!("{{\"type\":\"nope\",\"n\":{n}}}\n");
         if mute.send_bytes(line.as_bytes()).is_err() {
             break;
         }
         sent += 1;
     }
-    mute.stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
     let mut buf = [0; 1024];
     let end = Instant::now() + Duration::from_secs(10);
     let mut let_go = false;

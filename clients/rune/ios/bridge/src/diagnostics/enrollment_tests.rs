@@ -1,8 +1,9 @@
 use super::*;
-use phux_rune::mobile;
+use crate::pairing::Configuration;
+use phux_client_runtime::enroll::{DeviceSigner, enroll_target_blocking};
 
 struct UnusedSigner;
-impl mobile::DeviceSigner for UnusedSigner {
+impl DeviceSigner for UnusedSigner {
     fn public_point(&self) -> Vec<u8> {
         panic!("invalid ticket must fail first")
     }
@@ -13,7 +14,7 @@ impl mobile::DeviceSigner for UnusedSigner {
 
 #[test]
 fn real_blocking_enrollment_is_captured_and_sealed_before_any_consumer() {
-    const CHILD: &str = "RUNE_ENROLL_TRACE_TEST_CHILD";
+    const CHILD: &str = "BLOOD_ENROLL_TRACE_TEST_CHILD";
     if std::env::var_os(CHILD).is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact",
@@ -27,22 +28,19 @@ fn real_blocking_enrollment_is_captured_and_sealed_before_any_consumer() {
         );
         return;
     }
-    let path = std::env::temp_dir().join(format!("rune-enroll-trace-{}.jsonl", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("blood-enroll-trace-{}.jsonl", std::process::id()));
     start(&path).unwrap();
     std::thread::spawn(|| {
-        let configuration: mobile::Configuration = serde_json::from_value(json!({
+        let configuration: Configuration = serde_json::from_value(json!({
             "endpoint": "quic://127.0.0.1:1", "authority_ca": "ab".repeat(32),
             "certificate_pin": "cd".repeat(32), "token": "ef".repeat(32),
         }))
         .unwrap();
         let target = configuration.enrollment_target().unwrap();
         assert!(
-            mobile::enroll_target_blocking(
-                &target,
-                "private-ticket-sentinel",
-                Arc::new(UnusedSigner),
-            )
-            .is_err()
+            enroll_target_blocking(&target, "private-ticket-sentinel", Arc::new(UnusedSigner),)
+                .is_err()
         );
     })
     .join()

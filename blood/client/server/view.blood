@@ -142,12 +142,12 @@ pub fn View.guests_of(v: View, key: Key) -> Vec<Key> {
 /// The blocks that no tab shows and that can be put in one: taken off the screen, or never given a place, such as what
 /// a program publishes. None that is closing.
 pub fn View.off_screen(v: View) -> Vec<Key> {
-    let out: Vec<Key> = []
-    for r in v.blocks {
-        let .Some(.Other { word }) = r.block.detached else { continue }
-        if (word == "hidden" || word == "not_placed") && v.closing(r.block.key) is .None { out.push(r.block.key) }
-    }
-    out
+    [r.block.key for r in v.blocks if v.is_off(r)]
+}
+
+pub fn View.is_off(v: View, r: Row) -> bool {
+    let .Some(.Other { word }) = r.block.detached else { return false }
+    (word == "hidden" || word == "not_placed") && v.closing(r.block.key) is .None
 }
 
 /// The client a block floats over, if it is a popup.

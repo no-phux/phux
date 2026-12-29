@@ -44,10 +44,14 @@ pub fn main() -> u8 needs { Io } {
     let fell = !again.is_empty()
     if !state.is_empty() {
         match desk.edge.take_file(state, served) {
-            .First { alone: own, crashed } => { alone = move own; if crashed && option(args, "--session") is .None { fell = true } },
+            .First { alone: own, crashed } => {
+                alone = move own
+                if !alone.answers() { say("another start of phux cannot open anything in this one: no socket at ${desk.edge.door_of(state, served)}") }
+                if crashed && option(args, "--session") is .None { fell = true }
+            },
             .Second { socket: other } => {
                 if !scripted && other == served && option(args, "--session") is .None {
-                    if desk.edge.hand_over(state, items) { return 0 }
+                    if desk.edge.hand_over(state, served, items) { return 0 }
                     say("phux is open already and does not answer; quit it first")
                     return 1
                 }
@@ -63,7 +67,7 @@ pub fn main() -> u8 needs { Io } {
         let hosted = !scripted && started()
         let system: i32 = if hosted { native.AppHost.wake_fd() ?? -1 } else { -1 }
         // On Linux the processor draws, and at twice the scale that is most of what a script waits for.
-        if crashes { mind_crashes(args, again, reports, state) }
+        if crashes { mind_crashes(args, again, reports, desk.edge.door_of(state, served)) }
         let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>(if mac { .Retina2x } else { .Scale1x }) } else { ui.app.Runner.open<u32, desk.app.Event>() }
         // What is asked below waits from now on.
         a.now = std.sys.Clock.now()
@@ -317,7 +321,7 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         // The title it opens with is its app id on Wayland, and stays so whatever the title becomes.
         let size = w.opens ?? opens
         let origin: Option<ui.app.Point> = if w.opens_at is .Some(at) { .Some(ui.app.Point { x: at.0, y: at.1 }) } else { .None }
-        let room = ui.app.Size { w: size.0, h: size.1 }
+        let room = ui.Size { w: size.0, h: size.1 }
         // On a Mac only a panel that does not bring its app to the front is seen over a program that fills the screen.
         let kind: ui.app.WindowKind = if w.is_quick() { .FloatingPanel { size: room, origin, focus: if a.mac { .NonActivating } else { .Activating } } } else { .Standard { initial_size: room, initial_origin: origin, visible: !w.stowed } }
         let id = if w.is_quick() { "sh.phux.blood.quick" } else { "sh.phux.blood" }

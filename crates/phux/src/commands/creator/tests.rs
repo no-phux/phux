@@ -42,10 +42,12 @@ async fn a_program_that_writes_outlives_the_server_until_that_is_judged() -> io:
 async fn why_the_server_refuses_is_heard_though_it_reads_no_more() -> io::Result<()> {
     let home = tempfile::tempdir()?;
     let wrote = home.path().join("wrote");
-    let (server, here) = UnixStream::pair()?;
-    let server = server.into_std()?;
-    server.shutdown(std::net::Shutdown::Read)?;
-    let mut server = UnixStream::from_std(server)?;
+    let (mut server, here) = UnixStream::pair()?;
+    // A write fails, as to a server that is gone. Were the server to shut down
+    // its reading side, macOS would take what is written and throw it away.
+    let here = here.into_std()?;
+    here.shutdown(std::net::Shutdown::Write)?;
+    let here = UnixStream::from_std(here)?;
     let script = "echo; : >\"$0\"; exec cat >&2";
     let child = start(
         Path::new("phux2.sock"),

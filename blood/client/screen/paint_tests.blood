@@ -33,7 +33,7 @@ priv fn assert_shows(t: vt.Terminal, f: Frame) needs { std.test.Asserts } {
 }
 
 priv fn styled(attrs: u16, fg: u8) -> vt.Style {
-    vt.Style { attrs, fg: vt.PackedColor.indexed(fg), ..vt.Style.default() }
+    vt.Style { attrs, fg: ui.tokens.PackedColor.indexed(fg), ..vt.Style.default() }
 }
 
 priv fn scribble(mut f: Frame, mut t: std.Tape) {
@@ -43,7 +43,7 @@ priv fn scribble(mut f: Frame, mut t: std.Tape) {
             0 => vt.Style.default(),
             1 => styled(vt.ATTR_BOLD | vt.ATTR_REVERSE, 3),
             2 => styled(0, 12),
-            3 => vt.Style { bg: vt.PackedColor.rgb(1, 2, 3), underline: .Curly, ..vt.Style.default() },
+            3 => vt.Style { bg: ui.tokens.PackedColor.rgb(1, 2, 3), underline: .Curly, ..vt.Style.default() },
             _ => styled(vt.ATTR_DIM, 200),
         }
         let x = t.pick(f.cols)

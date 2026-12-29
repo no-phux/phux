@@ -238,12 +238,22 @@ fn nothing_goes_in_behind_a_key_that_did_not() -> Tested {
     let mut owed = many();
     assert_eq!(owed.due(hello.server, &number)?.len(), ON_THE_WAY);
     let over = owed.hear(&other_run(3), hello.server);
-    let is_said = |(_, how): &Settled| matches!(how, Became::NotSent(_));
+    // Each says why the first did not, so that a person hears it.
+    let ToClient::Failed(no) = other_run(3) else {
+        return Err("no refusal".into());
+    };
+    let is_said = |(_, how): &Settled| matches!(how, Became::NotSent(why) if *why == no.message);
     assert!(over.len() == 3 && over.iter().all(is_said), "{over:?}");
     assert!(owed.due(hello.server, &number)?.is_empty());
 
     let mut owed = many();
     owed.0[0].since -= TYPED_FOR * 2;
-    assert_eq!(owed.again(&hello).len(), ON_THE_WAY + 2);
+    let over = owed.again(&hello);
+    let old = "it was typed too long ago for what is there now";
+    let is_said = |(_, how): &Settled| matches!(how, Became::NotSent(why) if why == old);
+    assert!(
+        over.len() == ON_THE_WAY + 2 && over.iter().all(is_said),
+        "{over:?}"
+    );
     Ok(())
 }

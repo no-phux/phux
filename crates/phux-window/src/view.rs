@@ -32,6 +32,9 @@ const APART: Duration = Duration::from_millis(33);
 /// and then it is tried only now and then: a screen may be asleep.
 const GIVES_UP: Duration = Duration::from_secs(2);
 const TRIES_EVERY: Duration = Duration::from_secs(1);
+/// And after this long without a word: Hyprland says nothing of a monitor that
+/// is off until it is on again.
+const SILENT: Duration = Duration::from_secs(5);
 
 /// A picture that is ready.
 struct Drawn {
@@ -69,6 +72,8 @@ pub(crate) struct View {
     looks: Vec<u64>,
     /// When to try again, if there was none for them.
     looks_at: Option<Instant>,
+    /// Until when they wait.
+    looks_until: Option<Instant>,
 }
 
 pub(crate) async fn until(due: Option<Instant>) {
@@ -109,6 +114,7 @@ impl View {
             pictures,
             looks: Vec::new(),
             looks_at: None,
+            looks_until: None,
         })
     }
 
@@ -148,6 +154,8 @@ impl View {
             }
             Order::Call(request, call) if call.method.as_str() == LOOK => {
                 self.looks.push(request);
+                self.looks_until
+                    .get_or_insert_with(|| Instant::now() + SILENT);
                 self.screen.shoot(Why::Look, false)?;
                 Ok(None)
             }
@@ -192,8 +200,8 @@ impl View {
     fn due(&self) -> Option<Instant> {
         let film = self.wants().then(|| self.next_at());
         let now = Instant::now();
-        let both = film.into_iter().chain(self.looks_at);
-        both.filter(|at| *at > now).min()
+        let looks = self.looks_at.into_iter().chain(self.looks_until);
+        film.into_iter().chain(looks).filter(|at| *at > now).min()
     }
 
     /// Have the next picture of the film taken: at once when somebody new
@@ -202,6 +210,9 @@ impl View {
         let is_due = |at: Instant| at <= Instant::now();
         if self.looks_at.take_if(|at| is_due(*at)).is_some() {
             self.screen.shoot(Why::Look, false)?;
+        }
+        if self.looks_until.is_some_and(is_due) {
+            self.shows_nothing();
         }
         if !self.is_watched() {
             self.screen.rests()
@@ -221,8 +232,7 @@ impl View {
             self.shot = Instant::now();
             let since = *self.dark.get_or_insert(self.shot);
             if since.elapsed() >= GIVES_UP {
-                let asked = std::mem::take(&mut self.looks);
-                self.answers(asked, &Err(Error::other("it shows nothing now")));
+                self.shows_nothing();
             }
             if !self.looks.is_empty() {
                 self.looks_at = Some(self.next_at());
@@ -239,7 +249,7 @@ impl View {
             self.shot = Instant::now();
         }
         let asked = match why {
-            Why::Look => std::mem::take(&mut self.looks),
+            Why::Look => self.lookers(),
             Why::Film => Vec::new(),
         };
         // While somebody looks it does not grow again: a click must not land
@@ -262,6 +272,17 @@ impl View {
                 formats,
             })
         });
+    }
+
+    /// Who waits for a picture, and waits no longer.
+    fn lookers(&mut self) -> Vec<u64> {
+        self.looks_until = None;
+        std::mem::take(&mut self.looks)
+    }
+
+    fn shows_nothing(&mut self) {
+        let asked = self.lookers();
+        self.answers(asked, &Err(Error::other("it shows nothing now")));
     }
 
     fn drew(&mut self, drawn: Drawn) -> Result<()> {

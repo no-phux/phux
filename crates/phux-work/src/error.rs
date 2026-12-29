@@ -67,6 +67,19 @@ pub enum Error {
         /// The reader that asked.
         reader: String,
     },
+    /// The recipient is on a machine that does not read its mail here.
+    #[error(
+        "mail to {address} reaches nobody: {}; nothing was sent",
+        if address.starts_with("hub/") {
+            "no machine has joined this one as its hub"
+        } else {
+            "that machine has not joined this hub"
+        }
+    )]
+    NotJoined {
+        /// The recipient, as written.
+        address: String,
+    },
     /// This holder has no live lease at the supplied fence.
     #[error("no live claim at fence {fence} for this holder")]
     NoClaim {
@@ -97,6 +110,7 @@ impl Error {
                 | Self::InvalidText { .. }
                 | Self::NoMail { .. }
                 | Self::NoClaim { .. }
+                | Self::NotJoined { .. }
         )
     }
 

@@ -19,6 +19,31 @@ pub(super) fn editor_candidate(element: &rune::ElementInfo) -> bool {
     matches!(element.role, "textbox" | "combobox")
 }
 
+/// A key under Rune's own phone host, where no [`Bridge`] sits in front of
+/// the desk: the key bar's latches hold for it as they do on iOS.
+pub(crate) fn hosted_key(d: &mut Desk, event: &KeyEvent, tx: &mut rune::Tx) -> bool {
+    if !accessory::held(d) || event.mods.cmd || matches!(event.key, Key::Modifier { .. }) {
+        return d.key(event, tx);
+    }
+    match &event.key {
+        Key::Text(text) => accessory::text(d, text.clone(), tx),
+        _ => accessory::key(d, event, tx),
+    }
+    true
+}
+
+/// What the input method sent under Rune's own phone host: a soft keyboard
+/// commits even plain letters as text, so ⌃ then C arrives here.
+pub(crate) fn hosted_ime(d: &mut Desk, event: &rune::Ime, tx: &mut rune::Tx) -> bool {
+    match event {
+        rune::Ime::Commit(text) if accessory::held(d) && !d.focus_takes_ime(tx) => {
+            accessory::text(d, text.clone(), tx);
+            true
+        }
+        _ => d.runtime_ime(event, tx),
+    }
+}
+
 /// Whether a feature-owned text field (not a permission-only dock) currently
 /// holds editing focus.
 pub(crate) fn feature_field_focused(d: &Desk) -> bool {
@@ -91,6 +116,8 @@ pub(crate) fn connection_key(d: &Desk) -> String {
         },
     )
 }
+#[cfg(test)]
+mod key_tests;
 #[cfg(test)]
 mod tests;
 mod unicode;
@@ -422,6 +449,11 @@ fn event(
         "Right" => Key::Right,
         "Home" => Key::Home,
         "End" => Key::End,
+        "PageUp" => Key::PageUp,
+        "PageDown" => Key::PageDown,
+        "F1" | "F2" | "F3" | "F4" | "F5" | "F6" | "F7" | "F8" | "F9" | "F10" | "F11" | "F12" => {
+            Key::Function(name[1..].parse().map_err(|_| "Unknown native key.")?)
+        }
         s if s.chars().count() == 1 && command => {
             Key::Command(s.chars().next().ok_or("Missing key")?)
         }

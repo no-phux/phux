@@ -4,13 +4,13 @@ import UIKit
 
 /// A sheet that listens and shows what it heard, editable, over the
 /// terminal, with chips for where it goes (`TalkChips`); Send hands the
-/// words to Rune. On-device
+/// words to the selected computer. On-device
 /// recognition where the phone has it, so the words stay on the phone.
 @MainActor
 final class DictationSheet: UIViewController {
     let target: TalkRequest
     let chips: TalkChips
-    var send: ((TalkRequest, String) -> Void)?
+    var send: ((TalkRequest, String) -> TalkResult?)?
     private let words = UITextView()
     private let status = UILabel()
     private let sendButton = UIButton(configuration: .prominentGlass())
@@ -48,6 +48,7 @@ final class DictationSheet: UIViewController {
         status.font = .preferredFont(forTextStyle: .subheadline)
         status.adjustsFontForContentSizeCategory = true
         status.textColor = .secondaryLabel
+        status.numberOfLines = 0
         status.text = "Listening…"
         words.font = .preferredFont(forTextStyle: .title3)
         words.adjustsFontForContentSizeCategory = true
@@ -170,7 +171,8 @@ final class DictationSheet: UIViewController {
     }
 
     private func show(_ text: String?, final: Bool, failed: Bool) {
-        if let text, !edited {
+        guard !closed, !edited else { return }
+        if let text {
             words.text = text
             sendButton.isEnabled = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -204,10 +206,19 @@ final class DictationSheet: UIViewController {
     }
 
     private func finish(sending: Bool) {
-        closed = true
+        guard !closed else { return }
+        edited = true
         stop()
         let text = words.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if sending, !text.isEmpty { send?(chips.request, text) }
+        if sending {
+            guard !text.isEmpty else { return refuse("Type what you want to send.") }
+            switch send?(chips.request, text) {
+            case .sent: break
+            case .refused(let why): return refuse(why)
+            case nil: return refuse("Connect to a computer before sending.")
+            }
+        }
+        closed = true
         dismiss(animated: true)
     }
 }

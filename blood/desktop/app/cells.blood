@@ -13,7 +13,8 @@ priv fn placed_tile(move pane: desk.base.PaneRef, grid: Cells, rect: bphux.state
     if glass { place_surface(mut tile, grid, rect, head, whole); return tile }
     let from = std.num.max(tile.at.x, head.x)
     let high = grid.cell.cell_h
-    tile.head = if rect.y == 0 { ui.Rect.new(from, head.y, std.num.max(tile.at.right() - from, 0.0), head.h) } else { ui.Rect.new(tile.at.x, tile.at.y - high, tile.at.w, high) }
+    let until = std.num.min(tile.at.right(), head.right())
+    tile.head = if rect.y == 0 { ui.Rect.new(from, head.y, std.num.max(until - from, 0.0), head.h) } else { ui.Rect.new(tile.at.x, tile.at.y - high, tile.at.w, high) }
     tile
 }
 

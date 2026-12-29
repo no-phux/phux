@@ -62,7 +62,7 @@ priv fn file_under<T>(mut table: Vec<Option<T>>, id: u64, move value: Option<T>)
 
 /// A style with a value this format does not have reads as the default.
 pub fn read_style(mut r: Payload) -> vt.Style fails { Error } {
-    let colors: Vec<Option<vt.PackedColor>> = []
+    let colors: Vec<Option<ui.tokens.PackedColor>> = []
     for _ in 0..3 { colors.push(wire_color(r.r32()?)) }
     let flags = r.r16()?
     let reserved = r.r16()?
@@ -80,13 +80,13 @@ pub fn read_style(mut r: Payload) -> vt.Style fails { Error } {
     vt.Style { fg, bg, underline_color, attrs, underline: vt.Underline.from_sgr(kind.to_u64()) }
 }
 
-priv fn wire_color(v: u32) -> Option<vt.PackedColor> {
+priv fn wire_color(v: u32) -> Option<ui.tokens.PackedColor> {
     let (a, b, c) = (((v >> 8) & 0xFF).to_u8(), ((v >> 16) & 0xFF).to_u8(), (v >> 24).to_u8())
     match v & 0xFF {
         // Bytes a color does not use have to be zero.
-        0 => if (v >> 8) == 0 { .Some(vt.PackedColor.default()) } else { .None },
-        1 => if b == 0 && c == 0 { .Some(vt.PackedColor.indexed(a)) } else { .None },
-        2 => .Some(vt.PackedColor.rgb(a, b, c)),
+        0 => if (v >> 8) == 0 { .Some(ui.tokens.PackedColor.default()) } else { .None },
+        1 => if b == 0 && c == 0 { .Some(ui.tokens.PackedColor.indexed(a)) } else { .None },
+        2 => .Some(ui.tokens.PackedColor.rgb(a, b, c)),
         _ => .None,
     }
 }

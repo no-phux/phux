@@ -5,12 +5,12 @@ Package {
     version: "0.1.0"
     entry: "bphux.main"
     deps: [
-        Dep { name: "fuzzy", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "9489a34d4b39b27c815f5c897ae2ad3ebea4f46c", path: "pkg/fuzzy" }, caps: [] }
-        Dep { name: "image", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "9489a34d4b39b27c815f5c897ae2ad3ebea4f46c", path: "pkg/image" }, caps: [] }
-        Dep { name: "md", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "9489a34d4b39b27c815f5c897ae2ad3ebea4f46c", path: "pkg/md" }, caps: [] }
-        Dep { name: "toml", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "9489a34d4b39b27c815f5c897ae2ad3ebea4f46c", path: "pkg/toml" }, caps: [] }
-        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "9489a34d4b39b27c815f5c897ae2ad3ebea4f46c", path: "pkg/ui/tokens" }, caps: [] }
-        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "9489a34d4b39b27c815f5c897ae2ad3ebea4f46c", path: "pkg/vt" }, caps: [.Env] }
+        Dep { name: "fuzzy", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "63957438838641e0ab7f2f815806e92fcb69530c", path: "pkg/fuzzy" }, caps: [] }
+        Dep { name: "image", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "63957438838641e0ab7f2f815806e92fcb69530c", path: "pkg/image" }, caps: [] }
+        Dep { name: "md", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "63957438838641e0ab7f2f815806e92fcb69530c", path: "pkg/md" }, caps: [] }
+        Dep { name: "toml", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "63957438838641e0ab7f2f815806e92fcb69530c", path: "pkg/toml" }, caps: [] }
+        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "63957438838641e0ab7f2f815806e92fcb69530c", path: "pkg/ui/tokens" }, caps: [] }
+        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "63957438838641e0ab7f2f815806e92fcb69530c", path: "pkg/vt" }, caps: [.Env] }
     ]
     ffi: Ffi { symbols: ["bphux_*", "getppid", "tcgetattr", "tcsetattr", "cfmakeraw"] }
 }

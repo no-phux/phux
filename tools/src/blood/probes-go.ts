@@ -125,6 +125,29 @@ export const GO: Record<string, Probe> = {
       await answered(c, () => c.type(F2));
       await c.sees("hidden");
       await reaches(c, "back", second, "the pane to be back, with the focus");
+      expect((await c.server.tabs(c.session)) === 1, "it to stand in its split, not in a new tab");
+    },
+  },
+  "find-in-a-hidden-pane": {
+    covers: ["action:close-view", "action:find-in-panes", "action:find-jump"],
+    config: bind({ F1: '"close-view"', F2: '"find-in-panes"' }),
+    async run(c) {
+      const [first, second] = await split(c, "%");
+      await focused(c, "a needle here");
+      c.type(F1);
+      await c.loses("a needle here");
+      await reaches(c, "left", first, "the pane that is left to have the focus");
+      await answered(c, () => c.type(F2));
+      c.type("needle\r");
+      await c.sees("a needle here", " up");
+      c.type("\r");
+      await c.loses(" up");
+      await c.sees("a needle here");
+      expect((await c.server.tabs(c.session)) === 1, "it to stand in its split, not in a new tab");
+      // Copy mode has the match selected: y copies it.
+      await answered(c, () => c.type("y"));
+      await copies(c, "needle");
+      await reaches(c, "back", second, "the pane to have the focus");
     },
   },
   "find-in-another-session": {

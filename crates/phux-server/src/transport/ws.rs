@@ -13,6 +13,7 @@ use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 
 use phux_protocol::wire::framing::{self, LENGTH_PREFIX_LEN as LENGTH_PREFIX};
 
+use super::tls::Browsers;
 use super::{
     ANONYMOUS_MAX_CONNECTIONS, AcceptErrorDisposition, Admission, Admissions, AllowedOrigins,
     FrameReader, FrameWriter, Incoming, RefusalWarnings, WsPeerRejection, ws_admit,
@@ -47,6 +48,8 @@ impl Listener {
 pub(crate) struct WsListener {
     tcp: Listener,
     tls: Option<tokio_rustls::TlsAcceptor>,
+    /// The certificate that browsers get instead of the one in `tls`.
+    browsers: Option<std::sync::Arc<Browsers>>,
     tokens: Option<std::sync::Arc<crate::auth::ReloadingTokenStore>>,
     /// Present only with a workload CA; every admission maps the client
     /// certificate through it, as QUIC does.
@@ -73,6 +76,7 @@ impl WsListener {
         Self {
             tcp,
             tls,
+            browsers: None,
             tokens,
             workload,
             rejection_warnings: RefusalWarnings::new(),
@@ -80,6 +84,12 @@ impl WsListener {
             origins: std::sync::Arc::new(AllowedOrigins::default()),
             connection_cap: None,
         }
+    }
+
+    /// This listener with a certificate of their own for browsers.
+    pub(crate) fn with_browsers(mut self, browsers: Option<Browsers>) -> Self {
+        self.browsers = browsers.map(std::sync::Arc::new);
+        self
     }
 
     /// This listener admitting browser pages only from `origins` (tests).
@@ -258,7 +268,7 @@ impl Incoming for WsListener {
                 let admission = ws_admit(
                     tcp,
                     peer,
-                    self.tls.clone(),
+                    self.tls.clone().map(|tls| (tls, self.browsers.clone())),
                     self.tokens.clone(),
                     self.workload.clone(),
                     std::sync::Arc::clone(&self.origins),

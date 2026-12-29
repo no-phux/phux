@@ -47,7 +47,7 @@ jobs:
           shard: ${{ matrix.shard }}
 
   # Simulator and unsigned device bundles, driver tests, bridge checks and the
-  # same-source CLI share one toolchain. Four qualification journeys then reuse
+  # same-source CLI share one toolchain. Both transport journeys then reuse
   # the simulator bundle with zero recompilation. Neither target keeps a cache;
   # the repository's caches have to fit in GitHub's 10 GB.
   ios-native:
@@ -65,7 +65,7 @@ jobs:
           bun tools/main.ts setup-rust core
           rustup target add aarch64-apple-ios-sim aarch64-apple-ios
       # Sets GHOSTTY_DIR for the Mac, which the dev server below links.
-      # `cargo xtask ios build` builds the phone's own with the same compiler.
+      # The phone uses the same compiler to build libBloodPhone.
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
@@ -92,15 +92,22 @@ jobs:
           CARGO_BUILD_WARNINGS: deny
         run: |
           cd clients/rune
-          # The ordinary graph links OpenCode's timeline; the sibling device
-          # build passes no feature flag either. The lab still stays off.
           cargo xtask ios build --out "$RUNNER_TEMP/ios-simulator" --target simulator --app-group group.sh.phux.rune.ios
-      - name: Assert native OpenCode bridge link and notices
-        run: |
-          app="$RUNNER_TEMP/ios-simulator/Phux.app"
-          [ -d "$app" ] || app="$RUNNER_TEMP/ios-simulator/Phux Rune.app"
-          grep -Fq 'session-view' "$app/THIRD-PARTY-NOTICES.txt"
-          grep -Fq 'opencode-kit' "$app/THIRD-PARTY-NOTICES.txt"
+      - name: Check Blood, Way and notices on the simulator
+        env:
+          BUILD: ios-simulator
+        run: &check-phone |
+          app="$RUNNER_TEMP/$BUILD/Phux Rune.app"
+          symbols="$RUNNER_TEMP/$BUILD/symbols.txt"
+          xcrun nm -Uj "$app/PhuxRune" > "$symbols"
+          for symbol in _phux_native_open _phux_native_turn _ui_metal_render_frame _phux_blood_way_pipe; do
+            grep -Fxq "$symbol" "$symbols"
+          done
+          if grep -E '^_phux_rune_ios_(create|frame|frame_at|input|touch|tree)$' "$symbols"; then
+            echo "Rune UI linked into $BUILD" >&2
+            exit 1
+          fi
+          grep -Fxq '## Blood (MIT)' "$app/THIRD-PARTY-NOTICES.txt"
           bash packaging/check-engine-notice.sh "$app/THIRD-PARTY-NOTICES.txt" "$app/PhuxRune"
       - name: Test native tailnet trust, SSH and cancellation
         run: |
@@ -111,8 +118,8 @@ jobs:
             --manifest-cache local --disable-keychain --disable-netrc --force-resolved-versions \
             --sdk "$(xcrun --sdk macosx --show-sdk-path)" --triple arm64-apple-macosx26.0 \
             --jobs 8
-      # Some are compiled on a Mac alone, and an iPad's keyboard goes by the same rules.
-      - name: Test the keys of a Mac and an iPad
+      # Keep coverage for desktop key handling compiled only on a Mac.
+      - name: Test Mac keys
         run: |
           cd clients/rune
           tests="$(cargo test --locked --lib keys:: -- --list)"
@@ -156,13 +163,10 @@ jobs:
         run: |
           cd clients/rune
           cargo xtask ios build --out "$RUNNER_TEMP/ios-device" --target device --app-group group.sh.phux.rune.ios
-      - name: Assert native OpenCode bridge link and notices (device)
-        run: |
-          app="$RUNNER_TEMP/ios-device/Phux.app"
-          [ -d "$app" ] || app="$RUNNER_TEMP/ios-device/Phux Rune.app"
-          grep -Fq 'session-view' "$app/THIRD-PARTY-NOTICES.txt"
-          grep -Fq 'opencode-kit' "$app/THIRD-PARTY-NOTICES.txt"
-          bash packaging/check-engine-notice.sh "$app/THIRD-PARTY-NOTICES.txt" "$app/PhuxRune"
+      - name: Check Blood, Way and notices on the device
+        env:
+          BUILD: ios-device
+        run: *check-phone
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -195,33 +199,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ios-simulator"
           ditto -x -k "$RUNNER_TEMP/ios-qualify-bundle/PhuxRune.app.zip" "$RUNNER_TEMP/ios-simulator"
           chmod +x "$RUNNER_TEMP/ios-qualify-bundle/phux" "$RUNNER_TEMP/ios-qualify-bundle/xtask"
-      # Use the official OpenCode CLI archive, not a mutable installer or a
-      # user's HOME/PATH.
-      - name: Install pinned OpenCode CLI
-        run: |
-          mkdir -p "$RUNNER_TEMP/rune-opencode"
-          cd "$RUNNER_TEMP/rune-opencode"
-          curl -fsSL --retry 3 -o opencode.tgz \
-            https://registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.5.1.tgz
-          echo '32b62fecc991978581e68d95a3f07826b7d1311d69bdbecca1db926f4b96067819f274b467134a32cad380abff99c644b48c00397ccdaba6a64082e7780b3155  opencode.tgz' \
-            | shasum -a 512 -c -
-          tar -xOf opencode.tgz package/bin/opencode > opencode
-          chmod +x opencode
-          ./opencode --version | grep -Fx 'opencode v2.5.1'
-      # All of them always run. Any failure fails the job.
-      - name: Qualify the four native journeys
+      - name: Qualify Blood over both transports
         shell: bash
         run: |
           bundle="$RUNNER_TEMP/ios-qualify-bundle"
           app="$(find "$RUNNER_TEMP/ios-simulator" -maxdepth 1 -name 'Phux*.app' -print -quit)"
           status=0
-          for lane in quic wss opencode-quic opencode-wss; do
-            extra=()
-            [[ "$lane" != opencode-* ]] ||
-              extra=(--opencode "$RUNNER_TEMP/rune-opencode/opencode")
+          for lane in quic wss; do
             "$bundle/xtask" ios qualify \
-              --app "$app" --phux "$bundle/phux" --transport "${lane#opencode-}" \
-              ${extra[@]+"${extra[@]}"} --out "$RUNNER_TEMP/ios-qualification/$lane" || status=1
+              --app "$app" --phux "$bundle/phux" --transport "$lane" \
+              --out "$RUNNER_TEMP/ios-qualification/$lane" || status=1
           done
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

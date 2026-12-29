@@ -15,13 +15,11 @@ use super::app::{
 };
 use super::run::{Arg, Env, Host, Layout, Step, clear, cmd, copy, copy_into, glob, write_json};
 use super::tailnet::Payload;
-use crate::{engine, paths};
+use crate::paths;
 
 mod notices;
 
-/// The directory clippy already uses, so rust-cache can keep
-/// libghostty-vt-sys: a caller's `CARGO_TARGET_DIR`, or the Rune workspace
-/// target. CI must not set it: rust-cache hashes the job environment.
+/// Use the caller's `CARGO_TARGET_DIR` or the client workspace target.
 fn cargo_target_dir(env: &Env, rune: &Path) -> PathBuf {
     let configured = env.get("CARGO_TARGET_DIR").filter(|dir| !dir.is_empty());
     configured.map_or_else(|| rune.join("target"), PathBuf::from)
@@ -57,10 +55,6 @@ pub(crate) struct Build<'a, H> {
     pub sim: bool,
     pub release: bool,
     pub layout: Layout,
-    /// Optional bridge features, comma-separated for Cargo and its notice
-    /// metadata. Empty by default: an ordinary app build does not enable
-    /// the native `OpenCode` graph.
-    pub features: String,
 }
 
 impl<'a, H: Host> Build<'a, H> {
@@ -78,7 +72,6 @@ impl<'a, H: Host> Build<'a, H> {
             sim,
             release,
             layout,
-            features: String::new(),
         })
     }
 
@@ -186,25 +179,10 @@ impl<'a, H: Host> Build<'a, H> {
             &json!({
                 "schema": 1, "app": app, "target": triple, "minimum_ios": MIN_IOS,
                 "profile": profile, "revision": revision, "native_static_flags": flags,
-                "signed": self.sim, "identity": identity, "features": &self.features,
+                "signed": self.sim, "identity": identity, "features": "",
             }),
         )?;
         Ok(app)
-    }
-
-    /// Point the Rust bindings at phux's Blood engine for this target. An
-    /// engine the caller names is for its own host, so it is never used here.
-    fn engine(&mut self) -> Result<()> {
-        let target = pick(self.sim, "ios-sim-arm64", "ios-arm64");
-        for name in engine::OVERRIDES {
-            self.env.remove(name);
-        }
-        let env = &self.env;
-        let command = engine::command(target, &|name| env.get(name).map(Into::into))?;
-        let prefix = engine::prefix(&self.run("engine", 2400, command, true)?)?;
-        engine::check(&prefix)?;
-        self.env.insert(engine::PREFIX.into(), prefix);
-        Ok(())
     }
 
     /// The staticlib, the native libraries it needs, and its profile.
@@ -219,20 +197,10 @@ impl<'a, H: Host> Build<'a, H> {
             fs::remove_file(&produced)?;
         }
         let line = "cargo rustc --manifest-path {} -p phux-rune-ios --lib --locked \
-            --target {} {}";
+            --target {} {} -- --print native-static-libs";
         let manifest = self.layout.rune.join("Cargo.toml");
         let release = pick(self.release, "--release", "");
-        let mut command = cmd(line, &[&manifest, &triple, &release]);
-        if !self.features.is_empty() {
-            command.push("--features".into());
-            command.push(self.features.clone());
-        }
-        command.extend(
-            ["--", "--print", "native-static-libs"]
-                .into_iter()
-                .map(str::to_owned),
-        );
-        self.engine()?;
+        let command = cmd(line, &[&manifest, &triple, &release]);
         let output = self.step("rust", 2400, command)?;
         let flags = native_static_flags(&output)?;
         if !produced.is_file() {

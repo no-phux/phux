@@ -10,6 +10,7 @@ pub fn Core.say_state(mut c: Core, i: u64, l: bphux.server.Link, r: bphux.server
     c.client.panes[i].agent_state = move state
     c.client.panes[i].seen = row_seen(r)
     c.client.panes[i].ended = how_ended(b)
+    c.client.panes[i].hidden = if l.mirror.view is .Some(v) { v.is_off(r) } else { false }
     // The server says so in this word.
     c.client.panes[i].frozen = match r.live.status { .Some(s) => s.note == "frozen", .None => false }
     c.client.panes[i].ask = c.question(l, b.key, r.live.asks)

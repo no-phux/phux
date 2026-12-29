@@ -207,21 +207,31 @@ priv fn back(f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
 }
 
 /// The list. It comes in from the edge of the window and goes back there, while the panes have their new place at once.
-priv fn side(w: Window, mut v: ui.View<Msg>) {
-    let f: view desk.base.Facts = w.drawn()
+priv fn side(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let out = gone_by(f, "side", f.list is .Some(_), mut v)
     if out >= 1.0 { return }
     let at = f.list ?? w.last_list ?? { return }
-    let visible = at.w * (1.0 - out)
+    let touch = f.hand is .Some(_)
+    let wide = if touch { at.right() } else { at.w }
+    let high = if touch { f.window.h } else { at.bottom() }
+    let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: std.num.max(high - at.bottom(), 0.0) }
+    let style = if touch { ui.Style { pad, bg: .Some(f.look.ground) } } else { ui.Style { pad, opacity: 1.0 - out * out } }
+    let visible = wide * (1.0 - out)
     let panel = ui.Style { clip_children: true, snap_children: out > 0.0 }
-    v.row("beside", ui.Box.fill()) { mut v =>
+    // Two lists with rows of their own: those of a computer would grow to a finger's height below the finger.
+    v.row(if touch { "drawer" } else { "beside" }, ui.Box.fill()) { mut v =>
         // Nothing is as wide as less than nothing, so it is pushed out of the window from its own end.
-        v.row("shown", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: at.y + at.h }, justify: .End, style: v.style(panel) }) { mut v =>
-            v.stack("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fill, style: v.style(ui.Style { opacity: 1.0 - out * out, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        v.row("shown", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: high }, justify: .End, style: v.style(panel) }) { mut v =>
+            v.stack("side", ui.Box { w: .Fixed { pt: wide }, h: .Fill, style: v.style(style) }) { mut v =>
                 v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
             }
         }
+        if touch && w.left is .Some(_) {
+            v.button_box("dismiss", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(f.look.ground), opacity: 0.55 }), .Run { name: "dismiss-sessions" })
+            v.describe_label("Dismiss sessions")
+        }
     }
+    if touch { untouched(f.list is .Some(_), mut v) }
 }
 
 /// How far one of the sides is out of the window: 0 when it is there, 1 when it is not.
@@ -261,11 +271,18 @@ priv fn within(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.
 priv fn desktop(w: Window, panes: desk.pane.Panes, was: desk.base.Facts, mut v: ui.View<Msg>) {
     if was.glass { surfaces(was, w.frosted, mut v) }
     bar(w, mut v)
+    workspace(w, panes, was, mut v)
+    if w.facts.show is .Some(at) { back(w.facts, at, mut v) }
+    side(w, was, mut v)
+}
+
+priv fn workspace(w: Window, panes: desk.pane.Panes, was: desk.base.Facts, mut v: ui.View<Msg>) {
     // The header of a lower pane lies on the divider above it, and is pressed first.
     v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
-    v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v))
-    if w.facts.show is .Some(at) { back(w.facts, at, mut v) }
-    side(w, mut v)
+    v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| {
+        desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v)
+        if was.hand is .Some(_) { desk.pane.hand_over(w.areas.pane, was, mut v) }
+    })
 }
 
 priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {

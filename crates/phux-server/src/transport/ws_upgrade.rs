@@ -11,6 +11,8 @@ use tokio_tungstenite::tungstenite::handshake::server::Request;
 
 use phux_protocol::wire::framing::LENGTH_PREFIX_LEN as LENGTH_PREFIX;
 
+use super::tls::Browsers;
+
 #[cfg(doc)]
 use super::WsListener;
 use super::{
@@ -23,7 +25,7 @@ use super::{
 pub(super) async fn ws_admit(
     tcp: TcpStream,
     peer: SocketAddr,
-    tls: Option<tokio_rustls::TlsAcceptor>,
+    tls: Option<(tokio_rustls::TlsAcceptor, Option<std::sync::Arc<Browsers>>)>,
     tokens: Option<std::sync::Arc<crate::auth::ReloadingTokenStore>>,
     workload: Option<std::sync::Arc<crate::workload::ReloadingWorkloadRegistry>>,
     origins: std::sync::Arc<AllowedOrigins>,
@@ -39,7 +41,9 @@ pub(super) async fn ws_admit(
 
     // TLS first, so the token in the upgrade request is encrypted.
     let (stream, peer_leaf) = match &tls {
-        Some(acceptor) => tls_handshake(acceptor, tcp, source_ip).await?,
+        Some((acceptor, browsers)) => {
+            tls_handshake(acceptor, browsers.as_deref(), tcp, source_ip).await?
+        }
         None => (ServerStream::Left(tcp), None),
     };
 

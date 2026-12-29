@@ -6,7 +6,7 @@ use phux_client_core::blocks::{Request, SessionView};
 use phux_core::OperationId;
 use phux_core::block::PendingClose;
 
-use super::{Done, Refusal, Server};
+use super::{Done, EXIT_FAILURE, LinkError, Refusal, Server};
 
 /// What an undo brings back.
 struct Closed {
@@ -20,7 +20,8 @@ pub(super) async fn run(mut server: Server) -> Done {
     let last = last(&mut server).await?;
     // Without one the server says that there is nothing to undo.
     let close = last.as_ref().map(|last| last.close);
-    server.link.done(&Request::undo_close(close)).await?;
+    let undone = server.link.done(&Request::undo_close(close)).await;
+    undone.map_err(refused)?;
     let at = last.and_then(|last| last.at);
     if server.json {
         let reopened = serde_json::json!({ "terminal_id": at });
@@ -28,6 +29,17 @@ pub(super) async fn run(mut server: Server) -> Done {
     }
     outln!("{}", at.as_deref().unwrap_or("reopened"));
     Ok(ExitCode::SUCCESS)
+}
+
+/// Nothing to reopen exits 1, as `phux reopen --help` says.
+fn refused(why: LinkError) -> Refusal {
+    let nothing = matches!(&why, LinkError::Refused(failed)
+        if failed.refusal.as_ref().is_some_and(|why| why.reason == "nothing_to_undo"));
+    let mut refusal = Refusal::from(why);
+    if nothing {
+        refusal.exit = EXIT_FAILURE;
+    }
+    refusal
 }
 
 /// The close that was asked for last, in any session here.

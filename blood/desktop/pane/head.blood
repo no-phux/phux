@@ -11,8 +11,6 @@ priv const TOOL: f32 = 26.0
 /// The name of each pane, in the row above it. The one with the keyboard also says what its program does
 /// and what session it is in.
 priv fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
-    // The bar of the screen has it.
-    if f.hand is .Some(_) { return }
     v.stack_at("names", i, ui.Box.fill()) { mut v =>
         if x.opening && x.still.is_empty() { at(mut v, "opening", 0, x.head) { mut v =>
             v.row("strip", ui.Box { w: .Fill, h: .Fixed { pt: x.head.h }, align: .Center }) { mut v => desk.base.one_line("name", x.session, .Hug, small(f.look.quiet), mut v) }
@@ -51,6 +49,7 @@ priv fn strip_width(x: desk.base.Frame, t: desk.base.Tile) -> f32 {
 }
 
 priv fn strip_tools(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, end: f32, show: bool) -> f32 {
+    if f.hand is .Some(_) { return 0.0 }
     if t.ended || x.opening || x.notice is .Some(_) || f.focus is .None { return 0.0 }
     // Reserve room beside a persistent button so a second click cannot hit a newly revealed tool.
     if !show && !has_button(f, t) { return 0.0 }
@@ -122,6 +121,8 @@ priv fn notes(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: b
 /// They end at the right, so one that goes moves only what stands before it. News comes first, as it goes when it is
 /// pressed: a second click must not find Close there.
 priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
+    // Touch actions live in More and in the full-size controls over the pane.
+    if f.hand is .Some(_) { return }
     // It gives way where Close would be cut off. The wheel gets there too.
     let lasting = lasting_take(f, t)
     let available = room - lasting

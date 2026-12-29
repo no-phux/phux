@@ -3,8 +3,52 @@ From: phall <phall@noreply.github.com>
 Date: Fri, 25 Dec 2026 03:00:57 +0000
 Subject: [PATCH] feat(ui): draw every letter on Linux, and emoji in colour
 
-What the chosen font lacks comes from an installed one that has it. Marks join their letters, and a font of one width joins none.
+What the chosen font lacks comes from an installed one that has it. Marks join their letters.
 
+diff --git a/pkg/ui/linux/hb_linux.h b/pkg/ui/linux/hb_linux.h
+index b3c4733d755560dc57bed80c81554002ffeb578b..810525a14d4fc7f8e51d24b15af37e926e71e4b5 100644
+--- a/pkg/ui/linux/hb_linux.h
++++ b/pkg/ui/linux/hb_linux.h
+@@ -10,10 +10,12 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+-// Clears 'buf', adds 'len' UTF-8 bytes from 's' with monotone-character clusters, guesses segment
+-// properties, and shapes with 'hb'.
++// Clears 'buf', adds s[from, to) of 'len' UTF-8 bytes with monotone-character clusters, guesses segment
++// properties, and shapes with 'hb'. What is around the part counts for letters that change with their
++// neighbours.
+ static inline void ui_hb_shape_utf8(
+-    hb_font_t *hb, FT_Face ft, hb_buffer_t *buf, const uint8_t *s, uint32_t len
++    hb_font_t *hb, FT_Face ft, hb_buffer_t *buf, const uint8_t *s, uint32_t len,
++    uint32_t from, uint32_t to
+ ) {
+     // Fixed-width fonts such as Nimbus Mono PS fold "fi" into a single-cell glyph under liga/clig.
+     // Disable both for fixed-width faces while keeping rlig, calt, and proportional faces intact.
+@@ -27,10 +29,22 @@ static inline void ui_hb_shape_utf8(
+     hb_buffer_set_cluster_level(buf, HB_BUFFER_CLUSTER_LEVEL_MONOTONE_CHARACTERS);
+     // HarfBuzz's UTF-8 entry points take int lengths; a run longer than int can hold is cut there.
+     int hb_len = len > 0x7FFFFFFFu ? 0x7FFFFFFF : (int)len;
+-    hb_buffer_add_utf8(buf, (const char *)s, hb_len, 0, hb_len);
++    hb_buffer_add_utf8(buf, (const char *)s, hb_len, from, (int)(to - from));
+     hb_buffer_guess_segment_properties(buf);
+     bool fixed = ft != NULL && FT_IS_FIXED_WIDTH(ft);
+     hb_shape(hb, buf, fixed ? k_fixed_width_features : NULL, fixed ? 2u : 0u);
+ }
+ 
++// Whether the byte is a tab, CR or LF, which are drawn as nothing.
++static inline bool ui_hb_control(uint8_t ch) {
++    return ch == '\t' || ch == '\r' || ch == '\n';
++}
++
++// How wide such a byte is, in pixels: a tab is one space, and the others have no width.
++static inline float ui_hb_control_advance(hb_font_t *hb, uint8_t ch) {
++    hb_codepoint_t space = 0;
++    if (ch != '\t' || !hb_font_get_nominal_glyph(hb, ' ', &space)) return 0.0f;
++    return (float)hb_font_get_glyph_h_advance(hb, space) / 64.0f;
++}
++
+ #endif
 diff --git a/pkg/ui/linux/letters_linux.h b/pkg/ui/linux/letters_linux.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..e150fd3619e5b3d3fcc5aa1d2459cae3be749a63
@@ -363,19 +407,19 @@ index 0000000000000000000000000000000000000000..e150fd3619e5b3d3fcc5aa1d2459cae3
 +    memset(l, 0, sizeof(*l));
 +}
 diff --git a/pkg/ui/linux/shaders.wgsl.inc b/pkg/ui/linux/shaders.wgsl.inc
-index f03b5544aa045317220539df3dfcc15f7b15decb..3870fc6dc49c1fcbf2c99e88c4774fcc02818303 100644
+index e3183d5b2c2897b6be4071a78fe34cb6656b36fd..f6da84bdf78d12139954a86734660c4dc7dd2a5e 100644
 --- a/pkg/ui/linux/shaders.wgsl.inc
 +++ b/pkg/ui/linux/shaders.wgsl.inc
-@@ -77,6 +77,8 @@ struct ClipRect {
- @group(0) @binding(5) var<storage, read> images: array<ImageInst>;
+@@ -78,6 +78,8 @@ struct ClipRect {
  @group(0) @binding(6) var atlas: texture_2d<f32>;
  @group(0) @binding(7) var atlas_samp: sampler;
+ @group(0) @binding(9) var<uniform> target_px: vec2<f32>;
 +// Emoji: premultiplied sRGB, in a texture of one pixel until there is one.
-+@group(0) @binding(9) var colours: texture_2d<f32>;
++@group(0) @binding(10) var colours: texture_2d<f32>;
  @group(1) @binding(0) var image_tex: texture_2d<f32>;
  @group(1) @binding(1) var image_samp: sampler;
  
-@@ -486,6 +488,23 @@ fn txb_text_coverage(cov: f32, luminance: f32, pol: u32) -> f32 {
+@@ -505,6 +507,23 @@ fn txb_text_coverage(cov: f32, luminance: f32, pol: u32) -> f32 {
      return mix(txb_srgb_cov(a, ink_lin, ink_srgb, 0.94), txb_srgb_cov(a, ink_lin, ink_srgb, 0.06), t);
  }
  
@@ -399,7 +443,7 @@ index f03b5544aa045317220539df3dfcc15f7b15decb..3870fc6dc49c1fcbf2c99e88c4774fcc
  @fragment
  fn glyph_fs(in: GlyphVOut) -> @location(0) vec4<f32> {
      var coverage_scale = 1.0;
-@@ -503,6 +522,11 @@ fn glyph_fs(in: GlyphVOut) -> @location(0) vec4<f32> {
+@@ -523,6 +542,11 @@ fn glyph_fs(in: GlyphVOut) -> @location(0) vec4<f32> {
              coverage_scale = coverage_scale * clamp(edge * (64.0 / f32(feather)), 0.0, 1.0);
          }
      }
@@ -411,36 +455,11 @@ index f03b5544aa045317220539df3dfcc15f7b15decb..3870fc6dc49c1fcbf2c99e88c4774fcc
      var cov = textureSampleLevel(atlas, atlas_samp, in.uv, 0.0).r;
      if (in.frac.x > 0.0 || in.frac.y > 0.0) {
          // The glyph is frac of a pixel right of and below this pixel grid, so each pixel takes its
-diff --git a/pkg/ui/linux/shape_linux.h b/pkg/ui/linux/shape_linux.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..b8ec654f48b9ec7b909ec548a283f96a831aa52b
---- /dev/null
-+++ b/pkg/ui/linux/shape_linux.h
-@@ -0,0 +1,19 @@
-+// How letters are shaped, the same for drawing and for measuring.
-+#pragma once
-+
-+#include <stdbool.h>
-+#include <ft2build.h>
-+#include FT_FREETYPE_H
-+#include <hb.h>
-+
-+// Shapes `buf`. In a font with letters of one width a joined "fi" has the width of one letter, so
-+// that all after it would stand one cell too far left: there each letter is drawn by itself. The arrows of
-+// a font for code are `calt` and stay.
-+static inline void ui_shape_apart(hb_font_t *font, FT_Face face, hb_buffer_t *buf) {
-+    static const hb_feature_t apart[] = {
-+        { HB_TAG('l', 'i', 'g', 'a'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
-+        { HB_TAG('c', 'l', 'i', 'g'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
-+    };
-+    bool one_width = face && FT_IS_FIXED_WIDTH(face);
-+    hb_shape(font, buf, one_width ? apart : NULL, one_width ? 2u : 0u);
-+}
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 058e02208c3f211c98ea50882af1bbee5cdfbf81..b82b9fedd461ba37f2ed543fd923a1c5371d2355 100644
+index 36d3432c2594dcc0ddb58940123e5451951e70da..c100a6016a4982dbb8c01f0bf71c7d777de54151 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -1572,6 +1572,8 @@ static void linux_lower_icons(
+@@ -1830,6 +1830,8 @@ static void linux_lower_icons(
              glyph = ui_lookup_symbol(name, ic->byte_len);
          }
          tr.face = 0u;
@@ -449,7 +468,7 @@ index 058e02208c3f211c98ea50882af1bbee5cdfbf81..b82b9fedd461ba37f2ed543fd923a1c5
  
          // File and emoji icons ignore size_milli (matching macOS). Symbol icons clamp explicit
          // size_milli to 0.95*side, and glyphs are fitted against actual shaped advance so wide
-@@ -1583,7 +1585,7 @@ static void linux_lower_icons(
+@@ -1841,7 +1843,7 @@ static void linux_lower_icons(
              float req_pt = (float)ic->size_milli / 64.0f;
              pt = req_pt < cap_pt ? req_pt : cap_pt;
          } else {
@@ -459,10 +478,10 @@ index 058e02208c3f211c98ea50882af1bbee5cdfbf81..b82b9fedd461ba37f2ed543fd923a1c5
          if (txt && side > 1.0f) {
              const uint8_t *gb = glyph ? (const uint8_t *)glyph : name;
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 4805cd08468c34c6f49547965f0251e827168d86..2df8d955e8c888b1b9ebbb093d3ac15643056750 100644
+index cf95bc65e55e5a0932287459cd5c5a4255afcb64..fdbd0501444c574dbdc290a7fd591bc9fbc791cd 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -178,7 +178,7 @@ typedef struct LinuxShell {
+@@ -174,7 +174,7 @@ typedef struct LinuxShell {
      // The app's cursor, which the compositor hears of while it has given this window its text input.
      UiImeCursor                       ti_cursor;
      bool                              ti_here, ti_enabled;
@@ -472,19 +491,18 @@ index 4805cd08468c34c6f49547965f0251e827168d86..2df8d955e8c888b1b9ebbb093d3ac156
      bool                              ti_pending_commit;
      bool                              ti_commit_failed;
 diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
-index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45ea19bff8 100644
+index 5d30c105d1b26f2410158cdf3824c3df97b34f05..8134a309dd27b81090e95bd12789de44487d758d 100644
 --- a/pkg/ui/linux/text_linux.c
 +++ b/pkg/ui/linux/text_linux.c
-@@ -22,6 +22,8 @@ UI_LINUX_DEP_LIB("freetype");
- #include FT_TRUETYPE_TABLES_H
+@@ -24,6 +24,7 @@ UI_LINUX_DEP_LIB("freetype");
  #include <hb.h>
  #include <hb-ft.h>
+ #include "hb_linux.h"
 +#include "letters_linux.h"
-+#include "shape_linux.h"
  
  #define FONT_CACHE   96u
  // The glyph map is open-addressed; GLYPH_BITS sizes it, a power of two.
-@@ -43,6 +45,11 @@ _Static_assert(SHAPE_CACHE_MAX_GLYPHS <= SHAPE_INIT_CAP, "SHAPE_CACHE_MAX_GLYPHS
+@@ -45,6 +46,11 @@ _Static_assert(SHAPE_CACHE_MAX_GLYPHS <= SHAPE_INIT_CAP, "SHAPE_CACHE_MAX_GLYPHS
  #define GLYPH_SINGLE_BIN_PX 128u
  // The fallback face takes the slot after the last registrable one.
  #define FALLBACK_SLOT UI_FACE_SLOTS
@@ -496,7 +514,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
  
  // Where a face slot's glyphs come from: a font file and the face inside it.
  typedef struct {
-@@ -60,6 +67,8 @@ typedef struct {
+@@ -62,6 +68,8 @@ typedef struct {
      float      descent_px;
      float      line_px;
      float      cap_px;
@@ -505,7 +523,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
      uint64_t   last_use;
      bool       used;
  } SizedFont;
-@@ -68,15 +77,16 @@ typedef struct {
+@@ -70,15 +78,16 @@ typedef struct {
      uint64_t key;
      uint16_t x, y, w, h;
      int16_t  bx, by;
@@ -521,10 +539,10 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
      float    adv, dx, dy;
 -    bool     fb;
 +    uint32_t fb;
+     bool     blank;
  } Shaped;
  
- // One cached shaped run: keyed by (font_key, fb_key, byte_len, bytes[0..byte_len]).
-@@ -106,12 +116,17 @@ struct UiText {
+@@ -109,12 +118,17 @@ struct UiText {
      float        scale;
      FaceFile     faces[UI_FACE_SLOTS];
      FaceFile     fallback;
@@ -542,7 +560,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
      // Set when a glyph did not fit: ui_text_begin_frame starts the atlas over.
      bool         atlas_full;
      hb_buffer_t *buf;
-@@ -171,8 +186,13 @@ static bool fc_find(const char *object, const char *name, int weight, bool exact
+@@ -145,8 +159,13 @@ static bool fc_find_family(const char *name, int weight, bool exact, FaceFile *o
  static void forget_glyphs(UiText *t) {
      memset(t->glyphs, 0, sizeof(t->glyphs));
      memset(t->atlas, 0, (size_t)UI_ATLAS_DIM * UI_ATLAS_DIM);
@@ -556,7 +574,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
      t->atlas_full = false;
  }
  
-@@ -225,6 +245,8 @@ void ui_text_destroy(UiText *t) {
+@@ -199,6 +218,8 @@ void ui_text_destroy(UiText *t) {
      if (t->ft) FT_Done_FreeType(t->ft);
      free(t->shaped);
      free(t->atlas);
@@ -565,7 +583,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
      forget_shapes(t);
      free(t);
  }
-@@ -275,22 +297,8 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
+@@ -251,22 +272,8 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
      return found.set;
  }
  
@@ -590,7 +608,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
      uint32_t key = (slot << 16) | px_q4;
      uint32_t free_ix = FONT_CACHE, cold = FONT_CACHE;
      for (uint32_t i = 0; i < FONT_CACHE; i++) {
-@@ -310,8 +318,9 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+@@ -286,8 +293,9 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
      SizedFont *f = &t->fonts[free_ix < FONT_CACHE ? free_ix : cold];
      if (f->used) drop_font(f);
      FT_Face face = NULL;
@@ -602,7 +620,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
          FT_Done_Face(face);
          return NULL;
      }
-@@ -320,8 +329,10 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+@@ -296,8 +304,10 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
          FT_Done_Face(face);
          return NULL;
      }
@@ -613,7 +631,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
      f->hb = hb;
      f->ascent_px = (float)face->size->metrics.ascender / 64.0f;
      f->descent_px = -(float)face->size->metrics.descender / 64.0f;
-@@ -347,6 +358,92 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+@@ -323,6 +333,92 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
      return f;
  }
  
@@ -706,7 +724,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
  static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t subbin) {
      // slot and size 25 bits | glyph 24 | subpixel bin 2.
      uint64_t key = ((uint64_t)f->key << 26) | ((uint64_t)(gid & 0xFFFFFFu) << 2) | (uint64_t)(subbin & 3u);
-@@ -360,10 +457,13 @@ static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t
+@@ -336,10 +432,13 @@ static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t
      // 64 occupied probes is a saturated map, not a missing glyph: start over.
      if (ix == GLYPH_CAP) { t->atlas_full = true; return NULL; }
      GlyphEntry *e = &t->glyphs[ix];
@@ -721,7 +739,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
      if (!err) err = FT_Render_Glyph(f->ft->glyph, FT_RENDER_MODE_NORMAL);
      FT_Set_Transform(f->ft, NULL, NULL);
      const FT_Bitmap *bm = &f->ft->glyph->bitmap;
-@@ -445,7 +545,83 @@ static uint32_t ensure_shaped(UiText *t, uint32_t need) {
+@@ -421,7 +520,82 @@ static uint32_t ensure_shaped(UiText *t, uint32_t need) {
      return need;
  }
  
@@ -748,10 +766,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
 +
 +// Puts s[from, to) into the buffer, with what is around it for letters that change with their neighbours.
 +static const hb_glyph_info_t *shaped_by(UiText *t, SizedFont *f, const uint8_t *s, uint32_t len, uint32_t from, uint32_t to, const hb_glyph_position_t **pos, unsigned int *count) {
-+    hb_buffer_clear_contents(t->buf);
-+    hb_buffer_add_utf8(t->buf, (const char *)s, (int)(len > 0x7FFFFFFFu ? 0x7FFFFFFFu : len), from, (int)(to - from));
-+    hb_buffer_guess_segment_properties(t->buf);
-+    ui_shape_apart(f->hb, f->ft, t->buf);
++    ui_hb_shape_utf8(f->hb, f->ft, t->buf, s, len, from, to);
 +    *pos = hb_buffer_get_glyph_positions(t->buf, count);
 +    return hb_buffer_get_glyph_infos(t->buf, count);
 +}
@@ -767,7 +782,9 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
 +            .gid = info[i].codepoint, .cluster = info[i].cluster, .adv = (float)pos[i].x_advance / 64.0f * p->zoom,
 +            .dx = (float)pos[i].x_offset / 64.0f * p->zoom, .dy = (float)pos[i].y_offset / 64.0f * p->zoom, .fb = slot,
 +        };
-+        if (g.gid == 0u && !letter_blank(ui_utf8_scalar_at(s, len, g.cluster))) g = box_of(p, g.cluster);
++        uint8_t ch = g.cluster < len ? s[g.cluster] : 0u;
++        if (ui_hb_control(ch)) g = (Shaped){ .cluster = g.cluster, .adv = ui_hb_control_advance(p->hb, ch) * p->zoom, .blank = true };
++        else if (g.gid == 0u && !letter_blank(ui_utf8_scalar_at(s, len, g.cluster))) g = box_of(p, g.cluster);
 +        if (!push_shaped(t, &n, g)) break;
 +    }
 +    return n;
@@ -806,16 +823,11 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
  // and, through width_px, their whole advance, and returns the glyphs in *out_glyphs.
  static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s, uint32_t len, float *width_px, const Shaped **out_glyphs) {
      if (!s || len == 0u) {
-@@ -476,35 +652,23 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
+@@ -452,44 +626,23 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
              }
          }
      }
--    hb_buffer_clear_contents(t->buf);
-     // HarfBuzz's UTF-8 entry points take int lengths; a run longer than int can hold is cut there.
--    int hb_len = len > 0x7FFFFFFFu ? 0x7FFFFFFF : (int)len;
--    hb_buffer_add_utf8(t->buf, (const char *)s, hb_len, 0, hb_len);
--    hb_buffer_guess_segment_properties(t->buf);
--    hb_shape(f->hb, t->buf, NULL, 0);
+-    ui_hb_shape_utf8(f->hb, f->ft, t->buf, s, len);
 -    unsigned int count = 0;
 -    const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(t->buf, &count);
 -    const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(t->buf, &count);
@@ -828,7 +840,21 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
 -            .dx = (float)pos[i].x_offset / 64.0f, .dy = (float)pos[i].y_offset / 64.0f,
 -            .fb = false,
 -        };
--        if (g.gid == 0 && fb) {
+-        uint8_t ch = g.cluster < len ? s[g.cluster] : 0u;
+-        if (ch == '\t' || ch == '\r' || ch == '\n') {
+-            // Render tabs as a single blank space and suppress CR/LF so they never draw .notdef.
+-            float adv = 0.0f;
+-            if (ch == '\t') {
+-                hb_font_t *shb = f->hb;
+-                hb_codepoint_t sg = 0;
+-                if (!hb_font_get_nominal_glyph(shb, ' ', &sg) && fb) {
+-                    shb = fb->hb;
+-                    if (!hb_font_get_nominal_glyph(shb, ' ', &sg)) sg = 0;
+-                }
+-                if (sg != 0) adv = (float)hb_font_get_glyph_h_advance(shb, sg) / 64.0f;
+-            }
+-            g = (Shaped){ .cluster = g.cluster, .adv = adv, .blank = true };
+-        } else if (g.gid == 0 && fb) {
 -            FT_UInt fg = FT_Get_Char_Index(fb->ft, ui_utf8_scalar_at(s, len, g.cluster));
 -            if (fg && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {
 -                g = (Shaped){ .gid = fg, .cluster = g.cluster, .adv = (float)fb->ft->glyph->advance.x / 64.0f, .fb = true };
@@ -836,6 +862,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
 -        }
 -        t->shaped[i] = g;
 -        w += g.adv;
++    // HarfBuzz's UTF-8 entry points take int lengths; a run longer than int can hold is cut there.
 +    uint32_t end = len > 0x7FFFFFFFu ? 0x7FFFFFFFu : len;
 +    const LetterFont *pictures = NULL;
 +    uint32_t n = 0u, at = 0u, emoji = 0u;
@@ -856,7 +883,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
          size_t glyph_bytes = (size_t)n * sizeof(Shaped);
          size_t total = glyph_bytes + (size_t)len;
          void *raw = malloc(total);
-@@ -538,12 +702,14 @@ typedef struct {
+@@ -523,12 +676,14 @@ typedef struct {
  
  static void emit_glyph(UiText *t, Emit *em, SizedFont *f, uint32_t gid, float gx, float base_px, float dy) {
      if (em->n >= em->cap || !isfinite(gx) || !isfinite(base_px) || !isfinite(dy)) return;
@@ -873,7 +900,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
      GlyphInst *g = &em->out[em->n++];
      // At rest a glyph is the raster of its quarter-pixel bin on a whole pixel, and its baseline is
      // on a whole pixel. A run in motion is that same raster moved by its shift, between pixels
-@@ -563,7 +729,24 @@ static void emit_glyph(UiText *t, Emit *em, SizedFont *f, uint32_t gid, float gx
+@@ -548,7 +703,24 @@ static void emit_glyph(UiText *t, Emit *em, SizedFont *f, uint32_t gid, float gx
      g->size = (blood_f16x2){ (_Float16)(e->w * em->zoom), (_Float16)(e->h * em->zoom_y) };
      g->uv_pos = (blood_f16x2){ (_Float16)((float)e->x * inv), (_Float16)((float)e->y * inv) };
      g->uv_size = (blood_f16x2){ (_Float16)((float)e->w * inv), (_Float16)((float)e->h * inv) };
@@ -899,11 +926,15 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
  }
  
  // Shaped glyphs [i0, i1) from pen x_px on the baseline base_px.
-@@ -571,7 +754,12 @@ static void emit_range(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const S
+@@ -556,7 +728,16 @@ static void emit_range(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const S
      float pen = x_px;
      for (uint32_t i = i0; i < i1; i++) {
          const Shaped *g = &shaped[i];
--        emit_glyph(t, em, g->fb ? fb : f, g->gid, pen + g->dx, base_px, g->dy);
+-        if (!g->blank) emit_glyph(t, em, g->fb ? fb : f, g->gid, pen + g->dx, base_px, g->dy);
++        if (g->blank) {
++            pen += g->adv;
++            continue;
++        }
 +        if (g->fb == BOX_SLOT) {
 +            emit_box(em, f, pen, base_px, g->adv);
 +        } else {
@@ -913,7 +944,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
          pen += g->adv;
      }
  }
-@@ -782,6 +970,15 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
+@@ -840,6 +1021,15 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
      return true;
  }
  
@@ -929,7 +960,7 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
  const uint8_t *ui_text_atlas(const UiText *t) {
      return t ? t->atlas : NULL;
  }
-@@ -881,6 +1078,11 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
+@@ -939,6 +1129,11 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
      return false;
  }
  
@@ -942,10 +973,10 @@ index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45
      (void)t;
      errno = ENOSYS;
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index 989db31309b195cc4c652405e9c05d2e44e05dcc..b15d0307b555e93feb24deb189a7f905001a1f7e 100644
+index 538504f6b837b62db46c6555b9798000a5e84795..89d05ffcf0dc7d5b59b6d0bdcc5c18a30df0b464 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
-@@ -182,6 +182,11 @@ uint32_t       ui_text_shape_band(
+@@ -202,6 +202,11 @@ uint32_t       ui_text_shape_band(
  // The atlas rows written since the last call, [*y0, *y1); false when there are none.
  bool           ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1);
  const uint8_t *ui_text_atlas(const UiText *t);
@@ -958,10 +989,10 @@ index 989db31309b195cc4c652405e9c05d2e44e05dcc..b15d0307b555e93feb24deb189a7f905
  // out[0..4] = ascent, descent (positive), leading, cap height in points.
  bool           ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, float out[4]);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee4832bb53339 100644
+index e131f4252f2b0a47a0b534f1c9f85b7f4b5a56cc..2883965757f70b5d24b50680c7fb2b78bd19805b 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
-@@ -116,6 +116,9 @@ struct UiGpu {
+@@ -117,6 +117,9 @@ struct UiGpu {
      WGPUBuffer          image_buf;
      WGPUTexture         atlas_tex;
      WGPUTextureView     atlas_view;
@@ -971,26 +1002,28 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
      WGPUSampler         nearest;
      WGPUSampler         linear;
      WGPUBindGroup       frame_bg;
-@@ -494,7 +497,7 @@ static bool make_pipelines(UiGpu *g) {
+@@ -494,8 +497,8 @@ static bool make_pipelines(UiGpu *g) {
+     g->shader = wgpuDeviceCreateShaderModule(g->device, &smd);
      if (!g->shader) return false;
  
-     // Group 0, every pipeline: uniforms, the six instance and clip buffers, the glyph atlas.
--    WGPUBindGroupLayoutEntry fe[9];
-+    WGPUBindGroupLayoutEntry fe[10];
+-    // Group 0, every pipeline: uniforms, the six instance/clip buffers, glyph atlas, target size.
+-    WGPUBindGroupLayoutEntry fe[10];
++    // Group 0, every pipeline: uniforms, the six instance/clip buffers, glyph atlas, target size, emoji.
++    WGPUBindGroupLayoutEntry fe[11];
      memset(fe, 0, sizeof(fe));
      for (uint32_t b = 0; b < 6; b++) {
          fe[b].binding = b;
-@@ -506,7 +509,8 @@ static bool make_pipelines(UiGpu *g) {
-     fe[7].binding = 7; fe[7].visibility = WGPUShaderStage_Fragment; fe[7].sampler.type = WGPUSamplerBindingType_Filtering;
+@@ -508,7 +511,8 @@ static bool make_pipelines(UiGpu *g) {
      WGPUBindGroupLayoutDescriptor fd = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
      fe[8] = fe[1]; fe[8].binding = 8;
--    fd.entryCount = 9; fd.entries = fe;
-+    fe[9] = fe[6]; fe[9].binding = 9;
-+    fd.entryCount = 10; fd.entries = fe;
+     fe[9] = fe[0]; fe[9].binding = 9; fe[9].visibility = WGPUShaderStage_Fragment;
+-    fd.entryCount = 10; fd.entries = fe;
++    fe[10] = fe[6]; fe[10].binding = 10;
++    fd.entryCount = 11; fd.entries = fe;
      g->frame_bgl = wgpuDeviceCreateBindGroupLayout(g->device, &fd);
  
      // Group 1, images only: the image's texture and a linear sampler.
-@@ -541,8 +545,28 @@ static bool make_pipelines(UiGpu *g) {
+@@ -543,8 +547,28 @@ static bool make_pipelines(UiGpu *g) {
      return g->tri_pso && g->quad_pso && g->vibrancy_pso && g->glyph_pso && g->stroke_pso && g->image_pso;
  }
  
@@ -1015,19 +1048,19 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
 +}
 +
  static WGPUBindGroup make_frame_group(UiGpu *g) {
--    WGPUBindGroupEntry be[9];
-+    WGPUBindGroupEntry be[10];
+-    WGPUBindGroupEntry be[10];
++    WGPUBindGroupEntry be[11];
      memset(be, 0, sizeof(be));
      WGPUBuffer bufs[6] = { g->uni_buf, g->quad_buf, g->glyph_buf, g->clip_buf, g->stroke_buf, g->image_buf };
      for (uint32_t b = 0; b < 6; b++) {
-@@ -553,11 +577,34 @@ static WGPUBindGroup make_frame_group(UiGpu *g) {
-     be[8].binding = 8; be[8].buffer = g->tri_buf; be[8].size = wgpuBufferGetSize(g->tri_buf);
+@@ -557,11 +581,34 @@ static WGPUBindGroup make_frame_group(UiGpu *g) {
+     be[9].size = wgpuBufferGetSize(g->target_px_buf);
      be[6].binding = 6; be[6].textureView = g->atlas_view;
      be[7].binding = 7; be[7].sampler = g->nearest;
-+    be[9].binding = 9; be[9].textureView = g->colour_view;
++    be[10].binding = 10; be[10].textureView = g->colour_view;
      WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
--    bgd.layout = g->frame_bgl; bgd.entryCount = 9; bgd.entries = be;
-+    bgd.layout = g->frame_bgl; bgd.entryCount = 10; bgd.entries = be;
+-    bgd.layout = g->frame_bgl; bgd.entryCount = 10; bgd.entries = be;
++    bgd.layout = g->frame_bgl; bgd.entryCount = 11; bgd.entries = be;
      return wgpuDeviceCreateBindGroup(g->device, &bgd);
  }
  
@@ -1056,16 +1089,16 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
  // Doubles the storage buffer in *buf until `need` instances fit, points the frame's bind group at it
  // and returns a CPU copy of the same size, which the caller owns. Returns NULL with nothing changed
  // when they already fit or there is no memory; past the device's limit it grows as far as that.
-@@ -714,7 +761,7 @@ static bool make_resources(UiGpu *g) {
+@@ -718,7 +765,7 @@ static bool make_resources(UiGpu *g) {
      g->nearest = wgpuDeviceCreateSampler(g->device, &sd);
      sd.magFilter = WGPUFilterMode_Linear; sd.minFilter = WGPUFilterMode_Linear;
      g->linear = wgpuDeviceCreateSampler(g->device, &sd);
 -    if (!g->atlas_view || !g->nearest || !g->linear) return false;
 +    if (!g->atlas_view || !g->nearest || !g->linear || !make_colours(g, 1u)) return false;
  
-     g->frame_bg = make_frame_group(g);
- 
-@@ -1466,6 +1513,7 @@ uint64_t ui_gpu_render_scene(
+     g->target_px_buf = make_buffer(g, WGPUBufferUsage_Uniform, 2u * sizeof(float));
+     if (!g->target_px_buf) return false;
+@@ -1477,6 +1524,7 @@ uint64_t ui_gpu_render_scene(
          WGPUExtent3D ext = { UI_ATLAS_DIM, dy1 - dy0, 1 };
          wgpuQueueWriteTexture(g->queue, &dst, ui_text_atlas(g->text) + (size_t)dy0 * UI_ATLAS_DIM, (size_t)(dy1 - dy0) * UI_ATLAS_DIM, &lay, &ext);
      }
@@ -1073,7 +1106,7 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
      FrameUniforms u = { .viewport_pt = { (float)g->width_pt, (float)g->height_pt }, .scale = g->scale, .frame_ix = g->frame_ix++ };
      wgpuQueueWriteBuffer(g->queue, g->uni_buf, 0, &u, sizeof(u));
      if (gn) wgpuQueueWriteBuffer(g->queue, g->glyph_buf, 0, g->glyphs, (size_t)gn * sizeof(GlyphInst));
-@@ -1996,6 +2044,8 @@ void ui_gpu_destroy(UiGpu *g) {
+@@ -2008,6 +2056,8 @@ void ui_gpu_destroy(UiGpu *g) {
      if (g->frame_bg) wgpuBindGroupRelease(g->frame_bg);
      if (g->linear) wgpuSamplerRelease(g->linear);
      if (g->nearest) wgpuSamplerRelease(g->nearest);
@@ -1082,16 +1115,15 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
      if (g->atlas_view) wgpuTextureViewRelease(g->atlas_view);
      if (g->atlas_tex) wgpuTextureRelease(g->atlas_tex);
      WGPUBuffer bufs[6] = { g->uni_buf, g->quad_buf, g->glyph_buf, g->clip_buf, g->stroke_buf, g->image_buf };
-@@ -2230,6 +2280,8 @@ UI_LINUX_DEP_LIB("freetype");
- #include FT_FREETYPE_H
+@@ -2244,6 +2294,7 @@ UI_LINUX_DEP_LIB("freetype");
  #include <hb.h>
  #include <hb-ft.h>
+ #include "hb_linux.h"
 +#include "letters_linux.h"
-+#include "shape_linux.h"
  
  #define MEASURE_PATH_CAP  1024u
  #define MEASURE_FONT_CAP  64u
-@@ -2257,6 +2309,8 @@ typedef struct {
+@@ -2271,6 +2322,8 @@ typedef struct {
      uint32_t   px_q4;
      FT_Face    ft;
      hb_font_t *hb;
@@ -1100,7 +1132,7 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
      uint64_t   last_use;
      bool       used;
  } MeasureSizedFont;
-@@ -2268,6 +2322,7 @@ typedef struct {
+@@ -2282,6 +2335,7 @@ typedef struct {
      hb_buffer_t      *buf;
      MeasureFaceFile   sys_faces[UI_FACE_USER];
      MeasureFaceFile   fallback;
@@ -1108,7 +1140,7 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
      MeasureRegFace    reg_faces[MEASURE_REG_CAP];
      MeasureSizedFont  fonts[MEASURE_FONT_CAP];
      uint64_t          clock;
-@@ -2397,22 +2452,10 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
+@@ -2387,22 +2441,10 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
      }
      FT_Face ft_face = NULL;
      if (FT_New_Face(g_measure.ft, ff->path, ff->face_ix, &ft_face) != 0) return NULL;
@@ -1135,7 +1167,7 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
      }
      hb_font_t *hb = hb_ft_font_create_referenced(ft_face);
      if (!hb) {
-@@ -2425,6 +2468,7 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
+@@ -2415,6 +2457,7 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
      slot->px_q4 = px_q4;
      slot->ft = ft_face;
      slot->hb = hb;
@@ -1143,7 +1175,7 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
      slot->last_use = ++g_measure.clock;
      slot->used = true;
      return slot;
-@@ -2507,6 +2551,71 @@ static void ui_measure_forget_text(const UiText *t) {
+@@ -2497,6 +2540,73 @@ static void ui_measure_forget_text(const UiText *t) {
  }
  #endif
  
@@ -1159,10 +1191,7 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
 +}
 +
 +static const hb_glyph_info_t *ui_measure_shape_locked(const MeasureSizedFont *f, const uint8_t *text, uint32_t len, uint32_t from, uint32_t to, const hb_glyph_position_t **pos, unsigned int *count) {
-+    hb_buffer_clear_contents(g_measure.buf);
-+    hb_buffer_add_utf8(g_measure.buf, (const char *)text, (int)len, from, (int)(to - from));
-+    hb_buffer_guess_segment_properties(g_measure.buf);
-+    ui_shape_apart(f->hb, f->ft, g_measure.buf);
++    ui_hb_shape_utf8(f->hb, f->ft, g_measure.buf, text, len, from, to);
 +    *pos = hb_buffer_get_glyph_positions(g_measure.buf, count);
 +    return hb_buffer_get_glyph_infos(g_measure.buf, count);
 +}
@@ -1174,6 +1203,11 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
 +    const hb_glyph_info_t *info = ui_measure_shape_locked(f, text, len, from, to, &pos, &count);
 +    double sum = 0.0;
 +    for (unsigned int i = 0; i < count; i++) {
++        uint8_t ch = info[i].cluster < len ? text[info[i].cluster] : 0u;
++        if (ui_hb_control(ch)) {
++            sum += (double)ui_hb_control_advance(f->hb, ch) * (double)f->zoom;
++            continue;
++        }
 +        bool box = info[i].codepoint == 0u && !letter_blank(ui_utf8_scalar_at(text, len, info[i].cluster));
 +        sum += box ? ui_measure_box(f->px_q4) : (double)pos[i].x_advance / 64.0 * (double)f->zoom;
 +    }
@@ -1215,19 +1249,30 @@ index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee483
  // Single-pass non-rasterizing HarfBuzz width measurement: never calls ui_text_shape or
  // ui_text_begin_frame, so it never writes to or wipes the live glyph atlas.
  float ui_text_measure(
-@@ -2586,23 +2695,20 @@ float ui_text_measure(
+@@ -2574,34 +2684,20 @@ float ui_text_measure(
      }
      if (fb == f) fb = NULL;
  
--    hb_buffer_clear_contents(g_measure.buf);
--    hb_buffer_add_utf8(g_measure.buf, (const char *)text, (int)text_len, 0, (int)text_len);
--    hb_buffer_guess_segment_properties(g_measure.buf);
--    hb_shape(f->hb, g_measure.buf, NULL, 0);
+-    ui_hb_shape_utf8(f->hb, f->ft, g_measure.buf, text, (uint32_t)text_len);
 -    unsigned int count = 0;
 -    const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(g_measure.buf, &count);
 -    const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(g_measure.buf, &count);
      double w_px = 0.0;
 -    for (unsigned int i = 0; i < count; i++) {
+-        uint32_t cl = info[i].cluster;
+-        uint8_t ch = cl < text_len ? text[cl] : 0u;
+-        if (ch == '\t' || ch == '\r' || ch == '\n') {
+-            if (ch == '\t') {
+-                hb_font_t *shb = f->hb;
+-                hb_codepoint_t sg = 0;
+-                if (!hb_font_get_nominal_glyph(shb, ' ', &sg) && fb && fb->used) {
+-                    shb = fb->hb;
+-                    if (!hb_font_get_nominal_glyph(shb, ' ', &sg)) sg = 0;
+-                }
+-                if (sg != 0) w_px += (double)hb_font_get_glyph_h_advance(shb, sg) / 64.0;
+-            }
+-            continue;
+-        }
 -        if (info[i].codepoint == 0u && fb && fb->used) {
 -            FT_UInt fg = FT_Get_Char_Index(fb->ft, ui_utf8_scalar_at(text, (uint32_t)text_len, info[i].cluster));
 -            if (fg != 0u && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {

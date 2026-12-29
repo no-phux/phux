@@ -164,15 +164,18 @@ pub(crate) fn credential(id: &str, scopes: &[&str]) -> crate::auth::Authenticate
 /// The one bearer secret transport fixtures know.
 pub(crate) const TEST_TOKEN: [u8; crate::auth::TOKEN_LEN] = [0x11; crate::auth::TOKEN_LEN];
 
-/// A token store file holding only [`TEST_TOKEN`].
+/// A store holding only [`TEST_TOKEN`], in `tokens` of a folder of its own: the
+/// temporary folder itself can belong to root, and then no credential is read
+/// from it.
 pub(crate) fn token_store() -> (
-    tempfile::NamedTempFile,
+    tempfile::TempDir,
     std::sync::Arc<crate::auth::ReloadingTokenStore>,
 ) {
-    let file = tempfile::NamedTempFile::new().unwrap();
-    crate::auth::write_test_credential(file.path(), &TEST_TOKEN);
-    let store = crate::auth::ReloadingTokenStore::load(file.path().to_path_buf()).unwrap();
-    (file, std::sync::Arc::new(store))
+    let dir = tempfile::tempdir().unwrap();
+    let tokens = dir.path().join("tokens");
+    crate::auth::write_test_credential(&tokens, &TEST_TOKEN);
+    let store = crate::auth::ReloadingTokenStore::load(tokens).unwrap();
+    (dir, std::sync::Arc::new(store))
 }
 
 /// `case` on a fresh current-thread runtime's `LocalSet`, as the server runs.

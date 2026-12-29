@@ -304,17 +304,17 @@ test "an icon has the colour that a letter has" {
 
 test "a picked icon has the ink that a program gives what is picked" {
     let c = cursor_test(.Instant)
-    c.panes.all[0].view.selection_fg_override = .Some(ui.terminal.Srgb { r: 1, g: 2, b: 3 })
+    c.panes.all[0].view.selection_fg_override = .Some(vt.Rgb { r: 1, g: 2, b: 3 })
     c.panes.all[0].view.selection = .Some(vt.Selection { anchor: vt.AbsPoint.new(1, 3), focus: vt.AbsPoint.new(0, 4), kind: .Char })
     for (x, y, picked) in [(3u64, 0u64, false), (4, 0, true), (9, 0, true), (3, 1, true), (4, 1, false)] {
-        assert (ink_at(c.panes.all[0].view, vt.Style.default(), x, y, false) == ui.terminal.Srgb { r: 1, g: 2, b: 3 }) == picked
+        assert (ink_at(c.panes.all[0].view, vt.Style.default(), x, y, false) == vt.Rgb { r: 1, g: 2, b: 3 }) == picked
     }
 }
 
 test "a picked line is picked in all its rows" {
     let c = cursor_test(.Instant)
     c.write("${"x".repeat(30)}\r\nnext")
-    c.panes.all[0].view.selection_fg_override = .Some(ui.terminal.Srgb { r: 1, g: 2, b: 3 })
+    c.panes.all[0].view.selection_fg_override = .Some(vt.Rgb { r: 1, g: 2, b: 3 })
     let _ = c.panes.touch(on(), mut c.pane, .Input { input: .PointerDown { button: .Left, col: 3, row: 1, x_pt: 35.0, y_pt: 30.0, clicks: .Triple, mods: vt.KeyMods {} } }, 0)
     for (y, picked) in [(0u64, true), (1, true), (2, false)] { assert is_picked(c.panes.all[0].view, 5, y) == picked }
 }

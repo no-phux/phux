@@ -2796,7 +2796,7 @@ dependencies = [
 
 [[package]]
 name = "phux-agent-rules"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "regex",
  "serde",
@@ -2807,7 +2807,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "bytes",
  "phux-agent-rules",
@@ -2836,7 +2836,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client-core"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "libghostty-vt",
  "phux-core",
@@ -2853,7 +2853,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client-runtime"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -2887,7 +2887,7 @@ dependencies = [
 
 [[package]]
 name = "phux-config"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "ipnet",
  "jiff",
@@ -2908,7 +2908,7 @@ dependencies = [
 
 [[package]]
 name = "phux-config-core"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "nix",
  "schemars",
@@ -2921,7 +2921,7 @@ dependencies = [
 
 [[package]]
 name = "phux-core"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "bytes",
  "schemars",
@@ -2932,11 +2932,11 @@ dependencies = [
 
 [[package]]
 name = "phux-design"
-version = "0.192.4"
+version = "0.192.9"
 
 [[package]]
 name = "phux-dial"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "futures-util",
  "hex",
@@ -2958,7 +2958,7 @@ dependencies = [
 
 [[package]]
 name = "phux-perf"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "libc",
  "nix",
@@ -2969,7 +2969,7 @@ dependencies = [
 
 [[package]]
 name = "phux-protocol"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -2984,7 +2984,7 @@ dependencies = [
 
 [[package]]
 name = "phux-record"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "phux-core",
  "serde_json",
@@ -2993,7 +2993,7 @@ dependencies = [
 
 [[package]]
 name = "phux-resource"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3011,7 +3011,7 @@ dependencies = [
 
 [[package]]
 name = "phux-rune"
-version = "0.1.107"
+version = "0.1.110"
 dependencies = [
  "bytes",
  "icu_properties",
@@ -3058,23 +3058,33 @@ dependencies = [
 name = "phux-rune-android"
 version = "0.1.0"
 dependencies = [
- "phux-rune",
+ "base64 0.22.1",
+ "jni 0.21.1",
+ "phux-client-runtime",
+ "rcgen",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tokio",
+ "url",
 ]
 
 [[package]]
 name = "phux-rune-ios"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "phux-client-runtime",
- "phux-rune",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
 name = "phux-vt"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "bytes",
  "flate2",
@@ -3086,7 +3096,7 @@ dependencies = [
 
 [[package]]
 name = "phux-wire-fixtures"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "bytes",
  "phux-protocol",
@@ -3096,7 +3106,7 @@ dependencies = [
 
 [[package]]
 name = "phux-work"
-version = "0.192.4"
+version = "0.192.9"
 dependencies = [
  "getrandom 0.4.3",
  "jiff",

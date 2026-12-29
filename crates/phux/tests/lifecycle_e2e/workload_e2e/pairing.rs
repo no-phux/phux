@@ -245,3 +245,48 @@ fn a_connect_code_with_a_ticket_enrolls_once_and_reaches_a_paired_server() {
     let listed = json_doc(&phux(dir.path(), &["workload", "list", "--json"]));
     assert_eq!(listed["credentials"].as_array().map(Vec::len), Some(1));
 }
+
+/// `phux pair --json` mints no ticket unless asked, and a paired server admits
+/// no new device without one: it says so on stderr, never in the document.
+#[test]
+#[ignore = "spawns a real server with a workload-mTLS QUIC listener; runs in the e2e lane"]
+fn pair_json_without_enroll_warns_that_a_new_device_cannot_connect() {
+    let dir = TempDir::new().expect("tempdir");
+    prepare_dirs(dir.path());
+    paired(dir.path());
+    let _server = start_server(
+        dir.path(),
+        &["--quic", listeners::LOOPBACK_ANY_PORT],
+        &[("PHUX_WS_SECURE", "1")],
+    );
+    let socket = dir.path().join(SOCKET);
+    let socket_arg = socket.to_str().expect("utf-8 socket");
+    let pair = |flags: &[&str]| {
+        let args = [&["--socket", socket_arg, "pair", "--json"], flags].concat();
+        let out = await_success(dir.path(), &args, NO_ENV);
+        (json_doc(&out), text(&out.stderr))
+    };
+    let warning = "only a device that is already enrolled can connect";
+
+    let (doc, stderr) = pair(&[]);
+    assert!(
+        stderr.contains(warning) && stderr.contains("phux pair --json --enroll"),
+        "{stderr}"
+    );
+    assert!(doc["enrollment_ticket"].is_null(), "{doc}");
+    let (doc, stderr) = pair(&["--enroll"]);
+    assert!(!stderr.contains(warning), "{stderr}");
+    assert!(doc["enrollment_ticket"].is_string(), "{doc}");
+    // `--no-enroll` already says that the device is enrolled.
+    let (_, stderr) = pair(&["--no-enroll"]);
+    assert!(!stderr.contains(warning), "{stderr}");
+
+    // This policy does not demand a certificate of every device.
+    std::fs::write(
+        dir.path().join("config/phux/config.toml"),
+        "[policy]\nmode = \"paired\"\ntailnet-owner = true\n",
+    )
+    .expect("write tailnet-owner config");
+    let (_, stderr) = pair(&[]);
+    assert!(!stderr.contains(warning), "{stderr}");
+}

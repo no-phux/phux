@@ -13,6 +13,10 @@ use std::time::Duration;
 
 use crate::overlay::{run_tailscale_capture, tailscale_cli};
 
+mod certificate;
+
+pub use certificate::{TailnetCertificate, certificate};
+
 /// How long `status --json` may take: it lists every peer.
 const STATUS_DEADLINE: Duration = Duration::from_secs(5);
 

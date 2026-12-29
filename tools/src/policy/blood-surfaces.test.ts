@@ -57,8 +57,24 @@ test("every caller of the phone build may find an earlier run's compiler", () =>
   }
 });
 
-test("Android links libghostty by name, never an engine meant for the host", () => {
-  expect(read("clients/rune/xtask/src/android.rs")).toContain(".env_remove(crate::engine::PREFIX)");
+test("phone transports do not pull in the desktop renderer", () => {
+  for (const dir of ["android", "ios/bridge"]) {
+    const manifest = read(`clients/rune/${dir}/Cargo.toml`);
+    expect(manifest).toContain("phux-client-runtime =");
+    expect(manifest).not.toMatch(/^(phux-rune|rune|wgpu|libghostty-vt-sys)\s*=/m);
+  }
+});
+
+test("the Android kit's web module is built with the clang of the one that ships", () => {
+  const clang = (body: Table[]): string[] =>
+    body.flatMap((step) => run(step).match(/^.*\b(?:clang-\d+ lld-\d+|BLOOD_CC=).*$/gm) ?? []);
+  const ships = clang(steps(action("blood-engine")));
+  expect(ships.length).toBe(2);
+  const kit = steps(job(workflow("rune-android.yml"), "android"));
+  expect(clang(kit)).toEqual(ships);
+  // A step sees only what an earlier one set.
+  const at = (part: string): number => kit.findIndex((step) => run(step).includes(part));
+  expect(at("BLOOD_CC=")).toBeLessThan(at("cargo xtask android build"));
 });
 
 test("Blood's newest commit holds nothing back, and moves the pin only when all of it passed", () => {

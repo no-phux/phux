@@ -13,7 +13,7 @@ mod record;
 
 use std::error::Error;
 use std::io;
-use std::net::{SocketAddr, TcpListener, UdpSocket};
+use std::net::SocketAddr;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -35,6 +35,7 @@ use serde_json::Value;
 
 use crate::line::Computer;
 use crate::paired;
+pub use crate::paired::doors;
 use crate::server::{SOON, until};
 use between::Between;
 
@@ -98,22 +99,6 @@ fn lets_in(here: &Computer, name: &str, scope: &str, pin: &str) -> (String, Stri
     (enrolled.credential_id, trust)
 }
 
-/// A port for QUIC and one for the web. The two after them are free as well: a 2.0
-/// server listens there while a 1.x one has these. A system gives none of them to
-/// whoever asks for any port, and tests beside each other look in different places.
-fn doors() -> Option<(SocketAddr, SocketAddr)> {
-    let first = 20_000 + u16::try_from(std::process::id() % 600).ok()? * 20;
-    let is_free = |port| {
-        let at = ("127.0.0.1", port);
-        UdpSocket::bind(at).is_ok() && TcpListener::bind(at).is_ok()
-    };
-    let quic = (first..32_000)
-        .step_by(4)
-        .find(|quic| (*quic..quic + 4).all(is_free))?;
-    let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
-    Some((at(quic), at(quic + 1)))
-}
-
 impl Paired {
     pub fn new() -> Result<Self, Box<dyn Error>> {
         Self::at(Computer::socket, |_| Ok(PHONE.to_owned()))
@@ -121,7 +106,7 @@ impl Paired {
 
     pub fn at(
         socket: fn(&Computer) -> PathBuf,
-        scope: fn(&Computer) -> Result<String, Box<dyn Error>>,
+        scope: impl FnOnce(&Computer) -> Result<String, Box<dyn Error>>,
     ) -> Result<Self, Box<dyn Error>> {
         Self::on(Computer::new()?, socket, scope)
     }
@@ -129,7 +114,7 @@ impl Paired {
     pub fn on(
         here: Computer,
         socket: fn(&Computer) -> PathBuf,
-        scope: fn(&Computer) -> Result<String, Box<dyn Error>>,
+        scope: impl FnOnce(&Computer) -> Result<String, Box<dyn Error>>,
     ) -> Result<Self, Box<dyn Error>> {
         let home = here.home.path();
         paired::write_paired_policy(&home.join(".config/phux/config.toml"));
@@ -312,6 +297,10 @@ impl Phone {
         })
     }
 
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "for the soak, which reads /proc")
+    )]
     pub fn leaves(&self, block: Block) {
         let stream = block.stream;
         assert!(self.computer.say(ViewClose { stream }));
@@ -345,6 +334,10 @@ impl Phone {
     }
 
     /// It takes what comes until then.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "for the soak, which reads /proc")
+    )]
     pub fn listens(&mut self, end: Instant) {
         while let Some(left) = end.checked_duration_since(Instant::now()) {
             self.wakes.recv_timeout(left).ok();
@@ -448,7 +441,7 @@ fn what_takes_long_to_go_up_goes_up_once() -> Tested {
     let session = phone.shows();
     phone.is_back();
     let block = phone.opens(session)?;
-    let line = format!("stty raw -echo; printf 1 >got; head -c {LONG} | wc -c >>got");
+    let line = format!("stty raw -echo; printf 1 >got; echo $(head -c {LONG} | wc -c) >>got");
     let keys = phone.types(block, &line);
     phone.are_done(keys);
     paired.here.has("1");

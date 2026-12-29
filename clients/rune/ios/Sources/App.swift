@@ -48,21 +48,19 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 @MainActor
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private var root: RuneController?
+    private var root: PhoneController?
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         open(scene, url: options.urlContexts.first?.url ?? options.userActivities.compactMap(Self.webLink).first)
     }
     func open(_ scene: UIWindowScene, url: URL?) {
-        phux_rune_ios_prewarm() // Compile the renderer while UIKit builds the window.
-        let controller = RuneController()
+        let controller = PhoneController()
         root = controller
         if let url { controller.importPairing(url) }
         let window = UIWindow(windowScene:scene)
         // UIKit's own controls take the house accent (the generated
         // AccentColor, with its dark and increased-contrast appearances).
         window.tintColor = UIColor(named: "AccentColor")
-        // Rune draws its own header; a UIKit bar above it would double the chrome.
         window.rootViewController = controller
         self.window = window
         window.makeKeyAndVisible()
@@ -82,17 +80,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         for error in NativeIdentity.retryPendingCleanup() + HostSettings.retryPendingCleanup() {
             NSLog("Deferred credential cleanup: %@",error)
         }
-        root?.setSceneActive(true)
     }
     func sceneWillResignActive(_ scene: UIScene) {
-        AgentCard.shared.leave(connected: root?.surface?.attached == true)
-        root?.setSceneActive(false)
+        root?.hand?.leaveAgentCard()
     }
-    func sceneDidEnterBackground(_ scene: UIScene) { root?.surface?.setActive(false) }
-    // A quarter second before it is active: the link starts back meanwhile.
-    func sceneWillEnterForeground(_ scene: UIScene) { root?.surface?.bridge?.foreground() }
     func sceneDidDisconnect(_ scene: UIScene) {
         root?.hand?.close()
-        root?.surface?.close()
     }
 }

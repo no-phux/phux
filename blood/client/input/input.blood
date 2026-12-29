@@ -228,8 +228,8 @@ pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k:
         i.out.push(.Dismiss)
         // Enter only closes a card as well: a program would take it for a yes.
         if (k.code == K_ESCAPE || (k.code == K_ENTER && o is .Card { .. })) && is_bare(k) { i.map.reset(); return }
-    } else if c.copy is .Some(copy) { i.copy_key(c, copy, k); return }
-    if k.press is .Down {
+    }
+    if k.press is .Down && (c.copy is .None || i.past_copying(c, Chord.of(k))) {
         i.which_at = .None
         match i.map.press(Chord.of(k)) {
             .Pass => {},
@@ -241,6 +241,7 @@ pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k:
             .Run { act } => { i.run(c, focus_of(c), act); return },
         }
     }
+    if c.copy is .Some(copy) { i.copy_key(c, copy, k); return }
     let .Some(id) = c.focus() else { return }
     let ended = if c.pane(id) is .Some(p) { p.ended is .Some(_) && p.stopped.is_empty() && p.going.is_empty() } else { false }
     if ended {
@@ -274,7 +275,8 @@ pub fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.Pan
     match a.name {
         "enter-mode" => {
             let name = a.str_arg("name") ?? ""
-            let _ = i.map.enter_mode(name, a.bool_arg("once") ?? false)
+            // Its keys and copy mode's would be the same ones.
+            if i.map.enter_mode(name, a.bool_arg("once") ?? false) && c.copy is .Some(_) { i.out.push(.LeaveCopy) }
         },
         "exit-mode" => { let _ = i.map.exit_mode() },
         "navigate-back" => i.navigate(c, true),
@@ -293,6 +295,7 @@ pub fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.Pan
         "set-pane" => i.set_pane(on, a),
         "switch-session" if farther => i.switch_to(c, a),
         "return-from-attention" => i.return_from_attention(c),
+        "copy-mode" if c.copy is .Some(_) => {},
         "copy-mode" => { if copy_start(c, on) is .Some(act) { i.start(c, act) } },
         _ => { if perform(c, on, i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) } },
     }
@@ -319,6 +322,14 @@ pub fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Acti
         if focus_of(c) != .Some(pane.clone()) { i.out.push(.FocusPane { pane: pane.clone() }) }
     } } }
     i.out.push(move a)
+}
+
+/// Whether a key pressed in copy mode is the prefix, or goes on with a binding. The search line takes
+/// every key, and so does a key of the person's own for copy mode.
+priv fn Input.past_copying(i: Input, c: bphux.state.Client, key: Chord) -> bool {
+    if c.copy is .Some(k) && k.typing { return false }
+    if !i.map.pressed.is_empty() { return true }
+    key == i.map.prefix && !i.copy_keys.remaps.any({ r => r.from == key })
 }
 
 priv fn Input.copy_key(mut i: Input, c: bphux.state.Client, was: bphux.state.Copy, k: bphux.state.Key) {
@@ -356,7 +367,8 @@ pub fn Input.paste(mut i: Input, c: bphux.state.Client, data: Vec<u8>) {
         if !(o is .WhichKey || o is .Card { .. }) { i.overlay_paste(o, std.text.from_utf8_lossy(data)); return }
         i.out.push(.Dismiss)
         i.map.reset()
-    } else if c.copy is .Some(was) {
+    }
+    if c.copy is .Some(was) {
         if !was.typing { return }
         let copy = was.clone()
         let line = Line.of(copy.search, i.copy_keys.caret)

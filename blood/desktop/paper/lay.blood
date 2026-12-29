@@ -28,7 +28,10 @@ priv const BUTTON: f32 = 3.0
 priv const LETTERS: f32 = 100.0
 
 /// The size of what is said. A page is read for longer than a prompt.
-pub fn prose(f: desk.base.Facts) -> f32 { f.look.size + 1.0 }
+pub fn prose(f: desk.base.Facts) -> f32 { prose_at(f.look.size) }
+
+/// The same where the panes have text of `size`.
+pub fn prose_at(size: f32) -> f32 { size + 1.0 }
 
 /// Where lines begin and end in a room: no longer than one likes to read, and in the middle of a wide one.
 pub fn column(f: desk.base.Facts, wide: f32) -> (f32, f32) {

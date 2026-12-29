@@ -138,10 +138,10 @@ impl Machines {
     }
 }
 
-/// A UDP port that nobody has now.
+/// A UDP port that nobody has now, and that no system gives to whoever asks for any.
 fn free_port() -> String {
-    let socket = UdpSocket::bind("127.0.0.1:0").expect("free port");
-    socket.local_addr().expect("addr").port().to_string()
+    let (quic, _) = crate::paired::doors().expect("free port");
+    quic.port().to_string()
 }
 
 fn env(home: &std::path::Path) -> Vec<(&'static str, PathBuf)> {

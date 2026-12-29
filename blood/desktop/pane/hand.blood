@@ -67,9 +67,11 @@ priv fn key_row(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.View<
         v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.TOUCH }, style: v.style(ui.Style { bg: .Some(f.look.side) }) }) { mut v =>
             for i in 0..n {
                 let held = KEYS[i].0 == "ctrl" && s.ctrl
-                let ink = if held { f.look.ground } else { f.look.text }
+                let arrow = i >= 3 && i <= 6
+                let ink = if held { f.look.ground } else if arrow { f.look.text } else { f.look.accent }
                 let ground = if held { f.look.accent } else { ui.Color.clear() }
-                let look = ui.Style { bg: .Some(ground), radius: f.look.finish.control, ..desk.base.words(desk.base.TITLE, ink) }
+                let size: f32 = if arrow { 19.0 } else { 14.0 }
+                let look = ui.Style { bg: .Some(ground), radius: f.look.finish.control, font: ui.Font.sized(size, ui.FACE_MEDIUM), ..desk.base.words(size, ink) }
                 desk.base.wide_press(KEYS[i].1, KEYS[i].0, KEYS[i].1, look, mut v, .Extra { name: KEYS[i].0.clone() })
             }
         }

@@ -9,13 +9,15 @@ use super::{
 
 /// The `HOST:PORT` another machine dials this server's live QUIC listener at,
 /// resolved as a pairing link's `quic` is (overlay address, `MagicDNS`
-/// name). `Ok(None)` when no QUIC listener is bound or it binds loopback.
+/// name). While phux 1.x has the configured port, it is the one that stands in
+/// for it: a machine that joins looks for no other. `Ok(None)` when no QUIC
+/// listener is bound or it binds loopback.
 pub(crate) fn advertised_quic_endpoint(socket: &Path) -> Result<Option<String>, String> {
     let live = bound_or_refusal(socket, query_live_listeners(socket))?;
     let overlay = phux_config::overlay::detect();
     let magic_dns = phux_config::overlay::detect_magic_dns();
     Ok(
-        resolve_quic_endpoint(&overlay, magic_dns.as_ref(), live.quic_addr())
+        resolve_quic_endpoint(&overlay, magic_dns.as_ref(), live.quic_now_addr())
             .map(|endpoint| endpoint.trim_start_matches("quic://").to_owned()),
     )
 }

@@ -27,6 +27,8 @@ pub(crate) struct Window {
     pub(crate) title: String,
     /// The top left of what the program draws, in points.
     pub(crate) at: (i64, i64),
+    /// The width and height of that, without a shadow.
+    pub(crate) size: (i64, i64),
     pub(crate) is_focused: bool,
 }
 
@@ -154,6 +156,10 @@ fn collect(node: &Value, all: &mut Vec<Window>) {
                 place("rect", "x") + place("window_rect", "x"),
                 place("rect", "y") + place("window_rect", "y"),
             ),
+            size: (
+                place("window_rect", "width"),
+                place("window_rect", "height"),
+            ),
             is_focused: node["focused"] == true,
         });
     }
@@ -175,7 +181,7 @@ mod tests {
         let window = |id: i64, focused: bool| {
             json!({
                 "id": id, "pid": 3, "name": "One", "focused": focused,
-                "rect": {"x": 100, "y": 50}, "window_rect": {"x": 2, "y": 0},
+                "rect": {"x": 100, "y": 50}, "window_rect": {"x": 2, "y": 0, "width": 90, "height": 40},
             })
         };
         let tree = json!({"type": "root", "nodes": [{"type": "output", "nodes": [
@@ -188,6 +194,7 @@ mod tests {
             pid: 3,
             title: "One".to_owned(),
             at: (102, 50),
+            size: (90, 40),
             is_focused,
         };
         assert_eq!(all, [one(7, false), one(8, true)]);

@@ -76,16 +76,37 @@ test("the native jobs preserve real bridge, transport and signed-byte qualificat
     "swift test",
     "--force-resolved-versions",
     "cargo build --locked -p phux",
-    "for lane in quic wss opencode-quic opencode-wss; do",
+    "for lane in quic wss; do",
   ])
     expect(ios).toContain(command);
   expect(needs(qualifyJob)).toEqual(["ios-native"]);
   expect(qualifyJob["strategy"]).toBeUndefined();
   expect(qualify).toContain('"$bundle/xtask" ios qualify');
-  expect(qualify).toContain('[[ "$lane" != opencode-* ]]');
-  expect(qualify).toContain('extra=(--opencode "$RUNNER_TEMP/rune-opencode/opencode")');
+  expect(qualify).not.toContain("opencode");
+  expect(qualify).toContain('--transport "$lane"');
   expect(qualify).toContain('exit "$status"');
   expect(qualify).not.toContain("${{ matrix.");
+});
+
+test("both app binaries require Blood, Metal and Way and reject the Rune UI", () => {
+  const native = steps(job(workflow("rune-build.yml"), "ios-native"));
+  const checks = native.filter((step) => run(step).includes("xcrun nm"));
+  expect(checks.map((step) => table(step["env"])["BUILD"])).toEqual([
+    "ios-simulator",
+    "ios-device",
+  ]);
+  for (const check of checks) {
+    const script = run(check);
+    expect(script).toContain("_phux_native_turn");
+    expect(script).toContain("_ui_metal_render_frame");
+    expect(script).toContain("_phux_blood_way_pipe");
+    expect(script).toContain("if grep -E '^_phux_rune_ios_");
+    expect(script).toContain("check-engine-notice.sh");
+  }
+  const proof = steps(job(workflow("phone-proof.yml"), "app"))
+    .map(run)
+    .join("\n");
+  expect(proof).not.toContain("--features");
 });
 
 test("simulator and device proof share one required uncached native job", () => {

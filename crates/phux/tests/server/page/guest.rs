@@ -1,7 +1,7 @@
 //! Somebody who is not the owner opens pages and types into them.
 
 use std::error::Error;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::SocketAddr;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
@@ -15,6 +15,7 @@ use super::*;
 use crate::life::sh;
 use crate::line::Computer;
 use crate::paired;
+use crate::phone::doors;
 use crate::server::in_this_thread;
 
 pub type Tested<T = ()> = Result<T, Box<dyn Error>>;
@@ -58,7 +59,7 @@ impl Host {
         );
         configure(here.home.path(), &config)?;
         here.does(&["workload", "authority", "--init"])?;
-        let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
+        let quic = doors().ok_or("no free ports")?.0;
         let mut command = here.command(&["server", "--no-seed", "--quic", &quic.to_string()]);
         command.env("PHUX_LOG", here.home.path().join("log"));
         command.env("RUST_LOG", "phux=trace");
