@@ -54,14 +54,17 @@ final class HandKeyboard {
         if now != into { into = now; dismissed = false }
         let shown = into == .field ? !dismissed : into == .pane && wanted
         if shown { place() }
-        guard shown != isUp else { return }
+        // Resigning active drops the input's document while the keyboard stays up. Taking it back here is what
+        // makes typing work again, so a document that is gone counts as a change. A covered input is left alone.
+        let lost = shown && isUp && input.context == nil && !input.covered
+        guard shown != isUp || lost else { return }
         // UIKit may put it away by itself. A new token brings it back.
         token &+= 1
         input.synchronize(InputContext([
             "token": token, "revision": UInt64(0), "kind": "terminal",
             "text": "", "anchor": 0, "focus": 0, "wanted": shown
         ])!)
-        if shown == isUp { surface.setNeedsLayout() }
+        if shown == isUp && !lost { surface.setNeedsLayout() }
     }
 
     /// Where the candidates of an input method open.

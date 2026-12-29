@@ -27,7 +27,9 @@ extension HandSurface {
         try await wait("a pane that takes letters") { phux_native_writes(self.handle) == 1 }
         await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
         try await wait("the keyboard") { self.keyboard.isUp }
+        try await wait("the pane to make room for the keyboard") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
         try probe.checkpoint("shell output")
+        try await resumeKeepsTyping(probe)
         // The shell waits below the answer, so its place is known.
         keyboard.qualify("seq 200; printf '\(coded)\\n'; read x")
         try await until("the shell's answer") { try await self.wordAboveCaret() } is: { $0 == marker }
@@ -52,6 +54,27 @@ extension HandSurface {
         try await wait("the list on a small phone") { session() != nil }
         try await picture("ios-hand-small-list", probe, last: true)
         try probe.finish(["marker": marker, "older": older])
+    }
+
+    /// The app loses focus and gets it back with the keyboard up: a letter typed after that must still reach the pane.
+    /// Each step has its own checkpoint, so a failed run names the step that broke.
+    private func resumeKeepsTyping(_ probe: QualificationProbe) async throws {
+        let word = "RESUMED" + UUID().uuidString.prefix(8)
+        try probe.checkpoint("resume: before resign")
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        guard keyboard.input.context == nil else {
+            throw NativeFailure.message("The app resigned active and kept the keyboard's document")
+        }
+        try probe.checkpoint("resume: document gone")
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("the keyboard's document back after resume") { self.keyboard.input.context != nil }
+        try probe.checkpoint("resume: document back")
+        try await wait("the pane to make room again after resume") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
+        try probe.checkpoint("resume: room back")
+        keyboard.qualify("echo \(word)")
+        try probe.checkpoint("resume: typed")
+        try await until("the word typed after resume") { try await self.wordAboveCaret() } is: { $0 == word }
     }
 
     private func upgradeShown(for computer: String) -> Bool {
