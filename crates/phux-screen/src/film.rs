@@ -1,4 +1,4 @@
-//! A stream of one screen, and its newest picture.
+//! A stream of one screen or window, and its newest picture.
 
 use std::io::{Error, Result};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
@@ -15,10 +15,10 @@ use objc2_core_video::kCVPixelFormatType_32BGRA;
 use objc2_foundation::{NSArray, NSError, NSObject, NSObjectProtocol};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCDisplay, SCShareableContent, SCStream, SCStreamConfiguration,
-    SCStreamDelegate, SCStreamOutput, SCStreamOutputType,
+    SCStreamDelegate, SCStreamOutput, SCStreamOutputType, SCWindow,
 };
 
-use crate::Picture;
+use crate::{Picture, Window};
 
 /// How long macOS may take to say what there is, and to begin.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
@@ -26,16 +26,51 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 /// is made into a JPEG, and one to draw into.
 const ROOM: isize = 4;
 
-/// One screen, filmed until this is dropped. macOS shows the person that it is.
+/// What is filmed, and how large it is. One that has another size is another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Of {
+    /// A screen.
+    Screen {
+        /// What `CoreGraphics` calls it.
+        id: u32,
+        /// Its width and height in pixels, if macOS knows them.
+        pixels: Option<(usize, usize)>,
+    },
+    /// A window, without what lies over it.
+    Window {
+        /// What macOS calls it.
+        id: u32,
+        /// Its width and height in points.
+        points: (f64, f64),
+    },
+}
+
+impl Of {
+    /// The screen that `CoreGraphics` calls `id`, as it is now.
+    #[must_use]
+    pub fn screen(id: u32) -> Self {
+        let pixels = pixels(id);
+        Self::Screen { id, pixels }
+    }
+
+    /// This window.
+    #[must_use]
+    pub const fn window(window: &Window) -> Self {
+        Self::Window {
+            id: window.id,
+            points: (window.width, window.height),
+        }
+    }
+}
+
+/// One screen or window, filmed until this is dropped. macOS shows the person that it is.
 #[derive(Debug)]
 pub struct Film {
     stream: Retained<SCStream>,
     /// macOS keeps none of its own reference to it.
     _hears: Retained<Hears>,
     seen: Arc<Seen>,
-    id: u32,
-    /// The pixels that the screen had when this began.
-    whole: Option<(usize, usize)>,
+    of: Of,
 }
 
 #[expect(
@@ -166,7 +201,7 @@ struct Content(Retained<SCShareableContent>);
 // SAFETY: what there was to share is a value that nobody changes.
 unsafe impl Send for Content {}
 
-fn display(id: u32) -> Result<Retained<SCDisplay>> {
+fn content() -> Result<Retained<SCShareableContent>> {
     let (says, said) = mpsc::channel();
     let block = RcBlock::new(
         move |content: *mut SCShareableContent, error: *mut NSError| {
@@ -180,12 +215,23 @@ fn display(id: u32) -> Result<Retained<SCDisplay>> {
     // SAFETY: the block takes what this gives, and is kept by macOS for as long as
     // it needs it.
     unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&block) };
-    let content = waits(&said)?.0;
+    Ok(waits(&said)?.0)
+}
+
+fn display(id: u32) -> Result<Retained<SCDisplay>> {
     // SAFETY: a plain question to an object of ours.
-    let displays = unsafe { content.displays() };
+    let displays = unsafe { content()?.displays() };
     // SAFETY: as above.
     let found = displays.iter().find(|one| unsafe { one.displayID() } == id);
     found.ok_or_else(|| Error::other("there is no such screen, or it is asleep"))
+}
+
+fn window(id: u32) -> Result<Retained<SCWindow>> {
+    // SAFETY: a plain question to an object of ours.
+    let windows = unsafe { content()?.windows() };
+    // SAFETY: as above.
+    let found = windows.iter().find(|one| unsafe { one.windowID() } == id);
+    found.ok_or_else(|| Error::other("there is no such window"))
 }
 
 /// Its width and height in pixels, not in points, if macOS knows them.
@@ -221,25 +267,54 @@ fn fitting((width, height): (usize, usize), longest: usize) -> (usize, usize) {
     (fits(width), fits(height))
 }
 
+/// What macOS is to film, and how many pixels that has.
+fn filter(of: Of) -> Result<(Retained<SCContentFilter>, (usize, usize))> {
+    let new = SCContentFilter::alloc();
+    match of {
+        Of::Screen { id, pixels } => {
+            let display = display(id)?;
+            let none = NSArray::new();
+            // SAFETY: both are ours, and macOS keeps what it needs longer.
+            let filter =
+                unsafe { SCContentFilter::initWithDisplay_excludingWindows(new, &display, &none) };
+            Ok((filter, pixels.unwrap_or_else(|| points(&display))))
+        }
+        Of::Window { id, points } => {
+            let window = window(id)?;
+            // SAFETY: as above, and a plain question to an object of ours.
+            let (filter, scale) = unsafe {
+                let filter = SCContentFilter::initWithDesktopIndependentWindow(new, &window);
+                let scale = filter.pointPixelScale();
+                (filter, f64::from(scale).max(1.0))
+            };
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "no window is less than zero wide, or that large"
+            )]
+            let side = |points: f64| (points * scale).round() as usize;
+            Ok((filter, (side(points.0), side(points.1))))
+        }
+    }
+}
+
 impl Film {
-    /// Film the screen that `CoreGraphics` calls `id`, with at most `rate` pictures
-    /// a second, none longer than `longest` pixels in either direction. This waits
-    /// until macOS began.
+    /// Film that, with at most `rate` pictures a second, none longer than `longest`
+    /// pixels in either direction. This waits until macOS began.
     ///
     /// # Errors
     ///
-    /// The person did not allow it, or there is no such screen now.
-    pub fn of(id: u32, rate: u32, longest: usize) -> Result<Self> {
+    /// The person did not allow it, or there is no such screen or window now.
+    pub fn of(of: Of, rate: u32, longest: usize) -> Result<Self> {
         // A program without windows has no connection to the screen until it asks
         // for something, and `ScreenCaptureKit` ends one that has none.
         let _ = CGMainDisplayID();
-        let display = display(id)?;
-        let whole = pixels(id);
-        let (width, height) = fitting(whole.unwrap_or_else(|| points(&display)), longest);
+        let (filter, sides) = filter(of)?;
+        let (width, height) = fitting(sides, longest);
         let rate = i32::try_from(rate.max(1)).unwrap_or(i32::MAX);
         // SAFETY: everything that is given lives for the length of its call, macOS
         // keeps what it needs longer, and the numbers are within what it takes.
-        let (filter, how) = unsafe {
+        let how = unsafe {
             let how = SCStreamConfiguration::new();
             how.setWidth(width);
             how.setHeight(height);
@@ -247,12 +322,12 @@ impl Film {
             how.setPixelFormat(kCVPixelFormatType_32BGRA);
             how.setQueueDepth(ROOM);
             how.setShowsCursor(true);
-            let filter = SCContentFilter::initWithDisplay_excludingWindows(
-                SCContentFilter::alloc(),
-                &display,
-                &NSArray::new(),
-            );
-            (filter, how)
+            // Of a window nothing but itself, all of it: a place in the picture is
+            // one in the window.
+            how.setIgnoreShadowsSingleWindow(true);
+            how.setIgnoreGlobalClipSingleWindow(true);
+            how.setIncludeChildWindows(false);
+            how
         };
         let seen = Arc::<Seen>::default();
         let hears = Hears::new(Arc::clone(&seen));
@@ -278,8 +353,7 @@ impl Film {
             stream,
             _hears: hears,
             seen,
-            id,
-            whole,
+            of,
         };
         let (says, said) = mpsc::channel();
         let block = RcBlock::new(move |error: *mut NSError| {
@@ -297,16 +371,16 @@ impl Film {
     ///
     /// # Errors
     ///
-    /// macOS ended the film: the screen is gone or asleep, or the person said so.
+    /// macOS ended the film: the screen or window is gone or asleep, or the person
+    /// said so.
     pub fn next(&self, after: u64, within: Duration) -> Result<Option<(u64, Picture)>> {
         self.seen.next(after, within)
     }
 
-    /// Whether the screen still has the size that it is filmed in. If not, film it
-    /// again.
+    /// What is filmed. When it has another size by now, film it again.
     #[must_use]
-    pub fn fits(&self) -> bool {
-        pixels(self.id) == self.whole
+    pub const fn what(&self) -> Of {
+        self.of
     }
 }
 
