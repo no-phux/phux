@@ -249,6 +249,36 @@ async function touches(trial: Trial): Promise<void> {
   await door.exited;
 }
 
+/** A program's picture arrives whole, also one of more pixels than the module hands out at a time. */
+async function pictures(trial: Trial): Promise<void> {
+  const [width, height, ink] = [700, 400, [200, 40, 90, 255]];
+  const pixels = Buffer.alloc(width * height * 4, Buffer.from(ink)).toString("base64");
+  const pieces = pixels.match(/.{1,4096}/g) ?? [];
+  const said = pieces.map((piece, at) => {
+    const head = at === 0 ? `a=T,f=32,s=${width},v=${height},i=7,q=2,C=1,` : "";
+    return `\x1b_G${head}m=${at + 1 < pieces.length ? 1 : 0};${piece}\x1b\\`;
+  });
+  writeFileSync(join(trial.home, "picture"), said.join(""));
+  const { address, door } = await trial.web();
+  using tab = scoped(new Tab(WIDE));
+  await tab.view.navigate(address);
+  await tab.sees("$");
+  await tab.view.type("clear; cat ~/picture");
+  await tab.view.press("Enter");
+  const inked = `[...document.querySelectorAll("canvas")].some((canvas) => {
+    const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4)
+      if (data[i] === ${ink[0]} && data[i + 1] === ${ink[1]} && data[i + 2] === ${ink[2]}) n++;
+    return n === ${width * height};
+  })`;
+  await until("the page shows all of the picture", () => tab.view.evaluate<boolean>(inked));
+  await tab.view.type("clear");
+  await tab.view.press("Enter");
+  door.kill("SIGINT");
+  await door.exited;
+}
+
 /** The server goes and comes back, and the page with it. */
 async function returns(trial: Trial): Promise<void> {
   const { address, door } = await trial.web();
@@ -285,7 +315,7 @@ export async function webTry(phux: string): Promise<number> {
   const trial = new Trial(resolve(phux));
   try {
     await trial.serve();
-    for (const [name, run] of Object.entries({ types, one, touches, returns })) {
+    for (const [name, run] of Object.entries({ types, one, pictures, touches, returns })) {
       await run(trial);
       status("ok", name);
     }
