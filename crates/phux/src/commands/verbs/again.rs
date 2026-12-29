@@ -28,7 +28,11 @@ pub(super) async fn run(mut server: Server, args: RelaunchArgs) -> Done {
     let key = server.block_in_view(target).await?;
     let gone = || Refusal::new(codes::NO_SUCH_TARGET, "it has just gone", "", EXIT_FAILURE);
     let block = server.view()?.block(key).ok_or_else(gone)?;
-    let (at, seen, session) = (format!("@{}", block.alias.0), block.revision, block.session);
+    let (at, seen, session) = (
+        super::asks::at_of(block.alias.0),
+        block.revision,
+        block.session,
+    );
     let run = block.run.as_ref();
     let last = run.map(|run| run.id.0);
     if let Some(after) = args.after.filter(|after| Some(*after) != last) {

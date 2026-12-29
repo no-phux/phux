@@ -473,8 +473,9 @@ pub(super) fn written(args: &impl serde::Serialize) -> Result<Vec<u8>, Refusal> 
         .map_err(|why| Refusal::new(codes::CLI_ERROR, why.to_string(), "", EXIT_FAILURE))
 }
 
+/// The block with that number where this went, as it is named from here.
 pub(super) fn at_of(alias: u32) -> String {
-    format!("@{alias}")
+    crate::commands::attach::far::from_here(alias).to_string()
 }
 
 pub(super) fn gone() -> Refusal {

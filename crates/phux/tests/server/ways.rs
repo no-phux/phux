@@ -92,6 +92,10 @@ fn an_answer_about_a_block_there_names_the_computer() {
         let said = json(args);
         assert_eq!(said.get("terminal_id"), Some(&serde_json::Value::Null));
     }
+    let tagged = json(&["tag", "add", "--json", "box/@1", "x"]);
+    assert_eq!(tagged["terminals"][0]["terminal"], "box/@1", "{tagged}");
+    let agent = json(&["agent", "show", "--json", "box/@1"]);
+    assert_eq!(agent["agents"][0]["terminal"], "box/@1", "{agent}");
     let shown = json(&["resource", "show", "--json", "box/@1"]);
     assert_eq!(shown["resource"], "box/@1", "{shown}");
     assert_eq!(shown["block"]["at"], "box/@1", "{shown}");
@@ -104,6 +108,12 @@ fn an_answer_about_a_block_there_names_the_computer() {
         serde_json::from_str(&far.does(&["take", "--json", "--ttl", "30s", "@1"])).unwrap();
     assert_eq!(own["terminal_id"], 1, "{own}");
     assert_eq!(far.does(&["ls", "--quiet", "work"]).trim(), "@1");
+    // What it says to do would else end a block of this computer.
+    let refused = near.says(&["spawn", "--target", "box/@1", "--", "no-such-program"]);
+    assert!(
+        refused.err.contains("`phux rm --yes box/@2`"),
+        "{refused:?}"
+    );
 }
 
 #[test]

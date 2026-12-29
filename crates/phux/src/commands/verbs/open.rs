@@ -192,11 +192,11 @@ impl Server {
         let why = errno.map(std::io::Error::from_raw_os_error);
         let why = why.map_or_else(|| stage.clone(), |why| why.to_string());
         let why = self.said_why(key).await.unwrap_or(why);
-        let at = found.alias.0;
+        let at = super::asks::at_of(found.alias.0);
         Err(Refusal::new(
             codes::SPAWN_FAILED,
-            format!("the program of @{at} did not start: {why}"),
-            format!("@{at} is kept: `phux rm --yes @{at}` takes it away"),
+            format!("the program of {at} did not start: {why}"),
+            format!("{at} is kept: `phux rm --yes {at}` takes it away"),
             EXIT_FAILURE,
         ))
     }
