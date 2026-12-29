@@ -33,12 +33,21 @@ jobs:
         env:
           PHUX_TEST_REAL_MINISIGN: "1"
         run: |
+          set -o pipefail
           jdix x --no-build .#actionlint .#shellcheck .#just \
-            .#nodejs_26 .#python3 .#jq .#minisign -- just guards
+            .#nodejs_26 .#python3 .#jq .#minisign -- just guards 2>&1 | tee "$RUNNER_TEMP/guards.log"
       - name: End the run
         if: failure() && steps.guards.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "::error::the guards are red, so this cannot land; the run ends here"
+          # GitHub shows the run as cancelled, so its page has to say what was wrong.
+          {
+            echo "### The guards are red, so this run ended itself"
+            echo "Nobody cancelled it. The end of \`just guards\`:"
+            echo '````'
+            tail -n 40 "$RUNNER_TEMP/guards.log"
+            echo '````'
+          } >>"$GITHUB_STEP_SUMMARY"
+          echo "::error::the guards are red, so this cannot land; the run ends itself (nobody cancelled it), see its summary"
           gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
