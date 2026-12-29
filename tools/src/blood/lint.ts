@@ -61,7 +61,7 @@ const holds = ({ from, only }: Place, file: string) =>
 
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
-  if (!/^blood\/(?:client|desktop|dev|engine|model|web)\/.*\.blood$/.test(file)) return false;
+  if (!/^blood\/(?:client|desktop|dev|engine|model|phone|web)\/.*\.blood$/.test(file)) return false;
   // These two are not in the workspace.
   if (/^blood\/desktop\/(?:workspace|patches)\//.test(file)) return false;
   return !file.endsWith("/package.blood") && !file.includes("/.");

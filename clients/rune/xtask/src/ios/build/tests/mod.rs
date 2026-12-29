@@ -73,8 +73,7 @@ impl Host for Fake {
     }
 
     fn apple_environment(&mut self) -> Result<Env> {
-        // An engine for this host, which no iOS build may link.
-        let env = [("HOME", "/home"), ("GHOSTTY_DIR", "/host")];
+        let env = [("HOME", "/home")];
         Ok(env.map(|(key, value)| (key.into(), value.into())).into())
     }
 

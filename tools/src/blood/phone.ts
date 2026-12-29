@@ -26,7 +26,7 @@ function apple(argv: readonly string[], cwd: string): number {
 function library(name: string, target: keyof typeof SYSTEMS, out: string): number {
   const names = ["--rt-prefix", "phone", "--emit-header", join(out, "BloodPhone.h")];
   const made = ["--emit", "staticlib", "-o", join(out, "libBloodPhone.a")];
-  const build = [compilerPath(), "build", name, "--target", target, ...names, ...made];
+  const build = [compilerPath(), "build", name, "--release", "--target", target, ...names, ...made];
   return apple(build, join(WORK, name));
 }
 

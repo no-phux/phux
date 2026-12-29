@@ -9,7 +9,7 @@ import UIKit
 struct StartAgentIntent: AppIntent {
     static let title: LocalizedStringResource = "Talk to Phux"
     static let description = IntentDescription(
-        "Opens Phux listening, then starts Claude Code on what you say. Say \"on powerhouse in tennis, …\" to pick a host and folder.")
+        "Opens Phux listening, then starts Claude Code on what you say. Pick a computer and folder in the sheet.")
     static let supportedModes: IntentModes = .foreground
 
     @Parameter(title: "Host", description: "A computer's name. Empty is your default host.")
@@ -25,13 +25,11 @@ struct StartAgentIntent: AppIntent {
     }
 }
 
-/// The first Action Button shortcut: words for one session. Kept so a
-/// button set to it still works; a session that isn't there (its old
-/// default, `commander`) starts an agent instead.
+/// A missing session must never silently become a new agent.
 struct DictateIntent: AppIntent {
     static let title: LocalizedStringResource = "Dictate to Phux"
     static let description = IntentDescription(
-        "Opens Phux listening, then sends what you say to a session's terminal.")
+        "Opens Phux listening, then pastes what you say into a session’s terminal without pressing Return.")
     static let supportedModes: IntentModes = .foreground
 
     @Parameter(title: "Session", default: "")
@@ -41,7 +39,10 @@ struct DictateIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        DictationCenter.shared.request(TalkRequest(session: session))
+        var request = TalkRequest(session: session)
+        // An unconfigured Dictate shortcut still requires a session pick.
+        if request.session == nil { request.session = "" }
+        DictationCenter.shared.request(request)
         return .result()
     }
 }
@@ -56,10 +57,12 @@ struct PhuxShortcuts: AppShortcutsProvider {
 
 /// Where the words go. Nil is the default: a new agent, on the default
 /// host, in the folder last used there.
-struct TalkRequest: Equatable, Encodable {
+struct TalkRequest: Equatable {
     var session: String?
     var host: String?
     var folder: String?
+    var endpoint: String?
+    var key: String?
 
     init(session: String? = nil, host: String? = nil, folder: String? = nil) {
         let given = { (text: String?) in
@@ -69,36 +72,113 @@ struct TalkRequest: Equatable, Encodable {
     }
 }
 
-/// Rune's answer to "where can words go": hosts with their folders (the
-/// one used last first), the default host, and the sessions.
+struct HandChoices: Decodable {
+    struct Pane: Decodable {
+        let host, session, pane, key, folder, agent, state: String
+        let focused: Bool
+    }
+    let hosts: [String]
+    let panes: [Pane]
+
+    func terminal(_ name: String, on host: String) -> Pane? {
+        let matches = panes.filter { $0.host == host && $0.session == name && $0.focused && !$0.key.isEmpty }
+        return matches.count == 1 ? matches.first : nil
+    }
+}
+
+struct HandAction: Encodable {
+    let what: String
+    var host = "", session = "", pane = "", key = "", folder = "", words = ""
+}
+
+enum TalkResult {
+    case sent
+    case refused(String)
+}
+
+/// Pin the displayed defaults while listening. A reconnect or another
+/// shortcut changing the default cannot move words to a different pane.
 struct TalkMenu {
-    struct Host { let name: String; let folders: [String] }
+    struct Host { let name, endpoint: String; let folders: [String] }
     let host: String
     let hosts: [Host]
-    let sessions: [String]
-
-    init(_ object: [String: Any]) {
-        host = object["host"] as? String ?? ""
-        hosts = (object["hosts"] as? [[String: Any]] ?? []).map {
-            Host(name: $0["name"] as? String ?? "", folders: $0["folders"] as? [String] ?? [])
-        }
-        sessions = object["sessions"] as? [String] ?? []
-    }
+    let choices: HandChoices
 
     func folders(on host: String) -> [String] { hosts.first { $0.name == host }?.folders ?? [] }
 }
 
-extension RuneView {
-    func talkMenu() -> TalkMenu? { (try? bridge?.talkMenu()).map(TalkMenu.init) }
-    func setTalkHost(_ name: String) { bridge?.setTalkHost(name) }
+extension HandSurface {
+    func handChoices() -> HandChoices? {
+        guard handle != 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: 4096)
+        var n = phux_native_choices(handle, &bytes, bytes.count)
+        if n > UInt64(bytes.count) {
+            bytes = [UInt8](repeating: 0, count: Int(n))
+            n = phux_native_choices(handle, &bytes, bytes.count)
+        }
+        guard n > 0, n <= UInt64(bytes.count) else { return nil }
+        return try? JSONDecoder().decode(HandChoices.self, from: Data(bytes.prefix(Int(n))))
+    }
 
-    /// Words for `request`: Rune holds them until the computer is there.
-    func talk(_ request: TalkRequest, _ words: String) {
-        var body = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(request))) as? [String: Any] ?? [:]
-        body["words"] = words
-        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
-        bridge?.talk(String(decoding: data, as: UTF8.self))
+    func performHandAction(_ action: HandAction) -> Bool {
+        guard handle != 0, let data = try? JSONEncoder().encode(action),
+              phux_native_action(handle, Array(data), data.count) else { return false }
         wake()
+        return true
+    }
+
+    private static let talkDefault = "phux.talk.endpoint"
+
+    func talkMenu() -> TalkMenu? {
+        let choices = handChoices() ?? HandChoices(hosts: [], panes: [])
+        let paired = HandOrders.named(HostSettings.computers)
+        let hosts = paired.compactMap { item -> TalkMenu.Host? in
+            guard let endpoint = item.computer["endpoint"] as? String,
+                  paired.filter({ $0.name == item.name }).count == 1 else { return nil }
+            let paths = choices.panes.filter { $0.host == item.name && $0.folder.hasPrefix("/") }.map(\.folder)
+            var folders = Array(Set(paths)).sorted()
+            if let last = UserDefaults.standard.string(forKey: "phux.talk.folder:\(endpoint)") {
+                folders.removeAll { $0 == last }
+                folders.insert(last, at: 0)
+            }
+            return TalkMenu.Host(name: item.name, endpoint: endpoint, folders: folders)
+        }
+        let endpoint = UserDefaults.standard.string(forKey: Self.talkDefault) ?? HostSettings.currentEndpoint
+        let name = hosts.first { $0.endpoint == endpoint }?.name ?? ""
+        return TalkMenu(host: name, hosts: hosts, choices: choices)
+    }
+
+    func setTalkHost(_ name: String) {
+        guard let endpoint = talkMenu()?.hosts.first(where: { $0.name == name })?.endpoint else { return }
+        UserDefaults.standard.set(endpoint, forKey: Self.talkDefault)
+    }
+
+    @discardableResult
+    func talk(_ request: TalkRequest, _ words: String) -> TalkResult {
+        guard let menu = talkMenu(), let host = request.host, let endpoint = request.endpoint,
+              menu.hosts.contains(where: { $0.name == host && $0.endpoint == endpoint }),
+              menu.choices.hosts.contains(host) else {
+            return .refused("Connect to the selected computer or choose another one.")
+        }
+        if let session = request.session {
+            guard let pane = menu.choices.terminal(session, on: host), pane.key == request.key,
+                  performHandAction(HandAction(what: "paste", host: host, session: session,
+                                               pane: pane.pane, key: pane.key, words: words)) else {
+                return .refused("Open the terminal on \(host) and select the session again.")
+            }
+            return .sent
+        }
+        var folder = request.folder ?? ""
+        if !folder.isEmpty && !folder.hasPrefix("/") {
+            let matches = menu.folders(on: host).filter { ($0 as NSString).lastPathComponent == folder }
+            guard matches.count == 1 else { return .refused("Choose a folder on \(host) or specify an absolute path.") }
+            folder = matches[0]
+        }
+        let session = "talk-\(UUID().uuidString.lowercased())"
+        guard performHandAction(HandAction(what: "agent", host: host, session: session, folder: folder, words: words))
+        else { return .refused("Couldn’t start an agent on \(host). Reconnect and try again.") }
+        UserDefaults.standard.set(folder, forKey: "phux.talk.folder:\(endpoint)")
+        return .sent
     }
 }
 
@@ -118,9 +198,7 @@ final class DictationCenter {
     }
 }
 
-/// The sheet's chips: New agent or a session, then host and folder. They
-/// show the defaults; a pick sends only what was picked, so a spoken
-/// "on powerhouse" still counts for the rest.
+/// The sheet's chips: New agent or a session, then host and folder.
 @MainActor
 final class TalkChips: UIStackView {
     private(set) var request: TalkRequest
@@ -146,7 +224,7 @@ final class TalkChips: UIStackView {
             addArrangedSubview(chip)
         }
         addArrangedSubview(UIView())
-        refresh()
+        pin()
     }
 
     @available(*, unavailable)
@@ -164,27 +242,32 @@ final class TalkChips: UIStackView {
 
     private var place: (host: String, folders: [String]) {
         let menu = menu()
-        let host = request.host ?? menu?.host ?? "This computer"
+        let host = request.host ?? menu?.host ?? ""
         return (host, menu?.folders(on: host) ?? [])
     }
 
+    private func pin() {
+        let options = menu()
+        let name = request.host ?? options?.host
+        request.host = name
+        let selected = options?.hosts.first { $0.name == name }
+        request.endpoint = selected?.endpoint
+        request.key = request.session.flatMap { options?.choices.terminal($0, on: name ?? "")?.key }
+        request.folder = request.folder ?? selected?.folders.first ?? ""
+        refresh()
+    }
+
     private func refresh() {
-        // A session that isn't there (Dictate's old `commander`): an agent instead.
-        if let session = request.session, let sessions = menu()?.sessions, !sessions.isEmpty,
-           !sessions.contains(session) {
-            request.session = nil
-        }
         let agent = request.session == nil
-        destination.configuration?.title = request.session ?? "New agent"
+        destination.configuration?.title = request.session == "" ? "Choose session" : request.session ?? "New agent"
         destination.configuration?.image = UIImage(systemName: agent ? "sparkles" : "terminal")
         destination.accessibilityLabel = agent ? "Starts a new agent" : "Sends to session \(request.session ?? "")"
         let (name, folders) = place
-        host.isHidden = !agent
         folder.isHidden = !agent
-        host.configuration?.title = name
+        host.configuration?.title = name.isEmpty ? "Choose computer" : name
         host.configuration?.image = UIImage(systemName: "desktopcomputer")
-        host.accessibilityLabel = "On \(name)"
-        let path = request.folder ?? folders.first
+        host.accessibilityLabel = name.isEmpty ? "Choose computer" : "On \(name)"
+        let path = request.folder == "" ? nil : request.folder ?? folders.first
         folder.configuration?.title = path.map { ($0 as NSString).lastPathComponent } ?? "Home"
         folder.configuration?.image = UIImage(systemName: "folder")
         folder.accessibilityLabel = "In \(path ?? "the home folder")"
@@ -196,14 +279,16 @@ final class TalkChips: UIStackView {
                               state: on ? .on : .off) { [weak self] _ in
             guard let self else { return }
             change(&request)
-            refresh()
+            pin()
         }
         return action
     }
 
     private func destinationItems() -> [UIMenuElement] {
         let agent = pick("New agent", image: "sparkles", on: request.session == nil) { $0.session = nil }
-        let sessions = (menu()?.sessions ?? []).map { name in
+        let host = place.host
+        let names = menu()?.choices.panes.filter { $0.host == host && $0.focused }.map(\.session) ?? []
+        let sessions = names.map { name in
             pick(name, image: "terminal", on: request.session == name) { $0.session = name }
         }
         return [agent, UIMenu(title: "Send to a session", options: .displayInline, children: sessions)]
@@ -229,8 +314,8 @@ final class TalkChips: UIStackView {
     private func folderItems() -> [UIMenuElement] {
         let (_, folders) = place
         let current = request.folder ?? folders.first
-        return folders.map { path in
-            pick((path as NSString).lastPathComponent, image: "folder", subtitle: path, on: path == current) {
+        return ([""] + folders.filter { !$0.isEmpty }).map { path in
+            pick(path.isEmpty ? "Home" : (path as NSString).lastPathComponent, image: "folder", subtitle: path, on: path == current) {
                 $0.folder = path
             }
         }

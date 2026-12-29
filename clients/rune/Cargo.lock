@@ -3058,7 +3058,15 @@ dependencies = [
 name = "phux-rune-android"
 version = "0.1.0"
 dependencies = [
- "phux-rune",
+ "base64 0.22.1",
+ "jni 0.21.1",
+ "phux-client-runtime",
+ "rcgen",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tokio",
+ "url",
 ]
 
 [[package]]
@@ -3066,10 +3074,11 @@ name = "phux-rune-ios"
 version = "0.1.0"
 dependencies = [
  "phux-client-runtime",
- "phux-rune",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
