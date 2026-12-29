@@ -65,8 +65,10 @@ enum InputContractTests {
         try hardwareRouting()
         try directionalSelection()
         try dismissal()
+        try documentChangeWhileEnding()
         return ["field-editing", "rejected-edit", "composition-revision", "raw-composition",
-                "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal"]
+                "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal",
+                "document-change-while-ending"]
     }
 
     private static func fieldEditing() throws {
@@ -246,6 +248,52 @@ enum InputContractTests {
         f.snapshot["token"] = UInt64(8)
         try f.synchronize()
         try require(f.input.context?.token == 8, "A new owner must be able to request input")
+    }
+
+    /// Ends an input as UIKit does when it lays the surface out meanwhile.
+    private final class LayoutWhileEnding: NSObject, UITextViewDelegate {
+        let input: RuneInput
+        var layout: (() -> Void)?
+        init(_ input: RuneInput) { self.input = input }
+
+        func textViewShouldEndEditing(_ textView: UITextView) -> Bool {
+            let layout = layout
+            self.layout = nil
+            layout?()
+            return true
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) { input.textViewDidEndEditing(textView) }
+    }
+
+    private static func documentChangeWhileEnding() throws {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            throw Failure(description: "No scene for the input fixture")
+        }
+        let window = UIWindow(windowScene: scene)
+        let f = try Fixture()
+        let ending = LayoutWhileEnding(f.input)
+        f.input.delegate = ending
+        window.addSubview(f.input)
+        window.isHidden = false
+        defer {
+            f.input.retire()
+            window.isHidden = true
+        }
+        try f.synchronize()
+        try require(f.input.isFirstResponder, "The input fixture did not get the keyboard")
+        var dismissals = 0
+        f.input.didDismiss = { _ in dismissals += 1 }
+        f.snapshot["token"] = UInt64(8)
+        var laidOut = false
+        ending.layout = {
+            laidOut = true
+            try? f.synchronize()
+        }
+        try f.synchronize()
+        try require(laidOut, "The old document did not end")
+        try require(dismissals == 0, "The app's own change of document is not the person's dismissal")
+        try require(f.input.context?.token == 8, "The next document must keep the keyboard")
     }
 }
 #endif
