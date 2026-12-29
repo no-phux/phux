@@ -13,9 +13,8 @@ use super::{Fixture, Reply, UDID, error, trace};
 
 pub(super) const FIRST_FAILURE: &[u8] =
     b"{\"schema\":1,\"error\":\"SYNTHETIC first native failure\"}\n";
-pub(super) const PROBE_STATE: &[u8] =
-    b"{\"schema\":1,\"composer_step\":\"receipt\",\"send_queued\":true}";
-pub(super) const TREE: &[u8] = b"{\"synthetic\":\"tree\"}";
+pub(super) const PROBE_STATE: &[u8] = b"{\"schema\":1,\"stage\":\"selection\"}";
+pub(super) const TREE: &[u8] = b"{\"schema\":1,\"shown\":\"ios-hand-list\",\"last\":false}";
 
 /// A launched lane with a sealed trace for `prefix`, whose cooperative app
 /// answers everything else; `respond` may intercept first.
@@ -28,7 +27,7 @@ pub(super) fn fixture(
     fixture.lane.diagnostic_prefixes = vec![prefix];
     let stem = fixture
         .documents()
-        .join(format!("{prefix}rune-connection-diagnostics"));
+        .join(format!("{prefix}blood-connection-diagnostics"));
     fs::write(stem.with_extension("jsonl"), trace(false)).unwrap();
     fs::write(
         stem.with_extension("status.json"),
@@ -43,11 +42,10 @@ pub(super) fn inert(prefix: &'static str) -> Fixture {
 }
 
 pub(super) fn seed(documents: &Path, report: Option<&[u8]>, tree: Option<&[u8]>) {
-    let gate = &b"{\"schema\":1,\"frame_shown\":true,\"input_ready\":true}"[..];
     #[rustfmt::skip]
     let files = [
-        ("rune-qualification.json", report), ("rune-tree.json", tree),
-        ("rune-input-gate.json", Some(gate)), ("rune-probe-state.json", Some(PROBE_STATE)),
+        ("blood-qualification.json", report), ("hand.json", tree),
+        ("blood-probe-state.json", Some(PROBE_STATE)),
         ("qualification-connection.json", Some(b"CREDENTIAL-SENTINEL")),
         ("preferences.json", Some(b"PRIVATE-PREFERENCES")), ("unexpected.json", Some(b"UNLISTED")),
     ];
@@ -162,7 +160,7 @@ fn symlink_hardlink_directory_fifo_sources_are_rejected_without_credentials() {
         let documents = fixture.documents();
         let secret = documents.join("qualification-connection.json");
         fs::write(&secret, "CREDENTIAL-SENTINEL").unwrap();
-        let path = documents.join("rune-qualification.json");
+        let path = documents.join("blood-qualification.json");
         match kind {
             "symlink" => symlink(&secret, &path).unwrap(),
             "hardlink" => fs::hard_link(&secret, &path).unwrap(),
@@ -174,7 +172,7 @@ fn symlink_hardlink_directory_fifo_sources_are_rejected_without_credentials() {
         }
         let receipt = preserved(&mut fixture);
         assert_eq!(rows(&receipt)[0]["status"], "rejected", "{kind}");
-        assert!(!retained(&fixture, "rune-qualification.json").exists());
+        assert!(!retained(&fixture, "blood-qualification.json").exists());
         assert_private_allowlist(&fixture);
     }
 }
@@ -208,7 +206,7 @@ fn existing_forensic_destination_is_never_reused_even_if_symlinked() {
     seed_default(&fixture);
     symlink(fixture.documents(), fixture.out(DIRECTORY)).unwrap();
     assert!(fixture.lane.preserve_failure_evidence(true).is_err());
-    let report = fs::read(fixture.documents().join("rune-qualification.json")).unwrap();
+    let report = fs::read(fixture.documents().join("blood-qualification.json")).unwrap();
     assert_eq!(report, FIRST_FAILURE);
     assert!(!fixture.documents().join("receipt.json").exists());
 }
@@ -216,7 +214,7 @@ fn existing_forensic_destination_is_never_reused_even_if_symlinked() {
 #[test]
 fn staging_moves_only_the_background_inode_without_reading_before_quiescence() {
     let mut fixture = inert("");
-    let source = fixture.documents().join("rune-background.json");
+    let source = fixture.documents().join("blood-background.json");
     fs::write(&source, "original late acknowledgement").unwrap();
     let inode = fs::metadata(&source).unwrap().ino();
     // Unreadable: staging must move the inode without opening it.
@@ -225,30 +223,30 @@ fn staging_moves_only_the_background_inode_without_reading_before_quiescence() {
     let staged = fixture
         .documents()
         .join(STAGING_DIRECTORY)
-        .join("rune-background.json");
+        .join("blood-background.json");
     assert_eq!(fs::metadata(&staged).unwrap().ino(), inode);
     assert!(!source.exists());
     fs::set_permissions(&staged, fs::Permissions::from_mode(0o600)).unwrap();
     fs::write(&source, "later seal acknowledgement").unwrap();
     fixture.lane.preserve_failure_evidence(true).unwrap();
-    let before = fs::read_to_string(retained(&fixture, "rune-background.before-seal.json"));
+    let before = fs::read_to_string(retained(&fixture, "blood-background.before-seal.json"));
     assert_eq!(before.unwrap(), "original late acknowledgement");
-    let after = fs::read_to_string(retained(&fixture, "rune-background.json"));
+    let after = fs::read_to_string(retained(&fixture, "blood-background.json"));
     assert_eq!(after.unwrap(), "later seal acknowledgement");
 }
 
 #[test]
 fn preexisting_staging_directory_is_never_reused_or_collected() {
     let mut fixture = inert("");
-    let original = fixture.documents().join("rune-background.json");
+    let original = fixture.documents().join("blood-background.json");
     fs::write(&original, "original").unwrap();
     let staged = fixture.documents().join(STAGING_DIRECTORY);
     fs::create_dir(&staged).unwrap();
-    fs::write(staged.join("rune-background.json"), "CREDENTIAL-SENTINEL").unwrap();
+    fs::write(staged.join("blood-background.json"), "CREDENTIAL-SENTINEL").unwrap();
     assert!(fixture.lane.stage_failure_background().is_err());
     assert_eq!(fs::read_to_string(&original).unwrap(), "original");
     fixture.lane.preserve_failure_evidence(true).unwrap();
-    assert!(!retained(&fixture, "rune-background.before-seal.json").exists());
+    assert!(!retained(&fixture, "blood-background.before-seal.json").exists());
     assert_private_allowlist(&fixture);
 }
 
@@ -256,17 +254,14 @@ fn preexisting_staging_directory_is_never_reused_or_collected() {
 fn copy_error_for_one_file_does_not_discard_other_native_bytes() {
     let mut fixture = inert("");
     seed_default(&fixture);
-    let report = fixture.documents().join("rune-qualification.json");
+    let report = fixture.documents().join("blood-qualification.json");
     fs::set_permissions(&report, fs::Permissions::from_mode(0o000)).unwrap();
     let receipt = preserved(&mut fixture);
     assert_eq!(
-        row(&receipt, "rune-qualification.json")["status"],
+        row(&receipt, "blood-qualification.json")["status"],
         "rejected"
     );
-    assert_eq!(
-        fs::read(retained(&fixture, "rune-tree.json")).unwrap(),
-        TREE
-    );
+    assert_eq!(fs::read(retained(&fixture, "hand.json")).unwrap(), TREE);
     assert!(
         !receipt
             .to_string()
@@ -278,7 +273,7 @@ fn copy_error_for_one_file_does_not_discard_other_native_bytes() {
 fn changed_source_is_rejected_instead_of_labelled_a_final_capture() {
     let fixture = inert("");
     seed_default(&fixture);
-    let path = fixture.documents().join("rune-qualification.json");
+    let path = fixture.documents().join("blood-qualification.json");
     let before = nix::sys::stat::stat(&path).unwrap();
     assert!(unchanged(&before, &nix::sys::stat::stat(&path).unwrap()));
     fs::write(
@@ -319,9 +314,9 @@ fn seal_receipts_retained_independently_when_trace_and_tree_are_missing() {
         let mut fixture = inert(prefix);
         let documents = fixture.documents();
         seed(&documents, Some(FIRST_FAILURE), None);
-        fs::remove_file(documents.join(format!("{prefix}rune-connection-diagnostics.jsonl")))
+        fs::remove_file(documents.join(format!("{prefix}blood-connection-diagnostics.jsonl")))
             .unwrap();
-        let pending = format!("{prefix}rune-connection-diagnostics.status.pending");
+        let pending = format!("{prefix}blood-connection-diagnostics.status.pending");
         fs::write(documents.join(&pending), "{\"complete\":").unwrap();
         fixture.lane.failure_evidence_requested = true;
         fixture.lane.cleanup().unwrap();

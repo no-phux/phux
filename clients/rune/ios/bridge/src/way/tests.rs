@@ -7,6 +7,76 @@ const TWO: &[u8] = b"\0\0\0\x01c";
 const LONG: Duration = Duration::from_secs(5);
 
 #[test]
+fn each_pipe_traces_its_own_real_dial() {
+    // The subscriber must reach the pipe's worker, so isolate it in a process.
+    const CHILD: &str = "BLOOD_PIPE_TRACE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "way::tests::each_pipe_traces_its_own_real_dial"])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let path = std::env::temp_dir().join(format!("blood-pipe-{}.jsonl", std::process::id()));
+    crate::diagnostics::start(&path).unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            for _ in 0..2 {
+                tokio::time::timeout(LONG, reject_upgrade()).await.unwrap();
+            }
+        });
+    crate::diagnostics::finish().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path.with_extension("status.json")).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let rows: Vec<serde_json::Value> = text
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    let phases = [
+        "attempt_started",
+        "dial_started",
+        "dial_plan_started",
+        "dial_plan_ready",
+        "over_ws",
+        "ws_resolve",
+        "ws_tcp_connect",
+        "ws_upgrade",
+    ];
+    assert_eq!(rows.len(), 2 * phases.len(), "{text}");
+    assert_ne!(rows[0]["connection"], rows[phases.len()]["connection"]);
+    for attempt in rows.chunks_exact(phases.len()) {
+        for (row, phase) in attempt.iter().zip(phases) {
+            assert_eq!(row["connection"], attempt[0]["connection"]);
+            assert_eq!(row["attempt"], 1);
+            assert_eq!(row["phase"], phase);
+        }
+    }
+}
+
+async fn reject_upgrade() {
+    use std::os::fd::FromRawFd;
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = server.local_addr().unwrap();
+    let config = std::ffi::CString::new(format!(r#"{{"endpoint":"ws://{addr}"}}"#)).unwrap();
+    // SAFETY: borrow the configuration for this call, then own the returned fd.
+    let fd = unsafe { phux_blood_way_pipe(config.as_ptr(), std::ptr::null_mut()) };
+    assert!(fd >= 0, "{}", crate::ffi::last_error());
+    let mut ours = UnixStream::from_std(unsafe { Socket::from_raw_fd(fd) }).unwrap();
+    let (mut peer, _) = server.accept().await.unwrap();
+    assert_eq!(peer.read_u8().await.unwrap(), b'G');
+    drop(peer);
+    let mut line = String::new();
+    ours.read_to_string(&mut line).await.unwrap();
+    assert!(line.starts_with("lost ") || line.starts_with("refused "));
+}
+
+#[test]
 fn it_needs_saved_trust_and_never_says_secrets() {
     let open = |config: &std::ffi::CStr| unsafe {
         phux_blood_way_pipe(config.as_ptr(), std::ptr::null_mut())
