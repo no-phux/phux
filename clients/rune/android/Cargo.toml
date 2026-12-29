@@ -11,7 +11,8 @@ license = "Apache-2.0"
 crate-type = ["cdylib"]
 
 [dependencies]
-phux-rune = { path = ".." }
+# `line2`: open computers whose server speaks protocol 2. iOS passes it to its xtask.
+phux-rune = { path = "..", features = ["line2"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
