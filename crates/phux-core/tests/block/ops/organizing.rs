@@ -312,6 +312,27 @@ fn an_ephemeral_session_ends_when_its_last_block_leaves() {
 }
 
 #[test]
+fn closing_what_keeps_an_ephemeral_session_ends_it_at_once() {
+    let mut host = Host::new();
+    let short = host.session("short", SessionLifetime::Persistent, Vec::new());
+    let a = host.block(new_tab(short));
+    let b = host.block(beside(a, Side::Right));
+    let lifetime = SessionLifetime::Ephemeral;
+    let ephemeral = |session| Op::SessionSetLifetime { session, lifetime };
+    host.ok(ephemeral(short));
+    let kept = host.ok(close(CloseTarget::Block(a), 5000)).reply.closing;
+    host.expire(kept.expect("what leaves some behind can be undone").close);
+    let last = host.ok(close(CloseTarget::Block(b), 5000)).reply.closing;
+    assert!(last.is_none() && host.model.session(short).is_none());
+
+    let short = host.session("short", SessionLifetime::Persistent, Vec::new());
+    let c = host.block(new_tab(short));
+    host.ok(ephemeral(short));
+    let last = host.ok(close(CloseTarget::Tab(host.tab(c)), 5000));
+    assert!(last.reply.closing.is_none() && host.model.session(short).is_none());
+}
+
+#[test]
 fn names_and_places_are_checked_before_anything_changes() {
     let mut host = Host::new();
     let session = host.work();
