@@ -8,7 +8,7 @@
 //! - `theirs`: one of them, from its start to its end.
 //! - `allowed`: the two things that a person has to allow.
 
-mod allowed;
+pub(crate) mod allowed;
 mod desktop;
 pub(crate) mod keys;
 pub(crate) mod screen;

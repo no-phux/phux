@@ -136,12 +136,14 @@ priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View
         desk.base.small_button(f, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
         v.describe_label("Answer what this pane asks")
     }
-    if t.over is .Some(over) {
-        // In a narrow row the buttons matter more: what ended says so in its tile too.
-        if !t.ended || lasting <= room { v.text("over", over, v.style(small(if t.well { f.look.quiet } else { f.look.warn }))) }
-        if t.ended { desk.base.small_button(f, "again", if t.again { "Start Again" } else { "New Shell" }, .Calm, mut v, .Again { on: t.pane.clone() }) }
-        desk.base.small_button(f, "shut", "Close", .Calm, mut v, .Shut { on: t.pane.clone() })
-    }
+    if t.over is .Some(over) { exit_controls(f, t, over, lasting <= room, mut v) }
+}
+
+/// In a narrow row keep the buttons. The pane also shows how its program ended.
+priv fn exit_controls(f: desk.base.Facts, t: desk.base.Tile, over: str, fits: bool, mut v: ui.View<Msg>) {
+    if !t.ended || fits { v.text("over", over, v.style(small(if t.well { f.look.quiet } else { f.look.warn }))) }
+    if t.ended { desk.base.small_button(f, "again", if t.again { "Start Again" } else { "New Shell" }, .Calm, mut v, .Again { on: t.pane.clone() }) }
+    desk.base.small_button(f, "shut", "Close", .Calm, mut v, .Shut { on: t.pane.clone() })
 }
 
 priv fn waits(f: desk.base.Facts, t: desk.base.Tile) -> bool { f.waiting.any({ w => w.place.line == t.pane.line && w.place.pane == .Some(t.pane.pane.clone()) }) }

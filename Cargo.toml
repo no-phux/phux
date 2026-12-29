@@ -69,6 +69,7 @@ phux-talk = { path = "crates/phux-talk" }
 phux-tile = { path = "crates/phux-tile" }
 phux-window = { path = "crates/phux-window" }
 phux-resource = { path = "crates/phux-resource" }
+phux-screen = { path = "crates/phux-screen" }
 phux-terminal = { path = "crates/phux-terminal", default-features = false }
 phux-terminal-api = { path = "crates/phux-terminal-api" }
 phux-client = { path = "crates/phux-client" }

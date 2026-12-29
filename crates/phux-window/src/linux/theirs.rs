@@ -10,7 +10,7 @@ use phux_tile::Voice;
 
 use super::keys::Keyboard;
 use super::wayland::Screen;
-use crate::declare::Of;
+use crate::declare::{OUTPUTS, Of, WINDOW};
 use crate::desk::Joined;
 use crate::view::View;
 
@@ -49,6 +49,11 @@ impl Theirs {
 }
 
 pub(crate) async fn join(start: &Start, _: &Path, voice: &Voice) -> Result<Joined> {
+    if start.flavor.as_str() == WINDOW {
+        return Err(Error::other(
+            "only a Mac shows one window that is open already; `--window screen` shows the whole screen",
+        ));
+    }
     let Of { of } = serde_json::from_slice(&start.options.bytes)?;
     // A name that says the whole way needs no folder.
     let folder = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
@@ -58,7 +63,7 @@ pub(crate) async fn join(start: &Start, _: &Path, voice: &Voice) -> Result<Joine
     let keyboard = Keyboard::default();
     let screen = Screen::join(&socket, of.as_deref(), &keyboard.keymap()).await?;
     Ok(Joined {
-        view: View::of(screen, keyboard, None, voice)?,
+        view: View::of(screen, keyboard, None, OUTPUTS, voice)?,
         title: of.unwrap_or_else(|| "Screen".to_owned()),
         theirs: Theirs,
     })

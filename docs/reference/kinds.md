@@ -39,7 +39,9 @@ A method needs the verbs beside it ([who can do what](../authority.md)). A creat
 | `sh.phux.page` | `document` | `INPUT` | `write` |
 | `sh.phux.window` | `app` | `INPUT` | `copy`, `tree`, `click`, `drag`, `type`, `paste`, `key`, `scroll` |
 | `sh.phux.window` | `app` | `OBSERVE` | `look` |
+| `sh.phux.window` | `window` | `INPUT` | `copy`, `tree`, `click`, `drag`, `type`, `paste`, `key`, `scroll` |
+| `sh.phux.window` | `window` | `OBSERVE` | `look` |
 | `sh.phux.window` | `screen` | `INPUT` | `copy`, `click`, `drag`, `type`, `paste`, `key`, `scroll` |
 | `sh.phux.window` | `screen` | `OBSERVE` | `look` |
 
-On Linux, `sh.phux.window` also offers `env` and `ends_with` on `app` for private screens. On macOS, `app` uses the person's screen and requires the `window` class. On both systems, `screen` requires the `display` class.
+On Linux, `sh.phux.window` also offers `env` and `ends_with` on `app` for private screens. On macOS, `app` uses the person's screen and requires the `window` class. `window` is one window that is open already, which only macOS shows, and requires that class too. On both systems, `screen` requires the `display` class.

@@ -12,6 +12,7 @@ from every device that shows the session.
 phux spawn --app gedit -- notes.txt   # one program
 phux spawn --display -- cargo run     # Linux: a terminal, and beside it a screen for what it starts
 phux spawn --window screen            # what is on the screen of that computer already
+phux spawn --window Safari:Docs       # a Mac: one window that is open there
 ```
 
 On Linux a program that phux opens runs on a screen of its own that nobody sits
@@ -52,20 +53,43 @@ look, and while they use it. Closing the tile leaves the screen as it is.
 
 On Linux this needs a compositor that lets programs take pictures and type, such
 as sway or Hyprland (`wlr-screencopy`). GNOME and KDE do not, and the tile says
-so. Only whole screens can be shown, not one window that is open already.
+so. Only whole screens can be shown there, not one window that is open already.
 
 On a Mac, phux Server needs two
 [permissions](./install-options.md#macos-permissions): Screen Recording to show
 a program or a screen, and Accessibility to type, click and read its tree. macOS asks when
-you open the first one, and not before.
+you open the first one, and not before. Once you allowed it, open the
+tile again; the server needs no restart for that. Later it may ask from time to time whether phux
+may go on to see the screen, and until somebody answers there may be no picture.
 
 A key that is typed there is let go at once, so holding one down does nothing
 more, and a button that is held is let go when nobody looks any more. On Linux
 the tile ends when its monitor is unplugged. On a Mac it waits for the screen to
 come back.
 
+A Mac films a screen or a window only while somebody looks, at up to 30 pictures a
+second and only when something changed, and shows its own sign for that in the menu
+bar and over the buttons of the window. The pointer is in the picture. A picture is at
+most 2560 pixels long, so a denser screen comes smaller.
+
+## One window that is open on a Mac
+
+`--window PROGRAM` shows the front window of that program, and `--window
+PROGRAM:TITLE` the front one of those with that in their title. Capital and small
+letters are the same. The window has to be seen when you open the tile.
+
+The tile stays with that window when its title changes, and shows a dialog that hangs
+on it. What lies over it on the Mac is not in the picture. Its tree holds that window
+and nothing else of the program. While it is minimized, hidden or on another space the
+tile has no new picture.
+
+What you type or click brings the window to the front on that Mac, as it would by hand.
+If it does not come to the front, nothing is typed or clicked. Closing the tile leaves the
+window open. Closing the window ends the tile, and phux does not open it again by
+itself: what has that name later may be another window.
+
 This reaches past what phux started. Another person needs a share that names
-`display` for a screen, or `window` for a program on a Mac. A share of the
+`display` for a screen, or `window` for a program or a window on a Mac. A share of the
 session is not enough.
 
 Whoever may only watch a program or a screen gets its picture. Reading what was

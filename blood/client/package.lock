@@ -4,7 +4,7 @@ Lock {
       name: "ansi"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "f8f60c28911495a4d55d2bc8fffe034a6f0fc917"
+      commit: "63957438838641e0ab7f2f815806e92fcb69530c"
       hash: "blake3:6288eb46ff4aa7d3f93197f80cbd12d68df81f75f21918159efac4388dd7db5c"
       path: "pkg/ansi"
     }
@@ -12,23 +12,23 @@ Lock {
       name: "fuzzy"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "f8f60c28911495a4d55d2bc8fffe034a6f0fc917"
-      hash: "blake3:c0927e8b7668925fdb6dd58ad4af4ba9b9c3b73f4e08c66beaa53a82178fafe5"
+      commit: "63957438838641e0ab7f2f815806e92fcb69530c"
+      hash: "blake3:aed0f80b7dfa208683088006c0b7dc28fe00e6626db984de3c0f705d023346ef"
       path: "pkg/fuzzy"
     }
     LockedDep {
       name: "html"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "f8f60c28911495a4d55d2bc8fffe034a6f0fc917"
-      hash: "blake3:5ea7de5584835c6068fbc14d855fbbace6f9027f055f3a8844db182a939b8ace"
+      commit: "63957438838641e0ab7f2f815806e92fcb69530c"
+      hash: "blake3:3e213a89b2611f7cfcd0d6814ab05cf15bbc4c6deb870fca4b728cfda02d5866"
       path: "pkg/html"
     }
     LockedDep {
       name: "image"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "f8f60c28911495a4d55d2bc8fffe034a6f0fc917"
+      commit: "63957438838641e0ab7f2f815806e92fcb69530c"
       hash: "blake3:8aaa27cadfc5679d94e1f2318e46d7585da73fc8a3e0a0219c65487ca7d1b53b"
       path: "pkg/image"
     }
@@ -36,7 +36,7 @@ Lock {
       name: "md"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "f8f60c28911495a4d55d2bc8fffe034a6f0fc917"
+      commit: "63957438838641e0ab7f2f815806e92fcb69530c"
       hash: "blake3:3e25cd892424ada33613bd71cece5b4a466ecd4637c1735a46351991868e3e5e"
       path: "pkg/md"
       deps: ["ansi", "html"]
@@ -45,7 +45,7 @@ Lock {
       name: "toml"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "f8f60c28911495a4d55d2bc8fffe034a6f0fc917"
+      commit: "63957438838641e0ab7f2f815806e92fcb69530c"
       hash: "blake3:8b3f303c8b4fbc3ea24d7c42f94b2920a6966a402181104258ab8a4759dbf10f"
       path: "pkg/toml"
     }
@@ -53,7 +53,7 @@ Lock {
       name: "ui.tokens"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "f8f60c28911495a4d55d2bc8fffe034a6f0fc917"
+      commit: "63957438838641e0ab7f2f815806e92fcb69530c"
       hash: "blake3:31ef755682bc2da878b71a018b72d8f5aeb74424e2382530dba1ae7bb5067b59"
       path: "pkg/ui/tokens"
     }
@@ -61,7 +61,7 @@ Lock {
       name: "vt"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "f8f60c28911495a4d55d2bc8fffe034a6f0fc917"
+      commit: "63957438838641e0ab7f2f815806e92fcb69530c"
       hash: "blake3:057759268de7de4883bb0bd82b2ae9fc66692d2ea2e551d93dfd993aab77ac83"
       path: "pkg/vt"
       deps: ["ui.tokens"]

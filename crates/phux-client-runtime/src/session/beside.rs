@@ -1,14 +1,14 @@
 //! The 2.0 server beside a 1.x one: where a client is taken that the 1.x one
-//! turned away.
+//! turned away. And what a 1.x one meant that hung up without a word.
 
 use std::time::Duration;
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use phux_protocol::v2::FromServer;
-use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::wire::frame::ErrorCode;
 
-use super::Session;
+use super::{Session, control_caps};
 use crate::Target;
 use crate::connection::io::{Io, LinkError};
 use crate::reconnect::is_fatal_refusal;
@@ -55,4 +55,33 @@ pub(super) async fn greet(target: &Target, hello: &[Bytes]) -> Option<(Io, Vec<B
     };
     // Boxed: a dial is long.
     tokio::time::timeout(WITHIN, Box::pin(greeted)).await.ok()?
+}
+
+impl Target {
+    /// The refusal that a client of 2.0 did not get, if a 1.x server is here.
+    /// Over QUIC that one hangs up before it is out, which looks like a lost
+    /// connection. So it is asked as a 1.x client would ask, and only one that
+    /// takes that is old.
+    pub async fn unheard_refusal(&self) -> Option<Bytes> {
+        let asked = Box::pin(Session::connect_target(
+            self,
+            "phux-version".to_owned(),
+            control_caps(),
+        ));
+        let session = tokio::time::timeout(WITHIN, asked).await.ok()?.ok()?;
+        let major = session.server()?.protocol.0;
+        let _ = tokio::time::timeout(WITHIN, session.shutdown()).await;
+        let mut frame = BytesMut::new();
+        Failed {
+            request_id: None,
+            code: ErrorCode::VersionIncompatible,
+            message: format!("server requires {major}.x; update the phux server"),
+            refusal: None,
+            outcome: None,
+            operation: None,
+        }
+        .encode(&mut frame)
+        .ok()?;
+        Some(frame.freeze())
+    }
 }

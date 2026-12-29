@@ -248,6 +248,11 @@ impl Screen {
         self.flush()
     }
 
+    /// Nobody looks at the film.
+    pub(crate) fn rests(&mut self) -> Result<()> {
+        self.cut()
+    }
+
     fn time(&self) -> u32 {
         // It wraps, as that of every compositor.
         u32::try_from(self.began.elapsed().as_millis() % u128::from(u32::MAX)).unwrap_or(0)

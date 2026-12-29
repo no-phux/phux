@@ -3073,6 +3073,7 @@ dependencies = [
 name = "phux-rune-ios"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "phux-client-runtime",
  "serde",
  "serde_json",

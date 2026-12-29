@@ -91,6 +91,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-chat` | [chats](./chat.md) as blocks: a creator that is linked in |
 | `phux-share` | shared folders as blocks: the files, the trash, the search and what changed |
 | `phux-page` | web pages as blocks, through the same door as anybody's [creator](./creators.md) |
+| `phux-screen` | the screen of a Mac as a film, by ScreenCaptureKit, and its pictures as JPEG and PNG; empty on other systems |
 | `phux-tile` | what a program has that makes tiles of pictures: its connection as a creator, coming back after an upgrade, its folder, the newest picture |
 | `phux-window` | programs with windows as blocks: on Linux each on a screen of its own that nobody sits at, and what is on the screen of whoever sits there |
 | `phux-frozen` | frozen persisted-format fixtures; test support |

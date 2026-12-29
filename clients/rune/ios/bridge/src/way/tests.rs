@@ -101,7 +101,7 @@ async fn its_first_line_says_why_there_is_no_way_and_no_secret() {
         (broke, "lost The connection failed.\n"),
     ] {
         let (mut ours, near) = UnixStream::pair().unwrap();
-        run(near, async { Err(error) }).await;
+        run(near, async { Err(error) }, std::future::pending()).await;
         let mut said = String::new();
         ours.read_to_string(&mut said).await.unwrap();
         assert_eq!(said, line);
@@ -112,9 +112,12 @@ async fn its_first_line_says_why_there_is_no_way_and_no_secret() {
 async fn an_end_that_is_closed_ends_a_dial() {
     let (ours, near) = UnixStream::pair().unwrap();
     drop(ours);
-    tokio::time::timeout(LONG, run(near, std::future::pending()))
-        .await
-        .unwrap();
+    tokio::time::timeout(
+        LONG,
+        run(near, std::future::pending(), std::future::pending()),
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -136,8 +139,40 @@ async fn frames_go_both_ways_in_order_and_an_end_goes_along() {
         assert_eq!(got, [TWO, ONE].concat());
     };
     tokio::time::timeout(LONG, async {
-        tokio::join!(run(near, async { Ok(Way::unix(far)) }), talk);
+        tokio::join!(
+            run(near, async { Ok(Way::unix(far)) }, std::future::pending()),
+            talk
+        );
     })
     .await
     .unwrap();
+}
+
+/// What the app hears when the server hangs up, after it has said `before`.
+async fn hung_up(before: &[u8], unheard: Option<Bytes>) -> Vec<u8> {
+    let (mut ours, near) = UnixStream::pair().unwrap();
+    let (far, mut server) = UnixStream::pair().unwrap();
+    let talk = async {
+        assert_eq!(ours.read_u8().await.unwrap(), b'\n');
+        ours.write_all(ONE).await.unwrap();
+        server.read_exact(&mut [0; ONE.len()]).await.unwrap();
+        server.write_all(before).await.unwrap();
+        drop(server);
+        let mut got = Vec::new();
+        ours.read_to_end(&mut got).await.unwrap();
+        got
+    };
+    let run = run(near, async { Ok(Way::unix(far)) }, async { unheard });
+    tokio::time::timeout(LONG, async { tokio::join!(run, talk).1 })
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_old_server_that_hangs_up_without_a_word_is_told_from_a_lost_one() {
+    let refusal = || Some(Bytes::from_static(TWO));
+    assert_eq!(hung_up(b"", refusal()).await, TWO);
+    assert_eq!(hung_up(b"", None).await, b"");
+    // One that has answered is not asked again.
+    assert_eq!(hung_up(ONE, refusal()).await, ONE);
 }
