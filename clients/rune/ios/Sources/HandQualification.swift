@@ -57,30 +57,68 @@ extension HandSurface {
 
     /// A pane in Claude's state: mouse reporting, the alternate screen, bracketed paste, focus reporting, and the
     /// agent blocked. A tap must bring the keyboard up after the person put it away, after a few points of drift,
-    /// and after leaving the pane and opening it again.
+    /// and after leaving the pane and opening it again. Each failure says what the app held at that moment.
     private func claudePane(_ probe: QualificationProbe, session: () -> HandReader.Element?) async throws {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        keyboard.qualify("phux agent set --name claude --kind claude --state blocked .")
+        let watch = KeyboardWatch()
+        let marker = "C" + UUID().uuidString.prefix(8)
+        let agent = try await setAgentBlocked(marker: marker)
         keyboard.qualify("printf '\\033[?1049h\\033[?1000h\\033[?1006h\\033[?2004h\\033[?1004h'")
-        try await wait("a pane that takes letters in Claude's state") { phux_native_writes(self.handle) == 1 }
+        try await expect("a pane that takes letters in Claude's state", watch) { phux_native_writes(self.handle) == 1 }
+        try probe.checkpoint(agent == .blocked ? "claude state" : "claude state without phux")
         _ = keyboard.input.resignFirstResponder()
-        try await wait("the keyboard put away") { !self.keyboard.isUp }
+        try await expect("the keyboard put away", watch) { !self.keyboard.isUp }
         await touch([center])
-        try await wait("the keyboard after a tap") { self.keyboard.isUp }
+        try await expectTapped("the keyboard after a tap", watch)
         try probe.checkpoint("claude tap")
         _ = keyboard.input.resignFirstResponder()
-        try await wait("the keyboard put away again") { !self.keyboard.isUp }
+        try await expect("the keyboard put away again", watch) { !self.keyboard.isUp }
         await touch([center, CGPoint(x: center.x + 4, y: center.y + 4), center])
-        try await wait("the keyboard after a tap with drift") { self.keyboard.isUp }
+        try await expectTapped("the keyboard after a tap with drift", watch)
         try probe.checkpoint("claude drift")
         run("back")
-        try await wait("the list after leaving the pane") { session() != nil }
-        try await wait("the session opened again") { session()?.accessibilityActivate() == true }
-        try await wait("a pane that takes letters after reopening") { phux_native_writes(self.handle) == 1 }
+        try await expect("the list after leaving the pane", watch) { session() != nil }
+        try await expect("the session opened again", watch) { session()?.accessibilityActivate() == true }
+        try await expect("a pane that takes letters after reopening", watch) { phux_native_writes(self.handle) == 1 }
         await touch([center])
-        try await wait("the keyboard after reopening") { self.keyboard.isUp }
+        try await expectTapped("the keyboard after reopening", watch)
         try probe.checkpoint("claude reopened")
         keyboard.qualify("printf '\\033[?1049l\\033[?1000l\\033[?1006l\\033[?2004l\\033[?1004l'")
+    }
+
+    private enum AgentState { case blocked, unavailable }
+
+    /// Sets the pane's agent to blocked, through the phux on the probe's PATH, and reads it back. Without phux on the
+    /// PATH it says so and the modes are set alone.
+    private func setAgentBlocked(marker: String) async throws -> AgentState {
+        keyboard.qualify("phux agent set --name claude --kind claude --state blocked .")
+        let blocked = "S\(marker)OK", missing = "S\(marker)NOPHUX", unset = "S\(marker)NOSTATE"
+        keyboard.qualify("if command -v phux >/dev/null; then if phux agent show --json . | grep -q blocked; then echo \(blocked); else echo \(unset); fi; else echo \(missing); fi")
+        let read = try await until("the agent readback") { try await self.wordAboveCaret() } is: { [blocked, missing, unset].contains($0) }
+        if read == blocked { return .blocked }
+        if read == missing { return .unavailable }
+        throw NativeFailure.message("The pane's agent is not blocked after phux agent set: read \(read), \(diagnostics(nil))")
+    }
+
+    /// The tap is taken: the keyboard is up and UIKit has shown it, and it stays shown after a moment.
+    private func expectTapped(_ what: String, _ watch: KeyboardWatch) async throws {
+        try await expect(what, watch) { self.keyboard.isUp }
+        try await Task.sleep(for: .milliseconds(600))
+        if !watch.shown {
+            throw NativeFailure.message("\(what): isUp is true but UIKit reported no keyboard shown: \(diagnostics(watch))")
+        }
+    }
+
+    /// Waits for `done`, and names what the app held if it never comes.
+    private func expect(_ what: String, _ watch: KeyboardWatch, until done: () -> Bool) async throws {
+        do { try await wait(what, until: done) } catch {
+            throw NativeFailure.message("\(what): \(diagnostics(watch))")
+        }
+    }
+
+    private func diagnostics(_ watch: KeyboardWatch?) -> String {
+        let shown = watch.map { "\($0.shown)" } ?? "unwatched"
+        return "wanted=\(keyboard.wanted) isUp=\(keyboard.isUp) touches=\(touches.state) writes=\(phux_native_writes(handle)) keyboardShown=\(shown)"
     }
 
     private func upgradeShown(for computer: String) -> Bool {
@@ -184,6 +222,25 @@ extension HandSurface {
             try await Task.sleep(for: .milliseconds(500))
         }
         throw NativeFailure.message("Phux on the phone did not show \(what)")
+    }
+}
+
+/// What UIKit said about the keyboard since this was made: shown, or put away.
+@MainActor
+final class KeyboardWatch {
+    private(set) var shown = false
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.shown = true }
+            },
+            center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.shown = false }
+            },
+        ]
     }
 }
 #endif

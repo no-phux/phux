@@ -31,7 +31,7 @@ final class HandSurface: UIView {
     private var turning = false
     private var asks: UInt32 = 0
     private var finger: UITouch?
-    private var touches = HandTouches()
+    private(set) var touches = HandTouches()
     private var beganInPane = false
     private var holding: DispatchWorkItem?
     private var coast: HandCoast?

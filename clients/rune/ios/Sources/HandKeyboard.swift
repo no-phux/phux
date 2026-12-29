@@ -9,7 +9,7 @@ final class HandKeyboard {
     private unowned let surface: HandSurface
     private enum Into: UInt32 { case nothing, pane, field }
     /// The person has it up for the panes.
-    private var wanted = false
+    private(set) var wanted = false
     /// The person put it away while a field had the focus.
     private var dismissed = false
     private var into = Into.nothing
