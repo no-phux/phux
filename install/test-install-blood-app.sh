@@ -7,6 +7,9 @@ export PHUX_NO_SERVICE=1
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=install/lib/test-install-system-path.sh
+source "$ROOT/install/lib/test-install-system-path.sh"
+system_path_without_minisign "$TMP/system"
 SH="$(command -v dash || echo /bin/sh)"
 TARGET=x86_64-unknown-linux-gnu
 export HOME="$TMP/home" SERVED="$TMP/served" XDG_DATA_HOME="$TMP/data" SHELL=/bin/sh
@@ -39,7 +42,7 @@ installer_without_host_cli "$TMP/install.sh"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() {
-  PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$TMP/install.sh" --os linux --arch x86_64 \
+  PATH="$TMP/bin:$SYSTEM_PATH" "$SH" "$TMP/install.sh" --os linux --arch x86_64 \
     --install-dir "$TMP/cli" --no-modify-path --app --channel blood "$@"
 }
 refused() {
@@ -100,10 +103,8 @@ grep -q first "$app/phux-blood" && [[ -f $app/lib/libwgpu_native.so ]] || fail "
 grep -q blood "$TMP/cli/phux" || fail "no CLI of the channel"
 [[ "$(cat "$TMP/cli/.phux-channel")" == blood ]] || fail "the CLI does not follow the channel"
 grep -Fq 'Phux Blood is installed. Open Phux Blood from your apps' "$TMP/out" || fail "last line: $(cat "$TMP/out")"
-# The SHA-256 alone is said, in one line, and not when minisign checked the signature too.
-if ! PATH="$TMP/bin:/usr/bin:/bin" command -v minisign >/dev/null; then
-  [[ "$(tail -n 1 "$TMP/out")" == 'minisign is not installed, so the downloads were checked by their SHA-256'* ]] || fail "did not say what was not checked: $(cat "$TMP/out")"
-fi
+# The SHA-256 alone is said, in one line.
+[[ "$(tail -n 1 "$TMP/out")" == 'minisign is not installed, so the downloads were checked by their SHA-256'* ]] || fail "did not say what was not checked: $(cat "$TMP/out")"
 entry="$XDG_DATA_HOME/applications/sh.phux.blood.desktop"
 grep -Fxq 'Name=Phux Blood' "$entry" || fail "menu entry: $(cat "$entry")"
 grep -Fxq "Exec=\"$(cd "$app" && pwd -P)/phux-blood\" %U" "$entry" || fail "menu entry: $(cat "$entry")"
@@ -117,6 +118,23 @@ grep -Fxq 'MimeType=x-scheme-handler/phux;' "$entry" || fail "menu entry: $(cat 
 serve second
 installer >/dev/null 2>"$TMP/err" || fail "reinstall: $(cat "$TMP/err")"
 grep -q second "$app/phux-blood" || fail "not replaced"
+
+# With minisign, both downloads need a signature, and nothing is said of the SHA-256.
+mkdir "$TMP/sig-bin"
+printf '#!/bin/sh\nexit "${MINISIGN_STATUS:-0}"\n' > "$TMP/sig-bin/minisign"
+chmod 755 "$TMP/sig-bin/minisign"
+serve signed
+signed() { SYSTEM_PATH="$TMP/sig-bin:$SYSTEM_PATH" "$@"; }
+signed refused 'an unsigned release is never installed'
+for archive in "$SERVED"/*.tar.gz; do echo signature > "$archive.sha256.minisig"; done
+MINISIGN_STATUS=1 signed refused 'is not signed by a phux release key'
+grep -q second "$app/phux-blood" || fail "a refused signature changed the app"
+signed installer >"$TMP/out" 2>"$TMP/err" || fail "signed install: $(cat "$TMP/err")"
+grep -q signed "$app/phux-blood" || fail "not installed from the signed release"
+! grep -Fq 'minisign is not installed' "$TMP/out" || fail "said that minisign is not there: $(cat "$TMP/out")"
+rm "$SERVED"/*.minisig
+serve second
+installer >/dev/null 2>"$TMP/err" || fail "reinstall: $(cat "$TMP/err")"
 
 serve wrong-build "blood.$(printf '0%.0s' {1..40})"
 refused 'holds another build'

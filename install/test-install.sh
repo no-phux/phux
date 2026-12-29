@@ -8,6 +8,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 sh "$ROOT/install/generate.sh" --check
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=install/lib/test-install-system-path.sh
+source "$ROOT/install/lib/test-install-system-path.sh"
+system_path_without_minisign "$TMP/system"
 SH="$(command -v dash || echo /bin/sh)"
 GOLDEN="$ROOT/packaging/release-manifest"
 BASE=https://github.com/no-phux/phux/releases/download
@@ -41,7 +44,7 @@ EOF
 chmod 755 "$TMP/bin/curl"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
-installer() { PATH="$TMP/bin:${TEST_PATH:-/usr/bin:/bin}" "$SH" "$ROOT/scripts/install.sh" "$@"; }
+installer() { PATH="$TMP/bin:${TEST_PATH:-$SYSTEM_PATH}" "$SH" "$ROOT/scripts/install.sh" "$@"; }
 serve_golden() { cp "$GOLDEN/stable.json" "$GOLDEN/next.json" "$GOLDEN/blood.json" "$GOLDEN/lts.json" "$SERVED/"; }
 # Rewrite a served manifest with a jq filter.
 mutate() {
@@ -141,7 +144,7 @@ for awk in mawk gawk original-awk busybox; do
   else
     ln -sf "$program" "$TMP/awk-$awk/awk"
   fi
-  grep -Fxq "sha256: $(printf '1%.0s' {1..64})" <<<"$(TEST_PATH="$TMP/awk-$awk:/usr/bin:/bin" plan)" || fail "$awk"
+  grep -Fxq "sha256: $(printf '1%.0s' {1..64})" <<<"$(TEST_PATH="$TMP/awk-$awk:$SYSTEM_PATH" plan)" || fail "$awk"
 done
 if [[ "$(installer --help)" == *'\'* ]]; then fail "--help prints an escape"; fi
 
@@ -242,7 +245,7 @@ mkdir -p "$TMP/mac-bin"
 printf '#!/bin/sh\necho Darwin\n' > "$TMP/mac-bin/uname"
 printf '#!/bin/sh\necho "$MACOS"\n' > "$TMP/mac-bin/sw_vers"
 chmod 755 "$TMP/mac-bin/"*
-mac() { TEST_PATH="$TMP/mac-bin:/usr/bin:/bin" "$@" --os darwin --arch arm64 --install-dir "$TMP/mac" --dry-run; }
+mac() { TEST_PATH="$TMP/mac-bin:$SYSTEM_PATH" "$@" --os darwin --arch arm64 --install-dir "$TMP/mac" --dry-run; }
 export MACOS=14.3.1
 mac refused 'The blood channel needs macOS 14.4 or newer; this Mac has 14.3.1. Nothing was installed.' --channel blood
 mac installer --channel next >/dev/null 2>&1 || fail "next must not ask for macOS 14.4"
@@ -261,7 +264,7 @@ printf 'minisign %s\n' "$*" >> "$CALLS"
 exit "${MINISIGN_STATUS:-0}"
 EOF
 chmod 755 "$TMP/sig-bin/minisign"
-SIG_PATH="$TMP/sig-bin:/usr/bin:/bin"
+SIG_PATH="$TMP/sig-bin:$SYSTEM_PATH"
 printf 'signature\n' > "$SERVED/$archive.sha256.minisig"
 : > "$CALLS"
 TEST_PATH="$SIG_PATH" install_to "$TMP/signed" >/dev/null 2>"$TMP/err" || fail "signed install: $(cat "$TMP/err")"
@@ -304,15 +307,15 @@ if [[ -n $real ]]; then
   minisign -G -W -p "$TMP/keys/test.pub" -s "$TMP/keys/test.key" >/dev/null
   minisign -S -s "$TMP/keys/test.key" -m "$SERVED/$archive.sha256" -x "$SERVED/$archive.sha256.minisig" </dev/null >/dev/null
   # A genuine signature from a key the installer does not embed is refused.
-  TEST_PATH="$TMP/real-sig-bin:/usr/bin:/bin" refused 'is not signed by a phux release key' \
+  TEST_PATH="$TMP/real-sig-bin:$SYSTEM_PATH" refused 'is not signed by a phux release key' \
     --os linux --arch x86_64 --install-dir "$TMP/badsig"
   # The same installer trusting that key accepts it, and refuses a tampered sidecar.
   sed "s|^RELEASE_KEYS=.*|RELEASE_KEYS='$(sed -n 2p "$TMP/keys/test.pub")'|" "$ROOT/scripts/install.sh" > "$TMP/install-testkey.sh"
-  PATH="$TMP/bin:$TMP/real-sig-bin:/usr/bin:/bin" "$SH" "$TMP/install-testkey.sh" \
+  PATH="$TMP/bin:$TMP/real-sig-bin:$SYSTEM_PATH" "$SH" "$TMP/install-testkey.sh" \
     --os linux --arch x86_64 --install-dir "$TMP/real-signed" >/dev/null 2>"$TMP/err" \
     || fail "a real signature: $(cat "$TMP/err")"
   printf '%s  %s\n' "$digest_next" "$archive" > "$SERVED/$archive.sha256"
-  if PATH="$TMP/bin:$TMP/real-sig-bin:/usr/bin:/bin" "$SH" "$TMP/install-testkey.sh" \
+  if PATH="$TMP/bin:$TMP/real-sig-bin:$SYSTEM_PATH" "$SH" "$TMP/install-testkey.sh" \
     --os linux --arch x86_64 --install-dir "$TMP/badsig" >/dev/null 2>&1; then
     fail "a tampered sidecar passed a real signature check"
   fi
@@ -320,11 +323,11 @@ if [[ -n $real ]]; then
   rm "$SERVED/$archive.sha256.minisig"
   # A real manifest signature vouches for exactly those bytes.
   minisign -S -s "$TMP/keys/test.key" -m "$SERVED/lts.json" -x "$SERVED/lts.json.minisig" </dev/null >/dev/null
-  PATH="$TMP/bin:$TMP/real-sig-bin:/usr/bin:/bin" "$SH" "$TMP/install-testkey.sh" \
+  PATH="$TMP/bin:$TMP/real-sig-bin:$SYSTEM_PATH" "$SH" "$TMP/install-testkey.sh" \
     --dry-run --os darwin --arch arm64 --channel lts >/dev/null 2>"$TMP/err" \
     || fail "a real manifest signature: $(cat "$TMP/err")"
   mutate lts '.generated_at = "2027-01-01T00:00:00Z"'
-  if PATH="$TMP/bin:$TMP/real-sig-bin:/usr/bin:/bin" "$SH" "$TMP/install-testkey.sh" \
+  if PATH="$TMP/bin:$TMP/real-sig-bin:$SYSTEM_PATH" "$SH" "$TMP/install-testkey.sh" \
     --dry-run --os darwin --arch arm64 --channel lts >/dev/null 2>&1; then
     fail "a tampered lts manifest passed a real signature check"
   fi
