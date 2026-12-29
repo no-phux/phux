@@ -48,7 +48,7 @@ something with such a certificate in front of phux, such as `tailscale serve`: [
 Giving phux the certificate is not enough: in paired mode it also asks for one of the client, and Chromium then gives up.
 
 Some browsers ask first whether link.phux.computer may reach devices on your network, and your computer can be one of them, also over
-Tailscale. Allow it, or there is no connection. The page says so when that was refused.
+Tailscale. Allow it, or there is no connection. The page says so while it waits, and when that was refused.
 
 ## Keys, touch and pictures
 
