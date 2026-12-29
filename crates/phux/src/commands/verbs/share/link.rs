@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 
 use jiff::{SignedDuration, Timestamp};
+use phux_config::BrowserCfg;
 use phux_config::machine_policy::Feature;
 use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::v2 as wire;
@@ -13,7 +14,7 @@ use serde_json::json;
 
 use super::super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
 use super::certificate::{self, State};
-use super::opens::opens;
+use super::opens::{Opens, opens};
 use crate::commands::duration::{DAY_MS, DurationArg, Secs};
 use crate::commands::pair::{Advertised, PairHost, advertised_wss_url};
 
@@ -71,14 +72,23 @@ pub(super) async fn link(
     Ok(ExitCode::SUCCESS)
 }
 
+/// A public certificate without the rest of its chain looks like a company's.
+const WHOLE_CHAIN: &str = "if a public authority issued it, its file lacks the rest of the chain";
+
 /// Say what keeps a browser from opening a link to there, and what helps. `again`
 /// says how to make it with another address.
 pub(crate) fn says_how_it_opens(at: &Advertised, is_own: bool, again: impl Fn(&str) -> String) {
     let bound = at.bound;
-    let opens = opens(&at.url);
+    let config = phux_config::loader::load_from(&phux_config::loader::config_path());
+    let browser = config.map_or_default(|config| config.browser);
+    let opens = opens(&at.url, certificate::pin(&browser));
     if let Some(why) = opens.why_not() {
         warn!("{why}");
-        for help in helps(at, is_own, &again) {
+        let helps = match opens {
+            Opens::WhereKnown => vec![WHOLE_CHAIN.to_owned()],
+            _ => helps(&browser, at, is_own, &again),
+        };
+        for help in helps {
             info!("{help}");
         }
     }
@@ -96,10 +106,13 @@ pub(crate) fn says_how_it_opens(at: &Advertised, is_own: bool, again: impl Fn(&s
 
 /// What to do for a link that opens. Who named another address has something of
 /// their own there.
-fn helps(at: &Advertised, is_own: bool, again: &impl Fn(&str) -> String) -> Vec<String> {
-    let config = phux_config::loader::load_from(&phux_config::loader::config_path());
-    let browser = config.map_or_default(|config| config.browser);
-    match certificate::state(&browser) {
+fn helps(
+    browser: &BrowserCfg,
+    at: &Advertised,
+    is_own: bool,
+    again: &impl Fn(&str) -> String,
+) -> Vec<String> {
+    match certificate::state(browser) {
         State::Off if is_own => vec![
             "have Tailscale get a certificate that they trust: put `certificate = \"tailscale\"` \
              under `[browser]` in config.toml, then run `phux upgrade`. That writes the names of \
