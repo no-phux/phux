@@ -16,7 +16,7 @@ test "an event has the bytes 2.0 promises" {
 test "a note goes under what a terminal shows, word by word" {
     let r = Replica.new(12, 4)
     r.screen.feed(b"one\r\ntwo\r\nthree")
-    r.add_note("it ended a while ago")
+    r.add_note("it ended a while ago", 0)
     assert r.text() == "two\nthree\nit ended a\nwhile ago\n"
 }
 

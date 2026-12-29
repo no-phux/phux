@@ -36,6 +36,8 @@ pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
         r.seq = seq
         let was = Ground.of(r.screen)
         r.screen.feed(field(body, 6) ?? b"")
+        // A program that writes has these rows for itself.
+        r.says = ""
         // A terminal that was reset has all of its room again.
         if Ground.of(r.screen).gone_since(was) is .None { r.gets_room(r.roomy) }
         r.drops()
@@ -54,6 +56,22 @@ pub fn Replica.note(mut r: Replica, text: str) {
     r.screen = move next
     r.gen = Generation { stream: 0, bootstrap: 1 }
     r.phase = .Live
+    r.says = text.clone()
+    r.says_rows = 0
+}
+
+/// Lays the words of ours that it shows out again when its pane has another size. The server has no picture to
+/// send again, or one that stays as wide as it was.
+pub fn Replica.fit_note(mut r: Replica, cols: u64, rows: u64) {
+    if r.says.is_empty() { return }
+    let text = r.says.clone()
+    if r.says_rows > 0 {
+        if r.says_cols != std.num.min(cols, r.screen.cols()) { r.write_under(text, cols, r.says_rows) }
+        return
+    }
+    if r.screen.cols() == cols && r.screen.rows() == rows { return }
+    r.screen = blank(rows, cols)
+    r.note(text)
 }
 
 /// Shows `sent`, which this client made for so many cells, from its first row. One that comes again stays where the
@@ -69,6 +87,7 @@ pub fn Replica.show(mut r: Replica, sent: [u8], cols: u64, rows: u64, follows: b
     let now = next.scrollback_len()
     if !at_end { next.scroll(.Delta((now - std.num.min(top, now)).to_i64())) }
     r.screen = move next
+    r.says = ""
     r.gen = Generation { stream: 0, bootstrap: 1 }
     r.shown = true
     r.roomy = true
@@ -78,14 +97,25 @@ pub fn Replica.show(mut r: Replica, sent: [u8], cols: u64, rows: u64, follows: b
 
 pub fn Replica.cell_size(r: Replica) -> (u64, u64) { r.cell }
 
-/// Writes some words under everything on the screen, which moves up for them.
-pub fn Replica.add_note(mut r: Replica, text: str) {
+/// Writes some words under everything on the screen, which moves up for them. `cols` is how much of it its pane shows.
+pub fn Replica.add_note(mut r: Replica, text: str, cols: u64) {
     // Out of any region a program left, and to the last row, or a new one when that is taken.
     let taken = !r.screen.row_text(r.screen.rows() - 1).trim().is_empty()
-    r.screen.feed(b"\x1b[r\x1b[999;1H\x1b[0;7m")
+    r.screen.feed(b"\x1b[r\x1b[999;1H")
     if taken { r.screen.feed(b"\r\n") }
-    r.screen.feed(std.bytes.of_str(in_rows(text, r.screen.cols())))
-    r.screen.feed(b"\x1b[0m\x1b[?25l")
+    r.write_under(text, cols, 1)
+}
+
+/// Writes words over the last `free` rows, and moves the rest up when they take more.
+priv fn Replica.write_under(mut r: Replica, text: str, cols: u64, free: u64) {
+    let wide = if cols == 0 { r.screen.cols() } else { std.num.min(cols, r.screen.cols()) }
+    let words = in_rows(text, wide)
+    let n = std.text.split(words, "\r\n").len()
+    let rows = r.screen.rows()
+    r.screen.feed(std.bytes.of_str("\x1b[${rows + 1 - std.num.min(free, rows)};1H\x1b[0m\x1b[J\x1b[${rows + 1 - std.num.min(std.num.min(n, free), rows)};1H\x1b[7m${words}\x1b[0m\x1b[?25l"))
+    r.says = text.clone()
+    r.says_rows = n
+    r.says_cols = wide
     r.drop_replies()
 }
 
