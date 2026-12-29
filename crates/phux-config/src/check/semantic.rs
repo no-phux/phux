@@ -27,12 +27,24 @@ pub(super) fn semantic_pass(
     theme_findings(&config.theme, provenance, findings);
     theme_selection_findings(config, path, provenance, findings);
     share_findings(&config.share, provenance, findings);
+    browser_findings(&config.browser, provenance, findings);
 }
 
 fn valid_exclude_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 255
         && !name.chars().any(|c| c.is_control() || c == '/' || c == ':')
+}
+
+fn browser_findings(
+    browser: &crate::BrowserCfg,
+    provenance: &ConfigProvenance,
+    findings: &mut Vec<Finding>,
+) {
+    if let Err(why) = browser.source() {
+        let at = "browser.certificate".to_owned();
+        push_semantic(findings, provenance, at, Fault::BadValue, why);
+    }
 }
 
 fn share_findings(

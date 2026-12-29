@@ -39,7 +39,7 @@ test "last-session goes back and forth, by the session's name now" {
     assert !r.did.any({ a => a is .SwitchSession { .. } })
 }
 
-priv fn Rig.finds(mut r: Rig, text: str, pane: bphux.state.PaneId, session: str, lines: [(u64, str)]) {
+pub fn Rig.finds(mut r: Rig, text: str, pane: bphux.state.PaneId, session: str, lines: [(u64, str)]) {
     let h = bphux.state.Hunt { text: text.clone(), each: 20, most: 500 }
     for (up, line) in lines { h.lines.push(bphux.state.FoundLine { pane: pane.clone(), up, text: line.clone(), at: 0, count: 1 }) }
     r.core.act(found(h, [(pane.clone(), session.clone())]))
@@ -65,6 +65,9 @@ test "a found line opens copy mode there, and n goes on from it" {
     assert p.scroll > 0
     r.send("n")
     assert r.core.client.copy is .Some(k) && k.cursor.row == 0
+    // The prefix works from there as well, and going back leaves copy mode.
+    r.send("\x010")
+    assert r.core.client.focus() == .Some(pid(1)) && r.core.client.copy is .None && r.core.client.panes[2].scroll == 0
 }
 
 test "a line in another session is reached through its session, once its pane has loaded it" {
@@ -213,7 +216,7 @@ test "close-view hides the focused pane and reopen-views brings the hidden back"
     r.send(F1)
     assert r.did.any({ a => if a is .HidePane { pane } { pane == pid(1) } else { false } })
     r.send(F2)
-    assert r.did.any({ a => a is .ShowHidden })
+    assert r.did.any({ a => a is .ShowHidden { only } && only is .None })
 }
 
 test "Num Lock changes nothing of what closes a card or a sheet" {

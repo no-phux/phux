@@ -45,7 +45,7 @@ pub(crate) fn key(desk: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if leaving && event.key == Key::Escape {
         return false;
     }
-    desk.key(event, tx)
+    crate::desk::native_input::hosted_key(desk, event, tx)
 }
 
 /// Android's Back. Rune follows an unconsumed Back with `Key::Escape`, and

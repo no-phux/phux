@@ -71,7 +71,8 @@ enum InputContractTests {
 
     private static func fieldEditing() throws {
         let f = try Fixture()
-        try require(!f.input.handleKey("\u{7F}", flags: []), "UIKit must own field Backspace")
+        try require(!f.input.handleKey(UIKeyCommand.inputDelete, flags: []), "UIKit must own field Backspace")
+        try require(!f.input.handleKey("\u{7F}", flags: []), "UIKit must own field Delete")
         f.input.deleteBackward()
         f.input.insertText("x")
         try require(f.input.text == "abx", "Backspace must not resurrect text")
@@ -196,9 +197,21 @@ enum InputContractTests {
         try require(!f.input.handleKey("\r", flags: []), "A bare terminal Return must keep its place among typed text")
         f.input.insertText("\n")
         try require(f.operations.last?["name"] as? String == "Enter", "UIKit's Return must still send Enter")
-        try require(!f.input.handleKey("\u{7F}", flags: []), "A bare terminal Backspace must keep its place too")
+        try require(!f.input.handleKey(UIKeyCommand.inputDelete, flags: []), "A bare terminal Backspace must keep its place too")
+        try require(f.input.handleKey(UIKeyCommand.inputDelete, flags: .alternate), "A chorded Backspace is its own key")
+        try require(f.operations.last?["name"] as? String == "Backspace", "Option-Backspace went under another name")
         try require(f.input.handleKey("\r", flags: .shift), "A chorded Return is its own key")
         try require(f.input.handleKey(UIKeyCommand.inputUpArrow, flags: []), "Arrows have no text to order with")
+        try require(!f.input.handleKey("", flags: .control), "Control going down is not a key yet")
+        try require(!f.input.handleKey("", flags: .command), "Command going down is not a key yet")
+        try require(!f.input.handleKey("UIKeyInputF13", flags: .control), "A key Rust has no name for must not be sent")
+        for (key, name) in [UIKeyCommand.inputHome: "Home", UIKeyCommand.inputEnd: "End",
+                            UIKeyCommand.inputPageUp: "PageUp", UIKeyCommand.inputPageDown: "PageDown",
+                            "\u{7F}": "Delete", UIKeyCommand.f1: "F1", UIKeyCommand.f12: "F12"] {
+            try require(f.input.handleKey(key, flags: []), "\(name) must reach the terminal")
+            try require(f.operations.last?["name"] as? String == name, "\(name) went under another name")
+        }
+        try require(f.input.handleKey("c", flags: .control), "Control-C must reach the terminal")
         // Keep the person's pasteboard untouched; direct paste routing is covered
         // by the qualification probe when it installs a disposable clipboard.
     }

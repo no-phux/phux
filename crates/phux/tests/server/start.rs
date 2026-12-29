@@ -127,7 +127,9 @@ fn a_block_runs_again_when_it_has_ended() {
 #[test]
 fn a_kept_close_comes_back() {
     let server = Server::new();
-    let none = phux(&server, &["reopen", "--json"]).refusal();
+    let said = phux(&server, &["reopen", "--json"]);
+    assert_eq!(said.code, Some(1), "{said:?}");
+    let none = said.refusal();
     assert_eq!(none.1.as_deref(), Some("nothing_to_undo"));
 
     let mut client = Client::new(&server.socket());
@@ -147,6 +149,20 @@ fn a_kept_close_comes_back() {
     client.done(&Request::close(CloseTarget::Block(made(&applied)), 60_000));
     let told = phux(&server, &["reopen", "--json"]).json();
     assert_eq!(told["terminal_id"], at);
+}
+
+#[test]
+fn a_hidden_block_is_listed_as_hidden() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let tab = Request::open_tab(work, None, &OpenTab::of(command(&["cat"])));
+    let applied = client.done(&tab);
+    let shown = phux(&server, &["ls", "work"]).out;
+    assert!(!shown.contains("hidden"), "{shown}");
+    client.done(&Request::hide(made(&applied), work));
+    let shown = phux(&server, &["ls", "work"]).out;
+    assert!(shown.contains(", hidden"), "{shown}");
 }
 
 fn git(dir: &std::path::Path, args: &[&str]) {
@@ -267,4 +283,30 @@ fn a_worktree_is_opened_once_and_removed_with_its_session() {
     let sessions = listed["sessions"].as_array().unwrap();
     assert!(sessions.iter().all(|session| session["name"] != other));
     assert!(!server.home.path().join("repo-feat").exists());
+}
+
+#[test]
+fn a_tab_without_a_name_is_renamed_by_what_ls_shows() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let plain = phux(&server, &["ls", "work"]).out;
+    assert!(!plain.contains('^'), "{plain}");
+
+    let shown = phux(&server, &["ls", "-l", "work"]).out;
+    let row = shown.lines().find(|line| line.starts_with(&at));
+    let keys: Vec<_> = row
+        .expect(&shown)
+        .split_whitespace()
+        .filter(|cell| cell.starts_with('^'))
+        .collect();
+    let [block, tab] = keys[..] else {
+        panic!("a block and its tab: {shown}");
+    };
+    assert_ne!(block, tab);
+    assert_eq!(phux(&server, &["rename", tab, "logs"]).code, Some(0));
+    assert_eq!(phux(&server, &["kill", "--yes", "work:logs"]).code, Some(0));
+
+    let sessions = phux(&server, &["ls", "-l"]).out;
+    assert!(sessions.contains("LIFETIME"), "{sessions}");
+    assert!(sessions.contains("persistent"), "{sessions}");
 }

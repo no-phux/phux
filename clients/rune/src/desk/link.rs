@@ -28,6 +28,8 @@ mod standing;
 
 pub(crate) use held::Held;
 pub(crate) use stage::{PaneFades, Stage, WaitStep, waits};
+#[cfg(feature = "line2")]
+pub(crate) use standing::away_on_phone;
 pub(crate) use standing::{Banner, Standing, here};
 
 /// How long a connection may be down before anyone is told: a resync or a

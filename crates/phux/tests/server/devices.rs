@@ -1,7 +1,7 @@
 //! Devices that are paired with the server, over the network.
 
 use std::error::Error;
-use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{SocketAddr, TcpStream, UdpSocket};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Stdio};
@@ -13,7 +13,7 @@ use crate::client::Client;
 use crate::line::{Computer, named};
 use crate::paired;
 use crate::person::configure;
-use crate::phone::Paired;
+use crate::phone::{Paired, doors};
 use crate::server::until;
 
 /// Add to the config: how a paired device dials this very server.
@@ -33,8 +33,8 @@ fn a_paired_device_does_what_the_owner_does_here() -> Result<(), Box<dyn Error>>
     let enrolled = paired::enroll_client(home, |args, stdin| {
         paired::output_with_stdin(here.command(args), stdin)
     });
-    let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.to_string();
-    let web = TcpListener::bind("127.0.0.1:0")?.local_addr()?.to_string();
+    let (quic, web) = doors().ok_or("no free ports")?;
+    let (quic, web) = (quic.to_string(), web.to_string());
     let args = [
         "server",
         "--session",
@@ -121,10 +121,7 @@ fn serves(here: &Computer, args: &[&str]) -> std::io::Result<Child> {
 fn a_1x_server_keeps_its_port_when_it_is_restarted() -> Result<(), Box<dyn Error>> {
     let here = Computer::new()?;
     configure(here.home.path(), "[policy]\nmode = \"paired\"\n")?;
-    let at = format!(
-        "127.0.0.1:{}",
-        TcpListener::bind("127.0.0.1:0")?.local_addr()?.port()
-    );
+    let at = doors().ok_or("no free ports")?.1.to_string();
     let old = |args: &[&str]| here.in_1x(args);
     let starts = || -> std::io::Result<Child> {
         let mut server = old(&["server", "--no-seed", "--listen", &at]);
@@ -166,7 +163,7 @@ fn a_port_that_the_1x_server_does_not_have_is_taken_at_once() -> Result<(), Box<
     std::fs::create_dir_all(here.old().parent().ok_or("no folder")?)?;
     let mut old = here.in_1x(&["server", "--no-seed"]).spawn()?;
     until("a 1.x server", || UnixStream::connect(here.old()).ok());
-    let at = TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+    let (_, at) = doors().ok_or("no free ports")?;
     let mut server = here.starts(&["--no-seed", "--listen", &at.to_string()])?;
     until("its port", || TcpStream::connect(at).ok());
     here.does(&["upgrade", "--json"])?;
@@ -195,8 +192,7 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
     let enrolled = paired::enroll_client(home, |args, stdin| {
         paired::output_with_stdin(here.command(args), stdin)
     });
-    let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
-    let web = TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+    let (quic, web) = doors().ok_or("no free ports")?;
     let (quic_at, web_at) = (quic.to_string(), web.to_string());
     let ports = ["--quic", &quic_at, "--listen", &web_at];
     std::fs::create_dir_all(here.old().parent().ok_or("no folder")?)?;
@@ -333,7 +329,7 @@ fn a_computer_that_connects_by_itself_is_reached() -> Result<(), Box<dyn Error>>
     let (here, there) = (Computer::new()?, Computer::new()?);
     paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
     here.does(&["workload", "authority", "--init"])?;
-    let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.to_string();
+    let quic = doors().ok_or("no free ports")?.0.to_string();
     let mut servers = [
         serves(&here, &["--session", "ours", "--quic", &quic])?,
         serves(&there, &["--session", "work"])?,
@@ -378,7 +374,7 @@ fn who_joined_is_out_when_it_is_removed() -> Result<(), Box<dyn Error>> {
     let (here, there) = (Computer::new()?, Computer::new()?);
     paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
     here.does(&["workload", "authority", "--init"])?;
-    let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.to_string();
+    let quic = doors().ok_or("no free ports")?.0.to_string();
     let mut servers = [
         serves(&here, &["--session", "ours", "--quic", &quic])?,
         serves(&there, &["--session", "work"])?,

@@ -3,10 +3,7 @@
 use super::*;
 
 fn live(wss: Option<&str>, quic: Option<&str>) -> LiveListeners {
-    LiveListeners {
-        wss: wss.map(str::to_owned),
-        quic: quic.map(str::to_owned),
-    }
+    LiveListeners::at(wss, quic)
 }
 
 /// The prompt is one question, defaulting to no. `y` and `yes` accept;

@@ -31,8 +31,16 @@ pub(crate) use actions::{Actions, Picked};
 pub(crate) use policy::{Policy, Status};
 
 /// Whether this build can post at all.
+#[cfg(not(test))]
 pub(crate) fn available() -> bool {
     rune_notify::available()
+}
+
+/// Tests can't: on Linux the answer is the desktop's, and it arrives on
+/// D-Bus while other tests run.
+#[cfg(test)]
+pub(crate) const fn available() -> bool {
+    false
 }
 
 /// Raise the window for a clicked alert, where the platform lets an app.

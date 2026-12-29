@@ -96,7 +96,7 @@ fn outlive<T, E>(
 /// Whoever may not reach a server is told so at once.
 fn is_hung_up(why: &LinkError) -> bool {
     let is_forbidden =
-        matches!(why, LinkError::Io(why) if why.kind() == ErrorKind::PermissionDenied);
+        matches!(why, LinkError::Unreached(why) if why.kind() == ErrorKind::PermissionDenied);
     why.is_lost() && !is_forbidden
 }
 
@@ -149,7 +149,7 @@ mod tests {
     fn a_refusal_is_not_asked_again() {
         let refuses = || LinkError::Nonsense("no".to_owned());
         assert_eq!(rounds(EnsureDisposition::Reused, refuses), (1, 1, false));
-        let forbids = || LinkError::Io(ErrorKind::PermissionDenied.into());
+        let forbids = || LinkError::Unreached(ErrorKind::PermissionDenied.into());
         assert_eq!(rounds(EnsureDisposition::Reused, forbids), (1, 1, false));
     }
 

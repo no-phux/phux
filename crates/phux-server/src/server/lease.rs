@@ -292,8 +292,74 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use phux_protocol::v2::client::{FromClient, Hello};
+    use phux_protocol::v2::server::Done;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::UnixStream;
+    use tokio::sync::watch;
+    use tokio::task::{LocalSet, spawn_local};
+
     use super::PrincipalKind::{Agent, Automation, Human};
-    use super::may_take;
+    use super::*;
+    use crate::hub::SatelliteSource;
+    use crate::policy::ScopedPolicy;
+    use crate::server::listeners::Guests;
+    use crate::server::peer::own_peer;
+    use crate::server::rights::tests::guest::Tested;
+    use crate::server::socket::{Entry, serve};
+    use crate::server::{fixture, way};
+
+    /// The holder still has its side open, so only a write tells that it is
+    /// gone. The server's own side is shut down here: to shut down reading at
+    /// the other fails a write on Linux, but macOS throws away what is written.
+    #[tokio::test]
+    async fn it_ends_when_the_holder_cannot_be_written_to() -> Tested {
+        let (_dir, host) = fixture::a_host()?;
+        let (_open, is_open) = watch::channel(true);
+        let entry = Entry {
+            host: host.clone(),
+            guests: Guests::new(Arc::new(ScopedPolicy::local())),
+            ways: way::Ways::new(SatelliteSource::new(|| Ok(Vec::new())), "ssh".into(), None),
+            is_open,
+        };
+        let (here, mut there) = UnixStream::pair()?;
+        let here = here.into_std()?;
+        let side = here.try_clone()?;
+        let here = UnixStream::from_std(here)?;
+        let identity = own_peer(&here).ok_or("not of this user")?;
+        let ends = async move {
+            let served = spawn_local(serve(entry, identity, here));
+            let mut hello = bytes::BytesMut::new();
+            FromClient::Hello(Hello::new("a test")).encode(&mut hello)?;
+            there.write_all(&hello).await?;
+            assert!(there.read(&mut [0; 1024]).await? > 0);
+            let block = BlockKey::from_bytes([1; 16]);
+            let taken = host.with(|server, now| server.take_lease(block, 1, Human, None, now));
+            assert!(taken.is_ok());
+            side.shutdown(std::net::Shutdown::Write)?;
+            assert!(host.with(|server, _| server.leases.all.contains_key(&block)));
+            host.with(|server, _| {
+                let client = server.clients.get(&1);
+                let done = Done {
+                    request_id: 1,
+                    operation: None,
+                };
+                client.map(|one| one.out.say(done))
+            })
+            .ok_or("no client")?;
+            // The client hangs up only after this.
+            while host.with(|server, _| server.leases.all.contains_key(&block)) {
+                tokio::task::yield_now().await;
+            }
+            drop(there);
+            served.await?;
+            Ok(())
+        };
+        let tasks = LocalSet::new();
+        tokio::time::timeout(Duration::from_secs(30), tasks.run_until(ends)).await?
+    }
 
     /// Everyone at the socket is a person until others can connect, so the
     /// tests from outside can't show this.

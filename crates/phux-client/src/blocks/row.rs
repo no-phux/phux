@@ -19,7 +19,8 @@ use serde::{Deserialize as _, Serialize};
 pub struct BlockRow {
     /// Its key. It never changes and is never used again.
     pub id: String,
-    /// Its short number, for typing: `@7`. It is only good on this host.
+    /// Its short number, for typing: `@7`. It is only good on this host; the
+    /// CLI puts the computer before it when that is another one.
     pub at: Option<String>,
     /// The key of the host it runs on, this one's too. Only absent when that
     /// is not known.

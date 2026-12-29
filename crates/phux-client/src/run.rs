@@ -45,7 +45,8 @@ pub struct RunResult {
     /// upper bound on the child's runtime.
     pub duration_ms: u64,
     /// `true` when the `BEGIN` marker was not in the captured span (even
-    /// with retained scrollback), so `output` is best-effort trailing context.
+    /// with retained scrollback), or the command ended its shell, so `output`
+    /// is what was last seen of it.
     pub truncated: bool,
 }
 
@@ -240,6 +241,30 @@ async fn capture_span(
     let rows = screen.unwrapped_rows();
     let (rc_idx, _) = parse_rc(&rows, nonce)?;
     Some(extract_output(&rows, rc_idx, nonce))
+}
+
+/// A command that ended the shell it ran in.
+///
+/// That never printed its `RC` sentinel. The shell's `exit_code` is the command's, and the output is what
+/// the last `screen` had of it, so it always counts as truncated.
+#[must_use]
+pub fn ended_its_shell(
+    cmd: &str,
+    nonce: &str,
+    deadline: Deadline,
+    exit_code: i32,
+    screen: &ScreenState,
+) -> RunOutcome {
+    let rows = screen.unwrapped_rows();
+    // Without BEGIN those rows may be of what ran before.
+    let (output, cut) = extract_output(&rows, rows.len(), nonce);
+    RunOutcome::Completed(RunResult {
+        command: cmd.to_owned(),
+        exit_code,
+        output: if cut { String::new() } else { output },
+        duration_ms: phux_perf::duration_ms(deadline.started_at().elapsed()),
+        truncated: true,
+    })
 }
 
 /// Giving up, with what of the line got there.

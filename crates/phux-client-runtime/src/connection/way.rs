@@ -5,6 +5,7 @@ use std::io;
 use std::time::Duration;
 
 use bytes::Bytes;
+use phux_dial::hub::BESIDE_OLD;
 use thiserror::Error;
 
 use super::driver::diagnose;
@@ -15,10 +16,6 @@ use super::trace::phase;
 use super::{ConnectionEnd, Target, Transport};
 use crate::dial::{Dial, dial_message, timed_out};
 use crate::reconnect::is_fatal_refusal;
-
-/// Where a 2.0 server listens while a 1.x server beside it has the port that
-/// both were given: so many ports further on.
-const BESIDE_OLD: u16 = 2;
 
 /// Why there is no [`Way`], or no more.
 #[derive(Debug, Error)]

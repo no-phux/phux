@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec};
 
+use crate::coord::federation::check_reach;
 use crate::error::Error;
 use crate::lock;
 use crate::store::{Store, lock_path, store_path};
@@ -58,6 +59,11 @@ impl Endpoint {
     }
 }
 
+/// The names of the machines that joined this host as their hub and may still
+/// use its store, or why they could not be read. Asked for each message to
+/// another machine.
+pub type Joined<'a> = &'a dyn Fn() -> Result<Vec<String>, String>;
+
 /// Why [`run_keeper`] returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeeperExit {
@@ -79,7 +85,11 @@ pub enum KeeperExit {
 /// # Errors
 ///
 /// The lock, socket, or poll failed before or while serving.
-pub fn run_keeper(endpoint: &Endpoint, idle_exit: Duration) -> Result<KeeperExit, Error> {
+pub fn run_keeper(
+    endpoint: &Endpoint,
+    idle_exit: Duration,
+    joined: Joined<'_>,
+) -> Result<KeeperExit, Error> {
     if let Some(parent) = nonempty_parent(&endpoint.store) {
         fs::create_dir_all(parent)?;
         lock::set_private_dir(parent)?;
@@ -131,11 +141,13 @@ pub fn run_keeper(endpoint: &Endpoint, idle_exit: Duration) -> Result<KeeperExit
     let mut waiters = Waiters::default();
     let (exit, mut turned_away) = loop {
         match next_event(&listener, &waiters, idle_exit, &own)? {
-            Event::Connection(stream) => match serve(&stream, &mut store, &mut waiters, &is_kept) {
-                Served::Answered => {}
-                Served::Stale => break (KeeperExit::Stale, vec![stream]),
-                Served::Lost => break (KeeperExit::Gone, vec![stream]),
-            },
+            Event::Connection(stream) => {
+                match serve(&stream, &mut store, joined, &mut waiters, &is_kept) {
+                    Served::Answered => {}
+                    Served::Stale => break (KeeperExit::Stale, vec![stream]),
+                    Served::Lost => break (KeeperExit::Gone, vec![stream]),
+                }
+            }
             Event::Gone => break (KeeperExit::Gone, Vec::new()),
             Event::HungUp(gone) => waiters.forget(&gone),
             Event::Deadline => waiters.expire(Instant::now(), &mut store),
@@ -152,7 +164,7 @@ pub fn run_keeper(endpoint: &Endpoint, idle_exit: Duration) -> Result<KeeperExit
     drop(socket);
     let is_gone = exit == KeeperExit::Gone;
     let lives = (!is_gone).then_some(&mut store);
-    turned_away.extend(finish_queued(&listener, lives, &is_kept));
+    turned_away.extend(finish_queued(&listener, lives, joined, &is_kept));
     if is_gone {
         turned_away.extend(waiters.into_streams());
     }
@@ -170,6 +182,7 @@ pub fn run_keeper(endpoint: &Endpoint, idle_exit: Duration) -> Result<KeeperExit
 fn finish_queued(
     listener: &UnixListener,
     mut store: Option<&mut Store>,
+    joined: Joined<'_>,
     is_kept: &impl Fn() -> bool,
 ) -> Vec<UnixStream> {
     if listener.set_nonblocking(true).is_err() {
@@ -191,7 +204,7 @@ fn finish_queued(
                 Decoded::Stale
                 | Decoded::Request(Request::WaitMail(_) | Request::WaitLeasedMail { .. }) => true,
                 Decoded::Request(request) => {
-                    let response = handle(store, request);
+                    let response = handle(store, joined, request);
                     if !is_kept() {
                         return true;
                     }
@@ -228,6 +241,7 @@ enum Served {
 fn serve(
     stream: &UnixStream,
     store: &mut Store,
+    joined: Joined<'_>,
     waiters: &mut Waiters,
     is_kept: &impl Fn() -> bool,
 ) -> Served {
@@ -253,7 +267,7 @@ fn serve(
                 request,
                 Request::SendMail(_) | Request::ReleaseMail(_) | Request::SettleMail(_)
             );
-            let response = handle(store, request);
+            let response = handle(store, joined, request);
             if !is_kept() {
                 return Served::Lost;
             }
@@ -336,9 +350,11 @@ fn refuse(stream: &UnixStream, fault: Fault) {
     let _ = reply(stream, &response);
 }
 
-fn handle(store: &mut Store, request: Request) -> Response {
+fn handle(store: &mut Store, joined: Joined<'_>, request: Request) -> Response {
     let result = match request {
-        Request::SendMail(request) => store.send_mail(&request).map(Response::Sent),
+        Request::SendMail(request) => check_reach(&request.to, joined)
+            .and_then(|()| store.send_mail(&request))
+            .map(Response::Sent),
         Request::ReadMail(request) => store.read_mail(&request).map(Response::Mail),
         Request::AckMail(request) => store.ack_mail(&request).map(Response::Acked),
         Request::WaitMail(request) => store.take_mail(&request).map(Response::Mail),

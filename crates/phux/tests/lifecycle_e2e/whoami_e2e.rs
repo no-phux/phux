@@ -109,13 +109,10 @@ fn serve_paired_remote(dir: &Path) -> (Server, paired::Enrolled, String, String)
     // refused mint writes nothing.
     // A fixed port, as an installed server has: an upgraded image re-binds
     // the configured address rather than inheriting the socket.
-    let port = std::net::UdpSocket::bind("127.0.0.1:0")
-        .and_then(|probe| probe.local_addr())
-        .expect("free udp port")
-        .port();
+    let (at, _) = paired::doors().expect("free udp port");
     let server = start_server(
         dir,
-        &["--quic", &format!("127.0.0.1:{port}")],
+        &["--quic", &at.to_string()],
         &[("PHUX_WS_SECURE", "1")],
     );
     let socket = dir.join(SOCKET);

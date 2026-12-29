@@ -33,10 +33,13 @@ done
 MIME
 printf '#!/bin/sh\n' > "$TMP/bin/update-desktop-database"
 chmod 755 "$TMP/bin/"*
+# shellcheck source=install/lib/test-install-host-cli.sh
+source "$ROOT/install/lib/test-install-host-cli.sh"
+installer_without_host_cli "$TMP/install.sh"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() {
-  PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --os linux --arch x86_64 \
+  PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$TMP/install.sh" --os linux --arch x86_64 \
     --install-dir "$TMP/cli" --no-modify-path --app --channel blood "$@"
 }
 refused() {

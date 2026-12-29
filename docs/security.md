@@ -103,6 +103,10 @@ Only the WebSocket listener takes such a link. It ends when its time is over, wi
 `phux pair revoke ID`, and with the block: when that is closed and can't be brought
 back. Open views end then too. A phux from before 2.0 refuses a link to a block.
 
+The [certificate for browsers](./remote-reference.md#a-certificate-that-browsers-trust) lets
+nobody in. Who gets it is asked for no certificate, and the server then takes only a share
+link or a guest's tab from them; a device's token alone is refused as ever.
+
 ## Guests in a browser
 
 A link made with `--browser` lets one person into one block from a web page, to look or
@@ -300,20 +304,19 @@ its tools printed, also from before the pane was there. So:
   only look, such as the holder of a [share link](#share-links), sees the terminal and no
   chat. Nor has a guest who was let into that one pane.
 - **Writing and stopping need `input` on both.** They are refused while another client
-  [holds the keyboard](#security) of the pane, and so are answers to its questions.
-- An answer to a question needs what it needs for any other question.
+  holds the keyboard of the pane, and so are answers to its questions.
+- An answer needs what any other does.
 - Before each message phux looks again: the pane has to show that very conversation, and
   OpenCode has to be the program in front. A shell is never sent one.
 
 OpenCode's server has a password that is full control of it. phux reads it from the file
-that OpenCode keeps for its user, uses it on this machine alone, and gives it to nobody: it
-is in no message to a client, no log and no audit record. The audit log has that something
+that OpenCode keeps for its user, uses it on this machine alone, and puts it in no
+message, log or audit record. The audit log has that something
 was said and how long it was, not what. phux stores no conversation.
 
 ## Agent provider endpoints
 
-Only a 1.x server answers this. One of 2.0 has no such request: there the server itself
-[talks with the agent](#conversations-of-an-agent), and no client gets the password.
+Only a 1.x server answers this. One of 2.0 [talks with the agent itself](#conversations-of-an-agent).
 
 [`AGENT_SESSION_ENDPOINT`](./protocol-files.md#agent-provider-endpoints)
 hands a client the URL and password of an agent's own server, such as

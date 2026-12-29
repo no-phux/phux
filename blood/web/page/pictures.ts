@@ -89,15 +89,9 @@ export class Pictures {
 async function decoded(keys: Map<string, string>, data: string): Promise<ImageBitmap> {
   const bytes = bytesIn(data);
   if (keys.get("f") === "100") return createImageBitmap(new Blob([bytes], { type: "image/png" }));
-  const raw = keys.get("o") === "z" ? await inflated(bytes) : bytes;
   const [width, height] = [Number(keys.get("s")), Number(keys.get("v"))];
-  const pixels = keys.get("f") === "24" ? withAlpha(raw) : new Uint8ClampedArray(raw);
+  const pixels = keys.get("f") === "24" ? withAlpha(bytes) : new Uint8ClampedArray(bytes);
   return createImageBitmap(new ImageData(pixels, width, height));
-}
-
-async function inflated(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
 function withAlpha(rgb: Uint8Array): Uint8ClampedArray<ArrayBuffer> {

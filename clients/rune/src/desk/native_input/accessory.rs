@@ -331,7 +331,7 @@ fn unmounted_fields(d: &Desk, mounted: &HashSet<String>) -> Vec<(Owner, String)>
     hidden
 }
 
-const fn held(d: &Desk) -> bool {
+pub(super) const fn held(d: &Desk) -> bool {
     d.phone.ctrl || d.phone.alt || d.phone.shift || d.phone.capital
 }
 

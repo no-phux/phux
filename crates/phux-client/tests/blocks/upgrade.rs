@@ -101,5 +101,8 @@ async fn a_server_that_ended_is_not_waited_for() {
         drop(listener);
     };
     let (upgraded, ()) = tokio::join!(upgrade(&socket, &[]), server);
-    assert!(matches!(upgraded, Err(LinkError::Io(_))), "{upgraded:?}");
+    assert!(
+        matches!(upgraded, Err(LinkError::Unreached(_))),
+        "{upgraded:?}"
+    );
 }

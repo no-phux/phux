@@ -179,10 +179,10 @@ pub(crate) enum ServerAction {
     /// Restarts through the `phux service` unit when one supervises the
     /// server, so it keeps the unit's arguments (`--hub`, listeners);
     /// otherwise starts it the way any `phux` command would. The new server
-    /// relaunches every pane the stop ended (`restore.on-start`; with it
-    /// off, this runs `phux restore`). The panes' programs start again,
-    /// which is what applies a macOS permission granted while the server
-    /// ran.
+    /// relaunches the panes the stop ended, as `phux restore` does: shells
+    /// start again, and any other command waits until you press Enter in
+    /// its pane. Programs that start again are what applies a macOS
+    /// permission granted while the server ran.
     Restart {
         #[usage(flatten)]
         json: JsonOpt,

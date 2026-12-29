@@ -281,16 +281,18 @@ test "a symbolic link stays, and its target keeps its owner and mode" {
         let link = "${root}/config.toml"
         std.sys.Fs.write_atomic(target, std.bytes.of_str("# keep\nold = 1\n"))?
         let _ = sh("chmod 0600 '${target}'")?
-        let owner = sh("stat -c %u '${target}'")?.trim()
+        // `stat` has other options on a Mac.
+        let owns = "ls -ln '${target}' | awk '{ print $$3 }'"
+        let owner = sh(owns)?
         std.sys.Fs.symlink(target, link)?
         let fault = desk.edge.save(link, "# keep\nold = 1\nnew = 2\n")
         assert fault.is_empty()
         let still = std.sys.Fs.read_link(link) ?? ""
         assert still == target || still == "real.toml"
         assert std.sys.Fs.read_text(target)? == "# keep\nold = 1\nnew = 2\n"
-        assert sh("stat -c %a '${target}'")?.trim() == "600"
-        assert sh("stat -c %u '${target}'")?.trim() == owner
-        assert sh("stat -c %F '${link}'")?.trim() == "symbolic link"
+        assert sh("ls -ln '${target}' | cut -c 1-10")?.trim() == "-rw-------"
+        assert sh(owns)? == owner
+        assert sh("ls -ln '${link}' | cut -c 1")?.trim() == "l"
     }
 }
 

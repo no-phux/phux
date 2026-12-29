@@ -992,10 +992,7 @@ mod tests {
     use std::path::Path;
 
     fn live(wss: Option<&str>, quic: Option<&str>) -> LiveListeners {
-        LiveListeners {
-            wss: wss.map(str::to_owned),
-            quic: quic.map(str::to_owned),
-        }
+        LiveListeners::at(wss, quic)
     }
 
     fn addr(text: &str) -> Option<SocketAddr> {

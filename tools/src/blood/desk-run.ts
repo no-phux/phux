@@ -247,8 +247,9 @@ async function runOne(path: string, options: Options): Promise<Ending> {
   const own = path.replace(/\.desk$/, ".toml");
   const from = options.config ?? (existsSync(own) ? own : undefined);
   const extra = from === undefined ? "" : await Bun.file(from).text();
-  // Several worktrees run this on one machine: the name says whose it is.
-  const folder = mkdtempSync(join(tmpdir(), `desk-${basename(ROOT)}-`));
+  // Several worktrees run this on one machine: the end of the name says whose it is. All of it would leave a Mac, whose
+  // folder for this is long already, no room for the path of a socket.
+  const folder = mkdtempSync(join(tmpdir(), `desk-${basename(ROOT).slice(-8)}-`));
   const server = await Server.start(options.phux, folder, extra, SOCKET);
   try {
     const why = await drive(server, folder, path, options);

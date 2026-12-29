@@ -3207,6 +3207,7 @@ dependencies = [
  "unicode-width",
  "usage-rs",
  "uuid",
+ "webpki-roots",
 ]
 
 [[package]]

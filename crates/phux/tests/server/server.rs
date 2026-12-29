@@ -292,6 +292,7 @@ pub fn plain(dir: PathBuf, stop: CancellationToken) -> Config {
         ssh: "ssh".into(),
         listen: Listen::default(),
         uplinks: None,
+        work_store: None,
         stop,
         again: None,
         start: Start::default(),

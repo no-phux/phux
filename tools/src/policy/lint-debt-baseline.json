@@ -145,7 +145,7 @@
   },
   "phux-server": {
     "allow": 15,
-    "unwrap": 1056,
+    "unwrap": 1054,
     "expect": 186,
     "sleep": 20
   },

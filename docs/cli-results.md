@@ -24,12 +24,12 @@ still return a receipt on stdout.
 | `server --ensure` | `running: true`, `socket`, `cli_version`, `server_log`, `disposition` (`reused`, `joined`, `supervised_started`, `daemon_started`), `near` (whether the server is on this computer; false for a socket that ssh forwards) |
 | `status` | `running: true`, `pid`, `socket`, `since_unix_secs`, `protocol` and `client_protocol` (`major`, `minor`, `patch`), `server_version`, `client_version`, `features`, `clients`, `sessions[]` (`name`, `windows`, `attached_clients`), `satellite_terminals`, `unreachable`, `keep_awake`, `machine_policy`, `hub`, `unit_hub`, `remote_listeners`, `logs` (`server`, `client_dir`), `pane_problem`. A 2.0 server: `remote_listeners` too, `old_server`, a 1.x one that still runs beside it (`socket`, `pid`, `panes`, `sessions`), and `came_along`, what the first start took over from 1.x (`sessions`, `tabs`, `panes`, `left` with `elsewhere` and `others`, `why_nothing`); each null when there is none. No server: `running: false`, `socket`, `error` (`code`, `message`), `remedy` on stdout, exit 1. |
 | `new` | `session`, `terminal_id`. With `--empty`, `terminal_id` is null and `empty` and `keep_empty` are true. |
-| `spawn` | `terminal_id`, `satellite` (null locally), `replayed`. A fresh app launch adds `documents[]` (`id`, `kind`, `parent`, `name`, `producer`, `control`). |
+| `spawn` | `terminal_id`, `satellite` (null locally; else the block is `SATELLITE/@N`), `replayed`. A fresh app launch adds `documents[]` (`id`, `kind`, `parent`, `name`, `producer`, `control`). |
 | `launch --list` | `integrations[]` (`integration`, `plugin`, `display_name`, `kind`, `agent_kind`, `native`, `native_available`, `native_detail`) |
 | `launch --print` | `integration`, `plugin`, `cwd`, `working_directory`, `argv`, `native` (null or `backend` and `provider`) |
 | `launch` | PTY: `terminal_id`, `integration`, `plugin`, `argv`. Native: `terminal_id`, `agent_session_id`, `activation`, `integration`, `native: true`, `ready: false`. |
 | `run` | `command`, `exit_code`, `output`, `duration_ms`, `truncated`. Output combines both streams; truncation means the start marker fell outside the capture. A completed command returns its code (255 outside 0–255). A phux timeout exits 125 with `timed_out` on stderr. Check `error.recovery.next_action` before retrying. |
-| `send-keys`, `paste` | `sent: true`, `pane` and `terminal_id` (first), `terminal_ids[]`, `events` per pane; paste adds `untrusted`. Satellite IDs are null. With `--when-quiet`, `server_too_old` exits 2 and `timed_out` exits 124. Earlier panes in a tag can already have received input; reconcile unknown delivery before retrying. |
+| `send-keys`, `paste` | `sent: true`, `pane` and `terminal_id` (first), `terminal_ids[]`, `events` per pane; paste adds `untrusted`. Satellite IDs are null, and `pane` is `HOST/@N`. With `--when-quiet`, `server_too_old` exits 2 and `timed_out` exits 124. Earlier panes in a tag can already have received input; reconcile unknown delivery before retrying. |
 | `resize` | `terminal_id` (null for a satellite), `requested` and `applied` (each `cols`, `rows`), `held`. A size mismatch prints the receipt with `held: false` and exits 1. |
 | `take`, `give` | `terminal_id` (null for a satellite), `held`, `ttl_secs` (null on release) |
 | `signal` | `target`, `signal`, `delivered` and `signaled` (both true) |
@@ -51,7 +51,7 @@ still return a receipt on stdout.
 | `ls` | 5 | `sessions[]`, `blocks[]`, `computers[]`. [Fields](./building.md#session-inventory). |
 | `search` | none | `hits[]` (`pane`, `session`, `lines_up`, `nth`, `text`). Empty results exit 1; `nth` counts matches in that pane from zero, newest first. |
 | `wait` | by target | On a pane, stdout holds the screen, `outcome` and `polls` on match or timeout. For a tree or text document, stdout holds the matching snapshot only on success. A timeout: `timed_out` on stderr, exit 124. |
-| `resource show` | 1 | `resource`, `kind`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `controller`, `sized_by`, `ports`, and `block`, the row of `ls` |
+| `resource show` | 1 | `resource` (`@N`, or `HOST/@N` on another computer), `kind`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `controller`, `sized_by`, `ports`, and `block`, the row of `ls` |
 | `resource methods` | 1 | `resource`, `kind`, `block`, `methods[]` (`name`, `effect`, `verb`, `mutating`, `dangerous`, `available`, `reason`) |
 | `resource wait` | 1 | `resource`, `outcome` (`exited`: 0, `gone`: 1, `timed_out`: 124), `exit` (nullable), `waited_ms`, `block` |
 

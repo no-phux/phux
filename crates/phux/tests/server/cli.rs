@@ -82,14 +82,16 @@ pub fn shows(server: &Server, target: &str, text: &str) {
     });
 }
 
-/// A shell that phux knows as an agent, by the name of its program.
+/// A shell that phux knows as an agent, by the name it is started by. A link,
+/// since macOS kills a copy of its own programs. A script for it ends with `:`,
+/// since many shells become the last command and lose the name.
 pub fn claude(server: &Server) -> String {
     claude_in(server.home.path())
 }
 
 pub fn claude_in(home: &Path) -> String {
     let at = home.join("claude");
-    std::fs::copy("/bin/sh", &at).unwrap();
+    std::os::unix::fs::symlink("/bin/sh", &at).unwrap();
     at.to_str().unwrap().to_owned()
 }
 

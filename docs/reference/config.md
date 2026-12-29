@@ -39,6 +39,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as the desktop app's performance overlay. Labs never depend on it. |
 | `[labs]` | Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads. |
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
+| `[browser]` | A certificate that browsers trust, beside the one that paired devices know: `certificate = "tailscale"`, or the paths of two PEM files as `certificate` and `key`. |
 | `[audit]` | How the server writes its signed audit log: `reads` is `summary` (default, folds local owner reads into one `command.summary` record per minute) or `full` (one record per read). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
 | `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`); `relays` names your own iroh relays in place of n0's. |
@@ -1047,6 +1048,18 @@ right = [
 #
 # [policy]
 # mode = "paired"
+
+# A certificate that browsers trust, beside the one that paired devices know
+# (`docs/remote-reference.md#a-certificate-that-browsers-trust`). Read at server
+# start; the certificate itself is read again when it is renewed.
+#
+# "tailscale" has Tailscale get one for this machine's name in the tailnet,
+# which puts that name into public logs for good. Or name two PEM files.
+#
+# [browser]
+# certificate = "tailscale"
+# certificate = "/home/ana/certs/box.pem"
+# key = "/home/ana/certs/box.key"
 
 # Signed audit log (`docs/security.md#audit-log`). Read at server start.
 #

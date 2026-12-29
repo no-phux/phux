@@ -51,7 +51,7 @@ fn named(key: &str) -> String {
 
 fn failed(why: LinkError) -> AttachError {
     AttachError::Io(match why {
-        LinkError::Io(why) => why,
+        LinkError::Unreached(why) | LinkError::Io(why) => why,
         why => std::io::Error::other(why.to_string()),
     })
 }

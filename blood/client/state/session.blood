@@ -186,6 +186,7 @@ pub fn Core.show_session(mut c: Core) {
     c.count_elsewhere()
     c.list_unseen()
     c.end_box()
+    c.copy_stays()
     c.land()
     c.choose_due()
     c.find_due()

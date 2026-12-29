@@ -20,7 +20,12 @@ struct Share {
 
 impl Share {
     fn new() -> Self {
-        let folder = tempfile::tempdir().unwrap();
+        // One that may be shared: a Mac's own temporary folder is in `/private`.
+        let folder = if cfg!(target_os = "macos") {
+            tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
+        } else {
+            tempfile::tempdir().unwrap()
+        };
         std::fs::write(folder.path().join("a.md"), "words").unwrap();
         Self {
             linked: Linked::new(Arc::new(Shares::default())),

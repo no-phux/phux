@@ -14,6 +14,8 @@ use crate::runtime::upgrade::{PinnedExecutable, have_same_bytes};
 /// is tried.
 pub(super) struct Checked {
     pinned: PinnedExecutable,
+    /// Only Linux starts an open file.
+    #[cfg(target_os = "linux")]
     file: File,
     was: Seen,
 }
@@ -35,7 +37,12 @@ impl Checked {
         if !have_same_bytes(&file, &File::open(&pinned.path)?)? {
             return Err(changed());
         }
-        Ok(Self { pinned, file, was })
+        Ok(Self {
+            pinned,
+            #[cfg(target_os = "linux")]
+            file,
+            was,
+        })
     }
 
     /// Where it is installed.

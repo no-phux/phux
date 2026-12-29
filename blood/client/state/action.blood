@@ -62,8 +62,9 @@ pub enum Action {
     TellOf { pane: PaneId, notices: bphux.server.Notices },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
-    /// Gives every pane of the session that no tab holds a tab of its own.
-    ShowHidden,
+    /// Puts every pane of the session that no tab holds back where this client hid it, or in a tab of its own.
+    /// Or `only` this one.
+    ShowHidden { only: Option<PaneId> = .None },
     /// Rows; negative scrolls towards the live screen.
     Scroll { pane: PaneId, rows: i64 },
     ScrollToTop,

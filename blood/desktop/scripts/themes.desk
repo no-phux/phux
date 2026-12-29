@@ -5,6 +5,8 @@ size 1000 760
 wait $
 run color-schemes
 wait keep it
+# The folder is read only after the list is there, and a letter that no row begins with is lost.
+wait half
 type h
 wait dark, 5 colours filled in
 shot half.png

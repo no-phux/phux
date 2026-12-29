@@ -3,6 +3,7 @@
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::Semaphore;
 
 use crate::commands::ForwardArgs;
@@ -28,21 +29,37 @@ impl Ends {
         }
     }
 
+    /// Hear them from now on. A signal that comes before [`Coming::come`] is
+    /// kept for it, so begin before there is anything to take away.
+    pub(super) fn watch(self) -> Coming {
+        let one = |kind: SignalKind, ends: bool| {
+            let heard = signal(kind).ok().filter(|_| ends)?;
+            Some((heard, 128 + kind.as_raw_value()))
+        };
+        Coming([
+            one(SignalKind::interrupt(), self == Self::OnEvery),
+            one(SignalKind::terminate(), self != Self::Never),
+            one(SignalKind::hangup(), self != Self::Never),
+        ])
+    }
+}
+
+/// The signals that are heard, and the exit code for each.
+pub(super) struct Coming([Option<(Signal, i32)>; 3]);
+
+impl Coming {
     /// Wait for one, and give the exit code that says which.
     pub(super) async fn come(self) -> i32 {
-        use tokio::signal::unix::{SignalKind, signal};
-        let one = async |kind: SignalKind, ends: bool| match signal(kind) {
-            Ok(mut signals) if ends => signals.recv().await.map(|()| 128 + kind.as_raw_value()),
-            _ => std::future::pending().await,
+        let one = async |heard: Option<(Signal, i32)>| {
+            let (mut signals, code) = heard?;
+            signals.recv().await.map(|()| code)
         };
-        let code = tokio::select! {
-            code = one(SignalKind::interrupt(), self == Self::OnEvery) => code,
-            code = one(SignalKind::terminate(), self != Self::Never) => code,
-            code = one(SignalKind::hangup(), self != Self::Never) => code,
-        };
-        match code {
-            Some(code) => code,
-            None => std::future::pending().await,
+        let [interrupt, terminate, hangup] = self.0;
+        tokio::select! {
+            Some(code) = one(interrupt) => code,
+            Some(code) = one(terminate) => code,
+            Some(code) = one(hangup) => code,
+            else => std::future::pending().await,
         }
     }
 }

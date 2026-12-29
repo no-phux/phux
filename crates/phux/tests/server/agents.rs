@@ -228,7 +228,7 @@ fn a_hook_says_what_the_agent_does() {
     let server = Server::new();
     let mut client = Client::new(&server.socket());
     let work = session(&mut client, "work");
-    let opening = command(&[&claude(&server), "-c", "stty -icanon; cat"]);
+    let opening = command(&[&claude(&server), "-c", "stty -icanon; cat; :"]);
     let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
     let view = client.open_view(block, Some((80, 24)));
     let alias = client.mirror.view().unwrap().block(block).unwrap().alias;
@@ -312,7 +312,7 @@ fn a_prompt_hears_the_same_word_again() {
     let at = with(
         &server,
         "work",
-        &[&claude(&server), "-c", "stty -icanon; cat"],
+        &[&claude(&server), "-c", "stty -icanon; cat; :"],
     );
     let state = || {
         let shown = phux(&server, &["agent", "show", "--json", &at]).json();
@@ -341,7 +341,7 @@ fn what_a_hook_said_and_who_waits_for_more_outlast_an_upgrade() {
     let at = with(
         &server,
         "work",
-        &[&claude(&server), "-c", "stty -icanon; cat"],
+        &[&claude(&server), "-c", "stty -icanon; cat; :"],
     );
     let state = || {
         let shown = phux(&server, &["agent", "show", "--json", &at]).json();
