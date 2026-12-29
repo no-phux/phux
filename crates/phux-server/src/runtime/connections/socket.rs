@@ -110,15 +110,19 @@ const STALE_PROBE_RETRY: std::time::Duration = std::time::Duration::from_millis(
 /// Handle the case where `socket_path` already exists. If something accepts a
 /// connection on it within the probe budget, treat it as live and refuse to
 /// start. Otherwise unlink the stale entry so `bind` can succeed. Callers hold
-/// the [`SocketLock`] first, so no lock-holding server can be behind it.
+/// the [`SocketLock`] first, so no lock-holding server can be behind it. A file
+/// or a folder there is somebody's own, and stays.
 pub(crate) async fn handle_existing_socket(socket_path: &Path) -> Result<(), ServerError> {
     let metadata = match std::fs::symlink_metadata(socket_path) {
         Ok(m) => m,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(err) => return Err(ServerError::Io(err)),
     };
-    // Anything sitting in the way — socket, file, symlink — gets probed and
-    // either rejected or removed.
+    if metadata.is_file() || metadata.is_dir() {
+        return Err(ServerError::NotASocket(socket_path.to_path_buf()));
+    }
+    // A socket or a symlink in the way gets probed and either rejected or
+    // removed.
     for attempt in 0..STALE_PROBE_ATTEMPTS {
         if attempt > 0 {
             tokio::time::sleep(STALE_PROBE_RETRY).await;
@@ -232,5 +236,24 @@ mod socket_security_tests {
             let actual = std::fs::metadata(&target).expect("metadata").mode() & 0o7777;
             assert_eq!(actual, mode.unwrap_or(0o700), "{case:?} mode changed");
         }
+    }
+
+    /// A `PHUX_SOCKET` that names a person's file by mistake loses them
+    /// nothing; the socket of a server that is gone makes way.
+    #[tokio::test]
+    async fn only_a_socket_makes_way_for_a_socket() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let file = root.path().join("notes");
+        std::fs::write(&file, "mine").expect("file");
+        for theirs in [&file, &root.path().to_path_buf()] {
+            let refused = handle_existing_socket(theirs).await;
+            assert!(matches!(refused, Err(ServerError::NotASocket(path)) if path == *theirs));
+        }
+        assert_eq!(std::fs::read_to_string(&file).expect("kept"), "mine");
+
+        let gone = root.path().join("phux.sock");
+        drop(std::os::unix::net::UnixListener::bind(&gone).expect("socket"));
+        handle_existing_socket(&gone).await.expect("makes way");
+        assert!(!gone.exists());
     }
 }

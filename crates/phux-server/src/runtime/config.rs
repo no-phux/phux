@@ -11,6 +11,10 @@ pub enum ServerError {
     #[error("socket {0} is already in use by a live server")]
     SocketBusy(PathBuf),
 
+    /// What is at the socket path is no socket, so no server left it there.
+    #[error("{0} is not a socket, so it is left as it is: move it away or name another socket")]
+    NotASocket(PathBuf),
+
     /// The parent directory of the socket path could not be prepared.
     #[error("failed to prepare socket directory {path}: {source}")]
     PrepareDir {
