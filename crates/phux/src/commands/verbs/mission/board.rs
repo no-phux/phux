@@ -267,7 +267,9 @@ impl Board {
         };
         match self.state(task) {
             State::AsksYou => doer.question.clone().or(said),
-            State::Stopped => Some(format!("`phux relaunch {}` starts it again", doer.at())),
+            // `phux relaunch` refuses most of what a mission starts: only a
+            // person has a command run again.
+            State::Stopped => Some(format!("press Enter in {} to start it again", doer.at())),
             State::SaysDone => Some(said.or_else(|| doer.row.note.clone()).map_or_else(
                 || "nothing is checked yet".to_owned(),
                 |said| format!("{said} (nothing is checked yet)"),
