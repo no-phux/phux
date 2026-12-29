@@ -56,7 +56,11 @@ priv fn hand_screens(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was:
     let there: f32 = if f.list is .Some(_) { 0.0 } else { 1.0 }
     let part = if f.smoothing.level is .Off { there } else { v.spring("pushed", there, f.smoothing.token(PUSH)) }
     let at: Option<ui.Rect> = if f.list is .Some(_) { f.list } else { w.last_list }
-    if part < 1.0 && at is .Some(at) { hand_list(w, f, at, mut v) }
+    if part < 1.0 && at is .Some(at) {
+        hand_list(w, f, at, mut v)
+        // It is still there while the pane comes. A finger that is fast means the pane.
+        untouched(there == 0.0, mut v)
+    }
     if part <= 0.0 { return }
     let far = (f.window.w * (1.0 - part)).round()
     if there == 0.0 && w.left is .Some(left) { hand_front(w, panes, left, far, mut v) } else { hand_front(w, panes, was, far, mut v) }
