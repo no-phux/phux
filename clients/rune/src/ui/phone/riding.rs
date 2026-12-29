@@ -53,17 +53,21 @@ pub(super) fn room(
 /// is drawn, as the iOS host reports `UIKit`'s ([`crate::mobile::keyboard`]).
 /// A keyboard the system lowers while the terminal still asks for one is
 /// noted, for the terminal's wish to follow ([`Desk::phone_keyboard_dismissed`]).
+/// Not when the phone turns: Android 15 takes the keyboard down for a frame
+/// and brings it back at its new height.
 pub(super) fn follow_system_keyboard(desk: &Desk, cx: &Cx<Desk>) {
     if !desk.rune_hosted() {
         return;
     }
     let phone = &desk.phone;
     let was_up = phone.ride.inset() > 0.0;
+    let turned = phone.ride.turned(cx.window_size());
     let target = cx.keyboard_inset_target();
     phone.ride.follow(target, cx.keyboard_inset());
     let terminal_asks =
         desk.modal().is_none() && desk.active_composer().is_none() && desk.terminal_holds_ime();
-    if was_up && target <= 0.0 && terminal_asks {
+    let lowered = was_up && phone.ride.inset() <= 0.0;
+    if lowered && !turned && terminal_asks {
         phone.ride.note_dismissed();
     }
 }

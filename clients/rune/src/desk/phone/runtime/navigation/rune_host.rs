@@ -190,6 +190,47 @@ fn the_phone_rides_rune_s_keyboard_and_follows_the_system_lowering_it() {
     assert!(rt.find("ime-caret").is_none());
 }
 
+/// Android 15 reports no keyboard for a frame when the phone turns, then
+/// brings it back: nobody put it away.
+#[test]
+fn a_turn_keeps_the_terminals_keyboard() {
+    let (_, mut rt) = rune_hosted();
+    keyboard(&mut rt, true);
+    rt.set_keyboard_inset(336.0);
+    settle_ticks(&mut rt);
+    rt.set_viewport((852.0, 393.0), 2.0);
+    rt.set_keyboard_inset(0.0);
+    settle_ticks(&mut rt);
+    serve(&mut rt);
+    assert!(rt.state.phone.keyboard, "the terminal still asks");
+    rt.set_keyboard_inset(261.0);
+    settle_ticks(&mut rt);
+    // Put away afterwards, it stays away.
+    rt.set_keyboard_inset(0.0);
+    settle_ticks(&mut rt);
+    serve(&mut rt);
+    assert!(!rt.state.phone.keyboard, "the wish follows");
+}
+
+/// Android slides the keyboard a pixel at a time, so its last step down can
+/// be under half a point (0.4 at 420 dpi). The edge still lands on the floor:
+/// left above it, every later tap looked like a keyboard put away again.
+#[test]
+fn a_tap_raises_the_keyboard_after_a_slide_that_ended_on_a_fraction() {
+    let (_, mut rt) = rune_hosted();
+    keyboard(&mut rt, true);
+    for inset in [300.0, 0.4, 0.0] {
+        rt.set_keyboard_inset(inset);
+        settle_ticks(&mut rt);
+    }
+    serve(&mut rt);
+    assert!(!rt.state.phone.keyboard, "put away");
+    keyboard(&mut rt, true);
+    serve(&mut rt);
+    assert!(rt.state.phone.keyboard, "the tap's wish stands");
+    assert!(rt.find("ime-caret").is_some(), "raises the soft keyboard");
+}
+
 #[test]
 fn back_closes_what_is_open_and_otherwise_leaves_without_typing() {
     let (client, mut rt) = rune_hosted();
