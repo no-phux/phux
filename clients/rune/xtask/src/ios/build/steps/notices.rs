@@ -30,12 +30,6 @@ impl<H: Host> Build<'_, H> {
         {
             copy_into(source, app)?;
         }
-        let settings = app.join("Settings.bundle");
-        fs::create_dir_all(&settings)?;
-        copy_into(
-            &self.layout.ios.join("Settings.bundle/Root.plist"),
-            &settings,
-        )?;
         // Resolve from the bridge manifest: the desktop root graph can omit
         // native bridge-only dependencies. Reuse the packaging notice renderer.
         let script = |name: &str| serde_json::to_string(&rune.join("scripts").join(name));
@@ -43,28 +37,42 @@ impl<H: Host> Build<'_, H> {
         let line =
             "cargo metadata --locked --format-version 1 --filter-platform {} --manifest-path {}";
         let bridge = self.layout.ios.join("bridge/Cargo.toml");
-        let mut command = cmd(line, &[&triple, &bridge]);
-        if !self.features.is_empty() {
-            command.push("--features".into());
-            command.push(self.features.clone());
-        }
+        let command = cmd(line, &[&triple, &bridge]);
         let metadata = self.run("notice-metadata", 300, command, true)?;
         let path = self.out.join("notice-metadata.json");
         fs::write(&path, metadata)?;
+        // Metadata unifies features with the desktop workspace. Only the
+        // bridge tree knows which optional runtime dependencies iOS builds.
+        let line = "cargo tree --locked --target {} --edges normal,build --prefix none \
+                    --manifest-path {}";
+        let tree = self.read("notice-tree", line, &[&triple, &bridge])?;
+        let packages = self.out.join("notice-tree.txt");
+        fs::write(&packages, tree)?;
         let script = format!(
             "
-import {{ canonicalLicenses, renderNotices, shippedCrates }} from {renderer};
-import {{ engineNotice, identityNotices, runeNoticeReader }} from {reader};
-const crates = shippedCrates(await Bun.file(process.argv[1]).text());
+import {{ canonicalLicenses, noticeTexts, renderNotices, shippedCrates }} from {renderer};
+import {{ engineNotice, identityNotices }} from {reader};
+const lines = (await Bun.file(process.argv[2]).text()).trim().split('\\n');
+const built = new Set(lines.map(line => line.split(' ', 2).join(' ')));
+const key = c => `${{c.name}} v${{c.version}}`;
+const crates = shippedCrates(await Bun.file(process.argv[1]).text()).filter(c => built.has(key(c)));
+for (const c of crates) built.delete(key(c));
+if (built.size) throw new Error(`missing iOS notices: ${{[...built].join(', ')}}`);
 if (!crates.some(c => c.name === 'phux-rune-ios')) throw new Error('missing bridge notices');
-const read = runeNoticeReader(crates, canonicalLicenses());
+if (!crates.some(c => c.name === 'phux-client-runtime')) throw new Error('missing client runtime');
+for (const c of crates) {{
+  if (['phux-rune', 'rune', 'session-view', 'opencode-kit', 'libghostty-vt-sys'].includes(c.name))
+    throw new Error(`unexpected iOS dependency: ${{c.name}}`);
+}}
+const canonical = canonicalLicenses();
+const read = c => noticeTexts(c, canonical);
 process.stdout.write(renderNotices(crates, read, 'Phux') + identityNotices() + engineNotice());
 "
         );
         let notices = self.run(
             "third-party-notices",
             300,
-            cmd("bun -e {} {}", &[&script, &path]),
+            cmd("bun -e {} {} {}", &[&script, &path, &packages]),
             true,
         )?;
         if notices.trim().is_empty() {

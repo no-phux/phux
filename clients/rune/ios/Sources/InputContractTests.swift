@@ -15,7 +15,7 @@ enum InputContractTests {
 
     @MainActor
     private final class Fixture {
-        let input = RuneInput()
+        let input = PhoneInput()
         var snapshot: [String: Any]
         var operations: [[String: Any]] = []
         var reject = false
@@ -131,7 +131,7 @@ enum InputContractTests {
         try require(committed.count == 1, "CJK commit must be sent exactly once")
         try require(committed.first?["text"] as? String == "日本", "CJK commit lost characters")
         try require(!f.operations.contains { $0["op"] as? String == "copy" }, "Copy escaped composition guard")
-        try require(f.input.text == RuneInput.rawDocument, "Raw buffer was not reset")
+        try require(f.input.text == PhoneInput.rawDocument, "Raw buffer was not reset")
         let canceled = try Fixture(kind: "terminal", text: "", anchor: 0, focus: 0)
         canceled.input.setMarkedText("日", selectedRange: NSRange(location: 1, length: 0))
         let range = canceled.input.textRange(from: canceled.input.beginningOfDocument,
@@ -141,7 +141,7 @@ enum InputContractTests {
         try require(!canceled.operations.contains { $0["op"] as? String == "key" },
                     "Canceling composition must not synthesize terminal Backspace")
         try require(canceled.operations.last?["op"] as? String == "cancel",
-                    "Canceling composition must clear Rune's preedit overlay")
+                    "Canceling composition must clear the preedit overlay")
         let preserved = try Fixture(kind: "terminal", text: "", anchor: 0, focus: 0)
         preserved.input.setMarkedText("日", selectedRange: NSRange(location: 1, length: 0))
         preserved.input.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
@@ -182,7 +182,7 @@ enum InputContractTests {
         f.input.updateFloatingCursor(at: CGPoint(x: 37, y: 60))
         f.input.endFloatingCursor()
         try require(keys() == ["Left", "Right", "Right", "Right", "Down"], "Trackpad travel must become arrows: \(keys())")
-        try require(f.input.text == RuneInput.rawDocument, "The trackpad must not edit the raw buffer")
+        try require(f.input.text == PhoneInput.rawDocument, "The trackpad must not edit the raw buffer")
         f.input.insertText("x")
         try require(f.operations.last?["text"] as? String == "x" && keys().count == 5, "Typing after a move must send only its text")
     }
@@ -212,8 +212,6 @@ enum InputContractTests {
             try require(f.operations.last?["name"] as? String == name, "\(name) went under another name")
         }
         try require(f.input.handleKey("c", flags: .control), "Control-C must reach the terminal")
-        // Keep the person's pasteboard untouched; direct paste routing is covered
-        // by the qualification probe when it installs a disposable clipboard.
     }
 
     private static func directionalSelection() throws {

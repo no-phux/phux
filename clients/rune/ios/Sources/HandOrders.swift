@@ -11,8 +11,22 @@ struct HandOrder: Decodable {
 /// the bell. Nothing here decides what a computer may do; pairing and the
 /// Keychain do.
 @MainActor
-struct HandOrders {
+final class HandOrders {
     unowned let surface: HandSurface
+    private var bytes = [UInt8](repeating: 0, count: 4096)
+
+    init(surface: HandSurface) { self.surface = surface }
+
+    func drain() {
+        while surface.handle != 0 {
+            let count = phux_native_order(surface.handle, &bytes, bytes.count)
+            guard count > 0 else { return }
+            if count > UInt64(bytes.count) { bytes = [UInt8](repeating: 0, count: Int(count)); continue }
+            let data = Data(bytes.prefix(Int(count)))
+            if bytes.count > 4096 { bytes = [UInt8](repeating: 0, count: 4096) }
+            if let order = try? JSONDecoder().decode(HandOrder.self, from: data) { carryOut(order) }
+        }
+    }
 
     func carryOut(_ order: HandOrder) {
         switch order.what {
@@ -22,7 +36,6 @@ struct HandOrders {
         case "paste": paste(order.n)
         case "link": open(order.text)
         case "computers": surface.computersRequested?()
-        case "workspace": surface.workspaceRequested?()
         case "old": surface.olderServer?(order.text)
         case "ring": surface.haptics.play(["soft"])
         default: NSLog("Phux: the app asked for %@, which this phone does not know", order.what)

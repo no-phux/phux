@@ -17,9 +17,9 @@ final class HandSurface: UIView {
     private(set) lazy var haptics = Haptics(view: self)
     private(set) lazy var reader = HandReader(self)
     var failed: ((String) -> Void)?
-    /// The person wants to pair or change a computer, or Rune's views.
+    /// The person wants to pair or change a computer.
     var computersRequested: (() -> Void)?
-    var workspaceRequested: (() -> Void)?
+    var olderComputer: String?
     /// The person went to a computer with a phux before 2.0, by its name in the list.
     var olderServer: ((String) -> Void)?
 
@@ -37,6 +37,14 @@ final class HandSurface: UIView {
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
     private var link: CADisplayLink?
+    private struct Layout: Equatable {
+        let size: CGSize
+        let scale: CGFloat
+        let insets: UIEdgeInsets
+        let typing: Bool
+    }
+    private var layout: Layout?
+    private lazy var orders = HandOrders(surface: self)
 
     /// `onList`: with the list, and not with what was open last.
     init(onList: Bool = false) {
@@ -92,23 +100,42 @@ final class HandSurface: UIView {
         super.layoutSubviews()
         guard active, let scale = window?.screen.scale, bounds.width >= 1, bounds.height >= 1 else { return }
         let size = CGSize(width: bounds.width.rounded(.down), height: bounds.height.rounded(.down))
+        let next = usableScreen(size, scale)
+        // A moving caret also lays out its parent. Only a change to the usable
+        // screen needs a synchronous Metal frame.
+        guard next != layout else { return }
+        if layout?.size != size || layout?.scale != scale {
+            guard resize(size, scale) else { return }
+        }
+        layout = next
+        let insets = next.insets
+        phux_native_hand(handle, Float(insets.top), Float(insets.left),
+                         Float(insets.bottom), Float(insets.right), next.typing)
+        laysOut = true
+        turn()
+        laysOut = false
+    }
+
+    private func usableScreen(_ size: CGSize, _ scale: CGFloat) -> Layout {
+        var insets = safeAreaInsets
+        let keys = edge.overlap(of: bounds.height).target
+        let up = keyboard.isUp && keys > insets.bottom
+        if up { insets.bottom = keys }
+        return Layout(size: size, scale: scale, insets: insets, typing: up)
+    }
+
+    private func resize(_ size: CGSize, _ scale: CGFloat) -> Bool {
         layer.contentsScale = scale
         if let renderer {
             ui_metal_resize(renderer, UInt32(size.width), UInt32(size.height), Float(scale))
         } else {
             let layer = Unmanaged.passUnretained(layer).toOpaque()
             renderer = ui_metal_create(layer, UInt32(size.width), UInt32(size.height), Float(scale), false)
-            guard renderer != nil else { failed?("This phone's screen could not be drawn on."); return }
+            guard renderer != nil else { failed?("This phone's screen could not be drawn on."); return false }
         }
         if handle == 0 { open() }
         phux_native_resize(handle, Float(size.width), Float(size.height), Float(scale), true)
-        let keys = edge.overlap(of: bounds.height).target
-        let up = keyboard.isUp && keys > safeAreaInsets.bottom
-        phux_native_hand(handle, Float(safeAreaInsets.top), Float(safeAreaInsets.left),
-                         Float(up ? keys : safeAreaInsets.bottom), Float(safeAreaInsets.right), up)
-        laysOut = true
-        turn()
-        laysOut = false
+        return true
     }
 
     private func open() {
@@ -132,6 +159,7 @@ final class HandSurface: UIView {
         coast = nil
         keyboard.input.suspend()
         turn()
+        phux_native_save(handle)
         active = false
         clock.stop()
         link?.isPaused = true
@@ -139,6 +167,7 @@ final class HandSurface: UIView {
 
     @objc private func resumes() {
         active = true
+        layout = nil
         setNeedsLayout()
     }
 
@@ -155,22 +184,12 @@ final class HandSurface: UIView {
         turning = true
         asks = phux_native_turn(handle)
         turning = false
-        carryOut()
+        orders.drain()
+        guard handle != 0 else { return } // An order can replace this view.
         keyboard.follow()
         clock.follow(handle)
+        refreshAgentCard()
         link?.isPaused = !(owesFrame || coast != nil || asks & 1 != 0)
-    }
-
-    private func carryOut() {
-        let orders = HandOrders(surface: self)
-        var bytes = [UInt8](repeating: 0, count: 4096)
-        while true {
-            let count = phux_native_order(handle, &bytes, bytes.count)
-            guard count > 0 else { return }
-            if count > UInt64(bytes.count) { bytes = [UInt8](repeating: 0, count: Int(count)); continue }
-            guard let order = try? JSONDecoder().decode(HandOrder.self, from: Data(bytes.prefix(Int(count)))) else { continue }
-            orders.carryOut(order)
-        }
     }
 
     fileprivate func ticked(_ link: CADisplayLink) {

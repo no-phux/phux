@@ -2,7 +2,7 @@ namespace desk.app
 
 priv fn peek_frame(a: App, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box.fill()) { mut v =>
-        side(a.windows[0], mut v)
+        side(a.windows[0], a.windows[0].drawn(), mut v)
         peek(a.windows[0], a.panes, mut v)
     }
 }

@@ -57,8 +57,12 @@ test("every caller of the phone build may find an earlier run's compiler", () =>
   }
 });
 
-test("Android links libghostty by name, never an engine meant for the host", () => {
-  expect(read("clients/rune/xtask/src/android.rs")).toContain(".env_remove(crate::engine::PREFIX)");
+test("phone transports do not pull in the desktop renderer", () => {
+  for (const dir of ["android", "ios/bridge"]) {
+    const manifest = read(`clients/rune/${dir}/Cargo.toml`);
+    expect(manifest).toContain("phux-client-runtime =");
+    expect(manifest).not.toMatch(/^(phux-rune|rune|wgpu|libghostty-vt-sys)\s*=/m);
+  }
 });
 
 test("the Android kit's web module is built with the clang of the one that ships", () => {

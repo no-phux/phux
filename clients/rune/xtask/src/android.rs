@@ -1,19 +1,15 @@
 //! The Android app: `android build`.
 //!
 //! Builds the kit a distributing Android project packages: the phone app's
-//! shared library per ABI, Rune's Android host sources (`dev.rune.*`, from
-//! the locked Rune checkout) and the app's manifest. The kit carries no
+//! native transport per ABI, Java activities, Blood WebAssembly and the
+//! app's manifest. The kit carries no
 //! identity, signing or version: the distributor's Gradle build supplies
 //! those, as phux-mobile's does for the Play record.
-//!
-//! It still links libghostty, on purpose: Blood builds no static library for
-//! Android, and nothing for `x86_64` Android (blood/engine/README.md).
 //!
 //! ```text
 //! cargo xtask android build [--release] [--abi ABI]... --out DIR
 //! DIR/jniLibs/<abi>/libphux_rune_android.so
-//! DIR/java/dev/rune/*.kt
-//! DIR/java/dev/phux/phone/ShareActivity.java
+//! DIR/java/dev/phux/phone/*.java
 //! DIR/assets/phone/{index.html,phux.wasm,...}
 //! DIR/AndroidManifest.xml
 //! DIR/proguard-rules.pro
@@ -33,11 +29,11 @@ use crate::paths;
 const USAGE: &str =
     "usage: cargo xtask android build [--release] [--abi arm64-v8a|x86_64]... --out DIR";
 
-/// The library Rune's `RuneActivity` loads (`dev.rune.lib_name`).
+/// Preserve the distribution kit's library name.
 const LIBRARY: &str = "libphux_rune_android.so";
 /// The package that builds it.
 const PACKAGE: &str = "phux-rune-android";
-/// Rune's Android host targets API 26 and up; the linker's API level must
+/// The Android host targets API 26 and up; the linker's API level must
 /// not be newer than the manifest's minimum.
 const MIN_API: u32 = 26;
 
@@ -135,13 +131,10 @@ fn build(options: &Options) -> Result<()> {
         fs::copy(&library, dest.join(LIBRARY))
             .with_context(|| format!("copying {}", library.display()))?;
     }
-    let host = rune_android_dir(&metadata)?;
-    copy_tree(&host.join("src/main/java"), &out.join("java"))?;
-    fs::copy(
-        host.join("proguard-rules.pro"),
+    fs::write(
         out.join("proguard-rules.pro"),
-    )
-    .context("copying Rune's proguard rules")?;
+        "-keep class dev.phux.phone.PhoneActivity { native <methods>; }\n",
+    )?;
     fs::copy(
         paths::rune().join("android/AndroidManifest.xml"),
         out.join("AndroidManifest.xml"),
@@ -161,16 +154,19 @@ fn build(options: &Options) -> Result<()> {
     Ok(())
 }
 
-/// Both ABIs run the Blood web client for share links. Keep the kit incomplete
-/// until the app has both its local page and the activity that opens it.
+/// Both ABIs run the same Blood client, with separate paired and guest pages.
 fn shared_sessions(out: &Path) -> Result<()> {
     let android = paths::rune().join("android");
     let host = out.join("java/dev/phux/phone");
     fs::create_dir_all(&host)?;
-    fs::copy(
-        android.join("ShareActivity.java"),
-        host.join("ShareActivity.java"),
-    )?;
+    for name in [
+        "ShareActivity.java",
+        "PhoneActivity.java",
+        "Session.java",
+        "Computers.java",
+    ] {
+        fs::copy(android.join(name), host.join(name))?;
+    }
     let status = Command::new("bun")
         .current_dir(paths::repo())
         .arg(android.join("install.ts"))
@@ -240,9 +236,7 @@ fn compile(ndk: &Path, target_dir: &Path, abi: Abi, release: bool) -> Result<Pat
             &clang,
         )
         .env("ANDROID_NDK_HOME", ndk)
-        .env("ANDROID_NDK_ROOT", ndk)
-        // An engine named for this host, which the phone cannot link.
-        .env_remove(crate::engine::PREFIX);
+        .env("ANDROID_NDK_ROOT", ndk);
     if release {
         command.arg("--release");
     }
@@ -291,12 +285,13 @@ fn notices(assets: &Path, abis: &[Abi]) -> Result<()> {
     let (renderer, reader) = (script("third-party.ts")?, script("notice-texts.ts")?);
     let program = format!(
         "
-import {{ canonicalLicenses, renderNotices, shippedCrates }} from {renderer};
-import {{ identityNotices, runeNoticeReader }} from {reader};
+import {{ canonicalLicenses, noticeTexts, renderNotices, shippedCrates }} from {renderer};
+import {{ engineNotice }} from {reader};
 const crates = shippedCrates(await Bun.file(process.argv[1]).text());
 if (!crates.some(c => c.name === '{PACKAGE}')) throw new Error('missing Android library notices');
-const read = runeNoticeReader(crates, canonicalLicenses());
-process.stdout.write(renderNotices(crates, read, 'phux') + identityNotices());
+if (crates.some(c => c.name === 'rune' || c.name === 'phux-rune')) throw new Error('unexpected Android UI dependency');
+const canonical = canonicalLicenses();
+process.stdout.write(renderNotices(crates, c => noticeTexts(c, canonical), 'phux') + engineNotice());
 "
     );
     let ran = Command::new("bun")
@@ -387,37 +382,6 @@ fn metadata() -> Result<serde_json::Value> {
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-/// `crates/rune/android` in the Rune checkout this build locks.
-fn rune_android_dir(metadata: &serde_json::Value) -> Result<PathBuf> {
-    rune_manifest(metadata)
-        .and_then(|manifest| Some(Path::new(manifest).parent()?.join("android")))
-        .filter(|dir| dir.join("src/main/java/dev/rune").is_dir())
-        .context("the locked Rune checkout has no Android host sources")
-}
-
-/// The `rune` package's manifest path in cargo metadata.
-pub(crate) fn rune_manifest(metadata: &serde_json::Value) -> Option<&str> {
-    metadata["packages"]
-        .as_array()?
-        .iter()
-        .find(|package| package["name"] == "rune")
-        .and_then(|package| package["manifest_path"].as_str())
-}
-
-fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from).with_context(|| format!("reading {}", from.display()))? {
-        let entry = entry?;
-        let dest = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_tree(&entry.path(), &dest)?;
-        } else {
-            fs::copy(entry.path(), &dest)?;
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,21 +418,17 @@ mod tests {
     }
 
     #[test]
-    fn finds_rune_in_metadata() {
-        let metadata = serde_json::json!({"packages": [
-            {"name": "rune-text", "manifest_path": "/x/crates/rune-text/Cargo.toml"},
-            {"name": "rune", "manifest_path": "/x/crates/rune/Cargo.toml"},
-        ]});
-        assert_eq!(rune_manifest(&metadata), Some("/x/crates/rune/Cargo.toml"));
-    }
-
-    #[test]
     #[ignore = "compiles the Blood web client with the host LLVM toolchain"]
     fn both_abis_have_the_same_offline_share_client() {
         let kit = tempfile::tempdir().unwrap();
         shared_sessions(kit.path()).unwrap();
         for name in [
             "java/dev/phux/phone/ShareActivity.java",
+            "java/dev/phux/phone/PhoneActivity.java",
+            "java/dev/phux/phone/Computers.java",
+            "java/dev/phux/phone/Session.java",
+            "assets/phone/paired.html",
+            "assets/phone/paired.js",
             "assets/phone/index.html",
             "assets/phone/phux.js",
             "assets/phone/phone.js",
@@ -479,6 +439,9 @@ mod tests {
         let js = fs::read_to_string(kit.path().join("assets/phone/phux.js")).unwrap();
         assert!(js.contains("globalThis.phuxInvite"));
         assert!(!js.contains("location.href"));
+        let paired = fs::read_to_string(kit.path().join("assets/phone/paired.js")).unwrap();
+        assert!(paired.contains(":dial") && paired.contains("phux_open"));
+        assert!(!paired.contains("WebSocket") && !paired.contains("phuxInvite"));
     }
 
     #[test]

@@ -7,6 +7,12 @@ extension HandSurface {
     /// scrolls with a finger. The answer never stands in the typed line. It
     /// ends as large as the smallest phone, where a finger selects too.
     func qualify(_ probe: QualificationProbe) async throws {
+        if !probe.onList {
+            try await wait("the upgrade alert") { self.upgradeShown(for: probe.session) }
+            try await picture("ios-upgrade", probe, last: true)
+            try probe.finish(["upgrade": "2.0"])
+            return
+        }
         let marker = "B" + UUID().uuidString.prefix(8)
         let coded = marker.utf8.map { String(format: "\\%03o", $0) }.joined()
         pin(CGSize(width: 393, height: 852))
@@ -16,19 +22,27 @@ extension HandSurface {
         }
         try await wait("the session in the list") { session() != nil }
         try await picture("ios-hand-list", probe)
+        try probe.checkpoint("open session")
         try await wait("the session in the list") { session()?.accessibilityActivate() == true }
         try await wait("a pane that takes letters") { phux_native_writes(self.handle) == 1 }
         await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
         try await wait("the keyboard") { self.keyboard.isUp }
+        try probe.checkpoint("shell output")
         // The shell waits below the answer, so its place is known.
         keyboard.qualify("seq 200; printf '\(coded)\\n'; read x")
         try await until("the shell's answer") { try await self.wordAboveCaret() } is: { $0 == marker }
+        try await picture("ios-hand-input", probe)
         let place = aboveCaret()
         let far = bounds.height / 4
+        try probe.checkpoint("scroll")
         await touch(line(from: place, by: far))
-        try await until("older lines after a scroll") { try await self.word(at: place) } is: { Int($0) != nil }
+        let older = try await until("older lines after a scroll") { try await self.word(at: place) } is: {
+            (1...199).contains(Int($0) ?? 0)
+        }
+        try await picture("ios-hand-scroll", probe)
         await touch(line(from: place, by: -far))
         try await until("the newest line after a scroll back") { try await self.wordAboveCaret() } is: { $0 == marker }
+        try await select(at: aboveCaret(), probe: probe, expected: marker)
         try await picture("ios-hand", probe)
         pin(CGSize(width: 320, height: 568))
         try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
@@ -37,6 +51,21 @@ extension HandSurface {
         run("back")
         try await wait("the list on a small phone") { session() != nil }
         try await picture("ios-hand-small-list", probe, last: true)
+        try probe.finish(["marker": marker, "older": older])
+    }
+
+    private func upgradeShown(for computer: String) -> Bool {
+        guard olderComputer == computer, var top = window?.rootViewController else { return false }
+        while let next = top.presentedViewController { top = next }
+        guard let alert = top as? UIAlertController, alert.viewIfLoaded?.window != nil,
+              !alert.isBeingDismissed else { return false }
+        return alert.title?.contains(computer) == true && alert.message?.contains("phux 2") == true
+    }
+
+    private func select(at place: CGPoint, probe: QualificationProbe, expected: String) async throws {
+        try probe.checkpoint("selection")
+        let copied = try await word(at: place, picture: probe)
+        guard copied == expected else { throw NativeFailure.message("Selection did not copy the answer.") }
     }
 
     private func pin(_ size: CGSize) {
@@ -75,7 +104,7 @@ extension HandSurface {
     }
 
     /// Rests a finger there and presses Copy above what that selects.
-    private func word(at place: CGPoint) async throws -> String {
+    private func word(at place: CGPoint, picture probe: QualificationProbe? = nil) async throws -> String {
         UIPasteboard.general.string = ""
         await touch([place], resting: HandTouches.hold + 0.2)
         var copy: CGRect?
@@ -84,6 +113,7 @@ extension HandSurface {
             copy = reader.elements.first { $0.accessibilityLabel == "Copy" }?.accessibilityFrameInContainerSpace
         }
         guard let copy else { return "" }
+        if let probe { try await picture("ios-hand-selection", probe) }
         await touch([CGPoint(x: copy.midX, y: copy.midY)])
         try await Task.sleep(for: .milliseconds(200))
         // Lets go of the selection, away from its ends.
@@ -116,14 +146,15 @@ extension HandSurface {
         throw NativeFailure.message("Phux on the phone did not show \(what)")
     }
 
-    private func until(_ what: String, _ read: () async throws -> String, is wanted: (String) -> Bool) async throws {
+    @discardableResult
+    private func until(_ what: String, _ read: () async throws -> String, is wanted: (String) -> Bool) async throws -> String {
         var last = ""
         for _ in 0..<8 {
             last = try await read()
-            if wanted(last) { return }
+            if wanted(last) { return last }
             try await Task.sleep(for: .milliseconds(500))
         }
-        throw NativeFailure.message("Phux on the phone did not show \(what), but \"\(last)\"")
+        throw NativeFailure.message("Phux on the phone did not show \(what)")
     }
 }
 #endif

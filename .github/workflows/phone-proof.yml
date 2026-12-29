@@ -87,7 +87,7 @@ jobs:
       - name: Build the app
         run: |
           cd clients/rune
-          cargo xtask ios build --features phux-rune/line2 --target simulator --out "$RUNNER_TEMP/app"
+          cargo xtask ios build --target simulator --out "$RUNNER_TEMP/app"
       - name: Use the app
         env:
           PHUX: ${{ steps.server.outputs.phux }}

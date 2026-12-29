@@ -8,7 +8,7 @@ use std::os::fd::IntoRawFd;
 use std::os::unix::net::UnixStream as Socket;
 use std::time::Duration;
 
-use phux_client_runtime::connection::{Way, WayError};
+use phux_client_runtime::connection::{AttemptTrace, Way, WayError};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
@@ -95,8 +95,13 @@ pub unsafe extern "C" fn phux_blood_way_pipe(config: *const c_char, identity: *m
         // SAFETY: Bridge.h borrows both inputs until this returns.
         let config = unsafe { parse_configuration(config)? };
         let target = config.target_with_identity(unsafe { optional_signer(identity) })?;
-        let ours = begin(async move { Way::dial(&target, DIAL).await })
-            .map_err(|_| "Could not start the connection.")?;
+        let ours = begin(async move {
+            // Blood opens a fresh pipe for each retry. Each pipe dials once.
+            let trace = AttemptTrace::new(AttemptTrace::connection(), 1);
+            trace.record("attempt_started");
+            trace.scope(Way::dial(&target, DIAL)).await
+        })
+        .map_err(|_| "Could not start the connection.")?;
         Ok(Some(ours.into_raw_fd()))
     })
     .unwrap_or(-1)
