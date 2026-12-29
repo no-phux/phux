@@ -26,15 +26,15 @@ priv fn Paper.is_fresh(p: Paper, to: str) -> bool { p.fresh.any({ x => x.0 == to
 
 /// The ground of a row that is one with those above and below it. What goes beyond the row is cut, so only the ends of the
 /// block are round.
-priv fn block(p: Paper, r: Row, fill: ui.Color, round: f32, mut v: ui.View<Msg>) {
-    let (above, below) = (if r.begins { 0.0 } else { round }, if r.ends { 0.0 } else { round })
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.left, -above, p.edge - r.left, r.high + above + below), fill, radius: round })
+priv fn block(p: Paper, f: desk.base.Facts, r: Row, fill: ui.Color, round: f32, mut v: ui.View<Msg>) {
+    let (top, end) = (if r.begins { p.air(f, r.y) } else { -round }, if r.ends { r.high } else { r.high + round })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.left, top, p.edge - r.left, end - top), fill, radius: round })
 }
 
 /// The bars of a quote, the ground of code, and the lines of a table.
 priv fn marks(p: Paper, f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
-    if r.kind is .Code { block(p, r, f.look.under, f.look.finish.control, mut v) }
-    if r.voice is .Person { block(p, r, f.look.accent.with_alpha(0.16), desk.base.ROUNDER, mut v) }
+    if r.kind is .Code { block(p, f, r, f.look.under, f.look.finish.control, mut v) }
+    if r.voice is .Person { block(p, f, r, f.look.accent.with_alpha(0.16), desk.base.ROUNDER, mut v) }
     for q in 0..r.quotes { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(p.quote_at(f, q), 0.0, 3.0, r.high), fill: f.look.line }) }
     let low: Option<f32> = match r.kind {
         .Rule => .Some((r.high / 2.0).floor()),

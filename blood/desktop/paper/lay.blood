@@ -233,10 +233,13 @@ priv fn Paper.place(mut p: Paper, f: desk.base.Facts, x: bphux.paper.Item, near:
 
 /// Below all the others.
 priv fn Paper.stack(mut p: Paper, f: desk.base.Facts, r: Row) {
-    // The first has air above it.
-    let air = if p.doc.plain || !p.rows.is_empty() { 0.0 } else { (prose(f) * 0.5).round() }
-    p.rows.push(Row { y: p.high(), pad: r.pad + air, high: r.high + air, ..r })
+    let y = p.high()
+    let air = p.air(f, y)
+    p.rows.push(Row { y, pad: r.pad + air, high: r.high + air, ..r })
 }
+
+/// The room above the row at `y` that is not its own: the first one stands off the edge.
+pub fn Paper.air(p: Paper, f: desk.base.Facts, y: f32) -> f32 { if p.doc.plain || y > 0.0 { 0.0 } else { (prose(f) * 0.5).round() } }
 
 pub fn Paper.high(p: Paper) -> f32 { if p.rows.is_empty() { 0.0 } else { let r = p.rows[p.rows.len() - 1]; r.y + r.high } }
 
