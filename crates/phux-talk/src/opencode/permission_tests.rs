@@ -230,6 +230,25 @@ fn a_tool_is_shown_with_what_it_is_given() -> Tested {
     Ok(())
 }
 
+#[test]
+fn what_comes_in_an_unknown_form_is_not_left_out() -> Tested {
+    let of_a_plugin = |metadata: Value| {
+        let permission = json!({ "id": "per_1", "sessionID": "ses_1", "action": "deploy",
+            "resources": ["production"], "metadata": metadata });
+        asked(permission, &Value::Null)
+    };
+    assert!(of_a_plugin(Value::Null)?.answerable);
+    let question = of_a_plugin(json!({ "to": ["all"] }))?;
+    assert_eq!(
+        question.body.as_deref(),
+        Some("production\n\nto: [\"all\"]")
+    );
+    for metadata in [json!("and removes the old one"), json!(["rm"]), json!(1)] {
+        assert!(!of_a_plugin(metadata.clone())?.answerable, "{metadata}");
+    }
+    Ok(())
+}
+
 /// What phux says stands before the first empty line, and nobody else ends that.
 #[test]
 fn nobody_hides_a_part_of_it() -> Tested {

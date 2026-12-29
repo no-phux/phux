@@ -209,6 +209,25 @@ fn those_that_the_agent_started_belong_to_it() -> Tested {
     })
 }
 
+/// The one that started it was there before the talk, and nothing was heard of
+/// it since.
+#[test]
+fn one_that_a_silent_one_starts_belongs_to_it_too() -> Tested {
+    run(async |fake| {
+        for (id, parent) in [("ses_2", ROOT), ("ses_3", "ses_2")] {
+            let location = json!({ "directory": "/a" });
+            let data = json!({ "id": id, "parentID": parent, "location": location });
+            fake.has(&format!("/session/{id}"), json!({ "data": data }));
+        }
+        let mut sees = fake.talk();
+        sees.is_live().await;
+        fake.event("session.created", "ses_3", json!({ "parentID": "ses_2" }));
+        fake.event("permission.asked", "ses_3", fake.asks("ses_3", "per_3"));
+        sees.until(|sees| sees.asked.len() == 1).await;
+        Ok(())
+    })
+}
+
 #[test]
 fn an_answer_says_what_became_of_it() -> Tested {
     run(async |fake| {

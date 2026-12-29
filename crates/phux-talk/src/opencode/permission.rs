@@ -207,7 +207,11 @@ impl Permission {
                 }
             }
         };
-        let mut more = self.metadata.as_object().cloned().unwrap_or_default();
+        let mut more = match &self.metadata {
+            Value::Null => Map::new(),
+            Value::Object(more) => more.clone(),
+            _ => return None,
+        };
         // What a tool of another server is given stands one deeper.
         if let Some(input) = self.metadata.get("input").and_then(Value::as_object) {
             more.remove("input");

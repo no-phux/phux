@@ -311,8 +311,11 @@ impl Follow {
             return self.hear_root(number, what).await;
         }
         if let What::Created(parent) = what {
-            let known = parent.is_some_and(|parent| self.shared.known(&parent) == Some(true));
-            self.shared.know(session, known);
+            // One of a parent that is not known is looked for when it does something.
+            let is_ours = parent.map_or(Some(false), |parent| self.shared.known(&parent));
+            if let Some(is_ours) = is_ours {
+                self.shared.know(session, is_ours);
+            }
             return Ok(());
         }
         if self.shared.is_ours(&session).await? {
