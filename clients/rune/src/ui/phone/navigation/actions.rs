@@ -99,12 +99,7 @@ fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
             let label = "Show keyboard";
             let keyboard = canvas_action(key, label, &icons::KEYBOARD_SHOW, false, p, |d, tx| {
                 d.close_phone_navigation();
-                // UIKit can hide its keyboard while Rune still wants it.
-                // An explicit request must show it, not toggle that intent off.
-                if let Some(phone) = &mut d.phone {
-                    phone.keyboard = true;
-                }
-                tx.blur();
+                d.show_phone_keyboard(tx);
             });
             rows.push(crate::ui::phone::hosted(
                 desk,

@@ -93,6 +93,15 @@ impl Ride {
 }
 
 impl Desk {
+    /// Raise the terminal's keyboard. The system can hide it while Rune
+    /// still wants it: an explicit request shows it, never toggles it off.
+    pub fn show_phone_keyboard(&mut self, tx: &mut rune::Tx) {
+        if let Some(phone) = &mut self.phone {
+            phone.keyboard = true;
+        }
+        tx.blur();
+    }
+
     /// The keyboard's overlap of the surface: `target` where it settles,
     /// `presented` where it is drawn this frame. True when the layout must
     /// change: only a new settled edge, or the keyboard starting or ending

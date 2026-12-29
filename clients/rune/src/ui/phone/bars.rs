@@ -290,6 +290,36 @@ fn row_name(name: &'static str, p: &Look) -> El {
         .a11y_hidden()
 }
 
+/// Raise the terminal's keyboard from under the thumb, for a pane that takes
+/// typing while its keyboard is down.
+fn keyboard_button(desk: &Desk, p: &Look) -> Option<El> {
+    let down = desk.phone.as_ref().is_some_and(|phone| !phone.keyboard);
+    let terminal = desk
+        .shown_resource()
+        .is_some_and(|id| crate::features::draws(desk, id).is_none() && !desk.is_document(id));
+    let live = desk.keyboard().is_some_and(|(_, view)| view.is_some());
+    if !down || !terminal || !live {
+        return None;
+    }
+    let (key, label) = ("phone-keyboard-show", "Show keyboard");
+    let button = touchable(
+        el().key(key)
+            .size(p.space.touch_min, p.space.touch_min)
+            .radius(p.radius.full)
+            .center()
+            .label(label)
+            .on_press(Desk::show_phone_keyboard)
+            .child(glyph(
+                &icons::KEYBOARD_SHOW,
+                p.icon.size.md,
+                p.roles.accent.accent_text.paint(),
+            )),
+        p,
+    );
+    let control = crate::mobile::Control::painted(key, label, !desk.offline());
+    Some(hosted(desk, button, control))
+}
+
 /// A compact tab switcher and add action under the thumb. While typing,
 /// those rows go to the terminal.
 pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
@@ -345,7 +375,8 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
         .center()
         .children(several.then(|| row_name("Tabs", p)))
         .children(several.then_some(pills))
-        .child(new);
+        .child(new)
+        .children(keyboard_button(desk, p));
     // A modal owns the current group until it closes; with the link down
     // nothing here can reach the server.
     Some(if desk.offline() || desk.modal().is_some() {
@@ -456,7 +487,13 @@ fn pane_strip(desk: &Desk, panes: Vec<phux_protocol::ids::ResourceId>, p: &Look)
             desk,
             new,
             crate::mobile::Control::painted(key, label, !desk.offline()),
-        ));
+        ))
+        // With one tab this is the only strip; else the tabs' holds it.
+        .children(
+            (desk.connection.tabs.list.len() < 2)
+                .then(|| keyboard_button(desk, p))
+                .flatten(),
+        );
     if desk.offline() || desk.modal().is_some() {
         strip.inert()
     } else {

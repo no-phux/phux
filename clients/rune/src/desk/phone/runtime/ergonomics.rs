@@ -99,6 +99,33 @@ fn the_native_accessory_disappears_on_dismiss_and_returns_through_the_actions_me
     assert!(input.wanted, "UIKit is asked to open the terminal keyboard");
 }
 
+/// The strip beside + raises the keyboard in one tap, and gives its room
+/// back to the terminal while it is up.
+#[test]
+fn the_bottom_strip_raises_the_keyboard_beside_new_pane() {
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
+    settle_ticks(&mut rt);
+    assert!(rt.find("phone-keyboard-show").is_none(), "already up");
+    assert!(crate::mobile::press(&mut rt, "phone-keyboard-toggle"));
+    settle_ticks(&mut rt);
+    let add = element(&rt, "phone-add").rect;
+    let show = element(&rt, "phone-keyboard-show").rect;
+    assert!(show[2] >= 44.0 && show[3] >= 44.0);
+    assert!(show[0] >= add[0] + add[2], "beside +, never over it");
+    assert!((show[1] - add[1]).abs() < 1.0, "on its row");
+
+    let _ = client.take_outbound();
+    assert!(crate::mobile::press(&mut rt, "phone-keyboard-show"));
+    settle_ticks(&mut rt);
+    assert!(rt.state.phone_keyboard_visible());
+    assert!(rt.find("phone-keyboard-show").is_none());
+    let input = crate::desk::native_input::Bridge::default().snapshot(&rt);
+    assert_eq!(input.kind, "terminal");
+    assert!(input.wanted, "the system is asked for its keyboard");
+    no_terminal_input(&client);
+}
+
 #[test]
 fn actions_can_show_the_keyboard_when_terminal_input_is_already_requested() {
     let (client, mut rt) = fixture();
