@@ -1,0 +1,15 @@
+# On a phone: a pane that runs Claude, in the state Claude puts it in (mouse reporting, bracketed paste, focus
+# reporting, the alternate screen, agent blocked), takes a tap and then the keyboard: typed letters reach it.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+click work
+wait Back to the sessions
+wait $
+sh phux send-keys work "printf '\\033[?1049h\\033[?1000h\\033[?1006h\\033[?2004h\\033[?1004h\\033[H Claude is asking\\n'" Enter
+sh phux agent set --name claude --kind claude --state blocked work
+wait Claude is asking
+phone 59 336 1
+type probeclaude
+wait probeclaude
