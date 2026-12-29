@@ -232,8 +232,8 @@ it, and phux keeps no copy on the disk. People on your tailnet can open links th
   That also lets your programs change Tailscale's settings.
 
 Any other certificate works too: from Let's Encrypt for a domain of yours, or from your
-company. Whatever renews the files, phux takes the new ones within a minute. The key may
-not be readable by everybody.
+company, for browsers that trust its authority. Whatever renews the files, phux takes the
+new ones within a minute. The key may not be readable by everybody.
 
 ```toml
 [browser]
