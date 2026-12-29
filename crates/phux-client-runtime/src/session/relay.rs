@@ -10,7 +10,8 @@ use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::{Session, SessionError};
+use super::{Session, SessionError, beside};
+use crate::Target;
 use crate::connection::io::{Io, LinkError};
 #[cfg(unix)]
 use crate::connection::linked;
@@ -36,9 +37,13 @@ impl Session {
     /// first, and every one of the client's reaches the server. That a linked
     /// computer is not reached is no answer, but why the link ended.
     ///
+    /// `beside` is where a 2.0 server is while a 1.x one has the port that was
+    /// dialed ([`Target::beside_old`]). A client that is turned away here for
+    /// its version is taken there, and sees nothing of it.
+    ///
     /// Only for a session from [`Session::dial`]: after
     /// [`Session::negotiate`] the client's own `HELLO` would be a second one.
-    pub async fn relay(mut self, client: UnixStream) -> Relayed {
+    pub async fn relay(mut self, client: UnixStream, mut beside: Option<Target>) -> Relayed {
         let mut near = Io::shared(client);
         let Some((mut from_client, mut to_client)) = near.stream_halves() else {
             return Relayed {
@@ -63,17 +68,24 @@ impl Session {
             // A server that takes nothing more may still have said why. Only
             // reading tells, so its refusal is not lost to a failed write.
             let mut unsent: Option<(LinkError, Instant)> = None;
+            // What the client said while no server has answered, to be said again.
+            let mut hello: Vec<Bytes> = Vec::new();
             loop {
                 let until = unsent.as_ref().map(|(_, until)| *until);
                 tokio::select! {
                     asked = from_client.read_frames(), if unsent.is_none() => match asked {
-                        Ok(Some(frames)) => match link.write_frames(&frames).await {
-                            Ok(()) => {}
-                            Err(error @ LinkError::Write(_)) => {
-                                unsent = Some((error, Instant::now() + LAST_WORDS));
+                        Ok(Some(frames)) => {
+                            if beside.is_some() {
+                                hello.extend(frames.iter().cloned());
                             }
-                            Err(error) => return Err(error.into()),
-                        },
+                            match link.write_frames(&frames).await {
+                                Ok(()) => {}
+                                Err(error @ LinkError::Write(_)) => {
+                                    unsent = Some((error, Instant::now() + LAST_WORDS));
+                                }
+                                Err(error) => return Err(error.into()),
+                            }
+                        }
                         Ok(None) | Err(_) => return Ok(()),
                     },
                     () = tokio::time::sleep_until(until.unwrap_or_else(Instant::now)),
@@ -85,7 +97,16 @@ impl Session {
                     }
                     // The slot first: a batch that was read must have a place.
                     said = async { (queue.reserve().await, link.read_frames().await) } => {
-                        let (Ok(slot), said) = said else { return Ok(()) };
+                        let (Ok(slot), mut said) = said else { return Ok(()) };
+                        if !hello.is_empty()
+                            && beside::may_be_old(&said)
+                            && let Some(target) = beside.take()
+                            && let Some((there, first)) = beside::greet(&target, &hello).await
+                        {
+                            *link = there;
+                            unsent = None;
+                            said = Ok(Some(first));
+                        }
                         let mut frames = said?.ok_or(SessionError::Disconnected)?;
                         // Empty ones are a WebSocket's proof of life.
                         frames.retain(|frame| !frame.is_empty());
@@ -95,6 +116,8 @@ impl Session {
                         }
                         if !frames.is_empty() {
                             *seen = true;
+                            beside = None;
+                            hello.clear();
                             slot.send(frames);
                         }
                     }

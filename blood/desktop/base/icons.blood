@@ -3,6 +3,7 @@ namespace desk.base
 
 /// The place of that font in a window's list.
 pub const ICONS: u8 = 21
+pub const MARKS: u8 = 22
 /// In the app's own face, whose letters are wider than an icon of the same size.
 pub const ICON_SIZE: f32 = 1.4
 

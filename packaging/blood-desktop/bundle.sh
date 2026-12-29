@@ -31,6 +31,8 @@ icon_font() {
   local fonts="$root/clients/rune/assets/fonts" name=JetBrainsMonoNLNerdFontMono-Regular.ttf
   LC_ALL=C grep -aqF "$name" "$program" || die "the program does not ask for $name"
   install -m 644 "$fonts/$name" "$fonts/JetBrainsMono-OFL.txt" "$1/"
+  install -m 644 "$here/PhuxMarks.ttf" "$1/"
+  install -m 644 "$root/clients/rune/assets/identity/LICENSE" "$1/PhuxMarks-LICENSE.txt"
 }
 
 # Every Mac that runs macOS 14.4 has what the program links.

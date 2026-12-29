@@ -3,7 +3,7 @@ import { aimOf } from "./address.ts";
 import { rowsIn, untilThere } from "./draw.ts";
 import { carriers, letIn } from "./guest.ts";
 import { bytesOf, mouseOf, pasteOf, type Press } from "./keys.ts";
-import { whyNot } from "./refused.ts";
+import { whatItWaitsFor, whyNot } from "./refused.ts";
 import { toldIn } from "./told.ts";
 
 const SECRET = "0123456789abcdef".repeat(4);
@@ -196,6 +196,12 @@ test("who the browser keeps from their own network is told what to allow", () =>
     expect(whyNot(local, false)).toMatch(/the link may be over, the computer may be off/i);
   expect(whyNot(undefined, true)).toContain("works once");
   expect(whyNot(undefined, false)).not.toContain("once");
+});
+
+test("who waits for the first connection is told of the browser's question, if there is one", () => {
+  expect(whatItWaitsFor("prompt")).toContain("allow it");
+  for (const local of ["denied", "granted", undefined] as const)
+    expect(whatItWaitsFor(local)).toBe("Connecting.");
 });
 
 test("what fails to load is asked for again, ever later, until it is there", async () => {
