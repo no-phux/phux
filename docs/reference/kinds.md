@@ -15,6 +15,7 @@ A method needs the verbs beside it ([who can do what](../authority.md)). A creat
 | Creator | Flavor | Verb | Methods |
 |---|---|---|---|
 | `phux.agent` | `session` | `BIND+INPUT` | `add` |
+| `phux.agent` | `session` | `INPUT` | `tell`, `stop` |
 | `phux.agent` | `session` | `OBSERVE` | `read` |
 | `phux.chat` | `chat` | `INPUT` | `phux.tell/1` |
 | `phux.chat` | `chat` | `INPUT+ORGANIZE` | `add`, `remove` |
