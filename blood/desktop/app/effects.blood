@@ -35,6 +35,8 @@ pub enum Effect {
     Login { to: Asker, change: Option<bool> },
     /// A bell is to be heard.
     Ring,
+    /// A key on the screen was hit, which a finger is to feel.
+    Tap,
     /// The picture that was written for a paste is of no more use.
     Forget { path: str },
     /// Lets the person pick a part of the screen, or files. The answer comes for `FETCHED`.

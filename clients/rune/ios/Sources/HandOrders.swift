@@ -38,6 +38,7 @@ final class HandOrders {
         case "computers": surface.computersRequested?()
         case "old": surface.olderServer?(order.text)
         case "ring": surface.haptics.play(["soft"])
+        case "tap": surface.haptics.play(["light"])
         default: NSLog("Phux: the app asked for %@, which this phone does not know", order.what)
         }
     }
