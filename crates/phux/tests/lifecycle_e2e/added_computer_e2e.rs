@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::common::{Out, ServerGuard, eventually, phux_cmd, signal, write_executable};
+use crate::common::{Out, ServerGuard, eventually, phux_cmd, signal, socket_dir, write_executable};
 use crate::mcp::Mcp;
 use crate::runner::phux_bin;
 
@@ -30,7 +30,7 @@ impl Two {
                 .start()
         };
         let two = Self {
-            dir: tempfile::tempdir().unwrap(),
+            dir: socket_dir(),
             near: server("added-near", here),
             far: server("added-far", there),
         };
@@ -133,6 +133,17 @@ fn a_server_that_does_not_answer_has_not_said_no() {
     assert_eq!(by_number.code, 0, "{}", by_number.stderr);
     assert!(Two::sessions(&two.far).contains(&"work".to_owned()));
     assert!(!two.far_shows("typed"));
+}
+
+/// As one in a build sandbox can be.
+#[test]
+#[ignore = "spawns real private servers; runs in the e2e lane"]
+fn a_long_temporary_folder_is_no_hindrance() {
+    let two = Two::new("main", "work");
+    let long = two.dir.path().join("t".repeat(100));
+    std::fs::create_dir(&long).unwrap();
+    let read = Out::of(two.cmd(&["snapshot", "box/@1"]).env("TMPDIR", &long));
+    assert_eq!(read.code, 0, "{}", read.stderr);
 }
 
 /// The laptop on which only the other computer's phux runs.
