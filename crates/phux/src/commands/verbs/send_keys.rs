@@ -5,7 +5,6 @@ use std::time::Duration;
 use phux_client::blocks::{LinkError, Sending, same};
 use phux_client::send_keys::{DEFAULT_QUIET_TIMEOUT, SentDocument, events_for};
 use phux_core::block::RunId;
-use phux_protocol::ResourceId;
 use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Act;
@@ -16,6 +15,7 @@ use super::agents::{read_all, watched};
 use super::refusals::is_unknown;
 use super::{Done, Refusal, Server, codes};
 use crate::commands::SendKeysArgs;
+use crate::commands::attach::far::from_here;
 use crate::commands::duration::DurationArg;
 use crate::commands::send_keys::{check_send_keys, key_spec_refusal, report_receipt, retry};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE, EXIT_WAIT_TIMEOUT};
@@ -36,10 +36,7 @@ pub(super) async fn run(mut server: Server, args: SendKeysArgs) -> Done {
         let sent = server.keys_in(one, &args.keys, quiet).await;
         events = events.max(sent.map_err(|why| after(&found[..at], why))?);
     }
-    let panes: Vec<_> = found
-        .iter()
-        .map(|one| ResourceId::local(one.alias.0))
-        .collect();
+    let panes: Vec<_> = found.iter().map(|one| from_here(one.alias.0)).collect();
     Ok(report_receipt(
         server.json,
         &SentDocument::new(&panes, events),
@@ -51,7 +48,10 @@ pub(super) async fn run(mut server: Server, args: SendKeysArgs) -> Done {
 pub(super) fn after(had: &[wire::Match], mut why: Refusal) -> Refusal {
     let is_safe = had.is_empty() && !is_unknown(&why);
     if !had.is_empty() {
-        let panes: Vec<_> = had.iter().map(|one| format!("@{}", one.alias.0)).collect();
+        let panes: Vec<_> = had
+            .iter()
+            .map(|one| from_here(one.alias.0).to_string())
+            .collect();
         let panes = panes.join(", ");
         why.err.message = format!("{}; {panes} got it before that", why.err.message);
         let remedy = "do not send it to the tag again: send it to each pane that lacks it";

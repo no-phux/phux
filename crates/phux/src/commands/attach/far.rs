@@ -285,6 +285,16 @@ pub(crate) fn address(id: &phux_protocol::ids::ResourceId) -> String {
     as_written(&id.to_string())
 }
 
+/// Number `id` where this process's target is, as it is named from here: one
+/// on another computer has no number here.
+pub(crate) fn from_here(id: u32) -> phux_protocol::ids::ResourceId {
+    use phux_protocol::ids::ResourceId;
+    asked().map_or_else(
+        || ResourceId::local(id),
+        |computer| ResourceId::satellite(computer, id),
+    )
+}
+
 /// `target` as it was written here: a verb gets it without its computer, and
 /// without that it means something on this one.
 pub(crate) fn as_written(target: &str) -> String {
