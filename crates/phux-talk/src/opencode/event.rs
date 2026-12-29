@@ -6,10 +6,11 @@ use serde::de::IgnoredAny;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
-use super::asks::{Form, Permission};
+use super::asks::Form;
 use super::message::{
     Failure, Given, Model, Notice, Prompt, output, part_id, retrying_id, summary, tool_id,
 };
+use super::permission::Permission;
 
 /// Something that happened in a session.
 #[derive(Debug)]

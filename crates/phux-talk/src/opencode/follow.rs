@@ -192,11 +192,18 @@ impl Follow {
             Err(failed) => return Err(failed.into()),
         };
         self.works = shared.active().await?.into_iter().collect();
-        shared.asks.borrow_mut().clear();
-        shared.read_asks(&shared.root).await?;
-        for session in self.works.iter().filter(|session| **session != shared.root) {
+        let mut asks = vec![shared.root.as_str()];
+        asks.extend(
+            self.works
+                .iter()
+                .map(String::as_str)
+                .filter(|one| *one != shared.root),
+        );
+        for session in &asks {
             shared.read_asks(session).await?;
         }
+        // Not before: a person may answer or stop while this reads.
+        shared.asks.borrow_mut().keep_of(&asks);
         let waiting = shared.read_waiting().await?;
         let said = shared.read_messages(session.revert.as_ref()).await?;
         self.about = About {
@@ -289,7 +296,9 @@ impl Follow {
             }
             What::Asks(permission) => {
                 let is_child = session != shared.root;
-                shared.asks.borrow_mut().permission(permission, is_child);
+                let around = shared.around(&permission).await?;
+                let mut asks = shared.asks.borrow_mut();
+                asks.permission(permission, around, is_child);
             }
             What::AsksForm(form) => shared.asks.borrow_mut().form(form),
             What::Answered(id) => shared.asks.borrow_mut().remove(&id),

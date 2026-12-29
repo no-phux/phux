@@ -5,16 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::*;
 use crate::Tested;
 
-fn permission(more: &Value) -> Tested<Question> {
-    let mut asked = json!({ "id": "per_1", "sessionID": "ses_1", "action": "shell",
-        "resources": ["rm -r x"], "save": ["rm *", "ls *"] });
-    for (key, value) in more.as_object().into_iter().flatten() {
-        asked[key] = value.clone();
-    }
-    let asked: Permission = serde_json::from_value(asked)?;
-    Ok(asked.question(false).ok_or("no question")?)
-}
-
 fn asks(fields: Value) -> Tested<Asks> {
     let mut form = json!({ "id": "frm_1", "sessionID": "ses/1", "title": "Questions" });
     form["fields"] = fields;
@@ -44,45 +34,10 @@ fn labels(question: &Question) -> Vec<(&str, Option<&str>)> {
 }
 
 #[test]
-fn a_person_sees_what_they_allow() -> Tested {
-    let question = permission(&json!({}))?;
-    assert_eq!(question.title, "Allow shell?");
-    assert_eq!(question.body.as_deref(), Some("rm -r x"));
-    let always = Some("rm *, ls *");
-    let all = [
-        ("Allow once", None),
-        ("Always allow", always),
-        ("Reject", None),
-    ];
-    assert_eq!(labels(&question), all);
-    assert_eq!(question.ask(1).check(), Ok(()));
-
-    let hidden = json!({ "resources": ["echo hi\x1b]0;\nrm -r x\x07", "a\u{202e}b"] });
-    let shown = permission(&hidden)?.body.ok_or("no body")?;
-    assert_eq!(shown, "echo hi\\u{1b}]0;\nrm -r x\\u{7}\na\\u{202e}b");
-    Ok(())
-}
-
-/// What is not shown whole is not agreed to here.
-#[test]
-fn what_is_too_long_is_answered_elsewhere() -> Tested {
-    let nothing = permission(&json!({ "save": [] }))?;
-    let long = permission(&json!({ "save": ["x".repeat(MAX_SAVED_BYTES + 1)] }))?;
-    assert_eq!(labels(&nothing), [("Allow once", None), ("Reject", None)]);
-    assert_eq!(labels(&nothing), labels(&long));
-
-    let long = permission(&json!({ "resources": ["x".repeat(MAX_BODY_BYTES + 1)] }))?;
-    assert!(!long.answerable);
-    assert_eq!(long.body.as_deref(), Some(ELSEWHERE));
-    assert_eq!(long.ask(1).check(), Ok(()));
-    Ok(())
-}
-
-#[test]
 fn a_decision_goes_to_the_session_that_asks() -> Tested {
     let mut asks = Asks::default();
-    let asked = json!({ "id": "per_1", "sessionID": "ses_child", "action": "shell" });
-    asks.permission(serde_json::from_value(asked)?, true);
+    let asked = json!({ "id": "per_1", "sessionID": "ses_child", "action": "todowrite" });
+    asks.permission(serde_json::from_value(asked)?, Around::default(), true);
     let question = asks.questions().remove(0);
     let body = "Asked by an agent that this one started";
     assert_eq!(question.body.as_deref(), Some(body));
@@ -201,8 +156,9 @@ fn what_phux_cannot_ask_is_answered_elsewhere() -> Tested {
 fn no_more_is_asked_than_a_block_may() -> Tested {
     let mut asks = Asks::default();
     for id in 0..40 {
-        let asked = json!({ "id": format!("per_{id}"), "sessionID": "ses_1", "action": "shell" });
-        asks.permission(serde_json::from_value(asked)?, false);
+        let asked =
+            json!({ "id": format!("per_{id}"), "sessionID": "ses_1", "action": "todowrite" });
+        asks.permission(serde_json::from_value(asked)?, Around::default(), false);
     }
     assert_eq!(asks.questions().len(), MAX_OPEN_ASKS);
     asks.remove("per_0");

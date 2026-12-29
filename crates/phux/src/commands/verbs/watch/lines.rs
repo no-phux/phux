@@ -11,6 +11,7 @@ use phux_protocol::v2::{
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
+use crate::commands::verbs::asks::question_json;
 use crate::output::quoted;
 
 /// What is told of a block.
@@ -383,20 +384,8 @@ fn of_session(key: SessionKey, word: &str, name: &str) -> Line {
 }
 
 fn asked(at: &str, ask: &wire::Ask) -> Line {
-    let suggestions = match ask.form.known() {
-        Some(wire::AskForm::Choice { options, .. }) => {
-            options.iter().map(|option| option.label.clone()).collect()
-        }
-        _ => Vec::new(),
-    };
-    let fields = json!({
-        "id": ask.id.as_str(),
-        "revision": ask.revision,
-        "question": ask.title,
-        "suggestions": suggestions,
-    });
     let human = format!(" {}", quoted(&ask.title));
-    Line::new(("terminal", at), "asked", &human, fields)
+    Line::new(("terminal", at), "asked", &human, question_json(ask))
 }
 
 /// An event that a creator declared, with what its body says if that is JSON.
@@ -459,4 +448,35 @@ const fn activity(activity: Activity) -> Option<&'static str> {
 
 fn exit_suffix(code: Option<i32>) -> String {
     code.map_or_else(String::new, |code| format!(" exit={code}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever answers from here knows what they allow, and whether they can.
+    #[test]
+    fn a_question_is_told_with_all_that_it_says() -> serde_json::Result<()> {
+        let options = json!([
+            { "id": "once", "label": "Allow once", "note": null },
+            { "id": "always", "label": "Always allow", "note": "rm *" },
+        ]);
+        let mut ask = json!({
+            "id": "per_1", "revision": 2, "title": "Allow shell?",
+            "body": "Directory: /a\n\ncd b && rm -rf *",
+            "form": { "choice": { "options": options, "many": false, "custom": false } },
+            "open_in": null, "answerable": true, "until": null, "exact": true,
+        });
+        let told = |ask: &Value| wire::Ask::deserialize(ask).map(|ask| asked("@1", &ask).json);
+        let mut all = json!({
+            "event": "asked", "terminal": "@1", "id": "per_1", "revision": 2,
+            "question": "Allow shell?", "body": "Directory: /a\n\ncd b && rm -rf *",
+            "suggestions": ["Allow once", "Always allow"], "notes": [null, "rm *"],
+        });
+        assert_eq!(told(&ask)?, all);
+        ask["answerable"] = json!(false);
+        all["answerable"] = json!(false);
+        assert_eq!(told(&ask)?, all);
+        Ok(())
+    }
 }
