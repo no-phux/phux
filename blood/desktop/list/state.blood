@@ -16,7 +16,11 @@ priv const WITH_ICON: f32 = 160.0
 priv const STRIP: f32 = 26.0
 priv const TOP: f32 = 2.0
 
-priv fn inset(depth: u64) -> f32 { if depth == 1 { ARROW } else { desk.base.PAD } }
+/// On a phone, the disclosure owns the whole first column. Pane icons line up with session names.
+priv fn inset(f: desk.base.Facts, depth: u64) -> f32 {
+    if f.hand is .Some(_) && depth > 0 { return desk.base.TOUCH }
+    if depth == 1 { ARROW } else { desk.base.PAD }
+}
 
 /// Pane names, empty sessions and inline rename share a column.
 priv fn icon_space(depth: u64, width: f32) -> f32 {
@@ -369,7 +373,7 @@ pub fn field_at(s: State, f: desk.base.Facts, at: ui.Rect, row: u64, depth: u64)
     if row > start { for h in tall[start..row] { down += h } }
     if row < all.len() { down += space_above(all[row]) }
     let y = at.y + TOP + head_h(f) + PAD + down + (row_h(f) - 24.0) / 2.0
-    let x = at.x + PAD + inset(depth) + icon_space(depth, at.w)
+    let x = at.x + PAD + inset(f, depth) + icon_space(depth, at.w)
     (x, y)
 }
 

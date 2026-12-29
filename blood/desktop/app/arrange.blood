@@ -99,6 +99,13 @@ priv fn last_of(before: [desk.base.Frame], now: desk.base.Frame) -> Vec<desk.bas
     []
 }
 
+/// Keep the focused pane when a phone has less than two 320-point panes
+/// or too little height above the keyboard. The tab itself stays intact.
+priv fn App.focus_only(a: App, body: ui.Rect) -> bool {
+    if a.hand is .None { return false }
+    return body.w < 640.0 || body.h < 240.0
+}
+
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets
 /// here, so what is out of sight never sizes anything.
 priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
@@ -110,14 +117,15 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, calm: a.is_starting(a.lines[n]), help, note: desk.base.if_any(a.lines[n].note()), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
-    // One pane has all of it in a hand, so no line between two needs room.
-    let grid = frame_grid(body, m, glass, scale, if a.hand is .Some(_) { .None } else { a.lines[n].core.client.tab() })
+    let single = a.focus_only(body)
+    let grid = frame_grid(body, m, glass, scale, if single { .None } else { a.lines[n].core.client.tab() })
     let (cols, rows) = (grid.cols, grid.rows)
     a.lines[n].core.resize_window(cols, rows)
     let content = bphux.state.Rect { w: cols, h: rows }
     a.lines[n].core.area = content
     a.size_cells(n, m, scale)
-    let tiling = if a.lines[n].core.client.tab() is .Some(t) { if a.hand is .Some(_) { bphux.screen.tile_one(t, content) } else { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) } } else { return out }
+    let .Some(t) = a.lines[n].core.client.tab() else { return out }
+    let tiling = if single { bphux.screen.tile_one(t, content) } else { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) }
     let spots = [bphux.state.Spot { pane: t.pane.clone(), rect: t.rect } for t in tiling.tiles]
     if gives { a.lines[n].core.fit(spots) }
     for t in tiling.tiles {

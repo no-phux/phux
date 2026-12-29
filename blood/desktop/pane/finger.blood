@@ -111,8 +111,10 @@ priv fn picked_marks(s: State, f: desk.base.Facts, t: desk.base.Tile, mut v: ui.
     let (wide, high) = (t.at.w / std.num.max(t.cols, 1).to_f32(), row_high(t))
     let (left, top) = (t.at.x - t.left.to_f32() * wide, t.at.y - t.top.to_f32() * high)
     let (start, end) = (top + p.from.1.to_f32() * high, top + p.to.1.to_f32() * high)
-    if !p.above { knob(f, t.pane, false, left + p.from.0.to_f32() * wide, start, high, mut v) }
-    if !p.below { knob(f, t.pane, true, left + (p.to.0 + 1).to_f32() * wide, end, high, mut v) }
+    // A resized phone can show only part of the terminal. Keep its handles off the navigation and keys.
+    if p.to.1 < t.top || p.from.1 >= t.top + t.rows { return }
+    if !p.above && p.from.1 >= t.top { knob(f, t.pane, false, left + p.from.0.to_f32() * wide, start, high, mut v) }
+    if !p.below && p.to.1 < t.top + t.rows { knob(f, t.pane, true, left + (p.to.0 + 1).to_f32() * wide, end, high, mut v) }
     if s.pivot is .None { pick_menu(f, t, start, end + high, mut v) }
 }
 
