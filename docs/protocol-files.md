@@ -5,7 +5,8 @@ order: 5
 
 # Host operations
 
-Check the host's feature bits before requesting files, Git data, push notifications or agent endpoints.
+Check the host's feature bits before requesting files, Git data, push notifications or, of a
+1.x server, agent endpoints.
 
 The [schema](./spec/wire-schema.json) lists [protocol](./protocol.md)
 tags. A hub returns `UNSUPPORTED_SATELLITE_ROUTE`
@@ -117,7 +118,37 @@ pairing.
 `HOST_CHECKLIST` answers the `checklist` document of the host's `phux doctor
 --json`, or `UNAVAILABLE` with the reason. It needs `INVENTORY` on the server.
 
+## A pane's agent as a conversation
+
+A 2.0 server talks with an agent that has an API of its own, OpenCode for now, and shows
+that as an output of the agent's session block (creator `phux.agent`, flavor `session`,
+bound to the terminal's block).
+
+- **Is it there?** `detail.talk` in the block's status: absent, there is only the terminal;
+  `{}`, open it; `{"why":"..."}`, it can't be, and that is why.
+- **Read:** `VIEW_OPEN` of the output `conversation` in the format `talk/1`. The cut is
+  `{"entries","older","state"}`, each piece of output `{"changes":[...]}`. A cut can come
+  again at any time and replaces all. Never sort entries, and never read an id.
+- **Write:** `BLOCK_CALL` of `tell` (`agent.tell/1`, `{"pane","text"}`) or `stop`
+  (`agent.stop/1`, `{"pane"}`). `pane` is the key of the terminal's block. The same
+  `tell` with the same operation is said once, so send it again when the line broke.
+- **Questions** are the asks of the session block, answered with `ASK_ANSWER`.
+
+| `phase` | Means |
+| --- | --- |
+| `joining` | The server is asking the agent. Keep what you showed. |
+| `live` | Up to date. Only now can something be said. |
+| `away` | The agent is not reached, `why` says it. It is tried again. |
+| `refused` | The conversation is gone. |
+
+[`talk.rs`](../crates/phux-protocol/src/v2/talk.rs) has the shapes and limits, and
+[`talk.json`](../crates/phux-protocol/tests/v2/talk.json) has examples with what comes of
+them. [Security](./security.md#conversations-of-an-agent) has who may do it.
+
 ## Agent provider endpoints
+
+Only a 1.x server answers this. One of 2.0 has
+[the conversation itself](#a-panes-agent-as-a-conversation) and gives out no password.
 
 `AGENT_SESSION_ENDPOINT` (feature `AGENT_SESSION_ENDPOINT`) names an agent
 session and answers where its provider's own server listens on the server's

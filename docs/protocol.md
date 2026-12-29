@@ -315,7 +315,7 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT` or a subscribed
   cross-session anchor.
 
 [Host operations](./protocol-files.md) covers files, checkout, push, shares,
-and agent endpoints.
+agent endpoints, and in 2.0 [an agent's conversation](./protocol-files.md#a-panes-agent-as-a-conversation).
 
 #### Searching what panes hold
 
