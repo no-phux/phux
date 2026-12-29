@@ -43,6 +43,7 @@ export interface Ask {
   readonly id: string;
   readonly revision: number;
   readonly title: string;
+  readonly body?: string;
   readonly answerable: boolean;
   readonly form: string | { readonly choice?: { readonly options: readonly Option[] } };
 }
@@ -61,6 +62,7 @@ interface Block {
   readonly status: {
     readonly detail?: {
       readonly native_id?: string;
+      readonly fresh?: { readonly id: string };
       readonly over?: boolean;
       readonly talk?: { readonly why?: string };
     };

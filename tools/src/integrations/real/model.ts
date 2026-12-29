@@ -1,8 +1,9 @@
 // A model that answers "say WORD" with "ANSWER WORD" and runs a script when it
 // is told "run NAME", in the three ways that the agents ask one. An agent that
 // has the tools for it can be told "count WORD", which is answered slowly,
-// "ask WORD", which asks the person, and "send WORD", which has another agent
-// run a script.
+// "ask WORD", which asks the person, "send WORD", which has another agent run a
+// script, "change WORD", which writes that in a file, and "clean WORD", which
+// removes that one.
 
 export const MODEL_PORT = 8199;
 
@@ -50,17 +51,28 @@ function textsIn(value: unknown): string[] {
   return textsIn(part.text ?? part.content ?? part.output);
 }
 
-function shellCall(tools: readonly Tool[], script: string): Call | undefined {
+function fieldsOf(tool: Tool): object {
+  const schema = tool.input_schema ?? tool.parameters ?? tool.function?.parameters;
+  return schema?.properties ?? {};
+}
+
+function shellCall(tools: readonly Tool[], line: string, description: string): Call | undefined {
   const tool = tools.find((one) => SHELLS.has(nameOf(one)));
   if (tool === undefined) return undefined;
-  const schema = tool.input_schema ?? tool.parameters ?? tool.function?.parameters;
-  const fields = schema?.properties ?? {};
+  const fields = fieldsOf(tool);
   const field = "cmd" in fields ? "cmd" : "command";
-  const args = {
-    [field]: `sh /work/${script}`,
-    ...("description" in fields && { description: script }),
-  };
+  const args = { [field]: line, ...("description" in fields && { description }) };
   return { name: nameOf(tool), args };
+}
+
+/** What "clean WORD" runs: the part that is asked for alone does not say where. */
+export const CLEAN = "cd . && rm -f note.txt";
+
+function writeCall(tools: readonly Tool[], word: string): Call | undefined {
+  const tool = tools.find((one) => nameOf(one) === "write");
+  if (tool === undefined) return undefined;
+  const field = "filePath" in fieldsOf(tool) ? "filePath" : "path";
+  return { name: "write", args: { [field]: "note.txt", content: `${word}\n` } };
 }
 
 /** What a slow answer to "count WORD" has, in this order. */
@@ -71,10 +83,14 @@ const SLOW_MS = 250;
 /** The answers that "ask WORD" lets the person choose from. */
 export const COLOURS = ["Red", "Blue"];
 
-/** The call for "run NAME", "ask WORD" or "send NAME", if that was said last. */
+/** The call for "run NAME", "ask WORD" and the others, if that was said last. */
 function callFor(words: string, tools: readonly Tool[]): Call | undefined {
-  const [, verb, what = ""] = /\b(run|ask|send) (\w+)\s*$/m.exec(words) ?? [];
-  if (verb === "run") return SCRIPTS.has(what) ? shellCall(tools, what) : undefined;
+  const [, verb, what = ""] = /\b(run|ask|send|change|clean) (\w+)\s*$/m.exec(words) ?? [];
+  if (verb === "run") {
+    return SCRIPTS.has(what) ? shellCall(tools, `sh /work/${what}`, what) : undefined;
+  }
+  if (verb === "change") return writeCall(tools, what);
+  if (verb === "clean") return shellCall(tools, CLEAN, what);
   if (verb === "ask") {
     const options = COLOURS.map((label) => ({ label, description: `${label}, as ${what}` }));
     const question = { question: `Which colour for ${what}?`, header: "Colour", options };

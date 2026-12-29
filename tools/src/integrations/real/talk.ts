@@ -1,6 +1,5 @@
 // The proof that a pane of OpenCode flips: one live session, which a person has
 // on the screen of its TUI and in the chat of a client at the same time.
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   readdirSync,
@@ -11,9 +10,31 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Agent, HOME } from "./agents.ts";
-import { type Ask, Chat, operation, refusal } from "./chat.ts";
-import { counted } from "./model.ts";
+import { type Agent, PROJECT } from "./agents.ts";
+import { type Ask, type Chat, operation, refusal } from "./chat.ts";
+import {
+  begins,
+  beginsNothing,
+  isOffered,
+  isThere,
+  keepsTyped,
+  outlasts,
+  service,
+} from "./first.ts";
+import {
+  asked,
+  asksNothing,
+  client,
+  clients,
+  entries,
+  has,
+  isAnswered,
+  isIdle,
+  opens,
+  runs,
+  same,
+} from "./look.ts";
+import { CLEAN, counted } from "./model.ts";
 import {
   conversation,
   isOver,
@@ -34,52 +55,6 @@ const BEGUN = "/work/asked.begun";
 const PERMISSION = "ermission required";
 /** phux lets go of a conversation this long after the last one looked. */
 const LETS_GO_MS = 30_000;
-/** All clients that there were, for what they were sent. */
-const clients: Chat[] = [];
-
-async function client(onlyLooks = false): Promise<Chat> {
-  const chat = await Chat.of(pane, onlyLooks);
-  clients.push(chat);
-  return chat;
-}
-
-function same(what: string, found: unknown, wanted: unknown): void {
-  const [is, should] = [JSON.stringify(found), JSON.stringify(wanted)];
-  if (is !== should) throw new Error(`${what}: ${is}, and not ${should}\n${screen()}`);
-}
-
-const entries = (chat: Chat) => chat.cut?.entries ?? [];
-const has = (chat: Chat, role: string, text: string) =>
-  entries(chat).some((one) => one.role === role && one.text === text);
-const isIdle = (chat: Chat) => chat.cut?.state.phase === "live" && chat.cut.state.busy !== true;
-
-/** The terminal's one conversation can be shown as a chat, and is. */
-async function opens(chat: Chat): Promise<void> {
-  await until("phux offers the chat", async () => {
-    const detail = (await chat.session())?.status.detail;
-    return detail?.talk !== undefined && detail.talk.why === undefined;
-  });
-  await chat.open();
-  await until("the chat is live", () => chat.cut?.state.phase === "live");
-}
-
-const asked = (chat: Chat, what: string) =>
-  until(`the chat has the question of ${what}`, async () => (await chat.asks())[0]);
-const asksNothing = async (chat: Chat) => (await chat.asks()).length === 0;
-const isAnswered = (chat: Chat) => until("no question is open", () => asksNothing(chat));
-
-async function begins(): Promise<Chat> {
-  const chat = await client();
-  same("at its first screen there is nothing to show", await chat.session(), undefined);
-  await say("alpha");
-  await opens(chat);
-  await until("what was said is there", () => has(chat, "assistant", "ANSWER alpha"));
-  same("what the person typed is there", has(chat, "user", "say alpha"), true);
-  if (!["joining", "live"].includes(chat.phases[0]!))
-    throw new Error(`it began as ${chat.phases[0]}`);
-  passed("once there is a conversation the pane flips, and has what was said in the TUI");
-  return chat;
-}
 
 async function streams(chat: Chat): Promise<void> {
   const all = counted("slow");
@@ -140,6 +115,32 @@ async function answersThere(chat: Chat): Promise<void> {
   await yes("no question is open", () => asksNothing(chat));
   await until("its turn is over", () => isIdle(chat));
   passed("a permission that is given in the TUI closes the chat's question");
+}
+
+/** A yes is given to all of what is asked, so all of it is there to read. */
+async function readsAll(chat: Chat): Promise<void> {
+  const file = `${PROJECT}/note.txt`;
+  writeFileSync(file, "before\n");
+  await chat.tell("change after");
+  const change = await asked(chat, "a change");
+  for (const line of ["note.txt", "\n-before", "\n+after"]) {
+    if (!change.body?.includes(line)) throw new Error(`no ${line} in\n${change.body}`);
+  }
+  same("the change can be answered", change.answerable, true);
+  same("nothing is changed yet", readFileSync(file, "utf8"), "before\n");
+  same("the chat's yes is taken", await chat.answer(change, "once"), "Taken");
+  await until("the file is changed", () => readFileSync(file, "utf8").includes("after"));
+  await until("its turn is over", () => isIdle(chat));
+
+  await chat.tell("clean note");
+  const clean = await asked(chat, "a command of two parts");
+  same("it is there whole", clean.body, `Directory: ${PROJECT}\n\n${CLEAN}`);
+  same("the command can be answered", clean.answerable, true);
+  same("the chat's no is taken", await chat.answer(clean, "reject"), "Taken");
+  await isAnswered(chat);
+  await until("its turn is over", () => isIdle(chat));
+  same("nothing was removed", existsSync(file), true);
+  passed("a permission shows the diff of a change, and a whole command with its directory");
 }
 
 async function chooses(chat: Chat): Promise<void> {
@@ -209,11 +210,13 @@ async function switches(chat: Chat): Promise<void> {
   const first = conversation();
   await type("/new");
   await until("the first one is gone", () => chat.end !== undefined);
-  await until("the pane has none", async () => (await chat.session()) === undefined);
+  const { session } = await isOffered(chat);
   await say("gamma");
+  await until("the offer is gone", () => chat.end !== undefined);
   await opens(chat);
   await until("the new one is there", () => has(chat, "assistant", "ANSWER gamma"));
   same("and nothing of the first", has(chat, "user", "say alpha"), false);
+  same("what was offered was never made", await isThere(session), false);
   await type("/sessions");
   for (const key of ["Down", "Enter"]) {
     await quiet();
@@ -271,11 +274,6 @@ async function others(chat: Chat): Promise<void> {
   passed("who only looks sees no chat and does nothing in it, nor does one without the keyboard");
 }
 
-function runs(program: string, ...args: string[]): void {
-  const { status, stderr } = spawnSync(program, args, { encoding: "utf8" });
-  if (status !== 0) throw new Error(`${program} ${args.join(" ")}: ${stderr}`);
-}
-
 /** OpenCode's own server begins again, and then that of phux. Returns the chat there is then. */
 async function restarts(chat: Chat): Promise<Chat> {
   const before = JSON.stringify(entries(chat));
@@ -310,6 +308,7 @@ function tui(): number {
 async function dies(chat: Chat, agent: Agent): Promise<void> {
   const pid = tui();
   const terminal = readlinkSync(`/proc/${pid}/fd/0`);
+  const old = (await chat.session())?.block.key;
   process.kill(pid, "SIGKILL");
   await until("it is dead", () => !existsSync(`/proc/${pid}`));
   same("a shell is told nothing", await refusal(() => chat.tell("say no")), "refused");
@@ -318,7 +317,11 @@ async function dies(chat: Chat, agent: Agent): Promise<void> {
   runs("sh", "-c", `stty sane < ${terminal}`);
   await type("opencode");
   await until("another one starts", () => screen().includes(agent.ready));
-  await until("the old conversation is gone", async () => (await chat.session()) === undefined);
+  await until(
+    "the old conversation is gone",
+    async () => (await chat.session())?.block.key !== old,
+  );
+  await isOffered(chat);
   await leaves(agent);
   passed("after kill -9 of the TUI nothing is said to what it left, nor by the next one");
 }
@@ -327,8 +330,6 @@ async function dies(chat: Chat, agent: Agent): Promise<void> {
 async function alone(chat: Chat, agent: Agent): Promise<void> {
   await type("opencode --standalone");
   await until("it starts", () => screen().includes(agent.ready));
-  await quiet();
-  await say("delta");
   const why = await until("phux says why", async () => {
     return (await chat.session())?.status.detail?.talk?.why;
   });
@@ -336,6 +337,9 @@ async function alone(chat: Chat, agent: Agent): Promise<void> {
   await until("there is no chat", () => chat.end === why);
   same("nor was there one", chat.cut, undefined);
   same("nothing is said to it", await refusal(() => chat.tell("say no")), "refused");
+  await quiet();
+  await say("delta");
+  same("nor later", (await chat.session())?.status.detail?.talk?.why, why);
   await leaves(agent);
   passed(`with a server of its own it can't be shown, "${why}"`);
 }
@@ -392,12 +396,12 @@ export async function talks(name: string, agent: Agent): Promise<void> {
 async function flips(name: string, agent: Agent): Promise<void> {
   await start(name, agent, true);
   const chat = await begins();
-  const service = `${HOME}/.local/state/opencode/service.json`;
-  const { password } = JSON.parse(readFileSync(service, "utf8")) as { password: string };
+  const { password } = service();
   await streams(chat);
   await tells(chat);
   await answersHere(chat);
   await answersThere(chat);
+  await readsAll(chat);
   await chooses(chat);
   await helps(chat);
   await stops(chat);
@@ -406,7 +410,11 @@ async function flips(name: string, agent: Agent): Promise<void> {
   await reopens(chat);
   await others(chat);
   const next = await restarts(chat);
+  await keepsTyped(next);
   await dies(next, agent);
   await alone(next, agent);
+  await start(name, agent, true);
+  await beginsNothing(agent);
+  await outlasts(name, agent);
   secret(password);
 }
