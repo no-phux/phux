@@ -141,6 +141,8 @@ impl HubLink {
             outcome = tokio::time::timeout(reply, exchange) => Some(outcome),
             () = gone.closed() => None,
         };
+        // A refusal closes the connection, and a stream only hears that it is lost.
+        let refused = connection.close_reason();
         connection.close(0_u32.into(), b"done");
         drop(tokio::time::timeout(Duration::from_secs(1), endpoint.wait_idle()).await);
         match outcome {
@@ -148,7 +150,10 @@ impl HubLink {
                 "the waiting caller exited; nothing was taken".to_owned(),
             )),
             Some(Err(_)) => Err(Error::Keeper("no reply before the deadline".to_owned())),
-            Some(Ok(Err(err))) => Err(unreachable(err.to_string())),
+            Some(Ok(Err(err))) => Err(unreachable(refused.map_or_else(
+                || err.to_string(),
+                |why| phux_dial::quic::close_error(&why).to_string(),
+            ))),
             Some(Ok(Ok(bytes))) => String::from_utf8(bytes)
                 .map_err(|_| Error::Keeper("the hub's reply is not UTF-8".to_owned())),
         }

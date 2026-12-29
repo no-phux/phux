@@ -61,6 +61,7 @@ mod guests;
 mod held;
 mod history;
 mod input;
+mod joined;
 mod keep;
 mod keys;
 mod known;
