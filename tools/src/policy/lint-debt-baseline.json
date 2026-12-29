@@ -155,6 +155,12 @@
     "expect": 0,
     "sleep": 0
   },
+  "phux-talk": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
+  },
   "phux-terminal-api": {
     "allow": 2,
     "unwrap": 0,

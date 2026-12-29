@@ -98,6 +98,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-client-runtime` | native client: dialing, reconnect, engine thread, grid publication |
 | `phux-client` | headless client behind CLI and MCP |
 | `phux-resource` | kind-neutral substrate: stream, lifecycle, facets, companions |
+| `phux-talk` | conversations with agents through their own APIs, on a thread beside the server's |
 | `phux-agent-session` | `AgentSession` record stream and `phux.agent/v1` state |
 | `phux-terminal` | Terminal kind: PTY, libghostty actor, replay, input encoding, agent detection |
 | `phux-terminal-api` | engine-independent Terminal contracts and ports |
