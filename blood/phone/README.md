@@ -26,7 +26,7 @@ WebView does not exercise this workspace.
 - [ ] Make the local preview repeatable. Replay the same workspace at compact,
   folded and expanded sizes, with and without the keyboard. Save pictures and
   measure warm edit-to-picture time. Verify on both native hosts.
-- [ ] Give one layout plan ownership of visible panes, sidebar and dividers.
+- [x] Give one layout plan ownership of visible panes, sidebar and dividers.
   Use its geometry for drawing, input, accessibility and terminal sizing.
   Show a dismissible drawer on narrow screens and a collapsible sidebar when
   it fits. Preserve the selected pane and prevent typing through the drawer.
@@ -43,11 +43,19 @@ WebView does not exercise this workspace.
 For fast UI work, run from the repository root with a local 2.0 phux binary:
 
 ```sh
+bun tools/main.ts desk live --preview duo
+# For a compact window use --preview phone. For a repeatable check:
 PHUX="$(command -v phux)" bun tools/main.ts desk run --out blood/.work/desk/scripts \
   blood/desktop/scripts/hand-resize.desk
 ```
 
-The replay uses an isolated server. Pictures go to
+The preview rebuilds and reopens a Mac window with simulated safe areas.
+Below 600 usable points, tap the list icon for the drawer and swipe the pane
+title to switch panes. On a wide screen, drag titles to move panes and drag
+divider grips to resize them. Tap a title at either width for the pane menu.
+
+The replay uses an isolated server. It checks filter focus in both layouts,
+rearranges a live split, then folds and reopens three shells. Pictures go to
 `blood/.work/desk/scripts/hand-resize/`. Use the [iOS qualification
 instructions](../../clients/rune/ios/docs/build.md) to verify the platform host.
 

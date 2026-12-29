@@ -111,7 +111,7 @@ pub fn carry(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.D
 
 priv fn finish_drag(f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.DragEvent, landing: Option<Landing>, mut out: desk.base.Out) {
     if desk.base.outside_window(f, drag) {
-        if !f.detached { out.run_on("move-to-window", .Some(on.clone())) }
+        if !f.detached && f.hand is .None { out.run_on("move-to-window", .Some(on.clone())) }
     } else if landing is .Some(l) {
         out.asks.push(.Move { on: on.clone(), beside: l.beside.clone(), side: l.side })
     }

@@ -36,7 +36,11 @@ pub fn Window.docked(w: Window) -> Dock {
     .Beside { wide: std.num.max(std.num.min(wide, rest - LEAST_DOCK), LEAST_DOCK).floor() }
 }
 
-pub fn Window.list_wide(w: Window) -> Option<f32> { if w.list { .Some(w.list_w) } else { .None } }
+pub fn Window.list_wide(w: Window) -> Option<f32> {
+    if w.facts.compact() { return .None }
+    let visible = if w.facts.hand is .Some(_) { !w.hide_sidebar } else { w.list }
+    if visible { .Some(w.list_w) } else { .None }
+}
 
 /// What the list and the panes have of the window.
 pub fn Window.room(w: Window) -> ui.WindowInfo {
@@ -76,12 +80,36 @@ priv fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes,
 
 /// The whole window: the list, `held` beside it, and the changes. `size` is that of the text.
 priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
-    if w.facts.hand is .Some(h) { return hand_plan(w, h, held) }
+    if w.covers_panes() && w.facts.hand is .Some(h) { return drawer_plan(w, h) }
     let room = w.room()
     room.h = std.num.max(room.h - w.low(), 0.0)
-    let out = plan(room, w.corner, w.list_wide(), size, held, w.facts.detached, w.facts.glass)
+    let corner = w.corner
+    if w.facts.hand is .Some(h) {
+        room.w = std.num.max(0.0, room.w - h.safe.left - h.safe.right)
+        room.h = std.num.max(0.0, room.h - h.safe.top - h.safe.bottom - if h.keys { desk.base.TOUCH } else { 0.0 })
+        corner = Corner { h: desk.base.TOUCH }
+    }
+    let out = plan(room, corner, w.list_wide(), size, held, w.facts.detached, w.facts.glass)
     w.add_dock(mut out)
+    if w.facts.hand is .Some(h) { inset_workspace(mut out, h, room.h) }
     out
+}
+
+priv fn shifted(r: ui.Rect, h: desk.base.Hand) -> ui.Rect {
+    ui.Rect.new(r.x + h.safe.left, r.y + h.safe.top, r.w, r.h)
+}
+
+/// Translate one shared plan, including every pointer target, into the safe area.
+priv fn inset_workspace(mut p: Plan, h: desk.base.Hand, high: f32) {
+    for pair in mut p.frames { pair.0 = shifted(pair.0, h); pair.1 = shifted(pair.1, h) }
+    for d in mut p.dividers {
+        if d.of is .Dock { d.at.h = high; d.area.h = high; d.at.x -= h.safe.right + h.safe.left }
+        d.at = shifted(d.at, h)
+        d.area = shifted(d.area, h)
+    }
+    if p.list is .Some(r) { p.list = .Some(shifted(r, h)) }
+    if p.show is .Some(r) { p.show = .Some(shifted(r, h)) }
+    if p.dock is .Some(r) { p.dock = .Some(ui.Rect.new(r.x + h.safe.left, r.y + h.safe.top, std.num.max(0.0, r.w - h.safe.left - h.safe.right), std.num.max(0.0, high - r.y))) }
 }
 
 /// The frames in columns beside each other, and those of a column below each other.
@@ -200,7 +228,7 @@ pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
 /// Brings the list back. It says how many wait, as the list would.
 priv fn back(f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let n = f.waiting_n()
-    v.row("back", ui.Box { w: .Hug, h: .Fixed { pt: at.h }, gap: 2.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: at.x + 6.0, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+    v.row("back", ui.Box { w: .Hug, h: .Fixed { pt: at.h + at.y }, gap: 2.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: at.x + 6.0, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         desk.base.list_button(f, if n == 0 { "Show the List" } else { "Show the List, ${n} waiting" }, mut v, .Run { name: "toggle-list" })
         if n > 0 { v.text("waits", "${n}", v.style(ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.warn), text_trim: .Cap })) }
     }
@@ -212,16 +240,25 @@ priv fn side(w: Window, mut v: ui.View<Msg>) {
     let out = gone_by(f, "side", f.list is .Some(_), mut v)
     if out >= 1.0 { return }
     let at = f.list ?? w.last_list ?? { return }
-    let visible = at.w * (1.0 - out)
+    let visible = at.right() * (1.0 - out)
     let panel = ui.Style { clip_children: true, snap_children: out > 0.0 }
+    let high = if f.compact() { f.window.h } else { at.bottom() }
+    let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: std.num.max(0.0, high - at.bottom()) }
+    let sheet = ui.Style { opacity: 1.0 - out * out, pad }
+    if f.compact() { sheet.bg = .Some(f.look.ground); sheet.blocks_input = true }
     v.row("beside", ui.Box.fill()) { mut v =>
         // Nothing is as wide as less than nothing, so it is pushed out of the window from its own end.
-        v.row("shown", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: at.y + at.h }, justify: .End, style: v.style(panel) }) { mut v =>
-            v.stack("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fill, style: v.style(ui.Style { opacity: 1.0 - out * out, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        v.row("shown", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: high }, justify: .End, style: v.style(panel) }) { mut v =>
+            v.stack("side", ui.Box { w: .Fixed { pt: at.right() }, h: .Fill, style: v.style(sheet) }) { mut v =>
                 v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
             }
         }
+        if w.covers_panes() && w.left is .Some(_) {
+            v.button_box("dismiss", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(f.look.ground), opacity: 0.55 }), .Run { name: "dismiss-sessions" })
+            v.describe_label("Dismiss sessions")
+        }
     }
+    untouched(f.list is .Some(_), mut v)
 }
 
 /// How far one of the sides is out of the window: 0 when it is there, 1 when it is not.
@@ -245,7 +282,12 @@ priv fn dock(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
 
 /// All that is in it. Only the panes and the list have another place in a hand.
 priv fn within(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.base.Facts, mut v: ui.View<Msg>) {
-    if f.hand is .Some(_) { hand_screens(w, panes, f, was, mut v) } else { desktop(w, panes, was, mut v) }
+    if !w.covers_panes() { desktop(w, panes, was, mut v) }
+    else if w.left is .Some(left) {
+        v.stack("behind", ui.Box.fill()) { mut v => desktop(w, panes, left, mut v) }
+        untouched(false, mut v)
+    }
+    side(w, mut v)
     dock(w, f, mut v)
     // Above all panes, since these are about them.
     v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, was, mut v))
@@ -263,9 +305,14 @@ priv fn desktop(w: Window, panes: desk.pane.Panes, was: desk.base.Facts, mut v: 
     bar(w, mut v)
     // The header of a lower pane lies on the divider above it, and is pressed first.
     v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
-    v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v))
+    v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| {
+        desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v)
+        if was.hand is .Some(_) { desk.pane.hand_over(w.areas.pane, was, mut v) }
+    })
     if w.facts.show is .Some(at) { back(w.facts, at, mut v) }
-    side(w, mut v)
+    if was.hand is .Some(_) {
+        v.scope("grips", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.grips(was, mut v))
+    }
 }
 
 priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
@@ -289,7 +336,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
 
 priv fn window_input(w: Window, f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
     // On the list nobody sees where it would be typed.
-    if f.hand is .Some(_) && f.list is .Some(_) { return .Pass }
+    if w.covers_panes() { return .Pass }
     if desk.pages.key(w.areas.pages, f, e) is .Some(m) && f.focus is .Some(on) {
         return .Send(.Pane(.Page { on: on.clone(), does: .Read(move m) }))
     }

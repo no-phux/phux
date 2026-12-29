@@ -6,7 +6,7 @@ bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.S
 
 /// `what` is `dial`, `hosts`, `copy`, `paste`, `link`, `ring` or `old`, which names a computer with a phux before 2.0. `n` is the line to dial for, or what to answer to.
 @derive(std.Json)
-struct Order { what: str, n: u32 = 0, text: str = "" }
+priv struct Order { what: str, n: u32 = 0, text: str = "" }
 
 @derive(Copy, Eq)
 priv enum Kind { File, Config, Themes }
@@ -14,7 +14,7 @@ priv enum Kind { File, Config, Themes }
 /// Only the app itself changes its files on a phone, so they are read when asked for and after each write.
 priv struct Kept { to: desk.app.Asker, path: str, kind: Kind }
 
-struct Edge {
+pub struct Edge {
     orders: Vec<Order> = [],
     waits: Vec<(u32, desk.app.Asker)> = [],
     next: u32 = 1,
@@ -40,7 +40,7 @@ priv fn Edge.ask(mut e: Edge, what: str, to: desk.app.Asker) {
 }
 
 /// The answer to order `n`. None when there was nothing to give.
-fn Edge.answered(mut e: Edge, n: u32, move text: Option<str>) -> Option<desk.app.Event> {
+pub fn Edge.answered(mut e: Edge, n: u32, move text: Option<str>) -> Option<desk.app.Event> {
     let i = e.waits.find_index({ w => w.0 == n })?
     let (_, to) = e.waits.remove(i) ?? { return .None }
     if !is_hosts(to) { return .Some(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: move text, fault: "" } }) }
@@ -49,7 +49,7 @@ fn Edge.answered(mut e: Edge, n: u32, move text: Option<str>) -> Option<desk.app
 }
 
 /// Order `n`, a paste, found a picture instead of text. Only a paste into a pane takes one.
-fn Edge.pasted(mut e: Edge, n: u32, path: str) -> Option<desk.app.Event> needs { Io } {
+pub fn Edge.pasted(mut e: Edge, n: u32, path: str) -> Option<desk.app.Event> needs { Io } {
     e.pictures.push(path.clone())
     let i = e.waits.find_index({ w => w.0 == n })?
     if e.waits[i].1.area != desk.app.EARLY { e.forget(path); return e.answered(n, .None) }
@@ -81,7 +81,7 @@ priv fn Edge.send(mut e: Edge, to: desk.app.Asker, args: [str], mut a: desk.app.
 }
 
 /// What the servers said of them since the last turn, as `phux upload` says it.
-fn Edge.landed(mut e: Edge, mut a: desk.app.App) -> Vec<desk.app.Event> {
+pub fn Edge.landed(mut e: Edge, mut a: desk.app.App) -> Vec<desk.app.Event> {
     let out: Vec<desk.app.Event> = []
     for l in mut a.lines {
         for s in std.mem.take(mut l.core.sent) {
@@ -97,7 +97,7 @@ fn Edge.landed(mut e: Edge, mut a: desk.app.App) -> Vec<desk.app.Event> {
 
 /// The person is at a computer whose phux is from before 2.0, which the phone's app opens in its other views.
 /// Said once each time that they get there.
-fn Edge.meets_old(mut e: Edge, a: desk.app.App) {
+pub fn Edge.meets_old(mut e: Edge, a: desk.app.App) {
     let at = old_line(a)
     if at == e.old { return }
     e.old = at
@@ -106,7 +106,7 @@ fn Edge.meets_old(mut e: Edge, a: desk.app.App) {
 
 priv fn old_line(a: desk.app.App) -> Option<u32> {
     let w = a.front()?
-    if a.windows[w].list { return .None }
+    if a.windows[w].covers_panes() { return .None }
     let n = a.keyed(w)?
     if a.lines.any({ l => l.id.n == n && l.server.stands is .Old }) { .Some(n) } else { .None }
 }
@@ -118,7 +118,7 @@ priv fn refused(to: desk.app.Asker) -> desk.app.Event {
 }
 
 /// Does what the app asked for. What came of it at once is in the answer.
-fn Edge.turn(mut e: Edge, mut a: desk.app.App) -> Vec<desk.app.Event> needs { Io } {
+pub fn Edge.turn(mut e: Edge, mut a: desk.app.App) -> Vec<desk.app.Event> needs { Io } {
     let out: Vec<desk.app.Event> = []
     for x in std.mem.take(mut a.effects) { e.carry_out(x, mut a, mut out) }
     for t in e.timers { if t.0 <= a.now { out.push(.Heard { to: t.1.clone(), news: .Due { what: t.1.what.clone() } }) } }
@@ -127,11 +127,11 @@ fn Edge.turn(mut e: Edge, mut a: desk.app.App) -> Vec<desk.app.Event> needs { Io
 }
 
 /// The ways that the connections ask for. After they had their turn, which is when they ask.
-fn Edge.dial(mut e: Edge, mut a: desk.app.App) {
+pub fn Edge.dial(mut e: Edge, mut a: desk.app.App) {
     for l in mut a.lines { if std.mem.take(mut l.server.calls) is .Some(_) { e.orders.push(Order { what: "dial", n: l.id.n, text: l.computer.clone() }) } }
 }
 
-fn Edge.wake(e: Edge) -> Option<u64> {
+pub fn Edge.wake(e: Edge) -> Option<u64> {
     let at: Option<u64> = .None
     for t in e.timers { at = .Some(std.num.min(at ?? t.0, t.0)) }
     at

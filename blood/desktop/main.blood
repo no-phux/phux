@@ -73,7 +73,11 @@ pub fn main() -> u8 needs { Io } {
         edge.near = near
         let kept = Kept { path: state.clone(), text: if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }, places: !scripted }
         if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
-        if !scripted && !state.is_empty() && kept.text.is_empty() { a.greeting = .Due }
+        if option(args, "--preview") is .Some(device) {
+            let top: f32 = if device == "duo" { 32.0 } else { 59.0 }
+            let bottom: f32 = if device == "duo" { 21.0 } else { 34.0 }
+            a.hand = .Some(desk.base.Hand { safe: ui.Insets { left: 0.0, top, right: 0.0, bottom } })
+        } else if !scripted && !state.is_empty() && kept.text.is_empty() { a.greeting = .Due }
         a.plugins.dir = bphux.net.state_dir()
         begin(mut a, args, kept.text, if fell { what_happened(again, reports) } else { "" })
         if server is .Some(news) { a.heard_start(news) }

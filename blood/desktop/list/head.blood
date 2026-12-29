@@ -25,14 +25,19 @@ priv fn waiting(f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
 
 /// What waits stands here while something does. The strip keeps its height, so no row moves.
 priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
-    if f.hand is .Some(_) { hand_head(f, mut v); return }
+    let compact = f.compact()
     let show_wait = f.waiting_n() > 0 && badge_fits(f, width)
-    let room = std.num.max(width - std.num.max(f.corner.w, PAD) - PAD - desk.base.PICTURE, 0.0)
+    let reserved = if f.hand is .Some(_) { desk.base.TOUCH } else { desk.base.PICTURE }
+    let room = std.num.max(width - std.num.max(f.corner.w, PAD) - PAD - reserved, 0.0)
     let wide = std.num.min(target(f), room / if show_wait { 3.0 } else { 2.0 })
     v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center }) { mut v =>
         if f.corner.w > PAD { v.spacer("buttons", .Fixed { pt: f.corner.w - PAD }, .Fixed { pt: 1.0 }) }
-        desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
-        v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+        if compact {
+            desk.base.one_line("title", "Sessions", .Fill, ui.Style { font: ui.Font.sized(HAND_TITLE, ui.FACE_SEMIBOLD), pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.text) }, mut v)
+        } else {
+            desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
+            v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+        }
         if show_wait {
             let key = f.keys_of("waiting")
             if v.hover_within(v.scope_id().child("wait")) && room > 3.0 * wide + PAD + key.len().to_f32() * desk.base.LETTER {
@@ -40,18 +45,8 @@ priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
             }
             waiting(f, wide, mut v)
         }
-        icon_button(f, "find", "Find", if f.mac { .Command } else { .Lens }, f.over.any({ o => o.area == "finder" }), wide, mut v, .Run { name: "find" })
+        icon_button(f, "find", "Find", if f.mac && f.hand is .None { .Command } else { .Lens }, f.over.any({ o => o.area == "finder" }), wide, mut v, .Run { name: "find" })
         icon_button(f, "new", "+ New pane", .Plus, false, wide, mut v, .Run { name: "new-pane" })
-    }
-}
-
-/// The list is a screen here, so it has a title and no button that hides it.
-priv fn hand_head(f: desk.base.Facts, mut v: ui.View<Msg>) {
-    v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center }) { mut v =>
-        desk.base.one_line("title", "Sessions", .Fill, ui.Style { font: ui.Font.sized(HAND_TITLE, ui.FACE_SEMIBOLD), pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.text) }, mut v)
-        if f.waiting_n() > 0 { waiting(f, desk.base.TOUCH, mut v) }
-        icon_button(f, "find", "Find", .Lens, false, desk.base.TOUCH, mut v, .Run { name: "find" })
-        icon_button(f, "new", "+ New pane", .Plus, false, desk.base.TOUCH, mut v, .Run { name: "new-pane" })
     }
 }
 

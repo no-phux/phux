@@ -1,10 +1,12 @@
 namespace desk.pane
 
-priv fn tool_count(detached: bool, spare: f32) -> f32 {
-    if spare < TOOL { return 0.0 }
+priv fn tool_width(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { TOOL } }
+
+priv fn tool_count(detached: bool, spare: f32, width: f32 = TOOL) -> f32 {
+    if spare < width { return 0.0 }
     let back: f32 = if detached { 1.0 } else { 0.0 }
-    if spare >= (back + 4.0) * TOOL { return back + 4.0 }
-    if spare >= (back + 2.0) * TOOL { return back + 2.0 }
+    if spare >= (back + 4.0) * width { return back + 4.0 }
+    if spare >= (back + 2.0) * width { return back + 2.0 }
     back
 }
 
@@ -22,7 +24,7 @@ priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, mut v: ui.View<
 }
 
 priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, mut v: ui.View<Msg>) {
-    v.stack(name, ui.Box.fixed(TOOL, t.head.h)) { mut v =>
+    v.stack(name, ui.Box.fixed(tool_width(f), t.head.h)) { mut v =>
         let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under) }
         v.button_box("press", "", .Fill, .Fill, v.style(style), .HeaderAction { on: t.pane.clone(), name: name.clone() })
         v.describe_label(label)

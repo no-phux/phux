@@ -32,6 +32,7 @@ final class HandSurface: UIView {
     private var asks: UInt32 = 0
     private var finger: UITouch?
     private var touches = HandTouches()
+    private var beganInPane = false
     private var holding: DispatchWorkItem?
     private var coast: HandCoast?
     /// What a scroll in whole sixteenths of a point left out.
@@ -260,6 +261,7 @@ final class HandSurface: UIView {
         haptics.prepare()
         coast = nil
         touches.began(at: at)
+        beganInPane = phux_native_pane_at(handle, Float(at.x), Float(at.y))
         point(3, at)
         point(4, at)
         let work = DispatchWorkItem { [weak self] in self?.held() }
@@ -313,7 +315,7 @@ final class HandSurface: UIView {
             if coast != nil { scroll(by: .zero, UI_WHEEL_PHASE_BEGAN << UI_WHEEL_MOMENTUM_SHIFT) }
         } else { point(5, at) }
         turn()
-        if state == .pressed { keyboard.tapped() }
+        if state == .pressed && beganInPane { keyboard.tapped() }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {

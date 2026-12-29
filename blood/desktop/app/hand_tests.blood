@@ -52,8 +52,41 @@ test "folding and raising the keyboard preserve the split and focused pane" {
         let f: view desk.base.Facts = s.app.windows[0].facts
         assert f.focus == focus
         assert f.frames[0].tiles.len() == size.3
-        assert f.dividers.len() == size.3 - 1
+        assert [d.upright for d in f.dividers if d.of is .Split { .. }].len() == size.3 - 1
     }
+}
+
+test "a wide sidebar stays beside the panes and remembers a collapse per window" {
+    let s = held(951.0, 669.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let side = s.app.windows[0].facts.list ?? { assert false; return }
+    assert side.w >= 208.0 && side.right() <= s.app.windows[0].facts.frames[0].body.x
+    let focus = s.app.windows[0].facts.focus.clone()
+    assert focus is .Some(_)
+    s.does("toggle-list")?
+    assert s.app.windows[0].facts.list is .None
+    let saved = s.app.kept()
+    let fresh = App.new(false)
+    assert fresh.restore(saved)
+    assert fresh.windows[0].hide_sidebar
+    s.does("toggle-list")?
+    assert s.app.windows[0].facts.list == .Some(side)
+    assert s.app.windows[0].facts.focus == focus
+}
+
+test "the sidebar filter owns the keyboard while a wide pane stays visible" {
+    let s = held(951.0, 669.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let win = s.app.windows[0].id
+    assert s.app.types_at(win) is .Some(_)
+    s.app.windows[0].areas.list.filtering = true
+    assert s.app.types_at(win) is .None
+    s.does("toggle-list")?
+    assert s.app.types_at(win) is .Some(_)
 }
 
 test "back shows the list and nothing types into the pane that went" {
