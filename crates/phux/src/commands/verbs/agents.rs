@@ -205,7 +205,7 @@ pub(super) async fn resolve(
 
 async fn at_of(server: &mut Server, found: &Match) -> Result<(String, BlockKey), Refusal> {
     let key = watched(server, found).await?;
-    Ok((format!("@{}", found.alias.0), key))
+    Ok((super::asks::at_of(found.alias.0), key))
 }
 
 /// The block that was found, once its session is watched.
@@ -391,7 +391,7 @@ fn read(
     let label = title.clone().unwrap_or_else(|| id.clone());
     let source = |word: &str| AgentSource::new("status", "what its creator says", 1.0, word);
     let mut agent = AgentStateReport {
-        terminal: block.alias.to_string(),
+        terminal: super::asks::at_of(block.alias.0),
         session: view.session().name.clone(),
         window: "-".to_owned(),
         agent: AgentIdentity {
