@@ -241,19 +241,20 @@ mod socket_security_tests {
     /// A `PHUX_SOCKET` that names a person's file by mistake loses them
     /// nothing; the socket of a server that is gone makes way.
     #[tokio::test]
-    async fn only_a_socket_makes_way_for_a_socket() {
-        let root = tempfile::tempdir().expect("tempdir");
+    async fn only_a_socket_makes_way_for_a_socket() -> Result<(), ServerError> {
+        let root = tempfile::tempdir()?;
         let file = root.path().join("notes");
-        std::fs::write(&file, "mine").expect("file");
-        for theirs in [&file, &root.path().to_path_buf()] {
+        std::fs::write(&file, "mine")?;
+        for theirs in [file.as_path(), root.path()] {
             let refused = handle_existing_socket(theirs).await;
-            assert!(matches!(refused, Err(ServerError::NotASocket(path)) if path == *theirs));
+            assert!(matches!(refused, Err(ServerError::NotASocket(path)) if path == theirs));
         }
-        assert_eq!(std::fs::read_to_string(&file).expect("kept"), "mine");
+        assert_eq!(std::fs::read_to_string(&file)?, "mine");
 
         let gone = root.path().join("phux.sock");
-        drop(std::os::unix::net::UnixListener::bind(&gone).expect("socket"));
-        handle_existing_socket(&gone).await.expect("makes way");
+        drop(std::os::unix::net::UnixListener::bind(&gone)?);
+        handle_existing_socket(&gone).await?;
         assert!(!gone.exists());
+        Ok(())
     }
 }

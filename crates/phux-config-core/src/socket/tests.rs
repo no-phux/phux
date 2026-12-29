@@ -135,6 +135,16 @@ fn reaping_refuses_to_unlink_a_live_socket() {
 }
 
 #[test]
+fn reaping_leaves_an_ordinary_file_alone() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("notes");
+    std::fs::write(&path, "mine")?;
+    assert!(!reap_stale(&path)?);
+    assert_eq!(std::fs::read_to_string(&path)?, "mine");
+    Ok(())
+}
+
+#[test]
 fn reaping_a_missing_path_is_not_an_error() {
     let dir = tempfile::tempdir().expect("tempdir");
     assert!(!reap_stale(&dir.path().join("nope.sock")).expect("reap"));

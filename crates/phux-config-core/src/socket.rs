@@ -381,12 +381,15 @@ const REAP_PROBE_RETRY: std::time::Duration = std::time::Duration::from_millis(1
 /// have bound the path — the auto-spawn lock makes that unlikely but not
 /// impossible, and unlinking a live server's socket is the exact failure this
 /// module exists to prevent. A path that has become live is left alone and
-/// reported as `Ok(false)`.
+/// reported as `Ok(false)`. So is a file or a folder: no server left it there.
 ///
 /// # Errors
 /// Propagates the unlink failure, except `NotFound` — another party winning
 /// the same cleanup is success, not an error.
 pub fn reap_stale(path: &Path) -> io::Result<bool> {
+    if std::fs::symlink_metadata(path).is_ok_and(|at| at.is_file() || at.is_dir()) {
+        return Ok(false);
+    }
     // Unlinking is the one irreversible step, so a refusal must repeat
     // before it counts: a server too old to hold the lock still refuses
     // while its backlog is full, and losing its socket strands its panes.

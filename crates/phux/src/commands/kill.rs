@@ -52,11 +52,13 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
             return ExitCode::SUCCESS;
         }
         phux_config::socket::SocketState::Stale => {
-            let _ = phux_config::socket::reap_stale(&socket_path);
-            info!(
-                "no server running at {} (reaped a stale socket)",
-                socket_path.display()
-            );
+            let reaped = phux_config::socket::reap_stale(&socket_path).unwrap_or(false);
+            let note = if reaped {
+                " (reaped a stale socket)"
+            } else {
+                ""
+            };
+            info!("no server running at {}{note}", socket_path.display());
             return ExitCode::SUCCESS;
         }
         phux_config::socket::SocketState::Live => {}
