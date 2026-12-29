@@ -13,6 +13,8 @@ export type Line = {
   lost: (tries: number) => void;
   /** Another page took its place. */
   replaced: () => void;
+  /** The first dial has no answer yet. */
+  waits: () => void;
   /** It was never there. */
   refused: () => void;
 };
@@ -25,6 +27,8 @@ const ANSWER_MS = 4000;
 const LONGEST_MS = 15_000;
 /** How long an answer to the first dial may take. */
 const DIAL_MS = 15_000;
+/** How long the page stays empty before it says that it waits for that. */
+const QUIET_MS = 1500;
 
 export class Link {
   #socket: WebSocket | undefined;
@@ -74,9 +78,13 @@ export class Link {
     socket.binaryType = "arraybuffer";
     this.#socket = socket;
     const late = setTimeout(() => socket.close(), DIAL_MS);
+    const quiet = setTimeout(() => {
+      if (!this.#was && this.#socket === socket) this.line.waits();
+    }, QUIET_MS);
     let opened = false;
     socket.addEventListener("open", () => {
       clearTimeout(late);
+      clearTimeout(quiet);
       opened = true;
       this.#was = true;
       this.line.opened();
@@ -90,6 +98,7 @@ export class Link {
     });
     socket.addEventListener("close", (e) => {
       clearTimeout(late);
+      clearTimeout(quiet);
       if (this.#over || this.#socket !== socket) return;
       if (e.code === REPLACED) {
         this.end();
@@ -115,6 +124,10 @@ export class Link {
     if (old?.readyState === WebSocket.CONNECTING) return;
     this.dial();
     old?.close();
+  }
+
+  get dials(): boolean {
+    return this.#socket?.readyState === WebSocket.CONNECTING;
   }
 
   get stands(): boolean {

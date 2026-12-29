@@ -20,6 +20,21 @@ test "older lines that come while the fingers scroll do not move what is in view
     assert core.client.panes[0].replica.screen.viewport_offset() == at + 1
 }
 
+test "lines that come together with the older ones or another height are new output below, and nothing else is" {
+    for (rows, more, want) in [(4u64, "", 0u64), (4, "\r\nmore\r\nend", 2), (6, "", 0), (6, "\r\nmore\r\nend", 2)] {
+        let panes = Panes.new()
+        // So a new terminal is painted in other colours.
+        panes.palette.base_fg = panes.palette.base_ansi[1]
+        let core = looking_back(mut panes)
+        let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
+        sent_anew(mut core, "", 2)
+        core.client.panes[0].replica.screen = vt.Terminal.new(rows, 20)
+        core.client.panes[0].replica.screen.feed(std.bytes.of_str("a\r\nb\r\nc\r\n${EIGHT}${more}"))
+        let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 2)
+        assert core.client.panes[0].scroll > 0 && panes.all[0].below == want
+    }
+}
+
 priv fn left_click(shift: bool, row: u64) -> desk.base.Touch {
     .Input { input: .PointerDown { button: .Left, col: 0, row, x_pt: 0.0, y_pt: 0.0, clicks: .Single, mods: vt.KeyMods { shift } } }
 }

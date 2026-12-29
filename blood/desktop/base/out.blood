@@ -13,6 +13,9 @@ pub enum Touch {
     Input { input: ui.terminal.PaneInput },
     Deselect,
     SelectAll,
+    /// The word in that cell, and the cells between two.
+    Word { col: u64, row: u64 },
+    Pick { from: (u64, u64), to: (u64, u64) },
     /// Copying with the keyboard begins there, or ends.
     CopyMode,
     /// Scrolls by points, back in time when positive.

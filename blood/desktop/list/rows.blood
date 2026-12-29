@@ -27,6 +27,7 @@ pub struct Row {
     pub pane: Option<bphux.state.PaneId> = .None,
     /// What that pane is.
     pub kind: bphux.state.Shown = .Terminal,
+    pub program: Option<u64> = .None,
     /// Whether the person folded this session, where there is something to fold.
     pub folded: Option<bool> = .None,
     /// A session row can be dragged. A pane row can be named, in place.
@@ -138,7 +139,7 @@ priv fn push_hidden(s: desk.base.Session, p: desk.base.PaneRow, hidden: [desk.ba
     let named = p.name.clone()
     let name = if named.is_empty() { "Running" } else { named }
     out.push(Row {
-        text: name, depth: 2, dim: true, names: true, mark: .Hidden, muted: p.notices.word(), kind: p.kind,
+        text: name, depth: 2, dim: true, names: true, mark: .Hidden, muted: p.notices.word(), kind: p.kind, program: program_of(p),
         to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
         line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()),
     })
@@ -157,7 +158,7 @@ priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, que
     }
     out.push(Row {
         text, depth: 2, here, count, idle: count == 1 && t.panes[0].idle, mark: if count > 1 { loudest(t.panes) } else { mark_of(t.panes) }, lasts: if count == 1 { t.panes[0].lasts.clone() } else { "" }, muted: muted_word(t.panes),
-        to: .Some(to), line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: count == 1, kind: if t.used < t.panes.len() { t.panes[t.used].kind } else { .Terminal },
+        to: .Some(to), line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: count == 1, program: tab_program(t), kind: if t.used < t.panes.len() { t.panes[t.used].kind } else { .Terminal },
     })
 }
 

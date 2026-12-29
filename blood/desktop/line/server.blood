@@ -37,6 +37,10 @@ pub struct Server {
     /// Where `phux host-pipe` is to call, until it did.
     priv door: i32 = -1,
     priv door_path: str = "",
+    /// Whoever carries out `calls` hands the way over with `take_way`, so there is no door. A phone runs no programs.
+    pub handed: bool = false,
+    /// It was asked for, and is not there yet.
+    priv due: bool = false,
     /// It called, and has not yet said whether it reached the server.
     priv asking: bool = false,
     /// It said that it did, but nothing came from there yet.
@@ -133,6 +137,7 @@ pub fn Server.wake(s: Server, now_ns: u64) -> Option<u64> {
     if s.fd >= 0 && s.rests_ns is .Some(until) { return .Some(until) }
     if s.more { return .Some(now_ns) }
     if s.door >= 0 { return .Some(now_ns + LOOK_NS) }
+    if s.due { return .Some(s.opened_ns + OPENS_NS) }
     if s.fd < 0 { return if s.stands is .Login | .Refused | .Old { .None } else { .Some(s.retry_ns) } }
     let far = s.ways.wake(now_ns)
     if s.waits && !s.stuck { let at = s.asked_ns + (if s.slow { STUCK_NS } else { GREETS_NS }); far = .Some(std.num.min(far ?? at, at)) }
@@ -145,6 +150,7 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
     core.now_ns = std.sys.Clock.now()
     if std.mem.take(mut s.renews) && s.fd >= 0 { s.close(); s.retry_ns = 0 }
     if s.door >= 0 { return s.wait_at_door(mut core) }
+    if s.due { return core.now_ns >= s.opened_ns + OPENS_NS && s.no_way(mut core, .Lost, "${s.host} did not answer") }
     if s.fd < 0 { return if core.now_ns < s.retry_ns || s.stands is .Login | .Refused | .Old { false } else { s.dial(mut core) } }
     if s.asking { return s.hear_way(mut core) }
     if !core.placed { s.waited_ns = core.now_ns }
@@ -230,6 +236,7 @@ pub fn Server.close(mut s: Server) needs { std.os.Libc } {
     s.slow = false
     s.stuck = false
     s.asking = false
+    s.due = false
     s.shut_door()
 }
 

@@ -3,6 +3,9 @@
 use serde_json::{Value, json};
 
 use super::super::reports::*;
+use super::super::scene::HAND_PICTURES;
+use super::flow::running;
+use super::write;
 use super::{CHALLENGE, lifecycle};
 
 pub(super) fn glass() -> Value {
@@ -122,4 +125,31 @@ fn over_protocol_2_the_bar_has_the_inbox_and_there_is_no_dock() {
     two["sessions"].as_array_mut().unwrap().remove(0);
     validate_glass(&two, true).unwrap();
     validate_glass(&two, false).unwrap_err();
+}
+
+/// Blood's view on the phone is through only with every picture, in order.
+#[test]
+fn the_phones_own_view_shows_every_picture_in_order() {
+    let shows = |names: Vec<&'static str>| {
+        let mut left = names.into_iter();
+        let mut fixture = running(move |argv, documents| {
+            let report = documents.join("hand.json");
+            if argv[0] == "/bin/ps"
+                && !report.exists()
+                && let Some(name) = left.next()
+            {
+                let last = left.len() == 0;
+                write(&report, &json!({"schema": 1, "shown": name, "last": last}));
+            }
+            None
+        });
+        let documents = fixture.documents();
+        let passed = fixture.lane.hand(&documents, 42).is_ok();
+        let last = format!("{}.png", HAND_PICTURES[HAND_PICTURES.len() - 1]);
+        assert_eq!(passed, fixture.out(&last).exists());
+        passed
+    };
+    assert!(shows(HAND_PICTURES.to_vec()));
+    assert!(!shows(HAND_PICTURES[..3].to_vec()));
+    assert!(!shows(HAND_PICTURES.iter().rev().copied().collect()));
 }

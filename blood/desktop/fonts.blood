@@ -20,20 +20,33 @@ priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mu
         if worn.any({ x => x.win == win && x.fonts == a.fonts }) { continue }
         worn.retain { x => x.win != win }
         worn.push(Worn { win, fonts: a.fonts.clone() })
-        let got = ""
+        let marks = false
         let _ = r.with_window(win) { mut w =>
-            got = wear_first(mut w, a.fonts)
-            wear_icons(mut w, icon_files(native.program()), mut a.panes.icons)
+            let program = native.program()
+            marks = clothe(mut w, mut a, icon_files(program), icon_files(program, MARKS))
         }
-        if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
-        let leans = false
-        let _ = r.with_window(win) { mut w => leans = lean(mut w) }
-        let own = if leans { desk.base.Faces { leans: LEANS } } else { desk.base.Faces {} }
-        a.panes.dress(if got.is_empty() { own } else { desk.base.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH, ..own } })
-        a.letters.forget()
+        if a.window(win) is .Some(i) { a.windows[i].facts.marks_loaded = marks }
         changed = true
     }
     changed
+}
+
+/// Gives a window the fonts of the app. `icons` and `marks` are where the fonts with those may be. True when the marks
+/// of programs are there.
+pub fn clothe(mut w: ui.Window, mut a: desk.app.App, icons: [str], marks: [str]) -> bool needs { ui.WindowHost, std.sys.Fs } {
+    let got = wear_first(mut w, a.fonts)
+    wear_icons(mut w, icons, mut a.panes.icons)
+    let marked = wear_marks(mut w, marks)
+    if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
+    let own = if lean(mut w) { desk.base.Faces { leans: LEANS } } else { desk.base.Faces {} }
+    a.panes.dress(if got.is_empty() { own } else { desk.base.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH, ..own } })
+    a.letters.forget()
+    marked
+}
+
+priv fn wear_marks(mut w: ui.Window, files: [str]) -> bool needs { ui.WindowHost } {
+    for file in files { if w.font(desk.base.MARKS, file, ui.FACE_REGULAR) { return true } }
+    false
 }
 
 /// The system's own font with letters of one width.
@@ -42,11 +55,13 @@ priv const USUAL: str = "monospace"
 /// Has the icons that no font of the system has. A package holds it beside the program, on a Mac with its other
 /// files, and a build of this tree in the folder above.
 priv const ICONS: str = "JetBrainsMonoNLNerdFontMono-Regular.ttf"
+/// The marks of programs, beside it.
+pub const MARKS: str = "PhuxMarks.ttf"
 
 /// Where that font may be for the program at `program`.
-priv fn icon_files(program: str) -> Vec<str> {
+priv fn icon_files(program: str, file: str = ICONS) -> Vec<str> {
     let at = program.rfind("/") ?? { return [] }
-    ["${program[..at + 1]}${place}${ICONS}" for place in ["", "../Resources/", "../"]]
+    ["${program[..at + 1]}${place}${file}" for place in ["", "../Resources/", "../"]]
 }
 
 /// Whatever font the panes have, icons come from the app's own. The first window that finds it reads its forms.
@@ -92,18 +107,21 @@ priv const AT_ONCE: u64 = 400
 
 /// Measures what the documents need. True when there was something, and then there may be more.
 priv fn measure_letters(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, win: u32) -> bool needs { ui.WindowHost } {
+    let any = false
+    let _ = r.with_window(win) { mut w => any = learn_letters(w, mut a) }
+    any
+}
+
+pub fn learn_letters(w: ui.Window, mut a: desk.app.App) -> bool needs { ui.WindowHost } {
     let all = a.unknown_letters()
-    if all.is_empty() { return false }
     let leans = a.panes.faces.leans
-    let _ = r.with_window(win) { mut w =>
-        for ch in all[..std.num.min(all.len(), AT_ONCE)] {
-            let text = ""
-            std.text.push_scalar(mut text, ch)
-            if desk.base.is_icon(ch) { let wide = one(w, text, desk.base.ICONS) * desk.base.ICON_SIZE; a.letters.learn(ch, [wide, wide, wide]); continue }
-            a.letters.learn(ch, [one(w, text, ui.FACE_REGULAR), one(w, text, ui.FACE_BOLD), one(w, text, leans)])
-        }
+    for ch in all[..std.num.min(all.len(), AT_ONCE)] {
+        let text = ""
+        std.text.push_scalar(mut text, ch)
+        if desk.base.is_icon(ch) { let wide = one(w, text, desk.base.ICONS) * desk.base.ICON_SIZE; a.letters.learn(ch, [wide, wide, wide]); continue }
+        a.letters.learn(ch, [one(w, text, ui.FACE_REGULAR), one(w, text, ui.FACE_BOLD), one(w, text, leans)])
     }
-    true
+    !all.is_empty()
 }
 
 /// At the size of 1 point. A larger one is asked, which no grid of pixels rounds.
@@ -120,13 +138,17 @@ priv fn place_quick(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.A
 
 /// Measures the letters for each screen that has a window, when the font, its size or a screen is another.
 priv fn measure_screens(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
-    let (size, line) = (a.look.size, a.manner.line)
-    a.panes.resize(size, line)
+    a.panes.resize(a.look.size, a.manner.line)
     for id in [w.id for w in a.windows] {
         let .Some(info) = r.window(id) else { continue }
-        if info.scale <= 0.0 || a.panes.cells.any({ c => c.scale_factor == info.scale }) { continue }
-        let _ = r.with_window(id) { mut w => a.panes.cells.push(measure(mut w, a.panes.faces.plain, size, info.scale, line)) }
+        let _ = r.with_window(id) { mut w => measure_screen(mut w, mut a, info.scale) }
     }
+}
+
+/// Measures the letters for a screen of that scale, if they are not known.
+pub fn measure_screen(mut w: ui.Window, mut a: desk.app.App, scale: f32) needs { ui.WindowHost } {
+    if scale <= 0.0 || a.panes.cells.any({ c => c.scale_factor == scale }) { return }
+    a.panes.cells.push(measure(mut w, a.panes.faces.plain, a.look.size, scale, a.manner.line))
 }
 
 /// `line` is the height of a row in text sizes, or 0 for what the font wants.

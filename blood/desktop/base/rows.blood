@@ -3,7 +3,7 @@ namespace desk.base
 
 /// Draws those from `first` to `end`. The picked one has its ground, when it is one of them.
 pub fn rows<Msg>(f: Facts, first: u64, end: u64, at: Option<u64>, mut v: ui.View<Msg>, row: |u64, mut ui.View<Msg>| -> ()) {
-    rows_at_height(f, first, end, at, ROW, mut v, row)
+    rows_at_height(f, first, end, at, f.row_high(), mut v, row)
 }
 
 pub fn rows_at_height<Msg>(f: Facts, first: u64, end: u64, at: Option<u64>, high: f32, mut v: ui.View<Msg>, row: |u64, mut ui.View<Msg>| -> ()) {
@@ -15,7 +15,7 @@ pub fn rows_at_height<Msg>(f: Facts, first: u64, end: u64, at: Option<u64>, high
 
 /// What a row is called, and at its end what is told of it. A press takes it.
 pub fn row<Msg>(f: Facts, i: u64, title: str, tells: [(str, ui.Color)], move press: Msg, mut v: ui.View<Msg>) {
-    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: f.row_high() } }) { mut v =>
         v.button_box("take", "", .Fill, .Fill, v.style(row_ground(f, false)), move press)
         v.describe_label(title)
         v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: AROUND, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
@@ -33,5 +33,5 @@ pub fn row<Msg>(f: Facts, i: u64, title: str, tells: [(str, ui.Color)], move pre
 
 /// The name of the rows below it.
 pub fn heading<Msg>(f: Facts, i: u64, text: str, mut v: ui.View<Msg>) {
-    v.text_box("head${i}", text, .Fill, .Fixed { pt: ROW }, v.style(ui.Style { pad: ui.Insets { left: PAD, top: 8.0, right: PAD, bottom: 0.0 }, ..words(TINY, f.look.quiet) }))
+    v.text_box("head${i}", text, .Fill, .Fixed { pt: f.row_high() }, v.style(ui.Style { pad: ui.Insets { left: PAD, top: 8.0, right: PAD, bottom: 0.0 }, ..words(TINY, f.look.quiet) }))
 }

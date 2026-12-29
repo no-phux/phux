@@ -15,8 +15,10 @@ pub struct PaneRef { pub line: LineId, pub pane: bphux.state.PaneId }
 pub fn if_any(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
 
 pub struct Facts {
+    pub marks_loaded: bool = false,
     pub detached: bool = false,
     pub glass: bool = false,
+    pub hand: Option<Hand> = .None,
     pub smoothing: Timing = Timing {},
     /// What this window shows side by side.
     pub frames: Vec<Frame> = [],
@@ -347,6 +349,7 @@ pub fn left<Msg>(f: Facts, e: ui.InputEvent) -> ui.Reply<Msg> { if f.is_held(e) 
 
 /// How the first keys of a command are written, or empty.
 pub fn Facts.keys_of(f: Facts, name: str) -> str {
+    if f.hand is .Some(_) { return "" }
     for k in f.keys { if k.1 == name { return k.0.shown(f.mac) } }
     for k in f.after { if k.1 == name { return std.text.join([c.shown(f.mac) for c in k.0], " ") } }
     ""

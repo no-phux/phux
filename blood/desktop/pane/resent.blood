@@ -67,6 +67,7 @@ pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     let clicked = std.mem.take(mut g.clicked)
     if l.read is .Some(r) {
         if below(pane.replica, r) is .Some(n) { l.back = n }
+        g.below += g.arrived(had, r, pane.replica)
         g.clicked = moved_with(clicked, had, r.place.top, pane.replica.finds(r.place, r.had), pane.replica.screen.primary.evicted_rows)
     }
     if l.back > 0 { pane.replica.screen.scroll(.Delta(l.back.to_i64())) }
@@ -100,6 +101,15 @@ priv fn moved_with(at: Option<(u64, u64)>, had: Option<Seen>, top: u64, now: Opt
 priv fn below(r: bphux.Replica, was: bphux.state.LookingBack) -> Option<u64> {
     let top = r.finds(was.place, was.had)?
     .Some((r.screen.scrollback_len() + r.screen.rows()).saturating_sub(top + was.place.rows.len()))
+}
+
+/// How many rows came below what was read since the last picture. Up to the cursor: the blank ones below it come and
+/// go with the height. In another width rows wrap in other places, which is no news.
+priv fn Glass.arrived(g: Glass, had: Option<Seen>, r: bphux.state.LookingBack, now: bphux.Replica) -> u64 {
+    let .Some(was) = had else { return 0 }
+    let .Some(top) = now.finds(r.place, r.had) else { return 0 }
+    if was.cols != now.screen.cols() { return 0 }
+    (cursor_row(now.screen) + r.place.top).saturating_sub(top + g.end)
 }
 
 /// Where the text is now: of the places nearest to the one it had, counted from the cursor.
