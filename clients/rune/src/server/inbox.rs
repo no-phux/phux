@@ -1,6 +1,7 @@
 //! What waits for the person, and the answers they are giving.
 
 pub(crate) mod form;
+pub(crate) mod writing;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

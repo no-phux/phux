@@ -56,6 +56,7 @@ pub(in crate::ui) fn drawer(desk: &Desk, t: &Tokens) -> Option<El> {
         let body = body.scroll(rune::ScrollSpec {
             stick_bottom: false,
         });
+        let body = kept_in_view(server.answers.written(), body, t);
         crate::ui::phone::swipe_list(desk, body.child(list), Away::Inbox)
     };
     Some(
@@ -66,6 +67,18 @@ pub(in crate::ui) fn drawer(desk: &Desk, t: &Tokens) -> Option<El> {
             .child(header)
             .child(body),
     )
+}
+
+/// The list, with the field that is written in above the keyboard, and its
+/// Send under it.
+fn kept_in_view(field: Option<String>, body: El, t: &Tokens) -> El {
+    let Some(field) = field else {
+        return body;
+    };
+    body.scroll_margin(t.space.s3 + t.space.touch_min + t.space.s3)
+        .on_layout_tx(move |_: &mut Desk, _, tx| {
+            tx.scroll_into_view_in("inbox-scroll", field.clone());
+        })
 }
 
 /// Nothing waits, or what waits was not read yet.
@@ -336,7 +349,7 @@ fn write(at: &At<'_>, spot: &Spot, label: &str, multiline: bool, t: &Tokens) -> 
     let font = t.phone.lead;
     let (key, of) = (at.key.clone(), spot.clone());
     let input = text_input(edit, font)
-        .key(format!("{}-{spot}-text", element(at.key)))
+        .key(at.key.field(spot))
         .grow(1.0)
         .label(label.to_owned())
         .color(t.roles.text.text.paint())

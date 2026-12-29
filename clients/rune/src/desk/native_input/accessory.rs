@@ -38,6 +38,10 @@ pub(crate) fn field_focused(d: &Desk) -> bool {
         Some(Modal::Rename) => d.connection.tabs.rename_field.focused,
         Some(Modal::Machines) => d.machines.field.focused,
         Some(Modal::Settings) => d.settings_search_focused(),
+        #[cfg(feature = "line2")]
+        Some(Modal::Inbox) if d.server().is_some() => {
+            d.server().is_some_and(|on| on.answers.written().is_some())
+        }
         Some(Modal::Inbox) => d.inbox.reply.focused || question_focused(d),
         Some(Modal::FeatureField) => super::feature_field_focused(d) || shown_question_focused(d),
         None => d.composer_is_typed_in() || shown_question_focused(d),
@@ -110,6 +114,10 @@ pub(crate) fn done(d: &mut Desk, tx: &mut Tx) {
             edit.focused = false;
             edit.cancel_composition();
         }
+    }
+    #[cfg(feature = "line2")]
+    if let Some(on) = d.phone.server_mut() {
+        on.server.answers.blur();
     }
     crate::features::native_field_blur(d);
     // Unfocusing hides the field's keyboard. Whether the terminal shows one
@@ -201,6 +209,11 @@ fn inbox(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
         send(d, &Field::Inbox, soft, tx);
         return true;
     }
+    #[cfg(feature = "line2")]
+    if let Some(writing) = (d.server()).and_then(|on| on.answers.focused(&on.computer)) {
+        send(d, &Field::Answer(Box::new(writing)), soft, tx);
+        return true;
+    }
     // Only the native bridge retires unmounted ACP focus. A retained draft
     // flag alone must not enable a hidden ACP editor in the drawn preview.
     if d.native.is_some() && question(d, soft, tx) {
@@ -288,6 +301,14 @@ fn retire_unmounted(rt: &mut Runtime<Desk>, elements: &mut Vec<ElementInfo>) -> 
         return false;
     }
     let mounted = textboxes(elements.iter());
+    #[cfg(feature = "line2")]
+    if (rt.state.server()).is_some_and(|on| on.answers.is_left(&mounted)) {
+        rt.update(|d, _| {
+            if let Some(on) = d.phone.server_mut() {
+                on.server.answers.blur();
+            }
+        });
+    }
     let hidden = unmounted_fields(&rt.state, &mounted);
     let feature_needs = crate::features::native_field_needs_retire_unmounted(&rt.state, &mounted);
     if hidden.is_empty() && !feature_needs {
