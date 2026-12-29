@@ -1,6 +1,17 @@
 /// What is shown in a tile that is no terminal.
 namespace desk.base
 
+/// The agent whose conversation is read, as it is now.
+pub struct Agent {
+    /// Which agent of the program answers and the model that it asks, as far as it says.
+    pub who: str = "",
+    pub busy: bool = false,
+    /// It was told to stop and has not answered.
+    pub stopping: bool = false,
+    /// The way to it is not there yet.
+    pub joining: bool = false,
+}
+
 /// A page or a document that a program publishes. `on` is itself, and `parent` the pane of the program.
 pub struct Share {
     pub on: PaneRef,
@@ -28,7 +39,7 @@ pub struct Share {
     pub composing: str = "",
     pub tells: Vec<str> = [],
     /// The agent whose conversation this is, in place of its terminal.
-    pub talk: Option<str> = .None,
+    pub talk: Option<Agent> = .None,
 }
 
 /// Of a page, or of the file at that path on the computer of the pane `on`. No width when it could not be read.

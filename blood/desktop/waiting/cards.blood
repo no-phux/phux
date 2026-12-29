@@ -10,6 +10,8 @@ pub struct Card {
     pub about: About,
     pub name: str,
     pub text: str,
+    /// What is to be read beside that before it is answered.
+    pub more: str = "",
     pub choices: Vec<str> = [],
     pub id: str = "",
     /// What the program calls its question.
@@ -27,7 +29,7 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     let questions = f.waiting.clone()
     questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id ?? "").cmp(age(s, b.id ?? "")) }
     for w in questions {
-        out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", choices: w.answers.clone(), id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
+        out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", more: w.more.clone(), choices: w.answers.clone(), id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
     }
     for h in s.held {
         let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }

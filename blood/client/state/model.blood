@@ -143,8 +143,13 @@ pub struct Pane {
 }
 
 /// A question and the answers it suggests, which may be none.
-/// `choices` are rows for a question that is not answered by typing. They say all that `answers` say.
-pub struct Question { pub id: str, pub text: str, pub answers: Vec<str> = [], pub choices: Vec<Choice> = [] }
+/// `choices` are rows for a question that is not answered by typing. They say all that `answers` say. `more` is to be read
+/// before it is answered: the rest of the question, and what an answer does beyond this once.
+pub struct Question { pub id: str, pub text: str, pub more: str = "", pub at: AnswerAt = .Here, pub answers: Vec<str> = [], pub choices: Vec<Choice> = [] }
+
+/// Where it is answered: here, only in the program that asks, or it was and nobody has confirmed that yet.
+@derive(Copy, Eq)
+pub enum AnswerAt { Here, Program, Sent }
 
 /// A session this client could switch to.
 pub struct SessionRow {

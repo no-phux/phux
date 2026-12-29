@@ -350,7 +350,9 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
         if shared && a.keep_run(w, act, command) { return }
     }
     if command is .Some(c) {
-        if !desk.base.why_not_on(a.windows[w].facts, where, c.needs).is_empty() { return }
+        let why = desk.base.why_not_on(a.windows[w].facts, where, c.needs)
+        // Its key is pressed in the terminal of an agent, where nothing else says why it stays.
+        if !why.is_empty() { if c.needs is .Agent { a.say("Can't show a conversation: ${why}") }; return }
         if !c.does.is_empty() {
             does = desk.base.named(c.does)
             does.args.append_move(act.args.clone())

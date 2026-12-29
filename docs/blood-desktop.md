@@ -55,9 +55,12 @@ computer, session and pane, also those of other computers.
   another computer.
 - **Order and fold.** Drag a session by its name to its place in the list. The arrow before
   the name folds it to one line, which still says when a pane in it asks for you.
-- **Read an agent as a chat.** Press **Chat** above its pane: what you both said, what it did, and
-  a field to write in. Up has your prompts of before. The same button goes back. It works with Claude, Codex,
-  OpenCode, Grok, Pi and OMP once their phux plugin is in.
+- **Flip an agent between its terminal and a chat.** Start OpenCode in a pane and press **Chat** above it, or
+  Ctrl+Alt+J (Cmd+Shift+J on a Mac). It is the same session, live: what you both said, what it does now, its
+  questions with their answers, and a field to write in. Below the field stand its agent and model, and **Stop**
+  while it works (Ctrl+Alt+. or Cmd+.). Up has your prompts of before. The same button or key goes back, and what
+  you had begun to write stays. The button is there once the phux plugin is in OpenCode. An agent that can't be
+  shown so has only its terminal, and the key says why.
 - **Changes** shows what Git says of the folder of a pane, and whole files. Type to look for a changed file.
 - **Nothing is lost by closing.** Undo brings a pane back. Closing the app ends
   nothing. After the server started anew, the list shows what did not come back,

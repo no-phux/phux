@@ -27,7 +27,7 @@ pub fn Core.show_elsewhere(mut c: Core, l: bphux.server.Link) {
         let .Some(v) = o.mirror.view else { continue }
         c.elsewhere.sessions.push(other_session(v))
         for r in v.blocks {
-            if v.popup_of(r.block.key) is .Some(_) || v.closing(r.block.key) is .Some(_) { continue }
+            if r.is_agent() || v.popup_of(r.block.key) is .Some(_) || v.closing(r.block.key) is .Some(_) { continue }
             let p = c.other_pane(l, v, r)
             c.peers.push(peer_of(p, r))
             c.mark(p.id, row_unseen(r))
@@ -80,7 +80,7 @@ priv fn Core.other_pane(c: Core, l: bphux.server.Link, v: bphux.server.View, r: 
         own_shell: status.detail.occupant.own_shell,
         command: status.detail.occupant.command.clone(),
         asker_gone: status.detail.occupant.shell_waits(),
-        ask: c.question(l, r.block.key, r.live.asks),
+        ask: c.question(l, v, r),
         ended: if v.stopped(r.block.key) is .Some(_) { .Some(r.block.flavor.clone()) } else { .None },
         made: shown_by(r.block),
         notices: r.block.notices,

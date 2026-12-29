@@ -1,141 +1,175 @@
-/// An agent in a pane, read as a conversation in place of its terminal, and written to: what it says of itself on this
-/// server, whichever program it is. Only what the person reads so is followed.
+/// An agent in a pane, read as a conversation in place of its terminal: the same session that its terminal shows, as the
+/// agent itself tells it. Only what the person reads so is followed. What is said to it is in `agent_tells.blood`.
 namespace bphux.state
 
-/// So many entries are kept, the last ones.
-priv const MOST_SAID: u64 = 512
-priv const ASKS: str = "Answer the question first."
-
-/// A message on its way. It is asked about again on a new connection under the same `operation`, and counts once.
-priv struct Saying {
-    text: str,
-    operation: bphux.server.Key,
-    to: bphux.server.Reads,
-    /// 0 while it is not sent.
-    request: u32 = 0,
+/// The view of the conversation on the server.
+@derive(Copy)
+priv enum Follows {
+    None,
+    Asked { request: u32 },
+    /// `cut` is the last whole picture, and `seq` the last change after it.
+    Open { stream: u64, cut: u64, seq: u64 },
+    /// Something of it was lost, so it begins anew.
+    Broken { stream: u64 },
+    /// It ended or was refused. The next session, another connection or the person begins it anew.
+    Over,
 }
 
 pub struct AgentTalk {
     pub pane: PaneId,
     /// It stands in place of the terminal.
     pub shown: bool = true,
-    /// Who runs the agent, such as `claude`.
+    /// Who runs the agent, such as `opencode`.
     pub provider: str = "",
-    pub said: Vec<bphux.server.Said> = [],
-    /// What is there was read. Before that nothing is known of it.
+    /// What was said and how the agent is. It stays when the agent goes, until the next one has told its own.
+    pub talk: bphux.server.Talk = bphux.server.Talk {},
+    /// What there is was read. Before that nothing is known of it.
     pub known: bool = false,
-    /// Counts what changed in `said`.
+    /// Counts what changed in `talk`.
     pub version: u64 = 0,
     pub draft: bphux.input.Draft = bphux.input.Draft.new(),
-    /// What became of the last message, or empty.
+    /// What became of the last message or stop, or empty.
     pub says: str = "",
-    /// That is nothing to worry about.
-    pub well: bool = false,
     priv of: Option<bphux.server.Key> = .None,
-    /// The number of the last record that was read.
-    priv last: Option<u64> = .None,
-    /// The request for more, and whether more is to be asked for.
-    priv asked: u32 = 0,
-    priv behind: bool = false,
+    /// A session of an agent is there now, and whether that can be shown so.
+    priv here: bool = false,
+    priv offer: bphux.server.Offer = .None,
+    priv view: Follows = .None,
+    /// A whole picture on its way: its number, the last change that is in it, and what came of it.
+    priv arriving: Option<(u64, u64)> = .None,
+    priv json: std.bytes.Bytes = std.bytes.Bytes.new(),
     priv sends: Vec<Saying> = [],
+    priv unsure: Option<Saying> = .None,
+    /// `says` holds only until the agent is reached.
+    priv waits: bool = false,
+    priv stops: Option<Stopping> = .None,
 }
 
-/// The messages that have no answer yet.
-pub fn AgentTalk.sending(t: AgentTalk) -> Vec<str> { [s.text.clone() for s in t.sends] }
+/// What a frame was to a conversation. `Back`: it can't be shown here at all, and why.
+priv enum Took { Nothing, Taken, Back { why: str } }
 
 pub fn Core.agent_talk_at(c: Core, pane: PaneId) -> Option<u64> { c.agent_talks.find_index { t => t.pane == pane } }
 
-/// Whether an agent there keeps a session on its server, so that it can be read.
+/// Whether the agent there can be shown as a conversation.
 pub fn Core.has_agent(c: Core, pane: PaneId) -> bool {
     let block = c.block_of(pane) ?? { return false }
-    if c.link_of(block) is .Some(l) && l.with_block(block) is .Some(v) { v.agent_of(block) is .Some(_) } else { false }
+    c.agent_in(block) is .Some(r) && offer_of(r) is .Talks
+}
+
+priv fn Core.agent_in(c: Core, block: bphux.server.Key) -> Option<view bphux.server.Row> { c.link_of(block)?.with_block(block)?.agent_of(block) }
+
+priv fn offer_of(r: bphux.server.Row) -> bphux.server.Offer { if r.live.status is .Some(s) && !s.detail.over { s.detail.talk.clone() } else { .None } }
+
+/// Why the agent there has only its terminal, for a person. Empty when no agent is there.
+pub fn Core.why_no_talk(c: Core, pane: PaneId) -> str {
+    let block = c.block_of(pane) ?? { return "that pane is not reached now" }
+    if c.agent_in(block) is .Some(r) && !r.is_over() {
+        if offer_of(r) is .Not { why } { return why.clone() }
+        return "this agent can only be shown in its terminal"
+    }
+    let name = if c.pane_at(pane) is .Some(i) { c.client.panes[i].agent.clone() } else { "" }
+    if name == "opencode" { return "phux is not added to OpenCode yet: run opencode plugin add @phux/opencode" }
+    if name.is_empty() { "" } else { "this agent can only be shown in its terminal" }
 }
 
 pub fn Core.shows_talk(c: Core, pane: PaneId) -> bool { if c.agent_talk_at(pane) is .Some(i) { c.agent_talks[i].shown } else { false } }
 
-/// Between the conversation and the terminal. What was typed stays with it.
+/// Whether the person reads the agent of that block as a conversation, so that it tells by itself what it asks.
+pub fn Core.is_told_by_agent(c: Core, block: bphux.server.Key) -> bool { c.agent_talks.any { t => t.shown && t.is_live() && c.block_of(t.pane) == .Some(block) } }
+
+/// Between the conversation and the terminal. What was read and what is typed stay with it.
 pub fn Core.show_talk(mut c: Core, pane: PaneId, on: bool) {
-    if c.agent_talk_at(pane) is .Some(i) { c.agent_talks[i].shown = on } else if on { c.agent_talks.push(AgentTalk { pane: pane.clone() }) }
+    let i = c.agent_talk_at(pane) ?? {
+        if !on { return }
+        c.agent_talks.push(AgentTalk { pane: pane.clone() })
+        c.agent_talks.len() - 1
+    }
+    c.agent_talks[i].shown = on
+    if c.agent_talks[i].view is .Over { c.agent_talks[i].view = .None }
+    // Whose questions are shown depends on it.
+    c.show_session()
     c.touched = true
 }
 
-/// Asks for what is not read yet and sends what waits. Once after every change.
+/// Follows what is shown and sends what waits. Once after every change.
 pub fn Core.settle_agents(mut c: Core) {
     if c.agent_talks.is_empty() { return }
     let gone: Vec<PaneId> = []
     for i in 0..c.agent_talks.len() {
         let block = c.block_of(c.agent_talks[i].pane) ?? { if c.placed { gone.push(c.agent_talks[i].pane.clone()) }; continue }
         c.find_agent(i, block)
-        c.read_agent(i, block)
-        c.send_messages(i, block)
-        if c.agent_talks[i].says == ASKS && !c.asks_there(block) { c.agent_talks[i].says = "" }
+        c.follow_agent(i, block)
+        c.send_to_agent(i, block)
     }
     c.agent_talks.retain { t => !gone.contains(t.pane) }
 }
 
-priv fn Core.asks_there(c: Core, block: bphux.server.Key) -> bool {
-    if c.link_of(block) is .Some(l) && l.with_block(block) is .Some(v) && v.row(block) is .Some(r) { !r.live.asks.is_empty() } else { false }
-}
-
 /// Another agent there, or the same one begun anew, has another conversation.
 priv fn Core.find_agent(mut c: Core, i: u64, block: bphux.server.Key) {
-    let found: Option<(bphux.server.Key, str)> = if c.link_of(block) is .Some(l) && l.with_block(block) is .Some(v) && v.agent_of(block) is .Some(r) { .Some((r.block.key, if r.live.status is .Some(s) { s.detail.provider.clone() } else { "" })) } else { .None }
-    let .Some((key, provider)) = found else { return }
-    c.agent_talks[i].provider = provider
-    if c.agent_talks[i].of != .Some(key) { c.agent_talks[i].begins(key) }
+    // Without the session nobody can say whether an agent is there.
+    if !(if c.link_of(block) is .Some(l) { l.with_block(block) is .Some(_) } else { false }) { return }
+    let (session, provider, here, offer): (Option<bphux.server.Key>, str, bool, bphux.server.Offer) = match c.agent_in(block) {
+        .Some(r) => (.Some(r.block.key), if r.live.status is .Some(s) { s.detail.provider.clone() } else { "" }, !r.is_over(), offer_of(r)),
+        .None => (.None, "", false, .None),
+    }
+    c.agent_talks[i].meets(session, provider, here, move offer)
 }
 
-priv fn AgentTalk.begins(mut t: AgentTalk, session: bphux.server.Key) {
-    t.of = .Some(session)
-    t.said.clear()
-    t.version += 1
-    t.known = false
-    t.last = .None
-    t.asked = 0
-    t.behind = true
+priv fn AgentTalk.meets(mut t: AgentTalk, session: Option<bphux.server.Key>, provider: str, here: bool, move offer: bphux.server.Offer) {
+    if session is .Some(_) { t.provider = provider.clone() }
+    if session is .Some(_) && session != t.of { t.of = session; t.begins_anew() }
+    if t.view is .Over && offer is .Talks && !(t.offer is .Talks) { t.view = .None }
+    t.here = here
+    t.offer = move offer
+    if t.waits && t.stands().is_empty() { t.says = ""; t.waits = false }
 }
 
-/// Only while somebody reads it.
-priv fn Core.read_agent(mut c: Core, i: u64, block: bphux.server.Key) {
-    let (shown, asked, behind) = (c.agent_talks[i].shown, c.agent_talks[i].asked, c.agent_talks[i].behind)
-    if !shown || asked != 0 || !behind { return }
+/// What it follows is of the session before.
+priv fn AgentTalk.begins_anew(mut t: AgentTalk) {
+    t.view = match t.view { .Open { stream, .. } | .Broken { stream } => .Broken { stream }, _ => .None }
+    t.arriving = .None
+    t.stops = .None
+    t.unsure = .None
+    t.sends.retain { s => s.entry is .None }
+}
+
+/// Only while the person sees it.
+priv fn Core.follow_agent(mut c: Core, i: u64, block: bphux.server.Key) {
     let session = c.agent_talks[i].of ?? { return }
-    let last = c.agent_talks[i].last
-    let request: u32 = 0
-    c.on_link(block) { mut l, mut out => request = l.read_agent(mut out, session, last, MOST_SAID) }
-    c.agent_talks[i].asked = request
-    c.agent_talks[i].behind = false
+    let next = c.agent_talks[i].view
+    let is_ready = if c.link_of(block) is .Some(l) { l.is_ready() } else { false }
+    if !is_ready { return }
+    let wants = c.agent_talks[i].shown && c.agent_talks[i].offer is .Talks && (if c.link_of(block) is .Some(l) { l.drawn().contains(block) } else { false })
+    c.on_link(block) { mut l, mut out =>
+        next = match next {
+            .Broken { stream } => { bphux.server.close_view(mut out, stream); .None },
+            .Open { stream, .. } if !wants => { bphux.server.close_view(mut out, stream); .None },
+            .Asked { request } if !wants => { l.forget_view(request); .None },
+            same => same,
+        }
+        if next is .None && wants { next = .Asked { request: l.open_talk(mut out, session) } }
+    }
+    c.agent_talks[i].view = next
 }
 
-priv fn Core.send_messages(mut c: Core, i: u64, block: bphux.server.Key) {
-    if !c.agent_talks[i].sends.any({ s => s.request == 0 }) { return }
-    let sends = std.mem.take(mut c.agent_talks[i].sends)
-    c.on_link(block) { mut l, mut out => for s in mut sends { if s.request == 0 { s.request = l.send_message(mut out, s.operation, block, s.to, s.text) } } }
-    c.agent_talks[i].sends = move sends
-}
-
-/// The connection is another one. What was asked on the last is asked again, and what came meanwhile is read.
+/// The connection is another one, and what was asked for on the last is asked for again.
 pub fn AgentTalk.again(mut t: AgentTalk) {
-    t.asked = 0
-    t.behind = true
+    t.view = .None
+    t.arriving = .None
     for s in mut t.sends { s.request = 0 }
+    if t.stops is .Some(s) { t.stops = .Some(Stopping { request: 0, ..s }) }
 }
 
-/// Takes a frame that is about one of them, from the computer `far` or from the server here. False for any other, and for
-/// one that others want to hear too.
+/// Takes a frame that is about one of them, from the computer `far` or from the server here. False for any other.
 pub fn Core.agent_heard(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> bool {
-    if c.agent_talks.is_empty() { return false }
-    if kind == bphux.server.EVENT { c.agent_event(far, body); return false }
-    if kind != bphux.server.DONE && kind != bphux.server.BLOCK_RESULT && kind != bphux.ERROR { return false }
-    let request = bphux.uint(body, 1).to_u32()
-    if request == 0 { return false }
     for i in 0..c.agent_talks.len() {
         if c.computer_of(c.agent_talks[i].pane) != far { continue }
-        if c.agent_talks[i].asked == request { c.agent_talks[i].page(kind, body); c.touched = true; return true }
-        let k = c.agent_talks[i].sends.find_index({ s => s.request == request }) ?? { continue }
-        let s = c.agent_talks[i].sends.remove(k) ?? { return true }
-        c.agent_talks[i].became(s, kind == bphux.ERROR, body)
+        let was = c.agent_talks[i].is_live()
+        let took = c.agent_talks[i].hears(kind, body)
+        if took is .Nothing && !c.agent_talks[i].is_answered(kind, body) { continue }
         c.touched = true
+        if took is .Back { why } { c.show_talk(c.agent_talks[i].pane.clone(), false); c.say(.Warning, why) }
+        else if was != c.agent_talks[i].is_live() { c.show_session() }
         return true
     }
     false
@@ -143,121 +177,92 @@ pub fn Core.agent_heard(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> 
 
 priv fn Core.computer_of(c: Core, pane: PaneId) -> Option<u64> { if c.block_of(pane) is .Some(b) { c.far_of(b) } else { .None } }
 
-priv fn Core.agent_event(mut c: Core, far: Option<u64>, body: [u8]) {
-    let happened = bphux.server.agent_event(body) ?? { return }
-    for i in 0..c.agent_talks.len() {
-        match happened {
-            .Missed => if c.computer_of(c.agent_talks[i].pane) == far { c.agent_talks[i].behind = true },
-            .Recorded { session } => if c.agent_talks[i].of == .Some(session) { c.agent_talks[i].hears(bphux.server.agent_record(body)); c.touched = true },
-        }
-    }
-}
-
-/// A record by itself counts only when it follows on the last one. While a read is on its way, that may have it too.
-priv fn AgentTalk.hears(mut t: AgentTalk, r: Option<bphux.server.Record>) {
-    let follows = if t.last is .Some(n) && r is .Some(new) { new.seq == n + 1 } else { false }
-    if t.asked == 0 && follows && r is .Some(new) { t.takes(new) } else { t.behind = true }
-}
-
-priv fn AgentTalk.page(mut t: AgentTalk, kind: u8, body: [u8]) {
-    t.asked = 0
-    // It may have gone just now. Then the session says so.
-    if kind == bphux.ERROR { t.known = true; return }
-    let p = try { bphux.server.agent_page(body)? } catch { std.json.Bad => { return }, std.Malformed { .. } => { return } }
-    let was = t.last
-    t.known = true
-    if t.last is .None || p.before > (t.last ?? 0) { t.last = .Some(p.before) }
-    for r in p.records { if r.seq > (t.last ?? 0) { t.takes(r) } }
-    // One that brought nothing new would ask for ever.
-    t.behind = (p.more || t.behind) && t.last != was
-}
-
-priv fn AgentTalk.takes(mut t: AgentTalk, r: bphux.server.Record) {
-    t.last = .Some(r.seq)
-    let .Some(said) = r.said else { return }
-    if t.well { t.says = "" }
-    t.version += 1
-    if t.said.find_index({ s => s.id == said.id }) is .Some(i) { t.said[i] = said.clone(); return }
-    t.said.push(said.clone())
-    if t.said.len() > MOST_SAID { let _ = t.said.remove(0) ?? { return } }
-}
-
-/// What became of a message. One that was not taken is on the line again, before what was typed since.
-priv fn AgentTalk.became(mut t: AgentTalk, s: Saying, failed: bool, body: [u8]) {
-    t.well = !failed
-    if !failed { t.says = "Sent. It shows here once the agent reads it."; return }
-    let more = !t.draft.line.text.is_empty()
-    t.draft.does(.Select { from: 0, to: 0 })
-    t.draft.does(.Insert { text: if more { "${s.text}\n" } else { s.text.clone() } })
-    t.draft.does(.Move { unit: .Line, right: true, extend: false })
-    t.says = match bphux.server.reason_in(body) ?? "" {
-        "unknown" => "Nobody can say whether that arrived. Look at the terminal before you send it again.",
-        "no_reader" => "Not sent: the agent does not read there now. Your message is kept.",
-        "other_run" => "Not sent: another program runs there now. Your message is kept.",
-        _ => "Not sent: ${one_line(text_of(body, 3))}",
-    }
-}
-
-/// Does what a key, a paste or the pointer does while it is shown. False when the terminal is.
-pub fn Core.types_to_agent(mut c: Core, i: u64, a: Action) -> bool {
-    let k = c.agent_talk_at(c.client.panes[i].id) ?? { return false }
-    if !c.agent_talks[k].shown { return false }
-    if c.only_looks() { if !(a is .SendKey { key } && key.press is .Release) { c.only_watches() }; return true }
-    match a {
-        .Paste { text } => c.agent_talks[k].draft.does(.Insert { text: std.text.from_utf8_lossy(text) }),
-        .EditLine { edit, .. } => c.edits_to_agent(k, edit),
-        .SendKey { key } => {
-            if key.press is .Release { return true }
-            if key.code == bphux.KEY_ENTER && bphux.input.is_bare(key) { c.says_to_agent(k) }
-            else if key.code == bphux.KEY_ENTER { c.edits_to_agent(k, .Insert { text: "\n" }) }
-            else if bphux.input.edit_of(key) is .Some(e) { c.edits_to_agent(k, e) }
+priv fn AgentTalk.hears(mut t: AgentTalk, kind: u8, body: [u8]) -> Took {
+    match t.view {
+        .Asked { request } => {
+            if bphux.uint(body, 1).to_u32() != request { return .Nothing }
+            if kind == bphux.server.VIEW_OPENED { t.view = .Open { stream: bphux.uint(body, 2), cut: 0, seq: 0 }; return .Taken }
+            if kind == bphux.ERROR { return t.ends(bphux.server.reason_in(body) ?? "", text_of(body, 3)) }
         },
-        // Nothing else that is done there is for the program behind it.
+        .Open { stream, cut, seq } => if bphux.server.is_of_view(kind) && bphux.uint(body, 2) == stream { return t.shows(kind, body, stream, (cut, seq)) },
         _ => {},
     }
+    .Nothing
+}
+
+/// Part of the view that is open. A change counts only right after the one before it.
+priv fn AgentTalk.shows(mut t: AgentTalk, kind: u8, body: [u8], stream: u64, at: (u64, u64)) -> Took {
+    match kind {
+        bphux.server.CUT_BEGIN => { t.arriving = .Some((bphux.uint(body, 4), bphux.uint(body, 5))); t.json.clear() },
+        bphux.server.CUT_CHUNK => t.json.push_bytes(bphux.field(body, 6) ?? b""),
+        bphux.server.CUT_READY => if std.mem.take(mut t.arriving) is .Some(a) { t.starts_over(stream, a) },
+        bphux.server.OUTPUT => {
+            let seq = bphux.uint(body, 5)
+            let follows = bphux.uint(body, 4) == at.0 && seq == at.1 + 1 && t.changes(bphux.field(body, 6) ?? b"")
+            t.view = if follows { .Open { stream, cut: at.0, seq } } else { .Broken { stream } }
+        },
+        bphux.server.VIEW_END => return t.ends(if bphux.uint(body, 4) == NOT_ALLOWED { "not_allowed" } else { "nothing_to_show" }, text_of(body, 6)),
+        _ => {},
+    }
+    .Taken
+}
+
+/// Why a view ended: this client may no longer see it.
+priv const NOT_ALLOWED: u64 = 6
+
+priv fn AgentTalk.ends(mut t: AgentTalk, reason: str, why: str) -> Took {
+    t.view = .Over
+    t.arriving = .None
+    if reason == "not_allowed" || reason == "no_format" { return .Back { why: one_line(why) } }
+    // There is nothing now, and the session says when there is.
+    if reason != "not_found" && reason != "nothing_to_show" { t.says = one_line(why) }
+    .Taken
+}
+
+/// The picture is another one. One that is only on its way to the agent leaves what was there.
+priv fn AgentTalk.starts_over(mut t: AgentTalk, stream: u64, at: (u64, u64)) {
+    let json = std.mem.replace(mut t.json, std.bytes.Bytes.new())
+    let read: Option<bphux.server.Talk> = try { .Some(bphux.server.read_talk(json)?) } catch { std.json.Bad => .None, std.Malformed { .. } => .None }
+    let .Some(new) = read else {
+        t.view = .Over
+        t.says = "This version of phux can't read what the agent says. Use its terminal."
+        return
+    }
+    t.view = .Open { stream, cut: at.0, seq: at.1 }
+    t.version += 1
+    if new.state.phase is .Joining && new.said.is_empty() { t.talk.state.phase = .Joining; t.talk.state.busy = false; return }
+    t.talk = move new
+    t.known = true
+    t.sends.retain { s => s.entry is .None }
+}
+
+/// False when it can't be read, and then nothing of it counts.
+priv fn AgentTalk.changes(mut t: AgentTalk, json: [u8]) -> bool {
+    try { t.talk.hear(json)? } catch { std.json.Bad => { return false }, std.Malformed { .. } => { return false } }
+    t.version += 1
+    let said: view Vec<bphux.server.Said> = t.talk.said
+    t.sends.retain { s => !(s.entry is .Some(id) && said.any({ x => x.id == id })) }
     true
 }
 
-priv fn Core.edits_to_agent(mut c: Core, k: u64, e: bphux.input.Edit) {
-    if e is .Copy | .Cut {
-        let text = c.agent_talks[k].draft.line.selected()
-        if text.is_empty() { return }
-        if c.kind is .App { c.content_copy = .Some(text) } else { c.act(.CopyText { text }) }
+/// The agent is reached.
+pub fn AgentTalk.is_live(t: AgentTalk) -> bool { t.here && t.offer is .Talks && t.talk.state.phase is .Live }
+
+/// The way to the agent is not there yet, and nothing stands against it.
+pub fn AgentTalk.is_joining(t: AgentTalk) -> bool { t.talk.state.phase is .Joining && t.stands().is_empty() }
+
+/// The agent works, and can be stopped.
+pub fn AgentTalk.is_busy(t: AgentTalk) -> bool { t.is_live() && t.talk.state.busy }
+
+/// Why nothing reaches the agent now, or empty.
+pub fn AgentTalk.stands(t: AgentTalk) -> str {
+    if !t.here { return "No agent runs here now. The next one goes on here." }
+    if t.offer is .Not { why } { return why.clone() }
+    if t.offer is .None { return "This agent can only be used in its terminal now." }
+    let why = one_line(t.talk.state.why)
+    match t.talk.state.phase {
+        .Away => if why.is_empty() { "The agent can't be reached now." } else { why },
+        .Refused => if why.is_empty() { "This conversation can't be shown here. Use the terminal." } else { why },
+        .Joining | .Live => "",
     }
-    c.agent_talks[k].draft.does(e)
-}
-
-/// Sends what is typed. A question that is open there would take the Enter for an answer, which has rights of its own, so
-/// nothing is sent past one.
-pub fn Core.says_to_agent(mut c: Core, k: u64) {
-    if c.agent_talks[k].draft.line.text.trim().is_empty() { return }
-    let to = c.agent_reads(c.agent_talks[k].pane)
-    c.agent_talks[k].well = false
-    match to {
-        .No { why } => c.agent_talks[k].says = why.clone(),
-        .Yes { to } => {
-            let operation = bphux.server.operation(c.seed, c.number())
-            let text = std.mem.replace(mut c.agent_talks[k].draft, bphux.input.Draft.new()).line.text.trim().clone()
-            c.agent_talks[k].says = ""
-            c.agent_talks[k].sends.push(Saying { text, operation, to: to.clone() })
-        },
-    }
-}
-
-priv enum Reader { Yes { to: bphux.server.Reads }, No { why: str } }
-
-/// Whether an agent can be told something there now.
-priv fn Core.agent_reads(c: Core, pane: PaneId) -> Reader {
-    let block = c.block_of(pane) ?? { return .No { why: "Not sent: this pane is not reached now. Your message is kept." } }
-    let .Some(l) = c.link_of(block) else { return .No { why: "Not sent: there is no connection now. Your message is kept." } }
-    if !l.knows_readers { return .No { why: "Not sent: the phux server there is too old for this. Type in the terminal." } }
-    let .Some(v) = l.with_block(block) else { return .No { why: "Not sent: this pane is not reached now. Your message is kept." } }
-    let r = v.row(block) ?? { return .No { why: "Not sent: this pane is not reached now. Your message is kept." } }
-    if !r.live.asks.is_empty() { return .No { why: ASKS } }
-    let agent = v.agent_of(block) ?? { return .No { why: "Not sent: no agent runs there now. Your message is kept." } }
-    let .Some(run) = r.block.run else { return .No { why: "Not sent: nothing runs there now. Your message is kept." } }
-    let seen = if r.live.status is .Some(s) { s.detail.agent.clone() } else { "" }
-    let name = if seen.is_empty() && agent.live.status is .Some(s) { s.detail.provider.clone() } else { seen }
-    if name.is_empty() { return .No { why: "Not sent: the agent there has no name. Type in the terminal." } }
-    .Yes { to: bphux.server.Reads { run: run.id, name } }
 }

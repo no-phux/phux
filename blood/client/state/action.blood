@@ -16,6 +16,8 @@ pub enum Action {
     ShowTalk { pane: PaneId, on: bool },
     /// Sends what was typed there, as Enter does.
     SayToAgent { pane: PaneId },
+    /// Has that agent stop what it does.
+    StopAgent { pane: PaneId },
     /// The pointer on it, in the cells of `pane`. No `clicks` when it is dragged.
     PointLine { pane: PaneId, row: u64, col: u64, clicks: u64 },
     /// The pointer is over that button, or none.

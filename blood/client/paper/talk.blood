@@ -12,24 +12,71 @@ priv const MOST_ABOUT: u64 = 80
 /// The row that a link opens or closes.
 pub fn fold_of(link: str) -> Option<str> { if link.starts_with(FOLD) { .Some(link[FOLD.len..].clone()) } else { .None } }
 
+/// Part of a conversation that stands by itself: an entry, or the tools of one row. `from` and `to` are its place among
+/// the entries, and the rest is where it begins in each list of the document.
+pub struct Section {
+    pub id: str, from: u64, to: u64,
+    /// Its row of tools is open. None for one that has no such row.
+    open: Option<bool> = .None,
+    pub text: u64, pub line: u64, pub item: u64,
+    pub runs: u64, cells: u64, pub tables: u64, links: u64,
+}
+
 /// `open` has the first entry of each row that is open.
-pub fn Doc.talk(said: [bphux.server.Said], open: [str]) -> Doc {
-    let out = Doc {}
-    let i: u64 = 0
-    while i < said.len {
-        let s: view bphux.server.Said = said[i]
-        if s.by is .Thinking || !(s.by is .Tool) && s.text.trim().is_empty() { i += 1; continue }
-        if !out.items.is_empty() { out.gap() }
-        if s.by is .Tool {
-            let end = tools_end(said, i)
-            out.tools(said[i..end], open.any({ o => o == s.id }))
-            i = end
-            continue
-        }
-        out.entry(s)
-        i += 1
-    }
+pub fn Doc.talk(t: bphux.server.Talk, open: [str]) -> Doc {
+    let out = Doc { grows: true }
+    let _ = out.goes_on(bphux.server.Talk {}, t, open)
     out
+}
+
+/// The document of `was` becomes that of `now`. All that stands before the first change is left as it is. Returns the item
+/// from which on it is another one.
+pub fn Doc.goes_on(mut d: Doc, was: bphux.server.Talk, now: bphux.server.Talk, open: [str]) -> u64 {
+    d.cut_to(d.lasts(was, now, open))
+    let first = d.items.len()
+    if now.older && d.sections.is_empty() { d.begins("", (0, 0), .None); d.quietly("What was said before this is only in the terminal.") }
+    let i: u64 = if d.sections.is_empty() { 0 } else { d.sections[d.sections.len() - 1].to }
+    while i < now.said.len() {
+        let s: view bphux.server.Said = now.said[i]
+        if s.by is .Thinking || !(s.by is .Tool) && s.text.trim().is_empty() { i += 1; continue }
+        let end = if s.by is .Tool { tools_end(now.said, i) } else { i + 1 }
+        let opens = open.any({ o => o == s.id })
+        d.begins(s.id, (i, end), if s.by is .Tool { .Some(opens) } else { .None })
+        if s.by is .Tool { d.tools(now.said[i..end], opens) } else { d.entry(s) }
+        i = end
+    }
+    first
+}
+
+/// How many of its sections stay as they are.
+priv fn Doc.lasts(d: Doc, was: bphux.server.Talk, now: bphux.server.Talk, open: [str]) -> u64 {
+    if was.older != now.older { return 0 }
+    let same: u64 = 0
+    while same < was.said.len() && same < now.said.len() && was.said[same] == now.said[same] { same += 1 }
+    let n = d.sections.find_index({ s => s.to > same || (if s.open is .Some(o) { o != open.any({ x => x == s.id }) } else { false }) }) ?? d.sections.len()
+    // The next tool goes to the row of those before it.
+    let is_all = same == was.said.len() && same == now.said.len()
+    if n > 0 && !is_all && d.sections[n - 1].open is .Some(_) { n - 1 } else { n }
+}
+
+/// Without the sections from that one on.
+priv fn Doc.cut_to(mut d: Doc, n: u64) {
+    if n >= d.sections.len() { return }
+    let s: view Section = d.sections[n]
+    let (text, item, runs, cells, tables, links) = (s.text, s.item, s.runs, s.cells, s.tables, s.links)
+    d.text = d.text[..text].clone()
+    d.items.truncate(item)
+    d.runs.truncate(runs)
+    d.cells.truncate(cells)
+    d.tables.truncate(tables)
+    d.links.truncate(links)
+    d.sections.truncate(n)
+}
+
+/// The room above it is its own.
+priv fn Doc.begins(mut d: Doc, id: str, of: (u64, u64), open: Option<bool>) {
+    d.sections.push(Section { id: id.clone(), from: of.0, to: of.1, open, text: d.text.len(), line: d.line(), item: d.items.len(), runs: d.runs.len(), cells: d.cells.len(), tables: d.tables.len(), links: d.links.len() })
+    if !d.items.is_empty() { d.gap() }
 }
 
 /// What the agent thought between two calls is left out, and parts no row.
@@ -49,16 +96,22 @@ priv fn Doc.row(mut d: Doc, kind: Kind, voice: Voice, from: u64) { let line = d.
 
 priv fn Doc.says(mut d: Doc, ink: Ink, link: u64, text: str) { d.add(ink, link, std.bytes.of_str(text).view_of()) }
 
+/// A line of its own for each of the text, all in one ink.
+priv fn Doc.lines(mut d: Doc, text: str, ink: Ink, voice: Voice) {
+    for row in text.trim().split("\n") { let from = d.runs.len(); d.says(ink, 0, row); d.row(.Text, voice, from) }
+}
+
+priv fn Doc.quietly(mut d: Doc, text: str) { d.lines(text, .Quiet, .None) }
+
 priv fn Doc.entry(mut d: Doc, s: bphux.server.Said) {
     match s.by {
         .Agent => d.join(Doc.of(s.text, .Other)),
-        // A person writes to a program and not a document.
-        .Person => for row in s.text.trim().split("\n") { let from = d.runs.len(); d.says(.Plain, 0, row); d.row(.Text, .Person, from) },
-        _ => for row in s.text.trim().split("\n") { let from = d.runs.len(); d.says(.Quiet, 0, row); d.row(.Text, .None, from) },
+        // A person writes to a program and not a document. What the agent has not read yet is quiet.
+        .Person => d.lines(s.text, if s.queued { .Quiet } else { .Plain }, .Person),
+        _ => d.quietly(s.text),
     }
-    if s.cut { let from = d.runs.len(); d.says(.Quiet, 0, "The rest is only in the terminal."); d.row(.Text, if s.by is .Person { .Person } else { .None }, from) }
+    if s.cut { d.lines("The rest is only in the terminal.", .Quiet, if s.by is .Person { .Person } else { .None }) }
 }
-
 priv fn Run.moved(r: Run, text: u64, links: u64) -> Run { Run { from: r.from + text, to: r.to + text, ink: r.ink, link: if r.link > 0 { r.link + links } else { 0 } } }
 
 /// Puts another one below it.
@@ -119,4 +172,17 @@ priv fn Doc.call(mut d: Doc, c: bphux.server.ToolCall) {
         if text.trim().is_empty() { continue }
         for row in text.trim_end().split("\n") { let from = d.runs.len(); let line = d.line(); d.says(.Code, 0, row); d.items.push(Item { kind: .Code, line, lists: 1, from, to: d.runs.len() }) }
     }
+}
+
+/// Where a byte of the text is by its section, which stays when others come and go before it.
+pub fn Doc.place_of(d: Doc, at: u64) -> Option<(str, u64)> {
+    let i: Option<u64> = .None
+    for k in 0..d.sections.len() { if d.sections[k].text <= at { i = .Some(k) } }
+    .Some((d.sections[i?].id.clone(), at - d.sections[i?].text))
+}
+
+/// The byte at that place now. None when its section is gone.
+pub fn Doc.byte_at(d: Doc, place: (str, u64)) -> Option<u64> {
+    let i = d.sections.find_index({ s => s.id == place.0 })?
+    .Some(d.text.floor_char_boundary(std.num.min(d.sections[i].text + place.1, d.text.len())))
 }

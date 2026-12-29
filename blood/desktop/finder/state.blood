@@ -242,7 +242,10 @@ priv fn menu_rows(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     }
     for c in f.commands {
         if !c.menu || !c.given.is_empty() || !applies(f, c, o.on) { continue }
-        out.push(Row { title: c.title.clone(), keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
+        // An agent that has only its terminal: who presses it is told why.
+        let only = c.needs is .Agent && f.tile(o.on ?? (f.focus ?? { continue })) is .Some(t) && !t.has_talk
+        let detail = if only { "terminal only" } else { "" }
+        out.push(Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
     }
     out
 }
@@ -389,7 +392,8 @@ priv fn in_window(f: desk.base.Facts, name: str) -> bool {
 priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
     if !in_window(f, c.name) { return false }
     match c.needs {
-        .Agent => desk.base.why_not_on(f, if on is .Some(_) { on.clone() } else { f.focus.clone() }, .Agent).is_empty(),
+        .Agent => { let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }; t.has_talk || !t.no_talk.is_empty() },
+        .Busy => desk.base.why_not_on(f, if on is .Some(_) { on.clone() } else { f.focus.clone() }, .Busy).is_empty(),
         .Ended | .Wanted | .Heard | .Muted => {
             let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }
             match c.needs { .Ended => t.ended, .Wanted => t.wants is .Some(_), .Heard => t.notices is .On, _ => !(t.notices is .On) }
@@ -405,22 +409,3 @@ priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.P
     }
 }
 
-/// The next row that can be taken, round the ends.
-priv fn step(all: [Row], from: u64, by: i64) -> u64 {
-    let n = all.len()
-    if n == 0 { return 0 }
-    if by > 1 || by < -1 { return leap(all, from, by) }
-    let i = from
-    for _ in 0..n {
-        i = if by < 0 { (i + n - 1) % n } else { (i + 1) % n }
-        if all[i].why.is_empty() { return i }
-    }
-    from
-}
-
-/// Several rows at once stop at the end, on the last row there that can be taken.
-priv fn leap(all: [Row], from: u64, by: i64) -> u64 {
-    let i = std.num.min(std.num.max(from.to_i64() + by, 0), all.len().to_i64() - 1).to_u64()
-    while i != from && !all[i].why.is_empty() { i = if i > from { i - 1 } else { i + 1 } }
-    i
-}

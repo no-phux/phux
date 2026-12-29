@@ -94,6 +94,7 @@ priv fn hand_bar(f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.row("in", ui.Box { w: .Fill, h: .Fixed { pt: size }, align: .Center }) { mut v =>
             hand_back(f, mut v)
             hand_title(f, mut v)
+            if f.focus is .Some(on) && f.tile(on) is .Some(t) && t.has_talk { hand_flip(f, on, t.kind is .Talk, mut v) }
             if f.focus is .Some(on) {
                 let right = f.window.w - h.safe.right
                 v.stack("more", ui.Box.fixed(size, size)) { mut v =>
@@ -106,6 +107,18 @@ priv fn hand_bar(f: desk.base.Facts, mut v: ui.View<Msg>) {
             } else { v.spacer("none", .Fixed { pt: size }, .Fill) }
         }
         desk.base.rule(f, "rule", mut v)
+    }
+}
+
+/// To the conversation of the agent there, and back to its terminal: the picture is where it leads.
+priv fn hand_flip(f: desk.base.Facts, on: desk.base.PaneRef, talks: bool, mut v: ui.View<Msg>) {
+    v.stack("flip", ui.Box.fixed(desk.base.TOUCH, desk.base.TOUCH)) { mut v =>
+        v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Pane(.HeaderAction { on: on.clone(), name: "show-conversation" }))
+        v.describe_label(if talks { "Show the terminal" } else { "Show the conversation" })
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let kind: bphux.state.Shown = if talks { .Terminal } else { .Talk }
+            v.canvas_static(if talks { "terminal" } else { "talk" }, ui.Size { w: 20.0, h: 20.0 }) { mut p => desk.base.kind_mark(mut p, kind, ui.canvas.Pt.new(2.0, 2.0), 1.0, f.look.accent) }
+        }
     }
 }
 

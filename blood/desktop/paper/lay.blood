@@ -4,7 +4,7 @@ namespace desk.paper
 
 /// What rows were made for: the room, the size, a letter of the panes, and what was known of the others.
 @derive(Copy, Eq)
-priv struct Laid { wide: f32, size: f32, cell: f32, turn: u64 }
+priv struct Laid { wide: f32, prose: f32, size: f32, cell: f32, turn: u64 }
 
 /// The column that is read: longer lines are hard to follow with the eye. In sizes of the text, as all of these.
 priv const WIDEST: f32 = 44.0
@@ -29,8 +29,8 @@ priv const BUTTON: f32 = 3.0
 /// As it is written, a line has this many letters at most.
 priv const LETTERS: f32 = 100.0
 
-/// The size of what is said. A page is read for longer than a prompt.
-pub fn prose(f: desk.base.Facts) -> f32 { f.look.size + 1.0 }
+/// The size of what is said. A page is read for longer than a prompt, and in a hand from farther than a desk.
+pub fn prose(f: desk.base.Facts) -> f32 { std.num.max(f.look.size + 1.0, f.letters_size()) }
 
 /// Where lines begin and end in a room: no longer than one likes to read, and in the middle of a wide one.
 pub fn column(f: desk.base.Facts, wide: f32) -> (f32, f32) {
@@ -88,39 +88,78 @@ pub fn Paper.size(p: Paper, f: desk.base.Facts, kind: bphux.paper.Kind, ink: bph
 
 /// Lays it out for a room that is `wide`. False when it was laid out for that already.
 pub fn Paper.fit(mut p: Paper, f: desk.base.Facts, wide: f32) -> bool {
-    let laid = Laid { wide, size: f.look.size, cell: f.cell.w, turn: f.letters.turn }
+    let laid = Laid { wide, prose: prose(f), size: f.look.size, cell: f.cell.w, turn: f.letters.turn }
     if p.laid == .Some(laid) { return false }
-    if !(p.laid is .Some(was) && was.turn == laid.turn) { p.look_for_unknown(f) }
+    if !(p.laid is .Some(was) && was.turn == laid.turn) { p.unknown.clear(); p.look_for_unknown(f, 0, 0) }
     p.laid = .Some(laid)
     p.rows.clear()
     p.parts.clear()
+    p.fars.clear()
+    p.takes_column(f, wide)
+    p.lays_from(f, 0)
+    true
+}
+
+/// A conversation went on, or a row of it was opened. What stands before the change keeps its rows: only the rest is laid
+/// out, and it moves nothing above it.
+pub fn Paper.goes_on(mut p: Paper, f: desk.base.Facts, was: bphux.server.Talk, now: bphux.server.Talk, open: [str]) {
+    if !p.doc.grows { p.doc = bphux.paper.Doc { grows: true }; p.laid = .None }
+    let first = p.doc.goes_on(was, now, open)
+    if p.laid is .None { return }
+    let i = p.doc.sections.find_index({ s => s.item == first }) ?? p.doc.sections.len()
+    let line = if first < p.doc.items.len() { p.doc.items[first].line } else if first == 0 { 0 } else { p.doc.items[first - 1].line + 1 }
+    if p.rows.find_index({ r => r.line >= line }) is .Some(k) { p.parts.truncate(p.rows[k].from); p.rows.truncate(k) }
+    if i == p.doc.sections.len() { return }
+    p.fars.truncate(p.doc.sections[i].tables)
+    p.look_for_unknown(f, p.doc.sections[i].runs, first)
+    p.lays_from(f, first)
+}
+
+/// Where lines begin and end in a room that is `wide`.
+priv fn Paper.takes_column(mut p: Paper, f: desk.base.Facts, wide: f32) {
     let size = prose(f)
     let (was, end): (f32, f32) = if p.doc.plain { (8.0, 8.0 + std.num.max(std.num.min(wide - 16.0, LETTERS * f.cell.w), LEAST * size)) } else { column(f, wide) }
-    let items = std.mem.take(mut p.doc.items)
+    // In what grows the text stays where it is, and a table may go on to its right.
+    if p.doc.grows { p.begin = was; p.edge = end; p.far = std.num.max(end, std.num.min(was + TABLE * size, wide - 10.0)); return }
     // The text begins where the widest table does, and is no longer for that.
-    let more = std.num.max(std.num.min(p.widest_table(f, items), std.num.min(TABLE * size, wide - 20.0)) - (end - was), 0.0)
+    let more = std.num.max(std.num.min(p.widest_table(f, p.doc.items), std.num.min(TABLE * size, wide - 20.0)) - (end - was), 0.0)
     let edge = std.num.max(was - (more / 2.0).ceil(), std.num.min(was, 10.0))
     p.begin = edge
     p.edge = edge + end - was
     p.far = p.edge + more
-    let columns = bphux.paper.Columns {}
-    for i in 0..items.len() {
-        let x = items[i]
-        if x.kind is .Cells { table } && (i == 0 || items[i - 1].kind != x.kind) { columns = p.columns(f, items[i..], table, p.right_of(x.kind) - p.left_of(x, edge, size)) }
-        let near = (if i > 0 { items[i - 1].kind } else { bphux.paper.Kind.Space }, if i + 1 < items.len() { items[i + 1].kind } else { bphux.paper.Kind.Space })
-        p.place(f, x, near, edge, columns)
-    }
-    p.doc.items = move items
-    true
 }
 
-/// Which letters nobody measured yet.
-priv fn Paper.look_for_unknown(mut p: Paper, f: desk.base.Facts) {
-    let out: Map<u32, bool> = Map.new()
-    if !p.doc.plain {
-        for r in p.doc.runs { if !(r.ink is .Code) { p.not_known(f, r, mut out) } }
-        for x in p.doc.items { if x.mark is .Some(m) { p.not_known(f, m, mut out) } }
+/// The items from that one on, below the rows that are there.
+priv fn Paper.lays_from(mut p: Paper, f: desk.base.Facts, first: u64) {
+    let items = std.mem.take(mut p.doc.items)
+    let columns = bphux.paper.Columns {}
+    for i in first..items.len() {
+        let x = items[i]
+        if x.kind is .Cells { table } && (i == 0 || items[i - 1].kind != x.kind) { columns = p.begins_table(f, items[i..], table) }
+        let near = (if i > 0 { items[i - 1].kind } else { bphux.paper.Kind.Space }, if i + 1 < items.len() { items[i + 1].kind } else { bphux.paper.Kind.Space })
+        p.place(f, x, near, p.begin, columns)
     }
+    p.doc.items = move items
+}
+
+priv fn Paper.begins_table(mut p: Paper, f: desk.base.Facts, items: [bphux.paper.Item], table: u32) -> bphux.paper.Columns {
+    let left = p.left_of(items[0], p.begin, prose(f))
+    let columns = p.columns(f, items, table, p.far - left)
+    if p.doc.grows {
+        let far = left + columns.apart * columns.widths.len().saturating_sub(1).to_f32()
+        for w in columns.widths { far += w }
+        while p.fars.len().to_u32() <= table { p.fars.push(p.edge) }
+        p.fars[table.to_u64()] = std.num.max(far.ceil(), p.edge)
+    }
+    columns
+}
+
+/// Which letters nobody measured yet, from that run and that item on.
+priv fn Paper.look_for_unknown(mut p: Paper, f: desk.base.Facts, run: u64, item: u64) {
+    if p.doc.plain { return }
+    let out = std.mem.replace(mut p.unknown, Map.new())
+    for r in p.doc.runs[run..] { if !(r.ink is .Code) { p.not_known(f, r, mut out) } }
+    for x in p.doc.items[item..] { if x.mark is .Some(m) { p.not_known(f, m, mut out) } }
     p.unknown = move out
 }
 
@@ -214,7 +253,7 @@ priv fn Paper.place_cells(mut p: Paper, f: desk.base.Facts, x: bphux.paper.Item,
 }
 
 /// How far a row goes.
-pub fn Paper.right_of(p: Paper, kind: bphux.paper.Kind) -> f32 { if kind is .Cells { .. } { p.far } else { p.edge } }
+pub fn Paper.right_of(p: Paper, kind: bphux.paper.Kind) -> f32 { if kind is .Cells { table } { if p.doc.grows { p.fars[table.to_u64()] } else { p.far } } else { p.edge } }
 
 /// What the widest table wants that stands by itself.
 priv fn Paper.widest_table(p: Paper, f: desk.base.Facts, items: [bphux.paper.Item]) -> f32 {

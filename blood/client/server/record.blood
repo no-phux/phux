@@ -99,9 +99,9 @@ pub struct Status {
 }
 
 /// What the server sees of the program in a terminal: the agent by name, and what runs. Of the session of an agent:
-/// who runs that, and whether it is over.
+/// who runs that, whether it is over, and whether it can be shown as a conversation.
 @derive(Eq, Show)
-pub struct Detail { pub agent: str = "", pub occupant: bphux.state.Occupant = bphux.state.Occupant {}, pub provider: str = "", pub over: bool = false }
+pub struct Detail { pub agent: str = "", pub occupant: bphux.state.Occupant = bphux.state.Occupant {}, pub provider: str = "", pub over: bool = false, pub talk: Offer = .None }
 
 @derive(Eq, Show)
 pub struct Down { pub why: str, pub note: str = "" }

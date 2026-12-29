@@ -139,6 +139,7 @@ priv fn read_detail(c: std.json.Cursor) -> Detail fails { std.json.Bad } {
         occupant: if c.opt_field("occupant")? is .Some(o) { read_occupant(o)? } else { bphux.state.Occupant {} },
         provider: c.opt_str("provider")? ?? "",
         over: c.bool_or("over", false)?,
+        talk: read_offer(c)?,
     }
 }
 

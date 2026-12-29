@@ -69,6 +69,7 @@ priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: 
         // The IME paints its preedit at the logical cursor from the first frame.
         body(f, t, panes, pages, s.composing.is_empty(), mut v)
         if back > 0.0 { pale(f, t, back, mut v) }
+        flips(f, t, mut v)
         // One with a line of its own shows them there.
         let on_line = f.share(t.pane) is .Some(x) && x.line is .Some(_)
         if !s.composing.is_empty() && !on_line && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
@@ -173,4 +174,16 @@ pub fn key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
         _ => .None,
     }
     if press is .Some(key) { .Send(.Key { key }) } else { .Pass }
+}
+
+/// Half of a flip is over in less than the eye sees, so the other side is there at once.
+priv const FLIP: motion.Spring = motion.Spring { duration: 0.14, bounce: 0.0 }
+
+/// A pane that went from its terminal to the conversation in it, or back, comes out of its ground. Both sides keep their
+/// size and place, and the keys go to the new one from the first frame.
+priv fn flips(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    if !t.has_talk || f.smoothing.level is .Off { return }
+    let there: f32 = if t.kind is .Talk { 1.0 } else { 0.0 }
+    let left = (there - v.spring("flip", there, f.smoothing.token(FLIP))).abs()
+    if left > 0.01 { v.rect("flips", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { bg: .Some(f.look.ground.with_alpha(std.num.min(left, 1.0))) }))) }
 }

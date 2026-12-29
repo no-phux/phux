@@ -13,35 +13,14 @@ pub fn tile(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut 
     v.col("tile", ui.Box.fixed(room.w, room.h)) { mut v =>
         body(p, f, x, mut v)
         v.spacer("rest", .Fill, .Fill)
-        if asked(f, x, room.w) is .Some(q) { v.scope("ask", |move m: desk.talk.Msg| -> Msg { match move m { .Answer { id, text } => .Answer { id, text }, .Card => .Card } }, |mut v: ui.View<desk.talk.Msg>| desk.talk.draw(q, f, room.w, mut v)) }
-        if typing(f, x, room.w, room.h) is .Some(t) {
-            if x.talk is .None { line(t, f, x, room.w, p.points, mut v) } else {
-                v.row("writes", ui.Box { w: .Fill, h: .Hug }) { mut v => line(t, f, x, room.w, p.points, mut v); send(t, f, x, mut v) }
-            }
-        }
-        if !has_words(x) { return }
-        v.row("state", ui.Box { h: .Fixed { pt: FOOT }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) }) { mut v =>
-            let (words, ink) = how(f, x)
-            desk.base.one_line("text", words, .Fill, face(f, ink), mut v)
-        }
+        foot(p, f, x, room, mut v)
     }
 }
 
 /// What it shows, in its room.
 priv fn body(p: Page, f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg>) {
     if x.gone && x.version == 0 { said(f, "gone", if x.says.is_empty() { "This has ended, and nothing of it was kept." } else { x.says }, f.look.warn, mut v); return }
-    if x.picture { picture(f, p.room, x, mut v) } else { document(p, f, mut v) }
-}
-
-/// Whose it is just now.
-priv fn how(f: desk.base.Facts, x: desk.base.Share) -> (str, ui.Color) {
-    if x.away { return ("Its computer is not reached. This is the last of it.", f.look.warn) }
-    if !x.says.is_empty() { return (x.says.clone(), f.look.warn) }
-    if x.gone && x.version > 0 { return ("Its program has ended. This is the last of it.", f.look.warn) }
-    if !x.refused.is_empty() { return (x.refused.clone(), f.look.quiet) }
-    let use_it = if x.takes && x.picture { "Click in it to use it yourself." } else { "" }
-    if !x.note.is_empty() { return ("${x.note} ${use_it}".trim(), f.look.quiet) }
-    (use_it, f.look.quiet)
+    if x.picture { picture(f, p.room, x, mut v) } else { document(p, f, x, mut v) }
 }
 
 priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui.View<Msg>) {
@@ -65,14 +44,15 @@ priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui
 /// A wheel that turns in steps goes as far at each as in a browser.
 priv fn turned(by: f32, precise: bool) -> f32 { if precise { by } else if by > 0.0 { 60.0 } else if by < 0.0 { -60.0 } else { 0.0 } }
 
-priv fn document(p: Page, f: desk.base.Facts, mut v: ui.View<Msg>) {
+priv fn document(p: Page, f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg>) {
     if !p.note.is_empty() { said(f, "note", p.note, f.look.quiet, mut v); return }
-    if !p.known { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
+    // What stands in the way of a conversation is said below.
+    if !p.known { if x.talk is .None || x.says.is_empty() { said(f, "wait", "Reading…", f.look.quiet, mut v) }; return }
     v.scope("text", |move m: desk.paper.Reading| -> Msg { .Read(move m) }, |mut v: ui.View<desk.paper.Reading>| desk.paper.draw(p.reader, f, p.room, mut v))
 }
 
 priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }
 
 priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.View<Msg>) {
-    v.col(key, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(EDGE) }) }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(f.look.size, ink))) }
+    v.col(key, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(EDGE), ..desk.base.comes(f, 0.0) }) }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(f.look.size, ink))) }
 }

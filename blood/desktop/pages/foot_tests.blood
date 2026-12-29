@@ -1,0 +1,82 @@
+namespace desk.pages
+
+priv struct Shown { f: desk.base.Facts, s: State, sent: Vec<bphux.state.Action> = [] }
+
+priv fn draws(h: Shown, mut v: ui.View<Msg>) {
+    let t: view desk.base.Tile = h.f.frames[0].tiles[0]
+    tile(h.s.pages[0], h.f, h.f.shares[0], ui.Size { w: t.at.w, h: t.at.h }, mut v)
+}
+
+priv fn takes(mut h: Shown, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let out = desk.base.Out {}
+    update(mut h.s, h.f, at(11), move msg, mut out)
+    for x in out.asks { if x is .Input { act, .. } { h.sent.push(act.clone()) } }
+    cmds
+}
+
+/// On a phone, in a tile of that size, with an agent that works and asks.
+priv fn in_hand(wide: f32, high: f32) -> Shown {
+    let (f, s) = talking("")
+    f.hand = .Some(desk.base.Hand { safe: ui.Insets.all(0.0) })
+    f.window = ui.WindowInfo { w: wide, h: high, scale: 3.0, focused: true }
+    f.shares[0].talk = .Some(desk.base.Agent { who: "build · a-model-with-a-very-long-name-that-is-longer-than-a-phone", busy: true })
+    f.shares[0].says = "The agent can't be reached now. It is asked again."
+    f.waiting = [desk.base.Waiting { computer: "", name: "", place: desk.base.Place { line: at(11).line, pane: .Some(at(11).pane) }, id: .Some("q"), text: .Some("Run npm test?"), answers: ["Allow once", "Always allow", "Deny"] }]
+    f.frames[0].tiles[0].at = ui.Rect.new(0.0, 0.0, wide, high)
+    look(mut s, f)
+    Shown { f: move f, s: move s }
+}
+
+/// The rects of what can be pressed there, by its name.
+priv fn to_press(scene: ui.Scene<Msg>) -> Vec<(str, ui.Rect)> {
+    let root = ui.Id.root().child("tile")
+    let out: Vec<(str, ui.Rect)> = []
+    let answers = root.child("ask").child("question").child("box").child("answers")
+    for k in 0..3 { if scene.rect_of(answers.child("answer${k}")) is .Some(r) { out.push(("answer${k}", r)) } }
+    if scene.rect_of(root.child("state").child("stop").child("press")) is .Some(r) { out.push(("stop", r)) }
+    if scene.rect_of(root.child("writes").child("send").child("button")) is .Some(r) { out.push(("send", r)) }
+    out
+}
+
+test "all that can be pressed in a conversation fits a finger, on both phones" {
+    for (wide, high) in [(393.0f32, 700.0f32), (320.0, 420.0)] {
+        let h = in_hand(wide, high)
+        let scene = ui.Scene.open<Msg>(1024, wide, high)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draws)
+        let all = to_press(scene)
+        std.test.assert_eq("on ${wide}", [x.0.clone() for x in all], ["answer0", "answer1", "answer2", "stop", "send"])
+        for (_, r) in all { assert r.h >= desk.base.TOUCH && r.w >= desk.base.TOUCH && r.x >= 0.0 && r.right() <= wide && r.bottom() <= high }
+        assert h.s.pages[0].room.h >= LEAST
+        let line = typing(h.f, h.f.shares[0], wide, high) ?? { assert false; return }
+        assert line.high(h.f) - 2.0 * AROUND >= desk.base.TOUCH
+        // The agent is told to stop by the button.
+        let r = all[3].1
+        let _ = scene.input_serial_with(mut h, .Down { x: r.x + 5.0, y: r.y + 5.0 }, 1, draws, takes)
+        let _ = scene.input_serial_with(mut h, .Up { x: r.x + 5.0, y: r.y + 5.0 }, 1, draws, takes)
+        assert h.sent.len() == 1 && h.sent[0] is .StopAgent { pane } && pane == at(11).pane
+    }
+}
+
+test "an agent that begins or ends its work moves nothing" {
+    let h = in_hand(393.0, 700.0)
+    let room = h.s.pages[0].room
+    h.f.shares[0].talk = .Some(desk.base.Agent { who: "build · m1" })
+    look(mut h.s, h.f)
+    assert h.s.pages[0].room == room
+    let (f, s) = talking("")
+    let desk_room = s.pages[0].room
+    f.shares[0].talk = .Some(desk.base.Agent { who: "build · m1", busy: true, stopping: true })
+    look(mut s, f)
+    assert s.pages[0].room == desk_room
+}
+
+test "what is in the way of a prompt is said above the line, and the line stays" {
+    let (f, s) = talking("a draft")
+    let room = s.pages[0].room
+    f.shares[0].says = "The agent is held by another client."
+    look(mut s, f)
+    assert in_the_way(f, f.shares[0], 640.0) == ["The agent is held by another client."] && s.pages[0].room.h < room.h
+    assert typing(f, f.shares[0], 640.0, 792.0) is .Some(_)
+}
