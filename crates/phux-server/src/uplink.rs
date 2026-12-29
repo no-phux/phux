@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use phux_config::UplinkConfigEntry;
 use phux_config::uplink::split_host_port;
+use phux_dial::hub::BESIDE_OLD;
 use phux_dial::{CertTrust, QuicDial, TlsClientIdentity};
 use phux_protocol::policy::SATELLITE_ALPN;
 use tokio_util::sync::CancellationToken;
@@ -40,6 +41,10 @@ const JOIN_DEADLINE: Duration = Duration::from_secs(15);
 const MAX_HUB_STREAMS: usize = 100;
 
 use crate::transport::quic::AUTH_FAILED_CODE;
+
+/// Who ends an uplink sooner than this has no use for it, as a 1.x server that
+/// has the port which was written down.
+const HUNG_UP: Duration = Duration::from_secs(5);
 
 /// Why an `[[uplink]]` entry cannot be supervised; refused before anything
 /// binds.
@@ -246,7 +251,8 @@ impl Uplinks {
     }
 }
 
-/// Keep one uplink up until `cancel`.
+/// Keep one uplink up until `cancel`. Where a server hangs up at once, the port
+/// at which a 2.0 one listens beside it has the next turn.
 async fn supervise(
     spec: UplinkSpec,
     socket: PathBuf,
@@ -254,10 +260,11 @@ async fn supervise(
     cancel: CancellationToken,
 ) {
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
+    let mut port = spec.port;
     loop {
         let attempt = backoff.failures().saturating_add(1);
         let dialed = async {
-            let resolved = resolve(&spec.host, spec.port).await?;
+            let resolved = resolve(&spec.host, port).await?;
             let dial = QuicDial {
                 addr: resolved.addr,
                 alternates: resolved.alternates,
@@ -282,16 +289,25 @@ async fn supervise(
         };
         let (failed_attempt, error) = match outcome {
             Ok((endpoint, connection)) => {
-                info!(satellite = %spec.name, hub = %spec.hub, attempt, "uplink to the hub established");
+                info!(satellite = %spec.name, hub = %spec.hub, at = %connection.remote_address(), attempt, "uplink to the hub established");
                 let up_at = tokio::time::Instant::now();
                 let lost = serve(&connection, &socket, &streams, &cancel).await;
                 drop(endpoint);
                 let Some(lost) = lost else {
                     return;
                 };
-                (backoff.settle_after_loss(up_at.elapsed()), lost)
+                let up_for = up_at.elapsed();
+                let is_beside = port != spec.port;
+                port = match spec.port.checked_add(BESIDE_OLD) {
+                    Some(beside) if up_for < HUNG_UP && !is_beside => beside,
+                    _ => spec.port,
+                };
+                (backoff.settle_after_loss(up_for), lost)
             }
-            Err(error) => (attempt, error),
+            Err(error) => {
+                port = spec.port;
+                (attempt, error)
+            }
         };
         warn!(
             satellite = %spec.name,
