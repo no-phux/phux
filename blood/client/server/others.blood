@@ -123,6 +123,13 @@ pub fn Link.ask_of(l: Link, block: Key, name: str) -> Option<Ask> {
     .None
 }
 
+/// Whose questions are shown for a block of any session: its own, or those of the agent in it.
+pub fn Link.asker_in(l: Link, block: Key) -> Key {
+    if l.mirror.view is .Some(v) { if v.row(block) is .Some(r) { return v.asker_of(r).block.key } }
+    for o in l.others { if o.mirror.view is .Some(v) { if v.row(block) is .Some(r) { return v.asker_of(r).block.key } } }
+    block
+}
+
 priv fn View.ask_of(v: View, block: Key, name: str) -> Option<Ask> {
     for q in v.row(block)?.live.asks { if q.name() == name { return .Some(q.clone()) } }
     .None

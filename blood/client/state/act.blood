@@ -29,6 +29,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .EditLine { pane, .. } | .PointLine { pane, .. } => { let _ = c.use_content(pane, a) },
         .ShowTalk { pane, on } => c.show_talk(pane, on),
         .SayToAgent { pane } => { if c.agent_talk_at(pane) is .Some(k) && !c.only_looks() { c.says_to_agent(k) } },
+        .StopAgent { pane } => c.stop_agent(pane),
         .FindJump { .. } | .Bound { .. } => {},
         .Say { text } => c.say(.Info, text),
         .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch | .LinkAgree => c.act_on_link(a),

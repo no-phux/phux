@@ -34,8 +34,12 @@ priv fn number_unknown(block: bphux.server.Key) -> u32 { 0x80000000u32 | (block.
 
 pub fn Core.far_at(c: Core, host: bphux.server.Key) -> Option<u64> { c.far.find_index { f => f.host == host } }
 
-/// Which of them has the block.
-pub fn Core.far_of(c: Core, block: bphux.server.Key) -> Option<u64> { c.far.find_index { f => f.tiles.any({ t => t.block == block }) } }
+/// Which of them has the block, or the agent in one of its blocks.
+pub fn Core.far_of(c: Core, block: bphux.server.Key) -> Option<u64> { c.far.find_index { f => f.tiles.any({ t => t.block == block }) || f.has_agent(block) } }
+
+priv fn Far.has_agent(f: Far, session: bphux.server.Key) -> bool {
+    if f.link.with_block(session) is .Some(v) && v.row(session) is .Some(r) && r.is_agent() { f.tiles.any { t => r.block.bound_to == .Some(t.block) } } else { false }
+}
 
 /// The connection that a block is shown over.
 pub fn Core.link_of(c: Core, block: bphux.server.Key) -> Option<view bphux.server.Link> {

@@ -1,0 +1,162 @@
+/// What is said to an agent that is read as a conversation, and what it asks.
+namespace bphux.state
+
+priv const RULE: str = ",\"asks\":[{\"id\":\"per_1\",\"revision\":7,\"title\":\"Run npm test?\",\"body\":\"Run npm test?\\nnpm test\",\"answerable\":true,\"form\":{\"choice\":{\"options\":[{\"id\":\"once\",\"label\":\"Allow once\"},{\"id\":\"always\",\"label\":\"Always allow\",\"note\":\"npm *\"},{\"id\":\"reject\",\"label\":\"Reject\"}],\"many\":false,\"custom\":false}}}]"
+
+pub fn types(mut c: Core, text: str) { c.act(.Paste { text: std.bytes.of_str(text) }); c.settle() }
+
+priv fn presses(mut c: Core, mods: u16) { c.act(.SendKey { key: Key { code: bphux.KEY_ENTER, mods } }); c.settle() }
+
+/// The calls of that method that went out: request, operation, session and arguments.
+priv fn calls_in(all: [(u8, Vec<u8>)], method: str) -> Vec<(Vec<u8>, Vec<u8>, str, str)> {
+    [((bphux.field(f.1, 1) ?? b"").to_vec(), (bphux.field(f.1, 8) ?? b"").to_vec(), text_of(f.1, 4), text_of(f.1, 6)) for f in all if f.0 == bphux.server.BLOCK_CALL && text_of(f.1, 5) == method]
+}
+
+priv fn calls(mut c: Core, method: str) -> Vec<(Vec<u8>, Vec<u8>, str, str)> { calls_in(gone_out(mut c), method) }
+
+/// The call was answered with that JSON.
+priv fn is_told(mut c: Core, request: [u8], json: str) fails { std.Malformed } {
+    let b = std.bytes.Bytes.new()
+    b.push_u16_be(12)
+    b.push_str("agent.told/1")
+    b.push_str(json)
+    c.apply(bphux.server.BLOCK_RESULT, frame([(1, request.to_vec()), (4, b.view_of().to_vec())]))?
+    c.settle()
+}
+
+priv fn fails_with(mut c: Core, request: [u8], reason: str) fails { std.Malformed } {
+    c.apply(bphux.ERROR, frame([(1, request.to_vec()), (2, num(1, 2)), (3, b"Someone else types there".to_vec()), (4, std.bytes.of_str("{\"reason\":\"${reason}\"}").view_of().to_vec())]))?
+    c.settle()
+}
+
+test "a message goes to the session, once, and stays in view until the conversation has it" {
+    provide { std.sys.Host } {
+        let c = reading()?
+        types(mut c, "is it")
+        presses(mut c, bphux.input.SHIFT)
+        types(mut c, "ready?")
+        assert calls(mut c, "tell").is_empty() && c.agent_talks[0].draft.line.text == "is it\nready?"
+        presses(mut c, 0)
+        let sent = calls(mut c, "tell")
+        assert sent.len() == 1 && sent[0].2.contains(G.text()) && sent[0].3.ends_with("agent.tell/1{\"pane\":\"${A.text()}\",\"text\":\"is it\\nready?\"}")
+        assert c.agent_talks[0].draft.line.text.is_empty() && c.agent_talks[0].sending() == ["is it\nready?"]
+        // The connection is another one: it goes out again under the same operation.
+        c.agent_talks[0].again()
+        c.settle()
+        let out = gone_out(mut c)
+        let again = calls_in(out, "tell")
+        assert again.len() == 1 && again[0].1 == sent[0].1 && again[0].0 != sent[0].0
+        opens(mut c, asked_views(out)[0].0, 78)?
+        cuts(mut c, 78, 0, 0, bphux.server.talk_json("cut"))?
+        is_told(mut c, again[0].0, "{\"entry\":\"u7\"}")?
+        assert c.agent_talks[0].sending() == ["is it\nready?"]
+        changes(mut c, 78, 0, 1, says("u7", "is it\nready?"))?
+        assert c.agent_talks[0].sending().is_empty() && c.agent_talks[0].says.is_empty()
+    }
+}
+
+test "a message that did not go through is on the line again, and only one that may have arrived keeps its number" {
+    provide { std.sys.Host } {
+        for reason in ["held", "refused", "failed", "busy", "not_found", "unknown"] {
+            let c = reading()?
+            types(mut c, "one")
+            presses(mut c, 0)
+            let sent = calls(mut c, "tell")
+            fails_with(mut c, sent[0].0, reason)?
+            let said = c.agent_talks[0].says.clone()
+            assert c.agent_talks[0].draft.line.text == "one" && said.contains(if reason == "unknown" { "Nobody can say" } else { "Someone else types there" })
+            assert calls(mut c, "tell").is_empty()
+            presses(mut c, 0)
+            let again = calls(mut c, "tell")
+            assert again.len() == 1 && (again[0].1 == sent[0].1) == (reason == "unknown")
+        }
+        // Other words are another message.
+        let c = reading()?
+        types(mut c, "one")
+        presses(mut c, 0)
+        types(mut c, "two")
+        let sent = calls(mut c, "tell")
+        fails_with(mut c, sent[0].0, "unknown")?
+        assert c.agent_talks[0].draft.line.text == "one\ntwo"
+        presses(mut c, 0)
+        assert calls(mut c, "tell")[0].1 != sent[0].1
+    }
+}
+
+test "nothing goes out while the agent is away, and what is typed waits" {
+    provide { std.sys.Host } {
+        let c = reading()?
+        changes(mut c, STREAM, 0, 1, state("\"phase\":\"away\",\"why\":\"It restarts\""))?
+        types(mut c, "go on")
+        presses(mut c, 0)
+        assert calls(mut c, "tell").is_empty() && c.agent_talks[0].draft.line.text == "go on" && c.agent_talks[0].says == "Not sent. It restarts"
+        changes(mut c, STREAM, 0, 2, state("\"phase\":\"live\""))?
+        assert c.agent_talks[0].says.is_empty() && calls(mut c, "tell").is_empty()
+        presses(mut c, 0)
+        assert calls(mut c, "tell").len() == 1
+    }
+    // What is sent before the agent is there goes out once it is.
+    let c = with_agent(TALKS)?
+    shows(mut c, true)
+    let asked = asked_views(gone_out(mut c))
+    types(mut c, "first")
+    presses(mut c, 0)
+    assert calls(mut c, "tell").is_empty() && c.agent_talks[0].sending() == ["first"]
+    opens(mut c, asked[0].0, STREAM)?
+    cuts(mut c, STREAM, 0, 0, b"{\"entries\":[],\"state\":{\"phase\":\"live\"}}")?
+    assert calls(mut c, "tell").len() == 1
+}
+
+test "stop goes out once while the agent works, and not again long after" {
+    provide { std.sys.Host } {
+        let c = reading()?
+        c.act(.StopAgent { pane: first() })
+        c.act(.StopAgent { pane: first() })
+        c.settle()
+        let sent = calls(mut c, "stop")
+        assert sent.len() == 1 && sent[0].3.ends_with("agent.stop/1{\"pane\":\"${A.text()}\"}") && c.agent_talks[0].is_stopping()
+        c.agent_talks[0].again()
+        c.settle()
+        let again = calls(mut c, "stop")
+        assert again.len() == 1 && again[0].1 == sent[0].1
+        c.agent_talks[0].again()
+        c.now_ns += 11000000000
+        c.settle()
+        assert calls(mut c, "stop").is_empty() && !c.agent_talks[0].is_stopping()
+        c.act(.StopAgent { pane: first() })
+        c.settle()
+        fails_with(mut c, calls(mut c, "stop")[0].0, "held")?
+        assert !c.agent_talks[0].is_stopping() && c.agent_talks[0].says == "Not stopped. Someone else types there"
+    }
+}
+
+test "what the agent asks is asked in its pane, once, and answered there" {
+    provide { std.sys.Host } {
+        let c = reading()?
+        reread(mut c, 5, ",${agent_json(G, 5, TALKS, RULE)}")?
+        let q = c.client.panes[0].ask.clone() ?? { assert false; return }
+        assert q.text == "Run npm test?" && q.answers == ["Allow once", "Always allow", "Reject"] && q.more == "npm test\nAlways allow: npm *"
+        assert c.client.panes.count({ p => p.ask is .Some(_) }) == 1
+        // It does not keep anybody from writing.
+        types(mut c, "go on")
+        presses(mut c, 0)
+        assert calls(mut c, "tell").len() == 1
+        c.act(.Answer { pane: first(), id: q.id.clone(), text: .Some("Always allow") })
+        let sent = [f.1.clone() for f in gone_out(mut c) if f.0 == bphux.server.ASK_ANSWER]
+        assert sent.len() == 1 && (bphux.field(sent[0], 4) ?? b"").ends_with(bytes_of(G)) && bphux.uint(sent[0], 6) == 7 && text_of(sent[0], 8).contains("always")
+    }
+}
+
+test "what its terminal looks like is no question beside a conversation that is followed" {
+    provide { std.sys.Host } {
+        let c = reading()?
+        asks_said(mut c, 1, 2, ",\"answerable\":false,\"form\":\"confirm\"")?
+        assert c.client.panes[0].ask is .None
+        // Another program asks there, and can be answered.
+        asks_said(mut c, 2, 3, ",\"answerable\":true,\"form\":\"confirm\"")?
+        assert c.client.panes[0].ask is .Some(_)
+        asks_said(mut c, 3, 4, ",\"answerable\":false,\"form\":\"confirm\"")?
+        shows(mut c, false)
+        assert c.client.panes[0].ask is .Some(_)
+    }
+}

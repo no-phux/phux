@@ -56,6 +56,10 @@ pub struct Doc {
     pub heads: Vec<(str, u64)> = [],
     /// All in letters of one width, as it is written.
     pub plain: bool = false,
+    /// More of it comes while it is read, so that nothing which stands is to move for it.
+    pub grows: bool = false,
+    /// The parts of a conversation. None for anything else.
+    pub sections: Vec<Section> = [],
 }
 
 /// Deeper than this nothing is moved further in.
