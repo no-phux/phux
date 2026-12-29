@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 
 use jiff::{SignedDuration, Timestamp};
+use phux_config::BrowserCfg;
 use phux_config::machine_policy::Feature;
 use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::v2 as wire;
@@ -12,6 +13,8 @@ use phux_server::auth::{LinkTo, mint_share_link};
 use serde_json::json;
 
 use super::super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
+use super::certificate::{self, State};
+use super::opens::{Opens, opens};
 use crate::commands::duration::{DAY_MS, DurationArg, Secs};
 use crate::commands::pair::{Advertised, PairHost, advertised_wss_url};
 
@@ -69,17 +72,27 @@ pub(super) async fn link(
     Ok(ExitCode::SUCCESS)
 }
 
+/// A public certificate without the rest of its chain looks like a company's.
+const WHOLE_CHAIN: &str = "if a public authority issued it, its file lacks the rest of the chain";
+
 /// Say what keeps a browser from opening a link to there, and what helps. `again`
 /// says how to make it with another address.
 pub(crate) fn says_how_it_opens(at: &Advertised, is_own: bool, again: impl Fn(&str) -> String) {
     let bound = at.bound;
-    if is_own {
-        warn!(
-            "browsers refuse this link as it is: they don't trust the certificate that phux made \
-             for itself"
-        );
-        info!("{}", in_front(&at.url, bound, again));
-    } else if bound.ip().is_loopback() {
+    let config = phux_config::loader::load_from(&phux_config::loader::config_path());
+    let browser = config.map_or_default(|config| config.browser);
+    let opens = opens(&at.url, certificate::pin(&browser));
+    if let Some(why) = opens.why_not() {
+        warn!("{why}");
+        let helps = match opens {
+            Opens::WhereKnown => vec![WHOLE_CHAIN.to_owned()],
+            _ => helps(&browser, at, is_own, &again),
+        };
+        for help in helps {
+            info!("{help}");
+        }
+    }
+    if !is_own && bound.ip().is_loopback() {
         warn!(
             "phux listens on {bound} alone, where it may let in whoever comes, without a link: \
              let nothing pass others on to it, but have phux listen on another address"
@@ -89,6 +102,36 @@ pub(crate) fn says_how_it_opens(at: &Advertised, is_own: bool, again: impl Fn(&s
         "their browser may ask whether link.phux.computer may reach devices on their network: without a yes \
          it does not get here"
     );
+}
+
+/// What to do for a link that opens. Who named another address has something of
+/// their own there.
+fn helps(
+    browser: &BrowserCfg,
+    at: &Advertised,
+    is_own: bool,
+    again: &impl Fn(&str) -> String,
+) -> Vec<String> {
+    match certificate::state(browser) {
+        State::Off if is_own => vec![
+            "have Tailscale get a certificate that they trust: put `certificate = \"tailscale\"` \
+             under `[browser]` in config.toml, then run `phux upgrade`. That writes the names of \
+             this computer and its tailnet into public logs for good"
+                .to_owned(),
+            in_front(&at.url, at.bound, again),
+        ],
+        State::Off => Vec::new(),
+        State::Trouble(why) => vec![format!("the certificate of `[browser]`: {why}")],
+        State::Ready(Some(name)) if !at.url.contains(&format!("//{name}:")) => {
+            let host = format!("{name}:{}", at.bound.port());
+            vec![format!("the certificate is for {name}: {}", again(&host))]
+        }
+        State::Ready(_) => vec![
+            "the server may not have the certificate of `[browser]` yet: `phux upgrade` has it \
+             read the settings, and panes are kept"
+                .to_owned(),
+        ],
+    }
 }
 
 /// The secret goes behind the `#`, which a browser sends to nobody. `kind` says
@@ -112,7 +155,7 @@ fn in_front(url: &str, bound: SocketAddr, again: impl Fn(&str) -> String) -> Str
     let host = host.filter(|host| host.ends_with(".ts.net"));
     let host = host.unwrap_or("COMPUTER.TAILNET.ts.net");
     format!(
-        "with Tailscale, run `tailscale serve --bg --https=443 https+insecure://{at}`, then {}; \
+        "or have something in front that has one. With Tailscale, run `tailscale serve --bg --https=443 https+insecure://{at}`, then {}; \
          whoever is on your tailnet can open that",
         again(&format!("{host}:443"))
     )

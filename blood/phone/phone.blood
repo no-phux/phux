@@ -14,8 +14,18 @@ priv fn open(dark: bool, on_list: bool, icons: [u8]) -> u64 {
     std.hot.box_new<Held>(Held { app: a, on_list, surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) })
 }
 
+/// iOS may suspend us before the next scheduled snapshot.
+@export("phux_native_save")
+pub fn save(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    provide { std.os.Libc } { provide { std.sys.Host } { h.keep() } }
+    h.save_at = .None
+}
+
 @export("phux_native_close")
 pub fn close(handle: u64) {
+    save(handle)
     let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
     provide { std.os.Libc } { for l in mut h.app.lines { l.server.close() } }
     std.hot.box_put<Held>(handle, move h)

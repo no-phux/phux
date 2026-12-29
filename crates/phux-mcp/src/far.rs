@@ -52,8 +52,11 @@ fn target_keys(name: &str) -> &'static [&'static str] {
 /// `document` as it is from here: it says whose pane numbers it has.
 fn there(mut document: Value, computer: &str) -> Value {
     document["computer"] = json!(computer);
-    if let Some(id) = document.get_mut("resource_id") {
-        *id = json!(format!("{computer}/{}", id.as_str().unwrap_or_default()));
+    // A spawn names its computer itself, so its id has it already.
+    if let Some(id) = document.get_mut("resource_id")
+        && let Some(bare) = id.as_str().filter(|id| !id.contains('/'))
+    {
+        *id = json!(format!("{computer}/{bare}"));
     }
     document
 }
@@ -68,6 +71,8 @@ mod tests {
             there(json!({ "terminal_id": 9, "resource_id": "@9" }), "box"),
             json!({ "terminal_id": 9, "resource_id": "box/@9", "computer": "box" })
         );
+        let named = json!({ "resource_id": "box/@9" });
+        assert_eq!(there(named, "box")["resource_id"], "box/@9");
         assert_eq!(there(json!({}), "box"), json!({ "computer": "box" }));
     }
 

@@ -60,6 +60,8 @@ pub struct ServerEnv {
     /// `[share]`, copied from the config file at startup. Not an environment
     /// variable. Off unless that table sets `enabled`.
     pub share: phux_config::ShareCfg,
+    /// `[browser]`, copied as `[share]` is.
+    pub browser: phux_config::BrowserCfg,
 }
 
 impl ServerEnv {
@@ -96,6 +98,7 @@ impl ServerEnv {
             upload_max_files: count(&lookup, "PHUX_UPLOAD_MAX_FILES"),
             ssh_program: lookup("PHUX_SSH"),
             share: phux_config::ShareCfg::default(),
+            browser: phux_config::BrowserCfg::default(),
         }
     }
 

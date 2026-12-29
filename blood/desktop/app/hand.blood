@@ -16,6 +16,7 @@ pub fn App.is_far(a: App) -> bool { if a.hand is .Some(h) { h.far } else { false
 
 pub fn App.hand_command(mut a: App, w: u64, name: str) -> bool {
     if a.hand is .None { return false }
+    if name == "computers" && a.is_far() { a.pair_requested = true; return true }
     match name {
         "new-pane" | "split-right" | "split-down" | "go-back" => { a.windows[w].to_front(); return false },
         "back" | "toggle-list" => a.windows[w].hand_sidebar(),

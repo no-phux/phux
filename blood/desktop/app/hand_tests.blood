@@ -168,6 +168,10 @@ test "a phone has no computer of its own to reach or to show" {
         a.reach_hosts()
         assert a.effects.any({ e => e is .Dial { computer, .. } && computer.is_empty() }) != far
         assert a.computers().is_empty() == far
+        if far {
+            assert a.hand_command(0, "computers")
+            assert a.pair_requested
+        }
     }
 }
 

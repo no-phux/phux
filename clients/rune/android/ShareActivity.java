@@ -36,8 +36,14 @@ public final class ShareActivity extends Activity {
         setIntent(new Intent());
         if (link == null || link.length() > 16384) link = "";
 
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        page = new WebView(this);
+        page = local(this, new LocalPage(getAssets(), link.trim()));
+        setContentView(page);
+        page.loadUrl(ORIGIN + "index.html");
+    }
+
+    static WebView local(Activity activity, LocalPage client) {
+        activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        WebView page = new WebView(activity);
         page.setFitsSystemWindows(true);
         page.setSaveEnabled(false);
         page.setImportantForAutofill(WebView.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -50,9 +56,8 @@ public final class ShareActivity extends Activity {
         // discarded instead of replacing this page with the popup target.
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptEnabled(true);
-        page.setWebViewClient(new LocalPage(getAssets(), link.trim()));
-        setContentView(page);
-        page.loadUrl(ORIGIN + "index.html");
+        page.setWebViewClient(client);
+        return page;
     }
 
     @Override protected void onDestroy() {
@@ -63,13 +68,14 @@ public final class ShareActivity extends Activity {
         super.onDestroy();
     }
 
-    private static final class LocalPage extends WebViewClient {
+    static class LocalPage extends WebViewClient {
+        static final String PAIRED = "https://paired.invalid/";
         private final AssetManager assets;
         private final AtomicReference<String> invite;
 
         LocalPage(AssetManager assets, String link) {
             this.assets = assets;
-            invite = new AtomicReference<>(link);
+            invite = link == null ? null : new AtomicReference<>(link);
         }
 
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -81,14 +87,15 @@ public final class ShareActivity extends Activity {
             Uri uri = request.getUrl();
             // WebView may fetch on several threads. Hand the invite off exactly once,
             // without putting it in a URL, script, cache, or JavaScript interface.
-            if ((ORIGIN + "invite").equals(uri.toString())) {
+            if (invite != null && (ORIGIN + "invite").equals(uri.toString())) {
                 byte[] bytes = invite.getAndSet("").getBytes(StandardCharsets.UTF_8);
                 return new WebResourceResponse("text/plain", "UTF-8", 200, "OK",
                         Collections.singletonMap("Cache-Control", "no-store"), new ByteArrayInputStream(bytes));
             }
             String name = uri.getLastPathSegment();
             String type = mime(name);
-            if (type != null && (ORIGIN + name).equals(uri.toString())) {
+            String origin = invite == null ? PAIRED : ORIGIN;
+            if (type != null && (origin + name).equals(uri.toString())) {
                 try {
                     return new WebResourceResponse(type, null, assets.open("phone/" + name));
                 } catch (IOException ignored) {
@@ -99,8 +106,13 @@ public final class ShareActivity extends Activity {
                     new ByteArrayInputStream(new byte[0]));
         }
 
-        private static String mime(String name) {
+        private String mime(String name) {
             if (name == null) return null;
+            if (invite == null) {
+                if (name.equals("paired.html")) return "text/html";
+                if (name.equals("paired.js")) return "text/javascript";
+                if (name.endsWith(".html") || name.endsWith(".js")) return null;
+            }
             switch (name) {
                 case "index.html": return "text/html";
                 case "phone.js":

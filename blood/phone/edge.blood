@@ -6,7 +6,7 @@ bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.S
 
 /// `what` is `dial`, `hosts`, `copy`, `paste`, `link`, `ring` or `old`, which names a computer with a phux before 2.0. `n` is the line to dial for, or what to answer to.
 @derive(std.Json)
-priv struct Order { what: str, n: u32 = 0, text: str = "" }
+pub struct Order { what: str, n: u32 = 0, text: str = "" }
 
 @derive(Copy, Eq)
 priv enum Kind { File, Config, Themes }
@@ -106,7 +106,9 @@ pub fn Edge.meets_old(mut e: Edge, a: desk.app.App) {
 
 priv fn old_line(a: desk.app.App) -> Option<u32> {
     let w = a.front()?
-    if a.windows[w].covers_panes() { return .None }
+    // The first connection starts on the list. A lone 1.x host has no
+    // sessions the user could open to discover why the list is empty.
+    if a.windows[w].covers_panes() && a.lines.len() != 1 { return .None }
     let n = a.keyed(w)?
     if a.lines.any({ l => l.id.n == n && l.server.stands is .Old }) { .Some(n) } else { .None }
 }
@@ -120,6 +122,7 @@ priv fn refused(to: desk.app.Asker) -> desk.app.Event {
 /// Does what the app asked for. What came of it at once is in the answer.
 pub fn Edge.turn(mut e: Edge, mut a: desk.app.App) -> Vec<desk.app.Event> needs { Io } {
     let out: Vec<desk.app.Event> = []
+    if std.mem.take(mut a.pair_requested) { e.order("computers", "") }
     for x in std.mem.take(mut a.effects) { e.carry_out(x, mut a, mut out) }
     for t in e.timers { if t.0 <= a.now { out.push(.Heard { to: t.1.clone(), news: .Due { what: t.1.what.clone() } }) } }
     e.timers.retain { t => t.0 > a.now }

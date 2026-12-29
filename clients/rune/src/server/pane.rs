@@ -13,7 +13,6 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::ViewUp;
 use phux_protocol::v2::server::{Failure, ToClient};
-use phux_protocol::wire::frame::ErrorCode;
 
 use super::Say;
 use super::find::Find;
@@ -38,7 +37,7 @@ pub(crate) struct Pane {
     pub(crate) claimed: bool,
     /// How wide this phone has room for.
     room: u32,
-    /// It has no output that this app draws, and never had.
+    /// It comes in no format that this app draws, and never did.
     no_picture: bool,
     /// How far the first line on screen is above the room, less than one
     /// line of it.
@@ -138,8 +137,8 @@ impl Pane {
 
     /// Take a message of the server, if it is about this view.
     pub(super) fn hear(&mut self, message: &ToClient) -> bool {
-        let is_none = matches!(message, ToClient::Failed(failed)
-            if failed.code == ErrorCode::NotFound || failed.outcome == Some(Failure::NoFormat));
+        let is_undrawable = matches!(message, ToClient::Failed(failed)
+            if failed.outcome == Some(Failure::NoFormat));
         match self.shown.hear(message) {
             Ok(Heard::Other) => return false,
             Ok(Heard::Opened) => {
@@ -161,7 +160,7 @@ impl Pane {
             }
             self.no_picture = false;
         }
-        self.no_picture |= is_none && self.frame.is_none();
+        self.no_picture |= is_undrawable && self.frame.is_none();
         true
     }
 
@@ -416,4 +415,47 @@ const fn whole(lines: f32) -> u64 {
 )]
 fn lines(count: u64, line: f32) -> f32 {
     count as f32 * line
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_protocol::v2::server::Failed;
+    use phux_protocol::wire::frame::ErrorCode;
+
+    use super::super::block_ref;
+    use super::*;
+
+    /// What the card says of a block whose view was refused.
+    fn why(code: ErrorCode, outcome: Failure, message: &str) -> Option<String> {
+        let block = BlockKey::from_bytes([7; 16]);
+        let host = wire::HostKey::from_bytes([1; 16]);
+        let mut pane = Pane::new(block, 1)?;
+        let size = wire::Size {
+            width: 40,
+            height: 20,
+            unit: wire::Open::Known(wire::SizeUnit::Cells),
+            cell: None,
+        };
+        pane.fit(&size, Of::default(), || 1, block_ref(host, block))?;
+        let is_ours = pane.hear(&ToClient::Failed(Failed {
+            request_id: Some(1),
+            code,
+            message: message.to_owned(),
+            refusal: None,
+            outcome: Some(outcome),
+            operation: None,
+        }));
+        assert!(is_ours);
+        pane.why().map(str::to_owned)
+    }
+
+    #[test]
+    fn only_a_format_it_does_not_know_is_what_a_phone_cannot_draw() {
+        let kept = "it has ended, and nothing it showed was kept";
+        let ended = why(ErrorCode::NotFound, Failure::Refused, kept);
+        assert_eq!(ended.as_deref(), Some(kept));
+
+        let other = why(ErrorCode::Unsupported, Failure::NoFormat, "it comes as x");
+        assert_eq!(other.as_deref(), Some("This phone can't draw it yet."));
+    }
 }

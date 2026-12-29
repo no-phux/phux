@@ -1,7 +1,6 @@
 //! Somebody who is invited to one block, over the network.
 
 use std::error::Error;
-use std::net::{TcpListener, UdpSocket};
 use std::process::Child;
 
 use serde_json::{Value, json};
@@ -9,6 +8,7 @@ use serde_json::{Value, json};
 use crate::devices::dials;
 use crate::line::Computer;
 use crate::paired;
+use crate::phone::doors;
 use crate::server::until;
 
 pub type Tested<T = ()> = Result<T, Box<dyn Error>>;
@@ -34,8 +34,8 @@ impl Host {
         let here = Computer::new()?;
         paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
         here.does(&["workload", "authority", "--init"])?;
-        let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.to_string();
-        let web = TcpListener::bind("127.0.0.1:0")?.local_addr()?.to_string();
+        let (quic, web) = doors().ok_or("no free ports")?;
+        let (quic, web) = (quic.to_string(), web.to_string());
         let server = Self::serves(&here, &quic, &web)?;
         let host = Self {
             here,

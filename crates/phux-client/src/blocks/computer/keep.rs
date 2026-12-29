@@ -220,9 +220,11 @@ const fn end(why: &LinkError) -> &'static str {
         | LinkError::Newer
         | LinkError::Dismissed => "end_refused",
         LinkError::Nonsense(_) => "end_nonsense",
-        LinkError::Io(_) | LinkError::Over(_) | LinkError::Silent(_) | LinkError::NotOne(_) => {
-            "end_dropped"
-        }
+        LinkError::Unreached(_)
+        | LinkError::Io(_)
+        | LinkError::Over(_)
+        | LinkError::Silent(_)
+        | LinkError::NotOne(_) => "end_dropped",
     }
 }
 

@@ -58,6 +58,44 @@ fn a_block_on_a_linked_computer_is_reached() {
     });
 }
 
+/// `@1` is another block here, or none.
+#[test]
+fn an_answer_about_a_block_there_names_the_computer() {
+    let (near, far) = pair();
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    let json =
+        |args: &[&str]| -> serde_json::Value { serde_json::from_str(&near.does(args)).unwrap() };
+    for args in [
+        &["send-keys", "--json", "box/@1", "x"][..],
+        &["paste", "--json", "box/@1", "x"],
+    ] {
+        let sent = json(args);
+        assert_eq!(sent["pane"], "box/@1", "{sent}");
+        assert_eq!(sent["terminal_id"], serde_json::Value::Null, "{sent}");
+        assert_eq!(sent["terminal_ids"], serde_json::json!([null]), "{sent}");
+    }
+    for args in [
+        &["resize", "--json", "box/@1", "90x25"][..],
+        &["take", "--json", "--ttl", "30s", "box/@1"],
+        &["give", "--json", "box/@1"],
+    ] {
+        let said = json(args);
+        assert_eq!(said.get("terminal_id"), Some(&serde_json::Value::Null));
+    }
+    let shown = json(&["resource", "show", "--json", "box/@1"]);
+    assert_eq!(shown["resource"], "box/@1", "{shown}");
+    assert_eq!(shown["block"]["at"], "box/@1", "{shown}");
+    let listed = json(&["ls", "--json", "box/work"]);
+    assert_eq!(listed["blocks"][0]["at"], "box/@1", "{listed}");
+    let listed = near.does(&["ls", "box/work"]);
+    assert!(listed.contains("box/@1"), "{listed}");
+    // There it is as it was.
+    let own: serde_json::Value =
+        serde_json::from_str(&far.does(&["take", "--json", "--ttl", "30s", "@1"])).unwrap();
+    assert_eq!(own["terminal_id"], 1, "{own}");
+    assert_eq!(far.does(&["ls", "--quiet", "work"]).trim(), "@1");
+}
+
 #[test]
 fn the_list_has_what_runs_on_linked_computers() {
     let (near, far) = pair();

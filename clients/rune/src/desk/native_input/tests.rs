@@ -4,6 +4,7 @@ use rune::a11y::Action as Accessibility;
 
 mod answers;
 mod composition;
+mod hosted;
 mod question_owners;
 mod retirement;
 
@@ -587,4 +588,12 @@ fn a_native_shell_uses_the_full_available_stage_without_drawn_keys() {
     assert!(rt.state.native.as_ref().unwrap().connection_requested);
     assert!(!rt.state.machines.open);
     assert!(client.take_outbound().is_empty());
+}
+
+#[test]
+fn the_page_keys_of_a_hardware_keyboard_have_names() {
+    for (name, key) in [("PageUp", Key::PageUp), ("PageDown", Key::PageDown)] {
+        assert_eq!(event(name, true, false, false, false).unwrap().key, key);
+    }
+    assert!(event("", true, false, false, false).is_err());
 }

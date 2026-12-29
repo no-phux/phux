@@ -28,7 +28,10 @@ use super::same::{NotTheSame, changes, read, same};
 /// Why a [`Link`] is over, or a request was not done.
 #[derive(Debug, Error)]
 pub enum LinkError {
-    /// The socket.
+    /// There is no connection. What went wrong says it all.
+    #[error("{0}")]
+    Unreached(io::Error),
+    /// There was one, and it broke.
     #[error("the connection to the server broke: {0}")]
     Io(#[from] io::Error),
     /// Bytes that are no protocol 2.
@@ -64,7 +67,7 @@ impl LinkError {
     /// Whether the connection is gone, which another one may mend.
     #[must_use]
     pub const fn is_lost(&self) -> bool {
-        matches!(self, Self::Io(_) | Self::Over(_))
+        matches!(self, Self::Unreached(_) | Self::Io(_) | Self::Over(_))
     }
 }
 

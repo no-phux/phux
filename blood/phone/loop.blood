@@ -23,6 +23,7 @@ pub struct Held {
     /// It begins with the list, whatever was open.
     on_list: bool = false,
     saved: str = "",
+    save_at: Option<u64> = .None,
     due: Option<u64> = .Some(0),
 }
 
@@ -65,9 +66,19 @@ priv fn Held.begin(mut h: Held) needs { Io } {
 
 priv fn kept_at() -> str needs { std.sys.Env, std.sys.Fs } { "${bphux.net.state_dir()}/phone.json" }
 
-priv fn Held.keep(mut h: Held) needs { Io } {
+/// Batch the JSON snapshot across a burst of input. The deadline never moves
+/// while scrolling, and the last turn of a burst has its own wake.
+pub fn Held.snapshot_due(mut h: Held, now: u64) -> bool {
+    let at = h.save_at ?? { h.save_at = .Some(now + 500_000_000); return false }
+    if now < at { return false }
+    h.save_at = .None
+    true
+}
+
+pub fn Held.keep(mut h: Held) needs { Io } {
+    if !h.begun { return }
     let text = h.app.kept()
-    if !h.begun || text.is_empty() || text == h.saved { return }
+    if text.is_empty() || text == h.saved { return }
     let fault = desk.edge.save(kept_at(), text)
     if !fault.is_empty() { h.app.say(fault) }
     h.saved = text
@@ -142,18 +153,18 @@ pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     if h.paint() { changed = true }
     let soon = h.app.tell_seen()
     for l in mut h.app.lines { l.send() }
-    h.keep()
     let fresh = h.app.news(changed)
     if h.pace.draws(fresh, now) { let _ = h.app.take_text_windows(); h.surface.window.invalidate() }
     let until = h.pace.reads_at(now)
     for l in mut h.app.lines { l.rest(until) }
     h.surface.frame_with(h.app, handle, |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v))
+    if h.begun && h.snapshot_due(now) { h.keep() }
     h.due = if soon || !h.came.is_empty() { .Some(now) } else { desk.app_wake(h.app, now) }
 }
 
 /// When the next turn is due although nothing happens.
 pub fn Held.wake(h: Held) -> Option<u64> {
-    let all: Vec<Option<u64>> = [h.due, h.edge.wake(), h.pace.wake()]
+    let all: Vec<Option<u64>> = [h.due, h.save_at, h.edge.wake(), h.pace.wake()]
     for l in h.app.lines { all.push(l.wake()) }
     let at: Option<u64> = .None
     for x in all { if x is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }

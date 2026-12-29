@@ -1,4 +1,4 @@
-// Extend the kit after xtask has staged the Rune host, manifest and notices.
+// Bundle separate entries. Only the share page can dial a WebSocket.
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { webBuild } from "../../../tools/src/blood/web-app.ts";
@@ -28,3 +28,27 @@ const html = readFileSync(index, "utf8");
 if (!html.includes('src="phux.js"')) throw new Error("Missing session entry point");
 writeFileSync(index, html.replace('src="phux.js"', 'src="phone.js"'));
 appendFileSync(join(assets, "phux.css"), readFileSync(here("phone.css")));
+const paired = await Bun.build({
+  entrypoints: [here("../../../blood/web/page/main.ts")],
+  target: "browser",
+  minify: true,
+  plugins: [{
+    name: "paired-way",
+    setup(build) {
+      build.onResolve({ filter: /\/address\.ts$/ }, () => ({ path: here("paired.ts") }));
+      build.onLoad({ filter: /\/web\/page\/link\.ts$/ }, ({ path }) => ({
+        loader: "ts",
+        contents: `import { Socket as WebSocket } from ${JSON.stringify(here("paired.ts"))};\n` +
+          readFileSync(path, "utf8"),
+      }));
+    },
+  }],
+});
+if (!paired.success) throw new AggregateError(paired.logs, "Could not bundle paired sessions");
+await Bun.write(join(assets, "paired.js"), paired.outputs[0]!);
+const local = html
+  .replace('src="phux.js"', 'src="paired.js"')
+  .replace(/connect-src [^;]+;/, "connect-src 'self';");
+if (!local.includes("connect-src 'self';") || /wss?:/.test(local))
+  throw new Error("The paired page must only connect to local assets");
+writeFileSync(join(assets, "paired.html"), local);

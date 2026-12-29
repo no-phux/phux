@@ -13,6 +13,20 @@ test "empty sessions and rename follow the pane name as its icon disappears" {
     }
 }
 
+test "a session name clears its fold button and the pane field starts beyond its icon on a phone" {
+    let f = three()
+    f.hand = .Some(desk.base.Hand {})
+    let at = ui.Rect.new(0.0, 0.0, 320.0, 568.0)
+    f.list = .Some(at)
+    let all = rows(f)
+    assert all[1].folded is .Some(_) && all[2].pane is .Some(_)
+    let left = row_style(f, all[1]).pad.left
+    assert left >= desk.base.TOUCH
+    assert row_style(f, all[2]).pad.left == left
+    assert field_at(State {}, f, at, 1, 1).0 == PAD + left
+    assert field_at(State {}, f, at, 2, 2).0 == PAD + left + ICON + GAP
+}
+
 @derive(Copy)
 priv struct Letters { m: ui.FontMetrics }
 

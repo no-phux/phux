@@ -44,7 +44,7 @@ pub fn run() {
     // The Desk's destructor closes the connection and releases view leases.
     rune::orderly_exit();
     let app = rune::App::new(spec()).init(initial_state);
-    app.on_ime(|desk: &mut mobile::State, event, tx| desk.runtime_ime(event, tx))
+    app.on_ime(crate::desk::native_input::hosted_ime)
         .on_back_gesture(back::back)
         .on_open_url(shell::open_url)
         .on_frame_drawn(|rt: &rune::Runtime<mobile::State>| rt.state.drawn())

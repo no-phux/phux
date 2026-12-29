@@ -120,7 +120,11 @@ impl Site {
         let entry = Entry {
             host: place.host.clone(),
             guests: Guests::new(policy),
-            ways: way::Ways::new(SatelliteSource::new(|| Ok(linked())), at("ssh").into()),
+            ways: way::Ways::new(
+                SatelliteSource::new(|| Ok(linked())),
+                at("ssh").into(),
+                None,
+            ),
             is_open,
         };
         let watch = judge::watch(place.host.clone(), entry.guests.clone());

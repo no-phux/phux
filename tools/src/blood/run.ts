@@ -48,17 +48,15 @@ interface Subject {
   readonly blood: string;
 }
 
-async function drive(
-  subject: Subject,
-  glass: Server,
-  folder: string,
-  name: string,
-): Promise<string | null> {
+async function drive(subject: Subject, folder: string, name: string): Promise<string | null> {
   const probe = PROBES[name];
   if (probe === undefined) return "no such probe";
+  let glass: Server | undefined;
   let server: Server | undefined;
   let client: Client | undefined;
   try {
+    // One each, because its panes keep two terminals per client until it ends, and a system has few.
+    glass = await Server.start(subject.phux, join(folder, `${name}.g`));
     // One each, because a client lists every session there is.
     server = await Server.start(subject.phux, join(folder, name), probe.server);
     const seed = probe.seed === undefined ? [] : ["/bin/sh", "-c", probe.seed];
@@ -72,14 +70,17 @@ async function drive(
     const end = client?.end();
     return end === undefined ? why : `the client had ended with status ${end.status}\n${why}`;
   } finally {
+    await glass?.stop();
     await server?.stop();
   }
 }
 
 /** A client that is not there is refused without harm to the terminal. */
-async function handsOver(phux: string, glass: Server, folder: string): Promise<void> {
-  const server = await Server.start(phux, join(folder, "hands-over"));
+async function handsOver(phux: string, folder: string): Promise<void> {
+  const glass = await Server.start(phux, join(folder, "glass"));
+  let server: Server | undefined;
   try {
+    server = await Server.start(phux, join(folder, "hands-over"));
     await server.create("work");
     const blood = join(folder, "no-such-client");
     const client = await Client.attach(server, glass, "hands-over", "work", { blood });
@@ -94,7 +95,8 @@ async function handsOver(phux: string, glass: Server, folder: string): Promise<v
     if (end.status !== 1 || !end.cooked)
       throw new Failure(`a missing client ended badly: ${screen}`);
   } finally {
-    await server.stop();
+    await glass.stop();
+    await server?.stop();
   }
 }
 
@@ -106,21 +108,19 @@ async function runProbes(
   const folder = mkdtempSync(join(tmpdir(), "bp-"));
   const results: Results = {};
   const queue = [...names];
-  const glass = await Server.start(subject.phux, join(folder, "glass"));
   const worker = async (): Promise<void> => {
     for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
       const started = Date.now();
-      const why = await drive(subject, glass, folder, name);
+      const why = await drive(subject, folder, name);
       results[name] = why;
       const took = ((Date.now() - started) / 1000).toFixed(1);
       console.log(`${why === null ? "pass" : "FAIL"} ${name} (${took} s)`);
     }
   };
   try {
-    await handsOver(subject.phux, glass, folder);
+    await handsOver(subject.phux, folder);
     await Promise.all(Array.from({ length: jobs }, worker));
   } finally {
-    await glass.stop();
     rmSync(folder, { recursive: true, force: true });
   }
   return results;

@@ -15,7 +15,8 @@ pub fn Core.write_stop(mut c: Core, i: u64) {
     let text = c.client.panes[i].stopped.clone()
     if text.is_empty() || c.client.panes[i].noted { return }
     c.client.panes[i].noted = true
-    if c.client.panes[i].replica.drawable() { c.client.panes[i].replica.add_note(text) } else { c.client.panes[i].replica.note(text) }
+    let cols = c.client.panes[i].cols
+    if c.client.panes[i].replica.drawable() { c.client.panes[i].replica.add_note(text, cols) } else { c.client.panes[i].replica.note(text) }
 }
 
 /// What there is to say of a block that does not run.

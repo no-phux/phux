@@ -272,7 +272,7 @@ async fn a_second_page_takes_the_place_of_the_first() -> Tested {
 /// The pane of this door has ended, and the server sees nobody but the person.
 #[tokio::test]
 async fn a_page_that_counts_as_somebody_else_gets_nothing_and_ends_the_door() -> Tested {
-    let trial = trial_of(&pane()).await?;
+    let mut trial = trial_of(&pane()).await?;
     let (mut page, mut server) = trial.greeting().await?;
     // It does not wait for the answer.
     page.send(Message::Binary(FRAME.into())).await?;
@@ -286,9 +286,12 @@ async fn a_page_that_counts_as_somebody_else_gets_nothing_and_ends_the_door() ->
         !matches!(said, Some(Ok(Message::Binary(_)))),
         "the page heard of it: {said:?}"
     );
-    let ended = timeout(PATIENCE, trial.door).await??;
+    let ended = timeout(PATIENCE, &mut trial.door).await??;
     assert!(matches!(ended, Ended::Another));
-    assert!(TcpStream::connect(&trial.host).await.is_err());
+    // To connect can still work: a program that another test starts can hold
+    // the listener for a moment. But nobody answers.
+    let said = timeout(Duration::from_millis(100), trial.try_get()).await;
+    assert!(!matches!(said, Ok(Ok(page)) if page.contains("200 OK")));
     Ok(())
 }
 

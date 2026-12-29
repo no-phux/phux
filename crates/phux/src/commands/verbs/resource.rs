@@ -23,7 +23,9 @@ use serde::Serialize;
 use around::Around;
 pub(super) use around::ports;
 
+use super::aim::row_from_here;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Server, codes, no_execution, without};
+use crate::commands::attach::far;
 use crate::commands::resource::ports_line;
 use crate::commands::{ResourceAction, ResourceArgs};
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
@@ -76,12 +78,11 @@ async fn list(server: &mut Server, session: &str) -> Done {
 }
 
 fn rows_of(view: &phux_client_core::blocks::SessionView) -> Vec<BlockRow> {
-    use phux_client::blocks::row;
     let here = view.tabs().flat_map(|tab| tab.layout.leaves());
     let rest = view.detached().into_iter().map(|block| block.key);
     here.flat_map(|stack| stack.blocks().to_vec())
         .chain(rest)
-        .map(|key| row(view, key))
+        .map(|key| row_from_here(view, key))
         .collect()
 }
 
@@ -363,7 +364,7 @@ async fn wait(
     let found = match server.block(target).await {
         Ok(found) => found,
         Err(refusal) if refusal.err.code == codes::NO_SUCH_TARGET => {
-            return Ok(finish(server.json, target, &Waited::gone(target, started)));
+            return Ok(finish(server.json, &Waited::gone(target, started)));
         }
         Err(refusal) => return Err(refusal),
     };
@@ -372,14 +373,14 @@ async fn wait(
     // Listen first, then read: an end between the two is in the read.
     if let Err(why) = server.link.watch(session).await {
         if is_missing(&why) {
-            return Ok(finish(server.json, target, &Waited::gone(target, started)));
+            return Ok(finish(server.json, &Waited::gone(target, started)));
         }
         return Err(why.into());
     }
     let ended = await_end(server, key, deadline).await?;
     let block = server.row(&found).await.ok();
     let waited = Waited::of(&found, ended, block, started);
-    Ok(finish(server.json, target, &waited))
+    Ok(finish(server.json, &waited))
 }
 
 fn is_missing(why: &LinkError) -> bool {
@@ -474,7 +475,7 @@ struct Waited {
 impl Waited {
     fn gone(target: &str, started: Instant) -> Self {
         Self {
-            resource: target.to_owned(),
+            resource: far::as_written(target),
             outcome: "gone",
             exit: None,
             took_ms: waited_ms(started),
@@ -484,7 +485,7 @@ impl Waited {
     }
 
     fn of(found: &wire::Match, end: End, block: Option<BlockRow>, started: Instant) -> Self {
-        let resource = format!("@{}", found.alias.0);
+        let resource = far::from_here(found.alias.0).to_string();
         let (outcome, code, exit) = match end {
             End::Exited => ("exited", 0, block.as_ref().and_then(exit_of)),
             End::Left(exit) => ("exited", 0, Some(exit)),
@@ -506,7 +507,7 @@ fn waited_ms(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-fn finish(json: bool, target: &str, waited: &Waited) -> ExitCode {
+fn finish(json: bool, waited: &Waited) -> ExitCode {
     if json {
         let doc = serde_json::json!({
             "schema_version": SCHEMA,
@@ -530,7 +531,7 @@ fn finish(json: bool, target: &str, waited: &Waited) -> ExitCode {
                 .map_or_else(|| "status unknown".to_owned(), describe_exit);
             outln!("{} exited: {how}", waited.resource);
         }
-        "gone" => error!("{target} is gone"),
+        "gone" => error!("{} is gone", waited.resource),
         _ => error!("resource wait timed out after {}ms", waited.took_ms),
     }
     ExitCode::from(waited.code)

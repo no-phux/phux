@@ -47,7 +47,7 @@ pub use coord::{
 pub use error::Error;
 pub use id::{OpaqueId, OperationId};
 pub use old::{OldTask, old_tasks};
-pub use service::{Endpoint, KeeperExit, run_keeper};
+pub use service::{Endpoint, Joined, KeeperExit, run_keeper};
 pub use store::{DB_FILE, Store, store_path};
 
 #[cfg(test)]

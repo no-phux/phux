@@ -160,11 +160,23 @@ impl Client {
         self.stream.write_all(&out).is_ok()
     }
 
-    /// Keep the writing side open, but refuse everything the server writes.
-    pub fn stop_reading(&self) {
-        self.stream
-            .shutdown(std::net::Shutdown::Read)
-            .expect("stop reading");
+    /// Ask for the session and read no answer, until the server hangs up.
+    pub fn asks_until_let_go(&mut self) {
+        let session = same(&self.session.unwrap());
+        for request_id in 1_000_000..1_100_000 {
+            let read = ask::SessionRead {
+                request_id,
+                caller: None,
+                session,
+                host: None,
+                name: None,
+                asked_by: None,
+            };
+            if !self.still_sends(read) {
+                return;
+            }
+        }
+        panic!("the server keeps 100,000 answers for it");
     }
 
     #[track_caller]

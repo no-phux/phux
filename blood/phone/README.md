@@ -4,7 +4,18 @@ The state and the drawing of the [desktop app](../desktop/README.md), laid out
 for one hand, behind the C interface of `phone.blood`. The phone's own app
 gives it touches, keys, sizes, time and connections, and carries out what
 `edge.blood` orders. On the iPhone that is
-[`Hand*.swift`](../../clients/rune/ios/README.md#the-native-client).
+[`Hand*.swift`](../../clients/rune/ios/README.md).
+
+The desktop and iPhone use the same session sidebar, pane headers, dividers
+and terminal drawing. The phone reserves space for the keyboard and system bars.
+Below 600 usable points wide or 240 points high in the pane body, it shows
+the focused pane and preserves the split tree. Opening the session drawer
+blocks input to the workspace underneath.
+
+Run `bun tools/main.ts desk run blood/desktop/scripts/hand-resize.desk` with
+`PHUX` set to a phux 2 binary to exercise folding, typing and reopening.
+The [Android app](../../clients/rune/android) uses the Blood web client
+and does not yet share this desktop layout.
 
 ## Goal: one mobile workspace in Blood
 
@@ -15,8 +26,7 @@ for rendering, system input, accessibility, credentials and lifecycle. A feature
 that changes how the workspace behaves belongs in shared Blood.
 
 Track work in the fleet thread `phone-in-blood`. Close each item with a commit
-and reproducible evidence. The iOS preview works today; the Android share-link
-WebView does not exercise this workspace.
+and reproducible evidence. The Android WebView does not exercise this workspace.
 
 - [ ] Prove the same session list on both hosts. Separate `ui.ios.Surface`
   from the shared loop. Try `ui.android` in an Activity with an arm64 `cdylib`.
@@ -67,16 +77,12 @@ bun tools/src/blood/phone.ts ios-sim-arm64 "$PWD/target/phone/simulator" phone
 
 ## Missing
 
-Before it is the first view of the app:
+The phone opens here by default. Work still to do:
 
 - approvals
 - the system's text size
-- pairing and the full workspace from the list
-
-After that:
-
 - signing in to a computer over ssh
 - ports of another computer
 - actions of plugins, and Lua
 - screenshots, and picking photos and files
-- dictation and agents' own screens, which the full workspace has
+- agents' dedicated screens

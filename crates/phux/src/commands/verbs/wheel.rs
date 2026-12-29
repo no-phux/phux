@@ -14,6 +14,7 @@ use phux_protocol::wire::frame::TerminalSignal;
 use serde_json::json;
 
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes, without};
+use crate::commands::attach::far::from_here;
 use crate::commands::confirm::confirmed_for;
 use crate::commands::{GiveArgs, ResizeArgs, SignalArg, SignalArgs, TakeArgs};
 use crate::output::quoted;
@@ -45,7 +46,7 @@ async fn lease(mut server: Server, target: &str, claim: Hold, secs: Option<u32>)
     if server.json {
         return Ok(crate::output::json(&json!({
             "schema_version": 1,
-            "terminal_id": found.alias.0,
+            "terminal_id": from_here(found.alias.0).local_id(),
             "block": found.block.block.to_string(),
             "held": secs.is_some(),
             "ttl_secs": secs,
@@ -74,7 +75,7 @@ pub(super) async fn resize(mut server: Server, args: ResizeArgs) -> Done {
     if server.json {
         let said = crate::output::json(&json!({
             "schema_version": 1,
-            "terminal_id": found.alias.0,
+            "terminal_id": from_here(found.alias.0).local_id(),
             "requested": { "cols": cols, "rows": rows },
             "applied": { "cols": width, "rows": height },
             "held": held,

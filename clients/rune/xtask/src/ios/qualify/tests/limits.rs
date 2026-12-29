@@ -15,19 +15,19 @@ use super::{Reply, UDID, error};
 #[test]
 fn oversized_sparse_sources_rejected_by_fstat_without_any_read() {
     let fixture = inert("");
-    let path = fixture.documents().join("rune-qualification.json");
+    let path = fixture.documents().join("blood-qualification.json");
     let file = fs::File::create(&path).unwrap();
     file.set_len(MAX_BYTES as u64 + 1).unwrap();
     // Unreadable: rejection must come from fstat, before any read.
     fs::set_permissions(&path, fs::Permissions::from_mode(0o200)).unwrap();
     let source = directory(&fixture.documents()).unwrap();
-    let refused = original_bytes(source.as_fd(), "rune-qualification.json");
+    let refused = original_bytes(source.as_fd(), "blood-qualification.json");
     if nix::unistd::geteuid().is_root() {
         return;
     }
     assert_eq!(refused, Err(Refusal::Unsafe)); // An unreadable file is unsafe.
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-    let refused = original_bytes(source.as_fd(), "rune-qualification.json");
+    let refused = original_bytes(source.as_fd(), "blood-qualification.json");
     assert_eq!(refused, Err(Refusal::TooLarge));
 }
 
@@ -36,18 +36,15 @@ fn small_and_exact_boundary_sources_keep_all_bytes_and_correct_hashes() {
     for size in [0, 1, MAX_BYTES] {
         let mut fixture = inert("");
         let data: Vec<u8> = (0..=250_u8).cycle().take(size).collect();
-        fs::write(fixture.documents().join("rune-tree.json"), &data).unwrap();
+        fs::write(fixture.documents().join("hand.json"), &data).unwrap();
         let receipt = preserved(&mut fixture);
-        let tree = row(&receipt, "rune-tree.json");
+        let tree = row(&receipt, "hand.json");
         assert_eq!(
             (tree["status"].as_str(), tree["bytes"].as_u64()),
             (Some("UNVALIDATED"), Some(size as u64))
         );
         assert_eq!(tree["sha256"], sha256(&data));
-        assert_eq!(
-            fs::read(retained(&fixture, "rune-tree.json")).unwrap(),
-            data
-        );
+        assert_eq!(fs::read(retained(&fixture, "hand.json")).unwrap(), data);
     }
 }
 
@@ -62,19 +59,16 @@ fn growth_after_fstat_hits_bounded_overflow_without_truncation_or_copy() {
 fn oversized_late_report_keeps_original_failure_other_files_and_owned_delete() {
     let mut fixture = inert("");
     seed_default(&fixture);
-    let report = fs::File::create(fixture.documents().join("rune-qualification.json")).unwrap();
+    let report = fs::File::create(fixture.documents().join("blood-qualification.json")).unwrap();
     report.set_len(MAX_BYTES as u64 + 1).unwrap();
     let failed = supervise(&mut fixture.lane, host_failure);
     assert_eq!(error(failed), "original host failure");
     let receipt = receipt(&fixture);
     assert_eq!(
-        row(&receipt, "rune-qualification.json")["error"],
+        row(&receipt, "blood-qualification.json")["error"],
         SIZE_ERROR
     );
-    assert_eq!(
-        fs::read(retained(&fixture, "rune-tree.json")).unwrap(),
-        TREE
-    );
+    assert_eq!(fs::read(retained(&fixture, "hand.json")).unwrap(), TREE);
     assert_eq!(fixture.simctl().last().unwrap(), &["delete", UDID]);
 }
 
@@ -91,7 +85,7 @@ fn actual_collector_late_report_timeout_stays_primary_and_copies_after_shutdown(
                 return Some(Reply::Stall);
             }
             if argv[..2] == ["simctl", "shutdown"] {
-                let late = docs.join("rune-tree.json");
+                let late = docs.join("hand.json");
                 fs::write(late, "last tree before quiescence").unwrap();
                 assert!(!docs.parent().unwrap().join("out").join(DIRECTORY).exists());
             }
@@ -111,7 +105,7 @@ fn actual_collector_late_report_timeout_stays_primary_and_copies_after_shutdown(
         assert!(!fixture.out("evidence.json").exists());
         assert!(
             !fixture
-                .out(&format!("{prefix}rune-qualification.json"))
+                .out(&format!("{prefix}blood-qualification.json"))
                 .exists()
         );
         let receipt = receipt(&fixture);
@@ -121,9 +115,9 @@ fn actual_collector_late_report_timeout_stays_primary_and_copies_after_shutdown(
         );
         assert_private_allowlist(&fixture);
         let kept = |name: &str| fs::read(retained(&fixture, &format!("{prefix}{name}"))).unwrap();
-        assert_eq!(kept("rune-qualification.json"), FIRST_FAILURE);
-        assert_eq!(kept("rune-tree.json"), b"last tree before quiescence");
-        assert_eq!(kept("rune-probe-state.json"), PROBE_STATE);
+        assert_eq!(kept("blood-qualification.json"), FIRST_FAILURE);
+        assert_eq!(kept("hand.json"), b"last tree before quiescence");
+        assert_eq!(kept("blood-probe-state.json"), PROBE_STATE);
     }
 }
 
@@ -152,13 +146,13 @@ fn missing_malformed_failure_and_missing_tree_never_become_success() {
             }
         };
         assert_eq!(
-            row(&receipt, "rune-qualification.json")["status"],
+            row(&receipt, "blood-qualification.json")["status"],
             status(report)
         );
-        assert_eq!(row(&receipt, "rune-tree.json")["status"], status(tree));
+        assert_eq!(row(&receipt, "hand.json")["status"], status(tree));
         if let Some(report) = report {
             assert_eq!(
-                fs::read(retained(&fixture, "rune-qualification.json")).unwrap(),
+                fs::read(retained(&fixture, "blood-qualification.json")).unwrap(),
                 report
             );
         }
@@ -176,7 +170,7 @@ fn existing_first_failure_is_never_overwritten_by_later_native_bytes() {
             .get(3)
             .is_some_and(|app| app == "com.apple.springboard")
         {
-            let later = docs.borrow().join("rune-qualification.json");
+            let later = docs.borrow().join("blood-qualification.json");
             fs::write(later, "{\"later\":\"not first failure\"}").unwrap();
         }
         argv[0].ends_with("ps").then(|| super::alive(argv).unwrap())
@@ -186,19 +180,19 @@ fn existing_first_failure_is_never_overwritten_by_later_native_bytes() {
     let failed = supervise(&mut fixture.lane, |lane| {
         lane.collect_report(42, false).map(drop)
     });
-    assert!(error(failed).contains("SYNTHETIC first native failure"));
+    assert!(error(failed).contains("native qualification failed"));
     assert_eq!(
-        fs::read(fixture.out("rune-qualification.json")).unwrap(),
+        fs::read(fixture.out("blood-qualification.json")).unwrap(),
         FIRST_FAILURE
     );
-    let kept = retained(&fixture, "rune-qualification.json");
+    let kept = retained(&fixture, "blood-qualification.json");
     assert_eq!(
         fs::read_to_string(&kept).unwrap(),
         "{\"later\":\"not first failure\"}"
     );
     let receipt = fixture.lane.preserve_failure_evidence(true).unwrap();
     fs::write(
-        fixture.documents().join("rune-qualification.json"),
+        fixture.documents().join("blood-qualification.json"),
         "changed again",
     )
     .unwrap();
@@ -247,7 +241,7 @@ fn trusted_output_parent_alias_matches_cli_and_retains_original_bytes() {
     std::mem::swap(&mut lane.out, &mut fixture.lane.out);
     fixture.lane.preserve_failure_evidence(true).unwrap();
     assert_eq!(
-        fs::read(retained(&fixture, "rune-qualification.json")).unwrap(),
+        fs::read(retained(&fixture, "blood-qualification.json")).unwrap(),
         FIRST_FAILURE
     );
 }
@@ -278,6 +272,6 @@ fn source_container_ancestor_and_leaf_aliases_remain_rejected() {
         fixture.lane.documents = Some(documents);
         let receipt = preserved(&mut fixture);
         assert!(all_rejected(&receipt), "{leaf}");
-        assert!(!retained(&fixture, "rune-qualification.json").exists());
+        assert!(!retained(&fixture, "blood-qualification.json").exists());
     }
 }

@@ -12,8 +12,8 @@ priv fn started_with(args: [str]) -> Vec<str> {
 
 /// A crash from here on starts the app again. `again` is what this one was started with after a crash: `once`, or
 /// nothing when a person started it.
-priv fn mind_crashes(args: [str], again: str, reports: str, state: str) needs { Io, native.AppSys } {
-    let words: Vec<str> = ["phux-blood ${desk.base.VERSION}", reports.clone(), desk.edge.door_of(state)]
+priv fn mind_crashes(args: [str], again: str, reports: str, door: str) needs { Io, native.AppSys } {
+    let words: Vec<str> = ["phux-blood ${desk.base.VERSION}", reports.clone(), door.clone()]
     words.append_move(started_with(args))
     words.push("--again")
     if !native.begin_again(words, !again.is_empty()) { say("phux will not start again by itself after a crash") }

@@ -14,7 +14,7 @@ use std::time::Duration;
 use phux_client::attach::{AttachError, Dial};
 use phux_client_runtime::Target;
 use phux_client_runtime::session::{Relayed, Session};
-use phux_config::socket::LINE_TWO_SOCKET;
+use phux_config::socket::{LINE_TWO_SOCKET, temp_dir_for_socket};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
 
@@ -149,7 +149,8 @@ struct Place {
 
 impl Place {
     fn new() -> io::Result<(Self, UnixListener)> {
-        let dir = std::env::temp_dir().join(format!("phux-{}", uuid::Uuid::new_v4().simple()));
+        let own = PathBuf::from(format!("phux-{}", uuid::Uuid::new_v4().simple()));
+        let dir = temp_dir_for_socket(&own.join(LINE_TWO_SOCKET)).join(own);
         // Fails on one that exists, so nobody can have prepared it.
         std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
         let place = Self {

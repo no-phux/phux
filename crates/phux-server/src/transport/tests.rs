@@ -17,21 +17,17 @@ use phux_protocol::wire::framing::{self, LENGTH_PREFIX_LEN as LENGTH_PREFIX};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-use crate::test_support::TEST_TOKEN;
+use crate::test_support::{TEST_TOKEN, token_store};
 /// One complete framed message: 4-byte length prefix (body = 3) + body.
 const FRAME: [u8; 7] = [0, 0, 0, 3, 0xde, 0xad, 0xbe];
 
-/// A plaintext token-gated listener with one known token. The token file
-/// is returned because the store re-reads it on every connection.
-async fn token_listener() -> (WsListener, SocketAddr, String, tempfile::NamedTempFile) {
-    let file = tempfile::NamedTempFile::new().unwrap();
-    crate::auth::write_test_credential(file.path(), &TEST_TOKEN);
-    let store = crate::auth::ReloadingTokenStore::load(file.path().to_path_buf()).unwrap();
-    let listener = WsListener::loopback_with_tokens(Arc::new(store))
-        .await
-        .unwrap();
+/// A plaintext token-gated listener with one known token. The folder of
+/// `tokens` is returned because the store re-reads it on every connection.
+async fn token_listener() -> (WsListener, SocketAddr, String, tempfile::TempDir) {
+    let (dir, store) = token_store();
+    let listener = WsListener::loopback_with_tokens(store).await.unwrap();
     let addr = listener.local_addr().unwrap();
-    (listener, addr, hex::encode(TEST_TOKEN), file)
+    (listener, addr, hex::encode(TEST_TOKEN), dir)
 }
 
 fn request(addr: SocketAddr) -> Request {

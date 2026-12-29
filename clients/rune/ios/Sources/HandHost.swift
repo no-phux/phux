@@ -125,7 +125,7 @@ func handAccessibilityUpdate(
 ) -> UInt64 {
     guard let surface = HandHosts[host], count <= UInt64(UInt32.max) else { return 0 }
     let all = UnsafeBufferPointer(start: nodes, count: nodes == nil ? 0 : Int(count))
-    // The state of a focused field, for Blood's own text field. Ours is `RuneInput`.
+    // The state of a focused field, for Blood's own text field. Ours is `PhoneInput`.
     if all.count == 1, all[0].role == UInt32(UI_A11Y_ROLE_TEXT_FIELD), all[0].w == 0, all[0].h == 0 { return 1 }
     let words = UnsafeBufferPointer(start: text, count: text == nil ? 0 : Int(length))
     surface.reader.update(all, words, focus: focusChanged == 1 ? focus : nil)

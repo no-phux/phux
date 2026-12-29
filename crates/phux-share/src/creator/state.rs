@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn a_name_for_one_request_is_none_for_another() -> Tested {
-        let home = tempfile::tempdir()?;
+        let home = crate::tests::place()?;
         let notes = home.path().join("notes");
         std::fs::create_dir(&notes)?;
         let file = notes.join("a.md");

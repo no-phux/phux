@@ -158,17 +158,16 @@ fn it_ends_in_time_unless_it_is_taken_again() {
     is_refused(&mut on.two, on.second, "<no>", on.one.id);
 }
 
+/// The holder is there and asks, but reads no answer. Once too much waits for
+/// it, the server lets it go, and what it held.
 #[test]
-fn it_ends_when_the_holder_cannot_be_written_to() {
+fn it_ends_when_the_holder_reads_no_more() {
     let mut on = both();
     let block = on.block;
     on.one.lease(block, Hold::Take, None).unwrap();
     on.two
         .until("theirs", |two| typed_by(two, block) == Some(false));
-
-    on.one.stop_reading();
-    // This change gives the server something to write to the holder.
-    on.two.claim(block, Hold::Take).unwrap();
+    on.one.asks_until_let_go();
     on.two
         .until("anyone's", |two| typed_by(two, block).is_none());
     on.two.type_in(on.second, "<free>");

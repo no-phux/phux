@@ -15,7 +15,7 @@ enum InputContractTests {
 
     @MainActor
     private final class Fixture {
-        let input = RuneInput()
+        let input = PhoneInput()
         var snapshot: [String: Any]
         var operations: [[String: Any]] = []
         var reject = false
@@ -71,7 +71,8 @@ enum InputContractTests {
 
     private static func fieldEditing() throws {
         let f = try Fixture()
-        try require(!f.input.handleKey("\u{7F}", flags: []), "UIKit must own field Backspace")
+        try require(!f.input.handleKey(UIKeyCommand.inputDelete, flags: []), "UIKit must own field Backspace")
+        try require(!f.input.handleKey("\u{7F}", flags: []), "UIKit must own field Delete")
         f.input.deleteBackward()
         f.input.insertText("x")
         try require(f.input.text == "abx", "Backspace must not resurrect text")
@@ -130,7 +131,7 @@ enum InputContractTests {
         try require(committed.count == 1, "CJK commit must be sent exactly once")
         try require(committed.first?["text"] as? String == "日本", "CJK commit lost characters")
         try require(!f.operations.contains { $0["op"] as? String == "copy" }, "Copy escaped composition guard")
-        try require(f.input.text == RuneInput.rawDocument, "Raw buffer was not reset")
+        try require(f.input.text == PhoneInput.rawDocument, "Raw buffer was not reset")
         let canceled = try Fixture(kind: "terminal", text: "", anchor: 0, focus: 0)
         canceled.input.setMarkedText("日", selectedRange: NSRange(location: 1, length: 0))
         let range = canceled.input.textRange(from: canceled.input.beginningOfDocument,
@@ -140,7 +141,7 @@ enum InputContractTests {
         try require(!canceled.operations.contains { $0["op"] as? String == "key" },
                     "Canceling composition must not synthesize terminal Backspace")
         try require(canceled.operations.last?["op"] as? String == "cancel",
-                    "Canceling composition must clear Rune's preedit overlay")
+                    "Canceling composition must clear the preedit overlay")
         let preserved = try Fixture(kind: "terminal", text: "", anchor: 0, focus: 0)
         preserved.input.setMarkedText("日", selectedRange: NSRange(location: 1, length: 0))
         preserved.input.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
@@ -181,7 +182,7 @@ enum InputContractTests {
         f.input.updateFloatingCursor(at: CGPoint(x: 37, y: 60))
         f.input.endFloatingCursor()
         try require(keys() == ["Left", "Right", "Right", "Right", "Down"], "Trackpad travel must become arrows: \(keys())")
-        try require(f.input.text == RuneInput.rawDocument, "The trackpad must not edit the raw buffer")
+        try require(f.input.text == PhoneInput.rawDocument, "The trackpad must not edit the raw buffer")
         f.input.insertText("x")
         try require(f.operations.last?["text"] as? String == "x" && keys().count == 5, "Typing after a move must send only its text")
     }
@@ -196,11 +197,21 @@ enum InputContractTests {
         try require(!f.input.handleKey("\r", flags: []), "A bare terminal Return must keep its place among typed text")
         f.input.insertText("\n")
         try require(f.operations.last?["name"] as? String == "Enter", "UIKit's Return must still send Enter")
-        try require(!f.input.handleKey("\u{7F}", flags: []), "A bare terminal Backspace must keep its place too")
+        try require(!f.input.handleKey(UIKeyCommand.inputDelete, flags: []), "A bare terminal Backspace must keep its place too")
+        try require(f.input.handleKey(UIKeyCommand.inputDelete, flags: .alternate), "A chorded Backspace is its own key")
+        try require(f.operations.last?["name"] as? String == "Backspace", "Option-Backspace went under another name")
         try require(f.input.handleKey("\r", flags: .shift), "A chorded Return is its own key")
         try require(f.input.handleKey(UIKeyCommand.inputUpArrow, flags: []), "Arrows have no text to order with")
-        // Keep the person's pasteboard untouched; direct paste routing is covered
-        // by the qualification probe when it installs a disposable clipboard.
+        try require(!f.input.handleKey("", flags: .control), "Control going down is not a key yet")
+        try require(!f.input.handleKey("", flags: .command), "Command going down is not a key yet")
+        try require(!f.input.handleKey("UIKeyInputF13", flags: .control), "A key Rust has no name for must not be sent")
+        for (key, name) in [UIKeyCommand.inputHome: "Home", UIKeyCommand.inputEnd: "End",
+                            UIKeyCommand.inputPageUp: "PageUp", UIKeyCommand.inputPageDown: "PageDown",
+                            "\u{7F}": "Delete", UIKeyCommand.f1: "F1", UIKeyCommand.f12: "F12"] {
+            try require(f.input.handleKey(key, flags: []), "\(name) must reach the terminal")
+            try require(f.operations.last?["name"] as? String == name, "\(name) went under another name")
+        }
+        try require(f.input.handleKey("c", flags: .control), "Control-C must reach the terminal")
     }
 
     private static func directionalSelection() throws {

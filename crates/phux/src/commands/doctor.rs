@@ -16,6 +16,7 @@ use crate::commands::cli_runtime;
 
 mod agents;
 mod audit;
+mod browser_cert;
 mod checklist;
 mod credentials;
 pub(crate) mod other_host;
@@ -156,6 +157,7 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     ]);
     checks.extend(check_remote_replies(&socket_path));
     checks.extend(check_remote_cert_chain());
+    checks.extend(browser_cert::check_browser_cert());
     let policy = phux_config::machine_policy::MachinePolicy::read();
     checks.extend(check_machine_policy(&policy));
     respect_policy(&mut checks, &policy);
@@ -421,6 +423,7 @@ fn render_human(checks: &[Check], color: bool) -> String {
 fn check_label(name: &str) -> String {
     let spelled = match name {
         "remote-cert" => "remote certificate",
+        "browser-cert" => "browser certificate",
         "client-certs" => "client certificates",
         "remote-reachable" => "remote reachability",
         "audit" => "audit log",
