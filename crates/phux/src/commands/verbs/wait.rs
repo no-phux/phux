@@ -18,6 +18,7 @@ use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{Detail, ScreenAsked};
 
+use super::refusals::has_ended;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
 use crate::commands::duration::DurationArg;
 use crate::commands::run::{patience, report, run_nonce};
@@ -66,11 +67,6 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
     let ready = async {
         let found = server.block(&args.target).await?;
         server.runs_lines(&found).await?;
-        let shell = if args.force {
-            (None, ShellAvailability::Available)
-        } else {
-            server.shell_in(&found).await?
-        };
         let key = same(&found.block.block).map_err(LinkError::from)?;
         let session = same(&found.session).map_err(LinkError::from)?;
         // The records say how the shell ends, if the command ends it. Whoever
@@ -79,6 +75,14 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
             Ok(()) | Err(LinkError::Refused(_)) => {}
             Err(why) => return Err(why.into()),
         }
+        if server.ended(key).is_some() {
+            return Err(has_ended(&args.target));
+        }
+        let shell = if args.force {
+            (None, ShellAvailability::Available)
+        } else {
+            server.shell_in(&found).await?
+        };
         Ok::<_, Refusal>((found, key, shell))
     };
     let Some(ready) = deadline.run(ready).await else {

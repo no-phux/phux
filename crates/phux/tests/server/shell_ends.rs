@@ -47,3 +47,47 @@ fn a_shell_that_is_killed_is_not_a_block_that_never_was() {
     assert_eq!(never.code, Some(1), "{never:?}");
     assert_eq!(never.refusal().0, "no_such_target");
 }
+
+/// Nothing can be typed there any more, and trying again does not help.
+#[test]
+fn what_has_ended_says_so_and_how_to_go_on() {
+    let server = Server::new();
+    with(&server, "work", &["cat"]);
+    for program in [&["/bin/sh"][..], &["true"]] {
+        let args = ["spawn", "--retain", "--session", "work", "--"];
+        let kept = phux(&server, &[&args[..], program].concat());
+        let kept = kept.out.trim();
+        if program == ["/bin/sh"] {
+            phux(&server, &["run", "--timeout", "20", kept, "exit 7"]);
+        }
+        phux(&server, &["resource", "wait", "--json", kept]).json();
+        for typed in [
+            &["run", "--json", kept, "true"][..],
+            &["run", "--json", "--force", kept, "true"],
+            &["send-keys", "--json", kept, "true", "Enter"],
+            &[
+                "send-keys",
+                "--json",
+                "--when-quiet",
+                "1",
+                "--timeout",
+                "3",
+                kept,
+                "x",
+            ],
+            &["paste", "--json", kept, "true"],
+        ] {
+            let said = phux(&server, typed);
+            assert_eq!(said.code, Some(2), "{typed:?}: {said:?}");
+            assert_eq!(
+                said.refusal().1.as_deref(),
+                Some("ended"),
+                "{typed:?}: {said:?}"
+            );
+            assert!(said.err.contains("has ended"), "{said:?}");
+            for next in ["phux relaunch", "phux restore", "phux spawn"] {
+                assert!(said.err.contains(next), "{said:?}");
+            }
+        }
+    }
+}
