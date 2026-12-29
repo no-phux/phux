@@ -64,6 +64,12 @@ more, and a button that is held is let go when nobody looks any more. On Linux
 the tile ends when its monitor is unplugged. On a Mac it waits for the screen to
 come back.
 
+A Mac films a whole screen only while somebody looks, at up to 30 pictures a
+second and only when something changed, and shows its own sign for that in the menu
+bar. The pointer is in the picture. A picture is at most 2560 pixels long, so a denser
+screen comes smaller. A program's window (`--app`) is still taken one picture at a
+time, and moves less smoothly.
+
 This reaches past what phux started. Another person needs a share that names
 `display` for a screen, or `window` for a program on a Mac. A share of the
 session is not enough.
