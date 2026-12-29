@@ -4,7 +4,6 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid
 
 import { PhuxCli } from "../../runtime/src/adapter.js";
 import { ActivePane } from "./active-pane.js";
-import { OpenCodeLifecycle } from "./lifecycle.js";
 import { openCodeMail } from "./mail.js";
 import { confirmOwnPane } from "../../runtime/src/own-pane.js";
 import { reportOnce, setIntegrationUpdate } from "../../runtime/src/version-gate.js";
@@ -24,11 +23,7 @@ export default Plugin.define({
     const parent = parentPane(env.PHUX_TERMINAL_ID);
     if (parent === null) return;
 
-    const active = new ActivePane(new OpenCodeLifecycle({
-      cli: new PhuxCli({ env }),
-      target: () => parent,
-      onError: report,
-    }));
+    const active = new ActivePane({ cli: new PhuxCli({ env }), target: parent, onError: report });
     let visibleSession: string | undefined;
     // Mail goes to the session this TUI shows, never into its terminal.
     const mail = openCodeMail({
@@ -47,6 +42,7 @@ export default Plugin.define({
           active.show(sessionID, sessionID !== undefined && ctx.data.session.status(sessionID) === "running"
             ? "working" : "idle");
           if (sessionID === undefined) mail.stop();
+          // At each change too: it re-arms a mail loop that stopped on repeated failures.
           else mail.start();
         });
         return null!;
@@ -59,22 +55,10 @@ export default Plugin.define({
       append: "sidebar.content",
       render: (input) => <PhuxSidebar sessionID={input.sessionID} />,
     });
-    const stopStatus = ctx.data.on("session.status", (event) => {
-      const { sessionID, status } = event.data;
-      if (status.type === "busy") active.status(sessionID, "working");
-      if (status.type === "idle") active.status(sessionID, "idle");
-    });
-    const stopIdle = ctx.data.on("session.idle", (event) => {
-      active.status(event.data.sessionID, "idle");
-      // Re-arms a mail loop that stopped on repeated failures.
-      if (visibleSession !== undefined) mail.start();
-    });
     const stopPermission = ctx.data.on("permission.asked", (event) => active.ask(event.data.sessionID));
 
     return async () => {
       mail.stop();
-      stopStatus();
-      stopIdle();
       stopPermission();
       removeSlot();
       removeSidebar();
