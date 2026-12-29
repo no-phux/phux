@@ -9,7 +9,9 @@ use serde_json::json;
 
 use super::{Computer, Tested};
 use crate::mcp::Mcp;
-use crate::server::{SOON, built, until};
+#[cfg(target_os = "linux")]
+use crate::server::built;
+use crate::server::{SOON, until};
 
 /// Its programs go on, the person hears of them, and only the person ends
 /// them.

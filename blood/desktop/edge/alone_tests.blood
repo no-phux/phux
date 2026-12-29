@@ -13,14 +13,30 @@ test "a second start gives what it was started with to the first, and takes the 
         let .First { alone, crashed } = take_file(state, "/run/a.sock") else { assert false; return }
         assert !crashed
         assert take_file(state, "/run/a.sock") is .Second { socket } && socket == "/run/a.sock"
-        assert hand_over(state, ["phux://session/a b", "/tmp/e"])
+        assert hand_over(state, "/run/a.sock", ["phux://session/a b", "/tmp/e"])
         assert said_to(mut alone) == ["phux://session/a b", "/tmp/e"]
-        assert hand_over(state, [])
+        assert hand_over(state, "/run/a.sock", [])
         assert said_to(mut alone) == [""]
         alone.leave()
         let .First { alone: next, crashed: left } = take_file(state, "/run/b.sock") else { assert false; return }
         assert !left
         next.leave()
+        std.sys.Fs.remove_tree(dir) ?? {}
+    } }
+}
+
+test "a file of windows whose path is too long for a socket is answered beside the server" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let dir = "/tmp/desk-alone-${std.sys.Clock.now()}"
+        let socket = "${dir}/s"
+        let state = "${dir}/a-folder-with-a-name-that-leaves-no-room-for-a-socket-in-what-a-system-takes-as-the-path-of-one/desktop.json"
+        let .First { alone, crashed } = take_file(state, socket) else { assert false; return }
+        assert !crashed && alone.answers()
+        assert hand_over(state, socket, ["/tmp"])
+        assert said_to(mut alone) == ["/tmp"]
+        assert door_of("${state}2", socket) != door_of(state, socket)
+        alone.leave()
+        assert !std.sys.Fs.exists(door_of(state, socket))?
         std.sys.Fs.remove_tree(dir) ?? {}
     } }
 }
