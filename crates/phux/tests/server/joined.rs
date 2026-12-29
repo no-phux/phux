@@ -58,6 +58,11 @@ fn it_has_its_mail_and_claims_at_its_hub() -> Result<(), Box<dyn Error>> {
     let said = far.phux(&["claim", "list"])?;
     assert_eq!(said.code, Some(1), "{said:?}");
     assert!(said.err.contains("refused"), "{said:?}");
+    let mail = ["mail", "send", "hub/boss", "-m", "late", "-t", "one"];
+    let said = far.phux(&[&mail[..], &["--as", "worker"]].concat())?;
+    assert_eq!(said.code, Some(1), "{said:?}");
+    assert!(said.err.contains("nothing was sent"), "{said:?}");
+    assert!(!said.err.contains("reconcil"), "{said:?}");
 
     far.stops()?;
     hub.stops()?;
