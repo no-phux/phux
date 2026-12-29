@@ -42,8 +42,13 @@ pub struct AgentTalk {
     priv json: std.bytes.Bytes = std.bytes.Bytes.new(),
     priv sends: Vec<Saying> = [],
     priv unsure: Option<Saying> = .None,
+    /// Those that came back and stand at the beginning of the line, in the order in which they were sent.
+    priv returned: Vec<Returned> = [],
+    priv turn: u64 = 0,
     /// `says` holds only until the agent is reached.
     priv waits: bool = false,
+    /// Why the conversation can't be shown. It is said only until it is.
+    priv unseen: str = "",
     priv stops: Option<Stopping> = .None,
 }
 
@@ -130,6 +135,8 @@ priv fn AgentTalk.meets(mut t: AgentTalk, session: Option<bphux.server.Key>, pro
 
 /// What it follows is of the session before.
 priv fn AgentTalk.begins_anew(mut t: AgentTalk) {
+    // What was meant for that one is not said in the next.
+    if t.takes_back("Another conversation began here.") { t.waits = false }
     t.view = match t.view { .Open { stream, .. } | .Broken { stream } => .Broken { stream }, _ => .None }
     t.arriving = .None
     t.stops = .None
@@ -219,8 +226,14 @@ priv fn AgentTalk.ends(mut t: AgentTalk, reason: str, why: str) -> Took {
     t.arriving = .None
     if reason == "not_allowed" || reason == "no_format" { return .Back { why: one_line(why) } }
     // There is nothing now, and the session says when there is.
-    if reason != "not_found" && reason != "nothing_to_show" { t.says = one_line(why) }
+    if reason != "not_found" && reason != "nothing_to_show" { t.is_unseen(one_line(why)) }
     .Taken
+}
+
+priv fn AgentTalk.is_unseen(mut t: AgentTalk, why: str) {
+    t.says = why.clone()
+    t.waits = false
+    t.unseen = why.clone()
 }
 
 /// The picture is another one. One that is only on its way to the agent leaves what was there.
@@ -229,9 +242,10 @@ priv fn AgentTalk.starts_over(mut t: AgentTalk, stream: u64, at: (u64, u64)) {
     let read: Option<bphux.server.Talk> = try { .Some(bphux.server.read_talk(json)?) } catch { std.json.Bad => .None, std.Malformed { .. } => .None }
     let .Some(new) = read else {
         t.view = .Over
-        t.says = "This version of phux can't read what the agent says. Use its terminal."
+        t.is_unseen("This version of phux can't read what the agent says. Use its terminal.")
         return
     }
+    if t.says == std.mem.take(mut t.unseen) { t.says = "" }
     t.view = .Open { stream, cut: at.0, seq: at.1 }
     t.version += 1
     if new.state.phase is .Joining && new.said.is_empty() { t.talk.state.phase = .Joining; t.talk.state.busy = false; return }

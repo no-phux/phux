@@ -15,23 +15,13 @@ pub fn may(body: [u8]) -> Option<May> fails { std.Malformed } {
     let held = bphux.field(body, 19) ?? { return .None }
     let all = May {}
     for list in [free, held] {
-        for word in words_in(list)? {
+        let at: u64 = 0
+        while at < list.len() {
+            let n = bphux.read_uint(list, mut at, 2)?
+            let word = std.text.from_utf8_lossy(bphux.read_raw(list, mut at, n)?)
             if word != "inventory" && word != "observe" { all.acts = true }
             if word == "create" || word == "organize" || word == "terminate" { all.arranges = true }
         }
     }
     .Some(all)
 }
-
-priv fn words_in(list: [u8]) -> Vec<str> fails { std.Malformed } {
-    let out: Vec<str> = []
-    let at: u64 = 0
-    while at < list.len() {
-        let n = bphux.read_uint(list, mut at, 2)?
-        out.push(std.text.from_utf8_lossy(bphux.read_raw(list, mut at, n)?))
-    }
-    out
-}
-
-/// Whether the server says in its greeting that this optional thing is on.
-priv fn has_feature(body: [u8], name: str) -> bool { (words_in(bphux.field(body, 15) ?? b"") ?? []).any({ w => w == name }) }
