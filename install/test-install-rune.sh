@@ -9,6 +9,9 @@ export PHUX_NO_SERVICE=1 PHUX_NO_REPO=1
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=install/lib/test-install-system-path.sh
+source "$ROOT/install/lib/test-install-system-path.sh"
+system_path_without_minisign "$TMP/system"
 SH="$(command -v dash || echo /bin/sh)"
 BASE=https://github.com/no-phux/phux/releases/download
 VERSION=0.1.0-alpha.9
@@ -38,7 +41,7 @@ done
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() {
-  PATH="${TEST_PATH:-$TMP/bin:/usr/bin:/bin}" "$SH" "${TEST_SCRIPT:-$ROOT/scripts/install.sh}" \
+  PATH="${TEST_PATH:-$TMP/bin:$SYSTEM_PATH}" "$SH" "${TEST_SCRIPT:-$ROOT/scripts/install.sh}" \
     --os linux --arch x86_64 --app "$@"
 }
 refused() {
@@ -113,18 +116,18 @@ chmod 755 "$HOME/.local/bin/phux"
 # --rune, the flag's earlier name, is the same request.
 pack first
 serve
-out="$(PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --dry-run --os darwin --arch arm64 --rune)"
+out="$(PATH="$TMP/bin:$SYSTEM_PATH" "$SH" "$ROOT/scripts/install.sh" --dry-run --os darwin --arch arm64 --rune)"
 grep -Fxq "url: $BASE/rune-v$VERSION/phux-rune-$VERSION-macos-arm64.zip" <<<"$out" || fail "macOS url: $out"
 grep -Fxq "sha256: $(printf 'b%.0s' {1..64})" <<<"$out" || fail "macOS digest: $out"
 grep -Fxq 'product: rune' <<<"$out" || fail "macOS product: $out"
 out="$(installer --dry-run)"
 grep -Fxq "url: $BASE/rune-v$VERSION/$ARCHIVE" <<<"$out" || fail "Linux url: $out"
-out="$(PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --dry-run --os linux --arch arm64 --rune)"
+out="$(PATH="$TMP/bin:$SYSTEM_PATH" "$SH" "$ROOT/scripts/install.sh" --dry-run --os linux --arch arm64 --rune)"
 grep -Fxq "url: $BASE/rune-v$VERSION/phux-rune-$VERSION-linux-aarch64.tar.gz" <<<"$out" || fail "arm64 Linux url: $out"
 grep -Fxq "sha256: $(printf 'd%.0s' {1..64})" <<<"$out" || fail "arm64 Linux digest: $out"
 
 # --- an install ---------------------------------------------------------------
-TEST_PATH="$TMP/bin:$HOME/.local/bin:/usr/bin:/bin" installer >"$TMP/out" 2>"$TMP/err" || fail "install: $(cat "$TMP/err")"
+TEST_PATH="$TMP/bin:$HOME/.local/bin:$SYSTEM_PATH" installer >"$TMP/out" 2>"$TMP/err" || fail "install: $(cat "$TMP/err")"
 bundle="$XDG_DATA_HOME/phux-rune"
 grep -q first "$bundle/phux-rune" || fail "binary not installed"
 for file in phux-rune.release LICENSE NOTICE Inter-OFL.txt JetBrainsMono-OFL.txt PaperMono-OFL.txt \
@@ -159,12 +162,12 @@ grep -q second "$bundle/phux-rune" || fail "not updated"
 [[ -z "$(find "$XDG_DATA_HOME" -name '.phux-desktop-install*')" ]] || fail "install litter"
 
 # --desktop is the same request.
-PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --os linux --arch x86_64 --desktop --verbose \
+PATH="$TMP/bin:$SYSTEM_PATH" "$SH" "$ROOT/scripts/install.sh" --os linux --arch x86_64 --desktop --verbose \
   >/dev/null 2>"$TMP/err" || fail "--desktop: $(cat "$TMP/err")"
 grep -Fq "installed Phux $VERSION" "$TMP/err" || fail "--desktop did not install the app: $(cat "$TMP/err")"
 
 # A launcher outside PATH or shadowed by a different binary is not a bare command.
-for path in "$TMP/bin:/usr/bin:/bin" "$TMP/bin:$HOME/.local/bin:/usr/bin:/bin"; do
+for path in "$TMP/bin:$SYSTEM_PATH" "$TMP/bin:$HOME/.local/bin:$SYSTEM_PATH"; do
   if [[ $path == *"$HOME/.local/bin"* ]]; then
     printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/phux-rune"
     chmod +x "$TMP/bin/phux-rune"
@@ -211,7 +214,7 @@ printf 'minisign %s\n' "$*" >> "$CALLS"
 exit "${MINISIGN_STATUS:-0}"
 EOF
 chmod 755 "$TMP/sig-bin/minisign"
-SIG_PATH="$TMP/bin:$TMP/sig-bin:/usr/bin:/bin"
+SIG_PATH="$TMP/bin:$TMP/sig-bin:$SYSTEM_PATH"
 MINISIGN_STATUS=1 TEST_PATH="$SIG_PATH" refused 'is not signed by a phux release key'
 feed "$(printf 'c%.0s' {1..64})" "$VERSION"
 TEST_PATH="$SIG_PATH" refused "the signed checksum for $ARCHIVE is $digest"
@@ -235,7 +238,7 @@ fi
 if [[ -n $real ]]; then
   mkdir -p "$TMP/real-sig-bin" "$TMP/keys"
   ln -s "$real" "$TMP/real-sig-bin/minisign"
-  REAL_PATH="$TMP/bin:$TMP/real-sig-bin:/usr/bin:/bin"
+  REAL_PATH="$TMP/bin:$TMP/real-sig-bin:$SYSTEM_PATH"
   minisign -G -W -p "$TMP/keys/test.pub" -s "$TMP/keys/test.key" >/dev/null
   minisign -S -s "$TMP/keys/test.key" -m "$SERVED/$ARCHIVE.sha256" \
     -x "$SERVED/$ARCHIVE.sha256.minisig" </dev/null >/dev/null
@@ -259,7 +262,7 @@ refused 'combine with --app' --channel next
 refused 'combine with --app' --version 1.2.3
 # A feed from before arm64 Linux builds names no digest for it.
 feed "$(printf 'c%.0s' {1..64})" "$VERSION" none
-if PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --os linux --arch arm64 --rune >/dev/null 2>"$TMP/err"; then
+if PATH="$TMP/bin:$SYSTEM_PATH" "$SH" "$ROOT/scripts/install.sh" --os linux --arch arm64 --rune >/dev/null 2>"$TMP/err"; then
   fail "installed for arm64 Linux"
 fi
 grep -Fq 'no Phux app digest for aarch64-unknown-linux-gnu' "$TMP/err" || fail "arm64: $(cat "$TMP/err")"
@@ -270,7 +273,7 @@ rm "$HOME/.local/bin/phux"
 source "$ROOT/install/lib/test-install-host-cli.sh"
 installer_without_host_cli "$TMP/host-free.sh"
 cp "$ROOT/packaging/release-manifest/stable.json" "$SERVED/stable.json"
-out="$(PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$TMP/host-free.sh" --dry-run --os linux --arch x86_64 --rune 2>/dev/null)"
+out="$(PATH="$TMP/bin:$SYSTEM_PATH" "$SH" "$TMP/host-free.sh" --dry-run --os linux --arch x86_64 --rune 2>/dev/null)"
 grep -Fxq 'product: phux' <<<"$out" || fail "no CLI plan: $out"
 grep -Fxq 'product: rune' <<<"$out" || fail "no app plan: $out"
 echo "install --app checks passed"

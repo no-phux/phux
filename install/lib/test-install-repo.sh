@@ -18,7 +18,7 @@ export REPO_CALLS="$TMP/repo-calls"
 os_release() { printf 'ID=%s\nID_LIKE="%s"\n' "$1" "$2" > "$TMP/os-release"; }
 repo() {
   : > "$REPO_CALLS"
-  TEST_PATH="$TMP/repo-bin:/usr/bin:/bin" PHUX_OS_RELEASE="$TMP/os-release" PHUX_NO_REPO="${NO_REPO:-}" \
+  TEST_PATH="$TMP/repo-bin:$SYSTEM_PATH" PHUX_OS_RELEASE="$TMP/os-release" PHUX_NO_REPO="${NO_REPO:-}" \
     installer --no-modify-path "$@" >"$TMP/out" 2>"$TMP/err"
 }
 REPO='https://github.com/no-phux/phux/releases/download'

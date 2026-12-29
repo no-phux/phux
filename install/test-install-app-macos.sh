@@ -15,6 +15,9 @@ fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=install/lib/test-install-system-path.sh
+source "$ROOT/install/lib/test-install-system-path.sh"
+system_path_without_minisign "$TMP/system"
 SH="$(command -v dash || echo /bin/sh)"
 VERSION=0.1.0-alpha.9
 ARCHIVE="phux-rune-$VERSION-macos-arm64.zip"
@@ -45,7 +48,7 @@ chmod 755 "$HOME/.local/bin/phux"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() {
-  PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$TMP/install.sh" --os darwin --arch arm64 --app \
+  PATH="$TMP/bin:$SYSTEM_PATH" "$SH" "$TMP/install.sh" --os darwin --arch arm64 --app \
     --applications-dir "$APPS" "$@"
 }
 refused() {
