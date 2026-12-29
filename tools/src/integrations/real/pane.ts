@@ -10,7 +10,8 @@ export interface Told {
   readonly address?: string | null;
   readonly agent_session?: { readonly native_id: string } | null;
 }
-export type Look<T> = () => T | false | undefined;
+type Found<T> = T | false | undefined;
+export type Look<T> = () => Found<T> | Promise<Found<T>>;
 
 const PATIENCE_MS = 40_000;
 let sessions = 0;
@@ -33,7 +34,7 @@ export const conversation = () => about()?.agent_session?.native_id;
 export async function until<T>(what: string, look: Look<T>): Promise<T> {
   const end = Date.now() + PATIENCE_MS;
   for (;;) {
-    const found = look();
+    const found = await look();
     if (found !== false && found !== undefined) return found;
     if (Date.now() > end) {
       throw new Error(

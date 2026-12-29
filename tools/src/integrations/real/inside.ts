@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { type Agent, agents, command, HOME, PROJECT, write } from "./agents.ts";
 import { serveModel } from "./model.ts";
+import { talks } from "./talk.ts";
 import {
   about,
   conversation,
@@ -208,6 +209,7 @@ async function main(
   plugins = "",
   socket = "",
   phuxProgram = "",
+  part = "",
 ): Promise<void> {
   const agent = agents[name];
   if (agent === undefined) throw new Error(`no agent is called ${name}`);
@@ -234,7 +236,7 @@ manifest = "${plugins}/../plugins/agent-tools/phux-plugin.toml"
   agent.prepare(named, plugins);
   await serve();
   try {
-    await check(name, agent, socket);
+    await (part === "chat" ? talks(name, agent) : check(name, agent, socket));
   } finally {
     await killServer();
     await model.stop(true);
