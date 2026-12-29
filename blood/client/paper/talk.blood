@@ -22,15 +22,8 @@ pub struct Section {
     pub runs: u64, cells: u64, pub tables: u64, links: u64,
 }
 
-/// `open` has the first entry of each row that is open.
-pub fn Doc.talk(t: bphux.server.Talk, open: [str]) -> Doc {
-    let out = Doc { grows: true }
-    let _ = out.goes_on(bphux.server.Talk {}, t, open)
-    out
-}
-
 /// The document of `was` becomes that of `now`. All that stands before the first change is left as it is. Returns the item
-/// from which on it is another one.
+/// from which on it is another one. `open` has the first entry of each row that is open.
 pub fn Doc.goes_on(mut d: Doc, was: bphux.server.Talk, now: bphux.server.Talk, open: [str]) -> u64 {
     d.cut_to(d.lasts(was, now, open))
     let first = d.items.len()
