@@ -40,7 +40,7 @@ pub(super) async fn run(
     let plan = preflight(&request)?;
     let line = plan.line()?;
     let found = server.block(&flags.target).await?;
-    let at = format!("@{}", found.alias.0);
+    let at = super::asks::at_of(found.alias.0);
     server.runs_lines(&found).await?;
     let others = all(&mut server).await?;
     let key = watched(&mut server, &found).await?;
