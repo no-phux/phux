@@ -150,6 +150,9 @@ test "the next session of the pane goes on where the last one was, with its draf
         c.apply(bphux.server.VIEW_END, frame([(2, num(STREAM, 8)), (4, num(3, 1))]))?
         reread(mut c, 5, "")?
         assert asked_views(gone_out(mut c)).is_empty() && texts(c).len() == 4 && c.shows_talk(first()) && c.agent_talks[0].stands().contains("No agent runs here")
+        c.client.panes[0].agent = "opencode"
+        c.settle()
+        assert c.agent_talks[0].stands().contains("Begin it in the terminal")
         reread(mut c, 6, ",${agent_json(H, 9, TALKS, "")}")?
         let asked = asked_views(gone_out(mut c))
         assert asked.len() == 1 && asked[0].1 == bytes_of(H) && texts(c).len() == 4

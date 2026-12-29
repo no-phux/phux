@@ -33,6 +33,8 @@ pub struct AgentTalk {
     priv of: Option<bphux.server.Key> = .None,
     /// A session of an agent is there now, and whether that can be shown so.
     priv here: bool = false,
+    /// Its program is in the pane, with a session or none, as after `/new`.
+    priv runs: bool = false,
     priv offer: bphux.server.Offer = .None,
     priv view: Follows = .None,
     /// A whole picture on its way: its number, the last change that is in it, and what came of it.
@@ -68,7 +70,7 @@ pub fn Core.why_no_talk(c: Core, pane: PaneId) -> str {
         return "this agent can only be shown in its terminal"
     }
     let name = if c.pane_at(pane) is .Some(i) { c.client.panes[i].agent.clone() } else { "" }
-    if name == "opencode" { return "phux is not added to OpenCode yet: run opencode plugin add @phux/opencode" }
+    if name == "opencode" { return "nothing was said to OpenCode yet. If something was, it has no phux plugin: run opencode plugin add @phux/opencode" }
     if name.is_empty() { "" } else { "this agent can only be shown in its terminal" }
 }
 
@@ -112,6 +114,8 @@ priv fn Core.find_agent(mut c: Core, i: u64, block: bphux.server.Key) {
         .Some(r) => (.Some(r.block.key), if r.live.status is .Some(s) { s.detail.provider.clone() } else { "" }, !r.is_over(), offer_of(r)),
         .None => (.None, "", false, .None),
     }
+    let pane = c.pane_at(c.agent_talks[i].pane)
+    c.agent_talks[i].runs = if pane is .Some(p) { !c.client.panes[p].agent.is_empty() } else { false }
     c.agent_talks[i].meets(session, provider, here, move offer)
 }
 
@@ -256,10 +260,11 @@ pub fn AgentTalk.is_busy(t: AgentTalk) -> bool { t.is_live() && t.talk.state.bus
 
 /// Why nothing reaches the agent now, or empty.
 pub fn AgentTalk.stands(t: AgentTalk) -> str {
+    if !t.here && t.runs { return "Nothing was said in its next conversation yet. Begin it in the terminal." }
     if !t.here { return "No agent runs here now. The next one goes on here." }
-    if t.offer is .Not { why } { return why.clone() }
+    if t.offer is .Not { why } { return bphux.input.upper_first(why) }
     if t.offer is .None { return "This agent can only be used in its terminal now." }
-    let why = one_line(t.talk.state.why)
+    let why = bphux.input.upper_first(one_line(t.talk.state.why))
     match t.talk.state.phase {
         .Away => if why.is_empty() { "The agent can't be reached now." } else { why },
         .Refused => if why.is_empty() { "This conversation can't be shown here. Use the terminal." } else { why },

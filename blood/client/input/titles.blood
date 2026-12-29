@@ -76,7 +76,8 @@ priv fn group_of(action: str) -> u64 {
     if action.ends_with("-pane") { 0 } else if action.ends_with("-tab") { 1 } else if action.contains("session") { 2 } else { 3 }
 }
 
-priv fn upper_first(s: str) -> str {
+/// As a sentence begins.
+pub fn upper_first(s: str) -> str {
     if s.is_empty() || s.byte(0) < 'a' || s.byte(0) > 'z' { return s.clone() }
     "${std.text.from_scalar(s.byte(0).to_u32() - 32)}${s[1..]}"
 }
