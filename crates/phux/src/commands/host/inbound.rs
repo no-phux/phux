@@ -380,14 +380,14 @@ fn unrecorded_uplink(joined: &Joined, err: &str) -> CliError {
 }
 
 /// Write `joined`'s `[[uplink]]` entry, replacing one for the same name and
-/// hub, and remove the identity files that entry named when this command
+/// hub, also where that hub had another address, and remove the identity files that entry named when this command
 /// made them (the hub revoked that credential when it enrolled the new one).
 fn record_uplink(joined: &Joined, dir: &Path) -> Result<(), String> {
     let entry = &joined.entry;
     let configured = config_loader::load().map_err(|err| err.to_string())?.uplink;
     let previous = configured
         .iter()
-        .position(|old| old.name == entry.name && old.hub == entry.hub);
+        .position(|old| old.name == entry.name && is_same_hub(old, entry));
     let replaced = previous.and_then(|index| configured.get(index).cloned());
     toml_registry::upsert_machine(
         &config_loader::config_path(),
@@ -403,6 +403,12 @@ fn record_uplink(joined: &Joined, dir: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// By its address, or by its CA: the address changes with the port, as when
+/// phux 1.x starts or stops beside it.
+fn is_same_hub(old: &phux_config::UplinkConfigEntry, new: &phux_config::UplinkConfigEntry) -> bool {
+    old.hub == new.hub || old.ca_fingerprint == new.ca_fingerprint
 }
 
 fn fill_uplink(table: &mut dyn TableLike, entry: &phux_config::UplinkConfigEntry) {
