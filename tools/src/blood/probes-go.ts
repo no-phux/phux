@@ -125,6 +125,7 @@ export const GO: Record<string, Probe> = {
       await answered(c, () => c.type(F2));
       await c.sees("hidden");
       await reaches(c, "back", second, "the pane to be back, with the focus");
+      expect((await c.server.tabs(c.session)) === 1, "it to stand in its split, not in a new tab");
     },
   },
   "find-in-another-session": {

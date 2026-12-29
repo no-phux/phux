@@ -7,11 +7,12 @@ priv fn runs(mut map: Keymap, keys: str) -> str {
     last
 }
 
-test "the copy of the shipped keys is the shipped keys" {
+test "the copy of the shipped keys is the shipped keys, without their comments" {
     provide { std.sys.Host } {
         let file = "crates/phux-config/src/default/keybindings.toml"
         let text = std.sys.Fs.read_text(bphux.in_repo(file))?
-        std.test.assert_eq("run: see shipped.blood", SHIPPED_KEYS.trim(), text.trim())
+        let rows = [l.clone() for l in text.split("\n") if !l.trim().is_empty() && !l.starts_with("#")]
+        std.test.assert_eq("run: see shipped.blood", SHIPPED_KEYS.trim(), std.text.join(rows, "\n"))
     }
 }
 

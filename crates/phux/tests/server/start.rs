@@ -151,6 +151,20 @@ fn a_kept_close_comes_back() {
     assert_eq!(told["terminal_id"], at);
 }
 
+#[test]
+fn a_hidden_block_is_listed_as_hidden() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let tab = Request::open_tab(work, None, &OpenTab::of(command(&["cat"])));
+    let applied = client.done(&tab);
+    let shown = phux(&server, &["ls", "work"]).out;
+    assert!(!shown.contains("hidden"), "{shown}");
+    client.done(&Request::hide(made(&applied), work));
+    let shown = phux(&server, &["ls", "work"]).out;
+    assert!(shown.contains(", hidden"), "{shown}");
+}
+
 fn git(dir: &std::path::Path, args: &[&str]) {
     let status = Command::new("git")
         .args(args)
