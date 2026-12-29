@@ -160,8 +160,9 @@ final class HandSurface: UIView {
         guard active else { return }
         endTouch()
         coast = nil
-        keyboard.input.suspend()
         turn()
+        // After the turn: it must not hand the document straight back while the app is still active.
+        keyboard.input.suspend()
         phux_native_save(handle)
         active = false
         clock.stop()
