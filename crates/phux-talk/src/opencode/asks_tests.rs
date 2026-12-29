@@ -48,7 +48,7 @@ fn a_person_sees_what_they_allow() -> Tested {
     let question = permission(&json!({}))?;
     assert_eq!(question.title, "Allow shell?");
     assert_eq!(question.body.as_deref(), Some("rm -r x"));
-    let always = Some("From now on, without a question: rm *, ls *");
+    let always = Some("rm *, ls *");
     let all = [
         ("Allow once", None),
         ("Always allow", always),

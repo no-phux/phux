@@ -243,8 +243,7 @@ impl Permission {
         let saved: Vec<_> = self.save.iter().map(|what| plain_message(what)).collect();
         let saved = saved.join(", ");
         if !saved.is_empty() && saved.len() <= MAX_SAVED_BYTES {
-            let note = format!("From now on, without a question: {saved}");
-            options.push(option(ALWAYS, "Always allow", Some(note)));
+            options.push(option(ALWAYS, "Always allow", Some(saved)));
         }
         options.push(option(REJECT, "Reject", None));
         let question = Question {

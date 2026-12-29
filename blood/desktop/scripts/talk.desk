@@ -73,7 +73,9 @@ type ask
 key enter
 wait git push origin main
 type wait a moment
-wait From now on, without a question: git push *
+wait Always allow: git push *
+# It is there with what was asked, and can be stopped.
+wait Stop the agent
 shot asks.png
 run toggle-list
 size 393 852
