@@ -1,113 +1,36 @@
 // Runs in the sandbox: a phux server, one agent in a pane, and a person who
 // types into it. Each check is about what phux knows of the agent.
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync, existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { type Agent, agents, command, HOME, PROJECT, write } from "./agents.ts";
 import { serveModel } from "./model.ts";
-
-interface Told {
-  readonly state?: string;
-  readonly agent?: { readonly id: string };
-  readonly address?: string | null;
-  readonly agent_session?: { readonly native_id: string } | null;
-}
-type Look<T> = () => T | false | undefined;
+import {
+  about,
+  conversation,
+  isOver,
+  killServer,
+  leaves,
+  needsPerson,
+  pane,
+  passed,
+  phux,
+  quiet,
+  say,
+  screen,
+  serve,
+  start,
+  type,
+  until,
+  yes,
+} from "./pane.ts";
 
 // What the tool that it asks for leaves.
 const BEGUN = "/work/asked.begun";
 const OVER = "/work/asked.over";
-const PATIENCE_MS = 40_000;
 // What a person may wait longer for an answer when phux hangs.
 const HOLDS_UP_MS = 2_500;
-let pane = "";
-let sessions = 0;
-let server: ChildProcess;
-
-function phux(...args: string[]): string {
-  return spawnSync("phux", args, { encoding: "utf8" }).stdout;
-}
-
-const screen = () => phux("snapshot", pane);
-const about = () =>
-  (JSON.parse(phux("agent", "show", "--json", pane) || "{}") as { agents?: Told[] }).agents?.[0];
-const isOver = () => ["done", "idle"].includes(about()?.state ?? "");
-const conversation = () => about()?.agent_session?.native_id;
-
-async function until<T>(what: string, look: Look<T>): Promise<T> {
-  const end = Date.now() + PATIENCE_MS;
-  for (;;) {
-    const found = look();
-    if (found !== false && found !== undefined) return found;
-    if (Date.now() > end) {
-      throw new Error(
-        `not in ${PATIENCE_MS / 1000} s: ${what}\n${JSON.stringify(about())}\n${screen()}`,
-      );
-    }
-    await sleep(100);
-  }
-}
-
-/** It has drawn what it had to draw, and reads what is typed. */
-async function quiet(): Promise<void> {
-  let before = "";
-  let since = Date.now();
-  await until("its screen is quiet", () => {
-    const now = screen();
-    if (now !== before) since = Date.now();
-    before = now;
-    return Date.now() - since > 1500;
-  });
-}
-
-async function type(text: string): Promise<void> {
-  phux("send-keys", pane, text);
-  // A menu of commands opens over what is typed.
-  await quiet();
-  phux("send-keys", pane, "Enter");
-}
-
-async function say(word: string): Promise<void> {
-  await type(`say ${word}`);
-  await until(`it answers ${word}`, () => screen().includes(`ANSWER ${word}`));
-  await until("its turn is over", isOver);
-}
-
-const passed = (what: string) => {
-  console.log(`ok  ${what}`);
-};
-
-async function serve(): Promise<void> {
-  server = spawn("phux", ["server"], { stdio: "ignore" });
-  await until("a server", () => spawnSync("phux", ["ls"]).status === 0);
-}
-
-/** Nothing in it has the time to say goodbye. */
-async function killServer(): Promise<void> {
-  const over = once(server, "exit");
-  server.kill("SIGKILL");
-  await over;
-}
-
-/** Start it: typed into a shell, or as the program of a pane. */
-async function start(name: string, agent: Agent, isTyped: boolean): Promise<void> {
-  const program = isTyped ? [] : ["--", name];
-  const made: unknown = JSON.parse(phux("new", "--json", "-s", `s${++sessions}`, ...program));
-  pane = `@${(made as { terminal_id: number }).terminal_id}`;
-  await quiet();
-  if (isTyped) await type(name);
-  const [asked = agent.ready, ...keys] = agent.trust ?? [];
-  await until("it starts", () => [agent.ready, asked].some((text) => screen().includes(text)));
-  await quiet();
-  if (!screen().includes(asked)) return;
-  for (const key of keys) {
-    phux("send-keys", pane, key);
-    await quiet();
-  }
-}
 
 /** It begins, and has another conversation after its command for one. */
 async function twoConversations(name: string, agent: Agent): Promise<[string, string]> {
@@ -144,26 +67,11 @@ async function backTo(first: string, second: string, agent: Agent): Promise<void
   passed(`after ${agent.before} it has the first one again`);
 }
 
-/**
- * Say yes until `isDone`. An agent says that it asks before it has drawn the
- * question, and takes keys that come fast for pasted text.
- */
-async function yes(what: string, isDone: () => boolean): Promise<void> {
-  let last = Date.now();
-  await until(what, () => {
-    if (about()?.state === "blocked" && Date.now() - last > 1000) {
-      phux("send-keys", pane, "Enter");
-      last = Date.now();
-    }
-    return isDone();
-  });
-}
-
 /** A question of its own needs the person, and a yes lets it go on. */
 async function asks(isTwo: boolean): Promise<void> {
   for (const mark of [BEGUN, OVER]) rmSync(mark, { force: true });
   await type("run asked");
-  await until("it needs the person", () => about()?.state === "blocked");
+  await until("it needs the person", needsPerson);
   passed("its question needs the person");
   await yes("it goes on after the yes", () => existsSync(BEGUN));
   // A 1.x server hears of it when the tool is done.
@@ -203,7 +111,7 @@ async function shared(name: string, agent: Agent, isTwo: boolean): Promise<void>
   await start(name, agent, true);
   await say("alpha");
   await type("run asked");
-  await until("it needs the person", () => about()?.state === "blocked");
+  await until("it needs the person", needsPerson);
   // Its sandbox can't begin in this one, so the tool fails: there is no more to see.
   await yes("its turn is over", isOver);
   passed("its question needs the person, until the yes");
@@ -216,15 +124,6 @@ async function shared(name: string, agent: Agent, isTwo: boolean): Promise<void>
   await say("beta");
   await quiet();
   await killed();
-}
-
-async function leaves(agent: Agent): Promise<void> {
-  await type(agent.quit);
-  await until("the pane is nobody's", () => {
-    const now = about();
-    return now === undefined || (!now.agent_session && now.agent?.id === "unknown");
-  });
-  passed("when it leaves, the pane is nobody's");
 }
 
 /** A person names the pane and starts it there again: the name outlasts it, on the server. */
@@ -337,7 +236,7 @@ manifest = "${plugins}/../plugins/agent-tools/phux-plugin.toml"
   try {
     await check(name, agent, socket);
   } finally {
-    server.kill("SIGKILL");
+    await killServer();
     await model.stop(true);
   }
 }

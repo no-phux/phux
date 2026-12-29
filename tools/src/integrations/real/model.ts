@@ -1,5 +1,8 @@
 // A model that answers "say WORD" with "ANSWER WORD" and runs a script when it
-// is told "run NAME", in the three ways that the agents ask one.
+// is told "run NAME", in the three ways that the agents ask one. An agent that
+// has the tools for it can be told "count WORD", which is answered slowly,
+// "ask WORD", which asks the person, and "send WORD", which has another agent
+// run a script.
 
 export const MODEL_PORT = 8199;
 
@@ -26,14 +29,16 @@ interface Call {
   readonly name: string;
   readonly args: object;
 }
-/** What it does next: say something, or call the tool that runs commands. */
+/** What it does next: say something, all at once or slowly, or call a tool. */
 interface Turn {
   readonly id: number;
   readonly text: string;
   readonly call: Call | undefined;
+  readonly isSlow: boolean;
 }
 
 const SHELLS = new Set(["Bash", "bash", "shell", "exec_command", "run_terminal_command"]);
+const SCRIPTS = new Set(["asked", "nested"]);
 const nameOf = (tool: Tool) => tool.name ?? tool.function?.name ?? "";
 
 /** All text in a message, whatever it is wrapped in. */
@@ -58,6 +63,28 @@ function shellCall(tools: readonly Tool[], script: string): Call | undefined {
   return { name: nameOf(tool), args };
 }
 
+/** What a slow answer to "count WORD" has, in this order. */
+export const counted = (word: string) =>
+  Array.from({ length: 24 }, (_, at) => `${word}${at}`).join(" ");
+const SLOW_MS = 250;
+
+/** The answers that "ask WORD" lets the person choose from. */
+export const COLOURS = ["Red", "Blue"];
+
+/** The call for "run NAME", "ask WORD" or "send NAME", if that was said last. */
+function callFor(words: string, tools: readonly Tool[]): Call | undefined {
+  const [, verb, what = ""] = /\b(run|ask|send) (\w+)\s*$/m.exec(words) ?? [];
+  if (verb === "run") return SCRIPTS.has(what) ? shellCall(tools, what) : undefined;
+  if (verb === "ask") {
+    const options = COLOURS.map((label) => ({ label, description: `${label}, as ${what}` }));
+    const question = { question: `Which colour for ${what}?`, header: "Colour", options };
+    return { name: "question", args: { questions: [question] } };
+  }
+  if (verb !== "send") return undefined;
+  const args = { agent: "general", description: "a helper", prompt: `run ${what}` };
+  return { name: "subagent", args };
+}
+
 let turns = 0;
 function turnOf(request: Request): Turn {
   const all = request.messages ?? request.input ?? [];
@@ -68,11 +95,13 @@ function turnOf(request: Request): Turn {
   const fresh = messages.slice(before + 1);
   const words = fresh.flatMap(textsIn).join("\n");
   const ran = /tool_result|function_call_output|"role":"tool"/.test(JSON.stringify(fresh));
-  const script = ran ? undefined : /\brun (asked|nested)\s*$/m.exec(words)?.[1];
+  const slowly = /\bcount (\w+)\s*$/m.exec(words)?.[1];
+  const word = [...words.matchAll(/\bsay (\w+)\s*$/gm)].at(-1)?.[1] ?? "done";
   return {
     id: ++turns,
-    text: `ANSWER ${[...words.matchAll(/\bsay (\w+)\s*$/gm)].at(-1)?.[1] ?? "done"}`,
-    call: script === undefined ? undefined : shellCall(request.tools ?? [], script),
+    text: slowly === undefined ? `ANSWER ${word}` : counted(slowly),
+    call: ran ? undefined : callFor(words, request.tools ?? []),
+    isSlow: slowly !== undefined,
   };
 }
 
@@ -81,16 +110,21 @@ interface Event {
   readonly [field: string]: unknown;
 }
 
-const events = (all: readonly Event[]) =>
-  new Response(
-    all
-      .map(
-        (one) =>
-          `${one.type === undefined ? "" : `event: ${one.type}\n`}data: ${JSON.stringify(one)}\n\n`,
-      )
-      .join(""),
-    { headers: { "content-type": "text/event-stream" } },
-  );
+const line = (one: Event) =>
+  `${one.type === undefined ? "" : `event: ${one.type}\n`}data: ${JSON.stringify(one)}\n\n`;
+
+/** They, each `everyMs` after the one before. Who hangs up gets no more. */
+async function* slowly(all: readonly Event[], everyMs: number) {
+  for (const one of all) {
+    yield new TextEncoder().encode(line(one));
+    await Bun.sleep(everyMs);
+  }
+}
+
+const events = (all: readonly Event[], everyMs = 0) =>
+  new Response(everyMs === 0 ? all.map(line).join("") : slowly(all, everyMs), {
+    headers: { "content-type": "text/event-stream" },
+  });
 
 /** Anthropic Messages. */
 function messages({ id, text, call }: Turn, isStream: boolean): Response {
@@ -155,7 +189,7 @@ function responses({ id, text, call }: Turn): Response {
 }
 
 /** OpenAI chat completions. */
-function completions({ id, text, call }: Turn, isStream: boolean): Response {
+function completions({ id, text, call, isSlow }: Turn, isStream: boolean): Response {
   const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
   const base = { id: `c${id}`, created: 1, model: "m" };
   if (!isStream) {
@@ -164,25 +198,31 @@ function completions({ id, text, call }: Turn, isStream: boolean): Response {
     return Response.json({ ...base, object: "chat.completion", choices, usage });
   }
   const made = call && { name: call.name, arguments: JSON.stringify(call.args) };
-  const delta =
+  const deltas =
     made === undefined
-      ? { role: "assistant", content: text }
-      : {
-          role: "assistant",
-          tool_calls: [{ index: 0, id: `call_${id}`, type: "function", function: made }],
-        };
+      ? (isSlow ? text.split(/(?= )/) : [text]).map((content) => ({ role: "assistant", content }))
+      : [
+          {
+            role: "assistant",
+            tool_calls: [{ index: 0, id: `call_${id}`, type: "function", function: made }],
+          },
+        ];
   const chunk = { ...base, object: "chat.completion.chunk" };
   const why = made === undefined ? "stop" : "tool_calls";
-  return events([
-    { ...chunk, choices: [{ index: 0, delta, finish_reason: null }] },
-    { ...chunk, choices: [{ index: 0, delta: {}, finish_reason: why }], usage },
-  ]);
+  const parts = deltas.map((delta) => ({
+    ...chunk,
+    choices: [{ index: 0, delta, finish_reason: null }],
+  }));
+  const last = { ...chunk, choices: [{ index: 0, delta: {}, finish_reason: why }], usage };
+  return events([...parts, last], isSlow ? SLOW_MS : 0);
 }
 
 export function serveModel() {
   return Bun.serve({
     port: MODEL_PORT,
     hostname: "127.0.0.1",
+    // A slow answer is not an idle one.
+    idleTimeout: 60,
     async fetch(incoming) {
       const { pathname } = new URL(incoming.url);
       if (incoming.method !== "POST") return Response.json({ object: "list", data: [{ id: "m" }] });
