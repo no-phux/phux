@@ -190,7 +190,7 @@ one such document a line, for each change. All other verbs return one `task`.
 | --- | --- |
 | `task` | Its number in the mission. Never used again for another. |
 | `title`, `brief` | What was asked for. |
-| `state` | `open`, `starting`, `running`, `working`, `asks_you`, `idle`, `says_done`, `stopped`, `away`, `done` or `dropped` ([missions](./organization.md#missions)). |
+| `state` | `open`, `starting`, `running`, `working`, `asks_you`, `idle`, `says_done`, `stopped`, `closing`, `away`, `done` or `dropped` ([missions](./organization.md#missions)). |
 | `line` | What the board says of it. |
 | `question` | What its block asks, or null. |
 | `block` | The block that does it, as in `phux ls WHERE --json`, or null. In a mission on another computer its `at`, and each `by` that is a block, is `HOST/@N`. |
