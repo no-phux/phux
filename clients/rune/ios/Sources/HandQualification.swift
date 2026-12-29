@@ -45,13 +45,14 @@ extension HandSurface {
         layoutIfNeeded()
     }
 
-    /// The lane takes the file away once it has its picture.
+    /// The lane takes the file away once it has its picture. It tries three
+    /// times, for 30 seconds each.
     private func picture(_ name: String, _ probe: QualificationProbe, last: Bool = false) async throws {
         // What moves has come to rest by then.
         try await Task.sleep(for: .seconds(1))
         try probe.write(["schema": 1, "shown": name, "last": last], name: "hand.json")
         let taken = URL.documentsDirectory.appending(path: "hand.json")
-        try await wait("the picture") { !FileManager.default.fileExists(atPath: taken.path) }
+        try await wait("the picture", seconds: 120) { !FileManager.default.fileExists(atPath: taken.path) }
     }
 
     /// The second letter of the row above the one where the next letter comes.
@@ -107,8 +108,8 @@ extension HandSurface {
         lifted(at: path[path.count - 1], at: ProcessInfo.processInfo.systemUptime)
     }
 
-    private func wait(_ what: String, until done: () -> Bool) async throws {
-        for _ in 0..<300 {
+    private func wait(_ what: String, seconds: Int = 30, until done: () -> Bool) async throws {
+        for _ in 0..<seconds * 10 {
             if done() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
