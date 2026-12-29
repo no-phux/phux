@@ -422,6 +422,8 @@ fn event(
         "Right" => Key::Right,
         "Home" => Key::Home,
         "End" => Key::End,
+        "PageUp" => Key::PageUp,
+        "PageDown" => Key::PageDown,
         s if s.chars().count() == 1 && command => {
             Key::Command(s.chars().next().ok_or("Missing key")?)
         }
