@@ -36,6 +36,7 @@ wait End of the selection
 shot selected.png
 click Copy
 wait copied: 2
+gone Close pane
 click More
 wait Rename Pane
 gone Fill Window
