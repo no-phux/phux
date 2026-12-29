@@ -331,7 +331,7 @@ async function alone(chat: Chat, agent: Agent): Promise<void> {
   await type("opencode --standalone");
   await until("it starts", () => screen().includes(agent.ready));
   const why = await until("phux says why", async () => {
-    return (await chat.session())?.status.detail?.talk?.why;
+    return (await chat.session())?.status?.detail?.talk?.why;
   });
   await chat.open();
   await until("there is no chat", () => chat.end === why);
@@ -339,7 +339,7 @@ async function alone(chat: Chat, agent: Agent): Promise<void> {
   same("nothing is said to it", await refusal(() => chat.tell("say no")), "refused");
   await quiet();
   await say("delta");
-  same("nor later", (await chat.session())?.status.detail?.talk?.why, why);
+  same("nor later", (await chat.session())?.status?.detail?.talk?.why, why);
   await leaves(agent);
   passed(`with a server of its own it can't be shown, "${why}"`);
 }

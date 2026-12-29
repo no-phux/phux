@@ -26,7 +26,7 @@ export const isIdle = (chat: Chat) =>
 /** The terminal's one conversation can be shown as a chat, and is. */
 export async function opens(chat: Chat): Promise<void> {
   await until("phux offers the chat", async () => {
-    const detail = (await chat.session())?.status.detail;
+    const detail = (await chat.session())?.status?.detail;
     return detail?.talk !== undefined && detail.talk.why === undefined;
   });
   await chat.open();

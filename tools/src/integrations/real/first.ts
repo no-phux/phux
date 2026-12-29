@@ -47,7 +47,7 @@ interface Offered {
 /** The chat of the first screen is live and empty, and says what will run. */
 export async function isOffered(chat: Chat): Promise<Offered> {
   await until("a conversation that is to begin", async () => {
-    return (await chat.session())?.status.detail?.fresh !== undefined;
+    return (await chat.session())?.status?.detail?.fresh !== undefined;
   });
   await opens(chat);
   same("nothing was said", entries(chat), []);
@@ -56,9 +56,9 @@ export async function isOffered(chat: Chat): Promise<Offered> {
     throw new Error(`it runs with ${chat.cut?.state.model}`);
   }
   const { block, status } = (await chat.session())!;
-  same("it has no conversation", [status.detail?.native_id, conversation()], [undefined, null]);
+  same("it has no conversation", [status?.detail?.native_id, conversation()], [undefined, null]);
   same("nobody is wanted", await chat.needsYou(), 0);
-  return { block: block.key, session: status.detail!.fresh!.id };
+  return { block: block.key, session: status!.detail!.fresh!.id };
 }
 
 /** `opencode`, Chat, and a first message there. */
@@ -114,7 +114,7 @@ export async function beginsNothing(agent: Agent): Promise<void> {
   const opens = ["agent", "session", "open", pane, "--provider", "opencode"];
   const block = phux(...opens, "--fresh", JSON.stringify(nowhere)).trim();
   await until("that one is offered", async () => {
-    return (await chat.session())?.status.detail?.fresh?.id === id;
+    return (await chat.session())?.status?.detail?.fresh?.id === id;
   });
   const why = await refusal(() => chat.tell("say no"));
   if (why === undefined) throw new Error("it was said in a directory that is gone");

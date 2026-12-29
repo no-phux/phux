@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../../lib/repo.ts";
-import { type Change, type Cut, take } from "./chat.ts";
+import { type Block, type Change, type Cut, newestSession, take } from "./chat.ts";
 import { encode } from "./wire.ts";
 
 test("a picture and what changes in it are what the server and the app make of them", () => {
@@ -13,6 +13,23 @@ test("a picture and what changes in it are what the server and the app make of t
   };
   const changes = chunks.flatMap((chunk) => chunk.changes);
   expect(changes.reduce(take, cut)).toEqual(after);
+});
+
+test("a session that was just made has said nothing yet, and is the one of its pane", () => {
+  const session = (alias: number, status: Block["status"]): Block => ({
+    block: {
+      key: `s${alias}`,
+      alias,
+      bound_to: "pane",
+      made_by: { creator: "phux.agent", flavor: "session" },
+    },
+    asks: [],
+    status,
+  });
+  const old = session(2, { detail: { over: true } });
+  const other = { ...session(4, null), block: { ...session(4, null).block, bound_to: "other" } };
+  expect(newestSession([old, session(3, null), other], "pane")?.block.key).toBe("s3");
+  expect(newestSession([old], "pane")).toBeUndefined();
 });
 
 test("a message is written as the schema says", () => {

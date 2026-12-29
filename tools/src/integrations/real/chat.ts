@@ -51,7 +51,7 @@ interface Option {
   readonly id: string;
   readonly label: string;
 }
-interface Block {
+export interface Block {
   readonly block: {
     readonly key: string;
     readonly alias: number;
@@ -59,6 +59,7 @@ interface Block {
     readonly made_by: { readonly creator: string; readonly flavor: string };
   };
   readonly asks: readonly Ask[];
+  /** What it last said. One that was just made has said nothing. */
   readonly status: {
     readonly detail?: {
       readonly native_id?: string;
@@ -66,7 +67,7 @@ interface Block {
       readonly over?: boolean;
       readonly talk?: { readonly why?: string };
     };
-  };
+  } | null;
 }
 
 function put(entries: readonly Entry[], entry: Entry): Entry[] {
@@ -90,6 +91,14 @@ export function take(cut: Cut, change: Change): Cut {
   const longer = (one: Entry) => (one.id === id ? { ...one, text: one.text + text } : one);
   return { ...cut, entries: entries.map(longer) };
 }
+
+/** The session that an agent has now in the block `pane`. */
+export const newestSession = (blocks: readonly Block[], pane: string) =>
+  blocks
+    .filter(({ block }) => block.bound_to === pane && block.made_by.creator === "phux.agent")
+    .filter(({ status }) => status?.detail?.over !== true)
+    .toSorted((one, other) => one.block.alias - other.block.alias)
+    .at(-1);
 
 /** Names what is asked for: the same one twice is done once. */
 export const operation = () => randomBytes(16);
@@ -147,11 +156,7 @@ export class Chat {
   async session(): Promise<Block | undefined> {
     const { blocks } = await this.look();
     const pane = blocks.find(this.isPane)!.block.key;
-    return blocks
-      .filter(({ block }) => block.bound_to === pane && block.made_by.creator === "phux.agent")
-      .filter(({ status }) => status.detail?.over !== true)
-      .toSorted((one, other) => one.block.alias - other.block.alias)
-      .at(-1);
+    return newestSession(blocks, pane);
   }
 
   private async key(): Promise<string> {
