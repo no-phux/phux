@@ -46,15 +46,6 @@ fi
 This matches direct interactive zsh children of `opencode-pty`, including ones
 outside Desktop, and leaves noninteractive shell commands alone.
 
-## The conversation
-
-The terminal companion sends the session on the screen to the phux server of the
-pane: what you and OpenCode say, and one line on each tool call. Of a session
-that you open again it sends the last messages. The server keeps this in its
-memory until the pane closes, for whoever may see the pane.
-`PHUX_AGENT_TRANSCRIPT=0` turns it off, and `full` adds what tools wrote. The
-server part and OpenCode 1.x send none.
-
 ## OpenCode 1.x
 
 OpenCode 1.x loads the server part. In a phux pane it reports the pane's
@@ -99,9 +90,12 @@ tools.
 
 The companion runs inside each CLI, so a shared OpenCode service does not need
 to know which phux pane displays a session. It claims only the session visible
-in this TUI and clears the prior claim on navigation or exit, letting
-phux-mobile link a pane to its native OpenCode view by exact `opencode:<session id>`
-identity. For a CLI connected to a remote service without this plugin, load the
+in this TUI and clears the prior claim on navigation or exit, so
+phux knows which conversation the pane shows. It tells phux the session's id, whether it
+works, and that it asks something, never what is said: phux reads
+[the chat](../../docs/opencode.md#flip-between-the-terminal-and-a-chat) from OpenCode itself.
+A call that fails is tried again until phux has what is on the screen, and a session that a
+killed TUI left in the pane is closed by the next one. For a CLI connected to a remote service without this plugin, load the
 companion locally through `cli.json` using the same package target; do not also
 register a different local checkout.
 

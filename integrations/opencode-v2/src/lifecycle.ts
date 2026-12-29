@@ -18,8 +18,6 @@ import {
   type AgentStateList,
 } from "../../runtime/src/schemas.js";
 
-import type { TranscriptData } from "../../runtime/src/transcript.js";
-
 export type OpenCodeLifecycleState = "idle" | "working";
 
 export interface OpenCodeLifecycleAdapter {
@@ -148,17 +146,6 @@ export class OpenCodeLifecycle {
       if ((this.deleteGenerations.get(sessionId) ?? 0) !== deleteGen) return;
       await this.emit(sessionId, type, data);
     }, true);
-  }
-
-  /** What was said in it, as `phux.transcript/v1`. Of text that still grows a later one has all, so it may go. */
-  say(sessionId: string, data: TranscriptData): Promise<void> {
-    if (this.disposed) return this.tail;
-    const deleteGen = this.deleteGenerations.get(sessionId) ?? 0;
-    return this.enqueue(async () => {
-      if ((this.deleteGenerations.get(sessionId) ?? 0) !== deleteGen) return;
-      await this.publish(sessionId);
-      await this.emit(sessionId, "provider_raw", { ...data });
-    }, !data.entry.final);
   }
 
   deleteSession(sessionId: string): Promise<void> {
@@ -318,6 +305,6 @@ export class OpenCodeLifecycle {
  * Identity only. A declared `state` would outrank the server's
  * `rules/opencode.toml` derivation for the record's lifetime (L3 §3.7).
  */
-function lifecycleRecord(owner: string): AgentRecord {
+export function lifecycleRecord(owner: string): AgentRecord {
   return { name: "opencode", kind: "opencode", session: owner };
 }

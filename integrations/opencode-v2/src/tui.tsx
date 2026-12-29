@@ -4,13 +4,10 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid
 
 import { PhuxCli } from "../../runtime/src/adapter.js";
 import { ActivePane } from "./active-pane.js";
-import { OpenCodeLifecycle } from "./lifecycle.js";
 import { openCodeMail } from "./mail.js";
 import { confirmOwnPane } from "../../runtime/src/own-pane.js";
 import { reportOnce, setIntegrationUpdate } from "../../runtime/src/version-gate.js";
 import { parentPane } from "./parent.js";
-import { transcriptMode } from "../../runtime/src/transcript.js";
-import { OpenCodeTranscript } from "./transcript.js";
 
 /** The pane's identity belongs to the TUI process, never to the shared service. */
 export default Plugin.define({
@@ -26,15 +23,8 @@ export default Plugin.define({
     const parent = parentPane(env.PHUX_TERMINAL_ID);
     if (parent === null) return;
 
-    const active = new ActivePane(new OpenCodeLifecycle({
-      cli: new PhuxCli({ env }),
-      target: () => parent,
-      onError: report,
-    }));
+    const active = new ActivePane({ cli: new PhuxCli({ env }), target: parent, onError: report });
     let visibleSession: string | undefined;
-    const mode = transcriptMode(env.PHUX_AGENT_TRANSCRIPT);
-    // Each time that a session is shown phux has a new record of it.
-    let said: { readonly sessionID: string; readonly transcript: OpenCodeTranscript } | undefined;
     // Mail goes to the session this TUI shows, never into its terminal.
     const mail = openCodeMail({
       sessions: ctx.client.session,
@@ -52,13 +42,8 @@ export default Plugin.define({
           active.show(sessionID, sessionID !== undefined && ctx.data.session.status(sessionID) === "running"
             ? "working" : "idle");
           if (sessionID === undefined) mail.stop();
+          // At each change too: it re-arms a mail loop that stopped on repeated failures.
           else mail.start();
-        });
-        if (mode !== "off") createEffect(() => {
-          const route = ctx.ui.router.current();
-          if (route.type !== "session") { said = undefined; return; }
-          if (said?.sessionID !== route.sessionID) said = { sessionID: route.sessionID, transcript: new OpenCodeTranscript(mode) };
-          active.say(route.sessionID, said.transcript.look(ctx.data.session.message.list(route.sessionID)));
         });
         return null!;
       },
@@ -70,26 +55,16 @@ export default Plugin.define({
       append: "sidebar.content",
       render: (input) => <PhuxSidebar sessionID={input.sessionID} />,
     });
-    const stopStatus = ctx.data.on("session.status", (event) => {
-      const { sessionID, status } = event.data;
-      if (status.type === "busy") active.status(sessionID, "working");
-      if (status.type === "idle") active.status(sessionID, "idle");
-    });
-    const stopIdle = ctx.data.on("session.idle", (event) => {
-      active.status(event.data.sessionID, "idle");
-      // Re-arms a mail loop that stopped on repeated failures.
-      if (visibleSession !== undefined) mail.start();
-    });
     const stopPermission = ctx.data.on("permission.asked", (event) => active.ask(event.data.sessionID));
 
     return async () => {
       mail.stop();
-      stopStatus();
-      stopIdle();
       stopPermission();
       removeSlot();
       removeSidebar();
-      await active.dispose();
+      // Only at the end of the TUI itself is its screen gone by now.
+      if (ctx.renderer.isDestroyed) await active.dispose();
+      else active.unload();
     };
   },
 });

@@ -116,7 +116,7 @@ const SUMMARY_KEYS = [
 /** Argument keys that carry file contents or edit bodies; never summarized. */
 const CONTENT_KEYS = new Set([
   "content", "contents", "new_string", "old_string", "newText", "oldText", "new_source",
-  "edits", "text", "body", "data", "patch", "patchText", "diff",
+  "edits", "text", "body", "data", "patch", "diff",
 ]);
 /** Longest value shown per argument in a fallback summary, in characters. */
 const SUMMARY_VALUE_CHARS = 80;

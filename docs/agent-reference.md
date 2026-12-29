@@ -56,8 +56,8 @@ The server publishes the state; `explain` shows which screen rules match.
 Override or add rules in `$PHUX_AGENT_RULES_DIR`, else
 `$XDG_CONFIG_HOME/phux/agent-rules` (default `~/.config/phux/agent-rules`).
 Manifests may declare `[identity]` guessing markers and an `[endpoint]` that
-locates the provider's own server
-([agent provider endpoints](./protocol-files.md#agent-provider-endpoints)).
+locates the provider's own server, which phux asks for
+[its conversation](./protocol-files.md#a-panes-agent-as-a-conversation).
 
 ## When a state looks wrong
 

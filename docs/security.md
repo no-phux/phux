@@ -95,7 +95,8 @@ its live connections end at once, with no overlap.
 session, or one block and nothing beside it: `inventory,observe` on one
 `session:KEY` or one `resource:KEY`, and it always ends. Its holder sees all of a
 session, also what is opened or shared there later. Of a block they see all that it
-has, with its whole history, and the names of its session and tab. They can't type,
+has, with its whole history, and the names of its session and tab, but not
+[the chat of an agent](#conversations-of-an-agent). They can't type,
 resize, close or open anything.
 
 Only the WebSocket listener takes such a link. It ends when its time is over, with
@@ -289,7 +290,30 @@ the pane, such as `op run`.
 
 For SSH keys use [an agent](./ssh.md#keys-in-an-agent).
 
+## Conversations of an agent
+
+A pane of OpenCode can be [shown as a chat](./opencode.md#flip-between-the-terminal-and-a-chat).
+That shows more than its terminal does: older messages, what the agent thought, and what
+its tools printed, also from before the pane was there. So:
+
+- **Reading it needs `observe` and `input`** on the pane and on its conversation. Who may
+  only look, such as the holder of a [share link](#share-links), sees the terminal and no
+  chat. Nor has a guest who was let into that one pane.
+- **Writing and stopping need `input` on both.** They are refused while another client
+  [holds the keyboard](#security) of the pane, and so are answers to its questions.
+- An answer to a question needs what it needs for any other question.
+- Before each message phux looks again: the pane has to show that very conversation, and
+  OpenCode has to be the program in front. A shell is never sent one.
+
+OpenCode's server has a password that is full control of it. phux reads it from the file
+that OpenCode keeps for its user, uses it on this machine alone, and gives it to nobody: it
+is in no message to a client, no log and no audit record. The audit log has that something
+was said and how long it was, not what. phux stores no conversation.
+
 ## Agent provider endpoints
+
+Only a 1.x server answers this. One of 2.0 has no such request: there the server itself
+[talks with the agent](#conversations-of-an-agent), and no client gets the password.
 
 [`AGENT_SESSION_ENDPOINT`](./protocol-files.md#agent-provider-endpoints)
 hands a client the URL and password of an agent's own server, such as

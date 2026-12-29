@@ -81,9 +81,6 @@ press <kbd>t</kbd> to trust the ones from phux.
   With the shared one, the phux tools of every Codex also speak for the pane of
   the first, so do this if you run more than one.
 - After `/new`, phux learns of the new conversation at your first message in it.
-- To let you read the conversation in the app and on your phone, the plugin
-  passes it to the phux server on your computer. Start Codex with
-  `PHUX_AGENT_TRANSCRIPT=0` to turn that off.
 - To remove it: `codex plugin remove phux@phux`.
 
 ## Next
