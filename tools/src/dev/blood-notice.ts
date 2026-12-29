@@ -22,7 +22,7 @@ const NOT_IN_ENGINE = [
   "Project Wycheproof — Apache License 2.0",
   "musl — MIT License",
   "FDLIBM — LicenseRef-FDLIBM",
-  "Brotli RFC 7932 static dictionary — MIT License",
+  "Brotli - MIT License",
   "image-rs — MIT License or Apache License 2.0",
   "tree-sitter-javascript — MIT License",
   "jsdiff — BSD 3-Clause License",

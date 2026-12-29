@@ -3,8 +3,8 @@ Package {
     name: "engine"
     version: "0.1.0"
     deps: [
-        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "9489a34d4b39b27c815f5c897ae2ad3ebea4f46c", path: "pkg/vt" }, caps: [.Env] }
-        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "9489a34d4b39b27c815f5c897ae2ad3ebea4f46c", path: "pkg/ui/tokens" } }
+        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "f8f60c28911495a4d55d2bc8fffe034a6f0fc917", path: "pkg/vt" }, caps: [.Env] }
+        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "f8f60c28911495a4d55d2bc8fffe034a6f0fc917", path: "pkg/ui/tokens" } }
     ]
     ffi: Ffi { symbols: ["ghostty_*", "malloc", "free", "memcpy", "memset", "shm_open", "shm_unlink", "mmap", "munmap", "readlink", "@indirect"] }
 }

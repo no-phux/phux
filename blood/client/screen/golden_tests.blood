@@ -39,8 +39,8 @@ priv const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0
 priv const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} \u{1f980}!\r\n\x1b[2mfaint\x1b[0m> "
 priv const WIDE_OUTPUT: str = "\x1b[44m012345678901234567890123456日本"
 
-priv fn color_text(c: vt.PackedColor) -> str {
-    match c.to_color() {
+priv fn color_text(c: ui.tokens.PackedColor) -> str {
+    match vt.Color.from_packed(c) {
         .Default => "-",
         .Indexed(n) => "${n}",
         .Rgb { r, g, b } => {

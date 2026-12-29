@@ -107,7 +107,7 @@ export function asMember(manifest: string): string {
     .replaceAll(/\n *unloaded: [^\n]*(?=\n)/g, "");
 }
 
-/** The client's manifest with Blood's packages taken from the workspace, not fetched. */
+/** The client's manifest with Blood's packages taken from the workspace, not fetched, and without its program. */
 export function withMembers(manifest: string): string {
   const source = /(name: "[\w.]+"), source: \.(?:Blood|Git \{[^}]*\})(?:, caps: \[[^\]]*\])?/g;
   const out = manifest.replaceAll(source, "$1");
@@ -115,7 +115,7 @@ export function withMembers(manifest: string): string {
     throw new Failure(
       "blood/client/package.blood: its packages are named in a way desk.ts does not know",
     );
-  return out;
+  return out.replace(/\n *entry: [^\n]*/, "");
 }
 
 /** Says whether phux's patches fit Blood's packages at COMMIT. Needs no compiler. */
@@ -206,6 +206,8 @@ export function workspace(): void {
     "--exclude=workspace",
     "--exclude=patches",
     "--exclude=/client/package.blood",
+    // A program that others depend on may not take the whole machine, and here only its packages are used.
+    "--filter=H /client/main.blood",
     "--exclude=/web/page",
     // From bindings.sh.
     "--exclude=third_party",
@@ -227,7 +229,8 @@ export function workspace(): void {
   done(["rsync", "-a", ICONS, "packaging/blood-desktop/PhuxMarks.ttf", "blood/.work/"], ROOT);
   const text = (path: string) => readFileSync(join(ROOT, "blood", path), "utf8");
   settle("client/package.blood", withMembers(text("client/package.blood")));
-  settle("workspace.blood", text("desktop/workspace/workspace.blood"));
+  for (const file of ["workspace.blood", "package.blood"])
+    settle(file, text(`desktop/workspace/${file}`));
   // The compiler looks for it at the root of the workspace only.
   settle("blood-lint.json", text("desktop/blood-lint.json"));
 }

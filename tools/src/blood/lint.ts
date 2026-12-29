@@ -38,6 +38,8 @@ interface Place {
   /** What the compiler's paths are relative to. */
   readonly root: string;
   readonly from: string;
+  /** The one file of it that is linted there. Without this all are. */
+  readonly only?: string;
 }
 
 /** The client goes with the desktop and the browser: an export that only one of them calls is used. */
@@ -50,6 +52,12 @@ const ALONE = ["blood/dev", "blood/engine", "blood/model"].map((from): Place => 
   const directory = join(ROOT, from);
   return { cwd: directory, root: directory, from };
 });
+/** The client's program is not in the workspace. */
+const CLIENT = join(ROOT, "blood/client");
+ALONE.push({ cwd: CLIENT, root: CLIENT, from: "blood/client", only: "main.blood" });
+
+const holds = ({ from, only }: Place, file: string) =>
+  only === undefined ? file.startsWith(`${from}/`) : file === `${from}/${only}`;
 
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
@@ -214,7 +222,7 @@ type Depth = "Whole" | "Quick";
 function findingsIn(files: readonly string[], depth: Depth, limit?: number): Finding[] {
   const alone = ALONE.map((place) => ({
     place,
-    own: files.filter((file) => file.startsWith(`${place.from}/`)),
+    own: files.filter((file) => holds(place, file)),
   })).filter(({ own }) => own.length > 0);
   const desk = files.filter((file) => !alone.some(({ own }) => own.includes(file)));
   if (desk.length > 0) workspace();
