@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use phux_client::blocks::LinkError;
+use phux_config::socket::{ANOTHER_PATH, not_a_socket};
 use phux_protocol::v2::host::{AUDIT, CHECKLIST, PERMISSIONS};
 use phux_protocol::wire::frame::ErrorCode;
 use serde_json::{Value, json};
@@ -26,11 +27,12 @@ pub(crate) async fn doctor(socket: &Path) -> Check {
     let (program, host) = match view.await {
         Ok(seen) => seen,
         Err(no) => {
-            return Check::fail(
-                "server",
-                no.err.message,
-                "`phux server restart` starts it anew",
-            );
+            let hint = if not_a_socket(socket).is_some() {
+                ANOTHER_PATH
+            } else {
+                "`phux server restart` starts it anew"
+            };
+            return Check::fail("server", no.err.message, hint);
         }
     };
     let here = host.sessions.iter().filter(|line| line.host == host.host);

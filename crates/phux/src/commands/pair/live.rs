@@ -70,6 +70,7 @@ pub(super) fn query_live_listeners(socket: &Path) -> Result<LiveListeners, Liste
 /// The refusal when the server could not be asked at all.
 pub(super) fn no_live_server(socket: &Path, err: &phux_client::attach::AttachError) -> String {
     let reason = match err {
+        _ if let Some(what) = phux_config::socket::not_a_socket(socket) => what,
         err if err.is_no_server() => {
             format!("no server is running at {}", socket.display())
         }

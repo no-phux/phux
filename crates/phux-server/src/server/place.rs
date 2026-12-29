@@ -4,7 +4,7 @@ use std::io;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
-use phux_config::instance;
+use phux_config::{instance, socket};
 use tokio::net::UnixListener;
 
 use super::{Error, came};
@@ -132,7 +132,11 @@ impl Address {
     pub(super) fn claim(path: &Path) -> Result<Self, Error> {
         let refuse = |why: crate::ServerError| Error::Place(why.to_string());
         let path = std::path::absolute(path)?;
-        phux_config::socket::refuse_dev_on_production(&path).map_err(Error::Place)?;
+        socket::refuse_dev_on_production(&path).map_err(Error::Place)?;
+        // Before a lock file is made beside it.
+        if let Some(what) = socket::not_a_socket(&path) {
+            return Err(Error::Place(format!("{what}; {}", socket::ANOTHER_PATH)));
+        }
         prepare_socket_dir(&path).map_err(refuse)?;
         let lock = SocketLock::acquire(&path).map_err(|why| Error::Place(why.to_string()))?;
         Ok(Self {
@@ -169,7 +173,7 @@ impl Address {
 
     /// Nobody is to find the server any more.
     pub(super) fn leave(&self) {
-        drop(std::fs::remove_file(&self.path));
+        drop(socket::unlink_socket(&self.path));
     }
 }
 

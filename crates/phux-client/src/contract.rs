@@ -166,7 +166,8 @@ pub const START_SERVER_REMEDY: &str =
 
 /// The refusal for a failed exchange with the local server at `socket`.
 ///
-/// `no_server` for a connect failure, `server_disconnected` for a dropped
+/// `no_server` for a connect failure (`transport` when the path is no
+/// socket), `server_disconnected` for a dropped
 /// connection, `transport` otherwise. `pid` is the socket owner, used only
 /// by the old-protocol recovery. Exit 1 on every arm.
 #[must_use]
@@ -181,6 +182,11 @@ pub fn transport_refusal(
         "server log: {}; run `phux doctor` for a health check",
         server_log.display()
     );
+    if matches!(err, AttachError::Io(_))
+        && let Some(what) = phux_config::socket::not_a_socket(socket)
+    {
+        return Refusal::new(codes::TRANSPORT, what, phux_config::socket::ANOTHER_PATH);
+    }
     if err.is_no_server() {
         return Refusal::new(
             codes::NO_SERVER,

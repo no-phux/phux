@@ -109,11 +109,7 @@ pub fn run_keeper(
     }
     // The lock means no other keeper serves this store, so a socket here is
     // left over from one that died.
-    match fs::remove_file(&endpoint.socket) {
-        Ok(()) => {}
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-        Err(err) => return Err(err.into()),
-    }
+    phux_config_core::socket::unlink_socket(&endpoint.socket)?;
     let listener = UnixListener::bind(&endpoint.socket)?;
     let own_socket = Own::at(&endpoint.socket);
     let socket = Socket(&own_socket);
