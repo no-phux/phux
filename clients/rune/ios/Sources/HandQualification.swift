@@ -27,6 +27,7 @@ extension HandSurface {
         try await wait("a pane that takes letters") { phux_native_writes(self.handle) == 1 }
         await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
         try await wait("the keyboard") { self.keyboard.isUp }
+        try await wait("the pane to make room for the keyboard") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
         try probe.checkpoint("shell output")
         try await resumeKeepsTyping()
         // The shell waits below the answer, so its place is known.
@@ -62,8 +63,12 @@ extension HandSurface {
         let word = "W" + UUID().uuidString.prefix(8)
         NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
         try await Task.sleep(for: .milliseconds(300))
+        guard keyboard.input.context == nil else {
+            throw NativeFailure.message("The app resigned active and kept the keyboard's document")
+        }
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        try await Task.sleep(for: .milliseconds(300))
+        try await wait("the keyboard's document back after resume") { self.keyboard.input.context != nil }
+        try await wait("the pane to make room again after resume") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
         keyboard.qualify("echo \(word)")
         try await until("the word typed after resume") { try await self.wordAboveCaret() } is: { $0 == word }
     }
