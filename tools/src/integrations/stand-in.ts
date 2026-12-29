@@ -151,11 +151,12 @@ async function answers(text: string, stops: AbortSignal): Promise<void> {
   tells("session.text.started", of);
   for await (const some of answer(text, stops)) {
     part.text += some;
-    process.stdout.write(some);
     tells("session.text.delta", { ...of, delta: some });
   }
   message.time = now;
   tells("session.text.ended", { ...of, text: part.text });
+  // Not what it is: a script that waits for that waits for the chat.
+  console.log("  answered");
 }
 
 async function* answer(text: string, stops: AbortSignal): AsyncGenerator<string> {

@@ -12,7 +12,7 @@ wait The tests of the parser
 wait Worked, 3 steps
 wait Show the terminal
 # The line says who will run what is written there.
-wait build · stand-in
+wait stand-in
 shot wide.png
 # What the tools did opens and closes in its place.
 click Worked, 3 steps
@@ -55,7 +55,7 @@ click Show the terminal
 wait > thank y{ou}
 type from the terminal
 key enter
-wait Heard: from the terminal.
+wait > from the terminal
 click Show the conversation
 wait Heard: from the terminal.
 # The answer grows, until it is stopped.
@@ -64,7 +64,7 @@ key enter
 wait one two three four
 shot streams.png
 run stop-agent
-gone Stop the Agent
+wait Interrupted
 type go on
 key enter
 wait Heard: go on.
@@ -75,6 +75,7 @@ wait git push origin main
 type wait a moment
 wait From now on, without a question: git push *
 shot asks.png
+run toggle-list
 size 393 852
 wait git push origin main
 shot phone-asks.png
@@ -84,6 +85,7 @@ shot phone.png
 size 320 640
 wait You said once.
 shot narrow.png
+run toggle-list
 size 1000 640
 linux key ctrl-shift-a
 mac key cmd-a
