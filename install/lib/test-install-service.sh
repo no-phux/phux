@@ -15,7 +15,7 @@ chmod 755 "$TMP/svc-bin/"*
 export PHUX_CALLS="$TMP/phux-calls"
 svc() {
   : > "$PHUX_CALLS"
-  TEST_PATH="$TMP/svc-bin:/usr/bin:/bin" PHUX_NO_SERVICE="${NO_SERVICE:-}" \
+  TEST_PATH="$TMP/svc-bin:$SYSTEM_PATH" PHUX_NO_SERVICE="${NO_SERVICE:-}" \
     install_to "$TMP/svc" --no-modify-path "$@" >"$TMP/out" 2>"$TMP/err"
 }
 # No terminal to ask on: install, without a prompt.

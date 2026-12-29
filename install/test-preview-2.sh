@@ -40,7 +40,8 @@ call='main "$@"'
 body=$((${#text} - ${#call}))
 for ((length = 0; length < body + 4; length++)); do
   printf '%s' "${text:0:length}" | piped 2>/dev/null || true
-  ! grep -q 'not out yet\.' "$TMP/err" || fail "the first $length characters already ran"
+  # At the start of a line: bash as sh quotes the source line in a syntax error.
+  ! grep -q '^phux: phux 2\.0 is not out yet\.' "$TMP/err" || fail "the first $length characters already ran"
 done
 
 [ ! -s "$CALLS" ] || fail "it ran: $(cat "$CALLS")"
