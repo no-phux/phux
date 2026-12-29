@@ -4,9 +4,16 @@
 //! The records, their check and how many are kept are those of a 1.x agent
 //! session. It has no process: it is there until its block goes, which is
 //! bound to the block that the agent runs in.
+//!
+//! Where the agent has a server of its own, one can talk with it as well.
 
 mod host;
 mod log;
+mod reach;
+mod talk;
+mod talking;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -20,17 +27,22 @@ use phux_protocol::kinds::Verb;
 use phux_protocol::v2::agent::{
     ADD, ADDED, About, CREATOR, OPTIONS, PAGE, READ, READ_ARGS, RECORDED, RECORDS, SESSION,
 };
+use phux_protocol::v2::talk::{CONVERSATION, PANE, STOP, TALK, TELL};
 use phux_resource::creator::{
-    Answer, AnswerVerdict, BlockIo, BlockPort, CONTRACT, Call, CallFailed, Carried, Creator,
-    CreatorPort, Declaration, Effect, EventSpec, Flavor, Gone, Hold, Input, InputVerdict, Local,
-    MethodSpec, Need, OpenView, Refused, Repeat, Resume, Review, Size, SizeUnit, Start,
-    StartFailed, Started, Stop, ViewFailed, ViewStart,
+    Answer, AnswerVerdict, BlockArg, BlockIo, BlockPort, CONTRACT, Call, CallFailed, Carried,
+    Creator, CreatorPort, Declaration, Delivery, Effect, EventSpec, Flavor, Gone, Hold, Input,
+    InputVerdict, Local, MethodSpec, Need, OpenView, OutputSpec, Refused, Repeat, Resume, Review,
+    Size, SizeUnit, Start, StartFailed, Started, Stop, Tag, ViewFailed, ViewStart,
 };
 use serde::Serialize;
 use tokio::sync::watch;
 
+use self::host::Hears;
 pub(super) use self::host::Told;
 use self::log::{Log, Total};
+pub(super) use self::reach::Here;
+use self::reach::Reach;
+use self::talking::Talking;
 use super::settings::Current;
 use super::terminal::named;
 
@@ -41,23 +53,33 @@ type Result<T = Opaque, E = CallFailed> = std::result::Result<T, E>;
 
 /// See the [module](self).
 #[derive(Debug)]
-pub(super) struct Agents {
+pub(super) struct Agents<R: Reach = Here> {
     settings: Current,
+    reach: Arc<R>,
     /// Those that are not over, so that a start that is repeated finds its own.
-    sessions: Mutex<Sessions>,
+    sessions: Mutex<Sessions<R>>,
+    /// The newest one in each block that has any, as the server says.
+    newest: Mutex<BTreeMap<BlockKey, BlockKey>>,
     total: Total,
 }
 
-type Sessions = BTreeMap<(BlockKey, RunId), Weak<Session>>;
+type Sessions<R> = BTreeMap<(BlockKey, RunId), Weak<Session<R>>>;
 
 /// One session.
 #[derive(Debug)]
-struct Session {
+struct Session<R: Reach> {
     me: Weak<Self>,
     port: BlockPort,
+    about: About,
     log: Mutex<Log>,
     /// It is on its way to the next server process.
     is_carried: watch::Sender<bool>,
+    reach: Arc<R>,
+    talking: Mutex<Talking<R::Service>>,
+    /// Held while the agent is looked for.
+    looks: tokio::sync::Mutex<()>,
+    /// Held while the agent is stopped.
+    stops: tokio::sync::Mutex<()>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -110,6 +132,20 @@ fn method(name: &str, effect: Effect, verb: Verb, repeat: Repeat) -> MethodSpec 
     }
 }
 
+/// What is typed for an agent and does not go through its pane. It takes what
+/// typing there takes.
+fn typed(name: &str, repeat: Repeat) -> MethodSpec {
+    MethodSpec {
+        drives: true,
+        names: Some(BlockArg {
+            arg: named(PANE),
+            need: Need::of(&[Verb::Input]),
+            ties: false,
+        }),
+        ..method(name, Effect::Write, Verb::Input, repeat)
+    }
+}
+
 fn flavor() -> Flavor {
     Flavor {
         name: named(SESSION),
@@ -119,7 +155,13 @@ fn flavor() -> Flavor {
         open_need: Need::of(&[Verb::Create]),
         options_schema: None,
         options_format: named(OPTIONS),
-        outputs: Vec::new(),
+        outputs: vec![OutputSpec {
+            name: named(CONVERSATION),
+            delivery: Delivery::Stream,
+            formats: vec![named(TALK)],
+            // It has what the pane never showed, so to look on is not enough.
+            watch: Need::of(&[Verb::Observe, Verb::Input]),
+        }],
         input: Vec::new(),
         knows_reader: false,
         // It takes none.
@@ -128,6 +170,8 @@ fn flavor() -> Flavor {
             // Whoever may bind a pane may report for it, as in 1.x.
             method(ADD, Effect::Write, Verb::Bind, Repeat::Once),
             method(READ, Effect::Read, Verb::Observe, Repeat::Safe),
+            typed(TELL, Repeat::Safe),
+            typed(STOP, Repeat::Once),
         ],
         events: vec![EventSpec {
             name: named(RECORDED),
@@ -149,33 +193,56 @@ fn flavor() -> Flavor {
     }
 }
 
-impl Agents {
-    pub(super) fn new(settings: Current) -> Self {
+/// What it is called.
+pub(super) fn name() -> CreatorName {
+    named(CREATOR)
+}
+
+impl<R: Reach> Agents<R> {
+    pub(super) fn new(settings: Current, reach: R) -> Self {
         Self {
             settings,
+            reach: Arc::new(reach),
             sessions: Mutex::default(),
+            newest: Mutex::default(),
             total: Total::default(),
         }
-    }
-
-    pub(super) fn name() -> CreatorName {
-        named(CREATOR)
     }
 
     fn records(&self) -> RecordRing {
         RecordRing::new(self.settings.now().agent_log)
     }
 
-    fn holds(&self, key: (BlockKey, RunId), port: BlockPort, log: Log) -> Started {
+    fn holds(
+        &self,
+        key: (BlockKey, RunId),
+        port: BlockPort,
+        log: Log,
+    ) -> Result<Started, StartFailed> {
+        let out = port.stream(CONVERSATION).map_err(failed)?;
         port.status(log.status());
         let io = Arc::new_cyclic(|me| Session {
             me: me.clone(),
+            talking: Mutex::new(Talking::new(port.clone(), out)),
             port,
+            about: log.about(),
             log: Mutex::new(log),
             is_carried: watch::Sender::new(false),
+            reach: self.reach.clone(),
+            looks: tokio::sync::Mutex::default(),
+            stops: tokio::sync::Mutex::default(),
         });
         lock(&self.sessions).insert(key, Arc::downgrade(&io));
-        started(io)
+        Ok(started(io))
+    }
+
+    /// The session of a block of this creator.
+    fn session(&self, block: BlockKey) -> Option<Arc<Session<R>>> {
+        let sessions = lock(&self.sessions);
+        let runs = sessions.range((block, RunId(0))..=(block, RunId(u64::MAX)));
+        let newest = runs.rev().find_map(|(_, session)| session.upgrade());
+        drop(sessions);
+        newest
     }
 
     fn begin(&self, start: &Start, port: BlockPort) -> Result<Started, StartFailed> {
@@ -200,7 +267,7 @@ impl Agents {
             end_oldest(&mut sessions)?;
         }
         drop(sessions);
-        Ok(self.holds(key, port, log))
+        self.holds(key, port, log)
     }
 
     fn go_on(&self, resume: &Resume, port: BlockPort) -> Result<Started, StartFailed> {
@@ -208,12 +275,30 @@ impl Agents {
         let log = Log::read(state, self.records(), Arc::clone(&self.total));
         let log = log.map_err(failed)?;
         let key = (resume.start.block.block, resume.start.run);
-        Ok(self.holds(key, port, log))
+        self.holds(key, port, log)
+    }
+}
+
+impl<R: Reach> Hears for Agents<R> {
+    fn newest_in(&self, host: BlockKey, session: Option<BlockKey>) {
+        let mut newest = lock(&self.newest);
+        let had = match session {
+            Some(session) => newest.insert(host, session),
+            None => newest.remove(&host),
+        };
+        drop(newest);
+        let had = had.filter(|had| Some(*had) != session);
+        if let Some(had) = had.and_then(|had| self.session(had)) {
+            had.is_not_newest_in(host);
+        }
+        if let Some(session) = session.and_then(|session| self.session(session)) {
+            session.is_newest_in(host);
+        }
     }
 }
 
 /// Make room for another session.
-fn end_oldest(sessions: &mut Sessions) -> Result<(), StartFailed> {
+fn end_oldest<R: Reach>(sessions: &mut Sessions<R>) -> Result<(), StartFailed> {
     let ended = sessions.iter().filter_map(|(key, session)| {
         let session = session.upgrade()?;
         let ended = lock(&session.log).ended()?;
@@ -232,7 +317,7 @@ fn end_oldest(sessions: &mut Sessions) -> Result<(), StartFailed> {
     Ok(())
 }
 
-fn started(io: Arc<Session>) -> Started {
+fn started<R: Reach>(io: Arc<Session<R>>) -> Started {
     Started {
         io,
         fast: None,
@@ -243,7 +328,7 @@ fn started(io: Arc<Session>) -> Started {
 /// What agents' sessions say of themselves.
 pub(super) fn declaration() -> Declaration {
     Declaration {
-        name: Agents::name(),
+        name: name(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         contract: CONTRACT,
         requires: BTreeSet::new(),
@@ -253,7 +338,7 @@ pub(super) fn declaration() -> Declaration {
     }
 }
 
-impl Creator for Agents {
+impl<R: Reach> Creator for Agents<R> {
     fn declare(&self) -> Declaration {
         declaration()
     }
@@ -284,18 +369,24 @@ fn no_such_method(call: &Call) -> CallFailed {
     Refused::new(format!("no method {}", call.method)).into()
 }
 
-impl Session {
-    /// Add it when the next server process did not come after all. When it does
-    /// come, whoever asks loses this one and asks that one.
-    fn add_later(&self, call: Call) -> Local<Result> {
+impl<R: Reach> Session<R> {
+    /// Wait until it is not on its way to the next server process, as that did
+    /// not come after all. When it does come, whoever asks loses this one and
+    /// asks that one.
+    fn back(&self) -> impl Future<Output = Result<Arc<Self>, Refused>> + use<R> {
         let me = self.me.clone();
         let mut is_carried = self.is_carried.subscribe();
-        Box::pin(async move {
+        async move {
             let gone = || Refused::new("it is gone");
             let back = is_carried.wait_for(|is_carried| !is_carried).await;
             back.map_err(|_| gone())?;
-            me.upgrade().ok_or_else(gone)?.add(&call)
-        })
+            me.upgrade().ok_or_else(gone)
+        }
+    }
+
+    fn add_later(&self, call: Call) -> Local<Result> {
+        let back = self.back();
+        Box::pin(async move { back.await?.add(&call) })
     }
 
     fn add(&self, call: &Call) -> Result {
@@ -332,7 +423,7 @@ impl Session {
     }
 }
 
-impl BlockIo for Session {
+impl<R: Reach> BlockIo for Session<R> {
     fn input(&self, _: Input) -> Option<InputVerdict> {
         Some(InputVerdict::NotTaken)
     }
@@ -346,12 +437,20 @@ impl BlockIo for Session {
             ADD if *self.is_carried.borrow() => return self.add_later(call),
             ADD => self.add(&call),
             READ => self.read(&call),
+            TELL => return self.tell(call),
+            STOP => return self.stop_agent(call),
             _ => Err(no_such_method(&call)),
         })
     }
 
-    fn answer(&self, _: Answer) -> Local<AnswerVerdict> {
-        ready(AnswerVerdict::TooLate)
+    fn answer(&self, answer: Answer) -> Local<AnswerVerdict> {
+        self.takes_answer(answer)
+    }
+
+    fn watched(&self, output: &Tag, watched: bool) {
+        if output.as_str() == CONVERSATION {
+            self.is_watched(watched);
+        }
     }
 
     fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {
@@ -359,15 +458,17 @@ impl BlockIo for Session {
     }
 
     fn stop(&self, _: Stop) {
+        self.ends_talk();
         self.port.ended(Outcome::Finished { ok: true });
     }
 
     fn closed(&self, _: Gone) {
+        self.ends_talk();
         self.port.ended(Outcome::Finished { ok: true });
     }
 
-    fn view(&self, _: OpenView) -> Local<Result<ViewStart, ViewFailed>> {
-        ready(Err(ViewFailed::NoFormat))
+    fn view(&self, view: OpenView) -> Local<Result<ViewStart, ViewFailed>> {
+        self.shows(&view)
     }
 
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
@@ -377,6 +478,7 @@ impl BlockIo for Session {
                 .map_err(|why| Refused::new(why.to_string()))
                 .map(|state| {
                     self.is_carried.send_replace(true);
+                    self.hands_over();
                     let me = self.me.clone();
                     let hold = Hold::new(move || {
                         if let Some(me) = me.upgrade() {

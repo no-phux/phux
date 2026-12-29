@@ -196,7 +196,7 @@ impl Place {
     }
 
     /// Take a creator in, which is called that.
-    pub(super) async fn hold(
+    pub(in crate::server) async fn hold(
         &self,
         name: &str,
         creator: Arc<dyn Creator>,

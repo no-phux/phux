@@ -3,14 +3,20 @@
 //! Core tells it and not whoever adds the records: it is right as well when
 //! they are killed in between, when a session ends by itself, and in the next
 //! server process.
+//!
+//! The other way round a session is told whether it is the newest in its
+//! block: one can only talk with that one.
 
 use std::collections::BTreeMap;
+use std::fmt::Debug;
+use std::sync::Arc;
 
 use phux_core::block::{Block, BlockKey, Caller, Delta, Model, RunId, Transition};
 use phux_core::{FreshKeys as _, OperationId};
 use phux_protocol::v2::agent::{CREATOR, Detail, SESSION};
 use phux_protocol::v2::terminal::{REPORT, REPORT_ARGS, Report};
 use phux_protocol::v2::{Activity, Open};
+use phux_resource::creator::Activity as Waits;
 
 use super::super::host::Server;
 use super::super::terminal::named;
@@ -18,10 +24,26 @@ use super::json;
 use crate::creators::Method;
 use crate::state::OsKeys;
 
+/// Who hears which session is the newest in a block.
+pub(in crate::server) trait Hears: Debug {
+    /// It is `session` in `host`, or none. It may be said again.
+    fn newest_in(&self, host: BlockKey, session: Option<BlockKey>);
+}
+
 /// Which run of each block was told what. One that has no session is not in
 /// here.
 #[derive(Debug, Default)]
-pub(in crate::server) struct Told(BTreeMap<BlockKey, (RunId, Activity)>);
+pub(in crate::server) struct Told {
+    all: BTreeMap<BlockKey, (RunId, Activity)>,
+    agents: Option<Arc<dyn Hears>>,
+}
+
+impl Told {
+    /// From here on these hear it too.
+    pub(in crate::server) fn tells(&mut self, agents: Arc<dyn Hears>) {
+        self.agents = Some(agents);
+    }
+}
 
 fn is_session(block: &Block) -> bool {
     let by = &block.made_by;
@@ -57,16 +79,20 @@ impl Server {
     }
 
     fn tell_agent(&mut self, host: BlockKey) {
-        let says = self.session_says(host);
-        if says.is_none() && !self.agents.0.contains_key(&host) {
+        let newest = self.newest_session(host);
+        if let Some(agents) = &self.agents.agents {
+            agents.newest_in(host, newest.map(|(session, _)| session));
+        }
+        let says = newest.map(|(_, says)| says);
+        if says.is_none() && !self.agents.all.contains_key(&host) {
             return;
         }
         let run = self.known.block(host).and_then(|block| block.run.as_ref());
         let Some(run) = run.map(|run| run.id) else {
-            self.agents.0.remove(&host);
+            self.agents.all.remove(&host);
             return;
         };
-        if self.agents.0.get(&host) == says.map(|says| (run, says)).as_ref() {
+        if self.agents.all.get(&host) == says.map(|says| (run, says)).as_ref() {
             return;
         }
         let report = Report {
@@ -89,8 +115,8 @@ impl Server {
             return;
         };
         match says {
-            Some(says) => self.agents.0.insert(host, (run, says)),
-            None => self.agents.0.remove(&host),
+            Some(says) => self.agents.all.insert(host, (run, says)),
+            None => self.agents.all.remove(&host),
         };
         tokio::task::spawn_local(async move {
             if let Ok(Err(why)) = heard.await {
@@ -99,17 +125,23 @@ impl Server {
         });
     }
 
-    /// What the newest session in a block says that its agent does. A session
-    /// whose agent is over says nothing any more.
-    fn session_says(&self, host: BlockKey) -> Option<Activity> {
+    /// The newest session in a block, and what it says that its agent does.
+    /// While it asks something, its agent waits. A session whose agent is over
+    /// says nothing any more.
+    fn newest_session(&self, host: BlockKey) -> Option<(BlockKey, Activity)> {
         let bound = self.known.with_bound(host).into_iter();
         let bound = bound.filter(|block| host_of(&self.known, *block) == Some(host));
         let open = bound.filter_map(|block| {
             let status = self.registry.status(block);
             let detail: Detail = serde_json::from_value(status.detail?).ok()?;
             let alias = self.known.block(block)?.alias;
-            (!detail.over).then_some((alias, detail.activity))
+            let says = match status.activity {
+                Waits::NeedsYou => Activity::NeedsYou,
+                _ => detail.activity,
+            };
+            (!detail.over).then_some((alias, (block, says)))
         });
-        open.max_by_key(|(alias, _)| *alias).map(|(_, says)| says)
+        open.max_by_key(|(alias, _)| *alias)
+            .map(|(_, newest)| newest)
     }
 }
