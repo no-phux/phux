@@ -92,9 +92,9 @@ extension HandSurface {
     /// Sets the pane's agent to blocked, through the phux on the probe's PATH, and reads it back. Without phux on the
     /// PATH it says so and the modes are set alone.
     private func setAgentBlocked(marker: String) async throws -> AgentState {
-        let blocked = "S\(marker)OK", missing = "S\(marker)NOPHUX", unset = "S\(marker)NOSTATE"
+        let blocked = "S\(marker)BLOCKED", missing = "S\(marker)NOPHUX", unset = "S\(marker)NOSTATE"
         // qualify() leaves the shell in `read x`: an empty line ends that read, and the echo shows the prompt is back.
-        let ready = "R\(marker)"
+        let ready = "READY\(marker)"
         keyboard.qualify("")
         keyboard.qualify("echo \(ready)")
         _ = try await until("the shell's prompt") { try await self.wordAboveCaret() } is: { $0 == ready }
