@@ -35,6 +35,8 @@ pub struct Ride {
     /// still asked for it (its own hide key, or Back eating the gesture).
     /// [`crate::mobile::rune_host`] hands the terminal's wish back.
     dismissed: Cell<bool>,
+    /// Rune's host: the window's size when the keyboard was last followed.
+    window: Cell<(f32, f32)>,
 }
 
 impl Default for Ride {
@@ -44,6 +46,7 @@ impl Default for Ride {
             lag: Live::new([0.0; 2]),
             lowering: Cell::new(false),
             dismissed: Cell::new(false),
+            window: Cell::new((0.0, 0.0)),
         }
     }
 }
@@ -68,7 +71,10 @@ impl Ride {
     /// where it is drawn now. True when the settled edge or the way down
     /// changed, which the layout follows.
     pub fn follow(&self, target: f32, presented: f32) -> bool {
-        let (target, presented) = (target.max(0.0), presented.max(0.0));
+        // Android's slides end on a fraction of a point (0.38, then 0): that
+        // is down already, or the edge would stay above the floor for good.
+        let target = if target < SAME { 0.0 } else { target };
+        let presented = presented.max(0.0);
         // Only a keyboard going away rides the bar out over the terminal; a
         // shorter keyboard settles in flow, so the terminal refits once.
         let lowering = target < SAME && presented - target >= SAME;
@@ -79,6 +85,12 @@ impl Ride {
         }
         self.lag.snap([0.0, target - presented]);
         changed
+    }
+
+    /// Whether the window changed size, as a turned phone's does, since the
+    /// keyboard was last followed.
+    pub(crate) fn turned(&self, window: (f32, f32)) -> bool {
+        self.window.replace(window) != window
     }
 
     /// Note that the system lowered a keyboard the terminal still wanted.
