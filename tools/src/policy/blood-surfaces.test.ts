@@ -61,6 +61,18 @@ test("Android links libghostty by name, never an engine meant for the host", () 
   expect(read("clients/rune/xtask/src/android.rs")).toContain(".env_remove(crate::engine::PREFIX)");
 });
 
+test("the Android kit's web module is built with the clang of the one that ships", () => {
+  const clang = (body: Table[]): string[] =>
+    body.flatMap((step) => run(step).match(/^.*\b(?:clang-\d+ lld-\d+|BLOOD_CC=).*$/gm) ?? []);
+  const ships = clang(steps(action("blood-engine")));
+  expect(ships.length).toBe(2);
+  const kit = steps(job(workflow("rune-android.yml"), "android"));
+  expect(clang(kit)).toEqual(ships);
+  // A step sees only what an earlier one set.
+  const at = (part: string): number => kit.findIndex((step) => run(step).includes(part));
+  expect(at("BLOOD_CC=")).toBeLessThan(at("cargo xtask android build"));
+});
+
 test("Blood's newest commit holds nothing back, and moves the pin only when all of it passed", () => {
   const blood = workflow("blood.yml");
   const bloods = workflow("blood-tip.yml");
