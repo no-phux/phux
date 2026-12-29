@@ -12,7 +12,7 @@ use tokio::task::spawn_blocking;
 use super::keys::Keyboard;
 use super::screen::{Screen, Target};
 use super::{allowed, desktop, tree};
-use crate::declare::{APP, Of, Options};
+use crate::declare::{APP, FILM, OUTPUTS, Of, Options};
 use crate::desk::Joined;
 use crate::methods::{Node, args, failed, says};
 use crate::view::View;
@@ -155,8 +155,12 @@ pub(crate) async fn join(start: &Start, home: &Path, voice: &Voice) -> Result<Jo
     let (theirs, title) = waits(move || target(&start)).await?;
     let target = theirs.target;
     let screen = waits(move || Screen::of(target, home)).await?;
+    let outputs = match target {
+        Target::Screen(_) => FILM,
+        Target::Program(_) => OUTPUTS,
+    };
     Ok(Joined {
-        view: View::of(screen, Keyboard::default(), None, voice)?,
+        view: View::of(screen, Keyboard::default(), None, outputs, voice)?,
         title,
         theirs,
     })
