@@ -77,10 +77,71 @@ test "a message that did not go through is on the line again, and only one that 
         types(mut c, "two")
         let sent = calls(mut c, "tell")
         fails_with(mut c, sent[0].0, "unknown")?
-        assert c.agent_talks[0].draft.line.text == "one\ntwo"
+        assert c.agent_talks[0].draft.line.text == "one\ntwo" && c.agent_talks[0].says.contains("may arrive twice")
         presses(mut c, 0)
         assert calls(mut c, "tell")[0].1 != sent[0].1
     }
+}
+
+test "messages that come back stand in the order in which they were sent, whichever comes first" {
+    provide { std.sys.Host } {
+        for (first, then, since, want) in [(0u64, 1u64, "", "one\ntwo"), (1, 0, "", "one\ntwo"), (0, 1, "three", "one\ntwo\nthree"), (1, 0, "three", "one\ntwo\nthree")] {
+            let c = reading()?
+            types(mut c, "one")
+            presses(mut c, 0)
+            types(mut c, "two")
+            presses(mut c, 0)
+            types(mut c, since)
+            let sent = calls(mut c, "tell")
+            fails_with(mut c, sent[first].0, "held")?
+            fails_with(mut c, sent[then].0, "held")?
+            assert c.agent_talks[0].draft.line.text == want && c.agent_talks[0].draft.line.at == want.len()
+        }
+        // The first was changed on the line by then.
+        let c = reading()?
+        for text in ["one", "two"] { types(mut c, text); presses(mut c, 0) }
+        let sent = calls(mut c, "tell")
+        fails_with(mut c, sent[0].0, "held")?
+        types(mut c, " more")
+        fails_with(mut c, sent[1].0, "held")?
+        assert c.agent_talks[0].draft.line.text == "one more\ntwo"
+    }
+}
+
+test "a message that may have arrived counts once only alone, and beside another it is said that it may come twice" {
+    provide { std.sys.Host } {
+        for (first, second) in [("unknown", "held"), ("held", "unknown"), ("unknown", "unknown")] {
+            let c = reading()?
+            for text in ["one", "two"] { types(mut c, text); presses(mut c, 0) }
+            let sent = calls(mut c, "tell")
+            fails_with(mut c, sent[0].0, first)?
+            assert c.agent_talks[0].says.contains("counts once") == (first == "unknown")
+            fails_with(mut c, sent[1].0, second)?
+            assert c.agent_talks[0].says.contains("may arrive twice") && !c.agent_talks[0].says.contains("counts once")
+        }
+    }
+}
+
+test "a message goes out though the conversation is not there yet and the person looks elsewhere" {
+    let c = with_agent(TALKS)?
+    shows(mut c, true)
+    types(mut c, "first")
+    presses(mut c, 0)
+    shows(mut c, false)
+    let sent = calls(mut c, "tell")
+    assert sent.len() == 1 && sent[0].3.contains("first")
+    // One that found no way out is not said in the next conversation.
+    shows(mut c, true)
+    let l = std.mem.take(mut c.link) ?? { return }
+    l.renew()
+    c.link = .Some(move l)
+    types(mut c, "second")
+    presses(mut c, 0)
+    assert calls(mut c, "tell").is_empty()
+    c.apply(bphux.HELLO_OK, frame([(5, bytes_of(S)), (12, bytes_of(S)), (13, num(5, 4))]))?
+    reread(mut c, 5, ",${agent_json(H, 6, TALKS, "")}")?
+    assert calls(mut c, "tell").is_empty()
+    assert c.agent_talks[0].draft.line.text == "second" && c.agent_talks[0].says.starts_with("Not sent. Another conversation")
 }
 
 test "nothing goes out while the agent is away, and what is typed waits" {
@@ -95,16 +156,16 @@ test "nothing goes out while the agent is away, and what is typed waits" {
         presses(mut c, 0)
         assert calls(mut c, "tell").len() == 1
     }
-    // What is sent before the agent is there goes out once it is.
+    // What is sent before the agent is there waits on the server for it.
     let c = with_agent(TALKS)?
     shows(mut c, true)
     let asked = asked_views(gone_out(mut c))
     types(mut c, "first")
     presses(mut c, 0)
-    assert calls(mut c, "tell").is_empty() && c.agent_talks[0].sending() == ["first"]
+    assert calls(mut c, "tell").len() == 1 && c.agent_talks[0].sending() == ["first"]
     opens(mut c, asked[0].0, STREAM)?
     cuts(mut c, STREAM, 0, 0, b"{\"entries\":[],\"state\":{\"phase\":\"live\"}}")?
-    assert calls(mut c, "tell").len() == 1
+    assert calls(mut c, "tell").is_empty() && c.agent_talks[0].sending() == ["first"]
 }
 
 test "stop goes out once while the agent works, and not again long after" {
@@ -135,7 +196,7 @@ test "what the agent asks is asked in its pane, once, and answered there" {
         let c = reading()?
         reread(mut c, 5, ",${agent_json(G, 5, TALKS, RULE)}")?
         let q = c.client.panes[0].ask.clone() ?? { assert false; return }
-        assert q.text == "Run npm test?" && q.answers == ["Allow once", "Always allow", "Reject"] && q.more == "npm test\nAlways allow: npm *"
+        assert q.text == "Run npm test?" && q.answers == ["Allow once", "Always allow", "Reject"] && q.more == More { body: "npm test", code: true, notes: ["Always allow: npm *"], no: "Reject" }
         assert c.client.panes.count({ p => p.ask is .Some(_) }) == 1
         // It does not keep anybody from writing.
         types(mut c, "go on")

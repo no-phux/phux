@@ -14,5 +14,11 @@ more comes, the document is cut at the first section that changed and goes on fr
 with the height of each: the question, what is in the way, the line, and who answers with Stop. In a hand all of them
 fit a finger.
 
-A question is the one that the waiting list has. Its answers are shown only where all of it can be read, with what they
-do beyond this once.
+A question is the one that the waiting list has, and `told.blood` draws its body in both. The body of a permission is a
+command or a change: it stands in letters of one width, as in `changes/`, and no line of it is left out. More than twelve
+rows are folded and scroll, and below them stands which of them are in view. The answers are there as long as that is, or
+all of it. Where a part would be hidden without that, the question has the way to its card instead. What an answer does
+beyond this once stands above the answers, and who may use their own words finds `Something else…` after them.
+
+A notice of the system can't be scrolled. So it has all that is said with a question, or no answer but the no
+(`waiting/answer.blood`).

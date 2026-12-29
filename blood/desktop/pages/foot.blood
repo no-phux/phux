@@ -34,18 +34,18 @@ priv fn says_high(f: desk.base.Facts, rows: [str]) -> f32 { if rows.is_empty() {
 priv fn writes_high(f: desk.base.Facts, x: desk.base.Share, room: ui.Size) -> f32 { state_high(f, x) + if typing(f, x, room.w, room.h) is .Some(line) { line.high(f) } else { 0.0 } }
 
 /// The question at the end of a conversation, in the room that the rest leaves it.
-priv fn asked(f: desk.base.Facts, x: desk.base.Share, room: ui.Size) -> Option<desk.talk.Question> {
+priv fn asked(f: desk.base.Facts, x: desk.base.Share, room: ui.Size, reads: desk.talk.Reads) -> Option<desk.talk.Question> {
     if x.talk is .None { return .None }
-    desk.talk.question(f, x.on, ui.Size { w: room.w, h: room.h - writes_high(f, x, room) - says_high(f, in_the_way(f, x, room.w)) - LEAST })
+    desk.talk.question(f, x.on, ui.Size { w: room.w, h: room.h - writes_high(f, x, room) - says_high(f, in_the_way(f, x, room.w)) - LEAST }, reads)
 }
 
 /// How high all of it is.
-priv fn foot_high(f: desk.base.Facts, x: desk.base.Share, room: ui.Size) -> f32 {
-    writes_high(f, x, room) + says_high(f, in_the_way(f, x, room.w)) + if asked(f, x, room) is .Some(q) { q.high } else { 0.0 }
+priv fn foot_high(f: desk.base.Facts, x: desk.base.Share, room: ui.Size, reads: desk.talk.Reads) -> f32 {
+    writes_high(f, x, room) + says_high(f, in_the_way(f, x, room.w)) + if asked(f, x, room, reads) is .Some(q) { q.high } else { 0.0 }
 }
 
 pub fn foot(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut v: ui.View<Msg>) {
-    if asked(f, x, room) is .Some(q) { v.scope("ask", |move m: desk.talk.Msg| -> Msg { .Asks(move m) }, |mut v: ui.View<desk.talk.Msg>| desk.talk.draw(q, f, room.w, mut v)) }
+    if asked(f, x, room, p.talk.reads) is .Some(q) { v.scope("ask", |move m: desk.talk.Msg| -> Msg { .Asks(move m) }, |mut v: ui.View<desk.talk.Msg>| desk.talk.draw(q, f, p.talk.reads, room.w, mut v)) }
     warns(f, in_the_way(f, x, room.w), room.w, mut v)
     if typing(f, x, room.w, room.h) is .Some(t) {
         if x.talk is .None { line(t, f, x, room.w, p.points, mut v) } else {

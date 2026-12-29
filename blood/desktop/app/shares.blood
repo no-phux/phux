@@ -86,7 +86,7 @@ pub fn App.unknown_letters(a: App) -> Vec<u32> {
             if x.talk is .Some(_) { needs_letters(x.says, mut out); needs_letters(x.refused, mut out) }
         }
         // So is what an agent asks at the end of its conversation.
-        for q in w.facts.waiting { needs_letters(q.text ?? "", mut out); needs_letters(q.more, mut out); for t in q.answers { needs_letters(t, mut out) } }
+        for q in w.facts.waiting { needs_letters(q.text ?? "", mut out); needs_letters(q.more.body, mut out); for t in q.more.notes { needs_letters(t, mut out) }; for t in q.answers { needs_letters(t, mut out) } }
     }
     [ch for (ch, _) in out.entries() if a.letters.wide(ch, .Plain) is .None]
 }

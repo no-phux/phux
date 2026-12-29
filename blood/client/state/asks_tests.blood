@@ -132,6 +132,24 @@ test "an answer in words is one of the choices, and never for a question that ch
     assert out.len() == 1 && text_of(out[0], 8) == "{\"choice\":{\"chosen\":[\"a\"]}}"
 }
 
+test "a question says which answer is the no, and whether own words are one" {
+    let c = met()?
+    asks_said(mut c, 1, 1, ",\"answerable\":true,\"form\":\"confirm\"")?
+    let more = c.client.panes[0].ask.clone() ?? { assert false; return }
+    assert more.more == More { body: "rm x\nrm y", no: "No" }
+    asks_said(mut c, 2, 2, ",\"answerable\":true,\"form\":{\"choice\":{\"options\":[{\"id\":\"a\",\"label\":\"Tea\"}],\"many\":false,\"custom\":true}}")?
+    assert c.client.panes[0].ask is .Some(q) && q.more.words && q.more.no.is_empty() && !q.more.code
+    asks_said(mut c, 3, 3, ",\"answerable\":true,\"form\":\"text\"")?
+    assert c.client.panes[0].ask is .Some(q) && q.more.words
+    asks_said(mut c, 4, 4, ",\"answerable\":false,\"form\":\"text\"")?
+    assert c.client.panes[0].ask is .Some(q) && !q.more.words
+}
+
+test "a body keeps the blanks before its lines, and shows what would be invisible" {
+    let q = bphux.server.Ask { id: "q", title: "Allow edit?", body: "Allow edit?\n+\tif x {\n+  a\u{202e}b\n\n" }
+    assert body_of(q) == ["+   if x {", "+  a\u{fffd}b"]
+}
+
 test "a title that the body begins with is not said twice" {
     for (title, body, want) in [("Do it?", "", 1u64), ("Do it?", "all", 3), ("Do it…", "Do it with care\nand now", 2)] {
         assert in_full(bphux.server.Ask { id: "q", revision: 1, title: title.clone(), body: body.clone(), form: .Confirm, answerable: true }).len() == want

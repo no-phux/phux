@@ -154,7 +154,7 @@ pub fn summary(s: State) -> str {
 }
 
 /// A wheel that turns in steps goes three rows at each.
-priv fn points(dy: f32, precise: bool, high: f32) -> f32 { if precise { dy } else if dy > 0.0 { 3.0 * high } else if dy < 0.0 { -3.0 * high } else { 0.0 } }
+pub fn points(dy: f32, precise: bool, high: f32) -> f32 { if precise { dy } else if dy > 0.0 { 3.0 * high } else if dy < 0.0 { -3.0 * high } else { 0.0 } }
 
 priv fn files(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let .Some(all) = s.all else { return }
@@ -240,23 +240,31 @@ priv fn body(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     v.on_input { move e => if e.kind is .Wheel { dy, precise, .. } { .Send(.Scroll { dy: points(dy, precise, f.cell.h) }) } else { .Pass } }
 }
 
-priv fn line(s: State, f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) {
-    let r = s.page.sheet.rows[i]
-    let kind = s.page.sheet.kind_of(r)
+priv fn line(s: State, f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) { sheet_row(s.page.sheet, f, i, s.is_asked(s.page.sheet.rows[i]), s.page.sheet.digits + 1, EDGE, mut v) }
+
+/// How many letters a row has in that room, beside its sign and `numbers` columns for its number.
+pub fn letters_in(f: desk.base.Facts, wide: f32, numbers: u64) -> u64 {
+    let all = (wide / std.num.max(f.cell.w, 1.0)).to_u64()
+    if all > numbers + 2 { all - numbers - 2 } else { 1 }
+}
+
+/// The row `i` of a diff or a file, with `numbers` columns for its number and so much at both sides.
+pub fn sheet_row<M>(s: Sheet, f: desk.base.Facts, i: u64, picked: bool, numbers: u64, edge: f32, mut v: ui.View<M>) {
+    let r = s.rows[i]
+    let kind = s.kind_of(r)
     let (sign, ink, fill) = match kind {
         .Added => ("+", f.look.text, f.look.added),
         .Removed => ("-", f.look.text, f.look.removed),
         .Same => (" ", f.look.quiet, ui.Color.clear()),
         .Hunk => (" ", f.look.accent, ui.Color.clear()),
         .Note => (" ", f.look.quiet, ui.Color.clear()),
-        .Text => (" ", f.look.text, if s.is_asked(r) { f.look.picked } else { ui.Color.clear() }),
+        .Text => (" ", f.look.text, if picked { f.look.picked } else { ui.Color.clear() }),
     }
-    v.row_at("line", i, ui.Box { h: .Fixed { pt: f.cell.h }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0), bg: .Some(fill) }) }) { mut v =>
-        let wide = (s.page.sheet.digits + 1).to_f32() * f.cell.w
-        v.text_box("at", s.page.sheet.number_of(r), .Fixed { pt: wide }, .Hug, v.style(code(f, f.look.quiet)))
-        let edge = match kind { .Added => f.look.good, .Removed => f.look.bad, .Same | .Hunk | .Note | .Text => f.look.quiet }
-        v.text_box("sign", if r.first { sign } else { " " }, .Fixed { pt: 2.0 * f.cell.w }, .Hug, v.style(code(f, edge)))
-        desk.base.line_of("text", s.page.sheet.text_of(r), .Fill, f.cell.h, code(f, ink), mut v)
+    v.row_at("line", i, ui.Box { h: .Fixed { pt: f.cell.h }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(edge, 0.0), bg: .Some(fill) }) }) { mut v =>
+        if numbers > 0 { v.text_box("at", s.number_of(r), .Fixed { pt: numbers.to_f32() * f.cell.w }, .Hug, v.style(code(f, f.look.quiet))) }
+        let mark = match kind { .Added => f.look.good, .Removed => f.look.bad, .Same | .Hunk | .Note | .Text => f.look.quiet }
+        v.text_box("sign", if r.first { sign } else { " " }, .Fixed { pt: 2.0 * f.cell.w }, .Hug, v.style(code(f, mark)))
+        desk.base.line_of("text", s.text_of(r), .Fill, f.cell.h, code(f, ink), mut v)
     }
 }
 

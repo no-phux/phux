@@ -58,18 +58,31 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several:
     let line = if here { f.look.accent } else { ui.Color.clear() }
     let box = v.style(if several { ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: f.look.finish.control, border_w: desk.base.RULE, border: .Some(line) } } else { ui.Style { pad: ui.Insets.all(desk.base.PAD) } })
     v.col("c${i}", ui.Box { h: .Hug, gap: desk.base.AROUND, style: box }) { mut v =>
-        question(f, c, mut v)
-        if c.about is .Question && c.note.is_empty() { field(s, f, c, here, mut v) }
+        let told = desk.talk.told(f, c.more, wide_in(f))
+        question(s, f, c, told, mut v)
+        if c.about is .Question && c.note.is_empty() { field(s, f, c, told, here, mut v) }
         if c.about is .Question { aside(s, f, c, mut v) }
         if c.about is .Approval { decisions(s, f, c, here, mut v) }
         if c.about is .Moved { plain(f, "OK", mut v, .Dismiss { id: c.id.clone() }) }
     }
 }
 
-priv fn question(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
+/// What a card has for its words.
+priv fn wide_in(f: desk.base.Facts) -> f32 { std.num.max(card_width(f) - 2.0 * (desk.base.AROUND + desk.base.PAD + desk.base.RULE), 1.0) }
+
+/// The card scrolls too, so a low window still shows all of this.
+priv fn part_of(f: desk.base.Facts, told: desk.talk.Told) -> desk.talk.Part { told.part(f, std.num.max(f.low() * 0.55 - AROUND_BODY, LEAST_BODY), true) ?? desk.talk.Part { shown: told.len() } }
+
+/// What else a card has, and what is left for a body at least.
+priv const AROUND_BODY: f32 = 240.0
+priv const LEAST_BODY: f32 = 132.0
+
+priv fn question(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, mut v: ui.View<Msg>) {
     identity(f, c, mut v)
     if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.text))) }
-    if !c.more.is_empty() { v.text("more", c.more, v.style(ink(f, f.look.quiet))) }
+    for i in 0..told.about.len() { v.text("about${i}", told.about[i], v.style(ink(f, f.look.quiet))) }
+    v.scope("body", |move m: desk.talk.Turns| -> Msg { .Reads(move m) }, |mut v: ui.View<desk.talk.Turns>| desk.talk.draw_told(told, s.reads, f, c.id, part_of(f, told), wide_in(f), mut v))
+    for i in 0..c.more.notes.len() { v.text("note${i}", c.more.notes[i], v.style(ink(f, f.look.quiet))) }
     if !c.who.is_empty() { v.text("asker", c.who, v.style(ink(f, f.look.quiet))) }
     if !c.sent.is_empty() { v.text("sent", c.sent, v.style(ink(f, f.look.quiet))) }
     if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
@@ -139,21 +152,24 @@ priv fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Ms
     desk.base.button(f, "pick${k}", text, .Calm, mut v, .Choice { id: id.clone(), text: text.clone() })
 }
 
-priv fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
+priv fn field(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, here: bool, mut v: ui.View<Msg>) {
+    let hint = if c.more.words || c.choices.is_empty() { "Type an answer" } else { "Type one of these answers" }
     if !here {
-        let shown = if draft_for(s, c.id).is_empty() { "Type an answer" } else { draft_for(s, c.id) }
+        let shown = if draft_for(s, c.id).is_empty() { hint } else { draft_for(s, c.id) }
         v.text("field", shown, v.style(ink(f, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text })))
         return
     }
     let id = c.id.clone()
     let look = v.style(ui.Style { font: face(f), ..desk.base.field_look(f, true, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text }) })
-    v.text_field("answer", desk.base.hinted("Type an answer"), field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 17.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
+    v.text_field("answer", desk.base.hinted(hint), field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 17.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
     // The field has the keyboard, so these win over its own keys. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
     v.on_key(.Enter, ui.Mods {}, .Send)
     v.on_key(.Enter, ui.Mods { shift: true }, .Hold)
     v.on_key(.Escape, ui.Mods {}, .Close)
     v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
     v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
+    v.on_key(.PageUp, ui.Mods {}, .Reads(told.page(f, c.id, part_of(f, told), true)))
+    v.on_key(.PageDown, ui.Mods {}, .Reads(told.page(f, c.id, part_of(f, told), false)))
     v.on_input { move e => desk.base.left(f, e) }
     suggest(mut v)
 }

@@ -147,7 +147,22 @@ pub struct Pane {
 /// A question and the answers it suggests, which may be none.
 /// `choices` are rows for a question that is not answered by typing. They say all that `answers` say. `more` is to be read
 /// before it is answered: the rest of the question, and what an answer does beyond this once.
-pub struct Question { pub id: str, pub text: str, pub more: str = "", pub at: AnswerAt = .Here, pub answers: Vec<str> = [], pub choices: Vec<Choice> = [] }
+pub struct Question { pub id: str, pub text: str, pub more: More = More {}, pub at: AnswerAt = .Here, pub answers: Vec<str> = [], pub choices: Vec<Choice> = [] }
+
+/// What there is to read and to know beside a question and its answers.
+@derive(Eq)
+pub struct More {
+    /// Its lines, with the blanks before them.
+    pub body: str = "",
+    /// The body is a command or a change that waits for a yes, and no prose.
+    pub code: bool = false,
+    /// What the answers do beyond this once.
+    pub notes: Vec<str> = [],
+    /// The answer that lets nothing happen, or empty.
+    pub no: str = "",
+    /// The person's own words are an answer too.
+    pub words: bool = false,
+}
 
 /// Where it is answered: here, only in the program that asks, or it was and nobody has confirmed that yet.
 @derive(Copy, Eq)

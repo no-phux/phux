@@ -235,6 +235,41 @@ test "tools in a conversation open and close where they stand" {
     assert s.pages[0].reader.paper.rows.len() == shut
 }
 
+test "Enter sends what is typed, whatever Tab chose above, and with nothing typed it goes to that" {
+    let enter = pressed(.Key { key: .Enter, repeat: false })
+    let shifted = pressed(.Key { key: .Enter, repeat: false })
+    shifted.mods.shift = true
+    let (f, s) = talking("")
+    let _ = does(mut s, f, 11, .Read(.Choose { back: false }))
+    assert s.pages[0].reader.chosen == 1 && key(s, f, enter) is .Some(.Read(.Go))
+    let line = bphux.input.Line.message()
+    line.does(.Insert { text: "go on" })
+    f.shares[0].line = .Some(line)
+    // Before anything else is worked out, too.
+    assert key(s, f, enter) is .None && key(s, f, shifted) is .None
+    look(mut s, f)
+    f.shares[0].line = .Some(bphux.input.Line.message())
+    look(mut s, f)
+    assert s.pages[0].reader.chosen == 0 && key(s, f, enter) is .None
+}
+
+test "who types after marking something is at the end again, and follows what is said" {
+    let (f, s) = talking("")
+    let said: Vec<bphux.server.Said> = [bphux.server.Said { id: "${i}", by: .Person, text: "prompt ${i}" } for i in 0..90u64]
+    heard(mut s, f, .Said { on: at(11), version: 2, talk: bphux.server.Talk { said: said.clone() } }, mut desk.base.Out {})
+    let _ = does(mut s, f, 11, .Read(.Press { x: 60.0, y: 20.0, clicks: 3 }))
+    let _ = does(mut s, f, 11, .Read(.Lift))
+    assert s.pages[0].reader.marked is .Some(_)
+    let line = bphux.input.Line.message()
+    line.does(.Insert { text: "go on" })
+    f.shares[0].line = .Some(line)
+    look(mut s, f)
+    let was = s.pages[0].reader.top
+    for i in 90..99u64 { said.push(bphux.server.Said { id: "${i}", by: .Person, text: "prompt ${i}" }) }
+    heard(mut s, f, .Said { on: at(11), version: 3, talk: bphux.server.Talk { said } }, mut desk.base.Out {})
+    assert s.pages[0].reader.marked is .None && s.pages[0].reader.top > was
+}
+
 test "all of a conversation is copied in lines" {
     let (f, s) = talking("")
     let out = desk.base.Out {}

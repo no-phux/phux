@@ -103,7 +103,7 @@ priv fn State.look_at_tiles(mut s: State, f: desk.base.Facts) {
         s.add(t.pane)
         let i = s.index(t.pane) ?? { continue }
         s.pages[i].tile = true
-        s.pages[i].room = ui.Size { w: t.at.w, h: std.num.max(t.at.h - foot_high(f, share, ui.Size { w: t.at.w, h: t.at.h }), 1.0) }
+        s.pages[i].room = ui.Size { w: t.at.w, h: std.num.max(t.at.h - foot_high(f, share, ui.Size { w: t.at.w, h: t.at.h }, s.pages[i].talk.reads), 1.0) }
         s.pages[i].reader.follows = share.line is .Some(_)
         s.pages[i].fit(f)
         s.pages[i].goes_on(f, share)
@@ -112,11 +112,13 @@ priv fn State.look_at_tiles(mut s: State, f: desk.base.Facts) {
 
 priv fn Page.fit(mut p: Page, f: desk.base.Facts) { p.reader.fit(f, p.room) }
 
-/// Someone types, so the end comes into view.
+/// Someone types, so the end comes into view, and what the keys or the mouse chose above is over.
 priv fn Page.goes_on(mut p: Page, f: desk.base.Facts, x: desk.base.Share) {
     let text = if x.line is .Some(l) { l.text.clone() } else { "" }
     if text == p.typed { return }
     p.typed = text
+    p.reader.marked = .None
+    p.reader.chosen = 0
     let _ = desk.paper.update(mut p.reader, f, p.room, .End { last: .Bottom }, mut desk.base.Out {})
 }
 
@@ -166,6 +168,7 @@ pub fn update(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, move msg:
         .Asks(m) => match m {
             .Card => out.run_on("waiting", .Some(on.clone())),
             .Terminal => out.run_on("show-conversation", .Some(on.clone())),
+            .Reads(turns) => if s.index(on) is .Some(i) { s.pages[i].talk.reads.turn(move turns) },
             // Before it comes here.
             .Answer { .. } => {},
         },
@@ -263,7 +266,7 @@ priv fn reading(s: State, f: desk.base.Facts, e: ui.InputEvent) -> Option<desk.p
     match e.kind {
         // On a line that has something these are for the line.
         .Text { .. } if x.line is .Some(_) => .None,
-        .Key { key: .Home | .End, .. } if (if x.line is .Some(l) { !l.text.is_empty() } else { false }) => .None,
+        .Key { key: .Home | .End | .Enter, .. } if (if x.line is .Some(l) { !l.text.is_empty() } else { false }) => .None,
         .Key { key, .. } => {
             let chord = desk.base.Chord.of(key, e.mods)
             if f.takes(chord) { .None } else { s.page_of(on)?.reader.key(f, key, e.mods) }

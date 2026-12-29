@@ -19,6 +19,29 @@ pub fn App.talks(a: App, w: u64, n: u64, mut out: Vec<desk.base.Share>) {
     }
 }
 
+/// It was said that this pane can show no conversation, and why.
+priv struct NoTalk { on: desk.base.PaneRef, why: Option<str>, says: str }
+
+pub fn App.say_no_talk(mut a: App, move on: Option<desk.base.PaneRef>, why: str) {
+    let says = "Can't show a conversation: ${why}"
+    a.say(says)
+    let at = on ?? { return }
+    a.no_talk = .Some(NoTalk { why: a.why_no_talk(at), on: at, says })
+}
+
+/// Takes it back once it can, or can't for another reason.
+pub fn App.unsay_no_talk(mut a: App) {
+    let had = std.mem.take(mut a.no_talk) ?? { return }
+    if a.why_no_talk(had.on) == had.why { a.no_talk = .Some(move had); return }
+    for l in mut a.lines { l.unsay(had.says) }
+}
+
+/// None when it can, or the pane is gone.
+priv fn App.why_no_talk(a: App, on: desk.base.PaneRef) -> Option<str> {
+    let core: view bphux.state.Core = a.lines[a.line(on.line)?].core
+    if core.pane_at(on.pane) is .None || core.has_agent(on.pane) || core.shows_talk(on.pane) { .None } else { .Some(core.why_no_talk(on.pane)) }
+}
+
 priv fn agent_of(t: bphux.state.AgentTalk) -> desk.base.Agent {
     let s: view bphux.server.TalkState = t.talk.state
     let who = std.text.join([bphux.state.one_line(x) for x in [s.agent.clone(), s.model.clone()] if !x.is_empty()], " · ")

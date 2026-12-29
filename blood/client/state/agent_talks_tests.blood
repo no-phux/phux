@@ -176,3 +176,18 @@ test "the newest session that is not over is the one that is read" {
     let v = bphux.server.View.of(bphux.server.read_view(std.bytes.of_str(session_of(4, leaf_json(B), more))) ?? { assert false; return })
     assert (if v.agent_of(A) is .Some(r) { r.block.key == H } else { false }) && v.agent_of(B) is .None
 }
+
+test "why a conversation could not be shown is said until it is shown" {
+    let c = with_agent(TALKS)?
+    shows(mut c, true)
+    let asked = asked_views(gone_out(mut c))
+    c.apply(bphux.ERROR, frame([(1, asked[0].0.clone()), (2, num(1, 2)), (3, b"Too many wait there".to_vec()), (4, b"{\"reason\":\"busy\"}".to_vec())]))?
+    c.settle()
+    assert c.agent_talks[0].says == "Too many wait there"
+    shows(mut c, false)
+    shows(mut c, true)
+    opens(mut c, asked_views(gone_out(mut c))[0].0, STREAM)?
+    assert c.agent_talks[0].says == "Too many wait there"
+    cuts(mut c, STREAM, 0, 0, b"{\"entries\":[],\"state\":{\"phase\":\"live\"}}")?
+    assert c.agent_talks[0].says.is_empty()
+}

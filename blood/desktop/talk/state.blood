@@ -7,6 +7,8 @@ pub struct Talk {
     pub all: bphux.server.Talk = bphux.server.Talk {},
     /// The rows of tools that are open, each by the first of them.
     pub open: Vec<str> = [],
+    /// How far the person is in what the agent asks.
+    pub reads: Reads = Reads {},
     /// Which of the earlier prompts is on the line, counted from the newest, and how it stands there.
     priv recalled: Option<(u64, str)> = .None,
 }

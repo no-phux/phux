@@ -11,7 +11,12 @@ priv struct Saying {
     request: u32 = 0,
     /// The agent has it, as this entry of the conversation, which has not come yet.
     entry: Option<str> = .None,
+    /// Counts those that the person sent.
+    turn: u64 = 0,
 }
+
+/// A message that came back, which stands on the line. `doubt`: it may have arrived all the same.
+priv struct Returned { turn: u64, text: str, doubt: bool }
 
 /// The agent is told to stop. That goes out again too, but not when it would stop something else by then.
 @derive(Copy)
@@ -75,25 +80,24 @@ priv fn AgentTalk.sends_draft(mut t: AgentTalk, fresh: bphux.server.Key) {
     let operation = if std.mem.take(mut t.unsure) is .Some(u) && u.text == text && u.to == t.of { u.operation } else { fresh }
     t.says = ""
     t.waits = false
-    t.sends.push(Saying { text, operation })
+    t.returned.clear()
+    t.turn += 1
+    t.sends.push(Saying { text, operation, turn: t.turn })
 }
 
-/// It is on no way to the agent yet. One that was sent before goes out again on a new connection, whatever the agent does.
-priv fn Saying.goes_out(s: Saying, live: bool) -> bool { s.request == 0 && s.entry is .None && (live || s.to is .Some(_)) }
-
-/// Sends what waits. One that never went out waits until the agent is reached, and comes back when it can't be.
+/// Sends what waits. The server reaches the agent for it, whether the conversation is in view or not. One that never went
+/// out comes back when the agent can't be reached, and one that did goes out again on a new connection.
 pub fn Core.send_to_agent(mut c: Core, i: u64, block: bphux.server.Key) {
     let is_ready = if c.link_of(block) is .Some(l) { l.is_ready() && l.with_block(block) is .Some(_) } else { false }
     if !is_ready { return }
     let session = c.agent_talks[i].of ?? { return }
     let stands = c.agent_talks[i].stands()
     if !stands.is_empty() { c.agent_talks[i].takes_back(stands) }
-    let live = c.agent_talks[i].is_live()
     let (sends, stops) = (std.mem.take(mut c.agent_talks[i].sends), c.agent_talks[i].stops)
     if stops is .Some(s) && s.request == 0 && c.now_ns > s.since_ns + STOPS_NS { stops = .None }
     c.on_link(block) { mut l, mut out =>
         for s in mut sends {
-            if !s.goes_out(live) { continue }
+            if s.request != 0 || s.entry is .Some(_) { continue }
             let to = s.to ?? session
             s.to = .Some(to)
             s.request = l.tell_agent(mut out, s.operation, to, block, s.text)
@@ -104,20 +108,33 @@ pub fn Core.send_to_agent(mut c: Core, i: u64, block: bphux.server.Key) {
     c.agent_talks[i].stops = stops
 }
 
-priv fn AgentTalk.takes_back(mut t: AgentTalk, stands: str) {
-    let waiting = [s.text.clone() for s in t.sends if s.to is .None]
-    if waiting.is_empty() { return }
+/// What was on no way to the agent yet is on the line again. True when there was any.
+pub fn AgentTalk.takes_back(mut t: AgentTalk, stands: str) -> bool {
+    let waiting = [Returned { turn: s.turn, text: s.text.clone(), doubt: false } for s in t.sends if s.to is .None]
+    if waiting.is_empty() { return false }
     t.sends.retain { s => s.to is .Some(_) }
-    t.puts_back(std.text.join(waiting, "\n"))
+    for r in waiting { t.puts_back(r) }
     t.keeps(stands)
+    true
 }
 
-/// On the line again, before what was typed since.
-priv fn AgentTalk.puts_back(mut t: AgentTalk, text: str) {
-    let more = !t.draft.line.text.is_empty()
-    t.draft.does(.Select { from: 0, to: 0 })
-    t.draft.does(.Insert { text: if more { "$text\n" } else { text.clone() } })
-    t.draft.does(.Move { unit: .Line, right: true, extend: false })
+/// On the line again, before what was typed since, and among others that came back in the order in which they were sent.
+priv fn AgentTalk.puts_back(mut t: AgentTalk, r: Returned) {
+    let line = t.draft.line.text.clone()
+    t.returned.retain { x => line.contains(x.text) }
+    let i = t.returned.find_index({ x => x.turn > r.turn }) ?? t.returned.len()
+    let begin = std.text.join([x.text.clone() for x in t.returned], "\n")
+    let at: u64 = 0
+    if line == begin || line.starts_with("$begin\n") { for x in t.returned[..i] { at += x.text.len() + 1 } }
+    // The person has changed them since.
+    else if i > 0 && i == t.returned.len() { at = line.len() + 1 }
+    let ends = at > line.len()
+    let to = std.num.min(at, line.len())
+    t.draft.does(.Select { from: to, to })
+    t.draft.does(.Insert { text: if ends { "\n${r.text}" } else if line.is_empty() { r.text.clone() } else { "${r.text}\n" } })
+    let end = t.draft.line.text.len()
+    t.draft.does(.Select { from: end, to: end })
+    t.returned.insert(i, r.clone()) ?? {}
 }
 
 /// Has the agent stop what it does.
@@ -153,12 +170,12 @@ priv fn AgentTalk.arrived(mut t: AgentTalk, i: u64, move s: Saying, body: [u8]) 
 }
 
 priv fn AgentTalk.lost(mut t: AgentTalk, move s: Saying, body: [u8]) {
-    t.puts_back(s.text)
+    let doubt = bphux.server.reason_in(body) == .Some("unknown")
+    t.puts_back(Returned { turn: s.turn, text: s.text.clone(), doubt })
     t.waits = false
-    if bphux.server.reason_in(body) == .Some("unknown") {
-        t.says = "Nobody can say whether that arrived. Sent again as it is, it counts once."
-        t.unsure = .Some(move s)
-        return
-    }
-    t.says = "Not sent. ${one_line(text_of(body, 3))}"
+    if doubt { t.unsure = .Some(move s) }
+    t.says = if !t.returned.any({ x => x.doubt }) { "Not sent. ${one_line(text_of(body, 3))}" }
+        // Only the same words are known to be the same message.
+        else if t.unsure is .Some(u) && u.text == t.draft.line.text.trim() { "Nobody can say whether that arrived. Sent again as it is, it counts once." }
+        else { "Nobody can say whether all of that arrived. Sent again, it may arrive twice." }
 }

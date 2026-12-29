@@ -64,9 +64,31 @@ priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.
 /// More than this may not be seen whole in a notice.
 priv const NOTICE_MOST: u64 = 120
 
+/// All of it can be read in a notice.
+priv fn is_whole(body: str) -> bool { body.len() <= NOTICE_MOST && !body.contains("\n") }
+
+/// The system cuts a longer answer on a button of a notice.
+priv const ON_BUTTON: u64 = 40
+
+/// With all that is said with the question, or with its beginning, and then with no answer but a no. Whether to open a
+/// link is decided where the whole of it is.
+priv fn question_notice(w: desk.base.Waiting, id: str) -> desk.base.Notice {
+    let lines: Vec<str> = [w.text.clone() ?? ""]
+    for l in w.more.body.split("\n") { if !l.trim().is_empty() { lines.push(l.trim().clone()) } }
+    lines.append_move(w.more.notes.clone())
+    let body = std.text.join(lines, " · ")
+    let whole = is_whole(body)
+    if !whole { body = "${body[..body.floor_char_boundary(NOTICE_MOST)]}… Open it to read all of it." }
+    let agrees = whole && !w.answers.any({ a => a.len() > ON_BUTTON })
+    desk.base.Notice {
+        id: id.clone(), title: whose(w), body, typed: if w.more.words { .Some("Answer") } else { .None },
+        answers: [a.clone() for a in w.answers if a != bphux.state.OPEN && a.len() <= ON_BUTTON && (agrees || a == w.more.no)],
+    }
+}
+
 /// It can be approved there only when all of it is there to be read. A no is always safe.
 priv fn approval_notice(h: Held, body: str) -> desk.base.Notice {
-    let whole = body.len() <= NOTICE_MOST && !body.contains("\n")
+    let whole = is_whole(body)
     let answers: Vec<str> = if whole { [DENY.clone(), APPROVE.clone()] } else { [DENY.clone()] }
     desk.base.Notice { id: h.id.clone(), title: "Approval", body: body.clone(), answers }
 }
@@ -91,7 +113,7 @@ pub fn replied(mut s: State, f: desk.base.Facts, id: str, reply: desk.base.Reply
     let i = f.waiting.find_index({ w => w.is(id) }) ?? { return }
     let text = match reply {
         .Typed { text } => text.clone(),
-        .Chose { at } => { let all = on_buttons(f.waiting[i]); if at < all.len() { all[at].clone() } else { return } },
+        .Chose { at } => { let all = question_notice(f.waiting[i], id).answers; if at < all.len() { all[at].clone() } else { return } },
         .Opened => return,
     }
     // What was being typed for another question stays as it is.

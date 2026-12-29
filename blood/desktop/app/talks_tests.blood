@@ -9,8 +9,11 @@ priv fn agent_block(offer: str) -> str {
 }
 
 /// An agent began in the first pane.
-pub fn Fake.has_agent(mut s: Fake, offer: str) fails { std.Malformed } {
-    let json = session_with(agent_block(offer)).replace("\"view\":4", "\"view\":5")
+pub fn Fake.has_agent(mut s: Fake, offer: str) fails { std.Malformed } { s.agent_is(5, offer)? }
+
+/// The session is told for the time `view`.
+priv fn Fake.agent_is(mut s: Fake, view: u64, offer: str) fails { std.Malformed } {
+    let json = session_with(agent_block(offer)).replace("\"view\":4", "\"view\":${view}")
     s.app.lines[0].core.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(json))]))?
     let _ = s.turn(1)?
 }
@@ -65,4 +68,9 @@ test "an agent that has only its terminal has no button, and its command says wh
     s.flips()?
     assert first_tile(s).kind is .Terminal
     assert s.app.lines[0].note().contains("too old")
+    // Nothing else that happens takes it back, but that it is not so any more.
+    s.agent_is(6, ",\"talk\":{\"why\":\"This version of OpenCode is too old.\"}")?
+    assert s.app.lines[0].note().contains("too old")
+    s.agent_is(7, ",\"talk\":{}")?
+    assert first_tile(s).has_talk && s.app.lines[0].note().is_empty()
 }
