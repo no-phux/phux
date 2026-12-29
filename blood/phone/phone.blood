@@ -118,6 +118,20 @@ pub fn writes(handle: u64) -> u32 {
     to
 }
 
+/// Test before dispatching the tap. A sidebar or menu action may reveal a
+/// terminal under the finger without requesting the software keyboard.
+@export("phux_native_pane_at")
+pub fn pane_at(handle: u64, x: f32, y: f32) -> bool {
+    let hit = false
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        let f: view desk.base.Facts = h.app.windows[w].facts
+        if !f.over.is_empty() { return }
+        hit = f.frames.any({ frame => frame.tiles.any({ t => t.at.contains(x, y) }) })
+    }
+    hit
+}
+
 /// Where the next letter comes in the pane that has the keyboard, as x, y, width and height.
 @export("phux_native_caret")
 pub fn caret(handle: u64, mut out: [f32]) -> bool {

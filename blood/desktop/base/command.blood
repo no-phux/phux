@@ -77,7 +77,7 @@ pub fn why_not_on(f: Facts, on: Option<PaneRef>, needs: Needs) -> str {
     match needs {
         .Nothing => "",
         .Pane => if on is .Some(_) { "" } else { "no pane has the focus" },
-        .Split => if f.panes_shown() > 1 { "" } else { "there is one pane here" },
+        .Split => if f.panes_shown() > 1 || f.frames.any({ x => x.folded.len() > 1 }) { "" } else { "there is one pane here" },
         .Undo => if f.undo is .None && !(if on is .Some(p) && f.share(p) is .Some(x) { x.undoes } else { false }) { "nothing was closed or moved" } else { "" },
         .Kept => if f.kept() { "" } else { "every pane that runs is on the screen" },
         .Waiting => if f.waiting_n() > 0 { "" } else { "nothing is waiting" },

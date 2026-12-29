@@ -1,5 +1,26 @@
 namespace desk.splits
 
+/// Only the grip takes a finger's width. Leave text along the rest of the
+/// divider available for scrolling and selection.
+pub fn grips(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    for d in f.dividers {
+        let r = d.at
+        let mid = TOUCH_HALF
+        let x = r.x + r.w / 2.0
+        let y = r.y + if d.upright { r.h / 2.0 } else { d.line }
+        let pad = ui.Insets { left: x - mid, top: y - mid, right: 0.0, bottom: 0.0 }
+        v.col(divider_key(d.of), ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
+            v.stack("grip", ui.Box.fixed(desk.base.TOUCH, desk.base.TOUCH)) { mut v =>
+                let mark = if d.upright { ui.Rect.new(mid - 2.0, mid - 14.0, 4.0, 28.0) } else { ui.Rect.new(mid - 14.0, mid - 2.0, 28.0, 4.0) }
+                let _ = v.paint_rect(ui.PaintRect { at: mark, fill: f.look.quiet })
+            }
+            movable(d, mut v)
+        }
+    }
+}
+
+priv const TOUCH_HALF: f32 = desk.base.TOUCH / 2.0
+
 /// Draws the lines between panes. The names there are `pane`'s.
 pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let _ = s
@@ -118,6 +139,10 @@ priv fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
             let _ = v.paint_rect(ui.PaintRect { at: r, fill: f.look.line })
         }
     }
+    if f.hand is .None { movable(d, mut v) }
+}
+
+priv fn movable(d: desk.base.Divider, mut v: ui.View<Msg>) {
     v.describe_label(if d.upright { "Move the line between left and right" } else { "Move the line between above and below" })
     v.on_drag { e =>
         if e.kind is .Move { .Some(.Divide { of: d.of.clone(), ratio: pulled_to(d, e) }) } else { .None }

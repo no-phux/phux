@@ -49,12 +49,11 @@ priv fn strip_width(x: desk.base.Frame, t: desk.base.Tile) -> f32 {
 }
 
 priv fn strip_tools(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, end: f32, show: bool) -> f32 {
-    if f.hand is .Some(_) { return 0.0 }
     if t.ended || x.opening || x.notice is .Some(_) || f.focus is .None { return 0.0 }
     // Reserve room beside a persistent button so a second click cannot hit a newly revealed tool.
     if !show && !has_button(f, t) { return 0.0 }
     let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 + lasting_take(f, t) }
-    tool_count(f.detached, spare)
+    if folds_tools(f, spare) { if spare >= tool_width(f) { 1.0 } else { 0.0 } } else { tool_count(f.detached, spare, tool_width(f)) }
 }
 
 priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bool, mut v: ui.View<Msg>) {
@@ -63,13 +62,13 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
     v.row("strip", ui.Box.fixed(end, t.head.h)) { mut v =>
         let show = here || over || v.hover_within(v.scope_id())
         let fits = strip_tools(f, x, t, end, show)
-        let kept = fits * TOOL
+        let kept = fits * tool_width(f)
         // As far from the first tool as the tools are from each other, or from what is beside the pane.
         let apart = std.num.min(if kept > 0.0 { (TOOL - 16.0) / 2.0 } else { desk.base.PAD }, end - kept)
         let width = end - kept - apart
         caption(f, x, t, here, width, end < t.head.w, mut v)
         if apart > 0.0 { v.spacer("apart", .Fixed { pt: apart }, .Fixed { pt: 1.0 }) }
-        if show && fits > 0.0 { tools(f, t, fits, mut v) }
+        if show && fits > 0.0 { if f.hand is .Some(_) && fits < 4.0 { more(f, t, mut v) } else { tools(f, t, fits, mut v) } }
     }
     // Keep the controls visible across blank space between the name and the buttons.
     v.describe_label("Pane header")
@@ -92,10 +91,26 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
         buttons(f, t, room, mut v)
     }
     // The space beside the title is a larger handle between splits.
-    if f.panes_shown() > 1 {
+    if f.hand is .Some(_) {
+        v.on_drag { e => touch_title(f, t, e) }
+        v.describe_label("Menu of ${t.name}")
+    } else if f.panes_shown() > 1 {
         v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
         v.describe_label("Move pane ${t.name}")
     }
+}
+
+/// Tap for the same context menu as a secondary click. A horizontal pull
+/// on a folded title steps through the panes without moving their splits.
+priv fn touch_title(f: desk.base.Facts, t: desk.base.Tile, e: ui.DragEvent) -> Option<Msg> {
+    if !f.compact() {
+        if e.kind is .End && !desk.base.is_pulled(e) { return .Some(.Menu { on: t.pane.clone(), x: e.x, y: e.y }) }
+        return .Some(.Pull { on: t.pane.clone(), drag: e })
+    }
+    if !(e.kind is .End) { return .None }
+    if !desk.base.is_pulled(e) { return .Some(.Menu { on: t.pane.clone(), x: e.x, y: e.y }) }
+    if e.dx.abs() < 32.0 || e.dx.abs() <= e.dy.abs() { return .None }
+    .Some(.HeaderAction { on: t.pane.clone(), name: if e.dx < 0.0 { "next-pane" } else { "previous-pane" } })
 }
 
 priv fn folder_label(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, free: f32, mut v: ui.View<Msg>) {
@@ -121,19 +136,17 @@ priv fn notes(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: b
 /// They end at the right, so one that goes moves only what stands before it. News comes first, as it goes when it is
 /// pressed: a second click must not find Close there.
 priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
-    // Touch actions live in More and in the full-size controls over the pane.
-    if f.hand is .Some(_) { return }
     // It gives way where Close would be cut off. The wheel gets there too.
     let lasting = lasting_take(f, t)
     let available = room - lasting
     if t.below > 0 && (lasting == 0.0 || news_take(t, available) <= available) { news(f, t, available, mut v) }
     if t.has_talk {
         let talks = t.kind is .Talk
-        desk.base.small_button(f, "talk", if talks { "Terminal" } else { "Chat" }, .Calm, mut v, .HeaderAction { on: t.pane.clone(), name: "show-conversation" })
+        head_button(f, t, "talk", if talks { "Terminal" } else { "Chat" }, .Calm, mut v, .HeaderAction { on: t.pane.clone(), name: "show-conversation" })
         v.describe_label(if talks { "Show the terminal" } else { "Show the conversation" })
     }
     if waits(f, t) {
-        desk.base.small_button(f, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
+        head_button(f, t, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
         v.describe_label("Answer what this pane asks")
     }
     if t.over is .Some(over) { exit_controls(f, t, over, lasting <= room, mut v) }
@@ -142,9 +155,19 @@ priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View
 /// In a narrow row keep the buttons. The pane also shows how its program ended.
 priv fn exit_controls(f: desk.base.Facts, t: desk.base.Tile, over: str, fits: bool, mut v: ui.View<Msg>) {
     if !t.ended || fits { v.text("over", over, v.style(small(if t.well { f.look.quiet } else { f.look.warn }))) }
-    if t.ended { desk.base.small_button(f, "again", if t.again { "Start Again" } else { "New Shell" }, .Calm, mut v, .Again { on: t.pane.clone() }) }
-    desk.base.small_button(f, "shut", "Close", .Calm, mut v, .Shut { on: t.pane.clone() })
+    if t.ended { head_button(f, t, "again", if t.again { "Start Again" } else { "New Shell" }, .Calm, mut v, .Again { on: t.pane.clone() }) }
+    head_button(f, t, "shut", "Close", .Calm, mut v, .Shut { on: t.pane.clone() })
 }
+
+/// Under a finger the whole height of the row is the button.
+priv fn head_button(f: desk.base.Facts, t: desk.base.Tile, key: str, label: str, weight: desk.base.Weight, mut v: ui.View<Msg>, move msg: Msg) {
+    if f.hand is .None { desk.base.small_button(f, key, label, weight, mut v, move msg); return }
+    let ink = if weight is .Warns { f.look.warn } else { f.look.accent }
+    v.button_box(key, label, .Hug, .Fixed { pt: t.head.h }, v.style(ui.Style { pad: ui.Insets.xy(HAND_PAD, 0.0), bg: .Some(ui.Color.clear()), ..small(ink) }), move msg)
+}
+
+/// Beside the letters of a button under a finger, so that a short one is wide enough.
+priv const HAND_PAD: f32 = 12.0
 
 priv fn waits(f: desk.base.Facts, t: desk.base.Tile) -> bool { f.waiting.any({ w => w.place.line == t.pane.line && w.place.pane == .Some(t.pane.pane.clone()) }) }
 
@@ -153,11 +176,11 @@ priv fn has_button(f: desk.base.Facts, t: desk.base.Tile) -> bool { lasting_take
 
 /// About how wide the buttons are that stay when they are not pressed, with the gaps between them.
 pub fn lasting_take(f: desk.base.Facts, t: desk.base.Tile) -> f32 {
-    if f.hand is .Some(_) { return 0.0 }
     let wide: f32 = 0.0
-    if t.has_talk { wide += if t.kind is .Talk { 74.0 } else { 52.0 } }
-    if waits(f, t) { wide += 66.0 }
-    if t.over is .Some(over) { wide += over.len().to_f32() * desk.base.LETTER + if t.ended { 146.0 } else { 67.0 } }
+    let extra: f32 = if f.hand is .Some(_) { 2.0 * (HAND_PAD - 8.0) } else { 0.0 }
+    if t.has_talk { wide += extra + if t.kind is .Talk { 74.0 } else { 52.0 } }
+    if waits(f, t) { wide += 66.0 + extra }
+    if t.over is .Some(over) { wide += over.len().to_f32() * desk.base.LETTER + if t.ended { 146.0 + 2.0 * extra } else { 67.0 + extra } }
     wide
 }
 
@@ -166,7 +189,7 @@ priv fn news_take(t: desk.base.Tile, room: f32) -> f32 { if t.below == 0 { 0.0 }
 /// Says that there is more below while the person reads further up. The rows themselves stay free.
 priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
     let label = if room > 150.0 { "New output below" } else { "Below" }
-    desk.base.small_button(f, "below", label, .Calm, mut v, .Bottom { on: t.pane.clone() })
+    head_button(f, t, "below", label, .Calm, mut v, .Bottom { on: t.pane.clone() })
     v.describe_label("New output below")
 }
 
@@ -179,6 +202,7 @@ priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, width: f32, mut 
         desk.base.one_line("name", ui.tokens.fit(t.name, (letters / desk.base.LETTER).to_u64(), .Right), .Hug, small(ink), mut v)
     }
     v.describe_label(t.name)
+    if f.hand is .Some(_) { return }
     v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, clicks } => if clicks % 2 == 0 { .Send(.Rename { on: t.pane.clone() }) } else { .Pass },

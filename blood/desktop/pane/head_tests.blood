@@ -225,3 +225,54 @@ test "a double click on Close shuts one of two that ended" {
     update(mut s, f, .Shut { on: other.clone() }, mut out)
     std.test.assert_eq("asks of the second press", "${out.asks.len() - n}", "0")
 }
+
+test "under a finger a head has every tool or one button for the menu" {
+    // The window, the head, and whether it has room for all of them.
+    for (window, wide, all) in [(393.0f32, 349.0f32, false), (320.0f32, 276.0f32, false), (951.0f32, 362.0f32, true), (951.0f32, 200.0f32, false)] {
+        let t = tile_of()
+        t.name = "shell"
+        t.head = ui.Rect.new(0.0, 0.0, wide, desk.base.TOUCH)
+        t.at = ui.Rect.new(0.0, desk.base.TOUCH, wide, 100.0)
+        let h = Header { f: facts(t) }
+        h.f.focus = .Some(t.pane.clone())
+        h.f.hand = .Some(desk.base.Hand {})
+        h.f.window = ui.WindowInfo { w: window, h: 400.0, scale: 3.0, focused: true }
+        let scene = ui.Scene.open<Msg>(256, window, 400.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        drawn(h, mut scene, mut shell)
+        let strip = strip_id(t)
+        for name in ["split-right", "split-down", "fill-window", "close-pane"] { assert (scene.rect_of(strip.child(name)) is .Some(_)) == all }
+        if all { assert scene.rect_of(strip.child("more")) is .None; continue }
+        let r = scene.rect_of(strip.child("more").child("press")) ?? { assert false; return }
+        assert r.w == desk.base.TOUCH && r.h == desk.base.TOUCH && r.right() == wide
+        let _ = scene.input_serial_with(mut h, .Down { x: r.x + 22.0, y: 22.0 }, 1, draw_header, press_header)
+        let _ = scene.input_serial_with(mut h, .Up { x: r.x + 22.0, y: 22.0 }, 1, draw_header, press_header)
+        assert h.out.asks.any({ a => a is .Open { over } && over.what == "menu" })
+    }
+}
+
+test "under a finger the button to the conversation is as high as the head and stands beside the menu" {
+    for wide in [349.0f32, 276.0] { for waits in [false, true] { for kind in [bphux.state.Shown.Terminal, bphux.state.Shown.Talk] {
+        let (h, _) = with_buttons(false, waits, wide)
+        h.f.frames[0].tiles[0].head.h = desk.base.TOUCH
+        h.f.frames[0].tiles[0].below = 0
+        h.f.frames[0].tiles[0].has_talk = true
+        h.f.frames[0].tiles[0].kind = kind
+        let t = h.f.frames[0].tiles[0].clone()
+        h.f.focus = .Some(t.pane.clone())
+        h.f.hand = .Some(desk.base.Hand {})
+        h.f.window = ui.WindowInfo { w: wide + 44.0, h: 400.0, scale: 3.0, focused: true }
+        let scene = ui.Scene.open<Msg>(256, wide + 44.0, 400.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        drawn(h, mut scene, mut shell)
+        let label = strip_id(t).child("label")
+        let talk = scene.rect_of(label.child("talk")) ?? { assert false; return }
+        let title = scene.rect_of(label.child("title")) ?? { assert false; return }
+        let menu = scene.rect_of(strip_id(t).child("more")) ?? { assert false; return }
+        assert talk.h == desk.base.TOUCH && talk.w >= desk.base.TOUCH && menu.right() == wide
+        let last = if waits { scene.rect_of(label.child("answer")) ?? { assert false; return } } else { talk }
+        assert title.right() <= talk.x && last.x >= talk.x && last.right() <= menu.x
+    } } }
+}

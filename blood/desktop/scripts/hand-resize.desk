@@ -18,21 +18,40 @@ size 951 669
 phone 24 21
 wait left42
 wait right42
+wait Hide the List
 shot expanded.png
-click Back to the sessions
-wait Dismiss sessions
-shot expanded-drawer.png
-click 700 300
-gone Dismiss sessions
+# The title of the focused pane also contains "work".
+click 110 240
+wait Hide the List
+click Hide the List
+wait Show the List
+click Show the List
+wait Hide the List
+click Filter
+type zzznomatches
+wait No matches
+key escape
+wait This computer
 wait right42
 size 466 678
 phone 59 34
 gone left42
 wait right42
 shot folded.png
-click Back to the sessions
+drag 80 80 150 80
+wait left42
+gone right42
+drag 155 80 85 80
+wait right42
+gone left42
+click Show the List
 wait Dismiss sessions
 shot folded-drawer.png
+click Filter
+type zzznomatches
+wait No matches
+key escape
+wait This computer
 click Dismiss sessions
 gone Dismiss sessions
 wait right42
@@ -46,6 +65,34 @@ phone 59 34
 gone Escape
 size 951 669
 phone 24 21
+wait Hide the List
 wait left42
 wait typing49
 shot reopened.png
+drag 585 360 545 360
+wait left42
+wait typing49
+shot resized.png
+# Move the focused pane to the bottom of the left pane.
+hold 577 46 390 560
+shot moving.png
+drop 390 560
+wait Move the line between above and below
+shot rearranged.png
+click Split right
+type echo nested$((8*8))
+key enter
+wait nested64
+wait Move the line between left and right
+wait Move the line between above and below
+shot nested.png
+size 402 874
+phone 59 34
+wait nested64
+gone left42
+size 951 669
+phone 24 21
+wait left42
+wait nested64
+wait typing49
+shot restored.png

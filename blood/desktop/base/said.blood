@@ -46,11 +46,12 @@ priv fn toast_line(room: ui.Size) -> (f32, f32) { if room.h < TOAST_H { (room.h 
 /// The button and outer cap share a center. Angular uses zero for both radii.
 pub fn toast_action<Msg>(f: Facts, room: ui.Size, key: str, label: str, mut v: ui.View<Msg>, move msg: Msg) {
     let (line, inset) = toast_line(room)
-    let high = line - 2.0 * inset
+    let high = if f.hand is .Some(_) { std.num.min(TOUCH, room.h - 2.0 * inset) } else { line - 2.0 * inset }
     let style = ui.Style { pad: ui.Insets.xy(PAD, 0.0), radius: std.num.min(f.look.finish.pill, high / 2.0),
         font: ui.Font.sized(SMALL, ui.FACE_SEMIBOLD), bg: .Some(f.look.text.with_alpha(0.09)),
         hover_bg: .Some(f.look.text.with_alpha(0.16)), ..button_look(f, .Calm) }
-    v.button_box(key, label, .Hug, .Fixed { pt: high }, v.style(style), move msg)
+    let width: ui.Sizing = if f.hand is .Some(_) && label == "OK" { .Fixed { pt: TOUCH } } else { .Hug }
+    v.button_box(key, label, width, .Fixed { pt: high }, v.style(style), move msg)
 }
 
 /// The room beside its words, and how wide it is.
@@ -79,7 +80,12 @@ pub fn toast<Msg>(f: Facts, key: str, text: str, actions_w: f32, room: ui.Size, 
         bg: .Some(f.look.raised.mix_srgb(f.look.text, 0.045)),
         shadow_blur: 5.0, shadow_dy: 2.0, shadow_alpha: 0.16 * f.look.finish.depth,
     }
-    v.col(key, ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, if room.h < TOAST_H { ROW_GAP } else { 0.0 }), ..comes(f, 2.0) }) }) { mut v =>
+    let rise: f32 = 2.0
+    if f.hand is .Some(_) {
+        style = ui.Style { pad, clip_children: true, ..raised(f) }
+        rise = 12.0
+    }
+    v.col(key, ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, if room.h < TOAST_H { ROW_GAP } else { 0.0 }), ..comes(f, rise) }) }) { mut v =>
         if actions_w > room.w - 60.0 && room.h >= TOAST_H + 26.0 {
             v.col("toast", ui.Box { w: .Fill, h: .Hug, gap: ACTION_INSET, style: v.style(style) }) { mut v =>
                 v.scroll("words", ui.Box { w: .Fill, h: .Hug, max_h: room.h - TOAST_H - ACTION_INSET }) { mut v =>

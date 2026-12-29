@@ -7,7 +7,7 @@ gone Hide the List
 shot list.png
 wait work
 click work
-wait Back to the sessions
+wait Show the List
 wait $
 phone 59 336 1
 wait Escape
@@ -36,6 +36,7 @@ wait End of the selection
 shot selected.png
 click Copy
 wait copied: 2
+gone Close pane
 click More
 wait Rename Pane
 gone Fill Window
@@ -48,5 +49,5 @@ phone 20 0
 wait work
 shot small-list.png
 click work
-wait Back to the sessions
+wait Show the List
 shot small-pane.png

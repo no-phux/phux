@@ -108,7 +108,7 @@ priv fn old_line(a: desk.app.App) -> Option<u32> {
     let w = a.front()?
     // The first connection starts on the list. A lone 1.x host has no
     // sessions the user could open to discover why the list is empty.
-    if a.windows[w].list && a.lines.len() != 1 { return .None }
+    if a.windows[w].covers_panes() && a.lines.len() != 1 { return .None }
     let n = a.keyed(w)?
     if a.lines.any({ l => l.id.n == n && l.server.stands is .Old }) { .Some(n) } else { .None }
 }

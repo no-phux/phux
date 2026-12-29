@@ -54,7 +54,10 @@ priv fn beside(at: u64, n: u64, step: Step) -> u64 { match step { .Next => (at +
 
 priv fn step_pane(f: desk.base.Facts, step: Step, mut out: desk.base.Out) {
     let all: Vec<desk.base.PaneRef> = []
-    for x in f.frames { for t in x.tiles { all.push(t.pane.clone()) } }
+    for x in f.frames {
+        if !x.folded.is_empty() { all.append_move(x.folded.clone()); continue }
+        for t in x.tiles { all.push(t.pane.clone()) }
+    }
     if all.len() < 2 { return }
     let at = if f.focus is .Some(p) { all.find_index({ x => x == p }) ?? 0 } else { 0 }
     out.asks.push(.Focus { on: all[beside(at, all.len(), step)].clone() })

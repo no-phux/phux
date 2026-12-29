@@ -10,7 +10,7 @@ priv const SIDE: f32 = 6.0
 priv const FOOT: f32 = 26.0
 
 /// The list has them, and not a place below the panes.
-priv fn Window.beside_find(w: Window) -> bool { w.list && std.num.min(w.list_w, w.facts.window.w / 2.0) >= LEAST_CARD }
+priv fn Window.beside_find(w: Window) -> bool { w.list_wide() is .Some(width) && std.num.min(width, w.facts.window.w / 2.0) >= LEAST_CARD }
 
 priv fn Window.card_wide(w: Window) -> f32 {
     if w.beside_find() { std.num.min(w.list_w, w.facts.window.w / 2.0).floor() - 2.0 * SIDE } else { std.num.max(std.num.min(w.room().w - 2.0 * EDGE, WIDEST), 1.0) }
@@ -54,8 +54,9 @@ pub fn Window.low(w: Window) -> f32 {
 pub fn Window.place_cards(mut w: Window, list: Option<ui.Rect>) {
     let spots: Vec<desk.base.Spot> = []
     let beside = w.beside_find()
-    let high = w.facts.window.h
-    let (x, y) = if beside && list is .Some(r) { (r.x + SIDE, r.y + r.h - 2.0 * SIDE - FOOT) } else { (EDGE, high - EDGE) }
+    let high = w.facts.low() - if w.facts.hand is .Some(h) && h.keys { desk.base.TOUCH } else { 0.0 }
+    let foot = if w.facts.hand is .Some(_) { desk.base.TOUCH } else { FOOT }
+    let (x, y) = if beside && list is .Some(r) { (r.x + SIDE, r.y + r.h - 2.0 * SIDE - foot) } else { (EDGE, high - EDGE) }
     let (n, used) = w.fitting(if beside { high / 2.0 - FOOT } else { high / 2.0 })
     let wide = w.card_wide()
     for c in w.cards[0..n] {
@@ -114,10 +115,17 @@ priv fn toasts(w: Window, mut v: ui.View<Msg>) {
     let undo = desk.make.says_undo(w.areas.make, f) is .Some(_)
     if note is .None && !undo { return }
     let room = if w.aside { beside_text(w) } else { below_right(w) }
+    if f.hand is .Some(h) {
+        let start = if !f.compact() && f.list is .Some(side) { side.right() } else { h.safe.left }
+        let space = std.num.max(0.0, f.window.w - start - h.safe.right)
+        let width = std.num.min(desk.base.TOAST_W, std.num.max(0.0, space - 24.0))
+        let bottom = f.low() - (if h.keys || f.compact() && f.list is .Some(_) { desk.base.TOUCH } else { 0.0 }) - 12.0
+        room = ui.Rect.new(start + (space - width) / 2.0, h.safe.top, width, bottom - h.safe.top)
+    }
     if room.h < HEAD || room.w < LEAST_SAID { return }
     let pad = ui.Insets { left: room.x, top: room.y, right: f.window.w - room.right(), bottom: f.window.h - room.bottom() }
     let high = std.num.min(room.h - if undo { desk.base.TOAST_H + desk.base.CARD_GAP } else { 0.0 }, NOTE_H)
-    v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, gap: desk.base.CARD_GAP, style: v.style(ui.Style { pad }) }) { mut v =>
+    v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: if f.hand is .Some(_) { .Center } else { .End }, justify: .End, gap: desk.base.CARD_GAP, style: v.style(ui.Style { pad }) }) { mut v =>
         if note is .Some(i) && high >= HEAD { note_toast(f, f.frames[i], ui.Size { w: room.w, h: high }, mut v) }
         if undo { v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, ui.Size { w: room.w, h: room.h }, mut v)) }
     }

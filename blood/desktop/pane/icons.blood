@@ -1,30 +1,44 @@
 namespace desk.pane
 
-priv fn tool_count(detached: bool, spare: f32) -> f32 {
-    if spare < TOOL { return 0.0 }
+priv fn tool_width(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { TOOL } }
+
+priv fn tool_count(detached: bool, spare: f32, width: f32 = TOOL) -> f32 {
+    if spare < width { return 0.0 }
     let back: f32 = if detached { 1.0 } else { 0.0 }
-    if spare >= (back + 4.0) * TOOL { return back + 4.0 }
-    if spare >= (back + 2.0) * TOOL { return back + 2.0 }
+    if spare >= (back + 4.0) * width { return back + 4.0 }
+    if spare >= (back + 2.0) * width { return back + 2.0 }
     back
 }
 
+/// Under a finger a row has all the tools or one button for the menu that has them too. A few of them would put Close
+/// where the others are looked for.
+priv fn folds_tools(f: desk.base.Facts, spare: f32) -> bool {
+    f.hand is .Some(_) && (f.compact() || tool_count(f.detached, spare, tool_width(f)) < 4.0)
+}
+
+priv fn more(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    tool(f, t, "more", "More", mut v, .Menu { on: t.pane.clone(), x: t.head.right(), y: t.head.bottom() })
+}
+
+priv fn action(t: desk.base.Tile, name: str) -> Msg { .HeaderAction { on: t.pane.clone(), name: name.clone() } }
+
 priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, mut v: ui.View<Msg>) {
     if count >= 4.0 {
-        tool(f, t, "split-right", "Split right", mut v)
-        tool(f, t, "split-down", "Split down", mut v)
+        tool(f, t, "split-right", "Split right", mut v, action(t, "split-right"))
+        tool(f, t, "split-down", "Split down", mut v, action(t, "split-down"))
     }
-    if f.detached { tool(f, t, "pop-back", "Return pane to original window", mut v) }
+    if f.detached { tool(f, t, "pop-back", "Return pane to original window", mut v, action(t, "pop-back")) }
     if count >= 2.0 {
-        tool(f, t, "fill-window", if f.filled { "Restore pane" } else { "Maximize pane" }, mut v)
+        tool(f, t, "fill-window", if f.filled { "Restore pane" } else { "Maximize pane" }, mut v, action(t, "fill-window"))
         let label = if f.detached && f.panes_shown() == 1 { "Close window and return pane" } else { "Close pane" }
-        tool(f, t, "close-pane", label, mut v)
+        tool(f, t, "close-pane", label, mut v, action(t, "close-pane"))
     }
 }
 
-priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, mut v: ui.View<Msg>) {
-    v.stack(name, ui.Box.fixed(TOOL, t.head.h)) { mut v =>
+priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, mut v: ui.View<Msg>, move does: Msg) {
+    v.stack(name, ui.Box.fixed(tool_width(f), t.head.h)) { mut v =>
         let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under) }
-        v.button_box("press", "", .Fill, .Fill, v.style(style), .HeaderAction { on: t.pane.clone(), name: name.clone() })
+        v.button_box("press", "", .Fill, .Fill, v.style(style), does)
         v.describe_label(label)
         let color = if v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }
         v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
@@ -68,6 +82,7 @@ priv fn symbol(mut p: ui.canvas.Ctx, name: str, filled: bool, pen: ui.canvas.Str
             diagonal(mut p, pen, tip, tail)
             diagonal(mut p, pen, 16.0 - tip, 16.0 - tail)
         },
+        "more" => for i in 0..3u64 { p.arc(ui.canvas.Pt.new(3.0 + i.to_f32() * 5.0, 8.0), 0.75, 0.0, 6.284, ui.canvas.StrokeStyle { width: 1.5, ink: pen.ink }) },
         "close-pane" => {
             stroke(mut p, pen, 3.0, 3.0, 13.0, 13.0)
             stroke(mut p, pen, 3.0, 13.0, 13.0, 3.0)

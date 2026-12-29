@@ -379,8 +379,10 @@ priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.i
 
 priv fn in_window(f: desk.base.Facts, name: str) -> bool {
     match name {
-        // A hand holds one window that one pane fills.
-        "fill-window" | "even-out" | "new-window" | "close-window" | "full-screen" | "quick-terminal" | "list-wider" | "list-narrower" | "just-tui" => f.hand is .None,
+        // One pane fills a small window in a hand anyway.
+        "fill-window" => !f.compact(),
+        // A hand holds one window.
+        "even-out" | "new-window" | "close-window" | "full-screen" | "quick-terminal" | "list-wider" | "list-narrower" | "just-tui" => f.hand is .None,
         "move-to-window" | "move-tab-to-window" | "toggle-list" if f.hand is .Some(_) => false,
         "pop-back" => f.detached,
         "move-to-window" | "move-tab-to-window" | "toggle-list" => !f.detached,

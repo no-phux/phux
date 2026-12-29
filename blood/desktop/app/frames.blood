@@ -32,6 +32,8 @@ pub struct Window {
     priv arrivals: f32 = 0.0,
     pub frames: Vec<Held> = [],
     pub list: bool = true,
+    /// Folding closes the drawer without changing the wide sidebar preference.
+    priv hide_sidebar: bool = false,
     pub list_w: f32 = 220.0,
     /// Keep the last measured panel while it slides out, including the width allowed by the dock.
     priv last_list: Option<ui.Rect> = .None,

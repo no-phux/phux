@@ -92,7 +92,7 @@ priv fn peek(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let .Some(tab) = w.preview_tab() else { return }
     let f: view desk.base.Facts = w.drawn()
     let limit = peek_at(f, y) ?? { return }
-    let list = v.scope_id().child("beside").child("shown").child("side").child("list").child("list")
+    let list = v.scope_id().child(list_key(f)).child("shown").child("side").child("list").child("list")
     let id = list.child("tree").child("rows").child("row").index(row.same()).child("in")
     if !v.hover_within(id) || v.hover_within(id.child("close")) { return }
     let rects = visible_rects(f, tab)

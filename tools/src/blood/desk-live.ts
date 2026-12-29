@@ -43,10 +43,10 @@ export function shown(server: Env, own: Env): Env {
 }
 
 /** The server that the person names, with their settings. Its windows are kept for the next time. */
-function owned(socket: string | undefined): Where {
+function owned(socket: string | undefined, name: string): Where {
   const named = socket === undefined ? [] : ["--socket", resolve(socket)];
   return {
-    args: ["--state", join(PLACE, "desktop.json"), ...named],
+    args: ["--state", join(PLACE, `${name}.json`), ...named],
     env: { ...process.env, PHUX_NO_UPDATE_CHECK: "1" },
     leave: () => Promise.resolve(),
   };
@@ -115,6 +115,12 @@ async function keepOpen(program: string, where: Where, build: () => number): Pro
   }
 }
 
+export function previewArgs(device?: string): string[] {
+  if (device === undefined) return [];
+  if (device !== "phone" && device !== "duo") throw new UsageError("--preview takes phone or duo");
+  return ["--preview", device, "--size", device === "phone" ? "402x874" : "951x669"];
+}
+
 /** Builds the app, opens it beside the installed one, and again after each change of its source. */
 export async function deskLive(args: readonly string[]): Promise<number> {
   const { values } = parseArgs({
@@ -122,14 +128,16 @@ export async function deskLive(args: readonly string[]): Promise<number> {
     options: {
       own: { type: "boolean", default: false },
       socket: { type: "string" },
+      preview: { type: "string" },
       release: { type: "boolean", default: false },
     },
   });
   if (values.own && values.socket !== undefined)
     throw new UsageError("--own is your own server and --socket another; give one of them");
+  const preview = previewArgs(values.preview);
   mkdirSync(PLACE, { recursive: true });
   // A Mac shows the program's name in the menu bar and the Dock.
-  const program = join(PLACE, "Phux Live");
+  const program = join(PLACE, values.preview ? `Phux Live ${values.preview}` : "Phux Live");
   const mode = values.release ? "--release" : "--dev";
   // One person waits for this build: it takes the whole machine, unless they say otherwise.
   process.env["BLOOD_JOBS"] ??= String(navigator.hardwareConcurrency);
@@ -137,9 +145,11 @@ export async function deskLive(args: readonly string[]): Promise<number> {
   const built = build();
   if (built !== 0) return built;
   const where =
-    values.own || values.socket !== undefined ? owned(values.socket) : await throwaway();
+    values.own || values.socket !== undefined
+      ? owned(values.socket, values.preview ?? "desktop")
+      : await throwaway();
   try {
-    await keepOpen(program, where, build);
+    await keepOpen(program, { ...where, args: [...where.args, ...preview] }, build);
     return 0;
   } finally {
     await where.leave();

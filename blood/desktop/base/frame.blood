@@ -11,6 +11,8 @@ pub struct Frame {
     /// Where the panes are.
     pub body: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
     pub tiles: Vec<Tile> = [],
+    /// Split order when a small screen can show only the focused tile.
+    pub folded: Vec<PaneRef> = [],
     /// What it showed last, while there is no connection. It can be read, and takes nothing.
     pub still: Vec<Tile> = [],
     /// Its session is on its way. What is typed waits for it.
