@@ -177,3 +177,60 @@ fn a_joined_computer_comes_back_to_a_hub_that_restarts_beside_1x() -> Result<(),
     server.wait()?;
     Ok(())
 }
+
+/// It wrote down the port that stays, as those did which joined before 2.0 was
+/// there. 1.x has it still, and hangs up on a 2.0 computer.
+#[test]
+fn a_computer_that_joined_on_the_port_of_1x_finds_the_hub_beside_it() -> Result<(), Box<dyn Error>>
+{
+    let (hub, far) = (Computer::new()?, Computer::new()?);
+    paired::write_paired_policy(&hub.home.path().join(".config/phux/config.toml"));
+    let (own, beside) = two_free()?;
+    let (own, beside) = (own.to_string(), beside.to_string());
+    std::fs::create_dir_all(hub.old().parent().ok_or("no folder")?)?;
+    let mut old = hub
+        .in_1x(&["server", "--session", "old", "--hub", "--quic", &own])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    until("the port of 1.x", || {
+        let said = hub.in_1x(&["status", "--json"]).output().ok()?;
+        let status = serde_json::from_slice::<Value>(&said.stdout).ok()?;
+        status["remote_listeners"][0]["bound"]
+            .as_bool()?
+            .then_some(())
+    });
+    let mut server = serves(&hub, &own)?;
+    let open = format!("quic {beside} for {own} while phux 1.x has that port");
+    until("the port beside it", || {
+        let said = hub.phux(&["status"]).ok()?;
+        said.out.contains(&open).then_some(())
+    });
+    joins(&far, &hub, "box", &beside, &[])?;
+    let config = far.home.path().join(".config/phux/config.toml");
+    let written = std::fs::read_to_string(&config)?;
+    assert!(written.contains(&beside), "{written}");
+    std::fs::write(&config, written.replace(&beside, &own))?;
+
+    // 1.x refuses it first, and then knows it and has no use for it.
+    for knows in [false, true] {
+        if knows {
+            let reload = hub.in_1x(&["config", "reload"]).output()?;
+            assert!(reload.status.success(), "{reload:?}");
+        }
+        let mut other = far.starts(&["--session", "there"])?;
+        until_within(Duration::from_secs(20), "the computer at its hub", || {
+            let listed = hub.phux(&["ls", "box"]).ok()?;
+            listed.out.contains("there").then_some(())
+        });
+        far.stops()?;
+        other.wait()?;
+    }
+
+    let stop = hub.in_1x(&["kill", "--server"]).output()?;
+    assert!(stop.status.success(), "{stop:?}");
+    old.wait()?;
+    hub.stops()?;
+    server.wait()?;
+    Ok(())
+}
