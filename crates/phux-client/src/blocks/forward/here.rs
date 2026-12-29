@@ -203,18 +203,20 @@ impl Ways {
 
 #[cfg(test)]
 mod tests {
-    use std::net::{Shutdown, TcpStream};
     use std::os::fd::OwnedFd;
 
     use super::*;
 
-    /// As iOS does it to an app that it suspended.
+    /// As iOS does it to an app that it suspended. Only Linux can shut down a
+    /// listener, so this is a socket that never listened, at the same address.
     #[tokio::test]
     async fn a_listener_that_the_system_took_is_there_again() -> io::Result<()> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let listener = listener.into_std()?;
-        let taken = TcpStream::from(OwnedFd::from(listener.try_clone()?));
-        let listener = TcpListener::from_std(listener)?;
+        let gone = TcpStream::connect(listener.local_addr()?).await?;
+        let (taken, _) = listener.accept().await?;
+        drop((listener, gone));
+        let taken = OwnedFd::from(taken.into_std()?);
+        let listener = TcpListener::from_std(taken.into())?;
         let (_server, there) = watch::channel(None);
         let how = How {
             server: there,
@@ -226,9 +228,8 @@ mod tests {
             port: 1,
         };
         let here = Here::new(vec![listener], to, how)?;
-        taken.shutdown(Shutdown::Both)?;
         let comes = async {
-            while tokio::net::TcpStream::connect(here.at).await.is_err() {
+            while TcpStream::connect(here.at).await.is_err() {
                 tokio::task::yield_now().await;
             }
         };
