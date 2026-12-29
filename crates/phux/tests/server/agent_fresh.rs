@@ -5,8 +5,7 @@ use std::error::Error;
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::thread::{sleep, spawn};
-use std::time::Duration;
+use std::thread::spawn;
 
 use serde_json::{Value, json};
 
@@ -36,9 +35,15 @@ fn shown(server: &Server, at: &str) -> (Value, Value) {
 
 #[test]
 fn a_session_has_its_id_from_the_first_record() {
+    // What the program says of another conversation counts until there is one
+    // in its session.
+    const SAYS: &str = r"printf '\033]7501;id=s0:state=done:app=mytool\033\\'; exec cat";
     let server = Server::new();
-    let at = with(&server, "work", &["cat"]);
-    let (before, none) = shown(&server, &at);
+    let at = with(&server, "work", &["sh", "-c", SAYS]);
+    let (before, none) = until("it says so", || {
+        let shown = shown(&server, &at);
+        (shown.0["state"] == "done").then_some(shown)
+    });
     assert_eq!(none, Value::Null);
     let args = opens(&at, &fresh().to_string());
     let opened = phux(&server, &args.each_ref().map(String::as_str)).json();
@@ -46,7 +51,6 @@ fn a_session_has_its_id_from_the_first_record() {
     assert_eq!(opened["native_id"], Value::Null);
     let its = |id: Value| json!({ "resource": session, "provider": "opencode", "native_id": id });
     // Nobody has said anything, so the pane says what it said before.
-    sleep(Duration::from_millis(300));
     assert_eq!(shown(&server, &at), (before, its(Value::Null)));
 
     let emitted = phux(&server, &["agent", "emit", &at, "--type", "prompt"]);
