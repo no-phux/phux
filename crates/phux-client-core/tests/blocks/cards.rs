@@ -212,7 +212,8 @@ fn every_state_says_what_still_works() {
     let again = [vec![RunAgain], always.to_vec()].concat();
     assert_eq!(show(ended.clone()), ("ended with code 2".to_owned(), again));
     let mut read = host.read(session).unwrap();
-    read.blocks[0].block = ended;
+    read.blocks[0].block = ended.clone();
+    let over = ended;
     let mut without = |why: DownWhy| {
         read.blocks[0].live.down = Some(Down {
             why: why.into(),
@@ -222,6 +223,23 @@ fn every_state_says_what_still_works() {
         card(&SessionView::new(read.clone()), shell).actions
     };
     assert_eq!(without(DownWhy::NotInstalled), always);
+    // Why it ended is still said when its creator has left, but not in place of
+    // what keeps it from being started again.
+    for (why, note) in [
+        (DownWhy::CreatorAway, "two files left"),
+        (DownWhy::NotInstalled, "it left"),
+    ] {
+        let mut read = host.read(session).unwrap();
+        read.blocks[0].block = over.clone();
+        read.blocks[0].live.status = Some(says("busy"));
+        read.blocks[0].live.down = Some(Down {
+            why: why.into(),
+            note: Some("it left".to_owned()),
+            again: None,
+        });
+        let card = card(&SessionView::new(read), shell);
+        assert_eq!(card.note.as_deref(), Some(note));
+    }
     // The server starts it.
     assert_eq!(without(DownWhy::CreatorAway)[0], RunAgain);
     (old.run, old.facts.controllable) = (None, false);

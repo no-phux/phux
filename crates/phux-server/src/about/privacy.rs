@@ -5,14 +5,18 @@
 //! own `TCCAccessPreflight` decides (`AXIsProcessTrusted` caches its first
 //! answer in a daemon, #2280). Off macOS every status is `unknown`.
 //!
+//! macOS keeps even that answer for as long as the process lives. So a
+//! program that is started for each question ([`anew`]) asks, and is charged to
+//! this server as any other. This process answers when that one does not.
+//!
 //! The probes open a file and ask `tccd`, either of which can block (an
 //! endpoint-security agent holding `TCC.db`, a wedged `tccd`), so they run
 //! off the event loop under a deadline. A stalled file open has its own
 //! single slot so the other two services can still report their status.
 //!
-//! macOS gives a process, and every program it starts, the answers it had
-//! when the process started; a grant given later reaches only a new server.
-//! So the report carries each status at start too (`at_start`).
+//! A grant given later reaches programs started after it for Screen Recording,
+//! and for the others maybe only a new server. So the report carries each
+//! status at start too (`at_start`).
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -23,18 +27,48 @@ use tokio::sync::Semaphore;
 /// How long the probes may take before the answer is `Unavailable`.
 const PROBE_DEADLINE: Duration = Duration::from_secs(3);
 
+/// How long a program that is started to ask may take. Its slowest probe gives
+/// up after a second.
+const ANEW_WITHIN: Duration = Duration::from_secs(2);
+
+/// The arguments with which phux prints [`here`].
+const ASKS: [&str; 3] = ["server", "permissions", "--itself"];
+
 /// One probe at a time: a probe stuck in the kernel or `tccd` keeps its
 /// worker, and later requests are refused instead of piling up threads.
 static PROBE_WORKER: Semaphore = Semaphore::const_new(1);
 
 /// What macOS lets this server do, as [`report`] words it.
 pub(crate) async fn status() -> Result<serde_json::Value, &'static str> {
-    bounded(report, PROBE_DEADLINE).await
+    let now = anew().await;
+    bounded(move || report(now), PROBE_DEADLINE).await
+}
+
+/// What macOS lets this very process do, for the server that started it.
+#[must_use]
+pub fn here() -> String {
+    probe::statuses().join(",")
+}
+
+/// The same of a program that is started now.
+async fn anew() -> Option<[&'static str; 3]> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let asks = tokio::process::Command::new(phux_config::instance::running_executable().ok()?)
+        .args(ASKS)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let said = tokio::time::timeout(ANEW_WITHIN, asks).await.ok()?.ok()?;
+    let said = said.status.success().then_some(said.stdout)?;
+    parse_statuses(std::str::from_utf8(&said).ok()?.trim())
 }
 
 /// Run `probe` on the single probe worker, giving up after `deadline`.
 async fn bounded<T: Send + 'static>(
-    probe: fn() -> T,
+    probe: impl FnOnce() -> T + Send + 'static,
     deadline: Duration,
 ) -> Result<T, &'static str> {
     let Ok(permit) = PROBE_WORKER.try_acquire() else {
@@ -92,11 +126,12 @@ fn parse_statuses(value: &str) -> Option<[&'static str; 3]> {
 
 /// The answer: `{"executable", "responsible_path", "permissions": [{"service",
 /// "status", "at_start"}]}`, a status one of `granted`, `denied`,
-/// `not_determined`, `unknown`; `at_start` is null until recorded.
-fn report() -> serde_json::Value {
+/// `not_determined`, `unknown`; `at_start` is null until recorded. Without
+/// `now` this process asks.
+fn report(now: Option<[&'static str; 3]>) -> serde_json::Value {
     let executable = phux_config::instance::running_executable().ok();
     let services = ["full_disk_access", "screen_recording", "accessibility"];
-    let now = probe::statuses();
+    let now = now.unwrap_or_else(probe::statuses);
     let at_start = AT_START.get();
     let permissions: Vec<_> = (0..services.len())
         .map(|i| {
@@ -164,10 +199,6 @@ mod probe {
     }
 
     /// `public`, unless it says no and TCC answers for `service`.
-    ///
-    /// ponytail: a grant the public probe saw and the user then revoked
-    /// still reads granted (`AXIsProcessTrusted`'s cache) until the server
-    /// restarts; ask TCC first if revoking live matters.
     fn fresh(public: &'static str, service: &CStr) -> &'static str {
         if public == "granted" {
             return public;
@@ -181,8 +212,8 @@ mod probe {
     }
 
     /// `TCCAccessPreflight(service, NULL)`: 0 granted, 1 denied, 2 never
-    /// asked. A private call that never prompts and asks `tccd` each time,
-    /// so it is resolved at run time and its absence is `None`.
+    /// asked. A private call that never prompts, so it is resolved at run time
+    /// and its absence is `None`.
     fn preflight(service: &CStr) -> Option<i32> {
         type Preflight = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
         // SAFETY: loads (or re-references) a system framework and looks up
@@ -295,7 +326,9 @@ mod tests {
 
     #[test]
     fn the_report_names_three_services_and_a_known_status_each() {
-        let report = report();
+        let report = report(None);
+        let given = super::report(Some(["denied", "granted", "unknown"]));
+        assert_eq!(given["permissions"][1]["status"], "granted");
         let services: Vec<&str> = report["permissions"]
             .as_array()
             .expect("an array")

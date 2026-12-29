@@ -172,6 +172,11 @@ pub(crate) enum ServerAction {
         /// or the app macOS charges the server to. Works without a server.
         #[usage(long, value_enum, value_name = "SERVICE")]
         open: Option<crate::commands::server::PrivacyService>,
+
+        /// Print what macOS lets this very process do. The server starts it
+        /// to ask, since macOS never tells a process of a later grant.
+        #[usage(long, hide)]
+        itself: bool,
     },
 
     /// Stop the server and start it again, then relaunch its panes
