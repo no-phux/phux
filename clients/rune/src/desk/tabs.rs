@@ -342,40 +342,6 @@ impl Desk {
         Ok(operation)
     }
 
-    /// Close every terminal of a tab. With the setting on, asks first unless
-    /// each one is vouched idle.
-    pub fn close_tab(&mut self, index: usize) {
-        let Some(tab) = self.connection.tabs.list.get(index).cloned() else {
-            return;
-        };
-        if let Some(asked) = self.close_tab_unless_busy(&tab) {
-            // The question is about the tab on screen.
-            self.select_tab(index);
-            self.pending = Some(Pending::CloseTab(asked));
-        }
-    }
-
-    /// Close `tab` unless it is locked or busy: the terminals to ask about
-    /// when one is busy.
-    fn close_tab_unless_busy(&mut self, tab: &Tab) -> Option<Vec<ResourceId>> {
-        if tab.locked {
-            self.say(NoticeKind::Info, LOCKED);
-            return None;
-        }
-        let (documents, terminals): (Vec<_>, Vec<_>) =
-            (tab.members().cloned()).partition(|id| self.is_document(id));
-        if !documents.is_empty() {
-            self.hide_documents(&documents);
-        }
-        if terminals.iter().any(|id| self.asks_to_close(id)) {
-            return Some(terminals);
-        }
-        if !terminals.is_empty() {
-            self.retire_terminals(terminals);
-        }
-        None
-    }
-
     /// Whether closing `terminal` asks first: never for an idle prompt with
     /// nothing unseen; with "Confirm before closing" on, always. Never
     /// chosen, an agent, a program or unseen output asks.
