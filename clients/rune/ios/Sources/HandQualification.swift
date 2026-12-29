@@ -62,6 +62,7 @@ extension HandSurface {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let watch = KeyboardWatch()
         let marker = "C" + UUID().uuidString.prefix(8)
+        try probe.checkpoint("claude pane start")
         let agent = try await setAgentBlocked(marker: marker)
         keyboard.qualify("printf '\\033[?1049h\\033[?1000h\\033[?1006h\\033[?2004h\\033[?1004h'")
         try await expect("a pane that takes letters in Claude's state", watch) { phux_native_writes(self.handle) == 1 }
@@ -91,8 +92,13 @@ extension HandSurface {
     /// Sets the pane's agent to blocked, through the phux on the probe's PATH, and reads it back. Without phux on the
     /// PATH it says so and the modes are set alone.
     private func setAgentBlocked(marker: String) async throws -> AgentState {
-        keyboard.qualify("phux agent set --name claude --kind claude --state blocked .")
         let blocked = "S\(marker)OK", missing = "S\(marker)NOPHUX", unset = "S\(marker)NOSTATE"
+        // qualify() leaves the shell in `read x`: an empty line ends that read, and the echo shows the prompt is back.
+        let ready = "R\(marker)"
+        keyboard.qualify("")
+        keyboard.qualify("echo \(ready)")
+        _ = try await until("the shell's prompt") { try await self.wordAboveCaret() } is: { $0 == ready }
+        keyboard.qualify("phux agent set --name claude --kind claude --state blocked .")
         keyboard.qualify("if command -v phux >/dev/null; then if phux agent show --json . | grep -q blocked; then echo \(blocked); else echo \(unset); fi; else echo \(missing); fi")
         let read = try await until("the agent readback") { try await self.wordAboveCaret() } is: { [blocked, missing, unset].contains($0) }
         if read == blocked { return .blocked }
