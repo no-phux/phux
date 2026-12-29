@@ -110,7 +110,7 @@ so it can't be out of date:
 | asks a person | `asks_you`, with the question |
 | its agent waits for words | `idle` |
 | its agent says that it finished | `says_done` |
-| ended or lost | `stopped`; `phux relaunch` starts it again |
+| ended or lost | `stopped`; press Enter in it to start it again |
 | its creator or computer can't be reached | `away` |
 
 A block of any creator can do a task (`phux mission take N --block TARGET`), and
