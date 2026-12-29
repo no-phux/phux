@@ -4,19 +4,20 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use bytes::Bytes;
 use hyper::StatusCode;
 use phux_core::OperationId;
 use phux_protocol::v2::talk::MAX_TELL_BYTES;
 use phux_resource::creator::{AnswerVerdict, AskId, CallFailed, Reply};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use super::Shared;
 use super::asks::Sent;
-use super::http::{Failed, segment};
+use super::http::{Failed, Http, segment};
 use super::permission::Permission;
 use super::read::Data;
 use crate::{News, Work};
@@ -88,6 +89,37 @@ struct Interrupted {
     interrupted: bool,
 }
 
+/// How long something is tried, and whether anybody knows that it did nothing
+/// so far.
+pub(super) struct Tries {
+    until: Instant,
+    is_known: bool,
+}
+
+impl Tries {
+    /// Try it until it is done or refused, or it is too late. It has to be
+    /// something that is done once however often it is asked.
+    pub(super) async fn post(
+        &mut self,
+        http: &Http,
+        path: &str,
+        body: &Value,
+    ) -> Result<Bytes, Failed> {
+        loop {
+            let done = timeout_at(self.until, http.post(path, Some(body))).await;
+            let failed = match done.unwrap_or(Err(Failed::Lost)) {
+                Ok(answer) => return Ok(answer),
+                Err(failed) => failed,
+            };
+            self.is_known &= !failed.may_have_worked();
+            if failed.is_final() || Instant::now() + PAUSE >= self.until {
+                return Err(failed);
+            }
+            sleep(PAUSE).await;
+        }
+    }
+}
+
 impl Shared {
     /// It has a name of its own, so `OpenCode` takes it once however often it is
     /// said.
@@ -102,32 +134,38 @@ impl Shared {
         let id = entry_id(operation);
         let path = format!("/session/{}/prompt", segment(&self.root));
         let body = json!({ "id": id, "text": text });
-        let until = Instant::now() + TRIES_FOR;
+        let mut tries = Tries {
+            until: Instant::now() + TRIES_FOR,
+            is_known: true,
+        };
         // One after the other, so that they arrive in their order.
-        let Ok(_turn) = timeout_at(until, self.speaks.lock()).await else {
+        let Ok(_turn) = timeout_at(tries.until, self.speaks.lock()).await else {
             return refused(&Failed::NotReached.to_string());
         };
-        let mut is_known = true;
-        loop {
-            let said = timeout_at(until, self.http.post(&path, Some(&body))).await;
-            let failed = match said.unwrap_or(Err(Failed::Lost)) {
-                Ok(answer) => return told(&answer, id, text),
-                Err(failed) => failed,
-            };
-            is_known &= !failed.may_have_worked();
-            if failed.is_final() {
-                return refused(&failed.to_string());
+        let said = match self.begin(&mut tries).await {
+            Ok(()) => tries.post(&self.http, &path, &body).await,
+            Err(failed) => Err(failed),
+        };
+        let failed = match said {
+            Ok(answer) => {
+                self.has_begun();
+                return told(&answer, id, text);
             }
-            if Instant::now() + PAUSE >= until {
-                let why = failed.to_string();
-                return Err(if is_known {
-                    CallFailed::Refused { why }
-                } else {
-                    CallFailed::Unknown { why }
-                });
+            Err(failed) => failed,
+        };
+        let why = failed.to_string();
+        if failed.is_final() {
+            // What is refused leaves nothing behind.
+            if let Ok(Err(why)) = timeout_at(tries.until, self.undo()).await {
+                tracing::debug!(%why, "a session without a message is left");
             }
-            sleep(PAUSE).await;
+            return refused(&why);
         }
+        Err(if tries.is_known {
+            CallFailed::Refused { why }
+        } else {
+            CallFailed::Unknown { why }
+        })
     }
 
     /// Stop every one of its agents that works. What waits is taken up then, as

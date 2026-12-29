@@ -3,6 +3,7 @@
 //! What only the model reads is left out: the text of a `system` message, and
 //! that of a `synthetic` one which describes itself to nobody.
 
+use phux_protocol::v2::agent::FreshModel;
 use phux_protocol::v2::talk::{
     Entry, MAX_NAME_BYTES, MAX_OUTPUT_BYTES, MAX_SUMMARY_BYTES, MAX_TEXT_BYTES, Role, Tool,
     ToolStatus,
@@ -160,6 +161,15 @@ struct Doing {
 #[derive(Debug, Deserialize)]
 pub(super) struct Given {
     text: Option<String>,
+}
+
+impl From<&FreshModel> for Model {
+    fn from(model: &FreshModel) -> Self {
+        Self {
+            id: model.id.clone(),
+            variant: model.variant.clone(),
+        }
+    }
 }
 
 impl Model {

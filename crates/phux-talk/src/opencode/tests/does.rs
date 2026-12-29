@@ -12,9 +12,9 @@ use crate::Tested;
 
 use super::fake::{Fake, ROOT, run};
 
-const FIRST: OperationId = OperationId::from_bytes([1; 16]);
+pub(super) const FIRST: OperationId = OperationId::from_bytes([1; 16]);
 const SECOND: OperationId = OperationId::from_bytes([2; 16]);
-const FIRST_ID: &str = "msg_01010101010101010101010101010101";
+pub(super) const FIRST_ID: &str = "msg_01010101010101010101010101010101";
 
 fn choice(id: &str) -> Reply {
     Reply::Choice {
@@ -27,11 +27,11 @@ fn ask(id: &str) -> Tested<AskId> {
     Ok(AskId::new(id)?)
 }
 
-fn paths(fake: &Fake) -> Vec<String> {
+pub(super) fn paths(fake: &Fake) -> Vec<String> {
     fake.posts().into_iter().map(|(path, _)| path).collect()
 }
 
-fn refused<T: std::fmt::Debug>(result: Result<T, CallFailed>) -> String {
+pub(super) fn refused<T: std::fmt::Debug>(result: Result<T, CallFailed>) -> String {
     match result {
         Err(CallFailed::Refused { why }) => why,
         other => panic!("{other:?}"),

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use phux_protocol::v2::agent::{Fresh, FreshModel};
 use phux_protocol::v2::talk::{Cut, Phase};
 use serde_json::{Value, json};
 use tempfile::{TempDir, tempdir};
@@ -26,6 +27,8 @@ use crate::{Heard, News, Question, Talk, Tested, pair};
 
 pub(super) const ROOT: &str = "ses_1";
 pub(super) const PASSWORD: &str = "hunter2";
+/// It has an answer as long as the session is there.
+const IS_THERE: &str = "GET /session/ses_1";
 
 /// What the service has.
 #[derive(Default)]
@@ -67,6 +70,8 @@ impl Held {
 pub(super) struct Fake {
     dir: TempDir,
     service: Service,
+    /// How the session begins, when it is not there yet.
+    fresh: Option<Fresh>,
     pub(super) world: Rc<RefCell<World>>,
     listens: JoinSet<()>,
 }
@@ -80,15 +85,13 @@ pub(super) fn run<F: Future<Output = Tested>>(test: impl FnOnce(Fake) -> F) -> T
         let mut fake = Fake {
             dir,
             service: service.ok_or("no rules")?,
+            fresh: None,
             world: Rc::default(),
             listens: JoinSet::new(),
         };
         let nothing = [
             ("/info", json!({ "version": "2.6.7" })),
-            (
-                "/session/ses_1",
-                json!({ "data": { "id": ROOT, "title": "A talk", "location": { "directory": "/a" } } }),
-            ),
+            ("/session/ses_1", session()),
             ("/session/active", json!({ "data": {} })),
             ("/session/ses_1/permission", json!({ "data": [] })),
             ("/session/ses_1/form", json!({ "data": [] })),
@@ -103,7 +106,26 @@ pub(super) fn run<F: Future<Output = Tested>>(test: impl FnOnce(Fake) -> F) -> T
     })
 }
 
+fn session() -> Value {
+    json!({ "data": { "id": ROOT, "title": "A talk", "location": { "directory": "/a" } } })
+}
+
 impl Fake {
+    /// The session is not there: the first message begins it.
+    pub(super) fn is_fresh(&mut self) {
+        self.world.borrow_mut().answers.remove(IS_THERE);
+        self.fresh = Some(Fresh {
+            id: ROOT.to_owned(),
+            directory: "/work".to_owned(),
+            agent: "build".to_owned(),
+            model: FreshModel {
+                provider: "here".to_owned(),
+                id: "m".to_owned(),
+                variant: Some("high".to_owned()),
+            },
+        });
+    }
+
     fn file(&self) -> PathBuf {
         self.dir.path().join("service.json")
     }
@@ -183,11 +205,7 @@ impl Fake {
     }
 
     pub(super) fn raw(&self, line: &str) {
-        let line = format!("data: {line}\n\n");
-        let mut world = self.world.borrow_mut();
-        world
-            .streams
-            .retain(|stream| stream.send(line.clone()).is_ok());
+        self.world.borrow_mut().raw(line);
     }
 
     pub(super) fn posts(&self) -> Vec<(String, Value)> {
@@ -199,6 +217,7 @@ impl Fake {
         spawn_local(super::super::talk(
             self.service.clone(),
             ROOT.to_owned(),
+            self.fresh.clone(),
             far,
         ));
         Sees {
@@ -281,23 +300,61 @@ async fn request(stream: &mut TcpStream) -> Option<(String, String, Value)> {
 }
 
 impl World {
+    fn raw(&mut self, line: &str) {
+        let line = format!("data: {line}\n\n");
+        self.streams
+            .retain(|stream| stream.send(line.clone()).is_ok());
+    }
+
+    /// The session comes or goes, and those who listen hear of it.
+    fn session_is(&mut self, there: bool) {
+        if self.answers.contains_key(IS_THERE) == there {
+            return;
+        }
+        let kind = if there {
+            self.answers.insert(IS_THERE.to_owned(), (200, session()));
+            "session.created"
+        } else {
+            self.answers.remove(IS_THERE);
+            "session.deleted"
+        };
+        let data = json!({ "sessionID": ROOT });
+        self.raw(&json!({ "type": kind, "data": data }).to_string());
+    }
+
+    /// What it does when the test does not say what it answers.
+    fn does(&mut self, asked: &str, body: &Value) -> Option<(u16, Value)> {
+        match asked {
+            "POST /session" => {
+                self.session_is(true);
+                Some((200, session()))
+            }
+            "DELETE /session/ses_1" => {
+                self.session_is(false);
+                Some((204, Value::Null))
+            }
+            "POST /session/ses_1/prompt" if self.answers.contains_key(IS_THERE) => {
+                let id = body["id"].to_string();
+                let text = self.texts.entry(id).or_insert_with(|| body["text"].clone());
+                let data = json!({ "id": body["id"], "payload": { "text": text } });
+                Some((200, json!({ "data": data })))
+            }
+            _ => None,
+        }
+    }
+
     fn answer(&mut self, asked: String, body: Value) -> Option<(u16, Value)> {
         let nothing = (404, json!({ "message": "nothing is there" }));
-        let mut answer = self.answers.get(&asked).cloned();
-        if asked == "POST /session/ses_1/prompt" && answer.is_none() {
-            let id = body["id"].to_string();
-            let text = self.texts.entry(id).or_insert_with(|| body["text"].clone());
-            let data = json!({ "id": body["id"], "payload": { "text": text } });
-            answer = Some((200, json!({ "data": data })));
-        }
-        if asked.starts_with("POST") {
+        let known = self.answers.get(&asked).cloned();
+        let answer = known.or_else(|| self.does(&asked, &body));
+        if asked.starts_with("GET") {
+            self.gets.push(asked);
+        } else {
             self.posts.push((asked, body));
             if self.cuts > 0 {
                 self.cuts -= 1;
                 return None;
             }
-        } else {
-            self.gets.push(asked);
         }
         Some(answer.unwrap_or(nothing))
     }

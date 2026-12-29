@@ -9,6 +9,7 @@
 //! whether they work belongs to the talk; what they say does not.
 
 mod asks;
+mod begin;
 mod event;
 mod follow;
 mod http;
@@ -25,9 +26,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use hyper::StatusCode;
+use phux_protocol::v2::agent::Fresh;
 use tokio::sync::{Mutex, Notify};
 
 use self::asks::Asks;
+use self::begin::Begins;
 use self::http::{Failed, Http, segment};
 use crate::Far;
 use crate::service::Service;
@@ -37,10 +40,11 @@ const MAX_KNOWN: usize = 4096;
 /// Most parents that a session is looked for under.
 const MAX_DEPTH: usize = 16;
 
-/// Follow `session` until nobody asks for it any more.
-pub(crate) async fn talk(service: Service, session: String, far: Far) {
+/// Follow `session` until nobody asks for it any more. It is not there yet when
+/// it is `fresh`.
+pub(crate) async fn talk(service: Service, session: String, fresh: Option<Fresh>, far: Far) {
     let Far { works, news } = far;
-    let shared = Rc::new(Shared::new(service, session));
+    let shared = Rc::new(Shared::new(service, session, fresh));
     tokio::select! {
         () = works::serve(works, &news, &shared) => {}
         () = follow::run(Rc::clone(&shared), news.clone()) => {}
@@ -64,10 +68,12 @@ struct Shared {
     refused: RefCell<Option<String>>,
     /// Messages that are asked for at a time, fewer once that was too large.
     page: Cell<usize>,
+    /// How the session begins, when it was not there at first.
+    begins: Option<Begins>,
 }
 
 impl Shared {
-    fn new(service: Service, root: String) -> Self {
+    fn new(service: Service, root: String, fresh: Option<Fresh>) -> Self {
         Self {
             http: Http::new(service),
             root,
@@ -77,6 +83,7 @@ impl Shared {
             speaks: Mutex::default(),
             refused: RefCell::default(),
             page: Cell::new(read::PAGE),
+            begins: fresh.map(Begins::new),
         }
     }
 

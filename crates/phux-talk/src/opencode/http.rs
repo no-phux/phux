@@ -98,6 +98,11 @@ impl Http {
         self.ask(Method::POST, path, body).await
     }
 
+    /// Remove something, below `/api`.
+    pub(super) async fn delete(&self, path: &str) -> Result<(), Failed> {
+        self.ask(Method::DELETE, path, None).await.map(drop)
+    }
+
     async fn ask(&self, how: Method, path: &str, body: Option<&Value>) -> Result<Bytes, Failed> {
         let asked = async {
             let answer = self.send(how, path, body).await?;

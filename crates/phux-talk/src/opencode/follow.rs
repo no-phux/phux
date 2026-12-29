@@ -15,6 +15,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::Shared;
+use super::begin::Begins;
 use super::event::{self, Event, What};
 use super::http::{Events, Failed, Said, segment};
 use super::message::{Model, name};
@@ -182,14 +183,9 @@ impl Follow {
     /// waits meanwhile is in one of both, or in both.
     async fn read(&mut self) -> Result<(), Over> {
         let shared = Rc::clone(&self.shared);
-        let path = format!("/session/{}", segment(&shared.root));
-        let session = match shared.http.get::<Data<Session>>(&path).await {
-            Ok(session) => session.data,
-            Err(Failed::Refused {
-                status: StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST,
-                ..
-            }) => return Err(gone()),
-            Err(failed) => return Err(failed.into()),
+        let Some(session) = self.session().await? else {
+            self.is_not_begun();
+            return Ok(());
         };
         self.works = shared.active().await?.into_iter().collect();
         let mut asks = vec![shared.root.as_str()];
@@ -218,13 +214,58 @@ impl Follow {
                 self.picture.put(entry);
             }
         }
+        self.is_read();
+        Ok(())
+    }
+
+    /// The session, or `None` when the first message is still to begin it.
+    async fn session(&self) -> Result<Option<Session>, Over> {
+        let shared = &self.shared;
+        let begins = shared.begins.as_ref();
+        let path = format!("/session/{}", segment(&shared.root));
+        match shared.http.get::<Data<Session>>(&path).await {
+            Ok(session) => {
+                if let Some(begins) = begins {
+                    begins.is_there();
+                }
+                Ok(Some(session.data))
+            }
+            Err(Failed::Refused {
+                status: StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST,
+                ..
+            }) => {
+                if begins.is_some_and(Begins::may_be_missing) {
+                    Ok(None)
+                } else {
+                    Err(gone())
+                }
+            }
+            Err(failed) => Err(failed.into()),
+        }
+    }
+
+    /// There is nothing but how it will begin.
+    fn is_not_begun(&mut self) {
+        self.works.clear();
+        self.shared.asks.borrow_mut().clear();
+        let with = self.shared.begins.as_ref().map(|begins| &begins.with);
+        self.about = About {
+            title: None,
+            agent: with.map(|with| with.agent.clone()),
+            model: with.map(|with| Model::from(&with.model)),
+        };
+        self.picture.begin(Vec::new(), false);
+        self.is_read();
+    }
+
+    /// The picture is another one, and is to be told.
+    fn is_read(&mut self) {
         self.parts = Parts::default();
         self.number = None;
         self.told.cut = true;
         self.told.asks = true;
         self.told.asked = None;
         self.is_live();
-        Ok(())
     }
 
     /// Take in what happens until the connection ends.
@@ -312,8 +353,10 @@ impl Follow {
     async fn hear_root(&mut self, number: Option<u64>, what: What) -> Result<(), Over> {
         let missed = self.missed(number);
         match what {
+            // It may have been removed here, to begin anew.
+            What::Deleted if self.shared.begins.is_some() => return self.read().await,
             What::Deleted => return Err(gone()),
-            What::All => return self.read().await,
+            What::All | What::Created(_) => return self.read().await,
             What::Newest => return self.read_newest().await,
             What::Title(title) => self.about.title = Some(title),
             What::Agent(agent) => self.about.agent = Some(agent),

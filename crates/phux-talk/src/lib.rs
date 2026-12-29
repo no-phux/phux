@@ -38,6 +38,7 @@ type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
 use std::sync::{Mutex, PoisonError};
 use std::{fmt, io, thread};
 
+use phux_protocol::v2::agent::Fresh;
 use phux_protocol::v2::talk::{Cut, Phase, State};
 use tokio::runtime::Builder;
 use tokio::sync::mpsc;
@@ -58,6 +59,7 @@ pub struct Talks {
 struct Begin {
     service: Service,
     session: String,
+    fresh: Option<Fresh>,
     far: Far,
 }
 
@@ -77,14 +79,18 @@ impl Talks {
     /// Follow a session, by the id it has at `service`. It never waits: how it
     /// goes is the news. The talk ends when the last [`Talk`] is dropped and
     /// what was asked through it has its answers, or when [`Heard`] is dropped.
+    ///
+    /// A session that is not there yet is `fresh`: it is empty, and the first
+    /// thing that is told begins it.
     #[must_use]
-    pub fn start(&self, service: Service, session: &str) -> (Talk, Heard) {
+    pub fn start(&self, service: Service, session: &str, fresh: Option<Fresh>) -> (Talk, Heard) {
         let (talk, heard, far) = pair();
         let news = far.news.clone();
         let session = session.to_owned();
         let begin = Begin {
             service,
             session,
+            fresh,
             far,
         };
         if let Err(error) = self.begin(begin) {
@@ -127,9 +133,10 @@ async fn run(mut begins: mpsc::UnboundedReceiver<Begin>) {
         let Begin {
             service,
             session,
+            fresh,
             far,
         } = begin;
-        tokio::task::spawn_local(opencode::talk(service, session, far));
+        tokio::task::spawn_local(opencode::talk(service, session, fresh, far));
     }
 }
 
@@ -145,7 +152,7 @@ mod tests {
         let service = Service::at(PathBuf::from("/nobody/has/this")).ok_or("no rules")?;
         let talks = Talks::new();
         for _ in 0..2 {
-            let (talk, mut heard) = talks.start(service.clone(), "ses_1");
+            let (talk, mut heard) = talks.start(service.clone(), "ses_1", None);
             let Some(News::Cut(cut)) = heard.next().await else {
                 panic!("no cut");
             };
@@ -153,7 +160,7 @@ mod tests {
             drop(talk);
             assert!(heard.next().await.is_none());
         }
-        let (_talk, mut heard) = talks.start(service, "ses_1");
+        let (_talk, mut heard) = talks.start(service, "ses_1", None);
         assert!(heard.next().await.is_some());
         drop(talks);
         assert!(heard.next().await.is_none());
