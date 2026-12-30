@@ -38,7 +38,13 @@ extension HandSurface {
         holdDefers = deferring
         defer { holdDefers = true }
         stall(at: place, fingerUp: fingerUp)
-        if !fingerUp { lifted(at: place, at: ProcessInfo.processInfo.systemUptime) }
+        if !fingerUp {
+            // A late hold waits 50 ms before it is decided. Lifting first would cancel that wait and count a tap.
+            guard await settle(1, { self.touches.state == .held }) else {
+                throw NativeFailure.message("The hold never came with the finger still down")
+            }
+            lifted(at: place, at: ProcessInfo.processInfo.systemUptime)
+        }
         let selected = await settle(1) { self.copyShown }
         let up = await settle(1) { self.keyboard.isUp }
         if selected { await touch([CGPoint(x: bounds.midX, y: place.y - 90)]) }
