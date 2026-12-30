@@ -127,8 +127,7 @@ async fn a_start_waits_once_for_a_creator_that_says_nothing() -> Tested {
         let other = ended(&place, DISPLAY, "there").await?;
         all.push(with_run(&place, other)?);
         // Of the first creator.
-        let pump = place.pumps.first().ok_or("no pump")?;
-        pump.abort();
+        place.pumps.borrow().first().ok_or("no pump")?.abort();
 
         let begins = Instant::now();
         let comes = async {
