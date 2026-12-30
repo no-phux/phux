@@ -69,7 +69,8 @@ extension HandSurface {
         try await claudeQuestion(probe)
         keyboard.qualify("")
         // Last: the swipes leave three new panes, and nothing runs after them.
-        try await swipeStep(probe)
+        // The resume launch reopens the session with the first launch's panes, so there is no room to split again.
+        if !probe.resuming { try await swipeStep(probe) }
         run("back")
         try await wait("the list on a small phone") { session() != nil }
         try await picture("ios-hand-small-list", probe, last: true)

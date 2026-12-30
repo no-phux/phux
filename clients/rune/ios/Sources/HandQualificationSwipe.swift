@@ -26,8 +26,16 @@ extension HandSurface {
         keyboard.qualify("")
         for pane in 0..<3 {
             try probe.checkpoint("swipe: make pane \(pane + 1)")
+            // A refused split (no room, at least 5 columns) leaves the old pane in place, and its words would take the fill.
+            // The caret moves to the new pane's prompt, so an unchanged caret means no new pane was made.
+            try await settledCaret("pane \(pane + 1) before its split")
+            let beforeSplit = aboveCaret()
             run("split-right")
             try await Task.sleep(for: .milliseconds(600))
+            try await settledCaret("pane \(pane + 1) after its split")
+            guard aboveCaret() != beforeSplit else {
+                throw NativeFailure.message("The split for pane \(pane + 1) made no new pane: the caret did not move")
+            }
             try await typeWord(pane, "FILL\(pane)" + tag, "new pane \(pane + 1)", fill: true)
         }
         // Starts on the third new pane, the last one made.

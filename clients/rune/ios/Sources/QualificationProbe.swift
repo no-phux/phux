@@ -6,7 +6,7 @@ import UIKit
 final class QualificationProbe: NSObject {
     let session: String
     let onList: Bool
-    private let resuming: Bool
+    let resuming: Bool
     private var contracts: [String] = []
     private var keyID: String?
     private var transport: String?
