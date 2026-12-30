@@ -4,6 +4,9 @@ import UIKit
 @MainActor
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     static func main() {
+        // A write to a socket whose other end has closed is an error for whoever writes, and not the end of the app.
+        // It holds for both ends of the pipe to the network and for any other socket. Before a thread starts.
+        signal(SIGPIPE, SIG_IGN)
         configHome()
         EarlierApp.forgetScenes() // Before UIKit reads its saved sessions.
         UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(Self.self))
