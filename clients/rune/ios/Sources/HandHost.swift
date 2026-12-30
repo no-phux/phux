@@ -109,11 +109,18 @@ func handPresentFrame(
     // With the view's own layout, a frame lands in UIKit's transaction, so the
     // two never show different sizes.
     let sync = surface.laysOut ? UI_METAL_FRAME_SYNC : 0
+    #if targetEnvironment(simulator)
+    let drawStart = CACurrentMediaTime()
+    #endif
     let spent = ui_metal_render_frame(
         metal, quads, UInt32(quadCount), tris, UInt32(triCount), icons, UInt32(iconCount),
         runs, UInt32(runCount), text, textLength, strokes, UInt32(strokeCount),
         images, UInt32(imageCount), clips, UInt32(clipCount), 0, sync)
-    surface.owesFrame = ui_metal_dropped_frames(metal) != dropped
+    let lost = ui_metal_dropped_frames(metal) != dropped
+    surface.owesFrame = lost
+    #if targetEnvironment(simulator)
+    HandSurface.noteDraw(since: drawStart, lost: lost)
+    #endif
     return spent
 }
 
