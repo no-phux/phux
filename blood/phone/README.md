@@ -12,7 +12,11 @@ Below 600 usable points wide or 240 points high in the pane body, it shows
 the focused pane and preserves the split tree. A pair needs 480 points of
 body width, and nested splits need 960. Swipe the title to step through
 folded panes or, on a single-pane phone tab, through tabs. Tap the terminal
-or the compact header's keyboard button to bring up the extra keys.
+or the focused pane's keyboard button on phone or Duo. To hide the keyboard,
+tap the rightmost button in the strip above the keys.
+More keeps split actions within reach. Pane Options contains Rename, Mute,
+Copy Address and Close. In New Session, enter a name and press Return or
+Create. Options shows the folder, command and computer.
 Sessions uses the whole compact screen. Tap a session name to resume it.
 Tap its miniature to choose a tab or an individual pane. Inside a folded
 split, hold the title to see each pane's position, or tap More → Switch Pane.

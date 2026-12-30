@@ -19,6 +19,17 @@ phone 24 21
 wait left42
 wait right42
 wait Hide the List
+wait Show the keyboard
+phone 24 248 1
+wait Hide the keyboard
+gone Show the keyboard
+run new-session
+wait Options
+gone Hide the keyboard
+shot duo-create.png
+key escape
+phone 24 21
+wait Show the keyboard
 shot expanded.png
 # The title of the focused pane also contains "work".
 click 110 240
@@ -62,6 +73,14 @@ wait right42
 gone left42
 click Show the List
 wait Dismiss sessions
+run new-session
+phone 59 300 1
+wait Options
+shot phone-create.png
+type work
+wait Session already exists
+key escape
+phone 59 34
 shot folded-sessions.png
 click Show tabs in work
 wait Hide tabs in work

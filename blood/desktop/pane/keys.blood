@@ -1,4 +1,4 @@
-/// The extra keys above the phone keyboard. Its opener lives in the compact header.
+/// The extra keys above the phone keyboard. Its opener lives in the focused pane header.
 namespace desk.pane
 
 /// Two that are always there, on the left.

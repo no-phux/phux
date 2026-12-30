@@ -8,7 +8,10 @@ pub enum Stand { Middle, High }
 /// How far a dialog stays from the edges of the window.
 priv const FREE: f32 = SECTION
 
-pub fn dialog_wide(f: Facts, wide: f32) -> f32 { std.num.min(wide, std.num.max(f.window.w - 2.0 * FREE, 0.0)) }
+pub fn dialog_wide(f: Facts, wide: f32) -> f32 {
+    let edge = if f.hand is .Some(h) { std.num.max(h.safe.left, h.safe.right) } else { 0.0 }
+    std.num.min(wide, std.num.max(f.window.w - 2.0 * (FREE + edge), 0.0))
+}
 
 /// Pointer menus leave the same breathing room on all four edges.
 pub fn menu_rect(f: Facts, x: f32, y: f32, wide: f32, rows: u64) -> ui.Rect {
@@ -17,12 +20,10 @@ pub fn menu_rect(f: Facts, x: f32, y: f32, wide: f32, rows: u64) -> ui.Rect {
     if f.hand is .Some(hand) {
         let edge = hand.safe.left + AROUND
         let space = std.num.max(0.0, f.window.w - hand.safe.right - AROUND - edge)
-        let sheet = f.compact()
-        let width = if sheet { space } else { std.num.min(wide, space) }
-        let start = std.num.clamp(x, edge, edge + space - width)
+        let width = std.num.min(wide, space)
         let top = hand.safe.top + AROUND
         let bottom = std.num.max(top, f.low() - h - AROUND)
-        return ui.Rect.new(start, if sheet { bottom } else { std.num.clamp(y, top, bottom) }, width, h)
+        return ui.Rect.new(edge + (space - width) / 2.0, (top + bottom) / 2.0, width, h)
     }
     let left = std.num.clamp(x, AROUND, std.num.max(AROUND, f.window.w - w - AROUND))
     let top = std.num.clamp(y, AROUND, std.num.max(AROUND, f.low() - h - AROUND))
@@ -51,7 +52,7 @@ pub fn fades(f: Facts) -> ui.Style { ui.Style { fade_exit: true, ..comes(f, 0.0)
 /// The ground of what lies over the window.
 pub fn raised(f: Facts) -> ui.Style {
     ui.Style {
-        bg: .Some(f.look.raised), radius: f.look.finish.panel, border_w: RULE, border: .Some(f.look.edge), blocks_input: true,
+        bg: .Some(f.look.raised), radius: f.look.finish.panel * if f.hand is .Some(_) { 1.5 } else { 1.0 }, border_w: RULE, border: .Some(f.look.edge), blocks_input: true,
         shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: f.look.finish.depth * if f.look.kind is .Dark { 0.55 } else { 0.34 },
     }
 }
@@ -72,7 +73,8 @@ pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: 
         return
     }
     let top = dialog_top(f, stand)
-    let place = v.style(ui.Style { pad: ui.Insets { left: FREE, top, right: FREE, bottom: FREE } })
+    let bottom = f.window.h - f.low() + FREE
+    let place = v.style(ui.Style { pad: ui.Insets { left: FREE, top, right: FREE, bottom } })
     v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: if stand is .Middle { .Center } else { .Start }, style: place }) { mut v =>
         let look = v.style(ui.Style { pad: ui.Insets.all(pad), ..raised(f) })
         v.col("keys", ui.Box { w: .Fixed { pt: dialog_wide(f, wide) }, h: .Hug }) { mut v =>

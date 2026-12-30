@@ -7,6 +7,8 @@ pub struct State {
     pub query: str = "",
     /// The row that Return takes.
     pub at: u64 = 0,
+    pub options: bool = false,
+    pub navigating: bool = false,
     pub scroll: desk.base.Scroll = desk.base.Scroll {},
     /// A key row waiting for its new key. Empty when not.
     pub arm: str = "",
@@ -60,6 +62,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             if o.what == "all" { out.asks.push(.Search { text: if scope_of(text.trim()) is .All { text } else { "" } }) }
         },
         .Step { by } => {
+            s.navigating = true
             s.at = step(all, picked(all, s.at), by)
             s.scroll.follow(all.len(), room(f), under_head(all, s.at))
             s.scroll.follow(all.len(), room(f), s.at)
@@ -67,14 +70,16 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Turn { dy } => { s.at = s.scroll.turn(dy, height(f), all.len(), room(f), picked(all, s.at)) },
         .Take { row, put } => take(mut s, all, row ?? picked(all, s.at), o, put, mut out),
         .Bind { chord } => bind(mut s, f, chord, mut out),
-        .Chord { name } => {
-            let what = if name == "keys" { "keys" } else { "all" }
-            if o.what == what { out.asks.push(.Close); return }
-            s = State {}
-            out.asks.push(.Close)
-            out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone(), keys: SEARCH.clone() } })
-        },
+        .Chord { name } => switch_search(mut s, o, name, mut out),
     }
+}
+
+priv fn switch_search(mut s: State, o: desk.base.Over, name: str, mut out: desk.base.Out) {
+    let what = if name == "keys" { "keys" } else { "all" }
+    out.asks.push(.Close)
+    if o.what == what { return }
+    s = State {}
+    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone(), keys: SEARCH.clone() } })
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
@@ -88,7 +93,13 @@ priv fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, put: desk.base
         if all[i].go is .Run { name } { s.arm = name.clone(); s.fault = "" }
         return
     }
-    match all[i].go.clone() {
+    s.at = 0
+    activate(mut s, all[i].go.clone(), o, put, mut out)
+}
+
+priv fn activate(mut s: State, move go: Go, o: desk.base.Over, put: desk.base.Put, mut out: desk.base.Out) {
+    match move go {
+        .Options => s = State { options: !s.options, navigating: s.navigating },
         .None => {},
         .Run { name } => { out.asks.push(.Close); out.run_on(name, o.on) },
         .Switch { splits } => out.asks.push(.Open { over: desk.base.Over { splits, ..o.clone() } }),
@@ -101,7 +112,6 @@ priv fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, put: desk.base
         },
         .Visit { computer, session } => { out.asks.push(.Close); out.asks.push(.Visit { computer, session, put }) },
     }
-    s.at = 0
 }
 
 /// One row. A `why` that is not empty cannot be taken.
@@ -121,6 +131,7 @@ pub struct Row {
 
 /// What Return does with the row.
 pub enum Go {
+    Options,
     Switch { splits: Vec<desk.base.PaneRef> },
     End { computer: str, session: str },
     None,
@@ -165,7 +176,7 @@ priv fn around(line: str, at: u64) -> (str, u64) {
 
 /// What the open finder, keys page or menu shows.
 pub fn rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
-    if o.what == "menu" { return menu_rows(f, o) }
+    if o.what == "menu" { return menu_rows(s, f, o) }
     if o.what == "keys" { return key_rows(s, f) }
     if s.query.trim().is_empty() { home(f) } else { found(s, f) }
 }
@@ -235,8 +246,13 @@ priv fn destination(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Sess
     Row { title: p.name.clone(), detail: where, go: .Show { place } }
 }
 
-priv fn menu_rows(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
+priv fn menu_rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     if !o.splits.is_empty() { return split_rows(f, o) }
+    let out = menu_actions(f, o)
+    if f.hand is .Some(_) { touch_menu(s, out) } else { out }
+}
+
+priv fn menu_actions(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     let out: Vec<Row> = []
     if o.on is .Some(on) { pane_choices(f, on, mut out) }
     for c in f.commands {
@@ -245,6 +261,30 @@ priv fn menu_rows(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
         out.push(Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
     }
     out
+}
+
+/// Partition only the actions already allowed on the invoking pane.
+priv fn touch_menu(s: State, all: [Row]) -> Vec<Row> {
+    let main: Vec<Row> = []
+    let options: Vec<Row> = [Row { title: "Back", go: .Options }]
+    let destructive: Vec<Row> = []
+    for item in all {
+        let r = item.clone()
+        if r.go is .Run { name } {
+            match name {
+                "copy-pane-id" | "rename-pane" | "unmute-pane" | "mute-pane" | "bring-back" => { options.push(move r); continue },
+                "close-pane" | "stop-agent" => { destructive.push(move r); continue },
+                "changes" => r.title = "Changes",
+                "find-in-pane" => r.title = "Find",
+                _ => {},
+            }
+        }
+        main.push(move r)
+    }
+    for r in destructive { options.push(r.clone()) }
+    if s.options { return options }
+    if options.len() > 1 { main.push(Row { title: "Pane Options", go: .Options }) }
+    main
 }
 
 priv fn agent_detail(f: desk.base.Facts, on: desk.base.PaneRef) -> str {

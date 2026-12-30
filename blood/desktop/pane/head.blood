@@ -67,7 +67,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
         // As far from the first tool as the tools are from each other, or from what is beside the pane.
         let apart = std.num.min(if kept > 0.0 { (TOOL - 16.0) / 2.0 } else { desk.base.PAD }, end - kept)
         let space = end - kept - apart
-        let board = show_board(f, t, space)
+        let board = here && show_board(f, t, space)
         let width = space - if board { HIGH } else { 0.0 }
         caption(f, x, t, here, width, end < t.head.w, mut v)
         if board { one_key(State {}, f, "board", "Show the keyboard", HIGH, mut v) }
@@ -94,7 +94,7 @@ priv fn choose_pane(f: desk.base.Facts, on: desk.base.PaneRef, mut out: desk.bas
 }
 
 priv fn show_board(f: desk.base.Facts, t: desk.base.Tile, room: f32) -> bool {
-    f.compact() && f.key_row is .None && t.kind is .Terminal && !t.ended && room >= lasting_take(f, t) + HIGH + 80.0
+    f.hand is .Some(h) && !h.keys && t.kind is .Terminal && !t.ended && room >= lasting_take(f, t) + HIGH + 80.0
 }
 
 priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: bool, width: f32, taken: bool, mut v: ui.View<Msg>) {

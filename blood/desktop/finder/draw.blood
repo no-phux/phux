@@ -27,7 +27,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         desk.base.dialog(f, if keys { "Keys" } else { "Find" }, .High, if keys { WIDE } else { FINDER_W }, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
             v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: search_height(f) }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
                 v.canvas_static("glass", ui.Size { w: 16.0, h: 16.0 }) { mut p => lens(mut p, ui.canvas.StrokeStyle { width: 1.6, ink: f.look.accent }) }
-                let empty = if keys { "Keys — search commands or shortcuts" } else if f.window.w < 360.0 { "Search panes or commands…" } else { "Search panes, sessions and commands…" }
+                let empty = if keys { "Keys — search commands or shortcuts" } else if f.hand is .Some(_) { "Search" } else if f.window.w < 360.0 { "Search panes or commands…" } else { "Search panes, sessions and commands…" }
                 let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(desk.base.PAD, 10.0), ..desk.base.lines(f.text_size(desk.base.TITLE), if s.query.is_empty() { f.look.quiet } else { f.look.text }) }
                 v.field("field", desk.base.hinted(empty), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: f.room_for(40.0) }, style: v.style(style) }) { move text => .Typed { text } }
                 v.on_input { move e => pressed(s, f, o, all, e) }
@@ -47,7 +47,16 @@ priv fn menu(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], first:
     let bounds = desk.base.menu_rect(f, x, y, wanted, end - first)
     let (left, top, wide) = (bounds.x, bounds.y, bounds.w)
     v.col("place", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
-        v.col("keys", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v => list(f, all, first, end, at, mut v) }
+        let marked = if s.navigating || !o.splits.is_empty() { at } else { all.len() }
+        v.col("keys", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v =>
+            if f.hand is .None || s.navigating { list(f, all, first, end, marked, mut v); return }
+            let high = (end - first).to_f32() * height(f)
+            v.scroll(if s.options { "options" } else { "actions" }, ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+                list(f, all, 0, all.len(), marked, mut v)
+            }
+        }
+        v.describe_dialog()
+        v.describe_label(if !o.splits.is_empty() { "Panes" } else if s.options { "Pane Options" } else { "Pane actions" })
         v.on_input { move e => pressed(s, f, o, all, e) }
     }
 }
@@ -56,7 +65,24 @@ priv fn list(f: desk.base.Facts, all: [Row], first: u64, end: u64, at: u64, mut 
     let picked = at < end && all[at].why.is_empty()
     // Find paints the highlight and its contrasting letters together.
     let slide = picked && !showing(f, "all")
-    desk.base.rows_at_height(f, first, end, if slide { .Some(at) } else { .None }, height(f), mut v) { i, mut v => row(f, all[i], i, picked && i == at, mut v) }
+    desk.base.rows_at_height(f, first, end, if slide { .Some(at) } else { .None }, height(f), mut v) { i, mut v =>
+        if f.hand is .Some(_) && showing(f, "menu") && i > first && separates(all[i - 1], all[i]) {
+            v.stack_at("group", i, ui.Box { w: .Fill, h: .Fixed { pt: height(f) } }) { mut v =>
+                desk.base.rule(f, "line", mut v)
+                row(f, all[i], i, picked && i == at, mut v)
+            }
+        } else { row(f, all[i], i, picked && i == at, mut v) }
+    }
+}
+
+priv fn destructive(r: Row) -> bool {
+    r.go is .Run { name } && (name == "close-pane" || name == "stop-agent")
+}
+
+priv fn separates(previous: Row, r: Row) -> bool {
+    if previous.go is .Options | .Switch { .. } || r.go is .Options { return true }
+    if destructive(r) { return !destructive(previous) }
+    r.go is .Run { name } && name == "split-right"
 }
 
 priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], move e: ui.InputEvent) -> ui.Reply<Msg> {
@@ -90,6 +116,9 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
 
 /// How many rows have room in the window.
 pub fn room(f: desk.base.Facts) -> u64 {
+    if showing(f, "menu") && f.hand is .Some(h) {
+        return std.num.max((f.low() - h.safe.top - 4.0 * desk.base.AROUND) / height(f), 1.0).to_u64()
+    }
     let bars = search_height(f) + f.room_for(desk.base.HINT_H) + 2.0 * desk.base.RULE
     if f.settings_page() { return std.num.max((desk.base.settings_room(f) - bars) / height(f), 1.0).to_u64() }
     let rest = bars + 2.0 * desk.base.AROUND
@@ -99,7 +128,7 @@ pub fn room(f: desk.base.Facts) -> u64 {
 
 /// About how wide the title and the keys of each row are, side by side.
 pub fn menu_wide(f: desk.base.Facts, all: [Row]) -> f32 {
-    let wide = MENU_W
+    let wide: f32 = if f.hand is .Some(_) { 240.0 } else { MENU_W }
     for r in all {
         let words = desk.base.cells_of(r.title).to_f32() * f.text_size(desk.base.BODY) + desk.base.cells_of(r.keys).to_f32() * f.text_size(desk.base.SMALL)
         wide = std.num.max(wide, words * 0.55 + 6.0 * desk.base.PAD)
@@ -167,6 +196,23 @@ priv fn on_accent(accent: ui.Color) -> ui.Color {
     if light > 0.179 { ui.Color.srgb(0, 0, 0, 1.0) } else { ui.Color.srgb(255, 255, 255, 1.0) }
 }
 
+priv fn row_face(f: desk.base.Facts, can: bool, lit: bool, finder: bool) -> ui.Style {
+    let ground = desk.base.row_ground(f, false)
+    if can { ground.pressed_bg = .Some(f.look.picked) }
+    if finder { ground.transition = f.smoothing.curve(desk.base.MOVES) }
+    if lit { ground.bg = .Some(f.look.accent) }
+    if !can || lit { ground.hover_bg = .None }
+    ground.pad = ui.Insets.xy(desk.base.PAD, 0.0)
+    ground
+}
+
+priv fn row_ink(f: desk.base.Facts, r: Row, lit: bool) -> (ui.Color, ui.Color) {
+    let quiet = if lit { on_accent(f.look.accent) } else { f.look.quiet }
+    if lit || !r.why.is_empty() { return (quiet, quiet) }
+    if showing(f, "menu") && destructive(r) { return (f.look.bad, quiet) }
+    (f.look.text, quiet)
+}
+
 priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg>) {
     if r.why == "heading" {
         let style = ui.Style { pad: ui.Insets { left: desk.base.PAD, top: 6.0, right: 0.0, bottom: 0.0 }, font: ui.Font.sized(f.text_size(desk.base.SMALL), ui.FACE_SEMIBOLD), ..desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet) }
@@ -176,13 +222,8 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
     let can = r.why.is_empty()
     let finder = showing(f, "all")
     let lit = finder && picked
-    let quiet = if lit { on_accent(f.look.accent) } else { f.look.quiet }
-    let ink = if can && !lit { f.look.text } else { quiet }
-    let ground = desk.base.row_ground(f, false)
-    if finder { ground.transition = f.smoothing.curve(desk.base.MOVES) }
-    if lit { ground.bg = .Some(f.look.accent) }
-    if !can || lit { ground.hover_bg = .None }
-    ground.pad = ui.Insets.xy(desk.base.PAD, 0.0)
+    let (ink, quiet) = row_ink(f, r, lit)
+    let ground = row_face(f, can, lit, finder)
     v.row("row${i}", ui.Box { w: .Fill, h: .Fixed { pt: height(f) }, gap: desk.base.PAD, align: .Center, style: v.style(ground) }) { mut v =>
         if can { v.on_click(.Take { row: .Some(i) }) }
         // One name for a screen reader, which would read each marked piece of the title by itself.
@@ -216,7 +257,11 @@ priv fn split_position(f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) {
 }
 
 priv fn trailing(f: desk.base.Facts, r: Row, finder: bool, ink: ui.Color, mut v: ui.View<Msg>) {
-    if finder {
+    if showing(f, "menu") && f.hand is .Some(_) {
+        menu_mark(r, ink, mut v)
+        return
+    }
+    if finder || showing(f, "menu") {
         if !r.keys.is_empty() { desk.base.one_line("keys", r.keys, .Hug, desk.base.words(f.text_size(desk.base.SMALL), ink), mut v) }
         else if r.go is .Show { .. } | .Visit { .. } | .Read { .. } {
             v.canvas_static("next", ui.Size { w: 8.0, h: 12.0 }) { mut p =>
@@ -232,6 +277,18 @@ priv fn trailing(f: desk.base.Facts, r: Row, finder: bool, ink: ui.Color, mut v:
     v.row("keys", ui.Box { w: .Hug, h: .Fixed { pt: 21.0 }, align: .Center, style: v.style(cap) }) { mut v =>
         v.text("text", r.keys, v.style(desk.base.words(f.text_size(desk.base.SMALL), ink)))
     }
+}
+
+priv fn menu_mark(r: Row, ink: ui.Color, mut v: ui.View<Msg>) {
+    if r.go is .Options && r.title == "Back" { return }
+    if r.go is .Run { name } {
+        if name == "find-in-pane" {
+            v.canvas_static("lens", ui.Size { w: 16.0, h: 16.0 }) { mut p => lens(mut p, ui.canvas.StrokeStyle { width: 1.4, ink }) }
+            return
+        }
+        if name != "split-right" && name != "split-down" { return }
+    } else if !(r.go is .Options | .Switch { .. }) { return }
+    v.canvas_static("symbol", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(r.go, ink, mut p) }
 }
 
 priv fn marked_title(f: desk.base.Facts, r: Row, ink: ui.Color, match_ink: ui.Color, mut v: ui.View<Msg>) {
