@@ -276,15 +276,31 @@ test "a connection that ends before the answer leaves the decision unknown, and 
     let n = s.app.lines.len() - 1
     let line = s.app.lines[n].id
     s.app.lines[n].core.act(.Approve { id: "aa", yes: true })
-    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line }]
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line, on: "box" }]
     s.app.lines[n].core.client.connection = .Lost { why: "gone", tries: 0 }
     let out = desk.base.Out {}
     assert s.app.look_at_approvals(0, mut out)
-    assert out.asks.len() == 1 && out.asks[0] is .Say { line: l, text } && l == line && text.contains("may have been decided")
+    assert out.asks[0] is .Open { .. } && desk.waiting.fault(s.app.windows[0].areas.waiting).contains("decided on box: The connection was lost")
     assert s.app.windows[0].areas.waiting.deciding.is_empty() && s.app.windows[0].areas.waiting.held.is_empty()
     // The same when nothing is left of that connection.
     s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line: desk.base.LineId { n: 99, gen: 0 } }]
     let gone = desk.base.Out {}
+    // What the connection itself had still to say comes first.
+    s.app.windows[0].areas.waiting.deciding.push(desk.waiting.Deciding { id: "bb", line: desk.base.LineId { n: 98, gen: 0 } })
+    s.app.lines[0].core.decided.push(bphux.state.ApprovalDecided { id: "bb" })
     let _ = s.app.look_at_approvals(0, mut gone)
-    assert gone.asks.len() == 1 && gone.asks[0] is .Say { line: on, .. } && on == s.app.lines[0].id && s.app.windows[0].areas.waiting.deciding.is_empty()
+    let troubles = s.app.windows[0].areas.waiting.troubles.clone()
+    assert [x.id.clone() for x in troubles] == ["aa"] && s.app.windows[0].areas.waiting.deciding.is_empty()
+}
+
+test "a decision that failed is in view where only the list is" {
+    let s = held(393.0, 852.0)?
+    assert s.app.windows[0].facts.frames.is_empty() && s.app.windows[0].facts.over.is_empty()
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line: s.app.lines[0].id, on: "box" }]
+    s.app.lines[0].core.decided.push(bphux.state.ApprovalDecided { id: "aa", outcome: .NotDone, why: "the pane is gone" })
+    s.app.lines[0].core.approvals_due = true
+    let _ = s.app.catch_up(false)
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.has("Approved, but not done on box: the pane is gone") && !s.has("Nothing is waiting")
 }

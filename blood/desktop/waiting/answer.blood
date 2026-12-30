@@ -57,7 +57,8 @@ priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.
     let i = s.held.find_index({ h => h.id == id }) ?? { return }
     if yes && s.held[i].secret { s.fault = IN_A_TERMINAL; return }
     out.input(s.held[i].line, .Approve { id: id.clone(), yes })
-    s.deciding.push(Deciding { id: id.clone(), line: s.held[i].line })
+    s.deciding.push(Deciding { id: id.clone(), line: s.held[i].line, on: s.held[i].computer.clone() })
+    s.troubles.retain { x => x.id != id }
     s.done.push(id.clone())
     s.stale = ""
     s.fault = ""

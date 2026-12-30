@@ -14,7 +14,8 @@ pub fn Core.hear_approvals(mut c: Core, seen: Option<u64>) {
 
 /// Anything else than that it may not says nothing of the next time.
 pub fn Core.approvals_refused(mut c: Core, seen: Option<u64>, reason: str) {
-    if reason != "not_allowed" { c.approvals_again = .Some((c.now_ns + AGAIN_NS, seen)) }
+    // A server from before there were any does not know what is asked.
+    if reason != "not_allowed" && reason != "not_found" { c.approvals_again = .Some((c.now_ns + AGAIN_NS, seen)) }
 }
 
 pub fn Core.settle_approvals(mut c: Core) {

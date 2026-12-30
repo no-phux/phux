@@ -23,7 +23,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(high, answers), gap: desk.base.AROUND }) { mut v =>
                 // Server errors can span many lines. Keep the answer keys outside that scroll area.
                 if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
-                if all.is_empty() { v.text("empty", "The agent moved on. Nothing is waiting. Esc closes.", v.style(ink(f, f.look.quiet))) }
+                if all.is_empty() && !s.deciding.is_empty() { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))) }
+                else if all.is_empty() && s.troubles.is_empty() { v.text("empty", "The agent moved on. Nothing is waiting. Esc closes.", v.style(ink(f, f.look.quiet))) }
                 for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), all.len() > 1, mut v) }
             }
             if answers { how(s, f, all, mut v) }
@@ -112,7 +113,11 @@ priv fn plain(f: desk.base.Facts, text: str, mut v: ui.View<Msg>, move msg: Msg)
 }
 
 /// The keys act on the chosen card, the buttons on their own.
+/// Until the server has said what came of a decision.
+priv const SENDING: str = "Sending…"
+
 priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
+    if s.deciding.any({ d => d.id == c.id }) { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))); return }
     v.row("decide", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
         if !c.secret { decision(s, f, c, "Approve", true, mut v) }
         decision(s, f, c, "Deny", false, mut v)
