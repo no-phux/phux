@@ -215,7 +215,7 @@ final class HandSurface: UIView {
         link?.isPaused = !(owesFrame || coast != nil || asks & 1 != 0)
     }
 
-    fileprivate func ticked(_ link: CADisplayLink) {
+    func ticked(_ link: CADisplayLink) {
         if let step = coast?.next(at: link.targetTimestamp) {
             scroll(by: step, UI_WHEEL_PHASE_CHANGED << UI_WHEEL_MOMENTUM_SHIFT)
         } else if coast != nil {
@@ -480,12 +480,4 @@ final class HandSurface: UIView {
         UIAccessibility.post(notification: .pageScrolled, argument: nil)
         return true
     }
-}
-
-/// A display link keeps its target, which must not be the view.
-@MainActor
-private final class HandTick: NSObject {
-    private weak var surface: HandSurface?
-    init(_ surface: HandSurface) { self.surface = surface }
-    @objc func tick(_ link: CADisplayLink) { surface?.ticked(link) }
 }
