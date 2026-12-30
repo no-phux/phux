@@ -1,0 +1,120 @@
+/// A phone takes the size of the pane that is read on it, and gives it back.
+namespace desk.app
+
+/// What was said to the server about sizes since the last turn: 1 takes one, 2 gives it back.
+priv fn Fake.claims(mut s: Fake) -> Vec<u64> fails { std.Malformed } {
+    let all: Vec<u64> = []
+    let at: u64 = 0
+    let out = s.app.lines[0].core.out.view_of().to_vec()
+    while bphux.frame_len(out, at)? is .Some(n) {
+        if out[at + 4] == bphux.server.SIZE_CLAIM { all.push(bphux.uint(out[at + 5..at + 4 + n], 5)) }
+        at += 4 + n
+    }
+    all
+}
+
+/// A turn at that time, in thousandths of a second after `turn` 10.
+priv fn Fake.after(mut s: Fake, ms: u64) -> Vec<u64> fails { std.Malformed } {
+    s.answer()?
+    s.app.now = 11_000_000_000 + ms * 1_000_000
+    s.did = false
+    let _ = s.app.catch_up(true)
+    s.claims()?
+}
+
+priv fn on_phone() -> Fake fails { std.Malformed } {
+    // Narrower than the 40 columns that the server says it has.
+    let s = held(320.0, 568.0)?
+    for i in 0..10u64 { s.did = true; let _ = s.turn(i)? }
+    s
+}
+
+test "a pane that stays in view on a phone gets its size, and one that is only passed does not" {
+    let s = on_phone()?
+    s.app.windows[0].to_front()
+    assert s.after(0)? == [] && s.app.sizes_wake() == .Some(11_400_000_000)
+    assert s.after(399)? == []
+    // The list, for a moment.
+    s.app.windows[0].to_list()
+    assert s.after(399)? == []
+    s.app.windows[0].to_front()
+    assert s.after(500)? == [] && s.after(899)? == []
+    assert s.after(900)? == [1] && s.app.sizes_wake() is .None
+    assert s.after(5000)? == []
+}
+
+test "a pane that is left on a phone gives its size back, and so does the app that goes away, at once" {
+    let s = on_phone()?
+    s.app.windows[0].to_front()
+    let _ = s.after(0)?
+    assert s.after(400)? == [1]
+    s.app.windows[0].to_list()
+    assert s.after(500)? == []
+    assert s.after(900)? == [2]
+    s.app.windows[0].to_front()
+    let _ = s.after(1000)?
+    assert s.after(1400)? == [1]
+    s.answer()?
+    s.app.give_sizes_back()
+    assert s.claims()? == [2]
+    s.answer()?
+    // It is stopped until the person is back.
+    assert s.after(9000)? == [] && s.after(9400)? == [1]
+}
+
+test "a pane that fits is left as it is, until it has more than there is room for" {
+    let s = held(1400.0, 900.0)?
+    for i in 0..10u64 { s.did = true; let _ = s.turn(i)? }
+    s.app.windows[0].to_front()
+    assert s.after(0)? == [] && s.after(400)? == [] && s.after(5000)? == []
+    assert s.app.sizes_wake() is .None
+    s.app.windows[0].facts.window.w = 320.0
+    // Folded: one of the two panes goes out of view, and the other has too little room.
+    assert s.after(6000)? == [] && s.after(6400)? == [2, 1]
+}
+
+test "a person can give the size back and take it again, and only in a hand" {
+    let s = on_phone()?
+    s.app.windows[0].to_front()
+    let _ = s.after(0)?
+    assert s.after(400)? == [1]
+    s.answer()?
+    s.app.command("fit-there")
+    assert s.claims()? == [2]
+    // It stays with the others for as long as the pane is in view here.
+    assert s.after(3000)? == []
+    s.app.command("fit-here")
+    assert s.claims()? == [1]
+    let f: view desk.base.Facts = s.app.windows[0].facts
+    assert f.commands.any({ c => c.name == "fit-here" })
+    let d = met()?
+    for i in 0..3u64 { d.did = true; let _ = d.turn(i)? }
+    assert d.after(5000)? == [] && !d.app.hand_command(0, "fit-here")
+}
+
+test "the keyboard that comes and goes takes no size from anybody" {
+    let s = held(393.0, 852.0)?
+    for i in 0..10u64 { s.did = true; let _ = s.turn(i)? }
+    s.app.windows[0].to_front()
+    assert s.after(0)? == [] && s.after(1000)? == []
+    // The server still has the rows from before, and hears of the new ones with this turn.
+    s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: 640.0, ..BARS }, keys: true })
+    assert s.after(2000)? == [] && s.after(2399)? == []
+    s.app.hand = .Some(desk.base.Hand { safe: BARS })
+    assert s.after(2400)? == [] && s.after(3000)? == [] && s.app.sizes_wake() is .None
+    // It would be another screen that keeps it so large.
+    s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: 640.0, ..BARS }, keys: true })
+    assert s.after(4000)? == [] && s.app.sizes_wake() == .Some(15_400_000_000)
+    assert s.after(4400)? == [1]
+}
+
+test "the views of a phone give way to those of a computer" {
+    let phone = on_phone()?
+    phone.app.windows[0].to_front()
+    let _ = phone.after(0)?
+    assert phone.app.lines[0].core.gives_way
+    let s = met()?
+    s.did = true
+    let _ = s.turn(1)?
+    assert !s.app.lines[0].core.gives_way
+}

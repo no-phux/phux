@@ -65,6 +65,7 @@ pub fn App.hand_command(mut a: App, w: u64, name: str) -> bool {
         "toggle-list" => a.windows[w].hand_sidebar(),
         "dismiss-sessions" => { desk.list.stop_filter(mut a.windows[w].areas.list); a.windows[w].to_front() },
         "refresh" => { a.ask_hosts(); for l in mut a.lines { l.server.try_sooner(a.now) } },
+        "fit-here" | "fit-there" => a.size_by_hand(w, name == "fit-here"),
         _ => return false,
     }
     true

@@ -36,9 +36,10 @@ const CLIENT = [
 const DESKTOP = [
   ".github/{workflows/blood-desktop.yml,actions/{desk-libs,wgpu-native}/**}",
   ".config/wgpu-native.json",
-  "blood/{desktop,client,web,dev}/**",
+  ".config/hex.json",
+  "blood/{desktop,client,web,dev,voice}/**",
   "blood/lint-known.json",
-  "tools/src/blood/{desk*,lint*,rig,lock}.ts",
+  "tools/src/blood/{desk*,lint*,rig,lock,voice*}.ts",
 ];
 /** Blood's window kit with our changes to it, which its own tests try on Linux. */
 const WINDOWS = [

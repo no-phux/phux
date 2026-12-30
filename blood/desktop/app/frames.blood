@@ -23,6 +23,7 @@ pub struct Held {
 pub struct Past { pub computer: str, pub session: str, pub pane: bphux.state.PaneId }
 
 pub struct Window {
+    priv taken: Taken = Taken {},
     pub id: u32,
     pub tui: Option<Tui> = .None,
     pub detached: Option<Detached> = .None,
@@ -76,6 +77,8 @@ pub struct Window {
     pub seen: bool = true,
     priv between: Between = .No,
     pub closing: Option<Closing> = .None,
+    /// What the person says, while this window shows it.
+    pub voice: Option<desk.voice.State> = .None,
 }
 
 /// Where the window's own buttons are now. True when that is new.
@@ -140,6 +143,8 @@ priv fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "undo", title: "Undo Close or Move", group: .Pane, also: "restore reopen", mac: "cmd-z", linux: "ctrl-shift-z", needs: .Undo },
         desk.base.Command { name: "start-again", title: "Start Again in Its Place", group: .Pane, also: "new shell", needs: .Ended },
         desk.base.Command { name: "even-out", title: "Even Out", group: .Pane, also: "balance equal size", mac: "cmd-alt-=", linux: "ctrl-alt-=", needs: .Split, menu: true },
+        desk.base.Command { name: "fit-here", title: "Fit to This Phone", group: .Pane, also: "size resize columns width", needs: .Pane },
+        desk.base.Command { name: "fit-there", title: "Give the Size Back", group: .Pane, also: "fit resize columns width desktop", needs: .Pane },
         desk.base.Command { name: "move-to-window", title: "Move Pane to New Window", group: .Pane, also: "pop out detach", needs: .Pane, menu: true },
         desk.base.Command { name: "move-tab-to-window", title: "Move Tab to New Window", group: .Pane, also: "pop out detach splits", needs: .Pane, menu: true },
         desk.base.Command { name: "pop-back", title: "Pop Back to Original Window", group: .Window, also: "return attach restore", menu: true },

@@ -1,0 +1,30 @@
+/// The microphone, and what Hex's `asr_engine.blood` takes from the rest of its package.
+namespace hex_host
+
+/// The microphone of this computer. A handle of 0 is none.
+pub extern service AudioHost {
+    /// 0 has not been asked, 1 and 2 are a no, 3 is a yes.
+    fn mic_auth_status() -> u64 = "hex_mac_mic_auth_status"
+    fn mic_request_auth() -> u64 = "hex_mac_mic_request_auth"
+    fn open() -> u64 = "hex_mac_audio_open"
+    fn close(handle: u64) -> u64 = "hex_mac_audio_close"
+    fn sample_rate(handle: u64) -> u64 = "hex_mac_audio_sample_rate"
+    fn drain(handle: u64, mut out: [f32]) -> u64 = "hex_mac_audio_drain"
+    /// The device went away, or the system chose another.
+    fn route_dirty(handle: u64) -> u64 = "hex_mac_audio_route_dirty"
+}
+
+/// The text of the first `n` bytes.
+pub fn slice_to_str(buf: [u8], n: u64) -> str { if n == 0 || n > buf.len() { "" } else { std.text.from_utf8_lossy(buf[0..n]) } }
+
+/// As much of `bytes` as fits in `cap` and ends with a whole letter.
+pub fn utf8_safe_prefix_len(bytes: [u8], cap: u64) -> u64 {
+    if bytes.len() <= cap { return bytes.len() }
+    let n = cap
+    while n > 0 && (bytes[n] & 0xC0u8) == 0x80u8 { n -= 1 }
+    n
+}
+
+/// The engine asks for this at its end. `voice` closes its worker itself before that.
+@c_fn("hex_asr_shutdown_atexit")
+pub fn asr_shutdown_atexit() {}

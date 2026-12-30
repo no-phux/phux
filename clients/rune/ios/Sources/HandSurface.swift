@@ -12,8 +12,11 @@ final class HandSurface: UIView {
     /// Blood's `UiMetal`.
     private(set) var renderer: OpaquePointer?
     private(set) var laysOut = false
-    /// The last frame was lost or came too late, so it is drawn once more.
+    /// The last frame was lost, or came too soon or too late, so it is drawn once more.
     var owesFrame = false
+    /// When the last one was handed to Metal, and whether the next one may not wait. See `drawsTooSoon`.
+    var drawnAt: TimeInterval = 0
+    private(set) var mustDraw = false
     private(set) lazy var haptics = Haptics(view: self)
     private(set) lazy var reader = HandReader(self)
     var failed: ((String) -> Void)?
@@ -28,7 +31,7 @@ final class HandSurface: UIView {
     var groundChanged: ((Bool) -> Void)?
 
     private let onList: Bool
-    private let edge = KeyboardEdge()
+    let edge = KeyboardEdge()
     private(set) lazy var keyboard = HandKeyboard(self)
     /// The bottom inset the pane lays out with: the keyboard's room while it is up.
     var keyboardRoom: CGFloat { layout?.insets.bottom ?? 0 }
@@ -45,6 +48,7 @@ final class HandSurface: UIView {
     /// The simulator check turns this off to show the bug the deferral is for. Always on in use.
     var holdDefers = true
     private var coast: HandCoast?
+    private let leaving = HandLeaving()
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
     var link: CADisplayLink?
@@ -55,16 +59,10 @@ final class HandSurface: UIView {
     var tookCount = 0
     /// The check's hook for one turn: it runs at the end of `turn()` and clears itself when it is done.
     var onTurnEnd: (() -> Void)?
-    /// Set by the check: the next connection the phone takes goes through the slow relay.
-    var relayNext = false
+    /// Set by the check: each connection the phone takes goes through the slow relay. A first one may be given up.
+    var relaysNew = false
     #endif
-    private struct Layout: Equatable {
-        let size: CGSize
-        let scale: CGFloat
-        let insets: UIEdgeInsets
-        let typing: Bool
-    }
-    private var layout: Layout?
+    private var layout: HandLayout?
     private lazy var orders = HandOrders(surface: self)
 
     /// `onList`: with the list, and not with what was open last.
@@ -81,6 +79,7 @@ final class HandSurface: UIView {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(look), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(rests), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(leaves), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(resumes), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -134,21 +133,6 @@ final class HandSurface: UIView {
         laysOut = false
     }
 
-    private func usableScreen(_ size: CGSize, _ scale: CGFloat) -> Layout {
-        var insets = safeAreaInsets
-        // The inner display can put the status bar on one side and report
-        // zero top inset. Leave the header clear of both rounded corners.
-        if size.width > size.height, insets.top == 0 {
-            insets.top = 10
-            insets.left = max(insets.left, 24)
-            insets.right = max(insets.right, 24)
-        }
-        let keys = edge.overlap(of: bounds.height).target
-        let up = keyboard.isUp && keys > insets.bottom
-        if up { insets.bottom = keys }
-        return Layout(size: size, scale: scale, insets: insets, typing: up)
-    }
-
     private func resize(_ size: CGSize, _ scale: CGFloat) -> Bool {
         layer.contentsScale = scale
         if let renderer {
@@ -189,13 +173,19 @@ final class HandSurface: UIView {
         guard active else { return }
         endTouch()
         coast = nil
-        turn()
+        drawNow()
         // After the turn: it must not hand the document straight back while the app is still active.
         keyboard.input.suspend()
         phux_native_save(handle)
         active = false
         clock.stop()
         link?.isPaused = true
+    }
+
+    /// Not already in `rests`: a call or Control Center is no reason to change what other screens show.
+    @objc private func leaves() {
+        guard handle != 0 else { return }
+        leaving.leave { phux_native_leave(handle) }
     }
 
     @objc private func resumes() {
@@ -248,13 +238,20 @@ final class HandSurface: UIView {
             coast = nil
             scroll(by: .zero, UI_WHEEL_PHASE_ENDED << UI_WHEEL_MOMENTUM_SHIFT)
         }
+        send(1)
+        drawNow()
+    }
+
+    /// A turn whose picture may not wait, with the one that is owed.
+    private func drawNow() {
         if owesFrame, let size = layout?.size {
             // Blood draws a view at rest again for a size, also for the same one, and not for a tick. The bit keeps
             // what a finger holds, as in Blood's own view.
             point(2, CGPoint(x: size.width, y: size.height), mods: 1 << 24)
         }
-        send(1)
+        mustDraw = true
         turn()
+        mustDraw = false
     }
 
     // MARK: Events

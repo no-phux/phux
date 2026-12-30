@@ -38,6 +38,9 @@ pub(super) struct Pace {
     /// Since it began.
     pictures: u32,
     again: Option<Instant>,
+    /// The same after the browser refused. A late picture of the film before
+    /// changes nothing about that.
+    retry: Option<Instant>,
 }
 
 impl Pace {
@@ -47,6 +50,7 @@ impl Pace {
             answered: now,
             pictures: 0,
             again: None,
+            retry: None,
         }
     }
 
@@ -54,6 +58,13 @@ impl Pace {
         self.unanswered.clear();
         self.pictures = 0;
         self.again = None;
+        self.retry = None;
+    }
+
+    /// The browser would not begin, as a page between two addresses cannot be
+    /// filmed.
+    fn refused(&mut self, now: Instant) {
+        self.retry = Some(now + FILMS_AGAIN);
     }
 
     fn came(&mut self, picture: Value) {
@@ -66,11 +77,15 @@ impl Pace {
     fn due(&self, takes_more: bool) -> Option<Instant> {
         let waits = takes_more && !self.unanswered.is_empty();
         let answers = waits.then_some(self.answered + APART);
-        [answers, self.again].into_iter().flatten().min()
+        [answers, self.again, self.retry]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn is_to_begin(&self, now: Instant) -> bool {
-        self.again.is_some_and(|at| at <= now)
+        let mut due = [self.again, self.retry].into_iter().flatten();
+        due.any(|at| at <= now)
     }
 
     /// The pictures to answer now.
@@ -136,7 +151,7 @@ impl Page {
     }
 
     pub(super) fn film_soon(&mut self) {
-        self.pace.again = Some(Instant::now() + FILMS_AGAIN);
+        self.pace.refused(Instant::now());
     }
 
     /// The form it is filmed in. When both are wanted, the other one is drawn
@@ -229,6 +244,25 @@ mod tests {
         pace.begins();
         pace.came(json!(4));
         assert_eq!(pace.answers(answered + STILL + APART).len(), 1);
+        assert_eq!(pace.due(true), None);
+    }
+
+    /// The browser refuses to film a page that is between two addresses, and may
+    /// still send a picture of the film before.
+    #[test]
+    fn a_refused_film_begins_again_once_whatever_comes_late() {
+        let start = Instant::now();
+        let mut pace = Pace::new(start);
+        pace.begins();
+        pace.refused(start);
+        pace.came(json!(1));
+        assert_eq!(pace.answers(start + APART), [json!(1)]);
+        // Also while the server takes no more.
+        assert_eq!(pace.due(false), Some(start + FILMS_AGAIN));
+        assert!(pace.is_to_begin(start + FILMS_AGAIN));
+        pace.begins();
+        pace.came(json!(2));
+        assert_eq!(pace.answers(start + APART * 3), [json!(2)]);
         assert_eq!(pace.due(true), None);
     }
 }
