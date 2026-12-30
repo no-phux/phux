@@ -16,11 +16,16 @@ extension HandSurface {
     }
 
     func took(_ way: Int32, line: UInt32) {
+        var handed = way
         #if targetEnvironment(simulator)
         tookWay = way
         tookCount += 1
+        if relayNext {
+            relayNext = false
+            handed = QualificationRelay.relayed(way)
+        }
         #endif
-        phux_native_way(handle, line, way)
+        phux_native_way(handle, line, handed)
         wake()
     }
 
