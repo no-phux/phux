@@ -2,6 +2,7 @@ use super::{
     BoundedSnapshotBytes, CellWide, Extras, Format, GhosttyTerminal, GridRef, Point,
     PointCoordinate, Selection, SnapshotSynthesizer, SynthesisError, emit_screen_mode,
     history_window_start, kitty_replay,
+    marks::{Mark, Part, marks},
 };
 use std::{io::Write as _, sync::OnceLock};
 
@@ -21,14 +22,16 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             return Ok(Vec::new());
         }
         let mut out = BoundedSnapshotBytes::new(max_bytes);
-        let last = paint_rows(terminal, Point::History, (start, total), &mut out)?;
+        let (last, part) = paint_rows(terminal, Point::History, (start, total), &mut out)?;
         write_scrollback_scroll_off(&mut out, total - start, viewport_rows, last)?;
+        out.bytes.extend_from_slice(part.at_end().as_bytes());
+        out.check()?;
         Ok(out.into_inner())
     }
 }
 
 /// Write rows as styled VT, from row `start` up to row `end`,
-/// and say how the last one ends. Replayed from a blank cell on, it draws them:
+/// and say how the last one ends, and what a shell marked there last. Replayed from a blank cell on, it draws them:
 /// CRLF joins the rows, printing on past the edge marks a soft wrap, and empty
 /// cells are stepped over. As spaces they would be text to the replica, and a
 /// resize would wrap them onto rows of their own.
@@ -37,49 +40,106 @@ pub(super) fn paint_rows(
     space: fn(PointCoordinate) -> Point,
     (start, end): (usize, usize),
     out: &mut BoundedSnapshotBytes,
-) -> Result<RowEnd, SynthesisError> {
+) -> Result<(RowEnd, Part), SynthesisError> {
     let edge = terminal.cols()? - 1;
-    let at = |x, y| {
-        let y = u32::try_from(y).unwrap_or(u32::MAX);
-        terminal.grid_ref(space(PointCoordinate { x, y }))
-    };
+    let at = |x, y| cell_at(terminal, space, x, y);
     let mut last = at(edge, end - 1)?;
     let row_end = RowEnd::of(last.row()?.is_wrapped()?, last.cell()?.wide()?);
     // With the free column selected, the formatter adds the glyph after it.
     if row_end == RowEnd::WrapsEarly && edge > 0 {
         last = at(edge - 1, end - 1)?;
     }
-    let mut from = start;
+    let (marks, part) = marks(terminal, space, (start, end))?;
+    let mut from = (0, start);
+    let mut marks = marks.into_iter().peekable();
     if loses_wraps() {
         for y in start..end - 1 {
-            let tail = at(edge, y)?;
-            let (cell, wraps) = (tail.cell()?, tail.row()?.is_wrapped()?);
-            let end = RowEnd::of(wraps, cell.wide()?);
-            let to = edge.saturating_sub(u16::from(end == RowEnd::WrapsEarly));
-            format_rows(terminal, (at(0, y)?, at(to, y)?), 1, out)?;
-            let next = at(0, y + 1)?.cell()?;
-            let full = if end == RowEnd::WrapsEarly {
-                let _ = write!(out.bytes, "\x1b[{}G", edge + 1);
-                // A wide glyph goes over the edge by itself, but another may be there now.
-                if next.wide()? != CellWide::Wide {
-                    out.bytes.push(b' ');
-                }
-                true
-            } else {
-                cell.has_text()? || cell.wide()? == CellWide::SpacerTail
-            };
-            if end == RowEnd::Stops || !full {
-                out.bytes.extend_from_slice(b"\r\n");
-            } else if !next.has_text()? {
-                // A space goes over the edge, and leaves an empty cell.
-                out.bytes.extend_from_slice(b" \r\x1b[1K");
+            let mut x = 0;
+            while let Some(mark) = marks.next_if(|mark| mark.y == y) {
+                paint_to_mark(terminal, space, (x, y), &mark, out)?;
+                x = mark.x;
             }
-            out.check()?;
-            from = y + 1;
+            paint_row(terminal, space, (x, y), out)?;
         }
+        from = (0, end - 1);
     }
-    format_rows(terminal, (at(0, from)?, last), end - from, out)?;
-    Ok(row_end)
+    for mark in marks {
+        paint_to_mark(terminal, space, from, &mark, out)?;
+        from = (mark.x, mark.y);
+    }
+    let rows = end - from.1;
+    format_rows(terminal, (at(from.0, from.1)?, last), rows, out)?;
+    Ok((row_end, part))
+}
+
+/// Write the cells from `from` up to a mark, and the mark.
+fn paint_to_mark(
+    terminal: &GhosttyTerminal<'_>,
+    space: fn(PointCoordinate) -> Point,
+    from: (u16, usize),
+    mark: &Mark,
+    out: &mut BoundedSnapshotBytes,
+) -> Result<(), SynthesisError> {
+    if from != (mark.x, mark.y) {
+        let before = match mark.x {
+            0 => (terminal.cols()? - 1, mark.y - 1),
+            x => (x - 1, mark.y),
+        };
+        let first = cell_at(terminal, space, from.0, from.1)?;
+        let before = cell_at(terminal, space, before.0, before.1)?;
+        format_rows(terminal, (first, before), mark.y - from.1 + 1, out)?;
+        // The formatter leaves out the empty cells at the end of a piece.
+        let _ = match mark.x {
+            0 => write!(out.bytes, "\x1b[0m\r\n"),
+            x => write!(out.bytes, "\x1b[0m\x1b[{}G", x + 1),
+        };
+    }
+    out.bytes.extend_from_slice(mark.bytes.as_bytes());
+    out.check()
+}
+
+fn cell_at<'t>(
+    terminal: &'t GhosttyTerminal<'_>,
+    space: fn(PointCoordinate) -> Point,
+    x: u16,
+    y: usize,
+) -> Result<GridRef<'t>, SynthesisError> {
+    let y = u32::try_from(y).unwrap_or(u32::MAX);
+    Ok(terminal.grid_ref(space(PointCoordinate { x, y }))?)
+}
+
+/// Write row `y` from `x` on and what joins it to the next one, for an engine that `loses_wraps`.
+fn paint_row(
+    terminal: &GhosttyTerminal<'_>,
+    space: fn(PointCoordinate) -> Point,
+    (x, y): (u16, usize),
+    out: &mut BoundedSnapshotBytes,
+) -> Result<(), SynthesisError> {
+    let edge = terminal.cols()? - 1;
+    let at = |x, y| cell_at(terminal, space, x, y);
+    let tail = at(edge, y)?;
+    let (cell, wraps) = (tail.cell()?, tail.row()?.is_wrapped()?);
+    let end = RowEnd::of(wraps, cell.wide()?);
+    let to = edge.saturating_sub(u16::from(end == RowEnd::WrapsEarly));
+    format_rows(terminal, (at(x, y)?, at(to, y)?), 1, out)?;
+    let next = at(0, y + 1)?.cell()?;
+    let full = if end == RowEnd::WrapsEarly {
+        let _ = write!(out.bytes, "\x1b[{}G", edge + 1);
+        // A wide glyph goes over the edge by itself, but another may be there now.
+        if next.wide()? != CellWide::Wide {
+            out.bytes.push(b' ');
+        }
+        true
+    } else {
+        cell.has_text()? || cell.wide()? == CellWide::SpacerTail
+    };
+    if end == RowEnd::Stops || !full {
+        out.bytes.extend_from_slice(b"\r\n");
+    } else if !next.has_text()? {
+        // A space goes over the edge, and leaves an empty cell.
+        out.bytes.extend_from_slice(b" \r\x1b[1K");
+    }
+    out.check()
 }
 
 /// Write from the first cell to the last one, both included, which are on `rows` rows.
