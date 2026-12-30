@@ -146,6 +146,9 @@ pub struct ApprovalRow {
     pub title: str,
     /// Who asks. The name is what the asker says of itself.
     pub who: str,
+    /// The credential that the asker came in with, empty without one, and what the server calls the thing asked for.
+    pub credential: str = "",
+    pub method: str = "",
     /// What came with it, which the asker wrote.
     pub sent: str = "",
     /// It asks for a secret. A yes needs more than one press: `phux approve` shows all of it first.
@@ -160,7 +163,7 @@ priv const NAMED: u64 = 3
 /// The rows of `phux approvals --json`, or `.None` when `json` is not such a list.
 pub fn approval_rows(json: str) -> Option<Vec<ApprovalRow>> {
     let all = read_approvals(json)?
-    .Some([ApprovalRow { id: a.id.clone(), title: a.says.clone(), who: asker(a.who), sent: a.sent.clone() ?? "", secret: a.secret, about: if a.subjects.len() > NAMED { [plain(s) for s in a.subjects] } else { [] } } for a in all])
+    .Some([ApprovalRow { id: a.id.clone(), title: a.says.clone(), who: asker(a.who), credential: plain(a.who.credential ?? ""), method: plain(a.method), sent: a.sent.clone() ?? "", secret: a.secret, about: if a.subjects.len() > NAMED { [plain(s) for s in a.subjects] } else { [] } } for a in all])
 }
 
 priv fn asker(w: Who) -> str {

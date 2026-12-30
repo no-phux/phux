@@ -136,6 +136,8 @@ priv const SENDING: str = "Sending…"
 
 /// The keys act on the chosen card, the buttons on their own.
 priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
+    // The card says why.
+    if c.away { return }
     if s.deciding.any({ d => d.id == c.id }) { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))); return }
     v.row("decide", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
         if !c.secret { decision(s, f, c, "Approve", true, mut v) }
