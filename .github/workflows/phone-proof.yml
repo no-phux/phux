@@ -88,6 +88,11 @@ jobs:
         run: |
           cd clients/rune
           cargo xtask ios build --target simulator --out "$RUNNER_TEMP/app"
+      - name: Give panes the shell a Mac has
+        # The runner's account has bash, and phux starts the account's shell.
+        run: |
+          sudo chsh -s /bin/zsh "$USER"
+          dscl . -read "/Users/$USER" UserShell | grep -F /bin/zsh
       - name: Use the app
         env:
           PHUX: ${{ steps.server.outputs.phux }}

@@ -218,8 +218,9 @@ extension HandSurface {
         if let probe { try await picture("ios-hand-selection", probe) }
         await touch([CGPoint(x: copy.midX, y: copy.midY)])
         try await Task.sleep(for: .milliseconds(200))
-        // Lets go of the selection, away from its ends.
-        await touch([CGPoint(x: bounds.midX, y: place.y - 90)])
+        // Lets go of the selection, away from its ends. Near the top that is below it: above is the title, with its menu.
+        let above = phux_native_pane_at(handle, Float(bounds.midX), Float(place.y - 90))
+        await touch([CGPoint(x: bounds.midX, y: place.y + (above ? -90 : 90))])
         return UIPasteboard.general.string ?? ""
     }
 

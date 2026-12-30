@@ -4,6 +4,8 @@ import UIKit
 extension HandSurface {
     /// What the last landing took, step by step, for the first tap's note in the check's log.
     @MainActor static var lastLanding = ""
+    /// The parts of the last `turn()`, step by step.
+    @MainActor static var lastTurn = ""
 
     /// A hold that comes late, on a main thread that was busy. The timer's callback runs first and the lift after it,
     /// which is the order a late timer makes. Both are direct calls here, not UIKit events: this check cannot make the
