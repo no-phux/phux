@@ -41,7 +41,6 @@ final class HandSurface: UIView {
     private(set) var beganInPane = false
     private var holding: DispatchWorkItem?
     /// When the hold is due, by the system clock, and whether it was put off once.
-    private var holdDue: TimeInterval = 0
     private var deferredHold = false
     /// The simulator check turns this off to show the bug the deferral is for. Always on in use.
     var holdDefers = true
@@ -317,9 +316,8 @@ final class HandSurface: UIView {
         #if targetEnvironment(simulator)
         HandSurface.lastLanding = clock.steps.joined(separator: ", ")
         #endif
-        holdDue = ProcessInfo.processInfo.systemUptime + HandTouches.hold
         deferredHold = false
-        armHold(after: HandTouches.hold)
+        armHold(after: HandTouches.hold - HandTouches.deferral)
     }
 
     private func armHold(after delay: TimeInterval) {
@@ -329,12 +327,10 @@ final class HandSurface: UIView {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    /// The hold's timer fired. If the main thread ran late, a lift it has not
-    /// handled yet may be queued behind this timer. Give the queued touches a
-    /// moment to come in, and hold only if the finger is still down then.
+    /// The hold's timer fired. A lift the main thread has not handled yet may be queued behind this timer. Every hold
+    /// waits one deferral for those touches, and holds only if the finger is still down then.
     func holdCame() {
-        let late = ProcessInfo.processInfo.systemUptime - holdDue > HandTouches.lateness
-        if late && holdDefers && !deferredHold {
+        if holdDefers && !deferredHold {
             deferredHold = true
             return armHold(after: HandTouches.deferral)
         }

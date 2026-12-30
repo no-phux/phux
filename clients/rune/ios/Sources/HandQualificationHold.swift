@@ -28,15 +28,15 @@ extension HandSurface {
             throw NativeFailure.message("The stall without the deferral did not reproduce the bug: selected \(bug.selected), keyboard \(bug.keyboard)")
         }
         try probe.checkpoint("hold stall: bug shown without the deferral")
-        // Four: the hold is counted from the end of the landing. Stalls that end just before the hold and just after it,
-        // each lifted (no selection, keyboard up) and still down (selected).
-        for milliseconds in [380, 420, 480] {
-            let seconds = Double(milliseconds) / 1000
-            let lifted = try await landingStep("hold after a landing, lifted after \(milliseconds) ms", stallFor: seconds, fingerUp: true)
+        // Four: stalls of 380, 440 and 480 ms after the landing. The first timer is due at 350 ms, so each stall
+        // runs past it and the callback waits its deferral. Lifted: no selection, keyboard up. Still down: selected.
+        for milliseconds in [380, 440, 480] {
+            let length = Double(milliseconds) / 1000
+            let lifted = try await stallStep("hold after a landing, lifted after \(milliseconds) ms", fingerUp: true, deferring: true, length: length)
             guard !lifted.selected, lifted.keyboard else {
                 throw NativeFailure.message("A lift \(milliseconds) ms after a landing selected text: selected \(lifted.selected), keyboard \(lifted.keyboard)")
             }
-            let down = try await landingStep("hold after a landing, still down after \(milliseconds) ms", stallFor: seconds, fingerUp: false)
+            let down = try await stallStep("hold after a landing, still down after \(milliseconds) ms", fingerUp: false, deferring: true, length: length)
             guard down.selected else {
                 throw NativeFailure.message("A finger still down \(milliseconds) ms after a landing did not select text")
             }
@@ -48,38 +48,16 @@ extension HandSurface {
 
     /// Puts the keyboard away, reads the place, then runs one stall. The finger is lifted after the stall when it
     /// stayed down, and the menu and keyboard are read only once they settle (or a second passes).
-    private func stallStep(_ what: String, fingerUp: Bool, deferring: Bool) async throws -> (selected: Bool, keyboard: Bool) {
+    private func stallStep(_ what: String, fingerUp: Bool, deferring: Bool, length: TimeInterval = 0.6) async throws -> (selected: Bool, keyboard: Bool) {
         try await putAway(what, KeyboardWatch(shown: keyboard.isUp))
         let place = aboveCaret()
         holdDefers = deferring
         defer { holdDefers = true }
-        stall(at: place, fingerUp: fingerUp)
+        stall(at: place, fingerUp: fingerUp, length: length)
         if !fingerUp {
             // A late hold waits 50 ms before it is decided. Lifting first would cancel that wait and count a tap.
             guard await settle(1, { self.touches.state == .held }) else {
                 throw NativeFailure.message("The hold never came with the finger still down")
-            }
-            lifted(at: place, at: ProcessInfo.processInfo.systemUptime)
-        }
-        let selected = await settle(1) { self.copyShown }
-        let up = await settle(1) { self.keyboard.isUp }
-        if selected { await touch([CGPoint(x: bounds.midX, y: place.y - 90)]) }
-        return (selected, up)
-    }
-
-    /// A landing, then a stall, with the real timer and no direct call. The lift (`fingerUp`) comes at once after the stall,
-    /// before the timer runs; otherwise the finger stays down and the real timer must hold it.
-    private func landingStep(_ what: String, stallFor: TimeInterval, fingerUp: Bool) async throws -> (selected: Bool, keyboard: Bool) {
-        try await putAway(what, KeyboardWatch(shown: keyboard.isUp))
-        let place = aboveCaret()
-        holdDefers = true
-        landed(at: place)
-        Thread.sleep(forTimeInterval: stallFor)
-        if fingerUp {
-            lifted(at: place, at: ProcessInfo.processInfo.systemUptime)
-        } else {
-            guard await settle(1, { self.touches.state == .held }) else {
-                throw NativeFailure.message("The hold never came \(Int(stallFor * 1000)) ms after a landing, with the finger still down")
             }
             lifted(at: place, at: ProcessInfo.processInfo.systemUptime)
         }
@@ -103,10 +81,11 @@ extension HandSurface {
         return done()
     }
 
-    /// The synchronous part of a stall. Thread.sleep is unavailable from async code, so it lives here.
-    private func stall(at place: CGPoint, fingerUp: Bool) {
+    /// The synchronous part of a stall. Thread.sleep is unavailable from async code, so it lives here. The landing is
+    /// inside the stall, so the length counts from the landing, as a real finger's does.
+    private func stall(at place: CGPoint, fingerUp: Bool, length: TimeInterval) {
         landed(at: place)
-        Thread.sleep(forTimeInterval: 0.6)
+        Thread.sleep(forTimeInterval: length)
         holdCame()
         if fingerUp { lifted(at: place, at: ProcessInfo.processInfo.systemUptime) }
     }

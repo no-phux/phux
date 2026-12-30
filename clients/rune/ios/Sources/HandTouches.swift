@@ -20,10 +20,8 @@ struct HandTouches {
     /// How far a finger may wander and still tap.
     static let slop: CGFloat = 8
     static let hold: TimeInterval = 0.4
-    /// How late the hold's timer may run before it waits for queued touches: about a frame. A real long press is not
-    /// held later than the landing's own work; a late one waits one deferral before it is decided.
-    static let lateness: TimeInterval = 0.02
-    /// The wait for queued touches before a late hold is decided.
+    /// The wait for queued touches before a hold is decided. Every hold waits this once, so a lift already queued behind
+    /// the timer wins. The first timer is due `hold - deferral` after the landing, so a long press still comes at `hold`.
     static let deferral: TimeInterval = 0.05
 
     enum State { case idle, pressed, held, scrolling, swiping }
