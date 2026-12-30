@@ -25,25 +25,29 @@ extension HandSurface {
         }
         defer { HandSurface.dropsLeft = 0 }
         let before = HandSurface.framesDrawn
+        let started = ContinuousClock.now
         HandSurface.dropsLeft = 10
         keyboard.input.insertText("z")
-        let settled = try await owedFrameDrew(since: before)
+        let firstMs = try await owedFrameDrew(since: before, started: started)
         let drawn = HandSurface.framesDrawn - before
-        probe.note("repaint: \(drawn) frame(s) drawn after the drops, \(HandSurface.dropsLeft) drop(s) left, owed \(owesFrame), link paused \(link?.isPaused == true)")
-        try await picture("ios-repaint", probe)
-        guard settled else {
+        let first = firstMs.map { "\($0) ms" } ?? "none"
+        probe.note("repaint: \(drawn) frame(s) drawn after the drops, first after \(first), \(HandSurface.dropsLeft) drop(s) left, owed \(owesFrame), link paused \(link?.isPaused == true)")
+        guard firstMs != nil else {
             throw NativeFailure.message("The dropped frame was never drawn again: \(drawn) frame(s) after the change, \(HandSurface.dropsLeft) drop(s) left, owed \(owesFrame)")
         }
         keyboard.input.deleteBackward()
     }
 
-    /// Waits up to five seconds for a frame drawn after the drops, with the view at rest, and says whether it came.
-    private func owedFrameDrew(since before: Int) async throws -> Bool {
-        for _ in 0..<50 {
-            if HandSurface.framesDrawn > before, !owesFrame, link?.isPaused == true { return true }
+    /// Waits up to two seconds for a frame drawn after the drops, with the view at rest. Returns how long that took in
+    /// milliseconds, or nil when none came.
+    private func owedFrameDrew(since before: Int, started: ContinuousClock.Instant) async throws -> Int? {
+        for _ in 0..<20 {
+            if HandSurface.framesDrawn > before, !owesFrame, link?.isPaused == true {
+                return Int(started.duration(to: .now) / .milliseconds(1))
+            }
             try await Task.sleep(for: .milliseconds(100))
         }
-        return false
+        return nil
     }
 }
 #endif
