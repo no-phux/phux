@@ -31,7 +31,7 @@ final class HandSurface: UIView {
     var groundChanged: ((Bool) -> Void)?
 
     private let onList: Bool
-    private let edge = KeyboardEdge()
+    let edge = KeyboardEdge()
     private(set) lazy var keyboard = HandKeyboard(self)
     /// The bottom inset the pane lays out with: the keyboard's room while it is up.
     var keyboardRoom: CGFloat { layout?.insets.bottom ?? 0 }
@@ -51,13 +51,7 @@ final class HandSurface: UIView {
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
     var link: CADisplayLink?
-    private struct Layout: Equatable {
-        let size: CGSize
-        let scale: CGFloat
-        let insets: UIEdgeInsets
-        let typing: Bool
-    }
-    private var layout: Layout?
+    private var layout: HandLayout?
     private lazy var orders = HandOrders(surface: self)
 
     /// `onList`: with the list, and not with what was open last.
@@ -125,21 +119,6 @@ final class HandSurface: UIView {
         laysOut = true
         turn()
         laysOut = false
-    }
-
-    private func usableScreen(_ size: CGSize, _ scale: CGFloat) -> Layout {
-        var insets = safeAreaInsets
-        // The inner display can put the status bar on one side and report
-        // zero top inset. Leave the header clear of both rounded corners.
-        if size.width > size.height, insets.top == 0 {
-            insets.top = 10
-            insets.left = max(insets.left, 24)
-            insets.right = max(insets.right, 24)
-        }
-        let keys = edge.overlap(of: bounds.height).target
-        let up = keyboard.isUp && keys > insets.bottom
-        if up { insets.bottom = keys }
-        return Layout(size: size, scale: scale, insets: insets, typing: up)
     }
 
     private func resize(_ size: CGSize, _ scale: CGFloat) -> Bool {
