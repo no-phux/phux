@@ -41,7 +41,10 @@ extension HandSurface {
             if fired { break }
             try await Task.sleep(for: .milliseconds(100))
         }
-        guard fired else { throw NativeFailure.message("the empty session was never seen after the cut") }
+        // Unchanged connections: Blood did not dial again in time. A higher count: the empty session passed between turns.
+        guard fired else {
+            throw NativeFailure.message("the empty session was never seen after the cut: connections \(takenBefore) before, \(tookCount) now")
+        }
         probe.note("reopen: typed while empty, writes \(writesAtHook), keyboard up \(keyboardAtHook), connections \(tookCount)")
         guard keyboardAtHook else {
             throw NativeFailure.message("The keyboard was down when the empty session was seen.")
