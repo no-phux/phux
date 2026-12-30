@@ -334,7 +334,8 @@ pub fn App.drop_frame(mut a: App, w: u64, at: u64) {
         a.windows[w].frames[at].share = gone.share
     }
     let had = a.windows[w].facts.at
-    a.windows[w].facts.at = std.num.min(if had > at { had - 1 } else { had }, a.windows[w].frames.len() - 1)
+    let next = if had > at { had - 1 } else if had < at { had } else { a.used_before(w) ?? had }
+    a.windows[w].facts.at = std.num.min(next, a.windows[w].frames.len() - 1)
 }
 
 pub fn App.focus(mut a: App, w: u64, on: desk.base.PaneRef) {
