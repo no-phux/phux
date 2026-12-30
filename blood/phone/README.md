@@ -23,6 +23,11 @@ split, hold the title to see each pane's position, or tap More → Switch Pane.
 The previous terminal stays cached without receiving input or drawing
 behind the list.
 
+On iOS, swipe right from the left edge to open Sessions, then swipe left
+on the list to return. A right swipe backs out of a menu one level at a
+time. Swipe across the focused terminal to step through folded panes or
+compact tabs. Use the title instead when a program handles the mouse.
+
 Run `bun tools/main.ts desk run blood/desktop/scripts/hand-resize.desk` with
 `PHUX` set to a phux 2 binary to exercise folding, typing and reopening.
 The [Android app](../../clients/rune/android) uses the Blood web client

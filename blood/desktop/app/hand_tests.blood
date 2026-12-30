@@ -38,6 +38,23 @@ test "a compact phone has the list or one pane, and a split gives the pane all o
     }
 }
 
+test "thumb swipes step through folded panes and leave one screen at a time" {
+    let s = held(393.0, 852.0)?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .None
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .Some(.Run { name }) && name == "next-pane"
+    assert s.app.windows[0].swipe(210.0, 300.0, 90.0) is .Some(.Run { name }) && name == "previous-pane"
+    assert s.app.windows[0].swipe(32.0, 300.0, 90.0) is .Some(.Run { name }) && name == "toggle-list"
+    s.does("toggle-list")?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .Some(.Run { name }) && name == "toggle-list"
+    s.does("new-session")?
+    assert s.app.windows[0].swipe(32.0, 300.0, 90.0) is .Some(.Away)
+    s.does("back")?
+    assert s.app.windows[0].covers_panes() && s.app.windows[0].top() is .None
+}
+
 test "folding and raising the keyboard preserve the split and focused pane" {
     let s = held(951.0, 669.0)?
     s.app.windows[0].to_front()
