@@ -48,7 +48,7 @@ final class HandSurface: UIView {
     /// The check's hook for one turn: it runs at the end of `turn()` and clears itself when it is done.
     var onTurnEnd: (() -> Void)?
     #endif
-    /// When the hold is due, by the system clock, and whether it was put off once.
+    /// Whether this hold has already waited its deferral for queued touches.
     private var deferredHold = false
     /// The simulator check turns this off to show the bug the deferral is for. Always on in use.
     var holdDefers = true
