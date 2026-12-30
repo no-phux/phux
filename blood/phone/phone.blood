@@ -25,6 +25,15 @@ pub fn save(handle: u64) {
     h.save_at = .None
 }
 
+/// The app is in the background, and iOS stops it soon. Draws nothing, as it may not there.
+@export("phux_native_leave")
+pub fn leave(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    h.app.give_sizes_back()
+    provide { std.os.Libc } { provide { std.sys.Host } { for l in mut h.app.lines { l.send() } } }
+}
+
 @export("phux_native_close")
 pub fn close(handle: u64) {
     save(handle)

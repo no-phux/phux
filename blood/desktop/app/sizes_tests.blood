@@ -23,7 +23,8 @@ priv fn Fake.after(mut s: Fake, ms: u64) -> Vec<u64> fails { std.Malformed } {
 }
 
 priv fn on_phone() -> Fake fails { std.Malformed } {
-    let s = held(393.0, 852.0)?
+    // Narrower than the 40 columns that the server says it has.
+    let s = held(320.0, 568.0)?
     for i in 0..10u64 { s.did = true; let _ = s.turn(i)? }
     s
 }
@@ -53,11 +54,23 @@ test "a pane that is left on a phone gives its size back, and so does the app th
     s.app.windows[0].to_front()
     let _ = s.after(1000)?
     assert s.after(1400)? == [1]
-    let info = s.app.windows[0].facts.window
-    s.app.told(0, .Window { info: ui.WindowInfo { focused: false, ..info } })
-    assert s.after(1401)? == [2]
-    s.app.told(0, .Window { info })
-    assert s.after(1500)? == [] && s.after(1900)? == [1]
+    s.answer()?
+    s.app.give_sizes_back()
+    assert s.claims()? == [2]
+    s.answer()?
+    // It is stopped until the person is back.
+    assert s.after(9000)? == [] && s.after(9400)? == [1]
+}
+
+test "a pane that fits is left as it is, until it has more than there is room for" {
+    let s = held(1400.0, 900.0)?
+    for i in 0..10u64 { s.did = true; let _ = s.turn(i)? }
+    s.app.windows[0].to_front()
+    assert s.after(0)? == [] && s.after(400)? == [] && s.after(5000)? == []
+    assert s.app.sizes_wake() is .None
+    s.app.windows[0].facts.window.w = 320.0
+    // Folded: one of the two panes goes out of view, and the other has too little room.
+    assert s.after(6000)? == [] && s.after(6400)? == [2, 1]
 }
 
 test "a person can give the size back and take it again, and only in a hand" {

@@ -68,6 +68,7 @@ final class HandSurface: UIView {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(look), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(rests), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(leaves), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(resumes), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -162,10 +163,6 @@ final class HandSurface: UIView {
         guard active else { return }
         endTouch()
         coast = nil
-        // Before the turn, so that the other screens have their sizes back before the system stops this app.
-        if let layout {
-            phux_native_resize(handle, Float(layout.size.width), Float(layout.size.height), Float(layout.scale), false)
-        }
         turn()
         // After the turn: it must not hand the document straight back while the app is still active.
         keyboard.input.suspend()
@@ -174,6 +171,9 @@ final class HandSurface: UIView {
         clock.stop()
         link?.isPaused = true
     }
+
+    /// Not already in `rests`: a call or Control Center is no reason to change what other screens show.
+    @objc private func leaves() { phux_native_leave(handle) }
 
     @objc private func resumes() {
         active = true
