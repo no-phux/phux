@@ -36,3 +36,56 @@ test "a longer text keeps the hits that have it, and a search ends with the find
     let _ = a.settle()
     assert a.windows[0].facts.search is .None
 }
+
+/// Opens the finder on a line that was found in pane 3 of another session, and takes it.
+priv fn takes_hit(mut a: App) {
+    let place = desk.base.Place { line: a.lines[0].id, session: "b", pane: .Some(pane_no(3)) }
+    let over = desk.base.Over { area: "finder", what: "all" }
+    a.windows[0].facts.over = [over.clone()]
+    a.windows[0].areas.finder = desk.finder.State { query: "needle" }
+    a.windows[0].facts.search = .Some(desk.base.Search { text: "needle", hits: [desk.base.Hit { place, computer: "", name: "p", text: "a needle", from: 2 }] })
+    let row = desk.finder.rows(a.windows[0].areas.finder, a.windows[0].facts, over).find_index({ r => r.go is .Read { .. } })
+    assert row is .Some(_)
+    a.told(0, .Finder(.Take { row }))
+    let _ = a.settle()
+}
+
+/// The session of the second connection is there, with the line far up in its pane.
+priv fn attaches_late(mut a: App) {
+    a.lines[1].core.serves("b", [3])
+    for p in mut a.lines[1].core.client.panes {
+        p.replica = bphux.Replica.new(20, 4)
+        p.replica.phase = .Live
+        p.replica.gen = bphux.Generation { stream: 1, bootstrap: 1 }
+        p.replica.screen.feed(std.bytes.of_str("a needle\r\n${"more\r\n".repeat(40)}"))
+    }
+    for _ in 0..3u64 { let _ = a.settle() }
+}
+
+test "a line found in a session that attaches late is shown and marked once its pane is there" {
+    let a = typing_app()
+    takes_hit(mut a)
+    // The connection is asked for, then made, and answers only after a while.
+    for _ in 0..3u64 { let _ = a.settle() }
+    dialled(mut a)
+    for _ in 0..3u64 { let _ = a.settle() }
+    attaches_late(mut a)
+    assert sessions(a, 0) == "/b "
+    assert a.windows[0].top() is .Some(o) && o.area == "pane" && o.what == "find"
+    let on = desk.base.PaneRef { line: a.lines[1].id, pane: pane_no(3) }
+    assert a.windows[0].facts.tile(on) is .Some(t) && t.found == .Some((1, 1))
+    assert a.lines[1].core.client.pane(pane_no(3)) is .Some(p) && p.replica.screen.viewport_offset() > 0
+}
+
+test "who goes elsewhere before the session attaches is not taken to the line later" {
+    let a = typing_app()
+    takes_hit(mut a)
+    dialled(mut a)
+    let out = desk.base.Out {}
+    out.asks.push(.Show { place: place_of(a, "last"), put: .Here })
+    a.carry_out(0, mut out)
+    attaches_late(mut a)
+    a.show(0, place_of(a, "b"), .Here)
+    for _ in 0..3u64 { let _ = a.settle() }
+    assert sessions(a, 0) == "/b " && a.windows[0].facts.over.is_empty()
+}

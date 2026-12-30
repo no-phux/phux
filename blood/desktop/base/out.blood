@@ -71,6 +71,8 @@ pub enum Ask {
     /// Gives the keyboard to a pane in view.
     Focus { on: PaneRef },
     Show { place: Place, put: Put },
+    /// Shows a pane and finds that text in it, as soon as it is there. What the person does before then ends the wish.
+    Read { place: Place, text: str },
     /// The same for a computer that there may be no connection to yet.
     Visit { computer: str, session: str, put: Put },
     /// Takes a frame out of the window. What it shows goes on. The last one stays.

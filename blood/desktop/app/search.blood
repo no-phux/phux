@@ -89,3 +89,32 @@ pub fn App.found(a: App) -> Option<desk.base.Search> {
     let busy = a.lines.any({ l => l.core.hunt is .Some(_) })
     .Some(desk.base.Search { text: s.text.clone(), hits: s.hits.clone(), busy, full: s.hits.len() >= IN_ALL, refused: s.refused.clone() })
 }
+
+/// The connection by its number alone: it may be made, or made anew, before the pane is there.
+priv struct Reads { line: u32, pane: bphux.state.PaneId, text: str }
+
+/// Goes to a line that was found. The session may be shown over another connection than the one that found it.
+pub fn App.read(mut a: App, w: u64, place: desk.base.Place, text: str) {
+    a.windows[w].reads = .None
+    if a.line(place.line) is .None { return }
+    a.show(w, place, .Here)
+    let line = a.keyed(w) ?? { return }
+    let pane = place.pane.clone() ?? { return }
+    a.windows[w].reads = .Some(Reads { line, pane, text: text.clone() })
+}
+
+/// Finds that text once its pane is in view. True when it did.
+pub fn App.read_on(mut a: App, w: u64) -> bool {
+    let .Some(r) = std.mem.take(mut a.windows[w].reads) else { return false }
+    if a.keyed(w) != .Some(r.line) { return false }
+    let on: Option<desk.base.PaneRef> = if a.numbered(r.line) is .Some(n) { .Some(desk.base.PaneRef { line: a.lines[n].id, pane: r.pane.clone() }) } else { .None }
+    let there = if on is .Some(p) { a.windows[w].facts.tile(p) is .Some(_) } else { false }
+    if !there { a.windows[w].reads = .Some(move r); return false }
+    let out = desk.base.Out {}
+    out.asks.push(.Run { act: bphux.input.Named { name: "find-in-pane", args: [toml.Entry { key: "text", value: .Str(r.text.clone()) }] }, on })
+    a.carry_out(w, mut out)
+    // The bar takes the keyboard once it is drawn, and what it found is told after that.
+    a.opened = .Some(a.windows[w].id)
+    a.behind = true
+    true
+}

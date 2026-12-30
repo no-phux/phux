@@ -138,6 +138,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     if a.checked() { changed = true }
     if a.tend_shares() { changed = true }
     for w in 0..a.windows.len() {
+        if a.read_on(w) { changed = true }
         let asks = desk.base.Out {}
         a.windows[w].look(mut asks)
         a.carry_out(w, mut asks)
