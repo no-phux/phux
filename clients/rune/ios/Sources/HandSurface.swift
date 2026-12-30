@@ -12,7 +12,7 @@ final class HandSurface: UIView {
     /// Blood's `UiMetal`.
     private(set) var renderer: OpaquePointer?
     private(set) var laysOut = false
-    /// The last frame found no drawable, or came too soon, so it is drawn once more.
+    /// The last frame was lost, or came too soon or too late, so it is drawn once more.
     var owesFrame = false
     /// When the last one was handed to Metal, and whether the next one may not wait. See `drawsTooSoon`.
     var drawnAt: TimeInterval = 0
