@@ -187,6 +187,8 @@ pub enum Action {
     LinkAgree,
     /// Whether the server keeps its computer from sleeping: `off`, `while-agents-work` or `always`.
     KeepAwake { mode: str },
+    /// Decides what waits for the owner.
+    Approve { id: str, yes: bool },
     /// The same on "Use your ssh key?".
     SignLeft,
     SignEnter,

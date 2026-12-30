@@ -22,10 +22,27 @@ test "a list that is another is read, and the next one is waited for" {
     list_told(mut c, next[0], "{\"seen\":0,\"approvals\":[]}")?
     assert !c.approvals_due
     let again = gone_out(mut c)
-    list_told(mut c, again[0], "{\"seen\":1,\"approvals\":[{\"id\":\"aa\"}]}")?
-    assert c.approvals_due
+    list_told(mut c, again[0], "{\"seen\":1,\"approvals\":[{\"id\":\"aa\",\"method\":\"close\"}]}")?
+    assert c.approvals_due && c.approvals[0].id == "aa"
     let last = gone_out(mut c)
     // This device is not the owner's.
     c.apply(bphux.ERROR, frame([(1, num(bphux.uint(last[0].1, 1), 4)), (3, b"you may not".to_vec())]))?
     assert gone_out(mut c).is_empty() && c.client.notices.is_empty()
+}
+
+test "the owner's decision goes to the server, and what came of it is known by its id" {
+    let c = met()?
+    c.look_everywhere()
+    let asked = gone_out(mut c)
+    list_told(mut c, asked[asked.len() - 1], "{\"seen\":1,\"approvals\":[{\"id\":\"aa\",\"method\":\"close\"},{\"id\":\"bb\",\"method\":\"close\"}]}")?
+    let _ = gone_out(mut c)
+    c.act(.Approve { id: "aa", yes: true })
+    c.act(.Approve { id: "bb", yes: false })
+    let said = gone_out(mut c)
+    assert said.len() == 2 && said[0].0 == bphux.server.BLOCK_CALL && text_of(said[0].1, 5) == "host.approve"
+    assert text_of(said[0].1, 6).ends_with("{\"id\":\"aa\",\"approve\":true}") && text_of(said[1].1, 6).ends_with("{\"id\":\"bb\",\"approve\":false}")
+    list_told(mut c, said[0], "null")?
+    c.apply(bphux.ERROR, frame([(1, num(bphux.uint(said[1].1, 1), 4)), (3, b"too old".to_vec())]))?
+    assert c.decided.len() == 2 && c.decided[0].why.is_empty() && c.decided[1].id == "bb" && c.decided[1].why == "too old"
+    assert [a.id.clone() for a in c.approvals] == ["bb"]
 }

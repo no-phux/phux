@@ -1,0 +1,26 @@
+/// What waits on each computer until its owner says yes.
+namespace desk.app
+
+/// Gives the window in front what is held now, and what came of the person's decisions. True when it has to be drawn again.
+pub fn App.look_at_approvals(mut a: App, front: u64, mut out: desk.base.Out) -> bool {
+    let held: Vec<desk.waiting.Held> = []
+    let decided: Vec<bphux.state.ApprovalDecided> = []
+    for l in mut a.lines { l.core.approvals_due = false; for d in std.mem.take(mut l.core.decided) { decided.push(d.clone()) } }
+    for l in a.lines {
+        if l.server.left || !(l.core.client.connection is .Attached) { continue }
+        for r in l.core.approvals {
+            held.push(desk.waiting.Held { id: r.id.clone(), line: l.id, computer: l.computer.clone(), title: r.title.clone(), who: r.who.clone(), sent: r.sent.clone(), secret: r.secret })
+        }
+    }
+    a.windows[front].approvals(move held, decided, mut out)
+}
+
+priv fn Window.approvals(mut w: Window, move held: Vec<desk.waiting.Held>, decided: [bphux.state.ApprovalDecided], mut out: desk.base.Out) -> bool {
+    let before = desk.waiting.held_ids(w.areas.waiting)
+    for d in decided { desk.waiting.decided(mut w.areas.waiting, w.facts, d.id, d.why, mut out) }
+    desk.waiting.holds(mut w.areas.waiting, w.facts, move held, mut out)
+    let now = desk.waiting.held_ids(w.areas.waiting)
+    // The badge was counted before this was read.
+    w.facts.held = now.len()
+    !decided.is_empty() || now != before
+}

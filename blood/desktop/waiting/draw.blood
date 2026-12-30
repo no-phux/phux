@@ -2,7 +2,7 @@ namespace desk.waiting
 
 /// Use the same space beside the sidebar for placement and for fitting answers.
 pub fn card_width(f: desk.base.Facts) -> f32 {
-    let left = if f.list is .Some(at) { at.right() } else { 0.0 }
+    let left = if f.list is .Some(at) && f.hand is .None { at.right() } else { 0.0 }
     std.num.clamp(f.window.w - left - 2.0 * desk.base.AROUND, 0.0, 420.0)
 }
 
@@ -46,7 +46,7 @@ priv fn how(s: State, f: desk.base.Facts, all: [Card], mut v: ui.View<Msg>) {
     let keys: Vec<(str, str)> = []
     if wide >= 400.0 && all.any({ c => c.id == chosen(s) && !c.choices.is_empty() }) { keys.push((desk.base.sign(f, .Tab), "suggestion")) }
     keys.push((desk.base.sign(f, .Enter), if wide >= 300.0 { "send the answer" } else { "send" }))
-    desk.base.hint(f, if s.held.is_empty() { "" } else { "An approval has its own key." }, keys, mut v)
+    desk.base.hint(f, if s.held.is_empty() || f.hand is .Some(_) { "" } else { "An approval has its own key." }, keys, mut v)
 }
 
 priv fn answering(s: State, all: [Card]) -> bool {
@@ -113,11 +113,11 @@ priv fn plain(f: desk.base.Facts, text: str, mut v: ui.View<Msg>, move msg: Msg)
 /// The keys act on the chosen card, the buttons on their own.
 priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
     v.row("decide", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
-        decision(s, f, c, "Approve", true, mut v)
+        if !c.secret { decision(s, f, c, "Approve", true, mut v) }
         decision(s, f, c, "Deny", false, mut v)
     }
-    if !here { return }
-    v.text("keys", "${f.keys_of("approve")} approves. ${f.keys_of("deny")} denies.", v.style(ink(f, f.look.quiet)))
+    if !here || f.hand is .Some(_) { return }
+    v.text("keys", "${if c.secret { "" } else { "${f.keys_of("approve")} approves. " }}${f.keys_of("deny")} denies.", v.style(ink(f, f.look.quiet)))
 }
 
 priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mut v: ui.View<Msg>) {
@@ -161,7 +161,7 @@ priv fn field(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, here:
     }
     let id = c.id.clone()
     let look = v.style(ui.Style { font: face(f), ..desk.base.field_look(f, true, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text }) })
-    v.text_field("answer", desk.base.hinted(hint), field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 17.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
+    v.text_field("answer", desk.base.hinted(hint), field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: if f.hand is .Some(_) { f.press_high() } else { f.look.size + 17.0 } }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
     // The field has the keyboard, so these win over its own keys. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
     v.on_key(.Enter, ui.Mods {}, .Send)
     v.on_key(.Enter, ui.Mods { shift: true }, .Hold)
@@ -191,7 +191,7 @@ priv fn bind(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn face(f: desk.base.Facts) -> ui.Font { ui.Font.sized(f.look.size, ui.FACE_REGULAR) }
+priv fn face(f: desk.base.Facts) -> ui.Font { ui.Font.sized(f.letters_size(), ui.FACE_REGULAR) }
 
 priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: face(f), color: .Some(color) } }
 

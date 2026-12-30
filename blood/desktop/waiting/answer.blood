@@ -53,13 +53,16 @@ priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.
         else { s.fault = "That approval is no longer held. Nothing was sent." }
         return
     }
-    if !now.any({ x => x == id }) { return }
-    let args: Vec<str> = if yes { ["phux", "approve", "--yes", "--json", id.clone()] } else { ["phux", "deny", "--json", id.clone()] }
-    out.asks.push(.Exec { area: "waiting", what: "decide", args, cwd: "" })
+    let i = s.held.find_index({ h => h.id == id }) ?? { return }
+    if yes && s.held[i].secret { s.fault = IN_A_TERMINAL; return }
+    out.input(s.held[i].line, .Approve { id: id.clone(), yes })
+    s.deciding = id.clone()
     s.done.push(id.clone())
     s.stale = ""
     s.fault = ""
 }
+
+priv const IN_A_TERMINAL: str = "This asks for a secret. Read all of it and approve it in a terminal, with phux approve."
 
 /// More than this may not be seen whole in a notice.
 priv const NOTICE_MOST: u64 = 120
@@ -88,7 +91,7 @@ priv fn question_notice(w: desk.base.Waiting, id: str) -> desk.base.Notice {
 
 /// It can be approved there only when all of it is there to be read. A no is always safe.
 priv fn approval_notice(h: Held, body: str) -> desk.base.Notice {
-    let whole = is_whole(body)
+    let whole = !h.secret && is_whole(body)
     let answers: Vec<str> = if whole { [DENY.clone(), APPROVE.clone()] } else { [DENY.clone()] }
     desk.base.Notice { id: h.id.clone(), title: "Approval", body: body.clone(), answers }
 }
@@ -102,7 +105,7 @@ pub fn replied(mut s: State, f: desk.base.Facts, id: str, reply: desk.base.Reply
     settle(mut s, f.waiting)
     if s.held.find_index({ h => h.id == id }) is .Some(i) {
         let .Chose { at } = reply else { return }
-        let answers = approval_notice(s.held[i], with_names(f, s.held[i].title)).answers
+        let answers = approval_notice(s.held[i], with_names(f, s.held[i].computer, s.held[i].title)).answers
         // What was read in the notice is what is decided, whatever else has come since.
         if at >= answers.len() { return }
         let fresh = std.mem.replace(mut s.fresh, false)

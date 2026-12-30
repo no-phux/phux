@@ -8,6 +8,8 @@ priv enum Why {
     Installed,
     /// The list of what waits for the owner, once it is not the one that was `seen`.
     Approvals { seen: Option<u64> },
+    /// The person's decision about the approval `id`.
+    Decided { id: str },
     /// More of the search `run`.
     Hunt { run: u64 },
     /// About the checkout that a pane is in.

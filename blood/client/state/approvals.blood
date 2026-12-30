@@ -1,5 +1,5 @@
-/// Hearing that something waits for the owner's yes. The server is asked for its list, and answers
-/// once that is another than the one that was seen. What is on it, `phux approvals` reads.
+/// What waits for the owner's yes. The server is asked for its list, and answers once that is another than the one
+/// that was seen.
 namespace bphux.state
 
 /// Whoever follows every session is told of approvals too. One that is not the owner's is refused,
@@ -9,12 +9,30 @@ pub fn Core.hear_approvals(mut c: Core, seen: Option<u64>) {
     bphux.server.ask_host(mut c.out, c.ask(.Approvals { seen }), "host.approvals", if seen is .Some(n) { "{\"seen\":${n}}" } else { "{}" })
 }
 
-pub fn Core.approvals(mut c: Core, before: Option<u64>, json: [u8]) {
-    let v = std.json.decode_bytes<std.json.Value>(json) ?? return
+pub fn Core.approvals_said(mut c: Core, before: Option<u64>, json: [u8]) {
+    let text = std.text.from_utf8_lossy(json)
+    let v = std.json.decode<std.json.Value>(text) ?? return
     let .Some(n) = v.get_view("seen") else { return }
     let seen = (n.as_i64() ?? 0).to_u64()
-    // The first list is only news when there is something on it.
-    let none = if v.get_view("approvals") is .Some(all) { all.at_view(0) is .None } else { true }
-    if before != .Some(seen) && !(before is .None && none) { c.approvals_due = true }
+    if before != .Some(seen) && bphux.input.approval_rows(text) is .Some(all) {
+        // The first list is only news when there is something on it.
+        c.approvals_due = c.approvals_due || !all.is_empty() || !c.approvals.is_empty()
+        c.approvals = all.clone()
+    }
     c.hear_approvals(.Some(seen))
+}
+
+/// `why` is empty when the server did as the person decided.
+pub struct ApprovalDecided { pub id: str, pub why: str }
+
+pub fn Core.decide_approval(mut c: Core, id: str, yes: bool) {
+    let n = c.ask(.Decided { id: id.clone() })
+    bphux.server.call_host(mut c.out, n, bphux.server.operation(c.seed, n), "host.approve", bphux.server.HOST_JSON, std.bytes.of_str("{\"id\":${std.json.encode(id)},\"approve\":${yes}}"))
+}
+
+pub fn Core.approval_decided(mut c: Core, id: str, why: str) {
+    // The list without it comes a moment later.
+    if why.is_empty() { c.approvals.retain { a => a.id != id } }
+    c.decided.push(ApprovalDecided { id: id.clone(), why: why.clone() })
+    c.approvals_due = true
 }

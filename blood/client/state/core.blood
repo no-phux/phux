@@ -47,7 +47,11 @@ pub struct Core {
     pub contents: Vec<Content> = [],
     pub content_copy: Option<str> = .None,
     priv buttons: bphux.paper.Buttons = bphux.paper.Buttons {},
-    /// The server announced an approval, and the list has not been read since.
+    /// What waits on that computer until its owner says yes, the oldest first.
+    pub approvals: Vec<bphux.input.ApprovalRow> = [],
+    /// What came of those that this client decided.
+    pub decided: Vec<ApprovalDecided> = [],
+    /// One of the two is another than when somebody last looked.
     pub approvals_due: bool = false,
     pub reach: Option<Reach> = .None,
     /// The server said that it stops only to start again.

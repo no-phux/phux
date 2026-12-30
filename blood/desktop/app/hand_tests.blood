@@ -234,3 +234,15 @@ test "the word below a resting finger stays whole, and selects more as far as th
         assert p.from == (from, 0) && p.to == (to, 0)
     }
 }
+
+test "what waits for a yes is counted in the turn that brings it, each time" {
+    let s = held(393.0, 852.0)?
+    for text in ["aa", "", "bb", "bb cc"] {
+        let ids = [w.clone() for w in text.split(" ") if !w.is_empty()]
+        s.app.lines[0].core.approvals = [bphux.input.ApprovalRow { id: id.clone(), title: "Close pane @2", who: "" } for id in ids]
+        s.app.lines[0].core.approvals_due = true
+        assert s.app.catch_up(false)
+        assert s.app.windows[0].facts.held == ids.len()
+        assert !s.app.lines[0].core.approvals_due
+    }
+}

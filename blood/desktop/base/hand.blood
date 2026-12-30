@@ -34,6 +34,9 @@ pub fn Facts.low(f: Facts) -> f32 { if f.hand is .Some(h) { f.window.h - h.safe.
 /// How high a row of a panel is.
 pub fn Facts.row_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { ROW } }
 
+/// How high a button is.
+pub fn Facts.press_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { BUTTON } }
+
 /// Only a compact touch window needs a drawer and one focused pane.
 pub fn Facts.compact(f: Facts) -> bool {
     let h = f.hand ?? { return false }
