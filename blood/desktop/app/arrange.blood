@@ -44,6 +44,8 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.focus = move focus
     a.windows[w].facts.frames = move frames
     a.windows[w].facts.dividers = move dividers
+    // It opened for the keyboard, which could not go there before.
+    if a.windows[w].facts.list is .None && p.list is .Some(_) && a.windows[w].facts.list_has_keys() { a.opened = .Some(a.windows[w].id) }
     a.windows[w].facts.list = p.list
     a.windows[w].place_cards(p.list)
     if p.list is .Some(_) {

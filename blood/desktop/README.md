@@ -98,7 +98,8 @@ Rules:
   in `Session.hidden`, where `Visit` brings it back. `app/moves.blood` remembers both actions and moves
   for `undo`. Ending a session or closing several tabs with running jobs still asks first.
 - `changes` is drawn beside the panes (`Facts.dock`) and not over them. Its `Over` says only that it has the keyboard, so
-  the keys of all commands go on working, and any of them gives the keyboard back to the panes.
+  the keys of all commands go on working, and any of them gives the keyboard back to the panes. The list has the
+  keyboard in the same way after `focus-sidebar` (`base.ROWS`).
 - What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and
   nothing runs or is read here. `view-file` with `file` and `line` shows a file there.
 - What programs publish (a page, a picture, a document) is in `Facts.shares`, and is sent only while a window shows it.

@@ -130,7 +130,11 @@ pub fn Window.look(mut w: Window, mut out: desk.base.Out) -> bool {
     desk.pane.catch_up(mut w.areas.pane, w.facts, mut out)
 }
 
-pub fn Window.command(mut w: Window, area: str, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) { w.areas.command(w.facts, area, act, on, mut out) }
+pub fn Window.command(mut w: Window, area: str, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    // Just TUI shows no list.
+    if w.tui is .Some(_) && act.name == "focus-sidebar" { return }
+    w.areas.command(w.facts, area, act, on, mut out)
+}
 
 pub fn Window.carry(mut w: Window, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) { w.areas.carry(w.facts, on, drag, mut out) }
 

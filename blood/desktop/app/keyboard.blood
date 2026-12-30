@@ -17,6 +17,7 @@ priv fn only_types(a: App, e: Event) -> bool {
 /// Gives the keyboard to what is open now, and else to the panes, which share one node.
 pub fn App.give_keys(a: App, w: u64, mut cmds: ui.Cmds<Event>) {
     if a.windows[w].closed { return }
+    if a.windows[w].facts.list_has_keys() { cmds.focus(list_id(keyboard(), a.windows[w].facts)); return }
     if a.windows[w].top() is .Some(o) { cmds.focus(over_keys(o)); return }
     if a.windows[w].tui is .None && a.windows[w].facts.list is .Some(_) && a.windows[w].areas.list.filtering {
         cmds.focus(list_id(keyboard(), a.windows[w].facts).child("foot").child("filter").child("field"))

@@ -55,6 +55,9 @@ computer, session and pane, also those of other computers.
   another computer.
 - **Order and fold.** Drag a session by its name to its place in the list. The arrow before
   the name folds it to one line, which still says when a pane in it asks for you.
+- **Move through the list with the keyboard.** Ctrl+Shift+H (Cmd+Shift+B on a Mac) opens the list if it is hidden
+  and moves the keyboard into it. The arrows or `j` and `k` move the ring, Enter goes there, and Esc gives the keyboard
+  back to your pane. Under `[keys]` the command is `focus-sidebar`, as in the terminal client.
 - **Flip an agent between its terminal and a chat.** Start OpenCode in a pane and press **Chat** above it, or
   Ctrl+Alt+J (Cmd+Shift+J on a Mac). It is the same session, live: what you both said, what it does now, its
   questions with their answers, and a field to write in. Below the field stand its agent and model, and **Stop**

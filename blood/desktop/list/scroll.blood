@@ -1,0 +1,36 @@
+/// Which rows of the tree are in view.
+namespace desk.list
+
+/// The first tree row in view. `follow` brings `current` in; a scroll the person made is kept until then.
+pub fn shown_from(anchor: u64, tall: [f32], room: f32, current: u64, follow: bool) -> u64 {
+    let start = std.num.min(anchor, last_start(tall, room))
+    if !follow || tall.is_empty() { return start }
+    let cur = std.num.min(current, tall.len() - 1)
+    if cur < start { return cur }
+    let used: f32 = 0.0
+    // Not under the soft edge, when more follows.
+    for h in tall[start..cur + 1] { used += h }
+    if cur + 1 < tall.len() { used += SOFT }
+    while used > room && start < cur { used -= tall[start]; start += 1 }
+    start
+}
+
+/// The first row when the last one is at the bottom.
+priv fn last_start(tall: [f32], room: f32) -> u64 {
+    let used: f32 = 0.0
+    let i = tall.len()
+    while i > 0 && used + tall[i - 1] <= room { i -= 1; used += tall[i] }
+    if i == tall.len() && i > 0 { i - 1 } else { i }
+}
+
+pub fn shift(start: u64, by: i64, tall: [f32], room: f32) -> u64 {
+    if by < 0 { let up = (-by).to_u64(); if up > start { 0 } else { start - up } } else { std.num.min(start + by.to_u64(), last_start(tall, room)) }
+}
+
+/// How far the draw goes. A long list paints the window, not every row. The last one may be cut.
+pub fn window_end(start: u64, tall: [f32], room: f32) -> u64 {
+    let used: f32 = 0.0
+    let end = start
+    while end < tall.len() && used < room { used += tall[end]; end += 1 }
+    end
+}
