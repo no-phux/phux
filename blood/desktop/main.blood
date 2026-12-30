@@ -280,20 +280,10 @@ priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 
 /// Read once before AppKit starts, so that the first picture has its colours. Settings reports any file errors when a window opens.
 priv fn startup_settings(mut a: desk.app.App, scripted: bool) needs { Io, native.AppSys } {
-    let problems: Vec<str> = []
-    let layers = bphux.input.read_layers(bphux.net.config_path(), mut problems)
-    let read = desk.settings.read_of(layers, own_settings())
-    let kind: Option<ui.terminal.ThemeKind> = if read.theme_dark is .Some(dark) { .Some(if dark { .Dark } else { .Light }) } else { .None }
-    a.restyle(kind, read.size.to_f32())
-    if read.first_ink() is .Some(ink) { a.paint(.Some(ink)) }
+    let (layers, read) = first_look(mut a, bphux.net.config_path())
     if !scripted { native.repeat_letters(read.repeat_letters) }
     a.old_app = old_app(a.mac)
     a.quick = read.keeps_quick(layers, std.sys.Fs.read_text(a.old_app) ?? "", a.mac)
-}
-
-/// The text of `desktop.toml`. A missing one is not an error.
-priv fn own_settings() -> str needs { std.sys.Env, std.sys.Fs } {
-    std.sys.Fs.read_text(desk.settings.beside(bphux.net.config_path(), "desktop.toml")) ?? ""
 }
 
 /// Where the Rust desktop app keeps its choices.

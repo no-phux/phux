@@ -8,3 +8,17 @@ test "a page of the web leads out of the app, and what only the other computer h
     }
     assert !leads_out(desk.app.Reach { port: .Some(3000), ..to.clone() })
 }
+
+test "the settings are found on the phone, and other programs are still refused" {
+    let a = desk.app.App.new(true)
+    let e = Edge { config: "/phone/phux/config.toml" }
+    for args in [["phux", "config", "path"], ["phux", "theme", "list"]] {
+        a.effects.push(.Exec { to: desk.app.Asker { win: 1, area: "settings", what: "path" }, args: [x.clone() for x in args], cwd: "" })
+    }
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let out = e.turn(mut a)
+        assert out.len() == 2
+        assert out[0] is .Heard { news: .Ran { status, out: said, .. }, .. } && status == .Some(0) && said == "/phone/phux/config.toml"
+        assert out[1] is .Heard { news: .Ran { status, .. }, .. } && status is .None
+    } }
+}
