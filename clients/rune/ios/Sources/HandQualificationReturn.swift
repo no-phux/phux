@@ -6,7 +6,7 @@ extension HandSurface {
     /// for the answer; with no answer within two seconds, the app dials again and types into the same pane. The relay
     /// holds the current connection silent: nothing passes and nothing closes, so the app can only learn of it from
     /// silence. The counter of the reopening step carries on: the expected word is the echo of the shell's count.
-    /// Connections made after the silence go through the relay as the others do.
+    /// A connection the app dials after the silence is an ordinary one; the silenced connection stays the relay's latest.
     func checkOnReturn(_ probe: QualificationProbe) async throws {
         try await wait("the pane to take letters") { phux_native_writes(self.handle) == 1 }
         try await wait("the keyboard before the check") { self.keyboard.isUp }
@@ -21,34 +21,42 @@ extension HandSurface {
     }
 
     /// One case: optionally silence the current connection, resign and become active as the app does, type one whole
-    /// line, and expect it once in the pane. A silent case gives one more connection; a plain one gives the same number.
+    /// line once the keyboard has its document back, and expect it once in the pane. The silence is released right after
+    /// that line is read, and a second line then shows the count did not move. A silent case gives one more connection;
+    /// a plain one gives the same number.
     private func returnCase(_ probe: QualificationProbe, silenced: Bool, prior: String, digit: String) async throws -> String {
         let word = "RETURN" + UUID().uuidString.prefix(8)
         let expected = word + prior + digit
         let taken = tookCount
-        relayNext = true
         if silenced { QualificationRelay.silenceLatest() }
-        // Released only after the line is read, or the case fails: a held connection must not pass anything before that.
-        defer {
-            QualificationRelay.unsilenceLatest()
-            relayNext = false
-        }
+        // Released in every case that fails before the line is read: a held connection must not pass anything then.
+        defer { QualificationRelay.unsilenceLatest() }
         NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
         try await Task.sleep(for: .milliseconds(300))
+        let became = ContinuousClock.now
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        // rests() suspends the keyboard's input, so the document is the thing to wait for, not the pane's letters.
+        try await wait("the keyboard's document back after becoming active", seconds: 2) {
+            self.keyboard.isUp && self.keyboard.input.context != nil
+        }
+        let typedMs = Int(became.duration(to: .now) / .milliseconds(1))
         keyboard.qualify("a=${a}\(digit); echo \(word)$a")
         let line = try await until("the line typed after the return, once") { try await self.wordAboveCaret() } is: { $0 == expected }
+        if silenced { QualificationRelay.unsilenceLatest() }
         let connections = tookCount - taken
-        probe.note("return: silenced \(silenced), line \(screenLine(line)), connections \(taken) before, \(tookCount) now")
+        probe.note("return: silenced \(silenced), typed \(typedMs) ms after becoming active, line \(screenLine(line)), connections \(taken) before, \(tookCount) now")
         guard keyboard.isUp else { throw NativeFailure.message("The keyboard went away after the return.") }
         let wanted = silenced ? 1 : 0
         guard connections == wanted else {
             throw NativeFailure.message("The return gave \(connections) new connection(s), wanted \(wanted) with silenced \(silenced)")
         }
-        // Nothing the held connection kept back may add to the pane after the line.
+        // The count must not move after a second line of its own: nothing the old connection kept back may add.
         try await Task.sleep(for: .seconds(1))
-        guard tookCount - taken == wanted else {
-            throw NativeFailure.message("A connection came after the return's line: \(tookCount - taken) new, wanted \(wanted)")
+        let second = "SECOND" + UUID().uuidString.prefix(8)
+        keyboard.qualify("echo \(second)$a")
+        let after = try await until("the second line after the return") { try await self.wordAboveCaret() } is: { $0 == second + prior + digit }
+        guard tookCount - taken == connections else {
+            throw NativeFailure.message("A connection came after the return's line: \(tookCount - taken) new, wanted \(connections); the read was \(screenLine(after))")
         }
         keyboard.qualify("")
         return prior + digit
