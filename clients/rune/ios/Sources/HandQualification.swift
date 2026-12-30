@@ -91,6 +91,8 @@ extension HandSurface {
         try await claudePane(probe, session: session)
         try await claudeQuestion(probe)
         keyboard.qualify("")
+        try await reopenKeepsTyping(probe)
+        try await checkOnReturn(probe)
         // Last: the swipes leave three new panes, and nothing runs after them.
         // The resume launch reopens the session with the first launch's panes, so there is no room to split again.
         if !probe.resuming { try await swipeStep(probe) }

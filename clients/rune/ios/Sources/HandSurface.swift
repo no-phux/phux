@@ -51,6 +51,16 @@ final class HandSurface: UIView {
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
     var link: CADisplayLink?
+    #if targetEnvironment(simulator)
+    /// The socket of the connection the phone took last. The check cuts it, and Blood closes it itself.
+    var tookWay: Int32 = -1
+    /// How many connections the phone has taken, so the check can tell a new one from the first.
+    var tookCount = 0
+    /// The check's hook for one turn: it runs at the end of `turn()` and clears itself when it is done.
+    var onTurnEnd: (() -> Void)?
+    /// Set by the check: the next connection the phone takes goes through the slow relay.
+    var relayNext = false
+    #endif
     private var layout: HandLayout?
     private lazy var orders = HandOrders(surface: self)
 
@@ -200,6 +210,9 @@ final class HandSurface: UIView {
         guard handle != 0 else { return } // An order can replace this view.
         keyboard.follow()
         marks.step("keyboard")
+        #if targetEnvironment(simulator)
+        if let hook = onTurnEnd { hook() }
+        #endif
         clock.follow(handle)
         marks.step("clock")
         refreshAgentCard()
