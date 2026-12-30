@@ -1,6 +1,7 @@
 //! A pane with a session in it, an agent that the test plays, and those who
 //! talk with it.
 
+use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -123,6 +124,8 @@ pub(super) struct Scene {
     pub(super) agents: Arc<Agents<Arc<Played>>>,
     /// The block that the agent runs in.
     pub(super) pane: BlockKey,
+    /// How many records were added, as each is an operation of its own.
+    recorded: Cell<u8>,
 }
 
 impl Scene {
@@ -148,6 +151,7 @@ impl Scene {
             agent,
             agents,
             pane,
+            recorded: Cell::new(0),
         })
     }
 
@@ -196,7 +200,10 @@ impl Scene {
         let records = json!({"type": kind, "data": {}}).to_string();
         let args = wire::Opaque::new(super::super::RECORDS, records);
         let to = owner.here(session);
-        let ended = owner.ask(|id| call(id, to, "add", args, 99)).await?;
+        self.recorded.set(self.recorded.get() + 1);
+        let operation = 99 + self.recorded.get();
+        let ended = owner.ask(|id| call(id, to, "add", args, operation));
+        let ended = ended.await?;
         ended.map_err(|no| no.message)?;
         a_moment().await;
         Ok(())

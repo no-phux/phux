@@ -1,7 +1,7 @@
 //! The talk with the agent of a session, through the agent's own server.
 //!
-//! It is there while someone looks at the conversation or asks something of the
-//! agent, and a little longer. Whoever looks gets at once what is known, and
+//! It is there while someone looks at the conversation, while the agent waits
+//! for a person or while something is asked of it, and a little longer. Whoever looks gets at once what is known, and
 //! hears the rest as it comes. The agent is looked for anew each time something
 //! is asked of it: a pane may have another program by then, and a conversation
 //! another agent.
@@ -164,7 +164,7 @@ impl<R: Reach> Session<R> {
         if was_other {
             talking.ends();
         }
-        if talking.is_watched && talking.line.is_none() {
+        if talking.is_wanted() && talking.line.is_none() {
             self.begin(talking, service);
         }
         was_other
@@ -188,7 +188,7 @@ impl<R: Reach> Session<R> {
 
     /// Look again and again while someone waits for that.
     fn seek(&self, talking: &mut Talking<R::Service>) {
-        if !talking.is_watched || std::mem::replace(&mut talking.search.goes_on, true) {
+        if !talking.is_wanted() || std::mem::replace(&mut talking.search.goes_on, true) {
             return;
         }
         let me = self.me.clone();
@@ -205,7 +205,7 @@ impl<R: Reach> Session<R> {
 
     fn still_seeks(&self) -> bool {
         let mut talking = lock(&self.talking);
-        talking.search.goes_on = talking.is_watched
+        talking.search.goes_on = talking.is_wanted()
             && talking.host.is_some()
             && talking.line.is_none()
             && talking.phase() == Phase::Away;
@@ -266,6 +266,20 @@ impl<R: Reach> Session<R> {
 
     pub(super) fn is_watched(&self, is_watched: bool) {
         lock(&self.talking).watched(is_watched);
+    }
+
+    /// Its records say whether the agent waits for a person. They do not say
+    /// for what, so the agent is asked.
+    pub(super) fn is_asking(&self, is_asking: bool) {
+        let mut talking = lock(&self.talking);
+        if talking.is_asking == is_asking {
+            return;
+        }
+        talking.asking(is_asking);
+        drop(talking);
+        if is_asking {
+            self.look_soon();
+        }
     }
 
     /// The conversation, for one who looks from now on.
