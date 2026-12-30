@@ -136,10 +136,11 @@ priv fn knob(f: desk.base.Facts, on: desk.base.PaneRef, last: bool, x: f32, y: f
     }
 }
 
-priv const PICK_WIDE: f32 = 88.0
+/// The air on each side of a word.
+priv const PICK_AIR: f32 = 18.0
 
-/// For the word and the air beside it.
-priv fn pick_wide(f: desk.base.Facts, word: str) -> f32 { std.num.max(PICK_WIDE, f.bar_size(desk.base.TITLE) * 0.48 * (desk.base.cells_of(word) + 2).to_f32()) }
+/// About how wide a word is with it. This only says what has room: each button is as wide as its word really is.
+priv fn pick_wide(f: desk.base.Facts, word: str) -> f32 { f.bar_size(desk.base.TITLE) * 0.48 * desk.base.cells_of(word).to_f32() + 2.0 * PICK_AIR }
 
 /// A tap on a link belongs to a program that wants the mouse, so a finger that rests there can open it too. The pane's
 /// menu can select all where there is no room for that here.
@@ -162,18 +163,14 @@ priv fn sum(all: [f32]) -> f32 {
 /// Above what is selected, or below it where there is no room, and always whole.
 priv fn pick_menu(f: desk.base.Facts, t: desk.base.Tile, top: f32, end: f32, mut v: ui.View<Msg>) {
     let words = pick_words(f, t)
-    let sizes = [pick_wide(f, w.1) for w in words]
-    let all = sum(sizes)
-    let wide = std.num.min(all, f.window.w)
     let far = desk.base.TOUCH + 2.0 * KNOB + desk.base.AROUND
     let y = if top - far >= t.at.y { top - far } else { std.num.min(end + 2.0 * KNOB + desk.base.AROUND, t.at.bottom() - desk.base.TOUCH) }
-    at(mut v, "pick-menu", 0, ui.Rect.new((f.window.w - wide) / 2.0, y, wide, desk.base.TOUCH)) { mut v =>
-        v.row("menu", ui.Box.fixed(wide, desk.base.TOUCH).with_style(v.style(desk.base.raised(f)))) { mut v =>
-            for i in 0..words.len() {
-                let w = words[i].clone()
-                let look = ui.Style { bg: .Some(ui.Color.clear()), ..desk.base.words(f.bar_size(desk.base.TITLE), f.look.text) }
-                v.stack(w.0, ui.Box.fixed(sizes[i] * wide / all, desk.base.TOUCH)) { mut v => desk.base.wide_press("word", w.1, w.1, look, mut v, .HeaderAction { on: t.pane.clone(), name: w.0.clone() }) }
+    at(mut v, "pick-menu", 0, ui.Rect.new(0.0, y, f.window.w, desk.base.TOUCH)) { mut v => v.row("middle", ui.Box { w: .Fixed { pt: f.window.w }, h: .Fixed { pt: desk.base.TOUCH }, justify: .Center }) { mut v =>
+        v.row("menu", ui.Box { w: .Hug, h: .Fixed { pt: desk.base.TOUCH }, style: v.style(desk.base.raised(f)) }) { mut v =>
+            for w in words {
+                let look = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(PICK_AIR, 0.0), ..desk.base.words(f.bar_size(desk.base.TITLE), f.look.text) }
+                v.button_box(w.0, w.1, .Hug, .Fixed { pt: desk.base.TOUCH }, v.style(look), .HeaderAction { on: t.pane.clone(), name: w.0.clone() })
             }
         }
-    }
+    } }
 }
