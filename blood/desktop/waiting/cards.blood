@@ -20,6 +20,8 @@ pub struct Card {
     /// Who asks for an approval, and what they sent with it.
     pub who: str = "",
     pub sent: str = "",
+    /// Each thing it is about, when the text only counts them.
+    pub all: Vec<str> = [],
 }
 
 pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
@@ -31,7 +33,7 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     }
     for h in s.held {
         let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }
-        out.push(Card { about: .Approval, name: "Approval", text: with_names(f, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), note })
+        out.push(Card { about: .Approval, name: "Approval", text: with_names(f, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), all: h.about.clone(), note })
     }
     for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
     out

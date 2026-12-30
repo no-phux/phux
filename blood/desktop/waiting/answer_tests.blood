@@ -112,6 +112,8 @@ test "a notice offers a yes only with all that was sent beside it" {
         let n = noted("Send input to 'build'", sent)
         assert n.answers == ["Deny"] && n.body.contains("Open it to read") && !n.body.contains(sent)
     }
+    let many = approval_notice(Held { id: "aa", title: "Close 4 panes", who: "", about: ["a", "b", "c", "d"] }, "Close 4 panes")
+    assert many.answers == ["Deny"] && many.body.contains("Open it to read")
     assert noted("Close pane @4", "").answers == ["Deny", "Approve"]
 }
 

@@ -64,13 +64,17 @@ priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.
 /// More than this may not be seen whole in a notice.
 priv const NOTICE_MOST: u64 = 120
 
-/// It can be approved there only when all of it is there to be read, also what came with it. A no is always safe.
+/// The beginning of a long title.
+priv fn cut(title: str) -> str { if title.len() <= NOTICE_MOST { title.clone() } else { "${title[..title.floor_char_boundary(NOTICE_MOST)]}…" } }
+
+/// It can be approved there only when all of it is there to be read, also what came with it
+/// and each thing it is about. A no is always safe.
 priv fn approval_notice(h: Held, title: str) -> desk.base.Notice {
     let sent = desk.base.visible(h.sent)
     let all = if sent.is_empty() { title.clone() } else { "${title} · Sent with it, by whoever asks: ${sent}" }
     // A mark that shows nothing is only written out in the text, so that text is not what was sent.
-    let whole = all.len() <= NOTICE_MOST && !all.contains("\n") && sent == h.sent
-    let body = if whole || h.sent.is_empty() { all } else { "${title} · Open it to read what is sent with it." }
+    let whole = all.len() <= NOTICE_MOST && !all.contains("\n") && sent == h.sent && h.about.is_empty()
+    let body = if whole { all } else { "${cut(title)} · Open it to read all of it." }
     let answers: Vec<str> = if whole { [DENY.clone(), APPROVE.clone()] } else { [DENY.clone()] }
     desk.base.Notice { id: h.id.clone(), title: "Approval", body, answers }
 }

@@ -69,8 +69,9 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several:
 priv fn question(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
     identity(f, c, mut v)
     if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.text))) }
+    if !c.all.is_empty() { v.text("all", "It is about: ${std.text.join(c.all, ", ")}", v.style(ink(f, f.look.text))) }
     if !c.who.is_empty() { v.text("asker", c.who, v.style(ink(f, f.look.quiet))) }
-    if !c.sent.is_empty() { v.text("sent", c.sent, v.style(ink(f, f.look.quiet))) }
+    if !c.sent.is_empty() { v.text("sent", "Sent with it, by whoever asks:\n${desk.base.visible_lines(c.sent)}", v.style(ink(f, f.look.quiet))) }
     if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
     if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
     if !c.choices.is_empty() && c.note.is_empty() { choices(f, c, mut v) }
