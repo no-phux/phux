@@ -44,6 +44,7 @@ import {
   type CommitChannel,
 } from "./manifest.ts";
 import { compareVersions, parseTag, type Version } from "./publish-plan.ts";
+import { CLI_FAMILIES, DESKTOP_FAMILIES, staleAssets } from "./stale-assets.ts";
 
 const REPO = "no-phux/phux";
 /** The commit status soak.yml sets on a commit that passed it. */
@@ -329,24 +330,6 @@ export function verifiedDesktop(
   return Object.fromEntries(
     desktopAssetNames(channel, sha).map((name) => [name, verifiedAsset(dist, name)]),
   );
-}
-
-/** The prefixes of the assets that one publish of a channel replaces: the CLI's, or the desktop app's. */
-const CLI_FAMILIES = ["phux-", "phux-server-"];
-const DESKTOP_FAMILIES = ["phux-desktop-"];
-
-/** The assets of `channel` among `names`, of `families`, that belong to no commit in `keep`. */
-export function staleAssets(
-  channel: CommitChannel,
-  names: readonly string[],
-  keep: readonly string[],
-  families: readonly string[] = CLI_FAMILIES,
-): string[] {
-  const prefixes = families.map((family) => `${family}${channel}.`);
-  return names.filter((name) => {
-    const family = prefixes.find((prefix) => name.startsWith(prefix));
-    return family !== undefined && !keep.some((sha) => name.startsWith(`${family}${sha}-`));
-  });
 }
 
 /**
