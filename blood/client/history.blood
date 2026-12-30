@@ -9,12 +9,6 @@ priv const HISTORY_BYTES: u64 = 16 * 1024 * 1024
 /// flood goes through all that is kept, and 16 MB of it are in no cache of the processor.
 priv const FEW_ROWS: u64 = 1_100
 
-/// The size in pixels of so many cells. A picture is as many cells as its pixels need, and the cursor
-/// goes on behind it, so a replica needs the server's size of a cell.
-priv fn pixels(rows: u64, cols: u64, cell: (u64, u64)) -> Option<vt.PixelSize> {
-    .Some(vt.PixelSize.new((cols * cell.0).to_u32(), (rows * cell.1).to_u32()))
-}
-
 /// The engine counts whole pages.
 priv fn pages_for(history: u64, rows: u64, cols: u64) -> u64 {
     let page_rows = std.num.max(vt.PAGE_CELLS / std.num.max(cols, 1), 1)
@@ -25,7 +19,7 @@ priv fn pages_for(history: u64, rows: u64, cols: u64) -> u64 {
 priv fn blank(rows: u64, cols: u64) -> vt.Terminal {
     let bytes = pages_for(HISTORY_ROWS, rows, cols) * vt.PAGE_CELL_BYTES
     let t = vt.Terminal.with_config(vt.Config { size: vt.GridSize.new(rows, cols), scrollback: .Bytes(bytes) })
-    t.pixel_size = pixels(rows, cols, (8, 16))
+    t.pixel_size = pixels(rows, cols, default_cell())
     t
 }
 

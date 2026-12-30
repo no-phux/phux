@@ -29,7 +29,7 @@ priv fn paste_event(text: [u8], trusted: bool) -> std.bytes.Bytes {
 
 /// A cell has the pixels that the server was told, or those it takes when no client says.
 priv fn middle(m: bphux.state.Mouse, cell: Option<(u64, u64)>) -> (f64, f64) {
-    let (w, h) = cell ?? (8, 16)
+    let (w, h) = cell ?? default_cell()
     ((m.col.to_f64() + 0.5) * w.to_f64(), (m.row.to_f64() + 0.5) * h.to_f64())
 }
 

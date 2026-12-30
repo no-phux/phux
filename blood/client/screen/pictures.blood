@@ -160,10 +160,10 @@ pub fn Pictures.want(mut s: Pictures, f: Frame, p: bphux.state.Pane, part: Part,
 
 /// A cell of `t` in pixels. Without a size of its own it is what the server takes then.
 priv fn cell_of(t: vt.Terminal) -> (u64, u64) {
-    let .Some(p) = t.pixel_size else { return (8, 16) }
+    let .Some(p) = t.pixel_size else { return bphux.default_cell() }
     let w = p.width.to_u64() / std.num.max(t.cols(), 1)
     let h = p.height.to_u64() / std.num.max(t.rows(), 1)
-    if w == 0 || h == 0 { (8, 16) } else { (w, h) }
+    if w == 0 || h == 0 { bphux.default_cell() } else { (w, h) }
 }
 
 /// The frame of an animation that is on show: 0 for the picture itself.

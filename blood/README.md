@@ -12,6 +12,15 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 
+## Where code goes
+
+- Keep wire formats, terminal replicas and shared session rules in `client/`. Put terminal I/O in `client/net/`
+  and cell drawing in `client/screen/`. `web/` supplies browser input and displays those cells.
+- Put graphical controls and layout shared by desktop and phone in `desktop/`. Keep touch gestures and
+  the iPhone host interface in `phone/`.
+- `engine/` implements the terminal library's C interface. `client/` uses Blood's `vt` directly.
+  Keep server test models in `model/` and development commands in `dev/`.
+
 ## Work on it
 
 ```sh
