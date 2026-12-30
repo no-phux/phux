@@ -92,8 +92,8 @@ priv fn Input.menu_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
     if k.code == K_ENTER || taken is .Some(_) {
         if left.is_empty() { return }
         i.out.push(.Dismiss)
-        // As a bound action would.
-        if c.popup is .Some(_) && !(rows[left[at]].action is .RunPlugin { .. } | .TellPlugin { .. } | .TellLua { .. }) { i.out.push(.ClosePopup) }
+        // As a bound action would. What asks may be in the popup itself.
+        if c.popup is .Some(_) && !(rows[left[at]].action is .RunPlugin { .. } | .TellPlugin { .. } | .TellLua { .. } | .Reply { .. }) { i.out.push(.ClosePopup) }
         i.start(c, rows[left[at]].action.clone())
         return
     }

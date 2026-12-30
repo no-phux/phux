@@ -211,7 +211,7 @@
   },
   "phux": {
     "allow": 45,
-    "unwrap": 668,
+    "unwrap": 667,
     "expect": 574,
     "sleep": 56
   }

@@ -91,6 +91,7 @@ mod own_pane;
 mod page;
 mod person;
 mod phone;
+mod pick;
 mod pictures;
 mod place;
 mod played;

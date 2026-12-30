@@ -49,6 +49,7 @@ mod open;
 mod open_url;
 mod organize;
 mod paste;
+pub(crate) mod pick;
 mod pieces;
 mod place;
 pub(crate) mod play;

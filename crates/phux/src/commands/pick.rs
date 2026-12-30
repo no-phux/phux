@@ -1,19 +1,27 @@
 //! `phux pick`: a chooser for scripts. The list is drawn on the calling
-//! terminal, and inside a phux pane the `phux-ask` title sentinel
-//! offers the same items as an ask, so a client's question card (or the
-//! TUI's filtering picker) can answer it. Either way the answer is a line
-//! typed into this terminal, or Escape, so there is one reader and no new
-//! wire message.
+//! terminal, and inside a phux pane the same items are open as a question, so
+//! that a client can offer them too: the terminal client as a list that is
+//! filtered. The first answer counts, typed here or given there.
 
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::Duration;
 
+use phux_config::socket::default_socket_path;
 use phux_protocol::text::{plain_answer, plain_answers};
+use phux_protocol::v2::terminal::Asked;
 use rustix::termios::{self, LocalModes, OptionalActions};
+use tokio::sync::oneshot;
 
+use super::verbs::pick::{self, Ended};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+
+/// How long the server has to take the question back.
+const TAKEN_BACK_WITHIN: Duration = Duration::from_secs(2);
 
 /// What one chunk of terminal input decided.
 #[derive(Debug, PartialEq, Eq)]
@@ -86,20 +94,19 @@ fn resolve<'a>(items: &'a [String], typed: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-/// The OSC 2 sentinel offering `items` as answers to `prompt`. Items a title
-/// cannot carry (a `|`), and those past the first 16, stay terminal-only.
-fn ask_title(id: &str, prompt: &str, items: &[String]) -> String {
-    let clean = |text: &str| text.chars().filter(|c| !c.is_control()).collect::<String>();
-    let suggestions: Vec<&str> = items
-        .iter()
-        .filter(|item| !item.contains('|'))
-        .map(String::as_str)
-        .collect();
-    let question = clean(prompt).replace("?s=", "? s=");
-    format!(
-        "\x1b]2;phux-ask[{id}]:{question}?s={}\x07",
-        plain_answers(suggestions).join("|")
-    )
+/// The question that offers `items` to the clients. One that cannot have them
+/// all is named otherwise, so that no client shows it in place of the list.
+fn question(prompt: &str, items: &[String]) -> Asked {
+    let suggestions = plain_answers(items);
+    let is_whole = suggestions.len() == items.len();
+    let name = if is_whole { "pick" } else { "list" };
+    Asked {
+        id: format!("{name}-{}", std::process::id()),
+        question: prompt.to_owned(),
+        suggestions,
+        for_program: false,
+        link: None,
+    }
 }
 
 /// The items: the arguments, else stdin's nonblank lines.
@@ -117,59 +124,123 @@ fn items_from(args: Vec<String>, stdin: impl BufRead) -> io::Result<Vec<String>>
     Ok(items)
 }
 
-/// Draw the list, take raw keys until a choice or a cancel, then restore the
-/// terminal mode and retract the ask.
-fn pick_on(tty: &mut File, prompt: &str, items: &[String], ask: Option<&str>) -> io::Result<Step> {
+/// What comes from the terminal, or from a client.
+enum Heard {
+    Typed(Vec<u8>),
+    Ended(io::Result<()>),
+    Client(Ended),
+}
+
+/// Give what is typed to `heard`. It may still read when the choice is made,
+/// and ends with the program.
+fn read_keys(mut tty: File, heard: &Sender<Heard>) {
+    let mut buf = [0u8; 1024];
+    loop {
+        let next = match tty.read(&mut buf) {
+            Ok(0) => Heard::Ended(Ok(())),
+            Ok(n) => Heard::Typed(buf[..n].to_vec()),
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => Heard::Ended(Err(err)),
+        };
+        let is_over = matches!(next, Heard::Ended(_));
+        if heard.send(next).is_err() || is_over {
+            return;
+        }
+    }
+}
+
+/// Take keys and a client's answer until one of them decides.
+fn decide(tty: &mut File, items: &[String], heard: &Receiver<Heard>) -> io::Result<Step> {
+    let mut picker = Picker {
+        items,
+        line: Vec::new(),
+    };
+    loop {
+        match heard.recv().map_err(io::Error::other)? {
+            Heard::Typed(chunk) => {
+                let mut echo = Vec::new();
+                let step = picker.feed(&chunk, &mut echo);
+                tty.write_all(&echo)?;
+                if step != Step::More {
+                    return Ok(step);
+                }
+            }
+            Heard::Ended(end) => return end.map(|()| Step::Cancel),
+            Heard::Client(Ended::Interrupted) => return Ok(Step::Cancel),
+            Heard::Client(Ended::Answered(text)) => {
+                if let Some(item) = resolve(items, &text) {
+                    tty.write_all(b"\r\n")?;
+                    return Ok(Step::Picked(item.to_owned()));
+                }
+            }
+        }
+    }
+}
+
+/// Draw the list and offer it to the clients of the pane this runs in, if it
+/// does, until a choice or a cancel. Then restore the terminal mode and take
+/// the question back.
+fn pick_on(
+    tty: &mut File,
+    prompt: &str,
+    items: &[String],
+    socket: Option<PathBuf>,
+) -> io::Result<Step> {
     let saved = termios::tcgetattr(&*tty)?;
     let mut raw = saved.clone();
-    // ISIG off: Ctrl-C is a cancel this loop sees, so the title is retracted.
+    // ISIG off: Ctrl-C is a cancel this loop sees, so the question is taken back.
     raw.local_modes
         .remove(LocalModes::ICANON | LocalModes::ECHO | LocalModes::ISIG);
     raw.special_codes[termios::SpecialCodeIndex::VMIN] = 1;
     raw.special_codes[termios::SpecialCodeIndex::VTIME] = 0;
+    let keys = tty.try_clone()?;
     termios::tcsetattr(&*tty, OptionalActions::Now, &raw)?;
 
-    // Bracketed paste off, so a client's typed answer arrives as plain text;
-    // the title is pushed, so popping it after restores what was there.
-    let mut screen = String::from("\x1b[?2004l");
-    if let Some(title) = ask {
-        screen.push_str("\x1b[22;0t");
-        screen.push_str(title);
-    }
-    let _ = write!(screen, "{prompt}\r\n");
+    // Bracketed paste off, so that a pasted answer arrives as plain text.
+    let mut screen = format!("\x1b[?2004l{prompt}\r\n");
     for (n, item) in items.iter().enumerate() {
         let _ = write!(screen, "  {}) {item}\r\n", n + 1);
     }
     screen.push_str("> ");
     let result = tty.write_all(screen.as_bytes()).and_then(|()| {
-        let mut picker = Picker {
-            items,
-            line: Vec::new(),
-        };
-        let mut buf = [0u8; 1024];
-        loop {
-            let n = tty.read(&mut buf)?;
-            if n == 0 {
-                break Ok(Step::Cancel);
-            }
-            let mut echo = Vec::new();
-            let step = picker.feed(&buf[..n], &mut echo);
-            tty.write_all(&echo)?;
-            if step != Step::More {
-                break Ok(step);
-            }
+        let (tell, heard) = mpsc::channel();
+        let offer = socket.map(|socket| offer(socket, question(prompt, items), items, &tell));
+        std::thread::spawn(move || read_keys(keys, &tell));
+        let step = decide(tty, items, &heard);
+        if let Some((over, done)) = offer {
+            drop(over);
+            // A server that hangs is not waited for.
+            let _ = done.recv_timeout(TAKEN_BACK_WITHIN);
         }
+        step
     });
-    if ask.is_some() {
-        // An empty title retracts the ask even where the pop is unsupported.
-        let _ = tty.write_all(b"\x1b]2;\x07\x1b[23;0t");
-    }
     let _ = termios::tcsetattr(&*tty, OptionalActions::Now, &saved);
     result
 }
 
+/// Ask the clients. Dropping the first of what it gives takes the question
+/// back, and the second says when that is done.
+fn offer(
+    socket: PathBuf,
+    asked: Asked,
+    items: &[String],
+    heard: &Sender<Heard>,
+) -> (oneshot::Sender<()>, Receiver<()>) {
+    let (over, is_over) = oneshot::channel();
+    let (done, is_done) = mpsc::channel();
+    let (items, heard) = (items.to_vec(), heard.clone());
+    std::thread::spawn(move || {
+        let fits = |text: &str| resolve(&items, text).is_some();
+        if let Some(ended) = pick::ask(socket, &asked, is_over, fits) {
+            let _ = heard.send(Heard::Client(ended));
+        }
+        let _ = done.send(());
+    });
+    (over, is_done)
+}
+
 /// Run `phux pick` as parsed.
-pub(crate) fn run(args: crate::commands::PickArgs) -> ExitCode {
+pub(crate) fn run(args: crate::commands::PickArgs, socket: Option<PathBuf>) -> ExitCode {
     let crate::commands::PickArgs { prompt, items } = args;
     let items = match items_from(items, io::stdin().lock()) {
         Ok(items) if !items.is_empty() => items,
@@ -191,9 +262,8 @@ pub(crate) fn run(args: crate::commands::PickArgs) -> ExitCode {
     };
     let in_pane =
         std::env::var_os(crate::environment::TERMINAL_ID_ENV).is_some_and(|v| !v.is_empty());
-    let id = format!("pick-{}", std::process::id());
-    let ask = in_pane.then(|| ask_title(&id, &prompt, &items));
-    match pick_on(&mut tty, &prompt, &items, ask.as_deref()) {
+    let socket = in_pane.then(|| socket.unwrap_or_else(default_socket_path));
+    match pick_on(&mut tty, &prompt, &items, socket) {
         Ok(Step::Picked(item)) => {
             outln!("{item}");
             ExitCode::SUCCESS

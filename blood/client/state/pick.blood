@@ -1,0 +1,58 @@
+/// A `phux pick` in the pane that has the keyboard: its items as a list that is filtered as one types.
+/// Only the terminal client offers it so. Elsewhere it is a question like any other.
+namespace bphux.state
+
+/// How `phux pick` names its question, when all of its items are in it.
+priv const PICK: str = "pick-"
+
+priv struct Picking { pane: PaneId, to: bphux.server.Asked }
+
+/// The rows of `q` when it is a pick that can be answered here, and which question they answer.
+priv fn pick_rows(q: Question) -> Option<(bphux.server.Asked, Vec<Choice>)> {
+    if q.at != .Here { return .None }
+    let to: Option<bphux.server.Asked> = .None
+    let rows: Vec<Choice> = []
+    for row in q.choices {
+        let .Reply { to: one, .. } = row.action else { continue }
+        to = .Some(one.clone())
+        // A digit is typed to filter, as anything else is.
+        rows.push(Choice { digit: 0, ..row.clone() })
+    }
+    let one = to?
+    if one.ask.starts_with(PICK) { .Some((one, rows)) } else { .None }
+}
+
+priv fn Core.pick_in(c: Core, pane: PaneId) -> Option<(bphux.server.Asked, Vec<Choice>)> {
+    let i = c.pane_at(pane)?
+    let q = c.client.panes[i].ask.clone()?
+    pick_rows(q)
+}
+
+priv fn Core.shows_pick(c: Core, to: bphux.server.Asked) -> bool {
+    let .Some(.Menu { rows, .. }) = c.client.overlay else { return false }
+    rows.len() > 0 && rows[0].action is .Reply { to: one, .. } && one == to
+}
+
+/// Shows the list of a pick, and takes it away when that is over or the keyboard went elsewhere.
+/// Whoever puts the list away cancels the pick, which reads Escape itself.
+pub fn Core.offer_pick(mut c: Core) {
+    let here = c.focused()
+    if c.picking.clone() is .Some(p) {
+        let asks = here == .Some(p.pane.clone()) && c.pick_in(p.pane) is .Some(now) && now.0 == p.to
+        let shown = c.shows_pick(p.to)
+        if asks && shown { return }
+        c.picking = .None
+        if shown { c.client.overlay = .None }
+        if asks && c.client.overlay is .None {
+            c.put_away(p.to)
+            c.key_to(p.pane, Key { code: bphux.input.K_ESCAPE, press: .Down })
+            return
+        }
+    }
+    if c.only_looks() || c.client.copy is .Some(_) || !c.client.may_be_asked() { return }
+    let .Some(pane) = here else { return }
+    let .Some(found) = c.pick_in(pane) else { return }
+    let title = match c.pane_at(pane) { .Some(i) => if c.client.panes[i].ask is .Some(q) { q.text.clone() } else { "" }, .None => "" }
+    c.client.overlay = .Some(.Menu { title, filter: "", chosen: 0, rows: found.1.clone() })
+    c.picking = .Some(Picking { pane, to: found.0.clone() })
+}

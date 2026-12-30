@@ -250,6 +250,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         // What was typed ahead of the plugins and the Lua can be carried out now.
         if held && ui.renew is .No && ui.lua.reads(core.now_ns) is .None { continue }
         // Send and draw what the last round came to.
+        core.offer_pick()
         core.settle()
         ui.announce(mut core)
         let silent: Option<(str, u64)> = if ui.typing.silent(core.now_ns) is .Some(n) { .Some((ui.far.name.clone(), n)) } else { core.silent_far() }
