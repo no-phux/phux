@@ -4,8 +4,6 @@ namespace desk.list
 priv const SOFT: f32 = 24.0
 /// Between the parts of a row.
 priv const GAP: f32 = PAD
-/// The room before the name of a session.
-priv const ARROW: f32 = 18.0
 
 /// Draws the list. The strips above and below stay put; the tree between them scrolls.
 pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
@@ -46,11 +44,11 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
         here_ground(s, f, all, tall, start, end, mut v)
         let window = ui.ListAt { first: start, end, anchor: start, top: -s.rest, sticky: .None, count: all.len() }
         v.list("rows", ui.Box { h: .Fill, style: v.style(ui.Style { snap_children: !s.slides }) }, window) { mut v =>
-            for i in start..end { row(s, f, all[i], i, mut v) }
+            for i in start..end { row(s, f, all[i], i, ends_group(all, i), mut v) }
             // A drag ends without a word when its row is gone, so that one stays, below what can be seen.
             if pulled_row(s, all) is .Some(i) && (i < start || i >= end) {
                 v.spacer("below", .Fill, .Fixed { pt: std.num.max(room - used, 0.0) })
-                row(s, f, all[i], i, mut v)
+                row(s, f, all[i], i, ends_group(all, i), mut v)
             }
         }
         v.on_input { move e => scrolled(f, e.kind) }
@@ -91,13 +89,13 @@ priv fn section(f: desk.base.Facts, s: desk.base.Section, at: u64, mut v: ui.Vie
 priv fn more(f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     let top = std.num.max(room - SOFT, 0.0)
     v.col("more", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 } }) }) { mut v =>
-        let ground = if f.glass { f.look.ground.mix_srgb(f.look.quiet, 0.09) } else { f.look.ground }
+        let ground = if f.glass { f.look.side } else { f.look.ground }
         let shade = ui.Gradient { from: ground.with_alpha(0.0), to: ground, vertical: true }
         v.rect("shade", ui.Box { w: .Fill, h: .Fixed { pt: SOFT }, style: v.style(ui.Style { gradient: .Some(shade) }) })
     }
 }
 
-/// The moving selection has a lit upper edge and casts a short shadow.
+/// Match the selection to the scrolled row, including a partial first row.
 priv fn here_ground(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start: u64, end: u64, mut v: ui.View<Msg>) {
     let i = all.find_index({ r => r.here }) ?? { return }
     if i < start || i >= end { return }
@@ -105,33 +103,119 @@ priv fn here_ground(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start
     for h in tall[start..i] { top += h }
     let look = f.look
     let finish = look.finish
-    let light = if look.kind is .Dark { look.text } else { look.ground }
-    let pad = ui.Insets { left: 0.0, top: top + 1.0, right: 0.0, bottom: 0.0 }
+    let pad = ui.Insets { left: 2.0, top: top + 2.0 - s.rest, right: 2.0, bottom: 0.0 }
     v.col("picked", ui.Box { style: v.style(ui.Style { pad }) }) { mut v =>
-        let rim = ui.Gradient { from: look.picked.mix_srgb(light, 0.24 * finish.depth), to: look.picked.mix_srgb(look.side, finish.depth), vertical: true }
-        let style = ui.Style { gradient: .Some(rim), radius: finish.control, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.16 * finish.depth, pad: ui.Insets.xy(0.5, 0.75), animate: true, transition: if s.slides { f.smoothing.curve(desk.base.MOVES) } else { .Snap } }
-        v.stack("ground", ui.Box { h: .Fixed { pt: row_h(f) - 2.0 }, style: v.style(style) }) { mut v =>
-            let face = ui.Gradient { from: look.picked.mix_srgb(light, 0.045 * finish.depth), to: look.picked, vertical: true }
-            v.rect("face", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(face), radius: std.num.max(finish.control - 0.5, 0.0) }) })
-        }
+        let face = ui.Gradient { from: look.picked.mix_srgb(look.accent, 0.075 * finish.depth), to: look.picked.mix_srgb(look.side, 0.18 * finish.depth), vertical: true, rim_alpha: 0.13 * finish.depth }
+        let style = ui.Style { gradient: .Some(face), radius: finish.pill, animate: true, transition: if s.slides { f.smoothing.curve(desk.base.MOVES) } else { .Snap } }
+        v.rect("ground", ui.Box { w: .Fill, h: .Fixed { pt: entry_h(f, all[i]) - 4.0 }, style: v.style(style) })
     }
 }
 
-priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
+priv fn ends_group(all: [Row], i: u64) -> bool { i + 1 == all.len || all[i + 1].depth != 2 }
+
+priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, last: bool, mut v: ui.View<Msg>) {
     // The space above is no part of what is marked.
     let look = ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 }, animate: true, transition: f.smoothing.curve(desk.base.MOVES), fade_enter: s.slides && r.depth > 1 }
-    v.stack_at("row", r.same(), ui.Box { h: .Fixed { pt: row_h(f) + space_above(r) }, style: v.style(look) }) { mut v =>
+    v.stack_at("row", r.same(), ui.Box { h: .Fixed { pt: entry_h(f, r) + space_above(r) }, style: v.style(look) }) { mut v =>
+        if r.summary {
+            let current = s.resume is .Some(pair) && pair.0 == r.computer && pair.1 == r.session
+            session_entry(f, r, current, mut v)
+            return
+        }
+        if r.depth > 0 && !r.here && !f.glass { group_face(f, r, last, mut v) }
         words(s, f, r, i, mut v)
-        if r.folded is .Some(on) && r.key is .Some(key) { arrow(f, r, on, key, mut v) }
+        if r.folded is .Some(on) && r.key is .Some(key) {
+            v.row("end", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => arrow(f, r, on, key, mut v) }
+        }
     }
     // Only what is on top hears the wheel; the list below it does not.
     v.on_input { move e => scrolled(f, e.kind) }
 }
 
-/// Keep the disclosure visible even before the pointer reaches the heading.
+/// The name resumes the workspace. Its stack opens the individual tabs.
+priv fn session_entry(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<Msg>) {
+    let finish = f.look.finish
+    let wash = ui.Gradient { from: f.look.side.mix_srgb(f.look.accent, 0.13), to: f.look.side, vertical: false, rim_alpha: 0.08 * finish.depth }
+    let face = ui.Style { gradient: if current { .Some(wash) } else { .None }, radius: finish.panel, pad: ui.Insets.xy(4.0, 0.0) }
+    v.row("entry", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(face) }) { mut v =>
+        stack_button(f, r, current, mut v)
+        let style = ui.Style { pad: ui.Insets.xy(10.0, 0.0), bg: .Some(ui.Color.clear()), pressed_bg: .Some(f.look.under), pressed_opacity: .Some(0.7), radius: finish.control, opacity: if r.dim { 0.6 } else { 1.0 } }
+        v.col("in", ui.Box { w: .Fill, h: .Fill, justify: .Center, gap: 3.0, style: v.style(style) }) { mut v =>
+            row_press(f, r, false, mut v)
+            desk.base.one_line("name", r.text, .Fill, name_style(f, r), mut v)
+            let detail = if r.mark is .Quiet { r.also.clone() } else { "${r.also}  ·  ${r.mark.word()}  ${r.lasts}".trim() }
+            let ink = if r.mark is .Finished { f.look.quiet } else { mark_ink(f, r.mark) }
+            desk.base.one_line("detail", detail, .Fill, desk.base.words(f.text_size(desk.base.BODY), ink), mut v)
+        }
+    }
+}
+
+priv fn stack_button(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<Msg>) {
+    let .Some(key) = r.key else { return }
+    let closed = r.folded ?? false
+    let face = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), pressed_bg: .Some(f.look.picked) }
+    v.stack("tabs", ui.Box.fixed(72.0, 56.0)) { mut v =>
+        v.button_box("press", "", .Fill, .Fill, v.style(face), .Fold { computer: r.computer.clone(), key: key.clone(), on: !closed })
+        v.describe_label(if closed { "Show tabs in ${r.text}" } else { "Hide tabs in ${r.text}" })
+        v.row("stack", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            if r.plan.is_empty() { tile(f, r.kind, r.count, r.program, mut v) }
+            else { miniature(f, r, current, mut v) }
+        }
+    }
+}
+
+/// The workspace opens up along its actual seams. A finger always hits
+/// the same rectangle, including while reversing an expansion.
+priv fn miniature(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<Msg>) {
+    let closed = r.folded ?? false
+    let target: f32 = if closed { 0.0 } else { 1.0 }
+    let open = if f.smoothing.level is .Off { target } else { v.spring("spread", target, f.smoothing.token(desk.base.REFLOW)) }
+    let tint = if current || !closed { f.look.accent } else { f.look.quiet.mix_srgb(f.look.accent, 0.35) }
+    v.stack("map", ui.Box.fixed(64.0, 42.0)) { mut v =>
+        for i in 0..r.plan.len() {
+            let cell = r.plan[i].rect
+            let dx = (cell.x.to_f32() + cell.w.to_f32() / 2.0 - 30.0) / 15.0
+            let dy = (cell.y.to_f32() + cell.h.to_f32() / 2.0 - 19.0) / 10.0
+            let pad = ui.Insets { left: 2.0 + cell.x.to_f32() + dx * open, top: 2.0 + cell.y.to_f32() + dy * open, right: 0.0, bottom: 0.0 }
+            v.col_at("slot", i, ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
+                let active = r.active is .Some(id) && id == r.plan[i].pane
+                map_cell(f, r, cell, tint, active, mut v)
+            }
+        }
+    }
+}
+
+priv fn map_cell(f: desk.base.Facts, r: Row, cell: bphux.state.Rect, tint: ui.Color, active: bool, mut v: ui.View<Msg>) {
+    let light = if active { 0.52 } else { 0.24 }
+    let shade = ui.Gradient { from: f.look.side.mix_srgb(tint, light), to: f.look.side.mix_srgb(tint, 0.08), vertical: true, rim_alpha: 0.2 }
+    let face = ui.Style { gradient: .Some(shade), radius: f.look.finish.icon, shadow_dy: 1.0, shadow_blur: 2.0, shadow_alpha: 0.18 }
+    let size = ui.Box.fixed(cell.w.to_f32(), cell.h.to_f32())
+    v.row("pane", ui.Box { align: .Center, justify: .Center, style: v.style(face), ..size }) { mut v =>
+        if !active || cell.w < 20 || cell.h < 16 { return }
+        if f.marks_loaded && r.program is .Some(i) {
+            v.stack("mark", ui.Box.fixed(20.0, 16.0)) { mut v => program_tile(i, f.look.finish, mut v) }
+        } else {
+            v.canvas_static("kind", ui.Size { w: 16.0, h: 16.0 }) { mut p =>
+                desk.base.kind_mark(mut p, r.kind, ui.canvas.Pt.new(1.0, 1.0), 0.875, f.look.text)
+            }
+        }
+    }
+}
+
+/// Adjacent rows share one surface. Only the two outside edges are rounded.
+priv fn group_face(f: desk.base.Facts, r: Row, last: bool, mut v: ui.View<Msg>) {
+    let radius = (f.look.finish.panel + f.look.finish.control) / 2.0
+    let top = if r.depth == 1 { radius } else { 0.0 }
+    let bottom = if last { radius } else { 0.0 }
+    let face = ui.Style { bg: .Some(f.look.side), radii: .Some(ui.CornerRadii.new(top, top, bottom, bottom)) }
+    v.col("session", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: 0.0, top: if top > 0.0 { 2.0 } else { 0.0 }, right: 0.0, bottom: if last { 2.0 } else { 0.0 } } }))) { mut v =>
+        v.rect("face", ui.Box.fill().with_style(v.style(face)))
+    }
+}
+
 priv fn arrow(f: desk.base.Facts, r: Row, folded: bool, key: str, mut v: ui.View<Msg>) {
-    v.stack("arrow", ui.Box { w: .Fixed { pt: if f.hand is .Some(_) { desk.base.TOUCH } else { ARROW } }, h: .Fill }) { mut v =>
-        let sign = ui.Style { opacity: if folded { 1.0 } else { 0.7 }, hover_opacity: .Some(1.0), inherit_hover: true, animate: true, transition: f.smoothing.curve(desk.base.MOVES) }
+    v.stack("arrow", ui.Box { w: .Fixed { pt: target(f) }, h: .Fill }) { mut v =>
+        let sign = ui.Style { opacity: if folded { 0.85 } else if f.hand is .Some(_) { 0.55 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true, animate: true, transition: f.smoothing.curve(desk.base.MOVES) }
         v.row("sign", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(sign) }) { mut v =>
             if f.hand is .Some(_) {
                 v.canvas_static("chevron", ui.Size { w: 12.0, h: 12.0 }) { mut p =>
@@ -146,7 +230,7 @@ priv fn arrow(f: desk.base.Facts, r: Row, folded: bool, key: str, mut v: ui.View
                 }
             } else { v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut p => desk.base.chevron(folded, f.look.quiet, mut p) } }
         }
-        let look = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.accent.with_alpha(0.07)), radius: f.look.finish.control, animate: true, transition: f.smoothing.curve(desk.base.MOVES) })
         v.button_box("press", "", .Fill, .Fill, look, .Fold { computer: r.computer.clone(), key: key.clone(), on: !folded })
         v.describe_label(if folded { "Unfold ${r.text}" } else { "Fold ${r.text}" })
     }
@@ -160,28 +244,45 @@ priv fn scrolled(f: desk.base.Facts, kind: ui.InputKind) -> ui.Reply<Msg> {
     .Send(.Scroll { by: if dy > 0.0 { by } else if dy < 0.0 { -by } else { 0 } })
 }
 
-/// The actions take the place of the status, leaving the name room to shrink.
+/// Keep activity visible when the close button appears.
 priv fn words(s: State, f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     let style = row_style(f, r)
     if s.pressed == .Some(r.same()) { style.bg = .Some(f.look.picked.mix_srgb(f.look.accent, 0.18)); style.hover_bg = .None }
     v.row("in", ui.Box { w: .Fill, h: .Fill, gap: GAP, align: .Center, style: v.style(style) }) { mut v =>
         let attached = attached_tab(f, r)
         row_press(f, r, attached, mut v)
-        let close = can_close(s, f, r, attached) && v.hover_within(v.scope_id())
+        let closable = can_close(s, f, r, attached)
         let narrow = f.list is .Some(at) && at.w < WITH_ICON
         if r.pane is .Some(_) && !narrow { tile(f, r.kind, r.count, r.program, mut v) }
-        row_name(f, r, close, mut v)
+        if r.depth == 0 { host_light(f, r, mut v) }
+        row_name(f, r, mut v)
         if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
-        if close { row_close(f, r, mut v) } else { row_status(f, r, narrow, mut v) }
+        row_status(f, r, narrow, mut v)
+        if closable { close_slot(f, r, v.hover_within(v.scope_id()), mut v) }
     }
     // Here and not on the whole row: two quick clicks on its arrow fold it and unfold it.
     if r.to is .Some(_) { v.on_input { move e => row_input(f, r, i, e) } }
+}
+
+priv fn host_light(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
+    let i = f.computers.find_index({ c => c.name == r.computer }) ?? { return }
+    let c: view desk.base.Computer = f.computers[i]
+    if c.connecting() { desk.base.spinner(f, "connection", 14.0, mut v); return }
+    let color = if c.up { f.look.good } else if c.stands is .Lost | .Login | .Refused | .Old { f.look.warn } else { f.look.quiet }
+    v.rect("connection", ui.Box.fixed(6.0, 6.0).with_style(v.style(ui.Style { radius: 3.0, bg: .Some(color) })))
+}
+
+/// The name and activity stay put as the pointer crosses the row.
+priv fn close_slot(f: desk.base.Facts, r: Row, show: bool, mut v: ui.View<Msg>) {
+    if show { row_close(f, r, mut v) }
+    else { v.spacer("reserve", .Fixed { pt: target(f) }, .Fill) }
 }
 
 priv fn row_press(f: desk.base.Facts, r: Row, attached: bool, mut v: ui.View<Msg>) {
     if r.to is .Some(to) {
         v.on_click(.Go { to: to.clone(), put: .Here })
         if !(r.mark is .Quiet) || !r.muted.is_empty() { v.describe_click_label("${r.text} ${r.also}, ${r.mark.word()} ${r.lasts} ${r.muted}".trim()) }
+        else if f.compact() { v.describe_click_label("${r.text}, ${r.also}".trim()) }
     }
     // A finger that moves scrolls.
     if f.hand is .Some(_) { return }
@@ -220,7 +321,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 }
 
 priv fn can_close(s: State, f: desk.base.Facts, r: Row, attached: bool) -> bool {
-    attached && r.names && f.focus is .Some(_) && s.carrying is .None && s.pull is .None
+    f.hand is .None && attached && r.names && f.focus is .Some(_) && s.carrying is .None && s.pull is .None
 }
 
 priv fn row_close(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
@@ -229,11 +330,11 @@ priv fn row_close(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     icon_button(f, "close", "Close ${r.text}", .Close, false, target(f), mut v, .Close { on })
 }
 
-priv fn row_name(f: desk.base.Facts, r: Row, close: bool, mut v: ui.View<Msg>) {
-    let (what, place) = if r.depth < 2 { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
+priv fn row_name(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
+    let (what, place) = if r.depth < 2 || !r.also.is_empty() { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
     // Long names get the flexible column. Keep the folder in the same line when space is tight.
-    let need = what.len().to_f32() * f.wide_as(desk.base.LETTER, desk.base.SMALL) + inset(f, r.depth) + name_space(f, r) + 7.0 * PAD
-    if close || place.is_empty() || !(r.mark is .Quiet) || f.list is .Some(at) && need > at.w {
+    let need = what.len().to_f32() * f.wide_as(desk.base.LETTER, desk.base.SMALL) + inset(r.depth) + name_space(f, r) + 7.0 * PAD
+    if place.is_empty() || !(r.mark is .Quiet) || f.list is .Some(at) && need > at.w {
         let full = if r.also.is_empty() { r.text.clone() } else { "${r.text} · ${r.also}" }
         desk.base.one_line("name", full, .Fill, name_style(f, r), mut v)
         return
@@ -243,10 +344,16 @@ priv fn row_name(f: desk.base.Facts, r: Row, close: bool, mut v: ui.View<Msg>) {
     desk.base.one_line("pane", place, .Fill, desk.base.words(detail, f.look.quiet), mut v)
 }
 
+priv fn pane_count(f: desk.base.Facts, count: u64, narrow: bool) -> str {
+    if !narrow && f.hand is .Some(_) { "${count} panes" } else { "${count}" }
+}
+
 priv fn row_status(f: desk.base.Facts, r: Row, narrow: bool, mut v: ui.View<Msg>) {
     let size = f.text_size(if f.hand is .Some(_) { desk.base.BODY } else { desk.base.TINY })
     let small = desk.base.words(size, f.look.quiet)
-    if r.count > 1 { v.text("count", "${r.count}", v.style(small)) }
+    if r.count > 1 {
+        v.text("count", pane_count(f, r.count, narrow), v.style(small))
+    }
     if !r.muted.is_empty() { v.text("muted", r.muted, v.style(small)) }
     if r.mark is .Quiet { return }
     if !narrow && !r.lasts.is_empty() { v.text("time", r.lasts, v.style(small)) }
@@ -293,11 +400,12 @@ priv fn name_space(f: desk.base.Facts, r: Row) -> f32 {
 
 /// The ground of the row with the keyboard is drawn below the rows.
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
-    let left = inset(f, r.depth)
+    let left = inset(r.depth)
     if r.pane is .None { left += name_space(f, r) }
     ui.Style {
-        pad: ui.Insets { left, top: 0.0, right: PAD, bottom: 0.0 },
-        radius: f.look.finish.control, hover_bg: if r.here || r.to is .None { .None } else { .Some(f.look.under) },
+        pad: ui.Insets { left, top: 0.0, right: if r.folded is .Some(_) { target(f) } else { PAD }, bottom: 0.0 },
+        radius: f.look.finish.control, hover_bg: if r.here || r.to is .None { .None } else { .Some(f.look.side.mix_srgb(f.look.under, 0.68)) },
+        animate: true, transition: f.smoothing.curve(desk.base.MOVES),
         opacity: if r.dim { 0.6 } else { 1.0 },
     }
 }

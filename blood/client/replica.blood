@@ -48,6 +48,14 @@ pub struct Replica {
     priv cell: (u64, u64),
 }
 
+/// The server's cell width and height in pixels until a client reports them.
+pub fn default_cell() -> (u64, u64) { (8, 16) }
+
+/// A picture takes whole cells and moves the cursor past them, so the replica needs the server's pixel size.
+priv fn pixels(rows: u64, cols: u64, cell: (u64, u64)) -> Option<vt.PixelSize> {
+    .Some(vt.PixelSize.new((cols * cell.0).to_u32(), (rows * cell.1).to_u32()))
+}
+
 pub fn Replica.new(cols: u64, rows: u64) -> Replica {
     Replica {
         screen: blank(rows, cols),
@@ -57,7 +65,7 @@ pub fn Replica.new(cols: u64, rows: u64) -> Replica {
         gen: Generation {},
         seq: 0,
         stale_frames: 0,
-        cell: (8, 16),
+        cell: default_cell(),
     }
 }
 

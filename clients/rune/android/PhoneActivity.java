@@ -10,6 +10,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.WebView;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -23,12 +24,14 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 public final class PhoneActivity extends Activity {
     static { System.loadLibrary("phux_rune_android"); }
     private static native byte[] pair(byte[] input, boolean confirmed);
-    static native int dial(byte[] identity);
+    static native int dial(byte[] identity, boolean workspace);
 
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private Computers computers;
     private Session session;
     private WebView page;
+    private Workspace workspace;
+    private boolean nativeView;
     private AlertDialog review;
     private boolean enrolling;
     private int generation;
@@ -107,6 +110,13 @@ public final class PhoneActivity extends Activity {
     }
 
     private void show(Computers.Listing saved) {
+        if (Workspace.available(this)) {
+            CheckBox option = new CheckBox(this);
+            option.setText("Native Blood workspace (preview)");
+            option.setChecked(nativeView);
+            option.setOnCheckedChangeListener((button, checked) -> nativeView = checked);
+            list.addView(option);
+        }
         if (saved.cleanupPending) {
             text("Some old credentials still need to be removed. Unlock the phone and retry.", 17);
             button("Retry cleanup", () -> home(""));
@@ -233,6 +243,11 @@ public final class PhoneActivity extends Activity {
 
     private void open(JSONObject entry) {
         generation++;
+        if (nativeView && Workspace.supports(entry)) {
+            workspace = new Workspace(this, entry, () -> home(""));
+            setContentView(workspace.view);
+            return;
+        }
         session = new Session(this, entry.toString().getBytes(UTF_8));
         page = ShareActivity.local(this, session);
         // LocalPage returns a local 404 for every other request. The paired
@@ -242,6 +257,10 @@ public final class PhoneActivity extends Activity {
     }
 
     private void closePage() {
+        if (workspace != null) {
+            workspace.close();
+            workspace = null;
+        }
         if (session == null) return;
         session.end();
         if (page.getParent() instanceof ViewGroup) ((ViewGroup) page.getParent()).removeView(page);
@@ -251,8 +270,13 @@ public final class PhoneActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (page != null) home("");
+        if (page != null || workspace != null) home("");
         else super.onBackPressed();
+    }
+
+    @Override protected void onPause() {
+        if (workspace != null) workspace.save();
+        super.onPause();
     }
 
     @Override protected void onDestroy() {

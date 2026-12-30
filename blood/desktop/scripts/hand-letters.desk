@@ -38,10 +38,21 @@ click Copy
 wait copied:
 shot copied.png
 click More
-wait Rename Pane
+wait Pane Options
 sleep 100
 shot menu.png
 key escape
+phone 59 336 1
+run new-session
+wait Options
+shot create-large.png
+click Options
+wait Computer
+shot fields-large.png
+click Less
+wait Options
+key escape
+phone 59 34
 run back
 wait Sessions
 sh sh "$REPO/blood/desktop/scripts/held.sh"

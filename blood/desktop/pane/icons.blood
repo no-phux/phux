@@ -10,12 +10,6 @@ priv fn tool_count(detached: bool, spare: f32, width: f32 = TOOL) -> f32 {
     back
 }
 
-/// Under a finger a row has all the tools or one button for the menu that has them too. A few of them would put Close
-/// where the others are looked for.
-priv fn folds_tools(f: desk.base.Facts, spare: f32) -> bool {
-    f.hand is .Some(_) && (f.compact() || tool_count(f.detached, spare, tool_width(f)) < 4.0)
-}
-
 priv fn more(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
     tool(f, t, "more", "More", mut v, .Menu { on: t.pane.clone(), x: t.head.right(), y: t.head.bottom() })
 }
@@ -37,7 +31,7 @@ priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, mut v: ui.View<
 
 priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, mut v: ui.View<Msg>, move does: Msg) {
     v.stack(name, ui.Box.fixed(tool_width(f), t.head.h)) { mut v =>
-        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under) }
+        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: if f.hand is .None { .Some(f.look.under) } else { .None }, pressed_bg: .Some(f.look.picked) }
         v.button_box("press", "", .Fill, .Fill, v.style(style), does)
         v.describe_label(label)
         let color = if v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }

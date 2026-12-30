@@ -62,7 +62,31 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
         out[c].sessions[s].hidden = a.hidden_of(l)
     }
     for c in mut out { place_sessions(mut c.sessions); c.lent = a.lent.contains(c.name) }
+    if a.windows.any({ w => w.covers_panes() }) { a.session_plans(mut out) }
     out
+}
+
+/// Only the switcher needs a map. Never attach, resize or read terminal contents.
+priv fn App.session_plans(a: App, mut computers: Vec<desk.base.Computer>) {
+    for c in mut computers { for s in mut c.sessions {
+        if s.tabs.is_empty() { continue }
+        let n = a.line(s.line) ?? { continue }
+        s.plan = session_plan(a.lines[n].core, s)
+    } }
+}
+
+priv fn session_plan(core: bphux.state.Core, s: desk.base.Session) -> Vec<bphux.state.Spot> {
+    let i = s.tabs.find_index({ t => t.in_view }) ?? 0
+    let panes: view desk.base.Tab = s.tabs[i]
+    // At this scale even the smallest cell needs a visible interior.
+    if panes.panes.is_empty() || panes.panes.len() > 16 { return [] }
+    let area = bphux.state.Rect { w: 60, h: 38 }
+    if core.client.session.name == s.name {
+        let .Some(t) = core.client.tab() else { return [] }
+        return bphux.state.lay(t.root, area)
+    }
+    let .Some(t) = core.tab_elsewhere(panes.panes[0].pane.pane) else { return [] }
+    bphux.state.lay(t.root, area)
 }
 
 priv fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {

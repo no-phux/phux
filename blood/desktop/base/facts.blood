@@ -169,6 +169,8 @@ pub const UNPLACED: u64 = 0xFFFFFFFF
 
 pub struct Session {
     pub name: str,
+    /// Visible splits of the current tab, in the switcher's miniature grid.
+    pub plan: Vec<bphux.state.Spot> = [],
     /// The client's session number on `line`, for commands on a background session.
     pub id: u32 = 0,
     /// The folder that most of its panes are in, when it says more than the name. Their names leave it out.
@@ -285,6 +287,9 @@ pub struct Over {
     pub at: Option<(f32, f32)> = .None,
     /// The pane it is about.
     pub on: Option<PaneRef> = .None,
+    /// Keep the split order stable while a finger is choosing a pane.
+    pub splits: Vec<PaneRef> = [],
+    pub layout: Vec<bphux.state.Spot> = [],
     /// Which of its nodes takes its keys: a path of names.
     pub keys: str = "place/keys",
 }

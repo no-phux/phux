@@ -32,8 +32,27 @@ test "a compact phone has the list or one pane, and a split gives the pane all o
         assert f.list is .None && f.frames.len() == 1 && f.frames[0].tiles.len() == 1
         let t: view desk.base.Tile = f.frames[0].tiles[0]
         assert t.at.x >= 0.0 && t.at.right() <= size.0 && t.at.w > size.0 - 24.0
-        assert t.at.y >= 59.0 + desk.base.TOUCH && t.at.bottom() <= size.1 - 34.0 - desk.base.KEY_ROW
+        let bottom = size.1 - 34.0
+        assert t.at.y >= 59.0 + desk.base.TOUCH && t.at.bottom() <= bottom
+        assert bottom - t.at.bottom() < 32.0
     }
+}
+
+test "thumb swipes step through folded panes and leave one screen at a time" {
+    let s = held(393.0, 852.0)?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .None
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .Some(.Run { name }) && name == "next-pane"
+    assert s.app.windows[0].swipe(210.0, 300.0, 90.0) is .Some(.Run { name }) && name == "previous-pane"
+    assert s.app.windows[0].swipe(32.0, 300.0, 90.0) is .Some(.Run { name }) && name == "toggle-list"
+    s.does("toggle-list")?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .Some(.Run { name }) && name == "toggle-list"
+    s.does("new-session")?
+    assert s.app.windows[0].swipe(32.0, 300.0, 90.0) is .Some(.Away)
+    s.does("back")?
+    assert s.app.windows[0].covers_panes() && s.app.windows[0].top() is .None
 }
 
 test "folding and raising the keyboard preserve the split and focused pane" {
@@ -92,7 +111,7 @@ test "the sidebar filter owns the keyboard while a wide pane stays visible" {
 /// What a screen reader or a hand could find in the whole window.
 priv fn Fake.has(s: Fake, label: str) -> bool { std.text.from_utf8_lossy(picture(s.app).letters.view_of()).contains(label) }
 
-test "the drawer lies over panes without buttons, so none looks like one of its own" {
+test "the folded Duo gives Sessions the full screen and keeps a way back" {
     let s = held(466.0, 678.0)?
     s.app.windows[0].to_front()
     s.did = true
@@ -100,6 +119,7 @@ test "the drawer lies over panes without buttons, so none looks like one of its 
     assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
     s.does("back")?
     assert s.app.windows[0].covers_panes() && s.has("Dismiss sessions") && !s.has("More")
+    assert s.app.windows[0].facts.list is .Some(page) && page.w == 466.0
     s.does("dismiss-sessions")?
     assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
 }
@@ -111,8 +131,8 @@ test "back shows the list and nothing types into the pane that went" {
     let _ = s.turn(2)?
     let focus = s.app.windows[0].facts.focus.clone()
     s.does("back")?
-    let drawer = s.app.windows[0].facts.list ?? { assert false; return }
-    assert drawer.w == 336.0 && drawer.right() <= 393.0 - desk.base.TOUCH
+    let page = s.app.windows[0].facts.list ?? { assert false; return }
+    assert page.w == 393.0 && page.x == 0.0
     let typed = ui.InputEvent { kind: .Text { text: "x" }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 0.0, 0.0), mods: ui.Mods {}, time_ns: 0 }
     assert window_input(s.app.windows[0], s.app.windows[0].facts, typed) is .Pass
     s.does("dismiss-sessions")?
@@ -133,6 +153,11 @@ test "what is up to the keyboard stays in view above it" {
     assert t.at.bottom() <= 852.0 - 336.0 - desk.base.KEY_ROW
     let menu = desk.base.menu_rect(s.app.windows[0].facts, 393.0, 800.0, 280.0, 6)
     assert menu.y + menu.h <= 852.0 - 336.0
+    assert menu.w == 280.0 && menu.right() == 393.0 - desk.base.AROUND
+    assert menu.bottom() == 852.0 - 336.0 - desk.base.AROUND
+    let more = desk.base.menu_rect(s.app.windows[0].facts, t.head.right(), t.head.bottom(), 212.0, 4)
+    assert more.y == t.head.bottom() + desk.base.TIGHT
+    assert more.right() <= t.head.right() && more.right() >= t.head.right() - desk.base.AROUND
 }
 
 test "a finger that rests selects the word, and an end that is pulled leaves the other one" {

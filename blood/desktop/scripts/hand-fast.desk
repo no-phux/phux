@@ -1,4 +1,4 @@
-# On a phone: a tap while the pane still slides in over the list is for the pane, and what is typed then arrives.
+# On a phone: a tap immediately after switching is for the pane, and what is typed then arrives.
 focus
 motion
 size 393 852
@@ -11,3 +11,12 @@ click 200 500
 type echo fast$((6*7))
 key enter
 wait fast42
+run new-pane
+wait $
+type echo second$((7*7))
+key enter
+wait second49
+drag 155 80 85 80
+wait fast42
+drag 85 80 155 80
+wait second49

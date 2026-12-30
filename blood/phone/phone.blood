@@ -8,11 +8,20 @@ namespace phone
 /// with that of the marks beside it.
 @export("phux_native_open")
 priv fn open(dark: bool, on_list: bool, icons: [u8]) -> u64 {
-    let theme: ui.tokens.Theme = if dark { .Dark } else { .Light }
+    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, on_list, icons, "") } }
+}
+
+/// A single unlocked computer, with its own private directory for snapshots.
+@export("phux_native_open_at")
+priv fn open_at(dark: bool, icons: [u8], directory: [u8]) -> u64 {
+    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, true, icons, std.text.from_utf8_lossy(directory)) } }
+}
+
+priv fn start(theme: ui.tokens.Theme, on_list: bool, icons: [u8], storage: str) -> u64 needs { Io } {
     let a = desk.app.App.new(true)
-    a.system_is(if dark { .Dark } else { .Light })
-    let h = Held { app: a, on_list, surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
-    provide { std.os.Libc } { provide { std.sys.Host } { h.read_last() } }
+    a.system_is(if theme is .Dark { .Dark } else { .Light })
+    let h = Held { app: a, on_list, storage: storage.clone(), surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
+    h.read_last()
     std.hot.box_new<Held>(move h)
 }
 
@@ -134,6 +143,19 @@ pub fn pane_at(handle: u64, x: f32, y: f32) -> bool {
         hit = f.frames.any({ frame => frame.tiles.any({ t => t.at.contains(x, y) }) })
     }
     hit
+}
+
+/// Probe once when a finger locks horizontally, then commit on release.
+@export("phux_native_swipe")
+pub fn swipe(handle: u64, x: f32, y: f32, dx: f32, commit: bool) -> bool {
+    let accepted = false
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        let msg = h.app.windows[w].swipe(x, y, dx) ?? { return }
+        if commit { h.came.push(.In { win: h.app.windows[w].id, msg: move msg }) }
+        accepted = true
+    }
+    accepted
 }
 
 /// Where the next letter comes in the pane that has the keyboard, as x, y, width and height.

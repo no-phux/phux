@@ -154,6 +154,11 @@ export function bloodPackage(name: string): string {
   return join(source(cacheDirectory(), pinned(), [name]).pkg, name);
 }
 
+/** The View host is shipped with ui, but is not a desktop workspace member. */
+export function androidUi(): string {
+  return join(cacheDirectory(), `source-${pinned().slice(0, 10)}`, "pkg/ui/android");
+}
+
 export function cacheDirectory(): string {
   return join(process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache"), "phux/blood");
 }

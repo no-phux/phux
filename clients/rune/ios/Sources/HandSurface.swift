@@ -63,9 +63,6 @@ final class HandSurface: UIView {
         addSubview(keyboard.input)
         addGestureRecognizer(HandWheel { [weak self] in self?.wheel($0, by: $1, at: $2) })
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered)))
-        let back = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(swipedBack))
-        back.edges = .left
-        addGestureRecognizer(back)
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { (view: HandSurface, _: UITraitCollection) in view.look() }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(look), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
@@ -125,6 +122,13 @@ final class HandSurface: UIView {
 
     private func usableScreen(_ size: CGSize, _ scale: CGFloat) -> Layout {
         var insets = safeAreaInsets
+        // The inner display can put the status bar on one side and report
+        // zero top inset. Leave the header clear of both rounded corners.
+        if size.width > size.height, insets.top == 0 {
+            insets.top = 10
+            insets.left = max(insets.left, 24)
+            insets.right = max(insets.right, 24)
+        }
         let keys = edge.overlap(of: bounds.height).target
         let up = keyboard.isUp && keys > insets.bottom
         if up { insets.bottom = keys }
@@ -286,14 +290,14 @@ final class HandSurface: UIView {
             return turn()
         }
         finger = touch
-        landed(at: at)
+        landed(at: at, time: touch.timestamp)
     }
 
     /// The first finger is down. These three are what a touch comes to, and what the simulator's check does.
-    func landed(at: CGPoint) {
+    func landed(at: CGPoint, time: TimeInterval = CACurrentMediaTime()) {
         haptics.prepare()
         coast = nil
-        touches.began(at: at)
+        touches.began(at: at, time: time)
         beganInPane = phux_native_pane_at(handle, Float(at.x), Float(at.y))
         point(3, at)
         point(4, at)
@@ -317,17 +321,25 @@ final class HandSurface: UIView {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let finger, touches.contains(finger) else { return }
+        let tracking = self.touches.state == .swiping
         for sample in event?.coalescedTouches(for: finger) ?? [finger] { moved(to: sample.location(in: self), at: sample.timestamp) }
-        wake()
+        if self.touches.state == .swiping { followSwipe() }
+        if !tracking { wake() }
     }
 
     func moved(to at: CGPoint, at time: TimeInterval) {
         let before = touches.state
-        let step = touches.moved(to: at, at: time, carries: carries)
+        let origin = touches.origin
+        let handle = self.handle
+        let step = touches.moved(to: at, at: time, carries: carries) { dx in
+            phux_native_swipe(handle, Float(origin.x), Float(origin.y), Float(dx), false)
+        }
         if touches.state != .pressed { holding?.cancel() }
+        if before == .pressed && (touches.state == .swiping || step != nil) {
+            send(UI_EV_BLUR)
+        }
         if let step {
-            // The press that it began as is off.
-            if before == .pressed { send(UI_EV_BLUR); point(3, touches.origin); rest = .zero }
+            if before == .pressed { point(3, touches.origin); rest = .zero }
             scroll(by: step, (before == .pressed ? UI_WHEEL_PHASE_BEGAN : UI_WHEEL_PHASE_CHANGED) << UI_WHEEL_PHASE_SHIFT)
         } else if touches.state == .held { point(3, at) }
     }
@@ -342,11 +354,12 @@ final class HandSurface: UIView {
         moved(to: at, at: time)
         holding?.cancel()
         let state = touches.state
+        if state == .swiping { finishSwipe(at: time) }
         coast = touches.ended(at: time)
         if state == .scrolling {
             scroll(by: .zero, UI_WHEEL_PHASE_ENDED << UI_WHEEL_PHASE_SHIFT)
             if coast != nil { scroll(by: .zero, UI_WHEEL_PHASE_BEGAN << UI_WHEEL_MOMENTUM_SHIFT) }
-        } else { point(5, at) }
+        } else if state != .swiping { point(5, at) }
         turn()
         if state == .pressed && beganInPane { keyboard.tapped() }
     }
@@ -361,12 +374,44 @@ final class HandSurface: UIView {
         holding?.cancel()
         guard finger != nil else { return }
         finger = nil
+        if touches.state == .swiping { settleSwipe(committed: false) }
         touches.cancelled()
         send(UI_EV_BLUR)
     }
 
-    @objc private func swipedBack(_ swipe: UIScreenEdgePanGestureRecognizer) {
-        if swipe.state == .recognized { run("back") }
+    private func finishSwipe(at time: TimeInterval) {
+        let start = touches.origin
+        let committed = touches.commits(at: time) &&
+            phux_native_swipe(handle, Float(start.x), Float(start.y), Float(touches.displacement), true)
+        settleSwipe(committed: committed)
+        if committed { haptics.play(["selection"]) }
+    }
+
+    // Animate the presentation layer only. Moving the view would change the
+    // finger's coordinates and the keyboard guide during the gesture.
+    private var swipeOffset: CGFloat { 32 * tanh(touches.displacement / 100) }
+
+    private func followSwipe() {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        let shift = CABasicAnimation(keyPath: "transform.translation.x")
+        let offset = swipeOffset
+        shift.fromValue = offset
+        shift.toValue = offset
+        shift.speed = 0
+        shift.duration = 1
+        layer.add(shift, forKey: "swipe")
+    }
+
+    private func settleSwipe(committed: Bool) {
+        layer.removeAnimation(forKey: "swipe")
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        let spring = CASpringAnimation(keyPath: "transform.translation.x")
+        spring.fromValue = committed ? -swipeOffset : swipeOffset
+        spring.toValue = 0
+        spring.stiffness = 420
+        spring.damping = 40
+        spring.duration = spring.settlingDuration
+        layer.add(spring, forKey: "swipe")
     }
 
     @objc private func hovered(_ hover: UIHoverGestureRecognizer) {

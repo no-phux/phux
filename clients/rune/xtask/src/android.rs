@@ -141,7 +141,7 @@ fn build(options: &Options) -> Result<()> {
     )
     .context("copying the app manifest")?;
     notices(&out.join("assets"), &options.abis)?;
-    shared_sessions(&out)?;
+    shared_sessions(&out, &ndk)?;
     let kit = serde_json::json!({
         "schema": 1,
         "library": LIBRARY,
@@ -154,8 +154,8 @@ fn build(options: &Options) -> Result<()> {
     Ok(())
 }
 
-/// Both ABIs run the same Blood client, with separate paired and guest pages.
-fn shared_sessions(out: &Path) -> Result<()> {
+/// Both ABIs get paired and guest pages. Arm64 also gets the native workspace.
+fn shared_sessions(out: &Path, ndk: &Path) -> Result<()> {
     let android = paths::rune().join("android");
     let host = out.join("java/dev/phux/phone");
     fs::create_dir_all(&host)?;
@@ -170,6 +170,7 @@ fn shared_sessions(out: &Path) -> Result<()> {
     let status = Command::new("bun")
         .current_dir(paths::repo())
         .arg(android.join("install.ts"))
+        .env("ANDROID_NDK_HOME", ndk)
         .arg(out)
         .status()
         .context("building the Android share client")?;
@@ -421,8 +422,13 @@ mod tests {
     #[ignore = "compiles the Blood web client with the host LLVM toolchain"]
     fn both_abis_have_the_same_offline_share_client() {
         let kit = tempfile::tempdir().unwrap();
-        shared_sessions(kit.path()).unwrap();
+        // A kit built for x86 alone must not attempt an arm64 NDK link.
+        fs::create_dir_all(kit.path().join("jniLibs/x86_64")).unwrap();
+        shared_sessions(kit.path(), &kit.path().join("absent-ndk")).unwrap();
+        assert!(!kit.path().join("jniLibs/arm64-v8a").exists());
         for name in [
+            "java/dev/phux/phone/Workspace.java",
+            "java/org/bloodlang/ui/BloodView.java",
             "java/dev/phux/phone/ShareActivity.java",
             "java/dev/phux/phone/PhoneActivity.java",
             "java/dev/phux/phone/Computers.java",

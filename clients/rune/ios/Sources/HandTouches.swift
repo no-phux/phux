@@ -1,20 +1,22 @@
 import UIKit
 
-/// One finger, as Blood takes a pointer: a tap or a held thing is a press, a
-/// long press is said by itself, and all else scrolls and coasts.
+/// Lock each touch to one interaction until lift or cancellation.
 @MainActor
 struct HandTouches {
     /// How far a finger may wander and still tap.
     static let slop: CGFloat = 8
     static let hold: TimeInterval = 0.4
 
-    enum State { case idle, pressed, held, scrolling }
+    enum State { case idle, pressed, held, scrolling, swiping }
     private(set) var state = State.idle
     private(set) var origin = CGPoint.zero
     private var last = CGPoint.zero
     private var coast = HandCoast()
+    private var direction: CGFloat = 0
+    private var down: TimeInterval = 0
 
-    mutating func began(at point: CGPoint) {
+    mutating func began(at point: CGPoint, time: TimeInterval) {
+        down = time
         state = .pressed
         origin = point
         last = point
@@ -23,17 +25,29 @@ struct HandTouches {
 
     mutating func holds() { state = .held }
 
-    /// How far to scroll for a finger that is at `point` now, or nil while it
-    /// presses. `carries`: Blood drags something with it, so it scrolls nothing.
-    mutating func moved(to point: CGPoint, at time: TimeInterval, carries: Bool) -> CGVector? {
-        if state == .pressed, hypot(point.x - origin.x, point.y - origin.y) > Self.slop {
-            state = carries ? .held : .scrolling
-            coast.begins(abs(point.x - origin.x) > abs(point.y - origin.y) ? .horizontal : .vertical, at: time)
+    mutating func moved(to point: CGPoint, at time: TimeInterval, carries: Bool,
+                        canSwipe: (CGFloat) -> Bool) -> CGVector? {
+        let dx = point.x - origin.x, dy = point.y - origin.y
+        if state == .pressed, hypot(dx, dy) > Self.slop {
+            if carries { state = .held; return nil }
+            let horizontal = abs(dx) > abs(dy) * 1.5
+            state = horizontal && canSwipe(dx) ? .swiping : .scrolling
+            direction = dx < 0 ? -1 : 1
+            coast.begins(horizontal ? .horizontal : .vertical, at: state == .swiping ? down : time)
         }
-        guard state == .scrolling else { return nil }
+        guard state == .scrolling || state == .swiping else { return nil }
         let step = coast.step(from: last, to: point, at: time)
         last = point
-        return step
+        return state == .scrolling ? step : nil
+    }
+
+    var displacement: CGFloat { direction * max(0, direction * (last.x - origin.x)) }
+
+    func commits(at time: TimeInterval) -> Bool {
+        let travel = abs(displacement)
+        guard travel >= 26, travel > abs(last.y - origin.y) * 1.25 else { return false }
+        let velocity = direction * coast.velocity(at: time)
+        return velocity > -240 && travel + max(0, velocity) * 0.06 >= 56
     }
 
     /// The coast that a lifted finger leaves, if it was fast enough.
@@ -56,6 +70,8 @@ struct HandCoast {
     private var speed = 0.0
     private var time: TimeInterval = 0
 
+    func velocity(at now: TimeInterval) -> Double { now - time < 0.08 ? speed : 0 }
+
     mutating func begins(_ axis: NSLayoutConstraint.Axis, at time: TimeInterval) {
         self.axis = axis
         self.time = time
@@ -74,7 +90,7 @@ struct HandCoast {
 
     /// Whether a finger that lifts now was still moving.
     mutating func lifts(at now: TimeInterval) -> Bool {
-        guard now - time < 0.08, abs(speed) >= Self.least else { return false }
+        guard abs(velocity(at: now)) >= Self.least else { return false }
         time = now
         return true
     }

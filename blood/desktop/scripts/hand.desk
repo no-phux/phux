@@ -9,16 +9,17 @@ wait work
 click work
 wait Show the List
 wait $
-# The keys are there without the keyboard, and one of them brings it.
-wait Escape
+# Only the opener remains in the header until the keyboard arrives.
+gone Shift and Tab
 wait Show the keyboard
+phone 59 336 1
+wait Escape
 # Under a finger the button of the arrows steers, and a tap on it opens them.
 click Arrows
 wait Left, button
 shot arrows.png
 click Hide the arrows
 gone Left, button
-phone 59 336 1
 wait Hide the keyboard
 type echo first$((6*7))
 key enter
@@ -63,7 +64,7 @@ drop 14 300
 wait End of the selection
 shot selected.png
 # Beside the menu, as high as it is, a tap is one on the pane.
-click 360 233
+click 12 233
 gone Select All
 hold 14 300 14 300
 rest 14 300
@@ -73,9 +74,15 @@ click Copy
 wait copied: 2
 gone Close pane
 click More
-wait Rename Pane
+wait Pane Options
 gone Fill Window
 shot menu.png
+click Pane Options
+wait Rename Pane
+wait Close Pane
+shot options.png
+click Back
+wait Paste
 key escape
 run back
 wait Sessions

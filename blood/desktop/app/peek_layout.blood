@@ -37,9 +37,10 @@ priv fn project_tab(a: App, f: desk.base.Facts, frame: desk.base.Frame, tab: des
     let glass = f.glass && glass_fits(whole)
     let body = grid_body(whole, frame.head, a.manner.pad, glass, f.hand is .Some(_))
     if body.w < m.cell_w || body.h < m.cell_h { return [] }
-    let grid = frame_grid(body, m, glass, scale, .Some(t), f.hand is .Some(_))
+    let single = focus_only(workspace_mode(f), body, .Some(t))
+    let grid = frame_grid(body, m, glass, scale, if single { .None } else { .Some(t) }, f.hand is .Some(_))
     let content = bphux.state.Rect { w: grid.cols, h: grid.rows }
-    let layout = bphux.screen.tile_tab(t, bphux.screen.Areas { content }, grid.cols, grid.rows)
+    let layout = layout_for(t, content, single)
     let out: Vec<(desk.base.PaneRef, ui.Rect)> = []
     for placed in layout.tiles {
         let i = tab.panes.find_index({ p => p.pane.pane == placed.pane }) ?? { return [] }

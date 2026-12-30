@@ -19,10 +19,11 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     let dividers = p.dividers.clone()
     let focus: Option<desk.base.PaneRef> = .None
     let changed = false
+    let mode = workspace_mode(a.windows[w].facts)
     for i in 0..shown.len() {
         let n = a.numbered(a.windows[w].frames[shown[i]].line) ?? { continue }
         let (head, body) = p.frames[i]
-        let frame = a.frame(n, head, body, scale, a.gives_size(w, shown[i]), mut dividers, a.windows[w].facts.compact())
+        let frame = a.frame(n, head, body, scale, a.gives_size(w, shown[i]), mut dividers, mode)
         if frame.tiles.is_empty() && !a.lines[n].core.placed { frame.still = last_of(a.windows[w].facts.frames, frame) }
         let has: Option<view bphux.state.PaneId> = if shown[i] == at && a.lines[n].core.awaits() is .None { a.lines[n].core.client.focus() } else { .None }
         if has is .Some(id) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: id.to_owned() }) }
@@ -102,7 +103,7 @@ priv fn last_of(before: [desk.base.Frame], now: desk.base.Frame) -> Vec<desk.bas
 
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets
 /// here, so what is out of sight never sizes anything.
-priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>, compact: bool = false) -> desk.base.Frame {
+priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>, mode: WorkspaceMode) -> desk.base.Frame {
     let m = a.panes.cell_on(scale)
     let glass = a.manner.glass && glass_fits(whole)
     let body = grid_body(whole, head, a.manner.pad, glass, a.hand is .Some(_))
@@ -111,7 +112,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, calm: a.is_starting(a.lines[n]), help, note: desk.base.if_any(a.lines[n].note()), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
-    let single = compact || a.hand is .Some(_) && body.h < 240.0
+    let single = focus_only(mode, body, a.lines[n].core.client.tab())
     let grid = frame_grid(body, m, glass, scale, if single { .None } else { a.lines[n].core.client.tab() }, a.hand is .Some(_))
     let (cols, rows) = (grid.cols, grid.rows)
     a.lines[n].core.resize_window(cols, rows)
@@ -119,19 +120,50 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     a.lines[n].core.area = content
     a.size_cells(n, m, scale)
     let .Some(t) = a.lines[n].core.client.tab() else { return out }
-    if single && !t.zoomed {
-        out.folded = [desk.base.PaneRef { line: id, pane: slot.pane().to_owned() } for slot in t.root.slots()]
-    }
-    let tiling = if single { bphux.screen.tile_one(t, content) } else { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) }
+    if single { out.folded = fold_order(id, t) }
+    let tiling = layout_for(t, content, single)
     let spots = [bphux.state.Spot { pane: t.pane.clone(), rect: t.rect } for t in tiling.tiles]
     if gives { a.lines[n].core.fit(spots) }
+    a.place_tiles(n, grid, tiling, glass, mut out)
+    split_dividers(id, grid, tiling, mut dividers)
+    out
+}
+
+priv fn App.place_tiles(a: App, n: u64, grid: Cells, tiling: bphux.screen.Tiling, glass: bool, mut out: desk.base.Frame) {
     for t in tiling.tiles {
-        let tile = placed_tile(desk.base.PaneRef { line: id, pane: t.pane.clone() }, grid, t.rect, head, whole, glass)
+        let tile = placed_tile(desk.base.PaneRef { line: out.line, pane: t.pane.clone() }, grid, t.rect, out.head, out.body, glass)
         a.describe_tile(mut tile, a.lines[n].core)
         out.tiles.push(move tile)
     }
-    split_dividers(id, grid, tiling, mut dividers)
-    out
+}
+
+priv fn fold_order(id: desk.base.LineId, t: bphux.state.Tab) -> Vec<desk.base.PaneRef> {
+    if t.zoomed { return [] }
+    [desk.base.PaneRef { line: id, pane: slot.pane().to_owned() } for slot in t.root.slots()]
+}
+
+@derive(Copy)
+priv enum WorkspaceMode { Desktop, Compact, WideTouch }
+
+priv fn workspace_mode(f: desk.base.Facts) -> WorkspaceMode {
+    if f.hand is .None { .Desktop } else if f.compact() { .Compact } else { .WideTouch }
+}
+
+/// A pair fits a foldable. Restore nested splits once there is room for
+/// three 320-point columns. Inspect only the root on the layout hot path.
+priv fn focus_only(mode: WorkspaceMode, body: ui.Rect, tab: Option<view bphux.state.Tab>) -> bool {
+    if mode is .Desktop { return false }
+    if mode is .Compact { return true }
+    if body.h < 240.0 { return true }
+    let .Some(t) = tab else { return false }
+    let .Split { first, second, .. } = t.root else { return false }
+    if first is .Leaf { .. } && second is .Leaf { .. } { return body.w < 480.0 }
+    body.w < 960.0
+}
+
+priv fn layout_for(t: bphux.state.Tab, content: bphux.state.Rect, single: bool) -> bphux.screen.Tiling {
+    if single { return bphux.screen.tile_one(t, content) }
+    bphux.screen.tile_tab(t, bphux.screen.Areas { content }, content.w, content.h)
 }
 
 /// The pane with the keyboard shows what its agent and the person say.
@@ -153,6 +185,7 @@ priv fn split_dividers(id: desk.base.LineId, grid: Cells, tiling: bphux.screen.T
 priv fn App.describe_tile(a: App, mut tile: desk.base.Tile, core: bphux.state.Core) {
     let .Some(p) = core.client.pane(tile.pane.pane) else { return }
     tile.name = called(p)
+    tile.task = tile.name.clone()
     tile.kind = if core.shows_talk(p.id) { .Talk } else { core.shown_in(p.id) }
     tile.has_talk = core.has_agent(p.id) || core.shows_talk(p.id)
     if !tile.has_talk { tile.no_talk = core.why_no_talk(p.id) }

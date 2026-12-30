@@ -14,8 +14,27 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State,
         for t in frame.still {
             placed(t.pane, "still", t.at, ui.Style {}, mut v) { mut v => still(f, t, panes, pages, mut v) }
         }
+        connection_status(f, frame, i, mut v)
     }
     here_mark(f, mut v)
+}
+
+/// Leave the centre free for the session name, failure reason and retry button.
+priv fn connection_status(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
+    let retry = x.notice is .Some(_) && f.computers.any({ c => c.name == x.computer && c.stands is .Lost && c.connecting() })
+    if !x.opening && !x.calm && !retry { return }
+    let r = x.body
+    if r.h < 144.0 || r.w < 48.0 { return }
+    let label = if x.calm { "Starting" } else if !x.still.is_empty() || retry { "Reconnecting" } else { "Connecting" }
+    at(mut v, "connection", i, r) { mut v =>
+        v.row("place", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h * 0.5 }, align: .Center, justify: .Center }) { mut v =>
+            let face = ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: f.look.finish.panel, bg: .Some(f.look.side) }
+            v.row("badge", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: desk.base.PAD, style: v.style(face) }) { mut v =>
+                desk.base.spinner(f, "progress", 18.0, mut v)
+                if r.w >= 160.0 { v.text("status", label, v.style(desk.base.words(f.text_size(desk.base.SMALL), f.look.text))) }
+            }
+        }
+    }
 }
 
 /// Clip the full-size terminal picture without resizing its grid. Interactive
@@ -43,13 +62,6 @@ priv fn placed(on: desk.base.PaneRef, name: str, r: ui.Rect, style: ui.Style, mu
 }
 
 priv fn place_key(on: desk.base.PaneRef, name: str) -> str { "$name:${on.line.n}:${on.line.gen}:${on.pane.host}" }
-
-/// A page may have a control of its own above the terminal's input target.
-priv fn over_body(on: desk.base.PaneRef, mut v: ui.View<Msg>) -> bool {
-    let input = v.id_at(place_key(on, "input"), on.pane.id.to_u64())
-    let pane = v.id_at(place_key(on, "pane"), on.pane.id.to_u64())
-    v.hover_within(input) || v.hover_within(pane)
-}
 
 /// A box at that place of a stack.
 pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {

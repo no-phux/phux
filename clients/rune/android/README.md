@@ -4,13 +4,21 @@
 on the computer, open or paste the link, then compare the confirmation code
 before approving. Tap a computer to connect. Back returns to the list.
 
-The bundled [Blood client](../../../blood/web) runs in Android System WebView.
+On arm64 Android 9 (API 28) or newer with Vulkan 1.1, check **Native Blood
+workspace (preview)** before opening a computer. This runs the
+[shared phone workspace](../../../blood/phone) on BloodView. The session
+drawer, pane headers, terminal and key row come from the desktop and iPhone
+code. The Activity unlocks just the selected computer. Back returns to
+Computers; uncheck the option to switch back. The preview starts unchecked
+on each Activity launch. Older devices, x86_64 and shared links use WebView.
+
+The default [Blood client](../../../blood/web) runs in Android System WebView.
 For paired sessions, a message port carries only frames and connection events.
 Rust authenticates the selected computer using the same trust checks as iOS,
 then carries the frames over `Way`. The page receives no keys, tokens or dial
 addresses. Use a phux 2.0 server and a current Android System WebView. The
 terminal has the web client's keyboard and touch controls. The older native
-workspace, attachment picker and 1.x client are unavailable.
+Rune interface, attachment picker and 1.x client are unavailable.
 
 For LAN connections, check [Android permissions](../MOBILE_GAPS.md#android).
 
@@ -37,11 +45,16 @@ fails, returning to the list retries it. **Retry cleanup** remains available
 until it succeeds. Even an empty encrypted list takes precedence over the old
 index. If the encrypted list cannot be opened, the app refuses changes.
 
-The app opens at the computer list and does not restore the last session.
+The app opens at the computer list. The preview saves layout and pane selection
+under `noBackupFilesDir/workspace/<device key id>` separately from credentials.
+It opens the session list after unlocking. A fresh key starts a new workspace;
+forgetting a pairing does not erase old layout files.
 Clearing app data or uninstalling requires fresh pairing.
 
-Run `bash clients/rune/android/tests/computers.sh` with Java 17 and
-`ANDROID_HOME` or `ANDROID_JAR`. It compiles the host and exercises real
+Run `bash clients/rune/android/tests/computers.sh` with Java 17,
+`ANDROID_HOME` or `ANDROID_JAR` (compile SDK 35+), Bun and Clang.
+On macOS and Linux it checks swipe recognition against a recording phone ABI.
+It compiles the host and exercises real
 encrypted files with in-memory substitutes for Keystore and preferences.
 The script downloads a checksum-pinned Android JSON jar for the JVM test
 only. Set `ANDROID_JSON_JAR` to a local copy for offline use.
@@ -55,8 +68,9 @@ cargo xtask android build --release --out build/android-kit   # from clients/run
 
 The build registers both activities and bundles the client in `assets/phone`.
 It needs the web build's LLVM toolchain (including `wasm-ld`). The pinned
-Blood compiler targets Android arm64 starting at API 28 and has no Android
-static library target. WebAssembly keeps the kit's API 26 minimum and both ABIs.
+Blood compiler builds `phone` as an Android arm64 `cdylib` with the Vulkan
+renderer and JNI bridge in `native/`. The preview loads only on compatible
+devices. WebAssembly keeps the kit's API 26 minimum and both ABIs.
 
 The NDK comes from `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`, or the newest one
 under `$ANDROID_HOME/ndk` (`~/Library/Android/sdk/ndk` on macOS). The kit:
@@ -64,6 +78,8 @@ under `$ANDROID_HOME/ndk` (`~/Library/Android/sdk/ndk` on macOS). The kit:
 | Path | What |
 | --- | --- |
 | `jniLibs/<abi>/libphux_rune_android.so` | Pairing and transport (`arm64-v8a`, `x86_64`) |
+| `jniLibs/arm64-v8a/libphux_workspace.so` | Phone workspace, Android API 28+ |
+| `java/org/bloodlang/ui/` | BloodView and platform helpers from the same compiler pin |
 | `java/dev/phux/phone/` | Native host, credential store and session bridge |
 | `AndroidManifest.xml` | This directory's manifest: activity, links, permissions |
 | `proguard-rules.pro` | Keep the JNI entry points |
@@ -72,7 +88,9 @@ under `$ANDROID_HOME/ndk` (`~/Library/Android/sdk/ndk` on macOS). The kit:
 
 The kit carries no identity, version or signing. phux-mobile's Gradle build
 (`android/app` there) adds the Play identity, launcher icon and upload key,
-and builds the APK and App Bundle.
+and builds the APK and App Bundle. Its main source set must include
+`java.directories.add(kit.resolve("java").path)` so Gradle compiles the
+Activity classes. Verify `:app:compileDebugJavaWithJavac` has sources.
 
 ## Run
 
@@ -84,3 +102,34 @@ adb shell am start -n dev.phux.mobile/dev.phux.phone.PhoneActivity
 For an upgrade test, pair before installing, reopen the saved computer after
 installing, pair a second one, restart and verify both. Confirm that a shared
 link still asks for consent and Back closes only the shared session.
+
+For the native preview, use an arm64 emulator with Vulkan enabled. Enable
+the option, open the saved computer and select a session. Tap the pane and
+type `echo ANDROID_BLOOD_OK` with the keyboard. Check the output from the
+computer with `phux snapshot SESSION`. With two panes in the session, run
+`adb shell wm size 2304x1800` on a test AVD, check both panes, then
+`adb shell wm size reset` and check the focused pane. Reopen the wide size
+to verify both panes return. Reset the size afterwards. Check reconnect by
+restarting the isolated test server, then test Back and the unchecked
+WebView path. For an emulator dialing loopback as `10.0.2.2`, start the
+test server with `PHUX_WS_SECURE=1` so QUIC expects the phone's bearer.
+
+With two folded panes, swipe across the terminal in each direction to
+switch panes. Swipe right from within 64 dp of the left edge (outside the
+system Back gesture area) to open Sessions. Swipe left to return. Open
+More and swipe right to back out. Check that vertical scrolling, short
+swipes and swipes reversed before release leave the pane unchanged.
+
+Dismiss the keyboard with Back, press Home, then reopen the app. Check
+that the pane redraws, the keyboard stays hidden and a tap brings it back.
+Repeat on Sessions. `adb shell dumpsys SurfaceFlinger --list` should show
+the `PhoneActivity` SurfaceView vanish and return with a new layer ID.
+`PhoneActivity` sets `FLAG_SECURE` to protect pairing and terminal content,
+so Android screenshots (including `adb shell screencap`) show a black
+rectangle even when the workspace is visible. Verify on the emulator
+display using an isolated test session. Keep the secure flag enabled.
+
+Preview limitations: one unlocked computer at a time, text-only clipboard,
+no Android accessibility tree for the workspace yet, and no native workspace
+on devices without Vulkan 1.1. Verify more IMEs and physical devices before
+changing the default.

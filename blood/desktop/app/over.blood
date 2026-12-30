@@ -59,7 +59,7 @@ priv fn lies_over(a: Areas, f: desk.base.Facts, there: bool, top: f32, mut v: ui
     if desk.base.is_beside(o.area) { return }
     if o.area == "waiting" && f.hand is .None { card(a, f, o, there, top, mut v); return }
     v.rect("veil", ui.Box.fill().with_style(v.style(veil(f, o, there))))
-    let rise: f32 = if f.hand is .Some(_) && o.what == "menu" { 18.0 } else { 6.0 }
+    let rise: f32 = if o.what == "menu" { 0.0 } else { 6.0 }
     v.stack("over", ui.Box.fill().with_style(v.style(fading(desk.base.comes(f, rise), there)))) { mut v =>
         v.rect("behind", ui.Box.fill())
         v.describe_label("Close")
@@ -73,10 +73,7 @@ priv fn lies_over(a: Areas, f: desk.base.Facts, there: bool, top: f32, mut v: ui
 
 /// The rest of the window steps back behind a dialog, but not behind a menu or a name that is typed in its place.
 priv fn veil(f: desk.base.Facts, o: desk.base.Over, there: bool) -> ui.Style {
-    if f.hand is .Some(_) && o.what == "menu" {
-        return ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.32)), ..fading(desk.base.comes(f, 0.0), there) }
-    }
-    if o.at is .Some(_) || o.what == "find" || o.what == "rename-pane" { return ui.Style.plain() }
+    if o.what == "menu" || o.at is .Some(_) || o.what == "find" || o.what == "rename-pane" { return ui.Style.plain() }
     let part: f32 = if f.look.kind is .Dark { 0.38 } else { 0.16 }
     ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, part)), ..fading(desk.base.comes(f, 0.0), there) }
 }

@@ -38,10 +38,16 @@ final class Session extends ShareActivity.LocalPage {
         this.identity = identity;
     }
 
-    @Override public void onPageFinished(WebView page, String url) {
-        if (ended || !(PAIRED + "paired.html").equals(url)) return;
+    @Override public void onPageStarted(WebView page, String url, android.graphics.Bitmap icon) {
         disconnect();
         if (port != null) port.close();
+        port = null;
+    }
+
+    @Override public void onPageFinished(WebView page, String url) {
+        // WebView can report completion twice for one document. paired.ts
+        // accepts only the first port; replacing it silently strands the page.
+        if (ended || port != null || !(PAIRED + "paired.html").equals(url)) return;
         WebMessagePort[] ports = page.createWebMessageChannel();
         port = ports[0];
         port.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
@@ -102,7 +108,7 @@ final class Session extends ShareActivity.LocalPage {
         }
 
         void dial() {
-            int fd = PhoneActivity.dial(identity);
+            int fd = PhoneActivity.dial(identity, false);
             if (fd < 0) { failed(); return; }
             ParcelFileDescriptor opened = ParcelFileDescriptor.adoptFd(fd);
             activity.runOnUiThread(() -> {

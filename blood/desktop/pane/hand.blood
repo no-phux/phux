@@ -4,6 +4,7 @@ namespace desk.pane
 /// Above the pane: the way back to the newest line, and the keys.
 pub fn hand_over(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let h = f.hand ?? { return }
+    if f.over.any({ o => o.what == "new-pane-in" }) { return }
     let low = h.safe.bottom + f.keys_high()
     if f.focus is .Some(on) && f.tile(on) is .Some(t) {
         if t.ended { hand_ended(t, f, low, mut v) }

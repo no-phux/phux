@@ -2,6 +2,7 @@
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { webBuild } from "../../../tools/src/blood/web-app.ts";
+import { installWorkspace } from "./native/build.ts";
 
 const kit = Bun.argv[2];
 if (!kit || !isAbsolute(kit) || Bun.argv.length !== 3)
@@ -52,3 +53,4 @@ const local = html
 if (!local.includes("connect-src 'self';") || /wss?:/.test(local))
   throw new Error("The paired page must only connect to local assets");
 writeFileSync(join(assets, "paired.html"), local);
+installWorkspace(kit);

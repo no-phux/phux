@@ -32,14 +32,14 @@ pub struct Window {
     priv arrivals: f32 = 0.0,
     pub frames: Vec<Held> = [],
     pub list: bool = true,
-    /// Folding closes the drawer without changing the wide sidebar preference.
+    /// Compact navigation leaves the wide sidebar preference alone.
     priv hide_sidebar: bool = false,
     pub list_w: f32 = 220.0,
     /// Keep the last measured panel while it slides out, including the width allowed by the dock.
     priv last_list: Option<ui.Rect> = .None,
     priv last_dock: Option<ui.Rect> = .None,
-    /// What a hand went back from, as long as it can be seen.
-    left: Option<desk.base.Facts> = .None,
+    /// Keep the terminal surfaces warm while the switcher owns the screen.
+    kept_panes: Vec<desk.base.PaneRef> = [],
     /// Only the hovered background tab needs a projected layout.
     priv preview_rects: Vec<(desk.base.PaneRef, ui.Rect)> = [],
     /// Of the changes, once the person has dragged them. 0: a part of the window.

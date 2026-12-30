@@ -53,8 +53,8 @@ test "every key above the keyboard can be reached, and a cut one says that there
 
 priv fn plain(wide: f32, keys: bool) -> desk.base.KeyRow { held_facts(wide, keys).keys_for(.Terminal) }
 
-test "a phone with one pane keeps the keys when its keyboard is away, and a wide window does not" {
-    assert plain(393.0, true) is .All && plain(393.0, false) is .All && plain(951.0, true) is .All && plain(951.0, false) is .None
+test "the terminal reclaims the keys' space when the keyboard goes away" {
+    assert plain(393.0, true) is .All && plain(393.0, false) is .None && plain(951.0, true) is .All && plain(951.0, false) is .None
     // Under the list there are none, and a conversation has the one that puts the keyboard away.
     assert held_facts(393.0, true).keys_for(.List) is .None
     assert held_facts(393.0, true).keys_for(.Talk) is .Board && held_facts(393.0, false).keys_for(.Talk) is .None
@@ -86,6 +86,26 @@ priv fn due_in(out: desk.base.Out) -> str {
     let last = ""
     for x in out.asks { if x is .After { what, .. } { last = what.clone() } }
     last
+}
+
+test "a swipe cancels its hold and a late timer cannot open the next press" {
+    let t = tile_of()
+    let f = facts(t)
+    f.frames[0].folded = [t.pane.clone(), desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(8) }]
+    let s = State {}
+    let out = desk.base.Out {}
+    title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+    let first = due_in(out)
+    title_drag(mut s, f, t.pane, dragged(.Move, -60.0, 0.0), mut out)
+    heard(mut s, f, .Due { what: first.clone() }, mut out)
+    title_drag(mut s, f, t.pane, dragged(.End, -60.0, 0.0), mut out)
+    assert out.asks.any({ a => a is .Run { act, .. } && act.name == "next-pane" })
+    title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+    let second = due_in(out)
+    heard(mut s, f, .Due { what: first }, mut out)
+    assert !out.asks.any({ a => a is .Open { .. } })
+    heard(mut s, f, .Due { what: second }, mut out)
+    assert out.asks.any({ a => a is .Open { over } && over.splits == f.frames[0].folded })
 }
 
 test "an arrow types as the finger lands, and repeats until it comes up" {

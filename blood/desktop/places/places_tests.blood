@@ -8,10 +8,39 @@ priv fn with_box(stands: desk.base.Stands, why: str) -> desk.base.Facts {
 
 priv fn titles(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], ", ") }
 
+test "connection progress during SSH sign-in stops for a prompt or failure" {
+    let f = with_box(.Login, "")
+    let start = Signing { computer: "box" }
+    let prompt = Question { kind: .Secret, text: "Password" }
+    for x in [start.clone(), Signing { given: true, ..start.clone() }, Signing { asks: .Some(prompt), ..start.clone() }, Signing { over: true, ..start }] {
+        let v = ui.View.new<Msg>(128, 480.0, 600.0)
+        sign_dialog(x, f, mut v)
+        assert v.decl.drifting() == (!x.over && x.asks is .None)
+    }
+}
+
 test "a computer offers what can be done as it stands" {
     std.test.assert_eq("login", titles(rows(State {}, with_box(.Login, "no key"), "computer box")), "Sign In, Try Again, Pause, Lend Your SSH Keys, Remove")
     std.test.assert_eq("paused", titles(rows(State {}, with_box(.Paused, ""), "computer box")), "Resume, Lend Your SSH Keys, Remove")
-    std.test.assert_eq("lost", words(State {}, with_box(.Lost, "no route to host"), "computer box"), "not reached: no route to host")
+    std.test.assert_eq("lost", words(State {}, with_box(.Lost, "no route to host"), "computer box"), "not reached · reconnecting: no route to host")
+}
+
+test "connection progress stops on local failure, refusal, sign in, pause and success" {
+    let f = with_box(.Trying, "")
+    assert rows(State {}, f, "computers")[1].connecting
+    f.computers[1].sessions = [desk.base.Session { name: "work", line: f.computers[1].line }]
+    assert state_of(f.computers[1]) == "reconnecting"
+    f.computers[1].up = true
+    assert !rows(State {}, f, "computers")[1].connecting
+    for state in [desk.base.Stands.Login, .Refused, .Old, .Paused, .Empty] {
+        assert !rows(State {}, with_box(state, ""), "computers")[1].connecting
+    }
+    let lost = with_box(.Lost, "")
+    lost.computers[0].up = false
+    lost.computers[0].stands = .Lost
+    let all = rows(State {}, lost, "computers")
+    assert all[0].warns && !all[0].connecting
+    assert all[1].warns && all[1].connecting
 }
 
 test "the phux from before 2.0 is there while it runs, and opens once in a session of its own" {
