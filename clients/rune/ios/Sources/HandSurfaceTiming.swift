@@ -2,23 +2,31 @@
 import QuartzCore
 
 /// The check's timing of `turn()`, simulator builds only. A turn's parts are noted each time, and a turn over 100 ms is
-/// noted with the event before it, so a run shows whether the tap causes a slow turn or only meets one.
+/// noted with the last two events before it, so a run shows what the tap met. A pane that has just come up is an event:
+/// Blood's writes answer goes from something else to 1.
 extension HandSurface {
-    /// What came before the turn now running, and when it came.
-    @MainActor static var lastEvent = ""
-    @MainActor static var lastEventAt: TimeInterval = 0
+    /// The last two events, oldest first, each with when it came.
+    @MainActor static var events: [(name: String, at: TimeInterval)] = []
+    /// Blood's writes answer at the end of the last turn.
+    @MainActor static var lastWrites: UInt32 = 0
 
-    @MainActor static func mark(_ event: String) {
-        lastEvent = event
-        lastEventAt = CACurrentMediaTime()
+    @MainActor static func mark(_ name: String) {
+        events = Array((events + [(name, CACurrentMediaTime())]).suffix(2))
     }
 
-    @MainActor static func noteTurn(_ marks: LandingClock, begun: TimeInterval) {
-        lastTurn = marks.steps.joined(separator: ", ")
+    @MainActor func noteTurn(_ marks: LandingClock, begun: TimeInterval) {
+        HandSurface.lastTurn = marks.steps.joined(separator: ", ")
         let ms = Int(((CACurrentMediaTime() - begun) * 1000).rounded())
-        guard ms > 100 else { return }
-        let since = Int(((begun - lastEventAt) * 1000).rounded())
-        timingProbe?.note("slow turn \(ms) ms, \(since) ms after \(lastEvent): \(lastTurn)")
+        if ms > 100 {
+            let before = HandSurface.events.reversed().map {
+                "\(Int(((begun - $0.at) * 1000).rounded())) ms after \($0.name)"
+            }
+            let since = before.isEmpty ? "no event before" : before.joined(separator: ", ")
+            HandSurface.timingProbe?.note("slow turn \(ms) ms, \(since): \(HandSurface.lastTurn)")
+        }
+        let writes = phux_native_writes(handle)
+        if writes == 1 && HandSurface.lastWrites != 1 { HandSurface.mark("a pane came up") }
+        HandSurface.lastWrites = writes
     }
 }
 #endif

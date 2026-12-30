@@ -223,7 +223,7 @@ final class HandSurface: UIView {
         marks.step("agent")
         link?.isPaused = !(owesFrame || coast != nil || asks & 1 != 0)
         #if targetEnvironment(simulator)
-        HandSurface.noteTurn(marks, begun: begun)
+        noteTurn(marks, begun: begun)
         #endif
     }
 
