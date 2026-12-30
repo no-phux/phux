@@ -21,7 +21,7 @@ pub fn App.touch(mut a: App, w: u64, on: desk.base.PaneRef, touch: desk.base.Tou
 }
 
 pub fn App.follow(mut a: App, w: u64, on: desk.base.PaneRef, act: ui.terminal.PaneAction, mut out: desk.base.Out) {
-    if act is .CopyText(text) { a.copy_out(on, text, mut out) }
+    if act is .CopyText(text) { a.copy_out(w, on, text, mut out) }
     if act is .OpenLink(target) {
         let clear = false
         a.each_pane(on) { mut panes, mut pane, _ => clear = panes.tells(on, pane, target) }
