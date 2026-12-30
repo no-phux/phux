@@ -89,10 +89,10 @@ index 2d96dc309f64faa6550263111580b704557ab7aa..2ad4febe830d4e0f668811ee66e4fb90
  #if UI_LINUX_HAS_TEXT_INPUT
      BORROW_SHELL(s, host);
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 9d5ceaf262f27f54c8571da3fdc7153956b7096b..6336df05d6cf9100fa6e07e5f8452fa3b124c0ec 100644
+index d5452249f492348636aa808e4b5ce85e45e64780..2952eda63ffbacc285eaaed237132d3fa6efda6b 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -248,6 +248,7 @@ typedef struct LinuxShell {
+@@ -249,6 +249,7 @@ typedef struct LinuxShell {
      bool              x11_mapped;         // non-synthetic MapNotify seen since open or last hide
      bool              x11_acked_full;     // last WM-observed _NET_WM_STATE_FULLSCREEN while mapped
  
@@ -100,7 +100,7 @@ index 9d5ceaf262f27f54c8571da3fdc7153956b7096b..6336df05d6cf9100fa6e07e5f8452fa3
      pthread_mutex_t mu;
      bool            mu_init;
      int             wake_fds[2];
-@@ -294,6 +295,8 @@ static inline void ui_linux_scrub(uint8_t *buf, size_t len) {
+@@ -295,6 +296,8 @@ static inline void ui_linux_scrub(uint8_t *buf, size_t len) {
      for (size_t i = 0u; i < len; i++) p[i] = 0u;
  }
  
@@ -146,7 +146,7 @@ index 6c3099f1e23eae8e2b1da651c2b1b95fea0960ea..538504f6b837b62db46c6555b9798000
  // The most pixels a side this GPU makes an image or a window; UI_MAX_IMAGE_DIM before there is one.
  uint32_t ui_gpu_max_dim(const UiGpu *g);
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 669619ce0c340d15a7556983a17628f7b04283c0..1cf81d00986d228f0ee04e0b884398ddaa9ed10c 100644
+index 6963041d5965f380b5990b31399f30e3f18aa7fd..1288f683c8fa780da5dfbeeb2e870cc0d9d4f06b 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -351,6 +351,7 @@ static void wl_clip_record_mime(char *dst, size_t dst_cap, int *rank_io, const c
@@ -209,7 +209,7 @@ index 669619ce0c340d15a7556983a17628f7b04283c0..1cf81d00986d228f0ee04e0b884398dd
      cs->sel_offer = NULL;
      cs->sel_mime[0] = '\0';
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index bd563c039288003ac3b63a442ce16199709b1514..09347c70f8c21c0d6a0232c4d65f22f9045ceb26 100644
+index d46ae489ad69bcfe50422ce19ffad9e238880907..7acfe3be788dcdad379a3408b3a4605b82304615 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1490,7 +1490,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {

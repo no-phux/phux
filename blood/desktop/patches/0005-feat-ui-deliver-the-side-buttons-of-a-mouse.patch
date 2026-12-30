@@ -7,7 +7,7 @@ Blood names left, right and middle. Back and Forward take the next two codes, on
 Blood's issue 3940. Delete this patch when that closes.
 
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index b8b058f7fa781e5709afc7680b6822265131f7db..39362b5a6e722ecdb7ec70b958ea6dcc4e62edf3 100644
+index bf6bee669fcd8740818523294c9bcb36f2b69285..83aa000e5f4962f67035276793f9556274a5f1d1 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -145,7 +145,7 @@ typedef struct LinuxShell {
@@ -20,7 +20,7 @@ index b8b058f7fa781e5709afc7680b6822265131f7db..39362b5a6e722ecdb7ec70b958ea6dcc
      int32_t               out_x[MAX_OUTPUTS];
      int32_t               out_y[MAX_OUTPUTS];
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index dcfefc16dd116cfab5eadb75e7d77ba20cf37344..f507d06eeb9ae40f7fdebd32f268999724a430b4 100644
+index 8f32a6e3931584c1b531de5feaf27cd2b29f9843..0300bf40d5fb41ca137c5bf699b3504e036aced0 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -897,6 +897,8 @@ static inline bool wayland_button_code(uint32_t button, uint32_t *out) {
@@ -33,7 +33,7 @@ index dcfefc16dd116cfab5eadb75e7d77ba20cf37344..f507d06eeb9ae40f7fdebd32f2689997
      }
  }
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index c89512d7350e4d1d8e96d1d2984baf1f5347cff0..72aa27461ccb83ea13595d99a47bb836cddc1ad9 100644
+index 8878cb816aef30e2a867cb8f10000474eed12a82..f69e085a820c04d52a7737b8bccba0e867b39a57 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1479,6 +1479,8 @@ static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
@@ -46,7 +46,7 @@ index c89512d7350e4d1d8e96d1d2984baf1f5347cff0..72aa27461ccb83ea13595d99a47bb836
      }
  }
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index 534a7bdb58e712b5658e87085cc624e7998d1a3e..33a29c7919d3d1a5c7d1db2d7ef66c61588015a5 100644
+index b5ddbc9237863dfa1320eba11eaae45749216f35..6632fe4902b4eb76fa15107f6acfac2e3864fb11 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
 @@ -140,6 +140,7 @@ typedef struct MacShell {
@@ -165,7 +165,7 @@ index 76d1b3bd59f388edd365dc9cff954208910ceaca..042e9dcb3ef429f03a9b473d9545f8d2
  }
  
 diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
-index 061c66622cc2fc2caffda21b00aaca739d252fab..7d5ec92f5e34b39f85f8a473ca97e62646a383b3 100644
+index 01f65257ca749acada832207db7b0f718ba191b4..23721453c8144401144f6c03016f92889c395b40 100644
 --- a/pkg/ui/ui_host_abi.h
 +++ b/pkg/ui/ui_host_abi.h
 @@ -171,16 +171,18 @@
@@ -211,12 +211,12 @@ index 9ae76bf52d8a0339b938a81f96c50dcc6ab2405d..d5523fb75cd4b3f7e17b3d23245522a9
  
  /// Reply returned by `View.on_input`.
 diff --git a/pkg/ui/window/core.blood b/pkg/ui/window/core.blood
-index ade49aa8d02db4315350e3eaf6436dfa72122e90..00f306a78bdccde7ea8b8050f403b32c9966fc56 100644
+index 6223e18d80972cdfad32253e36a479cdf11dac7c..0cce253d319e18c7171bc53c8a57aa221e4f019e 100644
 --- a/pkg/ui/window/core.blood
 +++ b/pkg/ui/window/core.blood
-@@ -52,9 +52,9 @@ pub const WHEEL_PHASE_MASK: u32 = 0x00070000u32
- pub const WHEEL_MOMENTUM_MASK: u32 = 0x00380000u32
- pub const WHEEL_PRECISE: u32 = 0x00400000u32
+@@ -54,9 +54,9 @@ pub const WHEEL_PRECISE: u32 = 0x00400000u32
+ pub const WHEEL_NOTCH: u32 = 0x00800000u32
+ pub const WHEEL_PAGE: u32 = 0x01000000u32
  
 -/// `EV_DOWN` / `EV_UP` `mods` packing (bits 16..17; `0` = Left, `1` = Right, `2` = Middle).
 +/// `EV_DOWN` / `EV_UP` `mods` packing (bits 16..18; `0` = Left, `1` = Right, `2` = Middle, `3` = Back, `4` = Forward).
@@ -226,7 +226,7 @@ index ade49aa8d02db4315350e3eaf6436dfa72122e90..00f306a78bdccde7ea8b8050f403b32c
  
  /// Decodes the pointer button from `EV_DOWN` / `EV_UP` `HostEvent.mods`.
  @budget(max_heap_allocs: 0)
-@@ -62,6 +62,8 @@ pub fn button_from_mods(bits: u32) -> ui.Button {
+@@ -64,6 +64,8 @@ pub fn button_from_mods(bits: u32) -> ui.Button {
      match (bits & BUTTON_MASK) >> BUTTON_SHIFT {
          1u32 => ui.Button.Right
          2u32 => ui.Button.Middle

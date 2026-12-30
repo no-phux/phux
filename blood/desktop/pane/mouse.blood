@@ -66,8 +66,8 @@ priv fn for_person(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.In
         .Cancel => touch(t.pane, .PointerUp { button: .Left, col, row, x_pt: e.x, y_pt: e.y, mods }, mut out),
         .Leave => out.asks.push(.Touch { on: t.pane.clone(), touch: .Leave }),
         .Wheel { dy, precise, .. } => {
-            if !t.arrows { out.asks.push(.Touch { on: t.pane.clone(), touch: .By { points: -points(t, dy, precise) } }); return }
-            let rows = turned(mut s, t, dy, precise)
+            if !t.arrows { out.asks.push(.Touch { on: t.pane.clone(), touch: .By { points: -points(t, f.wheeled(dy, precise), precise) } }); return }
+            let rows = turned(mut s, t, f.wheeled(dy, precise), precise)
             // A pager reads the arrow keys, which only the pane with the keyboard gets.
             if f.focus != .Some(t.pane.clone()) { return }
             let key = desk.base.key_press(if rows < 0 { .Up } else { .Down }, ui.Mods {}, .Down, f.mac)
@@ -93,7 +93,7 @@ priv fn for_program(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.I
             out.input(line, .SendMouse { pane, mouse: bphux.state.Mouse { button: if s.held is .Some(h) { h.button } else { bphux.input.B_NONE }, ..at } })
         },
         .Wheel { dy, precise, .. } => {
-            let rows = turned(mut s, t, dy, precise)
+            let rows = turned(mut s, t, f.wheeled(dy, precise), precise)
             let button = if rows < 0 { bphux.input.B_WHEEL_UP } else { bphux.input.B_WHEEL_DOWN }
             for _ in 0..size_of(rows) { out.input(line, .SendMouse { pane: pane.clone(), mouse: bphux.state.Mouse { kind: .Down, button, ..at } }) }
         },

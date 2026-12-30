@@ -21,7 +21,7 @@ index 80743a34689ca05a81238d083232b03011c203fc..d3f928203d13e72e2ab29a583fe6a7e0
      if (!ok) {
          destroy_shell(s, false);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 418f1edf5f779d056af628aa8794b483032581d7..86b9758d42a4064bca6bcbe8373c09dac0bb90ba 100644
+index feaa056f18af403e31ac74dc817eea1f6e4f6ce9..38c2b1e20de440df81fd278d3eb968d1364a4589 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -91,6 +91,7 @@ struct UiGpu {

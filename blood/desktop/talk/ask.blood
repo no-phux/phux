@@ -78,7 +78,7 @@ pub fn draw(q: Question, f: desk.base.Facts, reads: Reads, wide: f32, mut v: ui.
         let box = ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: desk.base.ROUNDER, bg: .Some(f.look.warn.with_alpha(0.12)) }
         v.col("box", ui.Box { w: .Fill, h: .Fill, style: v.style(box) }) { mut v =>
             for i in 0..q.rows.len() {
-                row("row", i, if q.more && i + 1 == q.rows.len() { "${q.rows[i]} …" } else { q.rows[i] }, f, if i < q.asks { f.look.text } else { f.look.quiet }, mut v)
+                row("row", i, if q.more && i + 1 == q.rows.len() { "${q.rows[i]} …" } else { q.rows[i].clone() }, f, if i < q.asks { f.look.text } else { f.look.quiet }, mut v)
             }
             v.scope("body", |move m: Turns| -> Msg { .Reads(move m) }, |mut v: ui.View<Turns>| draw_told(q.told, reads, f, q.id, q.part, q.wide, mut v))
             for i in 0..q.notes.len() { row("note", i, q.notes[i], f, f.look.quiet, mut v) }

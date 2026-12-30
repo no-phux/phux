@@ -9,16 +9,18 @@ and fingers bring their phases, as on macOS. Parts of a movement that one event
 cannot say are kept for the next.
 
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 6336df05d6cf9100fa6e07e5f8452fa3b124c0ec..b8b058f7fa781e5709afc7680b6822265131f7db 100644
+index 2952eda63ffbacc285eaaed237132d3fa6efda6b..bf6bee669fcd8740818523294c9bcb36f2b69285 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -179,7 +179,11 @@ typedef struct LinuxShell {
+@@ -179,8 +179,12 @@ typedef struct LinuxShell {
      bool                  pending_full;
      bool                  acked_full; // the last acked configure was fullscreen
      double                ptr_x, ptr_y;
 -    bool                  axis_fine;
+-    int32_t               axis_discrete_y;
 +    // The scroll of one wl_pointer frame, content-motion signs, and whether fingers are scrolling.
 +    double                axis_x, axis_y;
++    int32_t               axis_discrete_x, axis_discrete_y; // notches, where the compositor counts them
 +    double                finger_rest_x, finger_rest_y; // logical points left after rounding
 +    uint32_t              axis_source; // enum wl_pointer_axis_source; a wheel until one is named
 +    bool                  axis_moved, axis_stopped, axis_fingers;
@@ -26,7 +28,7 @@ index 6336df05d6cf9100fa6e07e5f8452fa3b124c0ec..b8b058f7fa781e5709afc7680b682226
      // Keyboard: xkbcommon state, and key repeat on Wayland (X11 repeats on its own).
      struct xkb_context   *xkb_ctx;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 1cf81d00986d228f0ee04e0b884398ddaa9ed10c..dcfefc16dd116cfab5eadb75e7d77ba20cf37344 100644
+index 1288f683c8fa780da5dfbeeb2e870cc0d9d4f06b..8f32a6e3931584c1b531de5feaf27cd2b29f9843 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -864,10 +864,16 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
@@ -46,15 +48,27 @@ index 1cf81d00986d228f0ee04e0b884398ddaa9ed10c..dcfefc16dd116cfab5eadb75e7d77ba2
      s->ptr_inside = false;
      s->ptr_buttons = 0u;
      if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
-@@ -907,20 +913,66 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
+@@ -907,31 +913,74 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
          push_point(s, pressed ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | (btn << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y);
      }
  }
--// Wayland scrolls down by positive points; the Mac's deltas run the other way, a wheel notch at 24.
+-// Wayland scrolls down by positive points; EV_SCROLL uses content-motion sign, 120 pt/notch on Linux.
+-static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
+-    (void)p; (void)t;
+-    LinuxShell *s = d;
+-    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
+-    int32_t disc = s->axis_discrete_y;
+-    s->axis_discrete_y = 0;
+-    double dy = s->axis_fine
+-        ? -wl_fixed_to_double(v)
+-        : (disc != 0 ? -(double)disc * 120.0 : -wl_fixed_to_double(v) * 12.0);
+-    uint32_t wflag = s->axis_fine ? UI_WHEEL_PRECISE : UI_WHEEL_NOTCH;
+-    ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = xkb_mods(s->xkb_st) | wflag, .b = clamp_fp16(dy), .t_ns = mono_ns() });
+-}
 +// The UI_WHEEL_* bits of this frame. Only fingers have phases: Wayland promises a stop for them alone.
 +static uint32_t axis_wheel_mods(LinuxShell *s) {
 +    if (s->axis_source == WL_POINTER_AXIS_SOURCE_CONTINUOUS) return UI_WHEEL_PRECISE;
-+    if (s->axis_source != WL_POINTER_AXIS_SOURCE_FINGER) return 0u;
++    if (s->axis_source != WL_POINTER_AXIS_SOURCE_FINGER) return UI_WHEEL_NOTCH;
 +    uint32_t phase = s->axis_fingers ? UI_WHEEL_PHASE_CHANGED : UI_WHEEL_PHASE_BEGAN;
 +    if (!s->axis_moved) phase = UI_WHEEL_PHASE_ENDED;
 +    s->axis_fingers = s->axis_moved;
@@ -74,37 +88,37 @@ index 1cf81d00986d228f0ee04e0b884398ddaa9ed10c..dcfefc16dd116cfab5eadb75e7d77ba2
 +    *rest = fabs(left) <= 1.0 / 32.0 ? left : 0.0; // discard any excess at saturation
 +    return sent;
 +}
-+// Both axes of a frame are one event, so a diagonal scroll stays one movement. Fingers move content by
-+// the distance they move; a wheel notch is 24 points.
-+static void ptr_frame(void *d, struct wl_pointer *p) {
-+    (void)p;
++// The logical points of one axis. Fingers move content by the distance they move; a wheel notch is 120 points.
++static double axis_points(LinuxShell *s, uint32_t wheel, double moved, int32_t notches) {
++    if ((wheel & UI_WHEEL_NOTCH) == 0u) return moved / (double)ui_scale_of(s);
++    return notches != 0 ? (double)notches * 120.0 : moved * 12.0;
++}
++// Both axes of a frame are one event, so a diagonal scroll stays one movement.
+ static void ptr_frame(void *d, struct wl_pointer *p) {
+     (void)p;
+-    ((LinuxShell *)d)->axis_discrete_y = 0;
 +    LinuxShell *s = d;
 +    if (s->axis_moved || (s->axis_stopped && s->axis_fingers)) {
 +        uint32_t wheel = axis_wheel_mods(s);
 +        bool fingers = s->axis_source == WL_POINTER_AXIS_SOURCE_FINGER && s->axis_moved;
-+        double unit = wheel != 0u ? 1.0 / (double)ui_scale_of(s) : 2.4;
 +        ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = xkb_mods(s->xkb_st) | wheel,
-+                                     .a = axis_delta(s->axis_x * unit, &s->finger_rest_x, fingers),
-+                                     .b = axis_delta(s->axis_y * unit, &s->finger_rest_y, fingers),
++                                     .a = axis_delta(axis_points(s, wheel, s->axis_x, s->axis_discrete_x), &s->finger_rest_x, fingers),
++                                     .b = axis_delta(axis_points(s, wheel, s->axis_y, s->axis_discrete_y), &s->finger_rest_y, fingers),
 +                                     .t_ns = mono_ns() });
 +    }
 +    s->axis_x = s->axis_y = 0.0;
++    s->axis_discrete_x = s->axis_discrete_y = 0;
 +    s->axis_source = WL_POINTER_AXIS_SOURCE_WHEEL;
 +    s->axis_moved = s->axis_stopped = false;
 +}
-+// Wayland scrolls right and down by positive points; the Mac's deltas run the other way.
- static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
--    (void)p; (void)t;
++// Wayland scrolls right and down by positive points; EV_SCROLL uses content-motion signs.
++static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
 +    (void)t;
-     LinuxShell *s = d;
--    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
--    double dy = -wl_fixed_to_double(v) * (s->axis_fine ? 1.0 : 2.4);
--    ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = xkb_mods(s->xkb_st), .b = clamp_fp16(dy), .t_ns = mono_ns() });
++    LinuxShell *s = d;
 +    *(axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? &s->axis_x : &s->axis_y) -= wl_fixed_to_double(v);
 +    s->axis_moved = true;
 +    if (s->wl_seat_ver < WL_POINTER_FRAME_SINCE_VERSION) ptr_frame(d, p);
  }
--static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
  static void ptr_source(void *d, struct wl_pointer *p, uint32_t source) {
      (void)p;
 -    ((LinuxShell *)d)->axis_fine = source == WL_POINTER_AXIS_SOURCE_FINGER || source == WL_POINTER_AXIS_SOURCE_CONTINUOUS;
@@ -118,11 +132,16 @@ index 1cf81d00986d228f0ee04e0b884398ddaa9ed10c..dcfefc16dd116cfab5eadb75e7d77ba2
 +    s->axis_stopped = true;
  }
 -static void ptr_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis) { (void)d; (void)p; (void)t; (void)axis; }
- static void ptr_discrete(void *d, struct wl_pointer *p, uint32_t axis, int32_t v) { (void)d; (void)p; (void)axis; (void)v; }
+ static void ptr_discrete(void *d, struct wl_pointer *p, uint32_t axis, int32_t v) {
+     (void)p;
+-    if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) ((LinuxShell *)d)->axis_discrete_y += v;
++    LinuxShell *s = d;
++    *(axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? &s->axis_discrete_x : &s->axis_discrete_y) -= v;
+ }
  static const struct wl_pointer_listener ptr_l = {
      .enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button, .axis = ptr_axis,
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 09347c70f8c21c0d6a0232c4d65f22f9045ceb26..c89512d7350e4d1d8e96d1d2984baf1f5347cff0 100644
+index 7acfe3be788dcdad379a3408b3a4605b82304615..8878cb816aef30e2a867cb8f10000474eed12a82 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1574,9 +1574,12 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
@@ -134,7 +153,7 @@ index 09347c70f8c21c0d6a0232c4d65f22f9045ceb26..c89512d7350e4d1d8e96d1d2984baf1f
 +                    // 4 to 7 are a wheel notch up, down, left and right.
                      // EV_SCROLL carries no point; emit EV_MOVE first with the same timestamp so
                      // the wheel hits the event's logical position with no tick in between.
-+                    int32_t notch = (bp->detail % 2 == 0 ? 24 : -24) * 16;
++                    int32_t notch = (bp->detail % 2 == 0 ? 120 : -120) * 16;
 +                    bool sideways = bp->detail >= 6;
                      uint32_t mods = x11_pointer_mods(s, bp->state);
                      float es = effective_scale(s);
@@ -142,8 +161,8 @@ index 09347c70f8c21c0d6a0232c4d65f22f9045ceb26..c89512d7350e4d1d8e96d1d2984baf1f
 @@ -1584,7 +1587,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
                                                    .a = clamp_fp16(bp->event_x / es),
                                                    .b = clamp_fp16(bp->event_y / es), .t_ns = ts });
-                     ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = mods,
--                                                  .b = (bp->detail == 4 ? 24 : -24) * 16, .t_ns = ts });
+                     ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = mods | UI_WHEEL_NOTCH,
+-                                                  .b = (bp->detail == 4 ? 120 : -120) * 16, .t_ns = ts });
 +                                                  .a = sideways ? notch : 0, .b = sideways ? 0 : notch, .t_ns = ts });
                  }
              }

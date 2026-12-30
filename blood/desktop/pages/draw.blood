@@ -38,7 +38,7 @@ priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui
         v.on_input { move e => match e.kind {
             .Down { button: .Left, .. } => if uses { .Send(.Press { x: e.x, y: e.y, scale }) } else { .Send(.Take) },
             .Up { button: .Left } => if uses { .Send(.Lift { x: e.x, y: e.y, scale }) } else { .Pass },
-            .Wheel { dx, dy, precise } => if uses { .Send(.Wheel { x: e.x, y: e.y, dx: turned(dx, precise), dy: turned(dy, precise), scale }) } else { .Pass },
+            .Wheel { dx, dy, precise, .. } => if uses { .Send(.Wheel { x: e.x, y: e.y, dx: turned(dx, precise), dy: turned(dy, precise), scale }) } else { .Pass },
             _ => .Pass,
         } }
     }

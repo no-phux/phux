@@ -8,7 +8,7 @@ blood_ui_set_option_is_alt says which of them type no letter while an input meth
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index c343cfbb2525f92477656dd7c722b54a1bfffde4..534a7bdb58e712b5658e87085cc624e7998d1a3e 100644
+index d9d240db0c5492887b91f4d0540d230c9314eee3..b5ddbc9237863dfa1320eba11eaae45749216f35 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
 @@ -1477,6 +1477,19 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;

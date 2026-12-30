@@ -57,10 +57,10 @@ index 423da56508a37fac8032fad4f33b23fc91c5216f..7d7436786378d7f93ef210c2a2275c2e
          .On { msg } => .On { slot: .Some(slot), msg: move msg }
          _ => {
 diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
-index e24c68b6201ca48abf8d9aa767127e094d540032..1883acdad11b59b332614acaab9c9bda59f532b8 100644
+index 9d53d698c1bb9e8f988746104db378ad2e8ee7ce..45172ac45e88c2d5889f1c7871ca78fe110192eb 100644
 --- a/pkg/ui/step.blood
 +++ b/pkg/ui/step.blood
-@@ -178,6 +178,9 @@ pub struct Scene<Msg> {
+@@ -183,6 +183,9 @@ pub struct Scene<Msg> {
      draft: View<Msg>
      staged: bool = false
      pending: ui.engine.FrameKind
@@ -70,7 +70,7 @@ index e24c68b6201ca48abf8d9aa767127e094d540032..1883acdad11b59b332614acaab9c9bda
      later: Vec<ui.engine.Later<Msg>>
      priv cmd_buf: ui.Cmds<Msg>
      priv cmd_pending: Vec<ui.Effect<Msg>>
-@@ -1132,6 +1135,8 @@ pub fn Scene.drag_id<Msg>(w: Scene<Msg>) -> ui.Id {
+@@ -1145,6 +1148,8 @@ pub fn Scene.drag_id<Msg>(w: Scene<Msg>) -> ui.Id {
  /// host mismatch, unlike `RouteDriver`/`RunDriver` which retry first), stages the fallback
  /// declaration normally and marks `Rebuild` via `note_measure_stale()` for the next host `step`.
  fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
@@ -79,7 +79,7 @@ index e24c68b6201ca48abf8d9aa767127e094d540032..1883acdad11b59b332614acaab9c9bda
      w.draft.finish_build()
      w.draft.prune_simple_fields()
      w.draft.springs.commit(w.draft.now_ns)
-@@ -1155,6 +1160,7 @@ fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
+@@ -1168,6 +1173,7 @@ fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
      let _ = ui.engine.reconcile_field_selection(mut w)
      w.live_routes_hash = members_fingerprint(w.members, w.draft.fields.view_of())
      if w.draft.has_pending_measure() { w.note_measure_stale() }
@@ -87,7 +87,7 @@ index e24c68b6201ca48abf8d9aa767127e094d540032..1883acdad11b59b332614acaab9c9bda
  }
  
  /// Internal step state carried between `step_begin` and `step_finish*`.
-@@ -1837,9 +1843,11 @@ priv fn drain_sink<Msg>(mut sink: ui.Cmds<Msg>, mut dst: Vec<ui.Effect<Msg>>) {
+@@ -1903,9 +1909,11 @@ priv fn drain_sink<Msg>(mut sink: ui.Cmds<Msg>, mut dst: Vec<ui.Effect<Msg>>) {
  /// Internal to `pkg/ui`: marks a rebuild and takes the reusable `Cmds` sink before calling `on`.
  fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
      w.hover_only_paint = false
@@ -99,7 +99,7 @@ index e24c68b6201ca48abf8d9aa767127e094d540032..1883acdad11b59b332614acaab9c9bda
      sink
  }
  
-@@ -1852,6 +1860,7 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
+@@ -1918,6 +1926,7 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
  /// Internal to `pkg/ui`: moves `sink`'s effects onto `w.cmd_pending` and returns `sink` to `w`.
  pub fn dispatch_enqueue<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
      drain_sink(mut sink, mut w.cmd_pending)
@@ -107,7 +107,7 @@ index e24c68b6201ca48abf8d9aa767127e094d540032..1883acdad11b59b332614acaab9c9bda
      w.cmd_buf = move sink
  }
  
-@@ -1909,6 +1918,7 @@ priv fn abort_dispatch_state<Msg>(mut w: ui.Scene<Msg>, floor: u64, clear_clip:
+@@ -1975,6 +1984,7 @@ priv fn abort_dispatch_state<Msg>(mut w: ui.Scene<Msg>, floor: u64, clear_clip:
          w.cmd_pending.truncate(floor)
      }
      w.staged = false
