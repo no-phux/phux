@@ -53,16 +53,21 @@ extension HandSurface {
     private func stallCase(at place: CGPoint, fingerUp: Bool, deferring: Bool) async throws -> (selected: Bool, keyboard: Bool) {
         holdDefers = deferring
         defer { holdDefers = true }
-        landed(at: place)
-        Thread.sleep(forTimeInterval: 0.6)
-        holdCame()
-        if fingerUp { lifted(at: place, at: ProcessInfo.processInfo.systemUptime) }
+        stall(at: place, fingerUp: fingerUp)
         try await Task.sleep(for: .seconds(1))
         let selected = reader.elements.contains { $0.accessibilityLabel == "Copy" }
         let up = keyboard.isUp
         if !fingerUp { lifted(at: place, at: ProcessInfo.processInfo.systemUptime) }
         if selected { await touch([CGPoint(x: bounds.midX, y: place.y - 90)]) }
         return (selected, up)
+    }
+
+    /// The synchronous part of a stall. Thread.sleep is unavailable from async code, so it lives here.
+    private func stall(at place: CGPoint, fingerUp: Bool) {
+        landed(at: place)
+        Thread.sleep(forTimeInterval: 0.6)
+        holdCame()
+        if fingerUp { lifted(at: place, at: ProcessInfo.processInfo.systemUptime) }
     }
 
     private func awayKeyboard(_ what: String) async throws {
