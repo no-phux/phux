@@ -119,7 +119,7 @@ priv fn toasts(w: Window, mut v: ui.View<Msg>) {
         let start = if !f.compact() && f.list is .Some(side) { side.right() } else { h.safe.left }
         let space = std.num.max(0.0, f.window.w - start - h.safe.right)
         let width = std.num.min(desk.base.TOAST_W, std.num.max(0.0, space - 24.0))
-        let bottom = f.low() - (if f.compact() && f.list is .Some(_) { desk.base.TOUCH } else { f.keys_high() }) - desk.pane.foot_take(f) - 12.0
+        let bottom = f.low() - (if f.compact() && f.list is .Some(_) { desk.base.TOUCH } else { f.keys_high() }) - desk.pane.foot_take(w.areas.pane, f) - 12.0
         room = ui.Rect.new(start + (space - width) / 2.0, h.safe.top, width, bottom - h.safe.top)
     }
     if room.h < HEAD || room.w < LEAST_SAID { return }

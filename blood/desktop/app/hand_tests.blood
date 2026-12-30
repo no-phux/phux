@@ -32,7 +32,7 @@ test "a compact phone has the list or one pane, and a split gives the pane all o
         assert f.list is .None && f.frames.len() == 1 && f.frames[0].tiles.len() == 1
         let t: view desk.base.Tile = f.frames[0].tiles[0]
         assert t.at.x >= 0.0 && t.at.right() <= size.0 && t.at.w > size.0 - 24.0
-        assert t.at.y >= 59.0 + desk.base.TOUCH && t.at.bottom() <= size.1 - 34.0
+        assert t.at.y >= 59.0 + desk.base.TOUCH && t.at.bottom() <= size.1 - 34.0 - desk.base.KEY_ROW
     }
 }
 
@@ -130,7 +130,7 @@ test "what is up to the keyboard stays in view above it" {
     s.did = true
     let _ = s.turn(2)?
     let t: view desk.base.Tile = s.app.windows[0].facts.frames[0].tiles[0]
-    assert t.at.bottom() <= 852.0 - 336.0 - desk.base.TOUCH
+    assert t.at.bottom() <= 852.0 - 336.0 - desk.base.KEY_ROW
     let menu = desk.base.menu_rect(s.app.windows[0].facts, 393.0, 800.0, 280.0, 6)
     assert menu.y + menu.h <= 852.0 - 336.0
 }

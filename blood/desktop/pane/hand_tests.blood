@@ -51,14 +51,25 @@ test "every key above the keyboard can be reached, and a cut one says that there
     }
 }
 
+priv fn plain(wide: f32, keys: bool) -> desk.base.KeyRow { held_facts(wide, keys).keys_for(.Terminal) }
+
 test "a phone with one pane keeps the keys when its keyboard is away, and a wide window does not" {
-    assert held_facts(393.0, true).keys_high() == desk.base.KEY_ROW && held_facts(393.0, false).keys_high() == desk.base.KEY_ROW
-    assert held_facts(951.0, true).keys_high() == desk.base.KEY_ROW && held_facts(951.0, false).keys_high() == 0.0
-    let f = held_facts(393.0, true)
-    f.list = .Some(ui.Rect.new(0.0, 0.0, 393.0, 800.0))
-    assert f.keys_high() == 0.0
-    f.hand = .None
-    assert f.keys_high() == 0.0
+    assert plain(393.0, true) is .All && plain(393.0, false) is .All && plain(951.0, true) is .All && plain(951.0, false) is .None
+    // Under the list there are none, and a conversation has the one that puts the keyboard away.
+    assert held_facts(393.0, true).keys_for(.List) is .None
+    assert held_facts(393.0, true).keys_for(.Talk) is .Board && held_facts(393.0, false).keys_for(.Talk) is .None
+    assert facts(tile_of()).keys_for(.Terminal) is .None
+}
+
+test "what stands at the foot of a pane is above the open arrows" {
+    let f = held_facts(393.0, false)
+    f.key_row = .All
+    let s = State {}
+    let had = foot_take(s, f)
+    s.pad = true
+    assert foot_take(s, f) >= had + 2.0 * desk.base.TOUCH
+    f.key_row = .Board
+    assert foot_take(s, f) == had
 }
 
 priv fn dragged(kind: ui.DragKind, dx: f32, dy: f32) -> ui.DragEvent {

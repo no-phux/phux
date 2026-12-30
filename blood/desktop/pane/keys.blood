@@ -49,18 +49,23 @@ priv fn keys_room(f: desk.base.Facts) -> f32 {
 priv fn keys_go(mut s: State, f: desk.base.Facts, by: f32) { s.keys_at = std.num.clamp(s.keys_at + by, 0.0, keys_in(keys_room(f)).most) }
 
 priv fn key_row(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.View<Msg>) {
-    if s.pad { arrow_pad(s, f, h, mut v) }
+    if pad_take(s, f) > 0.0 { arrow_pad(s, f, h, mut v) }
     at_foot(mut v, "keys", h, h.safe.bottom) { mut v =>
         let pad = ui.Insets.xy(EDGES, (desk.base.KEY_ROW - HIGH) / 2.0)
-        v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.KEY_ROW }, gap: APART, style: v.style(ui.Style { pad }) }) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.KEY_ROW }, gap: APART, justify: .End, style: v.style(ui.Style { pad }) }) { mut v =>
+            if f.key_row is .Board { group(f, "last", HIGH, mut v) { mut v => board_key(s, f, h, mut v) }; return }
             group(f, "first", 2.0 * HIGH, mut v) { mut v => for k in FIRST { one_key(s, f, k.0, k.1, HIGH, mut v) } }
             group(f, "more", keys_room(f) + 2.0 * ROUND, mut v) { mut v => pulled_keys(s, f, mut v) }
             group(f, "last", 2.0 * HIGH, mut v) { mut v =>
                 one_key(s, f, "pad", if s.pad { "Hide the arrows" } else { "Arrows" }, HIGH, mut v)
-                one_key(s, f, "board", if h.keys { "Hide the keyboard" } else { "Show the keyboard" }, HIGH, mut v)
+                board_key(s, f, h, mut v)
             }
         }
     }
+}
+
+priv fn board_key(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.View<Msg>) {
+    one_key(s, f, "board", if h.keys { "Hide the keyboard" } else { "Show the keyboard" }, HIGH, mut v)
 }
 
 /// Keys that belong together, on one piece of glass.
@@ -127,7 +132,7 @@ priv fn one_key(s: State, f: desk.base.Facts, name: str, says: str, wide: f32, m
 
 priv const KEY_TEXT: f32 = 15.0
 /// One sign alone would look lost at that size.
-priv const SIGN_TEXT: f32 = 19.0
+priv const SIGN_TEXT: f32 = 22.0
 
 /// The keys with a picture have the one that a person knows from a keyboard. It is drawn, since that of a font is of
 /// another size and weight than the words beside it.
@@ -208,7 +213,7 @@ priv fn head_of(mut p: ui.canvas.Ctx, way: (f32, f32), x: f32, y: f32, size: f32
 priv fn arrow_pad(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.View<Msg>) {
     at_foot(mut v, "arrows", h, h.safe.bottom + desk.base.KEY_ROW + APART) { mut v =>
         v.row("line", ui.Box { w: .Fill, h: .Hug, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(EDGES, 0.0) }) }) { mut v =>
-            let style = ui.Style { pad: ui.Insets.all(4.0), blocks_input: true, ..glass_of(f, HIGH / 2.0) }
+            let style = ui.Style { pad: ui.Insets.all(PAD_EDGE), blocks_input: true, ..glass_of(f, HIGH / 2.0) }
             v.col("pad", ui.Box { w: .Hug, h: .Hug, style: v.style(style) }) { mut v =>
                 for i in 0..PAD.len {
                     v.row("row-${i}", ui.Box { w: .Hug, h: .Hug }) { mut v =>
@@ -224,6 +229,14 @@ priv fn arrow_pad(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.Vie
 }
 
 priv const PAD_KEY: f32 = 52.0
+/// Around the arrows on their glass.
+priv const PAD_EDGE: f32 = 4.0
+
+/// How much the open arrows take above the row. A program that has ended needs none.
+priv fn pad_take(s: State, f: desk.base.Facts) -> f32 {
+    let t = f.tile(f.focus ?? { return 0.0 }) ?? { return 0.0 }
+    if s.pad && f.key_row is .All && !t.ended { PAD.len.to_f32() * HIGH + 2.0 * PAD_EDGE + APART } else { 0.0 }
+}
 
 /// One of the keys was hit.
 priv fn extra(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {

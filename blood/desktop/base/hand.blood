@@ -37,12 +37,27 @@ pub fn Facts.low(f: Facts) -> f32 { if f.hand is .Some(h) { f.window.h - h.safe.
 /// How high a row of a panel is.
 pub fn Facts.row_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { ROW } }
 
-/// How much of the foot of the window those keys take. A window with one pane has them always, so that the pane keeps
-/// a way to its keyboard. A list there has none.
-pub fn Facts.keys_high(f: Facts) -> f32 {
-    let h = f.hand ?? { return 0.0 }
-    if h.keys && !(f.compact() && f.list is .Some(_)) || f.compact() && f.list is .None { KEY_ROW } else { 0.0 }
+/// What of those keys a window has.
+@derive(Copy, Eq)
+pub enum KeyRow { None, Board, All }
+
+/// What a finger has before it.
+@derive(Copy, Eq)
+pub enum Before { List, Talk, Terminal }
+
+/// A window with one pane has all of them even while the keyboard is away, so that the pane keeps a way to it. A
+/// conversation has a field for what is typed: there they do nothing, but for the one that puts the keyboard away.
+pub fn Facts.keys_for(f: Facts, on: Before) -> KeyRow {
+    let h = f.hand ?? { return .None }
+    match on {
+        .List => .None,
+        .Talk => if h.keys { .Board } else { .None },
+        .Terminal => if h.keys || f.compact() { .All } else { .None },
+    }
 }
+
+/// How much of the foot of the window they take.
+pub fn Facts.keys_high(f: Facts) -> f32 { if f.key_row is .None { 0.0 } else { KEY_ROW } }
 
 /// Only a compact touch window needs a drawer and one focused pane.
 pub fn Facts.compact(f: Facts) -> bool {
