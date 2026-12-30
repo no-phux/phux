@@ -11,7 +11,7 @@ extension HandSurface {
     func claudePane(_ probe: QualificationProbe, session: () -> HandReader.Element?) async throws {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let drift = [center, CGPoint(x: center.x + 4, y: center.y + 4), center]
-        let watch = KeyboardWatch()
+        let watch = KeyboardWatch(shown: keyboard.isUp)
         let marker = "C" + UUID().uuidString.prefix(8)
         try probe.checkpoint("claude pane start")
         try await readyShell(marker: marker)
@@ -61,7 +61,7 @@ extension HandSurface {
     /// phone taps the pane, and the answer typed on the phone must reach the program.
     func claudeQuestion(_ probe: QualificationProbe) async throws {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        let watch = KeyboardWatch()
+        let watch = KeyboardWatch(shown: keyboard.isUp)
         let marker = "Q" + UUID().uuidString.prefix(8)
         try probe.checkpoint("question: start")
         try await readyShell(marker: marker)
@@ -87,6 +87,7 @@ extension HandSurface {
     func putAway(_ what: String, _ watch: KeyboardWatch) async throws {
         _ = keyboard.input.resignFirstResponder()
         try await expect("the keyboard put away: \(what)", watch) { !self.keyboard.isUp }
+        try await expect("UIKit to report the keyboard away", watch) { !watch.shown }
     }
 
     /// The tap-path flags, as plain words for a checkpoint name: what the app held when this step began.

@@ -87,11 +87,12 @@ extension HandSurface {
     /// The key for the keyboard in the row above it: away and back with the key alone, and away with it, then back with
     /// a tap on the pane.
     private func keyboardKey(_ probe: QualificationProbe) async throws {
-        let watch = KeyboardWatch()
+        let watch = KeyboardWatch(shown: keyboard.isUp)
         for back in ["the key", "a tap on the pane"] {
             try probe.checkpoint(flags("keyboard key: away, then \(back)"))
             try await press("Hide the keyboard")
             try await expect("the keyboard put away by its key", watch) { !self.keyboard.isUp }
+            try await expect("UIKit to report the keyboard away", watch) { !watch.shown }
             try await expect("the pane to take the keyboard's room", watch) { self.keyboardRoom <= self.safeAreaInsets.bottom + 1 }
             if back == "the key" {
                 try await picture("ios-hand-away", probe)
@@ -227,10 +228,13 @@ extension HandSurface {
 /// What UIKit said about the keyboard since this was made: shown, or put away.
 @MainActor
 final class KeyboardWatch {
-    private(set) var shown = false
+    private(set) var shown: Bool
     private var observers: [NSObjectProtocol] = []
 
-    init() {
+    /// `shown` is how it stands now. A tap while the keyboard slides away is followed by a late "hidden", so whoever
+    /// puts it away waits for that report first.
+    init(shown: Bool) {
+        self.shown = shown
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] _ in
