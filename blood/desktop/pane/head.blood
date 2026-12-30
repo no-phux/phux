@@ -164,8 +164,20 @@ priv fn headline(x: desk.base.Frame, t: desk.base.Tile) -> str {
 priv fn context_label(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, primary: str, free: f32, mut v: ui.View<Msg>) {
     if free < 56.0 || x.in_step || t.secret || t.copying is .Some(_) || has_news(f, t) { return }
     let detail = if f.frames.len() > 1 && primary != x.session { x.place() } else { context_word(x, t, primary) }
-    if detail.is_empty() || detail == primary || desk.base.cells_of(detail).to_f32() * letter(f) + 34.0 > free { return }
-    desk.base.one_line("context", detail, .Hug, small(f, f.look.quiet), mut v)
+    let which = among(x, t)
+    let both = if detail.is_empty() || detail == primary { which.clone() } else if which.is_empty() { detail } else { "${detail} · ${which}" }
+    let says = if context_wide(f, both) <= free { both } else if context_wide(f, which) <= free { which } else { which.replace(" of ", "/") }
+    if says.is_empty() || context_wide(f, says) > free { return }
+    desk.base.one_line("context", says, .Hug, small(f, f.look.quiet), mut v)
+}
+
+priv fn context_wide(f: desk.base.Facts, text: str) -> f32 { desk.base.cells_of(text).to_f32() * letter(f) + 34.0 }
+
+/// Which pane of a folded split is in view. All its shells have the name of their session, and the others are not seen.
+priv fn among(x: desk.base.Frame, t: desk.base.Tile) -> str {
+    if x.folded.len() < 2 { return "" }
+    let i = x.folded.find_index({ p => p == t.pane }) ?? { return "" }
+    "${i + 1} of ${x.folded.len()}"
 }
 
 priv fn context_word(x: desk.base.Frame, t: desk.base.Tile, primary: str) -> str {

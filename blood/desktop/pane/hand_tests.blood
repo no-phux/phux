@@ -213,3 +213,13 @@ test "the words above a pane follow the size that the person set, and the room f
     // Smaller, but never too small to be read.
     assert small_one.2 == 12.0 && small_one.1 < usual.1
 }
+
+test "a folded split says which of its panes is in view" {
+    let t = tile_of()
+    let x = desk.base.Frame { line: t.pane.line, session: "Studio", tiles: [t.clone()] }
+    assert among(x, t).is_empty()
+    x.folded = [t.pane.clone()]
+    assert among(x, t).is_empty()
+    x.folded = [desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(8) }, t.pane.clone()]
+    assert among(x, t) == "2 of 2"
+}
