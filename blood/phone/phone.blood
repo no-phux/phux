@@ -34,6 +34,12 @@ pub fn save(handle: u64) {
     h.save_at = .None
 }
 
+/// The person is back at an app that the system may have stopped, and its connections may be gone.
+@export("phux_native_returned")
+pub fn returned(handle: u64) {
+    with(handle) { mut h => for l in mut h.app.lines { l.server.returned(); l.server.try_sooner(h.app.now) } }
+}
+
 @export("phux_native_close")
 pub fn close(handle: u64) {
     save(handle)

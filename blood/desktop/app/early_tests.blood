@@ -191,6 +191,29 @@ test "what is typed after a connection broke with nothing under way arrives once
     assert left(mut a, 0) == "" && a.lines[0].note().is_empty()
 }
 
+test "what is typed while nobody knows whether the connection is good arrives once, on this one or the next" {
+    for (dies, anew) in [(false, false), (true, false), (true, true)] {
+        let a = typing_app()
+        a.lines[0].server.proof = .Asked { since: a.now }
+        for key in ["a", "b"] { tap(mut a, key); let _ = a.settle() }
+        assert a.lines[0].core.out.is_empty() && a.early.len() == 2 && a.takes_letters(a.windows[0].id)
+        if dies {
+            a.lines[0].core.client.connection = .Lost { why: "gone", tries: 0 }
+            a.lines[0].server.proof = .Sure
+            let _ = a.settle()
+            if anew { a.lines[0].core.runs_anew() }
+            a.lines[0].core.client.connection = .Attached
+        } else { a.lines[0].server.proof = .Sure }
+        let _ = a.settle()
+        tap(mut a, "c")
+        // Another program has the pane by then.
+        if anew { assert left(mut a, 0) == "" && a.lines[0].note() == bphux.state.LEFT_OUT; continue }
+        std.test.assert_eq("in order", left(mut a, 0), "1:a 1:b 1:c ")
+        let _ = a.settle()
+        assert left(mut a, 0) == "" && a.lines[0].note().is_empty()
+    }
+}
+
 test "keys for a session that shows no pane yet are kept, or said to be left out" {
     let a = typing_app()
     a.lines[0].last = a.lines[0].keyed()
