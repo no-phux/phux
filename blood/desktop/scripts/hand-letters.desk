@@ -58,5 +58,11 @@ shot asked.png
 letters 135
 sleep 100
 shot asked-large.png
+# With the largest letters the buttons are below all that is said, and a finger gets there.
+letters 200
+sleep 100
+swipe 196 600 -2000
+sleep 300
+shot asked-end.png
 click Deny
 gone Asked by client
