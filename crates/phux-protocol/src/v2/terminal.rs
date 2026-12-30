@@ -19,7 +19,10 @@ use crate::caps::{TerminalColor, TerminalDefaultColors};
 use crate::input::InputEvent;
 use crate::wire::frame::{read_input_event, write_input_event};
 
-pub use ask::{ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, LINK_SECS, UNASK};
+pub use ask::{
+    ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, LAPSE_SECS, LINK_SECS, RENEW_SECS,
+    UNASK,
+};
 
 /// The creator. A converted 1.x terminal has it too.
 pub const CREATOR: &str = "phux.terminal";
