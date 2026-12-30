@@ -300,7 +300,7 @@ final class HandSurface: UIView {
     /// The first finger is down. These three are what a touch comes to, and what the simulator's check does.
     func landed(at: CGPoint, time: TimeInterval = CACurrentMediaTime()) {
         var clock = LandingClock()
-        haptics.prepare(after: HandTouches.prepareDelay)
+        haptics.prepare(after: HandTouches.prepareDelay, ["medium"])
         clock.step("haptics")
         coast = nil
         touches.began(at: at, time: time)
@@ -365,7 +365,7 @@ final class HandSurface: UIView {
         }
         if touches.state != .pressed { holding?.cancel() }
         if touches.state == .scrolling { haptics.cancelPreparing() }
-        if touches.state == .swiping && before != .swiping { haptics.cancelPreparing(); haptics.prepare() }
+        if touches.state == .swiping && before != .swiping { haptics.cancelPreparing(); haptics.prepare(["selection"]) }
         if before == .pressed && (touches.state == .swiping || step != nil) {
             send(UI_EV_BLUR)
         }
