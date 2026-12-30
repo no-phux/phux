@@ -105,7 +105,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "unmute-pane", title: "Unmute Pane", group: .Pane, also: "notifications notify", needs: .Muted, menu: true },
         desk.base.Command { name: "open-with", title: "Open with a Plugin", group: .Pane, given: "id" },
         desk.base.Command { name: "find-in-pane", title: "Find in This Pane", group: .Pane, mac: "cmd-f", linux: "ctrl-shift-f", needs: .Pane, menu: true },
-        desk.base.Command { name: "select-all", title: "Select All", group: .Pane, mac: "cmd-a", linux: "ctrl-shift-a", needs: .Pane },
+        desk.base.Command { name: "select-all", title: "Select All", group: .Pane, mac: "cmd-a", linux: "ctrl-shift-a", needs: .Pane, menu: true },
         desk.base.Command { name: "copy-mode", title: "Copy Mode", group: .Pane, mac: "cmd-shift-c", linux: "ctrl-shift-space", needs: .Pane },
         desk.base.Command { name: "scroll-up", title: "Scroll Up a Page", group: .Pane, holds: true, mac: "cmd-pageup", linux: "shift-pageup", needs: .Pane },
         desk.base.Command { name: "scroll-down", title: "Scroll Down a Page", group: .Pane, holds: true, mac: "cmd-pagedown", linux: "shift-pagedown", needs: .Pane },

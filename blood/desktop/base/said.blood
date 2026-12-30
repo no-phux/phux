@@ -48,7 +48,7 @@ pub fn toast_action<Msg>(f: Facts, room: ui.Size, key: str, label: str, mut v: u
     let (line, inset) = toast_line(room)
     let high = if f.hand is .Some(_) { std.num.min(TOUCH, room.h - 2.0 * inset) } else { line - 2.0 * inset }
     let style = ui.Style { pad: ui.Insets.xy(PAD, 0.0), radius: std.num.min(f.look.finish.pill, high / 2.0),
-        font: ui.Font.sized(f.text_size(SMALL), ui.FACE_SEMIBOLD), bg: .Some(f.look.text.with_alpha(0.09)),
+        font: ui.Font.sized(f.bar_size(SMALL), ui.FACE_SEMIBOLD), bg: .Some(f.look.text.with_alpha(0.09)),
         hover_bg: .Some(f.look.text.with_alpha(0.16)), ..button_look(f, .Calm) }
     let width: ui.Sizing = if f.hand is .Some(_) && label == "OK" { .Fixed { pt: TOUCH } } else { .Hug }
     v.button_box(key, label, width, .Fixed { pt: high }, v.style(style), move msg)
@@ -58,7 +58,7 @@ pub fn toast_action<Msg>(f: Facts, room: ui.Size, key: str, label: str, mut v: u
 priv fn toast_box(f: Facts, text: str, actions_w: f32, room: ui.Size) -> (ui.Insets, f32) {
     let (_, edge) = toast_line(room)
     let pad = ui.Insets { left: if room.w < 160.0 { PAD } else { 2.0 * AROUND }, top: edge, right: edge, bottom: edge }
-    (pad, if room.w < 160.0 { room.w } else { std.num.min(room.w, cells_of(text).to_f32() * f.text_size(LETTER) + actions_w + pad.left + pad.right + 2.0 * PAD) })
+    (pad, if room.w < 160.0 { room.w } else { std.num.min(room.w, cells_of(text).to_f32() * f.wide_in_bar(LETTER) + actions_w + pad.left + pad.right + 2.0 * PAD) })
 }
 
 /// About how large it is.
@@ -67,7 +67,7 @@ pub fn toast_size(f: Facts, text: str, actions_w: f32, room: ui.Size) -> ui.Size
     if room.h <= TOAST_H { return ui.Size { w: wide, h: room.h } }
     let below = actions_w > room.w - 60.0
     let words = wide - pad.left - pad.right - if below { 0.0 } else { actions_w + AROUND }
-    let w = Words { key: "text", text: text.clone(), ink: ui.Color.clear(), size: f.text_size(SMALL) }
+    let w = Words { key: "text", text: text.clone(), ink: ui.Color.clear(), size: f.bar_size(SMALL) }
     let high = lines_in(w, words).to_f32() * line_high(w) + 2.0 * ACTION_INSET + if below { TOAST_H - ACTION_INSET } else { 0.0 }
     ui.Size { w: wide, h: std.num.clamp(high, TOAST_H, room.h) }
 }
@@ -89,14 +89,14 @@ pub fn toast<Msg>(f: Facts, key: str, text: str, actions_w: f32, room: ui.Size, 
         if actions_w > room.w - 60.0 && room.h >= TOAST_H + 26.0 {
             v.col("toast", ui.Box { w: .Fill, h: .Hug, gap: ACTION_INSET, style: v.style(style) }) { mut v =>
                 v.scroll("words", ui.Box { w: .Fill, h: .Hug, max_h: room.h - TOAST_H - ACTION_INSET }) { mut v =>
-                    v.text_box("text", text, .Fill, .Hug, v.style(lines(f.text_size(SMALL), f.look.text)))
+                    v.text_box("text", text, .Fill, .Hug, v.style(lines(f.bar_size(SMALL), f.look.text)))
                 }
                 v.row("actions", ui.Box { w: .Fill, h: .Hug, justify: .End, gap: ACTION_INSET }) { mut v => actions(mut v) }
             }
             return
         }
         v.row("toast", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: AROUND, style: v.style(style) }) { mut v =>
-            let look = lines(f.text_size(SMALL), f.look.text)
+            let look = lines(f.bar_size(SMALL), f.look.text)
             if room.h <= TOAST_H { one_line("text", text, .Fill, look, mut v) }
             else {
                 v.scroll("words", ui.Box { w: .Fill, h: .Hug, max_h: room.h - 2.0 * ACTION_INSET }) { mut v =>

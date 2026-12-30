@@ -18,7 +18,7 @@ priv fn waiting(f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
         v.button_box("press", "", .Fill, .Fill, v.style(style), .Run { name: "waiting" })
         v.describe_label("Waiting ${n}")
         v.row("badge", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.text("count", if n > 99 { "99+" } else { "${n}" }, v.style(desk.base.words(std.num.max(f.text_size(11.0), 11.0), f.look.warn)))
+            v.text("count", if n > 99 { "99+" } else { "${n}" }, v.style(desk.base.words(f.text_size(11.0), f.look.warn)))
         }
     }
 }
@@ -33,7 +33,7 @@ priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
     v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center }) { mut v =>
         if f.corner.w > PAD { v.spacer("buttons", .Fixed { pt: f.corner.w - PAD }, .Fixed { pt: 1.0 }) }
         if compact {
-            desk.base.one_line("title", "Sessions", .Fill, ui.Style { font: ui.Font.sized(f.text_size(HAND_TITLE), ui.FACE_SEMIBOLD), pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.text) }, mut v)
+            desk.base.one_line("title", "Sessions", .Fill, ui.Style { font: ui.Font.sized(title_size(f, width - PAD - if show_wait { 3.0 } else { 2.0 } * wide), ui.FACE_SEMIBOLD), pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.text) }, mut v)
         } else {
             desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
             v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
@@ -50,4 +50,13 @@ priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
     }
 }
 
-priv const HAND_TITLE: f32 = 22.0
+priv const HAND_TITLE: f32 = 28.0
+
+/// Below this it is cut instead.
+priv const LEAST_TITLE: f32 = 20.0
+
+/// How wide the title is where its letters have a size of 1, with a little to spare.
+priv const TITLE_WIDE: f32 = 4.7
+
+/// The title grows with the other words as far as it has room beside the buttons.
+priv fn title_size(f: desk.base.Facts, room: f32) -> f32 { std.num.min(f.text_size(HAND_TITLE), std.num.max((room - 2.0 * PAD) / TITLE_WIDE, LEAST_TITLE)) }
