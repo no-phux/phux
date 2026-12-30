@@ -43,6 +43,8 @@ final class HandSurface: UIView {
     #if targetEnvironment(simulator)
     /// The socket of the connection the phone took last. The check cuts it, and Blood closes it itself.
     var tookWay: Int32 = -1
+    /// How many connections the phone has taken, so the check can tell a new one from the first.
+    var tookCount = 0
     /// The check's hook for one turn: it runs at the end of `turn()` and clears itself when it is done.
     var onTurnEnd: (() -> Void)?
     #endif
@@ -255,6 +257,7 @@ final class HandSurface: UIView {
     func took(_ way: Int32, line: UInt32) {
         #if targetEnvironment(simulator)
         tookWay = way
+        tookCount += 1
         #endif
         phux_native_way(handle, line, way)
         wake()

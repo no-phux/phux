@@ -18,17 +18,22 @@ extension HandSurface {
 
         var fired = false
         var keyboardAtHook = false
+        var writesAtHook: UInt32 = 0
+        // Type only after the second connection is taken: before it, the line goes out on the old socket and is dropped on
+        // purpose. The read end only: Blood sends before it reads, so a shut write end could be written into.
+        let takenBefore = tookCount
         onTurnEnd = { [weak self] in
-            guard let self, !fired else { return }
+            guard let self, !fired, self.tookCount > takenBefore else { return }
             var at: [Float] = [0, 0, 0, 0]
             if phux_native_caret(self.handle, &at, at.count) { return }
             fired = true
             keyboardAtHook = self.keyboard.isUp
+            writesAtHook = phux_native_writes(self.handle)
             self.keyboard.qualify("echo \(late); read x")
             self.onTurnEnd = nil
         }
         defer { onTurnEnd = nil }
-        guard shutdown(tookWay, SHUT_RDWR) == 0 else {
+        guard shutdown(tookWay, SHUT_RD) == 0 else {
             throw NativeFailure.message("The connection could not be cut: errno \(errno).")
         }
         try probe.checkpoint("reopen: cut")
@@ -37,6 +42,7 @@ extension HandSurface {
             try await Task.sleep(for: .milliseconds(100))
         }
         guard fired else { throw NativeFailure.message("the empty session was never seen after the cut") }
+        probe.note("reopen: typed while empty, writes \(writesAtHook), keyboard up \(keyboardAtHook), connections \(tookCount)")
         guard keyboardAtHook else {
             throw NativeFailure.message("The keyboard was down when the empty session was seen.")
         }
