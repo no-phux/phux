@@ -61,6 +61,7 @@ pub linear struct Edge {
     priv shots: Vec<(u64, str)> = [],
     /// What the system was told of the app.
     priv shown: Shown = Shown {},
+    priv plays: Plays = Plays {},
     /// What the system has of the app beside its windows.
     priv outside: Outside = Outside {},
     /// The menu bar that the system has.
@@ -150,7 +151,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Forget { path } => e.forget(path),
             .Shoot => e.shoot(now_ns, mut out),
             .Choose => e.choose(mut out),
-            .Ring => e.ring(now_ns, mut out),
+            .Ring { sound } => e.ring(mut a, sound, now_ns, mut out),
             .Tap | .Board => {},
             .Fonts { to } => e.fonts(to, now_ns, mut out),
             .Login { to, change } => e.ask_login(to, change),
@@ -191,7 +192,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             for l in mut a.lines { if l.id.n == n { with_acting(mut l) { mut x, mut core => x.ended(d, mut core) } } }
             continue
         }
-        if e.voice_ended(d, mut out) || e.port_ended(mut a, d) || e.signed_in(d, mut out) || e.shot(d, mut out) { continue }
+        if e.voice_ended(d, mut out) || e.port_ended(mut a, d) || e.signed_in(d, mut out) || e.shot(d, mut out) || e.played(mut a, d, now_ns, mut out) { continue }
         if e.agents.find_index({ x => x.0 == d.tag }) is .Some(i) {
             let n = e.agents[i].1
             for l in mut a.lines { if l.id.n == n && std.mem.take(mut l.agent) is .Some(s) { s.ended(d, mut l.core); l.agent = .Some(move s) } }

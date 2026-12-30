@@ -21,6 +21,7 @@ pub struct Read {
     pub copy: bool = false,
     pub repeat_letters: bool = true,
     pub notes: bool = true,
+    pub sounds: desk.base.Sounds = desk.base.Sounds {},
     pub updates: bool = true,
     /// As phux writes it: `off`, `while-agents-work` or `always`.
     pub awake: str = "off",
@@ -61,6 +62,7 @@ priv fn Read.shared(mut r: Read, layers: [bphux.input.Layer], desk: str) {
     let notes = doc.get_table("notifications") ?? toml.Value.Table { entries: [] }
     r.fonts = fonts_of(rune)
     r.look(layers, rune)
+    r.sounds = sounds_of(rune, notes)
     if rune.get("font-size") is .Some(v) {
         let n: i64 = match v { .Int(n) => n, .Float(n) => n.round().to_i64(), _ => 0 }
         if n >= SIZE_LEAST && n <= SIZE_MOST { r.size = n }

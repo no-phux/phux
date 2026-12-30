@@ -89,7 +89,7 @@ priv fn question_notice(w: desk.base.Waiting, id: str) -> desk.base.Notice {
     if !whole { body = "${body[..body.floor_char_boundary(NOTICE_MOST)]}… Open it to read all of it." }
     let agrees = whole && !w.answers.any({ a => a.len() > ON_BUTTON })
     desk.base.Notice {
-        id: id.clone(), title: whose(w), body, typed: if w.more.words { .Some("Answer") } else { .None },
+        id: id.clone(), title: whose(w), body, waits: true, typed: if w.more.words { .Some("Answer") } else { .None },
         answers: [a.clone() for a in w.answers if a != bphux.state.OPEN && a.len() <= ON_BUTTON && (agrees || a == w.more.no)],
     }
 }
@@ -107,7 +107,7 @@ priv fn approval_notice(h: Held, title: str) -> desk.base.Notice {
     let whole = !h.secret && is_whole("${on} ${all}") && sent == h.sent && h.about.is_empty()
     let body = if whole { all } else { "${cut(title)} · Open it to read all of it." }
     let answers: Vec<str> = if whole { [DENY.clone(), APPROVE.clone()] } else { [DENY.clone()] }
-    desk.base.Notice { id: h.id.clone(), title: on, body, answers }
+    desk.base.Notice { id: h.id.clone(), title: on, body, answers, waits: true }
 }
 
 priv const DENY: str = "Deny"

@@ -10,15 +10,28 @@ priv fn fonts_of(rune: toml.Value) -> Vec<str> {
     }
 }
 
+/// `[rune.activity.<status>] sound`. Where a status says nothing, `[notifications] sound` counts, but never for a bell.
+priv fn sounds_of(rune: toml.Value, notes: toml.Value) -> desk.base.Sounds {
+    let usual: Option<str> = if notes.get_bool("sound") == .Some(true) { .Some("") } else { .None }
+    desk.base.Sounds { bell: sound_at(rune, "bell", .None), blocked: sound_at(rune, "blocked", usual), failed: sound_at(rune, "failed", usual), done: sound_at(rune, "done", usual) }
+}
+
+priv fn sound_at(rune: toml.Value, status: str, usual: Option<str>) -> Option<str> {
+    let all = rune.get_table("activity") ?? { return usual.clone() }
+    let own = all.get_table(status) ?? { return usual.clone() }
+    match own.get("sound") {
+        .Some(.Bool { v }) => if v { .Some("") } else { .None },
+        .Some(.Str { v }) => if v.trim().is_empty() { .None } else { .Some(v.trim().clone()) },
+        .Some(_) | .None => usual.clone(),
+    }
+}
+
 pub fn Read.look(mut r: Read, layers: [bphux.input.Layer], rune: toml.Value) {
     r.manner.blinks = rune.get_str("cursor-blink") != .Some("off")
     r.manner.icon = rune.get_bool("menu-bar-icon") ?? false
     r.manner.secure = rune.get_bool("secure-input") ?? true
     r.manner.contrast = r.number(place_of(layers, "minimum-contrast"), rune, "minimum-contrast", (1.0, 21.0), 1.0)
     r.manner.line = r.number(place_of(layers, "line-height"), rune, "line-height", (1.0, 2.0), 0.0)
-    let bell: Option<toml.Value> = if rune.get_table("activity") is .Some(t) { t.get_table("bell") } else { .None }
-    // A name or a file instead of a yes is a sound as well.
-    if bell is .Some(b) { r.manner.bell = b.get_bool("sound") ?? b.get_str("sound") is .Some(_) }
     r.manner.meta = match rune.get("option-as-meta") {
         .Some(.Bool { v }) => if v { .Both } else { .Off },
         .Some(.Str { v }) => meta_named(v) ?? {

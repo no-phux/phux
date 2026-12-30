@@ -1,18 +1,47 @@
 namespace desk.app
 
+/// What is to be heard, in order.
+priv fn sounds_in(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in a.effects { if e is .Ring { sound } { out.push(sound.clone()) } }
+    out
+}
+
 test "a bell is heard only by who wants it, and many at once as one" {
     let a = app_with("")
     a.now = 5000000000
     a.lines[0].core.bells = 1
     a.hear_bells()
-    assert !a.effects.any({ e => e is .Ring })
-    a.manner.bell = true
+    assert sounds_in(a).is_empty()
+    a.sounds.bell = .Some("")
     a.lines[0].core.bells = 3
     a.hear_bells()
     a.lines[0].core.bells = 1
     a.now += 1000
     a.hear_bells()
-    assert a.effects.len() - a.effects.filter({ e => !(e is .Ring) }).len() == 1
+    assert sounds_in(a) == [""]
+}
+
+test "a question, an end and a failure each have the sound that is set, and only with a notice" {
+    let a = App.new(false)
+    a.now = 5000000000
+    let ask = desk.base.Notice { id: "q", title: "ship", body: "Ship it?", waits: true }
+    a.show_notice(ask)
+    assert sounds_in(a).is_empty()
+    a.sounds = desk.base.Sounds { blocked: .Some("Glass"), failed: .Some("/x/no.wav"), done: .Some("Ping") }
+    a.show_notice(ask)
+    a.show_notice(desk.base.Notice { id: "t", title: "Nothing was decided", body: "" })
+    assert sounds_in(a) == ["Glass"]
+    let _ = told(mut a, .Finished, [])
+    assert sounds_in(a) == ["Ping"]
+    let _ = told(mut a, .Failed, [])
+    assert sounds_in(a) == ["/x/no.wav"]
+    let _ = told(mut a, .Failed, [pane(3)])
+    assert sounds_in(a).is_empty()
+    a.notices = .None
+    a.now += 1000000000
+    a.show_notice(ask)
+    assert sounds_in(a).is_empty()
 }
 
 test "the keyboard is kept from other apps while a password is typed on a Mac" {

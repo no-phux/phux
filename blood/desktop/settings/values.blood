@@ -45,7 +45,7 @@ pub fn value_of(name: str, read: Read, mac: bool) -> str {
         "repeat" => repeat_label(read.repeat_letters),
         "copy" => on_off(read.copy),
         "meta" => meta_label(read.manner.meta),
-        "bell" => on_off(read.manner.bell),
+        "bell" => on_off(read.sounds.bell is .Some(_)),
         "notes" => on_off(read.notes),
         "ended" => notification_value(read),
         _ => general_value(name, read, mac),
