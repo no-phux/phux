@@ -96,7 +96,7 @@ func handImageRelease(_ host: UInt64, _ image: UInt64) -> UInt64 {
 /// Metal left letters or icons out of a picture. With this set, a picture that is not the layout's own draws new
 /// letters until it has 32 of them and has spent 4 ms, and leaves the rest to the next one. It calls from any thread,
 /// also while it draws. `host` is a handle, so a view that is gone is not looked for in memory.
-let handLeftOut: @convention(c) (UnsafeMutableRawPointer?) -> Void = { host in
+func handLeftOut(_ host: UnsafeMutableRawPointer?) {
     let handle = UInt64(UInt(bitPattern: host))
     DispatchQueue.main.async { MainActor.assumeIsolated { HandHosts[handle]?.drawsMore() } }
 }
@@ -113,8 +113,20 @@ func handPresentFrame(
     guard let surface = HandHosts[host], let metal = surface.renderer else { return 0 }
     let counts = [quadCount, triCount, iconCount, runCount, strokeCount, imageCount, clipCount]
     guard counts.allSatisfy({ $0 <= UInt64(UInt32.max) }) else { return 0 }
+    #if targetEnvironment(simulator)
+    if HandSurface.takeDroppedFrame() {
+        surface.owesFrame = true
+        return 0
+    }
+    #endif
     // The display link draws it at the next refresh.
-    if surface.drawsTooSoon { surface.owesFrame = true; return 0 }
+    if surface.drawsTooSoon {
+        surface.owesFrame = true
+        #if targetEnvironment(simulator)
+        HandPaceCounts.all.hold()
+        #endif
+        return 0
+    }
     let dropped = ui_metal_dropped_frames(metal)
     // With the view's own layout, a frame lands in UIKit's transaction, so the
     // two never show different sizes.
@@ -128,10 +140,10 @@ func handPresentFrame(
         images, UInt32(imageCount), clips, UInt32(clipCount), 0, sync)
     let lost = ui_metal_dropped_frames(metal) != dropped
     surface.owesFrame = lost
-    surface.drawnAt = CACurrentMediaTime()
     #if targetEnvironment(simulator)
-    HandSurface.noteDraw(since: drawStart, lost: lost)
+    surface.noteDraw(since: drawStart, lost: lost)
     #endif
+    surface.drawnAt = CACurrentMediaTime()
     return spent
 }
 

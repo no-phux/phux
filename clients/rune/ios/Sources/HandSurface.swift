@@ -31,7 +31,7 @@ final class HandSurface: UIView {
     var groundChanged: ((Bool) -> Void)?
 
     private let onList: Bool
-    private let edge = KeyboardEdge()
+    let edge = KeyboardEdge()
     private(set) lazy var keyboard = HandKeyboard(self)
     /// The bottom inset the pane lays out with: the keyboard's room while it is up.
     var keyboardRoom: CGFloat { layout?.insets.bottom ?? 0 }
@@ -50,14 +50,18 @@ final class HandSurface: UIView {
     private var coast: HandCoast?
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
-    private(set) var link: CADisplayLink?
-    private struct Layout: Equatable {
-        let size: CGSize
-        let scale: CGFloat
-        let insets: UIEdgeInsets
-        let typing: Bool
-    }
-    private var layout: Layout?
+    var link: CADisplayLink?
+    #if targetEnvironment(simulator)
+    /// The socket of the connection the phone took last. The check cuts it, and Blood closes it itself.
+    var tookWay: Int32 = -1
+    /// How many connections the phone has taken, so the check can tell a new one from the first.
+    var tookCount = 0
+    /// The check's hook for one turn: it runs at the end of `turn()` and clears itself when it is done.
+    var onTurnEnd: (() -> Void)?
+    /// Set by the check: the next connection the phone takes goes through the slow relay.
+    var relayNext = false
+    #endif
+    private var layout: HandLayout?
     private lazy var orders = HandOrders(surface: self)
 
     /// `onList`: with the list, and not with what was open last.
@@ -130,21 +134,6 @@ final class HandSurface: UIView {
         laysOut = false
     }
 
-    private func usableScreen(_ size: CGSize, _ scale: CGFloat) -> Layout {
-        var insets = safeAreaInsets
-        // The inner display can put the status bar on one side and report
-        // zero top inset. Leave the header clear of both rounded corners.
-        if size.width > size.height, insets.top == 0 {
-            insets.top = 10
-            insets.left = max(insets.left, 24)
-            insets.right = max(insets.right, 24)
-        }
-        let keys = edge.overlap(of: bounds.height).target
-        let up = keyboard.isUp && keys > insets.bottom
-        if up { insets.bottom = keys }
-        return Layout(size: size, scale: scale, insets: insets, typing: up)
-    }
-
     private func resize(_ size: CGSize, _ scale: CGFloat) -> Bool {
         layer.contentsScale = scale
         if let renderer {
@@ -197,6 +186,7 @@ final class HandSurface: UIView {
 
     @objc private func resumes() {
         active = true
+        phux_native_returned(handle)
         layout = nil
         setNeedsLayout()
     }
@@ -224,6 +214,9 @@ final class HandSurface: UIView {
         guard handle != 0 else { return } // An order can replace this view.
         keyboard.follow()
         marks.step("keyboard")
+        #if targetEnvironment(simulator)
+        if let hook = onTurnEnd { hook() }
+        #endif
         clock.follow(handle)
         marks.step("clock")
         refreshAgentCard()

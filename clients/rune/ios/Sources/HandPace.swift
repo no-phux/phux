@@ -6,12 +6,20 @@ extension HandSurface {
     /// fourth would hold up the main thread until one is free. The layout's own picture and the display link's are
     /// always drawn.
     var drawsTooSoon: Bool {
-        guard !laysOut, !mustDraw, let screen = window?.screen else { return false }
-        return CACurrentMediaTime() - drawnAt < 1 / Double(max(screen.maximumFramesPerSecond, 1))
+        !laysOut && !mustDraw && CACurrentMediaTime() - drawnAt < refresh
+    }
+
+    /// How long the screen shows one picture. Nothing off a screen has to wait.
+    var refresh: TimeInterval {
+        guard let screen = window?.screen else { return 0 }
+        return 1 / Double(max(screen.maximumFramesPerSecond, 1))
     }
 
     /// The last picture lacks something that is ready now, or has its turn in the next one.
     func drawsMore() {
+        #if targetEnvironment(simulator)
+        HandPaceCounts.all.leftOut += 1
+        #endif
         owesFrame = true
         if active { link?.isPaused = false }
     }

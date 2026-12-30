@@ -17,9 +17,19 @@ extension HandSurface {
     /// The last frame drawn: how long its draw took, and whether Metal dropped a frame.
     @MainActor static var lastDraw = ""
 
-    @MainActor static func noteDraw(since start: TimeInterval, lost: Bool) {
+    @MainActor func noteDraw(since start: TimeInterval, lost: Bool) {
         let ms = Int(((CACurrentMediaTime() - start) * 1000).rounded())
-        lastDraw = "draw \(ms) ms, \(lost ? "dropped a frame" : "no frame dropped")"
+        let met = HandPaceCounts.all.draw(on: self, since: start, lost: lost)
+        HandSurface.lastDraw = "draw \(ms) ms, \(lost ? "dropped a frame" : "no frame dropped")\(met)"
+        if !lost { HandSurface.framesDrawn += 1 }
+    }
+
+    /// The orders of this turn that took over 10 ms, by kind only: their text can hold what a person copied.
+    @MainActor static var slowOrders: [String] = []
+
+    @MainActor static func noteOrder(_ what: String, since start: TimeInterval) {
+        let ms = Int(((CACurrentMediaTime() - start) * 1000).rounded())
+        if ms > 10 { slowOrders.append("\(what) \(ms) ms") }
     }
 
     /// The renderer's trace lines, read back: the largest fourth number (the maximum) of each timing field, and the drops.
@@ -50,7 +60,8 @@ extension HandSurface {
     @MainActor func noteTurn(_ marks: LandingClock, begun: TimeInterval) {
         let draw = HandSurface.lastDraw.isEmpty ? "no draw" : HandSurface.lastDraw
         HandSurface.lastDraw = ""
-        HandSurface.lastTurn = marks.steps.joined(separator: ", ")
+        HandSurface.lastTurn = (marks.steps + HandSurface.slowOrders.map { "order " + $0 }).joined(separator: ", ")
+        HandSurface.slowOrders = []
         let ms = Int(((CACurrentMediaTime() - begun) * 1000).rounded())
         if ms > 100 {
             let before = HandSurface.events.reversed().map {
@@ -62,6 +73,21 @@ extension HandSurface {
         let writes = phux_native_writes(handle)
         if writes == 1 && HandSurface.lastWrites != 1 { HandSurface.mark("a pane came up") }
         HandSurface.lastWrites = writes
+    }
+}
+
+extension HandSurface {
+    /// Whether the keyboard has come up at least once in this launch.
+    @MainActor static var keyboardCameUp = false
+
+    /// What `follow()` did to the keyboard, when it took more than 20 ms: the change made, and whether this was the
+    /// first time the keyboard came up in this launch. A `follow()` that changed nothing never gets here.
+    @MainActor static func noteFollow(_ branch: String, since began: ContinuousClock.Instant) {
+        let ms = Int(began.duration(to: .now) / .milliseconds(1))
+        let firstUp = branch == "show" && !keyboardCameUp
+        if branch == "show" { keyboardCameUp = true }
+        guard ms > 20 else { return }
+        timingProbe?.note("keyboard follow \(branch) \(ms) ms, first time up in this launch: \(firstUp)")
     }
 }
 #endif
