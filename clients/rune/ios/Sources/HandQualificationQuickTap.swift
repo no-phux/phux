@@ -15,7 +15,8 @@ extension HandSurface {
     }
 
     private func quickTap(_ probe: QualificationProbe, pauseMs: Int, typed: Bool) async throws {
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        // Tap inside the visible terminal even before the keyboard moves.
+        let center = CGPoint(x: bounds.midX, y: (bounds.height - keyboardRoom + safeAreaInsets.top) / 2)
         let name = "quick tap, pause \(pauseMs) ms" + (typed ? "" : ", Claude's modes")
         try probe.checkpoint("\(name): start")
         if typed {

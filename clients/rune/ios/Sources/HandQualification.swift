@@ -132,7 +132,10 @@ extension HandSurface {
 
     private func pin(_ size: CGSize) {
         autoresizingMask = []
-        frame = CGRect(origin: .zero, size: size)
+        // The keyboard docks to the simulator screen. A short surface at
+        // the top can end entirely above it, even with the keyboard visible.
+        let bottom = superview?.bounds.maxY ?? size.height
+        frame = CGRect(x: 0, y: max(0, bottom - size.height), width: size.width, height: size.height)
         layoutIfNeeded()
     }
 
