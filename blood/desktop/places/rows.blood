@@ -8,6 +8,7 @@ pub struct Row {
     /// The panel goes when it is taken.
     pub leaves: bool = false,
     pub warns: bool = false,
+    pub connecting: bool = false,
 }
 
 priv fn with(name: str, key: str, value: str) -> Option<bphux.input.Named> {
@@ -33,6 +34,7 @@ pub fn title(what: str) -> str {
 pub fn state_of(c: desk.base.Computer) -> str {
     let n = c.sessions.count({ s => !s.intake })
     if c.up { return if n == 0 { "connected" } else { "${n} ${if n == 1 { "session" } else { "sessions" }}" } }
+    if c.connecting() { return c.progress_word() }
     match c.stands {
         .Trying | .Here => "connecting",
         .Lost => "not reached",
@@ -65,11 +67,11 @@ priv fn all_computers(s: State, f: desk.base.Facts) -> Vec<Row> {
     for c in f.computers {
         // This one has nothing to choose, but is told of.
         if c.name.is_empty() {
-            out.push(Row { title: "This computer", detail: state_of(c), run: if c.up { .None } else { with("reconnect-one", "name", "") } })
+            out.push(Row { title: "This computer", detail: state_of(c), connecting: c.connecting(), warns: !c.up && c.stands is .Lost | .Refused | .Old, run: if c.up { .None } else { with("reconnect-one", "name", "") } })
             if c.old is .Some(old) { out.push(Row { title: "The phux from before 2.0", detail: "still runs with ${old.holds}", run: .Some(desk.base.named("open-old")), leaves: true }) }
             continue
         }
-        out.push(Row { title: c.name.clone(), detail: state_of(c), run: with("computer", "name", c.name), warns: !c.up && c.stands is .Login | .Refused | .Old })
+        out.push(Row { title: c.name.clone(), detail: state_of(c), connecting: c.connecting(), run: with("computer", "name", c.name), warns: !c.up && c.stands is .Lost | .Login | .Refused | .Old })
     }
     out
 }

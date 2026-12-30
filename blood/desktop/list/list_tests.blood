@@ -71,7 +71,8 @@ test "a computer says how it stands, and login is a button that does not say off
     let text = ""
     let login = ""
     for r in rows(f) { if r.depth == 0 { text.push("${r.text}|"); if r.help == .Some(.SignIn) { login = r.computer.clone() } } }
-    assert text == "This computer|soon · connecting|away · not reached|lock · sign in|no · refused|"
+    assert text == "This computer|soon · connecting|away · not reached · reconnecting|lock · sign in|no · refused|"
+    assert rows(f)[2].help == .Some(.TryNow)
     assert !text.contains("offline")
     assert login == "lock"
     let s = State {}
@@ -169,7 +170,7 @@ test "an empty session says whether it has no panes or is not loaded yet" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line, known: true }, desk.base.Session { name: "b", line }] }]
-    assert std.text.join([r.text.clone() for r in rows(f)], "|") == "This computer · connecting|a|no panes|b|not loaded yet"
+    assert std.text.join([r.text.clone() for r in rows(f)], "|") == "This computer|a|no panes|b|not loaded yet"
 }
 
 test "single-pane sessions keep their own heading and tab" {

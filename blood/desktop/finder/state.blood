@@ -249,7 +249,7 @@ priv fn destination(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Sess
 priv fn menu_rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     if !o.splits.is_empty() { return split_rows(f, o) }
     let out = menu_actions(f, o)
-    if f.hand is .Some(_) { touch_menu(s, out) } else { out }
+    if f.hand is .Some(_) { touch_menu(s, f, out) } else { out }
 }
 
 priv fn menu_actions(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
@@ -264,7 +264,7 @@ priv fn menu_actions(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
 }
 
 /// Partition only the actions already allowed on the invoking pane.
-priv fn touch_menu(s: State, all: [Row]) -> Vec<Row> {
+priv fn touch_menu(s: State, f: desk.base.Facts, all: [Row]) -> Vec<Row> {
     let main: Vec<Row> = []
     let options: Vec<Row> = [Row { title: "Back", go: .Options }]
     let destructive: Vec<Row> = []
@@ -272,9 +272,10 @@ priv fn touch_menu(s: State, all: [Row]) -> Vec<Row> {
         let r = item.clone()
         if r.go is .Run { name } {
             match name {
-                "copy-pane-id" | "rename-pane" | "unmute-pane" | "mute-pane" | "bring-back" => { options.push(move r); continue },
+                "select-all" | "copy-pane-id" | "rename-pane" | "unmute-pane" | "mute-pane" | "bring-back" => { options.push(move r); continue },
                 "close-pane" | "stop-agent" => { destructive.push(move r); continue },
-                "changes" => r.title = "Changes",
+                "changes" => { r.title = "Changes"; options.push(move r); continue },
+                "fill-window" if f.filled => r.title = "Restore Pane",
                 "find-in-pane" => r.title = "Find",
                 _ => {},
             }

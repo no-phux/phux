@@ -116,7 +116,13 @@ priv fn sign_dialog(x: Signing, f: desk.base.Facts, mut v: ui.View<Msg>) {
     // Its banner may hold a link to sign in by. What it says comes from the other computer.
     let said = desk.base.visible_lines(x.said.trim())
     if !said.is_empty() { v.scroll("scroll", ui.Box { w: .Fill, h: .Hug, max_h: f.low() * 0.3 }) { mut v => v.text("said", said, v.style(ui.Style { font: ui.Font.sized(f.text_size(desk.base.SMALL), ui.FACE_MONO), color: .Some(f.look.quiet) })) } }
-    v.text("asks", desk.base.visible_lines(sign_words(x)), v.style(desk.base.lines(f.text_size(desk.base.BODY), if x.over { f.look.warn } else { f.look.text })))
+    let style = v.style(desk.base.lines(f.text_size(desk.base.BODY), if x.over { f.look.warn } else { f.look.text }))
+    if !x.over && x.asks is .None {
+        v.row("progress", ui.Box { w: .Fill, h: .Hug, gap: desk.base.PAD, align: .Center }) { mut v =>
+            desk.base.spinner(f, "connection", 14.0, mut v)
+            v.text("asks", sign_words(x), style)
+        }
+    } else { v.text("asks", desk.base.visible_lines(sign_words(x)), style) }
     if x.asks is .Some(q) && q.kind is .Secret { dots(desk.base.visible_lines(q.text), x.secret, f, mut v) }
     v.row("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
         if link_in(x.said) is .Some(l) { desk.base.button(f, "link", "Open ${ui.tokens.fit(l.1, HOST, .Left)}", .Calm, mut v, .Follow { url: l.0.clone() }) }

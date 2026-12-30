@@ -153,8 +153,11 @@ test "what is up to the keyboard stays in view above it" {
     assert t.at.bottom() <= 852.0 - 336.0 - desk.base.KEY_ROW
     let menu = desk.base.menu_rect(s.app.windows[0].facts, 393.0, 800.0, 280.0, 6)
     assert menu.y + menu.h <= 852.0 - 336.0
-    assert menu.w == 280.0 && menu.x * 2.0 + menu.w == 393.0
-    assert menu.y * 2.0 + menu.h == BARS.top + 852.0 - 336.0
+    assert menu.w == 280.0 && menu.right() == 393.0 - desk.base.AROUND
+    assert menu.bottom() == 852.0 - 336.0 - desk.base.AROUND
+    let more = desk.base.menu_rect(s.app.windows[0].facts, t.head.right(), t.head.bottom(), 212.0, 4)
+    assert more.y == t.head.bottom() + desk.base.TIGHT
+    assert more.right() <= t.head.right() && more.right() >= t.head.right() - desk.base.AROUND
 }
 
 test "a finger that rests selects the word, and an end that is pulled leaves the other one" {

@@ -40,16 +40,26 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     }
 }
 
-/// At the pointer, and all of it in the window.
+/// A pane picker opened from the title has no pointer location.
+priv fn menu_origin(f: desk.base.Facts, o: desk.base.Over, wide: f32) -> (f32, f32) {
+    if o.at is .Some(point) { return point }
+    if f.hand is .Some(_) && o.on is .Some(on) && f.tile(on) is .Some(t) {
+        return (t.head.x + wide, t.head.bottom())
+    }
+    ((f.window.w - wide) / 2.0, desk.base.dialog_top(f, .High))
+}
+
 priv fn menu(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
     let wanted = menu_wide(f, all)
-    let (x, y) = o.at ?? ((f.window.w - wanted) / 2.0, desk.base.dialog_top(f, .High))
+    let (x, y) = menu_origin(f, o, wanted)
     let bounds = desk.base.menu_rect(f, x, y, wanted, end - first)
     let (left, top, wide) = (bounds.x, bounds.y, bounds.w)
     v.col("place", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
         let marked = if s.navigating || !o.splits.is_empty() { at } else { all.len() }
         v.col("keys", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v =>
-            if f.hand is .None || s.navigating { list(f, all, first, end, marked, mut v); return }
+            // The picker opens on the active pane. Wheel and touch then move
+            // the same visible range as the keyboard.
+            if f.hand is .None || s.navigating || !o.splits.is_empty() { list(f, all, first, end, marked, mut v); return }
             let high = (end - first).to_f32() * height(f)
             v.scroll(if s.options { "options" } else { "actions" }, ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
                 list(f, all, 0, all.len(), marked, mut v)
@@ -128,9 +138,10 @@ pub fn room(f: desk.base.Facts) -> u64 {
 
 /// About how wide the title and the keys of each row are, side by side.
 pub fn menu_wide(f: desk.base.Facts, all: [Row]) -> f32 {
-    let wide: f32 = if f.hand is .Some(_) { 240.0 } else { MENU_W }
+    let wide: f32 = if f.hand is .Some(_) { 212.0 } else { MENU_W }
     for r in all {
-        let words = desk.base.cells_of(r.title).to_f32() * f.text_size(desk.base.BODY) + desk.base.cells_of(r.keys).to_f32() * f.text_size(desk.base.SMALL)
+        let shortcut = if f.hand is .Some(_) { 0.0 } else { desk.base.cells_of(r.keys).to_f32() * f.text_size(desk.base.SMALL) }
+        let words = desk.base.cells_of(r.title).to_f32() * f.text_size(desk.base.BODY) + shortcut
         wide = std.num.max(wide, words * 0.55 + 6.0 * desk.base.PAD)
     }
     std.num.min(wide, WIDE)
@@ -184,9 +195,10 @@ priv fn finder_hint(f: desk.base.Facts, switching: bool, below: str, move keys: 
     }
 }
 
-priv fn spoken(r: Row) -> str {
+priv fn spoken(f: desk.base.Facts, r: Row) -> str {
     let all = r.title.clone()
-    for more in [r.detail.clone(), r.said.clone()] { if !more.is_empty() { all = "${all}, ${more}" } }
+    if !r.detail.is_empty() { all = "${all}, ${r.detail}" }
+    if !r.said.is_empty() && f.hand is .None { all = "${all}, ${r.said}" }
     all
 }
 
@@ -228,7 +240,7 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
         if can { v.on_click(.Take { row: .Some(i) }) }
         // One name for a screen reader, which would read each marked piece of the title by itself.
         v.describe(if picked { ui.SELECTED } else if !can { ui.DISABLED } else { 0 }, "")
-        v.describe_label(spoken(r))
+        v.describe_label(spoken(f, r))
         if finder { v.canvas_static("symbol", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(r.go, quiet, mut p) } }
         else { split_position(f, i, mut v) }
         v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>

@@ -13,8 +13,10 @@ struct HandTouches {
     private var last = CGPoint.zero
     private var coast = HandCoast()
     private var direction: CGFloat = 0
+    private var down: TimeInterval = 0
 
-    mutating func began(at point: CGPoint) {
+    mutating func began(at point: CGPoint, time: TimeInterval) {
+        down = time
         state = .pressed
         origin = point
         last = point
@@ -31,7 +33,7 @@ struct HandTouches {
             let horizontal = abs(dx) > abs(dy) * 1.5
             state = horizontal && canSwipe(dx) ? .swiping : .scrolling
             direction = dx < 0 ? -1 : 1
-            coast.begins(horizontal ? .horizontal : .vertical, at: time)
+            coast.begins(horizontal ? .horizontal : .vertical, at: state == .swiping ? down : time)
         }
         guard state == .scrolling || state == .swiping else { return nil }
         let step = coast.step(from: last, to: point, at: time)

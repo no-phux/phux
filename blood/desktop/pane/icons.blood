@@ -31,7 +31,7 @@ priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, mut v: ui.View<
 
 priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, mut v: ui.View<Msg>, move does: Msg) {
     v.stack(name, ui.Box.fixed(tool_width(f), t.head.h)) { mut v =>
-        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under), pressed_bg: .Some(f.look.picked) }
+        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: if f.hand is .None { .Some(f.look.under) } else { .None }, pressed_bg: .Some(f.look.picked) }
         v.button_box("press", "", .Fill, .Fill, v.style(style), does)
         v.describe_label(label)
         let color = if v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }

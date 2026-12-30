@@ -62,7 +62,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
     v.row("strip", ui.Box.fixed(end, t.head.h)) { mut v =>
         let show = if f.hand is .Some(_) { here } else { f.detached || v.hover_within(v.scope_id()) }
         // Revealing the tools must never move the title or truncate it under the pointer.
-        let fits = strip_tools(f, x, t, end)
+        let fits = if f.hand is .Some(_) && !here { 0.0 } else { strip_tools(f, x, t, end) }
         let kept = fits * tool_width(f)
         // As far from the first tool as the tools are from each other, or from what is beside the pane.
         let apart = std.num.min(if kept > 0.0 { (TOOL - 16.0) / 2.0 } else { desk.base.PAD }, end - kept)
@@ -162,7 +162,7 @@ priv fn headline(x: desk.base.Frame, t: desk.base.Tile) -> str {
 priv fn context_label(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, primary: str, free: f32, mut v: ui.View<Msg>) {
     if free < 56.0 || x.in_step || t.secret || t.copying is .Some(_) || has_news(f, t) { return }
     let detail = if f.frames.len() > 1 && primary != x.session { x.place() } else { context_word(x, t, primary) }
-    if detail.is_empty() || desk.base.cells_of(detail).to_f32() * letter(f) + 34.0 > free { return }
+    if detail.is_empty() || detail == primary || desk.base.cells_of(detail).to_f32() * letter(f) + 34.0 > free { return }
     desk.base.one_line("context", detail, .Hug, small(f, f.look.quiet), mut v)
 }
 
@@ -280,8 +280,9 @@ priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Ms
 priv fn name(f: desk.base.Facts, t: desk.base.Tile, primary: str, here: bool, width: f32, mut v: ui.View<Msg>) {
     let ink = if here { f.look.text } else { f.look.quiet }
     v.row("title", ui.Box { w: .Hug, h: .Fixed { pt: t.head.h }, min_w: std.num.min(40.0, width), max_w: width, gap: 6.0, align: .Center }) { mut v =>
-        if width >= 40.0 { v.canvas_static("kind", ui.Size { w: 16.0, h: 16.0 }) { mut p => desk.base.kind_mark(mut p, t.kind, ui.canvas.Pt.new(0.0, 0.0), 1.0, ink) } }
-        let letters = if width >= 40.0 { width - 22.0 } else { width }
+        let icon = width >= 22.0 + 4.0 * letter(f)
+        if icon { v.canvas_static("kind", ui.Size { w: 16.0, h: 16.0 }) { mut p => desk.base.kind_mark(mut p, t.kind, ui.canvas.Pt.new(0.0, 0.0), 1.0, ink) } }
+        let letters = if icon { width - 22.0 } else { width }
         desk.base.one_line("name", ui.tokens.fit(primary, (letters / letter(f)).to_u64(), .Right), .Hug, small(f, ink), mut v)
     }
     v.describe_label(t.name)

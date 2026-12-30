@@ -122,6 +122,13 @@ final class HandSurface: UIView {
 
     private func usableScreen(_ size: CGSize, _ scale: CGFloat) -> Layout {
         var insets = safeAreaInsets
+        // The inner display can put the status bar on one side and report
+        // zero top inset. Leave the header clear of both rounded corners.
+        if size.width > size.height, insets.top == 0 {
+            insets.top = 10
+            insets.left = max(insets.left, 24)
+            insets.right = max(insets.right, 24)
+        }
         let keys = edge.overlap(of: bounds.height).target
         let up = keyboard.isUp && keys > insets.bottom
         if up { insets.bottom = keys }
@@ -283,14 +290,14 @@ final class HandSurface: UIView {
             return turn()
         }
         finger = touch
-        landed(at: at)
+        landed(at: at, time: touch.timestamp)
     }
 
     /// The first finger is down. These three are what a touch comes to, and what the simulator's check does.
-    func landed(at: CGPoint) {
+    func landed(at: CGPoint, time: TimeInterval = CACurrentMediaTime()) {
         haptics.prepare()
         coast = nil
-        touches.began(at: at)
+        touches.began(at: at, time: time)
         beganInPane = phux_native_pane_at(handle, Float(at.x), Float(at.y))
         point(3, at)
         point(4, at)
@@ -314,9 +321,10 @@ final class HandSurface: UIView {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let finger, touches.contains(finger) else { return }
+        let tracking = self.touches.state == .swiping
         for sample in event?.coalescedTouches(for: finger) ?? [finger] { moved(to: sample.location(in: self), at: sample.timestamp) }
         if self.touches.state == .swiping { followSwipe() }
-        wake()
+        if !tracking { wake() }
     }
 
     func moved(to at: CGPoint, at time: TimeInterval) {

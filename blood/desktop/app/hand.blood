@@ -48,8 +48,12 @@ priv fn Window.swipe_pane(w: Window, x: f32, y: f32, dx: f32) -> Option<Msg> {
     if f.frames.any({ frame => frame.folded.len() > 1 && frame.folded.contains(on) }) {
         return .Some(.Run { name: "${direction}-pane" })
     }
-    if !f.compact() { return .None }
+    if !f.compact() || !has_tabs(f, on) { return .None }
     .Some(.Run { name: "${direction}-tab" })
+}
+
+priv fn has_tabs(f: desk.base.Facts, on: desk.base.PaneRef) -> bool {
+    f.computers.any({ c => c.sessions.any({ s => s.line == on.line && s.tabs.len() > 1 && s.in_view }) })
 }
 
 pub fn App.hand_command(mut a: App, w: u64, name: str) -> bool {

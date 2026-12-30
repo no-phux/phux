@@ -15,7 +15,7 @@ priv const GRIP: f32 = 8.0
 /// What the window's own buttons take in the top left corner: how wide, and how high the title bar is. Zero
 /// where there are none.
 @derive(Copy)
-pub struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0 }
+pub struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0, pub lower: f32 = LOW_HEAD }
 
 /// The list on the left, then the frames beside each other.
 priv struct Plan { list: Option<ui.Rect> = .None, corner: ui.Size = ui.Size { w: 0.0, h: 0.0 }, dock: Option<ui.Rect> = .None, show: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
@@ -87,9 +87,10 @@ priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
     if w.facts.hand is .Some(h) {
         room.w = std.num.max(0.0, room.w - h.safe.left - h.safe.right)
         room.h = std.num.max(0.0, room.h - h.safe.top - h.safe.bottom - w.facts.keys_high())
-        corner = Corner { h: desk.base.TOUCH }
+        corner = Corner { h: desk.base.TOUCH, lower: desk.base.TOUCH }
     }
-    let out = plan(room, corner, w.list_wide(), size, held, w.facts.detached, w.facts.glass)
+    let opener = if w.facts.hand is .Some(_) { desk.base.TOUCH + 2.0 * EDGE } else { size * SHOW }
+    let out = plan(room, corner, w.list_wide(), opener, held, w.facts.detached, w.facts.glass)
     w.add_dock(mut out)
     if w.facts.hand is .Some(h) { inset_workspace(mut out, h, room.h) }
     out
@@ -113,17 +114,16 @@ priv fn inset_workspace(mut p: Plan, h: desk.base.Hand, high: f32) {
 }
 
 /// The frames in columns beside each other, and those of a column below each other.
-/// `size` is that of the text.
-priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, size: f32, held: [Held], detached: bool = false, glass: bool = false) -> Plan {
+priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, width: f32, held: [Held], detached: bool = false, glass: bool = false) -> Plan {
     let out = Plan {}
     let strip = if glass { 2.0 * button_center(true).to_f32() } else { corner.h }
     let toggle = if glass { std.num.max(corner.w, EDGE + SURFACE_PAD - 6.0) } else { corner.w }
     let start = if glass { toggle + 6.0 } else { corner.w }
     let left = if list is .Some(wide) { place_list(mut out, w, wide, start, strip, corner.w > 0.0) } else { 0.0 }
-    columns(mut out, held, left, room_of(w, list), w.h, std.num.max(HEAD, corner.h), glass)
+    columns(mut out, held, left, room_of(w, list), w.h, corner, glass)
     if list is .None {
-        let taken = if detached { corner.w } else { toggle + size * SHOW }
-        if !detached { out.show = .Some(ui.Rect.new(toggle, 0.0, size * SHOW, std.num.max(HEAD, strip))) }
+        let taken = if detached { corner.w } else { toggle + width }
+        if !detached { out.show = .Some(ui.Rect.new(toggle, 0.0, width, std.num.max(HEAD, strip))) }
         clear_titles(mut out, taken)
     }
     out
@@ -147,7 +147,7 @@ priv fn place_list(mut out: Plan, w: ui.WindowInfo, wide: f32, start: f32, strip
     left
 }
 
-priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, top: f32, glass: bool) {
+priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, corner: Corner, glass: bool) {
     let heads: Vec<u64> = []
     let all: f32 = 0.0
     for i in 0..held.len() { if i == 0 || !held[i].under { heads.push(i); all += held[i].share } }
@@ -157,7 +157,7 @@ priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, to
         let wide = (room * share / all).floor()
         let end = if k + 1 < heads.len() { heads[k + 1] } else { held.len() }
         let body = surface_column(x, wide, high, k, heads.len(), glass)
-        column(mut out, held, heads[k], end, x, wide, body, top, glass)
+        column(mut out, held, heads[k], end, x, wide, body, corner, glass)
         if k + 1 < heads.len() {
             let both = room * (share + held[end].share) / all
             out.dividers.push(desk.base.Divider { of: .Frames { before: heads[k], after: end }, upright: true, at: ui.Rect.new(x + wide - GRIP / 2.0, HEAD, GRIP, std.num.max(high - HEAD - EDGE, 0.0)), area: ui.Rect.new(x, 0.0, both, high) })
@@ -167,14 +167,14 @@ priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, to
 }
 
 /// The frames `from` to `end` below each other. The line between two is on top of the lower one's strip.
-priv fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, body: ui.Rect, top: f32, glass: bool) {
+priv fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, body: ui.Rect, corner: Corner, glass: bool) {
     let high = body.h
     let all: f32 = 0.0
     for i in from..end { all += held[i].tall }
     let y: f32 = 0.0
     for i in from..end {
         let tall = (high * held[i].tall / all).floor()
-        let head = if i == from { top } else { LOW_HEAD }
+        let head = if i == from { std.num.max(HEAD, corner.h) } else { corner.lower }
         // The next Glass title already leaves EDGE above its surface.
         let bottom = if glass && i + 1 < end { 0.0 } else { EDGE }
         out.frames.push((ui.Rect.new(x, y, wide, head), ui.Rect.new(body.x, y + head, body.w, std.num.max(tall - head - bottom, 0.0))))

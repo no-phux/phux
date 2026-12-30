@@ -1,0 +1,26 @@
+namespace desk.pane
+
+test "connection progress paints only while waiting and respects reduced motion" {
+    let f = facts(tile_of())
+    let x = desk.base.Frame { line: f.frames[0].line, computer: "box", body: tile_of().at, opening: true }
+    for pref in [ui.MotionPref.Full, .Reduced, .Instant] {
+        let v = ui.View.new<Msg>(64, 800.0, 480.0)
+        v.springs.pref = pref
+        connection_status(f, x, 0, mut v)
+        assert v.decl.canvases.len() == 1
+        assert v.decl.drifting() == (pref is .Full)
+    }
+    f.smoothing.level = .Off
+    let off = ui.View.new<Msg>(64, 800.0, 480.0)
+    connection_status(f, x, 0, mut off)
+    assert !off.decl.drifting() && off.decl.canvases.len() == 1
+    f.smoothing.level = .Medium
+    x.opening = false
+    x.notice = .Some("connection lost")
+    for state in [desk.base.Stands.Lost, .Refused, .Login, .Old, .Paused, .Here] {
+        f.computers = [desk.base.Computer { name: "box", up: state is .Here, stands: state }]
+        let v = ui.View.new<Msg>(64, 800.0, 480.0)
+        connection_status(f, x, 0, mut v)
+        assert v.decl.drifting() == (state is .Lost)
+    }
+}
