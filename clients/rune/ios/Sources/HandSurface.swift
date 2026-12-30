@@ -234,16 +234,17 @@ final class HandSurface: UIView {
             coast = nil
             scroll(by: .zero, UI_WHEEL_PHASE_ENDED << UI_WHEEL_MOMENTUM_SHIFT)
         }
+        send(1)
+        drawNow()
+    }
+
+    /// A turn whose picture may not wait, with the one that is owed.
+    private func drawNow() {
         if owesFrame, let size = layout?.size {
             // Blood draws a view at rest again for a size, also for the same one, and not for a tick. The bit keeps
             // what a finger holds, as in Blood's own view.
             point(2, CGPoint(x: size.width, y: size.height), mods: 1 << 24)
         }
-        send(1)
-        drawNow()
-    }
-
-    private func drawNow() {
         mustDraw = true
         turn()
         mustDraw = false
