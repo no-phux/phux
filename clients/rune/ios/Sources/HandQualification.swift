@@ -1,7 +1,16 @@
 #if targetEnvironment(simulator)
 import UIKit
 
+/// How long one tap's landing took, and how late the main thread came back from its rest, in milliseconds.
+struct TouchTiming {
+    let landMs: TimeInterval
+    let lateMs: TimeInterval
+}
+
 extension HandSurface {
+    /// Where slow taps are written while the check runs. Set by qualify; touch reads it.
+    @MainActor static var timingProbe: QualificationProbe?
+
     /// Opens the check's session from the list as VoiceOver does, taps the
     /// pane, types into its shell with the keyboard, and selects, copies and
     /// scrolls with a finger. The answer never stands in the typed line. It
@@ -14,6 +23,7 @@ extension HandSurface {
             return
         }
         let marker = "B" + UUID().uuidString.prefix(8)
+        HandSurface.timingProbe = probe
         let coded = marker.utf8.map { String(format: "\\%03o", $0) }.joined()
         pin(CGSize(width: 393, height: 852))
         // The computer has the same name, and is no button.
@@ -25,7 +35,8 @@ extension HandSurface {
         try probe.checkpoint("open session")
         try await wait("the session in the list") { session()?.accessibilityActivate() == true }
         try await wait("a pane that takes letters") { phux_native_writes(self.handle) == 1 }
-        await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
+        let first = await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
+        try probe.checkpoint("first tap: landed \(first.landMs) ms, main back late \(first.lateMs) ms")
         try await wait("the keyboard") { self.keyboard.isUp }
         try await wait("the pane to make room for the keyboard") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
         // The app is dark until a person chooses otherwise, and this phone is light.
@@ -49,6 +60,7 @@ extension HandSurface {
         try await select(at: aboveCaret(), probe: probe, expected: marker)
         try await picture("ios-hand", probe)
         try await keyboardKey(probe)
+        try await holdStall(probe)
         pin(CGSize(width: 320, height: 568))
         try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand-small", probe)
@@ -188,16 +200,33 @@ extension HandSurface {
         return (0...12).map { CGPoint(x: bounds.midX, y: start + far * CGFloat($0) / 12) }
     }
 
-    /// One finger along these points, a point a frame.
-    func touch(_ path: [CGPoint], resting: TimeInterval = 0.05) async {
-        landed(at: path[0])
-        try? await Task.sleep(for: .seconds(path.count > 1 ? 0.016 : resting))
+    /// One finger along these points, a point a frame. Returns how long landing took and how late the main thread came
+    /// back from the rest after it. A tap that is slow on either goes to the check's log, whichever tap it is.
+    @discardableResult
+    func touch(_ path: [CGPoint], resting: TimeInterval = 0.05) async -> TouchTiming {
+        let landing = timed { landed(at: path[0]) }
+        let rest = path.count > 1 ? 0.016 : resting
+        let before = ProcessInfo.processInfo.systemUptime
+        try? await Task.sleep(for: .seconds(rest))
+        let late = ProcessInfo.processInfo.systemUptime - before - rest
         for point in path.dropFirst() {
             moved(to: point, at: ProcessInfo.processInfo.systemUptime)
             wake()
             try? await Task.sleep(for: .milliseconds(16))
         }
         lifted(at: path[path.count - 1], at: ProcessInfo.processInfo.systemUptime)
+        let timing = TouchTiming(landMs: landing * 1000, lateMs: late * 1000)
+        if timing.landMs > 100 || timing.lateMs > 100 {
+            try? HandSurface.timingProbe?.checkpoint("slow tap: landed \(timing.landMs) ms, main back late \(timing.lateMs) ms")
+        }
+        return timing
+    }
+
+    /// Runs `work` and says how long it took, in seconds.
+    private func timed(_ work: () -> Void) -> TimeInterval {
+        let start = ProcessInfo.processInfo.systemUptime
+        work()
+        return ProcessInfo.processInfo.systemUptime - start
     }
 
     func wait(_ what: String, seconds: Int = 30, until done: () -> Bool) async throws {

@@ -6,6 +6,10 @@ struct HandTouches {
     /// How far a finger may wander and still tap.
     static let slop: CGFloat = 8
     static let hold: TimeInterval = 0.4
+    /// How late the hold's timer may run before it waits for queued touches.
+    static let lateness: TimeInterval = 0.1
+    /// The wait for queued touches before a late hold is decided.
+    static let deferral: TimeInterval = 0.05
 
     enum State { case idle, pressed, held, scrolling, swiping }
     private(set) var state = State.idle
