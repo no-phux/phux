@@ -414,7 +414,7 @@ final class HandSurface: UIView {
     // finger's coordinates and the keyboard guide during the gesture.
     private var swipeOffset: CGFloat { 32 * tanh(touches.displacement / 100) }
 
-    private func followSwipe() {
+    func followSwipe() {
         guard !UIAccessibility.isReduceMotionEnabled else { return }
         let shift = CABasicAnimation(keyPath: "transform.translation.x")
         let offset = swipeOffset

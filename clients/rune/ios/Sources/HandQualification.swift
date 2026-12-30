@@ -68,6 +68,8 @@ extension HandSurface {
         try await claudePane(probe, session: session)
         try await claudeQuestion(probe)
         keyboard.qualify("")
+        // Last: the swipes leave three new panes, and nothing runs after them.
+        try await swipeStep(probe)
         run("back")
         try await wait("the list on a small phone") { session() != nil }
         try await picture("ios-hand-small-list", probe, last: true)
@@ -211,6 +213,8 @@ extension HandSurface {
         let late = ProcessInfo.processInfo.systemUptime - before - rest
         for point in path.dropFirst() {
             moved(to: point, at: ProcessInfo.processInfo.systemUptime)
+            // touchesMoved makes this call itself; the check makes it here so a swipe moves the same way.
+            if touches.state == .swiping { followSwipe() }
             wake()
             try? await Task.sleep(for: .milliseconds(16))
         }
