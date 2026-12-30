@@ -22,6 +22,29 @@ test "what is typed for a pane that is refused goes to no other" {
     assert gone_out(mut c).any({ f => f.0 == bphux.server.INPUT })
 }
 
+/// Whether the last of so many panes side by side, each half as wide as the one before it, can be split once more.
+priv fn takes_another(cols: u64, rows: u64, panes: u64, one_pane: bool) -> bool {
+    let row: Vec<u64> = [panes + 1 - i for i in 1..panes + 1]
+    let c = with_tabs(cols, rows, [row])
+    c.one_pane = one_pane
+    // The first of them is the narrowest.
+    let least = c.client.tabs[0].root.slots()[0].pane().to_owned()
+    let room = c.room(least, .Horizontal) is .Some(_)
+    assert room == !c.client.notices.any({ n => n.text == "There is no room for another pane here" })
+    room
+}
+
+test "a phone that shows one pane at a time splits as an ordinary window does, and no further" {
+    // Where all are drawn, the width of the screen sets the limit.
+    assert takes_another(48, 39, 4, false) && !takes_another(48, 39, 5, false)
+    // On a phone it is that of a window with 100 columns, whether it is held upright or on its side.
+    for (cols, rows) in [(48u64, 39u64), (30u64, 20u64), (90u64, 14u64)] {
+        assert takes_another(cols, rows, 5, true) && !takes_another(cols, rows, 6, true)
+    }
+    // A folded screen that has more room than that uses it.
+    assert takes_another(220, 60, 6, true) && takes_another(220, 60, 6, false)
+}
+
 test "one that takes too long is waited for no longer" {
     let c = met()?
     open_first(mut c)?

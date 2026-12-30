@@ -105,6 +105,17 @@ test "a pane it opens is its own once it is here, and is closed with it" {
     }
 }
 
+test "a pane it opens beside another needs room where all are shown, and not on a phone that shows one" {
+    for one_pane in [false, true] {
+        let c = plugin_talking()?
+        c.area = Rect { w: 4, h: 4 }
+        c.one_pane = one_pane
+        let waits = asks(mut c, .OpenPane { pane: "side", place: .Split }) == "waits"
+        assert waits == one_pane
+        assert gone_out(mut c).any({ f => f.0 == bphux.server.APPLY }) == one_pane
+    }
+}
+
 test "one that ended at once, or is refused, is said to be none" {
     let c = plugin_talking()?
     let _ = asks(mut c, .OpenPane { pane: "tab", place: .Tab })

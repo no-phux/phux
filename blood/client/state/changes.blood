@@ -80,6 +80,16 @@ pub fn Core.shell(c: Core, pane: PaneId) -> bphux.Launch {
 /// The least of a pane that is to be split: the line between, and two cells on each side of it.
 priv const ROOM: u64 = 5
 
+/// An ordinary window of a computer, in cells. A phone shows one pane at a time, so its own width says nothing of the
+/// room beside the others. The tab is the same one on a computer, where all of them must still be seen.
+priv const ORDINARY: Rect = Rect { w: 100, h: 30 }
+
+/// What the panes of a tab share when one is to be split. A folded screen that is larger than that window counts itself.
+priv fn Core.shared(c: Core) -> Rect {
+    if !c.one_pane { return c.area }
+    Rect { w: std.num.max(c.area.w, ORDINARY.w), h: std.num.max(c.area.h, ORDINARY.h) }
+}
+
 priv fn Core.split(mut c: Core, from: PaneId, dir: SplitDir) {
     let .Some(spot) = c.room(from, dir) else { return }
     c.open_with(bphux.server.open_beside(spot, if dir is .Horizontal { bphux.server.RIGHT } else { bphux.server.BELOW }, c.shell(from), ""))
@@ -89,7 +99,7 @@ priv fn Core.split(mut c: Core, from: PaneId, dir: SplitDir) {
 pub fn Core.room(mut c: Core, from: PaneId, dir: SplitDir) -> Option<bphux.server.Key> {
     let t = c.client.tab()?
     // As large as it is beside the others.
-    let room = lay(t.root, c.area).any({ s => s.pane == from && (if dir is .Horizontal { s.rect.w } else { s.rect.h }) >= ROOM })
+    let room = lay(t.root, c.shared()).any({ s => s.pane == from && (if dir is .Horizontal { s.rect.w } else { s.rect.h }) >= ROOM })
     if !room { c.say(.Warning, "There is no room for another pane here"); return .None }
     let zoomed = t.zoomed
     let spot = c.side_of(from)?
