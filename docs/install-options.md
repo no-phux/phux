@@ -114,10 +114,10 @@ foreground, macOS attributes access to your terminal instead.
 
 In the desktop app, **Manage Permissions** in the command palette does the same.
 
-Screen Recording applies at once to programs that you start after you allowed
-it. For the other two, `phux doctor` reports pending grants, and `phux upgrade`
-keeps the old permissions. **Save your work first:** `phux server restart` applies the
-grants and [ends running jobs](./concepts.md#what-survives-what). Run it
+Screen Recording and Accessibility apply at once to programs that you start after
+you allowed them. For Full Disk Access, `phux doctor` reports a pending grant, and
+`phux upgrade` keeps the old permission. **Save your work first:** `phux server restart` applies the
+grant and [ends running jobs](./concepts.md#what-survives-what). Run it
 from outside phux.
 
 ## Windows (WSL)
