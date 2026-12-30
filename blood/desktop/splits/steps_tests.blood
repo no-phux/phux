@@ -42,6 +42,29 @@ test "the next pane is the next in view, whosever it is, and round the ends" {
     assert went(f, "next-pane") == "1/1"
 }
 
+priv fn pressed(f: desk.base.Facts, move key: bphux.state.Key) -> str {
+    let out = desk.base.Out {}
+    let s = State {}
+    update(mut s, f, .Number { key }, mut out)
+    if out.asks.is_empty() { return "still there" }
+    assert out.asks[0] is .Close
+    if out.asks.len() == 1 { return "away" }
+    if out.asks[1] is .Focus { on } { "${on.line.n}/${on.pane.id}" } else { "?" }
+}
+
+test "a digit goes to the pane with that number, and any other key only takes the numbers away" {
+    let f = two_frames()
+    let out = asked(f, "display-panes")
+    assert out.asks.len() == 1 && out.asks[0] is .Open { over } && waits_for_number(over)
+    for (key, to) in [("1", "1/1"), ("3", "2/1"), ("4", "away"), ("0", "away"), ("x", "away"), ("33", "away")] { std.test.assert_eq(key, pressed(f, desk.base.text_key(key)), to) }
+    assert pressed(f, bphux.state.Key { press: .Down, mods: bphux.input.ALT, text: "3" }) == "away"
+    assert pressed(f, bphux.state.Key { press: .Release, text: "3" }) == "still there"
+    // One pane fills the window. The others keep their numbers, as `next-pane` goes through them.
+    f.frames[0].folded = [pane_of(1, 1), pane_of(1, 2)]
+    f.frames[0].tiles = [tile_of(1, 2)]
+    assert pressed(f, desk.base.text_key("1")) == "1/1" && pressed(f, desk.base.text_key("3")) == "2/1"
+}
+
 test "the next session is the next in the list that is there" {
     let f = two_frames()
     assert went(f, "next-session") == "play by 1" && went(f, "previous-session") == "notes by 2"

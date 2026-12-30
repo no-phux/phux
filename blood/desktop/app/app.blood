@@ -213,8 +213,10 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
         .Stay => {},
         // Typed before the page that waits for it had the keyboard. It is for that page, not for the pane.
         .Pane(.Key { key }) => {
-            let waits = if a.windows[w].top() is .Some(o) { desk.settings.waits_for_key(o) } else { false }
-            a.windows[w].update(if waits { Msg.Settings(.Next { key: key.clone() }) } else { Msg.Pane(.Key { key: key.clone() }) }, mut out)
+            let to: Msg = if a.windows[w].top() is .Some(o) {
+                if desk.settings.waits_for_key(o) { .Settings(.Next { key: key.clone() }) } else if desk.splits.waits_for_number(o) { .Splits(.Number { key: key.clone() }) } else { .Pane(.Key { key: key.clone() }) }
+            } else { .Pane(.Key { key: key.clone() }) }
+            a.windows[w].update(move to, mut out)
         },
         other => a.windows[w].update(move other, mut out),
     }

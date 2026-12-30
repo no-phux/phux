@@ -1,0 +1,43 @@
+# A number on each of four panes: 3 goes to the third, and Escape only takes them away.
+size 1000 640
+focus
+wait $
+run split-right
+type p=third; echo a$((1+1))
+key enter
+wait a2
+run split-down
+type echo b$((1+1))
+key enter
+wait b2
+run focus-left
+type echo c$((1+1))
+key enter
+wait c2
+run split-down
+type echo d$((1+1))
+key enter
+wait d2
+linux key ctrl-shift-'
+mac key cmd-'
+wait Pane 4
+shot numbers.png
+type 3
+gone Pane 4
+type echo $p$((1+1))
+key enter
+wait third2
+run display-panes
+wait Pane 4
+key escape
+gone Pane 4
+type echo stays$p
+key enter
+wait staysthird
+# A press on a number goes there too.
+run display-panes
+click Pane 1
+gone Pane 4
+type echo first$p$((1+1))
+key enter
+wait first2

@@ -85,6 +85,9 @@ rather not relearn them.
 To scroll back and copy, press `C-a [`. The
 [copy mode keys](./keys.md#copy-mode-keys) will feel familiar.
 
+For tmux's `prefix q`, press `C-a i`: every pane shows its number, and a digit
+takes you there. In the desktop app it is Cmd+' on Mac and Ctrl+Shift+' on Linux.
+
 <a id="run-an-agent"></a>
 
 ## Next

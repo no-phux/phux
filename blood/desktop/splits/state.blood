@@ -18,6 +18,8 @@ pub enum Msg {
     Run { name: str },
     /// Tries to reach that computer again.
     Again { computer: str },
+    /// A key while the panes have their numbers.
+    Number { key: bphux.state.Key },
 }
 
 pub fn commands() -> Vec<desk.base.Command> {
@@ -92,6 +94,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Divide { of, ratio } => out.asks.push(.Divide { of, ratio }),
         .Run { name } => out.run(name),
         .Again { computer } => out.asks.push(.Connect { computer, starts: true }),
+        .Number { key } => number(f, key, mut out),
     }
 }
 

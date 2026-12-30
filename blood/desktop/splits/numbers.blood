@@ -1,0 +1,69 @@
+/// A number on every pane, and a digit that goes there. The order is that of `next-pane`.
+namespace desk.splits
+
+/// What is open while the numbers are shown.
+priv const NUMBERS: str = "numbers"
+
+/// There is no key for a tenth.
+priv const DIGITS: u64 = 9
+
+/// Whether what is open waits for the number of a pane.
+pub fn waits_for_number(o: desk.base.Over) -> bool { o.area == "splits" && o.what == NUMBERS }
+
+priv fn show_numbers(mut out: desk.base.Out) { out.asks.push(.Open { over: desk.base.Over { area: "splits", what: NUMBERS } }) }
+
+/// Every pane of the window, also those behind one that fills it.
+priv fn in_order(f: desk.base.Facts) -> Vec<desk.base.PaneRef> {
+    let all: Vec<desk.base.PaneRef> = []
+    for x in f.frames {
+        if !x.folded.is_empty() { all.append_move(x.folded.clone()); continue }
+        for t in x.tiles { all.push(t.pane.clone()) }
+    }
+    all
+}
+
+/// Any other key only takes the numbers away, and no pane gets it.
+priv fn number(f: desk.base.Facts, key: bphux.state.Key, mut out: desk.base.Out) {
+    if !(key.press is .Down) { return }
+    out.asks.push(.Close)
+    if key.mods & (bphux.input.CTRL | bphux.input.ALT | bphux.input.SUPER) != 0 || key.text.len() != 1 { return }
+    let digit = key.text.byte(0)
+    if digit < '1' || digit > '9' { return }
+    let all = in_order(f)
+    let n = (digit - '1').to_u64()
+    if n < all.len() { out.asks.push(.Focus { on: all[n].clone() }) }
+}
+
+/// Draws the numbers in the middle of their panes. A press on one goes there too.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let _ = s
+    if !waits_for_number(o) { return }
+    v.stack("place", ui.Box.fill()) { mut v =>
+        // `ui` gives no key to what has no size.
+        v.col("keys", ui.Box.fixed(1.0, 1.0)) { _ => }
+        v.describe_label("Press the number of a pane to go there")
+        let mac = f.mac
+        v.on_input { move e => match e.kind {
+            .Key { key: .Escape, .. } => .Pass,
+            .Key { key, repeat } => if repeat { .Take } else if desk.base.key_press(key, e.mods, .Down, mac) is .Some(k) { .Send(.Number { key: k }) } else { .Pass },
+            .Text { text } => .Send(.Number { key: desk.base.text_key(text) }),
+            _ => .Pass,
+        } }
+        let all = in_order(f)
+        for i in 0..std.num.min(all.len(), DIGITS) { if f.tile(all[i]) is .Some(t) { badge(f, i, t, mut v) } }
+    }
+}
+
+priv fn badge(f: desk.base.Facts, i: u64, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let side = std.num.min(f.text_size(desk.base.LARGE) * 1.6, std.num.min(t.at.w, t.at.h))
+    at(mut v, "number", i, t.at) { mut v =>
+        v.col("middle", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h }, align: .Center, justify: .Center }) { mut v =>
+            // A button puts its own words at the left.
+            v.stack("box", ui.Box.fixed(side, side)) { mut v =>
+                v.button_box("go", "", .Fill, .Fill, v.style(desk.base.raised(f)), .Number { key: desk.base.text_key("${i + 1}") })
+                v.describe_label("Pane ${i + 1}")
+                v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("digit", "${i + 1}", v.style(desk.base.words(side / 1.6, f.look.accent))) }
+            }
+        }
+    }
+}
