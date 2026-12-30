@@ -66,8 +66,8 @@ pub fn App.waits(a: App, line: u32) -> Option<Meant> {
     let l: view desk.line.Line = a.lines[n]
     if !l.is_up() { return if a.gives_up(n) { .None } else { .Some(meant(l)) } }
     if l.core.awaits() is .Some(_) { return .Some(.Next { gen: l.id.gen }) }
-    // The session shows no pane yet.
-    if l.core.typed_into().is_empty() { return .Some(meant(l)) }
+    // The session shows no pane yet, or nobody knows whether the connection is still good.
+    if l.server.is_unsure() || l.core.typed_into().is_empty() { return .Some(meant(l)) }
     // What came before goes first.
     let last: Option<Meant> = .None
     for e in a.early { if e.line == line { last = .Some(e.to.clone()) } }
@@ -94,6 +94,8 @@ pub fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
     let line = a.keyed(w) ?? { return }
     if bphux.input.clears_line(key) && a.numbered(line) is .Some(n) { a.lines[n].deaf_ns = 0 }
     if a.is_rest(line) { return }
+    // Copying needs no server.
+    if a.numbered(line) is .Some(n) { if a.lines[n].server.is_unsure() && a.copy_key(n, key) { return } }
     if a.waits(line) is .Some(to) {
         // Whether a program wants to know that a key came up is not known yet.
         if !(key.press is .Release) { let _ = a.keep(w, line, to, .Key { key: key.clone() }) }
@@ -199,6 +201,7 @@ priv fn App.turn_of(mut a: App, i: u64) -> Turn {
         if e.what is .Restore { .. } { return .LeaveAllOut }
         return .LeaveOut
     }
+    if a.lines[n].server.is_unsure() { return wait }
     if e.what is .Restore { undo } { return restore_turn(a.lines[n].core, undo, wait) }
     if !e.is_text() { return .Send }
     a.text_turn(n, e, wait)
