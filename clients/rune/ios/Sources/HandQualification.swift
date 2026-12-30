@@ -97,34 +97,34 @@ extension HandSurface {
         try await putAway("first put-away", watch)
         try probe.checkpoint(flags("first tap, plain"))
         await touch([center])
-        try await expectTapped("the keyboard after a first plain tap", watch)
+        try await expectTapped("the keyboard after a first plain tap", watch, probe)
         try await putAway("second put-away", watch)
         try probe.checkpoint(flags("second tap, plain"))
         await touch([center])
-        try await expectTapped("the keyboard after a second plain tap", watch)
+        try await expectTapped("the keyboard after a second plain tap", watch, probe)
         try await putAway("third put-away", watch)
         try probe.checkpoint(flags("drift, at once"))
         await touch(drift)
-        try await expectTapped("the keyboard after drift at once", watch)
+        try await expectTapped("the keyboard after drift at once", watch, probe)
         try await putAway("fourth put-away", watch)
         try await Task.sleep(for: .seconds(1))
         try probe.checkpoint(flags("drift, after a pause"))
         await touch(drift)
-        try await expectTapped("the keyboard after drift after a pause", watch)
+        try await expectTapped("the keyboard after drift after a pause", watch, probe)
         run("back")
         try await expect("the list after leaving the pane", watch) { session() != nil }
         try await expect("the session opened again", watch) { session()?.accessibilityActivate() == true }
         try await expect("a pane that takes letters after reopening", watch) { phux_native_writes(self.handle) == 1 }
         try probe.checkpoint(flags("reopened, before tap"))
         await touch([center])
-        try await expectTapped("the keyboard after reopening", watch)
+        try await expectTapped("the keyboard after reopening", watch, probe)
         try probe.checkpoint(flags("reopened, after tap"))
         // The same order as the failed round, repeated: a drift as the first tap after a put-away.
         for round in 1...3 {
             try await putAway("repeat \(round) put-away", watch)
             try probe.checkpoint(flags("repeat \(round), drift first"))
             await touch(drift)
-            try await expectTapped("the keyboard after repeat \(round)", watch)
+            try await expectTapped("the keyboard after repeat \(round)", watch, probe)
         }
         // Ends the read: the modes go off after it, and the taps' reports never reach bash.
         keyboard.qualify("")
@@ -173,11 +173,15 @@ extension HandSurface {
     }
 
     /// The tap is taken: the keyboard is up and UIKit has shown it, and it stays shown after a moment.
-    private func expectTapped(_ what: String, _ watch: KeyboardWatch) async throws {
+    private func expectTapped(_ what: String, _ watch: KeyboardWatch, _ probe: QualificationProbe) async throws {
         try await expect(what, watch) { self.keyboard.isUp }
+        // isUp is set before UIKit reports the keyboard shown: wait for that report with the normal limit, then
+        // check it stays up. A slow runner may take well over a second to show it.
+        try probe.checkpoint("\(what): isUp, waiting for shown")
+        try await expect("UIKit to report the keyboard shown: \(what)", watch) { watch.shown }
         try await Task.sleep(for: .milliseconds(600))
-        if !watch.shown {
-            throw NativeFailure.message("\(what): isUp is true but UIKit reported no keyboard shown: \(diagnostics(watch))")
+        guard self.keyboard.isUp, watch.shown else {
+            throw NativeFailure.message("\(what): the keyboard went away after it was shown: \(diagnostics(watch))")
         }
     }
 
