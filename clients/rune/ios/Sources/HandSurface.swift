@@ -241,34 +241,6 @@ final class HandSurface: UIView {
         turn()
     }
 
-    // MARK: What the orders bring
-
-    func answer(_ n: UInt32, _ text: String?) {
-        let bytes = Array((text ?? "").utf8)
-        phux_native_answer(handle, n, text != nil, bytes, bytes.count)
-        wake()
-    }
-
-    func answer(_ n: UInt32, picture path: String) {
-        let bytes = Array(path.utf8)
-        phux_native_picture(handle, n, bytes, bytes.count)
-        wake()
-    }
-
-    func took(_ way: Int32, line: UInt32) {
-        #if targetEnvironment(simulator)
-        HandSurface.mark("a connection just taken")
-        #endif
-        phux_native_way(handle, line, way)
-        wake()
-    }
-
-    func refused(_ why: String, line: UInt32) {
-        let bytes = Array(why.utf8)
-        phux_native_no_way(handle, line, bytes, bytes.count)
-        wake()
-    }
-
     // MARK: Events
 
     func send(_ kind: UInt32, mods: UInt32 = 0, a: Int32 = 0, b: Int32 = 0) {
