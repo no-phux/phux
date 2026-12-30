@@ -19,6 +19,9 @@ priv fn in_window(f: desk.base.Facts, c: desk.base.Command) -> bool {
         "fill-window" => !f.compact(),
         // A hand holds one window.
         "even-out" | "new-window" | "close-window" | "full-screen" | "quick-terminal" | "list-wider" | "list-narrower" | "just-tui" => f.hand is .None,
+        // It takes the size of a pane by itself, and these two are for that pane alone.
+        "take-size" | "give-size" => f.hand is .None,
+        "fit-here" | "fit-there" => f.hand is .Some(_),
         "move-to-window" | "move-tab-to-window" | "toggle-list" if f.hand is .Some(_) => false,
         "pop-back" => f.detached,
         "move-to-window" | "move-tab-to-window" | "toggle-list" => !f.detached,

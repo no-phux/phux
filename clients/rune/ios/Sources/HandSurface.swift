@@ -46,6 +46,8 @@ final class HandSurface: UIView {
     /// The simulator check turns this off to show the bug the deferral is for. Always on in use.
     var holdDefers = true
     private var coast: HandCoast?
+    private var leaving = UIBackgroundTaskIdentifier.invalid
+    private var sending: Task<Void, Never>?
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
     private var link: CADisplayLink?
@@ -72,6 +74,7 @@ final class HandSurface: UIView {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(look), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(rests), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(leaves), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(resumes), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -187,6 +190,26 @@ final class HandSurface: UIView {
         active = false
         clock.stop()
         link?.isPaused = true
+    }
+
+    /// Not already in `rests`: a call or Control Center is no reason to change what other screens show.
+    @objc private func leaves() {
+        guard handle != 0 else { return }
+        left()
+        // The network sends it after this call. Without time of its own the app can be stopped before that.
+        leaving = UIApplication.shared.beginBackgroundTask { self.left() }
+        phux_native_leave(handle)
+        sending = Task {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { left() }
+        }
+    }
+
+    private func left() {
+        sending?.cancel(); sending = nil
+        guard leaving != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(leaving)
+        leaving = .invalid
     }
 
     @objc private func resumes() {

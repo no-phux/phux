@@ -38,3 +38,94 @@ pub fn App.size_cells(mut a: App, n: u64, m: ui.terminal.CellMetrics, scale: f32
     a.lines[n].core.cell = .Some(((m.cell_w * scale).round().to_u64(), (m.cell_h * scale).round().to_u64()))
     a.lines[n].core.display = .Some(bphux.server.Display { cell: (m.cell_w * scale, m.cell_h * scale), dense: (scale * 100.0).round().to_u64(), foot: desk.pages.FOOT * scale })
 }
+
+/// How long a pane is in view in a hand before everybody sees it as large as it is there. One that is only passed stays as it is.
+priv const STAYS_NS: u64 = 400_000_000
+
+/// What a window in a hand shows since some time, what it has shown for long enough, and of which of those the size was taken, or given back by hand.
+pub struct Taken { priv shows: Vec<desk.base.PaneRef> = [], priv since_ns: u64 = 0, priv stays: Vec<desk.base.PaneRef> = [], priv asked: Vec<desk.base.PaneRef> = [], priv cut_ns: Option<u64> = .None }
+
+/// No line is cut off in a hand. The other screens get their size back when the pane is left there.
+pub fn App.take_sizes(mut a: App, w: u64) {
+    if a.hand is .None { return }
+    let shows = a.windows[w].terminals()
+    if shows != a.windows[w].taken.shows {
+        a.windows[w].taken.shows = shows.clone()
+        a.windows[w].taken.since_ns = a.now
+        a.windows[w].taken.cut_ns = .None
+    }
+    let cut = [p.clone() for p in shows if !a.windows[w].taken.asked.contains(p) && a.is_cut(w, p)]
+    let long = a.stays_cut(w, !cut.is_empty())
+    if a.now < a.windows[w].taken.since_ns + STAYS_NS { return }
+    let stayed = std.mem.replace(mut a.windows[w].taken.stays, shows.clone())
+    for p in stayed { if !shows.contains(p) { a.want_size(p, false) } }
+    a.windows[w].taken.asked.retain { p => shows.contains(p) }
+    if !long { return }
+    a.windows[w].taken.cut_ns = .None
+    for p in cut {
+        a.windows[w].taken.asked.push(p.clone())
+        a.want_size(p, true)
+    }
+}
+
+/// Whether something is cut for longer than the server needs to hear of a new size. When the keyboard comes, the pane
+/// has more rows than there is room for until then, and nobody else has a hand in it.
+priv fn App.stays_cut(mut a: App, w: u64, is_cut: bool) -> bool {
+    if !is_cut { a.windows[w].taken.cut_ns = .None; return false }
+    let since = a.windows[w].taken.cut_ns ?? a.now
+    a.windows[w].taken.cut_ns = .Some(since)
+    a.now >= since + STAYS_NS
+}
+
+/// The app is about to be stopped by the system. When it is back it takes them again.
+pub fn App.give_sizes_back(mut a: App) {
+    for w in 0..a.windows.len() {
+        let had = std.mem.replace(mut a.windows[w].taken, Taken {})
+        for p in had.stays { a.want_size(p, false) }
+    }
+}
+
+/// Another screen gave it more columns or rows than there is room for.
+priv fn App.is_cut(a: App, w: u64, on: desk.base.PaneRef) -> bool {
+    let t = a.windows[w].facts.tile(on) ?? { return false }
+    let n = a.line(on.line) ?? { return false }
+    let p = a.lines[n].core.client.pane(on.pane) ?? { return false }
+    p.replica.gen.bootstrap != 0 && (p.replica.screen.cols() > t.cols || p.replica.screen.rows() > t.rows)
+}
+
+/// When a pane has been in view for long enough.
+pub fn App.sizes_wake(a: App) -> Option<u64> {
+    let at: Option<u64> = .None
+    for w in a.windows {
+        let from = if w.taken.stays != w.taken.shows { Option<u64>.Some(w.taken.since_ns) } else { w.taken.cut_ns }
+        if from is .Some(t) { at = .Some(std.num.min(at ?? t + STAYS_NS, t + STAYS_NS)) }
+    }
+    at
+}
+
+/// Those in view, but not where a talk or a page is shown in their place.
+priv fn Window.terminals(w: Window) -> Vec<desk.base.PaneRef> {
+    if w.covers_panes() { return [] }
+    let all: Vec<desk.base.PaneRef> = []
+    for f in w.facts.frames { for t in f.tiles { if t.kind is .Terminal { all.push(t.pane.clone()) } } }
+    all
+}
+
+/// Every screen is to show the pane at the size it has here, or that is over.
+priv fn App.want_size(mut a: App, on: desk.base.PaneRef, wanted: bool) {
+    if a.line(on.line) is .Some(n) { a.lines[n].core.want_size(on.pane, wanted) }
+}
+
+/// How the pane with the keyboard came to its size, in a line for a check that failed.
+pub fn App.size_facts(mut a: App, w: u64) -> str {
+    let on = a.windows[w].facts.focus.clone() ?? { return "no pane" }
+    let n = a.line(on.line) ?? { return "no line" }
+    a.lines[n].core.size_facts(on.pane)
+}
+
+/// The same by hand, for the pane with the keyboard. It stays so until the pane is left.
+pub fn App.size_by_hand(mut a: App, w: u64, wanted: bool) {
+    let on = a.windows[w].facts.focus.clone() ?? { return }
+    if !a.windows[w].taken.asked.contains(on) { a.windows[w].taken.asked.push(on.clone()) }
+    a.want_size(on, wanted)
+}

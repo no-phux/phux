@@ -42,7 +42,8 @@ extension HandSurface {
         // The app is dark until a person chooses otherwise, and this phone is light.
         try await wait("a keyboard as dark as the terminal") { self.keyboard.input.keyboardAppearance == .dark }
         try probe.checkpoint("shell output")
-        try await resumeKeepsTyping(probe)
+        // A size that is taken 0.4 s after coming back must not disturb a line that is typed just then.
+        for pause in [0, 200, 350, 420, 600] { try await resumeKeepsTyping(probe, pause: pause) }
         // The shell waits below the answer, so its place is known.
         keyboard.qualify("seq 200; printf '\(coded)\\n'; read x")
         try await until("the shell's answer") { try await self.wordAboveCaret() } is: { $0 == marker }
@@ -75,29 +76,6 @@ extension HandSurface {
         try await wait("the list on a small phone") { session() != nil }
         try await picture("ios-hand-small-list", probe, last: true)
         try probe.finish(["marker": marker, "older": older])
-    }
-
-    /// The app loses focus and gets it back with the keyboard up: a letter typed after that must still reach the pane.
-    /// Each step has its own checkpoint, so a failed run names the step that broke.
-    private func resumeKeepsTyping(_ probe: QualificationProbe) async throws {
-        let word = "RESUMED" + UUID().uuidString.prefix(8)
-        try probe.checkpoint("resume: before resign")
-        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
-        try await Task.sleep(for: .milliseconds(300))
-        guard keyboard.input.context == nil else {
-            throw NativeFailure.message("The app resigned active and kept the keyboard's document")
-        }
-        try probe.checkpoint("resume: document gone")
-        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        try await wait("the keyboard's document back after resume") { self.keyboard.input.context != nil }
-        try probe.checkpoint("resume: document back")
-        try await wait("the pane to make room again after resume") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
-        try probe.checkpoint("resume: room back")
-        // The shell waits at the start of a line, since a prompt may be longer than the word above it.
-        keyboard.qualify("echo \(word); read x")
-        try probe.checkpoint("resume: typed")
-        try await until("the word typed after resume") { try await self.wordAboveCaret() } is: { $0 == word }
-        keyboard.qualify("")
     }
 
     /// The key for the keyboard in the row above it: away and back with the key alone, and away with it, then back with

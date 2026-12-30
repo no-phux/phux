@@ -11,6 +11,21 @@ pub fn Core.lock_size(mut c: Core, locked: bool) {
     c.say(.Info, if locked { "view size locked; other clients see these panes letterboxed or cropped" } else { "view size unlocked; whoever types in a pane sizes it" })
 }
 
+/// Every screen is to show the pane at the size it has here, or that is over.
+pub fn Core.want_size(mut c: Core, pane: PaneId, wanted: bool) {
+    let block = c.block_of(pane) ?? { return }
+    c.on_link(block) { mut l, mut out => l.want_size(mut out, block, wanted) }
+}
+
+/// How a pane came to its size and what was typed into it, in a line for a check that failed.
+pub fn Core.size_facts(mut c: Core, pane: PaneId) -> str {
+    let block = c.block_of(pane) ?? { return "no block" }
+    let said = ""
+    c.on_link(block) { mut l, _ => said = l.size_facts(block) }
+    let shown = match c.client.pane(pane) { .Some(p) => "${p.replica.screen.cols()}x${p.replica.screen.rows()}", .None => "nothing" }
+    "shown ${shown} ${said}"
+}
+
 /// Opens, sizes and closes views as the screen now is.
 pub fn Core.fit_views(mut c: Core, spots: [Spot]) {
     let at: Vec<(bphux.server.Key, u64, u64)> = []

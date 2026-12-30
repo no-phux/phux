@@ -265,6 +265,7 @@ pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) -> Option<(
     l.color(mut out, block)
     // One that is only here for what was typed into it does not hold the size.
     if l.locked && o.cells && l.drawn().contains(block) { l.claim(mut out, block) }
+    if o.cells && l.wants.contains(block) { l.claim_size(mut out, block, true) }
     if l.takes && o.events is .Some(_) && l.drawn().contains(block) { l.take_keyboard(mut out, block, true) }
     if l.looks[i].starts is .Some(_) { return .Some((block, false)) }
     let lost = o.events is .None && !l.watches && l.looks[i].waits()

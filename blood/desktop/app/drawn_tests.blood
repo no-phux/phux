@@ -71,7 +71,7 @@ pub fn Fake.prints(mut s: Fake, i: u64, text: str) fails { std.Malformed } {
 }
 
 /// Gives every view that was asked for its first picture.
-priv fn Fake.answer(mut s: Fake) fails { std.Malformed } {
+pub fn Fake.answer(mut s: Fake) fails { std.Malformed } {
     let out = std.mem.take(mut s.app.lines[0].core.out)
     let at: u64 = 0
     while (bphux.frame_len(out, at) ?? .None) is .Some(n) {
