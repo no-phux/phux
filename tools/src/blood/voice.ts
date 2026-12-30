@@ -40,6 +40,7 @@ export const HOST_FILES = [
   "mac/transcribe_parakeet_hooks.h",
   "mac/transcribe_parakeet_hooks.m",
 ];
+const DSP_HEADER = "libs/hex_dsp/hex_dsp.h";
 const TARGETS: Record<string, string> = {
   "Darwin/arm64": "macos-arm64",
   "Linux/x86_64": "linux-x86_64",
@@ -65,12 +66,15 @@ export function parseHexPin(text: string): HexPin {
 /** Hex at the pinned commit, fetched once for this machine. Git checks that it is that commit. */
 function source({ commit }: HexPin): string {
   const directory = join(cacheDirectory(), `hex-${commit.slice(0, 10)}`);
-  if (existsSync(join(directory, "libs/hex_asr/package.blood"))) return directory;
+  if (existsSync(join(directory, DSP_HEADER))) return directory;
   status("info", `fetching Hex ${commit.slice(0, 10)}`);
   mkdirSync(directory, { recursive: true });
   const url = "https://github.com/anomalyco/hex.git";
   step(["git", "init", "-q"], directory);
-  step(["git", "sparse-checkout", "set", "libs/hex_asr", "libs/hex_host", "scripts"], directory);
+  step(
+    ["git", "sparse-checkout", "set", "libs/hex_asr", "libs/hex_dsp", "libs/hex_host", "scripts"],
+    directory,
+  );
   step(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], directory);
   step(["git", "checkout", "-q", commit], directory);
   return directory;
@@ -158,6 +162,9 @@ export function voiceWorkspace(): void {
       output(["cc", "-print-file-name=libstdc++.a"]),
       join(VOICE_WORK, "host/vendor/transcribe/lib/libstdc++.a"),
     );
+  // The C for a Mac takes types from it. The library itself is Hex's faster way, and without it the engine uses its own.
+  mkdirSync(join(VOICE_WORK, "hex_dsp"), { recursive: true });
+  copyFileSync(join(hex, DSP_HEADER), join(VOICE_WORK, "hex_dsp/hex_dsp.h"));
   const notices = ["LICENSE", "THIRD_PARTY_NOTICES.md"].map((file) =>
     readFileSync(join(hex, file), "utf8"),
   );
