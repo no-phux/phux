@@ -1,0 +1,39 @@
+/// What the cursor leaves behind when it jumps: a wide beam, or a bolt of lightning.
+namespace desk.pane
+
+/// Jumps shorter than this many rows are how one types.
+priv const LEAPS: f32 = 1.5
+
+/// Notes a jump within one picture. Rows that a program prints move the cursor as well, and that is none.
+pub fn Glass.leap(mut g: Glass, before: vt.CursorSnapshot, now: Seen) {
+    let .Some(was) = g.seen else { return }
+    if !same_grid(was, now) { return }
+    let .Visible { row: y, col: x, .. } = before else { return }
+    let .Visible { row, col, .. } = g.view.snap.cursor else { return }
+    let (across, down) = ((x.to_f32() - col.to_f32()) * g.cell.cell_w, (y.to_f32() - row.to_f32()) * g.cell.cell_h)
+    if (across * across + down * down).sqrt() <= LEAPS * g.cell.cell_h { return }
+    g.leaps += 1
+    g.leapt = .Some((x.to_f32(), y.to_f32()))
+}
+
+/// Drawn over the text of the pane and gone within half a second. Off with cursor motion, and with reduced motion.
+priv fn strike(t: desk.base.Tile, g: view Glass, manner: desk.base.Manner, mut v: ui.View<Msg>) {
+    let smoothing = manner.cursor_timing()
+    if !(manner.laser || manner.lightning) || smoothing.level is .Off || g.cursor is .Some(_) { return }
+    // One number that runs after the count of the jumps says how fresh the last of them is.
+    let spring = motion.Spring { duration: 0.26 + 0.1 * manner.laser_strength, bounce: 0.0 }
+    let all = g.leaps.to_f32()
+    let left = std.num.clamp(all - v.spring("leap:${t.pane.line.n}:${t.pane.pane.host}:${t.pane.pane.id}", all, smoothing.token(spring)), 0.0, 1.0)
+    if left < 0.01 { return }
+    let .Some((col, row)) = g.view.movable_cursor() else { return }
+    let m = g.view.metrics
+    let .Some((x, y)) = g.leapt else { return }
+    let from = ((x + 0.5) * m.cell_w, (y + 0.5) * m.cell_h)
+    let to = ((col + 0.5) * m.cell_w, (row + 0.5) * m.cell_h)
+    let ink = ui.terminal.srgb_to_ui(g.view.snap_palette.get(.Cursor), 1.0)
+    v.stack("strike", ui.Box.fill().with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
+        v.decorative()
+        if manner.lightning { desk.base.bolt(from, to, m.cell_h, left, g.leaps, ink, mut v) }
+        else { desk.base.beam(from, to, m.cell_h, left, ink, mut v) }
+    }
+}

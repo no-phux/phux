@@ -93,6 +93,10 @@ final class HandKeyboard {
         // makes typing work again, so a document that is gone counts as a change. A covered input is left alone.
         let lost = shown && isUp && input.context == nil && !input.covered
         guard shown != isUp || lost else { return }
+        #if targetEnvironment(simulator)
+        let began = ContinuousClock.now
+        defer { HandSurface.noteFollow(lost ? "lost" : shown ? "show" : "hide", since: began) }
+        #endif
         // UIKit may put it away by itself. A new token brings it back.
         token &+= 1
         input.synchronize(InputContext([

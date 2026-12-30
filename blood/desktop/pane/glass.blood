@@ -20,6 +20,9 @@ pub struct Glass {
     priv blinks: bool = true,
     /// A new pair of view springs after a jump, even when two pictures arrive in one frame.
     pub cursor_epoch: u64 = 0,
+    /// How often the cursor jumped, and from which column and row the last time.
+    priv leaps: u64 = 0,
+    priv leapt: Option<(f32, f32)> = .None,
     priv alt: bool = false,
     /// It has the letters of its size and font.
     priv fitted: bool = false,
@@ -294,7 +297,10 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
         if cursor is .Some(at) { point(mut v, at) }
     }
     let alt = pane.replica.screen.is_alt_screen()
-    if !p.all[i].nearby(before, now, fitted, alt) { p.all[i].cursor_epoch += 1 }
+    let near = p.all[i].nearby(before, now, fitted, alt)
+    if !near { p.all[i].cursor_epoch += 1 }
+    // The laser follows a short move by itself.
+    if fitted && p.all[i].alt == alt && (!near || p.manner.lightning) { p.all[i].leap(before, now) }
     p.all[i].alt = alt
     p.all[i].plan(mut pane, now_ns)
     p.all[i].fitted = true

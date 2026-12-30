@@ -20,6 +20,7 @@ extension HandSurface {
     @MainActor static func noteDraw(since start: TimeInterval, lost: Bool) {
         let ms = Int(((CACurrentMediaTime() - start) * 1000).rounded())
         lastDraw = "draw \(ms) ms, \(lost ? "dropped a frame" : "no frame dropped")"
+        if !lost { framesDrawn += 1 }
     }
 
     /// The renderer's trace lines, read back: the largest fourth number (the maximum) of each timing field, and the drops.
@@ -62,6 +63,21 @@ extension HandSurface {
         let writes = phux_native_writes(handle)
         if writes == 1 && HandSurface.lastWrites != 1 { HandSurface.mark("a pane came up") }
         HandSurface.lastWrites = writes
+    }
+}
+
+extension HandSurface {
+    /// Whether the keyboard has come up at least once in this launch.
+    @MainActor static var keyboardCameUp = false
+
+    /// What `follow()` did to the keyboard, when it took more than 20 ms: the change made, and whether this was the
+    /// first time the keyboard came up in this launch. A `follow()` that changed nothing never gets here.
+    @MainActor static func noteFollow(_ branch: String, since began: ContinuousClock.Instant) {
+        let ms = Int(began.duration(to: .now) / .milliseconds(1))
+        let firstUp = branch == "show" && !keyboardCameUp
+        if branch == "show" { keyboardCameUp = true }
+        guard ms > 20 else { return }
+        timingProbe?.note("keyboard follow \(branch) \(ms) ms, first time up in this launch: \(firstUp)")
     }
 }
 #endif

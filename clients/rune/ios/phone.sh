@@ -89,7 +89,7 @@ green_candidates() {
 }
 
 newest_green() {
-    green_candidates | head -n 1
+    green_candidates | sed -n 1p # `head` can leave early, an error with pipefail
 }
 
 # "VERSION BUILD" installed on the phone; empty when it cannot be reached.
@@ -294,7 +294,7 @@ watch() {
     local candidates first last built sha
     last="$(cat "$home/delivered" 2>/dev/null || true)"
     candidates="$(green_candidates)" || die "cannot read main's ci/rune-macos runs"
-    first="$(printf '%s\n' "$candidates" | head -n 1)"
+    first="${candidates%%$'\n'*}"
     if [[ -z "$first" ]]; then
         log "no commit with green ci and rune-macos in the last 40 runs"
     elif [[ "$first" != "$last" ]]; then

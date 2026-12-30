@@ -33,6 +33,13 @@ priv fn paint_sample(read: Read, ink: ui.Color, target: f32, mut v: ui.View<Msg>
         let y = rect.y + rect.h * 0.5
         ui.terminal.cursor_laser(mut v, (tail + rect.w * 0.5, y), (x + rect.w * 0.5, y), ink)
     }
+    if read.manner.lightning && !(timing.level is .Off) {
+        let from = v.spring("bolt", target, timing.token(motion.Spring { duration: 0.3, bounce: 0.0 }))
+        let left = std.num.min((from - target).abs() / 60.0, 1.0)
+        let y = rect.y + rect.h * 0.5
+        // It is only as high as the box.
+        if left > 0.01 { desk.base.bolt((from + rect.w * 0.5, y), (target + rect.w * 0.5, y), 6.0, left, target.to_u64(), ink, mut v) }
+    }
     let radius: f32 = if read.manner.rounded { std.num.min(3.0, std.num.min(rect.w, rect.h) * 0.5) } else { 0.0 }
     let _ = v.paint_rect(ui.PaintRect { at: rect, fill: ink, radius })
 }
