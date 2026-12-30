@@ -8,11 +8,43 @@ nav: Desktop app settings
 
 Change how the desktop app looks and behaves from your settings file.
 
-At launch, `[rune]` overrides saved preferences. Enable Settings › Developer
-› Developer mode to use **Copy Settings as TOML** in the palette. See
-[`RuneCfg`](./spec/config.schema.json) for types and
-[effective limits](./config-results.md#effective-limits) for numeric
-settings.
+There are two desktop apps: the older **Phux**, and
+[**Phux Blood**](./blood-desktop.md), the 2.0 one. Phux reads every key on
+this page. Phux Blood reads some of them, and keeps the rest of its choices
+in `desktop.toml`, beside `config.toml`. `phux config check` accepts a key
+that only the older app reads.
+
+## Which app reads what
+
+| `[rune]` key | Phux Blood |
+| --- | --- |
+| `font-family`, `font-size`, `line-height`, `minimum-contrast` | Reads it |
+| `copy-on-select`, `option-as-meta`, `secure-input`, `menu-bar-icon` | Reads it |
+| `notifications` | Reads it, unless `[notifications] mode` is set |
+| `cursor-style` | Reads it, but a program that asks for a bar or underline gets it |
+| `cursor-blink` | Reads only `"off"` |
+| `quick-terminal` | Reads it, until `desktop.toml` has a `quick-key` |
+| `theme`, `[rune.keys]` | [Copies it once](./move-desktop.md#copied-once); then `theme` and `[keys]` in `desktop.toml` count |
+| `[rune.activity]`: `notify` | Copies it once, when it is `false` for both `done` and `failed`; then `notify-ended` in `desktop.toml` counts |
+| `motion` | No. `desktop.toml` has `motion` (`"smooth"` or `"snappy"`) and `motion-smoothing` (`"off"` to `"high"`) |
+| `cursor-rounded`, `cursor-smooth` | No. `desktop.toml` has `cursor-rounded` and `cursor-motion` |
+| `glass`, `ground`, `ground-image`, `display-p3` | No |
+| `padding-color`, `extended-palette`, `cursor-thickness` | No |
+| `cell-width`, `font-weight`, `font-features` | No |
+| `tab-bar`, `tab-previews`, `folded-tabs-shown`, `title-bar` | No |
+| `sidebar-width`, `sidebar-hover-peek`, `notifications-corner` | No |
+| `smooth-scroll`, `trackpad-gestures`, `new-window-screen` | No |
+| `quick-terminal-private`, `chief`, `ssh-agent`, `answer-hold-ms` | No |
+| `markdown-viewer`; `badge` and `bounce` in `[rune.activity]` | No |
+| `[sidebar] view` and `[sidebar.views]` | No |
+
+## The settings
+
+In the older app, `[rune]` overrides saved preferences at launch. Enable
+Settings › Developer › Developer mode there to use **Copy Settings as TOML**
+in the palette. See [`RuneCfg`](./spec/config.schema.json) for types and
+[effective limits](./config-results.md#effective-limits) for what the older
+app does with a number out of range. Phux Blood says so and uses the usual one.
 
 For example:
 
@@ -42,8 +74,8 @@ folded-tabs-shown = false         # a folded sidebar leaves a hover toolbar hidd
 answer-hold-ms = 3000             # an answer waits this long, with Undo; 0 sends at once
 ```
 
-`motion`: `snappy` runs the springs a fifth quicker, `off` lands changes at
-once; Reduce Motion turns it off. Settings → Appearance → Animation changes
+`motion`, in the older app: `snappy` runs the springs a fifth quicker, `off`
+lands changes at once; Reduce Motion turns it off. Settings → Appearance → Animation changes
 it while the key is unset.
 
 The terminal's look:
@@ -67,8 +99,9 @@ display-p3 = false                # macOS: read colours as Display P3 (next laun
 
 `minimum-contrast`: faint text is lightened or darkened, keeping its hue,
 until it reads; box-drawing, block and Powerline glyphs keep their colours.
-Increase Contrast raises the floor to at least 4.5. Any `cursor-style` other
-than `"program"` overrides the program. Ligature features are dropped.
+In the older app, Increase Contrast raises the floor to at least 4.5, any
+`cursor-style` other than `"program"` overrides the program, and ligature
+features are dropped.
 
 Bring a theme of your own, from a Ghostty or OpenCode file too, with
 [`phux theme install`](./themes.md#install-and-select).
@@ -85,13 +118,15 @@ read is listed with the reason. The terminal client takes the same files:
 `[theme] file = "~/.config/phux/themes/<name>"` in `config.toml`.
 
 `quick-terminal` shows a `quick` session over the front app;
-`phux attach quick` reaches it. `ssh-agent` supplies the agent to an app
+`phux attach quick` reaches it. `ssh-agent` supplies the agent to the older app
 opened from the Dock, which misses your shell's `SSH_AUTH_SOCK`
 ([SSH](./ssh.md)).
-`smooth-scroll` and `trackpad-gestures` stay on unless false. `[rune.keys]` binds
-the app's shortcuts ([Key bindings](./keys.md#rune-shortcuts)).
+In the older app, `smooth-scroll` and `trackpad-gestures` stay on unless false,
+and `[rune.keys]` binds the shortcuts ([Key bindings](./keys.md#rune-shortcuts)).
 
 ## Program activity
+
+[The table above](#which-app-reads-what) says which of these Phux Blood reads.
 
 What the app does when a terminal reaches a status: one table per status,
 each key optional. Unset keys keep defaults; `blocked`, `done`, `sound` and
@@ -119,7 +154,10 @@ Notifications turns all of them off at once.
 
 ## Markdown viewer
 
-Desktop Markdown documents render through bundled tmd by default; **Source**
+This is for the older app. Phux Blood draws Markdown itself and runs no other
+renderer.
+
+Markdown documents render through bundled tmd by default; **Source**
 and **Rendered** switch views. To replace the renderer, give argv (not a
 shell command):
 
@@ -136,6 +174,8 @@ failure. It is trusted local configuration, not a sandbox: choose one that
 never executes document code or fetches assets.
 
 ## Sidebar views
+
+Only the older app has these.
 
 A view says what the sidebar nests by, which machines and rows it shows, its
 order, folds and density. The app ships `sessions` (default), `projects`,
