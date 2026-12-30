@@ -77,6 +77,8 @@ pub struct Window {
     pub seen: bool = true,
     priv between: Between = .No,
     pub closing: Option<Closing> = .None,
+    /// What the person says, while this window shows it.
+    pub voice: Option<desk.voice.State> = .None,
 }
 
 /// Where the window's own buttons are now. True when that is new.

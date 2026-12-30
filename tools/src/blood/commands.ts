@@ -7,6 +7,7 @@ import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskLive } from "./desk-live.ts";
 import { deskRun } from "./desk-run.ts";
+import { voice } from "./voice.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
@@ -49,6 +50,12 @@ export const commands: Record<string, Command> = {
       if (code !== 0 || args[0] !== "check") return code;
       return lint(filesToJudge(), "Quick");
     },
+  },
+  voice: {
+    summary: "Build the program that turns speech into text for the desktop app (blood/voice)",
+    usage: "build voice.main -o FILE | check | test .",
+    help: "It is put together from blood/voice, and from Hex and Blood at their pinned commits (.config/hex.json, .config/blood-toolchain.json). On Linux the first time needs cmake and takes a minute. The program is `phux-voice` beside the app; DESK_VOICE names another one for `desk run` and `desk live`. Everything goes to the compiler, whose paths are relative to blood/voice.",
+    run: (args) => voice(args),
   },
   "web-app": {
     summary: "Build the client for a browser (blood/web)",

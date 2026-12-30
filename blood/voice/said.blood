@@ -1,0 +1,61 @@
+/// What the app and this program say to each other, a line of JSON at a time. The app numbers what it records, and
+/// every line here says which one it is about.
+namespace voice
+
+/// What the app asks for.
+@derive(Eq, Show)
+pub enum Told {
+    /// Opens the microphone. `names` are words that are likely to be said.
+    Start { id: u64, names: Vec<str> },
+    /// The person has finished: the text is wanted.
+    Stop { id: u64 },
+}
+
+/// None for a line that says nothing known: an older or newer app may say more.
+pub fn told(line: str) -> Option<Told> {
+    let v = std.json.decode<std.json.Value>(line) ?? { return .None }
+    let id = if v.get_view("id") is .Some(x) { (x.as_i64()?).to_u64() } else { return .None }
+    let does = if v.get_view("do") is .Some(x) { x.as_str()? } else { return .None }
+    if does == "stop" { return .Some(.Stop { id }) }
+    if does != "start" { return .None }
+    let names: Vec<str> = []
+    if v.get_view("names") is .Some(all) {
+        let at: u64 = 0
+        while all.at_view(at) is .Some(x) { at += 1; if x.as_str() is .Some(s) { names.push(s.clone()) } }
+    }
+    .Some(.Start { id, names })
+}
+
+/// What the app hears.
+@derive(Eq, Show)
+pub enum Say {
+    /// The model is in memory. `ms` is what that took.
+    Ready { ms: u64 },
+    /// It cannot be used. What was recorded cannot become text.
+    NoModel { why: str },
+    /// The microphone is open and gives sound: from here on nothing is lost.
+    Hears { id: u64 },
+    /// How loud it is now, from 0 to 100.
+    Loud { id: u64, at: u64 },
+    /// It is open and gives nothing but silence.
+    Silent { id: u64 },
+    /// The words so far. They may still change.
+    Words { id: u64, text: str },
+    /// All of it. Nothing more comes for this one. `cut` says why it ended before the person ended it.
+    Done { id: u64, text: str, cut: str },
+    /// There is no text and never will be.
+    Failed { id: u64, why: str },
+}
+
+pub fn Say.line(s: Say) -> str {
+    match s {
+        .Ready { ms } => "{\"say\":\"ready\",\"ms\":${ms}}",
+        .NoModel { why } => "{\"say\":\"no-model\",\"why\":${std.json.encode(why)}}",
+        .Hears { id } => "{\"say\":\"hears\",\"id\":${id}}",
+        .Loud { id, at } => "{\"say\":\"loud\",\"id\":${id},\"at\":${at}}",
+        .Silent { id } => "{\"say\":\"silent\",\"id\":${id}}",
+        .Words { id, text } => "{\"say\":\"words\",\"id\":${id},\"text\":${std.json.encode(text)}}",
+        .Done { id, text, cut } => "{\"say\":\"done\",\"id\":${id},\"text\":${std.json.encode(text)},\"cut\":${std.json.encode(cut)}}",
+        .Failed { id, why } => "{\"say\":\"failed\",\"id\":${id},\"why\":${std.json.encode(why)}}",
+    }
+}
