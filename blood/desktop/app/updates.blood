@@ -17,6 +17,8 @@ pub struct Updates {
     pub newer: Option<str> = .None,
     /// Last reported by the updater. Opening Settings never makes a network request.
     pub channel: str = "",
+    /// Who installs phux here when phux does not, by the same report.
+    pub owner: str = "",
     /// The last version that the person was told of and looked at.
     pub told: str = "",
 }
@@ -35,6 +37,14 @@ pub fn Updates.manual(mut u: Updates, news: desk.base.News) {
     if channel.is_empty() { return }
     if what == "install" && channel != u.channel { u.newer = .None; u.told = "" }
     u.channel = channel
+    u.owner = owner_of(out)
+}
+
+/// The package manager that owns phux, which then names the command that updates it.
+priv fn owner_of(said: str) -> str {
+    let v = std.json.decode<std.json.Value>(said) ?? { return "" }
+    let install = v.get_view("install") ?? { return "" }
+    if text_of(install, "native_command").is_empty() { "" } else { text_of(install, "source") }
 }
 
 /// Asks when it is time. Whoever looks after this computer is asked first.
@@ -57,7 +67,7 @@ pub fn App.heard_updates(mut a: App, what: str, news: desk.base.News) {
     }
     if status != .Some(0) { return }
     let channel = desk.places.channel_of(out)
-    if !channel.is_empty() { a.updates.channel = channel }
+    if !channel.is_empty() { a.updates.channel = channel; a.updates.owner = owner_of(out) }
     // Somebody may have installed it since, in a pane.
     a.updates.newer = match desk.places.checked(out) {
         .Newer { next, .. } if next != a.updates.told => .Some(next.clone()),

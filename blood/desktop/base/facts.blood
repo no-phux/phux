@@ -78,6 +78,8 @@ pub struct Facts {
     /// The version of phux that came out since the person last looked.
     pub newer: Option<str> = .None,
     pub update_channel: str = "",
+    /// The package manager that phux came from, such as dnf. Empty when phux updates itself, or did not say yet.
+    pub update_owner: str = "",
     /// The list or the line that an action of a plugin shows, and what is to be known of a plugin.
     pub plugins: Vec<PluginInfo> = [],
     pub under: Option<Under> = .None,
