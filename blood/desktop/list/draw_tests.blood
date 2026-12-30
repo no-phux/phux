@@ -276,7 +276,7 @@ test "hover close addresses the pane under the pointer and leaves a split headin
         let _ = w.step_with(p, mut win, letters, draw_pulled)
         let _ = w.input_serial_with(mut p, .Down { x, y }, 1, draw_pulled, on_pulled)
         let _ = w.input_serial_with(mut p, .Up { x, y }, 1, draw_pulled, on_pulled)
-        std.test.assert_eq("target ${row} ${p.said}", p.said, if row == 2 { "go a" } else { "close-pane 12" })
+        std.test.assert_eq("target ${row} ${p.said}", p.said, if row == 2 { "last-tab" } else { "close-pane 12" })
     }
 }
 

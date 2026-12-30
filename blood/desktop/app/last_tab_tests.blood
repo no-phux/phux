@@ -1,0 +1,76 @@
+/// Going back to the tab that was used before this one.
+namespace desk.app
+
+/// A session with panes 1 and 2 in one tab and pane 3 in another. The first has the keyboard.
+priv fn two_tabs() -> Desk {
+    let a = app_with("")
+    a.lines[0].core.serves(a.lines[0].core.client.session.name.clone(), [1, 2, 3])
+    a.lines[0].core.has_tabs(a.lines[0].core.client.session.name.clone(), [[1, 2], [3]])
+    let _ = a.settle()
+    desk_of(a)
+}
+
+priv fn Desk.tab(d: Desk) -> u64 { d.app.lines[0].core.client.active }
+
+/// The middle of the row of tab `n` in the list.
+priv fn Desk.row(d: Desk, n: u64) -> (f32, f32) {
+    let f: view desk.base.Facts = d.app.windows[0].facts
+    let all = desk.list.rows(f)
+    let i = all.find_index({ r => r.tab == .Some(n) }) ?? { assert false; return (0.0, 0.0) }
+    let at = f.list ?? { assert false; return (0.0, 0.0) }
+    let y = desk.list.field_at(d.app.windows[0].areas.list, f, at, i, 2).1
+    (at.x + 90.0, y + 8.0)
+}
+
+/// The list shows what is there now, though the picture of a pane has not come.
+priv fn Desk.waits(mut d: Desk) {
+    d.app.now += STILL_NS
+    let _ = d.app.settle()
+    d.scene.invalidate()
+    d.shows()
+}
+
+/// Clicks that many points right of the middle. Two in a row at one place are a double click.
+priv fn Desk.click(mut d: Desk, n: u64, right: f32) {
+    let (x, y) = d.row(n)
+    d.put(.Down { x: x + right, y })
+    d.put(.Up { x: x + right, y })
+}
+
+test "last-tab goes to the tab used before this one, and again back" {
+    let d = two_tabs()
+    d.app.lines[0].core.act(.SelectTab { index: 1 })
+    let _ = d.app.settle()
+    d.app.command("last-tab")
+    let _ = d.app.settle()
+    assert d.tab() == 0
+    d.app.command("last-tab")
+    let _ = d.app.settle()
+    assert d.tab() == 1
+}
+
+test "a click on the tab in view goes back to the one before it" {
+    let d = two_tabs()
+    d.click(1, 0.0)
+    std.test.assert_eq("another tab", d.tab(), 1)
+    d.waits()
+    d.click(1, 20.0)
+    std.test.assert_eq("back", d.tab(), 0)
+    d.waits()
+    d.click(0, 0.0)
+    std.test.assert_eq("and again", d.tab(), 1)
+}
+
+test "a double click on the tab in view names it, and stays there" {
+    for waits in [false, true] {
+        let d = two_tabs()
+        d.click(1, 0.0)
+        d.waits()
+        d.click(1, 20.0)
+        std.test.assert_eq("the first press", d.tab(), 0)
+        if waits { d.waits() }
+        d.click(1, 20.0)
+        assert d.app.windows[0].top() is .Some(o) && o.what == "rename-pane" && o.on is .Some(p) && p.pane.id == 3
+        std.test.assert_eq("stays, drawn anew ${waits}", d.tab(), 1)
+    }
+}

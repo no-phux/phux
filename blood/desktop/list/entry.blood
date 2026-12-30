@@ -10,7 +10,7 @@ priv fn session_entry(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<
         stack_button(f, r, current, mut v)
         let style = ui.Style { pad: ui.Insets.xy(10.0, 0.0), bg: .Some(ui.Color.clear()), pressed_bg: .Some(f.look.under), pressed_opacity: .Some(0.7), radius: finish.control, opacity: if r.dim { 0.6 } else { 1.0 } }
         v.col("in", ui.Box { w: .Fill, h: .Fill, justify: .Center, gap: 3.0, style: v.style(style) }) { mut v =>
-            row_press(f, r, false, mut v)
+            row_press(f, r, false, goes_there(r), mut v)
             desk.base.one_line("name", r.text, .Fill, name_style(f, r), mut v)
             let detail = if r.mark is .Quiet { folder_and_count(f, r) } else { "${r.also}  ·  ${r.mark.word()}  ${r.lasts}".trim() }
             let ink = if r.mark is .Finished { f.look.quiet } else { mark_ink(f, r.mark) }

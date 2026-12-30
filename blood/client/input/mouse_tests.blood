@@ -229,3 +229,26 @@ test "on the line of a tile the pointer selects there, until the button is up, a
     r.press(0, at.x + 2, last - 1)
     assert r.on_line().is_empty()
 }
+
+/// Where tab `n` is in the bar or the sidebar.
+priv fn Rig.tab_at(r: Rig, n: u64) -> (u64, u64) {
+    for y in 0..r.core.client.rows { for x in 0..r.core.client.cols { if r.screen.hit(r.core.client, x, y) is .Tab { index } { if index == n { return (x, y) } } } }
+    assert false
+    (0, 0)
+}
+
+test "a click on the tab in view goes back to the one before it, in the bar and in the sidebar" {
+    for sidebar in [false, true] {
+        let r = Rig.wide("")
+        if sidebar { r.core.act(.ToggleSidebar) }
+        let (one, two) = (r.tab_at(0), r.tab_at(1))
+        r.press(0, one.0, one.1)
+        std.test.assert_eq("none before it", r.core.client.active, 0)
+        r.press(0, two.0, two.1)
+        std.test.assert_eq("another tab", r.core.client.active, 1)
+        r.press(0, two.0, two.1)
+        std.test.assert_eq("back", r.core.client.active, 0)
+        r.press(0, one.0, one.1)
+        std.test.assert_eq("and again", r.core.client.active, 1)
+    }
+}

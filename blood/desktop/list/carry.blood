@@ -103,7 +103,5 @@ priv fn carry_row(mut s: State, f: desk.base.Facts, all: [Row], on: desk.base.Pa
     if previous == .Some(r.same()) || desk.base.is_pulled(drag) {
         row_drag(mut s, f, all, at, on, drag, mut out)
     } else if drag.kind is .Move { s.pressed = .Some(r.same()) }
-    else if drag.kind is .End && r.to is .Some(to) {
-        update(mut s, f, .Go { to: to.clone(), put: .Here }, mut out)
-    }
+    else if drag.kind is .End && pressed(s, f, r) is .Some(does) { update(mut s, f, does, mut out) }
 }

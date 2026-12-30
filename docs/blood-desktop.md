@@ -51,6 +51,8 @@ computer, session and pane, also those of other computers.
 - **Find** does everything. Type a command, a session, or words that stand in a
   pane. An [address](./targets.md) such as `box/@2` or `work:logs` and a `phux://` link go
   there too. **Copy Address** in the menu of a pane gives you its own.
+- **Go back.** Click the tab you are on to return to the tab before it. **Last Tab** in **Find** does the same,
+  and `last-tab` under `[keys]` gives it a key.
 - **Split and drag.** Drag a pane by its name to another place, also beside a pane of
   another computer.
 - **Order and fold.** Drag a session by its name to its place in the list. The arrow before
