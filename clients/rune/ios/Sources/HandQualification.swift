@@ -87,6 +87,7 @@ extension HandSurface {
         try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand-small", probe)
         try await quickTaps(probe, typed: true)
+        try await repaintStep(probe)
         try await claudePane(probe, session: session)
         try await claudeQuestion(probe)
         keyboard.qualify("")
