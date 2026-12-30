@@ -205,14 +205,23 @@ final class HandSurface: UIView {
     func turn() {
         guard active, !turning, handle != 0, renderer != nil else { return }
         turning = true
+        var marks = LandingClock()
         asks = phux_native_turn(handle)
+        marks.step("native")
         turning = false
         orders.drain()
+        marks.step("orders")
         guard handle != 0 else { return } // An order can replace this view.
         keyboard.follow()
+        marks.step("keyboard")
         clock.follow(handle)
+        marks.step("clock")
         refreshAgentCard()
+        marks.step("agent")
         link?.isPaused = !(owesFrame || coast != nil || asks & 1 != 0)
+        #if targetEnvironment(simulator)
+        HandSurface.lastTurn = marks.steps.joined(separator: ", ")
+        #endif
     }
 
     func ticked(_ link: CADisplayLink) {
@@ -314,7 +323,7 @@ final class HandSurface: UIView {
         turn()
         clock.step("turn")
         #if targetEnvironment(simulator)
-        HandSurface.lastLanding = clock.steps.joined(separator: ", ")
+        HandSurface.lastLanding = clock.steps.joined(separator: ", ") + "; in turn: " + HandSurface.lastTurn
         #endif
         deferredHold = false
         armHold(after: HandTouches.hold - HandTouches.deferral)
