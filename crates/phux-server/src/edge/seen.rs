@@ -12,6 +12,7 @@ use std::borrow::Cow;
 
 use phux_core::SessionKey;
 use phux_protocol::v2 as wire;
+use serde::Serialize;
 
 use super::convert::{Mismatch, same};
 use phux_core::block::{
@@ -131,6 +132,28 @@ impl<'a> Viewer<'a> {
     }
 }
 
+/// A block's row as a viewer sees it. A read has hundreds in hand, and a
+/// [`Block`] is large: this stays small, however much is written in one.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(super) enum Row<'a> {
+    /// As it is kept.
+    Whole(&'a Block),
+    /// Without what the viewer may not know.
+    Cut(Box<Block>),
+}
+
+impl std::ops::Deref for Row<'_> {
+    type Target = Block;
+
+    fn deref(&self) -> &Block {
+        match self {
+            Self::Whole(block) => block,
+            Self::Cut(block) => block,
+        }
+    }
+}
+
 /// The records of one model as a viewer sees them.
 #[derive(Clone, Copy)]
 pub(super) struct Seen<'a> {
@@ -169,17 +192,17 @@ impl<'a> Seen<'a> {
     }
 
     /// A block of `session`, naming nothing the viewer can't see.
-    pub(super) fn block(&self, key: BlockKey, session: SessionKey) -> Option<Cow<'a, Block>> {
+    pub(super) fn block(&self, key: BlockKey, session: SessionKey) -> Option<Row<'a>> {
         let block = self.model.block(key)?;
         if block.session != session || !self.viewer.sees_row(block) {
             return None;
         }
         if self.viewer.everything {
-            return Some(Cow::Borrowed(block));
+            return Some(Row::Whole(block));
         }
-        let mut block = block.clone();
+        let mut block = Box::new(block.clone());
         self.blank_links(&mut block);
-        Some(Cow::Owned(block))
+        Some(Row::Cut(block))
     }
 
     /// The closes of what the viewer may see in `session`, by their ids.

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use phux_core::block::{Block, BlockKey, Model, PendingClose, Session, Tab, TabKey};
+use phux_core::block::{BlockKey, Model, PendingClose, Session, Tab, TabKey};
 use phux_core::{InstanceId, SessionKey};
 use phux_protocol::v2 as wire;
 use serde::Serialize;
@@ -11,7 +11,7 @@ use serde::Serialize;
 use super::convert::{self, Mismatch, same};
 use super::live::{Departed, Departure, Live};
 use super::now::Now;
-use super::seen::{Seen, Viewer};
+use super::seen::{Row, Seen, Viewer};
 
 /// A host at one moment.
 #[derive(Debug, Clone, Copy)]
@@ -48,7 +48,7 @@ pub struct OneSession<'a> {
 /// The same for a [`wire::BlockView`].
 #[derive(Debug, Serialize)]
 struct OneBlock<'a> {
-    block: Cow<'a, Block>,
+    block: Row<'a>,
     #[serde(flatten)]
     now: NowSeen<'a>,
 }
@@ -134,7 +134,7 @@ impl<'a> Moment<'a> {
     }
 
     /// A block's row as the viewer sees it, with what is true of it now.
-    fn block(&self, block: Cow<'a, Block>, seen: &Seen<'_>) -> Result<OneBlock<'a>, Mismatch> {
+    fn block(&self, block: Row<'a>, seen: &Seen<'_>) -> Result<OneBlock<'a>, Mismatch> {
         let now = self.live.blocks.get(&block.key);
         let now = now.map(|now| now_seen(now, seen)).transpose()?;
         Ok(OneBlock {
