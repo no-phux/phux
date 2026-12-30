@@ -11,7 +11,8 @@ mock.module("../../src/active-pane.js", () => ({
     constructor({ target }: { target: string }) { lifecycle.push(`pane ${target}`); }
     show(id: string | undefined, state: string) { lifecycle.push(`show ${id} ${state}`); }
     offer() { lifecycle.push("offer"); }
-    ask(id: string) { lifecycle.push(`ask ${id}`); }
+    ask(id: string, ask: string) { lifecycle.push(`ask ${id} ${ask}`); }
+    answered(id: string, ask: string) { lifecycle.push(`answered ${id} ${ask}`); }
     unload() { lifecycle.push("unload"); }
     async dispose() { lifecycle.push("dispose"); }
   },
@@ -61,7 +62,12 @@ if (app !== undefined) {
 }
 status = "running";
 app?.render();
-handlers.get("permission.asked")?.({ data: { sessionID: "visible" } });
+const says = (name: string, data: object) => handlers.get(name)?.({ data });
+says("permission.asked", { sessionID: "visible", id: "per_1" });
+says("permission.replied", { sessionID: "visible", requestID: "per_1" });
+says("form.created", { form: { sessionID: "visible", id: "frm_1" } });
+says("form.replied", { sessionID: "visible", id: "frm_1" });
+says("form.cancelled", { sessionID: "visible", id: "frm_2" });
 route = { type: "home" };
 app?.render();
 const subscriptions = [...handlers.keys()];
