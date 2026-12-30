@@ -23,3 +23,7 @@ test "chosen files are typed in quotes, none is nothing, and a dialog that fails
     a.fetched(CHOSEN, .Loaded { what: "", text: .None, fault: "no portal" })
     std.test.assert_eq("said", a.lines[0].note(), "no portal")
 }
+
+test "a screenshot has the key on a Mac that it had in 1.x" {
+    assert all_commands().any({ c => c.name == "paste-screenshot" && c.mac == "cmd-shift-o" })
+}

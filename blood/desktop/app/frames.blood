@@ -142,7 +142,7 @@ priv fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "move-to-window", title: "Move Pane to New Window", group: .Pane, also: "pop out detach", needs: .Pane, menu: true },
         desk.base.Command { name: "move-tab-to-window", title: "Move Tab to New Window", group: .Pane, also: "pop out detach splits", needs: .Pane, menu: true },
         desk.base.Command { name: "pop-back", title: "Pop Back to Original Window", group: .Window, also: "return attach restore", menu: true },
-        desk.base.Command { name: "paste-screenshot", title: "Paste a Screenshot", group: .Pane, also: "picture image capture screen", needs: .Pane },
+        desk.base.Command { name: "paste-screenshot", title: "Paste a Screenshot", group: .Pane, also: "picture image capture screen", mac: "cmd-shift-o", needs: .Pane },
         desk.base.Command { name: "insert-file", title: "Insert a File", group: .Pane, also: "path choose attach upload", needs: .Pane },
         desk.base.Command { name: "put-away", title: "Put the Message Away", group: .Pane },
         desk.base.Command { name: "new-window", title: "New Window", group: .Window, mac: "cmd-n", linux: "ctrl-shift-n" },
