@@ -37,6 +37,7 @@
 // or remove it by that name and format.
 import { existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { say } from "../lib/output.ts";
 import { output } from "./shell.ts";
 
 /** A refusal: the message lines for stderr, and exit 3. */
@@ -46,10 +47,6 @@ const LEASE_NAME = "phux-worktree-owner";
 export const DEFAULT_LEASE_SECONDS = 21600;
 
 type Env = Record<string, string | undefined>;
-
-function say(line: string): void {
-  process.stderr.write(`${line}\n`);
-}
 
 /** The running agent session id, or undefined for a human shell. */
 function ownerId(env: Env = process.env): string | undefined {
