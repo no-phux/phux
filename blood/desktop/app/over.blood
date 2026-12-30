@@ -77,3 +77,31 @@ priv fn veil(f: desk.base.Facts, o: desk.base.Over, there: bool) -> ui.Style {
     let part: f32 = if f.look.kind is .Dark { 0.38 } else { 0.16 }
     ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, part)), ..fading(desk.base.comes(f, 0.0), there) }
 }
+
+pub fn App.open_over(mut a: App, index: u64, move over: desk.base.Over) {
+    if !over.splits.is_empty() && over.on is .Some(on) {
+        a.windows[index].areas.finder = desk.finder.State { at: over.splits.find_index({ p => p == on }) ?? 0 }
+        over.layout = a.split_map(on)
+    }
+    a.windows[index].present(move over)
+}
+
+/// Take one picture of the split positions when the picker opens.
+priv fn App.split_map(a: App, on: desk.base.PaneRef) -> Vec<bphux.state.Spot> {
+    let n = a.line(on.line) ?? { return [] }
+    let .Some(tab) = a.lines[n].core.client.tab() else { return [] }
+    bphux.state.lay(tab.root, bphux.state.Rect { w: 32, h: 22 })
+}
+
+priv fn Window.present(mut w: Window, move over: desk.base.Over) {
+    let top = w.top()
+    if top is .Some(t) && t.area == "settings" && t.what == "sheet" {
+        over.in_settings = settings_selector(over)
+    }
+    // Opening the same thing again moves the keyboard without stacking it.
+    if top is .Some(t) && t.area == over.area && t.what == over.what {
+        over.in_settings = t.in_settings
+        let n = w.facts.over.len()
+        w.facts.over[n - 1] = over
+    } else { w.facts.over.push(over) }
+}
