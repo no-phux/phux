@@ -13,7 +13,9 @@ extension HandSurface {
         let tag = String(UUID().uuidString.prefix(6)).uppercased()
         var last = ["", "", ""]
         func typeWord(_ pane: Int, _ word: String, _ what: String, fill: Bool = false) async throws {
-            keyboard.qualify(fill ? "seq 60; echo \(word)" : "echo \(word)")
+            // PS1 is emptied, so the caret stays in column 0 after each command. aboveCaret() takes the column right of
+            // the caret's own, and a prompt of "bash-3.2$ " would leave the finger on nothing.
+            keyboard.qualify(fill ? "PS1=; seq 60; echo \(word)" : "echo \(word)")
             last[pane] = word
             try await until("\(what) to show its word") { try await self.wordAboveCaret() } is: { $0 == word }
         }
