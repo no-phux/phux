@@ -80,7 +80,7 @@ priv fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes,
 
 /// The whole window: the list, `held` beside it, and the changes. `size` is that of the text.
 priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
-    if w.covers_panes() && w.facts.hand is .Some(h) { return drawer_plan(w, h) }
+    if w.covers_panes() && w.facts.hand is .Some(h) { return sessions_plan(w, h) }
     let room = w.room()
     room.h = std.num.max(room.h - w.low(), 0.0)
     let corner = w.corner
@@ -250,13 +250,6 @@ priv fn dock(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
 /// All that is in it. Only the panes and the list have another place in a hand.
 priv fn within(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.base.Facts, mut v: ui.View<Msg>) {
     if !w.covers_panes() { desktop(w, panes, was, mut v) }
-    else if w.left is .Some(left) {
-        // The drawer has the keys, so no pane there shows its cursor or its buttons.
-        let quiet = left.clone()
-        quiet.focus = .None
-        v.stack("behind", ui.Box.fill()) { mut v => desktop(w, panes, quiet, mut v) }
-        untouched(false, mut v)
-    }
     side(w, mut v)
     dock(w, f, mut v)
     // Above all panes, since these are about them.

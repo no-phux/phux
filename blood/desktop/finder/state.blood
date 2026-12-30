@@ -91,6 +91,7 @@ priv fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, put: desk.base
     match all[i].go.clone() {
         .None => {},
         .Run { name } => { out.asks.push(.Close); out.run_on(name, o.on) },
+        .Switch { splits } => out.asks.push(.Open { over: desk.base.Over { splits, ..o.clone() } }),
         .End { computer, session } => { out.asks.push(.Close); out.ask_close(computer, session) },
         .Show { place } => { out.asks.push(.Close); out.asks.push(.Show { place, put }) },
         .Read { place, text } => {
@@ -120,6 +121,7 @@ pub struct Row {
 
 /// What Return does with the row.
 pub enum Go {
+    Switch { splits: Vec<desk.base.PaneRef> },
     End { computer: str, session: str },
     None,
     Run { name: str },
@@ -234,20 +236,58 @@ priv fn destination(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Sess
 }
 
 priv fn menu_rows(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
+    if !o.splits.is_empty() { return split_rows(f, o) }
     let out: Vec<Row> = []
-    if f.under is .Some(u) && o.on == .Some(u.on.clone()) {
-        for h in u.with { out.push(Row { title: h.title.clone(), detail: h.from.clone(), go: .Run { name: "open-with plugin=${h.plugin} id=${h.id}" } }) }
-        if bphux.state.web_link(u.link) is .Some(_) { out.push(Row { title: "Open Link", go: .Run { name: "open-under" } }) }
-        out.push(Row { title: "Copy Link", detail: middle(u.link, 40), go: .Run { name: "copy-under" } })
-    }
+    if o.on is .Some(on) { pane_choices(f, on, mut out) }
     for c in f.commands {
         if !c.menu || !c.given.is_empty() || !applies(f, c, o.on) { continue }
-        // An agent that has only its terminal: who presses it is told why.
-        let only = c.needs is .Agent && f.tile(o.on ?? (f.focus ?? { continue })) is .Some(t) && !t.has_talk
-        let detail = if only { "terminal only" } else { "" }
+        let detail = if c.needs is .Agent { agent_detail(f, o.on ?? (f.focus ?? { continue })) } else { "" }
         out.push(Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
     }
     out
+}
+
+priv fn agent_detail(f: desk.base.Facts, on: desk.base.PaneRef) -> str {
+    if f.tile(on) is .Some(t) && !t.has_talk { "terminal only" } else { "" }
+}
+
+priv fn pane_choices(f: desk.base.Facts, on: desk.base.PaneRef, mut out: Vec<Row>) {
+    for x in f.frames {
+        if x.folded.len() > 1 && x.folded.contains(on) {
+            out.push(Row { title: "Switch Pane", go: .Switch { splits: x.folded.clone() } })
+        }
+    }
+    let .Some(u) = f.under else { return }
+    if u.on != on { return }
+    for h in u.with { out.push(Row { title: h.title.clone(), detail: h.from.clone(), go: .Run { name: "open-with plugin=${h.plugin} id=${h.id}" } }) }
+    if bphux.state.web_link(u.link) is .Some(_) { out.push(Row { title: "Open Link", go: .Run { name: "open-under" } }) }
+    out.push(Row { title: "Copy Link", detail: middle(u.link, 40), go: .Run { name: "copy-under" } })
+}
+
+priv fn split_rows(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for i in 0..o.splits.len() {
+        let on: view desk.base.PaneRef = o.splits[i]
+        let .Some(p) = f.row(on) else {
+            out.push(Row { title: "${i + 1}   Closed", why: "closed", go: .None })
+            continue
+        }
+        let detail = if f.focus is .Some(current) && current == on { "Current" } else { p.mark.word() }
+        let place = desk.base.Place { line: on.line, pane: .Some(on.pane.clone()) }
+        let title = split_name(o, i, p)
+        out.push(Row { title, detail, said: "Pane ${i + 1} of ${o.splits.len()}", go: .Show { place } })
+    }
+    out
+}
+
+/// With two unnamed shells, the side is what identifies each one when unfolded.
+priv fn split_name(o: desk.base.Over, i: u64, p: desk.base.PaneRow) -> str {
+    if o.layout.len() != 2 || p.given || !p.name.starts_with("shell @") { return p.name.clone() }
+    let first = o.layout[0].rect
+    let last = o.layout[1].rect
+    let left = o.layout[0].pane == o.splits[i].pane
+    if first.x != last.x { return if left { "Left" } else { "Right" } }
+    if left { "Top" } else { "Bottom" }
 }
 
 /// A long text without its middle: what a link is shows at both ends.

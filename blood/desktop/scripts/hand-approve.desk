@@ -16,6 +16,8 @@ shot asked.png
 click Deny
 gone Asked by client
 wait the owner said no
+click Show tabs in vaulted
+wait Hide tabs in vaulted
 wait cat
 click work
 sleep 1000

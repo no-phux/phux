@@ -177,6 +177,7 @@ priv fn split_dividers(id: desk.base.LineId, grid: Cells, tiling: bphux.screen.T
 priv fn App.describe_tile(a: App, mut tile: desk.base.Tile, core: bphux.state.Core) {
     let .Some(p) = core.client.pane(tile.pane.pane) else { return }
     tile.name = called(p)
+    tile.task = tile.name.clone()
     tile.kind = if core.shows_talk(p.id) { .Talk } else { core.shown_in(p.id) }
     tile.has_talk = core.has_agent(p.id) || core.shows_talk(p.id)
     if !tile.has_talk { tile.no_talk = core.why_no_talk(p.id) }

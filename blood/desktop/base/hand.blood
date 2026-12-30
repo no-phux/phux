@@ -94,7 +94,7 @@ pub fn Facts.press_high(f: Facts) -> f32 { if f.hand is .Some(_) { f.high_for(TI
 /// For a finger, and for a line of words that have `size` at the usual setting.
 pub fn Facts.high_for(f: Facts, size: f32) -> f32 { std.num.max(TOUCH, (f.text_size(size) + 22.0).round()) }
 
-/// Only a compact touch window needs a drawer and one focused pane.
+/// A compact touch window switches between Sessions and one focused pane.
 pub fn Facts.compact(f: Facts) -> bool {
     let h = f.hand ?? { return false }
     f.window.w - h.safe.left - h.safe.right < 600.0

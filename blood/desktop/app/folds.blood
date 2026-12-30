@@ -18,6 +18,7 @@ pub fn App.mark_folded(mut a: App, mut all: Vec<desk.base.Computer>) {
 
 /// The session that the keyboard has come to is not folded any longer. The one it begins in stays as it was left.
 pub fn App.unfold_where(mut a: App, w: u64, computers: [desk.base.Computer]) {
+    if a.windows[w].facts.compact() { return }
     let at = a.windows[w].facts.at
     if at >= a.windows[w].facts.frames.len() { return }
     let (computer, session) = (a.windows[w].facts.frames[at].computer.clone(), a.windows[w].facts.frames[at].session.clone())

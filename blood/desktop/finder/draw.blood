@@ -188,9 +188,8 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
         // One name for a screen reader, which would read each marked piece of the title by itself.
         v.describe(if picked { ui.SELECTED } else if !can { ui.DISABLED } else { 0 }, "")
         v.describe_label(spoken(r))
-        if finder {
-            v.canvas_static("symbol", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(r.go, quiet, mut p) }
-        }
+        if finder { v.canvas_static("symbol", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(r.go, quiet, mut p) } }
+        else { split_position(f, i, mut v) }
         v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             v.decorative()
             marked_title(f, r, ink, if lit { ink } else { f.look.accent }, mut v)
@@ -199,6 +198,20 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
             }
         }
         trailing(f, r, finder, quiet, mut v)
+    }
+}
+
+priv fn split_position(f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) {
+    if f.over.is_empty() { return }
+    let o: view desk.base.Over = f.over[f.over.len() - 1]
+    if i >= o.splits.len() { return }
+    let .Some(spot) = o.layout.find({ s => s.pane == o.splits[i].pane }) else { return }
+    let r = spot.rect
+    let pad = ui.Insets { left: r.x.to_f32(), top: r.y.to_f32(), right: 0.0, bottom: 0.0 }
+    let base = ui.Style { pad, radius: 4.0, bg: .Some(f.look.side), clip_children: true }
+    v.col("layout", ui.Box.fixed(32.0, 22.0).with_style(v.style(base))) { mut v =>
+        let cell = ui.Style { radius: 2.0, bg: .Some(f.look.accent) }
+        v.rect("position", ui.Box.fixed(r.w.to_f32(), r.h.to_f32()).with_style(v.style(cell)))
     }
 }
 

@@ -21,6 +21,8 @@ pub struct State {
     /// A button at the end of a head was pressed just now. Another may have come to where it was, here or of the pane
     /// beside it, and must not get the second press of a double click.
     pub pressed: bool = false,
+    pub title: Option<desk.base.PaneRef> = .None,
+    pub title_turn: u64 = 0,
     /// The next key is typed with Control.
     pub ctrl: bool = false,
     /// How far the row of extra keys was pulled to the left.
@@ -86,6 +88,7 @@ pub enum Msg {
     Rename { on: desk.base.PaneRef },
     HeaderAction { on: desk.base.PaneRef, name: str },
     Menu { on: desk.base.PaneRef, x: f32, y: f32 },
+    Title { on: desk.base.PaneRef, drag: ui.DragEvent },
     Pull { on: desk.base.PaneRef, drag: ui.DragEvent },
 }
 
@@ -170,6 +173,10 @@ priv fn deaf(mut s: State, mut out: desk.base.Out) {
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    if news is .Due { what } && what == "title ${s.title_turn}" {
+        if std.mem.take(mut s.title) is .Some(on) { choose_pane(f, on, mut out) }
+        return
+    }
     if news is .Due { what } { if what == "pressed" { s.pressed = false } else { steer_on(mut s, f, what, mut out) } }
     if news is .Shut { what: "find" } { if std.mem.take(mut s.find) is .Some(x) { out.asks.push(.Touch { on: x.on, touch: .Found }) } }
     if news is .Loaded { what: "paste", text, .. } { if std.mem.take(mut s.into) is .Some(on) { paste(mut s, f, on, text ?? "", mut out) } }
@@ -203,6 +210,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             out.asks.push(.Carry { on, drag })
         },
         .Menu { on, x, y } => menu(on, x, y, mut out),
+        .Title { on, drag } => title_drag(mut s, f, on, drag, mut out),
         .Follow { on, target, clear } => follow(mut s, f, on, target, clear, mut out),
         .Finding(m) => finds(mut s, move m, mut out),
         // The app gives it to `pages`, which keeps where the person is in it.

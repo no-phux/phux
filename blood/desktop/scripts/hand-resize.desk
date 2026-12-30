@@ -38,6 +38,22 @@ phone 59 34
 gone left42
 wait right42
 shot folded.png
+hold 120 80 120 80
+wait Current
+shot pane-chooser.png
+drop 120 80
+wait Current
+key escape
+gone Current
+click More
+wait Switch Pane
+click Switch Pane
+wait Current
+click Left
+wait left42
+gone right42
+drag 155 80 85 80
+wait right42
 drag 80 80 150 80
 wait left42
 gone right42
@@ -46,7 +62,22 @@ wait right42
 gone left42
 click Show the List
 wait Dismiss sessions
-shot folded-drawer.png
+shot folded-sessions.png
+click Show tabs in work
+wait Hide tabs in work
+shot folded-tabs.png
+click shell @2
+wait left42
+gone right42
+click Show the List
+wait Hide tabs in work
+click shell @3
+wait right42
+gone left42
+click Show the List
+wait Hide tabs in work
+click Hide tabs in work
+wait Show tabs in work
 click Filter
 type zzznomatches
 wait No matches
@@ -79,7 +110,9 @@ shot moving.png
 drop 390 560
 wait Move the line between above and below
 shot rearranged.png
-click Split right
+click More
+wait Split Right
+click Split Right
 type echo nested$((8*8))
 key enter
 wait nested64

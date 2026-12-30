@@ -112,6 +112,9 @@ shot beside.png
 size 393 852
 phone 59 34
 wait Sessions
+click Show tabs in work
+wait Hide tabs in work
+wait shell
 click shell
 wait Show the List
 wait $

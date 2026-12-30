@@ -13,8 +13,11 @@ the focused pane and preserves the split tree. A pair needs 480 points of
 body width, and nested splits need 960. Swipe the title to step through
 folded panes or, on a single-pane phone tab, through tabs. Tap the terminal
 or the compact header's keyboard button to bring up the extra keys.
-Opening the session drawer
-blocks input to the workspace underneath.
+Sessions uses the whole compact screen. Tap a session name to resume it.
+Tap its miniature to choose a tab or an individual pane. Inside a folded
+split, hold the title to see each pane's position, or tap More → Switch Pane.
+The previous terminal stays cached without receiving input or drawing
+behind the list.
 
 Run `bun tools/main.ts desk run blood/desktop/scripts/hand-resize.desk` with
 `PHUX` set to a phux 2 binary to exercise folding, typing and reopening.
@@ -42,8 +45,8 @@ and reproducible evidence. The Android WebView does not exercise this workspace.
   measure warm edit-to-picture time. Verify on both native hosts.
 - [x] Give one layout plan ownership of visible panes, sidebar and dividers.
   Use its geometry for drawing, input, accessibility and terminal sizing.
-  Show a dismissible drawer on narrow screens and a collapsible sidebar when
-  it fits. Preserve the selected pane and prevent typing through the drawer.
+  Show a full-screen switcher on narrow screens and a collapsible sidebar when
+  it fits. Preserve the selected pane and prevent typing through the switcher.
 - [ ] Show usable splits together, with touch resizing and tap to focus.
   Provide an overview and focused pane when space runs out. Test nested splits,
   selection, scrolling and keyboard transitions without changing the split tree.
@@ -60,16 +63,18 @@ For fast UI work, run from the repository root with a local 2.0 phux binary:
 bun tools/main.ts desk live --preview duo
 # For a compact window use --preview phone. For a repeatable check:
 PHUX="$(command -v phux)" bun tools/main.ts desk run --out blood/.work/desk/scripts \
-  blood/desktop/scripts/hand-resize.desk
+  blood/desktop/scripts/hand-resize.desk blood/desktop/scripts/hand-switch.desk
 ```
 
 The preview rebuilds and reopens a Mac window with simulated safe areas.
-Below 600 usable points, tap the list icon for the drawer and swipe the pane
+Below 600 usable points, tap the list icon for Sessions and swipe the pane
 title to switch panes. On a wide screen, drag titles to move panes and drag
-divider grips to resize them. Tap a title at either width for the pane menu.
+divider grips to resize them. Tap a folded title for the pane picker or
+an ordinary title for the pane menu.
 
-The replay uses an isolated server. It checks filter focus in both layouts,
-rearranges a live split, then folds and reopens three shells. Pictures go to
+The replays use isolated servers. They check filter focus in both layouts,
+rearrange a live split, fold and reopen three shells, and check which shell
+receives input after switching sessions. Pictures go to
 `blood/.work/desk/scripts/hand-resize/`. Use the [iOS qualification
 instructions](../../clients/rune/ios/docs/build.md) to verify the platform host.
 

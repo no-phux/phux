@@ -13,9 +13,10 @@ test "empty sessions and rename follow the pane name as its icon disappears" {
     }
 }
 
-test "a session name clears its fold button and the pane field starts beyond its icon on a phone" {
+test "a wide touch sidebar keeps rename clear of its fold button and pane icon" {
     let f = three()
     f.hand = .Some(desk.base.Hand {})
+    f.window.w = 951.0
     let at = ui.Rect.new(0.0, 0.0, 320.0, 568.0)
     f.list = .Some(at)
     let all = rows(f)

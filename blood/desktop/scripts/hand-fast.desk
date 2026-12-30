@@ -1,4 +1,4 @@
-# On a phone: a tap while the pane still slides in over the list is for the pane, and what is typed then arrives.
+# On a phone: a tap immediately after switching is for the pane, and what is typed then arrives.
 focus
 motion
 size 393 852

@@ -44,13 +44,6 @@ priv fn placed(on: desk.base.PaneRef, name: str, r: ui.Rect, style: ui.Style, mu
 
 priv fn place_key(on: desk.base.PaneRef, name: str) -> str { "$name:${on.line.n}:${on.line.gen}:${on.pane.host}" }
 
-/// A page may have a control of its own above the terminal's input target.
-priv fn over_body(on: desk.base.PaneRef, mut v: ui.View<Msg>) -> bool {
-    let input = v.id_at(place_key(on, "input"), on.pane.id.to_u64())
-    let pane = v.id_at(place_key(on, "pane"), on.pane.id.to_u64())
-    v.hover_within(input) || v.hover_within(pane)
-}
-
 /// A box at that place of a stack.
 pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
     v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }

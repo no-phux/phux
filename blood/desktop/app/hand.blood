@@ -1,15 +1,13 @@
-/// Touch navigation. A compact drawer covers the same workspace that a
-/// wide window shows beside its list. Neither changes the split tree.
+/// Compact navigation gives Sessions the whole safe area.
 namespace desk.app
 
 pub fn Window.covers_panes(w: Window) -> bool { w.facts.compact() && w.list }
 
-priv fn drawer_plan(w: Window, h: desk.base.Hand) -> Plan {
+priv fn sessions_plan(w: Window, h: desk.base.Hand) -> Plan {
     let info = w.facts.window
     let wide = std.num.max(info.w - h.safe.left - h.safe.right, 0.0)
     let high = std.num.max(info.h - h.safe.top - h.safe.bottom, 0.0)
-    let width = if w.left is .Some(_) { std.num.clamp(wide - desk.base.TOUCH, 0.0, 336.0) } else { wide }
-    Plan { list: .Some(ui.Rect.new(h.safe.left, h.safe.top, width, high)) }
+    Plan { list: .Some(ui.Rect.new(h.safe.left, h.safe.top, wide, high)) }
 }
 
 pub fn App.is_far(a: App) -> bool { if a.hand is .Some(h) { h.far } else { false } }
@@ -32,19 +30,24 @@ priv fn Window.hand_sidebar(mut w: Window) {
     if !w.facts.compact() {
         w.hide_sidebar = !w.hide_sidebar
         w.to_front()
-    } else if w.left is .Some(_) { w.to_front() }
+    } else if w.areas.list.resume is .Some(_) { w.to_front() }
     else { w.to_list() }
 }
 
 pub fn Window.to_list(mut w: Window) {
     if w.list { return }
-    w.left = .Some(w.facts.clone())
+    keep_all(w.facts.frames, mut w.kept_panes)
+    if !w.facts.frames.is_empty() {
+        // A compact window draws only the selected frame, at index zero.
+        let x: view desk.base.Frame = w.facts.frames[0]
+        w.areas.list.resume = .Some((x.computer.clone(), x.session.clone()))
+    }
     w.facts.over = []
     w.list = true
 }
 
 pub fn Window.to_front(mut w: Window) {
-    if w.facts.hand is .Some(_) { w.list = false; w.left = .None }
+    if w.facts.hand is .Some(_) { w.list = false; w.kept_panes = []; w.areas.list.resume = .None }
 }
 
 pub fn App.hold(mut a: App, win: u32, x: f32, y: f32) {

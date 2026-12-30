@@ -9,6 +9,10 @@ pub struct Row {
     /// Stands apart from the row above.
     pub apart: bool = false,
     pub depth: u64,
+    /// A two-line entry in the compact workspace switcher.
+    pub summary: bool = false,
+    pub plan: Vec<bphux.state.Spot> = [],
+    pub active: Option<bphux.state.PaneId> = .None,
     pub count: u64 = 0,
     pub here: bool = false,
     pub mark: desk.base.Mark = .Quiet,
@@ -44,30 +48,77 @@ pub struct Row {
 /// Every session has a heading and every tab has one row, however many splits it holds.
 pub fn rows(f: desk.base.Facts) -> Vec<Row> { tree_rows(f, "") }
 
-priv fn tree_rows(f: desk.base.Facts, query: str) -> Vec<Row> {
+priv fn tree_rows(f: desk.base.Facts, query: str, expanded: Option<(str, str)> = .None) -> Vec<Row> {
     let out: Vec<Row> = []
     for c in f.computers {
         out.push(Row { text: computer_label(c), depth: 0, computer: c.name.clone(), help: help_for(c) })
         let from = out.len()
         let folded = false
         for s in c.sessions {
-            let was = folded
-            folded = false
-            if s.intake { push_intake(f, s, query, mut out); continue }
-            let empty = s.tabs.is_empty() && s.hidden.is_empty()
-            let head = Row { text: s.name.clone(), also: s.folder.clone(), depth: 1, apart: true, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), session_id: s.id, drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }
-            if !empty && s.key is .Some(_) { head.folded = .Some(s.folded) }
-            if query.is_empty() && head.folded == .Some(true) { folded = true; head.apart = !was; sum_up(f, s, mut head); out.push(head); continue }
-            out.push(head)
-            for t in s.tabs { push_tab(f, s, t, query, mut out) }
-            for h in s.hidden { push_hidden(s, h, s.hidden, mut out) }
-            // An empty session says why it is empty.
-            if empty { out.push(Row { text: if s.known { "no panes" } else { "not loaded yet" }, depth: 2, computer: c.name.clone(), line: s.line, session: s.name.clone(), dim: true, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }) }
+            if s.intake { push_intake(f, s, query, mut out); folded = false; continue }
+            folded = push_session(f, c, s, query, expanded, folded, mut out)
         }
         // Of a computer that is away nobody knows what still works or asks.
         if !c.up { for i in from..out.len() { out[i].dim = true; out[i].lasts = ""; if !(out[i].mark is .Hidden) { out[i].mark = .Quiet } } }
     }
     out
+}
+
+priv fn push_session(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Session, query: str, expanded: Option<(str, str)>, was: bool, mut out: Vec<Row>) -> bool {
+    let empty = s.tabs.is_empty() && s.hidden.is_empty()
+    let head = Row { text: s.name.clone(), also: s.folder.clone(), depth: 1, apart: true, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), session_id: s.id, drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }
+    if !empty && s.key is .Some(_) { head.folded = .Some(s.folded) }
+    if query.is_empty() {
+        if f.compact() { summarize_session(f, s, expanded, mut head) }
+        else if head.folded == .Some(true) { head.apart = !was; sum_up(f, s, mut head) }
+        if head.folded == .Some(true) { out.push(head); return true }
+    }
+    out.push(head)
+    push_contents(f, c, s, query, empty, mut out)
+    false
+}
+
+priv fn push_contents(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Session, query: str, empty: bool, mut out: Vec<Row>) {
+    for t in s.tabs {
+        if f.compact() && t.panes.len() > 1 { push_splits(s, t, mut out) }
+        else { push_tab(f, s, t, query, mut out) }
+    }
+    for h in s.hidden { push_hidden(s, h, s.hidden, mut out) }
+    if empty { out.push(Row { text: if s.known { "no panes" } else { "not loaded yet" }, depth: 2, computer: c.name.clone(), line: s.line, session: s.name.clone(), dim: true, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }) }
+}
+
+/// A compact tab shows only one pane. Each sibling therefore needs a direct destination.
+priv fn push_splits(s: desk.base.Session, t: desk.base.Tab, mut out: Vec<Row>) {
+    for p in t.panes {
+        let to = desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }
+        let group = if s.tabs.len() > 1 && t.name != p.name { t.name.clone() } else { "" }
+        out.push(Row {
+            text: p.name.clone(), also: group, depth: 2, count: 1, names: true, idle: p.idle,
+            mark: p.mark, lasts: p.lasts.clone(), muted: p.notices.word(), program: program_of(p), kind: p.kind,
+            line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()), to: .Some(to),
+        })
+    }
+}
+
+/// Opening details on a phone never edits the desktop's saved folds.
+priv fn summarize_session(f: desk.base.Facts, s: desk.base.Session, expanded: Option<(str, str)>, mut head: Row) {
+    let .Some(key) = s.key else { return }
+    if head.folded is .None { return }
+    let open = expanded is .Some(pair) && pair.0 == head.computer && pair.1 == key
+    head.folded = .Some(!open)
+    head.summary = true
+    head.plan = s.plan.clone()
+    sum_up(f, s, mut head)
+    if head.mark is .Quiet && !s.folder.is_empty() { head.also = "${s.folder}  ·  ${head.also}" }
+    if s.tabs.is_empty() { return }
+    let i = s.tabs.find_index({ t => t.in_view }) ?? 0
+    let t: view desk.base.Tab = s.tabs[i]
+    head.program = tab_program(t)
+    if t.used < t.panes.len() {
+        head.active = .Some(t.panes[t.used].pane.pane.clone())
+        head.kind = t.panes[t.used].kind
+    }
+    head.count = s.tabs.len()
 }
 
 /// A folded session says what the loudest of its panes would. If that one needs a person, the row leads to it.
@@ -87,7 +138,7 @@ priv fn summarize_panes(f: desk.base.Facts, s: desk.base.Session, panes: [desk.b
         to.mark = p.mark
         to.lasts = p.lasts.clone()
         to.also = p.agent.clone() ?? ""
-        if rank(p.mark) >= rank(.Failed) { to.to = .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }) }
+        if !to.summary && rank(p.mark) >= rank(.Failed) { to.to = .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }) }
     }
 }
 

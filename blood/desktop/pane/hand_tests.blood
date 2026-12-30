@@ -88,6 +88,26 @@ priv fn due_in(out: desk.base.Out) -> str {
     last
 }
 
+test "a swipe cancels its hold and a late timer cannot open the next press" {
+    let t = tile_of()
+    let f = facts(t)
+    f.frames[0].folded = [t.pane.clone(), desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(8) }]
+    let s = State {}
+    let out = desk.base.Out {}
+    title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+    let first = due_in(out)
+    title_drag(mut s, f, t.pane, dragged(.Move, -60.0, 0.0), mut out)
+    heard(mut s, f, .Due { what: first.clone() }, mut out)
+    title_drag(mut s, f, t.pane, dragged(.End, -60.0, 0.0), mut out)
+    assert out.asks.any({ a => a is .Run { act, .. } && act.name == "next-pane" })
+    title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+    let second = due_in(out)
+    heard(mut s, f, .Due { what: first }, mut out)
+    assert !out.asks.any({ a => a is .Open { .. } })
+    heard(mut s, f, .Due { what: second }, mut out)
+    assert out.asks.any({ a => a is .Open { over } && over.splits == f.frames[0].folded })
+}
+
 test "an arrow types as the finger lands, and repeats until it comes up" {
     let f = held_facts(393.0, false)
     let s = State {}

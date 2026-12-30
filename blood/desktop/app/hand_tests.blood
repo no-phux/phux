@@ -94,7 +94,7 @@ test "the sidebar filter owns the keyboard while a wide pane stays visible" {
 /// What a screen reader or a hand could find in the whole window.
 priv fn Fake.has(s: Fake, label: str) -> bool { std.text.from_utf8_lossy(picture(s.app).letters.view_of()).contains(label) }
 
-test "the drawer lies over panes without buttons, so none looks like one of its own" {
+test "the folded Duo gives Sessions the full screen and keeps a way back" {
     let s = held(466.0, 678.0)?
     s.app.windows[0].to_front()
     s.did = true
@@ -102,6 +102,7 @@ test "the drawer lies over panes without buttons, so none looks like one of its 
     assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
     s.does("back")?
     assert s.app.windows[0].covers_panes() && s.has("Dismiss sessions") && !s.has("More")
+    assert s.app.windows[0].facts.list is .Some(page) && page.w == 466.0
     s.does("dismiss-sessions")?
     assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
 }
@@ -113,8 +114,8 @@ test "back shows the list and nothing types into the pane that went" {
     let _ = s.turn(2)?
     let focus = s.app.windows[0].facts.focus.clone()
     s.does("back")?
-    let drawer = s.app.windows[0].facts.list ?? { assert false; return }
-    assert drawer.w == 336.0 && drawer.right() <= 393.0 - desk.base.TOUCH
+    let page = s.app.windows[0].facts.list ?? { assert false; return }
+    assert page.w == 393.0 && page.x == 0.0
     let typed = ui.InputEvent { kind: .Text { text: "x" }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 0.0, 0.0), mods: ui.Mods {}, time_ns: 0 }
     assert window_input(s.app.windows[0], s.app.windows[0].facts, typed) is .Pass
     s.does("dismiss-sessions")?

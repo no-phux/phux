@@ -12,6 +12,7 @@ type my build
 key enter
 wait my build, text
 move 900 15
+wait Close pane
 click Close pane
 wait Closed my build
 gone b2

@@ -72,7 +72,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         if a.show_pages(w) { changed = true }
     }
     let kept: Vec<desk.base.PaneRef> = []
-    for w in a.windows { keep_all(w.facts.frames, mut kept); keep_all(w.drawn().frames, mut kept); if w.left is .Some(f) { keep_all(f.frames, mut kept) } }
+    for w in a.windows { keep_all(w.facts.frames, mut kept); keep_all(w.drawn().frames, mut kept); kept.append_move(w.kept_panes.clone()) }
     a.panes.keep(kept)
     if a.seek_on() { changed = true }
     // What was drawn right after a message had the facts from before it.
