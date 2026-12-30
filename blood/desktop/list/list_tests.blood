@@ -159,6 +159,12 @@ test "a row says that its pane is muted, and one that is has no say in a tab of 
     assert all[3].muted.is_empty() && all[3].mark is .Working
 }
 
+test "a tab says that one of its panes printed something, and sooner that another works" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    assert loudest([pane_row(line, 1), marked(line, 2, .Printed)]) is .Printed
+    assert loudest([marked(line, 1, .Working), marked(line, 2, .Printed)]) is .Working
+}
+
 test "a computer that is lost can be tried at once, and one that is up needs no help" {
     let lost = desk.base.Computer { name: "box", up: false, stands: .Lost }
     assert help_for(lost) == .Some(.TryNow)

@@ -1,0 +1,35 @@
+# A tab that printed while another was in view is marked in the list until someone looks, and closing it can be undone.
+focus
+size 1000 640
+wait $
+# The prompt of the other session is output too, until someone goes there.
+wait new output
+click 3 of 5
+gone new output
+click 5 of 5
+wait $
+run new-pane
+wait 6 of 6
+wait $
+type sleep 2; echo late-$((3+4))
+key enter
+run previous-tab
+gone sleep 2
+wait new output
+shot marked.png
+run next-tab
+wait late-7
+gone new output
+type clear; sleep 2; echo last-$((4+5))
+key enter
+run previous-tab
+gone sleep 2
+wait new output
+# Its command has to be over, or closing asks.
+sleep 2500
+run close-others
+wait Closed
+gone new output
+shot closed.png
+run undo
+wait last-9

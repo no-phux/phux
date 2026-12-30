@@ -9,7 +9,7 @@ pub fn App.tell_ends(mut a: App, computers: [desk.base.Computer], shown: [desk.b
     let before = std.mem.take(mut a.marks)
     for c in computers { for s in c.sessions { for t in s.tabs { for p in t.panes {
         // One in several places is told of once.
-        if p.mark is .Quiet || a.marks.any({ m => m.on == p.pane }) { continue }
+        if p.mark is .Quiet | .Printed || a.marks.any({ m => m.on == p.pane }) { continue }
         let now = Marked { on: p.pane.clone(), mark: p.mark }
         let had = before.find_index({ m => m.on == p.pane })
         if had is .Some(i) {

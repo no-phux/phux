@@ -46,3 +46,32 @@ test "a program that ended is no shell: its row says so, here and in another ses
     p.is_content = true
     assert called(p) == "command"
 }
+
+test "output that nobody has seen marks its row until somebody looks, unless there is more to say" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    let two = bphux.state.PaneId.local(2)
+    a.lines[0].core.mark(two, .Some(("output", 5)))
+    let panes: Vec<desk.base.PaneRow> = []
+    for t in tabs_of(a.lines[0]) { for p in t.panes { panes.push(p.clone()) } }
+    assert panes.len() == 2 && panes[0].mark is .Quiet && panes[1].mark is .Printed
+    assert row_elsewhere(a.lines[0], two).mark is .Printed
+    assert with_output(a.lines[0], two, .Working) is .Working
+    a.lines[0].core.mark(two, .None)
+    assert with_output(a.lines[0], two, .Quiet) is .Quiet
+}
+
+test "a session that comes back to a window is looked at again, and none is while the window is not" {
+    let a = app_with("")
+    attached(mut a, 0, [1])
+    let _ = a.settle()
+    let had = std.mem.take(mut a.windows[0].frames)
+    let _ = a.settle()
+    assert !a.lines[0].core.client.focused
+    a.windows[0].frames = move had
+    let _ = a.settle()
+    assert a.lines[0].core.client.focused
+    a.windows[0].facts.window.focused = false
+    let _ = a.settle()
+    assert !a.lines[0].core.client.focused
+}
