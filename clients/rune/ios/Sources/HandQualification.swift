@@ -7,6 +7,27 @@ struct TouchTiming {
     let lateMs: TimeInterval
 }
 
+/// A write to a socket whose other end has closed is an error, and not the end of the app. The setting is read
+/// first, so that without it the check says so before the write ends the app.
+private func outlivesClosedPipe() throws {
+    var now = sigaction()
+    guard sigaction(SIGPIPE, nil, &now) == 0,
+          unsafeBitCast(now.__sigaction_u.__sa_handler, to: Int.self) == unsafeBitCast(SIG_IGN, to: Int.self) else {
+        throw NativeFailure.message("The app does not ignore SIGPIPE.")
+    }
+    var ends: [Int32] = [-1, -1]
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else {
+        throw NativeFailure.message("No pair of sockets: errno \(errno).")
+    }
+    defer { close(ends[0]) }
+    close(ends[1])
+    let sent = write(ends[0], [UInt8(0)], 1)
+    let why = errno
+    guard sent == -1, why == EPIPE else {
+        throw NativeFailure.message("A write to a closed socket gave \(sent), errno \(why).")
+    }
+}
+
 extension HandSurface {
     /// Where slow taps are written while the check runs. Set by qualify; touch reads it.
     @MainActor static var timingProbe: QualificationProbe?
@@ -22,6 +43,7 @@ extension HandSurface {
             try probe.finish(["upgrade": "2.0"])
             return
         }
+        try outlivesClosedPipe()
         let marker = "B" + UUID().uuidString.prefix(8)
         HandSurface.timingProbe = probe
         let coded = marker.utf8.map { String(format: "\\%03o", $0) }.joined()
