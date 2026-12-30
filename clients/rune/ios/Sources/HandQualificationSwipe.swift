@@ -41,11 +41,37 @@ extension HandSurface {
         await swipe(by: 20)
         try await expect(2, "pane 3 after a short swipe")
         try await typeWord(2, "T3" + tag, "a typed word after a short swipe")
+        // A program that takes the mouse, as Claude does full-screen (1000, 1002, 1003, 1006). A cat in the pane writes
+        // what it gets to a file. A vertical drag arrives as wheel turns and the pane stays; a sideways one switches to
+        // the previous pane and sends the program no wheel turn. Modes come off again before anything reads the file,
+        // since a tap in a mouse-tracking pane goes to the program. The wheel count cannot tell a sideways turn apart from
+        // a vertical one; the switch is checked by the pane's word.
+        try probe.checkpoint("swipe: vertical drag in a pane that takes the mouse")
+        keyboard.qualify("printf '\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'; stty raw -echo; timeout 12 cat -v > $HOME/swipe-mouse.log; stty sane")
+        try await Task.sleep(for: .seconds(1))
+        await swipeVertically(by: 200)
+        try probe.checkpoint("swipe: sideways drag in a pane that takes the mouse")
+        await swipe(by: 110)
+        try await expect(1, "pane 2 after a sideways drag over a program that takes the mouse")
+        try probe.checkpoint("swipe: modes off, then the wheel count")
+        try await Task.sleep(for: .seconds(12))
+        await swipe(by: -110)
+        keyboard.qualify("printf '\\033[?1000l\\033[?1002l\\033[?1003l\\033[?1006l'; echo WHEELS$(grep -c '<6[45];' $HOME/swipe-mouse.log)")
+        try await until("the wheel turns the program got") { try await self.wordAboveCaret() } is: {
+            $0.hasPrefix("WHEELS") && $0 != "WHEELS0"
+        }
         try probe.checkpoint("swipe: a second swipe right, right after the first")
         await swipe(by: 110)
         await swipe(by: 110)
         try await expect(0, "pane 1 after two quick rightward swipes")
         try await typeWord(0, "T4" + tag, "a typed word after two quick swipes")
+    }
+
+    /// A finger that pulls vertically by `dy` points, from the middle of the pane.
+    private func swipeVertically(by dy: CGFloat) async {
+        let y = aboveCaret().y
+        let x = bounds.midX
+        await touch((0...12).map { CGPoint(x: x, y: y + dy * CGFloat($0) / 12) })
     }
 
     /// A finger that pulls horizontally by `dx` points, from the middle of the pane. Positive is rightward.
