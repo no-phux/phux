@@ -9,10 +9,11 @@ use phux_client::blocks::{LinkError, same};
 use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{
-    ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, UNASK,
+    ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, RENEW_SECS, UNASK,
 };
 use serde_json::{Value, json};
-use tokio::time::Instant;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::time::{Duration, Instant};
 
 use super::asks::{at_of, call, written};
 use super::{Done, EXIT_FAILURE, Refusal, Server, agents, codes, without};
@@ -78,12 +79,18 @@ pub(super) async fn run(mut server: Server, args: AskArgs) -> Done {
         let nameless = AskRef {
             id: asked.id,
             revision: None,
+            waits: None,
         };
         (of.unwrap_or(nameless), doc)
     } else {
         let id = args.result.unwrap_or_default();
         let doc = json!({ "schema_version": 1, "terminal": at, "id": id });
-        (AskRef { id, revision: None }, doc)
+        let of = AskRef {
+            id,
+            revision: None,
+            waits: None,
+        };
+        (of, doc)
     };
     let one = One { block, at, of };
     if !args.wait && is_new {
@@ -150,11 +157,22 @@ impl One {
     }
 
     async fn state(&self, server: &mut Server) -> Result<AskState, Refusal> {
-        read(&self.said(server).await??)
+        read(&self.said(server, None).await??)
     }
 
-    async fn said(&self, server: &mut Server) -> Result<Result<wire::Opaque, LinkError>, Refusal> {
-        let args = wire::Opaque::new(ANSWER_ARGS, written(&self.of)?);
+    /// `waits` as in [`AskRef::waits`]. It is said only by whoever asked, which
+    /// alone knows the number: a question that nobody waited for stays open
+    /// when somebody who came to read its answer goes again.
+    async fn said(
+        &self,
+        server: &mut Server,
+        waits: Option<bool>,
+    ) -> Result<Result<wire::Opaque, LinkError>, Refusal> {
+        let of = AskRef {
+            waits: waits.filter(|_| self.of.revision.is_some()),
+            ..self.of.clone()
+        };
+        let args = wire::Opaque::new(ANSWER_ARGS, written(&of)?);
         Ok(server.link.read_block(self.block.block, ANSWER, args).await)
     }
 
@@ -184,11 +202,16 @@ impl One {
         deadline: Option<Instant>,
     ) -> Result<AskState, Refusal> {
         let key = same(&self.block.block.block).map_err(LinkError::from)?;
+        let stopped = stopped();
+        tokio::pin!(stopped);
+        let mut renews = Instant::now();
         loop {
-            if !self.is_open(server, key) {
-                match self.said(server).await? {
+            if !self.is_open(server, key) || renews <= Instant::now() {
+                match self.said(server, Some(true)).await? {
                     Ok(said) => match read(&said)? {
-                        AskState::Open => {}
+                        AskState::Open => {
+                            renews = Instant::now() + Duration::from_secs(RENEW_SECS);
+                        }
                         state => return Ok(state),
                     },
                     Err(why) if why.is_lost() => {
@@ -210,21 +233,43 @@ impl One {
                 }
             };
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => {
-                    return self.take_back(server).await;
+                () = &mut stopped => return self.take_back(server).await,
+                () = slept => {
+                    // The answer may have come just now.
+                    if let Ok(said) = self.said(server, Some(false)).await?
+                        && let state @ AskState::Answered { .. } = read(&said)?
+                    {
+                        return Ok(state);
+                    }
+                    return Err(Refusal::new(
+                        codes::TIMED_OUT,
+                        "nobody has answered it yet, and it stays open",
+                        format!("`{}` reads the answer", self.command()),
+                        EXIT_WAIT_TIMEOUT,
+                    ));
                 }
-                () = slept => return Err(Refusal::new(
-                    codes::TIMED_OUT,
-                    "nobody has answered it yet, and it stays open",
-                    format!("`{}` reads the answer", self.command()),
-                    EXIT_WAIT_TIMEOUT,
-                )),
+                () = tokio::time::sleep_until(renews) => {}
                 next = server.link.next() => match next {
-                    Err(why) if why.is_lost() => drop(agents::watched(server, &self.block).await?),
+                    Err(why) if why.is_lost() => {
+                        agents::watched(server, &self.block).await?;
+                        renews = Instant::now();
+                    }
                     next => drop(next?),
                 },
             }
         }
+    }
+}
+
+/// An interrupt, or a plain `kill`. Whatever else ends this, the server finds
+/// out by itself.
+async fn stopped() {
+    let Ok(mut terminate) = signal(SignalKind::terminate()) else {
+        return drop(tokio::signal::ctrl_c().await);
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminate.recv() => {}
     }
 }
 
