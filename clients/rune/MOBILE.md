@@ -37,6 +37,10 @@ Pick a host and folder in the sheet, set them in the shortcut, or say them:
 “On powerhouse in tennis, add a login screen.” The app only recognizes names
 from your hosts and folders. Choose an existing session to dictate there instead.
 
+If the host isn't connected yet, your request waits up to 30 seconds. If the agent
+can't start, the sheet opens again with your words and the reason. Closing the app
+loses a waiting request.
+
 ## Preview the phone on a computer
 
 Start a [development server](./DEVELOP.md) on a temporary socket.

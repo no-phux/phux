@@ -9,7 +9,7 @@ import UIKit
 struct StartAgentIntent: AppIntent {
     static let title: LocalizedStringResource = "Talk to Phux"
     static let description = IntentDescription(
-        "Opens Phux listening, then starts Claude Code on what you say. Pick a computer and folder in the sheet.")
+        "Opens Phux listening, then starts Claude Code on what you say. Say \"on powerhouse in tennis, …\" to pick a computer and folder.")
     static let supportedModes: IntentModes = .foreground
 
     @Parameter(title: "Host", description: "A computer's name. Empty is your default host.")
@@ -63,12 +63,16 @@ struct TalkRequest: Equatable {
     var folder: String?
     var endpoint: String?
     var key: String?
+    /// Chosen by hand or in the shortcut, so what is said does not change it.
+    var pickedHost = false
+    var pickedFolder = false
 
     init(session: String? = nil, host: String? = nil, folder: String? = nil) {
         let given = { (text: String?) in
             text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
         }
         (self.session, self.host, self.folder) = (given(session), given(host), given(folder))
+        (pickedHost, pickedFolder) = (self.host != nil, self.folder != nil)
     }
 }
 
@@ -77,8 +81,11 @@ struct HandChoices: Decodable {
         let host, session, pane, key, folder, agent, state: String
         let focused: Bool
     }
+    /// Where an agent was last started on a computer.
+    struct Last: Decodable { let host, folder: String }
     let hosts: [String]
     let panes: [Pane]
+    let last: [Last]
 
     func terminal(_ name: String, on host: String) -> Pane? {
         let matches = panes.filter { $0.host == host && $0.session == name && $0.focused && !$0.key.isEmpty }
@@ -86,9 +93,16 @@ struct HandChoices: Decodable {
     }
 }
 
-struct HandAction: Encodable {
+struct HandAction: Codable {
     let what: String
     var host = "", session = "", pane = "", key = "", folder = "", words = ""
+    var picked_host = false, picked_folder = false
+}
+
+/// Words whose agent could not be started (`Returned` in blood/phone/talk.blood).
+struct ReturnedWords: Decodable {
+    let why: String
+    let x: HandAction
 }
 
 enum TalkResult {
@@ -130,14 +144,14 @@ extension HandSurface {
     private static let talkDefault = "phux.talk.endpoint"
 
     func talkMenu() -> TalkMenu? {
-        let choices = handChoices() ?? HandChoices(hosts: [], panes: [])
+        let choices = handChoices() ?? HandChoices(hosts: [], panes: [], last: [])
         let paired = HandOrders.named(HostSettings.computers)
         let hosts = paired.compactMap { item -> TalkMenu.Host? in
             guard let endpoint = item.computer["endpoint"] as? String,
                   paired.filter({ $0.name == item.name }).count == 1 else { return nil }
             let paths = choices.panes.filter { $0.host == item.name && $0.folder.hasPrefix("/") }.map(\.folder)
             var folders = Array(Set(paths)).sorted()
-            if let last = UserDefaults.standard.string(forKey: "phux.talk.folder:\(endpoint)") {
+            if let last = choices.last.first(where: { $0.host == item.name })?.folder {
                 folders.removeAll { $0 == last }
                 folders.insert(last, at: 0)
             }
@@ -155,12 +169,15 @@ extension HandSurface {
 
     @discardableResult
     func talk(_ request: TalkRequest, _ words: String) -> TalkResult {
-        guard let menu = talkMenu(), let host = request.host, let endpoint = request.endpoint,
-              menu.hosts.contains(where: { $0.name == host && $0.endpoint == endpoint }),
-              menu.choices.hosts.contains(host) else {
-            return .refused("Connect to the selected computer or choose another one.")
+        guard let menu = talkMenu() else { return .refused("Connect to a computer before sending.") }
+        let host = request.host ?? ""
+        if let endpoint = request.endpoint, !menu.hosts.contains(where: { $0.name == host && $0.endpoint == endpoint }) {
+            return .refused("Choose a computer again. \(host) has changed.")
         }
         if let session = request.session {
+            guard menu.choices.hosts.contains(host) else {
+                return .refused("Connect to the selected computer or choose another one.")
+            }
             guard let pane = menu.choices.terminal(session, on: host), pane.key == request.key,
                   performHandAction(HandAction(what: "paste", host: host, session: session,
                                                pane: pane.pane, key: pane.key, words: words)) else {
@@ -168,17 +185,11 @@ extension HandSurface {
             }
             return .sent
         }
-        var folder = request.folder ?? ""
-        if !folder.isEmpty && !folder.hasPrefix("/") {
-            let matches = menu.folders(on: host).filter { ($0 as NSString).lastPathComponent == folder }
-            guard matches.count == 1 else { return .refused("Choose a folder on \(host) or specify an absolute path.") }
-            folder = matches[0]
-        }
-        let session = "talk-\(UUID().uuidString.lowercased())"
-        guard performHandAction(HandAction(what: "agent", host: host, session: session, folder: folder, words: words))
-        else { return .refused("Couldn’t start an agent on \(host). Reconnect and try again.") }
-        UserDefaults.standard.set(folder, forKey: "phux.talk.folder:\(endpoint)")
-        return .sent
+        // Blood reads a computer and folder out of the words, and waits for the computer.
+        let action = HandAction(what: "agent", host: host, session: "talk-\(UUID().uuidString.lowercased())",
+                                folder: request.folder ?? "", words: words,
+                                picked_host: request.pickedHost, picked_folder: request.pickedFolder)
+        return performHandAction(action) ? .sent : .refused("Couldn’t start an agent. Reconnect and try again.")
     }
 }
 
@@ -301,6 +312,7 @@ final class TalkChips: UIStackView {
             pick(host.name, image: "desktopcomputer", on: host.name == current) {
                 $0.host = host.name
                 $0.folder = nil
+                ($0.pickedHost, $0.pickedFolder) = (true, false)
             }
         }
         let standing = UIAction(title: "Start here by default", image: UIImage(systemName: "star"),
@@ -317,6 +329,7 @@ final class TalkChips: UIStackView {
         return ([""] + folders.filter { !$0.isEmpty }).map { path in
             pick(path.isEmpty ? "Home" : (path as NSString).lastPathComponent, image: "folder", subtitle: path, on: path == current) {
                 $0.folder = path
+                $0.pickedFolder = true
             }
         }
     }

@@ -37,6 +37,10 @@ final class HandOrders {
         case "link": open(order.text)
         case "computers": surface.computersRequested?()
         case "old": surface.olderServer?(order.text)
+        case "words":
+            if let back = try? JSONDecoder().decode(ReturnedWords.self, from: Data(order.text.utf8)) {
+                surface.wordsReturned?(back)
+            }
         case "ring": surface.haptics.play(["soft"])
         case "tap": surface.haptics.play(["light"])
         default: NSLog("Phux: the app asked for %@, which this phone does not know", order.what)
