@@ -44,7 +44,8 @@ extension HandSurface {
         }
         guard lines > 0 else { return "trace: no lines" }
         let parts = fields.map { "\($0) \(worst[$0] ?? 0)" }
-        return "trace over \(lines) lines: \(parts.joined(separator: ", ")), drops \(drops)"
+        // The renderer prints every second frame, so these lines can lag the slow turn by one.
+        return "trace so far, may lag a turn, \(lines) lines: \(parts.joined(separator: ", ")), drops \(drops)"
     }
 
     @MainActor func noteTurn(_ marks: LandingClock, begun: TimeInterval) {
@@ -53,7 +54,8 @@ extension HandSurface {
         HandSurface.lastTurn = marks.steps.joined(separator: ", ")
         let ms = Int(((CACurrentMediaTime() - begun) * 1000).rounded())
         if ms > 100 {
-            let before = HandSurface.events.reversed().map {
+            // Only events before this turn began: one marked at the turn's own end would read as negative.
+            let before = HandSurface.events.filter { $0.at <= begun }.reversed().map {
                 "\(Int(((begun - $0.at) * 1000).rounded())) ms after \($0.name)"
             }
             let since = before.isEmpty ? "no event before" : before.joined(separator: ", ")
