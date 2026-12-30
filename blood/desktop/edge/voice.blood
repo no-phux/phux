@@ -1,0 +1,71 @@
+/// `phux-voice`, which turns speech into text (`blood/voice`). It is a program of its own, so the large model that it
+/// loads is not in the app's memory, and a fault of it closes no window.
+namespace desk.edge
+
+/// The one that runs.
+priv struct Voice {
+    tag: u64,
+    /// It fetches the model, and hears nothing.
+    fetches: bool,
+    /// Recordings that have no text yet. It is looked at often only then.
+    open: u64 = 0,
+    heard: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+/// Beside the app, unless a script names another one.
+priv fn voice_path() -> str needs { std.sys.Env, std.sys.Process } {
+    if std.sys.Env.var("PHUX_VOICE") is .Some(path) && !path.is_empty() { return path }
+    let own = own_path()
+    "${own[..(own.rfind("/") ?? { return "phux-voice" })]}/phux-voice"
+}
+
+pub fn Edge.voice_does(mut e: Edge, does: desk.voice.Does, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
+    match does {
+        .End => if std.mem.take(mut e.voice) is .Some(v) { e.jobs.stop(v.tag) },
+        .Fetch => { if std.mem.take(mut e.voice) is .Some(v) { e.jobs.stop(v.tag) }; let _ = e.start_voice(true, now_ns, mut out) },
+        .Tell { line } => {
+            if !(if e.voice is .Some(v) { !v.fetches } else { false }) && !e.start_voice(false, now_ns, mut out) { return }
+            let v = std.mem.take(mut e.voice) ?? { return }
+            if line.contains("\"start\"") { v.open += 1 }
+            e.jobs.tell(v.tag, line, false)
+            e.jobs.rest(v.tag, false)
+            e.voice = .Some(v)
+        },
+    }
+}
+
+pub fn Edge.start_voice(mut e: Edge, fetches: bool, now_ns: u64, mut out: Vec<desk.app.Event>) -> bool needs { std.sys.Process, std.sys.Env } {
+    let tag = e.asked.len()
+    // The engine writes much to its standard error, for those who work on it.
+    let task = bphux.net.Task { tag, argv: [voice_path(), if fetches { "fetch" } else { "serve" }], limit_ns: 1 << 62, errors: fetches, listens: true }
+    if !e.jobs.start(task, now_ns) { out.push(.Heard { to: for_voice(), news: .Ran { what: "", status: .None, out: "", err: "" } }); return false }
+    e.asked.push(for_voice())
+    e.voice = .Some(Voice { tag, fetches })
+    true
+}
+
+priv fn for_voice() -> desk.app.Asker { desk.app.Asker { win: 0, area: desk.app.VOICE, what: "" } }
+
+pub fn Edge.hear_voice(mut e: Edge, mut out: Vec<desk.app.Event>) {
+    let v = std.mem.take(mut e.voice) ?? { return }
+    for line in bphux.net.lines_of(mut v.heard, e.jobs.hear(v.tag)) {
+        if line.starts_with("{\"say\":\"done\"") || line.starts_with("{\"say\":\"failed\"") { v.open = v.open.saturating_sub(1) }
+        out.push(said(line))
+    }
+    e.jobs.rest(v.tag, v.open == 0 && !v.fetches)
+    e.voice = .Some(v)
+}
+
+priv fn said(line: str) -> desk.app.Event { .Heard { to: for_voice(), news: .Loaded { what: "said", text: .Some(line.clone()), fault: "" } } }
+
+/// True when it was that one that ended.
+pub fn Edge.voice_ended(mut e: Edge, d: bphux.net.Done, mut out: Vec<desk.app.Event>) -> bool {
+    let v = std.mem.take(mut e.voice) ?? { return false }
+    if v.tag != d.tag { e.voice = .Some(v); return false }
+    // What it said last.
+    for line in bphux.net.lines_of(mut v.heard, std.bytes.Bytes.from_vec(std.bytes.of_str(d.out))) { out.push(said(line)) }
+    // One that found nothing to do for long has ended well, and nobody waits for it.
+    let status: i64 = d.status ?? 1
+    out.push(.Heard { to: for_voice(), news: .Ran { what: "", status: .Some(status), out: "", err: d.err.clone() } })
+    true
+}

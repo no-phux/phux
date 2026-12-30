@@ -1,0 +1,21 @@
+# In a pane that asks something the words are for the answer. They wait on its card until the person sends them.
+# before "$REPO/blood/desktop/scripts/speak.sh" "Yes ship it now"
+focus
+size 1100 700
+wait This computer
+type exec bash --norc
+key enter
+type answer=$(~/ask --id spoken-q --suggest Yes --suggest No . "Ship it?") && echo heard:$answer
+key enter
+wait Waiting 1
+run speak
+wait Ship it?
+wait Yes ship it now
+shot answers.png
+run speak
+gone Writing
+sleep 300
+shot answered.png
+wait send the answer
+key enter
+wait heard:Yes ship it now.

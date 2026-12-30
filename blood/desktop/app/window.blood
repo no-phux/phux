@@ -270,6 +270,12 @@ priv fn within(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.
     v.scope("asks", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.draw(f, mut v))
 }
 
+/// What the person says, above all else: they may be answering a card.
+priv fn speech(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let .Some(s) = w.voice else { return }
+    v.scope("voice", |move m: desk.voice.Msg| -> Msg { .Voice(move m) }, |mut v: ui.View<desk.voice.Msg>| desk.voice.draw(s, w.facts, panes, mut v))
+}
+
 priv fn desktop(w: Window, panes: desk.pane.Panes, was: desk.base.Facts, mut v: ui.View<Msg>) {
     if was.glass { surfaces(was, w.frosted, mut v) }
     bar(w, mut v)
@@ -298,6 +304,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
             draw_tui(f, t, panes.icons, mut v)
         } else { within(w, panes, f, was, mut v) }
         window_overlay(w, f, mut v)
+        speech(w, panes, mut v)
         // It has no title bar, and what is behind it may look the same.
         if w.is_quick() { v.rect("edge", ui.Box.fill().with_style(v.style(ui.Style { border_w: 1.0, border: .Some(f.look.line) }))) }
     }
@@ -305,6 +312,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
 }
 
 priv fn window_input(w: Window, f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
+    if voice_input(w, f, e) is .Some(m) { return .Send(.Voice(m)) }
     // On the list nobody sees where it would be typed.
     if w.covers_panes() { return .Pass }
     if desk.pages.key(w.areas.pages, f, e) is .Some(m) && f.focus is .Some(on) {
@@ -328,14 +336,31 @@ priv fn window_keys(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
     for c in f.firsts() { v.key(c.key, c.mods, .Settings(.First { chord: c })) }
 }
 
+/// While something is recorded, Escape is for that before it is for a pane or a card.
+priv fn voice_input(w: Window, f: desk.base.Facts, e: ui.InputEvent) -> Option<desk.voice.Msg> {
+    let .Some(s) = w.voice else { return .None }
+    if s.records() is .Some(_) && e.kind is .Key { key: .Escape, .. } { return .Some(.Aside) }
+    if s.is_down() && lets_go(f, e) { .Some(.Up) } else { .None }
+}
+
+/// The key that began a recording came up. A Mac says nothing of a key that comes up under Command, only of Command.
+priv fn lets_go(f: desk.base.Facts, e: ui.InputEvent) -> bool {
+    match e.kind {
+        .KeyUp { key } => f.keys.any({ k => k.1 == "speak" && desk.base.Chord.of(key, k.0.mods) == k.0 }),
+        .Mods => !e.mods.cmd && !e.mods.ctrl,
+        _ => false,
+    }
+}
+
 priv fn overlay_keys(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
     v.key(.Escape, ui.Mods {}, .Away)
     // Keep the keyboard out of the panes behind this.
     for shift in [false, true] { v.key(.Tab, ui.Mods { shift }, .Stay) }
+    v.on_input { move e => if voice_input(w, f, e) is .Some(m) { .Send(.Voice(m)) } else { .Pass } }
     let .Some(o) = w.top() else { return }
     if !o.is_panel() { return }
     for k in f.keys {
-        if k.1 == "find" || k.1 == "settings" || k.1 == "waiting" || o.area == "waiting" && desk.base.leaves_card(k.1) {
+        if k.1 == "find" || k.1 == "settings" || k.1 == "waiting" || o.area == "waiting" && (k.1 == "speak" || desk.base.leaves_card(k.1)) {
             v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() })
         }
     }

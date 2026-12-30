@@ -30,6 +30,7 @@ pub linear struct Edge {
     priv acts: Vec<(u64, u32)> = [],
     /// The Lua of the person, one for each computer.
     priv engines: Vec<Engine> = [],
+    priv voice: Option<Voice> = .None,
     /// The server of this computer.
     priv socket: str,
     /// Where phux itself is.
@@ -145,6 +146,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Withdraw { id } => e.withdraw(id),
             .Act { line, run } => e.act(mut a, line, run),
             .Lua { computer, text } => e.tell_lua(computer, text, now_ns),
+            .Voice { does } => e.voice_does(does, now_ns, mut out),
             .Forget { path } => e.forget(path),
             .Shoot => e.shoot(now_ns, mut out),
             .Choose => e.choose(mut out),
@@ -172,6 +174,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     let done = e.jobs.look(now_ns)
     if !done.is_empty() { a.behind = true }
     e.hear_lua(mut out)
+    e.hear_voice(mut out)
     e.speak_for_agent(mut a)
     for l in mut a.lines { with_acting(mut l) { mut x, mut core => let _ = x.tend(mut e.jobs, mut core) } }
     e.tend_ports(mut a)
@@ -188,7 +191,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             for l in mut a.lines { if l.id.n == n { with_acting(mut l) { mut x, mut core => x.ended(d, mut core) } } }
             continue
         }
-        if e.port_ended(mut a, d) || e.signed_in(d, mut out) || e.shot(d, mut out) { continue }
+        if e.voice_ended(d, mut out) || e.port_ended(mut a, d) || e.signed_in(d, mut out) || e.shot(d, mut out) { continue }
         if e.agents.find_index({ x => x.0 == d.tag }) is .Some(i) {
             let n = e.agents[i].1
             for l in mut a.lines { if l.id.n == n && std.mem.take(mut l.agent) is .Some(s) { s.ended(d, mut l.core); l.agent = .Some(move s) } }

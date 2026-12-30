@@ -1,0 +1,172 @@
+/// Brings what the person says to its place (`voice/`). One recording at a time, whatever window it was begun in.
+namespace desk.app
+
+/// Who hears what `phux-voice` says. No area has this name.
+pub const VOICE: str = "voice"
+priv const ANSWER: str = "your answer"
+
+priv fn App.voice_does(mut a: App, does: Option<desk.voice.Does>) { if does is .Some(d) { a.effects.push(.Voice { does: d.clone() }) } }
+
+pub fn App.voice_command(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    if name == "speak" { a.speak(w, on, mut out) } else if name == "insert-spoken" { a.insert_spoken(w) } else { a.get_model(w) }
+}
+
+/// Begins, or ends what was begun. In a pane that asks something the words are for the answer, on its card.
+priv fn App.speak(mut a: App, w: u64, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    if a.voice.records() is .Some(_) { let d = a.voice.end(a.now, false); a.voice_does(d); return }
+    if a.voice.model is .Coming { .. } { return }
+    a.voice.kept = .None
+    if a.windows[w].top() is .None && on is .Some(p) && a.asks_there(p) is .Some(q) && q.open() {
+        a.windows[w].command("waiting", desk.base.named("waiting"), on, mut out)
+        a.windows[w].areas.waiting.chosen = q.id.clone() ?? ""
+        a.voice.win = a.windows[w].id
+        let names = desk.voice.names(a.windows[w].facts)
+        let d = a.voice.begin(a.now, a.windows[w].id, .Question { id: q.id.clone() ?? "", win: a.windows[w].id }, ANSWER, names)
+        a.voice_does(.Some(d))
+        return
+    }
+    let (goal, name) = match a.goal_of(w, on) {
+        .Ok(g) => g,
+        .Err(why) => { a.voice.win = a.windows[w].id; a.voice.fault = why; return },
+    }
+    let names = desk.voice.names(a.windows[w].facts)
+    let d = a.voice.begin(a.now, a.windows[w].id, goal, name, names)
+    a.voice_does(.Some(d))
+}
+
+/// Where that would go now: the question that the person looks at, or else that pane.
+priv fn App.goal_of(a: App, w: u64, on: Option<desk.base.PaneRef>) -> Result<(desk.voice.Goal, str), str> {
+    let f: view desk.base.Facts = a.windows[w].facts
+    if a.windows[w].top() is .Some(o) && o.area == "waiting" {
+        let id = a.windows[w].areas.waiting.chosen.clone()
+        for q in f.waiting { if q.is(id) { return .Ok((.Question { id, win: a.windows[w].id }, ANSWER.clone())) } }
+        return .Err("An approval is given with its key or its button, not by voice.")
+    }
+    let .Some(at) = on else { return .Err("No pane has the keyboard.") }
+    if a.no_words(at) is .Some(why) { return .Err(why) }
+    .Ok((.Pane { on: at.clone() }, known_as(f, at)))
+}
+
+/// A pane as the person knows it, with its computer when that is another one.
+priv fn known_as(f: desk.base.Facts, on: desk.base.PaneRef) -> str {
+    let name = if f.tile(on) is .Some(t) { t.name.clone() } else if f.row(on) is .Some(r) { r.name.clone() } else { "" }
+    for x in f.frames { if x.line == on.line && !x.computer.is_empty() { return "${name} on ${x.computer}" } }
+    name
+}
+
+/// Why no words can go to that pane now, or none.
+priv fn App.no_words(a: App, on: desk.base.PaneRef) -> Option<str> {
+    let .Some(n) = a.line(on.line) else { return .Some("The way to its computer was made anew since.") }
+    if !a.lines[n].is_up() { return .Some("Its computer is not connected.") }
+    let .Some(p) = a.lines[n].core.client.pane(on.pane) else { return .Some("That pane is closed.") }
+    // One that was just closed is still there for Undo, where nobody would see what is written.
+    if !p.going.is_empty() || a.gone.contains(a.lines[n].core.key_name(on.pane)) { return .Some("That pane is closed.") }
+    if p.password { return .Some("That pane asks for a password, which is not said aloud.") }
+    if p.is_content && !p.takes { return .Some("Nothing can be written there.") }
+    for w in a.windows { if w.facts.tile(on) is .Some(t) && t.ended { return .Some("Its program has ended.") } }
+    if a.asks_there(on) is .Some(_) { return .Some("It asks something now. Answer that first.") }
+    .None
+}
+
+/// The question that waits on that pane, whichever connection knows of it.
+priv fn App.asks_there(a: App, on: desk.base.PaneRef) -> Option<desk.base.Waiting> {
+    let n = a.line(on.line)?
+    let all = a.waiting()
+    let i = all.find_index({ q => q.computer == a.lines[n].computer && q.place.pane == .Some(on.pane.clone()) })?
+    .Some(all[i].clone())
+}
+
+pub fn App.heard_voice(mut a: App, news: desk.base.News) {
+    match news {
+        .Loaded { text: .Some(line), .. } => {
+            if a.voice.hear(line) is .Some(x) { a.bring(x.0, x.1, x.2) }
+            // The next one looks again whether it is there.
+            if a.voice.model is .Asked { a.voice_does(.Some(.End)) }
+        },
+        .Ran { status, err, .. } => {
+            if a.voice.model is .Coming { .. } && status == .Some(0) { a.voice.model = .Here; return }
+            // The engine writes there for those who work on it. Only of the download it is for the person.
+            let why = if a.voice.model is .Coming { .. } && !err.trim().is_empty() { last_line(err) } else if status is .None { "This phux came without its voice (phux-voice)." } else { "What listens has stopped. Try again." }
+            a.voice.ended(why)
+        },
+        _ => {},
+    }
+}
+
+priv fn last_line(said: str) -> str { let all = said.trim().split("\n"); all[all.len() - 1].clone() }
+
+/// Puts the text where it was meant for. If that is not as it was, the text stays with the person.
+priv fn App.bring(mut a: App, t: desk.voice.Take, text: str, cut: str) {
+    if text.is_empty() { if !t.aside { a.voice.fault = if cut.is_empty() { "Nothing was heard." } else { cut.clone() } }; return }
+    if t.aside { a.voice.remember(text); return }
+    let why: Option<str> = match t.goal {
+        .Pane { on } => a.no_words(on),
+        .Question { id, win } => if a.window(win) is .Some(w) && a.windows[w].answers_with(id, text) { Option<str>.None } else { .Some("That question is not asked any more.") },
+    }
+    if why is .Some(w) { a.voice.keep(t.goal, t.name, text, w); return }
+    if t.goal is .Pane { on } { a.give_words(on, text) }
+    a.voice.remember(text)
+    a.voice.fault = cut.clone()
+    a.voice.landed = .Some(desk.voice.Landed { goal: t.goal.clone(), text: text.clone(), at: a.now })
+}
+
+/// As a paste, without a Return. The blank lets the next words follow.
+priv fn App.give_words(mut a: App, on: desk.base.PaneRef, text: str) {
+    let n = a.line(on.line) ?? { return }
+    for w in 0..a.windows.len() { if a.windows[w].facts.tile(on) is .Some(_) { let out = desk.base.Out {}; a.touch(w, on, .Bottom, mut out); a.carry_out(w, mut out); break } }
+    a.type_into(n, on.pane, .Paste { text: std.bytes.of_str("${text} ") })
+}
+
+pub fn App.told_voice(mut a: App, w: u64, m: desk.voice.Msg) {
+    match m {
+        .Up => { let d = a.voice.up(a.now); a.voice_does(d) },
+        .Stop => { let d = a.voice.end(a.now, false); a.voice_does(d) },
+        .Aside => { let d = a.voice.end(a.now, true); a.voice_does(d) },
+        .Fetch => a.get_model(w),
+        .Away => {
+            a.voice.kept = .None
+            a.voice.fault = ""
+            if a.voice.model is .Coming { .. } { a.voice_does(.Some(.End)) }
+            if a.voice.model is .Coming { .. } | .Asked { a.voice.model = .Unknown }
+        },
+        .Put => if a.voice.kept.clone() is .Some(k) {
+            match a.insert(w, k.text) { .None => a.voice.kept = .None, .Some(why) => a.voice.kept = .Some(desk.voice.Kept { why, ..k }) }
+        },
+        .Copy => if std.mem.take(mut a.voice.kept) is .Some(k) { a.copy_later = .None; a.effects.push(.Copy { text: k.text.clone() }) },
+    }
+}
+
+priv fn App.get_model(mut a: App, w: u64) {
+    if a.voice.records() is .Some(_) || a.voice.model is .Coming { .. } { return }
+    a.voice.win = a.windows[w].id
+    a.voice.fault = ""
+    a.voice.model = .Coming { at: 0 }
+    a.voice_does(.Some(.Fetch))
+}
+
+priv fn App.insert_spoken(mut a: App, w: u64) {
+    let n = a.voice.said.len()
+    if n == 0 { a.voice.win = a.windows[w].id; a.voice.fault = "Nothing was said yet."; return }
+    let text = a.voice.said[n - 1].clone()
+    if a.insert(w, text) is .Some(why) { a.voice.win = a.windows[w].id; a.voice.fault = why }
+}
+
+/// The person chose this pane for it, so it may be another one than before. Says why it cannot be.
+priv fn App.insert(mut a: App, w: u64, text: str) -> Option<str> {
+    match a.goal_of(w, a.windows[w].facts.focus.clone()) {
+        .Ok((.Pane { on }, _)) => { a.give_words(on, text); .None },
+        .Ok((.Question { id, .. }, _)) => { let _ = a.windows[w].answers_with(id, text); .None },
+        .Err(why) => .Some(why),
+    }
+}
+
+/// Once after every change. The window that shows it may be closed by now.
+pub fn App.settle_voice(mut a: App) {
+    if a.voice.is_late(a.now) { a.voice_does(.Some(.End)); a.voice.ended("The text took too long. Try again.") }
+    if a.voice.landed is .Some(l) && a.now >= l.at + desk.voice.LANDS_NS { a.voice.landed = .None }
+    a.voice.fade(a.now)
+    if a.window(a.voice.win) is .None && a.front() is .Some(w) { a.voice.win = a.windows[w].id }
+    for w in mut a.windows { w.voice = if w.id == a.voice.win && a.voice.shows() { .Some(a.voice.clone()) } else { .None } }
+}
+
+priv fn Window.answers_with(mut w: Window, id: str, text: str) -> bool { desk.waiting.says(mut w.areas.waiting, w.facts, id, text) }
