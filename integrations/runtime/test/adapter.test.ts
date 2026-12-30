@@ -343,3 +343,15 @@ test("a signal that phux would ask a person about says yes for them", async () =
   for (const signal of ["interrupt", "freeze"] as const) await cli.signal("@3", signal);
   assert.deepEqual(sent, ["signal --yes @3 interrupt", "signal @3 freeze"]);
 });
+
+test("a question is waited for without a limit, and an abort interrupts it", async () => {
+  const fake = fakeRunner(completed(JSON.stringify({ schema_version: 1, event: "asked", terminal: "@3", id: "q", answer: "-b" })));
+  const cli = new PhuxCli({ runner: fake.runner, socket: "/tmp/p.sock" });
+  assert.equal(await cli.askAndWait("@3", "-a or -b?", { id: "q", suggestions: ["-a", "-b"] }), "-b");
+  const [request] = fake.requests;
+  assert.deepEqual(request?.args, [
+    "ask", "--wait", "--json", "--id", "q", "--suggest=-a", "--suggest=-b", "--socket", "/tmp/p.sock", "--", "@3", "-a or -b?",
+  ]);
+  assert.equal(request?.stopSignal, "SIGINT");
+  assert.ok((request?.timeoutMs ?? 0) > 24 * 3600 * 1000);
+});

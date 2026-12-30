@@ -78,7 +78,7 @@ test("the shipping TUI bundle delivers this pane's mail but refuses an address a
     PHUX_TERMINAL_ID: "42",
   });
   expect(delivered.slots).toEqual(["app", "sidebar.content"]);
-  expect(delivered.subscriptions).toEqual(["permission.asked"]);
+  expect(delivered.subscriptions).toEqual([]);
   expect(delivered.remainingSubscriptions).toBe(0);
   expect(delivered.admitted).toEqual([{
     sessionID: "visible", id: "msg_phux_visible_one", text, description: "phux mail",
@@ -142,11 +142,16 @@ test("a phux of another protocol major gets no reports and no mail wait, and the
 test("an ordinary pane retains visible-session lifecycle, permissions, and mail", async () => {
   const result = await launch({ PHUX_TERMINAL_ID: "42" });
   expect(result.slots).toEqual(["app", "sidebar.content"]);
-  expect(result.subscriptions).toEqual(["permission.asked"]);
+  expect(result.subscriptions).toEqual([]);
   expect(result.remainingSubscriptions).toBe(0);
   expect(result.lifecycle).toEqual([
-    "pane @42", "show visible idle", "show visible working", "ask visible", "offer", "dispose",
+    "pane @42", "show visible idle", "asks visible null", "show visible working", "asks visible null",
+    "show visible working", 'asks visible {"kind":"permission","id":"per_1","question":"bash: ls -la"}',
+    "show visible working",
+    'asks visible {"kind":"question","id":"frm_1","question":"Which accent colour?","suggestions":["Teal","Amber"]}',
+    "offer", "dispose",
   ]);
+  expect(result.replies).toEqual([{ sessionID: "visible", formID: "frm_1", answer: { q0: "teal" } }]);
   expect(result.admitted).toHaveLength(1);
   expect(result.errors).toEqual([]);
 });

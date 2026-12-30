@@ -173,3 +173,14 @@ test("a lifeline child ends with its parent, even one killed outright", async ()
 test("lifeline and stdin are exclusive", async () => {
   await assert.rejects(nodeProcessRunner({ executable: process.execPath, args: [], lifeline: true, stdin: "x" }), TypeError);
 });
+
+test("an abort can send another signal first, which the child may answer", async () => {
+  const stop = new AbortController();
+  const child = `process.on("SIGINT", () => { process.exit(7); }); setInterval(() => {}, 1000);`;
+  setTimeout(() => stop.abort(), 500);
+  const result = await nodeProcessRunner({
+    executable: process.execPath, args: ["-e", child], signal: stop.signal, lifeline: true, stopSignal: "SIGINT",
+  });
+  assert.equal(result.termination, "aborted");
+  assert.equal(result.exitCode, 7);
+});

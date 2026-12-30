@@ -20,6 +20,8 @@ export interface RunRequest {
    * end of input; a pane closing signals both. Excludes `stdin`.
    */
   readonly lifeline?: boolean;
+  /** What an abort sends first; SIGTERM when absent. SIGKILL follows if the child stays. */
+  readonly stopSignal?: NodeJS.Signals;
 }
 
 export type ProcessTermination = "completed" | "aborted" | "timed_out" | "output_limit";
@@ -92,7 +94,7 @@ export const nodeProcessRunner: ProcessRunner = (request) =>
       if (termination !== "completed") return;
       termination = reason;
       limitedStream = stream;
-      terminate(child, ownGroup, "SIGTERM");
+      terminate(child, ownGroup, request.stopSignal ?? "SIGTERM");
       forceKill = setTimeout(() => terminate(child, ownGroup, "SIGKILL"), 1_000);
       forceKill.unref();
     };

@@ -49,6 +49,7 @@ import {
   parseAgentSessionCloseResult,
   parseAgentSessionOpenResult,
   parseAgentStateList,
+  parseAnswer,
   parseAskedEvent,
   parseCreateResult,
   parseInsertPaneResult,
@@ -121,6 +122,8 @@ export interface PhuxCliOptions {
 
 export const MINIMUM_PHUX_VERSION = "0.1.0";
 
+/** Longer than anybody waits, and the longest that a timer takes. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
 const VERSION_PATTERN = /^phux\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/;
 
 export class PhuxCli {
@@ -618,6 +621,18 @@ export class PhuxCli {
     return this.jsonCommand("ask", args, options, parseAskedEvent);
   }
 
+  /** Ask, and wait for as long as it takes. An abort takes the question back, as Ctrl-C does. */
+  async askAndWait(target: string, question: string, options: AskOptions = {}): Promise<string> {
+    const args = ["ask", "--wait", "--json"];
+    if (options.id !== undefined) args.push("--id", options.id);
+    for (const suggestion of options.suggestions ?? []) args.push(`--suggest=${suggestion}`);
+    this.pushSocket(args);
+    args.push("--", target, question);
+    return this.jsonCommand("ask", args, { ...options, timeoutMs: LONGEST_TIMER_MS }, parseAnswer, undefined, {
+      lifeline: true, stopSignal: "SIGINT",
+    });
+  }
+
   async watch(options: WatchOptions): Promise<WatchCollection> {
     requirePositiveInteger(options.durationMs, "durationMs");
     requirePositiveInteger(options.maxEvents, "maxEvents");
@@ -653,8 +668,9 @@ export class PhuxCli {
     options: ExecutionOptions,
     parser: (value: unknown) => T,
     stdin?: string,
+    how: Pick<RunRequest, "lifeline" | "stopSignal"> = {},
   ): Promise<T> {
-    const result = await this.completed(verb, args, options, false, stdin);
+    const result = await this.completed(verb, args, options, false, stdin, how);
     return this.parsed(verb, args, result.stdout, parser);
   }
 
@@ -678,10 +694,11 @@ export class PhuxCli {
     options: ExecutionOptions,
     allowNonzero: boolean,
     stdin?: string,
+    how: Pick<RunRequest, "lifeline" | "stopSignal"> = {},
   ): Promise<ProcessResult> {
     let result: ProcessResult;
     try {
-      result = await this.execute(args, options, stdin);
+      result = await this.execute(args, options, stdin, how);
     } catch (cause) {
       if (cause instanceof PhuxError) throw cause;
       const message = isMissingExecutable(cause)
@@ -699,8 +716,14 @@ export class PhuxCli {
     return result;
   }
 
-  private execute(args: string[], options: ExecutionOptions, stdin?: string): Promise<ProcessResult> {
+  private execute(
+    args: string[],
+    options: ExecutionOptions,
+    stdin?: string,
+    how: Pick<RunRequest, "lifeline" | "stopSignal"> = {},
+  ): Promise<ProcessResult> {
     const request: RunRequest = {
+      ...how,
       executable: this.executable,
       args,
       ...(this.cwd === undefined ? {} : { cwd: this.cwd }),

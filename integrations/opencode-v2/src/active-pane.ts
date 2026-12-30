@@ -1,6 +1,7 @@
 import { type FreshSession, isAgentSessionUnsupported, PhuxCli } from "../../runtime/src/adapter.js";
 import { PhuxError } from "../../runtime/src/errors.js";
 import type { AgentEventType, AgentPane } from "../../runtime/src/schemas.js";
+import type { Ask } from "./events.js";
 import { lifecycleRecord, type OpenCodeLifecycleAdapter, type OpenCodeLifecycleState } from "./lifecycle.js";
 
 const PROVIDER = "opencode";
@@ -34,6 +35,23 @@ interface Shown {
   readonly fresh?: FreshSession;
 }
 
+/** What OpenCode asks on the screen, and how an answer from phux gets there. */
+export interface PaneAsk extends Pick<Ask, "id" | "data"> {
+  readonly answer?: (text: string) => Promise<void>;
+}
+
+interface Asking extends PaneAsk {
+  readonly over: AbortController;
+  /** phux has asked it, and this ends with the answer. */
+  waits?: Promise<void>;
+}
+
+/** What a session did. An `ask` has what it asks. */
+interface Happened {
+  readonly type: AgentEventType;
+  readonly asking?: Asking;
+}
+
 /** What phux has of this pane, as far as this TUI knows. */
 interface Had {
   /** The block of the session, and which session that is. */
@@ -61,7 +79,10 @@ export class ActivePane {
   private shown: Shown | undefined;
   private state: OpenCodeLifecycleState | undefined;
   /** What the session on the screen did and phux was not told yet. */
-  private events: AgentEventType[] = [];
+  private events: Happened[] = [];
+  private asking: Asking | undefined;
+  /** The last question that was over before phux had an answer, until phux has taken it back. */
+  private takenBack: Promise<void> | undefined;
   /** Unknown until phux was asked, and after a call that failed. */
   private had: Had | undefined;
   /** The one before it in this TUI, which may still be telling. */
@@ -87,7 +108,7 @@ export class ActivePane {
     }
     if (sessionID !== undefined && this.state !== state) {
       this.state = state;
-      this.events.push(EVENT[state]);
+      this.events.push({ type: EVENT[state] });
     }
     this.start();
   }
@@ -102,12 +123,27 @@ export class ActivePane {
     this.shown = shown;
     this.state = undefined;
     this.events = [];
+    this.asksNoMore();
   }
 
-  ask(sessionID: string): void {
-    if (sessionID !== this.shown?.id) return;
-    this.events.push("ask");
+  /** What this session asks now, or that it asks nothing, however that came. */
+  asks(sessionID: string, ask: PaneAsk | undefined): void {
+    if (sessionID !== this.shown?.id || ask?.id === this.asking?.id) return;
+    this.asksNoMore();
+    if (ask !== undefined) this.asking = { ...ask, over: new AbortController() };
+    this.events.push(this.now());
     this.start();
+  }
+
+  private asksNoMore(): void {
+    this.asking?.over.abort();
+    this.takenBack = this.asking?.waits ?? this.takenBack;
+    this.asking = undefined;
+  }
+
+  private now(): Happened {
+    const { asking } = this;
+    return asking === undefined ? { type: EVENT[this.state ?? "idle"] } : { type: "ask", asking };
   }
 
   /** This TUI ends. A phux that hangs holds that up for a moment only. */
@@ -116,7 +152,7 @@ export class ActivePane {
     this.isDisposed = true;
     this.show(undefined);
     let timer: ReturnType<typeof setTimeout>;
-    await Promise.race([this.work, new Promise<void>((resolve) => { timer = setTimeout(resolve, LEAVES_WITHIN_MS); })]);
+    await Promise.race([this.settled(), new Promise<void>((resolve) => { timer = setTimeout(resolve, LEAVES_WITHIN_MS); })]);
     clearTimeout(timer!);
   }
 
@@ -127,14 +163,16 @@ export class ActivePane {
    */
   unload(): void {
     this.isDisposed = true;
+    this.asksNoMore();
     setTimeout(() => {
       if (here[REPORTS] === this) void this.dispose();
     }, this.options.loadedAgainWithinMs ?? LOADED_AGAIN_WITHIN_MS).unref();
   }
 
   /** All that phux could be told so far. */
-  settled(): Promise<void> {
-    return this.work;
+  async settled(): Promise<void> {
+    await this.work;
+    await this.takenBack;
   }
 
   private start(): void {
@@ -214,7 +252,7 @@ export class ActivePane {
       else throw error;
     }
     // One that was opened again knows nothing of what the last one was told.
-    if (this.shown?.id === id && this.state !== undefined && this.events.length === 0) this.events.push(EVENT[this.state]);
+    if (this.shown?.id === id && this.state !== undefined && this.events.length === 0) this.events.push(this.now());
   }
 
   private async close(had: Had, block: string): Promise<void> {
@@ -240,12 +278,34 @@ export class ActivePane {
     delete had.named;
   }
 
-  private async emit(event: AgentEventType, block: string | undefined): Promise<void> {
+  private async emit({ type, asking }: Happened, block: string | undefined): Promise<void> {
     const of = this.events;
-    const data = event === "ask" ? { data: { kind: "permission" } } : {};
-    if (block !== undefined) await this.cli.agentEmit?.(block, event, data);
+    if (block !== undefined) await this.cli.agentEmit?.(block, type, asking === undefined ? {} : { data: asking.data });
     // Those of another session are others by now.
     if (of === this.events) this.events.shift();
+    if (block !== undefined && asking?.over.signal.aborted === false) asking.waits ??= this.waits(asking);
+  }
+
+  /**
+   * phux shows what an agent asks in its own dialog, and takes no answer to it.
+   * So what can be answered from there is asked once more, by this TUI.
+   */
+  private async waits(asking: Asking): Promise<void> {
+    const { id, data, answer, over: { signal } } = asking;
+    if (answer === undefined || this.cli.askAndWait === undefined) return;
+    const suggestions = data.suggestions as readonly string[] | undefined;
+    try {
+      const text = await this.cli.askAndWait(this.options.target, String(data.question), {
+        id, signal, ...(suggestions !== undefined && { suggestions }),
+      });
+      if (!signal.aborted) await answer(text);
+    } catch (error) {
+      if (signal.aborted) return;
+      this.onError(error);
+      // OpenCode still asks it. phux says that again, and leads the person there.
+      this.events.push({ type: "ask", asking });
+      this.start();
+    }
   }
 }
 

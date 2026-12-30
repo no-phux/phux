@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { applyServerEvent, applyV1Event, deletedSessionId } from "../src/events.js";
+import { applyServerEvent, applyV1Event, deletedSessionId, formAsk, permissionAsk } from "../src/events.js";
 import type { OpenCodeLifecycle } from "../src/lifecycle.js";
 
 describe("V2 server events", () => {
@@ -32,6 +32,44 @@ describe("V2 server events", () => {
     await applyServerEvent(lifecycle, { type: "session.deleted", data: {} });
     expect(lifecycle.calls).toEqual([]);
     expect(deletedSessionId({ type: "session.status", data: { sessionID: "ses" } })).toBeUndefined();
+  });
+});
+
+describe("what 2.x asks", () => {
+  const options = [{ value: "teal", label: "Teal" }, { value: "amber", label: "Amber" }];
+  const field = { key: "q0", type: "string", title: "Accent", description: "Which colour?", custom: true, options };
+  const form = (...fields: object[]) => ({ id: "frm_1", sessionID: "ses", title: "Questions", fields });
+
+  test("one question has its text and choices, and an answer to it", () => {
+    const ask = formAsk(form(field));
+    expect(ask.data).toEqual({ kind: "question", id: "frm_1", question: "Which colour?", suggestions: ["Teal", "Amber"] });
+    expect(ask.reply?.("Amber")).toEqual({ q0: "amber" });
+    expect(ask.reply?.("Violet")).toEqual({ q0: "Violet" });
+    expect(() => formAsk(form({ ...field, custom: false })).reply?.("Violet")).toThrow();
+    expect(formAsk(form({ key: "name", type: "string", title: "Name?" })).reply?.("x")).toEqual({ name: "x" });
+  });
+
+  test("what phux cannot show whole or answer is told without an answer", () => {
+    expect(formAsk(form(field, { ...field, key: "q1", description: "How large?" }))).toEqual({
+      id: "frm_1", data: { kind: "question", id: "frm_1", question: "Which colour?\nHow large?" },
+    });
+    for (const change of [
+      { type: "multiselect" }, { when: [{ key: "x", op: "eq", value: "y" }] }, { hidden: true },
+      { description: "x".repeat(1_001) }, { options: [options[0], options[0]] },
+      { options: [{ value: "a", label: "two\nlines" }] }, { options: Array.from({ length: 17 }, (_, n) => ({ value: `${n}`, label: `${n}` })) },
+    ]) {
+      expect([change, formAsk(form({ ...field, ...change })).reply]).toEqual([change, undefined]);
+    }
+    expect(permissionAsk({ id: "per_1", action: "bash", resources: ["ls", "pwd"] })).toEqual({
+      id: "per_1", data: { kind: "permission", id: "per_1", question: "bash: ls: pwd" },
+    });
+  });
+
+  test("a form is asked, and over with its reply", async () => {
+    const lifecycle = fakeLifecycle();
+    await applyServerEvent(lifecycle, { type: "form.created", data: { form: form(field) } });
+    await applyServerEvent(lifecycle, { type: "form.replied", data: { sessionID: "ses", id: "frm_1", answer: {} } });
+    expect(lifecycle.calls).toEqual([["ask", "ses", formAsk(form(field)).data], ["observeState", "ses", "working"]]);
   });
 });
 

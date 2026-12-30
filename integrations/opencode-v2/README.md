@@ -92,7 +92,7 @@ The companion runs inside each CLI, so a shared OpenCode service does not need
 to know which phux pane displays a session. It claims only the session visible
 in this TUI and clears the prior claim on navigation or exit, so
 phux knows which conversation the pane shows. It tells phux the session's id, whether it
-works, and that it asks something, never what is said: phux reads
+works, and what it asks you, but nothing else that is said: phux reads
 [the chat](../../docs/opencode.md#flip-between-the-terminal-and-a-chat) from OpenCode itself.
 At OpenCode's first screen, where there is no session, it names the next one to phux: an id that
 it picks, with the directory, agent and model that the TUI would begin with. When the chat says

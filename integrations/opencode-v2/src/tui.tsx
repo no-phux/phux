@@ -3,8 +3,9 @@ import { Plugin, usePlugin } from "@opencode/plugin/tui";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import { PhuxCli } from "../../runtime/src/adapter.js";
-import { ActivePane } from "./active-pane.js";
-import { firstScreen } from "./first-screen.js";
+import { ActivePane, type PaneAsk } from "./active-pane.js";
+import { formAsk, permissionAsk } from "./events.js";
+import { type Context, firstScreen } from "./first-screen.js";
 import { openCodeMail } from "./mail.js";
 import { confirmOwnPane } from "../../runtime/src/own-pane.js";
 import { reportOnce, setIntegrationUpdate } from "../../runtime/src/version-gate.js";
@@ -36,7 +37,12 @@ export default Plugin.define({
     const removeSlot = ctx.ui.slot({
       append: "app",
       render: () => {
-        createEffect(firstScreen(ctx, active));
+        const follow = firstScreen(ctx, active);
+        createEffect(() => {
+          follow();
+          const route = ctx.ui.router.current();
+          if (route.type === "session") active.asks(route.sessionID, asksNow(ctx, route.sessionID));
+        });
         createEffect(() => {
           const route = ctx.ui.router.current();
           const sessionID = route.type === "session" ? route.sessionID : undefined;
@@ -56,11 +62,9 @@ export default Plugin.define({
       append: "sidebar.content",
       render: (input) => <PhuxSidebar sessionID={input.sessionID} />,
     });
-    const stopPermission = ctx.data.on("permission.asked", (event) => active.ask(event.data.sessionID));
 
     return async () => {
       mail.stop();
-      stopPermission();
       removeSlot();
       removeSidebar();
       // Only at the end of the TUI itself is its screen gone by now.
@@ -69,6 +73,21 @@ export default Plugin.define({
     };
   },
 });
+
+/**
+ * What the session asks first. It is read from OpenCode's state, so it is also
+ * over when somebody answered elsewhere, and there again after a visit to another session.
+ */
+function asksNow({ data: { session } }: Context, sessionID: string): PaneAsk | undefined {
+  const [permission] = session.permission.list(sessionID) ?? [];
+  if (permission !== undefined) return permissionAsk(permission);
+  const [form] = session.form.list(sessionID) ?? [];
+  if (form === undefined) return undefined;
+  const { id: formID } = form;
+  const { id, data, reply } = formAsk(form);
+  if (reply === undefined) return { id, data };
+  return { id, data, answer: (text) => session.form.reply({ sessionID, formID, answer: reply(text) }) };
+}
 
 function ownedTargets(ctx: any, sessionID: string): string[] {
   const found = new Set<string>();

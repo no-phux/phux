@@ -397,6 +397,11 @@ export function parseAskedEvent(value: unknown): AskedEvent {
   };
 }
 
+/** The answer in what `phux ask --wait --json` prints. */
+export function parseAnswer(value: unknown): string {
+  return string(record(value, "$ (phux ask --wait --json CLI shape)").answer, "$.answer");
+}
+
 export function parseWatchEvent(value: unknown, path = "$ (phux watch --json line)"): WatchEvent {
   const root = record(value, path);
   const name = string(root.event, `${path}.event`);

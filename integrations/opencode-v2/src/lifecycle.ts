@@ -1,5 +1,6 @@
 import type {
   AgentEmitOptions,
+  AskOptions,
   AgentSessionOpenOptions,
   ExecutionOptions,
 } from "../../runtime/src/adapter.js";
@@ -27,6 +28,7 @@ export interface OpenCodeLifecycleAdapter {
   agentSessionOpen?(target: string, options: AgentSessionOpenOptions): Promise<AgentSessionOpenResult>;
   agentEmit?(target: string, type: AgentEventType, options?: AgentEmitOptions): Promise<AgentEmitResult>;
   agentSessionClose?(target: string, options?: ExecutionOptions): Promise<AgentSessionCloseResult>;
+  askAndWait?(target: string, question: string, options?: AskOptions): Promise<string>;
 }
 
 export interface OpenCodeLifecycleOptions {

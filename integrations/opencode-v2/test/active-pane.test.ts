@@ -12,6 +12,8 @@ const fresh = (id: string, directory = "/work"): FreshSession =>
   ({ id, directory, agent: "build", model: { provider: "here", id: "m" } });
 const refuses = (code: string) => new PhuxError("command_failed", code, { cliError: { error: { code } } });
 
+const permission = { id: "per_1", data: { kind: "permission", id: "per_1", question: "bash: ls" } };
+
 const unanswered = () => new PhuxError("timeout", "phux did not answer");
 const gone = () => new PhuxError("command_failed", "gone", { cliError: { error: { code: "no_such_target" } } });
 
@@ -25,6 +27,8 @@ class Phux {
   tooOld: string | undefined;
   /** For each of the next calls: it fails, and whether it was done all the same. */
   readonly fails: ("before" | "after")[] = [];
+  /** What `phux ask --wait` asks now, and how it ends. */
+  asked: { question: string; suggestions: readonly string[] | undefined; ends: (answer: string | Error) => void } | undefined;
   private blocks = 2;
 
   add(native_id: string, provider = "opencode"): Session {
@@ -80,6 +84,20 @@ class Phux {
       this.sessions.splice(this.sessions.indexOf(this.find(block)), 1);
       return { resource: block, closed: true };
     }),
+    askAndWait: (_, question, { id, suggestions, signal } = {}) => new Promise((resolve, reject) => {
+      this.calls.push(`asks ${id}`);
+      const ends = (answer: string | Error): void => {
+        this.asked = undefined;
+        if (typeof answer === "string") resolve(answer);
+        else reject(answer);
+      };
+      signal?.addEventListener("abort", () => {
+        if (this.asked?.ends !== ends) return;
+        this.calls.push(`takes back ${id}`);
+        ends(new Error("aborted"));
+      });
+      this.asked = { question, suggestions, ends };
+    }),
   };
 
   tui(): ActivePane {
@@ -98,9 +116,9 @@ test("a pane belongs only to the session on the screen, also an idle one", async
   const pane = phux.tui();
   pane.show("first");
   await pane.settled();
-  pane.ask("second");
+  pane.asks("second", permission);
   pane.show("first", "working");
-  pane.ask("first");
+  pane.asks("first", permission);
   await pane.settled();
   pane.show("second");
   await pane.settled();
@@ -119,7 +137,7 @@ test("sessions that were only passed by are not told", async () => {
   const pane = phux.tui();
   pane.show("first");
   pane.show("second", "working");
-  pane.ask("second");
+  pane.asks("second", permission);
   pane.show("third");
   await pane.settled();
   expect(phux.calls).toEqual(["look", "open third", "name opencode:third", "stop third"]);
@@ -153,7 +171,7 @@ test("a session closed by somebody else is opened again with what it does", asyn
   pane.show("first", "working");
   await pane.settled();
   phux.sessions = [];
-  pane.ask("first");
+  pane.asks("first", permission);
   await pane.settled();
   expect(phux.calls.slice(-4)).toEqual(["ask undefined", "look", "open first", "ask first"]);
   expect(phux.shown).toEqual(["first"]);
@@ -285,4 +303,57 @@ test("a plugin that is loaded again at the first screen offers anew", async () =
   await Bun.sleep(40);
   expect(phux.calls).toEqual(["look", "offer next in /work", "look", "close next", "offer next in /work"]);
   expect(phux.shown).toEqual([null]);
+});
+
+/** A pane that works and then asks something that phux can answer. */
+async function asking(phux: Phux) {
+  const answers: string[] = [];
+  const pane = phux.tui();
+  pane.show("first", "working");
+  const question = {
+    id: "frm_1", data: { kind: "question", id: "frm_1", question: "Which?", suggestions: ["Teal", "Amber"] },
+    answer: async (text: string) => { answers.push(text); },
+  };
+  pane.asks("first", question);
+  await pane.settled();
+  return { pane, question, answers };
+}
+
+test("a question is answered in phux, and OpenCode gets the answer", async () => {
+  const phux = new Phux();
+  const { pane, question, answers } = await asking(phux);
+  expect(phux.asked).toMatchObject({ question: "Which?", suggestions: ["Teal", "Amber"] });
+  // It is the same one, however often the screen changes.
+  pane.asks("first", { ...question });
+  phux.asked?.ends("Amber");
+  await Bun.sleep(0);
+  expect(answers).toEqual(["Amber"]);
+  pane.asks("first", undefined);
+  await pane.settled();
+  expect(phux.calls.slice(3)).toEqual(["prompt first", "ask first", "asks frm_1", "prompt first"]);
+  expect(phux.errors).toEqual([]);
+});
+
+test("a question that is over in OpenCode, or no more on the screen, is taken back", async () => {
+  const ends: ((pane: ActivePane) => unknown)[] = [
+    (pane) => pane.asks("first", undefined), (pane) => pane.show("second"), (pane) => pane.unload(), (pane) => pane.dispose(),
+  ];
+  for (const end of ends) {
+    const phux = new Phux();
+    const { pane, answers } = await asking(phux);
+    await end(pane);
+    await pane.settled();
+    expect(phux.calls).toContain("takes back frm_1");
+    expect([phux.asked, answers, phux.errors]).toEqual([undefined, [], []]);
+  }
+});
+
+test("a question that phux cannot ask stays told, to be answered in the pane", async () => {
+  const phux = new Phux();
+  const { pane } = await asking(phux);
+  phux.asked?.ends(refuses("usage_error"));
+  await Bun.sleep(0);
+  await pane.settled();
+  expect(phux.calls.slice(-2)).toEqual(["asks frm_1", "ask first"]);
+  expect(phux.errors).toHaveLength(1);
 });
