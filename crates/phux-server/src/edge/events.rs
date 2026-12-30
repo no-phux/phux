@@ -204,7 +204,7 @@ impl Commit<'_> {
     ) -> Result<(), Mismatch> {
         for block in &touched.blocks {
             match (was.block(*block, key), is.block(*block, key)) {
-                (Some(old), Some(new)) if old == new => {}
+                (Some(old), Some(new)) if *old == *new => {}
                 (_, Some(new)) => out.push(Change::Block(Box::new(same(&*new)?))),
                 // It is still in the session, and only hidden now.
                 (Some(_), None) if self.stays(*block, key) => out.push(Change::BlockGone {
