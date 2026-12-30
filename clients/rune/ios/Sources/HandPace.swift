@@ -9,4 +9,10 @@ extension HandSurface {
         guard !laysOut, !mustDraw, let screen = window?.screen else { return false }
         return CACurrentMediaTime() - drawnAt < 1 / Double(max(screen.maximumFramesPerSecond, 1))
     }
+
+    /// The last picture lacks something that is ready now, or has its turn in the next one.
+    func drawsMore() {
+        owesFrame = true
+        if active { link?.isPaused = false }
+    }
 }

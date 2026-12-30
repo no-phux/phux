@@ -36,7 +36,7 @@ final class HandSurface: UIView {
     /// The bottom inset the pane lays out with: the keyboard's room while it is up.
     var keyboardRoom: CGFloat { layout?.insets.bottom ?? 0 }
     private lazy var clock = HandClock(self)
-    private var active = UIApplication.shared.applicationState == .active
+    private(set) var active = UIApplication.shared.applicationState == .active
     private var turning = false
     private var asks: UInt32 = 0
     private var finger: UITouch?
@@ -50,7 +50,7 @@ final class HandSurface: UIView {
     private var coast: HandCoast?
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
-    private var link: CADisplayLink?
+    private(set) var link: CADisplayLink?
     private struct Layout: Equatable {
         let size: CGSize
         let scale: CGFloat
@@ -85,7 +85,10 @@ final class HandSurface: UIView {
         holding?.cancel()
         keyboard.input.retire()
         if handle != 0 { phux_native_close(handle); HandHosts.remove(handle); handle = 0 }
-        if let renderer { ui_metal_destroy(renderer) }
+        if let renderer {
+            ui_metal_set_icon_ready_cb(renderer, nil, nil)
+            ui_metal_destroy(renderer)
+        }
         renderer = nil
     }
 
@@ -160,6 +163,7 @@ final class HandSurface: UIView {
         let icons = Bundle.main.path(forResource: "JetBrainsMonoNLNerdFontMono-Regular", ofType: "ttf") ?? ""
         handle = Array(icons.utf8).withUnsafeBufferPointer { phux_native_open(isDark, onList, $0.baseAddress, $0.count) }
         HandHosts.add(self, handle)
+        ui_metal_set_icon_ready_cb(renderer, handLeftOut, UnsafeMutableRawPointer(bitPattern: UInt(handle)))
         look()
     }
 
