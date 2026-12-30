@@ -12,7 +12,8 @@ final class HandSurface: UIView {
     /// Blood's `UiMetal`.
     private(set) var renderer: OpaquePointer?
     private(set) var laysOut = false
-    /// The last frame found no drawable, so it is drawn once more.
+    let order = HandFrameOrder()
+    /// The last frame found no drawable or came too late for its transaction, so it is drawn once more.
     var owesFrame = false
     private(set) lazy var haptics = Haptics(view: self)
     private(set) lazy var reader = HandReader(self)

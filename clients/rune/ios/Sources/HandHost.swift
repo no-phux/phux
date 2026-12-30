@@ -17,6 +17,29 @@ enum HandHosts {
     static func renderer(_ handle: UInt64) -> OpaquePointer? { self[handle]?.renderer }
 }
 
+/// Knows a picture that the screen may never show. One drawn with the view's own
+/// layout lands in UIKit's transaction. Of what is drawn before that is
+/// committed, Core Animation can go on showing the older one, so it is drawn
+/// once more afterwards.
+@MainActor
+final class HandFrameOrder {
+    private var open = false
+
+    /// Whether this picture came while the transaction of an earlier one was open.
+    func isLate(layingOut: Bool) -> Bool {
+        let late = open
+        guard layingOut, !open else { return late }
+        open = true
+        // Core Animation commits in an observer of order 2,000,000, and this is called after it.
+        let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
+        let committed = CFRunLoopObserverCreateWithHandler(nil, activities, false, 2_000_001) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.open = false }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), committed, .commonModes)
+        return late
+    }
+}
+
 @MainActor @_cdecl("blood_ui_capabilities")
 func handCapabilities() -> UInt64 { UInt64(UI_CAP_TRIS | UI_CAP_ICONS | UI_CAP_A11Y | UI_CAP_IME) }
 
@@ -109,6 +132,7 @@ func handPresentFrame(
     // With the view's own layout, a frame lands in UIKit's transaction, so the
     // two never show different sizes.
     let sync = surface.laysOut ? UI_METAL_FRAME_SYNC : 0
+    let late = surface.order.isLate(layingOut: surface.laysOut)
     #if targetEnvironment(simulator)
     let drawStart = CACurrentMediaTime()
     #endif
@@ -117,7 +141,7 @@ func handPresentFrame(
         runs, UInt32(runCount), text, textLength, strokes, UInt32(strokeCount),
         images, UInt32(imageCount), clips, UInt32(clipCount), 0, sync)
     let lost = ui_metal_dropped_frames(metal) != dropped
-    surface.owesFrame = lost
+    surface.owesFrame = lost || late
     #if targetEnvironment(simulator)
     HandSurface.noteDraw(since: drawStart, lost: lost)
     #endif
