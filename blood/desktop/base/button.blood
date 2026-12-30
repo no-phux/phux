@@ -18,15 +18,6 @@ pub fn button<Msg>(f: Facts, key: str, label: str, weight: Weight, mut v: ui.Vie
     v.button_box(key, label, .Hug, .Fixed { pt: f.press_high() }, v.style(button_look(f, weight)), move msg)
 }
 
-/// A word in the middle of all the room that a finger gets. `says` is for a screen reader.
-pub fn wide_press<Msg>(key: str, label: str, says: str, look: ui.Style, mut v: ui.View<Msg>, move msg: Msg) {
-    v.stack(key, ui.Box.fill()) { mut v =>
-        v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(look.bg ?? ui.Color.clear()), radius: look.radius }), move msg)
-        v.describe_label(says)
-        v.row("word", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("label", label, v.style(ui.Style { bg: .None, ..look })) }
-    }
-}
-
 /// One that cannot be pressed yet.
 pub fn button_later<Msg>(f: Facts, key: str, label: str, mut v: ui.View<Msg>, move msg: Msg) {
     v.button_box(key, label, .Hug, .Fixed { pt: f.press_high() }, v.style(ui.Style { opacity: 0.45, ..button_look(f, .Calm) }), move msg)
