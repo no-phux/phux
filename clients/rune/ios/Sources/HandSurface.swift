@@ -40,6 +40,14 @@ final class HandSurface: UIView {
     private(set) var touches = HandTouches()
     private(set) var beganInPane = false
     private var holding: DispatchWorkItem?
+    #if targetEnvironment(simulator)
+    /// The socket of the connection the phone took last. The check cuts it, and Blood closes it itself.
+    var tookWay: Int32 = -1
+    /// How many connections the phone has taken, so the check can tell a new one from the first.
+    var tookCount = 0
+    /// The check's hook for one turn: it runs at the end of `turn()` and clears itself when it is done.
+    var onTurnEnd: (() -> Void)?
+    #endif
     /// Whether this hold has already waited its deferral for queued touches.
     private var deferredHold = false
     /// The simulator check turns this off to show the bug the deferral is for. Always on in use.
@@ -210,6 +218,9 @@ final class HandSurface: UIView {
         orders.drain()
         guard handle != 0 else { return } // An order can replace this view.
         keyboard.follow()
+        #if targetEnvironment(simulator)
+        if let hook = onTurnEnd { hook() }
+        #endif
         clock.follow(handle)
         refreshAgentCard()
         link?.isPaused = !(owesFrame || coast != nil || asks & 1 != 0)
@@ -244,6 +255,10 @@ final class HandSurface: UIView {
     }
 
     func took(_ way: Int32, line: UInt32) {
+        #if targetEnvironment(simulator)
+        tookWay = way
+        tookCount += 1
+        #endif
         phux_native_way(handle, line, way)
         wake()
     }
