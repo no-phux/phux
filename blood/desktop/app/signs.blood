@@ -36,17 +36,6 @@ priv fn App.keeps_secret(a: App, w: Window) -> bool {
     if a.lines[n].core.client.pane(on.pane) is .Some(p) { p.password } else { false }
 }
 
-/// Whether letters are for a pane: the one that has the keyboard, or one that was asked for and is to get it. What is
-/// typed for that one is kept until it is there, so the system's keyboard stays up for it.
-pub fn App.takes_letters(a: App, win: u32) -> bool {
-    if a.types_at(win) is .Some(_) { return true }
-    let w = a.window(win) ?? { return false }
-    let x: view Window = a.windows[w]
-    if x.covers_panes() || x.areas.list.filtering || !x.facts.over.is_empty() { return false }
-    let line = a.keyed(w) ?? { return false }
-    a.waits(line) is .Some(.Next { .. })
-}
-
 /// Where the next letter comes in the pane that has the keyboard, for the system's input methods. None while
 /// something is open over the panes: that has a field of its own.
 pub fn App.types_at(a: App, win: u32) -> Option<ui.Rect> {
