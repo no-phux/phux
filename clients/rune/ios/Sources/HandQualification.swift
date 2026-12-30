@@ -36,7 +36,7 @@ extension HandSurface {
         try await wait("the session in the list") { session()?.accessibilityActivate() == true }
         try await wait("a pane that takes letters") { phux_native_writes(self.handle) == 1 }
         let first = await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
-        try probe.checkpoint("first tap: landed \(first.landMs) ms, main back late \(first.lateMs) ms")
+        probe.note("first tap: landed \(first.landMs) ms, main back late \(first.lateMs) ms")
         try await wait("the keyboard") { self.keyboard.isUp }
         try await wait("the pane to make room for the keyboard") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
         // The app is dark until a person chooses otherwise, and this phone is light.
@@ -217,7 +217,7 @@ extension HandSurface {
         lifted(at: path[path.count - 1], at: ProcessInfo.processInfo.systemUptime)
         let timing = TouchTiming(landMs: landing * 1000, lateMs: late * 1000)
         if timing.landMs > 100 || timing.lateMs > 100 {
-            try? HandSurface.timingProbe?.checkpoint("slow tap: landed \(timing.landMs) ms, main back late \(timing.lateMs) ms")
+            HandSurface.timingProbe?.note("slow tap: landed \(timing.landMs) ms, main back late \(timing.lateMs) ms")
         }
         return timing
     }

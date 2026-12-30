@@ -12,6 +12,9 @@ final class QualificationProbe: NSObject {
     private var transport: String?
     private var failed = false
     private var stage = "contracts"
+    #if targetEnvironment(simulator)
+    private var notes: [String] = []
+    #endif
     private var stem: String { (resuming ? "resume-" : "") + "blood-connection-diagnostics" }
 
     init?(arguments: [String]) {
@@ -89,9 +92,16 @@ final class QualificationProbe: NSObject {
         try? write(["schema": 1, "sealed": true], name: "blood-background.json")
     }
 
+    /// Timings and other facts that every later write carries, so that the last checkpoint does not hide them.
+    func note(_ text: String) {
+        #if targetEnvironment(simulator)
+        notes.append(text)
+        #endif
+    }
+
     func checkpoint(_ name: String) throws {
         stage = name
-        try write(["schema": 1, "stage": name], name: "blood-probe-state.json")
+        try write(["schema": 1, "stage": name, "notes": notes], name: "blood-probe-state.json")
     }
 
     func finish(_ proof: [String: Any]) throws {
@@ -118,6 +128,7 @@ final class QualificationProbe: NSObject {
         _ = phux_rune_ios_finish_connection_diagnostics()
         var failure: [String: Any] = ["schema": 1, "error": stage, "preparation_failed": true]
         if let detail { failure["detail"] = detail }
+        failure["notes"] = notes
         try? write(failure, name: "blood-qualification.json")
         #endif
     }
