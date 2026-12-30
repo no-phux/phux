@@ -62,6 +62,8 @@ export class ActivePane {
   private state: OpenCodeLifecycleState | undefined;
   /** What the session on the screen did and phux was not told yet. */
   private events: AgentEventType[] = [];
+  /** What it asks and has no answer to yet. */
+  private readonly asks = new Set<string>();
   /** Unknown until phux was asked, and after a call that failed. */
   private had: Had | undefined;
   /** The one before it in this TUI, which may still be telling. */
@@ -102,11 +104,21 @@ export class ActivePane {
     this.shown = shown;
     this.state = undefined;
     this.events = [];
+    this.asks.clear();
   }
 
-  ask(sessionID: string): void {
+  /** It waits for the person. phux reads from OpenCode itself what is asked. */
+  ask(sessionID: string, id: string): void {
     if (sessionID !== this.shown?.id) return;
+    this.asks.add(id);
     this.events.push("ask");
+    this.start();
+  }
+
+  /** That has its answer, or none is wanted any more. */
+  answered(sessionID: string, id: string): void {
+    if (sessionID !== this.shown?.id || !this.asks.delete(id) || this.asks.size > 0) return;
+    if (this.state !== undefined) this.events.push(EVENT[this.state]);
     this.start();
   }
 

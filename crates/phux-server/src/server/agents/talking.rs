@@ -17,6 +17,8 @@ pub(super) struct Talking<S> {
     pub(super) host: Option<BlockKey>,
     /// Someone looks at it.
     pub(super) is_watched: bool,
+    /// The agent waits for a person, so what it asks is read though nobody looks.
+    pub(super) is_asking: bool,
     pub(super) line: Option<Line<S>>,
     /// The last line was to a plugin's program, which only reads.
     pub(super) was_read: bool,
@@ -57,6 +59,7 @@ impl<S> Talking<S> {
         Self {
             host: None,
             is_watched: false,
+            is_asking: false,
             line: None,
             was_read: false,
             lines: 0,
@@ -81,6 +84,11 @@ impl<S> Talking<S> {
         self.lines
     }
 
+    /// Whether there is to be a line to the agent.
+    pub(super) const fn is_wanted(&self) -> bool {
+        self.is_watched || self.is_asking
+    }
+
     pub(super) fn is_on(&self, number: u64) -> bool {
         self.line.as_ref().is_some_and(|line| line.number == number)
     }
@@ -101,7 +109,7 @@ impl<S> Talking<S> {
     /// Hang up, and say why to those who look.
     pub(super) fn is_away(&mut self, phase: Phase, why: String) {
         self.hangs_up();
-        if !self.is_watched {
+        if !self.is_wanted() {
             return self.starts_over(Cut::default());
         }
         let state = State {
@@ -158,8 +166,18 @@ impl<S> Talking<S> {
 
     pub(super) fn watched(&mut self, is_watched: bool) {
         self.is_watched = is_watched;
+        self.is_less_wanted();
+    }
+
+    /// The agent says that it waits for a person, or not any more.
+    pub(super) fn asking(&mut self, is_asking: bool) {
+        self.is_asking = is_asking;
+        self.is_less_wanted();
+    }
+
+    fn is_less_wanted(&mut self) {
         self.used = Instant::now();
-        if !is_watched && self.line.is_none() {
+        if !self.is_wanted() && self.line.is_none() {
             self.starts_over(Cut::default());
         }
     }
@@ -173,9 +191,9 @@ impl<S> Talking<S> {
         self.used = Instant::now();
     }
 
-    /// Since when nobody looks and nothing is asked of it, or now.
+    /// Since when nobody looks, and nothing is asked by it or of it, or now.
     pub(super) fn idle_since(&self) -> Instant {
-        if self.is_watched || self.calls > 0 {
+        if self.is_wanted() || self.calls > 0 {
             return Instant::now();
         }
         self.used
