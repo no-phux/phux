@@ -31,6 +31,7 @@ extension HandSurface {
             let old = "OLD\(pane)" + tag
             keyboard.qualify("PS1=; echo \(old)")
             try await until("the old pane to show \(old)") { try await self.wordAboveCaret() } is: { $0 == old }
+            if pane > 0 { last[pane - 1] = old }
             run("split-right")
             if pane == 1 {
                 try await typeRightAfterSplit(pane, "FILL\(pane)" + tag)
