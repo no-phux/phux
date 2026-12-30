@@ -16,8 +16,19 @@ struct HandPaceCounts {
     /// Since when a picture is owed, and the longest that one was.
     private var owedSince: TimeInterval?
     private var longestOwed: TimeInterval = 0
-    /// When each of the last pictures was handed to Metal.
-    private var handed: [TimeInterval] = []
+    /// The last pictures handed to Metal: when, whether the layout's own, and in which round of the main loop.
+    private var handed: [(at: TimeInterval, layout: Bool, round: Int)] = []
+
+    /// How often the main loop has gone round. The observer comes after UIKit's own, which ends the transaction that a
+    /// layout's picture is shown with.
+    private static var rounds = 0
+    private static let watch: Void = {
+        let ends = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
+        let observer = CFRunLoopObserverCreateWithHandler(nil, ends, true, CFIndex.max) { _, _ in
+            MainActor.assumeIsolated { HandPaceCounts.rounds += 1 }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }()
 
     mutating func hold() {
         held += 1
@@ -32,15 +43,22 @@ struct HandPaceCounts {
     /// what the surface says of itself now was so when the picture began. A slow one's answer says what it met.
     mutating func draw(on surface: HandSurface, since start: TimeInterval, lost: Bool) -> String {
         let now = CACurrentMediaTime()
-        let before = handed.filter { start - $0 < 0.05 }.count
+        _ = Self.watch
+        let before = handed.filter { start - $0.at < 0.05 }
+        let own = handed.last { $0.layout }
         if lost { owe() } else { count(on: surface, start) }
-        handed = Array((handed + [now]).suffix(8))
+        handed = Array((handed + [(at: now, layout: surface.laysOut, round: Self.rounds)]).suffix(8))
         guard now - start > 0.1 else { return "" }
         let shown = surface.window != nil && !surface.isHidden && surface.alpha > 0
         let active = UIApplication.shared.applicationState == .active
         let kind = surface.laysOut ? "the layout's own" : (surface.mustDraw ? "the link's" : "a turn's")
         let place = "view \(shown ? "on" : "off") screen, app \(active ? "active" : "not active")"
-        return ", \(kind), \(before) handed over in the 50 ms before, \(place)"
+        let owns = before.filter { $0.layout }.count
+        let recent = "\(before.count) handed over in the 50 ms before, \(owns) of them the layout's own"
+        let last = own.map {
+            "the last of the layout's own \(ms(start - $0.at)) ms and \(Self.rounds - $0.round) rounds before"
+        }
+        return ", \(kind), \(recent), \(last ?? "none of the layout's own"), \(place)"
     }
 
     private mutating func count(on surface: HandSurface, _ start: TimeInterval) {
