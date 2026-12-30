@@ -224,12 +224,19 @@ pub fn Theme.state_style(t: Theme, s: State) -> vt.Style {
     if s == .NeedsYou || s == .Failed || s == .Done { t.bold(slot) } else { t.fg(slot) }
 }
 
-/// `exited 3`, `killed by signal 9`, or `exited`.
+/// `exited 3 · 4.2 s`, `killed by signal 9`, or `exited`.
 pub fn ended_text(e: bphux.state.Ended) -> str {
     let how = if e.never_ran { "not started" } else if e.status is .Some(n) { "exited ${n}" } else if e.signal is .Some(n) { "killed by signal ${n}" } else { "exited" }
     let .Some(ms) = e.ran_ms else { return how }
+    "${how} · ${lasted(ms)}"
+}
+
+/// `4.2 s`, `3 min 5 s` or `2 h 14 min`.
+priv fn lasted(ms: u64) -> str {
     let tenths = (ms + 50) / 100
-    "${how} · ${tenths / 10}.${tenths % 10} s"
+    if tenths < 600 { return "${tenths / 10}.${tenths % 10} s" }
+    let s = tenths / 10
+    if s < 3600 { "${s / 60} min ${s % 60} s" } else { "${s / 3600} h ${s / 60 % 60} min" }
 }
 
 /// The bar's word on the focused pane: how it ended, or that its machine is gone, or who and what

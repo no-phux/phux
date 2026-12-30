@@ -154,6 +154,13 @@ test "an ended pane says how it ended" {
     assert f.cursor == .None
 }
 
+test "how long a program ran is said in words that stay short" {
+    let cases: Vec<(u64, str)> = [(0, "0.0 s"), (4240, "4.2 s"), (59949, "59.9 s"), (59950, "1 min 0 s"), (185000, "3 min 5 s"), (8099000, "2 h 14 min")]
+    for (ms, said) in cases {
+        std.test.assert_eq("$ms", ended_text(bphux.state.Ended { status: .Some(3), ran_ms: .Some(ms) }), "exited 3 · ${said}")
+    }
+}
+
 test "a notice and a pending key lie over the bar's right end" {
     let s = Screen.new([], Outer {})
     let c = two_panes(80, 12)

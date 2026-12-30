@@ -88,6 +88,8 @@ priv fn read_why(c: std.json.Cursor) -> Why fails { std.json.Bad, std.Malformed 
 
 priv fn read_run(c: std.json.Cursor) -> Run fails { std.json.Bad, std.Malformed } {
     let run = Run { id: c.field("id")?.as_u64()?, state: c.field("state")?.as_str()?, server: opt_key(c, "server")? ?? Key {} }
+    run.started = c.opt_u64("started")?
+    run.ended = c.opt_u64("ended")?
     if c.opt_field("outcome")? is .Some(o) { run.read_end(o)? }
     run
 }

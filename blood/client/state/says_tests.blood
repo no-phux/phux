@@ -121,3 +121,21 @@ test "one whose command failed stays, and one that ended well does not" {
     assert c.client.popup is .None
     assert asked(mut c).any({ op => op.contains("\"close\"") })
 }
+
+test "a pane whose program ended says how long it ran, when its end was seen" {
+    let timed = "\"started\":10000,\"ended\":14240"
+    let cases: Vec<(str, Option<u64>)> = [
+        ("\"state\":\"ended\",${timed},\"outcome\":{\"exited\":{\"code\":3}}", .Some(4240)),
+        ("\"state\":\"ended\",${timed},\"outcome\":{\"signaled\":{\"signal\":9}}", .Some(4240)),
+        // The server found out after a restart, or its clock was set back.
+        ("\"state\":\"ended\",${timed},\"outcome\":\"unobserved\"", .None),
+        ("\"state\":\"ended\",\"started\":14240,\"ended\":10000,\"outcome\":{\"exited\":{\"code\":3}}", .None),
+        ("\"state\":\"ended\",\"outcome\":{\"exited\":{\"code\":3}}", .None),
+    ]
+    for (run, ran) in cases {
+        let c = met()?
+        seen_as(mut c, 5, box_json("{\"id\":1,${run}}"))?
+        let i = c.pane_at(PaneId.local(7)) ?? 0
+        assert c.client.panes[i].ended is .Some(e) && e.ran_ms == ran
+    }
+}

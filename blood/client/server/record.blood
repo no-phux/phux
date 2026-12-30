@@ -59,6 +59,16 @@ pub struct Run {
     pub how: str = "",
     /// The server process it ran under.
     pub server: Key = Key {},
+    /// When it was started and when it ended, in milliseconds since 1970 by the clock of its server.
+    pub started: Option<u64> = .None,
+    pub ended: Option<u64> = .None,
+}
+
+/// How long it ran. None when nobody saw its end: the server only noticed that later.
+pub fn Run.ran_ms(r: Run) -> Option<u64> {
+    if r.how != "exited" && r.how != "signaled" { return .None }
+    let (from, to) = (r.started?, r.ended?)
+    if to < from { .None } else { .Some(to - from) }
 }
 
 @derive(Eq, Show)
