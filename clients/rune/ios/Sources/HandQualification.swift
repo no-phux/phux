@@ -49,10 +49,10 @@ extension HandSurface {
         try await select(at: aboveCaret(), probe: probe, expected: marker)
         try await picture("ios-hand", probe)
         try await keyboardKey(probe)
-        try await quickTaps(probe, typed: true)
         pin(CGSize(width: 320, height: 568))
         try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand-small", probe)
+        try await quickTaps(probe, typed: true)
         try await claudePane(probe, session: session)
         try await claudeQuestion(probe)
         keyboard.qualify("")
