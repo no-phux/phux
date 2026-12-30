@@ -40,7 +40,7 @@ final class HandSurface: UIView {
     private(set) var touches = HandTouches()
     private(set) var beganInPane = false
     private var holding: DispatchWorkItem?
-    /// When the hold is due, by the system clock, and whether it was put off once.
+    /// Whether this hold has already waited its deferral for queued touches.
     private var deferredHold = false
     /// The simulator check turns this off to show the bug the deferral is for. Always on in use.
     var holdDefers = true
