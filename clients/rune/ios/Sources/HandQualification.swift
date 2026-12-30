@@ -61,57 +61,6 @@ extension HandSurface {
         try probe.finish(["marker": marker, "older": older])
     }
 
-    /// The app loses focus and gets it back with the keyboard up: a letter typed after that must still reach the pane.
-    /// Each step has its own checkpoint, so a failed run names the step that broke.
-    private func resumeKeepsTyping(_ probe: QualificationProbe, pause: Int) async throws {
-        let word = "RESUMED" + UUID().uuidString.prefix(8)
-        try probe.checkpoint("resume: before resign")
-        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
-        try await Task.sleep(for: .milliseconds(300))
-        guard keyboard.input.context == nil else {
-            throw NativeFailure.message("The app resigned active and kept the keyboard's document")
-        }
-        try probe.checkpoint("resume: document gone")
-        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        try await wait("the keyboard's document back after resume") { self.keyboard.input.context != nil }
-        try probe.checkpoint("resume: document back")
-        try await wait("the pane to make room again after resume") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
-        try probe.checkpoint("resume: room back")
-        try await Task.sleep(for: .milliseconds(pause))
-        // The shell waits at the start of a line, since a prompt may be longer than the word above it.
-        let before = sizeFacts()
-        keyboard.qualify("echo \(word); read x")
-        let history = await sizeHistory(from: before)
-        NSLog("Phux: typed %d ms after resume: %@", pause, history)
-        try probe.checkpoint("resume: typed after \(pause) ms: \(history)")
-        try await until("the word typed after resume") { try await self.wordAboveCaret() } is: { $0 == word }
-        keyboard.qualify("")
-        try await settledCaret("after the word typed after resume")
-    }
-
-    /// Each change of the sizes, of what was sent and of the caret in the two seconds after a line was typed. Events
-    /// that went out and a caret that stays tell a line that the program did not answer from one that never left.
-    private func sizeHistory(from before: String) async -> String {
-        let start = Date()
-        var last = before
-        var all = ["before \(before)"]
-        while Date().timeIntervalSince(start) < 2 {
-            let now = sizeFacts()
-            if now != last, all.count < 40 { all.append("+\(Int(Date().timeIntervalSince(start) * 1000)) \(now)") }
-            last = now
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return all.joined(separator: "; ")
-    }
-
-    private func sizeFacts() -> String {
-        var bytes = [UInt8](repeating: 0, count: 256)
-        let count = phux_native_sizes(handle, &bytes, bytes.count)
-        var at: [Float] = [0, 0, 0, 0]
-        _ = phux_native_caret(handle, &at, at.count)
-        return "\(String(decoding: bytes.prefix(Int(count)), as: UTF8.self)) caret \(Int(at[0])),\(Int(at[1])) writes \(phux_native_writes(handle))"
-    }
-
     /// The key for the keyboard in the row above it: away and back with the key alone, and away with it, then back with
     /// a tap on the pane.
     private func keyboardKey(_ probe: QualificationProbe) async throws {
@@ -216,7 +165,7 @@ extension HandSurface {
     }
 
     /// Waits until the caret's place has not changed for half a second: the shell has finished what it was doing.
-    private func settledCaret(_ what: String) async throws {
+    func settledCaret(_ what: String) async throws {
         var last: [Float] = []
         var stillSince = Date()
         for _ in 0..<300 {
@@ -296,7 +245,7 @@ extension HandSurface {
     }
 
     /// The keyboard comes up in its own time, and the lines move with it.
-    private func wordAboveCaret() async throws -> String {
+    func wordAboveCaret() async throws -> String {
         var place = aboveCaret()
         for _ in 0..<10 {
             try await Task.sleep(for: .seconds(1))
@@ -342,7 +291,7 @@ extension HandSurface {
         lifted(at: path[path.count - 1], at: ProcessInfo.processInfo.systemUptime)
     }
 
-    private func wait(_ what: String, seconds: Int = 30, until done: () -> Bool) async throws {
+    func wait(_ what: String, seconds: Int = 30, until done: () -> Bool) async throws {
         for _ in 0..<seconds * 10 {
             if done() { return }
             try await Task.sleep(for: .milliseconds(100))
@@ -351,7 +300,7 @@ extension HandSurface {
     }
 
     @discardableResult
-    private func until(_ what: String, _ read: () async throws -> String, is wanted: (String) -> Bool) async throws -> String {
+    func until(_ what: String, _ read: () async throws -> String, is wanted: (String) -> Bool) async throws -> String {
         var last = ""
         for _ in 0..<8 {
             last = try await read()
