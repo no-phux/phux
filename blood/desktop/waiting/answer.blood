@@ -46,7 +46,8 @@ priv fn still(f: desk.base.Facts, row: Card) -> bool {
 /// Acts on the approval that was shown. If the held list is no longer `shown`, nothing is sent.
 priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.base.Out) {
     if s.fresh { s.pressed = true; return }
-    if id.is_empty() { return }
+    // A second press says nothing new.
+    if id.is_empty() || s.deciding.any({ d => d.id == id }) { return }
     let now = held_ids(s)
     if now != shown {
         if now.any({ x => x == id }) { s.stale = id.clone(); s.fault = "" }
@@ -56,7 +57,7 @@ priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.
     let i = s.held.find_index({ h => h.id == id }) ?? { return }
     if yes && s.held[i].secret { s.fault = IN_A_TERMINAL; return }
     out.input(s.held[i].line, .Approve { id: id.clone(), yes })
-    s.deciding = id.clone()
+    s.deciding.push(Deciding { id: id.clone(), line: s.held[i].line })
     s.done.push(id.clone())
     s.stale = ""
     s.fault = ""
@@ -89,11 +90,20 @@ priv fn question_notice(w: desk.base.Waiting, id: str) -> desk.base.Notice {
     }
 }
 
-/// It can be approved there only when all of it is there to be read. A no is always safe.
-priv fn approval_notice(h: Held, body: str) -> desk.base.Notice {
-    let whole = !h.secret && is_whole(body)
+/// The beginning of a long title.
+priv fn cut(title: str) -> str { if title.len() <= NOTICE_MOST { title.clone() } else { "${title[..title.floor_char_boundary(NOTICE_MOST)]}…" } }
+
+/// It can be approved there only when all of it is there to be read, also the computer, what came with it
+/// and each thing it is about. A no is always safe.
+priv fn approval_notice(h: Held, title: str) -> desk.base.Notice {
+    let on = desk.base.visible(on_which(h))
+    let sent = desk.base.visible(h.sent)
+    let all = if sent.is_empty() { title.clone() } else { "${title} · Sent with it, by whoever asks: ${sent}" }
+    // A mark that shows nothing is only written out in the text, so that text is not what was sent.
+    let whole = !h.secret && is_whole("${on} ${all}") && sent == h.sent && h.about.is_empty()
+    let body = if whole { all } else { "${cut(title)} · Open it to read all of it." }
     let answers: Vec<str> = if whole { [DENY.clone(), APPROVE.clone()] } else { [DENY.clone()] }
-    desk.base.Notice { id: h.id.clone(), title: "Approval", body: body.clone(), answers }
+    desk.base.Notice { id: h.id.clone(), title: on, body, answers }
 }
 
 priv const DENY: str = "Deny"

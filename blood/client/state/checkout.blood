@@ -120,7 +120,7 @@ pub fn Core.host_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Mal
     let w = c.waiting.remove(i) ?? { return false }
     if kind == bphux.ERROR {
         let why = text_of(body, 3)
-        match w.why { .Hunt { run } => c.hunted(run, "", one_line(why)), .Installed | .Approvals { .. } => {}, .Decided { id } => c.approval_decided(id, one_line(why)), .Lent => c.say(.Warning, "ssh-agent not forwarded: ${one_line(why)}"), _ => c.not_checked_out(request, why) }
+        match w.why { .Hunt { run } => c.hunted(run, "", one_line(why)), .Installed => {}, .Approvals { seen } => c.approvals_refused(seen, bphux.server.reason_in(body) ?? ""), .Decided { id } => c.approval_decided(id, outcome_of(bphux.server.reason_in(body) ?? ""), one_line(why)), .Lent => c.say(.Warning, "ssh-agent not forwarded: ${one_line(why)}"), _ => c.not_checked_out(request, why) }
         return true
     }
     let (form, bytes) = bphux.server.block_result(body)?
@@ -130,7 +130,7 @@ pub fn Core.host_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Mal
         .Installed => c.agents_there(bytes),
         .Lent => c.lent(bytes)?,
         .Approvals { seen } => c.approvals_said(seen, bytes),
-        .Decided { id } => c.approval_decided(id, ""),
+        .Decided { id } => c.approval_decided(id, .Done, ""),
         _ => if form == bphux.server.PIECE { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) },
     }
     true

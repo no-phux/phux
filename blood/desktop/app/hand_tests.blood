@@ -246,3 +246,45 @@ test "what waits for a yes is counted in the turn that brings it, each time" {
         assert !s.app.lines[0].core.approvals_due
     }
 }
+
+/// A connection to that computer whose server holds these.
+priv fn holding(n: u32, computer: str, ids: [str]) -> desk.line.Line {
+    let core = bphux.state.Core.new(80, 24, [1, 2])
+    core.client.connection = .Attached
+    core.look_everywhere()
+    core.approvals = [bphux.input.ApprovalRow { id: id.clone(), title: "Close pane @2", who: "" } for id in ids]
+    core.approvals_due = true
+    desk.line.Line.with(n, computer, "", .Last, move core)
+}
+
+test "an approval is there once for each computer, and is decided where it is held" {
+    let s = held(393.0, 852.0)?
+    s.app.lines.push(holding(7, "box", ["aa"]))
+    // The next connection to it takes over.
+    s.app.lines.push(holding(8, "box", ["aa"]))
+    s.app.lines.push(holding(9, "den", ["bb"]))
+    let _ = s.app.look_at_approvals(0, mut desk.base.Out {})
+    let all = s.app.windows[0].areas.waiting.held.clone()
+    assert [h.id.clone() for h in all] == ["aa", "bb"] && s.app.windows[0].facts.held == 2
+    assert all[0].line.n == 7 && all[0].computer == "box" && all[1].line.n == 9 && all[1].computer == "den"
+}
+
+test "a connection that ends before the answer leaves the decision unknown, and says so" {
+    let s = held(393.0, 852.0)?
+    s.app.lines.push(holding(7, "box", ["aa"]))
+    let _ = s.app.look_at_approvals(0, mut desk.base.Out {})
+    let n = s.app.lines.len() - 1
+    let line = s.app.lines[n].id
+    s.app.lines[n].core.act(.Approve { id: "aa", yes: true })
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line }]
+    s.app.lines[n].core.client.connection = .Lost { why: "gone", tries: 0 }
+    let out = desk.base.Out {}
+    assert s.app.look_at_approvals(0, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Say { line: l, text } && l == line && text.contains("may have been decided")
+    assert s.app.windows[0].areas.waiting.deciding.is_empty() && s.app.windows[0].areas.waiting.held.is_empty()
+    // The same when nothing is left of that connection.
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line: desk.base.LineId { n: 99, gen: 0 } }]
+    let gone = desk.base.Out {}
+    let _ = s.app.look_at_approvals(0, mut gone)
+    assert gone.asks.len() == 1 && gone.asks[0] is .Say { line: on, .. } && on == s.app.lines[0].id && s.app.windows[0].areas.waiting.deciding.is_empty()
+}

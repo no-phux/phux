@@ -76,7 +76,7 @@ test "an approval is told once, and one that could not be decided says why" {
     let one = approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]")
     holds(mut s, f, one.clone(), mut desk.base.Out {})
     let no = desk.base.Out {}
-    decided(mut s, f, "aa", "that is decided, withdrawn or too old", mut no)
+    decided(mut s, f, bphux.state.ApprovalDecided { id: "aa", outcome: .Refused, why: "that is decided, withdrawn or too old" }, mut no)
     assert no.asks.any({ a => a is .Notice { note } && note.id == "undecided" }) && fault(s).contains("too old")
     saw(mut s, [], [], mut desk.base.Out {})
     let again = desk.base.Out {}
@@ -116,4 +116,71 @@ test "a secret is not given with one press, and can be denied" {
     assert !out.asks.any({ a => a is .Input { .. } }) && fault(s).contains("terminal")
     update(mut s, f, .Decide { id: "aa", yes: false, shown: ["aa"] }, mut out)
     assert out.asks.any({ a => a is .Input { act: .Approve { yes, .. }, .. } && !yes })
+}
+
+priv fn noted(title: str, sent: str) -> desk.base.Notice { approval_notice(held_as(title, sent, []), title) }
+priv fn held_as(title: str, sent: str, about: [str]) -> Held { Held { id: "aa", line: desk.base.LineId { n: 1, gen: 0 }, title: title.clone(), sent: sent.clone(), about: [x.clone() for x in about] } }
+
+test "a notice offers a yes only with all that was sent beside it" {
+    let short = noted("Send input to 'build'", "make test")
+    assert short.answers == ["Deny", "Approve"] && short.body.contains("make test") && short.body.contains("whoever asks")
+    for sent in ["one\ntwo", "x".repeat(100), "make\u{200b} test", "make \u{202e}test"] {
+        let n = noted("Send input to 'build'", sent)
+        assert n.answers == ["Deny"] && n.body.contains("Open it to read") && !n.body.contains(sent)
+    }
+    let many = approval_notice(held_as("Close 4 panes", "", ["a", "b", "c", "d"]), "Close 4 panes")
+    assert many.answers == ["Deny"] && many.body.contains("Open it to read")
+    assert noted("Close pane @4", "").answers == ["Deny", "Approve"]
+}
+
+test "a button that the notice did not have decides nothing" {
+    let s = State {}
+    s.held = [held_as("Send input to 'build'", "one\ntwo", [])]
+    let out = desk.base.Out {}
+    replied(mut s, facts(), "aa", .Chose { at: 1 }, mut out)
+    assert out.asks.is_empty()
+    replied(mut s, facts(), "aa", .Chose { at: 0 }, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Input { act: .Approve { yes, .. }, .. } && !yes
+}
+
+test "a notice names the computer, and a long name leaves no room for a yes" {
+    let near = Held { computer: "box", ..held_as("Close pane @4", "", []) }
+    assert approval_notice(near, "Close pane @4").title == "Approval on box" && approval_notice(near, "Close pane @4").answers.len() == 2
+    let far = Held { computer: "b".repeat(120), ..held_as("Close pane @4", "", []) }
+    assert approval_notice(far, "Close pane @4").answers == ["Deny"]
+}
+
+test "a second press decides nothing more, and the list waits for what came of the first" {
+    let f = open_facts()
+    let s = State {}
+    let out = desk.base.Out {}
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"close\"}]"), mut desk.base.Out {})
+    read_it(mut s, f)
+    read_it(mut s, f)
+    for _ in 0..2 { update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out) }
+    assert out.asks.len() == 1 && fault(s).is_empty()
+    // The list without it may come before the answer.
+    let _ = tend(mut s, f)
+    holds(mut s, f, [], mut out)
+    assert tend(mut s, f) is .Stays
+    decided(mut s, f, bphux.state.ApprovalDecided { id: "aa" }, mut out)
+    assert tend(mut s, f) is .Closes
+}
+
+test "what came of a decision is told by what it was, on a phone above its panes" {
+    let s = State {}
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    for (outcome, title) in [(bphux.state.CameOf.Refused, "Nothing was decided"), (.NotDone, "It was approved, and could not be done"), (.Unknown, "Not known whether it was decided")] {
+        let d = bphux.state.ApprovalDecided { id: "aa", outcome, why: "So it is" }
+        let out = desk.base.Out {}
+        s.deciding = [Deciding { id: "aa", line }]
+        decided(mut s, facts(), d, mut out)
+        assert out.asks.len() == 1 && out.asks[0] is .Notice { note } && note.title == title
+        let hand = facts()
+        hand.hand = .Some(desk.base.Hand {})
+        s.deciding = [Deciding { id: "aa", line }]
+        let said = desk.base.Out {}
+        decided(mut s, hand, d, mut said)
+        assert said.asks.len() == 1 && said.asks[0] is .Say { line: l, text } && l == line && text.starts_with(title)
+    }
 }

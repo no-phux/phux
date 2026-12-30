@@ -46,6 +46,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
     if (if c.leave_for is .Some(_) { c.awaits() } else { c.passes_on() }) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if c.reach_wake() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if c.approvals_again is .Some(a) && c.client.connection is .Attached { at = .Some(std.num.min(at ?? a.0, a.0)) }
     if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
     if c.client.overlay is .Some(.Sign { ask }) { 
         let next = if c.now_ns < ask.armed_ns() { ask.armed_ns() } else { ask.until_ns }

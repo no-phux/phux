@@ -21,8 +21,8 @@ pub struct State {
     pub answered: Vec<str> = [],
     /// An approval whose decision was refused because the held list had changed.
     pub stale: str = "",
-    /// The approval that the person decided, until the server has said what came of it.
-    pub deciding: str = "",
+    /// The approvals that the person decided, until it is known what came of it.
+    pub deciding: Vec<Deciding> = [],
     /// What the open list showed last, and what the person themselves finished since it was opened.
     pub listed: Vec<str> = [],
     pub done: Vec<str> = [],
@@ -41,7 +41,9 @@ pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask:
 /// Typed before a crash, and for what question.
 pub struct Brought { pub id: str, pub name: str, pub ask: str, pub text: str }
 /// `computer` is empty for this one.
-pub struct Held { pub id: str, pub line: desk.base.LineId, pub computer: str = "", pub title: str, pub who: str = "", pub sent: str = "", pub secret: bool = false }
+pub struct Held { pub id: str, pub line: desk.base.LineId, pub computer: str = "", pub title: str, pub who: str = "", pub sent: str = "", pub secret: bool = false, pub about: Vec<str> = [] }
+/// A decision that went to the server of that line.
+pub struct Deciding { pub id: str, pub line: desk.base.LineId }
 pub struct Left { pub id: str, pub name: str, pub text: str }
 
 pub enum Msg {
@@ -176,8 +178,6 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
 pub fn holds(mut s: State, f: desk.base.Facts, move all: Vec<Held>, mut out: desk.base.Out) {
     let before = held_ids(s)
     s.held = move all
-    // Its computer may be gone before it said what came of it.
-    if !s.held.any({ h => h.id == s.deciding }) { s.deciding = "" }
     if held_ids(s) == before { return }
     if open(f) && !s.held.is_empty() { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
     for h in s.held {
@@ -187,12 +187,17 @@ pub fn holds(mut s: State, f: desk.base.Facts, move all: Vec<Held>, mut out: des
     }
 }
 
-/// What came of a decision. `why` is empty when it was carried out.
-pub fn decided(mut s: State, f: desk.base.Facts, id: str, why: str, mut out: desk.base.Out) {
-    if s.deciding == id { s.deciding = "" }
-    s.fault = why.clone()
-    // It was decided in a notice, so that is where one looks.
-    if !why.is_empty() && !open(f) { out.asks.push(.Notice { note: desk.base.Notice { id: "undecided", title: "Nothing was decided", body: why.clone() } }) }
+/// What came of a decision.
+pub fn decided(mut s: State, f: desk.base.Facts, d: bphux.state.ApprovalDecided, mut out: desk.base.Out) {
+    let i = s.deciding.find_index({ x => x.id == d.id })
+    let line: Option<desk.base.LineId> = if i is .Some(n) { .Some(s.deciding[n].line) } else { .None }
+    s.deciding.retain { x => x.id != d.id }
+    s.fault = d.why.clone()
+    if d.why.is_empty() || open(f) { return }
+    // The list is closed. A phone in the hand shows no notice of its own, so it is said above the panes there.
+    let title = match d.outcome { .NotDone => "It was approved, and could not be done", .Unknown => "Not known whether it was decided", _ => "Nothing was decided" }
+    if f.hand is .Some(_) && line is .Some(l) { out.asks.push(.Say { line: l, text: "${title}. ${d.why}" }) }
+    else { out.asks.push(.Notice { note: desk.base.Notice { id: "undecided", title, body: d.why.clone() } }) }
 }
 
 /// What becomes of an open list after a change.

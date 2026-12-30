@@ -5,19 +5,36 @@ namespace desk.app
 pub fn App.look_at_approvals(mut a: App, front: u64, mut out: desk.base.Out) -> bool {
     let held: Vec<desk.waiting.Held> = []
     let decided: Vec<bphux.state.ApprovalDecided> = []
-    for l in mut a.lines { l.core.approvals_due = false; for d in std.mem.take(mut l.core.decided) { decided.push(d.clone()) } }
+    for l in mut a.lines {
+        if l.server.left || !(l.core.client.connection is .Attached) { l.core.lose_decisions() }
+        l.core.approvals_due = false
+        for d in std.mem.take(mut l.core.decided) { decided.push(d.clone()) }
+    }
+    // Nobody is left to say what came of these, so it is said above other panes.
+    let there = [l.id for l in a.lines]
+    for d in mut a.windows[front].areas.waiting.deciding {
+        if there.contains(d.line) { continue }
+        if !there.is_empty() { d.line = there[0] }
+        decided.push(bphux.state.ApprovalDecided { id: d.id.clone(), outcome: .Unknown, why: "The connection was closed before the server answered. It may have been decided." })
+    }
+    // While one connection takes over from another, a computer has two.
+    let heard: Vec<str> = []
     for l in a.lines {
-        if l.server.left || !(l.core.client.connection is .Attached) { continue }
+        if l.server.left || !(l.core.client.connection is .Attached) || !l.core.looks_everywhere() || heard.contains(l.computer) { continue }
+        heard.push(l.computer.clone())
         for r in l.core.approvals {
-            held.push(desk.waiting.Held { id: r.id.clone(), line: l.id, computer: l.computer.clone(), title: r.title.clone(), who: r.who.clone(), sent: r.sent.clone(), secret: r.secret })
+            held.push(desk.waiting.Held { id: r.id.clone(), line: l.id, computer: l.computer.clone(), title: r.title.clone(), who: r.who.clone(), sent: r.sent.clone(), secret: r.secret, about: [l.core.subject_called(x) for x in r.about] })
         }
     }
-    a.windows[front].approvals(move held, decided, mut out)
+    let changed = a.windows[front].approvals(move held, decided, mut out)
+    // It may have been decided in another window.
+    for w in mut a.windows { w.areas.waiting.deciding.retain { x => !decided.any({ d => d.id == x.id }) } }
+    changed
 }
 
 priv fn Window.approvals(mut w: Window, move held: Vec<desk.waiting.Held>, decided: [bphux.state.ApprovalDecided], mut out: desk.base.Out) -> bool {
     let before = desk.waiting.held_ids(w.areas.waiting)
-    for d in decided { desk.waiting.decided(mut w.areas.waiting, w.facts, d.id, d.why, mut out) }
+    for d in decided { desk.waiting.decided(mut w.areas.waiting, w.facts, d, mut out) }
     desk.waiting.holds(mut w.areas.waiting, w.facts, move held, mut out)
     let now = desk.waiting.held_ids(w.areas.waiting)
     // The badge was counted before this was read.

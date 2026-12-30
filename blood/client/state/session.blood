@@ -314,6 +314,7 @@ pub fn Core.settle_attached(mut c: Core) {
     c.fit_popup()
     c.settle_talk()
     c.settle_looking()
+    c.settle_approvals()
     c.settle_pages()
     let focus: Option<PaneId> = if c.client.focused { c.focused() } else { .None }
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }

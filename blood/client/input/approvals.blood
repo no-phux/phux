@@ -150,12 +150,17 @@ pub struct ApprovalRow {
     pub sent: str = "",
     /// It asks for a secret. A yes needs more than one press: `phux approve` shows all of it first.
     pub secret: bool = false,
+    /// All that it is about, when there is more of it than the title names.
+    pub about: Vec<str> = [],
 }
+
+/// The server names so many in the title. Of more it says how many they are.
+priv const NAMED: u64 = 3
 
 /// The rows of `phux approvals --json`, or `.None` when `json` is not such a list.
 pub fn approval_rows(json: str) -> Option<Vec<ApprovalRow>> {
     let all = read_approvals(json)?
-    .Some([ApprovalRow { id: a.id.clone(), title: a.says.clone(), who: asker(a.who), sent: a.sent.clone() ?? "", secret: a.secret } for a in all])
+    .Some([ApprovalRow { id: a.id.clone(), title: a.says.clone(), who: asker(a.who), sent: a.sent.clone() ?? "", secret: a.secret, about: if a.subjects.len() > NAMED { [plain(s) for s in a.subjects] } else { [] } } for a in all])
 }
 
 priv fn asker(w: Who) -> str {

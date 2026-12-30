@@ -23,6 +23,8 @@ pub struct Card {
     pub sent: str = "",
     /// It can only be denied here.
     pub secret: bool = false,
+    /// Each thing it is about, when the text only counts them.
+    pub all: Vec<str> = [],
 }
 
 pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
@@ -34,11 +36,14 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     }
     for h in s.held {
         let note = if s.stale == h.id { "The list changed. Nothing was sent." } else if h.secret { IN_A_TERMINAL } else { "" }
-        out.push(Card { about: .Approval, name: if h.computer.is_empty() { "Approval" } else { "Approval on ${h.computer}" }, text: with_names(f, h.computer, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), secret: h.secret, note })
+        out.push(Card { about: .Approval, name: on_which(h), text: with_names(f, h.computer, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), secret: h.secret, all: [with_names(f, h.computer, x) for x in h.about], note })
     }
     for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
     out
 }
+
+/// Which computer an approval is of.
+priv fn on_which(h: Held) -> str { if h.computer.is_empty() { "Approval" } else { "Approval on ${h.computer}" } }
 
 /// Which pane asks. Two sessions often have panes of the same name.
 priv fn whose(w: desk.base.Waiting) -> str {

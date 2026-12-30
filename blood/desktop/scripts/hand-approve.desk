@@ -10,21 +10,21 @@ wait vaulted
 sh "$HOME/vault/on" phux spawn --session vaulted -- cat; "$HOME/closes" @2
 wait Waiting 1
 click Waiting 1
-wait Approval on vault
+wait Asked by client
 wait Close
 shot asked.png
 click Deny
-gone Approval on vault
+gone Asked by client
 wait the owner said no
 wait cat
 sh "$HOME/closes" @2
 wait Waiting 1
 click Waiting 1
-wait Approval on vault
+wait Asked by client
 # What has just come is not decided by a tap that was meant for something else.
 sleep 1200
 click Approve
-gone Approval on vault
+gone Asked by client
 gone cat
 wait vaulted
 shot approved.png
