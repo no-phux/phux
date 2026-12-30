@@ -33,6 +33,7 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "find", title: "Find", group: .App, also: "search palette commands", mac: "cmd-k", linux: "ctrl-shift-k" },
         desk.base.Command { name: "keys", title: "Keys", group: .App, also: "shortcuts bindings help", mac: "cmd-/", linux: "ctrl-shift-/" },
+        desk.base.Command { name: "jump-to-command", title: "Go to an Earlier Command", group: .Pane, also: "jump history prompt ran scroll", needs: .Pane },
     ]
 }
 
@@ -40,13 +41,13 @@ priv const SEARCH: str = "place/keys/box/search/field"
 
 /// Carries out one of this area's commands. The same key closes it.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    let what = if act.name == "keys" { "keys" } else { "all" }
+    let what = match act.name { "keys" => "keys", "jump-to-command" => "commands", _ => "all" }
     if !f.over.is_empty() {
         let top: view desk.base.Over = f.over[f.over.len() - 1]
         if top.area == "finder" && top.what == what { out.asks.push(.Close); return }
     }
     s = State {}
-    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone(), keys: SEARCH.clone() } })
+    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone(), on: if what == "commands" { on.clone() } else { .None }, keys: SEARCH.clone() } })
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
@@ -107,6 +108,10 @@ priv fn activate(mut s: State, move go: Go, o: desk.base.Over, put: desk.base.Pu
         .Show { place } => { out.asks.push(.Close); out.asks.push(.Show { place, put }) },
         .Read { place, text } => { out.asks.push(.Close); out.asks.push(.Read { place, text }) },
         .Visit { computer, session } => { out.asks.push(.Close); out.asks.push(.Visit { computer, session, put }) },
+        .Command { row, text } => {
+            if o.on is .Some(on) { out.input(on.line, .JumpCommand { pane: on.pane.clone(), row, text }) }
+            out.asks.push(.Close)
+        },
     }
 }
 
@@ -136,6 +141,8 @@ pub enum Go {
     /// Shows that text in the history of the pane.
     Read { place: desk.base.Place, text: str },
     Visit { computer: str, session: str },
+    /// Scrolls to where the pane ran it.
+    Command { row: u64, text: str },
 }
 
 /// The row that Return takes, which is the one that is marked: `at`, or the first after it that can be taken.
@@ -174,6 +181,7 @@ priv fn around(line: str, at: u64) -> (str, u64) {
 pub fn rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     if o.what == "menu" { return menu_rows(s, f, o) }
     if o.what == "keys" { return key_rows(s, f) }
+    if o.what == "commands" { return ran_rows(s, f) }
     if s.query.trim().is_empty() { home(f) } else { found(s, f) }
 }
 

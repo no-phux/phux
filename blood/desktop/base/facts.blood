@@ -73,6 +73,8 @@ pub struct Facts {
     pub window: ui.WindowInfo = ui.WindowInfo {},
     /// None until `Search` was asked for.
     pub search: Option<Search> = .None,
+    /// What the pane ran whose commands the finder lists.
+    pub ran: Vec<bphux.input.Ran> = [],
     /// Who wants to sign with one of the person's keys, in the window in front.
     pub sign: Option<Sign> = .None,
     /// The version of phux that came out since the person last looked.

@@ -33,6 +33,8 @@ pub(super) const PALETTE_ROWS: &[ActionSpec] = &[
     row! { "find-in-panes", Pane, "Find in all panes…", [],
     "Find text in every pane's screen and history, then go to a match in copy mode",
     "`text?` (bare opens an interactive prompt)" },
+    row! { "jump-to-command", Pane, "Go to an earlier command…", [],
+    "List the commands run in the focused pane, whose shell has to mark them (`defaults.shell-integration`), and scroll to the one you choose" },
     row! { "next-unseen", Pane, "Next unseen pane", [],
     "Jump to the next waiting pane, then to what nobody has seen, finishes and bells first" },
     row! { "return-from-attention", Pane, "Back where you were", [],

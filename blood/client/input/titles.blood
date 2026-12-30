@@ -6,13 +6,13 @@ namespace bphux.input
 /// argument (`direction=left`, or empty), and the title.
 priv struct Title { group: u64, action: str, args: str, text: str }
 
-pub const TITLES: [(u64, str, str, str); 80] = [
+pub const TITLES: [(u64, str, str, str); 81] = [
     (0, "split-pane", "direction=vertical", "Split right"), (0, "split-pane", "direction=horizontal", "Split below"),
     (0, "move-pane", "", "Move pane…"), (0, "kill-pane", "", "Kill pane…"), (0, "close-view", "", "Hide pane (keeps running)"),
     (0, "focus-direction", "direction=left", "Focus pane on the left"), (0, "focus-direction", "direction=right", "Focus pane on the right"),
     (0, "focus-direction", "direction=up", "Focus pane above"), (0, "focus-direction", "direction=down", "Focus pane below"),
     (0, "resize-pane", "amount=5 direction=left", "Grow pane left"), (0, "next-pane", "", "Next pane"),
-    (0, "next-attention", "", "Next waiting pane"), (0, "find-in-panes", "", "Find in all panes…"), (0, "next-unseen", "", "Next unseen pane"),
+    (0, "next-attention", "", "Next waiting pane"), (0, "find-in-panes", "", "Find in all panes…"), (0, "jump-to-command", "", "Go to an earlier command…"), (0, "next-unseen", "", "Next unseen pane"),
     (0, "return-from-attention", "", "Back where you were"), (0, "navigate-back", "", "Navigate back"),
     (0, "navigate-forward", "", "Navigate forward"), (0, "previous-pane", "", "Previous pane"),
     (0, "next-split-tab", "", "Next split tab"), (0, "previous-split-tab", "", "Previous split tab"), (0, "last-pane", "", "Last pane"),

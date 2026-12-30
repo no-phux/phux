@@ -1,0 +1,26 @@
+/// The commands of the pane that the finder lists them of. Its history is all here while the list is open.
+namespace desk.app
+
+priv fn ran_of(w: Window) -> Option<desk.base.PaneRef> {
+    let o = w.top()?
+    if o.area == "finder" && o.what == "commands" { o.on.clone() } else { .None }
+}
+
+pub fn App.lists_ran(a: App) -> bool { a.windows.any({ w => ran_of(w) is .Some(_) }) }
+
+/// True when a list is another one than before.
+pub fn App.list_ran(mut a: App) -> bool {
+    for l in mut a.lines { l.core.keep_all = .None }
+    let changed = false
+    for w in 0..a.windows.len() {
+        let all: Vec<bphux.input.Ran> = []
+        if ran_of(a.windows[w]) is .Some(on) && a.line(on.line) is .Some(n) && a.lines[n].core.pane_at(on.pane) is .Some(i) {
+            a.lines[n].core.keep_all = .Some(on.pane.clone())
+            all = bphux.input.commands_ran(a.lines[n].core.client.panes[i].replica.screen)
+        }
+        let had: view Vec<bphux.input.Ran> = a.windows[w].facts.ran
+        if had.len() != all.len() || all.len() > 0 && (had[0].row != all[0].row || had[0].up != all[0].up) { changed = true }
+        a.windows[w].facts.ran = move all
+    }
+    changed
+}

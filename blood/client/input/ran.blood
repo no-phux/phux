@@ -1,0 +1,100 @@
+/// The commands a pane ran, by the prompt marks of its shell (OSC 133), and the list to go to one.
+namespace bphux.input
+
+/// `row` is the id of the row its prompt begins on, `at` that row counted from the oldest, and `up`
+/// how many rows are below it.
+pub struct Ran { pub row: u64, pub text: str, pub at: u64, pub up: u64 }
+
+/// A prompt has no more rows above what is typed at it.
+priv const MOST_PROMPT: u64 = 8
+
+/// Every command that the terminal still holds, newest first. The one being typed is none yet.
+pub fn commands_ran(t: vt.Terminal) -> Vec<Ran> {
+    let out: Vec<Ran> = []
+    if t.is_alt_screen() { return out }
+    let cursor = t.scrollback_len() + t.cursor().row
+    // The mark below the one looked at. A picture of the server also marks the blank rows below the cursor.
+    let below: Option<u64> = .None
+    let i = t.prompt_marks_len()
+    while i > 0 {
+        i -= 1
+        let m = t.prompt_mark_at(i) ?? break
+        if m.phase is .Input { continue }
+        if m.phase is .Prompt && below is .Some(end) && end <= cursor {
+            let text = typed_at(t, m.abs_row, end)
+            if !text.is_empty() { out.push(Ran { row: m.row_id.raw(), text, at: m.abs_row, up: t.total_rows() - 1 - m.abs_row }) }
+        }
+        below = .Some(m.abs_row)
+    }
+    out
+}
+
+/// The first line typed at the prompt on row `at`. Each cell says whether it was typed.
+priv fn typed_at(t: vt.Terminal, at: u64, end: u64) -> str {
+    for row in at..std.num.min(std.num.max(end, at + 1), at + MOST_PROMPT) {
+        for col in 0..t.cols() {
+            if !is_typed(cell_at(t, row, col)) { continue }
+            let to = bphux.state.Pos { row, col }
+            // A prompt at the right end is behind cells that nothing was written to.
+            loop {
+                let next = if to.col + 1 < t.cols() { bphux.state.Pos { row: to.row, col: to.col + 1 } }
+                    else if runs_on(t, to.row) { bphux.state.Pos { row: to.row + 1, col: 0 } } else { break }
+                if !is_typed(cell_at(t, next.row, next.col)) { break }
+                to = next
+            }
+            return text_between(t, bphux.state.Pos { row, col }, to, .Char).trim()
+        }
+    }
+    ""
+}
+
+/// The second half of a wide letter is written as well, and has no letter of its own.
+priv fn is_typed(c: vt.Cell) -> bool { c.semantic() is .Input && (!c.is_empty() || c.width_bits() != 0) }
+
+/// The row of that command now. In a terminal that was sent anew it is the newest one that reads the same.
+pub fn command_at(t: vt.Terminal, row: u64, text: str) -> Option<u64> {
+    let all = commands_ran(t)
+    let i = all.find_index({ r => r.row == row && r.text == text }) ?? all.find_index({ r => r.text == text })?
+    .Some(all[i].at)
+}
+
+/// How long the older lines may take before the list has only what is here.
+priv const READ_NS: u64 = 5000000000
+
+/// `jump-to-command`: lists what the pane ran, once all of its history is here.
+pub fn Input.list_ran(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>) {
+    let .Some(id) = on else { return }
+    let .Some(p) = c.pane(id) else { return }
+    i.out.push(.KeepAll { pane: .Some(id.clone()) })
+    if has_all(p) { i.show_ran(p); return }
+    i.show(.Wait { text: "Reading the history…" })
+    i.trip = .Some(Trip { pane: id.clone(), errand: .Ran, until_ns: i.now_ns + READ_NS, look_ns: i.now_ns })
+    i.look_again()
+}
+
+/// What is behind a full-screen program is not told.
+priv fn has_all(p: bphux.state.Pane) -> bool { !p.replica.left_out || p.replica.screen.is_alt_screen() }
+
+/// Ends the wait of `list_ran` when the lines are here or late, or the person left.
+pub fn Input.arrive_at_ran(mut i: Input, c: bphux.state.Client, t: Trip, late: bool) {
+    let waits = c.overlay is .Some(.Wait { .. })
+    if waits && c.pane(t.pane) is .Some(p) {
+        if !has_all(p) && !late { i.look_again(); return }
+        i.trip = .None
+        i.show_ran(p)
+        return
+    }
+    i.trip = .None
+    if waits { i.out.push(.Dismiss) } else { i.out.push(.KeepAll { pane: .None }) }
+}
+
+pub fn Input.show_ran(mut i: Input, p: bphux.state.Pane) {
+    let all: Vec<Ran> = if p.replica.drawable() { commands_ran(p.replica.screen) } else { [] }
+    if all.is_empty() {
+        i.out.push(.Dismiss)
+        i.out.push(.Say { text: "no commands to go to: a shell marks them only with shell-integration on" })
+        return
+    }
+    let rows = [bphux.state.Choice { label: r.text.clone(), detail: "${r.up} up", action: .JumpCommand { pane: p.id.clone(), row: r.row, text: r.text.clone() } } for r in all]
+    i.out.push(menu("Go to a command", move rows, 0))
+}

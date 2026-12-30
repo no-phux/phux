@@ -177,6 +177,10 @@ pub enum Action {
     /// Does what the way number `way` in a document leads to.
     Follow { pane: PaneId, to: str },
     FindJump { pane: PaneId, session: str, text: str, nth: u64 },
+    /// Scrolls to a command that the pane ran, as `bphux.input.commands_ran` lists it.
+    JumpCommand { pane: PaneId, row: u64, text: str },
+    /// Has all of that pane's history here for as long as its list is open.
+    KeepAll { pane: Option<PaneId> },
     /// What was pressed on "Open a link?". `Core` decides whether it counts.
     LinkOpen,
     LinkNo,

@@ -107,6 +107,24 @@ export const WEEKLY: Record<string, Probe> = {
       await c.sees("needle\n");
     },
   },
+  "jump-to-command": {
+    covers: ["action:jump-to-command"],
+    config: `[keybindings.prefix-table]\n${key("m", '"jump-to-command"')}`,
+    async run(c) {
+      await ready(c);
+      // As `shell-integration` has dash mark its prompts.
+      c.line(String.raw`PS1="$(printf '\033]133;D;0\007\033]133;A\007$ \033]133;B\007')"`);
+      c.line("echo need''le; seq 3000");
+      await c.sees("2999");
+      c.line("echo later; seq 100");
+      await c.sees("100");
+      await answered(c, async () => c.leader("m"));
+      await c.sees("Go to a command", "echo later", " up");
+      c.type("need\r");
+      // Only what it printed reads so.
+      await c.sees("needle");
+    },
+  },
   "pick-link": {
     covers: ["action:url-picker"],
     async run(c) {

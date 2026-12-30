@@ -48,8 +48,9 @@ priv fn shows(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { c.tabs.
 
 priv fn is_hidden(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { if c.pane(pane) is .Some(p) { p.hidden } else { false } }
 
-/// What to go to a pane for: it alone, its question, or a text in it, where `nth` counts from the last match.
-priv enum Errand { Pane, Question, Text { text: str, nth: u64 } }
+/// What to go to a pane for: it alone, its question, a text in it, where `nth` counts from the last match, or
+/// the list of what it ran.
+priv enum Errand { Pane, Question, Text { text: str, nth: u64 }, Ran }
 
 /// A pane to go to once it is there.
 priv struct Trip {
@@ -87,6 +88,7 @@ pub fn Input.travel(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneI
 pub fn Input.arrive(mut i: Input, c: bphux.state.Client) {
     let .Some(t) = i.trip.clone() else { return }
     let late = i.now_ns >= t.until_ns
+    if t.errand is .Ran { i.arrive_at_ran(c, t, late); return }
     if !shows(c, t.pane) {
         if late {
             i.trip = .None
@@ -104,7 +106,7 @@ pub fn Input.arrive(mut i: Input, c: bphux.state.Client) {
     }
     if focus_of(c) != .Some(t.pane.clone()) { i.out.push(.FocusPane { pane: t.pane.clone() }) }
     let (text, nth) = match t.errand {
-        .Pane => { i.trip = .None; return },
+        .Pane | .Ran => { i.trip = .None; return },
         .Question => { i.arrive_at_question(c, t, late); return },
         .Text { text, nth } => (text.clone(), nth),
     }

@@ -1,0 +1,22 @@
+# Going back to a command that the pane ran, by its name.
+focus
+size 1000 640
+wait $
+# As shell-integration has dash mark its prompts.
+type PS1="$(printf '\033]133;D;0\007\033]133;A\007$ \033]133;B\007')"; clear
+key enter
+gone PS1
+type echo Needle; seq 1 $((2999+1))
+key enter
+wait 3000
+type echo later
+key enter
+gone Needle
+run jump-to-command
+wait lines up
+shot earlier-command.png
+type needle
+gone echo later,
+key enter
+gone lines up
+wait echo Needle; seq 1 $((2999+1))
