@@ -50,7 +50,8 @@ computer, session and pane, also those of other computers.
   computer. Answer there, or in the notification.
 - **Find** does everything. Type a command, a session, or words that stand in a
   pane. An [address](./targets.md) such as `box/@2` or `work:logs` and a `phux://` link go
-  there too. **Copy Address** in the menu of a pane gives you its own.
+  there too. In a session with several tabs the panes stand under the name of their tab, and that name
+  finds them all. **Copy Address** in the menu of a pane gives you its own.
 - **Split and drag.** Drag a pane by its name to another place, also beside a pane of
   another computer.
 - **Order and fold.** Drag a session by its name to its place in the list. The arrow before

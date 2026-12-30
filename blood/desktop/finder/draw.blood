@@ -215,7 +215,7 @@ priv fn row_face(f: desk.base.Facts, r: Row, lit: bool) -> ui.Style {
     if showing(f, "all") { ground.transition = f.smoothing.curve(desk.base.MOVES) }
     if lit { ground.bg = .Some(f.look.accent) }
     if !can || lit { ground.hover_bg = .None }
-    ground.pad = ui.Insets.xy(desk.base.PAD, 0.0)
+    ground.pad = ui.Insets { left: if r.inset { 3.0 * desk.base.PAD } else { desk.base.PAD }, top: 0.0, right: desk.base.PAD, bottom: 0.0 }
     ground
 }
 
