@@ -60,6 +60,9 @@ jobs:
       - name: The app's tests
         if: "!cancelled() && inputs.part == 'tests'"
         run: bun tools/main.ts desk test . --all-reaching
+      - name: The voice's tests
+        if: "!cancelled() && inputs.part == 'tests'"
+        run: bun tools/main.ts voice test .
       - name: Build pdev
         if: "!cancelled() && inputs.part == 'tests'"
         working-directory: blood/dev

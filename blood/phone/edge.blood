@@ -193,6 +193,8 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         // These follow a sign-in.
         .Answer { .. } | .EndSignIn => {},
         .Shoot | .Choose => a.say(NO_PROGRAMS),
+        // A phone has none of the commands that ask for it.
+        .Voice { .. } => {},
     }
 }
 

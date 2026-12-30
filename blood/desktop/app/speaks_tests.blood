@@ -1,0 +1,141 @@
+namespace desk.app
+
+/// Begins to speak in the pane with the keyboard.
+priv fn speaking(mut a: App) {
+    a.command("speak")
+    assert a.voice.records() is .Some(_)
+    a.effects.clear()
+}
+
+priv fn voiced(mut a: App, line: str) { a.heard_voice(.Loaded { what: "said", text: .Some(line.clone()), fault: "" }) }
+
+/// What was sent to a pane of the first connection.
+priv fn sent(a: App) -> bool { !a.lines[0].core.out.is_empty() }
+
+priv fn tells(a: App, what: str) -> bool { a.effects.any({ e => if e is .Voice { does: .Tell { line } } { line.contains(what) } else { false } }) }
+
+test "the words go to the pane where they were begun, though the keyboard went on, and without a Return" {
+    let a = typing_app()
+    let first = focused(a)
+    a.command("speak")
+    assert tells(a, "\"do\":\"start\",\"id\":1")
+    a.focus(0, desk.base.PaneRef { line: a.lines[0].id, pane: bphux.state.PaneId.local(if first == 1 { 2 } else { 1 }) })
+    let _ = a.settle()
+    assert focused(a) != first
+    a.command("speak")
+    assert tells(a, "\"do\":\"stop\",\"id\":1") && a.voice.records() is .None
+    a.lines[0].core.out.clear()
+    voiced(mut a, "{\"say\":\"done\",\"id\":1,\"text\":\"run\\nthe tests\",\"cut\":\"\"}")
+    assert sent(a) && a.voice.kept is .None
+    assert a.voice.landed is .Some(l) && l.goal is .Pane { on } && on.pane.id == first
+    std.test.assert_eq("one line", a.voice.said, ["run the tests"])
+}
+
+test "text whose pane is gone is kept for the person and goes nowhere" {
+    let a = typing_app()
+    speaking(mut a)
+    let id = focused(a)
+    a.command("speak")
+    a.lines[0].core.client.panes.retain { p => p.id.id != id }
+    a.lines[0].core.out.clear()
+    voiced(mut a, "{\"say\":\"done\",\"id\":1,\"text\":\"run the tests\",\"cut\":\"\"}")
+    assert !sent(a) && a.voice.landed is .None
+    assert a.voice.kept is .Some(k) && k.text == "run the tests" && k.why.contains("closed")
+}
+
+test "a pane that was closed and can still be had back gets no text that nobody sees" {
+    let a = typing_app()
+    speaking(mut a)
+    a.command("speak")
+    let on = a.windows[0].facts.focus.clone() ?? { assert false; return }
+    a.shut(0, on, true)
+    a.lines[0].core.out.clear()
+    voiced(mut a, "{\"say\":\"done\",\"id\":1,\"text\":\"run\",\"cut\":\"\"}")
+    assert !sent(a)
+    assert a.voice.kept is .Some(k) && k.why.contains("closed")
+}
+
+test "text whose computer went away, or came back on another connection, is kept" {
+    let a = typing_app()
+    speaking(mut a)
+    a.command("speak")
+    a.lines[0].id = desk.base.LineId { gen: a.lines[0].id.gen + 1, ..a.lines[0].id }
+    voiced(mut a, "{\"say\":\"done\",\"id\":1,\"text\":\"run\",\"cut\":\"\"}")
+    assert a.voice.kept is .Some(k) && k.text == "run"
+}
+
+test "nothing is said into a password, nor where a question came up meanwhile" {
+    let a = typing_app()
+    for p in mut a.lines[0].core.client.panes { p.password = true }
+    a.command("speak")
+    assert a.voice.records() is .None && a.voice.fault.contains("password")
+    for p in mut a.lines[0].core.client.panes { p.password = false }
+    speaking(mut a)
+    a.command("speak")
+    for p in mut a.lines[0].core.client.panes { p.password = true }
+    a.lines[0].core.out.clear()
+    voiced(mut a, "{\"say\":\"done\",\"id\":1,\"text\":\"run\",\"cut\":\"\"}")
+    assert !sent(a) && a.voice.kept is .Some(_)
+}
+
+test "Escape sends nothing, and what was said can be had again" {
+    let a = typing_app()
+    speaking(mut a)
+    a.told_voice(0, .Aside)
+    a.lines[0].core.out.clear()
+    voiced(mut a, "{\"say\":\"done\",\"id\":1,\"text\":\"never mind\",\"cut\":\"\"}")
+    assert !sent(a) && a.voice.kept is .None && !a.voice.shows()
+    a.command("insert-spoken")
+    assert sent(a)
+}
+
+test "without a window nothing listens, and what was said can still be had" {
+    let a = typing_app()
+    speaking(mut a)
+    a.windows.clear()
+    let _ = a.settle()
+    assert tells(a, "\"do\":\"stop\",\"id\":1") && a.voice.records() is .None
+    voiced(mut a, "{\"say\":\"done\",\"id\":1,\"text\":\"run\",\"cut\":\"\"}")
+    assert a.voice.kept is .None && a.voice.said == ["run"]
+}
+
+test "a key that is held ends the recording when it comes up, and one that is pressed does not" {
+    let a = typing_app()
+    speaking(mut a)
+    a.now += 100000000
+    a.told_voice(0, .Up)
+    assert a.voice.records() is .Some(_)
+    a.command("speak")
+    a.command("speak")
+    a.now += 900000000
+    a.told_voice(0, .Up)
+    assert a.voice.records() is .None
+}
+
+test "the model is fetched only when the person says so" {
+    let a = typing_app()
+    speaking(mut a)
+    voiced(mut a, "{\"say\":\"no-model\",\"why\":\"\"}")
+    assert a.voice.model is .Asked && a.voice.takes.is_empty()
+    assert !a.effects.any({ e => e is .Voice { does: .Fetch } })
+    a.told_voice(0, .Fetch)
+    assert a.effects.any({ e => e is .Voice { does: .Fetch } })
+    voiced(mut a, "{\"say\":\"got\",\"at\":40}")
+    assert a.voice.model is .Coming { at: 40 }
+    a.heard_voice(.Ran { what: "", status: .Some(0), out: "", err: "" })
+    assert a.voice.model is .Here
+}
+
+test "when the program ends or takes too long, what was already heard is kept" {
+    let a = typing_app()
+    speaking(mut a)
+    voiced(mut a, "{\"say\":\"words\",\"id\":1,\"text\":\"half of\"}")
+    a.heard_voice(.Ran { what: "", status: .Some(1), out: "", err: "" })
+    assert a.voice.kept is .Some(k) && k.text == "half of" && a.voice.takes.is_empty()
+    speaking(mut a)
+    voiced(mut a, "{\"say\":\"words\",\"id\":2,\"text\":\"the other\"}")
+    a.command("speak")
+    a.now += 60000000000
+    let _ = a.settle()
+    assert a.voice.kept is .Some(k) && k.text == "the other" && a.voice.takes.is_empty()
+}

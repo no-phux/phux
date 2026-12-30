@@ -69,7 +69,7 @@ computer, session and pane, also those of other computers.
 The first time, the app starts a phux server when none runs, and opens a shell. If you
 had the older desktop app, [your settings come along once](./move-desktop.md). The older app keeps its own.
 
-## Ten keys
+## Keys
 
 | | Linux | Mac |
 | --- | --- | --- |
@@ -84,6 +84,7 @@ had the older desktop app, [your settings come along once](./move-desktop.md). T
 | Undo, redo in a message | Ctrl+Z, Ctrl+Shift+Z | Cmd+Z, Cmd+Shift+Z |
 | What waits for you | Ctrl+Shift+J | Cmd+J |
 | Changes | Ctrl+Shift+G | Cmd+Shift+G |
+| Speak | Ctrl+Shift+M | Cmd+Shift+M |
 
 All others are under **Keys** (Ctrl+Shift+/ or Cmd+/). There you can change each of
 them. The app writes them to `desktop.toml`, beside `config.toml`.
@@ -91,6 +92,21 @@ them. The app writes them to `desktop.toml`, beside `config.toml`.
 In **Find**, choose **Just TUI** to fade into the terminal interface for the current local
 session. Run **Just TUI** again or detach with **Ctrl+A**, then **D**, to return to the
 desktop layout. The app supports one **Just TUI** attachment at a time.
+
+## Speak
+
+Press **Ctrl+Shift+M** (Cmd+Shift+M on a Mac), speak, and press it again; or hold it while you speak. You see the
+words as they are heard, and the text goes into the pane where you began, also when you went to another pane
+meanwhile or that pane is on another computer. phux never presses Return for you.
+
+- In a pane that asks something, the words become your answer on its card, and you send it. An approval always
+  takes a key or a button.
+- If the pane was closed, asks for a password or lost its connection, your text stays in a card: put it in the pane
+  you are in, or copy it.
+- **Escape** throws a recording away. **Insert What Was Said Last** in Find brings it back until you quit.
+
+The first time, phux asks to fetch a speech model (697 MB, English). It runs on your computer, and your voice goes
+nowhere ([Privacy](./privacy.md)). If you use Hex, phux takes the model that Hex has. On a Mac this needs macOS 15.
 
 ## Settings
 
