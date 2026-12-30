@@ -51,8 +51,10 @@ It opens the session list after unlocking. A fresh key starts a new workspace;
 forgetting a pairing does not erase old layout files.
 Clearing app data or uninstalling requires fresh pairing.
 
-Run `bash clients/rune/android/tests/computers.sh` with Java 17 and
-`ANDROID_HOME` or `ANDROID_JAR` (compile SDK 35+), and Bun. It compiles the host and exercises real
+Run `bash clients/rune/android/tests/computers.sh` with Java 17,
+`ANDROID_HOME` or `ANDROID_JAR` (compile SDK 35+), Bun and Clang.
+On macOS and Linux it checks swipe recognition against a recording phone ABI.
+It compiles the host and exercises real
 encrypted files with in-memory substitutes for Keystore and preferences.
 The script downloads a checksum-pinned Android JSON jar for the JVM test
 only. Set `ANDROID_JSON_JAR` to a local copy for offline use.
@@ -111,6 +113,12 @@ to verify both panes return. Reset the size afterwards. Check reconnect by
 restarting the isolated test server, then test Back and the unchecked
 WebView path. For an emulator dialing loopback as `10.0.2.2`, start the
 test server with `PHUX_WS_SECURE=1` so QUIC expects the phone's bearer.
+
+With two folded panes, swipe across the terminal in each direction to
+switch panes. Swipe right from within 64 dp of the left edge (outside the
+system Back gesture area) to open Sessions. Swipe left to return. Open
+More and swipe right to back out. Check that vertical scrolling, short
+swipes and swipes reversed before release leave the pane unchanged.
 
 Dismiss the keyboard with Back, press Home, then reopen the app. Check
 that the pane redraws, the keyboard stays hidden and a tap brings it back.

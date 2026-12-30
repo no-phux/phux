@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "android/AndroidApp.h"
@@ -30,6 +31,7 @@ extern void phux_native_event(uint64_t, uint32_t, uint32_t, int32_t, int32_t, ui
 extern uint32_t phux_native_turn(uint64_t);
 extern uint32_t phux_native_writes(uint64_t);
 extern bool phux_native_pane_at(uint64_t, float, float);
+extern bool phux_native_swipe(uint64_t, float, float, float, bool);
 extern uint64_t phux_native_order(uint64_t, uint8_t *, uint64_t);
 extern uint64_t phux_native_rests(uint64_t);
 extern uint64_t phux_native_watched(uint64_t, int32_t *, uint64_t);
@@ -37,7 +39,7 @@ extern void phux_native_answer(uint64_t, uint32_t, bool, const uint8_t *, uint64
 extern void phux_native_way(uint64_t, uint32_t, int32_t);
 extern void phux_native_no_way(uint64_t, uint32_t, const uint8_t *, uint64_t);
 extern void phux_native_text(uint64_t, const uint8_t *, uint64_t, bool, uint32_t, uint32_t);
-extern void phux_native_look(uint64_t, bool, bool);
+extern void phux_native_look(uint64_t, bool, bool, float);
 
 // BloodView owns one HandlerThread per View, from open through close.
 static _Thread_local struct {
@@ -45,6 +47,11 @@ static _Thread_local struct {
     jobject owner;
     jmethodID order, watch, take, input;
     bool pane, dark;
+    float font_scale, density;
+    struct {
+        float x, y, dx, dy, direction;
+        bool finger, swiping;
+    } touch;
     uint32_t writes;
 } view;
 
@@ -67,6 +74,7 @@ uint64_t blood_android_open(const uint8_t *snapshot, size_t len) {
     view.take = (*env)->GetMethodID(env, cls, "take", "(I)I");
     view.input = (*env)->GetMethodID(env, cls, "input", "(I)V");
     view.dark = (*env)->GetBooleanField(env, ctx, (*env)->GetFieldID(env, cls, "dark", "Z"));
+    view.font_scale = (*env)->GetFloatField(env, ctx, (*env)->GetFieldID(env, cls, "fontScale", "F"));
     jstring path =
         (*env)->GetObjectField(env, ctx, (*env)->GetFieldID(env, cls, "path", "Ljava/lang/String;"));
     const char *p = (*env)->GetStringUTFChars(env, path, NULL);
@@ -195,14 +203,70 @@ static uint32_t turn(uint64_t h) {
     return flags;
 }
 
-static void pointer(uint64_t h, uint32_t kind, int32_t a, int32_t b) {
-    if (kind == BLOOD_ANDROID_EV_DOWN)
-        view.pane = phux_native_pane_at(h, a / 16.f, b / 16.f);
-    if (kind == BLOOD_ANDROID_EV_SCROLL || kind == BLOOD_ANDROID_EV_BLUR)
+static uint32_t down(uint64_t h, uint32_t mods, int32_t a, int32_t b, uint64_t now) {
+    // BloodView marks non-finger tools in bit 23.
+    view.touch = (typeof(view.touch)){.x = a / 16.f, .y = b / 16.f, .finger = !(mods & (1u << 23))};
+    view.pane = phux_native_pane_at(h, view.touch.x, view.touch.y);
+    phux_native_event(h, BLOOD_ANDROID_EV_MOVE, 0, a, b, now);
+    phux_native_event(h, BLOOD_ANDROID_EV_DOWN, mods, a, b, now);
+    // Let title and selection drags keep the pointer, including vertical moves.
+    uint32_t flags = turn(h);
+    if (flags & BLOOD_ANDROID_REQ_DRAGGING) {
         view.pane = false;
+        flags |= BLOOD_ANDROID_REQ_CAPTURE;
+    }
+    return flags | BLOOD_ANDROID_REQ_WANTS_FRAME;
+}
+
+static void begin_scroll(uint64_t h, int32_t a, int32_t b, uint64_t now) {
+    view.touch.direction = a < 0 ? -1 : 1;
+    view.touch.swiping = fabsf((float)a) > fabsf((float)b) * 1.5f &&
+        phux_native_swipe(h, view.touch.x, view.touch.y, a / 16.f, false);
+    phux_native_event(h, BLOOD_ANDROID_EV_BLUR, 0, 0, 0, now);
+    if (!view.touch.swiping)
+        phux_native_event(h, BLOOD_ANDROID_EV_MOVE, 0, view.touch.x * 16, view.touch.y * 16, now);
+}
+
+static void finish_swipe(uint64_t h, const uint8_t *bytes, size_t len) {
+    float travel = view.touch.direction * view.touch.dx;
+    if (travel < 26 || travel <= fabsf(view.touch.dy) * 1.25f)
+        return;
+    // BloodView sends viewport velocity in px/s, opposite the finger.
+    float vx = 0;
+    if (len == 8 && view.density > 0) {
+        memcpy(&vx, bytes, sizeof vx);
+        vx = -vx * view.touch.direction / view.density;
+    }
+    if (vx > -240 && travel + fmaxf(0, vx) * .06f >= 56)
+        phux_native_swipe(h, view.touch.x, view.touch.y, view.touch.dx, true);
+}
+
+// BloodView has already removed touch slop. Only the first finger scroll
+// can claim navigation; wheel events and momentum have no finger phase.
+static bool swipe(uint64_t h, uint32_t mods, int32_t a, int32_t b, uint64_t now,
+                  const uint8_t *bytes, size_t len) {
+    view.pane = false;
+    uint32_t phase = (mods & UI_WHEEL_PHASE_MASK) >> UI_WHEEL_PHASE_SHIFT;
+    if (!view.touch.finger || !phase)
+        return false;
+    if (phase == UI_WHEEL_PHASE_BEGAN)
+        begin_scroll(h, a, b, now);
+    if (!view.touch.swiping)
+        return false;
+    view.touch.dx += a / 16.f;
+    view.touch.dy += b / 16.f;
+    if (phase == UI_WHEEL_PHASE_ENDED)
+        finish_swipe(h, bytes, len);
+    if (phase == UI_WHEEL_PHASE_ENDED || phase == UI_WHEEL_PHASE_CANCELLED)
+        view.touch.swiping = false;
+    return true;
 }
 
 static void keyboard(uint64_t h, uint32_t kind) {
+    if (kind == BLOOD_ANDROID_EV_BLUR || kind == BLOOD_ANDROID_EV_RESIZE) {
+        view.pane = false;
+        view.touch.finger = false;
+    }
     uint32_t writes = phux_native_writes(h);
     bool tap = kind == BLOOD_ANDROID_EV_UP && view.pane && writes == 1;
     if (tap || (writes != view.writes && writes != 1))
@@ -216,11 +280,15 @@ uint32_t blood_android_event(uint64_t h, uint32_t kind, uint32_t mods, int32_t a
         edges(h, bytes, len);
     if (kind == 265)
         external(h, a, bytes, len, now);
-    pointer(h, kind, a, b);
+    if (kind == BLOOD_ANDROID_EV_DOWN)
+        return down(h, mods, a, b, now);
+    if (kind == BLOOD_ANDROID_EV_SCROLL && swipe(h, mods, a, b, now, bytes, len))
+        return BLOOD_ANDROID_REQ_STOP_FLING | BLOOD_ANDROID_REQ_WANTS_FRAME;
     if (kind == BLOOD_ANDROID_EV_RESIZE) {
         DisplayMetrics dm = {.scale = 1};
         blood_ui_window_display(h, &dm, 1);
-        phux_native_look(h, view.dark, reduced);
+        view.density = dm.scale;
+        phux_native_look(h, view.dark, reduced, view.font_scale);
         phux_native_resize(h, a / 16.f, b / 16.f, dm.scale, true);
     } else if (kind <= BLOOD_ANDROID_EV_KEY_UP) {
         phux_native_event(h, kind, mods, a, b, now);

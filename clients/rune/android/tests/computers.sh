@@ -21,3 +21,15 @@ ui=$(bun -e 'import { androidUi, exclusively, workspace } from "../../../tools/s
 javac --release 17 -cp "$api" -d "$tmp" ./*.java native/*.java \
     "$ui"/java/org/bloodlang/ui/*.java tests/ComputersTest.java
 java -ea -cp "$tmp:$json:$api" dev.phux.phone.ComputersTest "$tmp"
+
+# Link only the recognizer, without the Android renderer or a running JVM.
+jdk=${JAVA_HOME:-$(javac -J-XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')}
+case "$(uname)" in
+    Darwin) platform=darwin; strip=-Wl,-dead_strip ;;
+    Linux) platform=linux; strip=-Wl,--gc-sections ;;
+    *) exit 0 ;;
+esac
+"${BLOOD_CC:-clang}" -std=gnu2x -O2 -ffunction-sections "$strip" \
+    -I"$jdk/include" -I"$jdk/include/$platform" -I"$ui/.." tests/gestures.c -lm -o "$tmp/gestures"
+"$tmp/gestures"
+echo "Android swipe recognition passed"

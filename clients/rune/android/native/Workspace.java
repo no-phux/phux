@@ -48,6 +48,7 @@ final class Workspace extends ContextWrapper {
     private final byte[] identity;
     private final Runnable home;
     private final boolean dark;
+    private final float fontScale;
     private volatile boolean closed;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final HashMap<Integer, ParcelFileDescriptor> pending = new HashMap<>();
@@ -76,6 +77,7 @@ final class Workspace extends ContextWrapper {
         path = new File(getNoBackupFilesDir(), "workspace/" + key).getPath();
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
+        fontScale = getResources().getConfiguration().fontScale;
         view = new FrameLayout(this);
         surface = new BloodView(this);
         view.addView(surface);
