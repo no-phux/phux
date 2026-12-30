@@ -4,7 +4,8 @@ import Foundation
 /// The check's slow relay for one connection. Blood gets one end of a socketpair; the other end is pumped to the network
 /// at once, and bytes from the network come back in small pieces with a pause between them, until the check calls
 /// `speedUp()`. A greeting and the session's first picture are then many turns apart, so a turn falls between them. Only
-/// the check uses it. The relay's own ends are closed once both pumps have stopped; Blood closes its own end.
+/// the check uses it. The relay's own ends are closed once both pumps have stopped; Blood closes its own end. The latest
+/// connection can also be held silent: nothing passes and nothing closes until it is released.
 @MainActor
 enum QualificationRelay {
     private static var latest: Ends?
@@ -30,6 +31,16 @@ enum QualificationRelay {
         latest?.speedUp()
     }
 
+    /// Holds the latest connection still: nothing passes either way and nothing closes, until `unsilenceLatest()`. What a
+    /// pump has read waits in it, and passes once the silence is over.
+    static func silenceLatest() {
+        latest?.setSilent(true)
+    }
+
+    static func unsilenceLatest() {
+        latest?.setSilent(false)
+    }
+
     nonisolated private static func setNoSigPipe(_ fd: Int32) {
         var on: Int32 = 1
         _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
@@ -42,6 +53,7 @@ enum QualificationRelay {
         while true {
             let count = readOnce(from, &buffer)
             guard count > 0 else { return ends.stop() }
+            ends.waitWhileSilent()
             var sent = 0
             while sent < count {
                 let slow = shaped && !ends.isFast()
@@ -82,6 +94,7 @@ private final class Ends: @unchecked Sendable {
     private let lock = NSLock()
     private var stops = 0
     private var fast = false
+    private var silent = false
     private let first: Int32, second: Int32
 
     init(_ first: Int32, _ second: Int32) {
@@ -111,6 +124,23 @@ private final class Ends: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return fast
+    }
+
+    func setSilent(_ on: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        silent = on
+    }
+
+    /// Waits while the silence holds, unless a pump has already stopped: then the connection is closing anyway.
+    func waitWhileSilent() {
+        while isHolding() { usleep(10_000) }
+    }
+
+    private func isHolding() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return silent && stops == 0
     }
 }
 #endif
