@@ -9,7 +9,6 @@ extension HandSurface {
     func holdStall(_ probe: QualificationProbe) async throws {
         try probe.checkpoint("hold stall: start")
         let place = aboveCaret()
-        try logLandingParts(at: place, probe)
         try await awayKeyboard("hold stall, finger still down")
         // One: the finger stays down, so a late hold must still select.
         let stillDown = try await stallCase(at: place, fingerUp: false, deferring: true).selected
@@ -32,20 +31,6 @@ extension HandSurface {
         // Ends with a plain tap, so the keyboard is up again for the steps after this one.
         await touch([place])
         try await wait("the keyboard after a plain tap") { self.keyboard.isUp }
-    }
-
-    /// The first finger's landing, with each part timed. The times go to the check's log only.
-    private func logLandingParts(at place: CGPoint, _ probe: QualificationProbe) throws {
-        let clock = { ProcessInfo.processInfo.systemUptime }
-        let start = clock()
-        haptics.prepare()
-        let prepared = clock()
-        _ = phux_native_pane_at(handle, Float(place.x), Float(place.y))
-        let found = clock()
-        turn()
-        let turned = clock()
-        let ms = { (from: TimeInterval, to: TimeInterval) in String(format: "%.1f", (to - from) * 1000) }
-        try probe.checkpoint("landing parts ms: prepare \(ms(start, prepared)), pane_at \(ms(prepared, found)), turn \(ms(found, turned))")
     }
 
     /// One finger down at `place`, the main thread held past the hold, then the timer's callback, then (if `fingerUp`)
