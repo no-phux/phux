@@ -92,6 +92,10 @@ pub struct Server {
     priv ways: bphux.net.FarWays,
     /// Until when nothing is read, since no picture would show it.
     priv rests_ns: Option<u64> = .None,
+    /// Whether it is still there, how many pings asked that, and whether it ever answered one.
+    pub proof: Proof = .Sure,
+    priv pings: u64 = 0,
+    pub answers: bool = false,
 }
 
 pub fn Server.at(path: str, host: str, move target: bphux.Target) -> Server {
@@ -140,6 +144,7 @@ pub fn Server.wake(s: Server, now_ns: u64) -> Option<u64> {
     if s.due { return .Some(s.opened_ns + OPENS_NS) }
     if s.fd < 0 { return if s.stands is .Login | .Refused | .Old { .None } else { .Some(s.retry_ns) } }
     let far = s.ways.wake(now_ns)
+    if s.proof_ends() is .Some(at) { far = .Some(std.num.min(far ?? at, at)) }
     if s.waits && !s.stuck { let at = s.asked_ns + (if s.slow { STUCK_NS } else { GREETS_NS }); far = .Some(std.num.min(far ?? at, at)) }
     if s.tx.len() > 0 { .Some(std.num.min(far ?? now_ns + FULL_NS, now_ns + FULL_NS)) } else { far }
 }
@@ -154,6 +159,7 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
     if s.fd < 0 { return if core.now_ns < s.retry_ns || s.stands is .Login | .Refused | .Old { false } else { s.dial(mut core) } }
     if s.asking { return s.hear_way(mut core) }
     if !core.placed { s.waited_ns = core.now_ns }
+    s.ask_there(mut core)
     // Keys go before anything is read, which may take a while.
     s.send(mut core)
     let rests = if s.rests_ns is .Some(until) { core.now_ns < until } else { false }
@@ -161,6 +167,7 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
     core.settle()
     s.send(mut core)
     if !rests { s.ways.turn(mut core); heard = std.mem.take(mut core.touched) || heard }
+    if !rests && s.fd >= 0 && s.give_up_unsure(mut core) { return true }
     s.waits = s.greets(core)
     let slow = s.waits && core.now_ns >= s.asked_ns + GREETS_NS
     let stuck = s.waits && core.now_ns >= s.asked_ns + STUCK_NS
@@ -237,6 +244,7 @@ pub fn Server.close(mut s: Server) needs { std.os.Libc } {
     s.stuck = false
     s.asking = false
     s.due = false
+    s.proof = .Sure
     s.shut_door()
 }
 
@@ -270,8 +278,8 @@ pub fn Server.frames(mut s: Server, mut core: bphux.state.Core) fails { std.Malf
     while bphux.frame_len(s.rx, at)? is .Some(n) {
         let kind = s.rx.view_of()[at + 4]
         let body = s.rx.view_of()[at + 5..at + 4 + n]
-        if kind == bphux.HELLO_OK { s.typing.greets() }
-        if kind == bphux.PONG { s.typing.answered(bphux.uint(body, 1), mut core.out, core.now_ns) }
+        if kind == bphux.HELLO_OK { s.typing.greets(); s.learn_answers(mut core) }
+        if kind == bphux.PONG { s.typing.answered(bphux.uint(body, 1), mut core.out, core.now_ns); s.heard_answer(bphux.uint(body, 1), mut core) }
         else if !s.reads.is_empty() && preview_reply(mut s.reads, kind, body, core.now_ns) { core.touched = true }
         else { core.apply(kind, body)? }
         at += 4 + n
@@ -280,9 +288,9 @@ pub fn Server.frames(mut s: Server, mut core: bphux.state.Core) fails { std.Malf
 }
 
 /// Names the computer, for this one goes on when another is gone.
-priv fn Server.gone(s: Server) -> str { if s.host.is_empty() { "The server is not reached" } else { "${s.host} is not reached" } }
+pub fn Server.gone(s: Server) -> str { if s.host.is_empty() { "The server is not reached" } else { "${s.host} is not reached" } }
 
-priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool needs { std.os.Libc } {
+pub fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool needs { std.os.Libc } {
     s.close()
     s.forget_keys(mut core)
     // One that ends the attach as it should said so first. The socket may close in the same read.

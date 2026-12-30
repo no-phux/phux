@@ -8,10 +8,18 @@ priv fn find(mut s: State, on: desk.base.PaneRef, text: str, mut out: desk.base.
     out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "find", on: .Some(on.clone()), keys: "place/find/bar/keys" } })
 }
 
-/// Looks for a text that was there before its pane was: one found in the history of another session.
-pub fn catch_up(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
-    let .Some(x) = s.find else { return }
-    if !x.text.is_empty() && f.tile(x.on) is .Some(t) && t.found is .None { look(s, mut out) }
+/// Looks for a text that was there before its pane was: one found in the history of another session. True when the
+/// bar has its pane only now. The connection may be a new one by then, and has the same number.
+pub fn catch_up(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) -> bool {
+    let .Some(x) = std.mem.take(mut s.find) else { return false }
+    let came = false
+    if f.tile(x.on) is .None {
+        for r in f.frames { for t in r.tiles { if t.pane.line.n == x.on.line.n && t.pane.pane == x.on.pane { x.on = t.pane.clone(); came = true } } }
+    }
+    let looks = !x.text.is_empty() && f.tile(x.on) is .Some(t) && t.found is .None
+    s.find = .Some(move x)
+    if looks { look(s, mut out) }
+    came
 }
 
 priv fn finds(mut s: State, move does: desk.base.Finding, mut out: desk.base.Out) {

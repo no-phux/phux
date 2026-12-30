@@ -9,6 +9,8 @@ pub struct Line {
     pub server: Server,
     /// Until then what is typed is thrown away: it is the rest of a line whose start was.
     pub deaf_ns: u64 = 0,
+    /// Keys were lost with the last connection, or may have been, and what waits here was typed after them.
+    pub lost: bool = false,
     /// A message that stays until the person puts it away.
     pub notes: Vec<str> = [],
     /// The command that shows more of it.
@@ -32,8 +34,7 @@ pub struct Line {
 }
 
 /// The pane that had the keyboard, by its lasting name, and the run of its program.
-/// `secret` is whether its program read a password.
-pub struct Keyed { pub pane: str, pub run: Option<(bphux.server.Key, u64)>, pub secret: bool = false }
+pub struct Keyed { pub pane: str, pub run: Option<(bphux.server.Key, u64)> }
 
 /// `path` is the socket of this computer's server.
 pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
@@ -68,10 +69,18 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     if !shown { l.back_to_last() }
     if l.core.placed {
         if changed { l.look_for_new() }
-        l.say(std.mem.take(mut l.server.typing.said))
+        l.tell_lost()
         if std.mem.take(mut l.goal) is .Some(to) { l.go(to); changed = true }
     }
     changed
+}
+
+/// Says that keys were lost with the connection. What was typed after them is to go nowhere then.
+pub fn Line.tell_lost(mut l: Line) {
+    let said = std.mem.take(mut l.server.typing.said)
+    if said.is_empty() { return }
+    l.lost = true
+    l.say(said)
 }
 
 /// Output is read once for each picture, also when nobody sees it. Until `now` is at once.
@@ -158,7 +167,7 @@ pub fn Line.is_hopeless(l: Line) -> bool {
 
 /// The pane that has the keyboard here, or had it when the connection was lost.
 pub fn Line.keyed(l: Line) -> Option<Keyed> {
-    if l.core.placed { if l.core.client.focus() is .Some(p) { return .Some(Keyed { pane: l.core.lasting(p), run: l.core.run_of(p), secret: l.core.client.pane(p) is .Some(x) && x.password }) } }
+    if l.core.placed { if l.core.client.focus() is .Some(p) { return .Some(Keyed { pane: l.core.lasting(p), run: l.core.run_of(p) }) } }
     l.last.clone()
 }
 
