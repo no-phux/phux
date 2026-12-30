@@ -23,6 +23,8 @@ pub struct Card {
     pub sent: str = "",
     /// It can only be denied here.
     pub secret: bool = false,
+    /// Its computer is not connected, so it can't be answered.
+    pub away: bool = false,
     /// Each thing it is about, when the text only counts them.
     pub all: Vec<str> = [],
 }
@@ -35,10 +37,18 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
         out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", more: w.more.clone(), choices: w.answers.clone(), id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
     }
     for h in s.held {
-        let note = if s.stale == h.id { "The list changed. Nothing was sent." } else if h.secret { IN_A_TERMINAL } else { "" }
-        out.push(Card { about: .Approval, name: on_which(h), text: with_names(f, h.computer, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), secret: h.secret, all: [with_names(f, h.computer, x) for x in h.about], note })
+        let note = if h.away { is_away(h.computer) } else if s.stale == h.id { "The list changed. Nothing was sent." } else if h.secret { IN_A_TERMINAL } else { "" }
+        out.push(Card { about: .Approval, name: on_which(h), text: with_names(f, h.computer, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), secret: h.secret, away: h.away, more: bphux.state.More { notes: named_by(h), ..bphux.state.More {} }, all: [with_names(f, h.computer, x) for x in h.about], note })
     }
     for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
+    out
+}
+
+/// What the server calls the thing that is asked for, and the credential that whoever asks came in with. Unlike the name
+/// that they give themselves, neither can be made up.
+priv fn named_by(h: Held) -> Vec<str> {
+    let out: Vec<str> = if h.method.is_empty() { [] } else { ["Method: ${h.method}"] }
+    out.push(if h.credential.is_empty() { "Asked without a credential" } else { "Asked with the credential ${h.credential}" })
     out
 }
 

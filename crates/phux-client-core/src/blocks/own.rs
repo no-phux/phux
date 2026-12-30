@@ -200,6 +200,7 @@ impl Own {
         };
         self.alone = None;
         self.keep(view, &now);
+        self.keep_in_front(view);
         self.use_block(self.drawn(view, now.focus));
         true
     }

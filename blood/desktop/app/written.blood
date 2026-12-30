@@ -15,7 +15,7 @@ pub fn Window.said_size(w: Window, room: ui.Size) -> Option<ui.Size> {
     if undo is .Some(text) { out = desk.make.undo_size(f, text, room.w) }
     if next_note(f) is .Some(i) {
         let x: view desk.base.Frame = f.frames[i]
-        let one = desk.base.toast_size(note_text(f, x), note_actions(x), ui.Size { w: room.w, h: NOTE_H })
+        let one = desk.base.toast_size(f, note_text(f, x), note_actions(f, x), ui.Size { w: room.w, h: NOTE_H })
         out = ui.Size { w: std.num.max(out.w, one.w), h: one.h + if undo is .Some(_) { out.h + desk.base.CARD_GAP } else { 0.0 } }
     }
     if out.h == 0.0 { .None } else { .Some(out) }
@@ -43,12 +43,12 @@ priv fn beside_text(w: Window) -> ui.Rect {
     if f.spot(.Said) is .Some(at) { return at }
     // A note has its buttons to show, and says nothing without them.
     let undo = desk.make.says_undo(w.areas.make, f) is .Some(_)
-    let need = if !undo && next_note(f) is .Some(i) { std.num.max(LEAST_SAID, note_actions(f.frames[i]) + NOTE_WORDS) } else { LEAST_SAID }
+    let need = if !undo && next_note(f) is .Some(i) { std.num.max(LEAST_SAID, note_actions(f, f.frames[i]) + NOTE_WORDS) } else { LEAST_SAID }
     let best = ui.Rect.zero()
     for x in w.drawn().frames { for t in x.tiles {
         if t.head.h < HEAD || t.head.w <= best.w { continue }
         best = t.head
-        let name = 22.0 + std.num.min(t.name.len().to_f32() * desk.base.LETTER, t.head.w * 0.7) + desk.base.PAD
+        let name = 22.0 + std.num.min(t.name.len().to_f32() * f.wide_in_bar(desk.base.LETTER), t.head.w * 0.7) + desk.base.PAD
         let free = t.head.w - name - TOOLS - desk.pane.lasting_take(f, t)
         if free >= need { return ui.Rect.new(t.head.x + name, t.head.y, free, HEAD) }
     } }

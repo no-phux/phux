@@ -86,6 +86,26 @@ fn the_keyboard_goes_with_a_conversation_that_gets_its_own_spot() {
 }
 
 #[test]
+fn a_conversation_that_gets_its_own_spot_leaves_its_terminal_in_front() {
+    let (mut host, session, terminal) = Host::with_shell();
+    let other = host.open(SHELL, new_tab(session));
+    let talk = host.open_block(agent("talk"), shown_with(session, terminal));
+    let mut client = Client::new(&host, session);
+    client.focus(talk);
+    client.focus(other);
+    // Someone puts another in front of the terminal, in a tab not on screen.
+    let mate = host.open(SHELL, with(terminal));
+    host.does(Request::bring_forward(mate));
+    client.listen(&host);
+    let view = client.mirror.view().unwrap();
+    assert!(client.own.show_tab(view, host.tab(terminal)));
+    assert_eq!(client.screen().drawn(), [talk]);
+    host.does(Request::place(talk, at(terminal, Side::Right)));
+    client.listen(&host);
+    assert_eq!(client.screen().drawn(), [terminal, talk]);
+}
+
+#[test]
 fn a_block_that_was_shown_by_itself_leaves_the_zoom_under_it() {
     let (mut host, session, left) = Host::with_shell();
     let other = host.open(SHELL, new_tab(session));

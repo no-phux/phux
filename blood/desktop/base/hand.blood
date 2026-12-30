@@ -15,6 +15,8 @@ pub struct Hand {
     pub keys: bool = false,
     /// It runs no phux itself, so there is no `This computer`.
     pub far: bool = false,
+    /// How large the person wants all text to be on this device, beside its usual size.
+    pub text: f32 = 1.0,
 }
 
 /// The first and the last cell that are selected, each a column and a row of the screen in view. Where it goes on
@@ -26,16 +28,44 @@ pub struct Picked { pub from: (u64, u64), pub to: (u64, u64), pub above: bool = 
 pub fn Facts.letters_size(f: Facts) -> f32 { letters_at(f.look.size, f.hand) }
 
 /// The same where the panes have text of `size`.
-pub fn letters_at(size: f32, hand: Option<Hand>) -> f32 { if hand is .Some(_) { std.num.max(size, READ) } else { size } }
+pub fn letters_at(size: f32, hand: Option<Hand>) -> f32 { if hand is .Some(h) { std.num.max(size, READ) * h.text } else { size } }
+
+/// The size of all other words, which is `size` where nobody asks for another one.
+pub fn Facts.text_size(f: Facts, size: f32) -> f32 { if f.hand is .Some(h) { std.num.max(near(size) * h.text, std.num.min(size, LEAST)) } else { size } }
+
+/// An iPhone has larger letters than a desktop for the same things: for what only helps, what stands beside, and what
+/// is read or pressed.
+priv fn near(size: f32) -> f32 {
+    if size <= TINY { 13.0 } else if size <= SMALL { 15.0 } else if size <= TITLE { READ } else { size }
+}
+
+/// The same for words that share a bar with others. It has only one line for them, so they grow only so far.
+pub fn Facts.bar_size(f: Facts, size: f32) -> f32 { if f.hand is .Some(_) { std.num.min(f.text_size(size), std.num.min(MOST_IN_A_BAR, f.window.w * 0.06)) } else { size } }
+priv const MOST_IN_A_BAR: f32 = 24.0
+
+/// How wide words of `size` are that take `usual` on a computer. A width is no size of letters, so it has a rule of its own.
+pub fn Facts.wide_as(f: Facts, usual: f32, size: f32) -> f32 { usual * f.text_size(size) / size }
+
+/// The same for small words in a bar.
+pub fn Facts.wide_in_bar(f: Facts, usual: f32) -> f32 { usual * f.bar_size(SMALL) / SMALL }
+
+/// How much larger the pictures on buttons are there.
+pub fn Facts.zoom(f: Facts) -> f32 { if f.hand is .Some(_) { 1.25 } else { 1.0 } }
+
+/// No words get smaller than this because the person wants all text smaller.
+priv const LEAST: f32 = 11.0
 
 /// What an iPhone gives the text of a list at its usual size.
-priv const READ: f32 = 16.0
+priv const READ: f32 = 17.0
 
 /// The lower end of what can be seen: above the bars, or above the keyboard.
 pub fn Facts.low(f: Facts) -> f32 { if f.hand is .Some(h) { f.window.h - h.safe.bottom } else { f.window.h } }
 
+/// How high something is that is `high` at the usual size, for the words in it.
+pub fn Facts.room_for(f: Facts, high: f32) -> f32 { if f.hand is .Some(h) { (high * std.num.max(h.text, 1.0)).round() } else { high } }
+
 /// How high a row of a panel is.
-pub fn Facts.row_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { ROW } }
+pub fn Facts.row_high(f: Facts) -> f32 { if f.hand is .Some(_) { f.high_for(TITLE) } else { ROW } }
 
 /// What of those keys a window has.
 @derive(Copy, Eq)
@@ -45,14 +75,13 @@ pub enum KeyRow { None, Board, All }
 @derive(Copy, Eq)
 pub enum Before { List, Talk, Terminal }
 
-/// A window with one pane has all of them even while the keyboard is away, so that the pane keeps a way to it. A
-/// conversation has a field for what is typed: there they do nothing, but for the one that puts the keyboard away.
+/// Accessory keys share the keyboard's lifetime. A conversation only needs dismissal.
 pub fn Facts.keys_for(f: Facts, on: Before) -> KeyRow {
     let h = f.hand ?? { return .None }
     match on {
         .List => .None,
         .Talk => if h.keys { .Board } else { .None },
-        .Terminal => if h.keys || f.compact() { .All } else { .None },
+        .Terminal => if h.keys { .All } else { .None },
     }
 }
 
@@ -60,9 +89,12 @@ pub fn Facts.keys_for(f: Facts, on: Before) -> KeyRow {
 pub fn Facts.keys_high(f: Facts) -> f32 { if f.key_row is .None { 0.0 } else { KEY_ROW } }
 
 /// How high a button is.
-pub fn Facts.press_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { BUTTON } }
+pub fn Facts.press_high(f: Facts) -> f32 { if f.hand is .Some(_) { f.high_for(TITLE) } else { BUTTON } }
 
-/// Only a compact touch window needs a drawer and one focused pane.
+/// For a finger, and for a line of words that have `size` at the usual setting.
+pub fn Facts.high_for(f: Facts, size: f32) -> f32 { std.num.max(TOUCH, (f.text_size(size) + 22.0).round()) }
+
+/// A compact touch window switches between Sessions and one focused pane.
 pub fn Facts.compact(f: Facts) -> bool {
     let h = f.hand ?? { return false }
     f.window.w - h.safe.left - h.safe.right < 600.0

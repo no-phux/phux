@@ -30,7 +30,7 @@ priv const INSET: f32 = 12.0
 /// Between two texts, and between two cards.
 pub const CARD_GAP: f32 = 6.0
 /// How high its buttons are.
-priv const ANSWERS: f32 = BUTTON
+pub fn answers_high(f: Facts) -> f32 { f.press_high() }
 /// A text of more lines than this scrolls.
 priv const LINES: u64 = 8
 
@@ -48,33 +48,33 @@ pub fn toast_action<Msg>(f: Facts, room: ui.Size, key: str, label: str, mut v: u
     let (line, inset) = toast_line(room)
     let high = if f.hand is .Some(_) { std.num.min(TOUCH, room.h - 2.0 * inset) } else { line - 2.0 * inset }
     let style = ui.Style { pad: ui.Insets.xy(PAD, 0.0), radius: std.num.min(f.look.finish.pill, high / 2.0),
-        font: ui.Font.sized(SMALL, ui.FACE_SEMIBOLD), bg: .Some(f.look.text.with_alpha(0.09)),
+        font: ui.Font.sized(f.bar_size(SMALL), ui.FACE_SEMIBOLD), bg: .Some(f.look.text.with_alpha(0.09)),
         hover_bg: .Some(f.look.text.with_alpha(0.16)), ..button_look(f, .Calm) }
     let width: ui.Sizing = if f.hand is .Some(_) && label == "OK" { .Fixed { pt: TOUCH } } else { .Hug }
     v.button_box(key, label, width, .Fixed { pt: high }, v.style(style), move msg)
 }
 
 /// The room beside its words, and how wide it is.
-priv fn toast_box(text: str, actions_w: f32, room: ui.Size) -> (ui.Insets, f32) {
+priv fn toast_box(f: Facts, text: str, actions_w: f32, room: ui.Size) -> (ui.Insets, f32) {
     let (_, edge) = toast_line(room)
     let pad = ui.Insets { left: if room.w < 160.0 { PAD } else { 2.0 * AROUND }, top: edge, right: edge, bottom: edge }
-    (pad, if room.w < 160.0 { room.w } else { std.num.min(room.w, cells_of(text).to_f32() * LETTER + actions_w + pad.left + pad.right + 2.0 * PAD) })
+    (pad, if room.w < 160.0 { room.w } else { std.num.min(room.w, cells_of(text).to_f32() * f.wide_in_bar(LETTER) + actions_w + pad.left + pad.right + 2.0 * PAD) })
 }
 
 /// About how large it is.
-pub fn toast_size(text: str, actions_w: f32, room: ui.Size) -> ui.Size {
-    let (pad, wide) = toast_box(text, actions_w, room)
+pub fn toast_size(f: Facts, text: str, actions_w: f32, room: ui.Size) -> ui.Size {
+    let (pad, wide) = toast_box(f, text, actions_w, room)
     if room.h <= TOAST_H { return ui.Size { w: wide, h: room.h } }
     let below = actions_w > room.w - 60.0
     let words = wide - pad.left - pad.right - if below { 0.0 } else { actions_w + AROUND }
-    let w = Words { key: "text", text: text.clone(), ink: ui.Color.clear() }
+    let w = Words { key: "text", text: text.clone(), ink: ui.Color.clear(), size: f.bar_size(SMALL) }
     let high = lines_in(w, words).to_f32() * line_high(w) + 2.0 * ACTION_INSET + if below { TOAST_H - ACTION_INSET } else { 0.0 }
     ui.Size { w: wide, h: std.num.clamp(high, TOAST_H, room.h) }
 }
 
 /// Keep the actions in reach even when a program posts several lines.
 pub fn toast<Msg>(f: Facts, key: str, text: str, actions_w: f32, room: ui.Size, mut v: ui.View<Msg>, actions: |mut ui.View<Msg>| -> ()) {
-    let (pad, wide) = toast_box(text, actions_w, room)
+    let (pad, wide) = toast_box(f, text, actions_w, room)
     let style = ui.Style {
         pad, radius: std.num.min(f.look.finish.pill, toast_line(room).0 / 2.0), clip_children: true,
         bg: .Some(f.look.raised.mix_srgb(f.look.text, 0.045)),
@@ -89,14 +89,14 @@ pub fn toast<Msg>(f: Facts, key: str, text: str, actions_w: f32, room: ui.Size, 
         if actions_w > room.w - 60.0 && room.h >= TOAST_H + 26.0 {
             v.col("toast", ui.Box { w: .Fill, h: .Hug, gap: ACTION_INSET, style: v.style(style) }) { mut v =>
                 v.scroll("words", ui.Box { w: .Fill, h: .Hug, max_h: room.h - TOAST_H - ACTION_INSET }) { mut v =>
-                    v.text_box("text", text, .Fill, .Hug, v.style(lines(SMALL, f.look.text)))
+                    v.text_box("text", text, .Fill, .Hug, v.style(lines(f.bar_size(SMALL), f.look.text)))
                 }
                 v.row("actions", ui.Box { w: .Fill, h: .Hug, justify: .End, gap: ACTION_INSET }) { mut v => actions(mut v) }
             }
             return
         }
         v.row("toast", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: AROUND, style: v.style(style) }) { mut v =>
-            let look = lines(SMALL, f.look.text)
+            let look = lines(f.bar_size(SMALL), f.look.text)
             if room.h <= TOAST_H { one_line("text", text, .Fill, look, mut v) }
             else {
                 v.scroll("words", ui.Box { w: .Fill, h: .Hug, max_h: room.h - 2.0 * ACTION_INSET }) { mut v =>
@@ -114,11 +114,13 @@ pub fn Facts.spot(f: Facts, of: Says) -> Option<ui.Rect> {
 }
 
 /// How high a card of that width is, with so many rows of buttons. It is rather too high than too low.
-pub fn card_high(words: [Words], wide: f32, answers: u64) -> f32 {
-    let high = 2.0 * INSET + answers.to_f32() * (ANSWERS + CARD_GAP)
-    for w in words { high += words_high(w, wide) + CARD_GAP }
+pub fn card_high(f: Facts, words: [Words], wide: f32, answers: u64) -> f32 {
+    let high = 2.0 * INSET + answers.to_f32() * (answers_high(f) + CARD_GAP)
+    for w in words { high += words_high(sized(f, w), wide) + CARD_GAP }
     high - CARD_GAP
 }
+
+priv fn sized(f: Facts, w: Words) -> Words { Words { size: f.text_size(w.size), ..w.clone() } }
 
 priv fn words_high(w: Words, wide: f32) -> f32 { std.num.min(lines_in(w, wide - 2.0 * INSET - 2.0), LINES).to_f32() * line_high(w) }
 
@@ -157,7 +159,7 @@ pub fn card<Msg>(f: Facts, of: Says, key: u64, edge: ui.Color, words: [Words], m
         v.col("room", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, justify: .End }) { mut v =>
             let look = v.style(ui.Style { pad: ui.Insets.all(INSET), border: .Some(edge), ..raised(f) })
             v.col("card", ui.Box { w: .Fill, h: .Hug, gap: CARD_GAP, style: look }) { mut v =>
-                for w in words { said(w, at.w, mut v) }
+                for w in words { said(sized(f, w), at.w, mut v) }
                 answers(mut v)
             }
         }
@@ -171,6 +173,6 @@ priv fn said<Msg>(w: Words, wide: f32, mut v: ui.View<Msg>) {
 }
 
 /// A row of buttons of a card.
-pub fn card_row<Msg>(key: str, mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: ANSWERS }, gap: 8.0, align: .Center, justify: .End }) { mut v => buttons(mut v) }
+pub fn card_row<Msg>(f: Facts, key: str, mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: answers_high(f) }, gap: 8.0, align: .Center, justify: .End }) { mut v => buttons(mut v) }
 }

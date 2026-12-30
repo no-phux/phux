@@ -13,15 +13,16 @@ test "empty sessions and rename follow the pane name as its icon disappears" {
     }
 }
 
-test "a session name clears its fold button and the pane field starts beyond its icon on a phone" {
+test "a wide touch sidebar keeps rename clear of its fold button and pane icon" {
     let f = three()
     f.hand = .Some(desk.base.Hand {})
+    f.window.w = 951.0
     let at = ui.Rect.new(0.0, 0.0, 320.0, 568.0)
     f.list = .Some(at)
     let all = rows(f)
     assert all[1].folded is .Some(_) && all[2].pane is .Some(_)
     let left = row_style(f, all[1]).pad.left
-    assert left >= desk.base.TOUCH
+    assert row_style(f, all[1]).pad.right >= desk.base.TOUCH
     assert row_style(f, all[2]).pad.left == left
     assert field_at(State {}, f, at, 1, 1).0 == PAD + left
     assert field_at(State {}, f, at, 2, 2).0 == PAD + left + ICON + GAP
@@ -198,9 +199,9 @@ test "a session can be pulled past the end of what is seen of the list" {
     assert out.asks.is_empty()
 }
 
-test "a click on the arrow before a name folds, and goes nowhere" {
+test "a click on the trailing disclosure folds, and goes nowhere" {
     let y = middle_of(three(), 3)
-    let x = PAD + ARROW / 2.0
+    let x = 220.0 - PAD - target(three()) / 2.0
     std.test.assert_eq("arrow", pulled((x, y), (x, y)), "fold b true")
 }
 
@@ -334,4 +335,14 @@ test "a flat pack keeps the picked fill without the bevel or shadow" {
         }
     }
     assert fills > 0
+}
+
+test "the title of the list grows with the text, and stays whole beside its buttons" {
+    let f = three()
+    f.hand = .Some(desk.base.Hand { text: 2.0 })
+    assert title_size(f, 500.0) == 2.0 * HAND_TITLE
+    let beside = title_size(f, 194.0)
+    assert beside > HAND_TITLE && beside * TITLE_WIDE <= 194.0 - 2.0 * PAD + 0.1
+    f.hand = .Some(desk.base.Hand { text: 0.8 })
+    assert title_size(f, 194.0) < HAND_TITLE
 }

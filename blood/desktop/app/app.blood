@@ -176,6 +176,34 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
 
+priv fn App.open_over(mut a: App, index: u64, move over: desk.base.Over) {
+    if !over.splits.is_empty() && over.on is .Some(on) {
+        a.windows[index].areas.finder = desk.finder.State { at: over.splits.find_index({ p => p == on }) ?? 0 }
+        over.layout = a.split_map(on)
+    }
+    a.windows[index].present(move over)
+}
+
+/// Take one picture of the split positions when the picker opens.
+priv fn App.split_map(a: App, on: desk.base.PaneRef) -> Vec<bphux.state.Spot> {
+    let n = a.line(on.line) ?? { return [] }
+    let .Some(tab) = a.lines[n].core.client.tab() else { return [] }
+    bphux.state.lay(tab.root, bphux.state.Rect { w: 32, h: 22 })
+}
+
+priv fn Window.present(mut w: Window, move over: desk.base.Over) {
+    let top = w.top()
+    if top is .Some(t) && t.area == "settings" && t.what == "sheet" {
+        over.in_settings = settings_selector(over)
+    }
+    // Opening the same thing again moves the keyboard without stacking it.
+    if top is .Some(t) && t.area == over.area && t.what == over.what {
+        over.in_settings = t.in_settings
+        let n = w.facts.over.len()
+        w.facts.over[n - 1] = over
+    } else { w.facts.over.push(over) }
+}
+
 pub fn App.heard(mut a: App, w: u64, to: Asker, move news: desk.base.News) {
     if to.area == "places" { a.updates.manual(news) }
     let out = desk.base.Out {}
@@ -251,18 +279,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Fold { computer, key, on } => a.fold(computer, key, on),
             .MoveSession { line, key, onto } => if a.line(line) is .Some(n) { a.lines[n].core.move_session(key, onto) },
             .MoveTab { on, to } => if a.line(on.line) is .Some(n) { a.lines[n].core.move_tab_of(on.pane, to) },
-            .Open { over } => {
-                let top = a.windows[w].top()
-                if top is .Some(t) && t.area == "settings" && t.what == "sheet" {
-                    over.in_settings = settings_selector(over)
-                }
-                // The same thing, open again, moves the keyboard. It does not stack.
-                if top is .Some(t) && t.area == over.area && t.what == over.what {
-                    over.in_settings = t.in_settings
-                    let n = a.windows[w].facts.over.len()
-                    a.windows[w].facts.over[n - 1] = over
-                } else if top != .Some(over.clone()) { a.windows[w].facts.over.push(over) }
-            },
+            .Open { over } => a.open_over(w, move over),
             .Close => {
                 let n = a.windows[w].facts.over.len()
                 if n > 0 { a.close_over(w, n - 1, mut out) }

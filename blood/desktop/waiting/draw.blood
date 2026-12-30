@@ -6,8 +6,11 @@ pub fn card_width(f: desk.base.Facts) -> f32 {
     std.num.clamp(f.window.w - left - 2.0 * desk.base.AROUND, 0.0, 420.0)
 }
 
-priv fn scroll_room(high: f32, answers: bool) -> f32 {
-    let footer = if answers { desk.base.HINT_H + desk.base.AROUND } else { 0.0 }
+/// Larger letters get more of the window, so that a usual question and its buttons are seen together.
+priv fn highest(f: desk.base.Facts) -> f32 { f.low() * if f.hand is .Some(h) { std.num.clamp(0.55 * h.text, 0.55, 0.85) } else { 0.55 } }
+
+priv fn scroll_room(f: desk.base.Facts, high: f32, answers: bool) -> f32 {
+    let footer = if answers { f.room_for(desk.base.HINT_H) + desk.base.AROUND } else { 0.0 }
     std.num.max(high - 2.0 * desk.base.AROUND - footer, 0.0)
 }
 
@@ -16,12 +19,12 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let _ = o
     if s.alone { troubles_alone(s, f, mut v); return }
     let all = cards(s, f)
-    let high = f.low() * 0.55
+    let high = highest(f)
     let answers = answering(s, all)
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
         v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
-            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(high, answers), gap: desk.base.AROUND }) { mut v =>
+            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(f, high, answers), gap: desk.base.AROUND }) { mut v =>
                 // Server errors can span many lines. Keep the answer keys outside that scroll area.
                 if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
                 if all.is_empty() && !s.deciding.is_empty() { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))) }
@@ -38,11 +41,11 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 
 /// What went wrong, and nothing that could be answered by a tap or a key that was meant for something else.
 priv fn troubles_alone(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let high = f.low() * 0.55
+    let high = highest(f)
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
         v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
-            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(high, true) }) { mut v => v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
+            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(f, high, true) }) { mut v => v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
             v.row("leave", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
                 plain(f, "OK", mut v, .Close)
                 if !cards(s, f).is_empty() { plain(f, "Show What Waits", mut v, .Rest) }
@@ -57,7 +60,7 @@ priv fn troubles_alone(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 priv fn how(s: State, f: desk.base.Facts, all: [Card], mut v: ui.View<Msg>) {
     let wide = card_width(f)
     if wide < 190.0 {
-        v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.HINT_H }, align: .Center, justify: .Center }) { mut v =>
+        v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: f.room_for(desk.base.HINT_H) }, align: .Center, justify: .Center }) { mut v =>
             desk.base.keys_row(f, [(desk.base.sign(f, .Enter), "send")], wide - 2.0 * desk.base.AROUND, mut v)
         }
         return
@@ -90,7 +93,7 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several:
 priv fn wide_in(f: desk.base.Facts) -> f32 { std.num.max(card_width(f) - 2.0 * (desk.base.AROUND + desk.base.PAD + desk.base.RULE), 1.0) }
 
 /// The card scrolls too, so a low window still shows all of this.
-priv fn part_of(f: desk.base.Facts, told: desk.talk.Told) -> desk.talk.Part { told.part(f, std.num.max(f.low() * 0.55 - AROUND_BODY, LEAST_BODY), true) ?? desk.talk.Part { shown: told.len() } }
+priv fn part_of(f: desk.base.Facts, told: desk.talk.Told) -> desk.talk.Part { told.part(f, std.num.max(highest(f) - f.text_size(AROUND_BODY), LEAST_BODY), true) ?? desk.talk.Part { shown: told.len() } }
 
 /// What else a card has, and what is left for a body at least.
 priv const AROUND_BODY: f32 = 240.0
@@ -111,8 +114,9 @@ priv fn question(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, mu
 }
 
 priv fn identity(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
-    v.row("who", ui.Box { h: .Hug, gap: desk.base.AROUND, align: .Center }) { mut v =>
-        desk.base.one_line("name", c.name, .Fill, ink(f, f.look.quiet), mut v)
+    v.row("who", ui.Box { h: .Hug, gap: desk.base.AROUND, align: .Start }) { mut v =>
+        // It ends with the computer, so it is never cut. A name has no lines of its own.
+        v.text_box("name", c.name.replace("\n", " "), .Fill, .Hug, v.style(ink(f, f.look.quiet)))
         if c.about is .Approval { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
     }
 }
@@ -135,6 +139,8 @@ priv const SENDING: str = "Sending…"
 
 /// The keys act on the chosen card, the buttons on their own.
 priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
+    // The card says why.
+    if c.away { return }
     if s.deciding.any({ d => d.id == c.id }) { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))); return }
     v.row("decide", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
         if !c.secret { decision(s, f, c, "Approve", true, mut v) }
@@ -148,15 +154,15 @@ priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mu
     desk.base.button(f, text, text, if yes { .Main } else { .Calm }, mut v, .Decide { id: c.id.clone(), yes, shown: held_ids(s) })
 }
 
-priv fn choices_fit(wide: f32, labels: [str]) -> bool {
+priv fn choices_fit(f: desk.base.Facts, wide: f32, labels: [str]) -> bool {
     let need = 2.0 * (desk.base.AROUND + desk.base.PAD)
-    for label in labels { need += desk.base.cells_of(label).to_f32() * 8.0 + 2.0 * desk.base.SECTION + desk.base.TIGHT }
+    for label in labels { need += desk.base.cells_of(label).to_f32() * f.wide_as(8.0, desk.base.BODY) + 2.0 * desk.base.SECTION + desk.base.TIGHT }
     need - desk.base.TIGHT <= wide
 }
 
 /// Side by side when there is room to show all of each, else one below the other.
 priv fn choices(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
-    if choices_fit(card_width(f), c.choices) {
+    if choices_fit(f, card_width(f), c.choices) {
         v.row("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { choice(f, c.id, c.choices[k], k, mut v) } }
     } else {
         v.col("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { long_choice(f, c.id, c.choices[k], k, mut v) } }

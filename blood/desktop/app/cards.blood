@@ -136,10 +136,13 @@ priv fn note_text(f: desk.base.Facts, x: desk.base.Frame) -> str {
     if f.frames.len() > 1 { "${x.place()}: ${text}" } else { text }
 }
 
-priv fn note_actions(x: desk.base.Frame) -> f32 { if x.offer is .Some(_) { 100.0 } else { 38.0 } }
+priv fn note_actions(f: desk.base.Facts, x: desk.base.Frame) -> f32 {
+    let away = if f.hand is .Some(_) { desk.base.TOUCH } else { 38.0 }
+    away + if x.offer is .Some(_) { f.wide_in_bar(62.0) } else { 0.0 }
+}
 
 priv fn note_toast(f: desk.base.Facts, x: desk.base.Frame, room: ui.Size, mut v: ui.View<Msg>) {
-    let actions = note_actions(x)
+    let actions = note_actions(f, x)
     if room.w < actions + NOTE_WORDS && room.h < desk.base.TOAST_H + 26.0 { return }
     desk.base.toast(f, "note", note_text(f, x), actions, room, mut v) { mut v =>
         if x.offer is .Some(name) { desk.base.toast_action(f, room, "offer", "Show", mut v, .Run { name: name.clone() }) }

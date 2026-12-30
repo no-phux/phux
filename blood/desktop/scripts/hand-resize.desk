@@ -19,6 +19,17 @@ phone 24 21
 wait left42
 wait right42
 wait Hide the List
+wait Show the keyboard
+phone 24 248 1
+wait Hide the keyboard
+gone Show the keyboard
+run new-session
+wait Options
+gone Hide the keyboard
+shot duo-create.png
+key escape
+phone 24 21
+wait Show the keyboard
 shot expanded.png
 # The title of the focused pane also contains "work".
 click 110 240
@@ -38,6 +49,22 @@ phone 59 34
 gone left42
 wait right42
 shot folded.png
+hold 120 80 120 80
+wait Current
+shot pane-chooser.png
+drop 120 80
+wait Current
+key escape
+gone Current
+click More
+wait Switch Pane
+click Switch Pane
+wait Current
+click Left
+wait left42
+gone right42
+drag 155 80 85 80
+wait right42
 drag 80 80 150 80
 wait left42
 gone right42
@@ -46,7 +73,30 @@ wait right42
 gone left42
 click Show the List
 wait Dismiss sessions
-shot folded-drawer.png
+run new-session
+phone 59 300 1
+wait Options
+shot phone-create.png
+type work
+wait Session already exists
+key escape
+phone 59 34
+shot folded-sessions.png
+click Show tabs in work
+wait Hide tabs in work
+shot folded-tabs.png
+click shell @2
+wait left42
+gone right42
+click Show the List
+wait Hide tabs in work
+click shell @3
+wait right42
+gone left42
+click Show the List
+wait Hide tabs in work
+click Hide tabs in work
+wait Show tabs in work
 click Filter
 type zzznomatches
 wait No matches
@@ -79,10 +129,19 @@ shot moving.png
 drop 390 560
 wait Move the line between above and below
 shot rearranged.png
-click Split right
+click More
+wait Split Right
+click Split Right
 type echo nested$((8*8))
 key enter
 wait nested64
+gone left42
+gone typing49
+drag 375 46 295 46
+gone nested64
+drag 295 46 375 46
+wait nested64
+size 1366 900
 wait Move the line between left and right
 wait Move the line between above and below
 shot nested.png
@@ -90,7 +149,7 @@ size 402 874
 phone 59 34
 wait nested64
 gone left42
-size 951 669
+size 1366 900
 phone 24 21
 wait left42
 wait nested64

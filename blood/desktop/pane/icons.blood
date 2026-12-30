@@ -10,12 +10,6 @@ priv fn tool_count(detached: bool, spare: f32, width: f32 = TOOL) -> f32 {
     back
 }
 
-/// Under a finger a row has all the tools or one button for the menu that has them too. A few of them would put Close
-/// where the others are looked for.
-priv fn folds_tools(f: desk.base.Facts, spare: f32) -> bool {
-    f.hand is .Some(_) && (f.compact() || tool_count(f.detached, spare, tool_width(f)) < 4.0)
-}
-
 priv fn more(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
     tool(f, t, "more", "More", mut v, .Menu { on: t.pane.clone(), x: t.head.right(), y: t.head.bottom() })
 }
@@ -37,55 +31,56 @@ priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, mut v: ui.View<
 
 priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, mut v: ui.View<Msg>, move does: Msg) {
     v.stack(name, ui.Box.fixed(tool_width(f), t.head.h)) { mut v =>
-        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under) }
+        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under), pressed_bg: .Some(f.look.picked) }
         v.button_box("press", "", .Fill, .Fill, v.style(style), does)
         v.describe_label(label)
         let color = if v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }
         v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.canvas_static("icon", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(mut p, name, f.filled, ui.canvas.StrokeStyle { width: 1.25, ink: color }) }
+            let zoom = f.zoom()
+            v.canvas_static("icon", ui.Size { w: 16.0 * zoom, h: 16.0 * zoom }) { mut p => symbol(mut p, name, f.filled, zoom, ui.canvas.StrokeStyle { width: 1.25 * zoom, ink: color }) }
         }
     }
 }
 
-priv fn stroke(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32) {
-    p.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(right, bottom), pen)
+priv fn stroke(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32, zoom: f32 = 1.0) {
+    p.line(ui.canvas.Pt.new(x * zoom, y * zoom), ui.canvas.Pt.new(right * zoom, bottom * zoom), pen)
 }
 
-priv fn outline(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32) {
-    stroke(mut p, pen, x, y, right, y)
-    stroke(mut p, pen, right, y, right, bottom)
-    stroke(mut p, pen, right, bottom, x, bottom)
-    stroke(mut p, pen, x, bottom, x, y)
+priv fn outline(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32, zoom: f32) {
+    stroke(mut p, pen, x, y, right, y, zoom)
+    stroke(mut p, pen, right, y, right, bottom, zoom)
+    stroke(mut p, pen, right, bottom, x, bottom, zoom)
+    stroke(mut p, pen, x, bottom, x, y, zoom)
 }
 
-priv fn diagonal(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, tip: f32, tail: f32) {
-    stroke(mut p, pen, tail, 16.0 - tail, tip, 16.0 - tip)
-    stroke(mut p, pen, tail, 16.0 - tip, tip, 16.0 - tip)
-    stroke(mut p, pen, tip, 16.0 - tip, tip, 16.0 - tail)
+priv fn diagonal(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, tip: f32, tail: f32, zoom: f32) {
+    stroke(mut p, pen, tail, 16.0 - tail, tip, 16.0 - tip, zoom)
+    stroke(mut p, pen, tail, 16.0 - tip, tip, 16.0 - tip, zoom)
+    stroke(mut p, pen, tip, 16.0 - tip, tip, 16.0 - tail, zoom)
 }
 
-priv fn symbol(mut p: ui.canvas.Ctx, name: str, filled: bool, pen: ui.canvas.StrokeStyle) {
+priv fn symbol(mut p: ui.canvas.Ctx, name: str, filled: bool, zoom: f32, pen: ui.canvas.StrokeStyle) {
     match name {
         "split-right" | "split-down" => {
-            outline(mut p, pen, 1.5, 2.5, 14.5, 13.5)
-            if name == "split-right" { stroke(mut p, pen, 8.0, 2.5, 8.0, 13.5) }
-            else { stroke(mut p, pen, 1.5, 8.0, 14.5, 8.0) }
+            outline(mut p, pen, 1.5, 2.5, 14.5, 13.5, zoom)
+            if name == "split-right" { stroke(mut p, pen, 8.0, 2.5, 8.0, 13.5, zoom) }
+            else { stroke(mut p, pen, 1.5, 8.0, 14.5, 8.0, zoom) }
         },
         "pop-back" => {
-            outline(mut p, pen, 1.5, 5.5, 10.5, 14.5)
-            diagonal(mut p, pen, 6.0, 10.0)
-            stroke(mut p, pen, 10.0, 6.0, 14.5, 1.5)
+            outline(mut p, pen, 1.5, 5.5, 10.5, 14.5, zoom)
+            diagonal(mut p, pen, 6.0, 10.0, zoom)
+            stroke(mut p, pen, 10.0, 6.0, 14.5, 1.5, zoom)
         },
         "fill-window" => {
             let tip: f32 = if filled { 7.0 } else { 2.5 }
             let tail: f32 = if filled { 2.5 } else { 7.0 }
-            diagonal(mut p, pen, tip, tail)
-            diagonal(mut p, pen, 16.0 - tip, 16.0 - tail)
+            diagonal(mut p, pen, tip, tail, zoom)
+            diagonal(mut p, pen, 16.0 - tip, 16.0 - tail, zoom)
         },
-        "more" => for i in 0..3u64 { p.arc(ui.canvas.Pt.new(3.0 + i.to_f32() * 5.0, 8.0), 0.75, 0.0, 6.284, ui.canvas.StrokeStyle { width: 1.5, ink: pen.ink }) },
+        "more" => for i in 0..3u64 { p.arc(ui.canvas.Pt.new((3.0 + i.to_f32() * 5.0) * zoom, 8.0 * zoom), 0.75 * zoom, 0.0, 6.284, ui.canvas.StrokeStyle { width: 1.5 * zoom, ink: pen.ink }) },
         "close-pane" => {
-            stroke(mut p, pen, 3.0, 3.0, 13.0, 13.0)
-            stroke(mut p, pen, 3.0, 13.0, 13.0, 3.0)
+            stroke(mut p, pen, 3.0, 3.0, 13.0, 13.0, zoom)
+            stroke(mut p, pen, 3.0, 13.0, 13.0, 3.0, zoom)
         },
         _ => {},
     }

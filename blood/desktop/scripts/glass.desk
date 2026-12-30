@@ -6,20 +6,24 @@ wait $
 type echo left-$((1+1))
 key enter
 wait left-2
+move 900 20
+wait Split right
 click Split right
 type echo right-$((1+2))
 key enter
 wait right-3
+move 900 20
+wait Split down
 click Split down
 type echo lower-$((1+3))
 key enter
 wait lower-4
 shot composed.png
-move 350 140
+move 350 20
 wait Maximize pane, button @ 6
 move 120 380
 gone Maximize pane, button @ 6
-move 350 140
+move 350 20
 wait Maximize pane, button @ 6
 shot hover.png
 run settings

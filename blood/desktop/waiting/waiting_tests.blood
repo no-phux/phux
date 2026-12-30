@@ -5,12 +5,12 @@ test "suggestions stack beside a wide sidebar and leave the answer keys visible"
     f.window.w = 420.0
     f.list = .Some(ui.Rect.new(0.0, 0.0, 200.0, 400.0))
     assert card_width(f) == 204.0
-    assert choices_fit(card_width(f), ["Yes", "No"])
-    assert !choices_fit(card_width(f), ["Use this folder", "Choose another"])
+    assert choices_fit(f, card_width(f), ["Yes", "No"])
+    assert !choices_fit(f, card_width(f), ["Use this folder", "Choose another"])
     f.window.w = 1000.0
-    assert choices_fit(card_width(f), ["Use this folder", "Choose another"])
-    assert scroll_room(220.0, true) == 168.0
-    assert scroll_room(20.0, true) == 0.0
+    assert choices_fit(f, card_width(f), ["Use this folder", "Choose another"])
+    assert scroll_room(f, 220.0, true) == 168.0
+    assert scroll_room(f, 20.0, true) == 0.0
 }
 
 test "questions lead, oldest first, and a finish is not a row" {
@@ -236,7 +236,7 @@ priv fn open_facts() -> desk.base.Facts {
 
 priv fn approvals(list: str) -> Vec<Held> {
     let all = bphux.input.approval_rows("{\"approvals\":${list}}") ?? { return [] }
-    [Held { id: a.id.clone(), line: desk.base.LineId { n: 1, gen: 0 }, title: a.title.clone(), who: a.who.clone(), sent: a.sent.clone(), secret: a.secret, about: a.about.clone() } for a in all]
+    [Held { id: a.id.clone(), line: desk.base.LineId { n: 1, gen: 0 }, title: a.title.clone(), who: a.who.clone(), credential: a.credential.clone(), method: a.method.clone(), sent: a.sent.clone(), secret: a.secret, about: a.about.clone() } for a in all]
 }
 
 priv fn facts() -> desk.base.Facts {

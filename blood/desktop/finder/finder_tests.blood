@@ -159,8 +159,8 @@ test "an address goes first, and one that is not there says why and offers nothi
 test "a menu is wide enough for its longest row, with the keys beside the title" {
     let short = Row { title: "Copy", keys: "Ctrl+Shift+C", go: .None }
     let long = Row { title: "Show or Hide the Source of a Document", keys: "Ctrl+Shift+U", go: .None }
-    assert menu_wide([short.clone()]) == 280.0
-    assert menu_wide([short, long]) > 330.0
+    assert menu_wide(some_facts(), [short.clone()]) == 280.0
+    assert menu_wide(some_facts(), [short, long]) > 330.0
 }
 
 test "the menu has only what applies to the pane that was clicked, and acts on that pane" {
@@ -362,6 +362,25 @@ test "the menu of an agent's pane leads to its conversation, or shows that there
     assert rows(State {}, f, menu)[0].detail == "terminal only"
     f.frames[0].tiles[0].has_talk = true
     assert rows(State {}, f, menu)[0].detail.is_empty()
+}
+
+test "pane options go back without closing and keep the original target" {
+    let f = some_facts()
+    f.hand = .Some(desk.base.Hand {})
+    f.commands.push(desk.base.Command { name: "close-pane", title: "Close Pane", group: .Pane, menu: true })
+    f.commands.push(desk.base.Command { name: "rename-pane", title: "Rename Pane", group: .Pane, menu: true })
+    let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
+    f.over = [menu.clone()]
+    let s = State {}
+    let out = desk.base.Out {}
+    assert names(rows(s, f, menu)) == "Split Right Pane Options"
+    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    assert names(rows(s, f, menu)) == "Back Rename Pane Close Pane"
+    update(mut s, f, .Take { row: .Some(0) }, mut out)
+    assert !s.options && out.asks.is_empty()
+    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    assert out.asks.len() == 2 && out.asks[1] is .Run { on, act } && on == .Some(pane(2)) && act.name == "rename-pane"
 }
 
 test "in a hand the menu fills the window with a pane only where it shows several" {

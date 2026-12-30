@@ -109,6 +109,9 @@ test "a folded session is one row that says what its loudest pane does, and lead
     f.focus = .Some(desk.base.PaneRef { line: HERE, pane: bphux.state.PaneId { id: 1 } })
     let here = rows(f)
     assert here[1].here && !here[2].here
+    f.computers[0].sessions[1].tabs[0].panes[1].agent = .Some("opencode")
+    let asking = rows(f)
+    assert asking[2].also == "opencode" && asking[2].mark is .Asks
 }
 
 test "nothing to fold has no arrow, and an arrow asks for that session alone" {

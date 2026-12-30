@@ -32,8 +32,27 @@ test "a compact phone has the list or one pane, and a split gives the pane all o
         assert f.list is .None && f.frames.len() == 1 && f.frames[0].tiles.len() == 1
         let t: view desk.base.Tile = f.frames[0].tiles[0]
         assert t.at.x >= 0.0 && t.at.right() <= size.0 && t.at.w > size.0 - 24.0
-        assert t.at.y >= 59.0 + desk.base.TOUCH && t.at.bottom() <= size.1 - 34.0 - desk.base.KEY_ROW
+        let bottom = size.1 - 34.0
+        assert t.at.y >= 59.0 + desk.base.TOUCH && t.at.bottom() <= bottom
+        assert bottom - t.at.bottom() < 32.0
     }
+}
+
+test "thumb swipes step through folded panes and leave one screen at a time" {
+    let s = held(393.0, 852.0)?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .None
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .Some(.Run { name }) && name == "next-pane"
+    assert s.app.windows[0].swipe(210.0, 300.0, 90.0) is .Some(.Run { name }) && name == "previous-pane"
+    assert s.app.windows[0].swipe(32.0, 300.0, 90.0) is .Some(.Run { name }) && name == "toggle-list"
+    s.does("toggle-list")?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .Some(.Run { name }) && name == "toggle-list"
+    s.does("new-session")?
+    assert s.app.windows[0].swipe(32.0, 300.0, 90.0) is .Some(.Away)
+    s.does("back")?
+    assert s.app.windows[0].covers_panes() && s.app.windows[0].top() is .None
 }
 
 test "folding and raising the keyboard preserve the split and focused pane" {
@@ -92,7 +111,7 @@ test "the sidebar filter owns the keyboard while a wide pane stays visible" {
 /// What a screen reader or a hand could find in the whole window.
 priv fn Fake.has(s: Fake, label: str) -> bool { std.text.from_utf8_lossy(picture(s.app).letters.view_of()).contains(label) }
 
-test "the drawer lies over panes without buttons, so none looks like one of its own" {
+test "the folded Duo gives Sessions the full screen and keeps a way back" {
     let s = held(466.0, 678.0)?
     s.app.windows[0].to_front()
     s.did = true
@@ -100,6 +119,7 @@ test "the drawer lies over panes without buttons, so none looks like one of its 
     assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
     s.does("back")?
     assert s.app.windows[0].covers_panes() && s.has("Dismiss sessions") && !s.has("More")
+    assert s.app.windows[0].facts.list is .Some(page) && page.w == 466.0
     s.does("dismiss-sessions")?
     assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
 }
@@ -111,8 +131,8 @@ test "back shows the list and nothing types into the pane that went" {
     let _ = s.turn(2)?
     let focus = s.app.windows[0].facts.focus.clone()
     s.does("back")?
-    let drawer = s.app.windows[0].facts.list ?? { assert false; return }
-    assert drawer.w == 336.0 && drawer.right() <= 393.0 - desk.base.TOUCH
+    let page = s.app.windows[0].facts.list ?? { assert false; return }
+    assert page.w == 393.0 && page.x == 0.0
     let typed = ui.InputEvent { kind: .Text { text: "x" }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 0.0, 0.0), mods: ui.Mods {}, time_ns: 0 }
     assert window_input(s.app.windows[0], s.app.windows[0].facts, typed) is .Pass
     s.does("dismiss-sessions")?
@@ -133,6 +153,8 @@ test "what is up to the keyboard stays in view above it" {
     assert t.at.bottom() <= 852.0 - 336.0 - desk.base.KEY_ROW
     let menu = desk.base.menu_rect(s.app.windows[0].facts, 393.0, 800.0, 280.0, 6)
     assert menu.y + menu.h <= 852.0 - 336.0
+    assert menu.w == 280.0 && menu.x * 2.0 + menu.w == 393.0
+    assert menu.y * 2.0 + menu.h == BARS.top + 852.0 - 336.0
 }
 
 test "a finger that rests selects the word, and an end that is pulled leaves the other one" {
@@ -269,6 +291,28 @@ test "an approval is there once for each computer, and is decided where it is he
     assert all[0].line.n == 7 && all[0].computer == "box" && all[1].line.n == 9 && all[1].computer == "den"
 }
 
+test "what a computer held is there while it is away, after what can be answered, and once when another connection stands" {
+    let s = held(393.0, 852.0)?
+    s.app.lines.push(holding(7, "box", ["aa"]))
+    s.app.lines.push(holding(8, "den", ["bb"]))
+    let n = s.app.lines.len() - 2
+    s.app.lines[n].core.client.connection = .Lost { why: "gone", tries: 0 }
+    let _ = s.app.settle()
+    let all = s.app.windows[0].areas.waiting.held.clone()
+    assert [(h.id.clone(), h.away) for h in all] == [("bb", false), ("aa", true)] && s.app.windows[0].facts.held == 2
+    s.app.lines[n + 1].core.approvals = []
+    s.app.told(0, .Waiting(.Rest))
+    s.app.windows[0].facts.over = [desk.base.Over { area: "waiting", what: "list", keys: "keys" }]
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.has("box is not connected") && !s.has("Approve") && !s.has("Deny")
+    s.app.lines[n + 1].core.approvals = [bphux.input.ApprovalRow { id: "bb", title: "Close pane @2", who: "" }]
+    // Another one stands, and what it was told goes.
+    s.app.lines.push(holding(9, "box", ["cc"]))
+    assert s.app.look_at_approvals(0, mut desk.base.Out {})
+    assert [(h.id.clone(), h.away) for h in s.app.windows[0].areas.waiting.held] == [("bb", false), ("cc", false)]
+}
+
 test "a connection that ends before the answer leaves the decision unknown, and says so" {
     let s = held(393.0, 852.0)?
     s.app.lines.push(holding(7, "box", ["aa"]))
@@ -281,7 +325,9 @@ test "a connection that ends before the answer leaves the decision unknown, and 
     let out = desk.base.Out {}
     assert s.app.look_at_approvals(0, mut out)
     assert out.asks[0] is .Open { .. } && desk.waiting.fault(s.app.windows[0].areas.waiting).contains("decided on box: The connection was lost")
-    assert s.app.windows[0].areas.waiting.deciding.is_empty() && s.app.windows[0].areas.waiting.held.is_empty()
+    // It is still held there, for all that is known, and can't be answered.
+    let held = s.app.windows[0].areas.waiting.held.clone()
+    assert s.app.windows[0].areas.waiting.deciding.is_empty() && held.len() == 1 && held[0].away && held[0].id == "aa"
     // The same when nothing is left of that connection.
     s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line: desk.base.LineId { n: 99, gen: 0 } }]
     let gone = desk.base.Out {}
@@ -303,6 +349,19 @@ test "a decision that failed is in view where only the list is" {
     s.did = true
     let _ = s.turn(2)?
     assert s.has("Approved, but not done on box: the pane is gone") && s.has("OK") && !s.has("Nothing is waiting")
+}
+
+test "a decision that fails just as the person closes the list is in view again" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.app.windows[0].facts.over = [desk.base.Over { area: "waiting", what: "list", keys: "keys" }]
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line: s.app.lines[0].id }]
+    s.app.lines[0].core.decided.push(bphux.state.ApprovalDecided { id: "aa", outcome: .NotDone, why: "the pane is gone" })
+    let _ = s.app.look_at_approvals(0, mut desk.base.Out {})
+    s.app.told(0, .Waiting(.Close))
+    assert s.app.windows[0].facts.over.is_empty()
+    let _ = s.app.settle()
+    assert s.app.windows[0].facts.over.len() == 1 && s.has("the pane is gone")
 }
 
 test "a decision that failed takes no letter that was meant for a pane to a question, and sends none" {

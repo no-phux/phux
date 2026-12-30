@@ -16,7 +16,7 @@ priv fn includes_text(r: Row, query: str) -> bool {
 /// Include a matching branch and the ancestors of each matching leaf.
 priv fn shown_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
     let query = s.query.trim().lower()
-    if query.is_empty() { return rows(f) }
+    if query.is_empty() { return tree_rows(f, "", s.expanded) }
     let all = tree_rows(f, query)
     let keep = [false for _ in all]
     let parents = [0u64; 4]
@@ -46,12 +46,21 @@ priv fn filter_control(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let style = ui.Style { radius: f.look.finish.pill, bg: .Some(fill), animate: true, transition: f.smoothing.curve(desk.base.MOVES) }
     v.row("filter", ui.Box { w: .Fill, h: .Fixed { pt: strip_h(f) }, align: .Center, style: v.style(style) }) { mut v =>
         icon_button(f, "icon", if s.filtering { "Close filter" } else { "Filter" }, .Filter, s.filtering, target(f), mut v, .ToggleFilter)
-        if !s.filtering { return }
+        if !s.filtering {
+            if f.compact() && s.resume is .Some(pair) { resume_button(f, pair.1, mut v) }
+            return
+        }
         let ink = if s.query.is_empty() { f.look.quiet } else { f.look.text }
-        let field = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.BODY, ink) }
+        let field = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(f.text_size(desk.base.BODY), ink) }
         v.field("field", desk.base.hinted("Filter"), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: strip_h(f) }, style: v.style(field) }) { move text => .Filter { text } }
         v.on_key(.Escape, ui.Mods {}, .ToggleFilter)
         v.on_key(.Enter, ui.Mods {}, .VisitMatch)
         v.on_input { move e => desk.base.left(f, e) }
     }
+}
+
+priv fn resume_button(f: desk.base.Facts, name: str, mut v: ui.View<Msg>) {
+    let face = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(8.0, 0.0), ..desk.base.words(f.text_size(desk.base.BODY), f.look.accent) }
+    v.button_box("resume", "Back to ${name}".trim(), .Fill, .Fill, v.style(face), .Run { name: "dismiss-sessions" })
+    v.describe_label("Dismiss sessions")
 }

@@ -153,8 +153,9 @@ impl Live {
             blocks += 1;
             let whole = whole_of(seen.model, block);
             // Of what it is a part of, this viewer may not know.
-            let whole = Some(whole).filter(|whole| seen.viewer.sees_row(whole));
-            let whole = whole.unwrap_or(block);
+            let itself = whole.key == block.key;
+            let known = itself || seen.viewer.sees_row(whole);
+            let whole = if known { whole } else { block };
             let now = self.blocks.get(&block.key);
             let Some(now) = now.filter(|_| whole.is_counted()) else {
                 continue;
