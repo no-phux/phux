@@ -45,6 +45,8 @@ pub struct Link {
     pub display: Option<Display> = .None,
     /// Every terminal keeps the size it has here.
     priv locked: bool = false,
+    /// These have the size they have here for everybody, until somebody else types into them.
+    priv wants: Vec<Key> = [],
     /// Nothing this client does reaches a program, so it only watches.
     pub watches: bool = false,
     /// Pages can be opened for the person here.

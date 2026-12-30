@@ -38,3 +38,44 @@ pub fn App.size_cells(mut a: App, n: u64, m: ui.terminal.CellMetrics, scale: f32
     a.lines[n].core.cell = .Some(((m.cell_w * scale).round().to_u64(), (m.cell_h * scale).round().to_u64()))
     a.lines[n].core.display = .Some(bphux.server.Display { cell: (m.cell_w * scale, m.cell_h * scale), dense: (scale * 100.0).round().to_u64(), foot: desk.pages.FOOT * scale })
 }
+
+/// How long a pane is in view in a hand before everybody sees it as large as it is there. One that is only passed stays as it is.
+priv const STAYS_NS: u64 = 400_000_000
+
+/// The panes whose size a window in a hand has taken, and those in view there since some time.
+pub struct Taken { priv has: Vec<desk.base.PaneRef> = [], priv shows: Vec<desk.base.PaneRef> = [], priv since_ns: u64 = 0 }
+
+/// No line is cut off in a hand. The other screens get their size back when the pane is left there, and at once when the app is.
+pub fn App.take_sizes(mut a: App, w: u64) {
+    if a.hand is .None { return }
+    let front = a.windows[w].facts.window.focused
+    let shows = if front { a.windows[w].terminals() } else { [] }
+    if shows != a.windows[w].taken.shows {
+        a.windows[w].taken.shows = shows.clone()
+        a.windows[w].taken.since_ns = a.now
+    }
+    if a.windows[w].taken.has == shows || front && a.now < a.windows[w].taken.since_ns + STAYS_NS { return }
+    let had = std.mem.replace(mut a.windows[w].taken.has, shows.clone())
+    for p in had { if !shows.contains(p) { a.want_size(p, false) } }
+    for p in shows { if !had.contains(p) { a.want_size(p, true) } }
+}
+
+/// When a pane has been in view for long enough.
+pub fn App.sizes_wake(a: App) -> Option<u64> {
+    let at: Option<u64> = .None
+    for w in a.windows { if w.taken.has != w.taken.shows { let t = w.taken.since_ns + STAYS_NS; at = .Some(std.num.min(at ?? t, t)) } }
+    at
+}
+
+/// Those in view, but not where a talk or a page is shown in their place.
+priv fn Window.terminals(w: Window) -> Vec<desk.base.PaneRef> {
+    if w.covers_panes() { return [] }
+    let all: Vec<desk.base.PaneRef> = []
+    for f in w.facts.frames { for t in f.tiles { if t.kind is .Terminal { all.push(t.pane.clone()) } } }
+    all
+}
+
+/// Every screen is to show the pane at the size it has here, or that is over.
+pub fn App.want_size(mut a: App, on: desk.base.PaneRef, wanted: bool) {
+    if a.line(on.line) is .Some(n) { a.lines[n].core.want_size(on.pane, wanted) }
+}

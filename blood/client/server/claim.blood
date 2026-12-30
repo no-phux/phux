@@ -4,6 +4,9 @@ namespace bphux.server
 /// What becomes of a size: this client's own, whoever types elsewhere, or theirs again.
 priv const PIN: u8 = 3
 priv const UNPIN: u8 = 4
+/// The same for one terminal, until somebody else types into it.
+priv const TAKE_SIZE: u8 = 1
+priv const GIVE_SIZE: u8 = 2
 /// What becomes of the keyboard: this client's alone, or everybody's again.
 priv const TAKE: u8 = 1
 priv const RELEASE: u8 = 2
@@ -28,6 +31,19 @@ pub fn Link.lock_size(mut l: Link, mut out: std.bytes.Bytes, locked: bool) {
 pub fn Link.claim(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
     if l.watches { return }
     put_claim(mut out, SIZE_CLAIM, l.number(), l.host, block, if l.locked { PIN } else { UNPIN })
+}
+
+/// Every screen is to show the block at the size it has here, or that is over. A view that opens later takes it too.
+pub fn Link.want_size(mut l: Link, mut out: std.bytes.Bytes, block: Key, wanted: bool) {
+    l.wants.retain { x => x != block }
+    if wanted { l.wants.push(block) }
+    let i = l.look_at(block) ?? { return }
+    if l.looks[i].view is .Open { cells: true, .. } { l.claim_size(mut out, block, wanted) }
+}
+
+pub fn Link.claim_size(mut l: Link, mut out: std.bytes.Bytes, block: Key, wanted: bool) {
+    if l.watches { return }
+    put_claim(mut out, SIZE_CLAIM, l.number(), l.host, block, if wanted { TAKE_SIZE } else { GIVE_SIZE })
 }
 
 /// Nobody else can type into the block until this client lets go or leaves.

@@ -162,6 +162,10 @@ final class HandSurface: UIView {
         guard active else { return }
         endTouch()
         coast = nil
+        // Before the turn, so that the other screens have their sizes back before the system stops this app.
+        if let layout {
+            phux_native_resize(handle, Float(layout.size.width), Float(layout.size.height), Float(layout.scale), false)
+        }
         turn()
         // After the turn: it must not hand the document straight back while the app is still active.
         keyboard.input.suspend()
