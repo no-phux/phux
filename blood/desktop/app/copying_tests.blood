@@ -154,3 +154,26 @@ test "a pane too wide for its room follows the cursor, and shows the start of it
     let _ = a.settle()
     std.test.assert_eq("left out", a.windows[0].facts.frames[0].tiles[0].left, 0)
 }
+
+/// How often Alt and a click, or a drag to `drop`, sent one of these keys to pane 1.
+priv fn walked(mut a: App, to: (u64, u64), drop: (u64, u64), keys: [bphux.state.Key]) -> u64 {
+    let mods = vt.KeyMods { alt: true }
+    does(mut a, .Input { input: .PointerDown { button: .Left, col: to.0, row: to.1, mods, clicks: .Single, x_pt: 0.0, y_pt: 0.0 } })
+    if drop != to { does(mut a, .Input { input: .PointerMove { col: drop.0, row: drop.1, mods, x_pt: 0.0, y_pt: 0.0 } }) }
+    does(mut a, .Input { input: .PointerUp { button: .Left, col: drop.0, row: drop.1, mods, x_pt: 0.0, y_pt: 0.0 } })
+    a.lines[0].core.typed_out(keys).split(" ").len() - 1
+}
+
+test "Alt and a click walk a shell's cursor there, and a drag selects a block" {
+    let a = reading("out\r\n\x1b]133;A\x07$ \x1b]133;B\x07echo 你好 one two three")
+    let left = [bphux.input.step_key(-1)]
+    let both = [bphux.input.step_key(-1), bphux.input.step_key(1)]
+    let _ = a.lines[0].core.typed_out([])
+    std.test.assert_eq("over the edge", walked(mut a, (13, 1), (13, 1), left), 12)
+    std.test.assert_eq("over a wide one", walked(mut a, (7, 1), (7, 1), left), 16)
+    for beside in [(0u64, 1u64), (1, 0), (18, 2)] { std.test.assert_eq("beside it", walked(mut a, beside, beside, both), 0) }
+    std.test.assert_eq("a drag", walked(mut a, (2, 1), (5, 1), both), 0)
+    assert a.windows[0].facts.selection is .Some(_)
+    prints(mut a, "\r\n\x1b]133;C\x07a program reads")
+    std.test.assert_eq("a program", walked(mut a, (3, 3), (3, 3), both), 0)
+}

@@ -21,6 +21,9 @@ impl TerminalActor {
         }
         let _ = req.reply.send(
             snap.map(|mut snapshot| {
+                snapshot
+                    .bytes
+                    .extend_from_slice(self.input_mark().as_bytes());
                 // Its rest is the first of the output after this.
                 snapshot.bytes.extend_from_slice(self.unfinished.bytes());
                 (snapshot, self.core.seq())

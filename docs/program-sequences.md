@@ -54,7 +54,7 @@ answer itself.
 | Mark | phux does |
 | --- | --- |
 | `OSC 133 ; A ST` | At a prompt; ends `working`/`blocked` [program status](./program-protocol.md#states) records. |
-| `OSC 133 ; B ST` | At a prompt, reading input. |
+| `OSC 133 ; B ST` | At a prompt, reading input. [Alt and a click](./keys.md#click-in-a-command-line) move the cursor from here on. |
 | `OSC 133 ; C ST` | `command_started` event. |
 | `OSC 133 ; D [; code] ST` | `command_finished` with exit code (shown by the `exit` widget); rechecks the pane folder. No code clears the last one. |
 
@@ -63,7 +63,7 @@ snapshot --cells`, and command events need these marks. Load with `phux config
 shell-integration SHELL` or `defaults.shell-integration = true` to inject them
 into every new pane's default shell ([config
 reference](./reference/config.md)). bash before 4.4 marks prompts and exit
-codes but not command starts.
+codes but not command starts, and fish before 4 does not mark `B`.
 
 ## Progress (OSC 9;4)
 

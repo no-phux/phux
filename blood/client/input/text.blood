@@ -113,6 +113,56 @@ priv fn marks_around(t: vt.Terminal, at: bphux.state.Pos, prompt: bool) -> (Opti
     (back, .None)
 }
 
+/// How many arrow keys take the cursor of a shell to a cell of the line that is typed there: to the left when
+/// negative. None where the shell does not say that it reads one (OSC 133), and beside what is typed. A wide character
+/// is one key.
+// ponytail: a cluster of several characters, as some emoji are, counts as one, and shells may go through it in several.
+pub fn steps_to(t: vt.Terminal, to: bphux.state.Pos) -> Option<i64> {
+    if t.is_alt_screen() || !(t.primary.semantic is .Input) { return .None }
+    let c = t.cursor()
+    let cursor = bphux.state.Pos { row: t.primary.live_abs_row(c.row), col: c.col }
+    let mark = last_mark(t.prompt_marks())?
+    if !(mark.phase is .Input) { return .None }
+    let from: Option<i64> = .None
+    let goal: Option<i64> = .None
+    let p = bphux.state.Pos { row: mark.abs_row, col: mark.col }
+    // The characters up to `p`.
+    let n: i64 = 0
+    loop {
+        let cell = cell_at(t, p.row, p.col)
+        let wide = cell.width_bits()
+        if p == to { goal = .Some(if wide == vt.WIDE_TAIL { n - 1 } else { n }) }
+        // At the edge the cursor waits on the last character, and is behind it.
+        if p == cursor { from = .Some(if c.pending_wrap { n + 1 } else { n }) }
+        if from is .Some(a) && goal is .Some(b) { return .Some(b - a) }
+        if wide != vt.WIDE_TAIL && wide != vt.WIDE_HEAD {
+            // Behind what is typed, where a prompt may stand at the right edge. Up to the cursor and in a full row
+            // it is a blank that the shell found there already.
+            if cell.is_empty() && from is .Some(_) && !runs_on(t, p.row) { return .None }
+            n += 1
+        }
+        p.col += 1
+        if p.col == t.cols() {
+            if !runs_on(t, p.row) { return .None }
+            p = bphux.state.Pos { row: p.row + 1, col: 0 }
+        }
+    }
+}
+
+/// The one that came last, wherever it stands: a screen that is cleared keeps the marks of the prompts before.
+priv fn last_mark(marks: vt.PromptMarks) -> Option<vt.PromptMark> {
+    let last: Option<u64> = .None
+    let at: u64 = 0
+    for i in 0..marks.len() {
+        let n = marks.sequence_at(i)
+        if n > last { last = n; at = i }
+    }
+    marks.get(at)
+}
+
+/// The key for one of those steps.
+pub fn step_key(steps: i64) -> bphux.state.Key { named(if steps < 0 { K_LEFT } else { K_RIGHT }, 0) }
+
 /// The cell before `p`.
 priv fn step_back(t: vt.Terminal, p: bphux.state.Pos) -> bphux.state.Pos {
     if p.col > 0 { bphux.state.Pos { row: p.row, col: p.col - 1 } }
