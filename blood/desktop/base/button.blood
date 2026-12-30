@@ -35,7 +35,7 @@ pub fn button_later<Msg>(f: Facts, key: str, label: str, mut v: ui.View<Msg>, mo
 
 /// A lower one, for a row or beside a name.
 pub fn small_button<Msg>(f: Facts, key: str, label: str, weight: Weight, mut v: ui.View<Msg>, move msg: Msg) {
-    v.button_box(key, label, .Hug, .Fixed { pt: 20.0 }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), font: ui.Font.sized(f.text_size(SMALL), ui.FACE_REGULAR), ..button_look(f, weight) }), move msg)
+    v.button_box(key, label, .Hug, .Fixed { pt: f.room_for(20.0) }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), font: ui.Font.sized(f.text_size(SMALL), ui.FACE_REGULAR), ..button_look(f, weight) }), move msg)
 }
 
 /// A cross that is drawn, since the one of a font is small and sits where the font likes.

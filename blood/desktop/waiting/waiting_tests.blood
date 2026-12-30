@@ -9,8 +9,8 @@ test "suggestions stack beside a wide sidebar and leave the answer keys visible"
     assert !choices_fit(f, card_width(f), ["Use this folder", "Choose another"])
     f.window.w = 1000.0
     assert choices_fit(f, card_width(f), ["Use this folder", "Choose another"])
-    assert scroll_room(220.0, true) == 168.0
-    assert scroll_room(20.0, true) == 0.0
+    assert scroll_room(f, 220.0, true) == 168.0
+    assert scroll_room(f, 20.0, true) == 0.0
 }
 
 test "questions lead, oldest first, and a finish is not a row" {

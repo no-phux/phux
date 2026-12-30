@@ -6,8 +6,8 @@ pub fn card_width(f: desk.base.Facts) -> f32 {
     std.num.clamp(f.window.w - left - 2.0 * desk.base.AROUND, 0.0, 420.0)
 }
 
-priv fn scroll_room(high: f32, answers: bool) -> f32 {
-    let footer = if answers { desk.base.HINT_H + desk.base.AROUND } else { 0.0 }
+priv fn scroll_room(f: desk.base.Facts, high: f32, answers: bool) -> f32 {
+    let footer = if answers { f.room_for(desk.base.HINT_H) + desk.base.AROUND } else { 0.0 }
     std.num.max(high - 2.0 * desk.base.AROUND - footer, 0.0)
 }
 
@@ -21,7 +21,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
         v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
-            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(high, answers), gap: desk.base.AROUND }) { mut v =>
+            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(f, high, answers), gap: desk.base.AROUND }) { mut v =>
                 // Server errors can span many lines. Keep the answer keys outside that scroll area.
                 if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
                 if all.is_empty() && !s.deciding.is_empty() { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))) }
@@ -42,7 +42,7 @@ priv fn troubles_alone(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
         v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
-            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(high, true) }) { mut v => v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
+            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(f, high, true) }) { mut v => v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
             v.row("leave", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
                 plain(f, "OK", mut v, .Close)
                 if !cards(s, f).is_empty() { plain(f, "Show What Waits", mut v, .Rest) }
@@ -57,7 +57,7 @@ priv fn troubles_alone(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 priv fn how(s: State, f: desk.base.Facts, all: [Card], mut v: ui.View<Msg>) {
     let wide = card_width(f)
     if wide < 190.0 {
-        v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.HINT_H }, align: .Center, justify: .Center }) { mut v =>
+        v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: f.room_for(desk.base.HINT_H) }, align: .Center, justify: .Center }) { mut v =>
             desk.base.keys_row(f, [(desk.base.sign(f, .Enter), "send")], wide - 2.0 * desk.base.AROUND, mut v)
         }
         return
@@ -111,8 +111,9 @@ priv fn question(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, mu
 }
 
 priv fn identity(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
-    v.row("who", ui.Box { h: .Hug, gap: desk.base.AROUND, align: .Center }) { mut v =>
-        desk.base.one_line("name", c.name, .Fill, ink(f, f.look.quiet), mut v)
+    v.row("who", ui.Box { h: .Hug, gap: desk.base.AROUND, align: .Start }) { mut v =>
+        // It ends with the computer, so it is never cut. A name has no lines of its own.
+        v.text_box("name", c.name.replace("\n", " "), .Fill, .Hug, v.style(ink(f, f.look.quiet)))
         if c.about is .Approval { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
     }
 }

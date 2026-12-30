@@ -52,21 +52,21 @@ priv fn fit(f: desk.base.Facts, what: str) -> u64 {
 }
 
 /// Reserve the same tab tracks, preview and gaps for drawing and scrolling.
-priv fn sheet_room(f: desk.base.Facts, group: str) -> f32 {
+priv fn sheet_room(f: desk.base.Facts, rows: [str], group: str) -> f32 {
     let gap = if wide(f) { desk.base.AROUND } else { desk.base.TIGHT }
     let room = if wide(f) {
         desk.base.settings_height(f) - 2.0 * desk.base.ASKS - f.room_for(desk.base.TITLE_H) - f.room_for(desk.base.HINT_H) - 3.0 * gap
     } else {
-        f.low() - desk.base.dialog_top(f, .High) - rest(f) - f.room_for(SEARCH_H) - desk.base.AROUND - f.room_for(TAB_H) - gap
+        f.low() - desk.base.dialog_top(f, .High) - rest(f) - f.room_for(SEARCH_H) - desk.base.AROUND - tab_rows(f, sheet(f.mac), false).1 - gap
     }
-    if terminal_group(group) { room -= f.room_for(TAB_H) + gap }
+    if terminal_group(group) { room -= tab_rows(f, rows, true).1 + gap }
     if group == "group-cursor" { room -= 52.0 + gap }
     room - 2.0 * desk.base.TIGHT
 }
 
 priv fn sheet_fit(f: desk.base.Facts, rows: [str], start: u64) -> u64 {
-    let room = sheet_room(f, current_group(rows, start))
-    std.num.max(room / f.room_for(SETTING_H), 1.0).to_u64()
+    let room = sheet_room(f, rows, current_group(rows, start))
+    std.num.max(room / setting_high(f), 1.0).to_u64()
 }
 
 priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
@@ -112,7 +112,7 @@ priv fn previews(s: State, f: desk.base.Facts, rows: [str], group: str, count: u
         cursor_preview(s, f, mut v)
         if !wide(f) { compact_gap("after-cursor", mut v) }
     }
-    if group == "group-terminal" && sheet_room(f, group) >= count.to_f32() * f.room_for(SETTING_H) + SAMPLE + desk.base.AROUND {
+    if group == "group-terminal" && sheet_room(f, rows, group) >= count.to_f32() * setting_high(f) + SAMPLE + desk.base.AROUND {
         typography_preview(f, mut v)
         if !wide(f) { compact_gap("after-type", mut v) }
     }
@@ -138,7 +138,7 @@ priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u
         }
     }
     if wide(f) { v.rect("space", ui.Box { h: .Fill }) }
-    if sheet_room(f, group) >= f.room_for(SETTING_H) {
+    if sheet_room(f, rows, group) >= setting_high(f) {
         desk.base.hint(f, desk.base.more_below(stop - end), [row_key(f, rows[at])], mut v)
     }
 }

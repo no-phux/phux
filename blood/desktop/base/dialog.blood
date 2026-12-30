@@ -114,7 +114,7 @@ pub fn hinted(text: str) -> str { " $text" }
 /// `pressed` gets every key before the field does.
 pub fn typed_line<Msg>(f: Facts, text: str, empty: str, mut v: ui.View<Msg>, pressed: |move ui.InputEvent| -> ui.Reply<Msg>, send: |move str| -> Msg) {
     let ink = if text.is_empty() { f.look.quiet } else { f.look.text }
-    v.field("field", hinted(empty), text, ui.FieldSpec { h: .Fixed { pt: 40.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(PAD, 10.0), ..lines(f.text_size(TITLE), ink) }) }, send)
+    v.field("field", hinted(empty), text, ui.FieldSpec { h: .Fixed { pt: f.room_for(40.0) }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(PAD, 10.0), ..lines(f.text_size(TITLE), ink) }) }, send)
     v.on_input(pressed)
     rule(f, "under", mut v)
 }
@@ -122,7 +122,7 @@ pub fn typed_line<Msg>(f: Facts, text: str, empty: str, mut v: ui.View<Msg>, pre
 /// The last row of a dialog: what else there is to say, and the keys that do something, each a sign and a word.
 /// Escape closes all of them.
 pub fn hint<Msg>(f: Facts, says: str, keys: [(str, str)], mut v: ui.View<Msg>) {
-    v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: HINT_H }, gap: SECTION, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
+    v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: f.room_for(HINT_H) }, gap: SECTION, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
         one_line("says", says, .Fill, words(f.text_size(TINY), f.look.quiet), mut v)
         for k in keys { key_word(f, k.0, k.1, mut v) }
         key_word(f, sign(f, .Escape), "close", mut v)
