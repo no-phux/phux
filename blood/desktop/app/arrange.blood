@@ -119,6 +119,8 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     let content = bphux.state.Rect { w: cols, h: rows }
     a.lines[n].core.area = content
     a.lines[n].core.one_pane = single
+    // Not even the first there: a pane that was left open on a phone is not to stay narrow on a computer.
+    a.lines[n].core.gives_way = a.hand is .Some(_)
     a.size_cells(n, m, scale)
     let .Some(t) = a.lines[n].core.client.tab() else { return out }
     if single { out.folded = fold_order(id, t) }

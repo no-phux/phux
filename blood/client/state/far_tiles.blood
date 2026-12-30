@@ -190,12 +190,13 @@ pub fn Core.show_there(mut c: Core, i: u64, far: u64, block: bphux.server.Key) {
 
 /// Opens, sizes and closes the views of what is drawn of other computers.
 pub fn Core.fit_far(mut c: Core, at: [(bphux.server.Key, u64, u64)]) {
-    let cell = c.cell
+    let (cell, gives_way) = (c.cell, c.gives_way)
     for i in 0..c.far.len() {
         let mine: Vec<(bphux.server.Key, u64, u64)> = []
         for s in at { if c.far[i].tiles.any({ t => t.block == s.0 }) { mine.push(s) } }
         c.on_far(i) { mut l, mut out =>
             l.cell = cell
+            l.gives_way = gives_way
             l.stands = [s.0 for s in mine]
             l.trim(mut out)
             for s in mine { l.fit(mut out, s.0, s.1, s.2) }

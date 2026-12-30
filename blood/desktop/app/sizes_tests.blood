@@ -107,3 +107,14 @@ test "the keyboard that comes and goes takes no size from anybody" {
     assert s.after(4000)? == [] && s.app.sizes_wake() == .Some(15_400_000_000)
     assert s.after(4400)? == [1]
 }
+
+test "the views of a phone give way to those of a computer" {
+    let phone = on_phone()?
+    phone.app.windows[0].to_front()
+    let _ = phone.after(0)?
+    assert phone.app.lines[0].core.gives_way
+    let s = met()?
+    s.did = true
+    let _ = s.turn(1)?
+    assert !s.app.lines[0].core.gives_way
+}
