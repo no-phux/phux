@@ -1,0 +1,93 @@
+/// The model that knows how speech sounds: one large file, fetched once. Hex keeps the same one, and then it is read there.
+namespace voice
+
+/// Parakeet by NVIDIA, for English, as Hex chose it.
+pub const FILE: str = "parakeet-unified-en-0.6b-Q8_0.gguf"
+pub const BYTES: u64 = 731357568
+priv const SHA256: str = "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795"
+priv const URL: str = "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/7e948f21b7bdbac698d3318db9d350f1096f3b6c/parakeet-unified-en-0.6b-Q8_0.gguf"
+
+/// Where it is looked for, ours first. `data` is the person's folder for data on Linux, and empty elsewhere.
+pub fn places(home: str, data: str, mac: bool) -> Vec<str> {
+    let base = if mac { "${home}/Library/Application Support" } else if data.starts_with("/") { data.clone() } else { "${home}/.local/share" }
+    ["${base}/phux/voice/${FILE}", "${base}/hex/models/${FILE}"]
+}
+
+priv fn own_places() -> Vec<str> needs { std.sys.Env } {
+    places(std.sys.Env.var("HOME") ?? "", std.sys.Env.var("XDG_DATA_HOME") ?? "", std.os.target() is .MacOs)
+}
+
+/// The one that is whole, by its size: its content was checked when it was fetched.
+pub fn found() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    for path in own_places() { if size_of(path) == BYTES { return .Some(path.clone()) } }
+    .None
+}
+
+priv fn size_of(path: str) -> u64 needs { std.sys.Fs } { (std.sys.Fs.stat(path) ?? { return 0 }).len }
+
+/// Fetches it, and goes on where an earlier try stopped. Says how far it is as `{"say":"got","at":PERCENT}`.
+pub fn fetch() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if found() is .Some(_) { say_got(100); return 0 }
+    let path = own_places()[0].clone()
+    let part = "${path}.part"
+    std.sys.Fs.make_dir_all(path[..path.len - FILE.len - 1]) ?? { return failed("The folder for it cannot be made.") }
+    if size_of(part) > BYTES { std.sys.Fs.remove(part) ?? {} }
+    if size_of(part) < BYTES {
+        let fd = std.sys.Fs.open(part, .ReadWriteCreateNoFollow) ?? { return failed("The file for it cannot be written.") }
+        let ran = download(fd, size_of(part))
+        std.sys.Fs.close(move fd) ?? {}
+        if !ran { return failed("curl was not found, which fetches it.") }
+    }
+    if size_of(part) != BYTES { return failed("It could not be fetched. What came is kept, and the next try goes on from there.") }
+    if digest(part) != SHA256 { std.sys.Fs.remove(part) ?? {}; return failed("What came is not the right file, and was thrown away.") }
+    std.sys.Fs.rename(part, path) ?? { return failed("It could not be put in its place.") }
+    say_got(100)
+    0
+}
+
+/// Fetches what that file lacks, and says how far it is. False when there is no curl. The bytes come through here,
+/// so that curl ends when this program is stopped.
+priv fn download(fd: std.os.Fd, had: u64) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let args: Vec<str> = ["-fsSL", "--retry", "3", "--connect-timeout", "20", "-C", "${had}", URL.clone()]
+    let cmd = std.sys.Command { program: "curl", args, cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
+    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, opts) ?? { return false }
+    let some = std.bytes.Bytes.new()
+    let at = had
+    let last: u64 = 101
+    loop {
+        if at * 100 / BYTES != last { last = at * 100 / BYTES; say_got(std.num.min(last, 99)) }
+        some.clear()
+        let n: Option<u64> = try { .Some(child.read_stdout_within(mut some, 250000000)?) } catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { continue } else { .None } }
+        if n is .None || n == .Some(0) { break }
+        std.sys.Fs.write_at(fd, at, some.view_of()) ?? { break }
+        at += some.len()
+    }
+    // Whether all of it came is seen by the file.
+    let _ = child.close_exit() ?? { return true }
+    true
+}
+
+priv fn say_got(at: u64) needs { std.sys.Stdio } { std.sys.Stdio.write_out("{\"say\":\"got\",\"at\":${at}}\n") ?? {} }
+
+priv fn failed(why: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprintln(why); 1 }
+
+priv fn digest(path: str) -> str needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .Read) ?? { return "" }
+    let sum = std.crypto.Sha256.new()
+    let some = std.bytes.Bytes.new()
+    let at: u64 = 0
+    loop {
+        some.clear()
+        let n = std.sys.Fs.read_at(fd, at, 4194304, mut some) ?? 0
+        if n == 0 { break }
+        sum.update(some.view_of())
+        at += n
+    }
+    std.sys.Fs.close(move fd) ?? {}
+    std.text.join([hex2(b) for b in sum.finish()], "")
+}
+
+priv const DIGITS: str = "0123456789abcdef"
+
+priv fn hex2(b: u8) -> str { "${DIGITS[(b >> 4).to_u64()..(b >> 4).to_u64() + 1]}${DIGITS[(b & 15).to_u64()..(b & 15).to_u64() + 1]}" }

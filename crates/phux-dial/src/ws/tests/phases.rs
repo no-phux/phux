@@ -102,12 +102,11 @@ async fn malformed_dns_and_tcp_failures_leave_only_the_entered_boundary() {
             .is_err()
     );
     assert!(phases.lock().unwrap().is_empty());
+    // A label over 63 bytes is refused by the resolver itself, so no name server's speed decides this.
+    let nowhere = format!("ws://{}.invalid:1", "x".repeat(64));
     let unresolved = tokio::time::timeout(
         Duration::from_secs(5),
-        dial_observed(
-            &plain_dial("ws://phux-test-nxdomain.invalid:1".to_owned()),
-            observe,
-        ),
+        dial_observed(&plain_dial(nowhere), observe),
     )
     .await
     .expect("caller bounds resolver observation; OS resolver work may outlive cancellation");

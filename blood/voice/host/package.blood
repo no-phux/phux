@@ -1,0 +1,25 @@
+/// The microphone and the speech engine, in C that Hex wrote. `tools/src/blood/voice.ts` puts the files of Hex that are
+/// named here beside ours, from the pinned commit. Of Hex's own `hex_host` this is the part that hears.
+Package {
+    name: "hex_host"
+    caps: []
+    deps: [Dep { name: "hex_asr" }]
+    ffi: Ffi {
+        symbols: ["hex_asr_*", "hex_mac_*"]
+        macos: Link {
+            c_sources: ["asr_shim.c", "wake.c", "mac/audio_mac.m", "mac/transcribe_parakeet_hooks.m", "mac/blood_parakeet_dec.c", "mac/blood_parakeet_sme2.c"]
+            include_dirs: ["mac", "vendor/transcribe/include"]
+            c_flags: ["-fobjc-arc", "-O3"]
+            libs: ["transcribe", "ggml", "ggml-cpu", "ggml-metal", "ggml-base", "c++", "m"]
+            ld_flags: ["-Lvendor/transcribe/lib"]
+            frameworks: ["AVFoundation", "Accelerate", "AudioToolbox", "CoreAudio", "CoreML", "Foundation", "Metal", "MetalKit"]
+        }
+        linux: Link {
+            c_sources: ["asr_shim.c", "wake.c", "linux/util_linux.c", "linux/audio_linux.c"]
+            include_dirs: ["linux", "mac", "vendor/transcribe/include"]
+            c_flags: ["-std=c11", "-D_GNU_SOURCE", "-O3", "-pthread"]
+            libs: ["transcribe", "ggml", "ggml-cpu", "ggml-base", "stdc++", "m", "pthread", "dl"]
+            ld_flags: ["-Lvendor/transcribe/lib"]
+        }
+    }
+}
