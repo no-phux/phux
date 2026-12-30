@@ -21,6 +21,7 @@ pub(super) const HAND_PICTURES: &[&str] = &[
     "ios-hand-small-list",
 ];
 const REPORT: &str = "blood-qualification.json";
+const PROBE_STATE: &str = "blood-probe-state.json";
 
 pub(super) fn read_private(documents: &Path, name: &str) -> Result<Vec<u8>> {
     let source = directory(documents)?;
@@ -85,8 +86,19 @@ impl Lane {
         );
         self.require_alive(pid)?;
         copy_private(&self.out.join(format!("{prefix}{REPORT}")), &data)?;
+        self.keep_probe_state(&documents, prefix)?;
         self.diagnostic_reports.insert(prefix);
         Ok(report)
+    }
+
+    /// The probe's notes (timings from its last checkpoint) beside a green receipt. A run can end before any
+    /// checkpoint, so a missing file is not a failure.
+    fn keep_probe_state(&self, documents: &Path, prefix: &str) -> Result<()> {
+        if !documents.join(PROBE_STATE).try_exists()? {
+            return Ok(());
+        }
+        let data = read_private(documents, PROBE_STATE)?;
+        copy_private(&self.out.join(format!("{prefix}{PROBE_STATE}")), &data)
     }
 
     fn wait_for_step(&mut self, pid: u32, prefix: &str, step: &str) -> Result<()> {
