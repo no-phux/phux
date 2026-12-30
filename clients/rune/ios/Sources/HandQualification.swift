@@ -141,12 +141,14 @@ extension HandSurface {
         "\(step) wanted=\(keyboard.wanted) isUp=\(keyboard.isUp) into=\(keyboard.intoState) began=\(beganInPane) writes=\(phux_native_writes(handle)) touches=\(touches.state)"
     }
 
-    /// qualify() leaves the shell in `read x`: an empty line ends that read, and the echo shows the prompt is back.
+    /// The shell reads the word at the start of its line, so the finger lands on it whatever the prompt is. An empty
+    /// line ends the read it leaves; the modes line that follows then runs as a command.
     private func readyShell(marker: String) async throws {
         let ready = "READY\(marker)"
         keyboard.qualify("")
-        keyboard.qualify("echo \(ready)")
+        keyboard.qualify("echo \(ready); read x")
         _ = try await until("the shell's prompt") { try await self.wordAboveCaret() } is: { $0 == ready }
+        keyboard.qualify("")
     }
 
     /// The tap is taken: the keyboard is up and UIKit has shown it, and it stays shown after a moment.
