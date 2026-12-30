@@ -25,7 +25,12 @@ java -ea -cp "$tmp:$json:$api" dev.phux.phone.ComputersTest "$tmp"
 # Link only the recognizer, without the Android renderer or a running JVM.
 jdk=${JAVA_HOME:-$(javac -J-XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')}
 case "$(uname)" in
-    Darwin) platform=darwin; strip=-Wl,-dead_strip ;;
+    Darwin)
+        # The Nix linker wrapper can recursively invoke itself via xcrun.
+        source ../../../dev/lib/apple-toolchain-env.sh
+        platform=darwin
+        strip=-Wl,-dead_strip
+        ;;
     Linux) platform=linux; strip=-Wl,--gc-sections ;;
     *) exit 0 ;;
 esac
