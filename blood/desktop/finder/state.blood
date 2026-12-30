@@ -314,7 +314,7 @@ priv fn places(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u64
 
 priv fn actions(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted) {
     for c in f.commands {
-        if !c.given.is_empty() || !in_window(f, c.name) { continue }
+        if !c.given.is_empty() || !in_window(f, c) { continue }
         let why = desk.base.why_not(f, c.needs)
         let detail = if why.is_empty() { c.from.clone() } else { why.clone() }
         add(mut rows, mut scored, mut wanted, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
@@ -377,8 +377,20 @@ priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.i
     rows.push(row)
 }
 
-priv fn in_window(f: desk.base.Facts, name: str) -> bool {
-    match name {
+/// Whether it runs a program of the computer that the app is on, or is about that computer's files. A phone has neither.
+pub fn needs_a_computer(c: desk.base.Command) -> bool {
+    if c.group is .Plugin { return true }
+    match c.name {
+        "check-computer" | "copy-diagnostics" | "links-here" | "links-to-phux" | "check-update" | "install-update" | "channels" => true,
+        "pair-phone" | "phones" | "restore-sessions" | "open-old" | "start-server" | "restart-app" | "quit" => true,
+        "paste-screenshot" | "insert-file" | "choose-font" | "old-app" | "plugins" | "load-plugins" => true,
+        _ => false,
+    }
+}
+
+priv fn in_window(f: desk.base.Facts, c: desk.base.Command) -> bool {
+    if f.hand is .Some(h) && h.far && needs_a_computer(c) { return false }
+    match c.name {
         // One pane fills a small window in a hand anyway.
         "fill-window" => !f.compact(),
         // A hand holds one window.
@@ -392,7 +404,7 @@ priv fn in_window(f: desk.base.Facts, name: str) -> bool {
 
 /// Whether the command means something for the pane that was clicked, or the one with the keyboard.
 priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
-    if !in_window(f, c.name) { return false }
+    if !in_window(f, c) { return false }
     match c.needs {
         .Agent => { let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }; t.has_talk || !t.no_talk.is_empty() },
         .Busy => desk.base.why_not_on(f, if on is .Some(_) { on.clone() } else { f.focus.clone() }, .Busy).is_empty(),
