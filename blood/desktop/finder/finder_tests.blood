@@ -159,8 +159,8 @@ test "an address goes first, and one that is not there says why and offers nothi
 test "a menu is wide enough for its longest row, with the keys beside the title" {
     let short = Row { title: "Copy", keys: "Ctrl+Shift+C", go: .None }
     let long = Row { title: "Show or Hide the Source of a Document", keys: "Ctrl+Shift+U", go: .None }
-    assert menu_wide([short.clone()]) == 280.0
-    assert menu_wide([short, long]) > 330.0
+    assert menu_wide(some_facts(), [short.clone()]) == 280.0
+    assert menu_wide(some_facts(), [short, long]) > 330.0
 }
 
 test "the menu has only what applies to the pane that was clicked, and acts on that pane" {

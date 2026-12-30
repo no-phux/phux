@@ -55,6 +55,7 @@ priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.
         return
     }
     let i = s.held.find_index({ h => h.id == id }) ?? { return }
+    if s.held[i].away { s.fault = is_away(s.held[i].computer); return }
     if yes && s.held[i].secret { s.fault = IN_A_TERMINAL; return }
     out.input(s.held[i].line, .Approve { id: id.clone(), yes })
     s.deciding.push(Deciding { id: id.clone(), line: s.held[i].line, on: s.held[i].computer.clone() })
@@ -63,6 +64,8 @@ priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.
     s.stale = ""
     s.fault = ""
 }
+
+priv fn is_away(computer: str) -> str { "${if computer.is_empty() { "This computer" } else { computer.clone() }} is not connected, so this can't be answered now. What it held last is shown here until it is back." }
 
 priv const IN_A_TERMINAL: str = "This asks for a secret. Read all of it and approve it in a terminal, with phux approve."
 
@@ -119,6 +122,8 @@ pub fn replied(mut s: State, f: desk.base.Facts, id: str, reply: desk.base.Reply
         let answers = approval_notice(s.held[i], with_names(f, s.held[i].computer, s.held[i].title)).answers
         // What was read in the notice is what is decided, whatever else has come since.
         if at >= answers.len() { return }
+        // Nothing else would say it where the notice was.
+        if s.held[i].away { let computer = s.held[i].computer.clone(); trouble(mut s, f, id, "Nothing was decided", is_away(computer), mut out); return }
         let fresh = std.mem.replace(mut s.fresh, false)
         decide(mut s, id, answers[at] == APPROVE, held_ids(s), mut out)
         s.fresh = fresh

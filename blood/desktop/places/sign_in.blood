@@ -115,8 +115,8 @@ priv fn sign_dialog(x: Signing, f: desk.base.Facts, mut v: ui.View<Msg>) {
     desk.base.dialog_title(f, "Sign in to ${x.computer}", mut v)
     // Its banner may hold a link to sign in by. What it says comes from the other computer.
     let said = desk.base.visible_lines(x.said.trim())
-    if !said.is_empty() { v.scroll("scroll", ui.Box { w: .Fill, h: .Hug, max_h: f.low() * 0.3 }) { mut v => v.text("said", said, v.style(ui.Style { font: ui.Font.sized(desk.base.SMALL, ui.FACE_MONO), color: .Some(f.look.quiet) })) } }
-    v.text("asks", desk.base.visible_lines(sign_words(x)), v.style(desk.base.lines(desk.base.BODY, if x.over { f.look.warn } else { f.look.text })))
+    if !said.is_empty() { v.scroll("scroll", ui.Box { w: .Fill, h: .Hug, max_h: f.low() * 0.3 }) { mut v => v.text("said", said, v.style(ui.Style { font: ui.Font.sized(f.text_size(desk.base.SMALL), ui.FACE_MONO), color: .Some(f.look.quiet) })) } }
+    v.text("asks", desk.base.visible_lines(sign_words(x)), v.style(desk.base.lines(f.text_size(desk.base.BODY), if x.over { f.look.warn } else { f.look.text })))
     if x.asks is .Some(q) && q.kind is .Secret { dots(desk.base.visible_lines(q.text), x.secret, f, mut v) }
     v.row("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
         if link_in(x.said) is .Some(l) { desk.base.button(f, "link", "Open ${ui.tokens.fit(l.1, HOST, .Left)}", .Calm, mut v, .Follow { url: l.0.clone() }) }
@@ -135,9 +135,9 @@ priv fn sign_dialog(x: Signing, f: desk.base.Facts, mut v: ui.View<Msg>) {
 priv fn dots(asks: str, secret: str, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let n = [c for c in secret.chars()].len()
     let shown = "\u{2022}".repeat(std.num.min(n, 48))
-    v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.FIELD }, style: v.style(ui.Style { pad: ui.Insets.zero(), ..desk.base.field_look(f, true, f.look.text) }) }) { mut v =>
+    v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: f.room_for(desk.base.FIELD) }, style: v.style(ui.Style { pad: ui.Insets.zero(), ..desk.base.field_look(f, true, f.look.text) }) }) { mut v =>
         v.row("typed", ui.Box { w: .Fill, h: .Fill, gap: 1.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
-            if n > 0 { v.text("dots", shown, v.style(desk.base.words(desk.base.BODY, f.look.text))) }
+            if n > 0 { v.text("dots", shown, v.style(desk.base.words(f.text_size(desk.base.BODY), f.look.text))) }
             v.rect("caret", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 16.0 }, style: v.style(ui.Style { bg: .Some(f.look.text) }) })
         }
     }

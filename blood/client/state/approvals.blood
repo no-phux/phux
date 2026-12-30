@@ -15,7 +15,10 @@ pub fn Core.hear_approvals(mut c: Core, seen: Option<u64>) {
 /// Anything else than that it may not says nothing of the next time.
 pub fn Core.approvals_refused(mut c: Core, seen: Option<u64>, reason: str) {
     // A server from before there were any does not know what is asked.
-    if reason != "not_allowed" && reason != "not_found" { c.approvals_again = .Some((c.now_ns + AGAIN_NS, seen)) }
+    if reason != "not_allowed" && reason != "not_found" { c.approvals_again = .Some((c.now_ns + AGAIN_NS, seen)); return }
+    // What the connection before this one was told is not for this one.
+    c.approvals_due = c.approvals_due || !c.approvals.is_empty()
+    c.approvals = []
 }
 
 pub fn Core.settle_approvals(mut c: Core) {
@@ -52,10 +55,12 @@ pub fn Core.lose_decisions(mut c: Core) {
     c.approvals_due = c.approvals_due || !c.decided.is_empty()
 }
 
-/// What is known of decisions, and not told yet, goes on to the next connection.
+/// What is known of decisions, and not told yet, goes on to the next connection. So does what was held, until that one
+/// has a list of its own.
 pub fn Core.keep_decided(mut c: Core, mut old: Core) {
     old.lose_decisions()
     c.decided = std.mem.take(mut old.decided)
+    c.approvals = std.mem.take(mut old.approvals)
     c.approvals_due = !c.decided.is_empty()
 }
 

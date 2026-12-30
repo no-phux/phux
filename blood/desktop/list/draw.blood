@@ -259,14 +259,14 @@ priv fn row_close(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
 priv fn row_name(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     let (what, place) = if r.depth < 2 { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
     // Long names get the flexible column. Keep the folder in the same line when space is tight.
-    let need = what.len().to_f32() * desk.base.LETTER + inset(r.depth) + name_space(f, r) + 7.0 * PAD
+    let need = what.len().to_f32() * f.wide_as(desk.base.LETTER, desk.base.SMALL) + inset(r.depth) + name_space(f, r) + 7.0 * PAD
     if place.is_empty() || !(r.mark is .Quiet) || f.list is .Some(at) && need > at.w {
         let full = if r.also.is_empty() { r.text.clone() } else { "${r.text} · ${r.also}" }
         desk.base.one_line("name", full, .Fill, name_style(f, r), mut v)
         return
     }
     desk.base.one_line("name", what, .Hug, name_style(f, r), mut v)
-    let detail = if f.hand is .Some(_) { desk.base.BODY } else { f.letters_size() - 1.0 }
+    let detail = if f.hand is .Some(_) { f.text_size(desk.base.BODY) } else { f.letters_size() - 1.0 }
     desk.base.one_line("pane", place, .Fill, desk.base.words(detail, f.look.quiet), mut v)
 }
 
@@ -275,7 +275,7 @@ priv fn pane_count(f: desk.base.Facts, count: u64, narrow: bool) -> str {
 }
 
 priv fn row_status(f: desk.base.Facts, r: Row, narrow: bool, mut v: ui.View<Msg>) {
-    let size = if f.hand is .Some(_) { desk.base.BODY } else { desk.base.TINY }
+    let size = f.text_size(if f.hand is .Some(_) { desk.base.BODY } else { desk.base.TINY })
     let small = desk.base.words(size, f.look.quiet)
     if r.count > 1 {
         v.text("count", pane_count(f, r.count, narrow), v.style(small))
@@ -307,7 +307,7 @@ priv fn parts_of(name: str) -> (str, str) {
 
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
     if f.hand is .Some(_) {
-        let look = v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.TITLE, f.look.accent) })
+        let look = v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(f.text_size(desk.base.TITLE), f.look.accent) })
         match help {
             .SignIn => v.button_box("sign", "Sign In", .Hug, .Fixed { pt: desk.base.TOUCH }, look, .Sign { computer: computer.clone() }),
             .TryNow => v.button_box("again", "Try Now", .Hug, .Fixed { pt: desk.base.TOUCH }, look, .Again { computer: computer.clone() }),

@@ -335,3 +335,13 @@ test "a flat pack keeps the picked fill without the bevel or shadow" {
     }
     assert fills > 0
 }
+
+test "the title of the list grows with the text, and stays whole beside its buttons" {
+    let f = three()
+    f.hand = .Some(desk.base.Hand { text: 2.0 })
+    assert title_size(f, 500.0) == 2.0 * HAND_TITLE
+    let beside = title_size(f, 194.0)
+    assert beside > HAND_TITLE && beside * TITLE_WIDE <= 194.0 - 2.0 * PAD + 0.1
+    f.hand = .Some(desk.base.Hand { text: 0.8 })
+    assert title_size(f, 194.0) < HAND_TITLE
+}

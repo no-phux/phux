@@ -1,0 +1,68 @@
+# The words follow the size that is set on the phone, and nothing is laid over anything else or cut off.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+wait work
+letters 82
+sleep 100
+shot list-small.png
+letters 135
+sleep 100
+shot list-large.png
+letters 200
+sleep 100
+shot list-largest.png
+run find
+wait Commands
+sleep 100
+shot find.png
+key escape
+run settings
+wait Theme
+sleep 100
+shot settings.png
+key escape
+click work
+wait $
+type clear; echo alpha$((6*7))
+key enter
+wait alpha42
+gone clear;
+hold 14 112 14 112
+rest 14 112
+drop 14 112
+wait End of the selection
+shot selected.png
+click Copy
+wait copied:
+shot copied.png
+click More
+wait Rename Pane
+sleep 100
+shot menu.png
+key escape
+run back
+wait Sessions
+sh sh "$REPO/blood/desktop/scripts/held.sh"
+wait ended 0: Registered vault
+run reconnect
+wait vaulted
+sh "$HOME/vault/on" phux spawn --session vaulted -- cat; "$HOME/closes" @2
+wait Waiting 1
+shot waiting.png
+click Waiting 1
+wait Asked by client
+sleep 100
+shot asked.png
+letters 135
+sleep 100
+shot asked-large.png
+# With the largest letters the buttons are below all that is said, and a finger gets there.
+letters 200
+sleep 100
+swipe 196 600 -2000
+sleep 300
+shot asked-end.png
+click Deny
+gone Asked by client

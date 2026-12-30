@@ -12,7 +12,7 @@ priv fn height(f: desk.base.Facts) -> f32 {
     if showing(f, "menu") || f.hand is .Some(_) { f.row_high() } else if showing(f, "keys") { 36.0 } else { RESULT }
 }
 
-priv fn search_height(f: desk.base.Facts) -> f32 { if showing(f, "all") { 40.0 } else { 48.0 } }
+priv fn search_height(f: desk.base.Facts) -> f32 { f.room_for(if showing(f, "all") { 40.0 } else { 48.0 }) }
 
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
@@ -28,8 +28,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: search_height(f) }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
                 v.canvas_static("glass", ui.Size { w: 16.0, h: 16.0 }) { mut p => lens(mut p, ui.canvas.StrokeStyle { width: 1.6, ink: f.look.accent }) }
                 let empty = if keys { "Keys — search commands or shortcuts" } else if f.window.w < 360.0 { "Search panes or commands…" } else { "Search panes, sessions and commands…" }
-                let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(desk.base.PAD, 10.0), ..desk.base.lines(desk.base.TITLE, if s.query.is_empty() { f.look.quiet } else { f.look.text }) }
-                v.field("field", desk.base.hinted(empty), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 40.0 }, style: v.style(style) }) { move text => .Typed { text } }
+                let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(desk.base.PAD, 10.0), ..desk.base.lines(f.text_size(desk.base.TITLE), if s.query.is_empty() { f.look.quiet } else { f.look.text }) }
+                v.field("field", desk.base.hinted(empty), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: f.room_for(40.0) }, style: v.style(style) }) { move text => .Typed { text } }
                 v.on_input { move e => pressed(s, f, o, all, e) }
             }
             desk.base.rule(f, "under", mut v)
@@ -42,7 +42,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 
 /// At the pointer, and all of it in the window.
 priv fn menu(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
-    let wanted = menu_wide(all)
+    let wanted = menu_wide(f, all)
     let (x, y) = o.at ?? ((f.window.w - wanted) / 2.0, desk.base.dialog_top(f, .High))
     let bounds = desk.base.menu_rect(f, x, y, wanted, end - first)
     let (left, top, wide) = (bounds.x, bounds.y, bounds.w)
@@ -90,7 +90,7 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
 
 /// How many rows have room in the window.
 pub fn room(f: desk.base.Facts) -> u64 {
-    let bars = search_height(f) + desk.base.HINT_H + 2.0 * desk.base.RULE
+    let bars = search_height(f) + f.room_for(desk.base.HINT_H) + 2.0 * desk.base.RULE
     if f.settings_page() { return std.num.max((desk.base.settings_room(f) - bars) / height(f), 1.0).to_u64() }
     let rest = bars + 2.0 * desk.base.AROUND
     let n = std.num.max((f.low() - desk.base.dialog_top(f, .High) - rest - 16.0) / height(f), 1.0).to_u64()
@@ -98,10 +98,10 @@ pub fn room(f: desk.base.Facts) -> u64 {
 }
 
 /// About how wide the title and the keys of each row are, side by side.
-pub fn menu_wide(all: [Row]) -> f32 {
+pub fn menu_wide(f: desk.base.Facts, all: [Row]) -> f32 {
     let wide = MENU_W
     for r in all {
-        let words = desk.base.cells_of(r.title).to_f32() * 13.0 + desk.base.cells_of(r.keys).to_f32() * 12.0
+        let words = desk.base.cells_of(r.title).to_f32() * f.text_size(desk.base.BODY) + desk.base.cells_of(r.keys).to_f32() * f.text_size(desk.base.SMALL)
         wide = std.num.max(wide, words * 0.55 + 6.0 * desk.base.PAD)
     }
     std.num.min(wide, WIDE)
@@ -143,13 +143,13 @@ priv fn finder_hint(f: desk.base.Facts, switching: bool, below: str, move keys: 
     let wide = desk.base.dialog_wide(f, FINDER_W) - 2.0 * (desk.base.AROUND + desk.base.PAD)
     let modes = switching && wide >= 310.0
     if !modes || keys.is_empty() { keys.push(("Esc", "close")) }
-    v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.HINT_H }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
+    v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: f.room_for(desk.base.HINT_H) }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
         if modes {
-            let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(5.0, 2.0), ..desk.base.words(desk.base.TINY, f.look.quiet) })
+            let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(5.0, 2.0), ..desk.base.words(f.text_size(desk.base.TINY), f.look.quiet) })
             v.button_box("commands", "> Commands", .Hug, .Fill, style, .Typed { text: ">" })
             v.button_box("places", "@ Places", .Hug, .Fill, style, .Typed { text: "@" })
             v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
-        } else { desk.base.one_line("says", below, .Fill, desk.base.words(desk.base.TINY, f.look.quiet), mut v) }
+        } else { desk.base.one_line("says", below, .Fill, desk.base.words(f.text_size(desk.base.TINY), f.look.quiet), mut v) }
         let reserved = if modes { 144.0 } else if below.is_empty() { 0.0 } else { wide / 2.0 }
         desk.base.keys_row(f, keys, wide - reserved, mut v)
     }
@@ -169,7 +169,7 @@ priv fn on_accent(accent: ui.Color) -> ui.Color {
 
 priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg>) {
     if r.why == "heading" {
-        let style = ui.Style { pad: ui.Insets { left: desk.base.PAD, top: 6.0, right: 0.0, bottom: 0.0 }, font: ui.Font.sized(desk.base.SMALL, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.SMALL, f.look.quiet) }
+        let style = ui.Style { pad: ui.Insets { left: desk.base.PAD, top: 6.0, right: 0.0, bottom: 0.0 }, font: ui.Font.sized(f.text_size(desk.base.SMALL), ui.FACE_SEMIBOLD), ..desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet) }
         v.text_box("head${i}", r.title, .Fill, .Fixed { pt: height(f) }, v.style(style))
         return
     }
@@ -193,9 +193,9 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
         }
         v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             v.decorative()
-            marked_title(r, ink, if lit { ink } else { f.look.accent }, mut v)
+            marked_title(f, r, ink, if lit { ink } else { f.look.accent }, mut v)
             if !r.detail.is_empty() {
-                desk.base.one_line("detail", r.detail, .Fill, ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..desk.base.words(desk.base.SMALL, quiet) }, mut v)
+                desk.base.one_line("detail", r.detail, .Fill, ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..desk.base.words(f.text_size(desk.base.SMALL), quiet) }, mut v)
             }
         }
         trailing(f, r, finder, quiet, mut v)
@@ -204,7 +204,7 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
 
 priv fn trailing(f: desk.base.Facts, r: Row, finder: bool, ink: ui.Color, mut v: ui.View<Msg>) {
     if finder {
-        if !r.keys.is_empty() { desk.base.one_line("keys", r.keys, .Hug, desk.base.words(desk.base.SMALL, ink), mut v) }
+        if !r.keys.is_empty() { desk.base.one_line("keys", r.keys, .Hug, desk.base.words(f.text_size(desk.base.SMALL), ink), mut v) }
         else if r.go is .Show { .. } | .Visit { .. } | .Read { .. } {
             v.canvas_static("next", ui.Size { w: 8.0, h: 12.0 }) { mut p =>
                 let pen = ui.canvas.StrokeStyle { width: 1.4, ink }
@@ -217,16 +217,16 @@ priv fn trailing(f: desk.base.Facts, r: Row, finder: bool, ink: ui.Color, mut v:
     if r.keys.is_empty() { return }
     let cap = ui.Style { pad: ui.Insets.xy(6.0, 0.0), radius: f.look.finish.icon, bg: .Some(f.look.side), border_w: 1.0, border: .Some(f.look.line) }
     v.row("keys", ui.Box { w: .Hug, h: .Fixed { pt: 21.0 }, align: .Center, style: v.style(cap) }) { mut v =>
-        v.text("text", r.keys, v.style(desk.base.words(desk.base.SMALL, ink)))
+        v.text("text", r.keys, v.style(desk.base.words(f.text_size(desk.base.SMALL), ink)))
     }
 }
 
-priv fn marked_title(r: Row, ink: ui.Color, match_ink: ui.Color, mut v: ui.View<Msg>) {
+priv fn marked_title(f: desk.base.Facts, r: Row, ink: ui.Color, match_ink: ui.Color, mut v: ui.View<Msg>) {
     let parts = pieces(r.title, r.marks)
     for k in 0..parts.len() {
         let face = if parts[k].1 { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }
         let color = if parts[k].1 { match_ink } else { ink }
-        desk.base.one_line("p${k}", parts[k].0, .Hug, ui.Style { font: ui.Font.sized(desk.base.BODY, face), ..desk.base.words(desk.base.BODY, color) }, mut v)
+        desk.base.one_line("p${k}", parts[k].0, .Hug, ui.Style { font: ui.Font.sized(f.text_size(desk.base.BODY), face), ..desk.base.words(f.text_size(desk.base.BODY), color) }, mut v)
     }
 }
 

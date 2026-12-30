@@ -63,6 +63,13 @@ rest 14 300
 drop 14 300
 wait End of the selection
 shot selected.png
+# Beside the menu, as high as it is, a tap is one on the pane.
+click 360 233
+gone Select All
+hold 14 300 14 300
+rest 14 300
+drop 14 300
+wait Select All
 click Copy
 wait copied: 2
 gone Close pane
