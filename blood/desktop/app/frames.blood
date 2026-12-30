@@ -123,9 +123,10 @@ pub fn Window.update(mut w: Window, move msg: Msg, mut out: desk.base.Out) { w.a
 pub fn Window.heard(mut w: Window, area: str, move news: desk.base.News, mut out: desk.base.Out) { w.areas.heard(w.facts, area, move news, mut out) }
 
 /// Lets the changes follow the pane with the keyboard, and the search find what came late.
-pub fn Window.look(mut w: Window, mut out: desk.base.Out) {
+/// True when its bar is drawn only from now on.
+pub fn Window.look(mut w: Window, mut out: desk.base.Out) -> bool {
     desk.changes.look(mut w.areas.changes, w.facts, mut out)
-    desk.pane.catch_up(w.areas.pane, w.facts, mut out)
+    desk.pane.catch_up(mut w.areas.pane, w.facts, mut out)
 }
 
 pub fn Window.command(mut w: Window, area: str, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) { w.areas.command(w.facts, area, act, on, mut out) }
@@ -256,6 +257,17 @@ pub fn App.show(mut a: App, w: u64, place: desk.base.Place, put: desk.base.Put) 
     let session = known ?? a.lines[from].core.client.session.name.clone()
     if a.take_in(w, from, session, place, put) { return }
     a.visit(w, computer, session, .Some(place.clone()), put)
+}
+
+/// Shows a place and finds `text` in its pane. The place names the connection that knows of it, and another one may show it.
+pub fn App.read(mut a: App, w: u64, place: desk.base.Place, text: str, mut out: desk.base.Out) {
+    if a.line(place.line) is .None { return }
+    a.show(w, place, .Here)
+    let .Some(pane) = place.pane else { return }
+    let n = a.windows[w].frames[a.windows[w].facts.at].line
+    let line = if a.numbered(n) is .Some(i) { a.lines[i].id } else { desk.base.LineId { n, gen: 0 } }
+    let act = bphux.input.Named { name: "find-in-pane", args: [toml.Entry { key: "text", value: .Str(text.clone()) }] }
+    out.asks.push(.Run { act, on: .Some(desk.base.PaneRef { line, pane: pane.clone() }) })
 }
 
 /// Goes there when this window has it in view. One of its panes, asked beside, is

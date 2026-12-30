@@ -138,9 +138,10 @@ short transitions, **Medium** (the default), or **High** for a longer glide.
 In `Terminal › Cursor`, choose a block, bar, or underline. Turn on **Rounded corners**
 to soften the edges. Cursor movement follows the app by default. Choose a separate
 level with **−** or **+** to change just the cursor. Press Enter on **Cursor motion**
-to match the app again. **Laser trail** adds a fading streak during movement.
-Click in the preview to try it. Instant cursor movement and system reduced motion
-disable the trail.
+to match the app again. **Laser trail** adds a fading streak during movement,
+and a beam when the cursor jumps. **Lightning** strikes a bolt instead when it jumps.
+Both have the color of your cursor. Click in the preview to try them. Instant cursor
+movement and system reduced motion disable both.
 
 Press Enter to open a list or switch an option. In the theme list, use Up and Down
 to preview colors, Enter to keep them, or Esc to go back.

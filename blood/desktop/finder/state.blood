@@ -105,11 +105,7 @@ priv fn activate(mut s: State, move go: Go, o: desk.base.Over, put: desk.base.Pu
         .Switch { splits } => out.asks.push(.Open { over: desk.base.Over { splits, ..o.clone() } }),
         .End { computer, session } => { out.asks.push(.Close); out.ask_close(computer, session) },
         .Show { place } => { out.asks.push(.Close); out.asks.push(.Show { place, put }) },
-        .Read { place, text } => {
-            out.asks.push(.Close)
-            out.asks.push(.Show { place: place.clone(), put: .Here })
-            if place.pane is .Some(pane) { out.asks.push(.Run { act: bphux.input.Named { name: "find-in-pane", args: [toml.Entry { key: "text", value: .Str(text) }] }, on: .Some(desk.base.PaneRef { line: place.line, pane }) }) }
-        },
+        .Read { place, text } => { out.asks.push(.Close); out.asks.push(.Read { place, text }) },
         .Visit { computer, session } => { out.asks.push(.Close); out.asks.push(.Visit { computer, session, put }) },
     }
 }

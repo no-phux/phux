@@ -186,7 +186,7 @@ test "one typed letter leaves a visible beam outside the block at every strength
     }
 }
 
-test "laser follows the moving block, clears on jumps and stops at rest" {
+test "laser follows the moving block, spans jumps and stops at rest" {
     let c = cursor_test(.Full)
     c.panes.behave(desk.base.Manner { laser: true, cursor_motion: .Some(.High) })
     c.write("")
@@ -199,6 +199,9 @@ test "laser follows the moving block, clears on jumps and stops at rest" {
     let head = std.simd.f32x2.to_array(tri.b)
     assert tail[0] < head[0] && head[0] == c.block().0 + 5.0
     c.write("\x1b[19G")
+    // The beam behind the block has no path here. Another one marks the way at once, and goes.
+    assert c.block() == (180.0, 0.0) && c.shell.core.fb.tris.len() > 1
+    c.frame(900_000_000)
     assert c.shell.core.fb.tris.is_empty() && !c.scene.wants_frame()
     c.write("\x1b[4D")
     c.frame(16_666_667)
@@ -332,4 +335,43 @@ test "a full store of forms loses ours and not a program's" {
         }
         assert c.pane.replica.screen.glyph_contains(0xf8ff)
     }
+}
+
+test "lightning strikes from where the cursor was, changes nothing else and is soon over" {
+    let c = cursor_test(.Full)
+    c.panes.behave(desk.base.Manner { lightning: true })
+    c.write("")
+    c.write("\x1b[C")
+    c.frame(16_666_667)
+    // Typing is no jump.
+    assert c.shell.core.fb.tris.is_empty()
+    c.frame(500_000_000)
+    c.write("\x1b[3;19H")
+    let still = c.letters()
+    c.frame(16_666_667)
+    let (left, right) = (1000.0f32, 0.0f32)
+    for t in c.shell.core.fb.tris { let x = std.simd.f32x2.to_array(t.a)[0]; left = std.num.min(left, x); right = std.num.max(right, x) }
+    assert left < 30.0 && right > 170.0 && c.letters() == still
+    c.frame(900_000_000)
+    assert c.shell.core.fb.tris.is_empty() && !c.scene.wants_frame()
+}
+
+test "no lightning for rows that a program prints, without motion, or when it is off" {
+    let c = cursor_test(.Full)
+    c.panes.behave(desk.base.Manner { lightning: true })
+    c.write("")
+    c.write("\r\n1\r\n2\r\n3\r\n4\r\n5\r\nthe last row")
+    assert c.shell.core.fb.tris.is_empty()
+    for manner in [desk.base.Manner {}, desk.base.Manner { lightning: true, cursor_motion: .Some(.Off) }] {
+        c.panes.behave(manner)
+        c.write("")
+        c.write("\x1b[1;1H")
+        assert c.shell.core.fb.tris.is_empty() && !c.scene.wants_frame()
+        c.write("\x1b[3;19H")
+    }
+    let quiet = cursor_test(.Reduced)
+    quiet.panes.behave(desk.base.Manner { lightning: true })
+    quiet.write("")
+    quiet.write("\x1b[3;19H")
+    assert quiet.shell.core.fb.tris.is_empty() && !quiet.scene.wants_frame()
 }
