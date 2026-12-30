@@ -314,7 +314,7 @@ extension HandSurface {
             if done() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
-        throw NativeFailure.message("Phux on the phone did not show \(what)")
+        throw NativeFailure.message("Phux on the phone did not show \(what): \(diagnostics(nil))")
     }
 
     @discardableResult
@@ -325,7 +325,13 @@ extension HandSurface {
             if wanted(last) { return last }
             try await Task.sleep(for: .milliseconds(500))
         }
-        throw NativeFailure.message("Phux on the phone did not show \(what)")
+        throw NativeFailure.message("Phux on the phone did not show \(what): last line \(screenLine(last)), \(diagnostics(nil))")
+    }
+
+    /// What the last read showed, for an error. The step's own short markers are named; anything else is only counted.
+    private func screenLine(_ text: String) -> String {
+        let marker = text.count <= 40 && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == ":") }
+        return marker ? "\"\(text)\"" : "\(text.count) characters"
     }
 }
 

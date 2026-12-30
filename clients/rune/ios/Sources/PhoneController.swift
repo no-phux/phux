@@ -63,7 +63,7 @@ final class PhoneController: UIViewController, UIAdaptivePresentationControllerD
                 guard let hand = self.hand else { throw NativeFailure.message("Blood did not open") }
                 try await hand.qualify(probe)
                 #endif
-            } catch { probe.preparationFailure(error.localizedDescription) }
+            } catch { probe.preparationFailure(error.localizedDescription, detail: (error as? NativeFailure)?.errorDescription) }
         }
     }
 
