@@ -50,6 +50,7 @@ extension HandSurface {
         try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand-small", probe)
         try await claudePane(probe, session: session)
+        try await claudeQuestion(probe)
         keyboard.qualify("")
         run("back")
         try await wait("the list on a small phone") { session() != nil }
@@ -128,6 +129,31 @@ extension HandSurface {
         }
         // Ends the read: the modes go off after it, and the taps' reports never reach bash.
         keyboard.qualify("")
+    }
+
+    /// A program named claude (a link to sh) asks a question in its pane. The phone puts the keyboard away, taps the
+    /// pane, and the answer typed on the keyboard must reach the program. The program's name is the only thing that
+    /// makes phux take it for Claude here; phux's own detection is checked on the server, not in this step.
+    private func claudeQuestion(_ probe: QualificationProbe) async throws {
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let watch = KeyboardWatch()
+        let marker = "Q" + UUID().uuidString.prefix(8)
+        try probe.checkpoint("question: start")
+        try await readyShell(marker: marker)
+        keyboard.qualify("d=$(mktemp -d) && ln -s \"$(command -v sh)\" \"$d/claude\" && M=\(marker)")
+        keyboard.qualify("printf '%s\\n' 'printf \"QUESTION%s\\n\" \"$M\"' 'read a' 'printf \"got:%s\\n\" \"$a\"' 'read x' > \"$d/q.sh\"")
+        keyboard.qualify("M=\(marker) \"$d/claude\" \"$d/q.sh\"")
+        try await until("the question in the pane") { try await self.wordAboveCaret() } is: { $0 == "QUESTION\(marker)" }
+        try probe.checkpoint(flags("question shown"))
+        try await putAway("the question", watch)
+        try probe.checkpoint(flags("answer, tap"))
+        await touch([center])
+        try await expectTapped("the keyboard for the answer", watch, probe)
+        try probe.checkpoint(flags("answer, typed"))
+        keyboard.qualify("ANSWER\(marker)")
+        try await until("the answer read by the program") { try await self.wordAboveCaret() } is: { $0 == "got:ANSWER\(marker)" }
+        keyboard.qualify("")
+        try probe.checkpoint("question: done")
     }
 
     /// Puts the keyboard away as the person does, and waits for UIKit to have done it.
