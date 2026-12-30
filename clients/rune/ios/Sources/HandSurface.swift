@@ -46,8 +46,7 @@ final class HandSurface: UIView {
     /// The simulator check turns this off to show the bug the deferral is for. Always on in use.
     var holdDefers = true
     private var coast: HandCoast?
-    private var leaving = UIBackgroundTaskIdentifier.invalid
-    private var sending: Task<Void, Never>?
+    private let leaving = HandLeaving()
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
     private var link: CADisplayLink?
@@ -195,21 +194,7 @@ final class HandSurface: UIView {
     /// Not already in `rests`: a call or Control Center is no reason to change what other screens show.
     @objc private func leaves() {
         guard handle != 0 else { return }
-        left()
-        // The network sends it after this call. Without time of its own the app can be stopped before that.
-        leaving = UIApplication.shared.beginBackgroundTask { self.left() }
-        phux_native_leave(handle)
-        sending = Task {
-            try? await Task.sleep(for: .seconds(1))
-            if !Task.isCancelled { left() }
-        }
-    }
-
-    private func left() {
-        sending?.cancel(); sending = nil
-        guard leaving != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(leaving)
-        leaving = .invalid
+        leaving.leave { phux_native_leave(handle) }
     }
 
     @objc private func resumes() {
