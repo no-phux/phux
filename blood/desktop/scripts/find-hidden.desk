@@ -1,0 +1,22 @@
+# A line that Find shows in a pane out of sight brings the pane back, at that line, though it is far above.
+focus
+wait $
+run split-right
+type clear; echo deep-$((40+2)); seq 1 5000; echo end$((1+1)); /bin/ca[t]
+key enter
+wait end2
+# Only the name of the pane has this word, once the server knows what runs.
+wait cat
+run close-pane
+wait runs on out of sight
+gone end2
+linux key ctrl-shift-k
+mac key cmd-k
+wait Commands
+type deep-4
+wait In panes
+shot find-hidden.png
+key enter
+wait 1 of 1
+wait deep-42
+shot found-hidden.png
