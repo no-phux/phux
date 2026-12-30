@@ -47,16 +47,16 @@ extension HandSurface {
         // since a tap in a mouse-tracking pane goes to the program. The wheel count cannot tell a sideways turn apart from
         // a vertical one; the switch is checked by the pane's word.
         try probe.checkpoint("swipe: vertical drag in a pane that takes the mouse")
-        keyboard.qualify("printf '\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'; stty raw -echo; timeout 12 cat -v > $HOME/swipe-mouse.log; stty sane")
+        keyboard.qualify("f=$(mktemp); printf '\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'; stty raw -echo; perl -e 'alarm 12; exec \"cat\"' > \"$f\"; stty sane")
         try await Task.sleep(for: .seconds(1))
-        await swipeVertically(by: 200)
+        await swipeVertically(by: -120)
         try probe.checkpoint("swipe: sideways drag in a pane that takes the mouse")
         await swipe(by: 110)
         try await expect(1, "pane 2 after a sideways drag over a program that takes the mouse")
         try probe.checkpoint("swipe: modes off, then the wheel count")
         try await Task.sleep(for: .seconds(12))
         await swipe(by: -110)
-        keyboard.qualify("printf '\\033[?1000l\\033[?1002l\\033[?1003l\\033[?1006l'; echo WHEELS$(grep -c '<6[45];' $HOME/swipe-mouse.log)")
+        keyboard.qualify("printf '\\033[?1000l\\033[?1002l\\033[?1003l\\033[?1006l'; echo WHEELS$(( $(LC_ALL=C grep -a -o '<6[45];' \"$f\" | wc -l) )); rm -f \"$f\"")
         try await until("the wheel turns the program got") { try await self.wordAboveCaret() } is: {
             $0.hasPrefix("WHEELS") && $0 != "WHEELS0"
         }
