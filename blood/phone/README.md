@@ -26,7 +26,8 @@ behind the list.
 On iOS and native Android, swipe right from the left edge to open Sessions, then swipe left
 on the list to return. A right swipe backs out of a menu one level at a
 time. Swipe across the focused terminal to step through folded panes or
-compact tabs. Use the title instead when a program handles the mouse.
+compact tabs, also when a program handles the mouse: it gets taps and
+vertical scrolling, and no sideways movement.
 
 Run `bun tools/main.ts desk run blood/desktop/scripts/hand-resize.desk` with
 `PHUX` set to a phux 2 binary to exercise folding, typing and reopening.
