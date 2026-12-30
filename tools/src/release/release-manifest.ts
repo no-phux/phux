@@ -360,8 +360,14 @@ function prune(
 ): void {
   const names = assetsOf(release(channel)).map((asset) => str(asset["name"]) ?? "");
   for (const name of staleAssets(channel, names, keep, families)) {
-    ghRelease("delete-asset", channel, name, "--yes");
-    console.log(`pruned ${name}`);
+    // The build is out by now, and the next publish drops what is left here.
+    try {
+      ghRelease("delete-asset", channel, name, "--yes");
+      console.log(`pruned ${name}`);
+    } catch (error) {
+      if (!(error instanceof Failure)) throw error;
+      console.log(`::warning title=An old build is still there::${name}: ${error.message}`);
+    }
   }
 }
 
