@@ -142,13 +142,34 @@ extension HandSurface {
     }
 
     /// The shell reads the word at the start of its line, so the finger lands on it whatever the prompt is. An empty
-    /// line ends the read it leaves; the modes line that follows then runs as a command.
+    /// line ends the read it leaves; the modes line that follows then runs as a command. Each line is typed only once
+    /// the caret has stopped moving, so bash is back at its prompt and no line lands in the middle of its start-up.
     private func readyShell(marker: String) async throws {
         let ready = "READY\(marker)"
         keyboard.qualify("")
+        try await settledCaret("after the earlier read")
         keyboard.qualify("echo \(ready); read x")
         _ = try await until("the shell's prompt") { try await self.wordAboveCaret() } is: { $0 == ready }
         keyboard.qualify("")
+        try await settledCaret("after the ready read")
+    }
+
+    /// Waits until the caret's place has not changed for half a second: the shell has finished what it was doing.
+    private func settledCaret(_ what: String) async throws {
+        var last: [Float] = []
+        var stillSince = Date()
+        for _ in 0..<300 {
+            var at: [Float] = [0, 0, 0, 0]
+            _ = phux_native_caret(handle, &at, at.count)
+            if at != last {
+                last = at
+                stillSince = Date()
+            } else if Date().timeIntervalSince(stillSince) >= 0.5 {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw NativeFailure.message("Phux on the phone did not settle \(what)")
     }
 
     /// The tap is taken: the keyboard is up and UIKit has shown it, and it stays shown after a moment.
