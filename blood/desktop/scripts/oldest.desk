@@ -6,6 +6,8 @@ sh phux spawn --retain --session work --json -- awk 'BEGIN { for (j = 0; j < 300
 wait ended 0
 wait 6 of 6
 click 6 of 6
+sh phux wait work --tail 1 --until "old 9000 line" --timeout 35 >&2 && echo all of it
+wait ended 0: all of it
 wait old 9000 line
 run scroll-top
 wait old 1 line
