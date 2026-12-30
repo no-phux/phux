@@ -208,6 +208,7 @@ pub struct Manner {
     pub cursor_motion: Option<Smoothing> = .None,
     pub rounded: bool = false,
     pub laser: bool = false,
+    pub lightning: bool = false,
     pub laser_strength: f32 = 1.0,
     pub meta: Meta = .Off,
     /// Text differs at least this much from what is behind it. 1 leaves all as it is.
