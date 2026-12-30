@@ -162,6 +162,7 @@ pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     if h.pace.draws(fresh, now) { let _ = h.app.take_text_windows(); h.surface.window.invalidate() }
     let until = h.pace.reads_at(now)
     for l in mut h.app.lines { l.rest(until) }
+    h.edge.stands_on(h.app.look.kind)
     h.surface.frame_with(h.app, handle, |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v))
     if h.begun && h.snapshot_due(now) { h.keep() }
     h.due = if soon || !h.came.is_empty() { .Some(now) } else { desk.app_wake(h.app, now) }

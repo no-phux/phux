@@ -29,3 +29,21 @@ test "a window that opens after the size was told has it too, and is told once" 
     h.room = ui.WindowInfo { w: 852.0, h: 393.0, scale: 3.0, focused: true }
     assert h.fit() && h.app.windows[0].facts.window.w == 852.0
 }
+
+priv fn told(h: Held) -> Vec<str> { [o.text.clone() for o in h.edge.orders if o.what == "ground"] }
+
+test "the phone is told what the app is drawn on, once for each change, and not what the system wears" {
+    let h = held()
+    h.edge.stands_on(h.app.look.kind)
+    h.edge.stands_on(h.app.look.kind)
+    assert told(h) == ["dark"]
+    // The person chose dark, so a phone that turns light changes nothing.
+    h.app.restyle(.Some(.Dark), h.app.look.size)
+    h.app.system_is(.Light)
+    h.edge.stands_on(h.app.look.kind)
+    assert told(h) == ["dark"]
+    // Left to the system, it goes along.
+    h.app.restyle(.None, h.app.look.size)
+    h.edge.stands_on(h.app.look.kind)
+    assert told(h) == ["dark", "light"]
+}

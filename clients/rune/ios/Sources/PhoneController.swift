@@ -9,8 +9,15 @@ final class PhoneController: UIViewController, UIAdaptivePresentationControllerD
     private var started = false
     private var pendingLink: String?
     private var pendingCard: String?
+    /// What Blood is drawn on, for the clock above it.
+    private var onDark: Bool?
     private let empty = UIContentUnavailableView(configuration: .empty())
     isolated deinit { qualificationTask?.cancel() }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        guard hand != nil, let onDark else { return .default }
+        return onDark ? .lightContent : .darkContent
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -127,6 +134,10 @@ final class PhoneController: UIViewController, UIAdaptivePresentationControllerD
         surface.computersRequested = { [weak self] in self?.connection() }
         surface.olderServer = { [weak self] in self?.upgrade($0) }
         surface.wordsReturned = { [weak self] in self?.giveBack($0) }
+        surface.groundChanged = { [weak self] in
+            self?.onDark = $0
+            self?.setNeedsStatusBarAppearanceUpdate()
+        }
         hand = surface
         empty.isHidden = true
         view.addSubview(surface)
@@ -140,6 +151,7 @@ final class PhoneController: UIViewController, UIAdaptivePresentationControllerD
         hand?.close()
         hand?.removeFromSuperview()
         hand = nil
+        setNeedsStatusBarAppearanceUpdate()
         probe?.preparationFailure(reason)
         showSetup(reason)
     }
