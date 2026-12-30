@@ -61,9 +61,12 @@ pub fn is_fatal_refusal(error: &DialError) -> bool {
     }
 }
 
-/// The phrase a consumer uses when it flattens [`DialError::AuthRefused`]
-/// into its own vocabulary; [`is_fatal_refusal_detail`] reads it back.
-pub(crate) const TOKEN_REFUSED: &str = "pairing token refused";
+/// The phrase every rendering of [`DialError::AuthRefused`] carries;
+/// [`is_fatal_refusal_detail`] reads it back.
+pub(crate) const CREDENTIAL_REFUSED: &str = "refused this device's credential";
+
+/// The same from a hub that runs an older phux, which passes on its own words.
+const TOKEN_REFUSED: &str = "pairing token refused";
 
 /// The phrase every rendering of [`DialError::AuthorityChanged`] carries;
 /// [`is_fatal_refusal_detail`] reads it back.
@@ -72,10 +75,6 @@ pub const AUTHORITY_CHANGED: &str = "certificate authority changed";
 /// What a QUIC drop says once a probe found its host up: UDP gets no
 /// refusal, so a stopped server otherwise reads as an unreachable host.
 pub const NOT_LISTENING: &str = "is up, but phux isn't listening there";
-
-/// How [`crate::dial::dial_message`] words [`DialError::AuthRefused`];
-/// [`is_fatal_refusal_detail`] reads it back.
-pub(crate) const HOST_REFUSED_TOKEN: &str = "refused the pairing token";
 
 /// [`is_fatal_refusal`] for a consumer holding only the rendered detail of
 /// a connect failure.
@@ -88,8 +87,8 @@ pub fn is_fatal_refusal_detail(detail: &str) -> bool {
     [
         "HTTP error: 401",
         "HTTP error: 403",
+        CREDENTIAL_REFUSED,
         TOKEN_REFUSED,
-        HOST_REFUSED_TOKEN,
         AUTHORITY_CHANGED,
     ]
     .iter()
@@ -101,7 +100,7 @@ pub fn is_fatal_refusal_detail(detail: &str) -> bool {
 /// address, and not the host's own certificate.
 #[must_use]
 pub fn is_refused_key_detail(detail: &str) -> bool {
-    ["HTTP error: 401", TOKEN_REFUSED, HOST_REFUSED_TOKEN]
+    ["HTTP error: 401", CREDENTIAL_REFUSED, TOKEN_REFUSED]
         .iter()
         .any(|phrase| detail.contains(phrase))
 }
@@ -198,24 +197,25 @@ mod tests {
         );
     }
 
-    /// A refused QUIC preamble survives being flattened into a consumer's
-    /// connect vocabulary: the wording carries [`TOKEN_REFUSED`], so the
-    /// detail rule still calls it fatal. This is the assertion that keeps
-    /// `phux-client`'s `From<DialError>` wording and this rule together.
+    /// A refused credential survives being flattened into any consumer's
+    /// words, so the detail rule still calls it fatal. The host does not say
+    /// what it refused, and one an organization manages has no pairing token.
     #[test]
-    fn a_flattened_token_refusal_stays_fatal() {
-        assert!(is_fatal_refusal_detail(&format!(
-            "{TOKEN_REFUSED} (unauthorized)"
-        )));
+    fn a_flattened_refusal_stays_fatal_and_blames_no_token() {
+        let refused = || DialError::AuthRefused("unauthorized".to_owned());
+        for detail in [
+            refused().to_string(),
+            crate::dial::dial_message("mini", &refused()),
+            crate::session::SessionError::from(refused()).to_string(),
+        ] {
+            assert!(is_fatal_refusal_detail(&detail), "{detail}");
+            assert!(is_refused_key_detail(&detail), "{detail}");
+            assert!(!detail.contains("token"), "{detail}");
+        }
+        assert!(is_fatal_refusal_detail(TOKEN_REFUSED), "of an older hub");
         assert!(!is_fatal_refusal_detail(
             "did not answer (connection refused)"
         ));
-        // The QUIC lane's own wording, as a consumer holding only the
-        // rendered message sees it.
-        let quic = DialError::AuthRefused("unauthorized".to_owned());
-        assert!(is_fatal_refusal_detail(&crate::dial::dial_message(
-            "mini", &quic
-        )));
         // Digits in a port, address, or fingerprint are not a status.
         for detail in [
             "mini: dial 100.64.0.1:8401: connection reset",

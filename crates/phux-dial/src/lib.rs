@@ -88,8 +88,9 @@ pub enum DialError {
 
     /// The peer refused the pairing token or the client certificate (QUIC
     /// close `AUTH_FAILED`, which does not say which), so a revoked
-    /// credential is not reported as a lost path.
-    #[error("pairing token refused, or this device's certificate: {0}")]
+    /// credential is not reported as a lost path. The words name neither: an
+    /// organization's credential has no pairing token.
+    #[error("the host refused this device's credential: {0}")]
     AuthRefused(String),
 
     /// The remote host did not answer or its name did not resolve (refused,

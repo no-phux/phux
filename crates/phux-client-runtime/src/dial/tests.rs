@@ -142,7 +142,7 @@ fn revoked_quic_token_is_re_pair_not_connection_lost() {
         &DialError::AuthRefused("unauthorized".to_owned()),
     );
     assert!(
-        msg.contains("refused the pairing token") && msg.contains("unauthorized"),
+        msg.contains("refused this device's credential") && msg.contains("unauthorized"),
         "{msg}"
     );
     assert!(
@@ -171,8 +171,8 @@ fn quic_closes_are_worded_by_their_cause() {
             "quic_auth_close_is_not_generic_loss",
             "stale-token",
             app_close(phux_dial::quic::AUTH_FAILED_CODE, b"unauthorized"),
-            &["refused the pairing token"][..],
-            &["connection was lost", "connection lost"][..],
+            &["refused this device's credential"][..],
+            &["connection was lost", "connection lost", "pairing token"][..],
         ),
         (
             "quic_idle_timeout_is_reachability_not_auth",
