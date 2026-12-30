@@ -200,7 +200,6 @@ final class HandSurface: UIView {
 
     @objc private func resumes() {
         active = true
-        phux_native_returned(handle)
         layout = nil
         setNeedsLayout()
     }
