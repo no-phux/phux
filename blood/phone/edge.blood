@@ -4,7 +4,7 @@ namespace phone
 
 bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
 
-/// `what` is `dial`, `hosts`, `copy`, `paste`, `link`, `ring`, `words` (a `Returned`) or `old`, which names a computer with a phux before 2.0. `n` is the line to dial for, or what to answer to.
+/// `what` is `dial`, `hosts`, `copy`, `paste`, `link`, `ring`, `words` (a `Returned`), `old`, which names a computer with a phux before 2.0, or `ground`, `dark` or `light` as the app is drawn now. `n` is the line to dial for, or what to answer to.
 @derive(std.Json)
 pub struct Order { what: str, n: u32 = 0, text: str = "" }
 
@@ -26,6 +26,8 @@ pub struct Edge {
     sends: Vec<desk.app.Asker> = [],
     /// The line whose old server the person was told of last.
     old: Option<u32> = .None,
+    /// What the phone was last told of the ground.
+    ground: Option<ui.terminal.ThemeKind> = .None,
 }
 
 priv const NO_PROGRAMS: str = "A phone runs no programs. Do this on a computer."
@@ -102,6 +104,13 @@ pub fn Edge.meets_old(mut e: Edge, a: desk.app.App) {
     if at == e.old { return }
     e.old = at
     for l in a.lines { if at == .Some(l.id.n) { e.order("old", l.computer) } }
+}
+
+/// The app is drawn dark or light, whatever the phone's own setting is. The keyboard and the clock above go with it.
+pub fn Edge.stands_on(mut e: Edge, kind: ui.terminal.ThemeKind) {
+    if e.ground == .Some(kind) { return }
+    e.ground = .Some(kind)
+    e.order("ground", if kind is .Dark { "dark" } else { "light" })
 }
 
 priv fn old_line(a: desk.app.App) -> Option<u32> {
