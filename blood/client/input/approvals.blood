@@ -17,6 +17,7 @@ pub struct Approval {
     priv sent: Option<str> = .None,
     priv asked_ms: i64 = 0,
     priv ends_ms: i64 = 0,
+    priv secret: bool = false,
 }
 
 priv fn list_approvals() -> bphux.state.Action { approvals_errand(.Approvals) }
@@ -55,6 +56,7 @@ priv fn read_approvals(json: str) -> Option<Vec<Approval>> {
             subjects: bphux.state.words(a, "subjects"),
             asked_ms: number_at(a, "requested_at_ms"),
             ends_ms: number_at(a, "expires_at_ms"),
+            secret: a.get_view("credential") is .Some(x) && !(x is .Null),
         })
     }
     .Some(out)
@@ -146,6 +148,8 @@ pub struct ApprovalRow {
     pub who: str,
     /// What came with it, which the asker wrote.
     pub sent: str = "",
+    /// It asks for a secret. A yes needs more than one press: `phux approve` shows all of it first.
+    pub secret: bool = false,
     /// All that it is about, when there is more of it than the title names.
     pub about: Vec<str> = [],
 }
@@ -156,7 +160,7 @@ priv const NAMED: u64 = 3
 /// The rows of `phux approvals --json`, or `.None` when `json` is not such a list.
 pub fn approval_rows(json: str) -> Option<Vec<ApprovalRow>> {
     let all = read_approvals(json)?
-    .Some([ApprovalRow { id: a.id.clone(), title: a.says.clone(), who: asker(a.who), sent: a.sent.clone() ?? "", about: if a.subjects.len() > NAMED { [plain(s) for s in a.subjects] } else { [] } } for a in all])
+    .Some([ApprovalRow { id: a.id.clone(), title: a.says.clone(), who: asker(a.who), sent: a.sent.clone() ?? "", secret: a.secret, about: if a.subjects.len() > NAMED { [plain(s) for s in a.subjects] } else { [] } } for a in all])
 }
 
 priv fn asker(w: Who) -> str {

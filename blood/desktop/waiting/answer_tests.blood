@@ -18,26 +18,26 @@ test "return does not decide an approval, and its own key does" {
     let f = facts()
     f.over = [desk.base.Over { area: "waiting", what: "list" }]
     let s = State {}
-    heard(mut s, f, .Ran { what: "approvals", status: .Some(0), out: "{\"approvals\":[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]}", err: "" }, mut desk.base.Out {})
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut desk.base.Out {})
     read_it(mut s, f)
     let out = desk.base.Out {}
     update(mut s, f, .Send, mut out)
     assert out.asks.is_empty()
     assert fault(s).contains("own key")
     update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
-    assert out.asks.any({ a => a is .Exec { args, .. } && args.len() > 2 && args[1] == "approve" })
+    assert out.asks.any({ a => a is .Input { act: .Approve { id, yes }, .. } && id == "aa" && yes })
 }
 
 test "the approve key shows an approval first, and decides nothing by itself" {
     let f = facts()
     let s = State {}
-    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
     for name in ["approve", "deny"] {
         for shut in [true, false] {
             f.over = if shut { [] } else { [desk.base.Over { area: "waiting", what: "list" }] }
             let out = desk.base.Out {}
             command(mut s, f, desk.base.named(name), .None, mut out)
-            assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+            assert !out.asks.any({ a => a is .Input { act: .Approve { .. }, .. } })
             assert out.asks.any({ a => a is .Open { .. } })
             assert chosen(s) == "aa"
         }
@@ -47,41 +47,42 @@ test "the approve key shows an approval first, and decides nothing by itself" {
 test "a key held down opens the list and does not go on to approve" {
     let f = open_facts()
     let s = State {}
-    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
     let out = desk.base.Out {}
     command(mut s, f, desk.base.named("approve"), .None, mut out)
     update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
     heard(mut s, f, .Due { what: "quiet" }, mut out)
     update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
-    assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    assert !out.asks.any({ a => a is .Input { act: .Approve { .. }, .. } })
     heard(mut s, f, .Due { what: "quiet" }, mut out)
     heard(mut s, f, .Due { what: "quiet" }, mut out)
     update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
-    assert out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    assert out.asks.any({ a => a is .Input { act: .Approve { .. }, .. } })
 }
 
 test "an approval says what and who" {
     let f = open_facts()
     let s = State {}
-    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"close\",\"says\":\"Close pane @4\",\"requester\":{\"client\":7,\"client_name\":\"bot\"}}]"), mut desk.base.Out {})
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"close\",\"says\":\"Close pane @4\",\"requester\":{\"client\":7,\"client_name\":\"bot\"}}]"), mut desk.base.Out {})
     let all = cards(s, f)
     assert all[0].text == "Close pane @4"
     read_it(mut s, f)
     assert all[0].who == "Asked by client 7, which calls itself 'bot'"
 }
 
-test "a list that cannot be read keeps what is held, and an approval is told once" {
+test "an approval is told once, and one that could not be decided says why" {
     let f = facts()
     let s = State {}
     let one = approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]")
-    heard(mut s, f, one.clone(), mut desk.base.Out {})
-    heard(mut s, f, .Ran { what: "approvals", status: .Some(1), out: "", err: "no server" }, mut desk.base.Out {})
-    assert held_ids(s).len() == 1
+    holds(mut s, f, one.clone(), mut desk.base.Out {})
+    let no = desk.base.Out {}
+    decided(mut s, f, bphux.state.ApprovalDecided { id: "aa", outcome: .Refused, why: "that is decided, withdrawn or too old" }, mut no)
+    assert no.asks.any({ a => a is .Notice { note } && note.id == "undecided aa" }) && fault(s).contains("too old")
     saw(mut s, [], [], mut desk.base.Out {})
     let again = desk.base.Out {}
-    heard(mut s, f, one, mut again)
+    holds(mut s, f, move one, mut again)
     assert again.asks.is_empty()
-    heard(mut s, f, approvals("[]"), mut desk.base.Out {})
+    holds(mut s, f, approvals("[]"), mut desk.base.Out {})
     let gone = desk.base.Out {}
     saw(mut s, [], [], mut gone)
     assert gone.asks.any({ a => a is .Withdraw { id } && id == "aa" })
@@ -103,7 +104,22 @@ test "Tab writes one suggested answer after the other, and leaves what the perso
     assert draft_for(s, "q1") == "later" && !out.asks.any({ a => a is .Input { .. } })
 }
 
-priv fn noted(title: str, sent: str) -> desk.base.Notice { approval_notice(Held { id: "aa", title: title.clone(), who: "", sent: sent.clone() }, title) }
+test "a secret is not given with one press, and can be denied" {
+    let f = open_facts()
+    let s = State {}
+    let out = desk.base.Out {}
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"CREDENTIAL_REQUEST\",\"credential\":{\"request\":{}}}]"), mut out)
+    assert out.asks.any({ a => a is .Notice { note } && note.answers == ["Deny"] })
+    read_it(mut s, f)
+    read_it(mut s, f)
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
+    assert !out.asks.any({ a => a is .Input { .. } }) && fault(s).contains("terminal")
+    update(mut s, f, .Decide { id: "aa", yes: false, shown: ["aa"] }, mut out)
+    assert out.asks.any({ a => a is .Input { act: .Approve { yes, .. }, .. } && !yes })
+}
+
+priv fn noted(title: str, sent: str) -> desk.base.Notice { approval_notice(held_as(title, sent, []), title) }
+priv fn held_as(title: str, sent: str, about: [str]) -> Held { Held { id: "aa", line: desk.base.LineId { n: 1, gen: 0 }, title: title.clone(), sent: sent.clone(), about: [x.clone() for x in about] } }
 
 test "a notice offers a yes only with all that was sent beside it" {
     let short = noted("Send input to 'build'", "make test")
@@ -112,17 +128,109 @@ test "a notice offers a yes only with all that was sent beside it" {
         let n = noted("Send input to 'build'", sent)
         assert n.answers == ["Deny"] && n.body.contains("Open it to read") && !n.body.contains(sent)
     }
-    let many = approval_notice(Held { id: "aa", title: "Close 4 panes", who: "", about: ["a", "b", "c", "d"] }, "Close 4 panes")
+    let many = approval_notice(held_as("Close 4 panes", "", ["a", "b", "c", "d"]), "Close 4 panes")
     assert many.answers == ["Deny"] && many.body.contains("Open it to read")
-    assert noted("Close pane @4", "").answers == ["Deny", "Approve"]
+    // A close says all of what it was asked with, which is more than a notice has room for.
+    let close = noted("Close pane @4", "{\"close\":{\"target\":{\"block\":\"u6g46tq4tcsuln2ykjlhzvcyhq\"},\"undo_for_ms\":0,\"only_if_empty\":false,\"force\":false}}")
+    assert close.answers == ["Deny"] && close.body == "Close pane @4 · Open it to read all of it."
 }
 
 test "a button that the notice did not have decides nothing" {
     let s = State {}
-    s.held = [Held { id: "aa", title: "Send input to 'build'", who: "", sent: "one\ntwo" }]
+    s.held = [held_as("Send input to 'build'", "one\ntwo", [])]
     let out = desk.base.Out {}
     replied(mut s, facts(), "aa", .Chose { at: 1 }, mut out)
     assert out.asks.is_empty()
     replied(mut s, facts(), "aa", .Chose { at: 0 }, mut out)
-    assert out.asks.len() == 1 && out.asks[0] is .Exec { args, .. } && args[1] == "deny"
+    assert out.asks.len() == 1 && out.asks[0] is .Input { act: .Approve { yes, .. }, .. } && !yes
+}
+
+test "a notice names the computer, and a long name leaves no room for a yes" {
+    let near = Held { computer: "box", ..held_as("Close pane @4", "", []) }
+    assert approval_notice(near, "Close pane @4").title == "Approval on box" && approval_notice(near, "Close pane @4").answers.len() == 2
+    let far = Held { computer: "b".repeat(120), ..held_as("Close pane @4", "", []) }
+    assert approval_notice(far, "Close pane @4").answers == ["Deny"]
+}
+
+test "a second press decides nothing more, and the list waits for what came of the first" {
+    let f = open_facts()
+    let s = State {}
+    let out = desk.base.Out {}
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"close\"}]"), mut desk.base.Out {})
+    read_it(mut s, f)
+    read_it(mut s, f)
+    for _ in 0..2 { update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out) }
+    assert out.asks.len() == 1 && fault(s).is_empty()
+    // The list without it may come before the answer.
+    let _ = tend(mut s, f)
+    holds(mut s, f, [], mut out)
+    assert tend(mut s, f) is .Stays
+    decided(mut s, f, bphux.state.ApprovalDecided { id: "aa" }, mut out)
+    assert tend(mut s, f) is .Closes
+}
+
+test "what came of a decision is told by what it was, with its computer, and a phone opens the list for it" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    for (outcome, title) in [(bphux.state.CameOf.Refused, "Nothing was decided on box"), (.NotDone, "Approved, but not done on box"), (.Unknown, "Not known whether it was decided on box")] {
+        let d = bphux.state.ApprovalDecided { id: "aa", outcome, why: "So it is" }
+        let s = State { deciding: [Deciding { id: "aa", line, on: "box" }] }
+        let out = desk.base.Out {}
+        decided(mut s, facts(), d, mut out)
+        assert out.asks.len() == 1 && out.asks[0] is .Notice { note } && note.title == title
+        let hand = facts()
+        hand.hand = .Some(desk.base.Hand {})
+        let held = State { deciding: [Deciding { id: "aa", line, on: "box" }] }
+        let said = desk.base.Out {}
+        decided(mut held, hand, d, mut said)
+        assert said.asks[0] is .Open { over } && over.area == "waiting" && fault(held) == "${title}: So it is"
+    }
+}
+
+test "a decision goes to its own computer, and a success on one leaves the trouble of another" {
+    let f = open_facts()
+    let s = State {}
+    let (one, two) = (desk.base.LineId { n: 1, gen: 0 }, desk.base.LineId { n: 2, gen: 0 })
+    let out = desk.base.Out {}
+    holds(mut s, f, [Held { id: "aa", line: one, computer: "box", title: "Close pane @4" }, Held { id: "bb", line: two, computer: "den", title: "Close pane @4" }], mut desk.base.Out {})
+    read_it(mut s, f)
+    read_it(mut s, f)
+    update(mut s, f, .Decide { id: "bb", yes: true, shown: ["aa", "bb"] }, mut out)
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa", "bb"] }, mut out)
+    assert out.asks.len() == 2 && out.asks[0] is .Input { line: l, act: .Approve { id, .. } } && l == two && id == "bb"
+    assert out.asks[1] is .Input { line: m, act: .Approve { id: other, .. } } && m == one && other == "aa"
+    decided(mut s, f, bphux.state.ApprovalDecided { id: "aa", outcome: .Unknown, why: "It was lost" }, mut out)
+    decided(mut s, f, bphux.state.ApprovalDecided { id: "bb" }, mut out)
+    let _ = tend(mut s, f)
+    holds(mut s, f, [], mut out)
+    assert tend(mut s, f) is .Stays && fault(s) == "Not known whether it was decided on box: It was lost"
+    // Once the list was open with it and is closed, it is known.
+    holds(mut s, facts(), [], mut out)
+    assert fault(s).is_empty()
+}
+
+test "a list that opened by itself answers nothing, though a question waits, until the person asks for the rest" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let f = facts()
+    f.hand = .Some(desk.base.Hand {})
+    f.waiting = [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }]
+    let s = State { deciding: [Deciding { id: "aa", line }], done: ["aa"], chosen: "aa" }
+    let out = desk.base.Out {}
+    decided(mut s, f, bphux.state.ApprovalDecided { id: "aa", outcome: .NotDone, why: "It is gone" }, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Open { over } && over.keys == "keys"
+    f.over = [desk.base.Over { area: "waiting", what: "list", keys: "keys" }]
+    assert tend(mut s, f) is .Stays && field_keys(s, f) == "keys"
+    let none = desk.base.Out {}
+    update(mut s, f, .Typed { id: "q1", text: "rm" }, mut none)
+    update(mut s, f, .Choice { id: "q1", text: "Yes" }, mut none)
+    update(mut s, f, .Send, mut none)
+    assert none.asks.is_empty() && draft_for(s, "q1").is_empty()
+    // A tap on an answer where that button was sends nothing either.
+    update(mut s, f, .Rest, mut none)
+    update(mut s, f, .Choice { id: "q1", text: "Yes" }, mut none)
+    update(mut s, f, .Send, mut none)
+    assert !s.alone && !none.asks.any({ a => a is .Input { .. } })
+    read_it(mut s, f)
+    read_it(mut s, f)
+    update(mut s, f, .Choice { id: "q1", text: "Yes" }, mut none)
+    assert none.asks.any({ a => a is .Input { act: .Answer { text: .Some(text), .. }, .. } && text == "Yes" })
 }

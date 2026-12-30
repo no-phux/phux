@@ -170,6 +170,8 @@ pub enum Ask {
     PluginFailure { id: str },
     /// Finds out what is under the pointer there, for `Facts.under`.
     Under { on: PaneRef, col: u64, row: u64 },
+    /// A finger tapped there. A link in that cell is shown and asked about, and nothing else happens.
+    LinkAt { on: PaneRef, col: u64, row: u64 },
     /// Opens that with one of a plugin.
     OpenWith { plugin: str, id: str },
     /// The answer to what an action asks: the rows by their id, or a line of text. With neither there is none.

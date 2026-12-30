@@ -59,6 +59,9 @@ pub fn Facts.keys_for(f: Facts, on: Before) -> KeyRow {
 /// How much of the foot of the window they take.
 pub fn Facts.keys_high(f: Facts) -> f32 { if f.key_row is .None { 0.0 } else { KEY_ROW } }
 
+/// How high a button is.
+pub fn Facts.press_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { BUTTON } }
+
 /// Only a compact touch window needs a drawer and one focused pane.
 pub fn Facts.compact(f: Facts) -> bool {
     let h = f.hand ?? { return false }

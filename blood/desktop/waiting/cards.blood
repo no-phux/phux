@@ -21,6 +21,8 @@ pub struct Card {
     /// Who asks for an approval, and what they sent with it.
     pub who: str = "",
     pub sent: str = "",
+    /// It can only be denied here.
+    pub secret: bool = false,
     /// Each thing it is about, when the text only counts them.
     pub all: Vec<str> = [],
 }
@@ -33,12 +35,15 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
         out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", more: w.more.clone(), choices: w.answers.clone(), id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
     }
     for h in s.held {
-        let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }
-        out.push(Card { about: .Approval, name: "Approval", text: with_names(f, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), all: h.about.clone(), note })
+        let note = if s.stale == h.id { "The list changed. Nothing was sent." } else if h.secret { IN_A_TERMINAL } else { "" }
+        out.push(Card { about: .Approval, name: on_which(h), text: with_names(f, h.computer, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), secret: h.secret, all: [with_names(f, h.computer, x) for x in h.about], note })
     }
     for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
     out
 }
+
+/// Which computer an approval is of.
+priv fn on_which(h: Held) -> str { if h.computer.is_empty() { "Approval" } else { "Approval on ${h.computer}" } }
 
 /// Which pane asks. Two sessions often have panes of the same name.
 priv fn whose(w: desk.base.Waiting) -> str {
@@ -47,15 +52,15 @@ priv fn whose(w: desk.base.Waiting) -> str {
     "${w.name}${session}${computer}"
 }
 
-/// What an approval is about, with the name of each pane that this computer has: "Close pane build (@4)".
-priv fn with_names(f: desk.base.Facts, title: str) -> str {
-    std.text.join([if name_of(f, w) is .Some(name) { "${name} (${w})" } else { w.clone() } for w in title.split(" ")], " ")
+/// What an approval is about, with the name of each pane that the computer has: "Close pane build (@4)".
+priv fn with_names(f: desk.base.Facts, computer: str, title: str) -> str {
+    std.text.join([if name_of(f, computer, w) is .Some(name) { "${name} (${w})" } else { w.clone() } for w in title.split(" ")], " ")
 }
 
-priv fn name_of(f: desk.base.Facts, word: str) -> Option<str> {
+priv fn name_of(f: desk.base.Facts, computer: str, word: str) -> Option<str> {
     if !word.starts_with("@") { return .None }
     for c in f.computers {
-        if !c.name.is_empty() { continue }
+        if c.name != computer { continue }
         for s in c.sessions { for t in s.tabs { for p in t.panes { if "@${p.pane.pane.id}" == word && p.pane.pane.host.is_empty() { return .Some(p.name.clone()) } } } }
     }
     .None

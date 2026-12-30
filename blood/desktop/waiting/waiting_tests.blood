@@ -74,7 +74,7 @@ test "an approval is told when its list arrives, and it counts" {
     let f = facts()
     let s = State {}
     let out = desk.base.Out {}
-    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut out)
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut out)
     assert out.asks.any({ a => a is .Notice { note } && note.id == "aa" && note.title == "Approval" })
     assert held_ids(s).len() == 1
 }
@@ -127,20 +127,20 @@ test "a draft stays with its question when another arrives in its place" {
 test "approve acts on the approval that was shown, and says so if the list changed" {
     let f = open_facts()
     let s = State {}
-    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut desk.base.Out {})
-    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"},{\"id\":\"bb\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut desk.base.Out {})
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"},{\"id\":\"bb\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
     // The second change came while the first was being read.
     read_it(mut s, f)
     read_it(mut s, f)
     let out = desk.base.Out {}
     update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
-    assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    assert !out.asks.any({ a => a is .Input { act: .Approve { .. }, .. } })
     let said = ""
     for c in cards(s, f) { if c.id == "aa" { said.push(c.note) } }
     assert said.contains("changed")
     update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa", "bb"] }, mut out)
-    assert out.asks.any({ a => a is .Exec { what, args, .. } && what == "decide" && args.len() > 2 && args[args.len() - 1] == "aa" })
-    assert !out.asks.any({ a => a is .Exec { args, .. } && args.len() > 2 && args[args.len() - 1] == "bb" })
+    assert out.asks.any({ a => a is .Input { act: .Approve { id, .. }, .. } && id == "aa" })
+    assert !out.asks.any({ a => a is .Input { act: .Approve { id, .. }, .. } && id == "bb" })
 }
 
 test "a question answered elsewhere is not a row, unless something was typed for it" {
@@ -234,8 +234,9 @@ priv fn open_facts() -> desk.base.Facts {
     f
 }
 
-priv fn approvals(list: str) -> desk.base.News {
-    .Ran { what: "approvals", status: .Some(0), out: "{\"approvals\":${list}}", err: "" }
+priv fn approvals(list: str) -> Vec<Held> {
+    let all = bphux.input.approval_rows("{\"approvals\":${list}}") ?? { return [] }
+    [Held { id: a.id.clone(), line: desk.base.LineId { n: 1, gen: 0 }, title: a.title.clone(), who: a.who.clone(), sent: a.sent.clone(), secret: a.secret, about: a.about.clone() } for a in all]
 }
 
 priv fn facts() -> desk.base.Facts {
@@ -310,7 +311,8 @@ test "a notice answers its own question, and approves only what it showed whole"
     let s = State {}
     let f = facts()
     f.waiting = [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }, wait(line, 2, "two", "Stop?")]
-    s.held = [Held { id: "short", title: "Close pane", who: "" }, Held { id: "long", title: "x".repeat(200), who: "" }]
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    s.held = [Held { id: "short", line, title: "Close pane" }, Held { id: "long", line, title: "x".repeat(200) }]
     s.chosen = f.waiting[1].id.clone() ?? ""
     let out = desk.base.Out {}
     replied(mut s, f, f.waiting[0].id ?? "", .Chose { at: 1 }, mut out)
@@ -318,7 +320,7 @@ test "a notice answers its own question, and approves only what it showed whole"
     assert f.waiting[1].is(s.chosen)
     let decided = desk.base.Out {}
     replied(mut s, f, "short", .Chose { at: 1 }, mut decided)
-    assert decided.asks[0] is .Exec { args, .. } && args[1] == "approve" && args[args.len() - 1] == "short"
+    assert decided.asks[0] is .Input { act: .Approve { id, yes }, .. } && id == "short" && yes
     // The long one has no such button.
     let none = desk.base.Out {}
     replied(mut s, f, "long", .Chose { at: 1 }, mut none)
@@ -349,15 +351,15 @@ priv fn wait(line: desk.base.LineId, id: u32, name: str, text: str) -> desk.base
 test "an approval that comes into the open list is chosen, and not decided before it can be read" {
     let f = open_facts()
     let s = State {}
-    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
     assert chosen(s) == "aa"
     let out = desk.base.Out {}
     update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
-    assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    assert !out.asks.any({ a => a is .Input { act: .Approve { .. }, .. } })
     read_it(mut s, f)
     read_it(mut s, f)
     update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
-    assert out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    assert out.asks.any({ a => a is .Input { act: .Approve { .. }, .. } })
 }
 
 test "an approval says the name of its pane" {
@@ -367,7 +369,7 @@ test "an approval says the name of its pane" {
     let tab = desk.base.Tab { index: 0, name: "", panes: [row] }
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [tab] }] }]
     let s = State {}
-    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\",\"says\":\"Close pane @4\"}]"), mut desk.base.Out {})
+    holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\",\"says\":\"Close pane @4\"}]"), mut desk.base.Out {})
     assert cards(s, f)[0].text == "Close pane build (@4)"
 }
 

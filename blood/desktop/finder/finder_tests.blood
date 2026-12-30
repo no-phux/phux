@@ -374,3 +374,13 @@ test "in a hand the menu fills the window with a pane only where it shows severa
     f.window.w = 393.0
     assert names(rows(State {}, f, menu)).is_empty()
 }
+
+test "Find on a phone leaves out what only a computer can do" {
+    let f = some_facts()
+    f.commands = [desk.base.Command { name: "check-update", title: "Update", group: .App }, desk.base.Command { name: "whats-new", title: "News", group: .App }, desk.base.Command { name: "mine", title: "Mine", group: .Plugin }]
+    for (hand, there) in [(desk.base.Hand {}, true), (desk.base.Hand { far: true }, false)] {
+        f.hand = .Some(hand)
+        assert names(rows(State { query: ">news" }, f, open_all())) == "News"
+        for text in [">update", ">mine"] { assert rows(State { query: text.clone() }, f, open_all()).any({ r => r.go is .Run { .. } }) == there }
+    }
+}

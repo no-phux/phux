@@ -126,10 +126,8 @@ priv fn App.settle_once(mut a: App) -> bool {
         let waiting = a.windows[front].facts.waiting.clone()
         let shown: Vec<desk.base.PaneRef> = []
         if a.windows[front].facts.window.focused { for f in a.windows[front].facts.frames { for t in f.tiles { shown.push(t.pane.clone()) } } }
-        let due = false
-        for l in mut a.lines { if l.core.approvals_due { l.core.approvals_due = false; due = true } }
         let told = desk.base.Out {}
-        desk.waiting.poke(mut a.windows[front].areas.waiting, due, mut told)
+        if a.look_at_approvals(front, mut told) { changed = true }
         desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
         a.carry_out(front, mut told)
         a.tell_ends(computers, shown)

@@ -234,3 +234,133 @@ test "the word below a resting finger stays whole, and selects more as far as th
         assert p.from == (from, 0) && p.to == (to, 0)
     }
 }
+
+test "what waits for a yes is counted in the turn that brings it, each time" {
+    let s = held(393.0, 852.0)?
+    for text in ["aa", "", "bb", "bb cc"] {
+        let ids = [w.clone() for w in text.split(" ") if !w.is_empty()]
+        s.app.lines[0].core.approvals = [bphux.input.ApprovalRow { id: id.clone(), title: "Close pane @2", who: "" } for id in ids]
+        s.app.lines[0].core.approvals_due = true
+        assert s.app.catch_up(false)
+        assert s.app.windows[0].facts.held == ids.len()
+        assert !s.app.lines[0].core.approvals_due
+    }
+}
+
+/// A connection to that computer whose server holds these.
+priv fn holding(n: u32, computer: str, ids: [str]) -> desk.line.Line {
+    let core = bphux.state.Core.new(80, 24, [1, 2])
+    core.client.connection = .Attached
+    core.look_everywhere()
+    core.approvals = [bphux.input.ApprovalRow { id: id.clone(), title: "Close pane @2", who: "" } for id in ids]
+    core.approvals_due = true
+    desk.line.Line.with(n, computer, "", .Last, move core)
+}
+
+test "an approval is there once for each computer, and is decided where it is held" {
+    let s = held(393.0, 852.0)?
+    s.app.lines.push(holding(7, "box", ["aa"]))
+    // The next connection to it takes over.
+    s.app.lines.push(holding(8, "box", ["aa"]))
+    s.app.lines.push(holding(9, "den", ["bb"]))
+    let _ = s.app.look_at_approvals(0, mut desk.base.Out {})
+    let all = s.app.windows[0].areas.waiting.held.clone()
+    assert [h.id.clone() for h in all] == ["aa", "bb"] && s.app.windows[0].facts.held == 2
+    assert all[0].line.n == 7 && all[0].computer == "box" && all[1].line.n == 9 && all[1].computer == "den"
+}
+
+test "a connection that ends before the answer leaves the decision unknown, and says so" {
+    let s = held(393.0, 852.0)?
+    s.app.lines.push(holding(7, "box", ["aa"]))
+    let _ = s.app.look_at_approvals(0, mut desk.base.Out {})
+    let n = s.app.lines.len() - 1
+    let line = s.app.lines[n].id
+    s.app.lines[n].core.act(.Approve { id: "aa", yes: true })
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line, on: "box" }]
+    s.app.lines[n].core.client.connection = .Lost { why: "gone", tries: 0 }
+    let out = desk.base.Out {}
+    assert s.app.look_at_approvals(0, mut out)
+    assert out.asks[0] is .Open { .. } && desk.waiting.fault(s.app.windows[0].areas.waiting).contains("decided on box: The connection was lost")
+    assert s.app.windows[0].areas.waiting.deciding.is_empty() && s.app.windows[0].areas.waiting.held.is_empty()
+    // The same when nothing is left of that connection.
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line: desk.base.LineId { n: 99, gen: 0 } }]
+    let gone = desk.base.Out {}
+    // What the connection itself had still to say comes first.
+    s.app.windows[0].areas.waiting.deciding.push(desk.waiting.Deciding { id: "bb", line: desk.base.LineId { n: 98, gen: 0 } })
+    s.app.lines[0].core.decided.push(bphux.state.ApprovalDecided { id: "bb" })
+    let _ = s.app.look_at_approvals(0, mut gone)
+    let troubles = s.app.windows[0].areas.waiting.troubles.clone()
+    assert [x.id.clone() for x in troubles] == ["aa"] && s.app.windows[0].areas.waiting.deciding.is_empty()
+}
+
+test "a decision that failed is in view where only the list is" {
+    let s = held(393.0, 852.0)?
+    assert s.app.windows[0].facts.frames.is_empty() && s.app.windows[0].facts.over.is_empty()
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line: s.app.lines[0].id, on: "box" }]
+    s.app.lines[0].core.decided.push(bphux.state.ApprovalDecided { id: "aa", outcome: .NotDone, why: "the pane is gone" })
+    s.app.lines[0].core.approvals_due = true
+    let _ = s.app.catch_up(false)
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.has("Approved, but not done on box: the pane is gone") && s.has("OK") && !s.has("Nothing is waiting")
+}
+
+test "a decision that failed takes no letter that was meant for a pane to a question, and sends none" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.app.lines.push(holding(7, "box", ["bb"]))
+    s.did = true
+    let _ = s.turn(2)?
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line: s.app.lines[0].id }]
+    s.app.lines[0].core.decided.push(bphux.state.ApprovalDecided { id: "aa", outcome: .NotDone, why: "the pane is gone" })
+    s.app.lines[0].core.approvals_due = true
+    let _ = s.app.catch_up(false)
+    let _ = s.app.settle()
+    assert s.app.windows[0].facts.over.len() == 1 && s.app.windows[0].facts.over[0].keys == "keys" && s.has("Show What Waits") && !s.has("Deny")
+    s.app.told(0, .Waiting(.Rest))
+    let _ = s.app.settle()
+    assert s.has("Deny") && !s.has("Sending…")
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "bb", line: s.app.lines[s.app.lines.len() - 1].id }]
+    assert s.has("Sending…") && !s.has("Deny")
+}
+
+/// What is asked after a tap in that column of the first row: the whole link and whether it can be opened.
+priv fn tapped_on(row: str, col: u64) -> Option<(str, bool)> fails { std.Malformed } {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.prints(0, "\x1b[2J\x1b[H${row}")?
+    s.did = true
+    let _ = s.turn(2)?
+    let t = s.app.windows[0].facts.frames[0].tiles[0].clone()
+    let (x, y) = ((col.to_f32() + 0.5) * t.at.w / t.cols.to_f32(), 0.5 * t.at.h / t.rows.to_f32())
+    s.app.effects.clear()
+    for kind in [ui.InputKind.Down { button: .Left, clicks: 1 }, .Up { button: .Left }] {
+        s.app.told(0, .Pane(.Mouse { on: t.pane.clone(), event: ui.InputEvent { kind: kind.clone(), x, y, rect: t.at, mods: ui.Mods {}, time_ns: 0 } }))
+    }
+    s.did = true
+    let _ = s.turn(3)?
+    // Nothing is opened before a yes, and nothing is selected.
+    assert !s.app.effects.any({ e => e is .Reach { .. } | .Link { .. } }) && !s.app.panes.selected(t.pane)
+    let over = s.app.windows[0].facts.over
+    if over.is_empty() { return .None }
+    assert over[0].area == "pane" && over[0].what == "link"
+    if s.app.windows[0].areas.pane.link is .Some(l) { .Some((l.shown.clone(), l.opens)) } else { .None }
+}
+
+test "a tap on a link shows all of where it goes first, whatever its text says" {
+    assert tapped_on("see https://a.test/x now", 6)? == .Some(("https://a.test/x", true))
+    assert tapped_on("see https://a.test/x now", 1)? is .None
+    assert tapped_on("see https://a.test/x now", 22)? is .None
+    assert tapped_on("\x1b]8;;https://other.test/y\x1b\\https://bank.test\x1b]8;;\x1b\\", 3)? == .Some(("https://other.test/y", true))
+    // The screen knows no such link, so nothing is offered.
+    assert tapped_on("\x1b]8;;javascript:alert(1)\x1b\\here\x1b]8;;\x1b\\", 2)? is .None
+}
+
+test "a phone is not offered what only a computer can do, and each of those is a command" {
+    let named: Vec<str> = []
+    for c in all_commands() { if !(c.group is .Plugin) && desk.finder.needs_a_computer(c) { named.push(c.name.clone()) } }
+    let all: Vec<str> = ["check-computer", "copy-diagnostics", "links-here", "links-to-phux", "check-update", "install-update", "channels", "pair-phone", "phones", "restore-sessions", "open-old", "start-server", "restart-app", "quit", "paste-screenshot", "insert-file", "choose-font", "old-app", "plugins", "load-plugins"]
+    named.sort()
+    all.sort()
+    assert named == all
+}
