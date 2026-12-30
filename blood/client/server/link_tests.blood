@@ -238,9 +238,12 @@ test "a wanted size is taken from everybody, again for each new view, until it i
         let claims = sent(mut out)
         assert kinds(claims) == [SIZE_CLAIM] && bphux.uint(claims[0].1, 5) == 1
     }
+    let before = l.size_facts(left)
+    assert before.starts_with("here 40x23 told 40x23 taken true sent ") && before.ends_with(" held 0")
     l.want_size(mut out, left, false)
     let last = sent(mut out)
     assert kinds(last) == [SIZE_CLAIM] && bphux.uint(last[0].1, 5) == 2
+    assert l.size_facts(left).contains("taken false")
     l.look_again(mut out, left)
     let asked = sent(mut out)
     let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[asked.len() - 1].1, 1) ?? b"", 11))?

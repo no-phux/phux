@@ -116,6 +116,13 @@ priv fn App.want_size(mut a: App, on: desk.base.PaneRef, wanted: bool) {
     if a.line(on.line) is .Some(n) { a.lines[n].core.want_size(on.pane, wanted) }
 }
 
+/// How the pane with the keyboard came to its size, in a line for a check that failed.
+pub fn App.size_facts(mut a: App, w: u64) -> str {
+    let on = a.windows[w].facts.focus.clone() ?? { return "no pane" }
+    let n = a.line(on.line) ?? { return "no line" }
+    a.lines[n].core.size_facts(on.pane)
+}
+
 /// The same by hand, for the pane with the keyboard. It stays so until the pane is left.
 pub fn App.size_by_hand(mut a: App, w: u64, wanted: bool) {
     let on = a.windows[w].facts.focus.clone() ?? { return }

@@ -157,6 +157,19 @@ pub fn caret(handle: u64, mut out: [f32]) -> bool {
     true
 }
 
+/// How the pane with the keyboard came to its size, as words for the check on a simulator. How long they are, and as
+/// many as fit in `out`.
+@export("phux_native_sizes")
+pub fn sizes(handle: u64, mut out: [u8]) -> u64 {
+    let n: u64 = 0
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        let said = h.app.size_facts(w)
+        for b in std.bytes.of_str(said) { if n < out.len { out[n] = b; n += 1 } }
+    }
+    n
+}
+
 /// Nanoseconds until the next turn, or the largest number when only news ends the wait.
 @export("phux_native_rests")
 pub fn rests(handle: u64) -> u64 {

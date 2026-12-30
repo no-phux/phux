@@ -46,5 +46,13 @@ pub fn Link.claim_size(mut l: Link, mut out: std.bytes.Bytes, block: Key, wanted
     put_claim(mut out, SIZE_CLAIM, l.number(), l.host, block, if wanted { TAKE_SIZE } else { GIVE_SIZE })
 }
 
+/// The size that a block has here, the one the server was told last, whether every screen is to show it so, how many
+/// events went out on this connection, and how many wait for the block's view.
+pub fn Link.size_facts(l: Link, block: Key) -> str {
+    let i = l.look_at(block) ?? { return "no view" }
+    let x: view Look = l.looks[i]
+    "here ${x.size.0}x${x.size.1} told ${x.told.0}x${x.told.1} taken ${l.wants.contains(block)} sent ${l.typed} held ${x.held.len()}"
+}
+
 /// Nobody else can type into the block until this client lets go or leaves.
 pub fn Link.take_keyboard(mut l: Link, mut out: std.bytes.Bytes, block: Key, taken: bool) { put_claim(mut out, LEASE_CLAIM, l.number(), l.host, block, if taken { TAKE } else { RELEASE }) }
