@@ -102,3 +102,25 @@ test "Tab writes one suggested answer after the other, and leaves what the perso
     update(mut s, f, .Suggest { by: 1 }, mut out)
     assert draft_for(s, "q1") == "later" && !out.asks.any({ a => a is .Input { .. } })
 }
+
+priv fn noted(title: str, sent: str) -> desk.base.Notice { approval_notice(Held { id: "aa", title: title.clone(), who: "", sent: sent.clone() }, title) }
+
+test "a notice offers a yes only with all that was sent beside it" {
+    let short = noted("Send input to 'build'", "make test")
+    assert short.answers == ["Deny", "Approve"] && short.body.contains("make test") && short.body.contains("whoever asks")
+    for sent in ["one\ntwo", "x".repeat(100), "make\u{200b} test", "make \u{202e}test"] {
+        let n = noted("Send input to 'build'", sent)
+        assert n.answers == ["Deny"] && n.body.contains("Open it to read") && !n.body.contains(sent)
+    }
+    assert noted("Close pane @4", "").answers == ["Deny", "Approve"]
+}
+
+test "a button that the notice did not have decides nothing" {
+    let s = State {}
+    s.held = [Held { id: "aa", title: "Send input to 'build'", who: "", sent: "one\ntwo" }]
+    let out = desk.base.Out {}
+    replied(mut s, facts(), "aa", .Chose { at: 1 }, mut out)
+    assert out.asks.is_empty()
+    replied(mut s, facts(), "aa", .Chose { at: 0 }, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Exec { args, .. } && args[1] == "deny"
+}
