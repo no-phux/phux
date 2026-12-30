@@ -53,6 +53,7 @@ extension HandSurface {
         try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand-small", probe)
         try await quickTaps(probe, typed: true)
+        try await swipeStep(probe)
         try await claudePane(probe, session: session)
         try await claudeQuestion(probe)
         keyboard.qualify("")
@@ -194,6 +195,8 @@ extension HandSurface {
         try? await Task.sleep(for: .seconds(path.count > 1 ? 0.016 : resting))
         for point in path.dropFirst() {
             moved(to: point, at: ProcessInfo.processInfo.systemUptime)
+            // touchesMoved makes this call itself; the check makes it here so a swipe moves the same way.
+            if touches.state == .swiping { followSwipe() }
             wake()
             try? await Task.sleep(for: .milliseconds(16))
         }
