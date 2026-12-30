@@ -112,6 +112,15 @@ restarting the isolated test server, then test Back and the unchecked
 WebView path. For an emulator dialing loopback as `10.0.2.2`, start the
 test server with `PHUX_WS_SECURE=1` so QUIC expects the phone's bearer.
 
+Dismiss the keyboard with Back, press Home, then reopen the app. Check
+that the pane redraws, the keyboard stays hidden and a tap brings it back.
+Repeat on Sessions. `adb shell dumpsys SurfaceFlinger --list` should show
+the `PhoneActivity` SurfaceView vanish and return with a new layer ID.
+`PhoneActivity` sets `FLAG_SECURE` to protect pairing and terminal content,
+so Android screenshots (including `adb shell screencap`) show a black
+rectangle even when the workspace is visible. Verify on the emulator
+display using an isolated test session. Keep the secure flag enabled.
+
 Preview limitations: one unlocked computer at a time, text-only clipboard,
 no Android accessibility tree for the workspace yet, and no native workspace
 on devices without Vulkan 1.1. Verify more IMEs and physical devices before
