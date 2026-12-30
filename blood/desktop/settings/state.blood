@@ -143,9 +143,9 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
             let top: view desk.base.Over = f.over[f.over.len() - 1]
             if top.area == "settings" { out.asks.push(.Close); return }
         }
-        s.at = 1
         s.query = ""
         s.scroll = desk.base.Scroll {}
+        go_to(mut s, f, desk.base.argument(act, "row"))
         if f.mac { ask_login(.None, mut out) }
         out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet" } })
         return

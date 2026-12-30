@@ -74,7 +74,11 @@ fn write(spec: &SettingSpec, edit: Edit, json: bool) -> ExitCode {
         Err(err) if SettingsSnapshot::read(&path).is_ok() => return usage(json, err.to_string()),
         Err(err) => return invalid(json, err.to_string()),
     };
-    let mut when = when(spec.applies).to_owned();
+    let mut when = if spec.section == SettingSection::Rune {
+        "The desktop app applies it by itself.".to_owned()
+    } else {
+        when(spec.applies).to_owned()
+    };
     if let Some(unused) = snapshot.unused_at(spec.key) {
         when = format!("{when} It {}.", unused.message());
     }
@@ -83,7 +87,7 @@ fn write(spec: &SettingSpec, edit: Edit, json: bool) -> ExitCode {
             "schema_version": 1,
             "config": path,
             "setting": row(&snapshot, spec),
-            "previous": outcome.previous.as_ref().map(|value| render_value(Some(value))),
+            "previous": outcome.previous.as_ref().map(|value| previous(spec.kind, value)),
             "line": outcome.line,
             "message": when,
         }));
@@ -95,6 +99,18 @@ fn write(spec: &SettingSpec, edit: Edit, json: bool) -> ExitCode {
     }
     outln!("{when}");
     ExitCode::SUCCESS
+}
+
+/// What the file held, as `phux config set` takes it back. `font-family` may
+/// be a list there, and only a command is read as words.
+fn previous(kind: SettingKind, value: &toml::Value) -> String {
+    match value.as_array() {
+        Some(names) if kind != SettingKind::Argv => {
+            let names: Vec<&str> = names.iter().filter_map(toml::Value::as_str).collect();
+            names.join(", ")
+        }
+        _ => render_value(Some(value)),
+    }
 }
 
 /// Every setting, in the order the Settings page shows them.
@@ -199,14 +215,19 @@ type Shape = (
 );
 
 /// The kind's name, its choices, and its limits.
-const fn shape(kind: SettingKind) -> Shape {
+fn shape(kind: SettingKind) -> Shape {
     match kind {
         SettingKind::Bool | SettingKind::OptionalBool => ("bool", None, None),
         SettingKind::Integer { min, max } | SettingKind::OptionalInteger { min, max } => {
             ("integer", None, Some((min, max)))
         }
         SettingKind::Text | SettingKind::OptionalText => ("text", None, None),
-        SettingKind::Choice(choices) => ("choice", Some(choices), None),
+        SettingKind::OptionalNumber { min, max } => {
+            ("number", None, Some((min.into(), max.into())))
+        }
+        SettingKind::Choice(choices) | SettingKind::OptionalChoice(choices) => {
+            ("choice", Some(choices), None)
+        }
         SettingKind::Argv => ("command", None, None),
         SettingKind::Chord => ("chord", None, None),
         SettingKind::Color => ("color", None, None),

@@ -1,0 +1,103 @@
+//! [`CATALOG`](super::CATALOG) rows for `[rune]`: the keys that the 2.0
+//! desktop app reads. The table has more, for the older app alone.
+
+use super::{Applies, SettingKind, SettingSection, SettingSpec};
+
+/// A row; the app watches the file, so all of them apply by themselves.
+const fn row(
+    key: &'static str,
+    kind: SettingKind,
+    summary: &'static str,
+    detail: &'static str,
+) -> SettingSpec {
+    SettingSpec {
+        key,
+        section: SettingSection::Rune,
+        kind,
+        summary,
+        detail,
+        applies: Applies::LiveReload,
+    }
+}
+
+pub(super) const ROWS: &[SettingSpec] = &[
+    row(
+        "rune.font-family",
+        SettingKind::OptionalText,
+        "The terminal font, or several with commas: the first one there is used",
+        "The names as Settings lists them, such as `JetBrains Mono, Menlo`. Unset is the \
+         font that comes with the app.",
+    ),
+    row(
+        "rune.font-size",
+        SettingKind::OptionalNumber { min: 8, max: 32 },
+        "Text size in points, 8 to 32; 13 when unset",
+        "The 2.0 app rounds it to a whole point. Bigger Text and Smaller Text in the app \
+         write this key too.",
+    ),
+    row(
+        "rune.line-height",
+        SettingKind::OptionalNumber { min: 1, max: 2 },
+        "Line height as a multiple of the text size, 1 to 2",
+        "Unset is the usual height of the app.",
+    ),
+    row(
+        "rune.minimum-contrast",
+        SettingKind::OptionalNumber { min: 1, max: 21 },
+        "The least contrast of text on its background, 1 to 21",
+        "WCAG's ratio: dimmer text is made lighter or darker until it reads. Unset and 1 \
+         change no colour.",
+    ),
+    row(
+        "rune.cursor-style",
+        SettingKind::OptionalChoice(&["program", "block", "bar", "underline"]),
+        "The cursor's shape: program, block, bar or underline",
+        "In the 2.0 app program is a block, and a program that asks for a bar or an \
+         underline gets it whatever is set.",
+    ),
+    row(
+        "rune.cursor-blink",
+        SettingKind::OptionalChoice(&["program", "off", "slow", "normal", "fast"]),
+        "Whether the cursor blinks when a program asks for it",
+        "off never blinks. The speeds are for the older app: the 2.0 app reads only off. The \
+         file also takes a phase in milliseconds.",
+    ),
+    row(
+        "rune.copy-on-select",
+        SettingKind::OptionalBool,
+        "Copy a selection to the clipboard as soon as it is made",
+        "Off when unset.",
+    ),
+    row(
+        "rune.option-as-meta",
+        SettingKind::OptionalChoice(&["off", "both", "left", "right"]),
+        "Which Option keys send Alt instead of typing characters",
+        "For a Mac. Off when unset.",
+    ),
+    row(
+        "rune.secure-input",
+        SettingKind::OptionalBool,
+        "Keep other apps from reading what you type at a password prompt",
+        "For a Mac. On when unset.",
+    ),
+    row(
+        "rune.notifications",
+        SettingKind::OptionalBool,
+        "Let the desktop app post system notifications",
+        "On when unset. In the 2.0 app `notifications.mode` wins over it when your file has \
+         that.",
+    ),
+    row(
+        "rune.menu-bar-icon",
+        SettingKind::OptionalBool,
+        "Show an icon in the menu bar",
+        "For a Mac. Off when unset.",
+    ),
+    row(
+        "rune.quick-terminal",
+        SettingKind::OptionalText,
+        "The key that shows and hides the quick terminal",
+        "A chord such as `ctrl+backquote`; `none` and unset leave it off. In the 2.0 app \
+         `quick-key` in desktop.toml wins over it, which its Settings page writes.",
+    ),
+];

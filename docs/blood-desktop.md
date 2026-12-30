@@ -113,6 +113,7 @@ nowhere ([Privacy](./privacy.md)). If you use Hex, phux takes the model that Hex
 Press **Ctrl+Shift+,** on Linux or **Cmd+,** on Mac. Choose a section in the
 sidebar or click **Search settings** to find a control across sections. When
 space is tight, the sections appear as tabs. Scrolling stays in the current section.
+**Find** lists the settings too, and Return goes to the one that is marked.
 Up and Down move through all four sections. Type the first letter of a setting to jump to it.
 
 | Section | What you can change |
