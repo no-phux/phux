@@ -131,9 +131,9 @@ extension HandSurface {
         keyboard.qualify("")
     }
 
-    /// A program named claude (a link to sh) asks a question in its pane. The phone puts the keyboard away, taps the
-    /// pane, and the answer typed on the keyboard must reach the program. The program's name is the only thing that
-    /// makes phux take it for Claude here; phux's own detection is checked on the server, not in this step.
+    /// A program named claude (a link to sh) reports itself blocked to phux, as a Claude hook does, asks a question,
+    /// and echoes the answer. phux takes it for Claude by its name, and the state comes only from the report: the
+    /// step checks the program saw blocked before the phone taps the pane. The phone's answer must reach the program.
     private func claudeQuestion(_ probe: QualificationProbe) async throws {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let watch = KeyboardWatch()
@@ -141,17 +141,19 @@ extension HandSurface {
         try probe.checkpoint("question: start")
         try await readyShell(marker: marker)
         keyboard.qualify("d=$(mktemp -d) && ln -s \"$(command -v sh)\" \"$d/claude\" && M=\(marker)")
-        keyboard.qualify("printf '%s\\n' 'printf \"QUESTION%s\\n\" \"$M\"' 'read a' 'printf \"got:%s\\n\" \"$a\"' 'read x' > \"$d/q.sh\"")
+        try await settledCaret("after the link")
+        keyboard.qualify("printf '%s\\n' 'phux agent report-state . blocked' 'phux agent list --json | grep -q blocked || { printf \"NOTBLOCKED%s\\n\" \"$M\"; exit 1; }' 'printf \"QUESTION%s\\n\" \"$M\"' 'read a' 'printf \"GOT%s\\n\" \"$a\"' 'read x' > \"$d/q.sh\"")
+        try await settledCaret("after the script")
         keyboard.qualify("M=\(marker) \"$d/claude\" \"$d/q.sh\"")
         try await until("the question in the pane") { try await self.wordAboveCaret() } is: { $0 == "QUESTION\(marker)" }
-        try probe.checkpoint(flags("question shown"))
+        try probe.checkpoint(flags("question shown, blocked"))
         try await putAway("the question", watch)
         try probe.checkpoint(flags("answer, tap"))
         await touch([center])
         try await expectTapped("the keyboard for the answer", watch, probe)
         try probe.checkpoint(flags("answer, typed"))
         keyboard.qualify("ANSWER\(marker)")
-        try await until("the answer read by the program") { try await self.wordAboveCaret() } is: { $0 == "got:ANSWER\(marker)" }
+        try await until("the answer read by the program") { try await self.wordAboveCaret() } is: { $0 == "GOTANSWER\(marker)" }
         keyboard.qualify("")
         try probe.checkpoint("question: done")
     }
