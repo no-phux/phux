@@ -2,50 +2,73 @@
 import Foundation
 
 /// The check's slow relay for one connection. Blood gets one end of a socketpair; the other end is pumped to the network
-/// at once, and bytes from the network come back in small pieces with a pause between them. A greeting and the
-/// session's first picture are then many turns apart, so a turn falls between them. Only the check uses it. Closing either
-/// end closes the relay's own ends, and nothing else: Blood closes its own end.
+/// at once, and bytes from the network come back in small pieces with a pause between them, until the check calls
+/// `speedUp()`. A greeting and the session's first picture are then many turns apart, so a turn falls between them. Only
+/// the check uses it. The relay's own ends are closed once both pumps have stopped; Blood closes its own end.
+@MainActor
 enum QualificationRelay {
+    private static var latest: Ends?
+
     /// The end Blood gets, or the network's way unchanged if the pair cannot be made.
     static func relayed(_ network: Int32) -> Int32 {
         var pair: [Int32] = [0, 0]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { return network }
         let blood = pair[0], mine = pair[1]
         for fd in [blood, mine, network] { setNoSigPipe(fd) }
+        // The way is non-blocking as Blood hands it over; the pump reads it in turn.
+        let flags = fcntl(network, F_GETFL)
+        if flags >= 0 { _ = fcntl(network, F_SETFL, flags & ~O_NONBLOCK) }
         let ends = Ends(mine, network)
-        Thread { pump(from: mine, to: network, ends: ends, pieceBytes: Int.max, pause: 0) }.start()
-        Thread { pump(from: network, to: mine, ends: ends, pieceBytes: 256, pause: 0.02) }.start()
+        latest = ends
+        Thread { pump(from: mine, to: network, ends: ends, shaped: false) }.start()
+        Thread { pump(from: network, to: mine, ends: ends, shaped: true) }.start()
         return blood
     }
 
-    private static func setNoSigPipe(_ fd: Int32) {
+    /// Stops the slowing for the rest of the connection: called once the check has typed what it needed to.
+    static func speedUp() {
+        latest?.speedUp()
+    }
+
+    nonisolated private static func setNoSigPipe(_ fd: Int32) {
         var on: Int32 = 1
         _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
     }
 
-    /// Reads `from` and writes `to` in pieces of `pieceBytes`, pausing `pause` seconds after each piece. Ends both of the
-    /// relay's ends when either side stops.
-    private static func pump(from: Int32, to: Int32, ends: Ends, pieceBytes: Int, pause: TimeInterval) {
+    /// Reads `from` and writes `to`. When `shaped` and the relay is not yet fast, writes go in pieces of 256 bytes with a
+    /// 20 ms pause between them. The pump stops when a read or write fails, and then tells the relay.
+    nonisolated private static func pump(from: Int32, to: Int32, ends: Ends, shaped: Bool) {
         var buffer = [UInt8](repeating: 0, count: 4096)
         while true {
-            let count = read(from, &buffer, buffer.count)
-            guard count > 0 else { return ends.end() }
+            let count = readOnce(from, &buffer)
+            guard count > 0 else { return ends.stop() }
             var sent = 0
             while sent < count {
-                let piece = min(pieceBytes, count - sent)
-                guard writeAll(to, buffer, from: sent, count: piece) else { return ends.end() }
+                let slow = shaped && !ends.isFast()
+                let piece = slow ? min(256, count - sent) : count - sent
+                guard writeAll(to, buffer, from: sent, count: piece) else { return ends.stop() }
                 sent += piece
-                if pause > 0 { usleep(UInt32(pause * 1_000_000)) }
+                if slow { usleep(20_000) }
             }
         }
     }
 
-    private static func writeAll(_ fd: Int32, _ buffer: [UInt8], from: Int, count: Int) -> Bool {
+    /// `read` again after an interruption, as a system call may be interrupted.
+    nonisolated private static func readOnce(_ fd: Int32, _ buffer: inout [UInt8]) -> Int {
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            if count < 0 && errno == EINTR { continue }
+            return count
+        }
+    }
+
+    nonisolated private static func writeAll(_ fd: Int32, _ buffer: [UInt8], from: Int, count: Int) -> Bool {
         var done = 0
         while done < count {
             let wrote = buffer.withUnsafeBytes { raw in
                 write(fd, raw.baseAddress!.advanced(by: from + done), count - done)
             }
+            if wrote < 0 && errno == EINTR { continue }
             guard wrote > 0 else { return false }
             done += wrote
         }
@@ -53,10 +76,12 @@ enum QualificationRelay {
     }
 }
 
-/// The relay's own two ends, closed once. Shutting both first wakes a pump blocked in `read`.
+/// The relay's own two ends. Each pump calls `stop` when it ends. The first stop shuts both ends, which wakes the other
+/// pump; the second stop, once that pump has finished too, closes both. So no descriptor is closed under a pump.
 private final class Ends: @unchecked Sendable {
     private let lock = NSLock()
-    private var open = true
+    private var stops = 0
+    private var fast = false
     private let first: Int32, second: Int32
 
     init(_ first: Int32, _ second: Int32) {
@@ -64,15 +89,28 @@ private final class Ends: @unchecked Sendable {
         self.second = second
     }
 
-    func end() {
+    func stop() {
         lock.lock()
         defer { lock.unlock() }
-        guard open else { return }
-        open = false
+        stops += 1
         shutdown(first, SHUT_RDWR)
         shutdown(second, SHUT_RDWR)
-        close(first)
-        close(second)
+        if stops == 2 {
+            close(first)
+            close(second)
+        }
+    }
+
+    func speedUp() {
+        lock.lock()
+        defer { lock.unlock() }
+        fast = true
+    }
+
+    func isFast() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return fast
     }
 }
 #endif
