@@ -234,39 +234,13 @@ final class HandSurface: UIView {
             coast = nil
             scroll(by: .zero, UI_WHEEL_PHASE_ENDED << UI_WHEEL_MOMENTUM_SHIFT)
         }
-        if owesFrame, let renderer, let scale = window?.screen.scale {
-            ui_metal_resize(renderer, UInt32(bounds.width), UInt32(bounds.height), Float(scale))
+        if owesFrame, let size = layout?.size {
+            // Blood draws a view at rest again for a size, also for the same one, and not for a tick. The bit keeps
+            // what a finger holds, as in Blood's own view.
+            point(2, CGPoint(x: size.width, y: size.height), mods: 1 << 24)
         }
         send(1)
         turn()
-    }
-
-    // MARK: What the orders bring
-
-    func answer(_ n: UInt32, _ text: String?) {
-        let bytes = Array((text ?? "").utf8)
-        phux_native_answer(handle, n, text != nil, bytes, bytes.count)
-        wake()
-    }
-
-    func answer(_ n: UInt32, picture path: String) {
-        let bytes = Array(path.utf8)
-        phux_native_picture(handle, n, bytes, bytes.count)
-        wake()
-    }
-
-    func took(_ way: Int32, line: UInt32) {
-        #if targetEnvironment(simulator)
-        HandSurface.mark("a connection just taken")
-        #endif
-        phux_native_way(handle, line, way)
-        wake()
-    }
-
-    func refused(_ why: String, line: UInt32) {
-        let bytes = Array(why.utf8)
-        phux_native_no_way(handle, line, bytes, bytes.count)
-        wake()
     }
 
     // MARK: Events
