@@ -131,9 +131,11 @@ extension HandSurface {
         keyboard.qualify("")
     }
 
-    /// A program named claude (a link to sh) reports itself blocked to phux, as a Claude hook does, asks a question,
-    /// and echoes the answer. phux takes it for Claude by its name, and the state comes only from the report: the
-    /// step checks the program saw blocked before the phone taps the pane. The phone's answer must reach the program.
+    /// A program named claude (a link to sh) reports itself blocked to phux, as a Claude hook does, then shows a
+    /// permission dialog: a rule line, the question, a numbered option. That is the shape the claude rule reads as
+    /// blocked (crates/phux-agent-rules/rules/claude.toml, prompt-permission-dialog), so the state holds on the screen
+    /// alone (docs/program-sequences.md, Precedence, point 5). The step checks the program saw blocked before the
+    /// phone taps the pane, and the answer typed on the phone must reach the program.
     private func claudeQuestion(_ probe: QualificationProbe) async throws {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let watch = KeyboardWatch()
@@ -142,7 +144,7 @@ extension HandSurface {
         try await readyShell(marker: marker)
         keyboard.qualify("d=$(mktemp -d) && ln -s \"$(command -v sh)\" \"$d/claude\" && M=\(marker)")
         try await settledCaret("after the link")
-        keyboard.qualify("printf '%s\\n' 'phux agent report-state . blocked || { printf \"REPORTFAILED%s\\n\" \"$M\"; exit 1; }' 'for i in 1 2 3 4 5 6 7 8 9 10; do phux agent list --json | grep -q blocked && break; sleep 1; done' 'phux agent list --json | grep -q blocked || { printf \"NOTBLOCKED%s\\n\" \"$M\"; exit 1; }' '( while :; do phux agent report-state . blocked >/dev/null 2>&1; sleep 1; done ) &' 'hb=$!' 'printf \"QUESTION%s\\n\" \"$M\"' 'read a' 'kill $hb' 'printf \"GOT%s\\n\" \"$a\"' 'read x' > \"$d/q.sh\"")
+        keyboard.qualify("printf '%s\\n' 'phux agent report-state . blocked || { printf \"REPORTFAILED%s\\n\" \"$M\"; exit 1; }' 'for i in 1 2 3 4 5 6 7 8 9 10; do phux agent list --json | grep -q blocked && break; sleep 1; done' 'phux agent list --json | grep -q blocked || { printf \"NOTBLOCKED%s\\n\" \"$M\"; exit 1; }' 'r=$(printf \"\\342\\224\\200%.0s\" $(seq 20)); printf \"%b\\n\" \"$r\" \" Do you want to proceed?\" \" \\342\\235\\257 1. Yes\" \"   2. No\"' 'printf \"QUESTION%s\\n\" \"$M\"' 'read a' 'printf \"GOT%s\\n\" \"$a\"' 'read x' > \"$d/q.sh\"")
         try await settledCaret("after the script")
         keyboard.qualify("M=\(marker) \"$d/claude\" \"$d/q.sh\"")
         try await until("the question in the pane") { try await self.wordAboveCaret() } is: { $0 == "QUESTION\(marker)" }
