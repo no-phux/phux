@@ -223,3 +223,44 @@ test "a folded split says which of its panes is in view" {
     x.folded = [desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(8) }, t.pane.clone()]
     assert among(x, t) == "2 of 2"
 }
+
+priv fn draw_find(h: Header, mut v: ui.View<Msg>) { if h.s.find is .Some(x) { find_bar(h.f, x, mut v) } }
+
+/// The field, how many there are, and the four buttons of the bar to find text, in a pane of `wide` from `x`.
+priv fn find_places(hand: Option<desk.base.Hand>, window: f32, x: f32, wide: f32) -> Vec<ui.Rect> {
+    let t = tile_of()
+    t.head = ui.Rect.new(x, 60.0, wide, desk.base.TOUCH)
+    t.at = ui.Rect.new(x, 60.0 + desk.base.TOUCH, wide, 200.0)
+    t.found = .Some(desk.base.Tally { at: 12, of: 345 })
+    let h = Header { f: facts(t) }
+    h.s.find = .Some(Find { on: t.pane.clone(), text: "word" })
+    h.f.hand = hand
+    h.f.window = ui.WindowInfo { w: window, h: 400.0, scale: 3.0, focused: true }
+    let scene = ui.Scene.open<Msg>(256, window, 400.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    scene.invalidate()
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_find)
+    let bar = ui.Id.root().child("place").child("find").child("bar")
+    let all: Vec<ui.Rect> = []
+    for id in [bar.child("keys"), bar.child("count"), bar.child("case"), bar.child("older"), bar.child("newer"), bar.child("done").child("press")] {
+        if scene.rect_of(id) is .Some(r) { all.push(r) }
+    }
+    all
+}
+
+test "a finger can hit every button of the bar to find text, also in the narrowest pane" {
+    // A whole phone, and a pane at each side of a split.
+    for text in [0.8f32, 1.0, 2.0] { for (window, x, wide) in [(320.0f32, 0.0f32, 320.0f32), (393.0f32, 0.0f32, 393.0f32), (700.0f32, 0.0f32, 240.0f32), (700.0f32, 460.0f32, 240.0f32)] {
+        let r = find_places(.Some(desk.base.Hand { text }), window, x, wide)
+        assert r.len() == 6
+        for b in r[2..] { assert b.w >= desk.base.TOUCH && b.h >= desk.base.TOUCH && b.y >= 60.0 && b.bottom() <= 60.0 + desk.base.TOUCH }
+        for i in 1..r.len() { assert r[i - 1].right() <= r[i].x + 0.01 }
+        assert r[0].x >= 0.0 && r[0].w >= desk.base.TOUCH && r[5].right() <= window
+    } }
+}
+
+test "without a finger the bar to find text keeps its size" {
+    let r = find_places(.None, 1000.0, 0.0, 600.0)
+    for b in r[2..] { assert b.h == desk.base.BUTTON && b.w < 34.0 }
+}
