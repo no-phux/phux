@@ -139,6 +139,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     if a.tend_shares() { changed = true }
     for w in 0..a.windows.len() {
         let asks = desk.base.Out {}
+        a.leave_find(w, mut asks)
         if a.windows[w].look(mut asks) { a.opened = .Some(a.windows[w].id) }
         a.carry_out(w, mut asks)
     }
