@@ -47,7 +47,7 @@ final class HandSurface: UIView {
     private var coast: HandCoast?
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
-    private var link: CADisplayLink?
+    var link: CADisplayLink?
     private struct Layout: Equatable {
         let size: CGSize
         let scale: CGFloat
