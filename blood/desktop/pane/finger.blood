@@ -141,12 +141,29 @@ priv const PICK_WIDE: f32 = 88.0
 /// For the word and the air beside it.
 priv fn pick_wide(f: desk.base.Facts, word: str) -> f32 { std.num.max(PICK_WIDE, f.text_size(desk.base.TITLE) * 0.48 * (desk.base.cells_of(word) + 2).to_f32()) }
 
+/// A tap on a link belongs to a program that wants the mouse, so a finger that rests there can open it too. The pane's
+/// menu can select all where there is no room for that here.
+priv fn pick_words(f: desk.base.Facts, t: desk.base.Tile) -> Vec<(str, str)> {
+    let words: Vec<(str, str)> = []
+    if f.under is .Some(u) && u.on == t.pane && bphux.state.web_link(u.link) is .Some(_) { words.push(("open-under", "Open Link")) }
+    let link = !words.is_empty()
+    words.append_move([("copy", "Copy"), ("paste", "Paste")])
+    let last = ("select-all", "Select All")
+    if !link || sum([pick_wide(f, w.1) for w in words]) + pick_wide(f, last.1) <= f.window.w { words.push(last) }
+    words
+}
+
+priv fn sum(all: [f32]) -> f32 {
+    let n: f32 = 0.0
+    for x in all { n += x }
+    n
+}
+
 /// Above what is selected, or below it where there is no room, and always whole.
 priv fn pick_menu(f: desk.base.Facts, t: desk.base.Tile, top: f32, end: f32, mut v: ui.View<Msg>) {
-    let words: Vec<(str, str)> = [("copy", "Copy"), ("paste", "Paste"), ("select-all", "Select All")]
+    let words = pick_words(f, t)
     let sizes = [pick_wide(f, w.1) for w in words]
-    let all: f32 = 0.0
-    for s in sizes { all += s }
+    let all = sum(sizes)
     let wide = std.num.min(all, f.window.w)
     let far = desk.base.TOUCH + 2.0 * KNOB + desk.base.AROUND
     let y = if top - far >= t.at.y { top - far } else { std.num.min(end + 2.0 * KNOB + desk.base.AROUND, t.at.bottom() - desk.base.TOUCH) }
