@@ -106,7 +106,7 @@ async fn relay(mut local: Way, mut remote: Way) -> Option<()> {
 
 // Return only once the authenticated dial succeeded. Closing the descriptor
 // ends this connection and drops its runtime, including pending reads.
-fn connect(input: &[u8]) -> Option<UnixStream> {
+fn connect(input: &[u8], workspace: bool) -> Option<UnixStream> {
     let target = phone::authenticated(&serde_json::from_slice(input).ok()?)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -115,8 +115,7 @@ fn connect(input: &[u8]) -> Option<UnixStream> {
     let remote = runtime
         .block_on(Way::dial(&target, Duration::from_secs(15)))
         .ok()?;
-    let (ours, local) = UnixStream::pair().ok()?;
-    local.set_nonblocking(true).ok()?;
+    let (ours, local) = bridge(workspace).ok()?;
     std::thread::Builder::new()
         .name("phone-way".into())
         .spawn(move || {
@@ -128,6 +127,17 @@ fn connect(input: &[u8]) -> Option<UnixStream> {
         })
         .ok()?;
     Some(ours)
+}
+
+fn bridge(workspace: bool) -> std::io::Result<(UnixStream, UnixStream)> {
+    let (ours, mut local) = UnixStream::pair()?;
+    // desk.line.Server.hear_way consumes a status line before the frames.
+    // The WebView bridge starts directly with a frame length.
+    if workspace {
+        std::io::Write::write_all(&mut local, b"\n")?;
+    }
+    local.set_nonblocking(true)?;
+    Ok((ours, local))
 }
 
 #[unsafe(no_mangle)]
@@ -157,9 +167,10 @@ pub extern "system" fn Java_dev_phux_phone_PhoneActivity_dial(
     env: JNIEnv,
     _: JClass,
     bytes: JByteArray,
+    workspace: jni::sys::jboolean,
 ) -> i32 {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        connect(&env.convert_byte_array(bytes).ok()?)
+        connect(&env.convert_byte_array(bytes).ok()?, workspace != 0)
     }))
     .ok()
     .flatten()

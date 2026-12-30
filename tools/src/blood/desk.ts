@@ -145,6 +145,11 @@ function pinned(): string {
   return parseBloodPin(readFileSync(join(ROOT, ".config/blood-toolchain.json"), "utf8")).commit;
 }
 
+/** The View host is shipped with ui, but is not a desktop workspace member. */
+export function androidUi(): string {
+  return join(cacheDirectory(), `source-${pinned().slice(0, 10)}`, "pkg/ui/android");
+}
+
 function cacheDirectory(): string {
   return join(process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache"), "phux/blood");
 }

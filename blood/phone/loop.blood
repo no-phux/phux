@@ -11,6 +11,8 @@ pub struct Held {
     pace: desk.app.Pace,
     /// Where the icons' font is.
     icons: str,
+    /// Hosts that unlock a single computer keep its workspace separate.
+    storage: str = "",
     /// The font with the marks of programs is beside it, and could be read.
     marks: bool = false,
     /// The fonts it was dressed in.
@@ -63,12 +65,16 @@ priv fn Held.begin(mut h: Held) needs { Io } {
     let hosts = h.app.reached_hosts()
     if h.begun || hosts.is_empty() { return }
     h.begun = true
-    h.saved = std.sys.Fs.read_text(kept_at()) ?? ""
+    h.saved = std.sys.Fs.read_text(h.kept_at()) ?? ""
     if !h.app.restore(h.saved) { h.app.open_window(hosts[0], .Last) }
     if h.on_list { for w in mut h.app.windows { w.to_list() } }
 }
 
-priv fn kept_at() -> str needs { std.sys.Env, std.sys.Fs } { "${bphux.net.state_dir()}/phone.json" }
+pub fn Held.folder(h: Held) -> str needs { std.sys.Env, std.sys.Fs } {
+    if h.storage.is_empty() { bphux.net.state_dir() } else { h.storage.clone() }
+}
+
+priv fn Held.kept_at(h: Held) -> str needs { std.sys.Env, std.sys.Fs } { "${h.folder()}/phone.json" }
 
 /// Batch the JSON snapshot across a burst of input. The deadline never moves
 /// while scrolling, and the last turn of a burst has its own wake.
@@ -83,7 +89,7 @@ pub fn Held.keep(mut h: Held) needs { Io } {
     if !h.begun { return }
     let text = h.app.kept()
     if text.is_empty() || text == h.saved { return }
-    let fault = desk.edge.save(kept_at(), text)
+    let fault = desk.edge.save(h.kept_at(), text)
     if !fault.is_empty() { h.app.say(fault) }
     h.saved = text
 }

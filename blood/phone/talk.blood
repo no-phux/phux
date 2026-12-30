@@ -162,14 +162,14 @@ pub fn Held.words_wake(h: Held) -> Option<u64> {
     at
 }
 
-priv fn last_at() -> str needs { std.sys.Env, std.sys.Fs } { "${bphux.net.state_dir()}/talk.json" }
+priv fn Held.last_at(h: Held) -> str needs { std.sys.Env, std.sys.Fs } { "${h.folder()}/talk.json" }
 
 pub fn Held.read_last(mut h: Held) needs { Io } {
-    h.last = std.json.decode<Vec<LastFolder>>(std.sys.Fs.read_text(last_at()) ?? "") ?? []
+    h.last = std.json.decode<Vec<LastFolder>>(std.sys.Fs.read_text(h.last_at()) ?? "") ?? []
 }
 
 pub fn Held.keep_last(mut h: Held) needs { Io } {
     if !std.mem.take(mut h.last_changed) { return }
-    let fault = desk.edge.save(last_at(), std.json.encode(h.last))
+    let fault = desk.edge.save(h.last_at(), std.json.encode(h.last))
     if !fault.is_empty() { h.app.say(fault) }
 }

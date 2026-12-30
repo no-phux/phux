@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn only_the_native_workspace_reads_a_status_line_before_frames() {
+    use std::io::{Read, Write};
+    for workspace in [false, true] {
+        let (mut phone, mut local) = bridge(workspace).unwrap();
+        local.write_all(b"\0\0\0\x01x").unwrap();
+        drop(local);
+        let mut bytes = Vec::new();
+        phone.read_to_end(&mut bytes).unwrap();
+        let expected: &[u8] = if workspace {
+            b"\n\0\0\0\x01x"
+        } else {
+            b"\0\0\0\x01x"
+        };
+        assert_eq!(bytes, expected);
+    }
+}
+
+#[test]
 fn a_fresh_key_per_confirmation_and_no_unenrolled_dial() {
     let link = format!(
         "https://phux.sh/connect?url=wss://mini:8787&quic=quic://mini:8788&fp={}&ca=sha256:{}&token={}&enroll={}",

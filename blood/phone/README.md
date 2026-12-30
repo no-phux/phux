@@ -6,7 +6,7 @@ gives it touches, keys, sizes, time and connections, and carries out what
 `edge.blood` orders. On the iPhone that is
 [`Hand*.swift`](../../clients/rune/ios/README.md).
 
-The desktop and iPhone use the same session sidebar, pane headers, dividers
+The desktop, iPhone and Android preview use the same session sidebar, pane headers, dividers
 and terminal drawing. The phone reserves space for the keyboard and system bars.
 Below 600 usable points wide or 240 points high in the pane body, it shows
 the focused pane and preserves the split tree. Opening the session drawer
@@ -14,8 +14,10 @@ blocks input to the workspace underneath.
 
 Run `bun tools/main.ts desk run blood/desktop/scripts/hand-resize.desk` with
 `PHUX` set to a phux 2 binary to exercise folding, typing and reopening.
-The [Android app](../../clients/rune/android) uses the Blood web client
-and does not yet share this desktop layout.
+The [Android app](../../clients/rune/android) offers this layout as **Native
+Blood workspace (preview)** on arm64 API 28+ with Vulkan 1.1. BloodView
+drives the same `phone` exports through its Android host on a render thread.
+The bundled Blood web client stays available on both supported ABIs.
 
 ## Goal: one mobile workspace in Blood
 
