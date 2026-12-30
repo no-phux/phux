@@ -26,6 +26,8 @@ pub fn Server.take_way(mut s: Server, fd: i32) needs { std.os.Libc } {
     let way = std.os.from_raw(fd)
     if !s.due { std.os.close_quiet(move way); return }
     std.os.set_nonblocking(way) ?? {}
+    // Unlike a socket that Blood opens, it may come without this. A write after the other end has closed would end the app.
+    if std.os.target() is .MacOs { std.os.set_option(way, std.os.SOL_SOCKET, std.os.SO_NOSIGPIPE, 1) ?? {} }
     s.due = false
     s.fd = std.os.into_raw(move way)
     s.rx.clear()
