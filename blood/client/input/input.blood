@@ -315,7 +315,12 @@ pub fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Acti
     if a is .FindPaths { root, query, host } {
         if focus_of(c) is .Some(id) { i.show(.Paths { pane: id, root: root.clone(), query: query.clone(), cursor: query.len(), chosen: 0, found: .None }) }
     }
-    if a is .FindJump { pane, session, text, nth } { i.travel(c, pane, session, if text.is_empty() { .Pane } else { .Text { text: text.clone(), nth } }); return }
+    if a is .FindJump { pane, session, text, nth } {
+        let asks = text.is_empty() && asks_there(c, pane)
+        if asks { i.save_origin(c) }
+        i.travel(c, pane, session, if asks { .Question } else if text.is_empty() { .Pane } else { .Text { text: text.clone(), nth } })
+        return
+    }
     // A question is read beside the pane that asks it.
     if a is .Show { overlay } { if overlay is .Menu { rows, .. } && rows.len() > 0 { if rows[rows.len() - 1].action is .Answer { pane, .. } {
         i.save_origin(c)
