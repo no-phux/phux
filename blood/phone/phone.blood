@@ -62,7 +62,8 @@ pub fn resize(handle: u64, wide: f32, high: f32, scale: f32, active: bool) {
 @export("phux_native_hand")
 pub fn hand(handle: u64, top: f32, left: f32, bottom: f32, right: f32, keys: bool) {
     with(handle) { mut h =>
-        h.app.hand = .Some(desk.base.Hand { safe: ui.Insets { left, top, right, bottom }, keys, far: true })
+        let text: f32 = if h.app.hand is .Some(x) { x.text } else { 1.0 }
+        h.app.hand = .Some(desk.base.Hand { safe: ui.Insets { left, top, right, bottom }, keys, far: true, text })
         h.app.behind = true
         h.surface.window.invalidate()
     }
@@ -74,11 +75,12 @@ pub fn hold(handle: u64, x: f32, y: f32) {
     with(handle) { mut h => if h.app.front() is .Some(w) { h.app.hold(h.app.windows[w].id, x, y); h.app.behind = true } }
 }
 
-/// How the system looks and moves.
+/// How the system looks and moves, and how large its text is beside the usual size.
 @export("phux_native_look")
-priv fn look_of(handle: u64, dark: bool, still: bool) {
+priv fn look_of(handle: u64, dark: bool, still: bool, text: f32) {
     with(handle) { mut h =>
         h.app.system_is(if dark { .Dark } else { .Light })
+        h.app.hand = .Some(desk.base.Hand { text: std.num.clamp(text, 0.8, 2.0), ..h.app.hand ?? desk.base.Hand { far: true } })
         h.app.motion = if still { .Instant } else { .Full }
         h.app.behind = true
         h.surface.window.invalidate()

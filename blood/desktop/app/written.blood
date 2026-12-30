@@ -15,7 +15,7 @@ pub fn Window.said_size(w: Window, room: ui.Size) -> Option<ui.Size> {
     if undo is .Some(text) { out = desk.make.undo_size(f, text, room.w) }
     if next_note(f) is .Some(i) {
         let x: view desk.base.Frame = f.frames[i]
-        let one = desk.base.toast_size(note_text(f, x), note_actions(x), ui.Size { w: room.w, h: NOTE_H })
+        let one = desk.base.toast_size(f, note_text(f, x), note_actions(x), ui.Size { w: room.w, h: NOTE_H })
         out = ui.Size { w: std.num.max(out.w, one.w), h: one.h + if undo is .Some(_) { out.h + desk.base.CARD_GAP } else { 0.0 } }
     }
     if out.h == 0.0 { .None } else { .Some(out) }

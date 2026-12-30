@@ -41,13 +41,13 @@ priv fn head(s: State, f: desk.base.Facts, what: str, mut v: ui.View<Msg>) {
     desk.base.list_title(f, title(what), mut v)
     let said = words(s, f, what)
     if what == "computers" { desk.base.typed_line(f, s.typed, said, mut v, |move e| pressed(e)) { move text => .Typed { text } }; return }
-    if !said.is_empty() { words_box(mut v, "words", said, desk.base.SMALL, f.look.quiet) }
+    if !said.is_empty() { words_box(mut v, "words", said, f.text_size(desk.base.SMALL), f.look.quiet) }
 }
 
 /// What is being done, or what came of it.
 priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    if !s.doing.is_empty() { words_box(mut v, "doing", "${s.doing}…", desk.base.SMALL, f.look.quiet) }
-    else if !s.said.is_empty() { words_box(mut v, "said", s.said, desk.base.SMALL, if s.failed { f.look.warn } else { f.look.quiet }) }
+    if !s.doing.is_empty() { words_box(mut v, "doing", "${s.doing}…", f.text_size(desk.base.SMALL), f.look.quiet) }
+    else if !s.said.is_empty() { words_box(mut v, "said", s.said, f.text_size(desk.base.SMALL), if s.failed { f.look.warn } else { f.look.quiet }) }
 }
 
 /// Asks whether a pane of another computer may sign with a key of this one. It takes no keys, so nothing that
@@ -55,15 +55,15 @@ priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(q) = f.sign else { return }
     desk.base.card(f, .Sign, 0, f.look.warn, signer_words(f, q), mut v) { mut v =>
-        if q.pane is .Some(_) { desk.base.card_row("who", mut v) { mut v => desk.base.button(f, "show", "Show the Pane", .Bare, mut v, .Signer) } }
-        desk.base.card_row("answers", mut v) { mut v =>
+        if q.pane is .Some(_) { desk.base.card_row(f, "who", mut v) { mut v => desk.base.button(f, "show", "Show the Pane", .Bare, mut v, .Signer) } }
+        desk.base.card_row(f, "answers", mut v) { mut v =>
             desk.base.button(f, "no", "Do Not Sign", .Calm, mut v, .Sign { yes: false })
             if q.armed { desk.base.button(f, "yes", "Sign Once", .Calm, mut v, .Sign { yes: true }) } else { desk.base.button_later(f, "yes", "Sign Once", mut v, .Sign { yes: true }) }
         }
     }
 }
 
-pub fn sign_high(f: desk.base.Facts, q: desk.base.Sign, wide: f32) -> f32 { desk.base.card_high(signer_words(f, q), wide, if q.pane is .None { 1 } else { 2 }) }
+pub fn sign_high(f: desk.base.Facts, q: desk.base.Sign, wide: f32) -> f32 { desk.base.card_high(f, signer_words(f, q), wide, if q.pane is .None { 1 } else { 2 }) }
 
 priv fn signer_words(f: desk.base.Facts, q: desk.base.Sign) -> Vec<desk.base.Words> {
     [

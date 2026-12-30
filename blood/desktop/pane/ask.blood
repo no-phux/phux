@@ -139,13 +139,13 @@ priv fn link_card(f: desk.base.Facts, l: Link, mut v: ui.View<Msg>) {
 priv fn card(f: desk.base.Facts, title: str, why: str, lines: [str], mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>| -> ()) {
     desk.base.dialog(f, title, .Middle, 580.0, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.dialog_title(f, title, mut v)
-        v.text_box("why", why, .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.quiet)))
+        v.text_box("why", why, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.BODY), f.look.quiet)))
         let paper = v.style(ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, pad: ui.Insets.xy(desk.base.PAD, 8.0) })
         v.col("paper", ui.Box { w: .Fill, h: .Hug, style: paper }) { mut v =>
             v.scroll("text", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.5 }) { mut v =>
-                let style = v.style(ui.Style { font: ui.Font.sized(desk.base.SMALL, ui.FACE_MONO), color: .Some(f.look.text) })
+                let style = v.style(ui.Style { font: ui.Font.sized(f.text_size(desk.base.SMALL), ui.FACE_MONO), color: .Some(f.look.text) })
                 for i in 0..std.num.min(lines.len(), LINES) { v.text_box("line${i}", if lines[i].is_empty() { " " } else { lines[i].clone() }, .Fill, .Hug, style) }
-                if lines.len() > LINES { v.text("more", "and ${lines.len() - LINES} more lines", v.style(desk.base.lines(desk.base.SMALL, f.look.quiet))) }
+                if lines.len() > LINES { v.text("more", "and ${lines.len() - LINES} more lines", v.style(desk.base.lines(f.text_size(desk.base.SMALL), f.look.quiet))) }
             }
         }
         v.row("buttons", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v => buttons(mut v) }

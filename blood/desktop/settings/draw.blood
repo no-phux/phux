@@ -1,7 +1,7 @@
 namespace desk.settings
 
 /// What the box has besides the rows.
-priv const REST: f32 = desk.base.TITLE_H + desk.base.HINT_H + 18.0 + 2.0 * desk.base.AROUND
+priv fn rest(f: desk.base.Facts) -> f32 { f.room_for(desk.base.TITLE_H) + f.room_for(desk.base.HINT_H) + 18.0 + 2.0 * desk.base.AROUND }
 priv const WIDE: f32 = 560.0
 priv const SAMPLE: f32 = 76.0
 priv const SEARCH_H: f32 = 32.0
@@ -30,7 +30,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 }
 
 /// What is wrong in the file of the settings.
-priv fn fault(s: State, f: desk.base.Facts, pad: ui.Insets, mut v: ui.View<Msg>) { v.text_box("fault", fault_of(s), .Fill, .Hug, v.style(ui.Style { pad, ..desk.base.lines(desk.base.SMALL, f.look.bad) })) }
+priv fn fault(s: State, f: desk.base.Facts, pad: ui.Insets, mut v: ui.View<Msg>) { v.text_box("fault", fault_of(s), .Fill, .Hug, v.style(ui.Style { pad, ..desk.base.lines(f.text_size(desk.base.SMALL), f.look.bad) })) }
 
 priv fn navigation(key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
     match key {
@@ -46,27 +46,27 @@ priv fn navigation(key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
 
 /// How many rows have room in the window.
 priv fn fit(f: desk.base.Facts, what: str) -> u64 {
-    let room = if f.settings_page() { desk.base.settings_room(f) - desk.base.TITLE_H - desk.base.HINT_H } else { f.low() - desk.base.dialog_top(f, .High) - REST }
+    let room = if f.settings_page() { desk.base.settings_room(f) - f.room_for(desk.base.TITLE_H) - f.room_for(desk.base.HINT_H) } else { f.low() - desk.base.dialog_top(f, .High) - rest(f) }
     let free = if what == "themes" { room - SAMPLE - 6.0 } else { room }
     std.num.min(std.num.max(free / f.row_high(), 1.0).to_u64(), 11)
 }
 
 /// Reserve the same tab tracks, preview and gaps for drawing and scrolling.
-priv fn sheet_room(f: desk.base.Facts, group: str) -> f32 {
+priv fn sheet_room(f: desk.base.Facts, rows: [str], group: str) -> f32 {
     let gap = if wide(f) { desk.base.AROUND } else { desk.base.TIGHT }
     let room = if wide(f) {
-        desk.base.settings_height(f) - 2.0 * desk.base.ASKS - desk.base.TITLE_H - desk.base.HINT_H - 3.0 * gap
+        desk.base.settings_height(f) - 2.0 * desk.base.ASKS - f.room_for(desk.base.TITLE_H) - f.room_for(desk.base.HINT_H) - 3.0 * gap
     } else {
-        f.low() - desk.base.dialog_top(f, .High) - REST - SEARCH_H - desk.base.AROUND - TAB_H - gap
+        f.low() - desk.base.dialog_top(f, .High) - rest(f) - f.room_for(SEARCH_H) - desk.base.AROUND - tab_rows(f, sheet(f.mac), false).1 - gap
     }
-    if terminal_group(group) { room -= TAB_H + gap }
+    if terminal_group(group) { room -= tab_rows(f, rows, true).1 + gap }
     if group == "group-cursor" { room -= 52.0 + gap }
     room - 2.0 * desk.base.TIGHT
 }
 
 priv fn sheet_fit(f: desk.base.Facts, rows: [str], start: u64) -> u64 {
-    let room = sheet_room(f, current_group(rows, start))
-    std.num.max(room / SETTING_H, 1.0).to_u64()
+    let room = sheet_room(f, rows, current_group(rows, start))
+    std.num.max(room / setting_high(f), 1.0).to_u64()
 }
 
 priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
@@ -90,8 +90,8 @@ priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         let body = content_style(f)
         v.col("content", ui.Box { w: .Fill, h: .Fill, gap: desk.base.AROUND, style: v.style(body) }) { mut v =>
             let title = if start == 0 { "Search results" } else { section_title(group) }
-            v.row("head", ui.Box { w: .Fill, h: .Hug, min_h: desk.base.TITLE_H, gap: desk.base.ASKS, align: .Center }) { mut v =>
-                v.text("section", title, v.style(ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }))
+            v.row("head", ui.Box { w: .Fill, h: .Hug, min_h: f.room_for(desk.base.TITLE_H), gap: desk.base.ASKS, align: .Center }) { mut v =>
+                v.text("section", title, v.style(ui.Style { font: ui.Font.sized(f.text_size(desk.base.TITLE), ui.FACE_SEMIBOLD), ..desk.base.words(f.text_size(desk.base.TITLE), f.look.text) }))
                 if !fault_of(s).is_empty() { fault(s, f, ui.Insets.zero(), mut v) }
             }
             show_rows(s, f, rows, start, stop, at, mut v)
@@ -112,7 +112,7 @@ priv fn previews(s: State, f: desk.base.Facts, rows: [str], group: str, count: u
         cursor_preview(s, f, mut v)
         if !wide(f) { compact_gap("after-cursor", mut v) }
     }
-    if group == "group-terminal" && sheet_room(f, group) >= count.to_f32() * SETTING_H + SAMPLE + desk.base.AROUND {
+    if group == "group-terminal" && sheet_room(f, rows, group) >= count.to_f32() * setting_high(f) + SAMPLE + desk.base.AROUND {
         typography_preview(f, mut v)
         if !wide(f) { compact_gap("after-type", mut v) }
     }
@@ -120,7 +120,7 @@ priv fn previews(s: State, f: desk.base.Facts, rows: [str], group: str, count: u
 
 priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u64, at: u64, mut v: ui.View<Msg>) {
     if rows.is_empty() {
-        v.text("empty", "No matching settings", v.style(desk.base.words(desk.base.BODY, f.look.quiet)))
+        v.text("empty", "No matching settings", v.style(desk.base.words(f.text_size(desk.base.BODY), f.look.quiet)))
         return
     }
     let group = current_group(rows, start)
@@ -138,7 +138,7 @@ priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u
         }
     }
     if wide(f) { v.rect("space", ui.Box { h: .Fill }) }
-    if sheet_room(f, group) >= SETTING_H {
+    if sheet_room(f, rows, group) >= setting_high(f) {
         desk.base.hint(f, desk.base.more_below(stop - end), [row_key(f, rows[at])], mut v)
     }
 }
@@ -194,7 +194,7 @@ priv fn preview(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     if picked(s) >= s.themes.len() {
         let all = unread_themes(s)
         let at = picked(s) - s.themes.len()
-        if at < all.len() { v.col("unread", ui.Box { h: .Fixed { pt: SAMPLE }, justify: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v => v.text("why", "${all[at].0} can't be read: ${all[at].1}.", v.style(desk.base.words(desk.base.BODY, f.look.warn))) } }
+        if at < all.len() { v.col("unread", ui.Box { h: .Fixed { pt: SAMPLE }, justify: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v => v.text("why", "${all[at].0} can't be read: ${all[at].1}.", v.style(desk.base.words(f.text_size(desk.base.BODY), f.look.warn))) } }
         return
     }
     let t = theme_at(s, picked(s), f.system)
@@ -202,7 +202,7 @@ priv fn preview(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let fg = swatch(t.fg)
     let accent = swatch(t.accent)
     let plate = v.style(ui.Style { bg: .Some(bg), radius: f.look.finish.control, pad: ui.Insets.all(desk.base.PAD) })
-    let mono = ui.Font.sized(desk.base.BODY, ui.FACE_MONO)
+    let mono = ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MONO)
     v.col("preview", ui.Box { h: .Fixed { pt: SAMPLE }, justify: .Center, gap: 6.0, style: plate }) { mut v =>
         v.row("prompt", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             v.text("path", "~/project", v.style(ui.Style { font: mono, color: .Some(accent) }))
@@ -223,11 +223,11 @@ priv fn theme_row(f: desk.base.Facts, t: Theme, title: str, value: str, i: u64, 
         v.on_click(.Pick { row: i })
         v.describe(0, value)
         v.describe_label(title)
-        desk.base.one_line("name", title, .Fill, desk.base.words(desk.base.BODY, f.look.text), mut v)
+        desk.base.one_line("name", title, .Fill, desk.base.words(f.text_size(desk.base.BODY), f.look.text), mut v)
         for k in 1..6 {
             let fill = ui.Style { bg: .Some(swatch(t.ansi[k])), radius: f.look.finish.control }
             v.rect("chip${k}", ui.Box.fixed(10.0, 10.0).with_style(v.style(fill)))
         }
-        v.text("mode", value, v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0), ..desk.base.words(desk.base.SMALL, f.look.quiet) }))
+        v.text("mode", value, v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0), ..desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet) }))
     }
 }

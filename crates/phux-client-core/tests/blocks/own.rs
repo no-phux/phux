@@ -127,6 +127,32 @@ fn the_block_chosen_last_is_in_front_and_then_the_one_before_it() {
 }
 
 #[test]
+fn an_undo_puts_a_block_back_in_front_of_what_stood_in_for_it() {
+    let (mut host, session, shell) = Host::with_shell();
+    let first = host.open(SHELL, at(shell, Side::Right));
+    let second = host.open(SHELL, with(first));
+    let third = host.open(SHELL, with(second));
+    let mut client = Client::new(&host, session);
+    for block in [second, third, shell] {
+        client.focus(block);
+    }
+    host.does(Request::close(CloseTarget::Block(third), 5000));
+    client.listen(&host);
+    assert_eq!(client.screen().drawn(), [shell, second]);
+    host.does(Request::undo_close(None));
+    client.listen(&host);
+    assert_eq!(client.screen().drawn(), [shell, third]);
+    // Unless the person chose the other meanwhile.
+    host.does(Request::close(CloseTarget::Block(third), 5000));
+    client.listen(&host);
+    client.focus(second);
+    client.focus(shell);
+    host.does(Request::undo_close(None));
+    client.listen(&host);
+    assert_eq!(client.screen().drawn(), [shell, second]);
+}
+
+#[test]
 fn a_block_put_behind_another_does_not_come_out_in_front() {
     let (mut host, session, shell) = Host::with_shell();
     let front = host.open(SHELL, at(shell, Side::Right));

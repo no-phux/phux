@@ -46,7 +46,7 @@ priv fn lifted_row(f: desk.base.Facts, row: desk.list.Lifted, mut v: ui.View<Msg
         v.row("row", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, gap: desk.base.PAD, align: .Center, style: v.style(style) }) { mut v =>
             if width > 150.0 { desk.list.tile(f, row.kind, row.count, row.program, mut v) }
             desk.base.one_line("name", row.name, .Fill, desk.base.words(f.look.size, f.look.text), mut v)
-            if row.window { v.text("action", "New window", v.style(desk.base.words(desk.base.SMALL, f.look.accent))) }
+            if row.window { v.text("action", "New window", v.style(desk.base.words(f.text_size(desk.base.SMALL), f.look.accent))) }
         }
     }
 }
@@ -58,7 +58,7 @@ priv fn preview_card(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane
         v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.ROW }, gap: 6.0, align: .Center }) { mut v =>
             let program: Option<u64> = if f.row(on) is .Some(p) { desk.list.program_of(p) } else { .None }
             if r.w >= 100.0 { desk.list.tile(f, kind, 1, program, mut v) }
-            desk.base.one_line("name", name, .Fill, desk.base.words(desk.base.BODY, f.look.text), mut v)
+            desk.base.one_line("name", name, .Fill, desk.base.words(f.text_size(desk.base.BODY), f.look.text), mut v)
         }
         if r.h == desk.base.ROW { return }
         let wide = r.w - 2.0 * desk.base.PAD

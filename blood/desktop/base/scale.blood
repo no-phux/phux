@@ -132,5 +132,5 @@ priv const LOWER: f32 = 1.0
 
 /// A field to type in. The one that has the keyboard has the coloured frame.
 pub fn field_look(f: Facts, here: bool, ink: ui.Color) -> ui.Style {
-    ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, pad: ui.Insets { left: PAD, top: 5.0 + LOWER, right: PAD, bottom: 5.0 - LOWER }, border_w: RULE, border: .Some(if here { f.look.accent } else { f.look.line }), ..lines(BODY, ink) }
+    ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, pad: ui.Insets { left: PAD, top: 5.0 + LOWER, right: PAD, bottom: 5.0 - LOWER }, border_w: RULE, border: .Some(if here { f.look.accent } else { f.look.line }), ..lines(f.text_size(BODY), ink) }
 }

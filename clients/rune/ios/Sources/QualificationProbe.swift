@@ -109,13 +109,16 @@ final class QualificationProbe: NSObject {
     }
     #endif
 
-    func preparationFailure(_: String) {
+    /// `detail` is only ever a step's own message (a NativeFailure), never a platform error.
+    func preparationFailure(_: String, detail: String? = nil) {
         #if targetEnvironment(simulator)
         guard !failed else { return }
         failed = true
         // Never persist a platform error, pairing link or clipboard contents.
         _ = phux_rune_ios_finish_connection_diagnostics()
-        try? write(["schema": 1, "error": stage, "preparation_failed": true], name: "blood-qualification.json")
+        var failure: [String: Any] = ["schema": 1, "error": stage, "preparation_failed": true]
+        if let detail { failure["detail"] = detail }
+        try? write(failure, name: "blood-qualification.json")
         #endif
     }
 }
