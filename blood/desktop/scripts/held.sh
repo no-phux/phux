@@ -25,7 +25,7 @@ chmod 755 "$box/on" "$bin/ssh"
 
 printf '[policy]\nmode = "paired"\n' > "$box/config/phux/config.toml"
 "$box/on" "$phux" workload authority --init > /dev/null
-openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=asks \
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -subj /CN=asks \
   -addext subjectAltName=DNS:asks -keyout "$box/key" -out "$box/csr" 2> /dev/null
 chmod 600 "$box/key"
 "$box/on" "$phux" workload add-key --json --cert-out "$box/cert" \
