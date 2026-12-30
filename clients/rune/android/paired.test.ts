@@ -1,10 +1,15 @@
 import { expect, test } from "bun:test";
-import { aimOf, Socket } from "./paired.ts";
+import { aimOf, Socket, whyNot } from "./paired.ts";
 
 test("the paired page uses the ordinary client and has no address or secret", () => {
   expect(aimOf()).toEqual({
     url: "", secret: "", ticket: "", session: "", shared: false, watches: false,
   });
+});
+
+test("without a connection the app speaks of the computer, not of a link or a browser", () => {
+  expect(whyNot()).toContain("pair again");
+  expect(whyNot()).not.toMatch(/link|browser/);
 });
 
 test("native frames reach the browser link byte for byte", () => {

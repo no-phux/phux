@@ -252,7 +252,7 @@ public final class PhoneActivity extends Activity {
         page = ShareActivity.local(this, session);
         // LocalPage returns a local 404 for every other request. The paired
         // page's CSP also forbids remote connections, including WebSockets.
-        setContentView(page);
+        setContentView(ShareActivity.framed(this, page));
         page.loadUrl(Session.PAIRED + "paired.html");
     }
 
