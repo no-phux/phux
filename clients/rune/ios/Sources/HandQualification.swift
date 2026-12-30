@@ -53,10 +53,11 @@ extension HandSurface {
         try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand-small", probe)
         try await quickTaps(probe, typed: true)
-        try await swipeStep(probe)
         try await claudePane(probe, session: session)
         try await claudeQuestion(probe)
         keyboard.qualify("")
+        // Last: the swipes leave three new panes, and nothing runs after them.
+        try await swipeStep(probe)
         run("back")
         try await wait("the list on a small phone") { session() != nil }
         try await picture("ios-hand-small-list", probe, last: true)
