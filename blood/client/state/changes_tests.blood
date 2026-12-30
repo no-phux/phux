@@ -222,3 +222,18 @@ test "a pane or a tab that is killed can be brought back for a while, and one th
         std.test.assert_eq("$what $ended", ops[0].contains("\"undo_for_ms\":$kept,"), true)
     }
 }
+
+test "each tab keeps its zoom, and a new pane beside the zoomed one ends it in that tab only" {
+    let new_beside = Action.NewPaneBeside { pane: PaneId.local(1), side: .Right, cwd: "", argv: [] }
+    for act in [Action.Split { dir: .Horizontal }, new_beside] {
+        let c = with_tabs(100, 30, [[1, 2], [3, 4]])
+        c.act(.ToggleZoom)
+        c.act(.SelectTab { index: 1 })
+        assert !c.client.tabs[1].zoomed
+        c.act(.ToggleZoom)
+        c.act(.SelectTab { index: 0 })
+        assert c.client.tabs[0].zoomed && c.client.tabs[0].focus == PaneId.local(1)
+        c.act(act)
+        assert !c.client.tabs[0].zoomed && c.client.tabs[1].zoomed
+    }
+}

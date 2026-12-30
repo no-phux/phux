@@ -12,15 +12,21 @@ pub fn App.fill(mut a: App, w: u64) {
 }
 
 /// Lets the pane with the keyboard have the window if it is one that fills it. Every other tab in view is whole.
+/// A split ends the zoom of its tab, and with it what was kept here.
 pub fn App.fill_as_kept(mut a: App, w: u64) {
     let filled = false
+    let had = std.mem.take(mut a.windows[w].zoomed)
     for i in 0..a.windows[w].frames.len() {
         let n = a.numbered(a.windows[w].frames[i].line) ?? { continue }
         let name = a.lines[n].lasting_focus()
-        let fills = i == a.windows[w].facts.at && !name.is_empty() && a.windows[w].full.contains(name)
         let .Some(t) = a.lines[n].core.client.tab() else { continue }
         let alone = t.root is .Leaf { .. }
-        if t.zoomed != (fills && !alone) { a.lines[n].core.act(.ToggleZoom) }
+        if had == name && !t.zoomed { a.windows[w].unfill(name) }
+        let fills = i == a.windows[w].facts.at && !name.is_empty() && a.windows[w].full.contains(name)
+        // Also one that has its tab to itself, so that a split of it is seen here. Not an action: that would wait for a
+        // pane that is on its way.
+        if t.zoomed != fills { a.lines[n].core.zoom() }
+        if fills && a.lines[n].core.client.tab() is .Some(now) && now.zoomed { a.windows[w].zoomed = name.clone() }
         if fills { filled = a.windows[w].frames.len() > 1 || !alone }
     }
     a.windows[w].facts.filled = filled
