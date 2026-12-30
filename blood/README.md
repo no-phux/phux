@@ -7,8 +7,8 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`engine/`](./engine/README.md) | The terminal engine, behind libghostty's C interface | In every shipped build that Blood can make a library for |
 | [`client/`](./client) | The terminal client, `bphux` | What `phux attach` runs; `just blood-tui-check` tries it |
 | [`web/`](./web) | The client in a browser: `client/` as WebAssembly, and its page | What `phux web` gives out |
-| [`phone/`](./phone) | The desktop app on an iPhone, behind a C interface | A preview in the iPhone app, off until a person turns it on |
-| [`desktop/`](./desktop/README.md) | The desktop app | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
+| [`phone/`](./phone) | The mobile event loop and C interface | The iOS app and Android's opt-in native workspace |
+| [`desktop/`](./desktop/README.md) | The shared graphical workspace and desktop host | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 
@@ -16,8 +16,9 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 
 - Keep wire formats, terminal replicas and shared session rules in `client/`. Put terminal I/O in `client/net/`
   and cell drawing in `client/screen/`. `web/` supplies browser input and displays those cells.
-- Put graphical controls and layout shared by desktop and phone in `desktop/`. Keep touch gestures and
-  the iPhone host interface in `phone/`.
+- Put shared controls in `desktop/base/` and window layout and gesture routing in `desktop/app/`.
+  `phone/` connects the workspace to the native hosts in [`clients/rune/`](../clients/rune/).
+  The hosts handle device input, keyboard, lifecycle and platform rendering.
 - `engine/` implements the terminal library's C interface. `client/` uses Blood's `vt` directly.
   Keep server test models in `model/` and development commands in `dev/`.
 
