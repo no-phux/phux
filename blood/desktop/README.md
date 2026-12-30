@@ -13,6 +13,7 @@ protocol, sessions, splits and input rules of the terminal client in `blood/clie
 | `edge/` | Programs, files, clipboard, links. The only I/O beside `line` and `main`. |
 | `drive/` | Reads the scripts that drive the app. |
 | `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` `changes` `pages` `plugins` | The areas. |
+| `voice/` | What the person says. One for all windows, so `app/speaks.blood` moves it. `phux-voice` (`blood/voice`) hears it. |
 | `patches/` | Our changes to Blood's `ui`, applied by the build. |
 
 A server on another computer is reached by `phux host-pipe`, a hidden command that the edge starts: it finds the way and
@@ -123,7 +124,8 @@ surface with space around it. `"classic"` (the default) keeps the compact divide
 with either corner style. On macOS, Glass also requests a frosted window backdrop.
 `motion = "smooth"` (default) or `"snappy"` changes how quickly the interface settles. `motion-smoothing = "off"`
 turns it off. An explicit `cursor-motion` keeps its own timing. The system's reduced motion preference still applies.
-`cursor-laser = true` adds a trail when cursor motion is enabled. `cursor-laser-strength` sets its length
+`cursor-laser = true` adds a trail when cursor motion is enabled, and `cursor-lightning = true` a bolt when the cursor
+jumps within one picture; rows that a program prints are no jump. `cursor-laser-strength` sets its length
 and persistence as a percentage from 50 to 150 (default 100). Adjust it under Terminal → Cursor.
 
 Desktop and phone share [themes.json](../../crates/phux-design/tokens/src/themes.json) for colors, including

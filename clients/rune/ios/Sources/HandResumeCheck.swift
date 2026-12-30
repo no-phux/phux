@@ -20,9 +20,10 @@ extension HandSurface {
         try await wait("the pane to make room again after resume") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
         try probe.checkpoint("resume: room back")
         try await Task.sleep(for: .milliseconds(pause))
-        // The shell waits at the start of a line, since a prompt may be longer than the word above it.
+        // The shell waits one column into a line, since a prompt may be longer than the word above it. On a full screen
+        // the line scrolls, and a caret at its start would be where it was before.
         let (before, place) = (sizeFacts(), caretPlace())
-        keyboard.qualify("echo \(word); read x")
+        keyboard.qualify("echo \(word); printf ' '; read x")
         let history = await sizeHistory(from: before)
         try probe.checkpoint("resume: typed after \(pause) ms: \(history)")
         // Read only below, a line that comes late would pass.

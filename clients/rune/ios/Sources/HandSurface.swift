@@ -12,8 +12,11 @@ final class HandSurface: UIView {
     /// Blood's `UiMetal`.
     private(set) var renderer: OpaquePointer?
     private(set) var laysOut = false
-    /// The last frame found no drawable, so it is drawn once more.
+    /// The last frame found no drawable, or came too soon, so it is drawn once more.
     var owesFrame = false
+    /// When the last one was handed to Metal, and whether the next one may not wait. See `drawsTooSoon`.
+    var drawnAt: TimeInterval = 0
+    private(set) var mustDraw = false
     private(set) lazy var haptics = Haptics(view: self)
     private(set) lazy var reader = HandReader(self)
     var failed: ((String) -> Void)?
@@ -56,8 +59,8 @@ final class HandSurface: UIView {
     var tookCount = 0
     /// The check's hook for one turn: it runs at the end of `turn()` and clears itself when it is done.
     var onTurnEnd: (() -> Void)?
-    /// Set by the check: the next connection the phone takes goes through the slow relay.
-    var relayNext = false
+    /// Set by the check: each connection the phone takes goes through the slow relay. A first one may be given up.
+    var relaysNew = false
     #endif
     private var layout: HandLayout?
     private lazy var orders = HandOrders(surface: self)
@@ -170,7 +173,7 @@ final class HandSurface: UIView {
         guard active else { return }
         endTouch()
         coast = nil
-        turn()
+        drawNow()
         // After the turn: it must not hand the document straight back while the app is still active.
         keyboard.input.suspend()
         phux_native_save(handle)
@@ -235,13 +238,20 @@ final class HandSurface: UIView {
             coast = nil
             scroll(by: .zero, UI_WHEEL_PHASE_ENDED << UI_WHEEL_MOMENTUM_SHIFT)
         }
+        send(1)
+        drawNow()
+    }
+
+    /// A turn whose picture may not wait, with the one that is owed.
+    private func drawNow() {
         if owesFrame, let size = layout?.size {
             // Blood draws a view at rest again for a size, also for the same one, and not for a tick. The bit keeps
             // what a finger holds, as in Blood's own view.
             point(2, CGPoint(x: size.width, y: size.height), mods: 1 << 24)
         }
-        send(1)
+        mustDraw = true
         turn()
+        mustDraw = false
     }
 
     // MARK: Events

@@ -249,3 +249,24 @@ test "a way that is handed over needs no door, and says how it stands as one tha
         std.os.close_quiet(move end)
     } }
 }
+
+test "nothing is said over a way before it is open, for the other end would take that for the end of it" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "box", "", .Last)
+        l.server.handed = true
+        let _ = l.turn()
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        l.server.take_way(std.os.into_raw(move ours))
+        // Something of the session that was lost, such as the size of a pane.
+        bphux.ping(mut l.core.out, 7)
+        l.send()
+        let got = std.bytes.Bytes.new()
+        assert (try got.read_from_fd_upto(theirs, READ)) is .Err(e) && e.code == std.os.EAGAIN
+        assert (try std.os.send(theirs, std.bytes.of_str("\n"))) is .Ok(_)
+        let _ = l.turn()
+        assert l.server.is_open()
+        assert (try got.read_from_fd_upto(theirs, READ)) is .Ok(_) && got.view_of()[4] == bphux.HELLO
+        l.server.close()
+        std.os.close_quiet(move theirs)
+    } }
+}

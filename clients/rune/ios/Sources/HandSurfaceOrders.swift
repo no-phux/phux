@@ -21,10 +21,7 @@ extension HandSurface {
         HandSurface.mark("a connection just taken")
         tookWay = way
         tookCount += 1
-        if relayNext {
-            relayNext = false
-            handed = QualificationRelay.relayed(way)
-        }
+        if relaysNew { handed = QualificationRelay.relayed(way) }
         #endif
         phux_native_way(handle, line, handed)
         wake()

@@ -1,0 +1,5 @@
+/// The workspace that the voice is built in. `bun tools/main.ts voice` puts it together in `blood/.work/voice`: our two
+/// packages, and those of Hex and Blood from the pinned commits.
+Workspace {
+    members: ["voice", "host", "hex_asr", "audio"]
+}

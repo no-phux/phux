@@ -114,6 +114,8 @@ pub fn chord_of(key: str) -> str { key.replace("+", "-").replace("super-", "cmd-
 /// All that can be done. A key of the person's Lua, or one it gives up, is taken from what we ship.
 pub fn App.commands(a: App) -> Vec<desk.base.Command> {
     let out = all_commands()
+    // A phone has a keyboard that listens.
+    if a.hand is .Some(_) { out.retain { c => c.area != VOICE } }
     let lua = a.lua.commands()
     let gone = [desk.base.parse_chord(chord_of(k), a.mac) for k in a.lua.unbound]
     for c in lua { gone.push(desk.base.parse_chord(c.linux, a.mac)) }

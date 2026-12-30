@@ -104,6 +104,7 @@ pub struct App {
     /// Where the Rust desktop app keeps its choices, for the settings to take over.
     pub old_app: str = "",
     pub lua: Lua = Lua {},
+    pub voice: desk.voice.State = desk.voice.State.new(),
     fetching: Option<Fetching> = .None,
     /// The clock of this turn.
     pub now: u64 = 0,
@@ -144,6 +145,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             if to.area == OLD { a.heard_old(news); return }
             if to.area == PLUGINS { a.heard_plugins(news); return }
             if to.area == LUA { a.heard_lua(to.what, news); return }
+            if to.area == VOICE { a.heard_voice(news); return }
             if to.area == WIDGET { a.heard_widget(to.what, news); return }
             if to.area == UPDATES { a.heard_updates(to.what, news); return }
             if to.area == EARLY { a.pasted(to, news); return }
@@ -207,6 +209,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
             a.windows[w].tui = .Some(move t)
         },
         .Close => a.close_window(w),
+        .Voice(m) => a.told_voice(w, m),
         .Run { name } => out.run(name),
         .Dismiss { line } => if a.line(line) is .Some(n) { a.lines[n].notes.clear(); a.lines[n].offer = .None },
         .Away => out.asks.push(.Close),
@@ -238,6 +241,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Touch { on, touch } => a.touch(w, on, touch, mut out),
             .Focus { on } => { a.leave_card(w, mut out); a.focus(w, on) },
             .Show { place, put } => { a.leave_card(w, mut out); a.show(w, place, put) },
+            .Read { place, text } => { a.leave_card(w, mut out); a.read(w, place, text, mut out) },
             .Visit { computer, session, put } => { a.leave_card(w, mut out); a.visit(w, computer, session, .None, put) },
             .Drop { at } => a.drop_frame(w, at),
             .Say { line, text } => if a.line(line) is .Some(n) { a.lines[n].say(text) },
@@ -352,6 +356,7 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
             does = desk.base.named(c.does)
             does.args.append_move(act.args.clone())
         } else if c.area.is_empty() { a.own(w, act.name, where); return }
+        else if c.area == VOICE { a.voice_command(w, act.name, where, mut out); return }
         else { a.windows[w].command(c.area, act, where, mut out); return }
     }
     let at: Option<u64> = if a.windows[w].facts.at < a.windows[w].frames.len() { a.numbered(a.windows[w].frames[a.windows[w].facts.at].line) } else { .None }
