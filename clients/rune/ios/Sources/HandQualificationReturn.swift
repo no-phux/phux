@@ -28,7 +28,9 @@ extension HandSurface {
         let word = "RETURN" + UUID().uuidString.prefix(8)
         let expected = word + prior + digit
         let taken = tookCount
-        if silenced { QualificationRelay.silenceLatest() }
+        if silenced, !QualificationRelay.silenceLatest() {
+            throw NativeFailure.message("No relayed connection to hold silent: the reopening step must come before this one")
+        }
         // Released in every case that fails before the line is read: a held connection must not pass anything then.
         defer { QualificationRelay.unsilenceLatest() }
         NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)

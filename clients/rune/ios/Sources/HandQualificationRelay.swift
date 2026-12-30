@@ -33,8 +33,12 @@ enum QualificationRelay {
 
     /// Holds the latest connection still: nothing passes either way and nothing closes, until `unsilenceLatest()`. What a
     /// pump has read waits in it, and passes once the silence is over.
-    static func silenceLatest() {
-        latest?.setSilent(true)
+    /// Says whether there was a connection to hold: none when no relayed connection came before.
+    @discardableResult
+    static func silenceLatest() -> Bool {
+        guard let latest else { return false }
+        latest.setSilent(true)
+        return true
     }
 
     static func unsilenceLatest() {
