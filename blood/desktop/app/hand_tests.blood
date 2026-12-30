@@ -55,6 +55,18 @@ test "thumb swipes step through folded panes and leave one screen at a time" {
     assert s.app.windows[0].covers_panes() && s.app.windows[0].top() is .None
 }
 
+test "only a screen that folds its panes counts more room for a split than it has" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.app.lines[0].core.one_pane
+    s.app.windows[0].facts.window.w = 1366.0
+    s.did = true
+    let _ = s.turn(3)?
+    assert !s.app.lines[0].core.one_pane
+}
+
 test "a swipe goes to the next pane over a program that takes the mouse, and not over a selection" {
     let s = held(393.0, 852.0)?
     s.app.windows[0].to_front()
