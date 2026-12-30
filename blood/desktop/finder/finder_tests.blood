@@ -104,14 +104,39 @@ test "arrows skip headings and clearing the query restores the previous destinat
 test "fuzzy results mix commands and places until a prefix narrows them" {
     let f = some_facts()
     f.computers[0].sessions[0].tabs[0].panes[1].name = "srt"
-    let all = rows(State { query: "srt" }, f, open_all())
-    assert names(all) == "srt Split Right"
+    assert names(rows(State { query: "sr" }, f, open_all())) == "srt Split Right"
+    // The letters stand scattered in the command, so it is only there when nothing says it better.
+    assert names(rows(State { query: "srt" }, f, open_all())) == "srt"
     assert names(rows(State { query: "> srt" }, f, open_all())) == "Split Right"
     assert names(rows(State { query: "@srt" }, f, open_all())) == "srt"
     let s = State {}
     let out = desk.base.Out {}
     update(mut s, f, .Typed { text: ">quit" }, mut out)
     assert out.asks[0] is .Search { text } && text.is_empty()
+}
+
+test "host finds Computers, and no command that only has its letters somewhere" {
+    let f = some_facts()
+    f.commands = desk.app.all_commands()
+    let all = rows(State { query: "> host" }, f, open_all())
+    assert all[0].title == "Computers"
+    assert !all.any({ r => r.title == "Show or Hide the List" || r.title.starts_with("Type in Every Pane") })
+    assert rows(State { query: "> font" }, f, open_all())[0].title == "Choose Font"
+}
+
+test "Control with N and J goes down in a list, and with P and K up" {
+    for mac in [true, false] {
+        let ctrl = if mac { ui.Mods { ctrl: true } } else { ui.Mods { cmd: true } }
+        let f = some_facts()
+        f.mac = mac
+        for (ch, by) in desk.base.LIST_KEYS {
+            let key = ui.KeyIn.Char { ch }
+            let e = ui.InputEvent { kind: .Key { key, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 9.0, 9.0), mods: ctrl, time_ns: 0 }
+            assert pressed(State {}, f, open_all(), [], e) is .Send(.Step { by: got }) && got == by
+            assert desk.base.list_key(key, ui.Mods {}, mac) == key
+            assert desk.base.list_key(key, ui.Mods { shift: true, ..ctrl }, mac) == key
+        }
+    }
 }
 
 test "close session finds the command that asks for confirmation" {

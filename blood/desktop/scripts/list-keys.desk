@@ -1,0 +1,32 @@
+# Control with N and J goes down in Find and in a list, and with P and K up.
+focus
+wait $
+linux key ctrl-shift-k
+mac key cmd-k
+wait Commands
+type host
+wait Computers
+gone Show or Hide the List
+shot host.png
+key escape
+gone Commands
+# Keys is the seventh of all commands. Down seven rows and up one, twice.
+linux key ctrl-shift-k
+mac key cmd-k
+wait Commands
+type >
+wait New Session
+key ctrl-n
+key ctrl-j
+key ctrl-n
+key ctrl-j
+key ctrl-n
+key ctrl-j
+key ctrl-n
+key ctrl-p
+key ctrl-j
+key ctrl-k
+shot seventh.png
+key enter
+wait change it
+key escape

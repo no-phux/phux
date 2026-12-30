@@ -55,7 +55,7 @@ pub enum Msg {
 
 pub fn commands() -> Vec<desk.base.Command> {
     [
-        desk.base.Command { name: "computers", title: "Computers", group: .App },
+        desk.base.Command { name: "computers", title: "Computers", group: .App, also: "hosts machines servers remote ssh" },
         desk.base.Command { name: "computer", title: "Computer", group: .App, given: "name" },
         desk.base.Command { name: "add-computer", title: "Add a Computer", group: .App, given: "address" },
         desk.base.Command { name: "open-link", title: "Add the Computer of a Link", group: .App, given: "link" },

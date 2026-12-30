@@ -20,7 +20,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         foot(s, f, mut v)
         let keys: Vec<(str, str)> = if s.at < all.len() && all[s.at].run is .Some(_) { [(desk.base.sign(f, .Enter), "choose")] } else { [] }
         desk.base.hint(f, "", keys, mut v)
-    }) { mut v => v.on_input { move e => pressed(e) } }
+    }) { mut v => v.on_input { move e => pressed(f, e) } }
 }
 
 priv fn entry(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
@@ -33,11 +33,14 @@ priv fn entry(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn pressed(e: ui.InputEvent) -> ui.Reply<Msg> {
+priv fn pressed(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
-        .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
-        .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
-        .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
+        .Key { key, .. } => match desk.base.list_key(key, e.mods, f.mac) {
+            .Down => .Send(.Step { by: 1 }),
+            .Up => .Send(.Step { by: -1 }),
+            .Enter => .Send(.Take { row: .None }),
+            _ => .Pass,
+        },
         _ => .Pass,
     }
 }
@@ -50,7 +53,7 @@ priv fn words_box(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui
 priv fn head(s: State, f: desk.base.Facts, what: str, mut v: ui.View<Msg>) {
     desk.base.list_title(f, title(what), mut v)
     let said = words(s, f, what)
-    if what == "computers" { desk.base.typed_line(f, s.typed, said, mut v, |move e| pressed(e)) { move text => .Typed { text } }; return }
+    if what == "computers" { desk.base.typed_line(f, s.typed, said, mut v, |move e| pressed(f, e)) { move text => .Typed { text } }; return }
     if f.computers.any({ c => c.connecting() && what == "computer ${c.name}" }) {
         v.row("connecting", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: desk.base.PAD }) { mut v =>
             desk.base.spinner(f, "progress", 14.0, mut v)

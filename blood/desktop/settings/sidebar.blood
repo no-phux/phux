@@ -45,6 +45,8 @@ priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.field("field", desk.base.hinted("Search settings"), s.query, ui.FieldSpec { h: .Fixed { pt: f.room_for(desk.base.FIELD) }, style: v.style(field) }) { move text => .Search { text } }
         v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
         v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
+        let ctrl = if f.mac { ui.Mods { ctrl: true } } else { ui.Mods { cmd: true } }
+        for (ch, by) in desk.base.LIST_KEYS { v.on_key(.Char { ch }, ctrl, .Step { by }) }
         v.on_key(.Enter, ui.Mods {}, .Take)
         v.on_input { move e => desk.base.left(f, e) }
         if !s.query.is_empty() {

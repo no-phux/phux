@@ -74,6 +74,7 @@ had the older desktop app, [your settings come along once](./move-desktop.md). T
 | | Linux | Mac |
 | --- | --- | --- |
 | Find: commands, sessions, text | Ctrl+Shift+K | Cmd+K |
+| Down, up in Find and in lists | Ctrl+N, Ctrl+P (or J, K) | Ctrl+N, Ctrl+P (or J, K) |
 | New pane | Ctrl+Shift+T | Cmd+T |
 | Split right | Ctrl+Shift+D | Cmd+D |
 | Split down | Ctrl+Shift+E | Cmd+Shift+D |

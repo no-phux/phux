@@ -104,7 +104,7 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
             if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) {
                 if name == "find" || name == "keys" { return .Send(.Chord { name }) }
             }
-            match key {
+            match desk.base.list_key(key, e.mods, f.mac) {
                 // The keyboard stays with the picked row, which is the one that is marked.
                 .Tab => .Send(.Step { by: if e.mods.shift { -1 } else { 1 } }),
                 .Down => .Send(.Step { by: 1 }),
