@@ -72,9 +72,11 @@ extension HandSurface {
         try probe.checkpoint("resume: document back")
         try await wait("the pane to make room again after resume") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
         try probe.checkpoint("resume: room back")
-        keyboard.qualify("echo \(word)")
+        // The shell waits at the start of a line, since a prompt may be longer than the word above it.
+        keyboard.qualify("echo \(word); read x")
         try probe.checkpoint("resume: typed")
         try await until("the word typed after resume") { try await self.wordAboveCaret() } is: { $0 == word }
+        keyboard.qualify("")
     }
 
     private func upgradeShown(for computer: String) -> Bool {
