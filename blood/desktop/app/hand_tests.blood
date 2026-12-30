@@ -132,6 +132,21 @@ test "the sidebar filter owns the keyboard while a wide pane stays visible" {
     assert s.app.types_at(win) is .Some(_)
 }
 
+test "the keyboard stays up for a pane that is on its way, and not over the list" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let win = s.app.windows[0].id
+    assert s.app.takes_letters(win)
+    s.does("split-right")?
+    assert s.app.lines[0].core.awaits() is .Some(_)
+    // No pane has the focus, but what is typed now is kept for the new one.
+    assert s.app.types_at(win) is .None && s.app.takes_letters(win)
+    s.does("toggle-list")?
+    assert s.app.windows[0].covers_panes() && !s.app.takes_letters(win)
+}
+
 /// What a screen reader or a hand could find in the whole window.
 pub fn Fake.has(s: Fake, label: str) -> bool { std.text.from_utf8_lossy(picture(s.app).letters.view_of()).contains(label) }
 

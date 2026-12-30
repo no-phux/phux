@@ -41,7 +41,6 @@ final class HandSurface: UIView {
     private(set) var beganInPane = false
     private var holding: DispatchWorkItem?
     /// When the hold is due, by the system clock, and whether it was put off once.
-    private var holdDue: TimeInterval = 0
     private var deferredHold = false
     /// The simulator check turns this off to show the bug the deferral is for. Always on in use.
     var holdDefers = true
@@ -308,31 +307,38 @@ final class HandSurface: UIView {
 
     /// The first finger is down. These three are what a touch comes to, and what the simulator's check does.
     func landed(at: CGPoint, time: TimeInterval = CACurrentMediaTime()) {
+        var clock = LandingClock()
         haptics.prepare()
+        clock.step("haptics")
         coast = nil
         touches.began(at: at, time: time)
         beganInPane = phux_native_pane_at(handle, Float(at.x), Float(at.y))
+        clock.step("pane_at")
         point(3, at)
         point(4, at)
-        holdDue = ProcessInfo.processInfo.systemUptime + HandTouches.hold
-        deferredHold = false
-        armHold(after: HandTouches.hold)
-        // Now, so that `asks` says whether Blood drags with this finger.
+        clock.step("points")
+        // Now, so that `asks` says whether Blood drags with this finger. The hold is counted from after it: a long
+        // landing is not a long press.
         turn()
+        clock.step("turn")
+        #if targetEnvironment(simulator)
+        HandSurface.lastLanding = clock.steps.joined(separator: ", ")
+        #endif
+        deferredHold = false
+        armHold(after: HandTouches.hold - HandTouches.deferral)
     }
 
     private func armHold(after delay: TimeInterval) {
+        holding?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.holdCame() }
         holding = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    /// The hold's timer fired. If the main thread ran late, a lift it has not
-    /// handled yet may be queued behind this timer. Give the queued touches a
-    /// moment to come in, and hold only if the finger is still down then.
+    /// The hold's timer fired. A lift the main thread has not handled yet may be queued behind this timer. Every hold
+    /// waits one deferral for those touches, and holds only if the finger is still down then.
     func holdCame() {
-        let late = ProcessInfo.processInfo.systemUptime - holdDue > HandTouches.lateness
-        if late && holdDefers && !deferredHold {
+        if holdDefers && !deferredHold {
             deferredHold = true
             return armHold(after: HandTouches.deferral)
         }
