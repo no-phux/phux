@@ -31,7 +31,10 @@ pub fn Facts.letters_size(f: Facts) -> f32 { letters_at(f.look.size, f.hand) }
 pub fn letters_at(size: f32, hand: Option<Hand>) -> f32 { if hand is .Some(h) { std.num.max(size, READ) * h.text } else { size } }
 
 /// The size of all other words, which is `size` where nobody asks for another one.
-pub fn Facts.text_size(f: Facts, size: f32) -> f32 { if f.hand is .Some(h) { size * h.text } else { size } }
+pub fn Facts.text_size(f: Facts, size: f32) -> f32 { if f.hand is .Some(h) { std.num.max(size * h.text, std.num.min(size, LEAST)) } else { size } }
+
+/// No words get smaller than this because the person wants all text smaller.
+priv const LEAST: f32 = 11.0
 
 /// What an iPhone gives the text of a list at its usual size.
 priv const READ: f32 = 16.0
