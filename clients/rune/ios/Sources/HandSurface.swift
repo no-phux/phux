@@ -56,8 +56,8 @@ final class HandSurface: UIView {
     var tookCount = 0
     /// The check's hook for one turn: it runs at the end of `turn()` and clears itself when it is done.
     var onTurnEnd: (() -> Void)?
-    /// Set by the check: the next connection the phone takes goes through the slow relay.
-    var relayNext = false
+    /// Set by the check: each connection the phone takes goes through the slow relay. A first one may be given up.
+    var relaysNew = false
     #endif
     private var layout: HandLayout?
     private lazy var orders = HandOrders(surface: self)

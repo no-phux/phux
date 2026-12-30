@@ -51,10 +51,11 @@ extension HandSurface {
             }
         }
         // The next connection, the session's own, goes through the slow relay, so turns fall between its greeting and picture.
-        relayNext = true
+        QualificationRelay.slowDown()
+        relaysNew = true
         defer {
             onTurnEnd = nil
-            relayNext = false
+            relaysNew = false
         }
         guard shutdown(tookWay, SHUT_RD) == 0 else {
             throw NativeFailure.message("The connection could not be cut: errno \(errno).")
