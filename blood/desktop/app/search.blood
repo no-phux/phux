@@ -8,7 +8,7 @@ priv const IN_ALL: u64 = 200
 
 pub struct Search {
     pub text: str,
-    /// The panes: the one with the keyboard, then those in view, then the others.
+    /// The panes: the one with the keyboard, then those in view, then the others, then those that no tab shows.
     pub all: Vec<Sought>,
     pub hits: Vec<desk.base.Hit> = [],
     /// The hits are those of the text before that have this one too, until a server answers.
@@ -51,6 +51,11 @@ priv fn App.sought(a: App, w: u64) -> Vec<Sought> {
         else if s.in_view && t.in_view { near.push(move one) }
         else { rest.push(move one) }
     } } } }
+    // One that no tab shows runs on, and choosing a line in it brings it back.
+    for c in a.windows[w].facts.computers { for s in c.sessions { for p in s.hidden {
+        let place = desk.base.Place { line: p.pane.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }
+        rest.push(Sought { place, computer: c.name.clone(), name: p.name.clone() })
+    } } }
     first.append_move(move near)
     first.append_move(move rest)
     first
