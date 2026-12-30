@@ -198,6 +198,7 @@ final class HandSurface: UIView {
 
     @objc private func resumes() {
         active = true
+        phux_native_returned(handle)
         layout = nil
         setNeedsLayout()
     }
@@ -213,53 +214,42 @@ final class HandSurface: UIView {
     func turn() {
         guard active, !turning, handle != 0, renderer != nil else { return }
         turning = true
+        var marks = LandingClock()
+        #if targetEnvironment(simulator)
+        let begun = CACurrentMediaTime()
+        #endif
         asks = phux_native_turn(handle)
+        marks.step("native")
         turning = false
         orders.drain()
+        marks.step("orders")
         guard handle != 0 else { return } // An order can replace this view.
         keyboard.follow()
+        marks.step("keyboard")
         clock.follow(handle)
+        marks.step("clock")
         refreshAgentCard()
+        marks.step("agent")
         link?.isPaused = !(owesFrame || coast != nil || asks & 1 != 0)
+        #if targetEnvironment(simulator)
+        noteTurn(marks, begun: begun)
+        #endif
     }
 
-    fileprivate func ticked(_ link: CADisplayLink) {
+    func ticked(_ link: CADisplayLink) {
         if let step = coast?.next(at: link.targetTimestamp) {
             scroll(by: step, UI_WHEEL_PHASE_CHANGED << UI_WHEEL_MOMENTUM_SHIFT)
         } else if coast != nil {
             coast = nil
             scroll(by: .zero, UI_WHEEL_PHASE_ENDED << UI_WHEEL_MOMENTUM_SHIFT)
         }
-        if owesFrame, let renderer, let scale = window?.screen.scale {
-            ui_metal_resize(renderer, UInt32(bounds.width), UInt32(bounds.height), Float(scale))
+        if owesFrame, let size = layout?.size {
+            // Blood draws a view at rest again for a size, also for the same one, and not for a tick. The bit keeps
+            // what a finger holds, as in Blood's own view.
+            point(2, CGPoint(x: size.width, y: size.height), mods: 1 << 24)
         }
         send(1)
         turn()
-    }
-
-    // MARK: What the orders bring
-
-    func answer(_ n: UInt32, _ text: String?) {
-        let bytes = Array((text ?? "").utf8)
-        phux_native_answer(handle, n, text != nil, bytes, bytes.count)
-        wake()
-    }
-
-    func answer(_ n: UInt32, picture path: String) {
-        let bytes = Array(path.utf8)
-        phux_native_picture(handle, n, bytes, bytes.count)
-        wake()
-    }
-
-    func took(_ way: Int32, line: UInt32) {
-        phux_native_way(handle, line, way)
-        wake()
-    }
-
-    func refused(_ why: String, line: UInt32) {
-        let bytes = Array(why.utf8)
-        phux_native_no_way(handle, line, bytes, bytes.count)
-        wake()
     }
 
     // MARK: Events
@@ -308,7 +298,10 @@ final class HandSurface: UIView {
     /// The first finger is down. These three are what a touch comes to, and what the simulator's check does.
     func landed(at: CGPoint, time: TimeInterval = CACurrentMediaTime()) {
         var clock = LandingClock()
-        haptics.prepare()
+        #if targetEnvironment(simulator)
+        HandSurface.mark("a landing")
+        #endif
+        haptics.prepare(after: HandTouches.prepareDelay, ["medium"])
         clock.step("haptics")
         coast = nil
         touches.began(at: at, time: time)
@@ -322,7 +315,7 @@ final class HandSurface: UIView {
         turn()
         clock.step("turn")
         #if targetEnvironment(simulator)
-        HandSurface.lastLanding = clock.steps.joined(separator: ", ")
+        HandSurface.lastLanding = clock.steps.joined(separator: ", ") + "; in turn: " + HandSurface.lastTurn
         #endif
         deferredHold = false
         armHold(after: HandTouches.hold - HandTouches.deferral)
@@ -372,6 +365,8 @@ final class HandSurface: UIView {
             phux_native_swipe(handle, Float(origin.x), Float(origin.y), Float(dx), false)
         }
         if touches.state != .pressed { holding?.cancel() }
+        if touches.state == .scrolling { haptics.cancelPreparing() }
+        if touches.state == .swiping && before != .swiping { haptics.cancelPreparing(); haptics.prepare(["selection"]) }
         if before == .pressed && (touches.state == .swiping || step != nil) {
             send(UI_EV_BLUR)
         }
@@ -390,6 +385,7 @@ final class HandSurface: UIView {
     func lifted(at: CGPoint, at time: TimeInterval) {
         moved(to: at, at: time)
         holding?.cancel()
+        haptics.cancelPreparing()
         let state = touches.state
         if state == .swiping { finishSwipe(at: time) }
         coast = touches.ended(at: time)
@@ -409,6 +405,7 @@ final class HandSurface: UIView {
 
     private func endTouch() {
         holding?.cancel()
+        haptics.cancelPreparing()
         guard finger != nil else { return }
         finger = nil
         if touches.state == .swiping { settleSwipe(committed: false) }
@@ -488,12 +485,4 @@ final class HandSurface: UIView {
         UIAccessibility.post(notification: .pageScrolled, argument: nil)
         return true
     }
-}
-
-/// A display link keeps its target, which must not be the view.
-@MainActor
-private final class HandTick: NSObject {
-    private weak var surface: HandSurface?
-    init(_ surface: HandSurface) { self.surface = surface }
-    @objc func tick(_ link: CADisplayLink) { surface?.ticked(link) }
 }

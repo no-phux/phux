@@ -43,6 +43,12 @@ pub fn leave(handle: u64) {
     provide { std.os.Libc } { provide { std.sys.Host } { for l in mut h.app.lines { l.send() } } }
 }
 
+/// The person is back at an app that the system may have stopped, and its connections may be gone.
+@export("phux_native_returned")
+pub fn returned(handle: u64) {
+    with(handle) { mut h => for l in mut h.app.lines { l.server.returned(); l.server.try_sooner(h.app.now) } }
+}
+
 @export("phux_native_close")
 pub fn close(handle: u64) {
     save(handle)

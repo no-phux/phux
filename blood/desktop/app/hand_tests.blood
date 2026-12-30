@@ -339,3 +339,63 @@ test "a phone is not offered what only a computer can do, and each of those is a
     all.sort()
     assert named == all
 }
+
+/// Where a person is on a phone, with what the server would be told.
+priv fn stands(d: Desk) -> str {
+    let w: view Window = d.app.windows[0]
+    let t: view desk.base.Tile = w.facts.frames[0].tiles[0]
+    let picked = if t.picked is .Some(p) { "${p.from.0} ${p.to.0}" } else { "none" }
+    "picked ${picked} row ${d.app.lines[0].core.client.panes[0].scroll} over ${[o.what.clone() for o in w.facts.over]} cells ${t.cols}x${t.rows} told ${d.app.lines[0].core.out.len()}"
+}
+
+/// As the phone's own app does, in sixteenths of a point.
+priv fn sends(mut d: Desk, kind: u32, mods: u32, x: f32, y: f32) {
+    ui.ios.route_with(mut d.scene, mut d.app, ui.engine.HostEvent { kind, mods, a: (x * 16.0).round().to_i32(), b: (y * 16.0).round().to_i32(), t_ns: 0 },
+        |a: App, mut v: ui.View<Event>| { draw(a.windows[0], a.panes, mut v) },
+        { mut a, move event, move cmds => { a.update(move event, mut cmds); cmds } })
+}
+
+test "the same size again draws all of it anew, moves nothing, and tells the server nothing" {
+    for menu in [false, true] {
+        let s = held(393.0, 852.0)?
+        s.app.windows[0].to_front()
+        for i in 0..100u64 { s.prints(0, "alpha beta ${i}\r\n")? }
+        s.did = true
+        let _ = s.turn(2)?
+        s.app.lines[0].core.scroll_pane(0, .Delta(50))
+        s.did = true
+        let _ = s.turn(3)?
+        let at = s.app.windows[0].facts.frames[0].tiles[0].at
+        s.app.hold(s.app.windows[0].id, at.x + 20.0, at.y + 40.0)
+        if menu { s.app.windows[0].facts.over.push(desk.base.Over { area: "finder", what: "menu", on: .Some(s.app.windows[0].facts.frames[0].tiles[0].pane.clone()) }) }
+        s.did = true
+        let _ = s.turn(4)?
+        s.app.lines[0].core.out.clear()
+        let d = Desk { app: s.app, scene: ui.Scene.open<Event>(4096, 393.0, 852.0), shell: ui.Window.headless(.Dark) }
+        for _ in 0..4u64 { d.shows() }
+        let was = stands(d)
+        assert was.contains("picked 0 4") && was.ends_with("told 0") && was.contains("over [menu") == menu
+        let quads = d.shell.core.fb.quads.len()
+        // A tick leaves a view at rest as it is, which is why a picture that was lost needs the size.
+        for (kind, draws) in [(1u32, false), (2, true)] {
+            sends(mut d, kind, 1 << 24, 393.0, 852.0)
+            assert d.scene.wants_frame_now() == draws
+        }
+        d.shows()
+        let _ = d.app.settle()
+        std.test.assert_eq("where the person is", stands(d), was)
+        assert d.shell.core.fb.quads.len() == quads && !d.scene.wants_frame_now()
+        if menu { continue }
+        // A finger that pulls the end of what is selected goes on pulling, which it would not without the bit.
+        let p = d.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
+        let t = d.app.windows[0].facts.frames[0].tiles[0].clone()
+        let x = t.at.x + (p.to.0 + 1).to_f32() * t.at.w / t.cols.to_f32()
+        let y = t.at.y + (p.to.1 + 1).to_f32() * t.at.h / t.rows.to_f32() + 6.0
+        for (mods, holds) in [(1u32 << 24, true), (0, false)] {
+            for (kind, on) in [(3u32, x), (4, x), (3, x + 30.0)] { sends(mut d, kind, 0, on, y) }
+            assert d.scene.is_dragging()
+            sends(mut d, 2, mods, 393.0, 852.0)
+            assert d.scene.is_dragging() == holds
+        }
+    }
+}
