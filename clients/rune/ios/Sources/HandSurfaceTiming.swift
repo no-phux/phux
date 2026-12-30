@@ -17,10 +17,11 @@ extension HandSurface {
     /// The last frame drawn: how long its draw took, and whether Metal dropped a frame.
     @MainActor static var lastDraw = ""
 
-    @MainActor static func noteDraw(since start: TimeInterval, lost: Bool) {
+    @MainActor func noteDraw(since start: TimeInterval, lost: Bool) {
         let ms = Int(((CACurrentMediaTime() - start) * 1000).rounded())
-        lastDraw = "draw \(ms) ms, \(lost ? "dropped a frame" : "no frame dropped")"
-        if !lost { framesDrawn += 1 }
+        let met = HandPaceCounts.all.draw(on: self, since: start, lost: lost)
+        HandSurface.lastDraw = "draw \(ms) ms, \(lost ? "dropped a frame" : "no frame dropped")\(met)"
+        if !lost { HandSurface.framesDrawn += 1 }
     }
 
     /// The renderer's trace lines, read back: the largest fourth number (the maximum) of each timing field, and the drops.
