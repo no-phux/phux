@@ -30,6 +30,7 @@ pub fn app_wake(a: desk.app.App, now: u64) -> Option<u64> {
     consider(mut wake, a.updates.wake())
     consider(mut wake, a.lua.wake())
     consider(mut wake, a.widgets.wake())
+    consider(mut wake, a.voice.wake())
     tui_deadlines(mut wake, a, now)
     wake
 }

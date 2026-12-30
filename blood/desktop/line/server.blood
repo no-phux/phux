@@ -319,13 +319,15 @@ priv fn expecting(core: bphux.state.Core) -> Option<Reply> {
     .Some(Reply { pane: id.to_owned(), seq: pane.replica.seq, until_ns: core.now_ns + REPLY_NS })
 }
 
+/// Nothing goes out before the way is open: who opens it takes a word from here for the end of it. What the old
+/// connection still had to say, the next one learns when it greets.
 pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Libc } {
     let sent = s.typing.sent
-    s.typing.leaves(mut core.out, s.fd >= 0, core.now_ns)
+    s.typing.leaves(mut core.out, s.is_open(), core.now_ns)
     if s.typing.sent != sent { s.rests_ns = .None; s.reply = expecting(core) }
     s.tx.push_bytes(core.out)
     core.out.clear()
-    if s.fd < 0 { s.tx.clear(); return }
+    if !s.is_open() { s.tx.clear(); return }
     let sent: u64 = 0
     let fd = std.os.from_raw(s.fd)
     while sent < s.tx.len() {

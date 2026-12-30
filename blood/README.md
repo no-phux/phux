@@ -9,6 +9,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`web/`](./web) | The client in a browser: `client/` as WebAssembly, and its page | What `phux web` gives out |
 | [`phone/`](./phone) | The mobile event loop and C interface | The iOS app and Android's opt-in native workspace |
 | [`desktop/`](./desktop/README.md) | The shared graphical workspace and desktop host | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
+| [`voice/`](./voice) | `phux-voice`, which turns speech into text with the engine of Hex (`.config/hex.json`) | Beside the desktop app; it speaks lines of JSON |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 
@@ -33,6 +34,7 @@ export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 (cd blood/model && $BLOOD test .)             # the models of the server
 bun tools/main.ts desk test .                 # the desktop app
 bun tools/main.ts desk run blood/desktop/scripts/*.desk   # and by hand, as it were
+bun tools/main.ts voice test .                # what turns speech into text; Linux needs cmake
 bun tools/main.ts web-app check               # the client in a browser, and its page
 bun tools/main.ts web-app build DIRECTORY     # PHUX_WEB_PAGE=DIRECTORY has `phux web` use it
 bun tools/main.ts blood-lint                  # all of it

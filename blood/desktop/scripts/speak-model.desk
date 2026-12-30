@@ -1,0 +1,17 @@
+# Without the model it asks first, and fetches it only then.
+# before "$REPO/blood/desktop/scripts/speak.sh" no-model
+focus
+size 1100 700
+wait $
+run speak
+wait 697 MB
+shot asks.png
+click Get It
+wait Getting the voice model
+shot comes.png
+gone Getting the voice model
+run speak
+wait Now it
+shot hears.png
+run speak
+gone Writing

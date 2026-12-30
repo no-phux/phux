@@ -41,6 +41,7 @@ pub enum Msg {
     Places(desk.places.Msg),
     Plugins(desk.plugins.Msg),
     Changes(desk.changes.Msg),
+    Voice(desk.voice.Msg),
 }
 
 /// Every command of every area.
@@ -59,6 +60,7 @@ pub fn all_commands() -> Vec<desk.base.Command> {
     add(mut out, "changes", desk.changes.commands())
     add(mut out, "pages", desk.pages.commands())
     add(mut out, "talk", desk.talk.commands())
+    add(mut out, VOICE, desk.voice.commands())
     out
 }
 
@@ -102,7 +104,7 @@ pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: de
         .Places(m) => desk.places.update(mut a.places, f, move m, mut out),
         .Plugins(m) => desk.plugins.update(mut a.plugins, f, move m, mut out),
         .Changes(m) => desk.changes.update(mut a.changes, f, move m, mut out),
-        .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Dismiss { .. } | .Away | .Stay | .TuiInput { .. } => {},
+        .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Dismiss { .. } | .Away | .Stay | .TuiInput { .. } | .Voice(_) => {},
     }
 }
 
