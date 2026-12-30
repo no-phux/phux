@@ -24,7 +24,9 @@ type " got$((1+2))
 key enter
 wait box/@
 wait got3
-run copy-pane-link
+right cell 1 1
+wait Copy Link to This Pane
+click Copy Link to This Pane
 type clear; echo "
 run paste
 type " got$((2+2))

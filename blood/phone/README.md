@@ -15,7 +15,7 @@ folded panes or, on a single-pane phone tab, through tabs. Tap the terminal
 or the focused pane's keyboard button on phone or Duo. To hide the keyboard,
 tap the rightmost button in the strip above the keys.
 More keeps split actions within reach. Pane Options contains Rename, Mute,
-Copy Address and Close. In New Session, enter a name and press Return or
+Copy Address, Copy Link to This Pane and Close. In New Session, enter a name and press Return or
 Create. Options shows the folder, command and computer.
 Sessions uses the whole compact screen. Tap a session name to resume it.
 Tap its miniature to choose a tab or an individual pane. Inside a folded

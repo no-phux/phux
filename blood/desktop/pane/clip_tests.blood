@@ -21,3 +21,17 @@ test "a copy that a program asks for goes the way it came, so that the program h
     update(mut s, facts(t), .Allow { on: on(), yes: true }, mut yes)
     assert yes.asks.len() == 2 && yes.asks[1] is .Input { act: .CopyText { text }, .. } && text == "hi"
 }
+
+priv fn copied(f: desk.base.Facts, name: str) -> str {
+    let out = desk.base.Out {}
+    command(mut State {}, f, bphux.input.Named { name: name.clone() }, .Some(on()), mut out)
+    if out.asks.len() == 1 && out.asks[0] is .Copy { text } { text.clone() } else { "" }
+}
+
+test "a pane's address and its link name the computer that it is on" {
+    let f = facts(tile_of())
+    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [desk.base.Session { name: "work", line: on().line, known: true }] }]
+    assert copied(f, "copy-pane-id") == "@1" && copied(f, "copy-pane-link") == "phux://pane/@1"
+    f.computers[0].name = "box"
+    assert copied(f, "copy-pane-id") == "box/@1" && copied(f, "copy-pane-link") == "phux://pane/box/@1"
+}
