@@ -41,6 +41,14 @@ extension HandSurface {
             throw NativeFailure.message("The keyboard was down when the empty session was seen.")
         }
         try probe.checkpoint("reopen: typed while empty")
+        // While no pane is there the caret's place reads as zeros, so the line is not read until the pane is back.
+        var back = false
+        for _ in 0..<100 where !back {
+            var caret: [Float] = [0, 0, 0, 0]
+            back = phux_native_caret(handle, &caret, caret.count)
+            if !back { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        guard back else { throw NativeFailure.message("the pane did not come back after the cut") }
         try await until("the line typed while the session was empty") { try await self.wordAboveCaret() } is: { $0 == late }
         guard keyboard.isUp else { throw NativeFailure.message("The keyboard went away after the line typed while empty.") }
         keyboard.qualify("")
