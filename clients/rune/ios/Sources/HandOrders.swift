@@ -43,6 +43,8 @@ final class HandOrders {
             }
         case "ring": surface.haptics.play(["soft"])
         case "tap": surface.haptics.play(["light"])
+        case "keyboard": surface.keyboard.toggle()
+        case "ground": surface.stands(onDark: order.text == "dark")
         default: NSLog("Phux: the app asked for %@, which this phone does not know", order.what)
         }
     }

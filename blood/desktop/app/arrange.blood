@@ -9,6 +9,7 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     let at = a.windows[w].facts.at
     let filled = a.windows[w].facts.filled || a.windows[w].facts.compact()
     let away = a.windows[w].covers_panes()
+    a.windows[w].facts.key_row = a.windows[w].facts.keys_for(if away { .List } else if a.has_talk_in_front(w) { .Talk } else { .Terminal })
     let scale = a.windows[w].facts.window.scale
     let cell = a.panes.cell_on(scale)
     let shown: Vec<u64> = []
@@ -131,6 +132,14 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     }
     split_dividers(id, grid, tiling, mut dividers)
     out
+}
+
+/// The pane with the keyboard shows what its agent and the person say.
+priv fn App.has_talk_in_front(a: App, w: u64) -> bool {
+    let at = a.windows[w].facts.at
+    if at >= a.windows[w].frames.len() { return false }
+    let n = a.numbered(a.windows[w].frames[at].line) ?? { return false }
+    if a.lines[n].core.client.focus() is .Some(id) { a.lines[n].core.shows_talk(id) } else { false }
 }
 
 priv fn split_dividers(id: desk.base.LineId, grid: Cells, tiling: bphux.screen.Tiling, mut dividers: Vec<desk.base.Divider>) {

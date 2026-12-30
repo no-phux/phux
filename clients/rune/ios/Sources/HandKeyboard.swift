@@ -40,6 +40,11 @@ final class HandKeyboard {
         follow()
     }
 
+    /// The key for it above the keyboard. Away it goes as when a person puts it away, so that it stays away.
+    func toggle() {
+        if isUp { _ = input.resignFirstResponder() } else { tapped() }
+    }
+
     private func dismissedByPerson() {
         if into == .field { dismissed = true } else { wanted = false }
         surface.setNeedsLayout()

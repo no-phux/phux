@@ -28,6 +28,8 @@ extension HandSurface {
         await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
         try await wait("the keyboard") { self.keyboard.isUp }
         try await wait("the pane to make room for the keyboard") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
+        // The app is dark until a person chooses otherwise, and this phone is light.
+        try await wait("a keyboard as dark as the terminal") { self.keyboard.input.keyboardAppearance == .dark }
         try probe.checkpoint("shell output")
         try await resumeKeepsTyping(probe)
         // The shell waits below the answer, so its place is known.
@@ -46,6 +48,7 @@ extension HandSurface {
         try await until("the newest line after a scroll back") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await select(at: aboveCaret(), probe: probe, expected: marker)
         try await picture("ios-hand", probe)
+        try await keyboardKey(probe)
         pin(CGSize(width: 320, height: 568))
         try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand-small", probe)
@@ -78,6 +81,35 @@ extension HandSurface {
         try probe.checkpoint("resume: typed")
         try await until("the word typed after resume") { try await self.wordAboveCaret() } is: { $0 == word }
         keyboard.qualify("")
+    }
+
+    /// The key for the keyboard in the row above it: away and back with the key alone, and away with it, then back with
+    /// a tap on the pane.
+    private func keyboardKey(_ probe: QualificationProbe) async throws {
+        let watch = KeyboardWatch()
+        for back in ["the key", "a tap on the pane"] {
+            try probe.checkpoint(flags("keyboard key: away, then \(back)"))
+            try await press("Hide the keyboard")
+            try await expect("the keyboard put away by its key", watch) { !self.keyboard.isUp }
+            try await expect("the pane to take the keyboard's room", watch) { self.keyboardRoom <= self.safeAreaInsets.bottom + 1 }
+            if back == "the key" {
+                try await picture("ios-hand-away", probe)
+                try await press("Show the keyboard")
+            } else {
+                await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
+            }
+            try await expectTapped("the keyboard after \(back)", watch, probe)
+        }
+    }
+
+    /// A finger on what VoiceOver calls this.
+    private func press(_ name: String) async throws {
+        var key: CGRect?
+        try await wait("the key \(name)") {
+            key = self.reader.elements.first { $0.accessibilityLabel == name }?.accessibilityFrameInContainerSpace
+            return key != nil
+        }
+        if let key { await touch([CGPoint(x: key.midX, y: key.midY)]) }
     }
 
     /// A pane in Claude's modes: mouse reporting, the alternate screen, bracketed paste and focus reporting. The agent

@@ -9,36 +9,46 @@ wait work
 click work
 wait Show the List
 wait $
-phone 59 336 1
+# The keys are there without the keyboard, and one of them brings it.
 wait Escape
+wait Show the keyboard
+# Under a finger the button of the arrows steers, and a tap on it opens them.
+click Arrows
+wait Left, button
+shot arrows.png
+click Hide the arrows
+gone Left, button
+phone 59 336 1
+wait Hide the keyboard
 type echo first$((6*7))
 key enter
 wait first42
 shot keys.png
 # The row of keys goes sideways to those that do not fit.
-swipe 200 494 0 -300
-gone Escape
+swipe 200 488 0 -500
+gone Shift and Tab
+wait Escape
 click Pipe
 wait $ |
 shot keys-end.png
-swipe 200 494 0 300
-wait Escape
+swipe 200 488 0 500
+wait Shift and Tab
 # Control is for one key.
 click Control for the next key
-hold 78 494 78 494
+hold 74 488 74 488
 shot keys-ctrl.png
 # The finger that slides off it pulls the row, and the keyboard stays with the pane.
-drop 300 494
-swipe 200 494 0 -40
+drop 300 488
+swipe 200 488 0 -40
 type u
 gone $ |
-swipe 200 494 0 300
+swipe 200 488 0 500
 type seq 101 $((300-1))
 key enter
 wait 299
 gone first42
 phone 59 34
-gone Escape
+wait Show the keyboard
 swipe 200 400 5000
 wait first42
 sh phux send-keys work 'echo more' Enter
@@ -70,5 +80,5 @@ click work
 wait Show the List
 shot small-pane.png
 phone 20 216 1
-wait Escape
+wait Hide the keyboard
 shot small-keys.png

@@ -62,7 +62,7 @@ key enter
 wait typing49
 shot keyboard.png
 phone 59 34
-gone Escape
+wait Show the keyboard
 size 951 669
 phone 24 21
 wait Hide the List

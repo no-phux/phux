@@ -4,6 +4,9 @@ namespace desk.base
 /// The least that a finger can be asked to hit.
 pub const TOUCH: f32 = 44.0
 
+/// The row of the keys that a phone lacks, with the room around them.
+pub const KEY_ROW: f32 = 56.0
+
 /// What the device takes of the window. `safe` is what lies under its bars, or under the keyboard while that is
 /// up (`keys`). The ground is drawn there, and nothing else.
 @derive(Copy, Eq)
@@ -41,6 +44,28 @@ pub fn Facts.room_for(f: Facts, high: f32) -> f32 { if f.hand is .Some(h) { (hig
 
 /// How high a row of a panel is.
 pub fn Facts.row_high(f: Facts) -> f32 { if f.hand is .Some(_) { f.high_for(TITLE) } else { ROW } }
+
+/// What of those keys a window has.
+@derive(Copy, Eq)
+pub enum KeyRow { None, Board, All }
+
+/// What a finger has before it.
+@derive(Copy, Eq)
+pub enum Before { List, Talk, Terminal }
+
+/// A window with one pane has all of them even while the keyboard is away, so that the pane keeps a way to it. A
+/// conversation has a field for what is typed: there they do nothing, but for the one that puts the keyboard away.
+pub fn Facts.keys_for(f: Facts, on: Before) -> KeyRow {
+    let h = f.hand ?? { return .None }
+    match on {
+        .List => .None,
+        .Talk => if h.keys { .Board } else { .None },
+        .Terminal => if h.keys || f.compact() { .All } else { .None },
+    }
+}
+
+/// How much of the foot of the window they take.
+pub fn Facts.keys_high(f: Facts) -> f32 { if f.key_row is .None { 0.0 } else { KEY_ROW } }
 
 /// How high a button is.
 pub fn Facts.press_high(f: Facts) -> f32 { if f.hand is .Some(_) { f.high_for(TITLE) } else { BUTTON } }

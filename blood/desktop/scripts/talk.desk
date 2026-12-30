@@ -118,9 +118,17 @@ wait $
 drag 90 80 160 80
 wait Heard: still there?.
 gone Close pane
+# What is written there goes into a field, so the keys of a terminal are not in the way.
+gone Show the keyboard
 shot hand.png
+phone 59 336 1
+wait Hide the keyboard
+gone Shift and Tab
+shot hand-writes.png
+phone 59 34
 click Show the terminal
 wait Show the conversation
+wait Show the keyboard
 shot hand-terminal.png
 click Show the conversation
 wait Heard: still there?.

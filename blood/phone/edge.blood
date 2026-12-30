@@ -4,7 +4,7 @@ namespace phone
 
 bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
 
-/// `what` is `dial`, `hosts`, `copy`, `paste`, `link`, `ring`, `words` (a `Returned`) or `old`, which names a computer with a phux before 2.0. `n` is the line to dial for, or what to answer to.
+/// `what` is `dial`, `hosts`, `copy`, `paste`, `link`, `ring`, `words` (a `Returned`), `old`, which names a computer with a phux before 2.0, or `ground`, `dark` or `light` as the app is drawn now. `n` is the line to dial for, or what to answer to.
 @derive(std.Json)
 pub struct Order { what: str, n: u32 = 0, text: str = "" }
 
@@ -26,6 +26,8 @@ pub struct Edge {
     sends: Vec<desk.app.Asker> = [],
     /// The line whose old server the person was told of last.
     old: Option<u32> = .None,
+    /// What the phone was last told of the ground.
+    ground: Option<ui.terminal.ThemeKind> = .None,
 }
 
 priv const NO_PROGRAMS: str = "A phone runs no programs. Do this on a computer."
@@ -104,6 +106,13 @@ pub fn Edge.meets_old(mut e: Edge, a: desk.app.App) {
     for l in a.lines { if at == .Some(l.id.n) { e.order("old", l.computer) } }
 }
 
+/// The app is drawn dark or light, whatever the phone's own setting is. The keyboard and the clock above go with it.
+pub fn Edge.stands_on(mut e: Edge, kind: ui.terminal.ThemeKind) {
+    if e.ground == .Some(kind) { return }
+    e.ground = .Some(kind)
+    e.order("ground", if kind is .Dark { "dark" } else { "light" })
+}
+
 priv fn old_line(a: desk.app.App) -> Option<u32> {
     let w = a.front()?
     // The first connection starts on the list. A lone 1.x host has no
@@ -158,6 +167,7 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Link { url } => e.order("link", url),
         .Ring => e.order("ring", ""),
         .Tap => e.order("tap", ""),
+        .Board => e.order("keyboard", ""),
         .Reach { to } => if leads_out(to) { e.order("link", to.url) } else { a.say("A phone cannot open a port of another computer.") },
         .Exec { to, args, .. } => if is_hosts(to) && args.len() > 2 && args[1] == "host" && args[2] == "ls" { e.ask("hosts", to) } else if !e.send(to, args, mut a) { out.push(refused(to)) },
         .SignIn { to, .. } => out.push(refused(to)),

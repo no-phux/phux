@@ -24,6 +24,8 @@ final class HandSurface: UIView {
     var olderServer: ((String) -> Void)?
     /// An agent could not be started, and here is what was said.
     var wordsReturned: ((ReturnedWords) -> Void)?
+    /// The app is drawn on a dark ground now, or on a light one.
+    var groundChanged: ((Bool) -> Void)?
 
     private let onList: Bool
     private let edge = KeyboardEdge()
@@ -156,8 +158,13 @@ final class HandSurface: UIView {
         // All kinds of text grow alike here, by as much as the text of a list does.
         let text = UIFontMetrics(forTextStyle: .body).scaledValue(for: 100) / 100
         phux_native_look(handle, isDark, UIAccessibility.isReduceMotionEnabled, Float(text))
-        keyboard.input.match(dark: isDark)
         wake()
+    }
+
+    /// The app is drawn dark or light, which need not be the system's look.
+    func stands(onDark dark: Bool) {
+        keyboard.input.match(dark: dark)
+        groundChanged?(dark)
     }
 
     @objc private func rests() {

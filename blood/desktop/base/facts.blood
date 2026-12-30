@@ -19,6 +19,7 @@ pub struct Facts {
     pub detached: bool = false,
     pub glass: bool = false,
     pub hand: Option<Hand> = .None,
+    pub key_row: KeyRow = .None,
     pub smoothing: Timing = Timing {},
     /// What this window shows side by side.
     pub frames: Vec<Frame> = [],
