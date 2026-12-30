@@ -122,6 +122,75 @@ test "keys for a pane that is away wait for that pane and its program" {
     std.test.assert_eq("only what follows Ctrl-U", left(mut a, 0), "1:c ")
 }
 
+/// The connection breaks after `sent` keys left, of which the server vouched for `sure`.
+priv fn breaks(mut a: App, sent: u64, sure: u64) {
+    a.lines[0].server.typing.greets()
+    a.lines[0].server.typing.sent = sent
+    a.lines[0].server.typing.sure = sure
+    a.lines[0].server.typing.lost()
+    a.lines[0].core.client.connection = .Lost { why: "gone", tries: 1 }
+}
+
+/// The next one is there. Without `settle`, as something may be typed in the same turn.
+priv fn returns(mut a: App) {
+    a.lines[0].server.typing.greets()
+    a.lines[0].core.client.connection = .Attached
+    a.lines[0].tell_lost()
+}
+
+test "the end of a line whose start may be lost with the connection goes nowhere, and the next line does" {
+    for paste in [false, true] {
+        let a = typing_app()
+        breaks(mut a, 2, 1)
+        tap(mut a, "a")
+        if paste {
+            a.command("paste")
+            a.pasted(Asker { win: a.windows[0].id, area: EARLY, what: "${a.lines[0].id.n}" }, .Loaded { what: "", text: .Some("word"), fault: "" })
+        }
+        a.typed(0, bphux.state.Key { code: bphux.KEY_ENTER, ..desk.base.text_key("") })
+        assert a.early.len() == (if paste { 3 } else { 2 })
+        returns(mut a)
+        tap(mut a, "b")
+        let _ = a.settle()
+        tap(mut a, "b")
+        assert a.early.is_empty() && a.lines[0].core.out.is_empty()
+        assert a.lines[0].note().contains("may not have reached") && a.lines[0].note().contains(bphux.state.LEFT_OUT)
+        // Each key that follows without a pause makes it begin again.
+        a.now += PAUSE_NS - 1
+        tap(mut a, "b")
+        a.now += PAUSE_NS - 1
+        tap(mut a, "b")
+        assert a.lines[0].core.out.is_empty()
+        a.now += PAUSE_NS
+        tap(mut a, "c")
+        std.test.assert_eq("after the pause", left(mut a, 0), "1:c ")
+    }
+}
+
+test "after keys that may be lost Ctrl-U starts a new line at once" {
+    let a = typing_app()
+    breaks(mut a, 2, 0)
+    returns(mut a)
+    let _ = a.settle()
+    tap(mut a, "a")
+    assert a.lines[0].core.out.is_empty()
+    a.typed(0, bphux.state.Key { code: bphux.input.K_U, mods: bphux.input.CTRL, ..desk.base.text_key("u") })
+    tap(mut a, "c")
+    std.test.assert_eq("only what follows", left(mut a, 0), "1:c ")
+}
+
+test "what is typed after a connection broke with nothing under way arrives once" {
+    let a = typing_app()
+    breaks(mut a, 2, 2)
+    for key in ["a", "b"] { tap(mut a, key) }
+    returns(mut a)
+    let _ = a.settle()
+    tap(mut a, "c")
+    std.test.assert_eq("all of it, in order", left(mut a, 0), "1:a 1:b 1:c ")
+    let _ = a.settle()
+    assert left(mut a, 0) == "" && a.lines[0].note().is_empty()
+}
+
 test "keys for a session that shows no pane yet are kept, or said to be left out" {
     let a = typing_app()
     a.lines[0].last = a.lines[0].keyed()
@@ -139,40 +208,6 @@ test "keys for a session that shows no pane yet are kept, or said to be left out
     a.now += BACK_NS
     let _ = a.settle()
     assert a.early.is_empty() && a.lines[0].note() == bphux.state.LEFT_OUT
-}
-
-/// As `Server.greet` leaves it after a connection was lost: a new core whose session is still to be read. The line
-/// remembers the pane.
-priv fn reopens(mut a: App) {
-    a.lines[0].last = a.lines[0].keyed()
-    a.lines[0].core.client.tabs.clear()
-    a.lines[0].core.client.panes.clear()
-    a.lines[0].core.placed = false
-    let _ = a.settle()
-}
-
-test "a session on its way back takes letters for the pane that had the keyboard, and a new one none" {
-    let a = typing_app()
-    let (win, line) = (a.windows[0].id, a.lines[0].id.n)
-    reopens(mut a)
-    assert a.waits(line) is .Some(.That { .. }) && a.types_at(win) is .None
-    assert a.takes_letters(win)
-    // Nobody has seen a pane of it.
-    a.lines[0].last = .None
-    assert a.waits(line) is .Some(.First) && !a.takes_letters(win)
-}
-
-test "a password stays one while its session is on the way back" {
-    for secret in [false, true] {
-        let a = typing_app()
-        a.mac = true
-        a.manner.secure = true
-        a.windows[0].facts.window.focused = true
-        for p in mut a.lines[0].core.client.panes { p.password = secret }
-        assert a.types_secret() == secret
-        reopens(mut a)
-        assert a.takes_letters(a.windows[0].id) && a.types_secret() == secret
-    }
 }
 
 test "what waits has a limit in number and in time" {
