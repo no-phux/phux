@@ -32,6 +32,7 @@ extension HandSurface {
             keyboardAtHook = self.keyboard.isUp
             writesAtHook = phux_native_writes(self.handle)
             self.keyboard.qualify("echo \(late); read x")
+            QualificationRelay.speedUp()
             self.onTurnEnd = nil
         }
         // The next connection, the session's own, goes through the slow relay, so turns fall between its greeting and picture.
