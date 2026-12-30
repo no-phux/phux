@@ -39,6 +39,27 @@ fn a_program_in_a_block_has_its_mail_and_its_claims() -> Tested {
     Ok(())
 }
 
+#[test]
+fn a_link_names_the_block_it_is_asked_in_or_the_one_that_is_meant() -> Tested {
+    let server = Server::new();
+    let at = with(&server, "work", &["sh"]);
+    let other = with(&server, "other", &["cat"]);
+    let own = typed(&server, &at, "$phux pane link --json")?;
+    let link = format!("phux://pane/{at}");
+    assert_eq!(own, serde_json::json!({"id": at, "link": link}));
+    let named = phux(&server, &["pane", "link", "other"]);
+    named.ok();
+    assert_eq!(named.out, format!("phux://pane/{other}\n"));
+    for link in [named.out.trim(), "phux://session/other"] {
+        phux(&server, &["snapshot", link]).ok();
+    }
+    let bad = phux(&server, &["snapshot", "--json", "phux://pane/other"]);
+    assert_eq!(bad.refusal().0, "invalid_selector");
+    let none = phux(&server, &["pane", "link", "--json", "@99"]);
+    assert_eq!(none.refusal().0, "no_such_target");
+    Ok(())
+}
+
 /// A program keeps the variable when it leaves the block it was started in.
 #[test]
 fn one_that_left_its_block_is_not_taken_for_it() -> Tested {

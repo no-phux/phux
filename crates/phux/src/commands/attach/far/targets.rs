@@ -7,8 +7,8 @@ use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
 use crate::commands::chat::ChatAction as Chat;
 use crate::commands::share::ShareAction;
 use crate::commands::{
-    Command as C, ForwardAction, GitAction, MissionAction, ProjectAction, ResourceAction,
-    SlotAction, TagAction,
+    Command as C, ForwardAction, GitAction, MissionAction, PaneAction, ProjectAction,
+    ResourceAction, SlotAction, TagAction,
 };
 
 /// The targets of `command`, and whether it answers in JSON.
@@ -62,6 +62,10 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Notify(args) => (args.pane.as_mut(), args.json.json),
         C::Ask(args) => (Some(&mut args.target), args.json.json),
         C::Rec(args) => (args.target.as_mut(), args.json.json),
+        C::Pane(args) => {
+            let PaneAction::Link { target, json } = &mut args.action;
+            (target.as_mut(), json.json)
+        }
         C::Git(args) => of_git(&mut args.action),
         C::Share(args) => (args.action.share(), args.json),
         C::Resource(args) => match &mut args.action {
@@ -189,7 +193,13 @@ const fn of_agent(action: &mut Agent) -> (Option<&mut String>, bool) {
 /// something, so a new command is on the safe side.
 pub(super) const fn asks(command: &C) -> Asks {
     let reads = match command {
-        C::Snapshot(_) | C::Wait(_) | C::Watch(_) | C::On(_) | C::Rec(_) | C::Git(_) => true,
+        C::Snapshot(_)
+        | C::Wait(_)
+        | C::Watch(_)
+        | C::On(_)
+        | C::Rec(_)
+        | C::Git(_)
+        | C::Pane(_) => true,
         C::Mission(args) => matches!(args.action, None | Some(MissionAction::Show { .. })),
         C::Tag(args) => matches!(args.action, TagAction::Ls { .. }),
         C::Share(args) => args.action.only_reads(),
@@ -388,6 +398,7 @@ mod tests {
         for line in [
             "snapshot a",
             "git status a",
+            "pane link a",
             "tag ls a",
             "agent show a",
             "chat read a",

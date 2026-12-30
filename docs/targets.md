@@ -28,7 +28,8 @@ grammar (tabs, tags, agents, keys, linked machines); for example:
 
 A link is an address with a word before it: `phux://pane/` goes before
 `@N` or `HOST/@N`, and `phux://session/` before `work` or
-`work:logs`. The desktop app opens one. A tab has no number: one without a
+`work:logs`. The desktop app opens one. `phux pane link TARGET` prints the link to a
+pane, and without a target the one to the pane you type it in. A tab has no number: one without a
 name has its key.
 
 `HOST/` works for the commands that take a target, and for the MCP tools. `phux cp` and `phux download` take `HOST:/path`. When a command names

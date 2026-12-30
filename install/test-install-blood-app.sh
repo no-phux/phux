@@ -22,13 +22,14 @@ done
 [ -f "$SERVED/${url##*/}" ] || exit 22
 cp "$SERVED/${url##*/}" "$out"
 CURL
-# As the real one: what was chosen, or else the first by name.
+# As the real one: what was chosen for the type, or else the first by name that takes it.
 cat > "$TMP/bin/xdg-mime" <<'MIME'
 #!/bin/sh
-if [ "$1" = default ]; then echo "$2" > "$SERVED/links"; exit; fi
-if [ -f "$SERVED/links" ]; then cat "$SERVED/links"; exit; fi
-for entry in "$XDG_DATA_HOME"/applications/sh.phux.*.desktop; do
-  if [ -f "$entry" ]; then basename "$entry"; exit; fi
+chosen="$SERVED/default-$(echo "$3" | tr / -)"
+if [ "$1" = default ]; then echo "$2" > "$chosen"; exit; fi
+if [ -f "$chosen" ]; then cat "$chosen"; exit; fi
+for entry in "$XDG_DATA_HOME"/applications/*.desktop; do
+  if grep -q "$3" "$entry"; then basename "$entry"; exit; fi
 done
 MIME
 printf '#!/bin/sh\n' > "$TMP/bin/update-desktop-database"
@@ -77,9 +78,10 @@ serve() {
 }
 app="$XDG_DATA_HOME/phux-blood"
 
-# Phux, the other app, with its menu entry.
+# Phux, the other app, with its menu entry, and a file manager.
 echo rust > "$XDG_DATA_HOME/phux-rune/phux-rune"
-echo rust > "$XDG_DATA_HOME/applications/sh.phux.rune.desktop"
+echo 'MimeType=x-scheme-handler/phux;' > "$XDG_DATA_HOME/applications/sh.phux.rune.desktop"
+echo 'MimeType=inode/directory;' > "$XDG_DATA_HOME/applications/the.files.desktop"
 
 # Until the channel has the app, nothing changes, the CLI included.
 cp "$SERVED/blood.json" "$TMP/blood.json"
@@ -109,10 +111,12 @@ grep -Fxq 'Name=Phux Blood' "$entry" || fail "menu entry: $(cat "$entry")"
 grep -Fxq "Exec=\"$(cd "$app" && pwd -P)/phux-blood\" %U" "$entry" || fail "menu entry: $(cat "$entry")"
 [[ "$(cat "$TMP/cli/.phux-blood-app")" == "$(cd "$XDG_DATA_HOME" && pwd -P)" ]] || fail "phux update cannot find the app"
 # Phux keeps its files, its entry and the phux:// links.
-[[ "$(cat "$XDG_DATA_HOME/phux-rune/phux-rune" "$XDG_DATA_HOME/applications/sh.phux.rune.desktop")" == $'rust\nrust' ]] \
+[[ "$(cat "$XDG_DATA_HOME/phux-rune/phux-rune" "$XDG_DATA_HOME/applications/sh.phux.rune.desktop")" == $'rust\nMimeType=x-scheme-handler/phux;' ]] \
   || fail "the installed Phux changed"
-grep -Fxq 'MimeType=x-scheme-handler/phux;' "$entry" || fail "menu entry: $(cat "$entry")"
-[[ "$("$TMP/bin/xdg-mime" query)" == sh.phux.rune.desktop ]] || fail "took the links from Phux"
+grep -Fxq 'MimeType=x-scheme-handler/phux;inode/directory;' "$entry" || fail "menu entry: $(cat "$entry")"
+[[ "$("$TMP/bin/xdg-mime" query default x-scheme-handler/phux)" == sh.phux.rune.desktop ]] || fail "took the links from Phux"
+# It is offered for folders, which the file manager goes on opening.
+[[ "$("$TMP/bin/xdg-mime" query default inode/directory)" == the.files.desktop ]] || fail "took the folders from the file manager"
 
 serve second
 installer >/dev/null 2>"$TMP/err" || fail "reinstall: $(cat "$TMP/err")"

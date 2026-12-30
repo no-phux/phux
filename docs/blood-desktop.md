@@ -51,6 +51,8 @@ computer, session and pane, also those of other computers.
 - **Find** does everything. Type a command, a session, or words that stand in a
   pane. An [address](./targets.md) such as `box/@2` or `work:logs` and a `phux://` link go
   there too. **Copy Address** in the menu of a pane gives you its own.
+- **Open a folder** with Phux Blood from the file manager: a new pane starts in it. On Linux, run
+  the install line once more if the file manager does not offer the app.
 - **Split and drag.** Drag a pane by its name to another place, also beside a pane of
   another computer.
 - **Order and fold.** Drag a session by its name to its place in the list. The arrow before

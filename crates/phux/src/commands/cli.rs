@@ -12,6 +12,7 @@ mod mission;
 mod more;
 mod open_url;
 mod options;
+mod pane;
 mod pane_input;
 mod pane_read;
 mod panes;
@@ -38,6 +39,7 @@ pub(crate) use self::mission::*;
 pub(crate) use self::more::*;
 pub(crate) use self::open_url::*;
 pub(crate) use self::options::*;
+pub(crate) use self::pane::*;
 pub(crate) use self::pane_input::*;
 pub(crate) use self::pane_read::*;
 pub(crate) use self::panes::*;
@@ -150,9 +152,8 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 51)]
     Clipboard(ClipboardArgs),
 
-    /// The link to a pane
-    #[usage(hide)]
-    Pane(Refused),
+    #[usage(help_heading = "Tabs and panes", display_order = 53)]
+    Pane(PaneArgs),
 
     #[usage(help_heading = "Sessions", display_order = 15)]
     Detach(DetachArgs),

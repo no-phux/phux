@@ -57,6 +57,7 @@ Tabs and panes:
   show          Show a file or a web page as a tile
   clipboard     Copy to or paste from your own clipboard
   reopen        Bring back the pane, tab or session closed last
+  pane          Name a pane so a person or another agent can reach it
 
 Agents:
   agent         See and drive the agents running in panes
@@ -5339,6 +5340,54 @@ Global flags:
       --color <WHEN>              Colour: auto (default), always, never
       --tokens <PATH>             Credential store (default: `$PHUX_WS_TOKENS`).
       --json                      Print JSON instead of text (`phux help json`).
+```
+
+## `phux pane`
+
+```text
+Name a pane so a person or another agent can reach it
+
+Usage: phux pane <SUBCOMMAND>
+
+Commands:
+  link  Print a pane's `phux://pane/...` link
+  help  Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux pane link
+
+    $ phux pane link box/@7
+```
+
+## `phux pane link`
+
+```text
+Print a pane's `phux://pane/...` link
+
+Opening the link shows that pane in the desktop app. A pane on another computer
+keeps its host: `phux://pane/HOST/@N`. `--json` adds the id, which `phux
+snapshot` and the other verbs take.
+
+Usage: phux pane link [--json] [TARGET]
+
+Arguments:
+  [TARGET]  Target selector. Omit it inside a pane for that pane; elsewhere the
+            default is the pane in front.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux paste`

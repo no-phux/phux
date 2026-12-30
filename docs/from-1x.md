@@ -15,7 +15,6 @@ Each says so, and what to do instead:
 | `process` | `phux spawn --retain -- COMMAND` runs a program in a terminal that stays when it ends |
 | `fleet` | [Another computer can start one command](./remote-reference.md#letting-another-computer-start-one-command) that you chose. `phux ls --all` shows what runs on the others |
 | `--share-only` of `phux host ticket` and `phux host join` | `phux pair --only SHARE` prints a link to one [share](./share.md) |
-| `pane link` | `phux://pane/@N`, with [the number of the pane](./targets.md) |
 | `perf` | `phux status` and `phux doctor` |
 | `doctor --reboot` | `phux restore --dry-run` |
 | `agent doc` | [`phux show`](./resource-kinds.md#show-a-file-or-a-page) shows a file or a page. A program shows its own with [a creator](./creators.md) |
