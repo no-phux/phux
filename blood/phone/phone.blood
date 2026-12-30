@@ -126,7 +126,7 @@ pub fn writes(handle: u64) -> u32 {
     let to: u32 = 0
     with(handle) { mut h =>
         let win = if h.app.front() is .Some(w) { h.app.windows[w].id } else { 0 }
-        to = if h.app.types_at(win) is .Some(_) { 1 } else if ui.engine.current_field(h.surface.window, h.surface.window.eph.focus) is .Some(_) { 2 } else { 0 }
+        to = if h.app.takes_letters(win) { 1 } else if ui.engine.current_field(h.surface.window, h.surface.window.eph.focus) is .Some(_) { 2 } else { 0 }
     }
     to
 }
