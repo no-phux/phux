@@ -206,6 +206,9 @@ final class HandSurface: UIView {
         guard active, !turning, handle != 0, renderer != nil else { return }
         turning = true
         var marks = LandingClock()
+        #if targetEnvironment(simulator)
+        let begun = CACurrentMediaTime()
+        #endif
         asks = phux_native_turn(handle)
         marks.step("native")
         turning = false
@@ -220,7 +223,7 @@ final class HandSurface: UIView {
         marks.step("agent")
         link?.isPaused = !(owesFrame || coast != nil || asks & 1 != 0)
         #if targetEnvironment(simulator)
-        HandSurface.lastTurn = marks.steps.joined(separator: ", ")
+        HandSurface.noteTurn(marks, begun: begun)
         #endif
     }
 
@@ -253,6 +256,9 @@ final class HandSurface: UIView {
     }
 
     func took(_ way: Int32, line: UInt32) {
+        #if targetEnvironment(simulator)
+        HandSurface.mark("a connection just taken")
+        #endif
         phux_native_way(handle, line, way)
         wake()
     }
@@ -309,6 +315,9 @@ final class HandSurface: UIView {
     /// The first finger is down. These three are what a touch comes to, and what the simulator's check does.
     func landed(at: CGPoint, time: TimeInterval = CACurrentMediaTime()) {
         var clock = LandingClock()
+        #if targetEnvironment(simulator)
+        HandSurface.mark("a landing")
+        #endif
         haptics.prepare(after: HandTouches.prepareDelay, ["medium"])
         clock.step("haptics")
         coast = nil
