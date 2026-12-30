@@ -26,8 +26,15 @@ extension HandSurface {
         keyboard.qualify("")
         for pane in 0..<3 {
             try probe.checkpoint("swipe: make pane \(pane + 1)")
+            // The old pane first gets a known last word, so a split that is refused, or not yet shown, leaves that word
+            // where it was. Nothing is typed until the new pane shows a word of its own; no fixed sleep is used.
+            let old = "OLD\(pane)" + tag
+            keyboard.qualify("PS1=; echo \(old)")
+            try await until("the old pane to show \(old)") { try await self.wordAboveCaret() } is: { $0 == old }
             run("split-right")
-            try await Task.sleep(for: .milliseconds(600))
+            try await until("a new pane for pane \(pane + 1), not the old one") { try await self.wordAboveCaret() } is: {
+                !$0.isEmpty && $0 != old
+            }
             try await typeWord(pane, "FILL\(pane)" + tag, "new pane \(pane + 1)", fill: true)
         }
         // Starts on the third new pane, the last one made.
