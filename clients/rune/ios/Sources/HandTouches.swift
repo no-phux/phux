@@ -1,13 +1,28 @@
 import UIKit
 
+/// The steps of a landing, timed for the check's log. Only a simulator build keeps the times.
+struct LandingClock {
+    private(set) var steps: [String] = []
+    private var mark = ProcessInfo.processInfo.systemUptime
+
+    mutating func step(_ name: String) {
+        #if targetEnvironment(simulator)
+        let now = ProcessInfo.processInfo.systemUptime
+        steps.append("\(name) \(Int(((now - mark) * 1000).rounded())) ms")
+        mark = now
+        #endif
+    }
+}
+
 /// Lock each touch to one interaction until lift or cancellation.
 @MainActor
 struct HandTouches {
     /// How far a finger may wander and still tap.
     static let slop: CGFloat = 8
     static let hold: TimeInterval = 0.4
-    /// How late the hold's timer may run before it waits for queued touches.
-    static let lateness: TimeInterval = 0.1
+    /// How late the hold's timer may run before it waits for queued touches: about a frame. A real long press is not
+    /// held later than the landing's own work; a late one waits one deferral before it is decided.
+    static let lateness: TimeInterval = 0.02
     /// The wait for queued touches before a late hold is decided.
     static let deferral: TimeInterval = 0.05
 

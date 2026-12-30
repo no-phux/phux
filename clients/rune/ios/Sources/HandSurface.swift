@@ -300,20 +300,30 @@ final class HandSurface: UIView {
 
     /// The first finger is down. These three are what a touch comes to, and what the simulator's check does.
     func landed(at: CGPoint, time: TimeInterval = CACurrentMediaTime()) {
+        var clock = LandingClock()
         haptics.prepare()
+        clock.step("haptics")
         coast = nil
         touches.began(at: at, time: time)
         beganInPane = phux_native_pane_at(handle, Float(at.x), Float(at.y))
+        clock.step("pane_at")
         point(3, at)
         point(4, at)
+        clock.step("points")
+        // Now, so that `asks` says whether Blood drags with this finger. The hold is counted from after it: a long
+        // landing is not a long press.
+        turn()
+        clock.step("turn")
+        #if targetEnvironment(simulator)
+        HandSurface.lastLanding = clock.steps.joined(separator: ", ")
+        #endif
         holdDue = ProcessInfo.processInfo.systemUptime + HandTouches.hold
         deferredHold = false
         armHold(after: HandTouches.hold)
-        // Now, so that `asks` says whether Blood drags with this finger.
-        turn()
     }
 
     private func armHold(after delay: TimeInterval) {
+        holding?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.holdCame() }
         holding = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
