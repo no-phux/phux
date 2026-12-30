@@ -9,8 +9,6 @@ pub enum Told {
     Start { id: u64, names: Vec<str> },
     /// The person has finished: the text is wanted.
     Stop { id: u64 },
-    /// Nobody wants the text any more.
-    Cancel { id: u64 },
 }
 
 /// None for a line that says nothing known: an older or newer app may say more.
@@ -19,7 +17,6 @@ pub fn told(line: str) -> Option<Told> {
     let id = if v.get_view("id") is .Some(x) { (x.as_i64()?).to_u64() } else { return .None }
     let does = if v.get_view("do") is .Some(x) { x.as_str()? } else { return .None }
     if does == "stop" { return .Some(.Stop { id }) }
-    if does == "cancel" { return .Some(.Cancel { id }) }
     if does != "start" { return .None }
     let names: Vec<str> = []
     if v.get_view("names") is .Some(all) {

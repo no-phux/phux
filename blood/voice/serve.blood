@@ -97,14 +97,7 @@ priv fn Serving.obey(mut s: Serving, t: Told, now: u64) needs { Io } {
             }
         },
         .Stop { id } => if s.records() is .Some(i) && s.takes[i].id == id { s.takes[i].end(now) },
-        .Cancel { id } => s.cancel(id),
     }
-}
-
-priv fn Serving.cancel(mut s: Serving, id: u64) needs { Io } {
-    if s.records() is .Some(i) && s.takes[i].id == id { s.hush() }
-    s.takes.retain { t => t.id != id }
-    if s.engine is .Some(w) { w.cancel(id * JOBS + 1) }
 }
 
 /// Lets go of the microphone.
