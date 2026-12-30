@@ -86,7 +86,7 @@ extension HandSurface {
             read = try await wordAboveCaret()
         }
         guard read == expected else {
-            throw NativeFailure.message("the word above the caret was \"\(read)\", not \"\(expected)\": a lost first line reads 2, a doubled one 112, a wrong order something else")
+            throw NativeFailure.message("the word above the caret was \(screenLine(read)), not \"\(expected)\": a lost first line reads 2, a doubled one 112, a wrong order something else")
         }
         guard keyboard.isUp else { throw NativeFailure.message("The keyboard went away after the lines typed at the reconnect.") }
         keyboard.qualify("")
