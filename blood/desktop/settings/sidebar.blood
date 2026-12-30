@@ -1,8 +1,10 @@
 namespace desk.settings
 
-priv const SIDE: f32 = 196.0
+/// How wide the names of the sections are beside their settings.
+priv fn side(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { 240.0 } else { 196.0 } }
 
-pub fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 500.0 }
+/// Large letters have no room beside each other, so they get the sheet of a narrow window.
+pub fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 500.0 && (f.hand ?? desk.base.Hand {}).text <= 1.15 }
 
 pub fn content_style(f: desk.base.Facts) -> ui.Style {
     let r = std.num.max(f.look.finish.panel - 1.0, 0.0)
@@ -13,7 +15,7 @@ pub fn content_style(f: desk.base.Facts) -> ui.Style {
 pub fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) {
     let r = std.num.max(f.look.finish.panel - 1.0, 0.0)
     let style = ui.Style { bg: .Some(f.look.side), pad: ui.Insets.xy(desk.base.PAD, desk.base.ASKS), radii: .Some(ui.CornerRadii.new(r, 0.0, 0.0, r)) }
-    v.col("sidebar", ui.Box { w: .Fixed { pt: SIDE }, h: .Fill, gap: 4.0, style: v.style(style) }) { mut v =>
+    v.col("sidebar", ui.Box { w: .Fixed { pt: side(f) }, h: .Fill, gap: 4.0, style: v.style(style) }) { mut v =>
         desk.base.list_title(f, "Settings", mut v)
         search(s, f, mut v)
         let rows = sheet(f.mac)

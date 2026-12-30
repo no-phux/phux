@@ -52,7 +52,7 @@ priv fn hand_ended(t: desk.base.Tile, f: desk.base.Facts, low: f32, mut v: ui.Vi
     let h = f.hand ?? { return }
     at_foot(mut v, "ended", h, low) { mut v =>
         v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.TOUCH }, gap: desk.base.AROUND, align: .Center, style: v.style(ui.Style { bg: .Some(f.look.raised), pad: ui.Insets.xy(SECTION_EDGE, 0.0) }) }) { mut v =>
-            desk.base.one_line("over", t.over.clone() ?? "", .Fill, desk.base.words(desk.base.BODY, if t.well { f.look.quiet } else { f.look.warn }), mut v)
+            desk.base.one_line("over", t.over.clone() ?? "", .Fill, desk.base.words(f.text_size(desk.base.BODY), if t.well { f.look.quiet } else { f.look.warn }), mut v)
             hand_button(f, "again", if t.again { "Start Again" } else { "New Shell" }, mut v, .Again { on: t.pane.clone() })
             hand_button(f, "shut", "Close", mut v, .Shut { on: t.pane.clone() })
         }
@@ -61,5 +61,5 @@ priv fn hand_ended(t: desk.base.Tile, f: desk.base.Facts, low: f32, mut v: ui.Vi
 
 /// A word that a finger can hit.
 priv fn hand_button(f: desk.base.Facts, key: str, label: str, mut v: ui.View<Msg>, move msg: Msg) {
-    v.button_box(key, label, .Hug, .Fixed { pt: desk.base.TOUCH }, v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.TITLE, f.look.accent) }), move msg)
+    v.button_box(key, label, .Hug, .Fixed { pt: desk.base.TOUCH }, v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(f.text_size(desk.base.TITLE), f.look.accent) }), move msg)
 }

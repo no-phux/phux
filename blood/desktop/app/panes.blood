@@ -8,6 +8,8 @@ pub fn App.touch(mut a: App, w: u64, on: desk.base.PaneRef, touch: desk.base.Tou
     if touch is .CopyMode { a.copy_mode(n, k, on); return }
     // The mouse and the search select in their own way, and whoever goes to the end is done.
     if touch is .Input { input: .PointerDown { .. } } | .Find { .. } | .SelectAll | .Bottom && a.copies(n, on.pane) { a.stop_copying(n, k, on) }
+    // What a finger rested on is no longer what is selected.
+    if a.hand is .Some(_) && touch is .SelectAll | .Deselect { a.windows[w].facts.under = .None }
     let had = a.panes.selected(on)
     for act in a.panes.touch(on, mut a.lines[n].core.client.panes[k], touch, a.now) { a.follow(w, on, act, mut out) }
     if a.panes.selected(on) && touch is .SelectAll { a.offer_all(on) }

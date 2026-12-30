@@ -232,7 +232,7 @@ priv fn row_close(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
 priv fn row_name(f: desk.base.Facts, r: Row, close: bool, mut v: ui.View<Msg>) {
     let (what, place) = if r.depth < 2 { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
     // Long names get the flexible column. Keep the folder in the same line when space is tight.
-    let need = what.len().to_f32() * desk.base.LETTER + inset(f, r.depth) + name_space(f, r) + 7.0 * PAD
+    let need = what.len().to_f32() * f.wide_as(desk.base.LETTER, desk.base.SMALL) + inset(f, r.depth) + name_space(f, r) + 7.0 * PAD
     if close || place.is_empty() || !(r.mark is .Quiet) || f.list is .Some(at) && need > at.w {
         let full = if r.also.is_empty() { r.text.clone() } else { "${r.text} · ${r.also}" }
         desk.base.one_line("name", full, .Fill, name_style(f, r), mut v)

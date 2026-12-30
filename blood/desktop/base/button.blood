@@ -69,14 +69,18 @@ pub fn button_look(f: Facts, weight: Weight) -> ui.Style {
 pub const PICTURE: f32 = 26.0
 
 /// The same stack and plus on the sidebar and the session prompt.
-pub fn session_icon(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
-    p.line(ui.canvas.Pt.new(1.0, 5.0), ui.canvas.Pt.new(8.0, 1.5), pen)
-    p.line(ui.canvas.Pt.new(8.0, 1.5), ui.canvas.Pt.new(15.0, 5.0), pen)
-    for y in [5.0f32, 8.5, 12.0] { p.line(ui.canvas.Pt.new(1.0, y), ui.canvas.Pt.new(8.0, y + 3.5), pen) }
-    p.line(ui.canvas.Pt.new(8.0, 8.5), ui.canvas.Pt.new(15.0, 5.0), pen)
-    p.line(ui.canvas.Pt.new(8.0, 12.0), ui.canvas.Pt.new(11.0, 10.5), pen)
-    p.line(ui.canvas.Pt.new(11.0, 14.0), ui.canvas.Pt.new(17.0, 14.0), pen)
-    p.line(ui.canvas.Pt.new(14.0, 11.0), ui.canvas.Pt.new(14.0, 17.0), pen)
+pub fn session_icon(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, zoom: f32 = 1.0) {
+    line(mut p, pen, zoom, 1.0, 5.0, 8.0, 1.5)
+    line(mut p, pen, zoom, 8.0, 1.5, 15.0, 5.0)
+    for y in [5.0f32, 8.5, 12.0] { line(mut p, pen, zoom, 1.0, y, 8.0, y + 3.5) }
+    line(mut p, pen, zoom, 8.0, 8.5, 15.0, 5.0)
+    line(mut p, pen, zoom, 8.0, 12.0, 11.0, 10.5)
+    line(mut p, pen, zoom, 11.0, 14.0, 17.0, 14.0)
+    line(mut p, pen, zoom, 14.0, 11.0, 14.0, 17.0)
+}
+
+priv fn line(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, zoom: f32, x: f32, y: f32, right: f32, bottom: f32) {
+    p.line(ui.canvas.Pt.new(x * zoom, y * zoom), ui.canvas.Pt.new(right * zoom, bottom * zoom), pen)
 }
 
 /// Shows or hides the list: a window with a column on its left. `name` is what a screen reader says.
@@ -86,10 +90,11 @@ pub fn list_button<Msg>(f: Facts, name: str, mut v: ui.View<Msg>, move msg: Msg)
         let look = v.style(ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked) })
         v.button_box("press", "", .Fill, .Fill, look, move msg)
         v.describe_label(name)
-        let at = ui.Insets.xy((side - 14.0) / 2.0, (side - 11.0) / 2.0)
+        let (wide, high) = (14.0 * f.zoom(), 11.0 * f.zoom())
+        let at = ui.Insets.xy((side - wide) / 2.0, (side - high) / 2.0)
         v.row("picture", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: at }) }) { mut v =>
-            v.row("frame", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 11.0 }, style: v.style(ui.Style { radius: 2.0, border_w: 1.2, border: .Some(f.look.quiet) }) }) { mut v =>
-                v.spacer("left", .Fixed { pt: 4.0 }, .Fill)
+            v.row("frame", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, style: v.style(ui.Style { radius: 2.0, border_w: 1.2, border: .Some(f.look.quiet) }) }) { mut v =>
+                v.spacer("left", .Fixed { pt: 4.0 * f.zoom() }, .Fill)
                 v.rect("line", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.quiet) }) })
             }
         }
