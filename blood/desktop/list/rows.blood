@@ -72,15 +72,21 @@ priv fn tree_rows(f: desk.base.Facts, query: str) -> Vec<Row> {
 
 /// A folded session says what the loudest of its panes would. If that one needs a person, the row leads to it.
 priv fn sum_up(f: desk.base.Facts, s: desk.base.Session, mut to: Row) {
-    let panes = s.hidden.clone()
-    for t in s.tabs { for p in t.panes { panes.push(p.clone()) } }
-    let n = panes.len()
-    to.also = if n == 1 { "1 pane" } else { "${n} panes" }
+    let n = s.hidden.len()
+    for t in s.tabs { n += t.panes.len() }
+    summarize_panes(f, s, s.hidden, mut to)
+    for t in s.tabs { summarize_panes(f, s, t.panes, mut to) }
+    if to.also.is_empty() || to.mark is .Quiet { to.also = if n == 1 { "1 pane" } else { "${n} panes" } }
+}
+
+/// Rank the existing panes without copying their titles and paths.
+priv fn summarize_panes(f: desk.base.Facts, s: desk.base.Session, panes: [desk.base.PaneRow], mut to: Row) {
     for p in panes {
-        if f.focus == .Some(p.pane.clone()) { to.here = true }
+        if f.focus is .Some(on) && on == p.pane { to.here = true }
         if !p.notices.counts() || rank(p.mark) <= rank(to.mark) { continue }
         to.mark = p.mark
         to.lasts = p.lasts.clone()
+        to.also = p.agent.clone() ?? ""
         if rank(p.mark) >= rank(.Failed) { to.to = .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }) }
     }
 }

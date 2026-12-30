@@ -9,16 +9,17 @@ wait work
 click work
 wait Show the List
 wait $
-# The keys are there without the keyboard, and one of them brings it.
-wait Escape
+# Only the opener remains in the header until the keyboard arrives.
+gone Shift and Tab
 wait Show the keyboard
+phone 59 336 1
+wait Escape
 # Under a finger the button of the arrows steers, and a tap on it opens them.
 click Arrows
 wait Left, button
 shot arrows.png
 click Hide the arrows
 gone Left, button
-phone 59 336 1
 wait Hide the keyboard
 type echo first$((6*7))
 key enter

@@ -83,6 +83,13 @@ click Split right
 type echo nested$((8*8))
 key enter
 wait nested64
+gone left42
+gone typing49
+drag 375 46 295 46
+gone nested64
+drag 295 46 375 46
+wait nested64
+size 1366 900
 wait Move the line between left and right
 wait Move the line between above and below
 shot nested.png
@@ -90,7 +97,7 @@ size 402 874
 phone 59 34
 wait nested64
 gone left42
-size 951 669
+size 1366 900
 phone 24 21
 wait left42
 wait nested64

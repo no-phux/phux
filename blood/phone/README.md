@@ -9,7 +9,11 @@ gives it touches, keys, sizes, time and connections, and carries out what
 The desktop and iPhone use the same session sidebar, pane headers, dividers
 and terminal drawing. The phone reserves space for the keyboard and system bars.
 Below 600 usable points wide or 240 points high in the pane body, it shows
-the focused pane and preserves the split tree. Opening the session drawer
+the focused pane and preserves the split tree. A pair needs 480 points of
+body width, and nested splits need 960. Swipe the title to step through
+folded panes or, on a single-pane phone tab, through tabs. Tap the terminal
+or the compact header's keyboard button to bring up the extra keys.
+Opening the session drawer
 blocks input to the workspace underneath.
 
 Run `bun tools/main.ts desk run blood/desktop/scripts/hand-resize.desk` with

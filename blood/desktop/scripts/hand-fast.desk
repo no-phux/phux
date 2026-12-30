@@ -11,3 +11,12 @@ click 200 500
 type echo fast$((6*7))
 key enter
 wait fast42
+run new-pane
+wait $
+type echo second$((7*7))
+key enter
+wait second49
+drag 155 80 85 80
+wait fast42
+drag 85 80 155 80
+wait second49

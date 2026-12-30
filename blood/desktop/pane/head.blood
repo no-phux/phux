@@ -65,14 +65,31 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
         let kept = fits * tool_width(f)
         // As far from the first tool as the tools are from each other, or from what is beside the pane.
         let apart = std.num.min(if kept > 0.0 { (TOOL - 16.0) / 2.0 } else { desk.base.PAD }, end - kept)
-        let width = end - kept - apart
+        let board = show_board(f, t, end - kept - apart)
+        let width = end - kept - apart - if board { HIGH } else { 0.0 }
         caption(f, x, t, here, width, end < t.head.w, mut v)
+        if board { one_key(State {}, f, "board", "Show the keyboard", HIGH, mut v) }
         if apart > 0.0 { v.spacer("apart", .Fixed { pt: apart }, .Fixed { pt: 1.0 }) }
-        if show && fits > 0.0 { if f.hand is .Some(_) && fits < 4.0 { more(f, t, mut v) } else { tools(f, t, fits, mut v) } }
+        if show && fits > 0.0 { visible_tools(f, t, fits, mut v) }
     }
     // Keep the controls visible across blank space between the name and the buttons.
     v.describe_label("Pane header")
     v.on_input { move _e => .Pass }
+}
+
+priv fn visible_tools(f: desk.base.Facts, t: desk.base.Tile, fits: f32, mut v: ui.View<Msg>) {
+    if f.hand is .Some(_) && fits < 4.0 { more(f, t, mut v) } else { tools(f, t, fits, mut v) }
+}
+
+priv fn position_width(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) -> f32 {
+    if room < 54.0 || x.folded.len() < 2 { return 0.0 }
+    let i = x.folded.find_index({ p => p == t.pane }) ?? { return 0.0 }
+    v.text("position", "${i + 1} / ${x.folded.len()}", v.style(small(f.look.quiet)))
+    54.0
+}
+
+priv fn show_board(f: desk.base.Facts, t: desk.base.Tile, room: f32) -> bool {
+    f.compact() && f.key_row is .None && t.kind is .Terminal && !t.ended && room >= lasting_take(f, t) + HIGH + 80.0
 }
 
 priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: bool, width: f32, taken: bool, mut v: ui.View<Msg>) {
@@ -87,12 +104,13 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
         if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f.look.warn))) }
         let room = width - std.num.min(t.name.len().to_f32() * desk.base.LETTER + 22.0, title) - 20.0
         let available = room - lasting_take(f, t)
+        available -= position_width(f, x, t, available, mut v)
         notes(f, x, t, here && !taken, available - news_take(f, t, available), mut v)
         buttons(f, t, room, mut v)
     }
     // The space beside the title is a larger handle between splits.
     if f.hand is .Some(_) {
-        v.on_drag { e => touch_title(f, t, e) }
+        v.on_drag { e => touch_title(f.compact(), x.folded.len() > 1, t, e) }
         v.describe_label("Menu of ${t.name}")
     } else if f.panes_shown() > 1 {
         v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
@@ -102,15 +120,13 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
 
 /// Tap for the same context menu as a secondary click. A horizontal pull
 /// on a folded title steps through the panes without moving their splits.
-priv fn touch_title(f: desk.base.Facts, t: desk.base.Tile, e: ui.DragEvent) -> Option<Msg> {
-    if !f.compact() {
-        if e.kind is .End && !desk.base.is_pulled(e) { return .Some(.Menu { on: t.pane.clone(), x: e.x, y: e.y }) }
-        return .Some(.Pull { on: t.pane.clone(), drag: e })
-    }
+priv fn touch_title(compact: bool, folded: bool, t: desk.base.Tile, e: ui.DragEvent) -> Option<Msg> {
+    if e.kind is .End && !desk.base.is_pulled(e) { return .Some(.Menu { on: t.pane.clone(), x: e.x, y: e.y }) }
+    if !compact && !folded { return .Some(.Pull { on: t.pane.clone(), drag: e }) }
     if !(e.kind is .End) { return .None }
-    if !desk.base.is_pulled(e) { return .Some(.Menu { on: t.pane.clone(), x: e.x, y: e.y }) }
     if e.dx.abs() < 32.0 || e.dx.abs() <= e.dy.abs() { return .None }
-    .Some(.HeaderAction { on: t.pane.clone(), name: if e.dx < 0.0 { "next-pane" } else { "previous-pane" } })
+    let direction = if e.dx < 0.0 { "next" } else { "previous" }
+    .Some(.HeaderAction { on: t.pane.clone(), name: if folded { "${direction}-pane" } else { "${direction}-tab" } })
 }
 
 priv fn folder_label(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, free: f32, mut v: ui.View<Msg>) {

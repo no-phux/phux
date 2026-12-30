@@ -1,5 +1,4 @@
-/// The keys that a phone's own keyboard lacks, in a row at the foot of the pane: above the keyboard while that is up,
-/// and there without it too, so that a question can be answered, and the keyboard brought back, with one finger.
+/// The extra keys above the phone keyboard. Its opener lives in the compact header.
 namespace desk.pane
 
 /// Two that are always there, on the left.

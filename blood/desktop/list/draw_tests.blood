@@ -21,7 +21,7 @@ test "a session name clears its fold button and the pane field starts beyond its
     let all = rows(f)
     assert all[1].folded is .Some(_) && all[2].pane is .Some(_)
     let left = row_style(f, all[1]).pad.left
-    assert left >= desk.base.TOUCH
+    assert row_style(f, all[1]).pad.right >= desk.base.TOUCH
     assert row_style(f, all[2]).pad.left == left
     assert field_at(State {}, f, at, 1, 1).0 == PAD + left
     assert field_at(State {}, f, at, 2, 2).0 == PAD + left + ICON + GAP
@@ -198,9 +198,9 @@ test "a session can be pulled past the end of what is seen of the list" {
     assert out.asks.is_empty()
 }
 
-test "a click on the arrow before a name folds, and goes nowhere" {
+test "a click on the trailing disclosure folds, and goes nowhere" {
     let y = middle_of(three(), 3)
-    let x = PAD + ARROW / 2.0
+    let x = 220.0 - PAD - target(three()) / 2.0
     std.test.assert_eq("arrow", pulled((x, y), (x, y)), "fold b true")
 }
 

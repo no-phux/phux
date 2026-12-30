@@ -53,8 +53,8 @@ test "every key above the keyboard can be reached, and a cut one says that there
 
 priv fn plain(wide: f32, keys: bool) -> desk.base.KeyRow { held_facts(wide, keys).keys_for(.Terminal) }
 
-test "a phone with one pane keeps the keys when its keyboard is away, and a wide window does not" {
-    assert plain(393.0, true) is .All && plain(393.0, false) is .All && plain(951.0, true) is .All && plain(951.0, false) is .None
+test "the terminal reclaims the keys' space when the keyboard goes away" {
+    assert plain(393.0, true) is .All && plain(393.0, false) is .None && plain(951.0, true) is .All && plain(951.0, false) is .None
     // Under the list there are none, and a conversation has the one that puts the keyboard away.
     assert held_facts(393.0, true).keys_for(.List) is .None
     assert held_facts(393.0, true).keys_for(.Talk) is .Board && held_facts(393.0, false).keys_for(.Talk) is .None
