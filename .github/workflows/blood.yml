@@ -126,9 +126,9 @@ jobs:
           if [ "$RELEASE" = true ]; then options+=(--released); fi
           bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
 
-  # For a candidate. When they are red it cannot land, and the run ends.
+  # Red ends the run of a candidate. A push may have had none.
   guards:
-    if: github.repository == 'no-phux/phux' && github.ref != 'refs/heads/BLOOD' && inputs.only == ''
+    if: github.repository == 'no-phux/phux' && (github.ref != 'refs/heads/BLOOD' || github.event_name == 'push') && inputs.only == ''
     permissions:
       actions: write
       contents: read
@@ -175,10 +175,10 @@ jobs:
           path: ${{ env.GHOSTTY_DIR }}/web
           overwrite: true
 
-  # For a candidate, which is the commit that lands.
+  # The clock's commit had it before.
   lint:
     needs: [plan, engine]
-    if: needs.plan.outputs.pool == 'true' && github.ref != 'refs/heads/BLOOD'
+    if: needs.plan.outputs.pool == 'true' && (github.ref != 'refs/heads/BLOOD' || github.event_name == 'push')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps:
