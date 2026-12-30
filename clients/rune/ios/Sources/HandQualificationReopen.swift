@@ -3,15 +3,19 @@ import UIKit
 
 extension HandSurface {
     /// The connection is cut and the app dials again. The pane and its tabs are carried over, so the caret never goes
-    /// away and nothing waits for an empty session. The first line is typed at the first turn after the new connection
-    /// is taken, before the greeting. The second is typed about 100 ms later, while the slow relay still holds the
-    /// picture back; then the relay speeds up. The keyboard must stay up throughout.
+    /// away and nothing waits for an empty session. The first line adds 1 to a counter in the shell, and is typed at the
+    /// first turn after the new connection is taken, before the greeting. The second adds 2 and echoes the counter with
+    /// a word, about 100 ms later, while the slow relay still holds the picture back; then the relay speeds up. The
+    /// keyboard must stay up throughout.
     /// The cut is `shutdown` on the socket Blood holds; Blood closes the descriptor itself, so the check never closes it.
     func reopenKeepsTyping(_ probe: QualificationProbe) async throws {
         let before = "BEFORE" + UUID().uuidString.prefix(8)
-        let first = "FIRST" + UUID().uuidString.prefix(8)
-        let second = "SECOND" + UUID().uuidString.prefix(8)
+        let word = "COUNT" + UUID().uuidString.prefix(8)
+        let expected = word + "12"
         try await wait("the keyboard before the cut") { self.keyboard.isUp }
+        // The shell keeps the count: `a=` starts it empty, the hook adds 1 and then 2, and the word shows the total. Lost
+        // first line: 2. Doubled: 112. Wrong order: something else.
+        keyboard.qualify("a=")
         keyboard.qualify("echo \(before)")
         try await until("the line typed before the cut") { try await self.wordAboveCaret() } is: { $0 == before }
         keyboard.qualify("")
@@ -37,11 +41,11 @@ extension HandSurface {
             writesAtHook = phux_native_writes(self.handle)
             noticeAtHook = self.lostKeysNoticeShown
             self.onTurnEnd = nil
-            self.keyboard.qualify("echo \(first)")
+            self.keyboard.qualify("a=${a}1")
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(100))
                 guard let self else { return }
-                self.keyboard.qualify("echo \(second)")
+                self.keyboard.qualify("a=${a}2; echo \(word)$a")
                 QualificationRelay.speedUp()
             }
         }
@@ -76,8 +80,14 @@ extension HandSurface {
             if !back { try await Task.sleep(for: .milliseconds(100)) }
         }
         guard back else { throw NativeFailure.message("the pane did not come back after the cut") }
-        // Only the line above the caret can be read back, so the second line is read here; the first is not.
-        try await until("the second line typed while the picture was held back") { try await self.wordAboveCaret() } is: { $0 == second }
+        // Only the line above the caret can be read back. The count shows once and in order: 12 is both lines, once each.
+        var read = ""
+        for _ in 0..<10 where read != expected {
+            read = try await wordAboveCaret()
+        }
+        guard read == expected else {
+            throw NativeFailure.message("the word above the caret was \"\(read)\", not \"\(expected)\": a lost first line reads 2, a doubled one 112, a wrong order something else")
+        }
         guard keyboard.isUp else { throw NativeFailure.message("The keyboard went away after the lines typed at the reconnect.") }
         keyboard.qualify("")
     }
