@@ -234,8 +234,10 @@ final class HandSurface: UIView {
             coast = nil
             scroll(by: .zero, UI_WHEEL_PHASE_ENDED << UI_WHEEL_MOMENTUM_SHIFT)
         }
-        if owesFrame, let renderer, let scale = window?.screen.scale {
-            ui_metal_resize(renderer, UInt32(bounds.width), UInt32(bounds.height), Float(scale))
+        if owesFrame, let size = layout?.size {
+            // Blood draws a view at rest again for a size, also for the same one, and not for a tick. The bit keeps
+            // what a finger holds, as in Blood's own view.
+            point(2, CGPoint(x: size.width, y: size.height), mods: 1 << 24)
         }
         send(1)
         turn()
