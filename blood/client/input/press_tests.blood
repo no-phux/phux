@@ -112,3 +112,13 @@ test "a right press beside the tabs offers what can be done with the session" {
     r.send("rename\r")
     assert r.core.client.overlay is .Some(.Prompt { ask, .. }) && ask == .RenameSession
 }
+
+priv fn on_mark(h: bphux.screen.Hit) -> bool { if h is .Button { action } { action == "next-attention" } else { false } }
+
+test "a press on the mark of what waits shows the question" {
+    let r = Rig.new("")
+    r.asks(3, "Deploy?", ["yes", "no"])
+    r.press_at(0, r.cell("the mark", on_mark))
+    assert r.core.client.focus() == .Some(pid(3))
+    std.test.assert_eq("menu ${r.menu()}", r.menu(), "Deploy?: yes, no, Dismiss the question,")
+}
