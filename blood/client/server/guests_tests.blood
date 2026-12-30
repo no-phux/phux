@@ -58,6 +58,23 @@ test "the keyboard goes with a conversation that gets its own spot" {
     assert w.screen().tab == .Some(h.tab(terminal)) && w.screen().focus == talk
 }
 
+test "a conversation that gets its own spot leaves its terminal in front" {
+    let (h, terminal) = with_shell()
+    let other = h.open(.NewTab)
+    let talk = h.open(.ShownWith { block: terminal })
+    let w = watch(h)
+    for b in [talk, other] { w.focus(b) }
+    // Someone puts another in front of the terminal, in a tab not on screen.
+    let mate = h.open(.With { block: terminal })
+    h.forward(mate)
+    w.listen(h)
+    assert w.show(h.tab(terminal))
+    assert w.drawn() == [talk]
+    h.place(talk, .Beside { block: terminal, side: .Right })
+    w.listen(h)
+    assert w.drawn() == [terminal, talk]
+}
+
 test "a block that was shown by itself leaves the zoom under it" {
     let (h, left) = with_shell()
     let other = h.open(.NewTab)

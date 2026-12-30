@@ -128,6 +128,28 @@ test "the block chosen last is in front, and then the one before it" {
     assert w.drawn() == [shell, third]
 }
 
+test "an undo puts a block back in front of what stood in for it" {
+    let (h, shell) = with_shell()
+    let first = h.open(.Beside { block: shell, side: .Right })
+    let second = h.open(.With { block: first })
+    let third = h.open(.With { block: second })
+    let w = watch(h)
+    for b in [second, third, shell] { w.focus(b) }
+    h.close_later(.Block { key: third })
+    w.listen(h)
+    assert w.drawn() == [shell, second]
+    h.undo()
+    w.listen(h)
+    assert w.drawn() == [shell, third]
+    // Unless the person chose the other meanwhile.
+    h.close_later(.Block { key: third })
+    w.listen(h)
+    for b in [second, shell] { w.focus(b) }
+    h.undo()
+    w.listen(h)
+    assert w.drawn() == [shell, second]
+}
+
 test "a block put behind another does not come out in front" {
     let (h, shell) = with_shell()
     let front = h.open(.Beside { block: shell, side: .Right })
