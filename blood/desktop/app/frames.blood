@@ -56,6 +56,8 @@ pub struct Window {
     priv trail: Vec<Past> = [],
     /// What fills the window whenever it has the keyboard, by its lasting name.
     priv full: Vec<str> = [],
+    /// The one of them that its tab was zoomed on, as of the last change.
+    priv zoomed: str = "",
     /// The size and place it opens with. None: the usual size, where the system likes.
     pub opens: Option<(f32, f32)> = .None,
     pub opens_at: Option<(f32, f32)> = .None,
