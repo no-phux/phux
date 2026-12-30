@@ -12,7 +12,9 @@ priv const PAD: [[(str, str); 3]; 2] = [[("", ""), ("↑", "Up"), ("", "")], [("
 /// The height of a group of keys, and what stays free beside and between the groups.
 priv const HIGH: f32 = desk.base.TOUCH
 priv const APART: f32 = 6.0
-priv const EDGES: f32 = 8.0
+priv const EDGES: f32 = 6.0
+/// The keys that are pulled end this far inside their group, where it is round.
+priv const ROUND: f32 = 4.0
 /// The most that a key takes where there is more room than all of them need.
 priv const WIDEST: f32 = 64.0
 /// How much of the group fades where there are more.
@@ -40,7 +42,7 @@ priv fn keys_in(wide: f32) -> Keys {
 /// What the keys in the middle have, beside the two groups that stay.
 priv fn keys_room(f: desk.base.Facts) -> f32 {
     let h = f.hand ?? { return 0.0 }
-    std.num.max(f.window.w - h.safe.left - h.safe.right - 2.0 * (EDGES + APART + 2.0 * HIGH), 0.0)
+    std.num.max(f.window.w - h.safe.left - h.safe.right - 2.0 * (EDGES + APART + 2.0 * HIGH + ROUND), 0.0)
 }
 
 /// A finger pulls them along.
@@ -52,7 +54,7 @@ priv fn key_row(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.View<
         let pad = ui.Insets.xy(EDGES, (desk.base.KEY_ROW - HIGH) / 2.0)
         v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.KEY_ROW }, gap: APART, style: v.style(ui.Style { pad }) }) { mut v =>
             group(f, "first", 2.0 * HIGH, mut v) { mut v => for k in FIRST { one_key(s, f, k.0, k.1, HIGH, mut v) } }
-            group(f, "more", keys_room(f), mut v) { mut v => pulled_keys(s, f, mut v) }
+            group(f, "more", keys_room(f) + 2.0 * ROUND, mut v) { mut v => pulled_keys(s, f, mut v) }
             group(f, "last", 2.0 * HIGH, mut v) { mut v =>
                 one_key(s, f, "pad", if s.pad { "Hide the arrows" } else { "Arrows" }, HIGH, mut v)
                 one_key(s, f, "board", if h.keys { "Hide the keyboard" } else { "Show the keyboard" }, HIGH, mut v)
@@ -79,8 +81,9 @@ priv fn glass_of(f: desk.base.Facts, radius: f32) -> ui.Style {
 priv fn pulled_keys(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let k = keys_in(keys_room(f))
     let at = std.num.clamp(s.keys_at, 0.0, k.most)
-    v.stack("room", ui.Box.fill()) { mut v =>
-        v.row("keys", ui.Box { w: .Fill, h: .Fill, justify: if k.most > 0.0 { .Start } else { .Center } }) { mut v =>
+    v.spacer("round", .Fixed { pt: ROUND }, .Fill)
+    v.stack("room", ui.Box { w: .Fixed { pt: k.wide }, h: .Fill }) { mut v =>
+        v.row("keys", ui.Box { w: .Fill, h: .Fill, justify: if k.most > 0.0 { .Start } else { .Center }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             for i in 0..KEYS.len {
                 // What is out of the group on the left is cut off there, as nothing starts before a row does.
                 let shown = std.num.min(k.slot, (i + 1).to_f32() * k.slot - at)
