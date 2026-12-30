@@ -154,7 +154,7 @@ priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mu
 
 priv fn choices_fit(f: desk.base.Facts, wide: f32, labels: [str]) -> bool {
     let need = 2.0 * (desk.base.AROUND + desk.base.PAD)
-    for label in labels { need += desk.base.cells_of(label).to_f32() * f.text_size(8.0) + 2.0 * desk.base.SECTION + desk.base.TIGHT }
+    for label in labels { need += desk.base.cells_of(label).to_f32() * f.wide_as(8.0, desk.base.BODY) + 2.0 * desk.base.SECTION + desk.base.TIGHT }
     need - desk.base.TIGHT <= wide
 }
 

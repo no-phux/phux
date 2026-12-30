@@ -43,6 +43,12 @@ priv fn near(size: f32) -> f32 {
 pub fn Facts.bar_size(f: Facts, size: f32) -> f32 { if f.hand is .Some(_) { std.num.min(f.text_size(size), std.num.min(MOST_IN_A_BAR, f.window.w * 0.06)) } else { size } }
 priv const MOST_IN_A_BAR: f32 = 24.0
 
+/// How wide words of `size` are that take `usual` on a computer. A width is no size of letters, so it has a rule of its own.
+pub fn Facts.wide_as(f: Facts, usual: f32, size: f32) -> f32 { usual * f.text_size(size) / size }
+
+/// The same for small words in a bar.
+pub fn Facts.wide_in_bar(f: Facts, usual: f32) -> f32 { usual * f.bar_size(SMALL) / SMALL }
+
 /// How much larger the pictures on buttons are there.
 pub fn Facts.zoom(f: Facts) -> f32 { if f.hand is .Some(_) { 1.25 } else { 1.0 } }
 

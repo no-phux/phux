@@ -26,3 +26,16 @@ test "the computer that an approval is of is never cut, however long its name is
     assert name_high(long, 1.0) >= 2.0 * one
     assert name_high(long, 2.0) >= 4.0 * name_high("Approval", 2.0)
 }
+
+test "short answers stand side by side on a phone, with large text too, and long ones do not" {
+    let f = facts()
+    f.window.w = 393.0
+    for text in [1.0f32, 2.0] {
+        f.hand = .Some(desk.base.Hand { far: true, text })
+        assert choices_fit(f, card_width(f), ["Yes", "No"])
+        assert !choices_fit(f, card_width(f), ["Use this folder", "Choose another one"])
+    }
+    // About as much as there is room for at the usual size.
+    f.hand = .Some(desk.base.Hand { far: true })
+    assert choices_fit(f, card_width(f), ["Use this folder", "Another"])
+}

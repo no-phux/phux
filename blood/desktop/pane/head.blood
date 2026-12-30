@@ -145,9 +145,9 @@ priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View
     if has_news(f, t) && (lasting == 0.0 || news_take(f, t, available) <= available) { news(f, t, available, mut v) }
     if t.has_talk {
         let talks = t.kind is .Talk
-        if drawn_talk(f, t) { talk_picture(f, t, mut v) }
-        else { head_button(f, t, "talk", if talks { "Terminal" } else { "Chat" }, .Calm, mut v, .HeaderAction { on: t.pane.clone(), name: "show-conversation" }) }
-        v.describe_label(if talks { "Show the terminal" } else { "Show the conversation" })
+        let says = if talks { "Show the terminal" } else { "Show the conversation" }
+        if drawn_talk(f, t) { talk_picture(f, t, says, mut v) }
+        else { head_button(f, t, "talk", if talks { "Terminal" } else { "Chat" }, .Calm, mut v, .HeaderAction { on: t.pane.clone(), name: "show-conversation" }); v.describe_label(says) }
     }
     if waits(f, t) {
         head_button(f, t, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
@@ -184,22 +184,25 @@ priv fn ends_below(f: desk.base.Facts, t: desk.base.Tile) -> bool { t.ended && f
 /// Where one pane fills a small window in a hand, the round arrow at its foot says so.
 priv fn has_news(f: desk.base.Facts, t: desk.base.Tile) -> bool { t.below > 0 && !f.compact() }
 
-priv fn talk_word(f: desk.base.Facts, t: desk.base.Tile) -> f32 { wide_as(f, if t.kind is .Talk { 74.0 } else { 52.0 }) }
+priv fn talk_word(f: desk.base.Facts, t: desk.base.Tile) -> f32 { f.wide_in_bar(if t.kind is .Talk { 74.0 } else { 52.0 }) }
 
 /// Under a finger the menu is the only way to the tools. Where words would push it out, one of them becomes a picture.
 priv fn drawn_talk(f: desk.base.Facts, t: desk.base.Tile) -> bool {
     if f.hand is .None || !waits(f, t) { return false }
-    talk_word(f, t) + wide_as(f, 66.0) + 4.0 * (HAND_PAD - 8.0) + LEAST_NAME + tool_width(f) > t.head.w
+    talk_word(f, t) + f.wide_in_bar(66.0) + 4.0 * (HAND_PAD - 8.0) + LEAST_NAME + tool_width(f) > t.head.w
 }
 
-priv fn talk_picture(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+priv fn talk_picture(f: desk.base.Facts, t: desk.base.Tile, says: str, mut v: ui.View<Msg>) {
     let ink = f.look.accent
     let other: bphux.state.Shown = if t.kind is .Talk { .Terminal } else { .Talk }
     let side = 16.0 * f.zoom()
-    let edge = ui.Insets.xy((desk.base.TOUCH - side) / 2.0, (t.head.h - side) / 2.0)
-    v.row("talk", ui.Box { w: .Fixed { pt: desk.base.TOUCH }, h: .Fixed { pt: t.head.h }, style: v.style(ui.Style { pad: edge }) }) { mut v =>
-        v.on_click(.HeaderAction { on: t.pane.clone(), name: "show-conversation" })
-        v.canvas_static("kind", ui.Size { w: side, h: side }) { mut p => desk.base.kind_mark(mut p, other, ui.canvas.Pt.new(0.0, 0.0), f.zoom(), ink) }
+    v.stack("talk", ui.Box.fixed(desk.base.TOUCH, t.head.h)) { mut v =>
+        let look = v.style(ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()) })
+        v.button_box("press", "", .Fill, .Fill, look, .HeaderAction { on: t.pane.clone(), name: "show-conversation" })
+        v.describe_label(says)
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.canvas_static("kind", ui.Size { w: side, h: side }) { mut p => desk.base.kind_mark(mut p, other, ui.canvas.Pt.new(0.0, 0.0), f.zoom(), ink) }
+        }
     }
 }
 
@@ -208,16 +211,16 @@ pub fn lasting_take(f: desk.base.Facts, t: desk.base.Tile) -> f32 {
     let wide: f32 = 0.0
     let extra: f32 = if f.hand is .Some(_) { 2.0 * (HAND_PAD - 8.0) } else { 0.0 }
     if t.has_talk { wide += if drawn_talk(f, t) { desk.base.TOUCH } else { talk_word(f, t) + extra } }
-    if waits(f, t) { wide += wide_as(f, 66.0) + extra }
-    if t.over is .Some(over) && !ends_below(f, t) { wide += over.len().to_f32() * letter(f) + if t.ended { wide_as(f, 146.0) + 2.0 * extra } else { wide_as(f, 67.0) + extra } }
+    if waits(f, t) { wide += f.wide_in_bar(66.0) + extra }
+    if t.over is .Some(over) && !ends_below(f, t) { wide += over.len().to_f32() * letter(f) + if t.ended { f.wide_in_bar(146.0) + 2.0 * extra } else { f.wide_in_bar(67.0) + extra } }
     wide
 }
 
-priv fn news_take(f: desk.base.Facts, t: desk.base.Tile, room: f32) -> f32 { if !has_news(f, t) { 0.0 } else { wide_as(f, if room > wide_as(f, 150.0) { 130.0 } else { 60.0 }) } }
+priv fn news_take(f: desk.base.Facts, t: desk.base.Tile, room: f32) -> f32 { if !has_news(f, t) { 0.0 } else { f.wide_in_bar(if room > f.wide_in_bar(150.0) { 130.0 } else { 60.0 }) } }
 
 /// Says that there is more below while the person reads further up. The rows themselves stay free.
 priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
-    let label = if room > wide_as(f, 150.0) { "New output below" } else { "Below" }
+    let label = if room > f.wide_in_bar(150.0) { "New output below" } else { "Below" }
     head_button(f, t, "below", label, .Calm, mut v, .Bottom { on: t.pane.clone() })
     v.describe_label("New output below")
 }
@@ -243,7 +246,4 @@ priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, width: f32, mut 
 priv fn small(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.bar_size(desk.base.SMALL), ink) }
 
 /// About how wide a letter of these words is.
-priv fn letter(f: desk.base.Facts) -> f32 { wide_as(f, desk.base.LETTER) }
-
-/// How wide words are that take so much at the usual size.
-priv fn wide_as(f: desk.base.Facts, usual: f32) -> f32 { usual * f.bar_size(desk.base.SMALL) / desk.base.SMALL }
+priv fn letter(f: desk.base.Facts) -> f32 { f.wide_in_bar(desk.base.LETTER) }
