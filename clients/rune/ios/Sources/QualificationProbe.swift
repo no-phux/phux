@@ -114,6 +114,7 @@ final class QualificationProbe: NSObject {
             "pid": ProcessInfo.processInfo.processIdentifier]
         report["proof"] = proof
         note(HandSurface.traceSummary())
+        note(HandPaceCounts.all.summary)
         // The receipt takes no notes (its validator refuses other fields), so the timings go in the state file, written
         // last, which a green run keeps as evidence too.
         try checkpoint("finished")

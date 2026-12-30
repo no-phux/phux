@@ -24,7 +24,14 @@ final class HandOrders {
             if count > UInt64(bytes.count) { bytes = [UInt8](repeating: 0, count: Int(count)); continue }
             let data = Data(bytes.prefix(Int(count)))
             if bytes.count > 4096 { bytes = [UInt8](repeating: 0, count: 4096) }
-            if let order = try? JSONDecoder().decode(HandOrder.self, from: data) { carryOut(order) }
+            guard let order = try? JSONDecoder().decode(HandOrder.self, from: data) else { continue }
+            #if targetEnvironment(simulator)
+            let start = CACurrentMediaTime()
+            #endif
+            carryOut(order)
+            #if targetEnvironment(simulator)
+            HandSurface.noteOrder(order.what, since: start)
+            #endif
         }
     }
 
