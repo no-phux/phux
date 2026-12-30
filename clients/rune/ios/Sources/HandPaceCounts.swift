@@ -14,8 +14,8 @@ struct HandPaceCounts {
     private var soonMust = 0
     private var soonTurn = 0
     /// Since when a picture is owed, and the longest that one was.
-    private var owedSince: TimeInterval?
-    private var longestOwed: TimeInterval = 0
+    private var owedSince: (at: TimeInterval, round: Int)?
+    private var longestOwed: (time: TimeInterval, rounds: Int) = (0, 0)
     /// The last pictures handed to Metal: when, whether the layout's own, and in which round of the main loop.
     private var handed: [(at: TimeInterval, layout: Bool, round: Int)] = []
 
@@ -36,7 +36,7 @@ struct HandPaceCounts {
     }
 
     mutating func owe() {
-        if owedSince == nil { owedSince = CACurrentMediaTime() }
+        if owedSince == nil { owedSince = (CACurrentMediaTime(), Self.rounds) }
     }
 
     /// One picture asked of Metal. Called before the surface notes when it was. The main thread stood still meanwhile, so
@@ -66,13 +66,16 @@ struct HandPaceCounts {
         if start - surface.drawnAt < surface.refresh {
             if surface.laysOut || surface.mustDraw { soonMust += 1 } else { soonTurn += 1 }
         }
-        if let since = owedSince { longestOwed = max(longestOwed, start - since) }
+        if let since = owedSince, start - since.at > longestOwed.time {
+            longestOwed = (start - since.at, Self.rounds - since.round)
+        }
         owedSince = nil
     }
 
     var summary: String {
-        let longest = "longest owed \(ms(longestOwed)) ms"
-        let owed = owedSince.map { "one owed for \(ms(CACurrentMediaTime() - $0)) ms" } ?? "none owed"
+        // Few rounds in a long time: the main thread stood still.
+        let longest = "longest owed \(ms(longestOwed.time)) ms and \(longestOwed.rounds) rounds"
+        let owed = owedSince.map { "one owed for \(ms(CACurrentMediaTime() - $0.at)) ms" } ?? "none owed"
         let soon = "sooner than a refresh \(soonMust) by link or layout and \(soonTurn) by a turn"
         return "pictures: \(drawn) drawn, \(held) held back, \(longest), \(owed), \(soon)"
     }
