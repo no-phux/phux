@@ -31,4 +31,4 @@ trackpad scrolling are separate. Clipboard copy supports text only.
 
 Talk to Phux starts an agent on a paired 2.0 computer, or on one it has
 linked. What you said waits half a minute for the computer. If the agent
-can't start, a notice keeps your words to copy. Closing the app loses them.
+can't start, the sheet opens again with your words. Closing the app loses them.

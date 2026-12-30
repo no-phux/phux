@@ -5,7 +5,7 @@ namespace phone
 priv struct Destination { host: str, session: str, pane: str, key: str, folder: str, agent: str, state: str, focused: bool }
 
 @derive(std.Json)
-priv struct Choices { hosts: Vec<str> = [], panes: Vec<Destination> = [] }
+priv struct Choices { hosts: Vec<str> = [], panes: Vec<Destination> = [], last: Vec<LastFolder> = [] }
 
 priv fn state_of(p: desk.base.PaneRow) -> str {
     if !p.notices.counts() { return "" }
@@ -56,13 +56,13 @@ priv fn choices(a: desk.app.App) -> Choices {
 pub fn read_choices(handle: u64, mut out: [u8]) -> u64 {
     let .Some(h) = std.hot.try_box_take<Held>(handle) else { return 0 }
     defer std.hot.box_put<Held>(handle, move h)
-    let bytes = std.bytes.of_str(std.json.encode(choices(h.app)))
+    let bytes = std.bytes.of_str(std.json.encode(Choices { last: h.last.clone(), ..choices(h.app) }))
     if bytes.len() <= out.len { for i in 0..bytes.len() { out[i] = bytes[i] } }
     bytes.len()
 }
 
 @derive(std.Json)
-priv struct Action { what: str, host: str, session: str, pane: str, key: str, folder: str, words: str }
+priv struct Action { what: str, host: str, session: str, pane: str, key: str, folder: str, words: str, picked_host: bool = false, picked_folder: bool = false }
 
 /// Never hand words to a shell for parsing, nor interpret a leading dash as an option.
 priv fn start_agent(mut a: desk.app.App, w: u64, x: Action) -> bool {
@@ -95,9 +95,11 @@ pub fn phone_action(handle: u64, bytes: [u8]) -> bool {
     let x = std.json.decode_bytes<Action>(bytes) ?? { return false }
     let .Some(h) = std.hot.try_box_take<Held>(handle) else { return false }
     defer std.hot.box_put<Held>(handle, move h)
+    // Its computer may not be here yet, nor a window.
+    if x.what == "agent" { return h.take_words(x) }
     let w = h.app.front() ?? { return false }
     if x.what == "inbox" { h.came.push(.In { win: h.app.windows[w].id, msg: .Run { name: "waiting" } }); return true }
-    let ok = if x.what == "agent" { start_agent(mut h.app, w, x) } else { at_pane(mut h.app, w, x) }
+    let ok = at_pane(mut h.app, w, x)
     if ok { h.app.behind = true; h.surface.window.invalidate() }
     ok
 }

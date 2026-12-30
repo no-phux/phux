@@ -11,7 +11,9 @@ priv fn open(dark: bool, on_list: bool, icons: [u8]) -> u64 {
     let theme: ui.tokens.Theme = if dark { .Dark } else { .Light }
     let a = desk.app.App.new(true)
     a.system_is(if dark { .Dark } else { .Light })
-    std.hot.box_new<Held>(Held { app: a, on_list, surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) })
+    let h = Held { app: a, on_list, surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
+    provide { std.os.Libc } { provide { std.sys.Host } { h.read_last() } }
+    std.hot.box_new<Held>(move h)
 }
 
 /// iOS may suspend us before the next scheduled snapshot.

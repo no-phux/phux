@@ -24,10 +24,15 @@ final class DictationSheet: UIViewController {
     /// Sent, cancelled or replaced: a permission answered late starts nothing.
     private var closed = false
     private var tapped = false
+    private let back: ReturnedWords?
 
-    init(target: TalkRequest, chips: TalkChips) {
+    /// With `back` it shows words that could not be sent, and does not listen.
+    init(target: TalkRequest, chips: TalkChips, back: ReturnedWords? = nil) {
         self.target = target
         self.chips = chips
+        self.back = back
+        began = back != nil
+        edited = back != nil
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .pageSheet
         if let sheet = sheetPresentationController {
@@ -67,13 +72,18 @@ final class DictationSheet: UIViewController {
         sendButton.configuration?.imagePlacement = .trailing
         sendButton.configuration?.imagePadding = 6
         sendButton.addAction(UIAction { [weak self] _ in self?.finish(sending: true) }, for: .primaryActionTriggered)
-        sendButton.isEnabled = false
+        sendButton.isEnabled = back != nil
+        if let back {
+            words.text = back.x.words
+            status.text = "Not sent. \(back.why)"
+        }
 
         let header = UIStackView(arrangedSubviews: [cancelButton, title, sendButton])
         header.alignment = .center
         header.spacing = 12
         title.textAlignment = .center
-        title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        // Only the title takes the room that is left.
+        title.setContentHuggingPriority(.init(1), for: .horizontal)
         let column = UIStackView(arrangedSubviews: [header, chips, status, words])
         column.axis = .vertical
         column.spacing = 12

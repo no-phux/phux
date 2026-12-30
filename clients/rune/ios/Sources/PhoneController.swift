@@ -126,6 +126,7 @@ final class PhoneController: UIViewController, UIAdaptivePresentationControllerD
         surface.failed = { [weak self] in self?.failed($0) }
         surface.computersRequested = { [weak self] in self?.connection() }
         surface.olderServer = { [weak self] in self?.upgrade($0) }
+        surface.wordsReturned = { [weak self] in self?.giveBack($0) }
         hand = surface
         empty.isHidden = true
         view.addSubview(surface)
@@ -157,16 +158,39 @@ final class PhoneController: UIViewController, UIAdaptivePresentationControllerD
     private func dictate(to target: TalkRequest) {
         var top: UIViewController = self
         while let next = top.presentedViewController { top = next }
-        let chips = TalkChips(request: target, menu: { [weak self] in self?.hand?.talkMenu() },
-                              makeDefault: { [weak self] in self?.hand?.setTalkHost($0) })
-        let sheet = DictationSheet(target: target, chips: chips)
-        sheet.send = { [weak self] request, words in self?.hand?.talk(request, words) }
+        let sheet = talkSheet(target)
         if let open = top as? DictationSheet, let under = open.presentingViewController {
             if open.target == target { open.pressedAgain(); return }
             open.cancel { under.present(sheet, animated: true) }
             return
         }
         top.present(sheet, animated: true)
+    }
+
+    private func talkSheet(_ target: TalkRequest, back: ReturnedWords? = nil) -> DictationSheet {
+        let chips = TalkChips(request: target, menu: { [weak self] in self?.hand?.talkMenu() },
+                              makeDefault: { [weak self] in self?.hand?.setTalkHost($0) })
+        let sheet = DictationSheet(target: target, chips: chips, back: back)
+        sheet.send = { [weak self] request, words in self?.hand?.talk(request, words) }
+        return sheet
+    }
+
+    /// Over whatever is open, also a sheet that listens to the next words.
+    private func giveBack(_ back: ReturnedWords) {
+        var top: UIViewController = self
+        while let next = top.presentedViewController {
+            // Nothing can be shown while the sheet that sent them is still going away.
+            guard !next.isBeingDismissed else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.giveBack(back) }
+                return
+            }
+            top = next
+        }
+        var target = TalkRequest(host: back.x.host, folder: back.x.folder)
+        (target.pickedHost, target.pickedFolder) = (back.x.picked_host, back.x.picked_folder)
+        // Home is an empty path, and a choice too.
+        if target.pickedFolder { target.folder = back.x.folder }
+        top.present(talkSheet(target, back: back), animated: true)
     }
 
     private func showNotice() {
