@@ -118,6 +118,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     a.lines[n].core.resize_window(cols, rows)
     let content = bphux.state.Rect { w: cols, h: rows }
     a.lines[n].core.area = content
+    a.lines[n].core.one_pane = single
     a.size_cells(n, m, scale)
     let .Some(t) = a.lines[n].core.client.tab() else { return out }
     if single { out.folded = fold_order(id, t) }

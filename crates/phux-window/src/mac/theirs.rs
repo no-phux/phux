@@ -171,7 +171,9 @@ fn named<'a>(
         .peekable();
     if of_it.peek().is_none() {
         return Err(Error::other(format!(
-            "no window of {program} is seen on that Mac now"
+            "no window of {program} is on the screen of that Mac now. If it is open, it may be \
+             minimized, hidden or on another space, as it is while something else is full \
+             screen. Bring it into view and try again"
         )));
     }
     let found = of_it.find(|one| one.title.to_lowercase().contains(&part));

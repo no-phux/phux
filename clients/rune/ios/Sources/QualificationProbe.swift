@@ -6,12 +6,15 @@ import UIKit
 final class QualificationProbe: NSObject {
     let session: String
     let onList: Bool
-    private let resuming: Bool
+    let resuming: Bool
     private var contracts: [String] = []
     private var keyID: String?
     private var transport: String?
     private var failed = false
     private var stage = "contracts"
+    #if targetEnvironment(simulator)
+    private var notes: [String] = []
+    #endif
     private var stem: String { (resuming ? "resume-" : "") + "blood-connection-diagnostics" }
 
     init?(arguments: [String]) {
@@ -22,6 +25,9 @@ final class QualificationProbe: NSObject {
         resuming = arguments.contains("--qualification-resume")
         onList = !arguments.contains("--qualification-older")
         super.init()
+        // Blood's renderer traces its frames to stderr when it is made, so stderr goes to a file this launch keeps.
+        _ = setenv("BLOOD_UI_METAL_TRACE", "2", 1)
+        _ = freopen(URL.documentsDirectory.appending(path: "blood-ui-metal-trace.txt").path, "a", stderr)
         #else
         return nil
         #endif
@@ -89,9 +95,16 @@ final class QualificationProbe: NSObject {
         try? write(["schema": 1, "sealed": true], name: "blood-background.json")
     }
 
+    /// Timings and other facts that every later write carries, so that the last checkpoint does not hide them.
+    func note(_ text: String) {
+        #if targetEnvironment(simulator)
+        notes.append(text)
+        #endif
+    }
+
     func checkpoint(_ name: String) throws {
         stage = name
-        try write(["schema": 1, "stage": name], name: "blood-probe-state.json")
+        try write(["schema": 1, "stage": name, "notes": notes], name: "blood-probe-state.json")
     }
 
     func finish(_ proof: [String: Any]) throws {
@@ -100,6 +113,10 @@ final class QualificationProbe: NSObject {
             "transport": transport, "resumed_identity": resuming, "input_contracts": contracts,
             "pid": ProcessInfo.processInfo.processIdentifier]
         report["proof"] = proof
+        note(HandSurface.traceSummary())
+        // The receipt takes no notes (its validator refuses other fields), so the timings go in the state file, written
+        // last, which a green run keeps as evidence too.
+        try checkpoint("finished")
         try write(report, name: "blood-qualification.json")
     }
 
@@ -118,6 +135,7 @@ final class QualificationProbe: NSObject {
         _ = phux_rune_ios_finish_connection_diagnostics()
         var failure: [String: Any] = ["schema": 1, "error": stage, "preparation_failed": true]
         if let detail { failure["detail"] = detail }
+        failure["notes"] = notes
         try? write(failure, name: "blood-qualification.json")
         #endif
     }

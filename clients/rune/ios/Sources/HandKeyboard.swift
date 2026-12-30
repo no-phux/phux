@@ -15,6 +15,8 @@ final class HandKeyboard {
     private var into = Into.nothing
     private var token: UInt64 = 0
     private var following = false
+    private var hiding = false
+    private var endHide: Task<Void, Never>?
 
     var isUp: Bool { input.isFirstResponder }
     /// Where the keyboard was last told to go, for the simulator check.
@@ -24,6 +26,31 @@ final class HandKeyboard {
         self.surface = surface
         input.send = { [weak self] operation, _ in self?.take(operation); return nil }
         input.didDismiss = { [weak self] _ in self?.dismissedByPerson() }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(willHide), name: UIResponder.keyboardWillHideNotification, object: nil)
+        center.addObserver(self, selector: #selector(didHide), name: UIResponder.keyboardDidHideNotification, object: nil)
+    }
+
+    // UIKit can finish an outgoing dismissal after accepting a new first
+    // responder. Keep the tap pending until that transition finishes.
+    @objc private func willHide(_ note: Notification) {
+        guard into == .pane else { return }
+        hiding = true
+        endHide?.cancel()
+        let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        // An interrupted animation can omit didHide.
+        endHide = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(duration + 0.05))
+            if !Task.isCancelled { self?.didHide() }
+        }
+    }
+
+    @objc private func didHide() {
+        guard hiding else { return }
+        hiding = false
+        endHide?.cancel()
+        endHide = nil
+        surface.wake()
     }
 
     #if targetEnvironment(simulator)
@@ -60,6 +87,7 @@ final class HandKeyboard {
         let now = Into(rawValue: phux_native_writes(surface.handle)) ?? .nothing
         if now != into { into = now; dismissed = false }
         let shown = into == .field ? !dismissed : into == .pane && wanted
+        if shown && into == .pane && hiding && !isUp { return }
         if shown { place() }
         // Resigning active drops the input's document while the keyboard stays up. Taking it back here is what
         // makes typing work again, so a document that is gone counts as a change. A covered input is left alone.

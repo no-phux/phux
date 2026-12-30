@@ -90,6 +90,22 @@ test "a touchpad scrolls as far as the fingers move, and a wheel by whole rows" 
     assert moved(out.asks[1]) == 60.0
 }
 
+test "a finger that goes mostly up or down turns the wheel of a program that takes the mouse" {
+    let s = State {}
+    let t = tile_of()
+    t.mouse = true
+    let f = facts(t)
+    f.hand = .Some(desk.base.Hand {})
+    let out = desk.base.Out {}
+    // Three rows of 20 points, a little to the side.
+    update(mut s, f, event(.Wheel { dx: -25.0, dy: -60.0, precise: true }, 5.0, 5.0, false), mut out)
+    let wheel = [mouse.button for a in out.asks if a is .Input { act: .SendMouse { mouse, .. }, .. }]
+    assert wheel.len() == 3 && wheel.all({ b => b == bphux.input.B_WHEEL_UP || b == bphux.input.B_WHEEL_DOWN }) && wheel[0] == wheel[2]
+    let n = out.asks.len()
+    update(mut s, f, event(.Wheel { dx: -60.0, dy: 0.0, precise: true }, 5.0, 5.0, false), mut out)
+    assert out.asks.len() == n
+}
+
 test "whoever types is done with what they selected" {
     let s = State {}
     let f = facts(tile_of())

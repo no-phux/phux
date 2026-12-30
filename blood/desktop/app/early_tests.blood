@@ -122,6 +122,98 @@ test "keys for a pane that is away wait for that pane and its program" {
     std.test.assert_eq("only what follows Ctrl-U", left(mut a, 0), "1:c ")
 }
 
+/// The connection breaks after `sent` keys left, of which the server vouched for `sure`.
+priv fn breaks(mut a: App, sent: u64, sure: u64) {
+    a.lines[0].server.typing.greets()
+    a.lines[0].server.typing.sent = sent
+    a.lines[0].server.typing.sure = sure
+    a.lines[0].server.typing.lost()
+    a.lines[0].core.client.connection = .Lost { why: "gone", tries: 1 }
+}
+
+/// The next one is there. Without `settle`, as something may be typed in the same turn.
+priv fn returns(mut a: App) {
+    a.lines[0].server.typing.greets()
+    a.lines[0].core.client.connection = .Attached
+    a.lines[0].tell_lost()
+}
+
+test "the end of a line whose start may be lost with the connection goes nowhere, and the next line does" {
+    for paste in [false, true] {
+        let a = typing_app()
+        breaks(mut a, 2, 1)
+        tap(mut a, "a")
+        if paste {
+            a.command("paste")
+            a.pasted(Asker { win: a.windows[0].id, area: EARLY, what: "${a.lines[0].id.n}" }, .Loaded { what: "", text: .Some("word"), fault: "" })
+        }
+        a.typed(0, bphux.state.Key { code: bphux.KEY_ENTER, ..desk.base.text_key("") })
+        assert a.early.len() == (if paste { 3 } else { 2 })
+        returns(mut a)
+        tap(mut a, "b")
+        let _ = a.settle()
+        tap(mut a, "b")
+        assert a.early.is_empty() && a.lines[0].core.out.is_empty()
+        assert a.lines[0].note().contains("may not have reached") && a.lines[0].note().contains(bphux.state.LEFT_OUT)
+        // Each key that follows without a pause makes it begin again.
+        a.now += PAUSE_NS - 1
+        tap(mut a, "b")
+        a.now += PAUSE_NS - 1
+        tap(mut a, "b")
+        assert a.lines[0].core.out.is_empty()
+        a.now += PAUSE_NS
+        tap(mut a, "c")
+        std.test.assert_eq("after the pause", left(mut a, 0), "1:c ")
+    }
+}
+
+test "after keys that may be lost Ctrl-U starts a new line at once" {
+    let a = typing_app()
+    breaks(mut a, 2, 0)
+    returns(mut a)
+    let _ = a.settle()
+    tap(mut a, "a")
+    assert a.lines[0].core.out.is_empty()
+    a.typed(0, bphux.state.Key { code: bphux.input.K_U, mods: bphux.input.CTRL, ..desk.base.text_key("u") })
+    tap(mut a, "c")
+    std.test.assert_eq("only what follows", left(mut a, 0), "1:c ")
+}
+
+test "what is typed after a connection broke with nothing under way arrives once" {
+    let a = typing_app()
+    breaks(mut a, 2, 2)
+    for key in ["a", "b"] { tap(mut a, key) }
+    returns(mut a)
+    let _ = a.settle()
+    tap(mut a, "c")
+    std.test.assert_eq("all of it, in order", left(mut a, 0), "1:a 1:b 1:c ")
+    let _ = a.settle()
+    assert left(mut a, 0) == "" && a.lines[0].note().is_empty()
+}
+
+test "what is typed while nobody knows whether the connection is good arrives once, on this one or the next" {
+    for (dies, anew) in [(false, false), (true, false), (true, true)] {
+        let a = typing_app()
+        a.lines[0].server.proof = .Asked { since: a.now }
+        for key in ["a", "b"] { tap(mut a, key); let _ = a.settle() }
+        assert a.lines[0].core.out.is_empty() && a.early.len() == 2 && a.takes_letters(a.windows[0].id)
+        if dies {
+            a.lines[0].core.client.connection = .Lost { why: "gone", tries: 0 }
+            a.lines[0].server.proof = .Sure
+            let _ = a.settle()
+            if anew { a.lines[0].core.runs_anew() }
+            a.lines[0].core.client.connection = .Attached
+        } else { a.lines[0].server.proof = .Sure }
+        let _ = a.settle()
+        tap(mut a, "c")
+        // Another program has the pane by then.
+        if anew { assert left(mut a, 0) == "" && a.lines[0].note() == bphux.state.LEFT_OUT; continue }
+        std.test.assert_eq("in order", left(mut a, 0), "1:a 1:b 1:c ")
+        let _ = a.settle()
+        assert left(mut a, 0) == "" && a.lines[0].note().is_empty()
+    }
+}
+
 test "keys for a session that shows no pane yet are kept, or said to be left out" {
     let a = typing_app()
     a.lines[0].last = a.lines[0].keyed()

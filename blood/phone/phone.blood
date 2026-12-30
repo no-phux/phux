@@ -34,6 +34,12 @@ pub fn save(handle: u64) {
     h.save_at = .None
 }
 
+/// The person is back at an app that the system may have stopped, and its connections may be gone.
+@export("phux_native_returned")
+pub fn returned(handle: u64) {
+    with(handle) { mut h => for l in mut h.app.lines { l.server.returned(); l.server.try_sooner(h.app.now) } }
+}
+
 @export("phux_native_close")
 pub fn close(handle: u64) {
     save(handle)
@@ -126,7 +132,7 @@ pub fn writes(handle: u64) -> u32 {
     let to: u32 = 0
     with(handle) { mut h =>
         let win = if h.app.front() is .Some(w) { h.app.windows[w].id } else { 0 }
-        to = if h.app.types_at(win) is .Some(_) { 1 } else if ui.engine.current_field(h.surface.window, h.surface.window.eph.focus) is .Some(_) { 2 } else { 0 }
+        to = if h.app.takes_letters(win) { 1 } else if ui.engine.current_field(h.surface.window, h.surface.window.eph.focus) is .Some(_) { 2 } else { 0 }
     }
     to
 }

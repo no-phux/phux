@@ -1,7 +1,37 @@
 #if targetEnvironment(simulator)
 import UIKit
 
+/// How long one tap's landing took, and how late the main thread came back from its rest, in milliseconds.
+struct TouchTiming {
+    let landMs: TimeInterval
+    let lateMs: TimeInterval
+}
+
+/// A write to a socket whose other end has closed is an error, and not the end of the app. The setting is read
+/// first, so that without it the check says so before the write ends the app.
+private func outlivesClosedPipe() throws {
+    var now = sigaction()
+    guard sigaction(SIGPIPE, nil, &now) == 0,
+          unsafeBitCast(now.__sigaction_u.__sa_handler, to: Int.self) == unsafeBitCast(SIG_IGN, to: Int.self) else {
+        throw NativeFailure.message("The app does not ignore SIGPIPE.")
+    }
+    var ends: [Int32] = [-1, -1]
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else {
+        throw NativeFailure.message("No pair of sockets: errno \(errno).")
+    }
+    defer { close(ends[0]) }
+    close(ends[1])
+    let sent = write(ends[0], [UInt8(0)], 1)
+    let why = errno
+    guard sent == -1, why == EPIPE else {
+        throw NativeFailure.message("A write to a closed socket gave \(sent), errno \(why).")
+    }
+}
+
 extension HandSurface {
+    /// Where slow taps are written while the check runs. Set by qualify; touch reads it.
+    @MainActor static var timingProbe: QualificationProbe?
+
     /// Opens the check's session from the list as VoiceOver does, taps the
     /// pane, types into its shell with the keyboard, and selects, copies and
     /// scrolls with a finger. The answer never stands in the typed line. It
@@ -13,7 +43,9 @@ extension HandSurface {
             try probe.finish(["upgrade": "2.0"])
             return
         }
+        try outlivesClosedPipe()
         let marker = "B" + UUID().uuidString.prefix(8)
+        HandSurface.timingProbe = probe
         let coded = marker.utf8.map { String(format: "\\%03o", $0) }.joined()
         pin(CGSize(width: 393, height: 852))
         // The computer has the same name, and is no button.
@@ -25,7 +57,8 @@ extension HandSurface {
         try probe.checkpoint("open session")
         try await wait("the session in the list") { session()?.accessibilityActivate() == true }
         try await wait("a pane that takes letters") { phux_native_writes(self.handle) == 1 }
-        await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
+        let first = await touch([CGPoint(x: bounds.midX, y: bounds.midY)])
+        probe.note("first tap: landed \(first.landMs) ms, main back late \(first.lateMs) ms, steps \(HandSurface.lastLanding)")
         try await wait("the keyboard") { self.keyboard.isUp }
         try await wait("the pane to make room for the keyboard") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
         // The app is dark until a person chooses otherwise, and this phone is light.
@@ -49,6 +82,7 @@ extension HandSurface {
         try await select(at: aboveCaret(), probe: probe, expected: marker)
         try await picture("ios-hand", probe)
         try await keyboardKey(probe)
+        try await holdStall(probe)
         pin(CGSize(width: 320, height: 568))
         try await until("the shell's answer on a small phone") { try await self.wordAboveCaret() } is: { $0 == marker }
         try await picture("ios-hand-small", probe)
@@ -56,6 +90,9 @@ extension HandSurface {
         try await claudePane(probe, session: session)
         try await claudeQuestion(probe)
         keyboard.qualify("")
+        // Last: the swipes leave three new panes, and nothing runs after them.
+        // The resume launch reopens the session with the first launch's panes, so there is no room to split again.
+        if !probe.resuming { try await swipeStep(probe) }
         run("back")
         try await wait("the list on a small phone") { session() != nil }
         try await picture("ios-hand-small-list", probe, last: true)
@@ -132,7 +169,10 @@ extension HandSurface {
 
     private func pin(_ size: CGSize) {
         autoresizingMask = []
-        frame = CGRect(origin: .zero, size: size)
+        // The keyboard docks to the simulator screen. A short surface at
+        // the top can end entirely above it, even with the keyboard visible.
+        let bottom = superview?.bounds.maxY ?? size.height
+        frame = CGRect(x: 0, y: max(0, bottom - size.height), width: size.width, height: size.height)
         layoutIfNeeded()
     }
 
@@ -178,8 +218,9 @@ extension HandSurface {
         if let probe { try await picture("ios-hand-selection", probe) }
         await touch([CGPoint(x: copy.midX, y: copy.midY)])
         try await Task.sleep(for: .milliseconds(200))
-        // Lets go of the selection, away from its ends.
-        await touch([CGPoint(x: bounds.midX, y: place.y - 90)])
+        // Lets go of the selection, away from its ends. Near the top that is below it: above is the title, with its menu.
+        let above = phux_native_pane_at(handle, Float(bounds.midX), Float(place.y - 90))
+        await touch([CGPoint(x: bounds.midX, y: place.y + (above ? -90 : 90))])
         return UIPasteboard.general.string ?? ""
     }
 
@@ -188,16 +229,35 @@ extension HandSurface {
         return (0...12).map { CGPoint(x: bounds.midX, y: start + far * CGFloat($0) / 12) }
     }
 
-    /// One finger along these points, a point a frame.
-    func touch(_ path: [CGPoint], resting: TimeInterval = 0.05) async {
-        landed(at: path[0])
-        try? await Task.sleep(for: .seconds(path.count > 1 ? 0.016 : resting))
+    /// One finger along these points, a point a frame. Returns how long landing took and how late the main thread came
+    /// back from the rest after it. A tap that is slow on either goes to the check's log, whichever tap it is.
+    @discardableResult
+    func touch(_ path: [CGPoint], resting: TimeInterval = 0.05) async -> TouchTiming {
+        let landing = timed { landed(at: path[0]) }
+        let rest = path.count > 1 ? 0.016 : resting
+        let before = ProcessInfo.processInfo.systemUptime
+        try? await Task.sleep(for: .seconds(rest))
+        let late = ProcessInfo.processInfo.systemUptime - before - rest
         for point in path.dropFirst() {
             moved(to: point, at: ProcessInfo.processInfo.systemUptime)
+            // touchesMoved makes this call itself; the check makes it here so a swipe moves the same way.
+            if touches.state == .swiping { followSwipe() }
             wake()
             try? await Task.sleep(for: .milliseconds(16))
         }
         lifted(at: path[path.count - 1], at: ProcessInfo.processInfo.systemUptime)
+        let timing = TouchTiming(landMs: landing * 1000, lateMs: late * 1000)
+        if timing.landMs > 100 || timing.lateMs > 100 {
+            HandSurface.timingProbe?.note("slow tap: landed \(timing.landMs) ms, main back late \(timing.lateMs) ms")
+        }
+        return timing
+    }
+
+    /// Runs `work` and says how long it took, in seconds.
+    private func timed(_ work: () -> Void) -> TimeInterval {
+        let start = ProcessInfo.processInfo.systemUptime
+        work()
+        return ProcessInfo.processInfo.systemUptime - start
     }
 
     func wait(_ what: String, seconds: Int = 30, until done: () -> Bool) async throws {

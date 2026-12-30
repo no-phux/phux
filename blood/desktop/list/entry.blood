@@ -12,12 +12,23 @@ priv fn session_entry(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<
         v.col("in", ui.Box { w: .Fill, h: .Fill, justify: .Center, gap: 3.0, style: v.style(style) }) { mut v =>
             row_press(f, r, false, mut v)
             desk.base.one_line("name", r.text, .Fill, name_style(f, r), mut v)
-            let detail = if r.mark is .Quiet { r.also.clone() } else { "${r.also}  ·  ${r.mark.word()}  ${r.lasts}".trim() }
+            let detail = if r.mark is .Quiet { folder_and_count(f, r) } else { "${r.also}  ·  ${r.mark.word()}  ${r.lasts}".trim() }
             let ink = if r.mark is .Finished { f.look.quiet } else { mark_ink(f, r.mark) }
             desk.base.one_line("detail", detail, .Fill, desk.base.words(f.text_size(desk.base.BODY), ink), mut v)
         }
     }
 }
+
+/// The folder goes first where the text is large, so that the number of panes is there whole.
+priv fn folder_and_count(f: desk.base.Facts, r: Row) -> str {
+    let .Some(at) = f.list else { return r.also.clone() }
+    if words_wide(f, r.also) <= at.w - 2.0 * PAD - 100.0 { return r.also.clone() }
+    let i = r.also.rfind("·") ?? { return r.also.clone() }
+    r.also[i + 2..].trim().clone()
+}
+
+/// About how wide the small words of the page are.
+priv fn words_wide(f: desk.base.Facts, text: str) -> f32 { desk.base.cells_of(text).to_f32() * f.text_size(desk.base.BODY) * 0.52 }
 
 priv fn stack_button(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<Msg>) {
     let .Some(key) = r.key else { return }

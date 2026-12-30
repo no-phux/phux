@@ -104,6 +104,8 @@ pub struct Core {
     pub kind: Kind = .Terminal,
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
     pub area: Rect,
+    /// Only one pane of the tab in view is shown, in all of `area`, as on a phone.
+    pub one_pane: bool = false,
     pub now_ns: u64 = 0,
     /// Memory was freed and not yet given back.
     priv loose: bool = false,

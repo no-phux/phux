@@ -9,6 +9,8 @@ pub struct Line {
     pub server: Server,
     /// Until then what is typed is thrown away: it is the rest of a line whose start was.
     pub deaf_ns: u64 = 0,
+    /// Keys were lost with the last connection, or may have been, and what waits here was typed after them.
+    pub lost: bool = false,
     /// A message that stays until the person puts it away.
     pub notes: Vec<str> = [],
     /// The command that shows more of it.
@@ -67,10 +69,18 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     if !shown { l.back_to_last() }
     if l.core.placed {
         if changed { l.look_for_new() }
-        l.say(std.mem.take(mut l.server.typing.said))
+        l.tell_lost()
         if std.mem.take(mut l.goal) is .Some(to) { l.go(to); changed = true }
     }
     changed
+}
+
+/// Says that keys were lost with the connection. What was typed after them is to go nowhere then.
+pub fn Line.tell_lost(mut l: Line) {
+    let said = std.mem.take(mut l.server.typing.said)
+    if said.is_empty() { return }
+    l.lost = true
+    l.say(said)
 }
 
 /// Output is read once for each picture, also when nobody sees it. Until `now` is at once.

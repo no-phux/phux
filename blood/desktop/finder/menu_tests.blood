@@ -1,0 +1,62 @@
+/// The menu of a pane, under a pointer and under a finger.
+namespace desk.finder
+
+test "the menu of an agent's pane leads to its conversation, or shows that there is only its terminal" {
+    let f = some_facts()
+    let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
+    f.commands = [desk.base.Command { name: "show-conversation", title: "Show", group: .Pane, needs: .Agent, menu: true }]
+    f.frames = [desk.base.Frame { line: pane(2).line, tiles: [desk.base.Tile { pane: pane(2), at: ui.Rect.new(0.0, 0.0, 9.0, 9.0) }] }]
+    assert rows(State {}, f, menu).is_empty()
+    f.frames[0].tiles[0].no_talk = "It is too old."
+    assert rows(State {}, f, menu)[0].detail == "terminal only"
+    f.frames[0].tiles[0].has_talk = true
+    assert rows(State {}, f, menu)[0].detail.is_empty()
+    // Under a finger it says which of the two comes.
+    f.hand = .Some(desk.base.Hand {})
+    assert rows(State {}, f, menu)[0].title == "Show Conversation"
+    f.frames[0].tiles[0].kind = .Talk
+    assert rows(State {}, f, menu)[0].title == "Show Terminal"
+}
+
+test "a word beside a title in a menu under a finger is there whole or not at all" {
+    let f = some_facts()
+    f.window.w = 393.0
+    f.over = [desk.base.Over { area: "finder", what: "menu" }]
+    let short = Row { title: "Show Conversation", detail: "terminal only", go: .None }
+    let link = Row { title: "Copy Link", detail: "https://example.com/a/long/way", go: .None }
+    f.hand = .Some(desk.base.Hand {})
+    assert beside(f, short) == short.detail && beside(f, link) == link.detail
+    assert menu_wide(f, [short.clone()]) >= touch_need(f, short) + said_wide(f, short.detail)
+    f.hand = .Some(desk.base.Hand { text: 2.0 })
+    assert beside(f, short).is_empty() && beside(f, link) == link.detail
+}
+
+test "pane options go back without closing and keep the original target" {
+    let f = some_facts()
+    f.hand = .Some(desk.base.Hand {})
+    f.commands.push(desk.base.Command { name: "close-pane", title: "Close Pane", group: .Pane, menu: true })
+    f.commands.push(desk.base.Command { name: "rename-pane", title: "Rename Pane", group: .Pane, menu: true })
+    let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
+    f.over = [menu.clone()]
+    let s = State {}
+    let out = desk.base.Out {}
+    assert names(rows(s, f, menu)) == "Split Right Pane Options"
+    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    assert names(rows(s, f, menu)) == "Back Rename Pane Close Pane"
+    update(mut s, f, .Take { row: .Some(0) }, mut out)
+    assert !s.options && out.asks.is_empty()
+    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    assert out.asks.len() == 2 && out.asks[1] is .Run { on, act } && on == .Some(pane(2)) && act.name == "rename-pane"
+}
+
+test "in a hand the menu fills the window with a pane only where it shows several" {
+    let f = some_facts()
+    f.commands = [desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, needs: .Pane, menu: true }]
+    f.hand = .Some(desk.base.Hand {})
+    let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
+    f.window = ui.WindowInfo { w: 951.0, h: 669.0, scale: 3.0, focused: true }
+    assert names(rows(State {}, f, menu)) == "Fill Window"
+    f.window.w = 393.0
+    assert names(rows(State {}, f, menu)).is_empty()
+}
