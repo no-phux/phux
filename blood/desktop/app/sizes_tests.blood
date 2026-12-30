@@ -91,3 +91,19 @@ test "a person can give the size back and take it again, and only in a hand" {
     for i in 0..3u64 { d.did = true; let _ = d.turn(i)? }
     assert d.after(5000)? == [] && !d.app.hand_command(0, "fit-here")
 }
+
+test "the keyboard that comes and goes takes no size from anybody" {
+    let s = held(393.0, 852.0)?
+    for i in 0..10u64 { s.did = true; let _ = s.turn(i)? }
+    s.app.windows[0].to_front()
+    assert s.after(0)? == [] && s.after(1000)? == []
+    // The server still has the rows from before, and hears of the new ones with this turn.
+    s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: 640.0, ..BARS }, keys: true })
+    assert s.after(2000)? == [] && s.after(2399)? == []
+    s.app.hand = .Some(desk.base.Hand { safe: BARS })
+    assert s.after(2400)? == [] && s.after(3000)? == [] && s.app.sizes_wake() is .None
+    // It would be another screen that keeps it so large.
+    s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: 640.0, ..BARS }, keys: true })
+    assert s.after(4000)? == [] && s.app.sizes_wake() == .Some(15_400_000_000)
+    assert s.after(4400)? == [1]
+}

@@ -5,7 +5,7 @@ focus
 size 393 852
 phone 59 34
 wait Sessions
-sh $DESK --session wide --script $HOME/desktop.desk
+sh "$DESK" --session wide --script $HOME/desktop.desk
 sleep 2500
 click wide
 wait narrow2

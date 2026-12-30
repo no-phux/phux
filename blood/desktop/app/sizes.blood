@@ -43,7 +43,7 @@ pub fn App.size_cells(mut a: App, n: u64, m: ui.terminal.CellMetrics, scale: f32
 priv const STAYS_NS: u64 = 400_000_000
 
 /// What a window in a hand shows since some time, what it has shown for long enough, and of which of those the size was taken, or given back by hand.
-pub struct Taken { priv shows: Vec<desk.base.PaneRef> = [], priv since_ns: u64 = 0, priv stays: Vec<desk.base.PaneRef> = [], priv asked: Vec<desk.base.PaneRef> = [] }
+pub struct Taken { priv shows: Vec<desk.base.PaneRef> = [], priv since_ns: u64 = 0, priv stays: Vec<desk.base.PaneRef> = [], priv asked: Vec<desk.base.PaneRef> = [], priv cut_ns: Option<u64> = .None }
 
 /// No line is cut off in a hand. The other screens get their size back when the pane is left there.
 pub fn App.take_sizes(mut a: App, w: u64) {
@@ -52,16 +52,29 @@ pub fn App.take_sizes(mut a: App, w: u64) {
     if shows != a.windows[w].taken.shows {
         a.windows[w].taken.shows = shows.clone()
         a.windows[w].taken.since_ns = a.now
+        a.windows[w].taken.cut_ns = .None
     }
+    let cut = [p.clone() for p in shows if !a.windows[w].taken.asked.contains(p) && a.is_cut(w, p)]
+    let long = a.stays_cut(w, !cut.is_empty())
     if a.now < a.windows[w].taken.since_ns + STAYS_NS { return }
     let stayed = std.mem.replace(mut a.windows[w].taken.stays, shows.clone())
     for p in stayed { if !shows.contains(p) { a.want_size(p, false) } }
     a.windows[w].taken.asked.retain { p => shows.contains(p) }
-    for p in shows {
-        if a.windows[w].taken.asked.contains(p) || !a.is_cut(w, p) { continue }
+    if !long { return }
+    a.windows[w].taken.cut_ns = .None
+    for p in cut {
         a.windows[w].taken.asked.push(p.clone())
         a.want_size(p, true)
     }
+}
+
+/// Whether something is cut for longer than the server needs to hear of a new size. When the keyboard comes, the pane
+/// has more rows than there is room for until then, and nobody else has a hand in it.
+priv fn App.stays_cut(mut a: App, w: u64, is_cut: bool) -> bool {
+    if !is_cut { a.windows[w].taken.cut_ns = .None; return false }
+    let since = a.windows[w].taken.cut_ns ?? a.now
+    a.windows[w].taken.cut_ns = .Some(since)
+    a.now >= since + STAYS_NS
 }
 
 /// The app is about to be stopped by the system. When it is back it takes them again.
@@ -83,7 +96,10 @@ priv fn App.is_cut(a: App, w: u64, on: desk.base.PaneRef) -> bool {
 /// When a pane has been in view for long enough.
 pub fn App.sizes_wake(a: App) -> Option<u64> {
     let at: Option<u64> = .None
-    for w in a.windows { if w.taken.stays != w.taken.shows { let t = w.taken.since_ns + STAYS_NS; at = .Some(std.num.min(at ?? t, t)) } }
+    for w in a.windows {
+        let from = if w.taken.stays != w.taken.shows { Option<u64>.Some(w.taken.since_ns) } else { w.taken.cut_ns }
+        if from is .Some(t) { at = .Some(std.num.min(at ?? t + STAYS_NS, t + STAYS_NS)) }
+    }
     at
 }
 
