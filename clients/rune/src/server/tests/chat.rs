@@ -44,6 +44,7 @@ impl Phone {
             about: About {
                 provider: "claude".to_owned(),
                 native_id: None,
+                fresh: None,
             },
             before,
             records,
