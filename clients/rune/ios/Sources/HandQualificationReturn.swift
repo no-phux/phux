@@ -10,6 +10,8 @@ extension HandSurface {
     func checkOnReturn(_ probe: QualificationProbe) async throws {
         try await wait("the pane to take letters") { phux_native_writes(self.handle) == 1 }
         try await wait("the keyboard before the check") { self.keyboard.isUp }
+        // An empty prompt first: its wrapped rows would sit above the caret where the step reads its answers.
+        keyboard.qualify("PS1=")
         // The pane rests first: letters typed just before the silence are not vouched for yet, and count as lost.
         try await Task.sleep(for: .seconds(3))
         try await wait("the pane at rest") { self.link?.isPaused == true && !self.owesFrame }
