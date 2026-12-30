@@ -105,6 +105,12 @@ func handPresentFrame(
     guard let surface = HandHosts[host], let metal = surface.renderer else { return 0 }
     let counts = [quadCount, triCount, iconCount, runCount, strokeCount, imageCount, clipCount]
     guard counts.allSatisfy({ $0 <= UInt64(UInt32.max) }) else { return 0 }
+    #if targetEnvironment(simulator)
+    if HandSurface.takeDroppedFrame() {
+        surface.owesFrame = true
+        return 0
+    }
+    #endif
     let dropped = ui_metal_dropped_frames(metal)
     // With the view's own layout, a frame lands in UIKit's transaction, so the
     // two never show different sizes.
