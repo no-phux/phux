@@ -112,11 +112,11 @@ priv fn tab_card(f: desk.base.Facts, tab: desk.base.Tab, panes: desk.pane.Panes,
         v.row("title", ui.Box { h: .Fixed { pt: desk.base.ROW }, align: .Center, gap: 6.0 }) { mut v =>
             let kind = if tab.used < count { tab.panes[tab.used].kind } else { bphux.state.Shown.Terminal }
             desk.list.tile(f, kind, count, desk.list.tab_program(tab), mut v)
-            desk.base.one_line("name", tab.name, .Fill, desk.base.words(desk.base.BODY, f.look.text), mut v)
+            desk.base.one_line("name", tab.name, .Fill, desk.base.words(f.text_size(desk.base.BODY), f.look.text), mut v)
             if count > 1 {
                 // A zoomed pane or the front of a stack occupies the entire slot.
                 let shown = if !rects.is_empty() && rects.len() < count { "${rects.len()} of ${count} panes" } else { "${count} panes" }
-                v.text("count", shown, v.style(desk.base.words(desk.base.TINY, f.look.quiet)))
+                v.text("count", shown, v.style(desk.base.words(f.text_size(desk.base.TINY), f.look.quiet)))
             }
         }
         let size = preview_size(at)
@@ -190,7 +190,7 @@ priv fn peek_pane(f: desk.base.Facts, p: desk.base.PaneRow, panes: desk.pane.Pan
         v.row("screen", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, align: .Center, style: v.style(paper) }) { mut v =>
             if wide <= 2.0 * desk.base.ROUND || high <= 2.0 * desk.base.ROUND { return }
             if miniature(f, p.pane, panes, wide, high, mut v) { return }
-            let label = ui.Style { pad: ui.Insets.xy(desk.base.ROUND, 0.0), ..desk.base.words(desk.base.SMALL, f.look.quiet) }
+            let label = ui.Style { pad: ui.Insets.xy(desk.base.ROUND, 0.0), ..desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet) }
             desk.base.one_line("name", p.name, .Fill, label, mut v)
         }
     }

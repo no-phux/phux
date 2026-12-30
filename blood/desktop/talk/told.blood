@@ -133,7 +133,7 @@ priv fn where_it_is(f: desk.base.Facts, id: str, p: Part, at: (u64, u64, u64), w
     v.row("where", ui.Box { w: .Fill, h: .Fixed { pt: foot_high(f) }, gap: desk.base.AROUND, align: .Center }) { mut v =>
         let long = "${says}. Scroll for the rest."
         let room = wide - if p.folds { 90.0 } else { 0.0 }
-        desk.base.one_line("text", if at.1 < at.2 && desk.paper.wide_of(f, long) < room { long } else { says }, .Fill, desk.base.words(if f.hand is .Some(_) { desk.base.BODY } else { desk.base.SMALL }, ink), mut v)
+        desk.base.one_line("text", if at.1 < at.2 && desk.paper.wide_of(f, long) < room { long } else { says }, .Fill, desk.base.words(f.text_size(if f.hand is .Some(_) { desk.base.BODY } else { desk.base.SMALL }), ink), mut v)
         if p.folds { link(f, "fold", if p.shown > FOLD { "Show Less" } else { "Show More" }, mut v, .Fold { id: id.clone() }) }
     }
 }

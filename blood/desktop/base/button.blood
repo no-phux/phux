@@ -35,7 +35,7 @@ pub fn button_later<Msg>(f: Facts, key: str, label: str, mut v: ui.View<Msg>, mo
 
 /// A lower one, for a row or beside a name.
 pub fn small_button<Msg>(f: Facts, key: str, label: str, weight: Weight, mut v: ui.View<Msg>, move msg: Msg) {
-    v.button_box(key, label, .Hug, .Fixed { pt: 20.0 }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), font: ui.Font.sized(SMALL, ui.FACE_REGULAR), ..button_look(f, weight) }), move msg)
+    v.button_box(key, label, .Hug, .Fixed { pt: f.room_for(20.0) }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), font: ui.Font.sized(f.text_size(SMALL), ui.FACE_REGULAR), ..button_look(f, weight) }), move msg)
 }
 
 /// A cross that is drawn, since the one of a font is small and sits where the font likes.
@@ -62,7 +62,7 @@ pub fn button_look(f: Facts, weight: Weight) -> ui.Style {
         .Bare => (f.look.quiet, ui.Color.clear(), f.look.under),
         .Warns => (f.look.warn, f.look.warn.with_alpha(0.14), f.look.warn.with_alpha(0.24)),
     }
-    ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(under), ..words(BODY, ink) }
+    ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(under), ..words(f.text_size(BODY), ink) }
 }
 
 /// How wide and how high it is.

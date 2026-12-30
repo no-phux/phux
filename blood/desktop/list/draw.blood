@@ -239,12 +239,12 @@ priv fn row_name(f: desk.base.Facts, r: Row, close: bool, mut v: ui.View<Msg>) {
         return
     }
     desk.base.one_line("name", what, .Hug, name_style(f, r), mut v)
-    let detail = if f.hand is .Some(_) { desk.base.BODY } else { f.letters_size() - 1.0 }
+    let detail = if f.hand is .Some(_) { f.text_size(desk.base.BODY) } else { f.letters_size() - 1.0 }
     desk.base.one_line("pane", place, .Fill, desk.base.words(detail, f.look.quiet), mut v)
 }
 
 priv fn row_status(f: desk.base.Facts, r: Row, narrow: bool, mut v: ui.View<Msg>) {
-    let size = if f.hand is .Some(_) { desk.base.BODY } else { desk.base.TINY }
+    let size = f.text_size(if f.hand is .Some(_) { desk.base.BODY } else { desk.base.TINY })
     let small = desk.base.words(size, f.look.quiet)
     if r.count > 1 { v.text("count", "${r.count}", v.style(small)) }
     if !r.muted.is_empty() { v.text("muted", r.muted, v.style(small)) }
@@ -274,7 +274,7 @@ priv fn parts_of(name: str) -> (str, str) {
 
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
     if f.hand is .Some(_) {
-        let look = v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.TITLE, f.look.accent) })
+        let look = v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(f.text_size(desk.base.TITLE), f.look.accent) })
         match help {
             .SignIn => v.button_box("sign", "Sign In", .Hug, .Fixed { pt: desk.base.TOUCH }, look, .Sign { computer: computer.clone() }),
             .TryNow => v.button_box("again", "Try Now", .Hug, .Fixed { pt: desk.base.TOUCH }, look, .Again { computer: computer.clone() }),

@@ -9,7 +9,7 @@ priv fn cursor_preview(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.row("prompt", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
             v.text("path", "~/phux $", v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_MONO), color: .Some(f.look.good) }))
             v.rect("space", ui.Box { w: .Fill })
-            v.text("hint", "Click to move", v.style(desk.base.words(desk.base.SMALL, f.look.quiet)))
+            v.text("hint", "Click to move", v.style(desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet)))
         }
         let room = if wide(f) { desk.base.dialog_wide(f, 780.0) - SIDE - 2.0 * desk.base.ASKS } else { desk.base.dialog_wide(f, WIDE) - 2.0 * desk.base.AROUND }
         v.stack("sample", ui.Box.fill()) { mut v => paint_sample(read, f.look.accent, std.num.min(s.preview_x, room - 16.0), mut v) }

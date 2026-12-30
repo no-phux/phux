@@ -69,7 +69,7 @@ priv fn lines_in(f: desk.base.Facts, high: f32) -> u64 { std.num.clamp(std.num.m
 
 priv fn line_high(f: desk.base.Facts) -> f32 { (desk.paper.prose(f) * 1.5).round() }
 
-priv fn button_high(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { 32.0 } }
+priv fn button_high(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { f.press_high() } else { 32.0 } }
 
 pub fn draw(q: Question, f: desk.base.Facts, reads: Reads, wide: f32, mut v: ui.View<Msg>) {
     let (from, to) = desk.paper.column(f, wide)
@@ -108,7 +108,7 @@ priv fn each(q: Question, f: desk.base.Facts, wide: ui.Sizing, mut v: ui.View<Ms
 /// Words that do something, beside others.
 priv fn link(f: desk.base.Facts, key: str, says: str, mut v: ui.View<Turns>, move msg: Turns) {
     if f.hand is .None { desk.base.small_button(f, key, says, .Bare, mut v, move msg); return }
-    let look = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.BODY, f.look.accent) }
+    let look = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(f.text_size(desk.base.BODY), f.look.accent) }
     v.button_box(key, says, .Hug, .Fixed { pt: desk.base.TOUCH }, v.style(look), move msg)
 }
 

@@ -13,7 +13,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let hint = if !q.hint.is_empty() { q.hint.clone() } else if q.text is .Some(_) { "Type an answer" } else { "Type to find one" }
     desk.base.dialog(f, q.title, .High, WIDE, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.list_title(f, q.title, mut v)
-        if page { words(mut v, "typed", hint, desk.base.SMALL, f.look.quiet) } else { desk.base.typed_line(f, s.typed, hint, mut v, |move e| pressed(e)) { move text => .Typed { text } } }
+        if page { words(mut v, "typed", hint, f.text_size(desk.base.SMALL), f.look.quiet) } else { desk.base.typed_line(f, s.typed, hint, mut v, |move e| pressed(e)) { move text => .Typed { text } } }
         if q.text is .None {
             let fit = fit(f)
             let first = s.scroll.first(all.len(), fit, s.at)
@@ -23,7 +23,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 let ticked = if page { r.ticked } else { s.ticked.contains(r.id) }
                 desk.base.row(f, i, if ticked { "\u{2713} ${r.label}" } else { r.label.clone() }, [(r.detail.clone(), f.look.quiet)], Msg.Take { row: .Some(i) }, mut v)
             }
-            if all.is_empty() && !page { words(mut v, "none", if q.other { "Enter takes what you typed" } else { "Nothing matches" }, desk.base.BODY, f.look.quiet) }
+            if all.is_empty() && !page { words(mut v, "none", if q.other { "Enter takes what you typed" } else { "Nothing matches" }, f.text_size(desk.base.BODY), f.look.quiet) }
         }
         let keys: Vec<(str, str)> = if q.several { [(desk.base.sign(f, .Tab), "tick")] } else { [] }
         if s.at < all.len() || q.text is .Some(_) || q.other { keys.push((desk.base.sign(f, .Enter), if page { "choose" } else { "answer" })) }
@@ -51,14 +51,14 @@ pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(c) = f.plugin_card else { return }
     desk.base.card(f, .Plugin, 0, if c is .Failed { .. } { f.look.bad } else { f.look.line }, card_words(f, c), mut v) { mut v =>
         let (no, yes) = match c { .May { .. } => ("Not Now", "Let It"), .Failed { again, .. } => ("Close", again.clone()) }
-        desk.base.card_row("answers", mut v) { mut v =>
+        desk.base.card_row(f, "answers", mut v) { mut v =>
             desk.base.button(f, "no", no, .Calm, mut v, .Card { yes: false })
             if !yes.is_empty() { desk.base.button(f, "yes", yes, .Calm, mut v, .Card { yes: true }) }
         }
     }
 }
 
-pub fn card_high(f: desk.base.Facts, c: desk.base.PluginCard, wide: f32) -> f32 { desk.base.card_high(card_words(f, c), wide, 1) }
+pub fn card_high(f: desk.base.Facts, c: desk.base.PluginCard, wide: f32) -> f32 { desk.base.card_high(f, card_words(f, c), wide, 1) }
 
 priv fn card_words(f: desk.base.Facts, c: desk.base.PluginCard) -> Vec<desk.base.Words> {
     match c {

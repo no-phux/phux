@@ -56,7 +56,7 @@ priv fn kept_row(f: desk.base.Facts, k: Kept, i: u64, picked: bool, mut v: ui.Vi
     v.row_at("kept", i, ui.Box { w: .Fill, h: .Fixed { pt: f.row_high() }, gap: 12.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, picked) }) }) { mut v =>
         v.on_click(.Back { row: .Some(i) })
         // One line of it, when it is long.
-        v.text_box("name", k.name, .Fill, .Fixed { pt: 18.0 }, v.style(desk.base.lines(desk.base.BODY, f.look.text)))
-        v.text("where", k.where, v.style(desk.base.words(desk.base.SMALL, f.look.quiet)))
+        v.text_box("name", k.name, .Fill, .Fixed { pt: 18.0 }, v.style(desk.base.lines(f.text_size(desk.base.BODY), f.look.text)))
+        v.text("where", k.where, v.style(desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet)))
     }
 }

@@ -66,7 +66,7 @@ final class HandSurface: UIView {
         let back = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(swipedBack))
         back.edges = .left
         addGestureRecognizer(back)
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: HandSurface, _: UITraitCollection) in view.look() }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { (view: HandSurface, _: UITraitCollection) in view.look() }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(look), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(rests), name: UIApplication.willResignActiveNotification, object: nil)
@@ -155,7 +155,9 @@ final class HandSurface: UIView {
     private var isDark: Bool { traitCollection.userInterfaceStyle != .light }
 
     @objc private func look() {
-        phux_native_look(handle, isDark, UIAccessibility.isReduceMotionEnabled)
+        // All kinds of text grow alike here, by as much as the text of a list does.
+        let text = UIFontMetrics(forTextStyle: .body).scaledValue(for: 100) / 100
+        phux_native_look(handle, isDark, UIAccessibility.isReduceMotionEnabled, Float(text))
         wake()
     }
 
