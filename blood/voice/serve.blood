@@ -1,0 +1,213 @@
+/// The loop: lines come in, sound comes in, words go out.
+namespace voice
+
+bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.sys.Stdio, std.sys.Threads, hex_asr.AsrEngine, hex_host.AudioHost }
+
+/// How often it looks while there is sound or the engine works. Without either it waits for a line.
+priv const LOOK_NS: u64 = 15000000
+/// The model takes much memory, so it goes when nobody has spoken for so long. The app starts this program again.
+priv const IDLE_NS: u64 = 600000000000
+/// The engine numbers its jobs, and this program does two for each recording: the words, and the whole text.
+priv const JOBS: u64 = 2
+
+pub linear struct Serving {
+    priv engine: Option<hex_asr.AsrWorker>,
+    priv ready: bool = false,
+    /// Why there is no engine, once that is known.
+    priv lacks: str = "",
+    priv from: str,
+    /// Open while the last of `takes` is being recorded, and only then.
+    priv ear: Option<Ear> = .None,
+    /// What is not text yet, the oldest first.
+    priv takes: Vec<Take> = [],
+    priv since_ns: u64,
+}
+
+pub fn serve(model: str, from: str) -> u8 needs { Io } {
+    let began = std.sys.Clock.now()
+    let s = Serving { engine: .None, from: from.clone(), since_ns: began }
+    s.load(model)
+    let input = std.os.from_raw(0)
+    let heard = std.bytes.Bytes.new()
+    let open = true
+    while open {
+        let now = std.sys.Clock.now()
+        if !s.is_busy() && now >= s.since_ns + IDLE_NS { break }
+        let some = readable(input, if s.is_busy() { LOOK_NS } else { s.since_ns + IDLE_NS - now }) ?? { break }
+        if some { open = (heard.read_from_fd_upto(input, 4096) ?? 0) > 0 }
+        for line in lines_of(mut heard) { if told(line) is .Some(t) { s.obey(t, std.sys.Clock.now()) } }
+        s.listen(std.sys.Clock.now())
+        s.answers(began)
+    }
+    let _ = std.os.into_raw(move input)
+    s.close()
+    0
+}
+
+priv fn say(x: Say) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${x.line()}\n") ?? {} }
+
+priv fn readable(input: std.os.Fd, within_ns: u64) -> bool needs { std.os.Libc, std.sys.Poll } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poll) ?? {}
+    std.sys.Poll.register_fd(mut poll, input.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    let ready: Vec<std.sys.PollEvent> = []
+    let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(within_ns))?
+    !ready.is_empty()
+}
+
+priv fn lines_of(mut heard: std.bytes.Bytes) -> Vec<str> {
+    let out: Vec<str> = []
+    while heard.view_of().find_index({ b => b == 10 }) is .Some(end) {
+        out.push(std.text.from_utf8_lossy(heard.view_of()[0..end]))
+        heard.consume(end + 1)
+    }
+    out
+}
+
+priv fn Serving.is_busy(s: Serving) -> bool { !s.takes.is_empty() || (!s.ready && s.lacks.is_empty()) }
+
+priv fn Serving.load(mut s: Serving, model: str) needs { Io } {
+    if model.is_empty() { s.lack("The voice model is not on this computer."); return }
+    match hex_asr.AsrWorker.load_async(hex_asr.ModelConfig { path: model.clone(), stream_geometry: geometry() }) {
+        .Ok(w) => { let old = std.mem.replace(mut s.engine, .Some(move w)); if move old is .Some(x) { hex_asr.AsrWorker.close(move x) } },
+        .Err(why) => s.lack(why),
+    }
+}
+
+/// How much sound the engine takes at a time while the person speaks. A processor without help does fewer, larger
+/// steps, or it falls behind the voice.
+priv fn geometry() -> hex_asr.StreamGeometry {
+    if std.os.target() is .MacOs { hex_asr.StreamGeometry {} } else { hex_asr.StreamGeometry { left_ms: 3200, chunk_ms: 640, right_ms: 320 } }
+}
+
+priv fn Serving.lack(mut s: Serving, why: str) needs { std.sys.Stdio } { s.lacks = why.clone(); say(.NoModel { why: why.clone() }) }
+
+/// Where the one is that is being recorded.
+priv fn Serving.records(s: Serving) -> Option<u64> { if s.ear is .Some(_) && !s.takes.is_empty() { .Some(s.takes.len() - 1) } else { .None } }
+
+priv fn Serving.obey(mut s: Serving, t: Told, now: u64) needs { Io } {
+    s.since_ns = now
+    match t {
+        .Start { id, names } => {
+            s.finish(now)
+            if !s.lacks.is_empty() { say(.Failed { id, why: s.lacks.clone() }); return }
+            match Ear.open(s.from, now) {
+                .Ok(e) => { s.ear = .Some(e); s.takes.push(Take.new(id, names, now)) },
+                .Err(why) => say(.Failed { id, why }),
+            }
+        },
+        .Stop { id } => if s.records() is .Some(i) && s.takes[i].id == id { s.takes[i].end(now) },
+        .Cancel { id } => s.cancel(id),
+    }
+}
+
+priv fn Serving.cancel(mut s: Serving, id: u64) needs { Io } {
+    if s.records() is .Some(i) && s.takes[i].id == id { s.hush() }
+    s.takes.retain { t => t.id != id }
+    if s.engine is .Some(w) { w.cancel(id * JOBS + 1) }
+}
+
+/// Lets go of the microphone.
+priv fn Serving.hush(mut s: Serving) needs { hex_host.AudioHost } { if std.mem.take(mut s.ear) is .Some(e) { e.close() } }
+
+/// Takes in what was said since the last time.
+priv fn Serving.listen(mut s: Serving, now: u64) needs { Io } {
+    let i = s.records() ?? { return }
+    let ear = std.mem.take(mut s.ear) ?? { return }
+    let some = ear.hear(now)
+    let lost = ear.is_lost()
+    s.ear = .Some(ear)
+    for x in s.takes[i].hear(some, now) { say(x) }
+    if s.takes[i].pcm.len() >= MOST_SAMPLES { s.takes[i].cut = "Ten minutes is the most at once."; s.takes[i].end(0) }
+    if s.ready { s.feed(i) }
+    if s.takes[i].is_over(now) { s.finish(now) } else if lost { s.reopen(i, now) }
+}
+
+/// The person put on headphones, or pulled them out: it goes on with what there is now.
+priv fn Serving.reopen(mut s: Serving, i: u64, now: u64) needs { Io } {
+    s.hush()
+    match Ear.open(s.from, now) {
+        .Ok(e) => s.ear = .Some(e),
+        .Err(why) => { s.takes[i].cut = why; s.write(i) },
+    }
+}
+
+/// Gives the engine what is new, for the words while the person speaks.
+priv fn Serving.feed(mut s: Serving, i: u64) needs { Io } {
+    let job = s.takes[i].id * JOBS
+    if s.engine is .Some(w) {
+        if !w.supports_streaming() || s.takes[i].fed == s.takes[i].pcm.len() { return }
+        if !s.takes[i].streams { s.takes[i].streams = true; name_all(w, s.takes[i].names); let _ = w.submit_stream_begin(job) }
+        if w.submit_stream_feed(job, s.takes[i].pcm.view_of()[s.takes[i].fed..]) { s.takes[i].fed = s.takes[i].pcm.len() }
+    }
+}
+
+priv fn name_all(w: hex_asr.AsrWorker, names: [str]) {
+    let all = hex_asr.VocabSet.new()
+    for n in names { let _ = all.add(n, false, []) }
+    let _ = w.set_vocabulary(all)
+}
+
+/// The recording is over: its text is made from all of it at once, which hears better than word for word.
+priv fn Serving.finish(mut s: Serving, now: u64) needs { Io } {
+    let i = s.records() ?? { return }
+    s.hush()
+    s.since_ns = now
+    s.write(i)
+}
+
+/// Has the engine write that one, once it is there.
+priv fn Serving.write(mut s: Serving, i: u64) needs { Io } {
+    let job = s.takes[i].id * JOBS
+    if s.engine is .Some(w) { w.cancel_stream(job) }
+    if s.takes[i].is_silent() { let t = s.takes.remove(i) ?? { return }; say(.Done { id: t.id, text: "", cut: t.cut.clone() }); return }
+    if !s.ready { return }
+    if s.engine is .Some(w) { name_all(w, s.takes[i].names); let _ = w.submit_offline(job + 1, s.takes[i].pcm) }
+}
+
+/// Passes on what the engine has.
+priv fn Serving.answers(mut s: Serving, began: u64) needs { Io } {
+    loop {
+        let r: Option<hex_asr.AsrResult> = if s.engine is .Some(w) { w.poll() } else { .None }
+        let .Some(x) = r else { return }
+        match x.kind {
+            .ModelReady => {
+                s.ready = true
+                say(.Ready { ms: (std.sys.Clock.now() - began) / 1000000 })
+                let last = s.records()
+                for i in 0..s.takes.len() { if last != .Some(i) { s.write(i) } }
+            },
+            .ModelError => { s.lack(x.text); s.hush(); for t in std.mem.take(mut s.takes) { say(.Failed { id: t.id, why: s.lacks.clone() }) } },
+            .StreamPartial => s.partly(x.job_id / JOBS, x.text),
+            .OfflineFinal => s.done(x.job_id / JOBS, x.text),
+            .OfflineError => s.done_badly(x.job_id / JOBS, x.text),
+            // The whole text comes anyway.
+            .StreamFinal | .StreamError => {},
+        }
+    }
+}
+
+priv fn Serving.partly(mut s: Serving, id: u64, text: str) needs { std.sys.Stdio } {
+    let i = s.records() ?? { return }
+    if s.takes[i].id == id && s.takes[i].words != text { s.takes[i].words = text.clone(); say(.Words { id, text: text.trim() }) }
+}
+
+priv fn Serving.done(mut s: Serving, id: u64, text: str) needs { std.sys.Stdio } {
+    let i = s.takes.find_index({ t => t.id == id }) ?? { return }
+    let t = s.takes.remove(i) ?? { return }
+    // The engine is never to throw away what the person already saw.
+    let whole = if text.trim().is_empty() { t.words.clone() } else { text.clone() }
+    say(.Done { id, text: whole.trim(), cut: t.cut.clone() })
+}
+
+priv fn Serving.done_badly(mut s: Serving, id: u64, why: str) needs { std.sys.Stdio } {
+    let i = s.takes.find_index({ t => t.id == id }) ?? { return }
+    let t = s.takes.remove(i) ?? { return }
+    if t.words.trim().is_empty() { say(.Failed { id, why: why.clone() }) } else { say(.Done { id, text: t.words.trim(), cut: t.cut.clone() }) }
+}
+
+priv fn Serving.close(move s: Serving) needs { Io } {
+    s.hush()
+    let Serving { engine, .. } = move s
+    if move engine is .Some(w) { hex_asr.AsrWorker.close(move w) }
+}

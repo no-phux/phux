@@ -1,0 +1,20 @@
+/// `phux-voice serve [--model FILE] [--from WAV]`: hears what a person says and writes it as text, for the desktop app.
+/// `phux-voice fetch` gets the model, `phux-voice has` says whether it is there. Nothing it hears leaves this computer,
+/// and none of it is written to a disk.
+namespace voice
+
+priv fn option(args: [str], name: str) -> Option<str> {
+    for i in 1..args.len() { if args[i - 1] == name { return .Some(args[i].clone()) } }
+    .None
+}
+
+pub fn main() -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Threads } {
+    let args = std.os.args()
+    let does = if args.len() > 0 { args[0].clone() } else { "" }
+    if does == "has" { return if found() is .Some(_) { 0 } else { 1 } }
+    if does == "fetch" { return fetch() }
+    if does != "serve" { std.sys.Stdio.eprintln("usage: phux-voice serve [--model FILE] [--from WAV] | fetch | has"); return 2 }
+    provide { hex_host.AsrShim, hex_host.AsrEngineLive, hex_host.AudioHost } {
+        serve(option(args, "--model") ?? found() ?? "", option(args, "--from") ?? "")
+    }
+}
