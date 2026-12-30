@@ -269,6 +269,28 @@ test "an approval is there once for each computer, and is decided where it is he
     assert all[0].line.n == 7 && all[0].computer == "box" && all[1].line.n == 9 && all[1].computer == "den"
 }
 
+test "what a computer held is there while it is away, after what can be answered, and once when another connection stands" {
+    let s = held(393.0, 852.0)?
+    s.app.lines.push(holding(7, "box", ["aa"]))
+    s.app.lines.push(holding(8, "den", ["bb"]))
+    let n = s.app.lines.len() - 2
+    s.app.lines[n].core.client.connection = .Lost { why: "gone", tries: 0 }
+    let _ = s.app.settle()
+    let all = s.app.windows[0].areas.waiting.held.clone()
+    assert [(h.id.clone(), h.away) for h in all] == [("bb", false), ("aa", true)] && s.app.windows[0].facts.held == 2
+    s.app.lines[n + 1].core.approvals = []
+    s.app.told(0, .Waiting(.Rest))
+    s.app.windows[0].facts.over = [desk.base.Over { area: "waiting", what: "list", keys: "keys" }]
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.has("box is not connected") && !s.has("Approve") && !s.has("Deny")
+    s.app.lines[n + 1].core.approvals = [bphux.input.ApprovalRow { id: "bb", title: "Close pane @2", who: "" }]
+    // Another one stands, and what it was told goes.
+    s.app.lines.push(holding(9, "box", ["cc"]))
+    assert s.app.look_at_approvals(0, mut desk.base.Out {})
+    assert [(h.id.clone(), h.away) for h in s.app.windows[0].areas.waiting.held] == [("bb", false), ("cc", false)]
+}
+
 test "a connection that ends before the answer leaves the decision unknown, and says so" {
     let s = held(393.0, 852.0)?
     s.app.lines.push(holding(7, "box", ["aa"]))
@@ -281,7 +303,9 @@ test "a connection that ends before the answer leaves the decision unknown, and 
     let out = desk.base.Out {}
     assert s.app.look_at_approvals(0, mut out)
     assert out.asks[0] is .Open { .. } && desk.waiting.fault(s.app.windows[0].areas.waiting).contains("decided on box: The connection was lost")
-    assert s.app.windows[0].areas.waiting.deciding.is_empty() && s.app.windows[0].areas.waiting.held.is_empty()
+    // It is still held there, for all that is known, and can't be answered.
+    let held = s.app.windows[0].areas.waiting.held.clone()
+    assert s.app.windows[0].areas.waiting.deciding.is_empty() && held.len() == 1 && held[0].away && held[0].id == "aa"
     // The same when nothing is left of that connection.
     s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line: desk.base.LineId { n: 99, gen: 0 } }]
     let gone = desk.base.Out {}
@@ -303,6 +327,19 @@ test "a decision that failed is in view where only the list is" {
     s.did = true
     let _ = s.turn(2)?
     assert s.has("Approved, but not done on box: the pane is gone") && s.has("OK") && !s.has("Nothing is waiting")
+}
+
+test "a decision that fails just as the person closes the list is in view again" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.app.windows[0].facts.over = [desk.base.Over { area: "waiting", what: "list", keys: "keys" }]
+    s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "aa", line: s.app.lines[0].id }]
+    s.app.lines[0].core.decided.push(bphux.state.ApprovalDecided { id: "aa", outcome: .NotDone, why: "the pane is gone" })
+    let _ = s.app.look_at_approvals(0, mut desk.base.Out {})
+    s.app.told(0, .Waiting(.Close))
+    assert s.app.windows[0].facts.over.is_empty()
+    let _ = s.app.settle()
+    assert s.app.windows[0].facts.over.len() == 1 && s.has("the pane is gone")
 }
 
 test "a decision that failed takes no letter that was meant for a pane to a question, and sends none" {

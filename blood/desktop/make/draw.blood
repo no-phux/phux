@@ -18,7 +18,7 @@ pub fn says_undo(s: State, f: desk.base.Facts) -> Option<str> {
 priv fn undo_words(f: desk.base.Facts, undo: str, wide: f32) -> (str, str, f32) {
     let label = if wide < 240.0 { "Undo" } else { "Undo  ${f.keys_of("undo")}".trim() }
     let text = if wide < 160.0 { if undo.starts_with("Closed ") { "Closed" } else { "Hidden" } } else { undo.clone() }
-    let button = desk.base.cells_of(label).to_f32() * desk.base.LETTER + 2.0 * desk.base.PAD
+    let button = desk.base.cells_of(label).to_f32() * f.wide_in_bar(desk.base.LETTER) + 2.0 * desk.base.PAD
     (move text, move label, button)
 }
 

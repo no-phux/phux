@@ -26,7 +26,7 @@ priv fn wanted(f: desk.base.Facts, t: desk.base.Tile, w: desk.base.Wants, n: u64
         desk.base.card_row(f, "answers", mut v) { mut v =>
             for (key, label, agrees) in [("no", "No", false), ("yes", yes.clone(), true)] {
                 if ready { desk.base.button(f, key, label, .Calm, mut v, .Allow { on: t.pane.clone(), yes: agrees }) }
-                else { v.text("${key}-soon", label, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), ..small(f.look.quiet) })) }
+                else { v.text("${key}-soon", label, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), ..small(f, f.look.quiet) })) }
             }
         }
     }

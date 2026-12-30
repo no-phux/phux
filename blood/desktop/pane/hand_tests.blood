@@ -154,3 +154,42 @@ test "the keyboard goes and comes by its key, and Shift with Tab is one key" {
     update(mut s, f, .Extra { name: "^C" }, mut out)
     assert out.asks[5] is .Type { key } && key.mods & bphux.input.CTRL != 0
 }
+
+priv fn offered(f: desk.base.Facts, t: desk.base.Tile) -> str { std.text.join([w.0.clone() for w in pick_words(f, t)], " ") }
+
+test "a link below a resting finger can be opened, and the menu stays in the window" {
+    let t = tile_of()
+    let f = held_facts(393.0, false)
+    std.test.assert_eq("no link", offered(f, t), "copy paste select-all")
+    f.under = .Some(desk.base.Under { on: t.pane.clone(), link: "https://a.test/x" })
+    std.test.assert_eq("a link", offered(f, t), "open-under copy paste select-all")
+    f.hand = .Some(desk.base.Hand { text: 2.0 })
+    std.test.assert_eq("large text", offered(f, t), "open-under copy paste")
+    assert sum([pick_wide(f, w.1) for w in pick_words(f, t)]) <= f.window.w
+    // What may not be opened, and what is in another pane.
+    f.under = .Some(desk.base.Under { on: t.pane.clone(), link: "javascript:alert(1)" })
+    std.test.assert_eq("no web link", offered(f, t), "copy paste select-all")
+    let other = t.pane.clone()
+    other.pane.id += 1
+    f.under = .Some(desk.base.Under { on: other, link: "https://a.test/x" })
+    std.test.assert_eq("another pane", offered(f, t), "copy paste select-all")
+}
+
+/// A letter above a pane, the buttons there, and how large the words are.
+priv fn above(text: f32) -> (f32, f32, f32) {
+    let t = tile_of()
+    t.has_talk = true
+    let f = held_facts(393.0, false)
+    f.hand = .Some(desk.base.Hand { text })
+    (letter(f), lasting_take(f, t), f.bar_size(desk.base.SMALL))
+}
+
+test "the words above a pane follow the size that the person set, and the room for its buttons goes with them" {
+    let (small_one, usual, large) = (above(0.8), above(1.0), above(2.0))
+    // As large as an iPhone has them, and never so large that the bar has no room for them.
+    assert usual.2 == 15.0 && large.2 > 23.0 && large.2 <= 24.0
+    for x in [small_one, usual, large] { assert (x.0 / desk.base.LETTER - x.2 / desk.base.SMALL).abs() < 0.01 }
+    assert large.1 > 1.4 * usual.1
+    // Smaller, but never too small to be read.
+    assert small_one.2 == 12.0 && small_one.1 < usual.1
+}

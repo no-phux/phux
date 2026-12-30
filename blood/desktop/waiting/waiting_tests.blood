@@ -236,7 +236,7 @@ priv fn open_facts() -> desk.base.Facts {
 
 priv fn approvals(list: str) -> Vec<Held> {
     let all = bphux.input.approval_rows("{\"approvals\":${list}}") ?? { return [] }
-    [Held { id: a.id.clone(), line: desk.base.LineId { n: 1, gen: 0 }, title: a.title.clone(), who: a.who.clone(), sent: a.sent.clone(), secret: a.secret, about: a.about.clone() } for a in all]
+    [Held { id: a.id.clone(), line: desk.base.LineId { n: 1, gen: 0 }, title: a.title.clone(), who: a.who.clone(), credential: a.credential.clone(), method: a.method.clone(), sent: a.sent.clone(), secret: a.secret, about: a.about.clone() } for a in all]
 }
 
 priv fn facts() -> desk.base.Facts {

@@ -203,9 +203,78 @@ test "a decision goes to its own computer, and a success on one leaves the troub
     let _ = tend(mut s, f)
     holds(mut s, f, [], mut out)
     assert tend(mut s, f) is .Stays && fault(s) == "Not known whether it was decided on box: It was lost"
-    // Once the list was open with it and is closed, it is known.
+    // Once the list was open with it for a while and is closed, it is known.
+    heard(mut s, f, .Due { what: "troubles 1" }, mut out)
     holds(mut s, facts(), [], mut out)
     assert fault(s).is_empty()
+}
+
+test "what went wrong is told when the list closes just as it comes, once, and on a phone the list opens again" {
+    let failed = bphux.state.ApprovalDecided { id: "aa", outcome: .NotDone, why: "the pane is gone" }
+    for in_hand in [false, true] {
+        let (f, shut) = (open_facts(), facts())
+        if in_hand { f.hand = .Some(desk.base.Hand {}); shut.hand = .Some(desk.base.Hand {}) }
+        let s = State { deciding: [Deciding { id: "aa", line: desk.base.LineId { n: 1, gen: 0 } }] }
+        let out = desk.base.Out {}
+        decided(mut s, f, failed, mut out)
+        holds(mut s, f, [], mut out)
+        assert out.asks.len() == 1 && out.asks[0] is .After { what, .. } && what == "troubles 1"
+        // Escape was already on its way.
+        let told = desk.base.Out {}
+        holds(mut s, shut, [], mut told)
+        assert fault(s).contains("the pane is gone") && told.asks.len() == 1
+        if in_hand { assert told.asks[0] is .Open { .. } && s.alone } else { assert told.asks[0] is .Notice { note } && note.body == "the pane is gone" }
+        // What came due for the list that was closed has shown it to nobody.
+        heard(mut s, shut, .Due { what: "troubles 1" }, mut told)
+        holds(mut s, shut, [], mut told)
+        assert fault(s).contains("the pane is gone") && (in_hand || told.asks.len() == 1)
+        // Open for a while, and then closed.
+        holds(mut s, f, [], mut told)
+        heard(mut s, f, .Due { what: "troubles 1" }, mut told)
+        let done = desk.base.Out {}
+        holds(mut s, shut, [], mut done)
+        assert fault(s).is_empty() && done.asks.is_empty()
+    }
+}
+
+test "a second failure needs its own time in view" {
+    let (f, s) = (open_facts(), State {})
+    let out = desk.base.Out {}
+    decided(mut s, f, bphux.state.ApprovalDecided { id: "aa", outcome: .NotDone, why: "one" }, mut out)
+    decided(mut s, f, bphux.state.ApprovalDecided { id: "bb", outcome: .NotDone, why: "two" }, mut out)
+    heard(mut s, f, .Due { what: "troubles 1" }, mut out)
+    let told = desk.base.Out {}
+    holds(mut s, facts(), [], mut told)
+    assert fault(s).contains("two") && told.asks.any({ a => a is .Notice { note } && note.body == "two" })
+}
+
+test "an approval on a computer that is away is there, says why it can't be answered, and sends nothing" {
+    let f = open_facts()
+    let s = State {}
+    let here = Held { computer: "box", ..held_as("Close pane @4", "", []) }
+    holds(mut s, f, [here.clone()], mut desk.base.Out {})
+    holds(mut s, f, [Held { away: true, ..here.clone() }], mut desk.base.Out {})
+    let all = cards(s, f)
+    assert all.len() == 1 && all[0].away && all[0].note.starts_with("box is not connected")
+    read_it(mut s, f)
+    read_it(mut s, f)
+    let out = desk.base.Out {}
+    for yes in [true, false] { update(mut s, f, .Decide { id: "aa", yes, shown: ["aa"] }, mut out) }
+    assert out.asks.is_empty() && s.deciding.is_empty() && fault(s).contains("not connected")
+    // From its notice, where no list is open to say it.
+    replied(mut s, facts(), "aa", .Chose { at: 1 }, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Notice { note } && note.title == "Nothing was decided" && note.body.contains("box is not connected")
+    // Its buttons are new when it is back, so a press that was on its way does not count.
+    holds(mut s, f, [here.clone()], mut desk.base.Out {})
+    assert s.fresh && !cards(s, f)[0].away
+}
+
+test "a card says by which method and with which credential it is asked" {
+    let s = State {}
+    holds(mut s, facts(), approvals("[{\"id\":\"aa\",\"method\":\"signal\",\"says\":\"Stop @4\",\"requester\":{\"client\":7,\"credential_id\":\"sha256:ab\"}},{\"id\":\"bb\",\"method\":\"close\",\"requester\":{\"client\":8}}]"), mut desk.base.Out {})
+    let all = cards(s, facts())
+    assert all[0].more.notes == ["Method: signal", "Asked with the credential sha256:ab"]
+    assert all[1].more.notes == ["Method: close", "Asked without a credential"]
 }
 
 test "a list that opened by itself answers nothing, though a question waits, until the person asks for the rest" {

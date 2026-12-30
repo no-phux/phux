@@ -23,9 +23,12 @@ pub struct State {
     pub stale: str = "",
     /// The approvals that the person decided, until it is known what came of it.
     pub deciding: Vec<Deciding> = [],
-    /// What went wrong with decisions. It stays until the list was open with it.
+    /// What went wrong with decisions. It stays until the list was open with it for long enough to see it.
     pub troubles: Vec<Trouble> = [],
     pub troubles_seen: bool = false,
+    /// How many there have been, and how many there were when the open list began to show them.
+    pub trouble_count: u64 = 0,
+    pub showing: u64 = 0,
     /// The list opened by itself to show those. The person was doing something else, so nothing can be answered in it
     /// until they ask for the rest.
     pub alone: bool = false,
@@ -46,12 +49,13 @@ priv const QUIET_MS: u64 = 500
 pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask: str }
 /// Typed before a crash, and for what question.
 pub struct Brought { pub id: str, pub name: str, pub ask: str, pub text: str }
-/// `computer` is empty for this one.
-pub struct Held { pub id: str, pub line: desk.base.LineId, pub computer: str = "", pub title: str, pub who: str = "", pub sent: str = "", pub secret: bool = false, pub about: Vec<str> = [] }
+/// `computer` is empty for this one. `away`: it is not connected, and this is what it held when it last was.
+pub struct Held { pub id: str, pub line: desk.base.LineId, pub computer: str = "", pub title: str, pub who: str = "", pub credential: str = "", pub method: str = "", pub sent: str = "", pub secret: bool = false, pub about: Vec<str> = [], pub away: bool = false }
 /// A decision that went to the server of that line.
 pub struct Deciding { pub id: str, pub line: desk.base.LineId, pub on: str = "" }
 /// A decision that was not carried out, or of which that is not known. `title` names the computer.
-pub struct Trouble { pub id: str, pub title: str, pub why: str }
+/// `told`: a notice went out for it.
+pub struct Trouble { pub id: str, pub title: str, pub why: str, pub told: bool = false }
 pub struct Left { pub id: str, pub name: str, pub text: str }
 
 pub enum Msg {
@@ -185,6 +189,7 @@ priv fn on_screen(shown: [desk.base.PaneRef], w: desk.base.Waiting) -> bool {
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     if news is .Due { what } {
+        if what == shown_for(s.trouble_count) && open(f) { s.troubles_seen = true }
         if what != "quiet" { return }
         if s.pressed { s.fresh = false; wait_quiet(mut s, mut out) } else { s.fresh = false }
         return
@@ -193,10 +198,10 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
 
 /// What the owner's computers hold now.
 pub fn holds(mut s: State, f: desk.base.Facts, move all: Vec<Held>, mut out: desk.base.Out) {
-    if open(f) { s.troubles_seen = !s.troubles.is_empty() } else if s.troubles_seen { s.troubles = []; s.troubles_seen = false }
-    let before = held_ids(s)
+    tell_troubles(mut s, f, mut out)
+    let before = held_now(s)
     s.held = move all
-    if held_ids(s) == before { return }
+    if held_now(s) == before { return }
     if open(f) && !s.held.is_empty() { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
     for h in s.held {
         if s.told.any({ x => x == h.id }) { continue }
@@ -214,15 +219,43 @@ pub fn decided(mut s: State, f: desk.base.Facts, d: bphux.state.ApprovalDecided,
     if d.why.is_empty() { return }
     let what = match d.outcome { .NotDone => "Approved, but not done", .Unknown => "Not known whether it was decided", _ => "Nothing was decided" }
     let title = if on.is_empty() { what } else { "${what} on ${on}" }
-    s.troubles.push(Trouble { id: d.id.clone(), title: title.clone(), why: d.why.clone() })
+    trouble(mut s, f, d.id, title, d.why, mut out)
+}
+
+priv fn trouble(mut s: State, f: desk.base.Facts, id: str, title: str, why: str, mut out: desk.base.Out) {
+    s.troubles.retain { x => x.id != id }
+    s.troubles.push(Trouble { id: id.clone(), title: title.clone(), why: why.clone() })
     s.troubles_seen = false
-    if open(f) { return }
+    s.trouble_count += 1
+    tell_troubles(mut s, f, mut out)
+}
+
+priv fn shown_for(count: u64) -> str { "troubles ${count}" }
+
+/// Has the person see what went wrong. A list that closes just as it comes has not shown it to anyone, so it is told
+/// as if there had been none.
+priv fn tell_troubles(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    if open(f) {
+        if s.troubles.is_empty() || s.showing == s.trouble_count { return }
+        s.showing = s.trouble_count
+        out.asks.push(.After { area: "waiting", what: shown_for(s.trouble_count), ms: QUIET_MS })
+        return
+    }
+    s.showing = 0
+    if s.troubles_seen { s.troubles = []; s.troubles_seen = false }
+    if s.troubles.is_empty() { return }
     // A phone in the hand shows no notice of its own. The list opens there with this alone, and what is typed meanwhile
     // goes nowhere.
     if f.hand is .Some(_) {
         s.alone = true
         out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list", keys: "keys" } })
-    } else { out.asks.push(.Notice { note: desk.base.Notice { id: "undecided ${d.id}", title, body: d.why.clone() } }) }
+        return
+    }
+    for t in mut s.troubles {
+        if t.told { continue }
+        t.told = true
+        out.asks.push(.Notice { note: desk.base.Notice { id: "undecided ${t.id}", title: t.title.clone(), body: t.why.clone() } })
+    }
 }
 
 /// What becomes of an open list after a change.
@@ -379,6 +412,9 @@ pub fn held_ids(s: State) -> Vec<str> {
     for h in s.held { out.push(h.id.clone()) }
     out
 }
+
+/// What is held, and what of it can be answered.
+pub fn held_now(s: State) -> Vec<(str, bool)> { [(h.id.clone(), h.away) for h in s.held] }
 
 pub fn chosen(s: State) -> str { s.chosen.clone() }
 pub fn draft_for(s: State, id: str) -> str { draft_text(s, id) }

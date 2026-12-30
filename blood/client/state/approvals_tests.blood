@@ -88,3 +88,19 @@ test "what an approval names is called as its pane is" {
     std.test.assert_eq("pane", c.subject_called("resource:${key}"), "@${id.id}")
     std.test.assert_eq("other", c.subject_called("resource:x"), "resource:x")
 }
+
+test "the next connection knows what was held until it has its own list, or may not ask for one" {
+    for refused in [false, true] {
+        let old = met()?
+        old.approvals = [bphux.input.ApprovalRow { id: "aa", title: "Close pane @4", who: "" }]
+        let c = met()?
+        c.keep_decided(mut old)
+        assert c.approvals.len() == 1
+        c.look_everywhere()
+        let asked = gone_out(mut c)
+        let last = asked[asked.len() - 1].clone()
+        if refused { c.apply(bphux.ERROR, frame([(1, num(bphux.uint(last.1, 1), 4)), (3, b"you may not".to_vec()), (4, b"{\"reason\":\"not_allowed\"}".to_vec())]))? }
+        else { list_told(mut c, last, "{\"seen\":0,\"approvals\":[]}")? }
+        assert c.approvals.is_empty() && c.approvals_due
+    }
+}
