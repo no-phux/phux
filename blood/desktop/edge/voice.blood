@@ -14,7 +14,7 @@ priv struct Voice {
 
 /// Beside the app, unless a script names another one.
 priv fn voice_path() -> str needs { std.sys.Env, std.sys.Process } {
-    if std.sys.Env.var("PHUX_VOICE") is .Some(path) && !path.is_empty() { return path }
+    if std.sys.Env.var("DESK_VOICE") is .Some(path) && !path.is_empty() { return path }
     let own = own_path()
     "${own[..(own.rfind("/") ?? { return "phux-voice" })]}/phux-voice"
 }

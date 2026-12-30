@@ -1,6 +1,15 @@
 // Builds `phux-voice` (`blood/voice`), which turns speech into text for the desktop app. The engine and the code around
 // it come from Hex, at the commit in `.config/hex.json`; `audio` is Blood's own, at the commit of our compiler.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { step, sha256 } from "../dev/blood.ts";
 import { output } from "../dev/shell.ts";
@@ -77,9 +86,21 @@ function engine(hex: string, pin: HexPin): string {
   try {
     if (target === "macos-arm64") fetchForMac(hex, pin, stage);
     else {
-      if (Bun.which("cmake") === null) throw new Failure("install cmake, which builds the speech engine");
+      if (Bun.which("cmake") === null)
+        throw new Failure("install cmake, which builds the speech engine");
       status("info", "building the speech engine, once for this machine");
-      step(["bash", "scripts/build-transcribe.sh", target, "--jobs", "8", "--out", join(stage, "transcribe")], hex);
+      step(
+        [
+          "bash",
+          "scripts/build-transcribe.sh",
+          target,
+          "--jobs",
+          "8",
+          "--out",
+          join(stage, "transcribe"),
+        ],
+        hex,
+      );
     }
     renameSync(join(stage, "transcribe"), built);
   } finally {
@@ -89,7 +110,11 @@ function engine(hex: string, pin: HexPin): string {
 }
 
 function fetchForMac(hex: string, { mac }: HexPin, stage: string): void {
-  const said = output(["bash", join(hex, "scripts/install-toolchain.sh"), "--print-transcribe-pin"]);
+  const said = output([
+    "bash",
+    join(hex, "scripts/install-toolchain.sh"),
+    "--print-transcribe-pin",
+  ]);
   const [revision, digest] = said.split(" ");
   const archive = join(stage, "engine.tar.gz");
   const url = `${mac}/transcribe-${revision}-macos-arm64.tar.gz`;
@@ -105,15 +130,43 @@ export function voiceWorkspace(): void {
   const made = engine(hex, pin);
   const copy = (from: string, to: string, ...more: string[]) => {
     mkdirSync(join(VOICE_WORK, to), { recursive: true });
-    step(["rsync", "-a", "--checksum", "--delete", "--exclude=.blood", ...more, `${from}/`, `${to}/`], VOICE_WORK);
+    step(
+      ["rsync", "-a", "--checksum", "--delete", "--exclude=.blood", ...more, `${from}/`, `${to}/`],
+      VOICE_WORK,
+    );
   };
   copy(OURS, "voice", "--exclude=/host", "--exclude=/workspace");
-  copy(join(OURS, "host"), "host", "--exclude=/vendor", ...HOST_FILES.map((file) => `--exclude=/${file}`));
+  copy(
+    join(OURS, "host"),
+    "host",
+    "--exclude=/vendor",
+    ...HOST_FILES.map((file) => `--exclude=/${file}`),
+  );
   copy(join(hex, "libs/hex_asr"), "hex_asr", "--exclude=*_tests.blood");
-  copy(bloodPackage("audio"), "audio", "--exclude=tests", "--exclude=sfx", "--exclude=verify", "--exclude=*_tests.blood");
+  copy(
+    bloodPackage("audio"),
+    "audio",
+    "--exclude=tests",
+    "--exclude=sfx",
+    "--exclude=verify",
+    "--exclude=*_tests.blood",
+  );
   copy(made, "host/vendor/transcribe");
+  // Beside the engine the linker finds this one first, so the program needs no C++ library of a newer system.
+  if (process.platform === "linux")
+    copyFileSync(
+      output(["cc", "-print-file-name=libstdc++.a"]),
+      join(VOICE_WORK, "host/vendor/transcribe/lib/libstdc++.a"),
+    );
+  const notices = ["LICENSE", "THIRD_PARTY_NOTICES.md"].map((file) =>
+    readFileSync(join(hex, file), "utf8"),
+  );
+  writeFileSync(join(VOICE_WORK, "hex-notices.md"), `# Hex\n\n${notices.join("\n")}`);
   const files = HOST_FILES.map((file) => `./${file}`);
-  step(["rsync", "-a", "--checksum", "--relative", ...files, `${VOICE_WORK}/host/`], join(hex, "libs/hex_host"));
+  step(
+    ["rsync", "-a", "--checksum", "--relative", ...files, `${VOICE_WORK}/host/`],
+    join(hex, "libs/hex_host"),
+  );
   step(["rsync", "-a", "--checksum", join(OURS, "workspace/workspace.blood"), VOICE_WORK], ROOT);
 }
 

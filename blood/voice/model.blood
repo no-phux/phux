@@ -26,33 +26,46 @@ pub fn found() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
 priv fn size_of(path: str) -> u64 needs { std.sys.Fs } { (std.sys.Fs.stat(path) ?? { return 0 }).len }
 
 /// Fetches it, and goes on where an earlier try stopped. Says how far it is as `{"say":"got","at":PERCENT}`.
-pub fn fetch() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+pub fn fetch() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if found() is .Some(_) { say_got(100); return 0 }
     let path = own_places()[0].clone()
     let part = "${path}.part"
     std.sys.Fs.make_dir_all(path[..path.len - FILE.len - 1]) ?? { return failed("The folder for it cannot be made.") }
     if size_of(part) > BYTES { std.sys.Fs.remove(part) ?? {} }
     if size_of(part) < BYTES {
-        let args: Vec<str> = ["-fsSL", "--retry", "3", "--connect-timeout", "20", "-C", "-", "-o", part.clone(), URL.clone()]
-        let cmd = std.sys.Command { program: "curl", args, cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
-        let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true }
-        let child = std.sys.spawn_io(cmd, opts) ?? { return failed("curl was not found, which fetches it.") }
-        let sink = std.bytes.Bytes.new()
-        let last: u64 = 101
-        // It says nothing, so its output ends when it does.
-        loop {
-            let at = size_of(part) * 100 / BYTES
-            if at != last { last = at; say_got(std.num.min(at, 99)) }
-            let n: Option<u64> = try { .Some(child.read_stdout_within(mut sink, 250000000)?) } catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { continue } else { .None } }
-            if n is .None || n == .Some(0) { break }
-        }
-        let _ = child.close_exit() ?? { return failed("It could not be fetched.") }
+        let fd = std.sys.Fs.open(part, .ReadWriteCreateNoFollow) ?? { return failed("The file for it cannot be written.") }
+        let ran = download(fd, size_of(part))
+        std.sys.Fs.close(move fd) ?? {}
+        if !ran { return failed("curl was not found, which fetches it.") }
     }
     if size_of(part) != BYTES { return failed("It could not be fetched. What came is kept, and the next try goes on from there.") }
     if digest(part) != SHA256 { std.sys.Fs.remove(part) ?? {}; return failed("What came is not the right file, and was thrown away.") }
     std.sys.Fs.rename(part, path) ?? { return failed("It could not be put in its place.") }
     say_got(100)
     0
+}
+
+/// Fetches what that file lacks, and says how far it is. False when there is no curl. The bytes come through here,
+/// so that curl ends when this program is stopped.
+priv fn download(fd: std.os.Fd, had: u64) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let args: Vec<str> = ["-fsSL", "--retry", "3", "--connect-timeout", "20", "-C", "${had}", URL.clone()]
+    let cmd = std.sys.Command { program: "curl", args, cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
+    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, opts) ?? { return false }
+    let some = std.bytes.Bytes.new()
+    let at = had
+    let last: u64 = 101
+    loop {
+        if at * 100 / BYTES != last { last = at * 100 / BYTES; say_got(std.num.min(last, 99)) }
+        some.clear()
+        let n: Option<u64> = try { .Some(child.read_stdout_within(mut some, 250000000)?) } catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { continue } else { .None } }
+        if n is .None || n == .Some(0) { break }
+        std.sys.Fs.write_at(fd, at, some.view_of()) ?? { break }
+        at += some.len()
+    }
+    // Whether all of it came is seen by the file.
+    let _ = child.close_exit() ?? { return true }
+    true
 }
 
 priv fn say_got(at: u64) needs { std.sys.Stdio } { std.sys.Stdio.write_out("{\"say\":\"got\",\"at\":${at}}\n") ?? {} }

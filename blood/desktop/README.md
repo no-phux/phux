@@ -13,6 +13,7 @@ protocol, sessions, splits and input rules of the terminal client in `blood/clie
 | `edge/` | Programs, files, clipboard, links. The only I/O beside `line` and `main`. |
 | `drive/` | Reads the scripts that drive the app. |
 | `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` `changes` `pages` `plugins` | The areas. |
+| `voice/` | What the person says. One for all windows, so `app/speaks.blood` moves it. `phux-voice` (`blood/voice`) hears it. |
 | `patches/` | Our changes to Blood's `ui`, applied by the build. |
 
 A server on another computer is reached by `phux host-pipe`, a hidden command that the edge starts: it finds the way and

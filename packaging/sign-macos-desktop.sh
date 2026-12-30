@@ -133,7 +133,13 @@ for helper in phux tmd; do
         sign --force --options runtime "$app/Contents/MacOS/$helper"
     fi
 done
-sign --force --options runtime "$app"
+seal=()
+if [[ -e "$app/Contents/MacOS/phux-voice" ]]; then
+    # It hears the microphone, for which the system asks in the name of the app.
+    seal=(--entitlements "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/blood-desktop/voice.entitlements")
+    sign --force --options runtime "${seal[@]}" "$app/Contents/MacOS/phux-voice"
+fi
+sign --force --options runtime ${seal[@]+"${seal[@]}"} "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 
 # Staple the app BEFORE making the final container so ZIP updaters receive

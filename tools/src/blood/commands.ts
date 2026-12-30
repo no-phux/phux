@@ -54,7 +54,7 @@ export const commands: Record<string, Command> = {
   voice: {
     summary: "Build the program that turns speech into text for the desktop app (blood/voice)",
     usage: "build voice.main -o FILE | check | test .",
-    help: "It is put together from blood/voice, and from Hex and Blood at their pinned commits (.config/hex.json, .config/blood-toolchain.json). On Linux the first time needs cmake and takes a minute. The program is `phux-voice` beside the app; PHUX_VOICE names another one for `desk run` and `desk live`. Everything goes to the compiler, whose paths are relative to blood/voice.",
+    help: "It is put together from blood/voice, and from Hex and Blood at their pinned commits (.config/hex.json, .config/blood-toolchain.json). On Linux the first time needs cmake and takes a minute. The program is `phux-voice` beside the app; DESK_VOICE names another one for `desk run` and `desk live`. Everything goes to the compiler, whose paths are relative to blood/voice.",
     run: (args) => voice(args),
   },
   "web-app": {

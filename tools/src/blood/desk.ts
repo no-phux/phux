@@ -73,11 +73,7 @@ export function needed(pkg: string, from = wanted()): string[] {
  * Blood's packages at COMMIT that phux needs, fetched once for this machine. All come from one commit:
  * those of the last release may not fit a newer standard library.
  */
-function source(
-  cache: string,
-  commit: string,
-  from = wanted(),
-): { pkg: string; names: string[] } {
+function source(cache: string, commit: string, from = wanted()): { pkg: string; names: string[] } {
   const directory = join(cache, `source-${commit.slice(0, 10)}`);
   const pkg = join(directory, "pkg");
   mkdirSync(pkg, { recursive: true });

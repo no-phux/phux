@@ -32,12 +32,17 @@ pub fn draw(s: State, f: desk.base.Facts, panes: desk.pane.Panes, mut v: ui.View
     let pad = ui.Insets { left: at.x, top: at.y, right: std.num.max(f.window.w - at.right(), 0.0), bottom: std.num.max(f.window.h - at.bottom(), 0.0) }
     v.col("place", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Center, gap: desk.base.CARD_GAP, style: v.style(ui.Style { pad }) }) { mut v =>
         let wide = std.num.max(std.num.min(at.w, WIDEST), 1.0)
-        if s.kept is .Some(k) { kept(f, k, wide, at.h, mut v) }
-        if s.model is .Asked { asks(f, wide, mut v) }
-        if s.model is .Coming { at: percent } { comes_in(f, wide, percent, mut v) }
-        if !s.fault.is_empty() { fault(f, wide, s.fault, mut v) }
+        cards(s, f, wide, at.h, mut v)
         if now is .Some(i) { hears(s, s.takes[i], f, wide, s.count.to_f32() - flow, live, loud, mut v) }
     }
+}
+
+/// What it has to say or to ask, besides what is said now.
+priv fn cards(s: State, f: desk.base.Facts, wide: f32, high: f32, mut v: ui.View<Msg>) {
+    if s.kept is .Some(k) { kept(f, k, wide, high, mut v) }
+    if s.model is .Asked { asks(f, wide, mut v) }
+    if s.model is .Coming { at: percent } { comes_in(f, wide, percent, mut v) }
+    if !s.fault.is_empty() { fault(f, wide, s.fault, mut v) }
 }
 
 /// Where it stands: above the foot of the pane that it is for, or of the window when that is out of view.

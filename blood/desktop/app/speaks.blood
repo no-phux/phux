@@ -86,7 +86,7 @@ pub fn App.heard_voice(mut a: App, news: desk.base.News) {
         .Ran { status, err, .. } => {
             if a.voice.model is .Coming { .. } && status == .Some(0) { a.voice.model = .Here; return }
             // The engine writes there for those who work on it. Only of the download it is for the person.
-            let why = if a.voice.model is .Coming { .. } && !err.trim().is_empty() { last_line(err) } else if status is .None { "This phux came without its voice (phux-voice)." } else { "What listens has stopped. Try again." }
+            let why = if a.voice.model is .Coming { .. } && !err.trim().is_empty() { last_line(err) } else if status is .None { "phux-voice, which hears you, does not run here. On a Mac it needs macOS 15." } else { "What listens has stopped. Try again." }
             a.voice.ended(why)
         },
         _ => {},

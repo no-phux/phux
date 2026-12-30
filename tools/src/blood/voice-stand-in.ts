@@ -18,7 +18,11 @@ if (process.argv.includes("fetch")) {
 }
 
 const lacks = TEXT === "no-model" && !existsSync(MODEL);
-say(lacks ? { say: "no-model", why: "The voice model is not on this computer." } : { say: "ready", ms: 1 });
+say(
+  lacks
+    ? { say: "no-model", why: "The voice model is not on this computer." }
+    : { say: "ready", ms: 1 },
+);
 let speaks: Timer | undefined;
 let said = "";
 for await (const line of console) {
@@ -33,7 +37,11 @@ for await (const line of console) {
     said = "";
     speaks = setInterval(() => {
       step += 1;
-      say({ say: "loud", id, at: Math.round(45 + 40 * Math.sin(step / 1.7) + 15 * Math.sin(step * 2.3)) });
+      say({
+        say: "loud",
+        id,
+        at: Math.round(45 + 40 * Math.sin(step / 1.7) + 15 * Math.sin(step * 2.3)),
+      });
       const more = words[step / 3 - 1];
       if (step % 3 !== 0 || more === undefined) return;
       said = `${said} ${more}`.trim();
