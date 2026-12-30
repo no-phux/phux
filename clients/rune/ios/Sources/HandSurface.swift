@@ -12,8 +12,11 @@ final class HandSurface: UIView {
     /// Blood's `UiMetal`.
     private(set) var renderer: OpaquePointer?
     private(set) var laysOut = false
-    /// The last frame found no drawable, so it is drawn once more.
+    /// The last frame found no drawable, or came too soon, so it is drawn once more.
     var owesFrame = false
+    /// When the last one was handed to Metal, and whether the next one may not wait. See `drawsTooSoon`.
+    var drawnAt: TimeInterval = 0
+    private(set) var mustDraw = false
     private(set) lazy var haptics = Haptics(view: self)
     private(set) lazy var reader = HandReader(self)
     var failed: ((String) -> Void)?
@@ -179,7 +182,7 @@ final class HandSurface: UIView {
         guard active else { return }
         endTouch()
         coast = nil
-        turn()
+        drawNow()
         // After the turn: it must not hand the document straight back while the app is still active.
         keyboard.input.suspend()
         phux_native_save(handle)
@@ -240,7 +243,13 @@ final class HandSurface: UIView {
             point(2, CGPoint(x: size.width, y: size.height), mods: 1 << 24)
         }
         send(1)
+        drawNow()
+    }
+
+    private func drawNow() {
+        mustDraw = true
         turn()
+        mustDraw = false
     }
 
     // MARK: Events
