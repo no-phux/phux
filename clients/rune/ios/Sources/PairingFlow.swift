@@ -50,7 +50,7 @@ enum PairingFailure: Error, Equatable {
         // First what the computer did with the code: a failed key cleanup adds
         // its Keychain words to either of these.
         if mentions("pairing code may already be used") { self = .unanswered }
-        else if mentions("refused the pairing token", "enrollment refused", "enrollment ticket") { self = .codeRejected }
+        else if mentions("refused this device's credential", "enrollment refused", "enrollment ticket") { self = .codeRejected }
         else if mentions("keychain", "secure enclave", "device key", "enrollment key") { self = .deviceKey }
         else if mentions("did not answer", "stopped answering", "could not resolve", "resolved to no addresses") {
             self = .unreachable

@@ -251,7 +251,7 @@ async fn a_reply_lost_after_the_request_never_reads_as_an_unspent_code()
     let lost = hung_up(true, 0).await?;
     assert!(lost.contains(CODE_MAY_BE_USED), "{lost}");
     let refused = hung_up(true, phux_dial::quic::AUTH_FAILED_CODE).await?;
-    assert!(refused.contains("refused the pairing token"));
+    assert!(refused.contains("refused this device's credential"));
     assert!(!refused.contains(CODE_MAY_BE_USED), "{refused}");
     Ok(())
 }
