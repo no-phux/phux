@@ -48,7 +48,7 @@ enum PairingFailure: Error, Equatable {
         let text = error.localizedDescription.lowercased()
         func mentions(_ phrases: String...) -> Bool { phrases.contains { text.contains($0) } }
         if mentions("keychain", "secure enclave", "device key", "enrollment key") { self = .deviceKey }
-        else if mentions("refused the pairing token", "enrollment refused", "enrollment ticket") { self = .codeRejected }
+        else if mentions("refused this device's credential", "enrollment refused", "enrollment ticket") { self = .codeRejected }
         else if mentions("did not answer", "stopped answering", "could not resolve", "resolved to no addresses") {
             self = .unreachable
         } else { self = .other }

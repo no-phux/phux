@@ -149,7 +149,7 @@ fn failures_that_spent_nothing_keep_the_code_and_others_return_to_welcome() {
             true,
         ),
         (
-            "the server refused the pairing token",
+            "the server refused this device's credential",
             Failure::CodeRejected,
             false,
         ),

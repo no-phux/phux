@@ -151,7 +151,7 @@ enum PairingContractTests {
         let cases: [(String, PairingFailure, String)] = [
             ("studio did not answer (SECRET-CREDENTIAL); check that it is up", .unreachable, "enroll_unreachable"),
             ("studio: could not resolve SECRET-CREDENTIAL: no such host", .unreachable, "enroll_unreachable"),
-            ("studio refused the pairing token (enrollment refused: SECRET-CREDENTIAL)", .codeRejected, "enroll_code_rejected"),
+            ("studio refused this device's credential (enrollment refused: SECRET-CREDENTIAL)", .codeRejected, "enroll_code_rejected"),
             ("Could not create the device enrollment key. SECRET-CREDENTIAL", .deviceKey, "enroll_device_key"),
             ("SECRET-CREDENTIAL", .other, "unknown")]
         var titles = Set<String>()
