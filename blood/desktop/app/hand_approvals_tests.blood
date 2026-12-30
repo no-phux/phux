@@ -126,3 +126,19 @@ test "a decision that failed takes no letter that was meant for a pane to a ques
     s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "bb", line: s.app.lines[s.app.lines.len() - 1].id }]
     assert s.has("Sending…") && !s.has("Deny")
 }
+
+test "the answer to a question has the keyboard when the list opens on a phone, and keeps it for each letter" {
+    let s = held(393.0, 852.0)?
+    s.tell("{\"ask\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":{\"id\":\"q\",\"revision\":1,\"title\":\"Go on?\",\"suggestions\":[\"Yes\",\"No\"]}}}")?
+    let _ = s.turn(1)?
+    s.app.command("waiting")
+    s.did = true
+    let _ = s.turn(2)?
+    let d = desk_of(s.app)
+    assert ui.engine.current_field(d.scene, d.scene.eph.focus) is .Some(_)
+    for text in ["o", "ok", "ok "] {
+        d.put(.Commit { text: text[text.len() - 1..].clone() })
+        std.test.assert_eq("typed", text_in(d.app, "waiting"), text)
+        assert ui.engine.current_field(d.scene, d.scene.eph.focus) is .Some(_)
+    }
+}
