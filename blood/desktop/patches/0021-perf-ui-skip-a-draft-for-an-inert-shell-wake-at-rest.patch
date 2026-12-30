@@ -82,10 +82,10 @@ index 23770dd891461c8260409d23df883e5ea8b1b563..0679d177f6f6d8aa6406f4620483253b
              .ShellChange { slot, info } => {
                  probe_slot = slot
 diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
-index 1883acdad11b59b332614acaab9c9bda59f532b8..a66aeb9883c03783e92469b74bbf4089a3e2616b 100644
+index 45172ac45e88c2d5889f1c7871ca78fe110192eb..6b3d63a52638d19ce3678c084051d3e4aaded086 100644
 --- a/pkg/ui/step.blood
 +++ b/pkg/ui/step.blood
-@@ -1848,6 +1848,7 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
+@@ -1914,6 +1914,7 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
      let sink = move w.cmd_buf
      w.cmd_buf = ui.Cmds.new<Msg>()
      sink.unseen = false
@@ -93,7 +93,7 @@ index 1883acdad11b59b332614acaab9c9bda59f532b8..a66aeb9883c03783e92469b74bbf4089
      sink
  }
  
-@@ -1857,6 +1858,19 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
+@@ -1923,6 +1924,19 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
      w.draft.clear_simple_field_rollback()
  }
  
@@ -113,7 +113,7 @@ index 1883acdad11b59b332614acaab9c9bda59f532b8..a66aeb9883c03783e92469b74bbf4089
  /// Internal to `pkg/ui`: moves `sink`'s effects onto `w.cmd_pending` and returns `sink` to `w`.
  pub fn dispatch_enqueue<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
      drain_sink(mut sink, mut w.cmd_pending)
-@@ -2108,6 +2122,14 @@ fn InputDriver.for_dispatch(floor: u64) -> InputDriver {
+@@ -2175,6 +2189,14 @@ fn InputDriver.for_dispatch(floor: u64) -> InputDriver {
      InputDriver { phase: .AfterDraw, floor, flags: DRV_SKIP }
  }
  

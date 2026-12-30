@@ -13,7 +13,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let hint = if !q.hint.is_empty() { q.hint.clone() } else if q.text is .Some(_) { "Type an answer" } else { "Type to find one" }
     desk.base.dialog(f, q.title, .High, WIDE, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.list_title(f, q.title, mut v)
-        if page { words(mut v, "typed", hint, f.text_size(desk.base.SMALL), f.look.quiet) } else { desk.base.typed_line(f, s.typed, hint, mut v, |move e| pressed(e)) { move text => .Typed { text } } }
+        if page { words(mut v, "typed", hint, f.text_size(desk.base.SMALL), f.look.quiet) } else { desk.base.typed_line(f, s.typed, hint, mut v, |move e| pressed(f, e)) { move text => .Typed { text } } }
         if q.text is .None {
             let fit = fit(f)
             let first = s.scroll.first(all.len(), fit, s.at)
@@ -28,16 +28,16 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         let keys: Vec<(str, str)> = if q.several { [(desk.base.sign(f, .Tab), "tick")] } else { [] }
         if s.at < all.len() || q.text is .Some(_) || q.other { keys.push((desk.base.sign(f, .Enter), if page { "choose" } else { "answer" })) }
         desk.base.hint(f, if q.text is .None { desk.base.more_below(all.len().saturating_sub(s.scroll.first(all.len(), fit(f), s.at) + fit(f))) } else { "" }, keys, mut v)
-    }) { mut v => v.on_input { move e => pressed(e) } }
+    }) { mut v => v.on_input { move e => pressed(f, e) } }
 }
 
-priv fn pressed(e: ui.InputEvent) -> ui.Reply<Msg> {
+priv fn pressed(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
         .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
         .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
         .Key { key: .Tab, .. } => .Send(.Tick),
         .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
-        .Wheel { dy, .. } => .Send(.Turn { dy }),
+        .Wheel { dy, precise, .. } => .Send(.Turn { dy: f.wheeled(dy, precise) }),
         _ => .Pass,
     }
 }
