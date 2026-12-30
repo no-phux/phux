@@ -50,10 +50,13 @@ priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
     }
 }
 
-priv const HAND_TITLE: f32 = 22.0
+priv const HAND_TITLE: f32 = 28.0
+
+/// Below this it is cut instead.
+priv const LEAST_TITLE: f32 = 20.0
 
 /// How wide the title is where its letters have a size of 1, with a little to spare.
 priv const TITLE_WIDE: f32 = 4.7
 
 /// The title grows with the other words as far as it has room beside the buttons.
-priv fn title_size(f: desk.base.Facts, room: f32) -> f32 { std.num.min(f.text_size(HAND_TITLE), std.num.max((room - 2.0 * PAD) / TITLE_WIDE, HAND_TITLE)) }
+priv fn title_size(f: desk.base.Facts, room: f32) -> f32 { std.num.min(f.text_size(HAND_TITLE), std.num.max((room - 2.0 * PAD) / TITLE_WIDE, LEAST_TITLE)) }

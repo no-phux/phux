@@ -31,13 +31,26 @@ pub fn Facts.letters_size(f: Facts) -> f32 { letters_at(f.look.size, f.hand) }
 pub fn letters_at(size: f32, hand: Option<Hand>) -> f32 { if hand is .Some(h) { std.num.max(size, READ) * h.text } else { size } }
 
 /// The size of all other words, which is `size` where nobody asks for another one.
-pub fn Facts.text_size(f: Facts, size: f32) -> f32 { if f.hand is .Some(h) { std.num.max(size * h.text, std.num.min(size, LEAST)) } else { size } }
+pub fn Facts.text_size(f: Facts, size: f32) -> f32 { if f.hand is .Some(h) { std.num.max(near(size) * h.text, std.num.min(size, LEAST)) } else { size } }
+
+/// An iPhone has larger letters than a desktop for the same things: for what only helps, what stands beside, and what
+/// is read or pressed.
+priv fn near(size: f32) -> f32 {
+    if size <= TINY { 13.0 } else if size <= SMALL { 15.0 } else if size <= TITLE { READ } else { size }
+}
+
+/// The same for words that share a bar with others. It has only one line for them, so they grow only so far.
+pub fn Facts.bar_size(f: Facts, size: f32) -> f32 { if f.hand is .Some(_) { std.num.min(f.text_size(size), std.num.min(MOST_IN_A_BAR, f.window.w * 0.06)) } else { size } }
+priv const MOST_IN_A_BAR: f32 = 24.0
+
+/// How much larger the pictures on buttons are there.
+pub fn Facts.zoom(f: Facts) -> f32 { if f.hand is .Some(_) { 1.25 } else { 1.0 } }
 
 /// No words get smaller than this because the person wants all text smaller.
 priv const LEAST: f32 = 11.0
 
 /// What an iPhone gives the text of a list at its usual size.
-priv const READ: f32 = 16.0
+priv const READ: f32 = 17.0
 
 /// The lower end of what can be seen: above the bars, or above the keyboard.
 pub fn Facts.low(f: Facts) -> f32 { if f.hand is .Some(h) { f.window.h - h.safe.bottom } else { f.window.h } }

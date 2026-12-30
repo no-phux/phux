@@ -42,7 +42,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 
 /// At the pointer, and all of it in the window.
 priv fn menu(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
-    let wanted = menu_wide(all)
+    let wanted = menu_wide(f, all)
     let (x, y) = o.at ?? ((f.window.w - wanted) / 2.0, desk.base.dialog_top(f, .High))
     let bounds = desk.base.menu_rect(f, x, y, wanted, end - first)
     let (left, top, wide) = (bounds.x, bounds.y, bounds.w)
@@ -98,10 +98,10 @@ pub fn room(f: desk.base.Facts) -> u64 {
 }
 
 /// About how wide the title and the keys of each row are, side by side.
-pub fn menu_wide(all: [Row]) -> f32 {
+pub fn menu_wide(f: desk.base.Facts, all: [Row]) -> f32 {
     let wide = MENU_W
     for r in all {
-        let words = desk.base.cells_of(r.title).to_f32() * 13.0 + desk.base.cells_of(r.keys).to_f32() * 12.0
+        let words = desk.base.cells_of(r.title).to_f32() * f.text_size(desk.base.BODY) + desk.base.cells_of(r.keys).to_f32() * f.text_size(desk.base.SMALL)
         wide = std.num.max(wide, words * 0.55 + 6.0 * desk.base.PAD)
     }
     std.num.min(wide, WIDE)

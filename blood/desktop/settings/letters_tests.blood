@@ -12,7 +12,12 @@ test "tabs whose words do not fit side by side stand below each other, and the r
     f.hand = .Some(desk.base.Hand { text: 2.0 })
     assert tab_rows(f, rows, false) == (2, 4.0 * TAB_H) && stacks(f)
     assert room - sheet_room(f, rows, "group-look") >= 3.0 * TAB_H
+    // A wide window has the sections beside the settings only while both have room.
+    f.window = ui.WindowInfo { w: 1024.0, h: 768.0, scale: 2.0, focused: true }
+    assert !wide(f) && stacks(f)
+    f.hand = .Some(desk.base.Hand {})
+    assert wide(f) && !stacks(f)
     // The computer's window is never set so.
     f.hand = .None
-    assert !stacks(f)
+    assert wide(f) && !stacks(f)
 }

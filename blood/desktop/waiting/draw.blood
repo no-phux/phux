@@ -6,6 +6,9 @@ pub fn card_width(f: desk.base.Facts) -> f32 {
     std.num.clamp(f.window.w - left - 2.0 * desk.base.AROUND, 0.0, 420.0)
 }
 
+/// Larger letters get more of the window, so that a usual question and its buttons are seen together.
+priv fn highest(f: desk.base.Facts) -> f32 { f.low() * if f.hand is .Some(h) { std.num.clamp(0.55 * h.text, 0.55, 0.85) } else { 0.55 } }
+
 priv fn scroll_room(f: desk.base.Facts, high: f32, answers: bool) -> f32 {
     let footer = if answers { f.room_for(desk.base.HINT_H) + desk.base.AROUND } else { 0.0 }
     std.num.max(high - 2.0 * desk.base.AROUND - footer, 0.0)
@@ -16,7 +19,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let _ = o
     if s.alone { troubles_alone(s, f, mut v); return }
     let all = cards(s, f)
-    let high = f.low() * 0.55
+    let high = highest(f)
     let answers = answering(s, all)
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
@@ -38,7 +41,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 
 /// What went wrong, and nothing that could be answered by a tap or a key that was meant for something else.
 priv fn troubles_alone(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let high = f.low() * 0.55
+    let high = highest(f)
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
         v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
@@ -90,7 +93,7 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several:
 priv fn wide_in(f: desk.base.Facts) -> f32 { std.num.max(card_width(f) - 2.0 * (desk.base.AROUND + desk.base.PAD + desk.base.RULE), 1.0) }
 
 /// The card scrolls too, so a low window still shows all of this.
-priv fn part_of(f: desk.base.Facts, told: desk.talk.Told) -> desk.talk.Part { told.part(f, std.num.max(f.low() * 0.55 - f.text_size(AROUND_BODY), LEAST_BODY), true) ?? desk.talk.Part { shown: told.len() } }
+priv fn part_of(f: desk.base.Facts, told: desk.talk.Told) -> desk.talk.Part { told.part(f, std.num.max(highest(f) - f.text_size(AROUND_BODY), LEAST_BODY), true) ?? desk.talk.Part { shown: told.len() } }
 
 /// What else a card has, and what is left for a body at least.
 priv const AROUND_BODY: f32 = 240.0

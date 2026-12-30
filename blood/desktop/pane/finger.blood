@@ -139,7 +139,7 @@ priv fn knob(f: desk.base.Facts, on: desk.base.PaneRef, last: bool, x: f32, y: f
 priv const PICK_WIDE: f32 = 88.0
 
 /// For the word and the air beside it.
-priv fn pick_wide(f: desk.base.Facts, word: str) -> f32 { std.num.max(PICK_WIDE, f.text_size(desk.base.TITLE) * 0.48 * (desk.base.cells_of(word) + 2).to_f32()) }
+priv fn pick_wide(f: desk.base.Facts, word: str) -> f32 { std.num.max(PICK_WIDE, f.bar_size(desk.base.TITLE) * 0.48 * (desk.base.cells_of(word) + 2).to_f32()) }
 
 /// A tap on a link belongs to a program that wants the mouse, so a finger that rests there can open it too. The pane's
 /// menu can select all where there is no room for that here.
@@ -171,7 +171,7 @@ priv fn pick_menu(f: desk.base.Facts, t: desk.base.Tile, top: f32, end: f32, mut
         v.row("menu", ui.Box.fixed(wide, desk.base.TOUCH).with_style(v.style(desk.base.raised(f)))) { mut v =>
             for i in 0..words.len() {
                 let w = words[i].clone()
-                let look = ui.Style { bg: .Some(ui.Color.clear()), ..desk.base.words(f.text_size(desk.base.TITLE), f.look.text) }
+                let look = ui.Style { bg: .Some(ui.Color.clear()), ..desk.base.words(f.bar_size(desk.base.TITLE), f.look.text) }
                 v.stack(w.0, ui.Box.fixed(sizes[i] * wide / all, desk.base.TOUCH)) { mut v => desk.base.wide_press("word", w.1, w.1, look, mut v, .HeaderAction { on: t.pane.clone(), name: w.0.clone() }) }
             }
         }
