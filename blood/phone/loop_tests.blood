@@ -29,3 +29,17 @@ test "a window that opens after the size was told has it too, and is told once" 
     h.room = ui.WindowInfo { w: 852.0, h: 393.0, scale: 3.0, focused: true }
     assert h.fit() && h.app.windows[0].facts.window.w == 852.0
 }
+
+test "the size of the text is kept when the keyboard comes, and stays within what fits" {
+    let handle = std.hot.box_new<Held>(held())
+    for (asked, given) in [(1.35f32, 1.35f32), (3.1, 2.0), (0.5, 0.8)] {
+        look_of(handle, true, false, asked)
+        hand(handle, 59.0, 0.0, 336.0, 0.0, true)
+        let .Some(h) = std.hot.try_box_take<Held>(handle) else { assert false; return }
+        let x = h.app.hand
+        std.hot.box_put<Held>(handle, move h)
+        assert x is .Some(_)
+        if x is .Some(y) { assert y.text == given && y.keys && y.far }
+    }
+    std.hot.box_drop<Held>(handle)
+}

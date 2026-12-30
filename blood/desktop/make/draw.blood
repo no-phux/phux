@@ -24,7 +24,7 @@ priv fn undo_words(f: desk.base.Facts, undo: str, wide: f32) -> (str, str, f32) 
 
 pub fn undo_size(f: desk.base.Facts, undo: str, wide: f32) -> ui.Size {
     let (text, _, button) = undo_words(f, undo, wide)
-    desk.base.toast_size(text, button, ui.Size { w: wide, h: desk.base.TOAST_H })
+    desk.base.toast_size(f, text, button, ui.Size { w: wide, h: desk.base.TOAST_H })
 }
 
 pub fn draw(s: State, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Msg>) {
@@ -52,7 +52,7 @@ priv fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg
     if o.what == "rename-session" {
         desk.base.dialog(f, "Rename Session", .High, FIELD_W + 2.0 * desk.base.ASKS, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| {
             desk.base.dialog_title(f, "Rename Session", mut v)
-            v.text_field("name", desk.base.hinted("Name of the session"), s.name, ui.FieldSpec { w: .Fill, h: .Fixed { pt: desk.base.FIELD }, style: v.style(desk.base.field_look(f, true, f.look.text)) }) { move change => .Typed { change: move change } }
+            v.text_field("name", desk.base.hinted("Name of the session"), s.name, ui.FieldSpec { w: .Fill, h: .Fixed { pt: f.room_for(desk.base.FIELD) }, style: v.style(desk.base.field_look(f, true, f.look.text)) }) { move change => .Typed { change: move change } }
         }) { mut v => v.key(.Enter, ui.Mods {}, .Named) }
         return
     }
@@ -66,7 +66,7 @@ priv fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg
     } else if o.on is .Some(on) && f.tile(on) is .Some(t) { x = t.head.x - 6.0; y = std.num.max(t.head.y + (t.head.h - 24.0) / 2.0, 2.0) }
     x = std.num.max(std.num.min(x, f.window.w - wide - 4.0), 4.0)
     at(mut v, "keys", x, y) { mut v =>
-        let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: f.look.finish.control, pad: ui.Insets.xy(6.0, 0.0), border_w: 1.0, border: .Some(f.look.accent), blocks_input: true, ..desk.base.lines(desk.base.BODY, f.look.text) })
+        let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: f.look.finish.control, pad: ui.Insets.xy(6.0, 0.0), border_w: 1.0, border: .Some(f.look.accent), blocks_input: true, ..desk.base.lines(f.text_size(desk.base.BODY), f.look.text) })
         v.text_field("name", desk.base.hinted("Name of the pane"), s.name, ui.FieldSpec { w: .Fixed { pt: wide }, h: .Fixed { pt: 24.0 }, style: look }) { move change => .Typed { change: move change } }
     }
     v.key(.Enter, ui.Mods {}, .Named)
@@ -76,7 +76,7 @@ priv fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg
 priv fn question(s: State, f: desk.base.Facts, title: str, text: str, action: str, mut v: ui.View<Msg>) {
     desk.base.dialog(f, title, .Middle, ASK_W, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.dialog_title(f, title, mut v)
-        if !text.is_empty() { v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.quiet))) }
+        if !text.is_empty() { v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.BODY), f.look.quiet))) }
         v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
             desk.base.button(f, "end", action, if s.ends { .Main } else { .Warns }, mut v, .Answer { ends: .Some(true) })
             desk.base.button(f, "keep", "Cancel", if s.ends { .Calm } else { .Main }, mut v, .Answer { ends: .Some(false) })
@@ -123,7 +123,7 @@ priv fn session_name(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
             desk.base.session_icon(mut p, ui.canvas.StrokeStyle { width: 1.5, ink: f.look.accent })
         }
         let ink = if s.form.fields[SESSION].value.is_empty() { f.look.quiet } else { f.look.text }
-        let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.TITLE, ink) }
+        let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(f.text_size(desk.base.TITLE), ink) }
         v.text_field("text", desk.base.hinted("New session name"), s.form.fields[SESSION], ui.FieldSpec { w: .Fill, h: .Fixed { pt: 40.0 }, style: v.style(style) }) { move change => .Filled { at: SESSION, change: move change } }
     }
 }
@@ -145,8 +145,8 @@ priv fn form_warning(s: State, f: desk.base.Facts, why: str) -> str {
 
 priv fn form_note(s: State, f: desk.base.Facts, warning: str, mut v: ui.View<Msg>) {
     if warning.is_empty() {
-        desk.base.one_line("location", location(s.form), .Fill, desk.base.words(desk.base.SMALL, f.look.quiet), mut v)
-    } else { v.text_box("wrong", warning, .Fill, .Hug, v.style(desk.base.lines(desk.base.SMALL, f.look.warn))) }
+        desk.base.one_line("location", location(s.form), .Fill, desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet), mut v)
+    } else { v.text_box("wrong", warning, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.SMALL), f.look.warn))) }
 }
 
 priv fn form_buttons(s: State, f: desk.base.Facts, ready: bool, mut v: ui.View<Msg>) {
@@ -180,15 +180,15 @@ priv fn form_actions(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 priv fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut v: ui.View<Msg>) {
     let active = i == s.form.at
     let style = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), radius: f.look.finish.control, bg: .Some(if active { f.look.under } else { ui.Color.clear() }), ..desk.base.comes(f, 0.0) }
-    v.row(field_names()[i], ui.Box { w: .Fill, h: .Fixed { pt: desk.base.FIELD }, align: .Center, style: v.style(style) }) { mut v =>
-        v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(desk.base.words(desk.base.SMALL, if active { f.look.accent } else { f.look.quiet })))
+    v.row(field_names()[i], ui.Box { w: .Fill, h: .Fixed { pt: f.room_for(desk.base.FIELD) }, align: .Center, style: v.style(style) }) { mut v =>
+        v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(desk.base.words(f.text_size(desk.base.SMALL), if active { f.look.accent } else { f.look.quiet })))
         let ink = if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text }
-        let text = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.BODY, ink) }
-        v.text_field("text", if active { desk.base.hinted(empty) } else { empty }, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(text) }) { move change => .Filled { at: i, change: move change } }
+        let text = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(f.text_size(desk.base.BODY), ink) }
+        v.text_field("text", if active { desk.base.hinted(empty) } else { empty }, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: f.room_for(desk.base.FIELD) }, style: v.style(text) }) { move change => .Filled { at: i, change: move change } }
         // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
         v.on_key(.Down, ui.Mods {}, .Look { way: .On })
         v.on_key(.Up, ui.Mods {}, .Look { way: .Back })
-        if i == SESSION && makes_session(s, f) { v.text("new", "New session", v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..desk.base.words(desk.base.BODY, f.look.warn) })) }
+        if i == SESSION && makes_session(s, f) { v.text("new", "New session", v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..desk.base.words(f.text_size(desk.base.BODY), f.look.warn) })) }
     }
 }
 
@@ -200,7 +200,7 @@ priv fn all_proposals(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
             v.row_at("proposal", i, ui.Box { w: .Fill, h: .Fixed { pt: desk.base.BUTTON } }) { mut v =>
                 // Its text is under the text of the field.
                 let look = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, s.form.pick == .Some(i)) }
-                v.button_box("take", all[i].0, .Fill, .Fill, v.style(desk.base.with_words(look, desk.base.BODY, f.look.text)), .Take { row: i })
+                v.button_box("take", all[i].0, .Fill, .Fill, v.style(desk.base.with_words(look, f.text_size(desk.base.BODY), f.look.text)), .Take { row: i })
             }
         }
     }

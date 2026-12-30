@@ -90,7 +90,7 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several:
 priv fn wide_in(f: desk.base.Facts) -> f32 { std.num.max(card_width(f) - 2.0 * (desk.base.AROUND + desk.base.PAD + desk.base.RULE), 1.0) }
 
 /// The card scrolls too, so a low window still shows all of this.
-priv fn part_of(f: desk.base.Facts, told: desk.talk.Told) -> desk.talk.Part { told.part(f, std.num.max(f.low() * 0.55 - AROUND_BODY, LEAST_BODY), true) ?? desk.talk.Part { shown: told.len() } }
+priv fn part_of(f: desk.base.Facts, told: desk.talk.Told) -> desk.talk.Part { told.part(f, std.num.max(f.low() * 0.55 - f.text_size(AROUND_BODY), LEAST_BODY), true) ?? desk.talk.Part { shown: told.len() } }
 
 /// What else a card has, and what is left for a body at least.
 priv const AROUND_BODY: f32 = 240.0
@@ -148,15 +148,15 @@ priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mu
     desk.base.button(f, text, text, if yes { .Main } else { .Calm }, mut v, .Decide { id: c.id.clone(), yes, shown: held_ids(s) })
 }
 
-priv fn choices_fit(wide: f32, labels: [str]) -> bool {
+priv fn choices_fit(f: desk.base.Facts, wide: f32, labels: [str]) -> bool {
     let need = 2.0 * (desk.base.AROUND + desk.base.PAD)
-    for label in labels { need += desk.base.cells_of(label).to_f32() * 8.0 + 2.0 * desk.base.SECTION + desk.base.TIGHT }
+    for label in labels { need += desk.base.cells_of(label).to_f32() * f.text_size(8.0) + 2.0 * desk.base.SECTION + desk.base.TIGHT }
     need - desk.base.TIGHT <= wide
 }
 
 /// Side by side when there is room to show all of each, else one below the other.
 priv fn choices(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
-    if choices_fit(card_width(f), c.choices) {
+    if choices_fit(f, card_width(f), c.choices) {
         v.row("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { choice(f, c.id, c.choices[k], k, mut v) } }
     } else {
         v.col("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { long_choice(f, c.id, c.choices[k], k, mut v) } }

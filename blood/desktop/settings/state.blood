@@ -220,7 +220,7 @@ priv fn wheel(mut s: State, f: desk.base.Facts, what: str, dy: f32) {
     // Only the visible section scrolls. Keep the stored indices in sheet coordinates.
     let (start, stop) = visible_rows(rows, s.at)
     s.scroll.top = s.scroll.top.saturating_sub(start)
-    s.at = start + s.scroll.turn(dy, SETTING_H, stop - start, sheet_fit(f, rows, start), s.at.saturating_sub(start))
+    s.at = start + s.scroll.turn(dy, f.room_for(SETTING_H), stop - start, sheet_fit(f, rows, start), s.at.saturating_sub(start))
     s.scroll.top += start
 }
 

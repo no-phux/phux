@@ -93,7 +93,7 @@ pub fn settings_room(f: Facts) -> f32 { settings_height(f) - 2.0 * ASKS - BUTTON
 
 /// The title of a dialog with rows. One that asks something has the same words without the room around them.
 pub fn dialog_title<Msg>(f: Facts, text: str, mut v: ui.View<Msg>) {
-    v.text_box("title", text, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TITLE, ui.FACE_SEMIBOLD), color: .Some(f.look.text) }))
+    v.text_box("title", text, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(f.text_size(TITLE), ui.FACE_SEMIBOLD), color: .Some(f.look.text) }))
 }
 
 /// The title over the rows of a dialog, level with their text.
@@ -114,7 +114,7 @@ pub fn hinted(text: str) -> str { " $text" }
 /// `pressed` gets every key before the field does.
 pub fn typed_line<Msg>(f: Facts, text: str, empty: str, mut v: ui.View<Msg>, pressed: |move ui.InputEvent| -> ui.Reply<Msg>, send: |move str| -> Msg) {
     let ink = if text.is_empty() { f.look.quiet } else { f.look.text }
-    v.field("field", hinted(empty), text, ui.FieldSpec { h: .Fixed { pt: 40.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(PAD, 10.0), ..lines(TITLE, ink) }) }, send)
+    v.field("field", hinted(empty), text, ui.FieldSpec { h: .Fixed { pt: 40.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(PAD, 10.0), ..lines(f.text_size(TITLE), ink) }) }, send)
     v.on_input(pressed)
     rule(f, "under", mut v)
 }
@@ -123,7 +123,7 @@ pub fn typed_line<Msg>(f: Facts, text: str, empty: str, mut v: ui.View<Msg>, pre
 /// Escape closes all of them.
 pub fn hint<Msg>(f: Facts, says: str, keys: [(str, str)], mut v: ui.View<Msg>) {
     v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: HINT_H }, gap: SECTION, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
-        one_line("says", says, .Fill, words(TINY, f.look.quiet), mut v)
+        one_line("says", says, .Fill, words(f.text_size(TINY), f.look.quiet), mut v)
         for k in keys { key_word(f, k.0, k.1, mut v) }
         key_word(f, sign(f, .Escape), "close", mut v)
     }
@@ -149,7 +149,7 @@ priv fn key_word<Msg>(f: Facts, key: str, does: str, mut v: ui.View<Msg>) {
     // Nothing to press them on, or a person who knows them.
     if f.hand is .Some(_) { return }
     v.row(does, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
-        if !key.is_empty() { v.row("sign", ui.Box { w: .Hug, h: .Fixed { pt: 17.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0), radius: f.look.finish.icon, bg: .Some(f.look.under) }) }) { mut v => v.text("key", key, v.style(words(TINY, f.look.text))) } }
-        v.text("does", does, v.style(words(TINY, f.look.quiet)))
+        if !key.is_empty() { v.row("sign", ui.Box { w: .Hug, h: .Fixed { pt: 17.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0), radius: f.look.finish.icon, bg: .Some(f.look.under) }) }) { mut v => v.text("key", key, v.style(words(f.text_size(TINY), f.look.text))) } }
+        v.text("does", does, v.style(words(f.text_size(TINY), f.look.quiet)))
     }
 }

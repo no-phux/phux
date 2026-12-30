@@ -28,7 +28,7 @@ pub fn find_bar(f: Facts, text: str, exact: bool, now: Option<(u64, u64)>, order
         v.on_key(.Down, ui.Mods {}, .Step { older: false })
         v.on_key(.Escape, ui.Mods {}, .End)
         v.on_input { move e => left(f, e) }
-        v.text("count", counted(text, now), v.style(words(SMALL, f.look.quiet)))
+        v.text("count", counted(text, now), v.style(words(f.text_size(SMALL), f.look.quiet)))
         tool(f, "case", "Aa", "Match capitals", .Case, exact, mut v)
         tool(f, "older", "\u{2191}", if order is .Back { "Older match" } else { "Match above" }, .Step { older: true }, false, mut v)
         tool(f, "newer", "\u{2193}", if order is .Back { "Newer match" } else { "Match below" }, .Step { older: false }, false, mut v)
@@ -48,6 +48,6 @@ priv fn counted(text: str, now: Option<(u64, u64)>) -> str {
 
 priv fn tool(f: Facts, key: str, label: str, says: str, move msg: Finding, on: bool, mut v: ui.View<Finding>) {
     let look = ui.Style { pad: ui.Insets.xy(7.0, 0.0), ..row_ground(f, on) }
-    v.button_box(key, label, .Hug, .Fixed { pt: BUTTON }, v.style(with_words(look, SMALL, if on { f.look.text } else { f.look.quiet })), move msg)
+    v.button_box(key, label, .Hug, .Fixed { pt: BUTTON }, v.style(with_words(look, f.text_size(SMALL), if on { f.look.text } else { f.look.quiet })), move msg)
     v.describe_label(says)
 }

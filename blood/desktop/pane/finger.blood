@@ -141,13 +141,13 @@ priv const PICK_WIDE: f32 = 88.0
 /// Above what is selected, or below it where there is no room, and always whole.
 priv fn pick_menu(f: desk.base.Facts, t: desk.base.Tile, top: f32, end: f32, mut v: ui.View<Msg>) {
     let words: Vec<(str, str)> = [("copy", "Copy"), ("paste", "Paste"), ("select-all", "Select All")]
-    let wide = PICK_WIDE * words.len().to_f32()
+    let wide = std.num.min(f.text_size(PICK_WIDE) * words.len().to_f32(), f.window.w)
     let far = desk.base.TOUCH + 2.0 * KNOB + desk.base.AROUND
     let y = if top - far >= t.at.y { top - far } else { std.num.min(end + 2.0 * KNOB + desk.base.AROUND, t.at.bottom() - desk.base.TOUCH) }
     at(mut v, "pick-menu", 0, ui.Rect.new((f.window.w - wide) / 2.0, y, wide, desk.base.TOUCH)) { mut v =>
         v.row("menu", ui.Box.fixed(wide, desk.base.TOUCH).with_style(v.style(desk.base.raised(f)))) { mut v =>
             for w in words {
-                let look = ui.Style { bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.TITLE, f.look.text) }
+                let look = ui.Style { bg: .Some(ui.Color.clear()), ..desk.base.words(f.text_size(desk.base.TITLE), f.look.text) }
                 desk.base.wide_press(w.0, w.1, w.1, look, mut v, .HeaderAction { on: t.pane.clone(), name: w.0.clone() })
             }
         }

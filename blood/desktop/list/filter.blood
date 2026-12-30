@@ -48,7 +48,7 @@ priv fn filter_control(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         icon_button(f, "icon", if s.filtering { "Close filter" } else { "Filter" }, .Filter, s.filtering, target(f), mut v, .ToggleFilter)
         if !s.filtering { return }
         let ink = if s.query.is_empty() { f.look.quiet } else { f.look.text }
-        let field = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.BODY, ink) }
+        let field = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(f.text_size(desk.base.BODY), ink) }
         v.field("field", desk.base.hinted("Filter"), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: strip_h(f) }, style: v.style(field) }) { move text => .Filter { text } }
         v.on_key(.Escape, ui.Mods {}, .ToggleFilter)
         v.on_key(.Enter, ui.Mods {}, .VisitMatch)

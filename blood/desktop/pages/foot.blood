@@ -70,7 +70,7 @@ priv fn who(f: desk.base.Facts, a: desk.base.Agent, high: f32, wide: f32, mut v:
     let pad = ui.Insets { left: from + desk.base.PAD, top: 0.0, right: wide - to, bottom: 0.0 }
     v.row("state", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, gap: desk.base.AROUND, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
         let does = if a.stopping { " · stopping" } else if a.busy { " · working" } else if a.joining { " · connecting" } else { "" }
-        desk.base.one_line("text", "${a.who}${does}", .Fill, desk.base.words(if f.hand is .Some(_) { desk.base.BODY } else { desk.base.SMALL }, f.look.quiet), mut v)
+        desk.base.one_line("text", "${a.who}${does}", .Fill, desk.base.words(f.text_size(if f.hand is .Some(_) { desk.base.BODY } else { desk.base.SMALL }), f.look.quiet), mut v)
         if a.busy { stop(f, a.stopping, high, mut v) }
     }
 }
@@ -78,7 +78,7 @@ priv fn who(f: desk.base.Facts, a: desk.base.Agent, high: f32, wide: f32, mut v:
 priv fn stop(f: desk.base.Facts, stopping: bool, high: f32, mut v: ui.View<Msg>) {
     v.col("stop", ui.Box { w: .Hug, h: .Hug, style: v.style(desk.base.fades(f)) }) { mut v =>
         if f.hand is .Some(_) {
-            let look = ui.Style { pad: ui.Insets.xy(desk.base.SECTION, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.TITLE, f.look.accent) }
+            let look = ui.Style { pad: ui.Insets.xy(desk.base.SECTION, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(f.text_size(desk.base.TITLE), f.look.accent) }
             v.button_box("press", "Stop", .Hug, .Fixed { pt: high }, v.style(look), .Stop)
         } else { desk.base.small_button(f, "press", "Stop", .Calm, mut v, .Stop) }
         v.describe_label("Stop the agent")
