@@ -19,10 +19,11 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     let dividers = p.dividers.clone()
     let focus: Option<desk.base.PaneRef> = .None
     let changed = false
+    let mode = workspace_mode(a.windows[w].facts)
     for i in 0..shown.len() {
         let n = a.numbered(a.windows[w].frames[shown[i]].line) ?? { continue }
         let (head, body) = p.frames[i]
-        let frame = a.frame(n, head, body, scale, a.gives_size(w, shown[i]), mut dividers, a.windows[w].facts.compact())
+        let frame = a.frame(n, head, body, scale, a.gives_size(w, shown[i]), mut dividers, mode)
         if frame.tiles.is_empty() && !a.lines[n].core.placed { frame.still = last_of(a.windows[w].facts.frames, frame) }
         let has: Option<view bphux.state.PaneId> = if shown[i] == at && a.lines[n].core.awaits() is .None { a.lines[n].core.client.focus() } else { .None }
         if has is .Some(id) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: id.to_owned() }) }
@@ -102,7 +103,7 @@ priv fn last_of(before: [desk.base.Frame], now: desk.base.Frame) -> Vec<desk.bas
 
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets
 /// here, so what is out of sight never sizes anything.
-priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>, compact: bool = false) -> desk.base.Frame {
+priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>, mode: WorkspaceMode) -> desk.base.Frame {
     let m = a.panes.cell_on(scale)
     let glass = a.manner.glass && glass_fits(whole)
     let body = grid_body(whole, head, a.manner.pad, glass, a.hand is .Some(_))
@@ -111,7 +112,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, calm: a.is_starting(a.lines[n]), help, note: desk.base.if_any(a.lines[n].note()), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
-    let single = focus_only(compact, a.hand is .Some(_), body, a.lines[n].core.client.tab())
+    let single = focus_only(mode, body, a.lines[n].core.client.tab())
     let grid = frame_grid(body, m, glass, scale, if single { .None } else { a.lines[n].core.client.tab() }, a.hand is .Some(_))
     let (cols, rows) = (grid.cols, grid.rows)
     a.lines[n].core.resize_window(cols, rows)
@@ -141,11 +142,18 @@ priv fn fold_order(id: desk.base.LineId, t: bphux.state.Tab) -> Vec<desk.base.Pa
     [desk.base.PaneRef { line: id, pane: slot.pane().to_owned() } for slot in t.root.slots()]
 }
 
+@derive(Copy)
+priv enum WorkspaceMode { Desktop, Compact, WideTouch }
+
+priv fn workspace_mode(f: desk.base.Facts) -> WorkspaceMode {
+    if f.hand is .None { .Desktop } else if f.compact() { .Compact } else { .WideTouch }
+}
+
 /// A pair fits a foldable. Restore nested splits once there is room for
 /// three 320-point columns. Inspect only the root on the layout hot path.
-priv fn focus_only(compact: bool, touch: bool, body: ui.Rect, tab: Option<view bphux.state.Tab>) -> bool {
-    if !touch { return false }
-    if compact { return true }
+priv fn focus_only(mode: WorkspaceMode, body: ui.Rect, tab: Option<view bphux.state.Tab>) -> bool {
+    if mode is .Desktop { return false }
+    if mode is .Compact { return true }
     if body.h < 240.0 { return true }
     let .Some(t) = tab else { return false }
     let .Split { first, second, .. } = t.root else { return false }

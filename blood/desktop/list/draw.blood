@@ -159,14 +159,15 @@ priv fn stack_button(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<M
         v.describe_label(if closed { "Show tabs in ${r.text}" } else { "Hide tabs in ${r.text}" })
         v.row("stack", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             if r.plan.is_empty() { tile(f, r.kind, r.count, r.program, mut v) }
-            else { miniature(f, r, current, closed, mut v) }
+            else { miniature(f, r, current, mut v) }
         }
     }
 }
 
 /// The workspace opens up along its actual seams. A finger always hits
 /// the same rectangle, including while reversing an expansion.
-priv fn miniature(f: desk.base.Facts, r: Row, current: bool, closed: bool, mut v: ui.View<Msg>) {
+priv fn miniature(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<Msg>) {
+    let closed = r.folded ?? false
     let target: f32 = if closed { 0.0 } else { 1.0 }
     let open = if f.smoothing.level is .Off { target } else { v.spring("spread", target, f.smoothing.token(desk.base.REFLOW)) }
     let tint = if current || !closed { f.look.accent } else { f.look.quiet.mix_srgb(f.look.accent, 0.35) }

@@ -208,10 +208,11 @@ priv fn on_accent(accent: ui.Color) -> ui.Color {
     if light > 0.179 { ui.Color.srgb(0, 0, 0, 1.0) } else { ui.Color.srgb(255, 255, 255, 1.0) }
 }
 
-priv fn row_face(f: desk.base.Facts, can: bool, lit: bool, finder: bool) -> ui.Style {
+priv fn row_face(f: desk.base.Facts, r: Row, lit: bool) -> ui.Style {
+    let can = r.why.is_empty()
     let ground = desk.base.row_ground(f, false)
     if can { ground.pressed_bg = .Some(f.look.picked) }
-    if finder { ground.transition = f.smoothing.curve(desk.base.MOVES) }
+    if showing(f, "all") { ground.transition = f.smoothing.curve(desk.base.MOVES) }
     if lit { ground.bg = .Some(f.look.accent) }
     if !can || lit { ground.hover_bg = .None }
     ground.pad = ui.Insets.xy(desk.base.PAD, 0.0)
@@ -235,7 +236,7 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
     let finder = showing(f, "all")
     let lit = finder && picked
     let (ink, quiet) = row_ink(f, r, lit)
-    let ground = row_face(f, can, lit, finder)
+    let ground = row_face(f, r, lit)
     v.row("row${i}", ui.Box { w: .Fill, h: .Fixed { pt: height(f) }, gap: desk.base.PAD, align: .Center, style: v.style(ground) }) { mut v =>
         if can { v.on_click(.Take { row: .Some(i) }) }
         // One name for a screen reader, which would read each marked piece of the title by itself.
