@@ -15,7 +15,8 @@ extension HandSurface {
         try await wait("the keyboard before the cut") { self.keyboard.isUp }
         // The shell keeps the count: `a=` starts it empty, the hook adds 1 and then 2, and the word shows the total. Lost
         // first line: 2. Doubled: 112. Wrong order: something else.
-        keyboard.qualify("a=")
+        // No prompt: a long one wraps, and then the row above the caret is the prompt's and not the answer.
+        keyboard.qualify("PS1=; a=")
         keyboard.qualify("echo \(before)")
         try await until("the line typed before the cut") { try await self.wordAboveCaret() } is: { $0 == before }
         keyboard.qualify("")
