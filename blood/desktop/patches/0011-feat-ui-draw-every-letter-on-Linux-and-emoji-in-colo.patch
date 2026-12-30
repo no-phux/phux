@@ -478,7 +478,7 @@ index 36d3432c2594dcc0ddb58940123e5451951e70da..c100a6016a4982dbb8c01f0bf71c7d77
          if (txt && side > 1.0f) {
              const uint8_t *gb = glyph ? (const uint8_t *)glyph : name;
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index cf95bc65e55e5a0932287459cd5c5a4255afcb64..fdbd0501444c574dbdc290a7fd591bc9fbc791cd 100644
+index 7cd279826b0367cf6cc846c68f7afd07e3b79e9e..b96cc3eff927779b5293c0a0fd8ca7adaccbf301 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -174,7 +174,7 @@ typedef struct LinuxShell {
@@ -491,7 +491,7 @@ index cf95bc65e55e5a0932287459cd5c5a4255afcb64..fdbd0501444c574dbdc290a7fd591bc9
      bool                              ti_pending_commit;
      bool                              ti_commit_failed;
 diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
-index 5d30c105d1b26f2410158cdf3824c3df97b34f05..8134a309dd27b81090e95bd12789de44487d758d 100644
+index 77c876e2a43bb3c0b8ba868f16aeeed27c8863d2..aec68bed4422a6f5a3d1fb8ad266fc5ead4aa0da 100644
 --- a/pkg/ui/linux/text_linux.c
 +++ b/pkg/ui/linux/text_linux.c
 @@ -24,6 +24,7 @@ UI_LINUX_DEP_LIB("freetype");
@@ -883,7 +883,7 @@ index 5d30c105d1b26f2410158cdf3824c3df97b34f05..8134a309dd27b81090e95bd12789de44
          size_t glyph_bytes = (size_t)n * sizeof(Shaped);
          size_t total = glyph_bytes + (size_t)len;
          void *raw = malloc(total);
-@@ -523,12 +676,14 @@ typedef struct {
+@@ -525,12 +678,14 @@ typedef struct {
  
  static void emit_glyph(UiText *t, Emit *em, SizedFont *f, uint32_t gid, float gx, float base_px, float dy) {
      if (em->n >= em->cap || !isfinite(gx) || !isfinite(base_px) || !isfinite(dy)) return;
@@ -900,8 +900,8 @@ index 5d30c105d1b26f2410158cdf3824c3df97b34f05..8134a309dd27b81090e95bd12789de44
      GlyphInst *g = &em->out[em->n++];
      // At rest a glyph is the raster of its quarter-pixel bin on a whole pixel, and its baseline is
      // on a whole pixel. A run in motion is that same raster moved by its shift, between pixels
-@@ -548,7 +703,24 @@ static void emit_glyph(UiText *t, Emit *em, SizedFont *f, uint32_t gid, float gx
-     g->size = (blood_f16x2){ (_Float16)(e->w * em->zoom), (_Float16)(e->h * em->zoom_y) };
+@@ -560,7 +715,24 @@ static void emit_glyph(UiText *t, Emit *em, SizedFont *f, uint32_t gid, float gx
+     }
      g->uv_pos = (blood_f16x2){ (_Float16)((float)e->x * inv), (_Float16)((float)e->y * inv) };
      g->uv_size = (blood_f16x2){ (_Float16)((float)e->w * inv), (_Float16)((float)e->h * inv) };
 -    g->clip_ix = em->clip_ix;
@@ -926,7 +926,7 @@ index 5d30c105d1b26f2410158cdf3824c3df97b34f05..8134a309dd27b81090e95bd12789de44
  }
  
  // Shaped glyphs [i0, i1) from pen x_px on the baseline base_px.
-@@ -556,7 +728,16 @@ static void emit_range(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const S
+@@ -568,7 +740,16 @@ static void emit_range(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const S
      float pen = x_px;
      for (uint32_t i = i0; i < i1; i++) {
          const Shaped *g = &shaped[i];
@@ -944,7 +944,7 @@ index 5d30c105d1b26f2410158cdf3824c3df97b34f05..8134a309dd27b81090e95bd12789de44
          pen += g->adv;
      }
  }
-@@ -840,6 +1021,15 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
+@@ -860,6 +1041,15 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
      return true;
  }
  
@@ -960,7 +960,7 @@ index 5d30c105d1b26f2410158cdf3824c3df97b34f05..8134a309dd27b81090e95bd12789de44
  const uint8_t *ui_text_atlas(const UiText *t) {
      return t ? t->atlas : NULL;
  }
-@@ -939,6 +1129,11 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
+@@ -959,6 +1149,11 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
      return false;
  }
  
@@ -989,7 +989,7 @@ index 538504f6b837b62db46c6555b9798000a5e84795..89d05ffcf0dc7d5b59b6d0bdcc5c18a3
  // out[0..4] = ascent, descent (positive), leading, cap height in points.
  bool           ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, float out[4]);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index e131f4252f2b0a47a0b534f1c9f85b7f4b5a56cc..2883965757f70b5d24b50680c7fb2b78bd19805b 100644
+index 414cadd266e52b710f99d534cec1f557a050b9ce..794654a85c0e7741b8a9bb69e7c9bb5b870b8697 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -117,6 +117,9 @@ struct UiGpu {

@@ -119,8 +119,9 @@ priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "focus" { return [.Post { kind: ui.engine.EV_FOCUS, mods: 0, a: 1, b: 0 }] }
     if verb == "blur" { return [.Post { kind: ui.engine.EV_BLUR, mods: 0, a: 0, b: 0 }] }
     if verb == "move" && n.len() == 2 { return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1])] }
+    // A wheel, by so many points. A notch is 40 of them, which Blood sends as 120 where it is no Mac.
     if verb == "scroll" && n.len() == 3 {
-        return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), .Post { kind: ui.engine.EV_SCROLL, mods: 0, a: 0, b: n[2] * 16 }]
+        return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), .Post { kind: ui.engine.EV_SCROLL, mods: ui.engine.WHEEL_NOTCH, a: 0, b: n[2] * if mac { 16 } else { 48 } }]
     }
     // A finger pulls what is there by so many points, down and then to the right when positive.
     if verb == "swipe" && (n.len() == 3 || n.len() == 4) {

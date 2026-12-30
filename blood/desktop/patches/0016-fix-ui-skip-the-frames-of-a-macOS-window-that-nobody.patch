@@ -10,7 +10,7 @@ macOS says that it can be seen again.
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index 99a474ea94973902423c5ff9e7b5d76413955763..2eeedeb94547af92b22209d4021ba2d740b160be 100644
+index 7098d6e1cc0b04a1ee39623d797408f3a1d801c9..cf379b25cc1641940ead8872a531b4f0f2e0271f 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
 @@ -173,6 +173,8 @@ typedef struct MacShell {

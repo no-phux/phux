@@ -139,7 +139,7 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..90e4710f930b304ac0c62d355fd49b26
  }
  
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index 33a29c7919d3d1a5c7d1db2d7ef66c61588015a5..1c6b52483494231ef2af3b1799df717df1a9af0b 100644
+index 6632fe4902b4eb76fa15107f6acfac2e3864fb11..f1b95c35899a024c4522a7e8c64f056d7f0f1a22 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
 @@ -1749,7 +1749,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
@@ -265,7 +265,7 @@ index b00cfd86f2a3dc428fc219fefcda49902943cafb..004f5d90814486a8adbcb1ca2b2bf7aa
          let grid_w: f32 = cols.to_f32() * cw
          let grid_h: f32 = rows.to_f32() * ch
 diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
-index 7d5ec92f5e34b39f85f8a473ca97e62646a383b3..5c5279f1d8562f933fd1f5750c7852d9287c89f4 100644
+index 23721453c8144401144f6c03016f92889c395b40..ceef1bcc0046a4af82d0457ef037a63fe4bf9cd6 100644
 --- a/pkg/ui/ui_host_abi.h
 +++ b/pkg/ui/ui_host_abi.h
 @@ -149,13 +149,14 @@
