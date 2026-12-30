@@ -22,6 +22,8 @@ final class HandSurface: UIView {
     var olderComputer: String?
     /// The person went to a computer with a phux before 2.0, by its name in the list.
     var olderServer: ((String) -> Void)?
+    /// An agent could not be started, and here is what was said.
+    var wordsReturned: ((ReturnedWords) -> Void)?
 
     private let onList: Bool
     private let edge = KeyboardEdge()
