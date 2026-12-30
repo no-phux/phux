@@ -30,6 +30,9 @@ priv fn strip_id(t: desk.base.Tile) -> ui.Id {
     ui.Id.root().child(place_key(t.pane, "name")).index(t.pane.pane.id.to_u64()).child("strip")
 }
 
+/// Under a finger the title belongs to its place, and not to the pane.
+priv fn touched_strip() -> ui.Id { ui.Id.root().child("title").index(0).child("strip") }
+
 test "only hovering the header reveals its tools and leaves the title draggable" {
     let t = tile_of()
     t.name = "shell"
@@ -260,7 +263,7 @@ test "the same menu stays at the edge of a touch header across a fold" {
         scene.prefer(.Instant)
         let shell = ui.Window.headless(.Dark)
         drawn(h, mut scene, mut shell)
-        let strip = strip_id(t)
+        let strip = touched_strip()
         for name in ["split-right", "split-down", "fill-window", "close-pane"] { assert scene.rect_of(strip.child(name)) is .None }
         let r = scene.rect_of(strip.child("more").child("press")) ?? { assert false; return }
         assert r.w == desk.base.TOUCH && r.h == desk.base.TOUCH && r.right() == wide
@@ -285,10 +288,10 @@ test "under a finger the button to the conversation is as high as the head and s
         scene.prefer(.Instant)
         let shell = ui.Window.headless(.Dark)
         drawn(h, mut scene, mut shell)
-        let label = strip_id(t).child("label")
+        let label = touched_strip().child("label")
         let talk = scene.rect_of(label.child("talk")) ?? { assert false; return }
         let title = scene.rect_of(label.child("title")) ?? { assert false; return }
-        let menu = scene.rect_of(strip_id(t).child("more")) ?? { assert false; return }
+        let menu = scene.rect_of(touched_strip().child("more")) ?? { assert false; return }
         assert talk.h == desk.base.TOUCH && talk.w >= desk.base.TOUCH && menu.right() == wide
         let last = if waits { scene.rect_of(label.child("answer")) ?? { assert false; return } } else { talk }
         assert title.right() <= talk.x && last.x >= talk.x && last.right() <= menu.x
@@ -307,10 +310,10 @@ test "under a finger every button of the head is as high as it, wide enough and 
         scene.prefer(.Instant)
         let shell = ui.Window.headless(.Dark)
         drawn(h, mut scene, mut shell)
-        let end = if scene.rect_of(strip_id(t).child("more")) is .Some(m) { m.x } else { wide }
+        let end = if scene.rect_of(touched_strip().child("more")) is .Some(m) { m.x } else { wide }
         let seen: Vec<str> = []
         for name in ["answer", "again", "shut", "below"] {
-            let r = scene.rect_of(strip_id(t).child("label").child(name)) ?? { continue }
+            let r = scene.rect_of(touched_strip().child("label").child(name)) ?? { continue }
             seen.push(name.clone())
             assert r.h == desk.base.TOUCH && r.w >= desk.base.TOUCH && r.right() <= end
         }
@@ -318,6 +321,6 @@ test "under a finger every button of the head is as high as it, wide enough and 
         let large = window > 600.0
         assert seen.contains("answer") == waits && seen.contains("shut") == (ended && large) && seen.contains("again") == (ended && large)
         assert seen.contains("below") == large
-        assert (scene.rect_of(strip_id(t).child("more")) is .Some(_)) == !(ended && large)
+        assert (scene.rect_of(touched_strip().child("more")) is .Some(_)) == !(ended && large)
     } } }
 }

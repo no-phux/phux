@@ -26,6 +26,8 @@ priv fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg
     for t in x.tiles {
         // A new split appears with its header. The strip of the window stays from one tab to the next, or its buttons blink.
         let look = if x.tiles.len() > 1 { desk.base.reveal_pane(f) } else { ui.Style {} }
+        // A finger swipes from pane to pane on one title. If it went with its pane, the finger would lose hold of it.
+        if f.hand is .Some(_) && x.tiles.len() == 1 { at(mut v, "title", i, t.head) { mut v => head(f, x, t, mut v) }; continue }
         placed(t.pane, "name", t.head, look, mut v) { mut v => head(f, x, t, mut v) }
     }
 }
