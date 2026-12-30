@@ -32,10 +32,15 @@ extension HandSurface {
             keyboard.qualify("PS1=; echo \(old)")
             try await until("the old pane to show \(old)") { try await self.wordAboveCaret() } is: { $0 == old }
             run("split-right")
-            try await until("a new pane for pane \(pane + 1), not the old one") { try await self.wordAboveCaret() } is: {
-                !$0.isEmpty && $0 != old
+            if pane == 1 {
+                try await typeRightAfterSplit(pane, "FILL\(pane)" + tag)
+                last[pane] = "FILL\(pane)" + tag
+            } else {
+                try await until("a new pane for pane \(pane + 1), not the old one") { try await self.wordAboveCaret() } is: {
+                    !$0.isEmpty && $0 != old
+                }
+                try await typeWord(pane, "FILL\(pane)" + tag, "new pane \(pane + 1)", fill: true)
             }
-            try await typeWord(pane, "FILL\(pane)" + tag, "new pane \(pane + 1)", fill: true)
         }
         // Starts on the third new pane, the last one made.
         try probe.checkpoint("swipe: clear swipe to the previous pane")
@@ -84,6 +89,26 @@ extension HandSurface {
         let y = aboveCaret().y
         let x = bounds.midX
         await touch((0...12).map { CGPoint(x: x, y: y + dy * CGFloat($0) / 12) })
+    }
+
+    /// Types into the new pane right after its split, with no wait for it to show. One frame passes first, so the split is
+    /// under way and not yet shown. The text must still reach the new pane, and the keyboard must stay up until it is there.
+    private func typeRightAfterSplit(_ pane: Int, _ word: String) async throws {
+        try await Task.sleep(for: .milliseconds(16))
+        let wasUp = keyboard.isUp
+        keyboard.qualify("PS1=; seq 60; echo \(word)")
+        var seen = ""
+        for _ in 0..<8 {
+            seen = try await wordAboveCaret()
+            if seen == word { break }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        guard seen == word else {
+            throw NativeFailure.message("What was typed right after a split did not reach the new pane \(pane + 1): last line \(screenLine(seen))")
+        }
+        guard wasUp, keyboard.isUp else {
+            throw NativeFailure.message("The keyboard went away between the split of pane \(pane + 1) and its new pane")
+        }
     }
 
     /// A finger that pulls horizontally by `dx` points, from the middle of the pane. Positive is rightward.
