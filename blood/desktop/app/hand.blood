@@ -43,7 +43,7 @@ priv fn Window.swipe_pane(w: Window, x: f32, y: f32, dx: f32) -> Option<Msg> {
     let f: view desk.base.Facts = w.facts
     let on = f.focus.clone()?
     let tile = f.tile(on)?
-    if !tile.at.contains(x, y) || tile.picked is .Some(_) || tile.mouse { return .None }
+    if !tile.at.contains(x, y) || tile.picked is .Some(_) { return .None }
     let direction = if dx < 0.0 { "next" } else { "previous" }
     if f.frames.any({ frame => frame.folded.len() > 1 && frame.folded.contains(on) }) {
         return .Some(.Run { name: "${direction}-pane" })

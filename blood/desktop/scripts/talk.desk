@@ -136,4 +136,4 @@ shot hand-terminal.png
 click Show the conversation
 wait Heard: still there?.
 click More
-wait Show Conversation or Terminal
+wait Show Terminal

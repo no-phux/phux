@@ -67,6 +67,18 @@ test "only a screen that folds its panes counts more room for a split than it ha
     assert !s.app.lines[0].core.one_pane
 }
 
+test "a swipe goes to the next pane over a program that takes the mouse, and not over a selection" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    s.app.windows[0].facts.frames[0].tiles[0].mouse = true
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .Some(.Run { name }) && name == "next-pane"
+    assert s.app.windows[0].swipe(210.0, 300.0, 90.0) is .Some(.Run { name }) && name == "previous-pane"
+    s.app.windows[0].facts.frames[0].tiles[0].picked = .Some(desk.base.Picked { from: (2, 3), to: (4, 3) })
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .None
+}
+
 test "folding and raising the keyboard preserve the split and focused pane" {
     let s = held(951.0, 669.0)?
     s.app.windows[0].to_front()
