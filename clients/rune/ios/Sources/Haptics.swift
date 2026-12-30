@@ -24,6 +24,7 @@ final class Haptics {
     private let selection: any SelectionHaptic
     private let impacts: [String: any ImpactHaptic]
     private let notification: any NotificationHaptic
+    private var preparing: DispatchWorkItem?
 
     /// Rune's impact names and the styles they play as.
     static let styles: [String: UIImpactFeedbackGenerator.FeedbackStyle] =
@@ -42,11 +43,37 @@ final class Haptics {
         self.notification = notification
     }
 
-    /// A finger landed: whatever it does next plays at once.
+    /// Whatever plays next plays at once: the generators are readied now.
     func prepare() {
         selection.prepare()
         for impact in impacts.values { impact.prepare() }
         notification.prepare()
+    }
+
+    /// Readies the generators after `delay`, unless a lift or a scroll cancels it first. A tap lifts before the delay and
+    /// never pays for it; a hold is due after it, so its tick still plays at once.
+    func prepare(after delay: TimeInterval) {
+        cancelPreparing()
+        let work = DispatchWorkItem { [weak self] in self?.prepareDelayed() }
+        preparing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    func cancelPreparing() {
+        preparing?.cancel()
+        preparing = nil
+    }
+
+    private func prepareDelayed() {
+        preparing = nil
+        #if targetEnvironment(simulator)
+        let start = CACurrentMediaTime()
+        #endif
+        prepare()
+        #if targetEnvironment(simulator)
+        let ms = Int(((CACurrentMediaTime() - start) * 1000).rounded())
+        HandSurface.timingProbe?.note("haptics prepared \(ms) ms, after the finger stayed down")
+        #endif
     }
 
     /// Play `names` in order. An unknown name (a newer Rune's) plays nothing.
