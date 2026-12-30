@@ -23,6 +23,8 @@ enum HandHosts {
 /// once more afterwards.
 @MainActor
 final class HandFrameOrder {
+    /// The main thread has one transaction for all views.
+    static let main = HandFrameOrder()
     private var open = false
 
     /// Whether this picture came while the transaction of an earlier one was open.
@@ -138,7 +140,7 @@ func handPresentFrame(
     // With the view's own layout, a frame lands in UIKit's transaction, so the
     // two never show different sizes.
     let sync = surface.laysOut ? UI_METAL_FRAME_SYNC : 0
-    let late = surface.order.isLate(layingOut: surface.laysOut)
+    let late = HandFrameOrder.main.isLate(layingOut: surface.laysOut)
     #if targetEnvironment(simulator)
     let drawStart = CACurrentMediaTime()
     #endif
