@@ -93,9 +93,9 @@ func handImageRelease(_ host: UInt64, _ image: UInt64) -> UInt64 {
     return 1
 }
 
-/// Metal left letters or icons out of a picture. With this set a picture that is not the layout's own
-/// draws new letters until it has 32 of them and has spent 4 ms, and leaves the rest to the next one. It calls from any thread, also while it draws. `host` is a handle,
-/// so a view that is gone is not looked for in memory.
+/// Metal left letters or icons out of a picture. With this set, a picture that is not the layout's own draws new
+/// letters until it has 32 of them and has spent 4 ms, and leaves the rest to the next one. It calls from any thread,
+/// also while it draws. `host` is a handle, so a view that is gone is not looked for in memory.
 let handLeftOut: @convention(c) (UnsafeMutableRawPointer?) -> Void = { host in
     let handle = UInt64(UInt(bitPattern: host))
     DispatchQueue.main.async { MainActor.assumeIsolated { HandHosts[handle]?.drawsMore() } }
