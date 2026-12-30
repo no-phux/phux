@@ -119,7 +119,7 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
             }
         },
         .Text { text } => if armed(s, o) { .Send(.Bind { chord: typed_key(text) }) } else { .Pass },
-        .Wheel { dy, .. } => .Send(.Turn { dy }),
+        .Wheel { dy, precise, .. } => .Send(.Turn { dy: f.wheeled(dy, precise) }),
         _ => .Pass,
     }
 }
