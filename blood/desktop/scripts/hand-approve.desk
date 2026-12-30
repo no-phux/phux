@@ -17,14 +17,22 @@ click Deny
 gone Asked by client
 wait the owner said no
 wait cat
+click work
+sleep 1000
+type before
 sh "$HOME/closes" @2
-wait Waiting 1
-click Waiting 1
+sleep 1000
+run waiting
 wait Asked by client
+# What is typed while the card is open goes nowhere.
+type leaked
 # What has just come is not decided by a tap that was meant for something else.
 sleep 1200
 click Approve
 gone Asked by client
+wait before
+gone leaked
+run back
 gone cat
 wait vaulted
 shot approved.png

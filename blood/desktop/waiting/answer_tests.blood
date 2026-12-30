@@ -207,3 +207,30 @@ test "a decision goes to its own computer, and a success on one leaves the troub
     holds(mut s, facts(), [], mut out)
     assert fault(s).is_empty()
 }
+
+test "a list that opened by itself answers nothing, though a question waits, until the person asks for the rest" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let f = facts()
+    f.hand = .Some(desk.base.Hand {})
+    f.waiting = [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }]
+    let s = State { deciding: [Deciding { id: "aa", line }], done: ["aa"], chosen: "aa" }
+    let out = desk.base.Out {}
+    decided(mut s, f, bphux.state.ApprovalDecided { id: "aa", outcome: .NotDone, why: "It is gone" }, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Open { over } && over.keys == "keys"
+    f.over = [desk.base.Over { area: "waiting", what: "list", keys: "keys" }]
+    assert tend(mut s, f) is .Stays && field_keys(s, f) == "keys"
+    let none = desk.base.Out {}
+    update(mut s, f, .Typed { id: "q1", text: "rm" }, mut none)
+    update(mut s, f, .Choice { id: "q1", text: "Yes" }, mut none)
+    update(mut s, f, .Send, mut none)
+    assert none.asks.is_empty() && draft_for(s, "q1").is_empty()
+    // A tap on an answer where that button was sends nothing either.
+    update(mut s, f, .Rest, mut none)
+    update(mut s, f, .Choice { id: "q1", text: "Yes" }, mut none)
+    update(mut s, f, .Send, mut none)
+    assert !s.alone && !none.asks.any({ a => a is .Input { .. } })
+    read_it(mut s, f)
+    read_it(mut s, f)
+    update(mut s, f, .Choice { id: "q1", text: "Yes" }, mut none)
+    assert none.asks.any({ a => a is .Input { act: .Answer { text: .Some(text), .. }, .. } && text == "Yes" })
+}

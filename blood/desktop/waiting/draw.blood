@@ -14,6 +14,7 @@ priv fn scroll_room(high: f32, answers: bool) -> f32 {
 /// What this area has open over the window: the waiting list, over the panes beside the list.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let _ = o
+    if s.alone { troubles_alone(s, f, mut v); return }
     let all = cards(s, f)
     let high = f.low() * 0.55
     let answers = answering(s, all)
@@ -33,6 +34,23 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     v.describe_label("Waiting")
     v.on_input { move e => desk.base.left(f, e) }
     bind(s, f, mut v)
+}
+
+/// What went wrong, and nothing that could be answered by a tap or a key that was meant for something else.
+priv fn troubles_alone(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let high = f.low() * 0.55
+    v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
+        v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
+            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(high, true) }) { mut v => v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
+            v.row("leave", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+                plain(f, "OK", mut v, .Close)
+                if !cards(s, f).is_empty() { plain(f, "Show What Waits", mut v, .Rest) }
+            }
+        }
+    }
+    v.describe_label("Waiting")
+    v.on_input { move e => desk.base.left(f, e) }
 }
 
 /// What the keys do, for the chosen card.
@@ -112,10 +130,10 @@ priv fn plain(f: desk.base.Facts, text: str, mut v: ui.View<Msg>, move msg: Msg)
     desk.base.button(f, text, text, .Calm, mut v, move msg)
 }
 
-/// The keys act on the chosen card, the buttons on their own.
 /// Until the server has said what came of a decision.
 priv const SENDING: str = "Sending…"
 
+/// The keys act on the chosen card, the buttons on their own.
 priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
     if s.deciding.any({ d => d.id == c.id }) { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))); return }
     v.row("decide", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
