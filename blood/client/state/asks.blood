@@ -3,15 +3,21 @@ namespace bphux.state
 
 priv const YES: str = "Yes"
 priv const NO: str = "No"
+/// What every program that waits for a permission calls the answer that gives none.
+priv const REJECT: str = "reject"
 /// The key A, as `bphux.input` numbers it.
 priv const KEY_A: u32 = 20
 
 /// The answer that is being typed: the question it is for, and whether it stands in for a choice.
 pub struct Typing { priv to: bphux.server.Asked, priv custom: bool }
 
-/// The first question that the person did not put away here.
-pub fn Core.question(c: Core, l: bphux.server.Link, block: bphux.server.Key, asks: Vec<bphux.server.Ask>) -> Option<Question> {
-    for q in asks {
+/// The first question there that the person did not put away here: of the agent in the block, or of the block itself.
+pub fn Core.question(c: Core, l: bphux.server.Link, v: bphux.server.View, r: bphux.server.Row) -> Option<Question> {
+    let asker: view bphux.server.Row = v.asker_of(r)
+    let block = asker.block.key
+    for q in asker.live.asks {
+        // What the terminal of an agent looks like says nothing beside what the agent itself says.
+        if !q.answerable && block == r.block.key && c.is_told_by_agent(block) { continue }
         let to = bphux.server.Asked { block, ask: q.id.clone(), revision: q.revision }
         if c.put_away.contains(to) { continue }
         let title = one_line(q.title)
@@ -19,7 +25,7 @@ pub fn Core.question(c: Core, l: bphux.server.Link, block: bphux.server.Key, ask
         let sent = l.is_answering(to)
         let opens = q.form is .OpenLink && c.page_of(l, block, q) is .Some(_)
         if sent || l.is_unsure(to) { title = "Answer sent, not confirmed · ${title}" }
-        return .Some(Question { id: q.name(), text: title, answers: if sent { [] } else { words_of(q, opens) }, choices: if sent { [read_all(q, [])] } else { choices_of(q, to, opens) } })
+        return .Some(Question { id: q.name(), text: title, answers: if sent { [] } else { words_of(q, opens) }, more: if sent { More {} } else { more_of(q) }, at: if sent { .Sent } else if q.takes_answer() { .Here } else { .Program }, choices: if sent { [read_all(q, [])] } else { choices_of(q, to, opens) } })
     }
     .None
 }
@@ -27,7 +33,33 @@ pub fn Core.question(c: Core, l: bphux.server.Link, block: bphux.server.Key, ask
 /// The choices in words, as `answer` takes them. `opens`: the page that it asks for can be opened here.
 priv fn words_of(q: bphux.server.Ask, opens: bool) -> Vec<str> {
     if !q.takes_answer() { return [] }
-    match q.form { .Confirm => [YES.clone(), NO.clone()], .OpenLink => if opens { [OPEN.clone(), NO.clone()] } else { [NO.clone()] }, .Choice { options, .. } => [one_line(o.1) for o in options], .Text | .Other => [] }
+    match q.form { .Confirm => [YES.clone(), NO.clone()], .OpenLink => if opens { [OPEN.clone(), NO.clone()] } else { [NO.clone()] }, .Choice { options, .. } => [one_line(o.label) for o in options], .Text | .Other => [] }
+}
+
+priv fn more_of(q: bphux.server.Ask) -> More {
+    let more = More { body: std.text.join(body_of(q), "\n"), notes: notes_of(q), words: q.takes_answer() && q.form is .Text | .Choice { custom: true, .. } }
+    if !q.takes_answer() { return more }
+    if q.form is .Confirm | .OpenLink { more.no = NO.clone() }
+    if q.form is .Choice { options, .. } && options.find_index({ o => o.id == REJECT }) is .Some(i) { more.code = true; more.no = one_line(options[i].label) }
+    more
+}
+
+/// The lines of its body, which some begin with the title. What would be invisible in them is shown.
+priv fn body_of(q: bphux.server.Ask) -> Vec<str> {
+    let out: Vec<str> = []
+    for raw in q.body.split("\n") {
+        let line = ""
+        bphux.paper.clean(mut line, raw)
+        out.push(line)
+    }
+    if one_line(out[0]) == one_line(q.title) { out.drop_front(1) }
+    while !out.is_empty() && out[out.len() - 1].trim().is_empty() { let _ = out.pop() ?? "" }
+    out
+}
+
+/// What its answers do beyond this once.
+priv fn notes_of(q: bphux.server.Ask) -> Vec<str> {
+    if q.form is .Choice { options, .. } { ["${one_line(o.label)}: ${one_line(o.note)}" for o in options if !o.note.is_empty()] } else { [] }
 }
 
 priv fn choices_of(q: bphux.server.Ask, to: bphux.server.Asked, opens: bool) -> Vec<Choice> {
@@ -44,7 +76,7 @@ priv fn choices_of(q: bphux.server.Ask, to: bphux.server.Asked, opens: bool) -> 
             if opens { out.push(Choice { label: OPEN.clone(), action: .ShowPage { to: to.clone() } }) }
         },
         .Choice { options, custom } => {
-            for o in options { out.push(Choice { label: one_line(o.1), action: .Reply { to: to.clone(), reply: bphux.server.reply_choice(o.0) } }) }
+            for o in options { out.push(Choice { label: one_line(o.label), detail: one_line(o.note), action: .Reply { to: to.clone(), reply: bphux.server.reply_choice(o.id) } }) }
             if custom { out.push(Choice { label: "Something else…", action: .TypeReply { to: to.clone(), custom: true, title: one_line(q.title) } }) }
         },
         .Text => out.push(Choice { label: "Type an answer…", action: .TypeReply { to: to.clone(), custom: false, title: one_line(q.title) } }),
@@ -67,7 +99,8 @@ priv fn read_all(q: bphux.server.Ask, answers: Vec<Choice>) -> Choice {
 priv fn in_full(q: bphux.server.Ask) -> Vec<str> {
     // Some say all of it in the title, which no frame may cut unseen, and some begin the body with it.
     let title = one_line(q.title)
-    let body: Vec<str> = if q.body.is_empty() { [] } else { [one_line(line) for line in q.body.split("\n")] }
+    let body = body_of(q)
+    body.append_move(notes_of(q))
     let begun = title.strip_suffix("…") ?? title
     let out: Vec<str> = if body.len() > 0 && body[0].starts_with(begun) { [] } else if body.is_empty() { [title] } else { [title, ""] }
     out.append_move(body)
@@ -111,8 +144,9 @@ pub fn Core.put_away_question(mut c: Core, pane: PaneId, id: str) {
 
 /// The question of that name that a pane of any session asks now.
 pub fn Core.asked_by(c: Core, pane: PaneId, id: str) -> Option<(bphux.server.Asked, bphux.server.Ask)> {
-    let block = c.block_of(pane)?
-    let .Some(l) = c.link_of(block) else { return .None }
+    let there = c.block_of(pane)?
+    let .Some(l) = c.link_of(there) else { return .None }
+    let block = l.asker_in(there)
     let q = l.ask_of(block, id)?
     .Some((bphux.server.Asked { block, ask: q.id.clone(), revision: q.revision }, q))
 }
@@ -131,7 +165,7 @@ priv fn reply_of(form: bphux.server.AskForm, text: str) -> Option<str> {
         // A yes in words would open a page that nobody was shown.
         .OpenLink => if text == NO { .Some(bphux.server.reply_yes(false)) } else { .None },
         .Choice { options, custom } => {
-            let same: Vec<str> = [o.0.clone() for o in options if one_line(o.1) == text]
+            let same: Vec<str> = [o.id.clone() for o in options if one_line(o.label) == text]
             // Nobody can tell which of two was meant.
             if same.len() > 1 { return .None }
             if same.len() == 1 { return .Some(bphux.server.reply_choice(same[0])) }

@@ -1,6 +1,9 @@
-/// Hearing that something waits for the owner's yes. The server is asked for its list, and answers
-/// once that is another than the one that was seen. What is on it, `phux approvals` reads.
+/// What waits for the owner's yes. The server is asked for its list, and answers once that is another than the one
+/// that was seen.
 namespace bphux.state
+
+/// Until the list is asked for again after the server could not answer.
+priv const AGAIN_NS: u64 = 5000000000
 
 /// Whoever follows every session is told of approvals too. One that is not the owner's is refused,
 /// and does not ask again.
@@ -9,12 +12,68 @@ pub fn Core.hear_approvals(mut c: Core, seen: Option<u64>) {
     bphux.server.ask_host(mut c.out, c.ask(.Approvals { seen }), "host.approvals", if seen is .Some(n) { "{\"seen\":${n}}" } else { "{}" })
 }
 
-pub fn Core.approvals(mut c: Core, before: Option<u64>, json: [u8]) {
-    let v = std.json.decode_bytes<std.json.Value>(json) ?? return
-    let .Some(n) = v.get_view("seen") else { return }
+/// Anything else than that it may not says nothing of the next time.
+pub fn Core.approvals_refused(mut c: Core, seen: Option<u64>, reason: str) {
+    // A server from before there were any does not know what is asked.
+    if reason != "not_allowed" && reason != "not_found" { c.approvals_again = .Some((c.now_ns + AGAIN_NS, seen)) }
+}
+
+pub fn Core.settle_approvals(mut c: Core) {
+    if c.approvals_again is .Some(a) && c.now_ns >= a.0 { c.approvals_again = .None; c.hear_approvals(a.1) }
+}
+
+pub fn Core.approvals_said(mut c: Core, before: Option<u64>, json: [u8]) {
+    let text = std.text.from_utf8_lossy(json)
+    let v = std.json.decode<std.json.Value>(text) ?? { c.approvals_refused(before, ""); return }
+    let .Some(n) = v.get_view("seen") else { c.approvals_refused(before, ""); return }
     let seen = (n.as_i64() ?? 0).to_u64()
-    // The first list is only news when there is something on it.
-    let none = if v.get_view("approvals") is .Some(all) { all.at_view(0) is .None } else { true }
-    if before != .Some(seen) && !(before is .None && none) { c.approvals_due = true }
+    if before != .Some(seen) && bphux.input.approval_rows(text) is .Some(all) {
+        // The first list is only news when there is something on it.
+        c.approvals_due = c.approvals_due || !all.is_empty() || !c.approvals.is_empty()
+        c.approvals = all.clone()
+    }
     c.hear_approvals(.Some(seen))
+}
+
+/// What came of a decision.
+@derive(Copy, Eq, Show)
+pub enum CameOf { Done, Refused, NotDone, Unknown }
+
+/// `why` is empty when the server did as the person decided.
+pub struct ApprovalDecided { pub id: str, pub outcome: CameOf = .Done, pub why: str = "" }
+
+priv fn outcome_of(reason: str) -> CameOf { match reason { "failed" => .NotDone, "unknown" => .Unknown, _ => .Refused } }
+
+/// The connection ended before the server said what came of these.
+pub fn Core.lose_decisions(mut c: Core) {
+    c.approvals_again = .None
+    for w in c.waiting { if w.why is .Decided { id } { c.decided.push(ApprovalDecided { id: id.clone(), outcome: .Unknown, why: "The connection was lost before the server answered. It may have been decided." }) } }
+    c.waiting.retain { w => !(w.why is .Decided { .. }) }
+    c.approvals_due = c.approvals_due || !c.decided.is_empty()
+}
+
+/// What is known of decisions, and not told yet, goes on to the next connection.
+pub fn Core.keep_decided(mut c: Core, mut old: Core) {
+    old.lose_decisions()
+    c.decided = std.mem.take(mut old.decided)
+    c.approvals_due = !c.decided.is_empty()
+}
+
+/// The pane that a subject of an approval names, or what it says when no pane is known by that.
+pub fn Core.subject_called(c: Core, subject: str) -> str {
+    if !subject.starts_with("resource:") { return subject.clone() }
+    let key = try { bphux.server.Key.parse(subject[9..])? } catch { std.Malformed { .. } => return subject.clone() }
+    if c.shown_as(key) is .Some(p) && p.host.is_empty() { "@${p.id}" } else { subject.clone() }
+}
+
+pub fn Core.decide_approval(mut c: Core, id: str, yes: bool) {
+    let n = c.ask(.Decided { id: id.clone() })
+    bphux.server.call_host(mut c.out, n, bphux.server.operation(c.seed, n), "host.approve", bphux.server.HOST_JSON, std.bytes.of_str("{\"id\":${std.json.encode(id)},\"approve\":${yes}}"))
+}
+
+pub fn Core.approval_decided(mut c: Core, id: str, outcome: CameOf, why: str) {
+    // The list without it comes a moment later.
+    if outcome is .Done { c.approvals.retain { a => a.id != id } }
+    c.decided.push(ApprovalDecided { id: id.clone(), outcome, why: why.clone() })
+    c.approvals_due = true
 }

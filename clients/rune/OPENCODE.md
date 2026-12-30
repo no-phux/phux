@@ -81,6 +81,10 @@ when OpenCode starts there. It requires `opencode-timeline`. Choosing
 
 ## Reaching OpenCode
 
+This works with a 1.x server. One of 2.0 doesn't answer `AGENT_SESSION_ENDPOINT`: it
+[talks with OpenCode itself](../../docs/protocol-files.md#a-panes-agent-as-a-conversation),
+which this view doesn't read yet. There the pane says why and offers **Open the terminal**.
+
 ```text
 shown timeline pane ──AGENT_SESSION_ENDPOINT──▶ phux server
   ◀─ loopback URL + HTTP Basic password (memory only) ─┘

@@ -83,6 +83,8 @@ pub struct Block {
     /// It is told things and asks, as an agent does.
     pub converses: bool = false,
     pub run: Option<Run> = .None,
+    /// In milliseconds since 1970.
+    pub created: u64 = 0,
     pub revision: u64 = 0,
 }
 
@@ -96,9 +98,10 @@ pub struct Status {
     pub detail: Detail = Detail {},
 }
 
-/// What the server sees of the program in a terminal: the agent by name, and what runs.
+/// What the server sees of the program in a terminal: the agent by name, and what runs. Of the session of an agent:
+/// who runs that, whether it is over, and whether it can be shown as a conversation.
 @derive(Eq, Show)
-pub struct Detail { pub agent: str = "", pub occupant: bphux.state.Occupant = bphux.state.Occupant {} }
+pub struct Detail { pub agent: str = "", pub occupant: bphux.state.Occupant = bphux.state.Occupant {}, pub provider: str = "", pub over: bool = false, pub talk: Offer = .None }
 
 @derive(Eq, Show)
 pub struct Down { pub why: str, pub note: str = "" }

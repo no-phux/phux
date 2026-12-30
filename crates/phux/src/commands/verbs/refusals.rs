@@ -50,6 +50,13 @@ pub(super) fn not_here(what: &str, instead: &str) -> Refusal {
     Refusal::new(codes::UNSUPPORTED_SERVER, message, instead, EXIT_USAGE)
 }
 
+/// `what`, a flag, asks for something that this 2.0 server is too old for.
+pub(super) fn not_yet_here(what: &str) -> Refusal {
+    let message = format!("the server is older than {what}");
+    let remedy = "`phux upgrade` replaces it, and what runs in it goes on";
+    Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
+}
+
 /// `what` was in 1.x and does not come back. `instead` is how the same is done.
 pub(crate) fn gone(what: &str, instead: &str) -> Refusal {
     let message = format!("{what} is gone in phux 2.0");

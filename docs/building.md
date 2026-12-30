@@ -141,6 +141,7 @@ other commands take; `state` follows [agent states](./agent-reference.md#agent-s
 is the program title, else the pane's `phux rename` label. `address` is the
 `%name`, else `null` with `address_refusal` saying why. `phux agent show --json
 @1` prints one pane; `--state blocked` filters to agents waiting on a person.
+`agent_session.native_id` is `null` until the agent has a conversation.
 
 ## Agent state
 
@@ -158,6 +159,10 @@ or `phux ask`. Every watcher of the pane gets:
 ```json
 {"event":"asked","terminal":"@1","id":"deploy-7","revision":3,"question":"Deploy to staging?","suggestions":["yes","no"]}
 ```
+
+Where there is more to it, it also has `body` (all of what is asked, such as a command or a
+diff), `notes` (one for each suggestion, or null), `answerable: false` (only its own terminal can
+answer) and `link`. Show `body` before you offer a yes.
 
 `phux ask --json` acknowledges with `schema_version: 1`, the
 fields above and a nullable `elapsed_seconds`. Omitted/empty `--id` becomes `ask-<pid>`.

@@ -47,6 +47,23 @@ test "a line of a document is as long as its letters were measured" {
     }
 }
 
+test "letters are measured at the size of what is said, in a hand and out of it" {
+    provide { ui.WindowHost } {
+        let w = ui.Window.headless(.Dark)
+        let a = desk.app.App.new(true)
+        let hand = desk.base.Hand { safe: ui.Insets.all(0.0) }
+        for size in [12.0f32, 14.0, 21.0] {
+            a.look.size = size
+            for held in [Option<desk.base.Hand>.None, .Some(hand)] {
+                a.hand = held
+                let _ = learn_letters(w, mut a)
+                let f = desk.base.Facts { look: a.look.clone(), hand: held }
+                assert a.letters.size == desk.paper.prose(f)
+            }
+        }
+    }
+}
+
 test "rows are whole pixels high on a screen of any scale" {
     provide { ui.WindowHost } {
         let r = ui.app.Runner.open_headless<u32, u32>(.Scale1x)

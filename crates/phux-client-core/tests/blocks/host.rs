@@ -250,6 +250,7 @@ impl Host {
             facts.controllable = false;
             facts.can_run_again = false;
             facts.converses = true;
+            facts.placeable = block.bound_to.is_none();
             facts.ends_with = EndsWith::Itself;
         }
         let filled = vec![

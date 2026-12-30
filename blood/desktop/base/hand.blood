@@ -20,7 +20,10 @@ pub struct Hand {
 pub struct Picked { pub from: (u64, u64), pub to: (u64, u64), pub above: bool = false, pub below: bool = false }
 
 /// The letters of what is read and pressed. Those of the panes keep the size that the person chose.
-pub fn Facts.letters_size(f: Facts) -> f32 { if f.hand is .Some(_) { std.num.max(f.look.size, READ) } else { f.look.size } }
+pub fn Facts.letters_size(f: Facts) -> f32 { letters_at(f.look.size, f.hand) }
+
+/// The same where the panes have text of `size`.
+pub fn letters_at(size: f32, hand: Option<Hand>) -> f32 { if hand is .Some(_) { std.num.max(size, READ) } else { size } }
 
 /// What an iPhone gives the text of a list at its usual size.
 priv const READ: f32 = 16.0
@@ -30,6 +33,9 @@ pub fn Facts.low(f: Facts) -> f32 { if f.hand is .Some(h) { f.window.h - h.safe.
 
 /// How high a row of a panel is.
 pub fn Facts.row_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { ROW } }
+
+/// How high a button is.
+pub fn Facts.press_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { BUTTON } }
 
 /// Only a compact touch window needs a drawer and one focused pane.
 pub fn Facts.compact(f: Facts) -> bool {

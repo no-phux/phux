@@ -78,7 +78,7 @@ test("the shipping TUI bundle delivers this pane's mail but refuses an address a
     PHUX_TERMINAL_ID: "42",
   });
   expect(delivered.slots).toEqual(["app", "sidebar.content"]);
-  expect(delivered.subscriptions).toEqual(["session.status", "session.idle", "permission.asked"]);
+  expect(delivered.subscriptions).toEqual(["permission.asked"]);
   expect(delivered.remainingSubscriptions).toBe(0);
   expect(delivered.admitted).toEqual([{
     sessionID: "visible", id: "msg_phux_visible_one", text, description: "phux mail",
@@ -142,12 +142,17 @@ test("a phux of another protocol major gets no reports and no mail wait, and the
 test("an ordinary pane retains visible-session lifecycle, permissions, and mail", async () => {
   const result = await launch({ PHUX_TERMINAL_ID: "42" });
   expect(result.slots).toEqual(["app", "sidebar.content"]);
-  expect(result.subscriptions).toEqual(["session.status", "session.idle", "permission.asked"]);
+  expect(result.subscriptions).toEqual(["permission.asked"]);
   expect(result.remainingSubscriptions).toBe(0);
   expect(result.lifecycle).toEqual([
-    "construct", "show visible idle", "show visible working", "ask visible",
-    "show visible idle", "clear visible", "dispose",
+    "pane @42", "show visible idle", "show visible working", "ask visible", "offer", "dispose",
   ]);
   expect(result.admitted).toHaveLength(1);
   expect(result.errors).toEqual([]);
+});
+
+test("a pane keeps its session while OpenCode loads the plugin again", async () => {
+  const result = await launch({ PHUX_TERMINAL_ID: "42", TEST_RELOAD: "1" });
+  expect(result.remainingSubscriptions).toBe(0);
+  expect(result.lifecycle.at(-1)).toBe("unload");
 });

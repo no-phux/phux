@@ -18,8 +18,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, agent_log, agents, codes, document, fork,
-    not_here, start, turn, without,
+    Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, agent_log, agent_session, agents, codes,
+    document, fork, not_here, start, turn, without,
 };
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::AnswerFlags;
@@ -158,7 +158,7 @@ pub(super) async fn agent(mut server: Server, args: AgentArgs) -> Done {
             server.json |= json;
             fork::run(server, &target, tab).await
         }
-        AgentAction::Session { action } => agent_log::session(server, action).await,
+        AgentAction::Session { action } => agent_session::session(server, action).await,
         AgentAction::Emit { target, flags } => {
             server.json |= flags.json;
             agent_log::emit(server, &target, &flags).await
@@ -415,8 +415,10 @@ async fn open_asks(server: &mut Server, target: &str) -> Result<(String, Vec<wir
     Ok((at_of(found.alias.0), view.asks.clone()))
 }
 
-/// `body` is there when the question is longer than its one line.
-fn question_json(ask: &wire::Ask) -> Value {
+/// `body` is there when the question is longer than its one line, `notes` when
+/// a suggestion says more than its label, and `answerable` when nobody can
+/// answer it here.
+pub(super) fn question_json(ask: &wire::Ask) -> Value {
     let mut question = json!({
         "id": ask.id.as_str(),
         "revision": ask.revision,
@@ -426,19 +428,29 @@ fn question_json(ask: &wire::Ask) -> Value {
     if let Some(body) = &ask.body {
         question["body"] = json!(body);
     }
+    let notes: Vec<_> = options(ask).iter().map(|option| &option.note).collect();
+    if notes.iter().any(|note| note.is_some()) {
+        question["notes"] = json!(notes);
+    }
+    if !ask.answerable {
+        question["answerable"] = json!(false);
+    }
     if let Some(link) = &ask.open_in {
         question["link"] = json!(link);
     }
     question
 }
 
-fn labels(ask: &wire::Ask) -> Vec<String> {
+fn options(ask: &wire::Ask) -> &[wire::Kept<wire::AskOption>] {
     match ask.form.known() {
-        Some(AskForm::Choice { options, .. }) => {
-            options.iter().map(|option| option.label.clone()).collect()
-        }
-        _ => Vec::new(),
+        Some(AskForm::Choice { options, .. }) => options,
+        _ => &[],
     }
+}
+
+fn labels(ask: &wire::Ask) -> Vec<&str> {
+    let options = options(ask).iter();
+    options.map(|option| option.label.as_str()).collect()
 }
 
 pub(super) async fn call(

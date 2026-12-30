@@ -13,7 +13,7 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 | Layer | Crates |
 | --- | --- |
 | Model and wire | `phux-core`, `phux-protocol` |
-| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-screen`, `phux-terminal-api`, `phux-tile`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
+| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-chat`, `phux-config`, `phux-config-core`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-screen`, `phux-share`, `phux-talk`, `phux-terminal-api`, `phux-tile`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
 | Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-old-server`, `phux-server`, `phux-terminal` |
 | Adapters | `phux-lua`, `phux-mcp`, `phux-page`, `phux-window` |
 | Composition | `phux` |
@@ -34,6 +34,8 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 - `phux-dial` dials remote transports; `phux-beneath` owns filesystem path
   primitives; `phux-git` wraps Git; `phux-work` is the SQLite store
   of mail and claims.
+- `phux-talk` speaks with agents through their own APIs, for the server alone;
+  the app gets a conversation in words that name no agent.
 - `phux-agent-rules` defines detection manifests; `phux-usage` collects plan
   usage; `phux-perf` records timing; `phux-frozen` and `phux-wire-fixtures` supply test data;
   `phux-creator-kit` checks any creator against the contract in

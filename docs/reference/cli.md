@@ -942,6 +942,14 @@ Arguments:
 Flags:
       --provider <P>    Agent provider slug, e.g. `claude`.
       --native-id <ID>  The provider's own opaque session id, when it has one.
+      --fresh <JSON>    The conversation that the first message begins, as JSON.
+
+                        For an agent that has none yet:
+                        `{"id","directory","agent",
+                        "model":{"provider","id","variant"}}`. A client can say
+                        the first thing then. The first record says that the
+                        conversation has begun, and its `id` is the session's
+                        native id from there on.
       --json            Print JSON instead of text (`phux help json`).
   -h, --help            Print help
 

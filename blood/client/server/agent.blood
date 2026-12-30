@@ -1,0 +1,55 @@
+/// The session of an agent: a block of its own without a tile, bound to the block that the agent runs in, of whatever
+/// kind that is. Where the agent itself can be reached its status offers its conversation, which `talk.blood` reads.
+/// The Rust code this follows is `phux-protocol/src/v2/agent.rs`.
+namespace bphux.server
+
+priv const AGENTS: str = "phux.agent"
+
+/// Whether that agent can be shown as a conversation. The default: it says nothing of that, so there is only its terminal.
+@derive(Eq, Show)
+pub enum Offer {
+    None,
+    Talks,
+    /// Not now, or not from here.
+    Not { why: str },
+}
+
+priv fn read_offer(status: std.json.Cursor) -> Offer fails { std.json.Bad } {
+    let .Some(talk) = status.opt_field("talk")? else { return .None }
+    match talk.opt_str("why")? { .Some(why) => .Not { why: bphux.state.one_line(why) }, .None => .Talks }
+}
+
+/// The session of the agent in that block: the newest, and one that is over only when there is no other.
+pub fn View.agent_of(v: View, block: Key) -> Option<view Row> {
+    let best: Option<u64> = .None
+    for i in 0..v.blocks.len() {
+        let r: view Row = v.blocks[i]
+        if !r.is_agent() || r.block.bound_to != .Some(block) { continue }
+        if best is .Some(b) && !r.is_after(v.blocks[b]) { continue }
+        best = .Some(i)
+    }
+    .Some(v.blocks[best?])
+}
+
+/// It is no pane and no tile of its own: all that is said of it is said of the block that it is bound to.
+pub fn Row.is_agent(r: Row) -> bool { r.block.creator == AGENTS && r.block.bound_to is .Some(_) }
+
+pub fn Row.is_over(r: Row) -> bool { if r.live.status is .Some(s) { s.detail.over } else { false } }
+
+priv fn Row.is_after(r: Row, other: Row) -> bool {
+    if r.is_over() != other.is_over() { return !r.is_over() }
+    if r.block.created != other.block.created { return r.block.created > other.block.created }
+    before(other.block.key, r.block.key)
+}
+
+/// Who asks the person something there. An agent that is reached itself asks what can be answered, while the program in
+/// the terminal only looks as if it waits, so the first goes before the other.
+pub fn View.asker_of(v: View, r: Row) -> view Row {
+    if v.agent_of(r.block.key) is .Some(a) && !a.live.asks.is_empty() { a } else { r }
+}
+
+/// The session of this computer that has the block, of those that are followed here.
+pub fn Link.with_block(l: Link, block: Key) -> Option<view View> {
+    let v = l.records(block)?
+    if v.row(block) is .Some(_) { .Some(v) } else { .None }
+}

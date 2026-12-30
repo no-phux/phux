@@ -163,3 +163,72 @@ test "a button that comes to another place can't be pressed at once, and one tha
     // The one that stays is no older for it, and no younger.
     assert r.paper.fresh == [("phux:do/drop", 0), ("phux:do/take?task=1", 0), ("phux:do/take?task=2", 7)]
 }
+
+priv fn said(id: str, by: bphux.server.Speaker, text: str) -> bphux.server.Said { bphux.server.Said { id: id.clone(), by, text: text.clone() } }
+
+/// Many entries, the last of them as it is now.
+priv fn chat(n: u64, last: str) -> bphux.server.Talk {
+    let t = bphux.server.Talk {}
+    for i in 0..n { t.said.push(said("e${i}", if i % 2 == 0 { .Person } else { .Agent }, "entry ${i} has some words that go over the end of a line here")) }
+    t.said.push(said("last", .Agent, last))
+    t
+}
+
+priv fn hears(mut r: Reader, was: bphux.server.Talk, now: bphux.server.Talk) { r.goes_on(facts(), ROOM, was, now, [], false) }
+
+priv fn in_rows(p: Paper) -> Vec<(u64, i64, u64, u64)> { [(r.line, (r.y * 8.0).to_i64(), r.from, r.to) for r in p.rows] }
+
+test "a conversation that streams is laid out as one that came at once" {
+    let steps = ["On it.", "On it.\n\n| a | b |\n|---|---|\n| one | two |", "On it.\n\n| a | b |\n|---|---|\n| one | two |\n\n```\ncode\n```\n\n- [x](https://x.example)"]
+    let r = Reader.new()
+    r.follows = true
+    let was = bphux.server.Talk {}
+    for k in 0..steps.len() {
+        let now = chat(6, steps[k])
+        hears(mut r, was, now)
+        let whole = Reader.new()
+        hears(mut whole, bphux.server.Talk {}, now)
+        assert in_rows(r.paper) == in_rows(whole.paper) && r.paper.parts.len() == whole.paper.parts.len() && r.paper.doc.text == whole.paper.doc.text
+        // Who is at the end stays there.
+        assert r.top + r.fits >= r.paper.rows.len()
+        was = move now
+    }
+}
+
+test "what streams moves nobody who reads, and what is marked stays marked" {
+    let r = Reader.new()
+    r.follows = true
+    let was = chat(20, "one")
+    hears(mut r, bphux.server.Talk {}, was)
+    let _ = does(mut r, .End { last: .Top })
+    let _ = does(mut r, .Scroll { rows: 4 })
+    let _ = does(mut r, press(12, 1, 2))
+    let word = does(mut r, .Copy)
+    assert !word.is_empty() && r.marked is .Some(_)
+    let y = r.paper.rows[r.top].y
+    let now = chat(20, "one and two, with\n\n- much\n- more")
+    hears(mut r, was, now)
+    assert r.top == 4 && r.paper.rows[4].y == y
+    std.test.assert_eq("still marked", does(mut r, .Copy), word)
+    // Its beginning goes, and the reader is at the same words.
+    let words = r.paper.doc.text[r.paper.byte_of(r.top)..].clone()
+    let less = now.clone()
+    let _ = less.said.remove(0) ?? { assert false; return }
+    hears(mut r, now, less)
+    assert r.paper.doc.text[r.paper.byte_of(r.top)..] == words
+    std.test.assert_eq("marked still", does(mut r, .Copy), word)
+}
+
+test "a mark in what streams stays, and holds the end where it is" {
+    let r = Reader.new()
+    r.follows = true
+    let was = chat(8, "alpha beta")
+    hears(mut r, bphux.server.Talk {}, was)
+    let last = r.paper.rows.len() - 1
+    let _ = does(mut r, press(2, last - r.top, 2))
+    std.test.assert_eq("word", does(mut r, .Copy), "alpha")
+    let top = r.top
+    hears(mut r, was, chat(8, "alpha beta gamma\n\nand more\n\nand more"))
+    std.test.assert_eq("word still", does(mut r, .Copy), "alpha")
+    assert r.top == top
+}

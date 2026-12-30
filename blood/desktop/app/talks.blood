@@ -1,0 +1,66 @@
+/// Brings the conversations of agents to the windows, as what stands in the tile of their terminal.
+namespace desk.app
+
+/// Those that the person reads in place of the terminal.
+pub fn App.talks(a: App, w: u64, n: u64, mut out: Vec<desk.base.Share>) {
+    let core: view bphux.state.Core = a.lines[n].core
+    for t in core.agent_talks {
+        if !t.shown { continue }
+        let on = desk.base.PaneRef { line: a.lines[n].id, pane: t.pane.clone() }
+        if out.any({ x => x.on == on }) { continue }
+        let types = !core.only_looks()
+        let composing = if types && a.windows[w].facts.focus == .Some(on.clone()) { a.windows[w].areas.pane.composing.clone() } else { "" }
+        out.push(desk.base.Share {
+            on, picture: false, name: t.provider.clone(), talk: .Some(agent_of(t)), version: t.version, composing, tells: t.sending(),
+            line: if types { .Some(t.draft.line.clone()) } else { .None }, undoes: types && t.draft.undoes(),
+            says: if t.says.is_empty() { t.stands() } else { t.says.clone() },
+            refused: if types { "" } else { "You only watch here." },
+        })
+    }
+}
+
+/// It was said that this pane can show no conversation, and why.
+priv struct NoTalk { on: desk.base.PaneRef, why: Option<str>, says: str }
+
+pub fn App.say_no_talk(mut a: App, move on: Option<desk.base.PaneRef>, why: str) {
+    let says = "Can't show a conversation: ${why}"
+    a.say(says)
+    let at = on ?? { return }
+    a.no_talk = .Some(NoTalk { why: a.why_no_talk(at), on: at, says })
+}
+
+/// Takes it back once it can, or can't for another reason.
+pub fn App.unsay_no_talk(mut a: App) {
+    let had = std.mem.take(mut a.no_talk) ?? { return }
+    if a.why_no_talk(had.on) == had.why { a.no_talk = .Some(move had); return }
+    for l in mut a.lines { l.unsay(had.says) }
+}
+
+/// None when it can, or the pane is gone.
+priv fn App.why_no_talk(a: App, on: desk.base.PaneRef) -> Option<str> {
+    let core: view bphux.state.Core = a.lines[a.line(on.line)?].core
+    if core.pane_at(on.pane) is .None || core.has_agent(on.pane) || core.shows_talk(on.pane) { .None } else { .Some(core.why_no_talk(on.pane)) }
+}
+
+priv fn agent_of(t: bphux.state.AgentTalk) -> desk.base.Agent {
+    let s: view bphux.server.TalkState = t.talk.state
+    let who = std.text.join([bphux.state.one_line(x) for x in [s.agent.clone(), s.model.clone()] if !x.is_empty()], " · ")
+    desk.base.Agent { who: if who.is_empty() { t.provider.clone() } else { who }, busy: t.is_busy(), stopping: t.is_stopping(), joining: t.is_joining() }
+}
+
+/// Gives the page `k` what was said, when it is not what it has.
+pub fn App.tell_talk(mut a: App, w: u64, k: u64, n: u64) -> bool {
+    let on = a.windows[w].areas.pages.pages[k].on.clone()
+    let i = a.lines[n].core.agent_talk_at(on.pane) ?? { return false }
+    let t: view bphux.state.AgentTalk = a.lines[n].core.agent_talks[i]
+    // Counted from 1 there, so that nothing is taken for the first that was read.
+    let version = t.version + 1
+    if !t.known || version == a.windows[w].areas.pages.pages[k].version { return false }
+    if a.now < a.windows[w].areas.pages.pages[k].rests_ns { a.windows[w].areas.pages.pages[k].rests = true; return false }
+    // What is added at its end is all that is laid out. Only a large one that lost its beginning is laid out anew.
+    let size: u64 = 0
+    if !t.talk.goes_on(a.windows[w].areas.pages.pages[k].talk.all) { for s in t.talk.said { size += s.text.len() } }
+    if size > LARGE { a.windows[w].areas.pages.pages[k].rests_ns = a.now + REST_NS }
+    a.heard(w, Asker { win: a.windows[w].id, area: "pages", what: "" }, .Said { on, version, talk: t.talk.clone() })
+    true
+}

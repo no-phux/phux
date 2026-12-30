@@ -52,7 +52,7 @@ priv fn strip_tools(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, e
     if t.ended && !f.compact() || x.opening || x.notice is .Some(_) || f.focus is .None { return 0.0 }
     // Reserve room beside a persistent button so a second click cannot hit a newly revealed tool.
     if !show && !has_button(f, t) { return 0.0 }
-    let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 }
+    let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 + lasting_take(f, t) }
     if folds_tools(f, spare) { if spare >= tool_width(f) { 1.0 } else { 0.0 } } else { tool_count(f.detached, spare, tool_width(f)) }
 }
 
@@ -140,6 +140,11 @@ priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View
     let lasting = lasting_take(f, t)
     let available = room - lasting
     if has_news(f, t) && (lasting == 0.0 || news_take(f, t, available) <= available) { news(f, t, available, mut v) }
+    if t.has_talk {
+        let talks = t.kind is .Talk
+        head_button(f, t, "talk", if talks { "Terminal" } else { "Chat" }, .Calm, mut v, .HeaderAction { on: t.pane.clone(), name: "show-conversation" })
+        v.describe_label(if talks { "Show the terminal" } else { "Show the conversation" })
+    }
     if waits(f, t) {
         head_button(f, t, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
         v.describe_label("Answer what this pane asks")
@@ -179,6 +184,7 @@ priv fn has_news(f: desk.base.Facts, t: desk.base.Tile) -> bool { t.below > 0 &&
 pub fn lasting_take(f: desk.base.Facts, t: desk.base.Tile) -> f32 {
     let wide: f32 = 0.0
     let extra: f32 = if f.hand is .Some(_) { 2.0 * (HAND_PAD - 8.0) } else { 0.0 }
+    if t.has_talk { wide += extra + if t.kind is .Talk { 74.0 } else { 52.0 } }
     if waits(f, t) { wide += 66.0 + extra }
     if t.over is .Some(over) && !ends_below(f, t) { wide += over.len().to_f32() * desk.base.LETTER + if t.ended { 146.0 + 2.0 * extra } else { 67.0 + extra } }
     wide

@@ -27,6 +27,7 @@ priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
             for x in a.windows[w].facts.shares { if x.on.line.n == f.line && !out.any({ y => y.on == x.on }) { out.push(desk.base.Share { away: true, ..x.clone() }) } }
             continue
         }
+        a.talks(w, n, mut out)
         for m in a.lines[n].core.contents {
             let on = desk.base.PaneRef { line, pane: m.id.clone() }
             if out.any({ x => x.on == on }) { continue }
@@ -82,7 +83,10 @@ pub fn App.unknown_letters(a: App) -> Vec<u32> {
         for x in w.facts.shares {
             if x.line is .Some(l) { needs_letters(l.text, mut out); needs_letters(x.composing, mut out) }
             for t in x.tells { needs_letters(t, mut out) }
+            if x.talk is .Some(_) { needs_letters(x.says, mut out); needs_letters(x.refused, mut out) }
         }
+        // So is what an agent asks at the end of its conversation.
+        for q in w.facts.waiting { needs_letters(q.text ?? "", mut out); needs_letters(q.more.body, mut out); for t in q.more.notes { needs_letters(t, mut out) }; for t in q.answers { needs_letters(t, mut out) } }
     }
     [ch for (ch, _) in out.entries() if a.letters.wide(ch, .Plain) is .None]
 }
@@ -105,6 +109,7 @@ priv fn App.tell_document(mut a: App, w: u64, on: desk.base.PaneRef) -> bool {
     let k = a.windows[w].areas.pages.pages.find_index({ p => p.on == on }) ?? { return false }
     a.windows[w].areas.pages.pages[k].rests = false
     let n = a.line(on.line) ?? { return false }
+    if a.lines[n].core.shows_talk(on.pane) { return a.tell_talk(w, k, n) }
     let i = a.lines[n].core.content_at(on.pane) ?? { return false }
     let m: view bphux.state.Content = a.lines[n].core.contents[i]
     // On a new connection it is counted anew.

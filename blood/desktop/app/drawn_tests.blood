@@ -35,10 +35,13 @@ priv fn leaf_json(i: u64) -> str { "{\"leaf\":{\"blocks\":[\"${BLOCKS[i].text()}
 
 priv fn tab_json(k: bphux.server.Key, layout: str) -> str { "{\"key\":\"${k.text()}\",\"session\":\"${HOST.text()}\",\"locked\":false,\"layout\":${layout}}" }
 
-priv fn session_json() -> str {
+priv fn session_json() -> str { session_with("") }
+
+/// `more`: what else the session has, after its blocks.
+priv fn session_with(more: str) -> str {
     let split = "{\"split\":{\"axis\":\"row\",\"share\":5000,\"first\":${leaf_json(0)},\"second\":${leaf_json(1)}}}"
     let blocks = std.text.join(["{\"block\":${block_json(i, "")}}" for i in 0..3u64], ",")
-    "{\"host\":\"${HOST.text()}\",\"server\":\"${HOST.text()}\",\"view\":4,\"live\":0,\"session\":{\"key\":\"${HOST.text()}\",\"name\":\"last\",\"tabs\":[\"${FRONT.text()}\",\"${BACK.text()}\"]},\"tabs\":[${tab_json(FRONT, split)},${tab_json(BACK, leaf_json(2))}],\"blocks\":[${blocks}],\"closes\":[],\"left\":[]}"
+    "{\"host\":\"${HOST.text()}\",\"server\":\"${HOST.text()}\",\"view\":4,\"live\":0,\"session\":{\"key\":\"${HOST.text()}\",\"name\":\"last\",\"tabs\":[\"${FRONT.text()}\",\"${BACK.text()}\"]},\"tabs\":[${tab_json(FRONT, split)},${tab_json(BACK, leaf_json(2))}],\"blocks\":[${blocks}${more}],\"closes\":[],\"left\":[]}"
 }
 
 priv fn met() -> Fake fails { std.Malformed } {
@@ -73,7 +76,7 @@ priv fn Fake.answer(mut s: Fake) fails { std.Malformed } {
     let at: u64 = 0
     while (bphux.frame_len(out, at) ?? .None) is .Some(n) {
         let body = out.view_of()[at + 5..at + 4 + n].to_vec()
-        if out.view_of()[at + 4] == bphux.server.VIEW_OPEN { s.open(body)? }
+        if out.view_of()[at + 4] == bphux.server.VIEW_OPEN { if bphux.field(body, 5) == .Some(b"conversation") { s.open_talk(body)? } else { s.open(body)? } }
         at += 4 + n
     }
 }

@@ -30,7 +30,7 @@ use super::left::Left;
 use super::own::Own;
 use super::picture::draw;
 use super::question::Question;
-use super::reader::{Speaker, agent_in_front};
+use super::reader::{Speaker, agent_in_front, leader};
 use super::says::{Said, Says};
 use super::signals::Signals;
 use super::typing;
@@ -247,6 +247,11 @@ impl Run {
 
     pub(super) fn is_over(&self) -> bool {
         self.over.is_cancelled()
+    }
+
+    /// The process group that has its terminal.
+    pub(super) async fn leader(&self) -> Option<i32> {
+        leader(&self.terminal).await
     }
 
     /// Take its terminal away.

@@ -147,7 +147,7 @@ use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
 use crate::telemetry::run_log_rotation_task;
 use crate::uplink::UplinkSource;
-use agents::Agents;
+use agents::{Agents, Here};
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
@@ -223,12 +223,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let audit = Recording::start_in(&config.dir, config.audit_reads);
 
     let settings = host.with(|server, _| server.settings.clone());
-    let agents: Arc<dyn Creator> = Arc::new(Agents::new(settings.clone()));
-    let others: Vec<_> = config.creators.into_iter().chain([agents]).collect();
 
     let mut before = Before::of(config.again.as_ref());
-    let names = others.iter().map(|one| one.declare().name);
-    let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
+    let names = names(&config.creators);
     let go_on = before.as_mut().map_or_default(|before| before.keys(&names));
     let left = before::settle(&host, &go_on).await;
     read_connections(&host, &config.dir);
@@ -242,6 +239,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let file = before.as_ref().map(Before::file);
     let own = address.path().to_owned();
     let terminals = Terminals::new(config.engine, settings, start.login, own, &config.dir, file);
+    let others = with_agents(&host, &terminals, config.creators);
     let (creators, pumps) = hold_all(&host, terminals.clone(), others, before.as_mut());
     host.with(|server, _| server.say_who_is_away());
     let wakes = tokio::task::spawn_local(host.clone().wake());
@@ -326,6 +324,26 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     Ok(())
+}
+
+/// What the creators of this server are called.
+fn names(others: &[Arc<dyn Creator>]) -> BTreeSet<CreatorName> {
+    let others = others.iter().map(|one| one.declare().name);
+    let own = [Terminals::name(), agents::name()];
+    others.chain(own).collect()
+}
+
+/// These creators, and the one of what agents did in those terminals.
+fn with_agents(
+    host: &Host,
+    terminals: &Arc<Terminals>,
+    others: Vec<Arc<dyn Creator>>,
+) -> Vec<Arc<dyn Creator>> {
+    let settings = host.with(|server, _| server.settings.clone());
+    let agents = Arc::new(Agents::new(settings, Here::new(terminals.clone())));
+    host.with(|server, _| server.agents.tells(agents.clone()));
+    let agents: Arc<dyn Creator> = agents;
+    others.into_iter().chain([agents]).collect()
 }
 
 fn read_connections(host: &Host, dir: &Path) {

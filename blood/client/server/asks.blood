@@ -5,12 +5,16 @@ namespace bphux.server
 pub const ASK_ANSWER: u8 = 0x6B
 pub const ANSWERED: u8 = 0xE8
 
+/// One answer to choose. `note` says what it does beyond this once, such as what it allows from now on.
+@derive(Eq, Show)
+pub struct Pick { pub id: str, pub label: str, pub note: str = "" }
+
 /// How a question is answered, as far as this client can. `Other` is only shown.
 @derive(Eq, Show)
 pub enum AskForm {
     Confirm,
-    /// One of these, by id and label, or with `custom` a text instead.
-    Choice { options: Vec<(str, str)>, custom: bool },
+    /// One of these, or with `custom` a text instead.
+    Choice { options: Vec<Pick>, custom: bool },
     Text,
     /// May the page in `open_in` be opened on the person's own machine?
     OpenLink,
@@ -53,10 +57,10 @@ priv fn read_form(f: std.json.Cursor) -> AskForm fails { std.json.Bad } {
     let .Some(x) = carried(f, word)? else { return .Other }
     // Picking one of several that belong together would be another answer than the person meant.
     if x.bool_or("many", false)? { return .Other }
-    let options: Vec<(str, str)> = []
+    let options: Vec<Pick> = []
     if x.opt_field("options")? is .Some(all) {
         let list = all
-        while list.next_elem()? is .Some(o) { options.push((o.field("id")?.as_str()?, o.field("label")?.as_str()?)) }
+        while list.next_elem()? is .Some(o) { options.push(Pick { id: o.field("id")?.as_str()?, label: o.field("label")?.as_str()?, note: o.opt_str("note")? ?? "" }) }
     }
     .Choice { options, custom: x.bool_or("custom", false)? }
 }

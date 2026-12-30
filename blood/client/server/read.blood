@@ -117,6 +117,7 @@ priv fn read_block(c: std.json.Cursor) -> Block fails { std.json.Bad, std.Malfor
     b.can_run_again = facts.bool_or("can_run_again", false)?
     b.converses = facts.bool_or("converses", false)?
     if c.opt_field("run")? is .Some(r) { b.run = .Some(read_run(r)?) }
+    b.created = c.u64_or("created", 0)?
     b.revision = c.u64_or("revision", 0)?
     b
 }
@@ -136,6 +137,9 @@ priv fn read_detail(c: std.json.Cursor) -> Detail fails { std.json.Bad } {
     Detail {
         agent: c.opt_str("agent")? ?? "",
         occupant: if c.opt_field("occupant")? is .Some(o) { read_occupant(o)? } else { bphux.state.Occupant {} },
+        provider: c.opt_str("provider")? ?? "",
+        over: c.bool_or("over", false)?,
+        talk: read_offer(c)?,
     }
 }
 

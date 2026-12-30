@@ -17,9 +17,11 @@ use super::values::Refused;
 /// Most bytes in a whole question, and in a whole reply, written as text.
 pub const MAX_ASK_BYTES: usize = 64 * 1024;
 
-/// One question. Only a block of a flavor that converses or can be typed into
-/// may ask ([`super::Flavor::may_ask`]). Unique in its run by `id`; asking
-/// again with the same id and a higher revision changes it.
+/// One question. Its flavor says whether a block may ask any
+/// ([`super::Flavor::may_ask`]).
+///
+/// Unique in its run by `id`; asking again with the same id and a higher
+/// revision changes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ask {
     /// Its id.

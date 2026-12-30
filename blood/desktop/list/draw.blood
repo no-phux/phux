@@ -144,21 +144,12 @@ priv fn arrow(f: desk.base.Facts, r: Row, folded: bool, key: str, mut v: ui.View
                         stroke(mut p, pen, 6.0, 9.0, 11.0, 4.0)
                     }
                 }
-            } else { v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut p => chevron(folded, f.look.quiet, mut p) } }
+            } else { v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut p => desk.base.chevron(folded, f.look.quiet, mut p) } }
         }
         let look = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
         v.button_box("press", "", .Fill, .Fill, look, .Fold { computer: r.computer.clone(), key: key.clone(), on: !folded })
         v.describe_label(if folded { "Unfold ${r.text}" } else { "Fold ${r.text}" })
     }
-}
-
-/// Points down at what is unfolded.
-priv fn chevron(folded: bool, color: ui.Color, mut p: ui.canvas.Ctx) {
-    let ink = ui.canvas.StrokeStyle { width: 1.4, ink: color }
-    let at = [ui.canvas.Pt.new(1.5, 1.5), ui.canvas.Pt.new(4.0, 4.0), ui.canvas.Pt.new(1.5, 6.5)]
-    if !folded { at = [ui.canvas.Pt.new(0.5, 2.75), ui.canvas.Pt.new(3.0, 5.25), ui.canvas.Pt.new(5.5, 2.75)] }
-    p.line(at[0], at[1], ink)
-    p.line(at[1], at[2], ink)
 }
 
 /// A notch of a wheel is three rows, and a finger's step one.

@@ -24,10 +24,18 @@ pub struct Sheet {
 /// Reads a unified diff. What is outside of the changes says nothing that the list of files does not.
 pub fn Sheet.of(patch: str) -> Sheet {
     let out = Sheet {}
+    out.read(patch, false)
+    out
+}
+
+/// With `all` also what is outside of the changes.
+priv fn Sheet.read(mut out: Sheet, patch: str, all: bool) {
+    let head: Vec<str> = []
     let raw = std.bytes.of_str(patch)
     let rows = diff.patch_rows(raw.view_of())
     let last: u64 = 1
     while rows.next() is .Some(row) {
+        if !(row is .OldFile { .. } | .NewFile { .. } | .Meta { .. }) { out.heads(mut head) }
         match row {
             .HunkHeader { header, section, .. } => {
                 let named = patch[section.start..section.end].trim()
@@ -37,12 +45,48 @@ pub fn Sheet.of(patch: str) -> Sheet {
             .Add { new_line, text, .. } => { last = std.num.max(last, new_line); out.push(.Added, new_line, patch[text.start..text.end]) },
             .Delete { old_line, text, .. } => { last = std.num.max(last, old_line); out.push(.Removed, old_line, patch[text.start..text.end]) },
             .NoNewline { .. } => out.push(.Note, 0, "No newline at end of file"),
-            .OldFile { .. } | .NewFile { .. } | .Meta { .. } => {},
+            .OldFile { raw, .. } | .NewFile { raw, .. } | .Meta { raw, .. } => {
+                if !all { continue }
+                let line = patch[raw.start..raw.end].trim_end()
+                if !(line.starts_with("Index: ") || line.starts_with("--- ") || line.starts_with("+++ ") || !head.is_empty() && is_bar(line)) { out.heads(mut head); out.push(.Text, 0, line); continue }
+                if line.starts_with("Index: ") { out.heads(mut head) }
+                head.push(line.clone())
+                if only_name(head) is .Some(name) { head.clear(); out.push(.Text, 0, name) }
+            },
         }
     }
+    out.heads(mut head)
     out.digits = "${last}".len()
+}
+
+/// What a person is to read before they say yes, below what it is `about`: a diff, or a text as it is. Every line of it is
+/// here, and those before a file's changes that only repeat its name are one with that name.
+pub fn Sheet.told(about: [str], text: str) -> Sheet {
+    let out = Sheet {}
+    for line in about { out.push(.Text, 0, line) }
+    if !about.is_empty() { out.push(.Text, 0, "") }
+    if ["Index: ", "diff ", "--- ", "@@ "].any({ x => text.starts_with(x) }) { out.read(text, true); return out }
+    for line in text.lines() { out.push(.Text, 0, line) }
+    out.digits = 0
     out
 }
+
+/// Whether one of its lines is that, or the path of a file that is called so.
+pub fn Sheet.names(s: Sheet, name: str) -> bool { s.lines.any({ l => l.kind is .Text && (s.text[l.from..l.to] == name || s.text[l.from..l.to].ends_with("/${name}")) }) }
+
+/// The lines before the changes of a file, until it is known whether they say more than its name.
+priv fn Sheet.heads(mut s: Sheet, mut head: Vec<str>) {
+    for line in std.mem.take(mut head) { s.push(.Text, 0, line) }
+}
+
+/// The name of the file, when nothing else is in those lines.
+priv fn only_name(head: [str]) -> Option<str> {
+    let name = (try { head[head.len() - 1].strip_prefix("+++ ")? } catch { std.NotFound { .. } => { return .None } }).trim()
+    let same = head.all({ l => l == "--- ${name}" || l == "+++ ${name}" || l == "Index: ${name}" || is_bar(l) })
+    if same && head.any({ l => l.starts_with("--- ") }) { .Some(name.clone()) } else { .None }
+}
+
+priv fn is_bar(line: str) -> bool { !line.is_empty() && line == "=".repeat(line.len()) }
 
 /// A whole file, with its numbers.
 pub fn Sheet.from_text(text: str) -> Sheet {
@@ -114,7 +158,7 @@ pub fn Sheet.kind_of(s: Sheet, r: Row) -> Kind { s.lines[r.line].kind }
 /// The number at the left, or empty.
 pub fn Sheet.number_of(s: Sheet, r: Row) -> str {
     let l = s.lines[r.line]
-    if r.first && l.kind is .Added | .Removed | .Same | .Text { "${l.at}" } else { "" }
+    if r.first && l.at > 0 { "${l.at}" } else { "" }
 }
 
 /// The row where the next change begins after `row`, or the one before it.

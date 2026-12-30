@@ -12,8 +12,9 @@ use phux_core::OperationId;
 use phux_core::block::Opaque;
 use phux_protocol::v2::Activity;
 use phux_protocol::v2::agent::{About, Added, Detail, Page, Read};
+use phux_protocol::v2::talk::Offer;
 use phux_protocol::v2::terminal::Asked;
-use phux_resource::creator::{Refused, Status};
+use phux_resource::creator::{CallFailed, Refused, Status};
 use serde::{Deserialize, Serialize};
 
 use super::opaque;
@@ -29,7 +30,7 @@ const MOST_ADDED: usize = 64 * 1024;
 /// About how many bytes of records go into one [`Page`].
 const PAGE_BYTES: usize = 256 * 1024;
 
-/// Most additions of one session that are remembered.
+/// Most additions of one session that are remembered, and most of its stops.
 const REMEMBERED: usize = 256;
 
 /// Most bytes of records in all sessions together. When it is reached, the
@@ -43,13 +44,15 @@ pub(super) type Total = Arc<AtomicUsize>;
 #[derive(Debug)]
 pub(super) struct Log {
     head: Head,
+    /// Whether it can be talked with, as far as that is known.
+    talk: Option<Offer>,
     records: RecordRing,
     total: Total,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Head {
-    says: Detail,
+    says: Says,
     /// The number of the last record.
     seq: u64,
     /// When its agent said that it is over. Nothing is added any more then.
@@ -59,6 +62,24 @@ struct Head {
     /// added twice.
     #[serde(default)]
     added: VecDeque<Addition>,
+    /// What became of each request to stop the agent, for the same reason.
+    #[serde(default)]
+    stopped: VecDeque<(OperationId, Stopped)>,
+}
+
+/// Whether anything was stopped, or why nobody can say so.
+type Stopped = Result<bool, CallFailed>;
+
+/// What its records say. Whether it can be talked with is not in here: that is
+/// found out in each server process anew.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Says {
+    #[serde(flatten)]
+    about: About,
+    #[serde(default)]
+    activity: Activity,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    over: bool,
 }
 
 /// One addition. The question that it asked is read from its record.
@@ -83,7 +104,7 @@ impl Log {
     /// An empty one. `records` says how much goes into it.
     pub(super) const fn new(about: About, records: RecordRing, total: Total) -> Self {
         let head = Head {
-            says: Detail {
+            says: Says {
                 about,
                 activity: Activity::Unknown,
                 over: false,
@@ -91,24 +112,76 @@ impl Log {
             seq: 0,
             ended: None,
             added: VecDeque::new(),
+            stopped: VecDeque::new(),
         };
         Self {
             head,
+            talk: None,
             records,
             total,
         }
     }
 
     pub(super) fn status(&self) -> Status {
+        let Says {
+            about,
+            activity,
+            over,
+        } = self.head.says.clone();
+        let detail = Detail {
+            about,
+            activity,
+            over,
+            talk: self.talk.clone().filter(|_| !over),
+        };
         Status {
-            detail: serde_json::to_value(&self.head.says).ok(),
+            detail: serde_json::to_value(detail).ok(),
             ..Status::default()
         }
     }
 
-    /// What its records say that the agent does, and whether it is over.
-    pub(super) const fn says(&self) -> (Activity, bool) {
-        (self.head.says.activity, self.head.says.over)
+    /// What its records say.
+    pub(super) const fn says(&self) -> &Says {
+        &self.head.says
+    }
+
+    pub(super) const fn is_over(&self) -> bool {
+        self.head.says.over
+    }
+
+    /// Whose it is.
+    pub(super) fn about(&self) -> About {
+        self.head.says.about.clone()
+    }
+
+    /// Whether it can be talked with is this now. Says if that is news.
+    pub(super) fn offers(&mut self, talk: Option<Offer>) -> bool {
+        let is_new = self.talk != talk;
+        self.talk = talk;
+        is_new && !self.head.says.over
+    }
+
+    /// Whether it could be talked with when that was last looked for.
+    pub(super) fn can_be_talked_with(&self) -> bool {
+        let talk = self.talk.as_ref();
+        !self.head.says.over && talk.is_some_and(|talk| talk.why.is_none())
+    }
+
+    /// What became of a request to stop the agent that was made before.
+    pub(super) fn stopped(&self, operation: OperationId) -> Option<Stopped> {
+        let mut stopped = self.head.stopped.iter();
+        let had = stopped.find(|(had, _)| *had == operation)?;
+        Some(had.1.clone())
+    }
+
+    /// Remember what became of one.
+    pub(super) fn stops(&mut self, operation: OperationId, stopped: Stopped) {
+        let all = &mut self.head.stopped;
+        all.retain(|(had, _)| *had != operation);
+        if all.len() == REMEMBERED {
+            all.pop_front();
+        }
+        all.push_back((operation, stopped));
     }
 
     /// When its agent said that it is over.
@@ -203,6 +276,10 @@ impl Log {
             self.push(line.clone());
         }
         self.head.seq = seq;
+        if !records.is_empty() {
+            // Before that there was nothing to record.
+            self.head.says.about.begins();
+        }
         if records.iter().any(ValidRecord::ends_session) {
             self.head.ended = Some(ts_ms);
             self.head.says.over = true;
@@ -268,6 +345,7 @@ impl Log {
         let head = lines.next().unwrap_or_default();
         let mut log = Self {
             head: serde_json::from_slice(head).map_err(|why| why.to_string())?,
+            talk: None,
             records,
             total,
         };
@@ -302,6 +380,7 @@ mod tests {
         let about = About {
             provider: "test".to_owned(),
             native_id: None,
+            fresh: None,
         };
         Log::new(about, RecordRing::new(MOST_KEPT), Arc::clone(total))
     }

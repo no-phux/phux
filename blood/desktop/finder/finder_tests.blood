@@ -352,6 +352,18 @@ test "the buttons at the foot of Find lie on its card, not on the kit's own dark
     }
 }
 
+test "the menu of an agent's pane leads to its conversation, or shows that there is only its terminal" {
+    let f = some_facts()
+    let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
+    f.commands = [desk.base.Command { name: "show-conversation", title: "Show", group: .Pane, needs: .Agent, menu: true }]
+    f.frames = [desk.base.Frame { line: pane(2).line, tiles: [desk.base.Tile { pane: pane(2), at: ui.Rect.new(0.0, 0.0, 9.0, 9.0) }] }]
+    assert rows(State {}, f, menu).is_empty()
+    f.frames[0].tiles[0].no_talk = "It is too old."
+    assert rows(State {}, f, menu)[0].detail == "terminal only"
+    f.frames[0].tiles[0].has_talk = true
+    assert rows(State {}, f, menu)[0].detail.is_empty()
+}
+
 test "in a hand the menu fills the window with a pane only where it shows several" {
     let f = some_facts()
     f.commands = [desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, needs: .Pane, menu: true }]
@@ -361,4 +373,14 @@ test "in a hand the menu fills the window with a pane only where it shows severa
     assert names(rows(State {}, f, menu)) == "Fill Window"
     f.window.w = 393.0
     assert names(rows(State {}, f, menu)).is_empty()
+}
+
+test "Find on a phone leaves out what only a computer can do" {
+    let f = some_facts()
+    f.commands = [desk.base.Command { name: "check-update", title: "Update", group: .App }, desk.base.Command { name: "whats-new", title: "News", group: .App }, desk.base.Command { name: "mine", title: "Mine", group: .Plugin }]
+    for (hand, there) in [(desk.base.Hand {}, true), (desk.base.Hand { far: true }, false)] {
+        f.hand = .Some(hand)
+        assert names(rows(State { query: ">news" }, f, open_all())) == "News"
+        for text in [">update", ">mine"] { assert rows(State { query: text.clone() }, f, open_all()).any({ r => r.go is .Run { .. } }) == there }
+    }
 }

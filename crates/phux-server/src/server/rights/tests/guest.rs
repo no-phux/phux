@@ -4,7 +4,9 @@ mod claims;
 
 pub(in crate::server) use claims::{lease, lease_an_hour, size};
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -113,7 +115,7 @@ pub(in crate::server) struct Place {
     pub(in crate::server) ours: SessionKey,
     pub(in crate::server) theirs: SessionKey,
     /// What each creator says comes in through its own.
-    pub(in crate::server) pumps: Vec<JoinHandle<()>>,
+    pub(in crate::server) pumps: Rc<RefCell<Vec<JoinHandle<()>>>>,
     /// What [`LINE`] says.
     line: Option<(ConnId, Said)>,
     _dir: tempfile::TempDir,
@@ -173,14 +175,14 @@ impl Place {
             host,
             ours: nothing,
             theirs: nothing,
-            pumps: Vec::new(),
+            pumps: Rc::default(),
             line: None,
             _dir: dir,
         };
         for (name, class) in [(LINE, None), (DISPLAY, Some(ControlClass::Display))] {
             let line = Line(Echo::default(), name, class, &[Verb::Create]);
             let (id, said, pump) = place.link(name, Arc::new(line)).await?;
-            place.pumps.push(pump);
+            place.pumps.borrow_mut().push(pump);
             place.line.get_or_insert((id, said));
         }
         let mut owner = place.join(&ConnectionGrant::owner());
@@ -196,7 +198,7 @@ impl Place {
     }
 
     /// Take a creator in, which is called that.
-    pub(super) async fn hold(
+    pub(in crate::server) async fn hold(
         &self,
         name: &str,
         creator: Arc<dyn Creator>,
@@ -207,9 +209,10 @@ impl Place {
     /// Nothing that [`LINE`] says is heard any more, until this is called.
     pub(in crate::server) fn holds_back(&self) -> Tested<impl FnOnce() + use<>> {
         let (id, said) = self.line.clone().ok_or("no line")?;
-        self.pumps.first().ok_or("no pump")?.abort();
-        let host = self.host.clone();
-        Ok(move || drop(tokio::task::spawn_local(host.pump(id, said))))
+        self.pumps.borrow().first().ok_or("no pump")?.abort();
+        let (host, pumps) = (self.host.clone(), Rc::clone(&self.pumps));
+        // The new one takes its place, so that it can be held back again.
+        Ok(move || pumps.borrow_mut()[0] = tokio::task::spawn_local(host.pump(id, said)))
     }
 
     /// One more line that is called that. The owner can be asked whether

@@ -7,10 +7,13 @@ use phux_core::block::{Block, BlockKey, Delta, Model, Transition};
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EndWhy, EventSent};
+use phux_resource::creator::OutputSpec;
 
+use super::client::Client;
 use super::host::Server;
 use super::rights::On;
 use super::sizes::ViewId;
+use crate::edge::{No, whole_of};
 
 /// The blocks that went to another session, or out of or into reach.
 fn elsewhere(before: &Model, transition: &Transition) -> Vec<BlockKey> {
@@ -83,9 +86,24 @@ impl Server {
             return Some(EndWhy::BlockGone);
         }
         let flavor = self.registry.flavor_of(view.block)?;
-        let need = &flavor.output(view.output.as_str())?.watch;
-        let may = one.rights.check(need, On::Block(block), "watch it");
+        let output = flavor.output(view.output.as_str())?;
+        let may = self.may_watch(one, block, output);
         may.is_err().then_some(EndWhy::NotAllowed)
+    }
+
+    /// Refuse an output to who lacks what it takes on its block, or on the one
+    /// that this is a part of: it shows what goes on there.
+    pub(super) fn may_watch(
+        &self,
+        one: &Client,
+        block: &Block,
+        output: &OutputSpec,
+    ) -> Result<(), No> {
+        let what = format!("look at {} here", output.name);
+        for block in [block, whole_of(&self.known, block)] {
+            one.rights.check(&output.watch, On::Block(block), &what)?;
+        }
+        Ok(())
     }
 
     /// Have a client read again all that it listens to: it sees something

@@ -229,7 +229,8 @@ pub struct MethodSpec {
     pub need: Need,
     /// Whether it drives the block the way typing does. Then it is refused
     /// while someone else holds the block's input, and it counts as
-    /// activity.
+    /// activity. A block that is a part of another ([`Flavor::is_part`]) has
+    /// no input of its own: there it is that of the other one.
     #[serde(default)]
     pub drives: bool,
     /// Which argument names another block, and what a caller needs there. Its
@@ -373,15 +374,25 @@ impl Flavor {
     }
 
     /// Whether a block of this flavor may ask a person something: one that
-    /// converses, or one that people type into, whose program may.
+    /// converses, one that people type into, whose program may, or one that is
+    /// there only bound to another, which asks for that.
     #[must_use]
     pub const fn may_ask(&self) -> bool {
-        self.facts.converses || self.facts.controllable
+        self.facts.converses || self.facts.controllable || self.facts.needs_binding
     }
 
-    /// Whether anything drives a block of this flavor: input, or a method.
+    /// Whether a block of this flavor is no more than a part of the one that it
+    /// is bound to: it is in no tab.
+    #[must_use]
+    pub const fn is_part(&self) -> bool {
+        self.facts.needs_binding && !self.facts.placeable
+    }
+
+    /// Whether anything drives a block of this flavor: input, or a method. The
+    /// methods of a part drive what it is a part of.
     #[must_use]
     pub fn is_driven(&self) -> bool {
-        !self.input.is_empty() || self.methods.iter().any(|method| method.drives)
+        let has_driver = || self.methods.iter().any(|method| method.drives);
+        !self.input.is_empty() || (!self.is_part() && has_driver())
     }
 }

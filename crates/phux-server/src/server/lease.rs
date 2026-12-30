@@ -26,7 +26,7 @@ use tokio::task::AbortHandle;
 use super::host::Server;
 use super::same;
 use super::within;
-use crate::edge::No;
+use crate::edge::{No, whole_of};
 
 /// Every block that only one client may type into.
 #[derive(Debug, Default)]
@@ -222,6 +222,17 @@ impl Server {
             });
         });
         Some(Rc::new(Timer(task.abort_handle())))
+    }
+
+    /// The block whose lease goes for what is typed or answered in this one. A
+    /// part of a block that nobody types into has none of its own.
+    pub(super) fn leased_as(&self, block: BlockKey) -> BlockKey {
+        let flavor = self.registry.flavor_of(block);
+        if flavor.is_some_and(|flavor| !flavor.input.is_empty()) {
+            return block;
+        }
+        let known = self.known.block(block);
+        known.map_or(block, |block| whole_of(&self.known, block).key)
     }
 
     /// Why this client may not type into a block now, if it may not.

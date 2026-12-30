@@ -272,7 +272,7 @@ impl Server {
         }
         if spec.drives
             && let Whose::Block(block) = whose
-            && let Some(no) = self.held_from(*block, one.id)
+            && let Some(no) = self.held_from(self.leased_as(*block), one.id)
         {
             return Err(no);
         }

@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Activity;
+use super::talk::Offer;
 use super::terminal::Asked;
 
 /// The creator.
@@ -43,6 +44,82 @@ pub struct About {
     /// The id that has there, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_id: Option<String>,
+    /// The conversation that the first thing said to the agent begins, while it
+    /// has none. It is never there beside [`Self::native_id`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fresh: Option<Fresh>,
+}
+
+/// Most bytes in the id and in each name of a [`Fresh`].
+const MAX_FRESH_NAME_BYTES: usize = 256;
+/// Most bytes in [`Fresh::directory`].
+const MAX_DIRECTORY_BYTES: usize = 4096;
+
+/// A conversation that is not there yet, with all that it takes to begin it as
+/// the agent's own terminal program would.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fresh {
+    /// The id that it will have there.
+    pub id: String,
+    /// Where the agent works.
+    pub directory: String,
+    /// Which of its agents runs.
+    pub agent: String,
+    /// The model that this one asks.
+    pub model: FreshModel,
+}
+
+/// A model, as the agent names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FreshModel {
+    /// Whose it is.
+    pub provider: String,
+    /// Its name there.
+    pub id: String,
+    /// How it is asked, where there are several ways.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+}
+
+impl About {
+    /// Whether it can be taken as it is.
+    ///
+    /// # Errors
+    ///
+    /// Why not, for whoever wrote it.
+    pub fn check(&self) -> Result<(), &'static str> {
+        if self.provider.trim().is_empty() {
+            return Err("it does not say what runs the agent");
+        }
+        let Some(fresh) = &self.fresh else {
+            return Ok(());
+        };
+        if self.native_id.is_some() {
+            return Err("a conversation that is there does not begin");
+        }
+        let Fresh {
+            id,
+            directory,
+            agent,
+            model,
+        } = fresh;
+        let names = [id, agent, &model.provider, &model.id];
+        let mut names = names.into_iter().chain(&model.variant);
+        if names.any(|name| name.trim().is_empty() || name.len() > MAX_FRESH_NAME_BYTES) {
+            return Err("an id or a name of what begins is empty or longer than 256 bytes");
+        }
+        if !directory.starts_with('/') || directory.len() > MAX_DIRECTORY_BYTES {
+            return Err("the directory of what begins is not absolute or longer than 4096 bytes");
+        }
+        Ok(())
+    }
+
+    /// The first thing was said: what was to begin is there now.
+    pub fn begins(&mut self) {
+        if let Some(fresh) = self.fresh.take() {
+            self.native_id = Some(fresh.id);
+        }
+    }
 }
 
 /// The `detail` of a session's status.
@@ -57,6 +134,10 @@ pub struct Detail {
     /// It said that it is over. Nothing is added any more.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub over: bool,
+    /// Whether it can be talked with without its terminal. Said for the newest
+    /// session of a block alone, and left out where that can't be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talk: Option<Offer>,
 }
 
 /// What became of the records that were added.

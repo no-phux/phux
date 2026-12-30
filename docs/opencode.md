@@ -29,7 +29,7 @@ phux new api -- opencode
 
 ## See that it worked
 
-Send OpenCode a first message. Then press <kbd>Ctrl+A</kbd>, let go, and press
+Send OpenCode a first message. Press <kbd>Ctrl+A</kbd>, let go, and press
 <kbd>d</kbd>. OpenCode carries on without you. When it asks for permission,
 you'll see:
 
@@ -46,12 +46,42 @@ and look for `phux`, then quit OpenCode and start it again.
 
 ## What you get
 
+- **A chat, when you want one.** In the [desktop app](./blood-desktop.md) a pane of OpenCode
+  [flips](#flip-between-the-terminal-and-a-chat) between its terminal and a chat.
 - **Mail that wakes it up.** Another agent can hand OpenCode a job while it sits
   idle.
 - **Panes for OpenCode.** Try "Start the dev server in a phux pane and tell me
   when it's ready." It keeps using its own shell for quick commands.
 - **A list of who's waiting.** <kbd>Ctrl+A</kbd> then <kbd>q</kbd> jumps to the
   agent that needs you.
+
+## Flip between the terminal and a chat
+
+Type `opencode` in any pane of the [desktop app](./blood-desktop.md) and press **Chat** above
+the pane. Send the first message in either. It is the same live session: what you type in
+one is in the other, while OpenCode still answers. The same button goes back. A
+half-typed message stays where you typed it. One from OpenCode's first screen is there again
+after `/new`.
+
+- **Answer in either.** A permission or a question is in both, and one answer closes both.
+- **Stop** ends the turn, with what its subagents do.
+- **The line under the chat names the agent and the model that will run.** If you choose Plan
+  in the terminal, also at the first screen, the chat has it from your next message there.
+- **`/new` and `/sessions`** in the terminal take the chat along.
+
+There is no **Chat** button when phux can't show it, and the command says why:
+
+| What you see | What to do |
+| --- | --- |
+| It comes only after a first message in the terminal | Update phux and [the plugin](#update), then start OpenCode again. |
+| The plugin is missing | [Add it](#install), then start OpenCode again. |
+| OpenCode has no model yet | Choose one with `/models`. |
+| OpenCode has a server of its own (`--standalone` or `--server`) | Start it without. |
+| OpenCode 1.x, or a phux from before | Update it. |
+
+phux asks OpenCode itself for the conversation and keeps no copy.
+[Who may read it](./security.md#conversations-of-an-agent) is stricter than who may watch
+the terminal.
 
 <a id="verify-and-reconnect"></a>
 

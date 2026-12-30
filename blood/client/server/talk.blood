@@ -1,0 +1,175 @@
+/// The conversation of an agent, in the format `talk/1`: all of it first, and then only what changes.
+/// The Rust code this follows is `phux-protocol/src/v2/talk.rs`, and both read `crates/phux-protocol/tests/v2/talk.json`.
+namespace bphux.server
+
+priv const CONVERSATION: str = "conversation"
+priv const TALK: str = "talk/1"
+
+@derive(Copy, Eq, Show)
+pub enum Speaker { Person, Agent, Thinking, Tool, System }
+
+@derive(Copy, Eq, Show)
+pub enum Went { Running, Well, Badly }
+
+/// One call of a tool. `about` is one line on what it was asked, and `output` has the end of what it said.
+@derive(Eq, Show)
+pub struct ToolCall { pub name: str, pub about: str = "", pub went: Went = .Running, pub output: str = "" }
+
+/// One entry of a conversation. A later one of the same `id` takes its place.
+@derive(Eq, Show)
+pub struct Said {
+    pub id: str,
+    pub by: Speaker,
+    pub text: str = "",
+    /// The end of it was left out.
+    pub cut: bool = false,
+    /// Nothing more of it comes.
+    pub whole: bool = true,
+    /// The agent has it and has not read it yet.
+    pub queued: bool = false,
+    pub call: Option<ToolCall> = .None,
+}
+
+/// Whether the agent is reached.
+@derive(Copy, Eq, Show)
+pub enum Phase { Joining, Live, Away, Refused }
+
+@derive(Eq, Show)
+pub struct TalkState {
+    pub phase: Phase = .Joining,
+    /// Why it is not live, for a person.
+    pub why: str = "",
+    /// The agent works.
+    pub busy: bool = false,
+    pub title: str = "",
+    /// Which agent of the program answers, and the model that it asks.
+    pub agent: str = "",
+    pub model: str = "",
+}
+
+/// `older`: there was more before the first entry.
+@derive(Eq, Show)
+pub struct Talk { pub said: Vec<Said> = [], pub older: bool = false, pub state: TalkState = TalkState {} }
+
+/// It begins with the same entry as that one did, and tells as little of what was before.
+pub fn Talk.goes_on(t: Talk, was: Talk) -> bool { t.older == was.older && !t.said.is_empty() && !was.said.is_empty() && t.said[0].id == was.said[0].id }
+
+priv enum TalkChange { Put { said: Said }, Add { id: str, text: str }, Drop { id: str }, Older, State { state: TalkState } }
+
+priv fn Talk.at(t: Talk, id: str) -> Option<u64> { t.said.find_index { s => s.id == id } }
+
+/// The order is the server's: nothing is sorted here, and no id is read.
+priv fn Talk.take(mut t: Talk, change: TalkChange) {
+    match change {
+        .Put { said } => t.put(said.clone()),
+        .Add { id, text } => if t.at(id) is .Some(i) { t.said[i].text.push(text) },
+        .Drop { id } => if t.at(id) is .Some(i) { let _ = t.said.remove(i) ?? { return } },
+        .Older => t.older = true,
+        .State { state } => t.state = state.clone(),
+    }
+}
+
+/// What is not queued goes before all that is.
+priv fn Talk.put(mut t: Talk, move said: Said) {
+    if t.at(said.id) is .Some(i) {
+        if t.said[i].queued == said.queued { t.said[i] = move said; return }
+        let _ = t.said.remove(i) ?? { return }
+    }
+    let end = t.said.len()
+    if !said.queued { while end > 0 && t.said[end - 1].queued { end -= 1 } }
+    t.said.insert(end, move said) ?? {}
+}
+
+pub fn read_talk(json: [u8]) -> Talk fails { std.json.Bad, std.Malformed } {
+    let c = std.json.Cursor.new(json)
+    let t = Talk { older: c.bool_or("older", false)?, state: read_talk_state(c.field("state")?)? }
+    let all = c.field("entries")?
+    while all.next_elem()? is .Some(x) { t.said.push(read_said(x)?) }
+    t
+}
+
+/// Applies what came, all of it or nothing.
+pub fn Talk.hear(mut t: Talk, json: [u8]) fails { std.json.Bad, std.Malformed } {
+    let changes: Vec<TalkChange> = []
+    let all = std.json.Cursor.new(json).field("changes")?
+    while all.next_elem()? is .Some(x) { changes.push(read_change(x)?) }
+    for x in changes { t.take(x) }
+}
+
+priv fn read_change(c: std.json.Cursor) -> TalkChange fails { std.json.Bad, std.Malformed } {
+    if c.opt_field("put")? is .Some(x) { return .Put { said: read_said(x)? } }
+    if c.opt_field("add")? is .Some(x) { return .Add { id: x.field("id")?.as_str()?, text: x.field("text")?.as_str()? } }
+    if c.opt_str("drop")? is .Some(id) { return .Drop { id } }
+    if c.opt_field("state")? is .Some(x) { return .State { state: read_talk_state(x)? } }
+    let _ = c.field("older")?
+    .Older
+}
+
+priv fn read_said(c: std.json.Cursor) -> Said fails { std.json.Bad, std.Malformed } {
+    let by: Speaker = match c.field("role")?.as_str()? { "user" => .Person, "assistant" => .Agent, "thinking" => .Thinking, "tool" => .Tool, "system" => .System, _ => { fail std.Malformed { at: 0 } } }
+    Said {
+        id: c.field("id")?.as_str()?,
+        by,
+        text: c.opt_str("text")? ?? "",
+        cut: c.bool_or("truncated", false)?,
+        whole: c.field("final")?.as_bool()?,
+        queued: c.bool_or("queued", false)?,
+        call: if by is .Tool { .Some(read_call(c.field("tool")?)?) } else { .None },
+    }
+}
+
+priv fn read_call(c: std.json.Cursor) -> ToolCall fails { std.json.Bad, std.Malformed } {
+    let went: Went = match c.field("status")?.as_str()? { "running" => .Running, "ok" => .Well, "error" => .Badly, _ => { fail std.Malformed { at: 0 } } }
+    ToolCall { name: c.field("name")?.as_str()?, about: c.opt_str("summary")? ?? "", went, output: c.opt_str("output")? ?? "" }
+}
+
+priv fn read_talk_state(c: std.json.Cursor) -> TalkState fails { std.json.Bad, std.Malformed } {
+    let phase: Phase = match c.field("phase")?.as_str()? { "joining" => .Joining, "live" => .Live, "away" => .Away, "refused" => .Refused, _ => { fail std.Malformed { at: 0 } } }
+    TalkState { phase, why: c.opt_str("why")? ?? "", busy: c.bool_or("busy", false)?, title: c.opt_str("title")? ?? "", agent: c.opt_str("agent")? ?? "", model: c.opt_str("model")? ?? "" }
+}
+
+/// Asks for the conversation of that session. Returns the number of the request.
+pub fn Link.open_talk(mut l: Link, mut out: std.bytes.Bytes, session: Key) -> u32 {
+    let n = l.number()
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 1, n.to_u64(), 4)
+    let at = l.host.bytes()
+    session.put(mut at)
+    bphux.put_field(mut body, 4, at)
+    bphux.put_field(mut body, 5, std.bytes.of_str(CONVERSATION))
+    let formats = std.bytes.Bytes.new()
+    put_word(mut formats, TALK)
+    bphux.put_field(mut body, 6, formats)
+    bphux.put_frame(mut out, VIEW_OPEN, body)
+    n
+}
+
+/// Gives the agent a message. Under the same `operation` it gets it once, however often that is sent. `pane` is the
+/// block that it runs in, which the server checks again.
+pub fn Link.tell_agent(mut l: Link, mut out: std.bytes.Bytes, operation: Key, session: Key, pane: Key, text: str) -> u32 {
+    let n = l.number()
+    call_block(mut out, n, operation, (l.host, session), "tell", "agent.tell/1", tell_args(pane, text), false)
+    n
+}
+
+/// Ends what the agent does now. The server answers a repeat with what became of the first.
+pub fn Link.stop_agent(mut l: Link, mut out: std.bytes.Bytes, operation: Key, session: Key, pane: Key) -> u32 {
+    let n = l.number()
+    call_block(mut out, n, operation, (l.host, session), "stop", "agent.stop/1", stop_args(pane), false)
+    n
+}
+
+/// The entry that a message became.
+pub fn told_entry(body: [u8]) -> Option<str> {
+    try { std.json.Cursor.new(block_result(body)?.1).opt_str("entry")? } catch { std.json.Bad { .. } => .None, std.Malformed { .. } => .None }
+}
+
+/// Nobody waits for that view any more. It is closed should it open, and it is no news that it does not.
+pub fn Link.forget_view(mut l: Link, request: u32) { l.unheard.push(request) }
+
+/// Whether a frame is part of a view that is open.
+pub fn is_of_view(kind: u8) -> bool { kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT || kind == VIEW_END }
+
+priv fn tell_args(pane: Key, text: str) -> str { "{\"pane\":\"${pane.text()}\",\"text\":${std.json.encode(text)}}" }
+
+priv fn stop_args(pane: Key) -> str { "{\"pane\":\"${pane.text()}\"}" }

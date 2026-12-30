@@ -34,8 +34,12 @@ priv fn number_unknown(block: bphux.server.Key) -> u32 { 0x80000000u32 | (block.
 
 pub fn Core.far_at(c: Core, host: bphux.server.Key) -> Option<u64> { c.far.find_index { f => f.host == host } }
 
-/// Which of them has the block.
-pub fn Core.far_of(c: Core, block: bphux.server.Key) -> Option<u64> { c.far.find_index { f => f.tiles.any({ t => t.block == block }) } }
+/// Which of them has the block, or the agent in one of its blocks.
+pub fn Core.far_of(c: Core, block: bphux.server.Key) -> Option<u64> { c.far.find_index { f => f.tiles.any({ t => t.block == block }) || f.has_agent(block) } }
+
+priv fn Far.has_agent(f: Far, session: bphux.server.Key) -> bool {
+    if f.link.with_block(session) is .Some(v) && v.row(session) is .Some(r) && r.is_agent() { f.tiles.any { t => r.block.bound_to == .Some(t.block) } } else { false }
+}
 
 /// The connection that a block is shown over.
 pub fn Core.link_of(c: Core, block: bphux.server.Key) -> Option<view bphux.server.Link> {
@@ -115,6 +119,7 @@ pub fn Core.lose_far(mut c: Core, i: u64, why: str) {
     c.forgets_drives(c.far[i].host)
     c.forgets_sends(.Some(c.far[i].host))
     for m in mut c.contents { if m.id.host == name { m.tells_again() } }
+    for t in mut c.agent_talks { if t.pane.host == name { t.again() } }
     c.touched = true
     if waits { c.reach = .None; c.say(.Warning, "what was typed last on ${name} may not have arrived") }
     c.show_session()
@@ -136,6 +141,7 @@ pub fn Core.hear_far(mut c: Core, i: u64, kind: u8, body: [u8]) fails { std.Malf
         c.lose_far(i, if bphux.uint(body, 2) == VERSION_REFUSED { far_version(text_of(body, 3)) } else { text_of(body, 3) })
         return
     }
+    if c.agent_heard(.Some(i), kind, body) { return }
     if kind == bphux.server.OUTPUT { c.printed = true } else { c.touched = true }
     if (kind == bphux.server.BLOCK_RESULT || kind == bphux.ERROR) && (c.drive_answered(.Some(i), kind, body)? || c.send_answered(.Some(i), kind, body)?) || c.told(.Some(i), kind, body) { return }
     let seed = c.seed.clone()

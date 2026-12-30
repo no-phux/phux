@@ -15,10 +15,10 @@ pub fn Link.send_into(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: 
     block.put(mut at)
     bphux.put_field(mut body, 5, at)
     bphux.put_field(mut body, 6, [act])
-    let given = std.bytes.Bytes.new()
-    put_word(mut given, TERMINAL_EVENT)
-    given.push_bytes(event)
-    bphux.put_field(mut body, 7, given)
+    let input = std.bytes.Bytes.new()
+    put_word(mut input, TERMINAL_EVENT)
+    input.push_bytes(event)
+    bphux.put_field(mut body, 7, input)
     bphux.put_frame(mut out, SEND_INPUT, body)
     n
 }

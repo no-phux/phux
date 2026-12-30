@@ -38,6 +38,7 @@ mod now;
 mod resolve;
 mod seen;
 mod view;
+mod whole;
 
 pub use answer::{No, applied};
 pub use convert::Mismatch;
@@ -48,3 +49,4 @@ pub use news::News;
 pub use resolve::{Asker, Meant, resolve};
 pub use seen::Viewer;
 pub use view::{Moment, OneSession};
+pub use whole::whole_of;

@@ -79,7 +79,6 @@ bun tools/src/blood/phone.ts ios-sim-arm64 "$PWD/target/phone/simulator" phone
 
 The phone opens here by default. Work still to do:
 
-- approvals
 - the system's text size
 - signing in to a computer over ssh
 - ports of another computer

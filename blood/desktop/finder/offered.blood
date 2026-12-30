@@ -1,0 +1,48 @@
+/// Which commands Find and the menus offer, on this device and for this pane.
+namespace desk.finder
+
+/// Whether it runs a program of the computer that the app is on, or is about that computer's files. A phone has neither.
+pub fn needs_a_computer(c: desk.base.Command) -> bool {
+    if c.group is .Plugin { return true }
+    match c.name {
+        "check-computer" | "copy-diagnostics" | "links-here" | "links-to-phux" | "check-update" | "install-update" | "channels" => true,
+        "pair-phone" | "phones" | "restore-sessions" | "open-old" | "start-server" | "restart-app" | "quit" => true,
+        "paste-screenshot" | "insert-file" | "choose-font" | "old-app" | "plugins" | "load-plugins" => true,
+        _ => false,
+    }
+}
+
+priv fn in_window(f: desk.base.Facts, c: desk.base.Command) -> bool {
+    if f.hand is .Some(h) && h.far && needs_a_computer(c) { return false }
+    match c.name {
+        // One pane fills a small window in a hand anyway.
+        "fill-window" => !f.compact(),
+        // A hand holds one window.
+        "even-out" | "new-window" | "close-window" | "full-screen" | "quick-terminal" | "list-wider" | "list-narrower" | "just-tui" => f.hand is .None,
+        "move-to-window" | "move-tab-to-window" | "toggle-list" if f.hand is .Some(_) => false,
+        "pop-back" => f.detached,
+        "move-to-window" | "move-tab-to-window" | "toggle-list" => !f.detached,
+        _ => true,
+    }
+}
+
+/// Whether the command means something for the pane that was clicked, or the one with the keyboard.
+priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
+    if !in_window(f, c) { return false }
+    match c.needs {
+        .Agent => { let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }; t.has_talk || !t.no_talk.is_empty() },
+        .Busy => desk.base.why_not_on(f, if on is .Some(_) { on.clone() } else { f.focus.clone() }, .Busy).is_empty(),
+        .Ended | .Wanted | .Heard | .Muted => {
+            let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }
+            match c.needs { .Ended => t.ended, .Wanted => t.wants is .Some(_), .Heard => t.notices is .On, _ => !(t.notices is .On) }
+        },
+        .Pane => on is .Some(_) || f.focus is .Some(_),
+        .Document => { let x = f.share(on ?? (f.focus ?? { return false })) ?? { return false }; !x.picture },
+        .Selection => {
+            let .Some(sel) = f.selection else { return false }
+            let held = sel.clone()
+            if on is .Some(p) { p == held } else { f.focus == .Some(held) }
+        },
+        _ => desk.base.why_not(f, c.needs).is_empty(),
+    }
+}

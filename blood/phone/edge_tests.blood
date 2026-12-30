@@ -1,0 +1,10 @@
+namespace phone
+
+test "a page of the web leads out of the app, and what only the other computer has does not" {
+    let to = desk.app.Reach { line: 1, computer: "mini", url: "https://a.test/x" }
+    assert leads_out(to)
+    for url in ["http://localhost:3000/", "http://127.0.0.1/", "https://id.test/?redirect_uri=http%3A%2F%2Flocalhost%3A9%2F", "mailto:a@b.test", "file:///etc/passwd", "tel:1", "https://me:pw@a.test/"] {
+        assert !leads_out(desk.app.Reach { url: url.clone(), ..to.clone() })
+    }
+    assert !leads_out(desk.app.Reach { port: .Some(3000), ..to.clone() })
+}

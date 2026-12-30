@@ -90,3 +90,11 @@ test "the least heading is smaller than the text" {
     let _ = p.fit(facts(), 480.0)
     assert p.size(facts(), p.rows[0].kind, .Head) < prose(facts())
 }
+
+test "a window that goes to a hand has larger letters, and its lines are broken for those" {
+    let p = Paper.of("some words that go on for more than the one line here", .Creator { you: "" })
+    let f = facts()
+    let _ = p.fit(f, 220.0)
+    f.hand = .Some(desk.base.Hand { safe: ui.Insets.all(0.0) })
+    assert p.fit(f, 220.0) && !p.fit(f, 220.0)
+}

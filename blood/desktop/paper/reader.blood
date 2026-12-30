@@ -16,7 +16,7 @@ pub struct Span { pub from: u64, pub to: u64 }
 pub struct Sought { pub text: str = "", pub exact: bool = false, pub hits: Vec<Span> = [], pub at: u64 = 0 }
 
 pub struct Reader {
-    /// As it came, to copy and to look at.
+    /// As it came, to copy and to look at. Empty for one that was made of many.
     pub raw: str = "",
     pub paper: Paper = Paper {},
     priv by: Option<bphux.paper.By> = .None,
@@ -75,6 +75,38 @@ pub fn Reader.set(mut r: Reader, f: desk.base.Facts, room: ui.Size, raw: str, by
     }
 }
 
+/// A conversation went from `was` to `now`, or the person opened a row of it, and then `stays` keeps the end from being
+/// followed. What is in view and what is marked stay what they are, wherever that stands now.
+pub fn Reader.goes_on(mut r: Reader, f: desk.base.Facts, room: ui.Size, was: bphux.server.Talk, now: bphux.server.Talk, open: [str], stays: bool) {
+    // Nobody can mark what runs away.
+    let ends = !stays && r.marked is .None && r.begun is .None && (r.ends() || r.follows && r.paper.rows.is_empty())
+    let top = r.paper.byte_of(r.top)
+    let (first, above) = (r.paper.doc.place_of(top), r.paper.row_with(top).saturating_sub(r.top))
+    let begun = r.paper.doc.place_of(r.begun ?? 0)
+    let marks = r.marks()
+    let to = if r.chosen > 0 { r.paper.doc.links[r.chosen - 1].clone() } else { "" }
+    r.paper.goes_on(f, was, now, open)
+    r.marked = r.still_marked(marks)
+    r.begun = if r.begun is .Some(_) && begun is .Some(b) { r.paper.doc.byte_at(b) } else { .None }
+    r.chosen = r.paper.doc.still(r.chosen, to)
+    r.look()
+    r.fit(f, room)
+    if ends { r.go(r.paper.rows.len()) } else if first is .Some(p) && r.paper.doc.byte_at(p) is .Some(at) { r.go(r.paper.row_with(at).saturating_sub(above)) }
+}
+
+/// What is marked, by its place and its words.
+priv fn Reader.marks(r: Reader) -> Option<((str, u64), str)> {
+    let s = r.marked?
+    .Some((r.paper.doc.place_of(s.from)?, r.paper.doc.text[s.from..s.to].clone()))
+}
+
+/// The same words at the same place are still marked.
+priv fn Reader.still_marked(r: Reader, was: Option<((str, u64), str)>) -> Option<Span> {
+    let (place, words) = was?
+    let from = r.paper.doc.byte_at(place)?
+    if r.paper.doc.text[from..].starts_with(words) { .Some(Span { from, to: from + words.len() }) } else { .None }
+}
+
 /// The buttons, each with its place in the room.
 priv fn Reader.buttons(r: Reader) -> Vec<(str, i64, i64)> {
     let out: Vec<(str, i64, i64)> = []
@@ -87,8 +119,13 @@ priv fn Reader.buttons(r: Reader) -> Vec<(str, i64, i64)> {
 }
 
 priv fn Reader.lay(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
+    let paper = if r.by is .Some(by) && r.shows is .Drawn { Paper.of(r.raw, by) } else { Paper.plain(r.raw) }
+    r.puts(f, room, move paper)
+}
+
+priv fn Reader.puts(mut r: Reader, f: desk.base.Facts, room: ui.Size, move paper: Paper) {
     let to = if r.chosen > 0 { r.paper.doc.links[r.chosen - 1].clone() } else { "" }
-    r.paper = if r.by is .Some(by) && r.shows is .Drawn { Paper.of(r.raw, by) } else { Paper.plain(r.raw) }
+    r.paper = move paper
     r.marked = .None
     r.begun = .None
     r.chosen = r.paper.doc.still(r.chosen, to)
@@ -153,7 +190,7 @@ priv fn Reader.turn_over(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
 }
 
 priv fn Reader.give(mut r: Reader, mut out: desk.base.Out) {
-    let text = if r.marked is .Some(s) { r.paper.words_in(s) } else { r.raw.clone() }
+    let text = if r.marked is .Some(s) { r.paper.words_in(s) } else if r.raw.is_empty() { r.paper.words_in(Span { from: 0, to: r.paper.doc.text.len() }) } else { r.raw.clone() }
     if text.is_empty() { return }
     r.said = if r.marked is .Some(_) { "Copied what is marked." } else { "Copied this document." }
     out.asks.push(.Copy { text })

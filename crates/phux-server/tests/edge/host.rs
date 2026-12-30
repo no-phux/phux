@@ -106,8 +106,12 @@ impl Host {
         let operation = self.operation();
         let caller = self.caller();
         let opener = self.opener.clone();
+        let mut facts = FACTS;
+        if let Op::Open { block, .. } = &op {
+            facts.placeable = block.made_by.flavor.as_str() != PART;
+        }
         let filled = Filled {
-            facts: FACTS,
+            facts,
             started_by: opener.unwrap_or_else(|| caller.attribution()),
         };
         let filled = vec![filled; new_blocks(&op)];
@@ -224,6 +228,9 @@ impl Done {
         }
     }
 }
+
+/// The flavor of blocks that no tab may hold.
+pub const PART: &str = "part";
 
 pub const FACTS: Facts = Facts {
     placeable: true,

@@ -34,8 +34,6 @@ What the Rust app for Mac and Linux had and this one does not:
 - **A popup** that runs one command. An old key for `popup` is not taken over.
 - **A trackpad's** pinch and swipe.
 - **A background** picture or gradient behind the terminal.
-- **An agent's conversation** as a view of its own, and with it files dropped on one and earlier prompts on Up. An agent is
-  used in its pane; its questions can be answered on the Waiting cards.
 - **A composer** for the chief of staff, and its key.
 - **First-start pages** for permissions: the app says one line that points to Find.
 - **Secure keyboard entry** has no command to switch it on by hand.

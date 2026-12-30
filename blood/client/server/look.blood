@@ -199,8 +199,11 @@ pub fn Link.fit(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, ro
     l.open_at(mut out, block, cols, rows)
 }
 
+/// The session is read on this connection, so that views can be opened.
+pub fn Link.is_ready(l: Link) -> bool { l.stage is .Watching && (l.mirror.current || l.start is .Looks) }
+
 priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, rows: u64) {
-    if !(l.stage is .Watching) || !(l.mirror.current || l.start is .Looks) { return }
+    if !l.is_ready() { return }
     let .Some(v) = l.records(block) else { return }
     let (of, is_down) = (run_of(v, block), v.is_down(block))
     let i = l.look_at(block) ?? { l.looks.push(Look { block, size: (cols, rows), told: (0, 0, .None), of: (0, false) }); l.looks.len() - 1 }

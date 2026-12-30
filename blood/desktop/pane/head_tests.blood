@@ -252,6 +252,31 @@ test "under a finger a head has every tool or one button for the menu" {
     }
 }
 
+test "under a finger the button to the conversation is as high as the head and stands beside the menu" {
+    for wide in [349.0f32, 276.0] { for waits in [false, true] { for kind in [bphux.state.Shown.Terminal, bphux.state.Shown.Talk] {
+        let (h, _) = with_buttons(false, waits, wide)
+        h.f.frames[0].tiles[0].head.h = desk.base.TOUCH
+        h.f.frames[0].tiles[0].below = 0
+        h.f.frames[0].tiles[0].has_talk = true
+        h.f.frames[0].tiles[0].kind = kind
+        let t = h.f.frames[0].tiles[0].clone()
+        h.f.focus = .Some(t.pane.clone())
+        h.f.hand = .Some(desk.base.Hand {})
+        h.f.window = ui.WindowInfo { w: wide + 44.0, h: 400.0, scale: 3.0, focused: true }
+        let scene = ui.Scene.open<Msg>(256, wide + 44.0, 400.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        drawn(h, mut scene, mut shell)
+        let label = strip_id(t).child("label")
+        let talk = scene.rect_of(label.child("talk")) ?? { assert false; return }
+        let title = scene.rect_of(label.child("title")) ?? { assert false; return }
+        let menu = scene.rect_of(strip_id(t).child("more")) ?? { assert false; return }
+        assert talk.h == desk.base.TOUCH && talk.w >= desk.base.TOUCH && menu.right() == wide
+        let last = if waits { scene.rect_of(label.child("answer")) ?? { assert false; return } } else { talk }
+        assert title.right() <= talk.x && last.x >= talk.x && last.right() <= menu.x
+    } } }
+}
+
 test "under a finger every button of the head is as high as it, wide enough and inside it" {
     for (window, wide) in [(393.0f32, 349.0f32), (320.0f32, 276.0f32), (951.0f32, 700.0f32)] { for ended in [false, true] { for waits in [false, true] {
         let (h, _) = with_buttons(ended, waits, wide)

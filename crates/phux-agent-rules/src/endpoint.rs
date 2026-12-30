@@ -1,6 +1,6 @@
 //! Where an agent kind's own server registers itself, from the optional
-//! `[endpoint]` table of its manifest. The server answers
-//! `AGENT_SESSION_ENDPOINT` for a session whose provider is that kind.
+//! `[endpoint]` table of its manifest. `phux-talk` finds the server of the
+//! program in front of a terminal with it.
 //!
 //! ```toml
 //! [endpoint]
@@ -14,7 +14,7 @@
 //! private-flags = ["--standalone", "--server"]  # argv that means "not the shared service"
 //! ```
 //!
-//! This module only reads data: the server reads the program's environment,
+//! This module only reads data: `phux-talk` reads the program's environment,
 //! the file, and the process table. A manifest whose table is invalid has no
 //! endpoint; an override manifest without the table keeps the built-in one.
 

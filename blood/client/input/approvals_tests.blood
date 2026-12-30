@@ -89,3 +89,12 @@ test "a sheet scrolls to its last row and no further" {
 }
 
 priv fn Rig.sheet_at(r: Rig) -> u64 { if r.core.client.overlay is .Some(.Sheet { scroll, .. }) { scroll } else { 999 } }
+
+priv fn closing(subjects: str) -> str { "{\"approvals\":[{\"id\":\"cc\",\"method\":\"close\",\"says\":\"Close 4 panes\",\"subjects\":${subjects}}]}" }
+
+test "what the title only counts is there by name" {
+    let many = approval_rows(closing("[\"terminal:1\",\"terminal:2\",\"terminal:3\",\"terminal:4\"]")) ?? []
+    assert many[0].about == ["terminal:1", "terminal:2", "terminal:3", "terminal:4"]
+    let few = approval_rows(closing("[\"terminal:1\"]")) ?? []
+    assert few[0].about.is_empty()
+}

@@ -19,6 +19,7 @@ mod paired;
 mod runner;
 
 mod again;
+mod agent_fresh;
 mod agent_log;
 mod agent_start;
 mod agents;

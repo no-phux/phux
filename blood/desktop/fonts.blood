@@ -113,7 +113,7 @@ priv fn measure_letters(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.a
 }
 
 pub fn learn_letters(w: ui.Window, mut a: desk.app.App) -> bool needs { ui.WindowHost } {
-    let size = desk.paper.prose_at(a.look.size)
+    let size = desk.paper.prose_at(a.look.size, a.hand)
     if a.letters.size != size { a.letters.forget(); a.letters.size = size }
     let all = a.unknown_letters()
     let leans = a.panes.faces.leans

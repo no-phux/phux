@@ -15,6 +15,8 @@ pub fn Core.act(mut c: Core, a: Action) {
         .FindPaths { root, query, host } => c.find_paths(root, query, host),
         .Browse { path } => c.browse(path),
         .FindAgents => c.find_agents(),
+        // Also when no session is here.
+        .Approve { id, yes } => c.decide_approval(id, yes),
         // Plugins and Lua run beside this client, and phux knows itself what server this is.
         .RunPlugin { plugin, action, from } => c.run_plugin(plugin, action, from),
         .TellPlugin { text } => c.tell_plugin(text),
@@ -27,6 +29,9 @@ pub fn Core.act(mut c: Core, a: Action) {
         .Follow { pane, to } => c.follow(pane, to),
         .Hover { pane, way } => { if c.pane_at(pane) is .Some(i) { c.client.panes[i].under = way } },
         .EditLine { pane, .. } | .PointLine { pane, .. } => { let _ = c.use_content(pane, a) },
+        .ShowTalk { pane, on } => c.show_talk(pane, on),
+        .SayToAgent { pane } => { if c.agent_talk_at(pane) is .Some(k) && !c.only_looks() { c.says_to_agent(k) } },
+        .StopAgent { pane } => c.stop_agent(pane),
         .FindJump { .. } | .Bound { .. } => {},
         .Say { text } => c.say(.Info, text),
         .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch | .LinkAgree => c.act_on_link(a),

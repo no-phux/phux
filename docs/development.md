@@ -158,6 +158,7 @@ worktrees or reach for `cargo clean` as routine maintenance.
 | server, TUI, CLI | `just crate-check phux-server` |
 | agent integrations | `just integration-check pi` (or runtime, opencode-v2, opencode-rune, omp, claude, grok, muse, minimal) |
 | one real agent, with no login (Linux, `bwrap`) | `just agent-real claude` (or codex, grok, opencode, pi, omp) |
+| OpenCode in its terminal and as a chat (Linux, `bwrap`) | `just agent-real opencode target/debug/phux --chat` |
 | phone client (Rune) | `just rune-check` |
 | everything | `just check` |
 

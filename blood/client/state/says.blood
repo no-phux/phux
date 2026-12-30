@@ -2,7 +2,7 @@
 /// does and what nobody has seen; and the box of a popup.
 namespace bphux.state
 
-pub fn Core.say_state(mut c: Core, i: u64, l: bphux.server.Link, r: bphux.server.Row) {
+pub fn Core.say_state(mut c: Core, i: u64, l: bphux.server.Link, v: bphux.server.View, r: bphux.server.Row) {
     let b: view bphux.server.Block = r.block
     if r.live.status is .Some(s) { c.occupied(i, s.detail.occupant) } else { c.occupied(i, Occupant {}) }
     let (agent, state) = row_agent(r)
@@ -10,10 +10,10 @@ pub fn Core.say_state(mut c: Core, i: u64, l: bphux.server.Link, r: bphux.server
     c.client.panes[i].agent_state = move state
     c.client.panes[i].seen = row_seen(r)
     c.client.panes[i].ended = how_ended(b)
-    c.client.panes[i].hidden = if l.mirror.view is .Some(v) { v.is_off(r) } else { false }
+    c.client.panes[i].hidden = v.is_off(r)
     // The server says so in this word.
     c.client.panes[i].frozen = match r.live.status { .Some(s) => s.note == "frozen", .None => false }
-    c.client.panes[i].ask = c.question(l, b.key, r.live.asks)
+    c.client.panes[i].ask = c.question(l, v, r)
     c.client.panes[i].notices = b.notices
     if !b.notices.counts() { c.client.panes[i].bell = false }
     c.mark(c.client.panes[i].id.clone(), row_unseen(r))

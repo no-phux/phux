@@ -84,6 +84,60 @@ fn a_question_is_heard_once_whatever_happens_on_the_way() {
     assert_eq!(news(&mut client, &mut told), []);
 }
 
+/// A pane, and the session of the agent in it, which is a part of that.
+fn with_a_part() -> (Host, Client, [BlockKey; 2]) {
+    let (mut host, session, pane) = Host::with_shell();
+    let part = NewBlock {
+        bound_to: Some(pane),
+        ..agent("session")
+    };
+    let part = host.open_block(part, nowhere(session));
+    let client = Client::new(&host, session);
+    (host, client, [pane, part])
+}
+
+#[test]
+fn a_question_of_a_pane_and_of_its_agent_is_heard_once() {
+    let (mut host, mut client, [pane, part]) = with_a_part();
+    let mut told = Told::new();
+    let mut hears = |host: &Host| {
+        client.listen(host);
+        news(&mut client, &mut told)
+    };
+    assert_eq!(hears(&host), []);
+    host.now(part, |live| live.asks.push(ask("per_1")));
+    assert_eq!(hears(&host), [asked(part, "per_1")]);
+    host.now(pane, |live| live.asks.push(ask("title")));
+    assert_eq!(hears(&host), [], "it is the same one");
+    // The next one is not, though the pane still has the last.
+    host.now(part, |live| live.asks = vec![ask("per_2")]);
+    assert_eq!(hears(&host), [asked(part, "per_2")]);
+    host.now(pane, |live| live.asks = vec![ask("title again")]);
+    assert_eq!(hears(&host), []);
+    // Two of them are two.
+    host.now(part, |live| live.asks.push(ask("per_3")));
+    assert_eq!(hears(&host), [asked(part, "per_3")]);
+    // The pane may be the first that says it.
+    host.now(part, |live| live.asks.clear());
+    host.now(pane, |live| live.asks = vec![ask("first")]);
+    assert_eq!(hears(&host), [asked(pane, "first")]);
+    host.now(part, |live| live.asks.push(ask("second")));
+    assert_eq!(hears(&host), []);
+}
+
+#[test]
+fn a_part_waits_as_the_pane_it_is_in() {
+    let (mut host, client, [pane, part]) = with_a_part();
+    host.now(part, |live| live.asks.push(ask("per_1")));
+    let mut client = Client::new(&host, client.session);
+    client.listen(&host);
+    let rows = phux_client_core::blocks::rows(client.view());
+    let waits: Vec<_> = rows.iter().map(|row| (row.block, row.needs_you)).collect();
+    assert_eq!(waits, [(pane, true), (part, false)]);
+    assert_eq!(client.view().whole_of(part), pane);
+    assert_eq!(client.view().whole_of(pane), pane);
+}
+
 #[test]
 fn every_finish_is_heard_once_also_through_a_gap() {
     let (mut host, session, _) = Host::with_shell();

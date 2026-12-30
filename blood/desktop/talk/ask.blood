@@ -1,0 +1,117 @@
+/// The question that an agent waits with, at the end of its conversation. It is the one of the waiting list, and is
+/// answered as there.
+namespace desk.talk
+
+/// A question of more rows, beside what it is about, is read on its card.
+priv const LINES: u64 = 12
+priv const GAP: f32 = 6.0
+/// What a button has around its words.
+priv const AROUND: f32 = 24.0
+/// Where there is something to choose from, the way to an answer of one's own.
+priv const ELSE: str = "Something else…"
+
+pub enum Msg {
+    Answer { id: str, text: str },
+    /// To its card, where an answer can be typed and all of it is read.
+    Card,
+    /// To the only place where it can be answered.
+    Terminal,
+    Reads(Turns),
+}
+
+/// How it is laid out. `rows` are what is asked, in the first `asks` of them, and what it is about. `more`: too much for
+/// the room, so it is read on its card.
+pub struct Question {
+    priv id: str, priv rows: Vec<str>, priv asks: u64, priv told: Told = Told {}, priv part: Part = Part { shown: 0 }, priv notes: Vec<str> = [], priv more: bool = false,
+    priv answers: Vec<str> = [], priv words: bool = false, priv beside: bool = true, priv at: bphux.state.AnswerAt, priv wide: f32, pub high: f32,
+}
+
+/// The first one of that pane, in the room that it may take.
+pub fn question(f: desk.base.Facts, on: desk.base.PaneRef, room: ui.Size, reads: Reads) -> Option<Question> {
+    let i = f.waiting.find_index({ w => w.place.line == on.line && w.place.pane == .Some(on.pane.clone()) && w.open() })?
+    let w: view desk.base.Waiting = f.waiting[i]
+    let (from, to) = desk.paper.column(f, room.w)
+    let wide = to - from - 2.0 * desk.base.PAD
+    let rows = broken(f, w.text ?? "It waits for you.", wide)
+    let asks = rows.len()
+    let id = if w.id is .Some(id) { id.clone() } else { "" }
+    let told = told(f, w.more, wide)
+    rows.append_move(told.about.clone())
+    let notes: Vec<str> = []
+    for n in w.more.notes { notes.append_move(broken(f, n, wide)) }
+    let answers = if w.at is .Here && !w.answers.any({ a => desk.paper.wide_of(f, a) + AROUND > wide }) { w.answers.clone() } else { [] }
+    let words = w.more.words && !answers.is_empty()
+    let beside = across(f, answers, words) <= wide
+    let texts = rows.len() + notes.len()
+    let high = around(f, w.at, if beside { 1 } else { answers.len() + if words { 1 } else { 0 } }) + texts.to_f32() * line_high(f)
+    if texts <= LINES && high <= room.h && told.part(f, room.h - high, reads.wants_more(id)) is .Some(part) {
+        return .Some(Question { id, rows, asks, high: high + told.high(f, part), told, part, notes, answers, words, beside, at: w.at, wide })
+    }
+    // Nobody agrees to what they could not read.
+    rows.truncate(lines_in(f, room.h - around(f, w.at, 1)))
+    let high = around(f, w.at, 1) + rows.len().to_f32() * line_high(f)
+    .Some(Question { id, rows, asks, more: true, at: w.at, wide, high })
+}
+
+priv fn broken(f: desk.base.Facts, text: str, wide: f32) -> Vec<str> { [text[s.0..s.1].clone() for s in desk.paper.lines_of(f, text, wide)] }
+
+/// The answers next to each other.
+priv fn across(f: desk.base.Facts, answers: [str], words: bool) -> f32 {
+    let need: f32 = if words { desk.paper.wide_of(f, ELSE) + AROUND + GAP } else { 0.0 }
+    for a in answers { need += desk.paper.wide_of(f, a) + AROUND + GAP }
+    std.num.max(need - GAP, 0.0)
+}
+
+/// All of it that is not its text, with so many rows of buttons.
+priv fn around(f: desk.base.Facts, at: bphux.state.AnswerAt, buttons: u64) -> f32 { 2.0 * desk.base.PAD + desk.base.AROUND + if at is .Sent { 0.0 } else { buttons.to_f32() * (button_high(f) + GAP) } }
+
+priv fn lines_in(f: desk.base.Facts, high: f32) -> u64 { std.num.clamp(std.num.max(high, 0.0) / line_high(f), 1.0, LINES.to_f32()).to_u64() }
+
+priv fn line_high(f: desk.base.Facts) -> f32 { (desk.paper.prose(f) * 1.5).round() }
+
+priv fn button_high(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { 32.0 } }
+
+pub fn draw(q: Question, f: desk.base.Facts, reads: Reads, wide: f32, mut v: ui.View<Msg>) {
+    let (from, to) = desk.paper.column(f, wide)
+    let place = ui.Insets { left: from, top: desk.base.AROUND, right: wide - to, bottom: 0.0 }
+    v.col("question", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: q.high }, style: v.style(ui.Style { pad: place, ..desk.base.fades(f) }) }) { mut v =>
+        let box = ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: desk.base.ROUNDER, bg: .Some(f.look.warn.with_alpha(0.12)) }
+        v.col("box", ui.Box { w: .Fill, h: .Fill, style: v.style(box) }) { mut v =>
+            for i in 0..q.rows.len() {
+                row("row", i, if q.more && i + 1 == q.rows.len() { "${q.rows[i]} …" } else { q.rows[i] }, f, if i < q.asks { f.look.text } else { f.look.quiet }, mut v)
+            }
+            v.scope("body", |move m: Turns| -> Msg { .Reads(move m) }, |mut v: ui.View<Turns>| draw_told(q.told, reads, f, q.id, q.part, q.wide, mut v))
+            for i in 0..q.notes.len() { row("note", i, q.notes[i], f, f.look.quiet, mut v) }
+            answers(q, f, mut v)
+        }
+        v.describe_label("The agent asks")
+    }
+}
+
+priv fn row(key: str, i: u64, text: str, f: desk.base.Facts, ink: ui.Color, mut v: ui.View<Msg>) {
+    v.row_at(key, i, ui.Box { w: .Fill, h: .Fixed { pt: line_high(f) }, align: .Center }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(desk.base.words(desk.paper.prose(f), ink))) }
+}
+
+priv fn answers(q: Question, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    if q.at is .Sent { return }
+    let look = ui.Box { w: .Fill, h: .Hug, gap: GAP, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: GAP, right: 0.0, bottom: 0.0 } }) }
+    if q.beside { v.row("answers", look) { mut v => each(q, f, .Hug, mut v) } } else { v.col("answers", look) { mut v => each(q, f, .Fill, mut v) } }
+}
+
+priv fn each(q: Question, f: desk.base.Facts, wide: ui.Sizing, mut v: ui.View<Msg>) {
+    if q.at is .Program { press(f, "terminal", "Answer in the Terminal", wide, mut v, .Terminal); return }
+    if q.answers.is_empty() { press(f, "card", if q.more { "Read All of It…" } else { "Answer…" }, wide, mut v, .Card) }
+    for i in 0..q.answers.len() { press(f, "answer${i}", q.answers[i], wide, mut v, .Answer { id: q.id.clone(), text: q.answers[i].clone() }) }
+    if q.words { press(f, "else", ELSE, wide, mut v, .Card) }
+}
+
+/// Words that do something, beside others.
+priv fn link(f: desk.base.Facts, key: str, says: str, mut v: ui.View<Turns>, move msg: Turns) {
+    if f.hand is .None { desk.base.small_button(f, key, says, .Bare, mut v, move msg); return }
+    let look = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(desk.base.BODY, f.look.accent) }
+    v.button_box(key, says, .Hug, .Fixed { pt: desk.base.TOUCH }, v.style(look), move msg)
+}
+
+priv fn press(f: desk.base.Facts, key: str, says: str, wide: ui.Sizing, mut v: ui.View<Msg>, move msg: Msg) {
+    v.button_box(key, says, wide, .Fixed { pt: button_high(f) }, v.style(desk.base.button_look(f, .Calm)), move msg)
+}

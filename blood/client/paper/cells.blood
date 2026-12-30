@@ -231,7 +231,7 @@ priv fn look_of(r: Run, kind: Kind, chosen: bool) -> str {
     let ink = match r.ink {
         .Head if kind.is_quiet() => "2", .Plain | .Open => "", .Strong | .Head => "1", .Slant => "3", .Struck => "9", .Quiet => "2",
         .Code => if kind is .Code { "" } else { "36" },
-        .Done | .Good => "32", .Warn => "33", .Bad => "31", .Busy => "34", .Button => "",
+        .Done | .Good => "32", .Warn => "33", .Bad => "31", .Busy => "34", .Button => "", .Fold => "2",
     }
     if r.link == 0 { ink } else if ink.is_empty() { "4" } else { "4;${ink}" }
 }

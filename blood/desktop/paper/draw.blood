@@ -24,14 +24,17 @@ pub fn row(p: Paper, f: desk.base.Facts, i: u64, wide: f32, lit: [Lit], chosen: 
 
 priv fn Paper.is_fresh(p: Paper, to: str) -> bool { p.fresh.any({ x => x.0 == to }) }
 
+/// The ground of a row that is one with those above and below it. What goes beyond the row is cut, so only the ends of the
+/// block are round.
+priv fn block(p: Paper, f: desk.base.Facts, r: Row, fill: ui.Color, round: f32, mut v: ui.View<Msg>) {
+    let (top, end) = (if r.begins { p.air(f, r.y) } else { -round }, if r.ends { r.high } else { r.high + round })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.left, top, p.edge - r.left, end - top), fill, radius: round })
+}
+
 /// The bars of a quote, the ground of code, and the lines of a table.
 priv fn marks(p: Paper, f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
-    if r.kind is .Code {
-        // What goes beyond the row is cut, so only the ends of the block are round.
-        let round = f.look.finish.control
-        let (above, below) = (if r.begins { 0.0 } else { round }, if r.ends { 0.0 } else { round })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.left, -above, p.edge - r.left, r.high + above + below), fill: f.look.under, radius: round })
-    }
+    if r.kind is .Code { block(p, f, r, f.look.under, f.look.finish.control, mut v) }
+    if r.voice is .Person { block(p, f, r, f.look.accent.with_alpha(0.16), desk.base.ROUNDER, mut v) }
     for q in 0..r.quotes { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(p.quote_at(f, q), 0.0, 3.0, r.high), fill: f.look.line }) }
     let low: Option<f32> = match r.kind {
         .Rule => .Some((r.high / 2.0).floor()),
@@ -48,10 +51,10 @@ priv fn marks(p: Paper, f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
 priv fn Row.is_head(r: Row, p: Paper) -> bool { r.from < r.to && r.kind is .Cells { .. } && p.parts[r.from].ink is .Head }
 
 priv fn colour(f: desk.base.Facts, kind: bphux.paper.Kind, x: Part) -> ui.Color {
-    if x.link > 0 && !(x.ink is .Button) { return f.look.accent }
+    if x.link > 0 && !(x.ink is .Button | .Fold) { return f.look.accent }
     match x.ink {
         .Head if kind.is_quiet() => f.look.quiet,
-        .Quiet => f.look.quiet, .Good => f.look.good, .Warn => f.look.warn, .Bad => f.look.bad, .Busy => f.look.accent,
+        .Quiet | .Fold => f.look.quiet, .Good => f.look.good, .Warn => f.look.warn, .Bad => f.look.bad, .Busy => f.look.accent,
         .Plain | .Strong | .Slant | .Struck | .Code | .Head | .Done | .Open | .Button => f.look.text,
     }
 }
@@ -67,7 +70,7 @@ priv fn ground(p: Paper, f: desk.base.Facts, r: Row, x: Part, chosen: bool, mut 
         let more = if x.ink is .Button { 0.0 } else { BUTTON }
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - more, (mid - size * 0.72).round(), x.wide + 2.0 * more, (size * 1.44).round()), fill: ink, radius: f.look.finish.control, border_w: ring, border_color: f.look.accent })
     }
-    if x.ink is .Button { return }
+    if x.ink is .Button | .Fold { return }
     if x.ink is .Code && !(r.kind is .Code) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - 2.0, (mid - size * 0.75).round(), x.wide + 4.0, (size * 1.5).round()), fill: f.look.under, radius: f.look.finish.icon }) }
     underline(f, r, x, mid, size, mut v)
 }
@@ -97,6 +100,11 @@ priv fn part(p: Paper, f: desk.base.Facts, r: Row, x: Part, k: u64, mut v: ui.Vi
     let key = if x.link > 0 { p.doc.links[x.link - 1].clone() } else { "part" }
     v.row_at(key, k, ui.Box { w: .Hug, h: .Fixed { pt: r.pad + r.text }, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: x.at + in_by, top: r.pad, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         if x.ink is .Done | .Open { task(f, size, x.ink is .Done, mut v); return }
+        let folded = x.ink is .Fold && said.starts_with("▸")
+        if folded || x.ink is .Fold && said.starts_with("▾") {
+            v.row("sign", ui.Box { w: .Fixed { pt: size }, h: .Fill, align: .Center }) { mut v => v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut c => desk.base.chevron(folded, f.look.quiet, mut c) } }
+            said = said["▸ ".len..].clone()
+        }
         let look = ui.Style { font: ui.Font.sized(size, face(p, f, r, x.ink)), color: .Some(colour(f, r.kind, x)), text_trim: .Cap, skip_text_measure: true, hover_bg: if x.link > 0 { .Some(f.look.picked) } else { .None } }
         // A little more than was reckoned: letters that keep apart must not cost the last one.
         desk.base.one_line("text", said, .Fixed { pt: (x.wide - 2.0 * in_by) * 1.03 + 2.0 }, look, mut v)

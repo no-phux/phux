@@ -27,6 +27,7 @@ use crate::life::{command, made, session, state};
 use crate::person::configure;
 use crate::server::{built, tell, until};
 
+mod begins;
 mod meanwhile;
 mod off;
 mod pages;

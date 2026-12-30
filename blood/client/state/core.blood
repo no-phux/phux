@@ -47,8 +47,14 @@ pub struct Core {
     pub contents: Vec<Content> = [],
     pub content_copy: Option<str> = .None,
     priv buttons: bphux.paper.Buttons = bphux.paper.Buttons {},
-    /// The server announced an approval, and the list has not been read since.
+    /// What waits on that computer until its owner says yes, the oldest first.
+    pub approvals: Vec<bphux.input.ApprovalRow> = [],
+    /// What came of those that this client decided.
+    pub decided: Vec<ApprovalDecided> = [],
+    /// One of the two is another than when somebody last looked.
     pub approvals_due: bool = false,
+    /// When to ask for them again, and what was seen last.
+    priv approvals_again: Option<(u64, Option<u64>)> = .None,
     pub reach: Option<Reach> = .None,
     /// The server said that it stops only to start again.
     pub restarts: bool = false,
@@ -135,6 +141,8 @@ pub struct Core {
     pub placed: bool = false,
     /// The unseen marks as the server has them, and the panes whose marks are followed.
     pub marks: Vec<Mark> = [],
+    /// The agents that are read as conversations, or were.
+    pub agent_talks: Vec<AgentTalk> = [],
     /// Notes that are for the person wherever they look, for the event loop to take.
     pub notes: Vec<PaneNote> = [],
     /// The client shows notes in its own way: all of them go to `notes`, and no box opens.

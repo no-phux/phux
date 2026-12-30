@@ -13,7 +13,9 @@ use super::view::SessionView;
 /// whether at all while the block is on screen, is up to each client.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum News {
-    /// A block asks something new. A question that only changed is not new.
+    /// A block asks something new. A question that only changed is not new, and
+    /// neither is one that a pane and the session of the agent in it both ask
+    /// ([`SessionView::whole_of`]): it is of the first that did.
     Asked {
         /// The block.
         block: BlockKey,
@@ -91,6 +93,8 @@ pub struct Told {
     all: BTreeSet<Id>,
     /// The same, the oldest first.
     order: VecDeque<Id>,
+    /// Questions that another block of the same whole asked as well.
+    pairs: BTreeSet<Id>,
 }
 
 /// Most news remembered.
@@ -109,11 +113,11 @@ impl Told {
     /// What of `notes` is new.
     pub(super) fn hear(&mut self, notes: &mut Notes) -> Vec<News> {
         let mut out = Vec::new();
-        for (news, known) in notes.0.drain(..) {
+        for Note { news, known, twins } in notes.0.drain(..) {
             let id = news.id();
             if self.all.insert(id.clone()) {
-                self.order.push_back(id);
-                if !known {
+                self.order.push_back(id.clone());
+                if !self.is_twin(id, twins) && !known {
                     out.push(news);
                 }
             }
@@ -121,16 +125,36 @@ impl Told {
         while self.order.len() > MOST_TOLD {
             if let Some(oldest) = self.order.pop_front() {
                 self.all.remove(&oldest);
+                self.pairs.remove(&oldest);
             }
         }
         out
     }
+
+    /// Whether one of `twins` was heard, and no other was the same as that.
+    fn is_twin(&mut self, id: Id, twins: Vec<Id>) -> bool {
+        let mut twins = twins.into_iter();
+        let twin = twins.find(|twin| self.all.contains(twin) && !self.pairs.contains(twin));
+        let Some(twin) = twin else {
+            return false;
+        };
+        self.pairs.extend([id, twin]);
+        true
+    }
 }
 
-/// What changes brought, and whether it was so when the session was first
-/// read. Not checked against what was heard before.
+/// What changes brought. Not checked against what was heard before.
 #[derive(Debug, Clone, Default)]
-pub struct Notes(VecDeque<(News, bool)>);
+pub struct Notes(VecDeque<Note>);
+
+#[derive(Debug, Clone)]
+struct Note {
+    news: News,
+    /// It was so when the session was first read.
+    known: bool,
+    /// What may be the same question, of another block that is one with this.
+    twins: Vec<Id>,
+}
 
 /// How things were before: a block as it was, and a close that waited.
 #[derive(Debug, Default)]
@@ -142,10 +166,14 @@ pub(super) struct Before<'a> {
 
 impl Notes {
     fn note(&mut self, news: News, known: bool) {
+        self.note_one_of(news, known, Vec::new());
+    }
+
+    fn note_one_of(&mut self, news: News, known: bool, twins: Vec<Id>) {
         if self.0.len() == MOST_NOTED {
             self.0.pop_front();
         }
-        self.0.push_back((news, known));
+        self.0.push_back(Note { news, known, twins });
     }
 
     /// Note what is new in `view`. `known`: it is only seen for the first
@@ -153,6 +181,7 @@ impl Notes {
     pub(super) fn compare(&mut self, before: &Before<'_>, view: &SessionView, known: bool) {
         for (key, old) in &before.blocks {
             if let Some(new) = view.row(*key) {
+                self.asks(*old, new, view, known);
                 self.block(*old, new, known);
             }
         }
@@ -171,16 +200,19 @@ impl Notes {
         }
     }
 
+    fn asks(&mut self, old: Option<&BlockRead>, new: &BlockRead, view: &SessionView, known: bool) {
+        let was_asked =
+            |ask: &str| old.is_some_and(|old| old.live.asks.iter().any(|was| was.id == ask));
+        let asked = asked(new).filter(|(_, _, ask)| !was_asked(ask));
+        for (block, run, ask) in asked {
+            let twins = twins(new.block.key, view);
+            self.note_one_of(News::Asked { block, run, ask }, known, twins);
+        }
+    }
+
     fn block(&mut self, old: Option<&BlockRead>, new: &BlockRead, known: bool) {
         let block = new.block.key;
         let run = new.block.run.as_deref();
-        for ask in &new.live.asks {
-            let asked = old.is_some_and(|old| old.live.asks.iter().any(|was| was.id == ask.id));
-            if !asked {
-                let (run, ask) = (run.map(|run| run.id), ask.id.clone());
-                self.note(News::Asked { block, run, ask }, known);
-            }
-        }
         let was = old.and_then(|old| old.live.finished);
         if let Some(at) = new.live.finished.filter(|at| Some(*at) > was) {
             self.note(News::Finished { block, at }, known);
@@ -213,6 +245,25 @@ impl Notes {
             _ => {}
         }
     }
+}
+
+/// What a block asks now, with the run that does.
+fn asked(row: &BlockRead) -> impl Iterator<Item = (BlockKey, Option<RunId>, String)> + '_ {
+    let run = row.block.run.as_deref().map(|run| run.id);
+    let asks = row.live.asks.iter();
+    asks.map(move |ask| (row.block.key, run, ask.id.clone()))
+}
+
+/// What the others ask that are one with this block.
+fn twins(block: BlockKey, view: &SessionView) -> Vec<Id> {
+    let whole = view.whole_of(block);
+    let others = view.blocks().map(|other| other.key);
+    let others = others.filter(|other| *other != block && view.whole_of(*other) == whole);
+    let others = others.filter_map(|other| view.row(other));
+    others
+        .flat_map(asked)
+        .map(|(block, run, ask)| Id::Asked(block, run, ask))
+        .collect()
 }
 
 /// Whether a block that left did so without anyone asking.

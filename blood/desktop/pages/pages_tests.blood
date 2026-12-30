@@ -89,7 +89,7 @@ test "a document among the panes does what a pane does, by the same commands" {
 test "keys reach a document only while it is the pane with the keyboard" {
     let space = ui.InputEvent { kind: .Text { text: " " }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 400.0, 160.0), mods: ui.Mods {}, time_ns: 0 }
     let (f, s) = tiled(11)
-    assert key(s, f, space) is .Some(.Page { rows: 1 })
+    assert key(s, f, space) is .Some(.Read(.Page { rows: 1 }))
     let (g, t) = tiled(1)
     assert key(t, g, space) is .None
 }
@@ -211,6 +211,83 @@ test "the pointer selects on the line, in any of its rows" {
     let marks = (typing(f, f.shares[0], t.at.w, t.at.h) ?? { assert false; Typing {} }).marks
     assert marks.len() == 1 && marks[0].2 == "word"
     assert on_line(mut s, mut f, .Read(.Press { x: 20.0, y: 20.0, clicks: 1 })).starts_with(" ") && !s.selected(f, at(11), true)
+}
+
+/// A conversation in the tile 11, with that draft.
+priv fn talking(draft: str) -> (desk.base.Facts, State) {
+    let f = facts()
+    f.focus = .Some(at(11))
+    let line = bphux.input.Line.message()
+    line.does(.Insert { text: draft.clone() })
+    f.shares[0] = desk.base.Share { on: at(11), picture: false, talk: .Some(desk.base.Agent { who: "build · m1" }), line: .Some(line) }
+    let s = opened(mut f, 11)
+    let said: Vec<bphux.server.Said> = [bphux.server.Said { id: "1", by: .Person, text: "the first" }, bphux.server.Said { id: "2", by: .Tool, call: .Some(bphux.server.ToolCall { name: "Bash", went: .Well }) }]
+    heard(mut s, f, .Said { on: at(11), version: 1, talk: bphux.server.Talk { said } }, mut desk.base.Out {})
+    (move f, move s)
+}
+
+test "tools in a conversation open and close where they stand" {
+    let (f, s) = talking("")
+    let shut = s.pages[0].reader.paper.rows.len()
+    let _ = does(mut s, f, 11, .Read(.Link(.Follow { n: 1 })))
+    assert s.pages[0].reader.paper.rows.len() > shut
+    let _ = does(mut s, f, 11, .Read(.Link(.Follow { n: 1 })))
+    assert s.pages[0].reader.paper.rows.len() == shut
+}
+
+test "Enter sends what is typed, whatever Tab chose above, and with nothing typed it goes to that" {
+    let enter = pressed(.Key { key: .Enter, repeat: false })
+    let shifted = pressed(.Key { key: .Enter, repeat: false })
+    shifted.mods.shift = true
+    let (f, s) = talking("")
+    let _ = does(mut s, f, 11, .Read(.Choose { back: false }))
+    assert s.pages[0].reader.chosen == 1 && key(s, f, enter) is .Some(.Read(.Go))
+    let line = bphux.input.Line.message()
+    line.does(.Insert { text: "go on" })
+    f.shares[0].line = .Some(line)
+    // Before anything else is worked out, too.
+    assert key(s, f, enter) is .None && key(s, f, shifted) is .None
+    look(mut s, f)
+    f.shares[0].line = .Some(bphux.input.Line.message())
+    look(mut s, f)
+    assert s.pages[0].reader.chosen == 0 && key(s, f, enter) is .None
+}
+
+test "who types after marking something is at the end again, and follows what is said" {
+    let (f, s) = talking("")
+    let said: Vec<bphux.server.Said> = [bphux.server.Said { id: "${i}", by: .Person, text: "prompt ${i}" } for i in 0..90u64]
+    heard(mut s, f, .Said { on: at(11), version: 2, talk: bphux.server.Talk { said: said.clone() } }, mut desk.base.Out {})
+    let _ = does(mut s, f, 11, .Read(.Press { x: 60.0, y: 20.0, clicks: 3 }))
+    let _ = does(mut s, f, 11, .Read(.Lift))
+    assert s.pages[0].reader.marked is .Some(_)
+    let line = bphux.input.Line.message()
+    line.does(.Insert { text: "go on" })
+    f.shares[0].line = .Some(line)
+    look(mut s, f)
+    let was = s.pages[0].reader.top
+    for i in 90..99u64 { said.push(bphux.server.Said { id: "${i}", by: .Person, text: "prompt ${i}" }) }
+    heard(mut s, f, .Said { on: at(11), version: 3, talk: bphux.server.Talk { said } }, mut desk.base.Out {})
+    assert s.pages[0].reader.marked is .None && s.pages[0].reader.top > was
+}
+
+test "all of a conversation is copied in lines" {
+    let (f, s) = talking("")
+    let out = desk.base.Out {}
+    update(mut s, f, at(11), .Read(.Copy), mut out)
+    assert out.asks[0] is .Copy { text } && text.starts_with("the first\n") && text.contains("Bash")
+}
+
+test "up goes through the rows of a draft, and from an empty one to the prompts" {
+    let up = ui.InputEvent { kind: .Key { key: .Up, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 400.0, 160.0), mods: ui.Mods {}, time_ns: 0 }
+    let (f, s) = talking("one\ntwo")
+    assert key(s, f, up) is .Some(.Step(Step { up: true, extend: false }))
+    let out = desk.base.Out {}
+    update(mut s, f, at(11), .Step(Step { up: true, extend: false }), mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Input { act: .EditLine { edit: .Select { from: 3, to: 3 }, .. }, .. }
+    let (g, t) = talking("")
+    let recalled = desk.base.Out {}
+    update(mut t, g, at(11), .Step(Step { up: true, extend: false }), mut recalled)
+    assert recalled.asks.len() == 2 && recalled.asks[1] is .Input { act: .EditLine { edit: .Insert { text: "the first" }, .. }, .. }
 }
 
 test "a tile without a picture says why, once and in its place" {
