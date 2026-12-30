@@ -56,6 +56,9 @@ extension HandSurface {
         try probe.checkpoint("swipe: modes off, then the wheel count")
         try await Task.sleep(for: .seconds(12))
         await swipe(by: -110)
+        // A switch takes a moment. Typing at once could reach pane 2, where $f is empty, and the count would be wrong.
+        // expect() is not used here: its tap would go to the program.
+        try await Task.sleep(for: .seconds(1))
         keyboard.qualify("printf '\\033[?1000l\\033[?1002l\\033[?1003l\\033[?1006l'; echo WHEELS$(( $(LC_ALL=C grep -a -o '<6[45];' \"$f\" | wc -l) )); rm -f \"$f\"")
         try await until("the wheel turns the program got") { try await self.wordAboveCaret() } is: {
             $0.hasPrefix("WHEELS") && $0 != "WHEELS0"
