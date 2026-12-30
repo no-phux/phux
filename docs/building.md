@@ -168,8 +168,8 @@ answer) and `link`. Show `body` before you offer a yes.
 fields above and a nullable `elapsed_seconds`. Omitted/empty `--id` becomes `ask-<pid>`.
 Limits: ID 128 UTF-8 bytes, question 4096, at most 16 suggestions of 512 bytes,
 each with non-whitespace text. SDK-owned panes require their native
-controller. A pane whose shell is at its prompt refuses a question: nothing there
-would read the answer. Either kind sets no `title` and is
+controller. A pane whose shell is at its prompt can be asked about too: whoever ran `phux ask`
+reads the answer. Either kind sets no `title` and is
 read with `phux agent questions @1`. There `question` is one line, and one that does not fit in it
 is whole in `body`.
 
@@ -182,8 +182,12 @@ answer=$(phux ask --wait --id deploy-7 --suggest yes --suggest no . "Deploy to s
 | `phux ask` exits | When |
 | --- | --- |
 | 0 | It is answered: stdout has the answer, and with `--json` the document has `answer` |
-| 1 | The question was taken back (`not_answered`); Ctrl-C does that too |
+| 1 | The question was taken back (`not_answered`); Ctrl-C and `kill` do that too |
 | 124 | `--timeout` ran out (`timed_out`); the question stays open |
+
+A question with `--wait` is open as long as its command waits, also about a pane whose shell is
+at its prompt. When the command is gone without a word, as after `kill -9`, the server takes the
+question back within 30 seconds.
 
 Without `--wait` it ends at once, and `phux ask --result deploy-7 .` prints the
 answer later. The server keeps the last 16 in memory, and through an upgrade,
