@@ -2,7 +2,7 @@
 focus
 wait $
 run split-right
-type clear; echo deep-$((40+2)); seq 1 5000; echo end$((1+1)); /bin/ca?
+type clear; echo deep-$((40+2)); seq 1 5000; echo end$((1+1)); /bin/ca[t]
 key enter
 wait end2
 # Only the name of the pane has this word, once the server knows what runs.
