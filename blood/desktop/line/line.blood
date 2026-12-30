@@ -34,8 +34,7 @@ pub struct Line {
 }
 
 /// The pane that had the keyboard, by its lasting name, and the run of its program.
-/// `secret` is whether its program read a password.
-pub struct Keyed { pub pane: str, pub run: Option<(bphux.server.Key, u64)>, pub secret: bool = false }
+pub struct Keyed { pub pane: str, pub run: Option<(bphux.server.Key, u64)> }
 
 /// `path` is the socket of this computer's server.
 pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
@@ -168,7 +167,7 @@ pub fn Line.is_hopeless(l: Line) -> bool {
 
 /// The pane that has the keyboard here, or had it when the connection was lost.
 pub fn Line.keyed(l: Line) -> Option<Keyed> {
-    if l.core.placed { if l.core.client.focus() is .Some(p) { return .Some(Keyed { pane: l.core.lasting(p), run: l.core.run_of(p), secret: l.core.client.pane(p) is .Some(x) && x.password }) } }
+    if l.core.placed { if l.core.client.focus() is .Some(p) { return .Some(Keyed { pane: l.core.lasting(p), run: l.core.run_of(p) }) } }
     l.last.clone()
 }
 
