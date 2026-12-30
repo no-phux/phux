@@ -85,3 +85,21 @@ test "who only watches is told so in place of files and folders" {
     let .Some(no) = std.mem.take(mut c.browsed) else { assert false; return }
     assert no.1.refused is .Some(_) && !c.locked
 }
+
+test "a look whether a file is there asks for a byte of it, and home for no folder by name" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    let there = c.check_out(PaneId.local(1), .There { path: "/a" })
+    let home = c.check_out(PaneId.local(1), .Home)
+    let out = gone_out(mut c)
+    assert (bphux.field(out[0].1, 5) ?? b"") == b"host.file" && (bphux.field(out[0].1, 6) ?? b"") == b"\x00\x0bhost.json/1{\"path\":\"/a\",\"offset\":0,\"max_bytes\":1}"
+    assert (bphux.field(out[1].1, 5) ?? b"") == b"host.folder"
+    let reply = std.bytes.Bytes.new()
+    reply.push_bytes(b"\x00\x0chost.reply/1")
+    bphux.put_field(mut reply, 2, b"/home/me")
+    c.apply(bphux.server.BLOCK_RESULT, frame([(1, num(home.to_u64(), 4)), (4, reply.view_of().to_vec())]))?
+    c.apply(bphux.ERROR, frame([(1, num(there.to_u64(), 4)), (2, num(7, 2)), (3, b"file download source does not exist".to_vec())]))?
+    assert c.checked[0].answer is .Home(path) && path == "/home/me"
+    assert c.checked[1].answer is .Refused { why } && why == NOT_THERE
+    assert refused_words("file download I/O failed: Not a directory (os error 20)") == NOT_THERE && refused_words("is not a regular file") != NOT_THERE
+}

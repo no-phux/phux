@@ -52,6 +52,9 @@ pub enum Msg {
 /// As `git` finds an editor.
 priv const EDITOR: str = "exec $${VISUAL:-$${EDITOR:-vi}}"
 
+/// The same at a line and a column, for those that take one. Any other goes to the line.
+priv const EDITOR_AT: str = "e=$${VISUAL:-$${EDITOR:-vi}}; n=$${e%% *}; case $${n##*/} in vim|nvim|gvim|mvim) exec $$e \"+call cursor($$1,$$2)\" \"$$3\";; nano) exec $$e \"+$$1,$$2\" \"$$3\";; emacs|emacsclient|kak|micro) exec $$e \"+$$1:$$2\" \"$$3\";; hx|helix|zed|subl) exec $$e \"$$3:$$1:$$2\";; code|codium|cursor) exec $$e -g \"$$3:$$1:$$2\";; *) exec $$e \"+$$1\" \"$$3\";; esac"
+
 /// How long the corner says so. Undo works long after.
 priv const SAID_MS: u64 = 8000
 
@@ -122,8 +125,9 @@ priv fn edit(act: bphux.input.Named, on: desk.base.PaneRef, mut out: desk.base.O
     if file.is_empty() { return }
     if file.starts_with("-") { file = "./${file}" }
     let line = desk.base.argument(act, "line")
+    let column = desk.base.argument(act, "column")
     let side = desk.base.argument(act, "side")
-    let argv: Vec<str> = if line.is_empty() || !all_digits(line) { ["/bin/sh", "-c", "${EDITOR} \"$$1\"", "sh", file] } else { ["/bin/sh", "-c", "${EDITOR} +\"$$1\" \"$$2\"", "sh", line, file] }
+    let argv: Vec<str> = if line.is_empty() || !all_digits(line) { ["/bin/sh", "-c", "${EDITOR} \"$$1\"", "sh", file] } else if !column.is_empty() && all_digits(column) { ["/bin/sh", "-c", EDITOR_AT.clone(), "sh", line, column, file] } else { ["/bin/sh", "-c", "${EDITOR} +\"$$1\" \"$$2\"", "sh", line, file] }
     out.input(on.line, .NewPaneBeside { pane: on.pane.clone(), side: if side == "down" { .Down } else { .Right }, cwd: desk.base.argument(act, "cwd"), argv })
 }
 

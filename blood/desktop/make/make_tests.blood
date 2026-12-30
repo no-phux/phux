@@ -215,6 +215,33 @@ test "the name of a file is never read by a shell" {
     assert out.asks[0] is .Input { act: .NewPaneBeside { argv, .. }, .. } && argv.len() == 5 && argv[4] == "a'; rm -rf b" && !argv[2].contains("rm")
 }
 
+/// What a shell does with it, for an editor of that name.
+priv fn edited_with(editor: str, column: str) -> str needs { std.sys.Process } {
+    let s = State {}
+    let f = one_pane("")
+    let out = desk.base.Out {}
+    let act = bphux.input.Named { name: "edit-file", args: [toml.Entry { key: "file", value: .Str("/a b") }, toml.Entry { key: "line", value: .Int(12) }, toml.Entry { key: "column", value: .Str(column.clone()) }] }
+    command(mut s, f, act, f.focus, mut out)
+    let .Input { act: .NewPaneBeside { argv, .. }, .. } = out.asks[0] else { return "" }
+    // The program is not run: its words are printed instead.
+    let c = std.sys.command("/bin/sh")
+    std.sys.arg(mut c, "-c")
+    std.sys.arg(mut c, "VISUAL='${editor}'; ${argv[2].replace("exec ", "printf '%s|' ")}")
+    for a in argv[3..] { std.sys.arg(mut c, a) }
+    let ran = std.sys.Process.run(c) ?? { return "" }
+    std.text.from_utf8_lossy(ran.stdout)
+}
+
+test "the column goes to an editor that takes one, and the line to any" {
+    provide { std.sys.Host } {
+        for (editor, words) in [
+            ("/usr/bin/nvim -p", "/usr/bin/nvim|-p|+call cursor(12,7)|/a b|"), ("nano", "nano|+12,7|/a b|"), ("emacsclient -t", "emacsclient|-t|+12:7|/a b|"),
+            ("hx", "hx|/a b:12:7|"), ("code --wait", "code|--wait|-g|/a b:12:7|"), ("ed", "ed|+12|/a b|"),
+        ] { assert edited_with(editor, "7") == words }
+        assert edited_with("nvim", "") == "nvim|+12|/a b|" && edited_with("nvim", "7;x") == "nvim|+12|/a b|"
+    }
+}
+
 priv fn out_of_sight(line: desk.base.LineId, n: u32, name: str) -> desk.base.PaneRow { desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId.local(n) }, name: name.clone() } }
 
 test "the panes out of sight are named, and one comes back" {
