@@ -1,5 +1,5 @@
-/// The cases of crates/phux-design/src/palette/tests.rs. There, letters that are scattered find nothing when a
-/// better row does; here such rows come last.
+/// The cases of crates/phux-design/src/palette/tests.rs. There, a word as it was typed but inside another one, as
+/// `hub` in `github`, finds nothing when a better row does; here it does.
 namespace bphux.input
 
 priv fn ranked(query: str, labels: Vec<str>) -> str {
@@ -11,7 +11,7 @@ test "what is typed finds the rows Rust's lists find, in its order" {
     let sides: Vec<str> = ["Tabs on the left", "Tabs on the right", "Focus pane on the left", "New tab"]
     let set: Vec<str> = ["Close Other Tabs", "Select All", "Settings", "Copy Settings"]
     let cases: Vec<(str, Vec<str>, str)> = [
-        ("ns", ["Rename session", "Next session", "New session"], "New session, Next session, Rename session"),
+        ("ns", ["Rename session", "Next session", "New session"], "New session, Next session"),
         ("left tab", sides.clone(), "Tabs on the left"),
         ("tab left", sides.clone(), "Tabs on the left"),
         ("tab nowhere", sides.clone(), ""),
@@ -25,10 +25,16 @@ test "what is typed finds the rows Rust's lists find, in its order" {
         ("日本", ["日本語 tab"], "日本語 tab"),
         ("ÉÉ", ["éé", "ÉÉ"], "ÉÉ"),
         ("x", [""], ""),
-        ("set", set.clone(), "Settings, Copy Settings, Select All, Close Other Tabs"),
+        ("set", set.clone(), "Settings, Copy Settings"),
         ("stngs", set.clone(), "Settings, Copy Settings"),
         ("!main", ["main", "!main"], "!main"),
         ("ct", ["Close Other Tabs"], "Close Other Tabs"),
+        ("set", ["Select All", "Close Other Tabs"], "Select All, Close Other Tabs"),
+        ("host", ["Type in Every Pane of the Tab, or Stop", "Show or Hide the List", "Add Host"], "Add Host"),
+        ("hub", ["github", "Hub", "Show a Button"], "Hub, github"),
+        // The letters can stand looser and be worth more, or run on inside a word after they began one.
+        ("nese", ["New Session", "Nice Horse"], "New Session"),
+        ("tp2", ["myTab.Pane2", "Stop 12"], "myTab.Pane2"),
     ]
     for c in cases { std.test.assert_eq("${c.0}: ${ranked(c.0, c.1)}", ranked(c.0, c.1), c.2) }
 }
@@ -36,6 +42,13 @@ test "what is typed finds the rows Rust's lists find, in its order" {
 test "a row is found by its detail, after the rows whose label says it" {
     let rows: Vec<bphux.state.Choice> = [bphux.state.Choice { label: "api", detail: "~/work/deploy", action: .Dismiss }, bphux.state.Choice { label: "deploy", action: .Dismiss }]
     assert matching(rows, "deploy") == [1u64, 0] && matching(rows, "api deploy") == [0u64]
+}
+
+test "a detail that says it is better than a label with its letters scattered" {
+    let rows: Vec<bphux.state.Choice> = [bphux.state.Choice { label: "Show or Hide the List", action: .Dismiss }, bphux.state.Choice { label: "Computers", detail: "hosts", action: .Dismiss }]
+    assert matching(rows, "host") == [1u64]
+    rows[0].detail = "a host"
+    assert matching(rows, "host").len() == 2
 }
 
 test "the letters that found a row are marked, a run of them as one" {
