@@ -227,7 +227,14 @@ priv fn put_chip(mut f: Frame, r: bphux.state.Rect, end: u64, text: str, t: Them
 pub fn Screen.hit(s: Screen, c: bphux.state.Client, col: u64, row: u64) -> Hit {
     let a = s.areas(c)
     if c.overlay is .Some(o) {
-        if !(o is .PaneNumbers | .SidebarCursor { .. }) { return overlay_hit(s.look, s.keys, a.content, s.most_paths, o, col, row) }
+        if !(o is .PaneNumbers | .SidebarCursor { .. }) {
+            let hit = overlay_hit(s.look, s.keys, a.content, s.most_paths, o, col, row)
+            if !(hit is .Overlay) { return hit }
+            // Drawing it is what says where its keys stand.
+            let f = Frame.new(c.cols, c.rows)
+            draw_overlay(mut f, s.look, s.keys, c, s.tiling(c), a.content, s.most_paths, o)
+            return if f.key_at(col, row) is .Some(key) { .Key { key } } else { hit }
+        }
     }
     if a.strip is .Some(r) { if holds(r, col, row) { return side_hit(s.look, side_data(c), r, col, row) } }
     if a.bar is .Some(r) { if holds(r, col, row) { return bar_hit(s.look, c, r, col) } }
