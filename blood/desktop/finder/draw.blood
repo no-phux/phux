@@ -140,8 +140,8 @@ pub fn room(f: desk.base.Facts) -> u64 {
 pub fn menu_wide(f: desk.base.Facts, all: [Row]) -> f32 {
     let wide: f32 = if f.hand is .Some(_) { 212.0 } else { MENU_W }
     for r in all {
-        let shortcut = if f.hand is .Some(_) { 0.0 } else { desk.base.cells_of(r.keys).to_f32() * f.text_size(desk.base.SMALL) }
-        let words = desk.base.cells_of(r.title).to_f32() * f.text_size(desk.base.BODY) + shortcut
+        if f.hand is .Some(_) { wide = std.num.max(wide, touch_need(f, r) + said_wide(f, beside(f, r))); continue }
+        let words = desk.base.cells_of(r.title).to_f32() * f.text_size(desk.base.BODY) + desk.base.cells_of(r.keys).to_f32() * f.text_size(desk.base.SMALL)
         wide = std.num.max(wide, words * 0.55 + 6.0 * desk.base.PAD)
     }
     std.num.min(wide, WIDE)
@@ -247,8 +247,9 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
         v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             v.decorative()
             marked_title(f, r, ink, if lit { ink } else { f.look.accent }, mut v)
-            if !r.detail.is_empty() {
-                desk.base.one_line("detail", r.detail, .Fill, ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..desk.base.words(f.text_size(desk.base.SMALL), quiet) }, mut v)
+            let detail = beside(f, r)
+            if !detail.is_empty() {
+                desk.base.one_line("detail", detail, .Fill, ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..desk.base.words(f.text_size(desk.base.SMALL), quiet) }, mut v)
             }
         }
         trailing(f, r, finder, quiet, mut v)

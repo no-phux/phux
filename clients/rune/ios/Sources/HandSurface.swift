@@ -40,6 +40,11 @@ final class HandSurface: UIView {
     private(set) var touches = HandTouches()
     private(set) var beganInPane = false
     private var holding: DispatchWorkItem?
+    /// When the hold is due, by the system clock, and whether it was put off once.
+    private var holdDue: TimeInterval = 0
+    private var deferredHold = false
+    /// The simulator check turns this off to show the bug the deferral is for. Always on in use.
+    var holdDefers = true
     private var coast: HandCoast?
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
@@ -301,11 +306,29 @@ final class HandSurface: UIView {
         beganInPane = phux_native_pane_at(handle, Float(at.x), Float(at.y))
         point(3, at)
         point(4, at)
-        let work = DispatchWorkItem { [weak self] in self?.held() }
-        holding = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + HandTouches.hold, execute: work)
+        holdDue = ProcessInfo.processInfo.systemUptime + HandTouches.hold
+        deferredHold = false
+        armHold(after: HandTouches.hold)
         // Now, so that `asks` says whether Blood drags with this finger.
         turn()
+    }
+
+    private func armHold(after delay: TimeInterval) {
+        let work = DispatchWorkItem { [weak self] in self?.holdCame() }
+        holding = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// The hold's timer fired. If the main thread ran late, a lift it has not
+    /// handled yet may be queued behind this timer. Give the queued touches a
+    /// moment to come in, and hold only if the finger is still down then.
+    func holdCame() {
+        let late = ProcessInfo.processInfo.systemUptime - holdDue > HandTouches.lateness
+        if late && holdDefers && !deferredHold {
+            deferredHold = true
+            return armHold(after: HandTouches.deferral)
+        }
+        held()
     }
 
     private func held() {
@@ -391,7 +414,7 @@ final class HandSurface: UIView {
     // finger's coordinates and the keyboard guide during the gesture.
     private var swipeOffset: CGFloat { 32 * tanh(touches.displacement / 100) }
 
-    private func followSwipe() {
+    func followSwipe() {
         guard !UIAccessibility.isReduceMotionEnabled else { return }
         let shift = CABasicAnimation(keyPath: "transform.translation.x")
         let offset = swipeOffset

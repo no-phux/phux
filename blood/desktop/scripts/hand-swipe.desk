@@ -1,0 +1,34 @@
+# Two swipes on the title, one right after the other, go two panes on, and no list of the panes opens.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+click work
+wait $
+type echo paneA$((1+1))
+key enter
+wait paneA2
+run split-right
+sleep 600
+type echo paneB$((1+1))
+key enter
+wait paneB2
+run split-right
+sleep 600
+type echo paneC$((1+1))
+key enter
+wait paneC2
+drag 80 80 155 80
+drag 80 80 155 80
+wait paneA2
+gone Current
+sleep 500
+gone Current
+# Back again, also past the end.
+drag 155 80 80 80
+drag 155 80 80 80
+wait paneC2
+drag 155 80 80 80
+wait paneA2
+sleep 500
+gone Current

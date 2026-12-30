@@ -13,7 +13,8 @@ priv fn menu_actions(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     for c in f.commands {
         if !c.menu || !c.given.is_empty() || !applies(f, c, o.on) { continue }
         let detail = if c.needs is .Agent { agent_detail(f, o.on ?? (f.focus ?? { continue })) } else { "" }
-        out.push(Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
+        let title = if f.hand is .Some(_) && c.name == "show-conversation" { other_view(f, o.on) ?? c.title.clone() } else { c.title.clone() }
+        out.push(Row { title, detail, keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
     }
     out
 }
@@ -41,6 +42,31 @@ priv fn touch_menu(s: State, f: desk.base.Facts, all: [Row]) -> Vec<Row> {
     if s.options { return options }
     if options.len() > 1 { main.push(Row { title: "Pane Options", go: .Options }) }
     main
+}
+
+/// A menu under a finger has room for what the action does now, not for both that it can do.
+priv fn other_view(f: desk.base.Facts, on: Option<desk.base.PaneRef>) -> Option<str> {
+    let t = f.tile(on ?? f.focus.clone()?)?
+    .Some(if t.kind is .Talk { "Show Terminal" } else { "Show Conversation" })
+}
+
+/// About how wide a row under a finger is: its title, its picture or place at one end, and what is said beside it.
+priv fn touch_need(f: desk.base.Facts, r: Row) -> f32 {
+    let picture = if r.go is .Show { .. } { 32.0 } else { 0.0 }
+    desk.base.cells_of(r.title).to_f32() * f.text_size(desk.base.BODY) * 0.55 + picture + 6.0 * desk.base.PAD
+}
+
+/// What is said beside a title. A short word is there whole or not at all; a long one, such as a link, may be cut.
+priv fn beside(f: desk.base.Facts, r: Row) -> str {
+    let h = f.hand ?? { return r.detail.clone() }
+    if !showing(f, "menu") || desk.base.cells_of(r.detail) > 16 { return r.detail.clone() }
+    let space = std.num.min(f.window.w - h.safe.left - h.safe.right - 2.0 * desk.base.AROUND, WIDE)
+    if touch_need(f, r) + said_wide(f, r.detail) <= space { r.detail.clone() } else { "" }
+}
+
+priv fn said_wide(f: desk.base.Facts, text: str) -> f32 {
+    if text.is_empty() { return 0.0 }
+    desk.base.cells_of(text).to_f32() * f.text_size(desk.base.SMALL) * 0.55 + 8.0
 }
 
 priv fn agent_detail(f: desk.base.Facts, on: desk.base.PaneRef) -> str {
