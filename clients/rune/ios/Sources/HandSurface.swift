@@ -26,6 +26,8 @@ final class HandSurface: UIView {
     private let onList: Bool
     private let edge = KeyboardEdge()
     private(set) lazy var keyboard = HandKeyboard(self)
+    /// The bottom inset the pane lays out with: the keyboard's room while it is up.
+    var keyboardRoom: CGFloat { layout?.insets.bottom ?? 0 }
     private lazy var clock = HandClock(self)
     private var active = UIApplication.shared.applicationState == .active
     private var turning = false
@@ -158,8 +160,9 @@ final class HandSurface: UIView {
         guard active else { return }
         endTouch()
         coast = nil
-        keyboard.input.suspend()
         turn()
+        // After the turn: it must not hand the document straight back while the app is still active.
+        keyboard.input.suspend()
         phux_native_save(handle)
         active = false
         clock.stop()
