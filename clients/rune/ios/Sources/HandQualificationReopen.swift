@@ -15,6 +15,8 @@ extension HandSurface {
         keyboard.qualify("")
         try probe.checkpoint("reopen: before the cut")
         guard tookWay >= 0 else { throw NativeFailure.message("No connection to cut: the phone took none.") }
+        // The typed word settles first: keys still in flight when the link drops are the app's own warning.
+        try await Task.sleep(for: .milliseconds(500))
 
         var fired = false
         var keyboardAtHook = false
@@ -32,7 +34,12 @@ extension HandSurface {
             self.keyboard.qualify("echo \(late); read x")
             self.onTurnEnd = nil
         }
-        defer { onTurnEnd = nil }
+        // The next connection, the session's own, goes through the slow relay, so turns fall between its greeting and picture.
+        relayNext = true
+        defer {
+            onTurnEnd = nil
+            relayNext = false
+        }
         guard shutdown(tookWay, SHUT_RD) == 0 else {
             throw NativeFailure.message("The connection could not be cut: errno \(errno).")
         }

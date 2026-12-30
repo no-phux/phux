@@ -47,6 +47,8 @@ final class HandSurface: UIView {
     var tookCount = 0
     /// The check's hook for one turn: it runs at the end of `turn()` and clears itself when it is done.
     var onTurnEnd: (() -> Void)?
+    /// Set by the check: the next connection the phone takes goes through the slow relay.
+    var relayNext = false
     #endif
     /// When the hold is due, by the system clock, and whether it was put off once.
     private var deferredHold = false
