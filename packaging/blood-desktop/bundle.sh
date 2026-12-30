@@ -35,11 +35,11 @@ icon_font() {
   install -m 644 "$root/clients/rune/assets/identity/LICENSE" "$1/PhuxMarks-LICENSE.txt"
 }
 
-# Every Mac that runs macOS 14.4 has what the program links.
+# FILE MACOS: every Mac that runs that macOS has what the program links.
 fits_mac() {
   local oldest
   oldest="$(otool -l "$1" | awk '$1 == "minos" { print $2; exit }')"
-  [ "$oldest" = 14.4 ] || die "built for macOS $oldest, not 14.4"
+  [ "$oldest" = "$2" ] || die "$(basename "$1") is built for macOS $oldest, not $2"
   if otool -L "$1" | tail -n +2 | grep -vE '^[[:space:]]*(/usr/lib/|/System/)' >&2; then die "links a library that macOS lacks"; fi
 }
 
@@ -84,15 +84,26 @@ whole_mac() {
   done
 }
 
+# It runs here, and says whether the voice model is on this computer. A builder has none, and that is an answer too.
+starts() {
+  local status=0
+  "$1" has || status=$?
+  [ "$status" -le 1 ] || die "$(basename "$1") does not start: $status"
+}
+
 mac() {
   local program=$1 version=$2 build=$3 app="$4/$APP" icons size
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "not a version: $version"
-  fits_mac "$program"
+  fits_mac "$program" 14.4
+  fits_mac "$program-voice" 15.0
   whole_mac "$program"
   mkdir -p "$4"
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   install -m 755 "$program" "$app/Contents/MacOS/phux-blood"
+  install -m 755 "$program-voice" "$app/Contents/MacOS/phux-voice"
+  # The engine looks for its Metal code there.
+  install -m 644 "$program-voice-parts"/* "$app/Contents/Resources/"
   sed "s/@VERSION@/$version/; s/@BUILD@/$version/" "$here/Info.plist" >"$app/Contents/Info.plist"
   plutil -lint -s "$app/Contents/Info.plist"
   legal "$program" "$app/Contents/Resources"
@@ -108,14 +119,19 @@ mac() {
   iconutil -c icns "$icons" -o "$app/Contents/Resources/AppIcon.icns"
   rm -rf "$(dirname "$icons")"
   bash "$root/packaging/check-engine-notice.sh" "$app/Contents/Resources/THIRD-PARTY-NOTICES.md" "$app/Contents/MacOS/phux-blood"
-  codesign --force --sign - --options runtime --timestamp=none "$app"
+  # The system asks for the microphone in the name of the app, so both say that they use it.
+  codesign --force --sign - --options runtime --timestamp=none --entitlements "$here/voice.entitlements" "$app/Contents/MacOS/phux-voice"
+  codesign --force --sign - --options runtime --timestamp=none --entitlements "$here/voice.entitlements" "$app"
   codesign --verify --strict "$app"
+  bash "$here/hears.sh" "$app"
+  starts "$app/Contents/MacOS/phux-voice"
   echo "$app"
 }
 
 linux() {
   local program=$1 wgpu=$2 library="$2/lib/libwgpu_native.so" build=$3 dir="$4/phux-blood"
   fits_linux "$program"
+  fits_linux "$program-voice"
   fits_linux "$library"
   whole_linux "$program"
   # shellcheck disable=SC2016
@@ -124,6 +140,9 @@ linux() {
   mkdir -p "$dir/lib"
   install -m 755 "$program" "$dir/phux-blood"
   install -m 755 "$library" "$dir/lib/libwgpu_native.so"
+  install -m 755 "$program-voice" "$dir/phux-voice"
+  install -m 644 "$program-voice-parts"/* "$dir/lib/"
+  starts "$dir/phux-voice"
   cp "$here/sh.phux.blood.desktop" "$dir/"
   cp "$here/icon.png" "$dir/sh.phux.blood.png"
   icon_font "$dir"

@@ -8,6 +8,7 @@ import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { compilerPath, exclusively, settle, WORK, workspace } from "./desk.ts";
+import { VOICE_WORK, voiceWorkspace } from "./voice.ts";
 
 const KNOWN = join(ROOT, "blood/lint-known.json");
 const UPSTREAMS = ["origin/blooddesk/main", "@{upstream}"];
@@ -38,6 +39,8 @@ interface Place {
   /** What the compiler's paths are relative to. */
   readonly root: string;
   readonly from: string;
+  /** The folder that is linted there, when that is not all of `from`. */
+  readonly under?: string;
   /** The one file of it that is linted there. Without this all are. */
   readonly only?: string;
 }
@@ -55,15 +58,25 @@ const ALONE = ["blood/dev", "blood/engine", "blood/model"].map((from): Place => 
 /** The client's program is not in the workspace. */
 const CLIENT = join(ROOT, "blood/client");
 ALONE.push({ cwd: CLIENT, root: CLIENT, from: "blood/client", only: "main.blood" });
+/** It is compiled with the speech engine of Hex, in a workspace of its own. */
+const VOICE: Place = {
+  cwd: join(VOICE_WORK, "voice"),
+  root: VOICE_WORK,
+  from: "blood",
+  under: "blood/voice",
+};
+ALONE.push(VOICE);
 
-const holds = ({ from, only }: Place, file: string) =>
-  only === undefined ? file.startsWith(`${from}/`) : file === `${from}/${only}`;
+const holds = ({ from, under = from, only }: Place, file: string) =>
+  only === undefined ? file.startsWith(`${under}/`) : file === `${from}/${only}`;
 
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
-  if (!/^blood\/(?:client|desktop|dev|engine|model|phone|web)\/.*\.blood$/.test(file)) return false;
-  // These two are not in the workspace.
-  if (/^blood\/desktop\/(?:workspace|patches)\//.test(file)) return false;
+  if (!/^blood\/(?:client|desktop|dev|engine|model|phone|voice|web)\/.*\.blood$/.test(file))
+    return false;
+  // These are in no workspace, or are bindings to the C of Hex.
+  if (/^blood\/(?:desktop\/(?:workspace|patches)|voice\/(?:host|workspace))\//.test(file))
+    return false;
   return !file.endsWith("/package.blood") && !file.includes("/.");
 }
 
@@ -228,6 +241,13 @@ function findingsIn(files: readonly string[], depth: Depth, limit?: number): Fin
   if (desk.length > 0) workspace();
   if (desk.length > 0 && depth === "Quick") settle("blood-lint.json", SOON);
   for (const { place } of alone) {
+    if (place === VOICE) {
+      // The engine takes a minute to build the first time.
+      if (depth === "Quick" && !existsSync(VOICE.cwd))
+        throw new Late("the voice is not built here yet");
+      voiceWorkspace();
+      continue;
+    }
     const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: place.cwd });
     if (fetched.code !== 0) throw new Failure(`blood pkg fetch: ${fetched.stderr}`);
   }

@@ -1,0 +1,74 @@
+/// Where the sound comes from: the microphone, or a recording that is played as if it were spoken now.
+namespace voice
+
+/// What the engine listens at.
+pub const RATE: u32 = 16000
+
+pub struct Ear {
+    /// The open device, or 0 for a recording.
+    priv handle: u64 = 0,
+    /// From the device's rate to ours.
+    priv way: audio.MonoResampler,
+    priv pcm: Vec<f32> = [],
+    /// How much of the recording was heard, since `from_ns`.
+    priv at: u64 = 0,
+    priv from_ns: u64 = 0,
+}
+
+/// Why there is no microphone, in words for the person.
+priv const DENIED: str = "phux may not use the microphone. Allow it in System Settings, Privacy & Security, Microphone."
+priv const NONE: str = "No microphone was found."
+priv const UNREADABLE: str = "The recording cannot be read."
+/// As much as the device keeps, which is more than comes between two looks.
+priv const MOST: u64 = 65536
+
+/// `from` is a recording, or empty for the microphone.
+pub fn Ear.open(from: str, now_ns: u64) -> Result<Ear, str> needs { hex_host.AudioHost, std.sys.Fs } {
+    if from.is_empty() { return microphone() }
+    let bytes = std.sys.Fs.read(from) ?? { return .Err(UNREADABLE) }
+    let clip = audio.decode_wav_mono(bytes) ?? { return .Err(UNREADABLE) }
+    let way = audio.MonoResampler.new(clip.sample_rate, RATE)
+    .Ok(Ear { pcm: resampled(mut way, clip.samples), way, from_ns: now_ns })
+}
+
+priv fn microphone() -> Result<Ear, str> needs { hex_host.AudioHost } {
+    let may = hex_host.AudioHost.mic_auth_status()
+    if may == 1 || may == 2 { return .Err(DENIED) }
+    let handle = hex_host.AudioHost.open()
+    if handle == 0 { return .Err(NONE) }
+    .Ok(Ear { handle, way: audio.MonoResampler.new(hex_host.AudioHost.sample_rate(handle).to_u32(), RATE) })
+}
+
+/// What was heard since the last time, at `RATE`.
+pub fn Ear.hear(mut e: Ear, now_ns: u64) -> Vec<f32> needs { hex_host.AudioHost } {
+    if e.handle == 0 { return e.play(now_ns) }
+    let raw: Vec<f32> = Vec.filled(MOST, 0.0f32)
+    let n = hex_host.AudioHost.drain(e.handle, mut raw)
+    resampled(mut e.way, raw.view_of()[0..std.num.min(n, MOST)])
+}
+
+priv fn Ear.play(mut e: Ear, now_ns: u64) -> Vec<f32> {
+    let until = std.num.min(now_ns.saturating_sub(e.from_ns) / 1000 * RATE.to_u64() / 1000000, e.pcm.len())
+    let out = e.pcm.slice(std.num.min(e.at, until), until)
+    e.at = until
+    out
+}
+
+/// The device is gone, or the person chose another one.
+pub fn Ear.is_lost(e: Ear) -> bool needs { hex_host.AudioHost } { e.handle != 0 && hex_host.AudioHost.route_dirty(e.handle) != 0 }
+
+/// Lets go of the microphone. The system's sign for it goes out with this.
+pub fn Ear.close(e: Ear) needs { hex_host.AudioHost } { if e.handle != 0 { let _ = hex_host.AudioHost.close(e.handle) } }
+
+priv fn resampled(mut way: audio.MonoResampler, pcm: [f32]) -> Vec<f32> {
+    if !way.is_active() { return pcm.to_vec() }
+    let out: Vec<f32> = []
+    let some: Vec<f32> = Vec.filled(4096, 0.0f32)
+    let at: u64 = 0
+    loop {
+        let n = way.process(pcm[at..], mut some)
+        out.append_copy(some.slice(0, n.written))
+        at += n.consumed
+        if n.consumed == 0 && n.written == 0 { return out }
+    }
+}
