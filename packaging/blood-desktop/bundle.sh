@@ -123,6 +123,7 @@ mac() {
   codesign --force --sign - --options runtime --timestamp=none --entitlements "$here/voice.entitlements" "$app/Contents/MacOS/phux-voice"
   codesign --force --sign - --options runtime --timestamp=none --entitlements "$here/voice.entitlements" "$app"
   codesign --verify --strict "$app"
+  bash "$here/hears.sh" "$app"
   starts "$app/Contents/MacOS/phux-voice"
   echo "$app"
 }

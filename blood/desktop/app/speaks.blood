@@ -165,7 +165,10 @@ pub fn App.settle_voice(mut a: App) {
     if a.voice.is_late(a.now) { a.voice_does(.Some(.End)); a.voice.ended("The text took too long. Try again.") }
     if a.voice.landed is .Some(l) && a.now >= l.at + desk.voice.LANDS_NS { a.voice.landed = .None }
     a.voice.fade(a.now)
-    if a.window(a.voice.win) is .None && a.front() is .Some(w) { a.voice.win = a.windows[w].id }
+    if a.window(a.voice.win) is .None {
+        // On a Mac the app lives on without a window. Nobody would see that it listens, nor could end it.
+        if a.front() is .Some(w) { a.voice.win = a.windows[w].id } else { let d = a.voice.end(a.now, true); a.voice_does(d) }
+    }
     for w in mut a.windows { w.voice = if w.id == a.voice.win && a.voice.shows() { .Some(a.voice.clone()) } else { .None } }
 }
 

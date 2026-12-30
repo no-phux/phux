@@ -89,6 +89,16 @@ test "Escape sends nothing, and what was said can be had again" {
     assert sent(a)
 }
 
+test "without a window nothing listens, and what was said can still be had" {
+    let a = typing_app()
+    speaking(mut a)
+    a.windows.clear()
+    let _ = a.settle()
+    assert tells(a, "\"do\":\"stop\",\"id\":1") && a.voice.records() is .None
+    voiced(mut a, "{\"say\":\"done\",\"id\":1,\"text\":\"run\",\"cut\":\"\"}")
+    assert a.voice.kept is .None && a.voice.said == ["run"]
+}
+
 test "a key that is held ends the recording when it comes up, and one that is pressed does not" {
     let a = typing_app()
     speaking(mut a)

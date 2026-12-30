@@ -136,11 +136,14 @@ done
 seal=()
 if [[ -e "$app/Contents/MacOS/phux-voice" ]]; then
     # It hears the microphone, for which the system asks in the name of the app.
-    seal=(--entitlements "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/blood-desktop/voice.entitlements")
+    blood="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/blood-desktop"
+    seal=(--entitlements "$blood/voice.entitlements")
     sign --force --options runtime "${seal[@]}" "$app/Contents/MacOS/phux-voice"
 fi
 sign --force --options runtime ${seal[@]+"${seal[@]}"} "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
+# Before Apple gets it: a notarized app that cannot hear would be found only by people.
+[[ ${#seal[@]} -eq 0 ]] || bash "$blood/hears.sh" "$app"
 
 # Staple the app BEFORE making the final container so ZIP updaters receive
 # the ticket too (including on an offline first launch).
