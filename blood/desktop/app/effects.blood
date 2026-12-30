@@ -37,6 +37,8 @@ pub enum Effect {
     Ring,
     /// A key on the screen was hit, which a finger is to feel.
     Tap,
+    /// The keyboard of the phone goes away, or comes back.
+    Board,
     /// The picture that was written for a paste is of no more use.
     Forget { path: str },
     /// Lets the person pick a part of the screen, or files. The answer comes for `FETCHED`.

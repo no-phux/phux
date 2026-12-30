@@ -155,6 +155,7 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Link { url } => e.order("link", url),
         .Ring => e.order("ring", ""),
         .Tap => e.order("tap", ""),
+        .Board => e.order("keyboard", ""),
         .Reach { .. } => a.say("A phone cannot open a port of another computer."),
         .Exec { to, args, .. } => if is_hosts(to) && args.len() > 2 && args[1] == "host" && args[2] == "ls" { e.ask("hosts", to) } else if !e.send(to, args, mut a) { out.push(refused(to)) },
         .SignIn { to, .. } => out.push(refused(to)),

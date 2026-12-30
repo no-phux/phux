@@ -4,6 +4,9 @@ namespace desk.base
 /// The least that a finger can be asked to hit.
 pub const TOUCH: f32 = 44.0
 
+/// The row of the keys that a phone lacks, with the room around them.
+pub const KEY_ROW: f32 = 56.0
+
 /// What the device takes of the window. `safe` is what lies under its bars, or under the keyboard while that is
 /// up (`keys`). The ground is drawn there, and nothing else.
 @derive(Copy, Eq)
@@ -33,6 +36,13 @@ pub fn Facts.low(f: Facts) -> f32 { if f.hand is .Some(h) { f.window.h - h.safe.
 
 /// How high a row of a panel is.
 pub fn Facts.row_high(f: Facts) -> f32 { if f.hand is .Some(_) { TOUCH } else { ROW } }
+
+/// How much of the foot of the window those keys take. A window with one pane has them always, so that the pane keeps
+/// a way to its keyboard. A list there has none.
+pub fn Facts.keys_high(f: Facts) -> f32 {
+    let h = f.hand ?? { return 0.0 }
+    if h.keys && !(f.compact() && f.list is .Some(_)) || f.compact() && f.list is .None { KEY_ROW } else { 0.0 }
+}
 
 /// Only a compact touch window needs a drawer and one focused pane.
 pub fn Facts.compact(f: Facts) -> bool {

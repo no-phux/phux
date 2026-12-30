@@ -86,7 +86,7 @@ priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
     let corner = w.corner
     if w.facts.hand is .Some(h) {
         room.w = std.num.max(0.0, room.w - h.safe.left - h.safe.right)
-        room.h = std.num.max(0.0, room.h - h.safe.top - h.safe.bottom - if h.keys { desk.base.TOUCH } else { 0.0 })
+        room.h = std.num.max(0.0, room.h - h.safe.top - h.safe.bottom - w.facts.keys_high())
         corner = Corner { h: desk.base.TOUCH }
     }
     let out = plan(room, corner, w.list_wide(), size, held, w.facts.detached, w.facts.glass)
