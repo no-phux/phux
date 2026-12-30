@@ -174,3 +174,20 @@ test "a link below a resting finger can be opened, and the menu stays in the win
     f.under = .Some(desk.base.Under { on: other, link: "https://a.test/x" })
     std.test.assert_eq("another pane", offered(f, t), "copy paste select-all")
 }
+
+/// A letter above a pane, the buttons there, and how large the words are.
+priv fn above(text: f32) -> (f32, f32, f32) {
+    let t = tile_of()
+    t.has_talk = true
+    let f = held_facts(393.0, false)
+    f.hand = .Some(desk.base.Hand { text })
+    (letter(f), lasting_take(f, t), f.text_size(desk.base.SMALL))
+}
+
+test "the words above a pane follow the size that the person set, and the room for its buttons goes with them" {
+    let (small_one, usual, large) = (above(0.8), above(1.0), above(2.0))
+    assert usual.0 == desk.base.LETTER && usual.2 == desk.base.SMALL
+    assert large.0 == 2.0 * usual.0 && large.1 > 1.5 * usual.1 && large.2 == 2.0 * usual.2
+    // Smaller, but never too small to be read.
+    assert small_one.2 == 11.0 && small_one.1 < usual.1
+}
