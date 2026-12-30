@@ -1,0 +1,49 @@
+#if targetEnvironment(simulator)
+import UIKit
+
+extension HandSurface {
+    /// The session comes back after its connection is cut, with the app and the pane kept. While the session is empty
+    /// (no pane has the letters, so `phux_native_caret` is false), a line typed once must reach the same pane. The check
+    /// does not poll for that window: a hook at the end of `turn()` types the line the first time the caret is false.
+    /// The cut is `shutdown` on the socket Blood holds; Blood closes the descriptor itself, so the check never closes it.
+    func reopenKeepsTyping(_ probe: QualificationProbe) async throws {
+        let word = "REOPEN" + UUID().uuidString.prefix(8)
+        let late = "LATE" + UUID().uuidString.prefix(8)
+        try await wait("the keyboard before the cut") { self.keyboard.isUp }
+        keyboard.qualify("echo \(word); read x")
+        try await until("the word typed before the cut") { try await self.wordAboveCaret() } is: { $0 == word }
+        keyboard.qualify("")
+        try probe.checkpoint("reopen: before the cut")
+        guard tookWay >= 0 else { throw NativeFailure.message("No connection to cut: the phone took none.") }
+
+        var fired = false
+        var keyboardAtHook = false
+        onTurnEnd = { [weak self] in
+            guard let self, !fired else { return }
+            var at: [Float] = [0, 0, 0, 0]
+            if phux_native_caret(self.handle, &at, at.count) { return }
+            fired = true
+            keyboardAtHook = self.keyboard.isUp
+            self.keyboard.qualify("echo \(late); read x")
+            self.onTurnEnd = nil
+        }
+        defer { onTurnEnd = nil }
+        guard shutdown(tookWay, SHUT_RDWR) == 0 else {
+            throw NativeFailure.message("The connection could not be cut: errno \(errno).")
+        }
+        try probe.checkpoint("reopen: cut")
+        for _ in 0..<100 {
+            if fired { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard fired else { throw NativeFailure.message("the empty session was never seen after the cut") }
+        guard keyboardAtHook else {
+            throw NativeFailure.message("The keyboard was down when the empty session was seen.")
+        }
+        try probe.checkpoint("reopen: typed while empty")
+        try await until("the line typed while the session was empty") { try await self.wordAboveCaret() } is: { $0 == late }
+        guard keyboard.isUp else { throw NativeFailure.message("The keyboard went away after the line typed while empty.") }
+        keyboard.qualify("")
+    }
+}
+#endif
