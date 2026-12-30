@@ -15,8 +15,8 @@ extension UIImpactFeedbackGenerator: ImpactHaptic {}
 extension UINotificationFeedbackGenerator: NotificationHaptic {}
 
 /// The haptics a frame asked for (`requests.haptics`, oldest first, by
-/// name), played on generators bound to the surface. Each is prepared when
-/// a finger lands and again after it plays, so a tick lands with the frame
+/// name), played on generators bound to the surface. Each is prepared by the
+/// gesture that plays it, and again after it plays, so a tick lands with the frame
 /// that drew it rather than after the Taptic Engine wakes. UIKit honours
 /// System Haptics and Low Power Mode.
 @MainActor
@@ -43,18 +43,33 @@ final class Haptics {
         self.notification = notification
     }
 
-    /// Whatever plays next plays at once: the generators are readied now.
-    func prepare() {
-        selection.prepare()
-        for impact in impacts.values { impact.prepare() }
-        notification.prepare()
+    /// Readies the generators that `names` play, so the gesture's first tick plays at once. An unknown name readies
+    /// nothing, as `play` plays nothing for it.
+    func prepare(_ names: [String]) {
+        #if targetEnvironment(simulator)
+        let start = CACurrentMediaTime()
+        #endif
+        for name in names {
+            switch name {
+            case "selection": selection.prepare()
+            case "success", "warning", "error": notification.prepare()
+            default: impacts[name]?.prepare()
+            }
+        }
+        #if targetEnvironment(simulator)
+        let ms = Int(((CACurrentMediaTime() - start) * 1000).rounded())
+        HandSurface.timingProbe?.note("haptics prepared \(names.joined(separator: ",")) in \(ms) ms")
+        #endif
     }
 
-    /// Readies the generators after `delay`, unless a lift or a scroll cancels it first. A tap lifts before the delay and
-    /// never pays for it; a hold is due after it, so its tick still plays at once.
-    func prepare(after delay: TimeInterval) {
+    /// Readies `names` after `delay`, unless a lift or a scroll cancels it first. A tap lifts before the delay and never
+    /// pays for it; a hold is due after it, so its tick still plays at once.
+    func prepare(after delay: TimeInterval, _ names: [String]) {
         cancelPreparing()
-        let work = DispatchWorkItem { [weak self] in self?.prepareDelayed() }
+        let work = DispatchWorkItem { [weak self] in
+            self?.preparing = nil
+            self?.prepare(names)
+        }
         preparing = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
@@ -62,18 +77,6 @@ final class Haptics {
     func cancelPreparing() {
         preparing?.cancel()
         preparing = nil
-    }
-
-    private func prepareDelayed() {
-        preparing = nil
-        #if targetEnvironment(simulator)
-        let start = CACurrentMediaTime()
-        #endif
-        prepare()
-        #if targetEnvironment(simulator)
-        let ms = Int(((CACurrentMediaTime() - start) * 1000).rounded())
-        HandSurface.timingProbe?.note("haptics prepared \(ms) ms, after the finger stayed down")
-        #endif
     }
 
     /// Play `names` in order. An unknown name (a newer Rune's) plays nothing.
@@ -100,7 +103,7 @@ final class Haptics {
 
 #if targetEnvironment(simulator)
 
-/// The generators are prepared on touch-down and after each play, and a
+/// The generators are prepared by the gesture that plays them and after each play, and a
 /// frame's haptics play in order. Counting generators only: nothing buzzes.
 @MainActor
 enum HapticsContractTests {
@@ -136,17 +139,18 @@ enum HapticsContractTests {
         let selection = Selection(), notification = Notification()
         let impacts = Haptics.styles.mapValues { _ in Impact() }
         let haptics = Haptics(selection: selection, impacts: impacts, notification: notification)
-        haptics.prepare()
-        try require(selection.log == ["prepare"] && notification.log == ["prepare"]
-                    && impacts.values.allSatisfy { $0.log == ["prepare"] },
-                    "A touch-down left a haptic generator unprepared")
+        haptics.prepare(["medium", "selection"])
+        try require(impacts["medium"]?.log == ["prepare"] && selection.log == ["prepare"],
+                    "A gesture did not ready the generators it plays")
+        try require(notification.log.isEmpty && impacts["light"]?.log.isEmpty == true,
+                    "A gesture readied a generator it does not play")
         haptics.play(["medium", "selection", "success", "unknown", "medium"])
         try require(impacts["medium"]?.log == ["prepare", "impact", "prepare", "impact", "prepare"],
                     "An impact did not play, or was not prepared again after playing")
         try require(selection.log == ["prepare", "selection", "prepare"], "A selection tick did not play")
-        try require(notification.log == ["prepare", "notify-\(UINotificationFeedbackGenerator.FeedbackType.success.rawValue)",
-                                          "prepare"], "A success did not play")
-        try require(impacts["light"]?.log == ["prepare"], "A haptic played that the frame did not ask for")
+        try require(notification.log == ["notify-\(UINotificationFeedbackGenerator.FeedbackType.success.rawValue)", "prepare"],
+                    "A success did not play")
+        try require(impacts["light"]?.log.isEmpty == true, "A haptic played that the frame did not ask for")
         return ["haptics-prepared-and-ordered"]
     }
 }
