@@ -1,5 +1,6 @@
 # Real foreground changes, without invoking an agent or using credentials.
-# before printf '%s\n' '#include <stdio.h>' 'int main(void) { while (getchar() != EOF) {} }' | cc -x c - -o "$HOME/claude" && cp "$HOME/claude" "$HOME/codex" && cp "$HOME/claude" "$HOME/opencode"
+# Each runs once before: a Mac looks a new program over at its first start, which can take seconds.
+# before printf '%s\n' '#include <stdio.h>' 'int main(void) { while (getchar() != EOF) {} }' | cc -x c - -o "$HOME/claude" && cp "$HOME/claude" "$HOME/codex" && cp "$HOME/claude" "$HOME/opencode" && for it in claude codex opencode; do "$HOME/$it" </dev/null; done
 focus
 size 1000 640
 wait $
