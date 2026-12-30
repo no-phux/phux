@@ -1,6 +1,6 @@
 //! What a client chose, held against random histories.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use phux_client_core::blocks::{Own, Screen};
 use phux_core::block::{BlockKey, LayoutNode, Share, Side, Stack, TabKey};
@@ -189,8 +189,20 @@ fn stack_of(layout: &LayoutNode<Stack>, block: BlockKey) -> Option<&[BlockKey]> 
     layout.stack_of(block).map(Stack::blocks)
 }
 
-/// What one commit by someone else may do to them.
-fn survived(before: &Held, popups: &[BlockKey], client: &Client) {
+/// What is in front of each stack of each tab now.
+fn in_front(client: &Client) -> Vec<BlockKey> {
+    let (view, own) = (client.view(), under(client));
+    let tabs = view.tabs().filter_map(|tab| own.screen_in(view, tab.key));
+    tabs.flat_map(|screen| {
+        let spots = screen.layout.leaves().into_iter();
+        spots.map(|spot| spot.member).collect::<Vec<_>>()
+    })
+    .collect()
+}
+
+/// What one commit by someone else may do to them. `were_front`: every block
+/// that was in front of its stack at some time.
+fn survived(before: &Held, were_front: &BTreeSet<BlockKey>, popups: &[BlockKey], client: &Client) {
     let view = client.view();
     let after = held(client);
     // One that had the keyboard was given a spot, and went there with it.
@@ -256,7 +268,12 @@ fn survived(before: &Held, popups: &[BlockKey], client: &Client) {
             .is_some_and(|screen| screen.tab == Some(tab) && !screen.zoomed);
         if same && visible && !covered_by_keyboard {
             let spots = after.screen.as_ref().unwrap().layout.leaves();
-            assert!(spots.iter().any(|spot| spot.member == *front));
+            let spot = spots.iter().find(|spot| spot.strip.contains(front));
+            let now = spot.unwrap().member;
+            // It may only have stood in for one that was closing, and an undo
+            // gave that its place back.
+            let back = before.closing.contains(&now) && were_front.contains(&now);
+            assert!(now == *front || back, "{now:?} came before {front:?}");
         }
     }
 }
@@ -266,18 +283,20 @@ proptest! {
     fn view_state_survives_any_layout_change(deeds in deeds(60), presses in presses()) {
         let (mut host, [session, _]) = small_host();
         let mut client = Client::new(&host, session);
+        let mut were_front = BTreeSet::new();
         for (deed, presses) in deeds.iter().zip(&presses) {
             for press in presses {
                 press.done(&mut client);
             }
             let before = held(&client);
+            were_front.extend(in_front(&client));
             let popups = client.view().popups_of(1);
             let _ = deed.done(&mut host);
             if host.model.session(session).is_none() {
                 return Ok(());
             }
             client.listen(&host);
-            survived(&before, &popups, &client);
+            survived(&before, &were_front, &popups, &client);
         }
     }
 

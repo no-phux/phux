@@ -275,6 +275,8 @@ async function pictures(trial: Trial): Promise<void> {
   await until("the page shows all of the picture", () => tab.view.evaluate<boolean>(inked));
   await tab.view.type("clear");
   await tab.view.press("Enter");
+  // Else phux web may end before the Enter is through, and the next check finds "clear" at the prompt.
+  await until("the picture is gone", async () => !(await tab.view.evaluate<boolean>(inked)));
   door.kill("SIGINT");
   await door.exited;
 }

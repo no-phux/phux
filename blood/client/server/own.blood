@@ -183,6 +183,7 @@ pub fn Own.show_tab(mut o: Own, v: View, tab: Key) -> bool {
     let .Some(now) = o.now_in(v, tab) else { return false }
     o.alone = .None
     o.keep(v, now.tab, now.focus, now.zoomed)
+    o.keep_in_front(v)
     let drawn = o.drawn(v, now.focus)
     o.use_block(drawn)
     true
@@ -412,7 +413,12 @@ priv fn Own.settle_fronts(mut o: Own, v: View) {
         if others.any({ b => f.behind.contains(b) }) { kept.push(Front { block: f.block, behind: others, chosen: f.chosen }) }
     }
     o.fronts = move kept
-    // The keyboard keeps its block in front, also of a stack it was moved into.
+    o.keep_in_front(v)
+}
+
+/// The keyboard keeps its block in front, also of a stack it was moved into, and when it goes
+/// elsewhere later.
+priv fn Own.keep_in_front(mut o: Own, v: View) {
     let .Some(tab) = o.tab else { return }
     let .Some(own) = o.of_tab(tab) else { return }
     if !o.fronts.any({ f => f.block == own.focus }) { o.choose(v, tab, own.focus) }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import fs from "node:fs";
 import { parseArgs } from "node:util";
 import { Failure, invoke, required, type Command } from "./command.ts";
 
@@ -15,6 +16,10 @@ beforeEach(() => {
     spyOn(console, "log").mockImplementation(record),
     spyOn(console, "error").mockImplementation(record),
     spyOn(process.stderr, "write").mockImplementation(record),
+    spyOn(fs, "writeSync").mockImplementation((_fd: number, text: unknown) => {
+      printed.push(String(text));
+      return 0;
+    }),
   ];
 });
 
