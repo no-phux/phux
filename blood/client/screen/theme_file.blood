@@ -49,6 +49,7 @@ priv fn ghostty(text: str) -> toml.Value {
             put(mut all, "color${value[..cut].trim()}", value[cut + 1..].trim())
         } else if key == "background" || key == "foreground" { put(mut all, key, value) }
         else if key == "cursor-color" { put(mut all, "cursor", value) }
+        else if key == "bold-color" { put(mut all, "bold", value) }
         else if key == "selection-background" { put(mut all, "selection", value) }
     }
     table_of([(k.clone(), v.clone()) for (k, v) in all.entries()])

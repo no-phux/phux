@@ -15,6 +15,7 @@ pub fn Read.look(mut r: Read, layers: [bphux.input.Layer], rune: toml.Value) {
     r.manner.icon = rune.get_bool("menu-bar-icon") ?? false
     r.manner.secure = rune.get_bool("secure-input") ?? true
     r.manner.contrast = r.number(place_of(layers, "minimum-contrast"), rune, "minimum-contrast", (1.0, 21.0), 1.0)
+    r.manner.bold_bright = rune.get_bool("bold-is-bright") ?? false
     r.manner.line = r.number(place_of(layers, "line-height"), rune, "line-height", (1.0, 2.0), 0.0)
     let bell: Option<toml.Value> = if rune.get_table("activity") is .Some(t) { t.get_table("bell") } else { .None }
     // A name or a file instead of a yes is a sound as well.

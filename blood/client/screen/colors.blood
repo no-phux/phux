@@ -77,6 +77,6 @@ priv fn palette_of(n: Named, light: bool) -> Option<Palette> {
     for i in 0..BRIGHT.len() { ansi[9 + i] = n.get([BRIGHT[i].0, BRIGHT[i].1, BRIGHT[i].2]) ?? plain[1 + i].lit() }
     .Some(Palette {
         bg, fg, ansi, accent: n.get(["accent"]) ?? blue,
-        selection: .Some(n.get(["selection", "selection_background", "color8", "color0"]) ?? bg), cursor: n.get(["cursor"]), dark,
+        selection: .Some(n.get(["selection", "selection_background", "color8", "color0"]) ?? bg), cursor: n.get(["cursor"]), bold: n.get(["bold"]), dark,
     })
 }

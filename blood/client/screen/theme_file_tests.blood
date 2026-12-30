@@ -3,10 +3,11 @@ namespace bphux.screen
 priv const HUES: str = "palette = 0=#101010\npalette=1=#ff0000\npalette = 2=00ff00\npalette = 3=#ff0\npalette = 4=#0000ff\npalette = 5=#ff00ff\npalette = 6=#00ffff\npalette = 15=#fefefe\n"
 
 test "a Ghostty file is a theme, and one without a background is none" {
-    let .Ok(all) = palettes("mine", "# a note\nbackground = 101010\nforeground = \"#e0e0e0\"\ncursor-color = #abcdef\nfont-size = 14\n${HUES}") else { assert false; return }
+    let .Ok(all) = palettes("mine", "# a note\nbackground = 101010\nforeground = \"#e0e0e0\"\ncursor-color = #abcdef\nbold-color = #ff9e64\nbold-color = bright\nfont-size = 14\n${HUES}") else { assert false; return }
     let p = all[0].1
     assert all.len() == 1 && p.dark && p.bg == Rgb.hex(0x101010) && p.fg == Rgb.hex(0xE0E0E0) && p.cursor == .Some(Rgb.hex(0xABCDEF))
     assert p.ansi[2] == Rgb.hex(0x00FF00) && p.ansi[3] == Rgb.hex(0xFFFF00) && p.ansi[15] == Rgb.hex(0xFEFEFE)
+    assert p.bold == .Some(Rgb.hex(0xFF9E64)) && palettes("y", "background = #101010") is .Ok(none) && none[0].1.bold is .None
     assert p.filled == 0 && palettes("x.ghostty", "font-size = 14") is .Err(why) && why == "it has no background"
 }
 

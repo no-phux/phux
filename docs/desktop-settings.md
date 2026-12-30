@@ -51,6 +51,7 @@ The terminal's look:
 ```toml
 [rune]
 minimum-contrast = 3.0            # WCAG ratio text keeps on its background; 1 is off
+bold-is-bright = true             # bold text in colours 0-7 uses 8-15 (off by default)
 padding-color = "auto"            # a program's background in the padding: "auto", "always", "off"
 extended-palette = true           # colours 16-255 from the theme; false keeps xterm's
 cursor-style = "bar"              # "program" (default), "block", "bar", "underline"
@@ -81,7 +82,8 @@ schemes, by the name of the file; in `desktop.toml` it is
 `<name>-light`. A theme follows its file a few seconds after a save. Only a
 background is needed: a text colour or a hue that is missing comes from
 Catppuccin, Mocha or Latte, and the list says how many did. A file that can't be
-read is listed with the reason. The terminal client takes the same files:
+read is listed with the reason. A Ghostty file's `bold-color`, or `bold` in a
+`colors.toml`, colours bold text that has no colour of its own. The terminal client takes the same files:
 `[theme] file = "~/.config/phux/themes/<name>"` in `config.toml`.
 
 `quick-terminal` shows a `quick` session over the front app;

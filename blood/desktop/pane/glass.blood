@@ -71,6 +71,7 @@ pub struct Panes {
     priv shape: Option<vt.CursorShape> = .None,
     /// A theme file's colours are in use, so a text-size change must not put the house colours back.
     priv custom: bool = false,
+    priv bold: Option<vt.Rgb> = .None,
     priv accent: Option<vt.Rgb> = .None,
     priv good: Option<vt.Rgb> = .None,
     priv quiet: Option<vt.Rgb> = .None,
@@ -132,6 +133,7 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
     p.kind = kind
     p.palette = one.term.palette.clone()
     p.custom = ink is .Some(_)
+    p.bold = if ink is .Some(c) { c.bold } else { .None }
     p.accent = if ink is .Some(c) { c.accent } else { .None }
     p.good = if ink is .Some(c) { c.good } else { .None }
     p.quiet = if ink is .Some(c) { c.quiet } else { .None }
@@ -145,6 +147,7 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
     for g in mut p.all {
         // The letter under the cursor and the selection have the colours of the view.
         g.view.set_custom_theme(desk.base.colours(kind), kind)
+        g.view.bold_fg = p.bold
         g.seen = .None
         g.fitted = false
     }
@@ -196,6 +199,7 @@ pub fn Panes.behave(mut p: Panes, manner: desk.base.Manner) {
     p.manner = manner
     for g in mut p.all {
         g.view.min_contrast = manner.contrast
+        g.view.bold_is_bright = manner.bold_bright
         g.view.bg_alpha = if manner.glass { 0.0 } else { 1.0 }
         g.blinks = manner.blinks
         g.seen = .None
@@ -223,6 +227,8 @@ pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     view.cursor_blink_enabled = false
     put_on(p.faces, mut view)
     view.min_contrast = p.manner.contrast
+    view.bold_is_bright = p.manner.bold_bright
+    view.bold_fg = p.bold
     view.bg_alpha = if p.manner.glass { 0.0 } else { 1.0 }
     // An emoji is as wide as the cells it has. A Mac's text does that by itself.
     view.color_emoji_icons = std.os.target_os() == 0
