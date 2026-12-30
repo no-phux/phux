@@ -29,6 +29,10 @@ click Rounded corners
 wait Rounded corners, button, On
 click Laser trail
 wait Laser trail, button, On
+click Lightning
+wait Lightning, button, On
+key down
+wait Trail strength
 click Increase Trail strength
 wait Trail strength, button, 125%
 key enter
@@ -122,6 +126,8 @@ key down
 key down
 wait Laser trail
 shot cursor-small.png
+key down
+wait Lightning
 key down
 wait Trail strength
 key down
