@@ -142,7 +142,7 @@ extension HandSurface {
         try await readyShell(marker: marker)
         keyboard.qualify("d=$(mktemp -d) && ln -s \"$(command -v sh)\" \"$d/claude\" && M=\(marker)")
         try await settledCaret("after the link")
-        keyboard.qualify("printf '%s\\n' 'phux agent report-state . blocked' 'phux agent list --json | grep -q blocked || { printf \"NOTBLOCKED%s\\n\" \"$M\"; exit 1; }' 'printf \"QUESTION%s\\n\" \"$M\"' 'read a' 'printf \"GOT%s\\n\" \"$a\"' 'read x' > \"$d/q.sh\"")
+        keyboard.qualify("printf '%s\\n' 'phux agent report-state . blocked' 'for i in 1 2 3 4 5 6 7 8 9 10; do phux agent list --json | grep -q blocked && break; sleep 1; done' 'phux agent list --json | grep -q blocked || { printf \"NOTBLOCKED%s\\n\" \"$M\"; exit 1; }' 'printf \"QUESTION%s\\n\" \"$M\"' 'read a' 'printf \"GOT%s\\n\" \"$a\"' 'read x' > \"$d/q.sh\"")
         try await settledCaret("after the script")
         keyboard.qualify("M=\(marker) \"$d/claude\" \"$d/q.sh\"")
         try await until("the question in the pane") { try await self.wordAboveCaret() } is: { $0 == "QUESTION\(marker)" }
