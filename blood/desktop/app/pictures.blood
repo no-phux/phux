@@ -1,57 +1,134 @@
-/// Pasting what is not text. The path of a file is typed into the pane; a picture, and a file for a pane on
-/// another computer, is sent to the computer of the pane first, and what is typed after it waits for that.
+/// Pasting what is not text, and dropping files. The path of a file is typed into the pane; a picture, and a file
+/// for a pane on another computer, is sent to the computer of the pane first. What is typed after a paste waits for
+/// that. What is typed after a drop does not, as the pane under the pointer need not be the one with the keyboard.
 namespace desk.app
 
-/// So long may it take until it is there. Less than `phux upload` waits by itself.
+/// So long may it take until a file of a paste is there. Less than `phux upload` waits by itself.
 priv const SEND_NS: u64 = 50000000000
+
+/// Files on their way to the computer of a pane, one after the other. The text comes once all of them are there.
+pub struct Sending {
+    id: u32,
+    win: u32,
+    line: u32,
+    to: Meant,
+    /// Those before `at` are paths on the other side by now.
+    items: Vec<str>,
+    at: u64 = 0,
+    /// A paste among the keys waits for it.
+    holds: bool,
+    says: str = "",
+}
 
 /// The clipboard had files or a picture for the paste at place `i`.
 pub fn App.pasted_items(mut a: App, i: u64, items: desk.base.Copied) {
-    let line = a.early[i].line
-    let n = a.numbered(line) ?? { a.no_paste(i, ""); return }
-    match items {
+    let (win, line, to) = (a.early[i].win, a.early[i].line, a.early[i].to.clone())
+    let n = a.numbered(line) ?? { let _ = a.early.remove(i) ?? { return }; return }
+    let sent = match items {
         .Files { paths } => {
-            if a.lines[n].computer.is_empty() { a.early[i].what = .Text { text: .Some(desk.pane.quoted(paths)) }; return }
-            if paths.len() > 1 { a.no_paste(i, "Only one file at a time can be pasted into a pane on another computer."); return }
-            a.send(i, n, paths[0])
+            if !a.is_away(n, a.pane_of(n, to)) { a.early[i].what = .Text { text: .Some(desk.pane.quoted(paths)) }; return }
+            paths.clone()
         },
-        .Picture { path } => a.send(i, n, path),
+        .Picture { path } => { let one: Vec<str> = [path.clone()]; one },
     }
+    let id = a.next_sending()
+    a.early[i].sends = .Some(id)
+    a.sends.push(Sending { id, win, line, to, items: sent, holds: true })
+    a.send_next(a.sends.len() - 1)
 }
 
-priv fn App.send(mut a: App, i: u64, n: u64, path: str) {
-    let p = a.pane_of(n, a.early[i].to) ?? {
-        a.effects.push(.Forget { path: path.clone() })
-        a.no_paste(i, "The pane is not there yet, so the picture was not pasted.")
-        return
-    }
-    let args: Vec<str> = ["phux", "upload", "--json", "--timeout", "45s"]
+/// Files were dropped on a pane. False when their paths mean the same where that is.
+pub fn App.sends_drop(mut a: App, win: u32, on: desk.base.PaneRef, items: Vec<str>) -> bool {
+    let n = a.line(on.line) ?? { return false }
+    if !a.is_away(n, .Some(on.pane.clone())) || !items.any({ x => x.starts_with("/") }) { return false }
+    let to: Meant = .That { pane: a.lines[n].core.lasting(on.pane), run: a.lines[n].core.run_of(on.pane) }
+    a.sends.push(Sending { id: a.next_sending(), win, line: on.line.n, to, items: items.clone(), holds: false })
+    a.send_next(a.sends.len() - 1)
+    true
+}
+
+/// One leaves the list only when its program has ended, so no answer finds a later one.
+priv fn App.next_sending(a: App) -> u32 { if a.sends.is_empty() { 1 } else { a.sends[a.sends.len() - 1].id + 1 } }
+
+/// Whether the files of this computer are not there.
+priv fn App.is_away(a: App, n: u64, pane: Option<bphux.state.PaneId>) -> bool {
+    !a.lines[n].computer.is_empty() || (if pane is .Some(p) { !p.host.is_empty() } else { false })
+}
+
+/// Sends the next file, or types the paths when there is none. A link among them stays as it is.
+priv fn App.send_next(mut a: App, k: u64) {
+    while a.sends[k].at < a.sends[k].items.len() && !a.sends[k].items[a.sends[k].at].starts_with("/") { a.sends[k].at += 1 }
+    let s = a.sends[k].clone()
+    if s.at >= s.items.len() { a.all_sent(k); return }
+    let n = a.numbered(s.line) ?? { a.unsent(k, ""); return }
+    let p = a.pane_of(n, s.to) ?? { a.unsent(k, "The pane is not there."); return }
+    let args: Vec<str> = ["phux", "upload", "--json", "--timeout", if s.holds { "45s" } else { "9m" }]
     if !a.lines[n].computer.is_empty() { args.push("--remote"); args.push(a.lines[n].computer.clone()) }
     args.push("--")
     args.push(p.address())
-    args.push(path.clone())
-    a.early[i].sends = path.clone()
-    a.early[i].since = a.now + SEND_NS
-    a.effects.push(.Exec { to: Asker { win: a.early[i].win, area: EARLY, what: path.clone() }, args, cwd: "" })
+    args.push(s.items[s.at].clone())
+    if a.is_away(n, .Some(p.clone())) {
+        let count = if s.items.len() > 1 { " (${s.at + 1} of ${s.items.len()})" } else { "" }
+        a.sends[k].says = "Sending ${file_name(s.items[s.at])} to ${a.where_to(n, .Some(p))}${count}."
+        a.lines[n].say(a.sends[k].says)
+    }
+    if a.held(s) is .Some(i) { a.early[i].since = a.now + SEND_NS }
+    a.effects.push(.Exec { to: Asker { win: s.win, area: EARLY, what: "${s.id}" }, args, cwd: "" })
 }
 
 /// `phux upload` ended. What it wrote is the path on the other side, or why there is none.
-pub fn App.sent(mut a: App, path: str, status: Option<i64>, said: str, err: str) {
-    a.effects.push(.Forget { path: path.clone() })
-    let i = a.early.find_index({ e => e.sends == path }) ?? { return }
+pub fn App.sent(mut a: App, what: str, status: Option<i64>, said: str, err: str) {
+    let k = a.sends.find_index({ s => "${s.id}" == what }) ?? { return }
+    let s = a.sends[k].clone()
+    if a.numbered(s.line) is .Some(n) { a.lines[n].unsay(s.says) }
     let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
     let there = text_at(v, "receipt", "path")
-    if status == .Some(0) && !there.is_empty() { a.early[i].what = .Text { text: .Some(desk.pane.quoted([there])) }; a.early[i].since = a.now; return }
+    if status == .Some(0) && !there.is_empty() {
+        a.effects.push(.Forget { path: s.items[s.at].clone() })
+        // The paste was given up meanwhile.
+        if s.holds && a.held(s) is .None { let _ = a.sends.remove(k) ?? { return }; return }
+        a.sends[k].items[s.at] = there
+        a.sends[k].at += 1
+        a.send_next(k)
+        return
+    }
     let why = text_at(v, if v.get_view("error") is .Some(_) { "error" } else { "receipt" }, "message")
-    if why.is_empty() { why = err[..err.find("\n") ?? err.len].clone() }
-    a.no_paste(i, "It could not be sent to the computer of the pane, so nothing was pasted. ${why}")
+    a.unsent(k, if why.is_empty() { err[..err.find("\n") ?? err.len].clone() } else { why })
 }
 
-/// Gives up the paste at place `i`, and what comes after it goes on.
-priv fn App.no_paste(mut a: App, i: u64, why: str) {
-    let e = a.early.remove(i) ?? { return }
-    if a.numbered(e.line) is .Some(n) { a.lines[n].say(why) }
+priv fn App.all_sent(mut a: App, k: u64) {
+    let s = a.sends.remove(k) ?? { return }
+    let text = desk.pane.quoted(s.items)
+    if s.holds {
+        let i = a.held(s) ?? { return }
+        a.early[i].what = .Text { text: .Some(text) }
+        a.early[i].since = a.now
+        return
+    }
+    let n = a.numbered(s.line) ?? { return }
+    if a.lines[n].is_up() && a.pane_of(n, s.to) is .Some(p) && a.runs_on(n, p, s.to) { a.hand_paste(n, s.win, s.to, text); return }
+    a.lines[n].say("What ran in the pane is gone, so nothing was typed there. What you dropped is at ${text.trim()}.")
 }
+
+/// Gives up all of it, and what comes after a paste goes on.
+priv fn App.unsent(mut a: App, k: u64, why: str) {
+    let s = a.sends.remove(k) ?? { return }
+    a.effects.push(.Forget { path: s.items[s.at].clone() })
+    if s.holds { let _ = a.early.remove(a.held(s) ?? { return }) ?? { return } }
+    let n = a.numbered(s.line) ?? { return }
+    let did = if s.holds { "pasted" } else { "typed" }
+    a.lines[n].say("${file_name(s.items[s.at])} could not be sent to ${a.where_to(n, a.pane_of(n, s.to))}, so nothing was ${did}. ${why}")
+}
+
+/// The place of the paste that waits for it.
+priv fn App.held(a: App, s: Sending) -> Option<u64> { a.early.find_index({ e => e.sends == .Some(s.id) }) }
+
+priv fn App.where_to(a: App, n: u64, pane: Option<bphux.state.PaneId>) -> str {
+    if pane is .Some(p) { if !p.host.is_empty() { return p.host.clone() } }
+    if a.lines[n].computer.is_empty() { "the computer of the pane" } else { a.lines[n].computer.clone() }
+}
+
+priv fn file_name(path: str) -> str { desk.base.visible(path[(path.rfind("/") ?? { return desk.base.visible(path) }) + 1..].clone()) }
 
 priv fn text_at(v: std.json.Value, part: str, key: str) -> str {
     if v.get_view(part) is .Some(x) { if x.get_view(key) is .Some(y) { return y.as_str() ?? "" } }

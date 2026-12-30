@@ -50,6 +50,7 @@ pub struct App {
     priv goals: Vec<(u32, desk.base.Place)> = [],
     /// What was typed for a pane that is not there yet.
     pub early: Vec<Early> = [],
+    pub sends: Vec<Sending> = [],
     /// What the system opened this app with, until it can be shown.
     pub asked: Vec<Opening> = [],
     priv hosts: Vec<Host> = [],
