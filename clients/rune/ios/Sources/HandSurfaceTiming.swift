@@ -24,6 +24,14 @@ extension HandSurface {
         if !lost { HandSurface.framesDrawn += 1 }
     }
 
+    /// The orders of this turn that took over 10 ms, by kind only: their text can hold what a person copied.
+    @MainActor static var slowOrders: [String] = []
+
+    @MainActor static func noteOrder(_ what: String, since start: TimeInterval) {
+        let ms = Int(((CACurrentMediaTime() - start) * 1000).rounded())
+        if ms > 10 { slowOrders.append("\(what) \(ms) ms") }
+    }
+
     /// The renderer's trace lines, read back: the largest fourth number (the maximum) of each timing field, and the drops.
     /// Only those fields are read from the file; anything else it holds is skipped.
     @MainActor static func traceSummary() -> String {
@@ -52,7 +60,8 @@ extension HandSurface {
     @MainActor func noteTurn(_ marks: LandingClock, begun: TimeInterval) {
         let draw = HandSurface.lastDraw.isEmpty ? "no draw" : HandSurface.lastDraw
         HandSurface.lastDraw = ""
-        HandSurface.lastTurn = marks.steps.joined(separator: ", ")
+        HandSurface.lastTurn = (marks.steps + HandSurface.slowOrders.map { "order " + $0 }).joined(separator: ", ")
+        HandSurface.slowOrders = []
         let ms = Int(((CACurrentMediaTime() - begun) * 1000).rounded())
         if ms > 100 {
             let before = HandSurface.events.reversed().map {
