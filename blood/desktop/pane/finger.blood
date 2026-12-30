@@ -141,8 +141,8 @@ priv const PICK_WIDE: f32 = 88.0
 /// For the word and the air beside it.
 priv fn pick_wide(f: desk.base.Facts, word: str) -> f32 { std.num.max(PICK_WIDE, f.text_size(desk.base.TITLE) * 0.48 * (desk.base.cells_of(word) + 2).to_f32()) }
 
-/// A tap on a link belongs to a program that wants the mouse, so a finger that rests there can open it too. Where
-/// there is no room for all of them, one that rests beside the link can still select all.
+/// A tap on a link belongs to a program that wants the mouse, so a finger that rests there can open it too. The pane's
+/// menu can select all where there is no room for that here.
 priv fn pick_words(f: desk.base.Facts, t: desk.base.Tile) -> Vec<(str, str)> {
     let words: Vec<(str, str)> = []
     if f.under is .Some(u) && u.on == t.pane && bphux.state.web_link(u.link) is .Some(_) { words.push(("open-under", "Open Link")) }
