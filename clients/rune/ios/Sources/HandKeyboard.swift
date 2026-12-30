@@ -9,7 +9,7 @@ final class HandKeyboard {
     private unowned let surface: HandSurface
     private enum Into: UInt32 { case nothing, pane, field }
     /// The person has it up for the panes.
-    private var wanted = false
+    private(set) var wanted = false
     /// The person put it away while a field had the focus.
     private var dismissed = false
     private var into = Into.nothing
@@ -17,6 +17,8 @@ final class HandKeyboard {
     private var following = false
 
     var isUp: Bool { input.isFirstResponder }
+    /// Where the keyboard was last told to go, for the simulator check.
+    var intoState: String { "\(into)" }
 
     init(_ surface: HandSurface) {
         self.surface = surface

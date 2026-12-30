@@ -83,8 +83,9 @@ priv fn question(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, mu
     for i in 0..told.about.len() { v.text("about${i}", told.about[i], v.style(ink(f, f.look.quiet))) }
     v.scope("body", |move m: desk.talk.Turns| -> Msg { .Reads(move m) }, |mut v: ui.View<desk.talk.Turns>| desk.talk.draw_told(told, s.reads, f, c.id, part_of(f, told), wide_in(f), mut v))
     for i in 0..c.more.notes.len() { v.text("note${i}", c.more.notes[i], v.style(ink(f, f.look.quiet))) }
+    if !c.all.is_empty() { v.text("all", "It is about: ${std.text.join(c.all, ", ")}", v.style(ink(f, f.look.text))) }
     if !c.who.is_empty() { v.text("asker", c.who, v.style(ink(f, f.look.quiet))) }
-    if !c.sent.is_empty() { v.text("sent", c.sent, v.style(ink(f, f.look.quiet))) }
+    if !c.sent.is_empty() { v.text("sent", "Sent with it, by whoever asks:\n${desk.base.visible_lines(c.sent)}", v.style(ink(f, f.look.quiet))) }
     if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
     if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
     if !c.choices.is_empty() && c.note.is_empty() { choices(f, c, mut v) }

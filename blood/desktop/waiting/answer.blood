@@ -86,11 +86,19 @@ priv fn question_notice(w: desk.base.Waiting, id: str) -> desk.base.Notice {
     }
 }
 
-/// It can be approved there only when all of it is there to be read. A no is always safe.
-priv fn approval_notice(h: Held, body: str) -> desk.base.Notice {
-    let whole = is_whole(body)
+/// The beginning of a long title.
+priv fn cut(title: str) -> str { if title.len() <= NOTICE_MOST { title.clone() } else { "${title[..title.floor_char_boundary(NOTICE_MOST)]}…" } }
+
+/// It can be approved there only when all of it is there to be read, also what came with it
+/// and each thing it is about. A no is always safe.
+priv fn approval_notice(h: Held, title: str) -> desk.base.Notice {
+    let sent = desk.base.visible(h.sent)
+    let all = if sent.is_empty() { title.clone() } else { "${title} · Sent with it, by whoever asks: ${sent}" }
+    // A mark that shows nothing is only written out in the text, so that text is not what was sent.
+    let whole = is_whole(all) && sent == h.sent && h.about.is_empty()
+    let body = if whole { all } else { "${cut(title)} · Open it to read all of it." }
     let answers: Vec<str> = if whole { [DENY.clone(), APPROVE.clone()] } else { [DENY.clone()] }
-    desk.base.Notice { id: h.id.clone(), title: "Approval", body: body.clone(), answers }
+    desk.base.Notice { id: h.id.clone(), title: "Approval", body, answers }
 }
 
 priv const DENY: str = "Deny"
