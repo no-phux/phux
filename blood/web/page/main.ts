@@ -9,7 +9,7 @@ import { Pictures } from "./pictures.ts";
 import { listen } from "./pointer.ts";
 import { mayReachLocal, whatItWaitsFor, whyNot } from "./refused.ts";
 import { toldIn } from "./told.ts";
-import { typing } from "./typing.ts";
+import { keyboard, typing } from "./typing.ts";
 
 // Before anything else: the secret stays in no address, no history and no bookmark.
 const tab = tabOf();
@@ -217,6 +217,7 @@ function start(aim: Aim, client: Client): void {
     }
   }
 
+  const wanted = keyboard(field);
   const { cols, rows } = measure();
   client.open(cols, rows, aim);
   if (light.matches) client.colors(true);
@@ -241,7 +242,7 @@ function start(aim: Aim, client: Client): void {
     type,
     motion: () => motion,
     tapped: () => {
-      if (!field.hidden) field.focus({ preventScroll: true });
+      if (!field.hidden) wanted();
     },
   });
   const row = find("row", HTMLElement);
