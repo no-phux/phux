@@ -40,6 +40,13 @@ priv fn link_of(target: ui.terminal.LinkTarget, cwd: str) -> (str, bool) {
     }
 }
 
+/// Nothing told the person where it goes before they tapped, so that is asked whatever its text says.
+pub fn App.ask_link_at(mut a: App, w: u64, on: desk.base.PaneRef, col: u64, row: u64, mut out: desk.base.Out) {
+    let found: Option<ui.terminal.LinkTarget> = .None
+    a.each_pane(on) { mut panes, mut pane, now => found = panes.link_at(on, mut pane, col, row, now).0.clone() }
+    if found is .Some(target) { a.follow(w, on, .OpenLink(target.clone()), mut out) }
+}
+
 /// What is in that cell: a link, or else a word that a plugin may know.
 pub fn App.look_under(mut a: App, w: u64, on: desk.base.PaneRef, col: u64, row: u64) {
     let found: Option<ui.terminal.LinkTarget> = .None

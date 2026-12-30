@@ -323,3 +323,35 @@ test "a decision that failed takes no letter that was meant for a pane to a ques
     s.app.windows[0].areas.waiting.deciding = [desk.waiting.Deciding { id: "bb", line: s.app.lines[s.app.lines.len() - 1].id }]
     assert s.has("Sending…") && !s.has("Deny")
 }
+
+/// What is asked after a tap in that column of the first row: the whole link and whether it can be opened.
+priv fn tapped_on(row: str, col: u64) -> Option<(str, bool)> fails { std.Malformed } {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.prints(0, "\x1b[2J\x1b[H${row}")?
+    s.did = true
+    let _ = s.turn(2)?
+    let t = s.app.windows[0].facts.frames[0].tiles[0].clone()
+    let (x, y) = ((col.to_f32() + 0.5) * t.at.w / t.cols.to_f32(), 0.5 * t.at.h / t.rows.to_f32())
+    s.app.effects.clear()
+    for kind in [ui.InputKind.Down { button: .Left, clicks: 1 }, .Up { button: .Left }] {
+        s.app.told(0, .Pane(.Mouse { on: t.pane.clone(), event: ui.InputEvent { kind: kind.clone(), x, y, rect: t.at, mods: ui.Mods {}, time_ns: 0 } }))
+    }
+    s.did = true
+    let _ = s.turn(3)?
+    // Nothing is opened before a yes, and nothing is selected.
+    assert !s.app.effects.any({ e => e is .Reach { .. } | .Link { .. } }) && !s.app.panes.selected(t.pane)
+    let over = s.app.windows[0].facts.over
+    if over.is_empty() { return .None }
+    assert over[0].area == "pane" && over[0].what == "link"
+    if s.app.windows[0].areas.pane.link is .Some(l) { .Some((l.shown.clone(), l.opens)) } else { .None }
+}
+
+test "a tap on a link shows all of where it goes first, whatever its text says" {
+    assert tapped_on("see https://a.test/x now", 6)? == .Some(("https://a.test/x", true))
+    assert tapped_on("see https://a.test/x now", 1)? is .None
+    assert tapped_on("see https://a.test/x now", 22)? is .None
+    assert tapped_on("\x1b]8;;https://other.test/y\x1b\\https://bank.test\x1b]8;;\x1b\\", 3)? == .Some(("https://other.test/y", true))
+    // The screen knows no such link, so nothing is offered.
+    assert tapped_on("\x1b]8;;javascript:alert(1)\x1b\\here\x1b]8;;\x1b\\", 2)? is .None
+}
