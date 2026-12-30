@@ -50,6 +50,7 @@ extension HandSurface {
             await touch(drift)
             try await expectTapped("the keyboard after repeat \(round)", watch, probe)
         }
+        try await quickTaps(probe, typed: false)
         // Ends the read: the modes go off after it, and the taps' reports never reach bash.
         keyboard.qualify("")
     }
