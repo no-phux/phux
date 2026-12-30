@@ -14,7 +14,6 @@
   "blood/client/server/agent.blood": {"enum_none_variant":1},
   "blood/client/server/look.blood": {"enum_none_variant":1},
   "blood/client/state/agent_talks.blood": {"enum_none_variant":1},
-  "blood/desktop/app/arrange.blood": {"bool_param_flag":1},
   "blood/desktop/app/cells.blood": {"bool_param_flag":2},
   "blood/desktop/app/opens.blood": {"result_str_return":1},
   "blood/desktop/app/window.blood": {"enum_none_variant":1,"bool_param_flag":1},
