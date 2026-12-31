@@ -102,6 +102,9 @@ the tests and publishes them to `blood.json` when phux's own tests are green. `c
 and what else `ci.yml` tries go on after that, and open an issue when they fail. It leaves out what the change cannot affect. These builds use
 no LTO, which takes less time than the full LTO of `next` and stable.
 
+Before a release that changes the desktop app's windows or its Blood, go through
+[the displays by hand](./runbooks/desktop-displays.md): no runner can sleep or lose a monitor.
+
 GitHub runs schedules from `main` only, so `next.yml` there starts `blood.yml`
 every four hours with everything in it, and Blood's newest compiler. By
 hand: `gh workflow run blood.yml --ref BLOOD`. For one commit that is on

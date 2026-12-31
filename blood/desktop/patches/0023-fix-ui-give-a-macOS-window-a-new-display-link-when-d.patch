@@ -1,0 +1,292 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phux <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 03:06:53 -0500
+Subject: [PATCH] fix(ui): give a macOS window a new display link when displays
+ change
+
+After sleep, or once an external display went off and came back, a link can
+count as running and never tick again. Starting it did nothing, so motion
+stopped until the window was opened anew. Each window now takes a new link and
+paints when the Mac or its screens wake, when the displays change and when it
+moves to another one. One that opens while there is no display gets its link
+with the first.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+
+diff --git a/pkg/ui/mac/display_change_test.m b/pkg/ui/mac/display_change_test.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..a1c78551a1ba008662da3d4f402663e7fd91da54
+--- /dev/null
++++ b/pkg/ui/mac/display_change_test.m
+@@ -0,0 +1,103 @@
++#import "pkg/ui/mac/shell_mac.m"
++
++// What AppKit hands out, without a window, a display or a frame.
++@interface FakeLink : NSObject
++@property (nonatomic, assign) BOOL paused, gone, joined;
++@end
++@implementation FakeLink
++- (void)invalidate { self.gone = YES; }
++- (void)addToRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode { (void)loop; (void)mode; self.joined = YES; }
++@end
++
++@interface FakeWindow : NSObject
++@property (nonatomic, strong) FakeLink *link;
++@property (nonatomic, assign) BOOL dark;
++@end
++@implementation FakeWindow
++- (id)displayLinkWithTarget:(id)target selector:(SEL)selector {
++    (void)target; (void)selector;
++    if (self.dark) return nil;
++    self.link = [FakeLink new];
++    return self.link;
++}
++@end
++
++#define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "line %d: %s\n", __LINE__, #cond); return 1; } } while (0)
++
++// How many events the app gets, all of them a repaint.
++static uint64_t repaints(MacShell *s) {
++    HostEvent out[8];
++    pthread_mutex_lock(&s->mu);
++    uint64_t n = inbox_drain_locked(s, out, 8);
++    pthread_mutex_unlock(&s->mu);
++    for (uint64_t i = 0; i < n; i++) if (out[i].kind != 2u || out[i].a != 1600 || out[i].b != 1200) return 99u;
++    return n;
++}
++
++static int run_checks(void) {
++    if (@available(macOS 14.0, *)) {} else return 0;
++    MacShell *s = calloc(1, sizeof(MacShell));
++    CHECK(s && pthread_mutex_init(&s->mu, NULL) == 0 && pthread_cond_init(&s->cv, NULL) == 0);
++    CHECK(alloc_shell_slot(s) != 0uLL);
++    ui_shell_core_set_visible(&s->core, true);
++    s->ev_w_16 = 1600;
++    s->ev_h_16 = 1200;
++    FakeWindow *window = [FakeWindow new];
++    UiWinDelegate *delegate = [UiWinDelegate new];
++    delegate.shellHandle = s->handle;
++    s->delegate = delegate;
++    s->window = (NSWindow *)(id)window;
++    NSNotificationCenter *own = NSNotificationCenter.defaultCenter;
++    NSNotificationCenter *system = NSWorkspace.sharedWorkspace.notificationCenter;
++    shell_watch_displays(delegate);
++
++    // Opened while every display is off: motion waits, and starts with the display.
++    window.dark = YES;
++    shell_renew_display_link(s);
++    CHECK(!s->display_link);
++    set_display_link_active(s, true);
++    [own postNotificationName:NSApplicationDidChangeScreenParametersNotification object:nil];
++    CHECK(!s->display_link && repaints(s) == 1u);
++    window.dark = NO;
++    [own postNotificationName:NSApplicationDidChangeScreenParametersNotification object:nil];
++    CHECK(s->display_link && s->display_link == window.link && window.link.joined && !window.link.paused);
++    CHECK(repaints(s) == 1u);
++
++    // Each of these moments ends the link that may never tick again, and paints.
++    NSArray *moments = @[
++        ^{ [system postNotificationName:NSWorkspaceDidWakeNotification object:nil]; },
++        ^{ [system postNotificationName:NSWorkspaceScreensDidWakeNotification object:nil]; },
++        ^{ [own postNotificationName:NSApplicationDidChangeScreenParametersNotification object:nil]; },
++        ^{ [delegate windowDidChangeScreen:[NSNotification notificationWithName:NSWindowDidChangeScreenNotification object:window]]; },
++    ];
++    for (void (^moment)(void) in moments) {
++        FakeLink *old = window.link;
++        moment();
++        CHECK(window.link != old && old.gone && s->display_link == window.link);
++        CHECK(window.link.joined && !window.link.paused && repaints(s) == 1u);
++    }
++
++    // The last display goes: the link stays until there is another.
++    FakeLink *last = window.link;
++    window.dark = YES;
++    [own postNotificationName:NSApplicationDidChangeScreenParametersNotification object:nil];
++    CHECK(s->display_link == last && !last.gone && repaints(s) == 1u);
++    window.dark = NO;
++
++    // A window at rest stays at rest, and can move again.
++    set_display_link_active(s, false);
++    CHECK(last.paused);
++    [system postNotificationName:NSWorkspaceDidWakeNotification object:nil];
++    CHECK(window.link != last && last.gone && window.link.paused);
++    set_display_link_active(s, true);
++    CHECK(!window.link.paused && repaints(s) == 1u);
++
++    // A window that is closed hears nothing more.
++    last = window.link;
++    delegate.shellHandle = 0uLL;
++    [system postNotificationName:NSWorkspaceDidWakeNotification object:nil];
++    CHECK(window.link == last && repaints(s) == 0u);
++    return 0;
++}
++
++int main(void) { @autoreleasepool { return run_checks(); } }
+diff --git a/pkg/ui/mac/display_change_tests.blood b/pkg/ui/mac/display_change_tests.blood
+new file mode 100644
+index 0000000000000000000000000000000000000000..d345c61220bc4f1d9e04634ff9a605fc763c84d4
+--- /dev/null
++++ b/pkg/ui/mac/display_change_tests.blood
+@@ -0,0 +1,22 @@
++/// What a macOS window does when displays sleep, wake, come or go: `display_mac.h`, told of made-up changes.
++namespace ui.mac_display_change_tests
++
++test "a macOS window has a display link that ticks after each change of the displays" {
++    if std.os.target_os() != 1u8 { return }
++    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
++        let td = std.r#test.TempDir.with_prefix("ui_mac_dl_change")?
++        defer std.r#test.TempDir.close_quiet(move td)
++        let program: str = td.join("change.bin")?
++        let build = std.sys.command("xcrun")
++        for arg in [
++            "clang", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-Wno-nullability-completeness"
++            "-I.", "-Ipkg/ui", "-Ipkg/ui/mac"
++            "pkg/ui/mac/display_change_test.m", "pkg/ui/mac/metal_mac.m", "pkg/ui/mac/a11y_mac.m"
++            "-framework", "Cocoa", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreText"
++            "-framework", "ImageIO", "-framework", "UniformTypeIdentifiers", "-framework", "Carbon"
++            "-framework", "CoreVideo", "-framework", "IOSurface", "-o", program.clone()
++        ] { std.sys.arg(mut build, arg) }
++        assert std.sys.Process.run_status(build)?.status is std.sys.Exit.Code { code: 0 }
++        assert std.sys.Process.run_status(std.sys.command(program))?.status is std.sys.Exit.Code { code: 0 }
++    }
++}
+diff --git a/pkg/ui/mac/display_mac.h b/pkg/ui/mac/display_mac.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..050150aa6a80ace00d3fca9aed73d36beb33a6b8
+--- /dev/null
++++ b/pkg/ui/mac/display_mac.h
+@@ -0,0 +1,43 @@
++// The display link of a window, and what becomes of it when displays sleep, wake, come or go. A part of
++// shell_mac.m, which includes it.
++#pragma once
++
++// Gives the window a new display link, which runs if the one before did. Also makes the first one. Without
++// a display there may be none to have: the one before stays, and the next change of the displays asks again.
++static void shell_renew_display_link(MacShell *s) {
++    if (@available(macOS 14.0, *)) {
++        if (![s->window respondsToSelector:@selector(displayLinkWithTarget:selector:)]) return;
++        CADisplayLink *dl = [s->window displayLinkWithTarget:s->delegate selector:@selector(onDisplayLink:)];
++        if (!dl) return;
++        // 120 Hz on a ProMotion display: 80 as the floor keeps a slow frame from settling the
++        // whole window into 60, and 120 as the ceiling and the preferred rate.
++        if ([dl respondsToSelector:@selector(setPreferredFrameRateRange:)]) {
++            dl.preferredFrameRateRange = CAFrameRateRangeMake(80.0f, 120.0f, 120.0f);
++        }
++        pthread_mutex_lock(&s->mu);
++        CADisplayLink *old = s->display_link;
++        dl.paused = !s->link_running;
++        s->display_link = dl;
++        pthread_mutex_unlock(&s->mu);
++        [old invalidate];
++        [dl addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
++    }
++}
++
++// A link can go on counting as running and never tick again once its display slept or went away, so motion
++// would wait for ever. What was on the screen may be gone too.
++static void shell_displays_changed(MacShell *s) {
++    if (s->headless || !s->window) return;
++    shell_renew_display_link(s);
++    on_icon_ready(s);
++}
++
++// Tells a window's delegate of these moments. AppKit forgets the delegate by itself when it is gone.
++static void shell_watch_displays(id delegate) {
++    SEL changed = @selector(displaysChanged:);
++    [NSNotificationCenter.defaultCenter addObserver:delegate selector:changed
++                                               name:NSApplicationDidChangeScreenParametersNotification object:nil];
++    NSNotificationCenter *system = NSWorkspace.sharedWorkspace.notificationCenter;
++    [system addObserver:delegate selector:changed name:NSWorkspaceDidWakeNotification object:nil];
++    [system addObserver:delegate selector:changed name:NSWorkspaceScreensDidWakeNotification object:nil];
++}
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index 2c3e60daedf6ad89777729fb115a08557e76ce60..ae4e3322a004813822ef27a546abd480a98aaabb 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -980,19 +980,18 @@ static void on_shader_ready(void *ctx) {
+ }
+ 
+ static void set_display_link_active(MacShell *s, bool active) {
+-    if (!s || s->headless || !s->display_link) return;
+-    if (@available(macOS 14.0, *)) {
+-        CADisplayLink *dl = (CADisplayLink *)s->display_link;
+-        if (active && !s->link_running) {
+-            s->link_running = true;
+-            dl.paused = NO;
+-        } else if (!active && s->link_running) {
+-            s->link_running = false;
+-            dl.paused = YES;
+-        }
++    if (!s || s->headless) return;
++    pthread_mutex_lock(&s->mu); // shell_renew_display_link changes the link
++    if (s->link_running != active) {
++        // Kept also without a link, for the one there is once a display is back.
++        s->link_running = active;
++        if (@available(macOS 14.0, *)) ((CADisplayLink *)s->display_link).paused = !active;
+     }
++    pthread_mutex_unlock(&s->mu);
+ }
+ 
++#include "display_mac.h"
++
+ // A borderless panel takes key when allowsKey is YES (default), or stays non-key when NO
+ // (UI_WINDOW_NO_KEY / OverlayHud); it never becomes the app's main window.
+ @interface UiPanel : NSPanel
+@@ -2290,6 +2289,7 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
+ @interface UiWinDelegate : NSObject <NSWindowDelegate>
+ @property (nonatomic, assign) uint64_t shellHandle;
+ - (void)onDisplayLink:(id)link;
++- (void)displaysChanged:(NSNotification *)n;
+ @end
+ 
+ @implementation UiWinDelegate
+@@ -2351,6 +2351,12 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
+     atomic_store_explicit(&s->unseen, !seen, memory_order_release);
+     if (seen && atomic_exchange_explicit(&s->frame_skipped, false, memory_order_acq_rel)) on_icon_ready(s);
+ }
++- (void)windowDidChangeScreen:(NSNotification *)n { [self displaysChanged:n]; }
++- (void)displaysChanged:(NSNotification *)n {
++    (void)n;
++    BORROW_SHELL(s, self.shellHandle);
++    if (s) shell_displays_changed(s);
++}
+ - (void)windowDidResignKey:(NSNotification *)n {
+     (void)n;
+     NSWindow *win = nil;
+@@ -3061,21 +3067,8 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
+         ui_metal_set_icon_ready_cb(s->metal, on_icon_ready, s);
+         ui_metal_set_shader_ready_cb(s->metal, on_shader_ready, s);
+ 
+-        if (@available(macOS 14.0, *)) {
+-            if ([win respondsToSelector:@selector(displayLinkWithTarget:selector:)]) {
+-                CADisplayLink *dl = [win displayLinkWithTarget:del selector:@selector(onDisplayLink:)];
+-                if (dl) {
+-                    dl.paused = YES;
+-                    // 120 Hz on a ProMotion display: 80 as the floor keeps a slow frame from settling the
+-                    // whole window into 60, and 120 as the ceiling and the preferred rate.
+-                    if ([dl respondsToSelector:@selector(setPreferredFrameRateRange:)]) {
+-                        dl.preferredFrameRateRange = CAFrameRateRangeMake(80.0f, 120.0f, 120.0f);
+-                    }
+-                    [dl addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+-                    s->display_link = dl;
+-                }
+-            }
+-        }
++        shell_renew_display_link(s);
++        shell_watch_displays(del);
+     }
+     if (!start_hidden) blood_ui_set_visible(handle, 1);
+     return handle;
+diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
+index a7baf725d56c2aeab613cad9bff66a476879fdbb..33f32d34850aac5772acc306b785ad89e04be732 100644
+--- a/pkg/ui/mac_shell_tests.blood
++++ b/pkg/ui/mac_shell_tests.blood
+@@ -587,7 +587,7 @@ test "macOS native host source contracts, shared ui_host_table wiring, and zero
+             "if (ime_on) {\n                                dst->ime_handled_key = true;",
+             "utf8_byte_offset_to_utf16(", "utf16_offset_to_utf8(",
+             "set_glass_kvc_safe(", "@try {", "@catch (NSException *ex)",
+-            "[win respondsToSelector:@selector(displayLinkWithTarget:selector:)]",
++            "shell_renew_display_link(s);", "shell_watch_displays(del);", "windowDidChangeScreen:",
+         ] { assert c.contains(row) }
+         assert !c.contains("NSGlassEffectView *")
+         assert !c.contains("Blood Notes") && !c.contains("New Note") && !c.contains("Toggle Flag")

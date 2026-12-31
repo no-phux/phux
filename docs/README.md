@@ -136,6 +136,7 @@ How phux is made, for people who want to help.
 - [CLI style](./cli-style.md): how phux talks
 - [CI](./ci.md): what runs on a change
 - [Releasing](./releasing.md): from main to a release
+- [Try the desktop app with displays](./runbooks/desktop-displays.md): sleep, lid and monitors, by hand
 - [Recover a desktop release](./runbooks/bad-rune-release.md): when one goes wrong
 
 <a id="get-started"></a>
