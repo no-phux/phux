@@ -389,6 +389,9 @@ fn session(case: &Case<'_>, was: &Session, is: &Session, out: &mut Faults) {
         Op::SessionSetProject { session, project } if names(session) => {
             want.attrs.project_link.clone_from(project);
         }
+        Op::SessionNotices { session, notices } if names(session) => {
+            want.notices = (*notices).into();
+        }
         Op::SessionAccept { session, .. } if names(session) => want.awaiting = false,
         // Those behind may make room; `order` says where all of them stand.
         Op::SessionMove { .. } => want.place = is.place,

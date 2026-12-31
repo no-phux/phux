@@ -141,6 +141,7 @@ impl Model {
             lifetime: SessionLifetime::Persistent,
             awaiting: false,
             place: None,
+            notices: Open::default(),
             tabs: Vec::new(),
             view: 0,
             attrs: Attrs::default().into(),

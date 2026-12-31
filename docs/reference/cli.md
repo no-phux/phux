@@ -4783,6 +4783,9 @@ Flags:
                                  an empty state.
       --ephemeral                Make the session ephemeral: it ends when its
                                  last process exits.
+      --notify <MODE>            What you hear of the session's panes, also of
+                                 those made in it later: see `phux notify-mode`.
+                                 [possible values: on, unread-only, off]
   -h, --help                     Print help
 
 Global flags:
@@ -4846,8 +4849,9 @@ Mute or unmute a pane's notifications
 system notification, and tells no phone that is away. `off` also leaves it out
 of counts. `on` restores notifications. It is for every client and stays over
 restarts; `phux ls` shows it. A session, tab or tag target sets every pane it
-holds now. An approval that waits for you is always told; a question that the
-program asks in its pane is muted with it.
+holds now, and a session also those made in it later (`phux spawn --notify` says
+otherwise for one). An approval that waits for you is always told; a question
+that the program asks in its pane is muted with it.
 
 Usage: phux notify-mode [--json] <TARGET> <MODE>
 
@@ -8086,6 +8090,10 @@ Flags:
       --display                   Put a screen of its own beside the new
                                   terminal (Linux): desktop apps that are
                                   started in it open there, not on your screen.
+      --notify <MODE>             What you hear of the pane, from its start: see
+                                  `phux notify-mode`. Default: what its session
+                                  is set to.
+                                  [possible values: on, unread-only, off]
       --json                      Print JSON instead of text (`phux help json`).
   -h, --help                      Print help
 
@@ -8099,6 +8107,8 @@ Examples:
     $ phux spawn --session work -- htop
 
     $ phux spawn --target @7 --split vertical -- npm run dev
+
+    $ phux spawn --notify off -- npm run watch
 
     $ phux spawn --json -c /tmp
 ```

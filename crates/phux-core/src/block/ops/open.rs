@@ -102,6 +102,9 @@ impl Work<'_> {
         let missing = Refusal::Invalid("the server described another request");
         let filled = self.filled.next().ok_or(missing)?;
         self.check_new(new, on)?;
+        if new.notices.is_some() {
+            self.may(Verb::Organize, Record::Session(session))?;
+        }
         let Identity {
             key,
             last_run,
@@ -168,6 +171,9 @@ impl Work<'_> {
         key: BlockKey,
         session: SessionKey,
     ) -> Block {
+        let of_session = || self.model.session(session).map(|one| one.notices.clone());
+        let notices = new.notices.map(Open::from).or_else(of_session);
+        let notices = notices.unwrap_or_default();
         Block {
             key,
             alias: self.model.next_alias,
@@ -178,7 +184,7 @@ impl Work<'_> {
             made_by: new.made_by.clone().into(),
             name: new.name.clone(),
             tags: BTreeSet::new(),
-            notices: Open::default(),
+            notices,
             detached: None,
             bound_to: new.bound_to,
             runs_in: new.runs_in,

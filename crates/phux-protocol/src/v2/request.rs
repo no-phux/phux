@@ -109,6 +109,10 @@ pub struct NewBlock {
     pub borrow: bool,
     /// Whether it starts now.
     pub start: StartNow,
+    /// What a person hears of it from its first moment. Absent: what its
+    /// session says. Given, it takes the right to organize the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notices: Option<Notices>,
 }
 
 /// Whether a new block starts.
@@ -204,6 +208,14 @@ pub enum Op {
         session: SessionKey,
         /// The project.
         project: Option<String>,
+    },
+    /// Change what a person hears of the blocks made in a session from now on.
+    /// Those that are there keep what they have.
+    SessionNotices {
+        /// The session.
+        session: SessionKey,
+        /// What is heard of a new one.
+        notices: Notices,
     },
     /// Put a session in front of another of this host, or last.
     ///

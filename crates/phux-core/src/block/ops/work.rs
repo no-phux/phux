@@ -86,6 +86,7 @@ impl<'a> Work<'a> {
             | Op::SessionRename { .. }
             | Op::SessionSetLifetime { .. }
             | Op::SessionSetProject { .. }
+            | Op::SessionNotices { .. }
             | Op::SessionMove { .. }
             | Op::SessionAccept { .. } => self.session_op(op),
             Op::TabOpen { .. }

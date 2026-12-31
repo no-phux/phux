@@ -54,7 +54,7 @@ adapter availability are in [plugins](./plugin-dialogue.md).
 
 | Path | Fields |
 | --- | --- |
-| `sessions[]` | `name`, `key`, `windows` (its tabs), `members`, `empty`, `lifetime` (`persistent` or `ephemeral`), nullable `project_link`, `attached`, `attached_clients`. `needs_you` counts what waits for a person, `unseen` what finished or rang since one looked. |
+| `sessions[]` | `name`, `key`, `windows` (its tabs), `members`, `empty`, `lifetime` (`persistent` or `ephemeral`), nullable `project_link`, `attached`, `attached_clients`, `notices` (what is heard of a block made in it, as in `blocks[]`). `needs_you` counts what waits for a person, `unseen` what finished or rang since one looked. |
 | `blocks[]` | `id` (its key, which never means another), `at` (`@N`, or `HOST/@N` on another computer), `host`, `session` (a key), `creator`, `flavor`, `name`, `title`, `program`, `directory`, `state`, `activity`, `outcome`, `note`, `converses`, `needs_you`, `notices`, `place`, `runs_in`, `started_by`, `acts_for` |
 | `computers[]` | Each linked computer: `name`, `reachable`, `error` if it is not, `sessions[]`. Empty with `SESSION`. `--all` adds the computers you added, and waits 3 s for each |
 

@@ -745,6 +745,15 @@
         "description": "Session name. Omitted: the `session-name-template` (default: the cwd basename), disambiguated with a numeric suffix.",
         "type": "string"
       },
+      "notify": {
+        "description": "What you hear of the session's panes, also of those made in it later: see `phux notify-mode`.",
+        "enum": [
+          "on",
+          "unread-only",
+          "off"
+        ],
+        "type": "string"
+      },
       "remote": {
         "description": "Use the server on another machine (`phux help remote`).",
         "type": "string"
@@ -1137,6 +1146,7 @@
       "display": {},
       "headless": {},
       "idempotency-key": {},
+      "notify": {},
       "parent": {},
       "ratio": {},
       "retain": {},

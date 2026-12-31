@@ -146,6 +146,7 @@ fn host_of(blocks: usize) -> Model {
             lifetime: SessionLifetime::Persistent,
             awaiting: false,
             place: None,
+            notices: Open::default(),
             tabs,
             view: 0,
             attrs: Attrs::default().into(),
@@ -205,6 +206,7 @@ fn open(at: PlaceAt) -> Op {
         external: None,
         borrow: false,
         start: StartNow::Yes,
+        notices: None,
     };
     Op::Open {
         block: Box::new(block),

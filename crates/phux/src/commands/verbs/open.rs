@@ -9,7 +9,7 @@ use phux_client::blocks::{BlockRow, LinkError, same, terminal};
 use phux_client::project_identity::discover;
 use phux_client::spawn::parse_idempotency_key;
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::{BlockKey, OnEnd, Open, Outcome, PlaceAt, RunState};
+use phux_core::block::{BlockKey, Notices, OnEnd, Open, Outcome, PlaceAt, RunState};
 use phux_core::resource::TerminalLaunch;
 use phux_core::session::Attrs;
 use phux_core::{SessionKey, SessionLifetime};
@@ -24,7 +24,7 @@ use crate::commands::attach::far;
 use crate::commands::new::{
     check_name, name_taken, new_session_name, requested_session_name, session_lifetime,
 };
-use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
+use crate::commands::{NewArgs, NotifyModeArg, SpawnArgs, SpawnSplit};
 
 /// How long somebody waits to hear that a program could not be started.
 const STARTS_WITHIN: Duration = Duration::from_secs(10);
@@ -98,6 +98,8 @@ pub(super) struct ToMake {
     /// Provenance a later run of the same block needs.
     pub restore: Option<Vec<u8>>,
     pub keep: bool,
+    /// What a person hears of it; what its session says if left out.
+    pub notices: Option<Notices>,
     pub operation: Option<wire::OperationId>,
     pub at: Result<PlaceAt, Refusal>,
 }
@@ -271,7 +273,9 @@ pub(super) async fn new(mut server: Server, args: NewArgs) -> Done {
     let here = args.cwd.clone().or_else(|| std::env::current_dir().ok());
     let here = here.filter(|_| far::asked().is_none());
     let attrs = here.as_deref().map_or_else(Attrs::default, attrs_at);
-    let tab = opening(args.command, args.cwd, env, None)?;
+    let notices = args.notify.map(NotifyModeArg::notices);
+    let mut tab = opening(args.command, args.cwd, env, None)?;
+    tab.block.notices = notices;
     let tabs = if args.empty {
         vec![]
     } else {
@@ -286,6 +290,12 @@ pub(super) async fn new(mut server: Server, args: NewArgs) -> Done {
         Err(why) if is_taken(&why) => return Err(name_taken(&name)),
         applied => applied?,
     };
+    if let (Some(notices), Some(session)) = (notices, applied.session) {
+        let session = same(&session).map_err(LinkError::from)?;
+        let set = Request::session_notices(session, notices);
+        // Its program may have ended, and an ephemeral session with it.
+        server.done(&set).await.map(Some).or_else(or_gone)?;
+    }
     if !json {
         return server.present(AttachTarget::ByName(name), None).await;
     }
@@ -321,17 +331,21 @@ pub(super) async fn spawn(mut server: Server, args: SpawnArgs) -> Done {
     )
     .await;
     let keep = args.retain.is_some();
+    let notices = args.notify.map(NotifyModeArg::notices);
     let made = if let (Some(browser), Some(url)) = (&args.app, &args.browser) {
         let mut page = page_at(browser, url, &args.command)?;
         keeps(&mut page, keep);
+        page.block.notices = notices;
         put(&mut server, page, operation, at).await?
     } else if let Some(name) = args.app {
         let mut app = window::app(name, args.command, args.cwd)?;
         keeps(&mut app, keep);
+        app.block.notices = notices;
         put(&mut server, app, operation, at).await?
     } else if let Some(name) = &args.window {
         let mut screen = window::shown(name)?;
         keeps(&mut screen, keep);
+        screen.block.notices = notices;
         put(&mut server, screen, operation, at).await?
     } else {
         let want = ToMake {
@@ -340,6 +354,7 @@ pub(super) async fn spawn(mut server: Server, args: SpawnArgs) -> Done {
             env: Vec::new(),
             restore: None,
             keep,
+            notices,
             operation,
             at,
         };
@@ -409,6 +424,7 @@ pub(super) async fn program(
 pub(super) async fn make_terminal(server: &mut Server, want: ToMake) -> Result<Made, Refusal> {
     let mut block = opening(want.argv, want.cwd, want.env, want.restore)?;
     keeps(&mut block, want.keep);
+    block.block.notices = want.notices;
     put(server, block, want.operation, want.at).await
 }
 

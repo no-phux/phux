@@ -1,6 +1,6 @@
 //! The `Sessions` verbs that list, create, and manage sessions.
 
-use crate::commands::{EnvAssignment, JsonOpt, RemoteOpt};
+use crate::commands::{EnvAssignment, JsonOpt, NotifyModeArg, RemoteOpt};
 use usage::Args;
 
 /// List sessions
@@ -123,6 +123,11 @@ pub(crate) struct NewArgs {
     /// Make the session ephemeral: it ends when its last process exits.
     #[usage(long)]
     pub(crate) ephemeral: bool,
+
+    /// What you hear of the session's panes, also of those made in it
+    /// later: see `phux notify-mode`.
+    #[usage(long, value_enum, value_name = "MODE")]
+    pub(crate) notify: Option<NotifyModeArg>,
 
     /// Command (and arguments) to run in the seed pane instead of the
     /// default shell. Must follow `--`: `phux new work -- htop`.

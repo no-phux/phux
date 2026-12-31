@@ -1,6 +1,6 @@
 //! The `Panes` verbs that place, move, and label panes.
 
-use crate::commands::{JsonOpt, Refused, SpawnSplit, resize};
+use crate::commands::{JsonOpt, NotifyModeArg, Refused, SpawnSplit, resize};
 use usage::{Args, Subcommands};
 
 /// Create a pane without attaching
@@ -17,6 +17,7 @@ use usage::{Args, Subcommands};
     example = "phux spawn -- htop",
     example = "phux spawn --session work -- htop",
     example = "phux spawn --target @7 --split vertical -- npm run dev",
+    example = "phux spawn --notify off -- npm run watch",
     example = "phux spawn --json -c /tmp"
 )]
 pub(crate) struct SpawnArgs {
@@ -111,6 +112,11 @@ pub(crate) struct SpawnArgs {
     /// are started in it open there, not on your screen.
     #[usage(long, conflicts("--app"))]
     pub(crate) display: bool,
+
+    /// What you hear of the pane, from its start: see `phux notify-mode`.
+    /// Default: what its session is set to.
+    #[usage(long, value_enum, value_name = "MODE")]
+    pub(crate) notify: Option<NotifyModeArg>,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,

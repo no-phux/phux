@@ -398,6 +398,7 @@ fn new_block(name: &CreatorName, announce: &Announce) -> NewBlock {
         external: Some(announce.external.clone()),
         borrow: false,
         start: StartNow::AlreadyRunning,
+        notices: None,
     }
 }
 

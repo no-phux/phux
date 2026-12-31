@@ -55,6 +55,7 @@ fn every(op: &Op) -> Vec<Named> {
         Op::SessionRename { session: key, .. }
         | Op::SessionSetLifetime { session: key, .. }
         | Op::SessionSetProject { session: key, .. }
+        | Op::SessionNotices { session: key, .. }
         | Op::SessionAccept { session: key, .. } => vec![session(*key)],
         Op::SessionMove {
             session: key,
@@ -149,6 +150,7 @@ fn in_block(new: &NewBlock) -> Vec<Named> {
         external: _,
         borrow: _,
         start: _,
+        notices: _,
     } = new;
     let bound_to = bound_to.map(Named::from);
     let runs_in = runs_in.map(Named::Block);

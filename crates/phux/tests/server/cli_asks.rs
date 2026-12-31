@@ -138,6 +138,47 @@ fn a_block_that_is_muted_says_so_and_is_not_counted() {
     assert_eq!(said(&server).1["notices"], "off");
 }
 
+/// Nothing is heard of it before a second command could say so, and a session
+/// keeps what it was set to for what is made in it later.
+#[test]
+fn a_block_is_muted_from_its_start() {
+    let mut server = Server::new();
+    let loud = with(&server, "work", &["cat"]);
+    let spawn = |server: &Server, more: &[&str]| {
+        let spawn = ["spawn", "--json", "--session", "work"];
+        let made = phux(server, &[&spawn[..], more, &["--", "cat"]].concat()).json();
+        let heard = made["block"]["notices"].as_str().unwrap().to_owned();
+        (made["block"]["at"].as_str().unwrap().to_owned(), heard)
+    };
+    let (quiet, heard) = spawn(&server, &["--notify", "off"]);
+    assert_eq!(heard, "off");
+    let shown = phux(&server, &["resource", "show", &quiet]);
+    assert!(shown.out.contains("notify: off\n"), "{shown:?}");
+    let shown = phux(&server, &["resource", "show", &loud]);
+    assert!(shown.out.contains("notify: on\n"), "{shown:?}");
+    assert_eq!(spawn(&server, &[]).1, "on");
+
+    phux(&server, &["notify-mode", "work", "unread-only"]).ok();
+    server.restart();
+    assert_eq!(spawn(&server, &[]).1, "unread_only");
+    assert_eq!(spawn(&server, &["--notify", "on"]).1, "on");
+
+    // Also a session with nothing in it yet.
+    phux(&server, &["new", "--json", "-s", "later", "--empty"]).ok();
+    phux(&server, &["notify-mode", "later", "off"]).ok();
+    let made = phux(&server, &["spawn", "--json", "--session", "later"]).json();
+    assert_eq!(made["block"]["notices"], "off");
+
+    let new = [
+        "new", "--json", "-s", "hush", "--notify", "off", "--", "cat",
+    ];
+    assert_eq!(phux(&server, &new).json()["block"]["notices"], "off");
+    let made = phux(&server, &["spawn", "--json", "--session", "hush"]).json();
+    assert_eq!(made["block"]["notices"], "off");
+    let listed = phux(&server, &["ls", "--json", "hush"]).json();
+    assert_eq!(listed["sessions"][0]["notices"], "off");
+}
+
 pub fn asks_in(server: &Server, at: &str) -> String {
     until("a question", || {
         open_in(server, at)["id"].as_str().map(str::to_owned)

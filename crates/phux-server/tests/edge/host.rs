@@ -295,6 +295,7 @@ pub fn new_block(name: Option<&str>, reach: Reach, bound_to: Option<BlockKey>) -
         external: None,
         borrow: false,
         start: StartNow::Yes,
+        notices: None,
     }
 }
 

@@ -27,6 +27,7 @@ pub fn new_block() -> NewBlock {
         external: None,
         borrow: false,
         start: StartNow::Yes,
+        notices: None,
     }
 }
 
@@ -66,6 +67,7 @@ fn new_block_json() -> Value {
         "external": "s-1",
         "borrow": true,
         "start": "already_running",
+        "notices": "off",
     })
 }
 
@@ -131,6 +133,7 @@ fn every_request_is_written_as_its_name_and_fields() {
         json!({"session_rename": {"session": session, "name": "play"}}),
         json!({"session_set_lifetime": {"session": session, "lifetime": "persistent"}}),
         json!({"session_set_project": {"session": session, "project": "phux"}}),
+        json!({"session_notices": {"session": session, "notices": "off"}}),
         json!({"session_move": {"session": session, "before": null}}),
         json!({"session_accept": {"session": session, "expected": 3}}),
         json!({"tab_open": {"session": session, "index": 0, "tab": new_tab}}),

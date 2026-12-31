@@ -71,6 +71,7 @@ fn new_block() -> Result<NewBlock, Failed> {
         external: None,
         borrow: false,
         start: StartNow::Yes,
+        notices: None,
     })
 }
 

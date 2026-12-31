@@ -115,7 +115,7 @@ pub enum Notices {
 }
 
 impl Notices {
-    fn are_on(of: &Open<Self>) -> bool {
+    pub(super) fn are_on(of: &Open<Self>) -> bool {
         *of == Open::Known(Self::On)
     }
 }

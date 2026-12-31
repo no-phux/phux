@@ -284,6 +284,7 @@ pub fn new_block(creator: &CreatorName, flavor: &FlavorName, options: &Opaque) -
         external: None,
         borrow: false,
         start: StartNow::Yes,
+        notices: None,
     }
 }
 
