@@ -182,3 +182,33 @@ fn a_search_of_everything_finds_words_in_documents() {
     show("plan.md", b"nothing any more");
     finds(&["{\"needle\": 1}"]);
 }
+
+/// Whoever looked for something may have lost their connection, and nobody else
+/// knows that the marks are theirs.
+#[test]
+#[ignore = "needs a browser, named by CHROME"]
+fn nothing_stays_marked_once_nobody_looks() {
+    let mut here = Here::new();
+    let page = here.open("find");
+    let client = &mut here.client;
+    says(client, page, "0 top");
+    let stream = look(client, page, "image/png", pixels(400, 300, 100));
+    picture_of(client, stream, (400, 300));
+    let before = read(client, page, "look");
+    assert_eq!(find(client, page, "quick", 0), found(1, 1, false));
+    until("a mark", || {
+        (read(client, page, "look") != before).then_some(())
+    });
+    let marked = read(client, page, "look");
+    here.join();
+    let client = &mut here.client;
+    // Whoever comes back at once still has them.
+    look(client, page, "image/png", pixels(400, 300, 100));
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(read(client, page, "look"), marked);
+    here.join();
+    let client = &mut here.client;
+    until("no trace of it", || {
+        (read(client, page, "look") == before).then_some(())
+    });
+}

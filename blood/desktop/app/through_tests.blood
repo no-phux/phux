@@ -1,0 +1,117 @@
+/// A search in a tile that looks through itself, whose creator is played here.
+namespace desk.app
+
+/// Shows a picture of the toy in the first pane. The flavor has the method `does`.
+priv fn with_toy(does: str) -> Fake fails { std.Malformed } {
+    let s = met()?
+    let block = block_json(0, "one").replace("phux.terminal\",\"flavor\":\"shell", "toy\",\"flavor\":\"page")
+    s.tell("{\"block\":${block}}")?
+    s.app.lines[0].core.shows(BLOCKS[0], "image/png", .Events)
+    s.app.lines[0].core.show_session()
+    for (kind, body) in s.sent()? {
+        if kind != bphux.server.CREATORS_READ { continue }
+        let list = "{\"creators\":[{\"name\":\"toy\",\"declared\":{\"flavors\":[{\"name\":\"page\",\"methods\":[{\"name\":\"${does}\"}]}]}}]}"
+        s.app.lines[0].core.apply(bphux.server.CREATORS, frame([(1, (bphux.field(body, 1) ?? b"").to_vec()), (4, std.bytes.of_str(list))]))?
+    }
+    s.passes()?
+    s
+}
+
+/// What went out since. Views are not answered.
+priv fn Fake.sent(mut s: Fake) -> Vec<(u8, Vec<u8>)> fails { std.Malformed } {
+    let out = std.mem.take(mut s.app.lines[0].core.out)
+    let (all, at): (Vec<(u8, Vec<u8>)>, u64) = ([], 0)
+    while bphux.frame_len(out, at)? is .Some(n) {
+        all.push((out.view_of()[at + 4], out.view_of()[at + 5..at + 4 + n].to_vec()))
+        at += 4 + n
+    }
+    all
+}
+
+priv fn Fake.passes(mut s: Fake) fails { std.Malformed } {
+    let out = std.mem.take(mut s.app.lines[0].core.out)
+    s.did = true
+    for i in 0..4u64 { let _ = s.turn(i)? }
+    let new = std.mem.replace(mut s.app.lines[0].core.out, move out)
+    s.app.lines[0].core.out.push_bytes(new.view_of())
+}
+
+/// Answers each search since with these, and returns what was asked for.
+priv fn Fake.looks(mut s: Fake, found: str) -> Vec<str> fails { std.Malformed } {
+    let asked: Vec<str> = []
+    for (kind, body) in s.sent()? {
+        if kind != bphux.server.BLOCK_CALL || (bphux.field(body, 5) ?? b"") != b"find" { continue }
+        let args = std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")
+        asked.push(args[(args.find("{") ?? 0)..].clone())
+        let answer = std.bytes.Bytes.new()
+        answer.push_u16_be(16)
+        answer.push_str("application/json${found}")
+        s.app.lines[0].core.apply(bphux.server.BLOCK_RESULT, frame([(1, (bphux.field(body, 1) ?? b"").to_vec()), (4, answer.view_of().to_vec())]))?
+    }
+    s.passes()?
+    asked
+}
+
+priv fn Fake.asks(mut s: Fake, move does: desk.base.Finding) fails { std.Malformed } {
+    let out = desk.base.Out {}
+    s.app.windows[0].update(.Pane(.Finding(move does)), mut out)
+    s.app.carry_out(0, mut out)
+}
+
+/// The bar is open there, and something was looked for.
+priv fn searching() -> Fake fails { std.Malformed } {
+    let s = with_toy("find")?
+    s.app.command("find-in-pane")
+    s.passes()?
+    let _ = s.sent()?
+    s.asks(.Look { text: "a" })?
+    s
+}
+
+test "a tile that looks through itself is told what to look for, and the bar says what it found" {
+    let s = searching()?
+    s.passes()?
+    assert first_tile(s).found is .Some(t) && t.busy
+    std.test.assert_eq("asked", s.looks("{\"at\":2,\"of\":7,\"more\":true}")?, ["{\"text\":\"a\",\"exact\":false,\"step\":0}"])
+    assert first_tile(s).found == .Some(desk.base.Tally { at: 2, of: 7, more: true })
+    s.asks(.Step { older: false })?
+    std.test.assert_eq("asked", s.looks("{\"at\":3,\"of\":7,\"more\":true}")?, ["{\"text\":\"a\",\"exact\":false,\"step\":1}"])
+    assert first_tile(s).found == .Some(desk.base.Tally { at: 3, of: 7, more: true })
+    // At rest nothing is asked again.
+    s.passes()?
+    assert s.looks("{}")?.is_empty()
+}
+
+test "its marks go when the bar closes, its tab is left or its window is closed" {
+    let end = "{\"text\":\"\",\"exact\":false,\"step\":0}"
+    let bar = searching()?
+    let _ = bar.looks("{\"at\":1,\"of\":1}")?
+    bar.asks(.End)?
+    bar.passes()?
+    std.test.assert_eq("bar", bar.looks("{}")?, [end.clone()])
+    assert first_tile(bar).found is .None
+    let tab = searching()?
+    let _ = tab.looks("{\"at\":1,\"of\":1}")?
+    tab.app.command("next-tab")
+    tab.passes()?
+    std.test.assert_eq("tab", tab.looks("{}")?, [end.clone()])
+    let window = searching()?
+    let _ = window.looks("{\"at\":1,\"of\":1}")?
+    window.app.windows[0].closed = true
+    window.passes()?
+    std.test.assert_eq("window", window.looks("{}")?, [end.clone()])
+}
+
+test "where nothing can be found the command is not there, and a bar that came too early goes" {
+    let s = with_toy("scroll")?
+    let f: view desk.base.Facts = s.app.windows[0].facts
+    assert !desk.base.why_not_on(f, .Some(first_tile(s).pane), .Searched).is_empty()
+    assert desk.base.why_not_on(f, .Some(f.frames[0].tiles[1].pane.clone()), .Searched).is_empty()
+    s.app.command("find-in-pane")
+    s.passes()?
+    assert s.app.windows[0].facts.finds_in() is .None
+    s.app.open_over(0, desk.base.Over { area: "pane", what: "find", on: .Some(first_tile(s).pane) })
+    s.app.windows[0].areas.pane.find = .Some(desk.pane.Find { on: first_tile(s).pane })
+    s.passes()?
+    assert s.app.windows[0].facts.finds_in() is .None && s.app.windows[0].areas.pane.find is .None
+}

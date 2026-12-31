@@ -115,7 +115,7 @@ pub fn App.arrive_across(mut a: App, w: u64) -> bool {
     for i in 0..a.across.len() {
         let newest = a.across[i].goes ?? { continue }
         let (f, x) = (a.windows[w].facts.clone(), a.across[i].clone())
-        if a.windows[w].areas.pages.shows_match(f, x.on, x.text, x.exact, newest) { a.across[i].goes = .None; came = true }
+        if a.windows[w].areas.pages.looks_in(f, x.on, x.text, x.exact) { a.windows[w].areas.pages.show_last(x.on, newest); a.across[i].goes = .None; came = true }
     }
     came
 }

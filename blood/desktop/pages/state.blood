@@ -174,14 +174,16 @@ pub fn Page.found(p: Page) -> Option<desk.base.Tally> {
     .Some(desk.base.Tally { more: n.more || p.talk.all.older, ..n })
 }
 
-/// Looks for that in a conversation that has just come, and shows the newest match or the oldest. False when it is not there yet.
-pub fn State.shows_match(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, text: str, exact: bool, newest: bool) -> bool {
+/// Looks for that in a conversation that has just come. False when it is not there yet.
+pub fn State.looks_in(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, text: str, exact: bool) -> bool {
     let i = s.index(on) ?? { return false }
     if !s.pages[i].known || s.pages[i].version == 0 { return false }
     s.pages[i].seeks(f, text, exact)
-    s.pages[i].reader.show_last(newest)
     true
 }
+
+/// Goes to the newest match in it, or to the oldest.
+pub fn State.show_last(mut s: State, on: desk.base.PaneRef, newest: bool) { if s.index(on) is .Some(i) { s.pages[i].reader.show_last(newest) } }
 
 /// The search ends. The row that has the match in view stays open.
 priv fn Page.keeps_found(mut p: Page) {

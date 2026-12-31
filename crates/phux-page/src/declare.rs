@@ -1,12 +1,12 @@
 //! What this creator says of itself.
 
-use phux_protocol::v2::host::TEXT;
+use phux_protocol::v2::host::{FIND, TEXT};
 use phux_resource::creator::CONTRACT;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::document::{FORMATS, WRITE};
-use crate::find::{FIND, MOST_TEXT};
+use crate::find::MOST_TEXT;
 
 /// The name it registers under. Names that begin with `phux.` are for what is
 /// built into the server.

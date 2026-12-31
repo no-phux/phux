@@ -23,7 +23,8 @@ type Run = { readonly browser: string; readonly folder: string; readonly site: s
 /** Has the server open the page as a tile. `CHROME_ARGS` is what else the browser needs here. */
 async function asTile({ browser, folder, site }: Run): Promise<number> {
   const command = `${browser} ${process.env["CHROME_ARGS"] ?? ""}`.trim();
-  return await deskRun([script(folder, "shop.desk", { BROWSER: command, SITE: site })]);
+  const known = { BROWSER: command, SITE: site };
+  return await deskRun(["shop.desk", "find.desk"].map((name) => script(folder, name, known)));
 }
 
 /**

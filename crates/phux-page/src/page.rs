@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use phux_core::block::{Opaque, Outcome};
 use phux_protocol::input::InputEvent;
-use phux_protocol::v2::host::TEXT;
+use phux_protocol::v2::host::{FIND, TEXT};
 use phux_resource::creator::{
     Activity, Call, CallFailed, Report, Size, Start, StartSummary, Status, Stop, Tag, status_line,
 };
@@ -18,7 +18,7 @@ use crate::address::{is_address, is_web, outward};
 use crate::browser::Settings;
 use crate::declare::{DOCUMENT, FORMAT, declaration};
 use crate::document::{self, HTML, HTML_ALONE, WRITE, content, keep};
-use crate::find::{FIND, Finder};
+use crate::find::Finder;
 use crate::keys::{self, Pointer};
 use crate::methods;
 use crate::review::review;
@@ -206,6 +206,13 @@ impl Page {
         }
         if films {
             self.film();
+        }
+        if matches!(order, Order::Watched(..)) {
+            if self.outlets.iter().any(Outlet::is_watched) {
+                self.finder.goes_on();
+            } else {
+                self.finder.is_left();
+            }
         }
         match order {
             Order::Input(input) => {

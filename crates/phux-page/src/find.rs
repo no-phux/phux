@@ -6,7 +6,7 @@
 //! Frames count after the page itself, and one that the browser runs apart, as
 //! of another site, has a session of its own.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 use phux_core::block::Opaque;
 use phux_protocol::search::MAX_SEARCH_TEXT;
 use phux_protocol::v2::host::TextAsked;
+use phux_protocol::v2::host::find::{Asked, Found};
 use phux_resource::creator::{Call, CallFailed, Rows};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout};
@@ -23,8 +24,6 @@ use tokio::time::{sleep, timeout};
 use crate::methods::{answer, args, failed, refused, rows};
 use crate::tools::Tools;
 
-/// The method. An empty text ends it.
-pub(crate) const FIND: &str = "find";
 /// Most bytes of what is looked for, as in a search of everything.
 pub(crate) const MOST_TEXT: usize = MAX_SEARCH_TEXT;
 
@@ -46,26 +45,8 @@ const AGAIN: Duration = Duration::from_millis(100);
 /// A search of everything waits 50 ms for each block. A page that is slower
 /// answers with what it said last, if it is still the same page.
 const READS_WITHIN: Duration = Duration::from_millis(25);
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Asked {
-    text: String,
-    #[serde(default)]
-    exact: bool,
-    /// 0 looks from what is in view, 1 goes on and -1 back.
-    #[serde(default)]
-    step: i8,
-}
-
-/// What came of it. `at` counts from 1, and is 0 when there is none.
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
-struct Found {
-    at: u64,
-    of: u64,
-    /// Not everything was looked through.
-    more: bool,
-}
+/// Whoever opens their view anew within that is still looking.
+const LEAVES_AFTER: Duration = Duration::from_secs(2);
 
 /// What one frame has.
 #[derive(Debug, Default, Deserialize)]
@@ -106,6 +87,8 @@ pub(crate) struct Finder {
     marks: Mutex<Marks>,
     /// What the page said last and when, for a search that reads on.
     rows: RefCell<Option<(Instant, Rc<Rows>)>>,
+    /// Counts who comes and goes, and every search.
+    turn: Cell<u64>,
 }
 
 impl Finder {
@@ -115,7 +98,26 @@ impl Finder {
             target,
             marks: Mutex::default(),
             rows: RefCell::default(),
+            turn: Cell::default(),
         })
+    }
+
+    /// Somebody looks, or looks for something.
+    pub(crate) fn goes_on(&self) {
+        self.turn.set(self.turn.get().wrapping_add(1));
+    }
+
+    /// Nobody looks any more. Whoever looked for something may have lost their
+    /// connection, and ends it no more.
+    pub(crate) fn is_left(self: &Rc<Self>) {
+        self.goes_on();
+        let (me, turn) = (self.clone(), self.turn.get());
+        tokio::task::spawn_local(async move {
+            sleep(LEAVES_AFTER).await;
+            if me.turn.get() == turn {
+                me.ends(&mut *me.marks.lock().await).await;
+            }
+        });
     }
 
     /// Another page comes.
@@ -123,7 +125,7 @@ impl Finder {
         self.rows.take();
     }
 
-    /// Answer [`FIND`].
+    /// Answer [`FIND`](phux_protocol::v2::host::FIND).
     pub(crate) async fn finds(&self, call: &Call) -> Result<Opaque, CallFailed> {
         let asked: Asked = args(call)?;
         if asked.text.len() > MOST_TEXT || asked.text.contains('\n') {
@@ -133,6 +135,7 @@ impl Finder {
         if !(-1..=1).contains(&asked.step) {
             return Err(refused("a step is -1, 0 or 1".to_owned()));
         }
+        self.goes_on();
         let mut marks = self.marks.lock().await;
         if asked.text.is_empty() {
             self.ends(&mut marks).await;

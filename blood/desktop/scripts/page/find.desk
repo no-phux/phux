@@ -1,0 +1,49 @@
+# All of a page of a real browser is looked through, on a desktop and on a phone, and the page shows the match itself.
+focus
+size 1000 700
+wait $
+sh phux config set defaults.browser "@BROWSER@" > /dev/null
+sh phux spawn --target @2 --app chrome --browser "@SITE@" > /dev/null
+wait Shop, image
+wait @SITE@
+click 850 600
+sleep 500
+run find-in-pane
+wait Older match
+type needle
+wait 1 of 3
+shot first.png
+# Down the page, where nothing of it was on the screen.
+click Newer match
+wait 2 of 3
+sh until grep -q 'at [1-9]' "@SAID@"; do sleep 0.1; done
+click Newer match
+wait 3 of 3
+click Newer match
+wait 1 of 3
+click Older match
+wait 3 of 3
+sleep 500
+shot last.png
+click Match capitals
+wait 3 of 3
+type xyz
+wait No matches
+key escape
+gone Older match
+# Another tab ends a search too, and it begins anew.
+run find-in-pane
+wait Older match
+type further
+wait 1 of 1
+key escape
+gone Older match
+size 393 852
+phone 59 34
+wait Shop, image
+run find-in-pane
+wait Older match
+type needle
+wait of 3
+sleep 500
+shot phone.png
