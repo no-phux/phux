@@ -13,6 +13,15 @@ priv fn Fake.claims(mut s: Fake) -> Vec<u64> fails { std.Malformed } {
     all
 }
 
+/// Another screen has the word on the sizes, or this phone.
+priv fn Fake.sizes_of(mut s: Fake, client: u64) fails { std.Malformed } {
+    for b in BLOCKS { s.tell("{\"size\":{\"block\":\"${b.text()}\",\"size\":{\"size\":{\"width\":40,\"height\":23,\"unit\":\"cells\"},\"owner\":{\"id\":${client},\"name\":\"\"},\"pinned\":false,\"waiting\":[]}}}")? }
+}
+
+/// The number that the server gave this client, and that of a computer.
+priv const PHONE: u64 = 4
+priv const DESK: u64 = 9
+
 /// A turn at that time, in thousandths of a second after `turn` 10.
 priv fn Fake.after(mut s: Fake, ms: u64) -> Vec<u64> fails { std.Malformed } {
     s.answer()?
@@ -25,6 +34,7 @@ priv fn Fake.after(mut s: Fake, ms: u64) -> Vec<u64> fails { std.Malformed } {
 priv fn on_phone() -> Fake fails { std.Malformed } {
     // Narrower than the 40 columns that the server says it has.
     let s = held(320.0, 568.0)?
+    s.sizes_of(DESK)?
     for i in 0..10u64 { s.did = true; let _ = s.turn(i)? }
     s
 }
@@ -64,6 +74,7 @@ test "a pane that is left on a phone gives its size back, and so does the app th
 
 test "a pane that fits is left as it is, until it has more than there is room for" {
     let s = held(1400.0, 900.0)?
+    s.sizes_of(DESK)?
     for i in 0..10u64 { s.did = true; let _ = s.turn(i)? }
     s.app.windows[0].to_front()
     assert s.after(0)? == [] && s.after(400)? == [] && s.after(5000)? == []
@@ -94,6 +105,7 @@ test "a person can give the size back and take it again, and only in a hand" {
 
 test "the keyboard that comes and goes takes no size from anybody" {
     let s = held(393.0, 852.0)?
+    s.sizes_of(DESK)?
     for i in 0..10u64 { s.did = true; let _ = s.turn(i)? }
     s.app.windows[0].to_front()
     assert s.after(0)? == [] && s.after(1000)? == []
@@ -106,6 +118,20 @@ test "the keyboard that comes and goes takes no size from anybody" {
     s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: 640.0, ..BARS }, keys: true })
     assert s.after(4000)? == [] && s.app.sizes_wake() == .Some(15_400_000_000)
     assert s.after(4400)? == [1]
+}
+
+test "a server or a phone that is slow does not make a phone take its own size" {
+    let s = held(393.0, 852.0)?
+    s.sizes_of(PHONE)?
+    for i in 0..10u64 { s.did = true; let _ = s.turn(i)? }
+    s.app.windows[0].to_front()
+    assert s.after(0)? == [] && s.after(1000)? == []
+    // The keyboard comes, and the picture with fewer rows does not for long.
+    s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: 640.0, ..BARS }, keys: true })
+    for ms in [2000u64, 2400, 5000, 20000] { assert s.after(ms)? == [] && s.app.sizes_wake() is .None }
+    // Now somebody types at a desk.
+    s.sizes_of(DESK)?
+    assert s.after(21000)? == [] && s.after(21400)? == [1]
 }
 
 test "the views of a phone give way to those of a computer" {

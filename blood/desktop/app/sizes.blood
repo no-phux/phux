@@ -54,7 +54,8 @@ pub fn App.take_sizes(mut a: App, w: u64) {
         a.windows[w].taken.since_ns = a.now
         a.windows[w].taken.cut_ns = .None
     }
-    let cut = [p.clone() for p in shows if !a.windows[w].taken.asked.contains(p) && a.is_cut(w, p)]
+    let cut: Vec<desk.base.PaneRef> = []
+    for p in shows { if !a.windows[w].taken.asked.contains(p) && a.is_cut(w, p) { cut.push(p.clone()) } }
     let long = a.stays_cut(w, !cut.is_empty())
     if a.now < a.windows[w].taken.since_ns + STAYS_NS { return }
     let stayed = std.mem.replace(mut a.windows[w].taken.stays, shows.clone())
@@ -68,8 +69,7 @@ pub fn App.take_sizes(mut a: App, w: u64) {
     }
 }
 
-/// Whether something is cut for longer than the server needs to hear of a new size. When the keyboard comes, the pane
-/// has more rows than there is room for until then, and nobody else has a hand in it.
+/// Whether something is cut for longer than a keyboard takes that comes and goes.
 priv fn App.stays_cut(mut a: App, w: u64, is_cut: bool) -> bool {
     if !is_cut { a.windows[w].taken.cut_ns = .None; return false }
     let since = a.windows[w].taken.cut_ns ?? a.now
@@ -85,10 +85,12 @@ pub fn App.give_sizes_back(mut a: App) {
     }
 }
 
-/// Another screen gave it more columns or rows than there is room for.
-priv fn App.is_cut(a: App, w: u64, on: desk.base.PaneRef) -> bool {
+/// Another screen has the word on its size, and gave it more columns or rows than there is room for.
+priv fn App.is_cut(mut a: App, w: u64, on: desk.base.PaneRef) -> bool {
     let t = a.windows[w].facts.tile(on) ?? { return false }
     let n = a.line(on.line) ?? { return false }
+    // The picture is often behind the room there is, for as long as the server or this phone is slow.
+    if !a.lines[n].core.sized_elsewhere(on.pane) { return false }
     let p = a.lines[n].core.client.pane(on.pane) ?? { return false }
     p.replica.gen.bootstrap != 0 && (p.replica.screen.cols() > t.cols || p.replica.screen.rows() > t.rows)
 }
