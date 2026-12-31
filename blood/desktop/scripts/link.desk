@@ -43,6 +43,7 @@ move cell 1 8
 ctrl click cell 1 8
 wait /there.txt, line 3, column 7
 wait Open this file?
+wait Read, button
 click Read
 wait hello
 key escape
@@ -54,6 +55,7 @@ move cell 1 2
 ctrl click cell 1 2
 wait Open this file?
 wait /there.txt
+wait Open, button
 click Open
 wait link: /
 move cell 1 12
