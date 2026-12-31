@@ -45,8 +45,8 @@ pub(crate) enum Heard {
     Nothing,
     /// Give it this line.
     Answer(Vec<u8>),
-    /// Give it this line, after which it says anew what there is.
-    Again(Vec<u8>),
+    /// What there is has to be loaded: [`Speaks::loads`].
+    Load,
 }
 
 /// The client's side of one session.
@@ -66,8 +66,10 @@ pub(crate) struct Speaks {
 enum Stands {
     Begins,
     Loads,
-    /// It has to be loaded once more after that.
+    /// What it loads is old already.
     LoadsOld,
+    /// What was loaded is old.
+    Old,
     /// All that there was is known.
     Loaded,
 }
@@ -223,22 +225,24 @@ impl Speaks {
         }
     }
 
-    fn is_changed(&mut self) -> Heard {
+    const fn is_changed(&mut self) -> Heard {
         match self.stands {
-            Stands::Loaded => return self.loads(),
+            // It is shown until it is loaded again.
+            Stands::Loaded => return Heard::Load,
             Stands::Loads => self.stands = Stands::LoadsOld,
-            Stands::Begins | Stands::LoadsOld => {}
+            Stands::Begins | Stands::LoadsOld | Stands::Old => {}
         }
         Heard::Nothing
     }
 
-    /// Has it say what there is, in place of what is here.
-    fn loads(&mut self) -> Heard {
+    /// The line that has it say what there is, in place of what is here. Not
+    /// while it loads.
+    pub(crate) fn loads(&mut self) -> Vec<u8> {
         self.stands = Stands::Loads;
         self.picture.begin(Vec::new(), false);
         self.last = None;
         let params = json!({ "sessionId": self.session, "cwd": self.cwd, "mcpServers": [] });
-        Heard::Again(asks(LOAD, "session/load", &params))
+        asks(LOAD, "session/load", &params)
     }
 
     fn is_answered(&mut self, id: &str, message: &Message<'_>) -> Result<Heard, Over> {
@@ -259,9 +263,13 @@ impl Speaks {
                 if !it.agent_capabilities.load_session {
                     return Err(CANT_LOAD.into());
                 }
-                Ok(self.loads())
+                self.stands = Stands::Old;
+                Ok(Heard::Load)
             }
-            Stands::LoadsOld if id == LOAD.to_string() => Ok(self.loads()),
+            Stands::LoadsOld if id == LOAD.to_string() => {
+                self.stands = Stands::Old;
+                Ok(Heard::Load)
+            }
             Stands::Loads if id == LOAD.to_string() => {
                 self.stands = Stands::Loaded;
                 self.picture.set_state(State {

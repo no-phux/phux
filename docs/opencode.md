@@ -82,7 +82,7 @@ There is no **Chat** button when phux can't show it, and the command says why:
 | OpenCode 1.x, or a phux from before | Update it. |
 
 phux asks OpenCode itself for the conversation and keeps no copy.
-[Who may read it](./security.md#conversations-of-an-agent) is stricter than who may watch
+[Who may read it](./agent-security.md#conversations-of-an-agent) is stricter than who may watch
 the terminal.
 
 <a id="verify-and-reconnect"></a>

@@ -43,7 +43,9 @@ impl Talkers {
     /// is over. `plugins` is where a plugin keeps what is its own. Says whether
     /// anything is new.
     pub(in crate::server) fn are(&self, talkers: Vec<Talker>, plugins: &Path) -> bool {
-        let mut had = std::mem::take(&mut *lock(&self.0));
+        // Held to the end: whoever looks meanwhile would find none.
+        let mut now = lock(&self.0);
+        let mut had = std::mem::take(&mut *now);
         let before = had.len();
         let mut is_new = false;
         let mut all = BTreeMap::new();
@@ -62,7 +64,7 @@ impl Talkers {
             all.insert(one.talker.provider.clone(), one);
         }
         let is_new = is_new || before != all.len();
-        *lock(&self.0) = all;
+        *now = all;
         is_new
     }
 

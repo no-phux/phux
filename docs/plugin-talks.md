@@ -48,7 +48,9 @@ capability `loadSession`:
 {"jsonrpc":"2.0","id":1,"method":"session/load","params":{"sessionId":"ID","cwd":"/home/ada/parser","mcpServers":[]}}
 ```
 
-`sessionId` is the `--native-id`, and `cwd` is where the agent runs. The program
+`sessionId` is the `--native-id`, and `cwd` is where the agent runs. Whoever may open a
+session on the pane chooses that id: take only one that the agent could have given out,
+and never a path. The program
 answers the second once it has sent all of the conversation as `session/update`,
 and goes on sending what the agent and the person say in the terminal.
 
@@ -57,7 +59,7 @@ and goes on sending what the agent and the person say in the terminal.
   over every other update. Give each message a `messageId`.
 - What was said can become another one, as when a person goes back in it. Send
   `{"jsonrpc":"2.0","method":"_phux/session/changed"}`, and phux loads the session
-  again in place of what it has. This one is phux's own.
+  again in place of what it has, at most once a second. This one is phux's own.
 - phux never prompts. It answers `session/request_permission` with `cancelled`, and
   every other request with "Method not found".
 - When you can't read the conversation, answer with an error. People see its

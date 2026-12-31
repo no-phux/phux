@@ -243,6 +243,33 @@ exec sleep 600"
     Ok(())
 }
 
+/// One that says after each load that all is another one, which has everyone
+/// sent all of it.
+#[tokio::test]
+async fn one_that_always_changes_is_loaded_once_a_second() -> Tested {
+    let script = format!(
+        r#"{LOADS}
+changed() {{ echo '{{"method":"_phux/session/changed"}}'; }}
+changed; changed
+while read -r loads; do
+    said a Hi
+    echo '{{"id":1,"result":{{}}}}'
+    changed; changed; changed
+done"#
+    );
+    let (program, _may) = played(&script);
+    let (_talk, mut heard) = begin(program);
+    next(&mut heard).await?;
+    let ends = Instant::now() + LOADS_EVERY * 5 / 2;
+    let mut cuts = 0;
+    while let Ok(Some(news)) = tokio::time::timeout_at(ends, heard.next()).await {
+        assert!(matches!(news, News::Cut(_)), "{news:?}");
+        cuts += 1;
+    }
+    assert_eq!(cuts, 2);
+    Ok(())
+}
+
 /// Only a process that is in front counts, and only one that somebody named.
 #[test]
 fn the_agent_has_to_be_in_front() -> Tested {

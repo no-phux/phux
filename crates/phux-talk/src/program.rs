@@ -43,6 +43,9 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
 /// How long it may take to say what there is.
 const LOADS_WITHIN: Duration = Duration::from_secs(60);
 
+/// It loads no more often. All who look get all of it each time.
+const LOADS_EVERY: Duration = Duration::from_secs(1);
+
 /// How long it may leave a line unread.
 const LISTENS_WITHIN: Duration = Duration::from_secs(2);
 
@@ -186,6 +189,9 @@ impl Talking {
         let mut asked_at = Instant::now();
         let mut heard_at = asked_at;
         let mut tells_at = asked_at;
+        let mut loads_at = None;
+        // The first time it loads at once.
+        let mut may_load_at = asked_at;
         loop {
             let is_known = self.speaks.is_loaded();
             let has_news = is_known && self.has_news();
@@ -208,16 +214,20 @@ impl Talking {
                 }
                 () = sleep_until(tells_at), if has_news && !is_due => {}
                 () = sleep_until(answers_by), if !is_known => return Err(TOO_SLOW.into()),
+                () = sleep_until(loads_at.unwrap_or(asked_at)), if loads_at.is_some() => {
+                    loads_at = None;
+                    asked_at = Instant::now();
+                    heard_at = asked_at;
+                    may_load_at = asked_at + LOADS_EVERY;
+                    self.is_told = false;
+                    runs.says(&self.speaks.loads()).await?;
+                }
                 line = runs.lines.next() => {
                     heard_at = Instant::now();
                     match self.speaks.hears(&line?)? {
                         Heard::Nothing => {}
                         Heard::Answer(line) => runs.says(&line).await?,
-                        Heard::Again(line) => {
-                            asked_at = heard_at;
-                            self.is_told = false;
-                            runs.says(&line).await?;
-                        }
+                        Heard::Load => loads_at = Some(may_load_at),
                     }
                 }
             }

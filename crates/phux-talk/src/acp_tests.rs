@@ -26,7 +26,8 @@ fn can(version: u64, loads: bool) -> Vec<u8> {
 /// One that is asked to load its session.
 fn loading() -> Result<Speaks, Over> {
     let mut speaks = Speaks::new("s".to_owned(), Path::new("/here"));
-    assert!(matches!(speaks.hears(&can(1, true))?, Heard::Again(_)));
+    assert_eq!(speaks.hears(&can(1, true))?, Heard::Load);
+    speaks.loads();
     Ok(speaks)
 }
 
@@ -46,10 +47,8 @@ fn it_loads_the_session_and_offers_nothing() -> Tested {
     assert_eq!(begins.pointer("/method"), Some(&json!("initialize")));
     let offers = begins.pointer("/params/clientCapabilities");
     assert_eq!(offers, Some(&json!({})));
-    let Ok(Heard::Again(load)) = speaks.hears(&can(1, true)) else {
-        return Err("it does not load".into());
-    };
-    let load: Value = serde_json::from_slice(&load)?;
+    assert_eq!(speaks.hears(&can(1, true)), Ok(Heard::Load));
+    let load: Value = serde_json::from_slice(&speaks.loads())?;
     let params = json!({ "sessionId": "s", "cwd": "/here", "mcpServers": [] });
     assert_eq!(
         (load.get("method"), load.get("params")),
@@ -175,12 +174,16 @@ fn one_that_is_another_now_is_loaded_again() -> Result<(), Over> {
     speaks.hears(&says("user_message_chunk", None, "old"))?;
     // It changes while it is loaded, so this one is not shown.
     assert_eq!(speaks.hears(&changed)?, Heard::Nothing);
-    assert!(matches!(loaded(&mut speaks)?, Heard::Again(_)));
-    assert!(!speaks.is_loaded() && texts(&mut speaks).is_empty());
+    assert_eq!(loaded(&mut speaks)?, Heard::Load);
+    assert!(!speaks.is_loaded());
+    speaks.loads();
+    assert!(texts(&mut speaks).is_empty());
     speaks.hears(&says("user_message_chunk", None, "new"))?;
     loaded(&mut speaks)?;
     assert_eq!(texts(&mut speaks), [(Role::User, "new".to_owned())]);
-    assert!(matches!(speaks.hears(&changed)?, Heard::Again(_)));
+    assert_eq!(speaks.hears(&changed)?, Heard::Load);
+    assert!(speaks.is_loaded(), "it is shown until it is loaded again");
+    speaks.loads();
     assert!(!speaks.is_loaded());
     Ok(())
 }

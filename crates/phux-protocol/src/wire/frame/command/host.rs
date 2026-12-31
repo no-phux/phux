@@ -43,7 +43,7 @@ macro_rules! host_commands {
     /// The provider endpoint of the `AgentSession` `agent_session_id`: where
     /// its program's own server listens and the credential it takes
     /// ([`crate::agent_endpoint`]). `INPUT` on the session's parent Terminal
-    /// and on the server (`docs/security.md#agent-provider-endpoints`). The
+    /// and on the server (`docs/agent-security.md#agent-provider-endpoints`). The
     /// reply is [`CommandValue::AgentEndpoint`](super::CommandValue::AgentEndpoint);
     /// gated on `features_ext2.AGENT_SESSION_ENDPOINT`.
     AgentSessionEndpoint {
