@@ -224,13 +224,10 @@ async fn accept(server: impl Brokers, listener: UnixListener) {
     }
 }
 
-/// Bind `path` owner-only. Whatever sits there is a previous run's: this
+/// Bind `path` owner-only. A socket there is a previous run's: this
 /// process holds the server socket the name derives from.
 pub(crate) fn bind(path: &Path) -> Result<UnixListener, crate::ServerError> {
-    match std::fs::remove_file(path) {
-        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err.into()),
-        _ => {}
-    }
+    phux_config::socket::unlink_socket(path)?;
     let listener = UnixListener::bind(path)?;
     crate::runtime::connections::socket::secure_socket_file(path)?;
     Ok(listener)

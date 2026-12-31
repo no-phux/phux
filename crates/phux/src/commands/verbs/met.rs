@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
+use phux_config::socket::{ANOTHER_PATH, not_a_socket};
 use tokio::time::error::Elapsed;
 
 use super::{greeted, old};
@@ -34,6 +35,9 @@ pub(super) fn judged(
         Ok(Err(why @ LinkError::Newer)) => why.into(),
         Ok(Err(why @ LinkError::NotLetIn(_))) => {
             far::asked_at(socket).map_or_else(|| why.into(), |asked| far::not_let_in(&asked))
+        }
+        Ok(Err(LinkError::Unreached(_))) if let Some(what) = not_a_socket(socket) => {
+            Refusal::new(codes::NO_SERVER, what, ANOTHER_PATH, EXIT_FAILURE)
         }
         Ok(Err(LinkError::Unreached(why))) if old::is_nobody(&why) && !far::is_way(socket) => {
             old::none_answers(socket)

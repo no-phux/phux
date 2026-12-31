@@ -59,14 +59,21 @@ pub fn take_file(state: str, socket: str) -> Start needs { Io } {
     std.os.write_all(fd, std.bytes.of_str("${socket}\n")) ?? {}
     a.lock = std.os.into_raw(move fd)
     a.path = door_of(state, socket)
-    // One that quits takes it away. Whoever has the lock may do so for one that could not.
-    let crashed = std.sys.Fs.exists(a.path) ?? false
-    std.os.unlink_quiet(a.path)
+    // One that quits takes it away. Whoever has the lock may do so for one that could not. What is no socket is
+    // somebody's, and stays: then no other start can call.
+    let crashed = is_socket(a.path)
+    if crashed { std.os.unlink_quiet(a.path) }
     if (try std.os.unix_listen(a.path, 4)) is .Ok(door) {
         std.os.set_nonblocking(door) ?? {}
         a.door = std.os.into_raw(move door)
     }
     .First { alone: move a, crashed }
+}
+
+/// Whether a socket is there itself, and not a link to one.
+priv fn is_socket(path: str) -> bool needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return false }
+    st.mode & 0o170000 == 0o140000
 }
 
 /// Whether another start can call.

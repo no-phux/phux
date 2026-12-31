@@ -56,6 +56,39 @@ fn it_is_started_once_and_said_so() -> Tested {
     here.stops()
 }
 
+/// A path that somebody got wrong names something of theirs.
+#[test]
+fn what_is_no_socket_stays_and_no_server_starts() -> Tested {
+    let here = Computer::new()?;
+    let notes = here.own();
+    fs::write(&notes, "mine")?;
+    let link = here.home.path().join("own/link");
+    std::os::unix::fs::symlink(&notes, &link)?;
+    for path in [&notes, &link] {
+        let path = path.to_str().ok_or("no text")?;
+        for args in [
+            &["server", "--ensure"][..],
+            &["server"],
+            &["ls"],
+            &["ls", "--json"],
+            &["new", "--json", "-s", "work"],
+            &["status"],
+            &["server", "stop", "--yes"],
+        ] {
+            let said = here.phux(&[&["--socket", path], args].concat())?;
+            assert_eq!(said.code, Some(1), "{args:?}: {said:?}");
+            assert!(said.err.contains("not a socket"), "{args:?}: {said:?}");
+            assert!(said.err.contains("PHUX_SOCKET"), "{args:?}: {said:?}");
+            assert!(!said.err.contains("--ensure`"), "{args:?}: {said:?}");
+        }
+    }
+    assert_eq!(fs::read(&notes)?, b"mine");
+    assert_eq!(fs::read_link(&link)?, notes);
+    // Nor is anything put beside it.
+    assert_eq!(fs::read_dir(here.home.path().join("own"))?.count(), 2);
+    Ok(())
+}
+
 /// It has its address before it starts anything: a program that it starts may
 /// call it at once. So one that can't have it has started nothing.
 #[test]
