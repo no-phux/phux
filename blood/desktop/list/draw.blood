@@ -22,6 +22,7 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
             if s.filtering && at.w < 180.0 { return }
             if f.waiting_n() > 0 && !badge_fits(f, at.w) { waiting(f, target(f), mut v) }
             if f.hand is .Some(_) {
+                if !s.filtering && at.w >= 4.0 * desk.base.TOUCH + 2.0 * PAD + 6.0 { settings_button(f, mut v) }
                 icon_button(f, "computer", "Add computer", .Globe, false, target(f), mut v, .Run { name: "computers" })
                 hand_button(f, "session", "New session", .Stack, .Main, target(f), mut v, .Run { name: "new-session" })
                 return

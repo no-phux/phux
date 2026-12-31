@@ -133,27 +133,38 @@ priv fn choice_of(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.V
 }
 
 priv fn material_tiles(f: desk.base.Facts, value: str, row: u64, mut v: ui.View<Msg>) {
-    let compact = f.window.w < 400.0
-    v.row("materials", ui.Box { w: .Hug, h: .Fixed { pt: if stacks(f) { f.press_high() } else { f.room_for(42.0) } }, gap: 6.0 }) { mut v =>
+    let touch = f.hand is .Some(_)
+    let compact = f.window.w < 400.0 || stacks(f)
+    let high = if touch { f.press_high() } else { 42.0 }
+    v.row("materials", ui.Box { w: if touch { .Fill } else { .Hug }, h: .Fixed { pt: high }, gap: 6.0 }) { mut v =>
         for title in ["Classic", "Glass"] {
             let selected = title == value
             let glass = title == "Glass"
-            let edge = if selected { f.look.accent } else { f.look.edge }
-            let tile = ui.Style {
-                bg: .Some(f.look.side), radius: f.look.finish.control,
-                border: .Some(edge), border_w: if selected { 2.0 } else { 1.0 },
-            }
-            let width = if !compact { 106.0 } else if f.hand is .Some(_) { 78.0 } else { 62.0 }
-            v.row(title, ui.Box { w: .Fixed { pt: f.room_for(width) }, h: .Fill, align: .Center, justify: .Center, gap: 6.0, style: v.style(tile) }) { mut v =>
+            let tile = material_style(f, selected)
+            let width = if compact { 62.0 } else { 106.0 }
+            v.row(title, ui.Box { w: if touch { .Fill } else { .Fixed { pt: width } }, h: .Fill, align: .Center, justify: .Center, gap: 6.0, style: v.style(tile) }) { mut v =>
                 v.on_click(.Adjust { row, by: if glass { 1 } else { -1 } })
                 v.describe(if selected { ui.SELECTED } else { 0 }, "")
                 v.describe_label("${title} pane material")
                 if !compact { miniature(glass, mut v) }
-                let face = if selected { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }
-                v.text("title", title, v.style(ui.Style { font: ui.Font.sized(f.text_size(desk.base.SMALL), face), ..desk.base.words(f.text_size(desk.base.SMALL), f.look.text) }))
+                material_title(f, title, selected, mut v)
             }
         }
     }
+}
+
+priv fn material_style(f: desk.base.Facts, selected: bool) -> ui.Style {
+    let edge = if selected { f.look.accent } else { f.look.edge }
+    ui.Style {
+        bg: .Some(f.look.side), radius: f.look.finish.control,
+        border: .Some(edge), border_w: if selected { 2.0 } else { 1.0 },
+    }
+}
+
+priv fn material_title(f: desk.base.Facts, title: str, selected: bool, mut v: ui.View<Msg>) {
+    let face = if selected { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }
+    let size = f.bar_size(desk.base.SMALL)
+    v.text("title", title, v.style(ui.Style { font: ui.Font.sized(size, face), ..desk.base.words(size, f.look.text) }))
 }
 
 /// The same sky behind each terminal makes the difference visible in any theme.

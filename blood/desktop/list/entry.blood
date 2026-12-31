@@ -1,6 +1,11 @@
 /// A session on the page of a phone: its name, and a small picture of its splits.
 namespace desk.list
 
+priv const STACK_W: f32 = 72.0
+priv const LEAD: f32 = 4.0
+priv const LABEL_PAD: f32 = 10.0
+priv const TRAIL: f32 = 14.0
+
 /// The name resumes the workspace. Its stack opens the individual tabs.
 priv fn session_entry(f: desk.base.Facts, r: Row, current: bool, ends: Ends, mut v: ui.View<Msg>) {
     let finish = f.look.finish
@@ -9,25 +14,23 @@ priv fn session_entry(f: desk.base.Facts, r: Row, current: bool, ends: Ends, mut
     v.rect("card", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(card_ground(f)), radii: .Some(corners) })))
     if !ends.first {
         // Under the names, not under the pictures.
-        v.row("between", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 86.0, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v => desk.base.rule(f, "line", mut v) }
+        let inset = ui.Insets { left: LEAD + STACK_W + LABEL_PAD, top: 0.0, right: TRAIL, bottom: 0.0 }
+        v.row("between", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: inset }) }) { mut v => desk.base.rule(f, "line", mut v) }
     }
     let wash = ui.Gradient { from: card_ground(f).mix_srgb(f.look.accent, 0.13), to: card_ground(f), vertical: false, rim_alpha: 0.08 * finish.depth }
-    let face = ui.Style { gradient: if current { .Some(wash) } else { .None }, radii: .Some(corners), pad: ui.Insets { left: 4.0, top: 0.0, right: 14.0, bottom: 0.0 } }
+    let face = ui.Style { gradient: if current { .Some(wash) } else { .None }, radii: .Some(corners), pad: ui.Insets { left: LEAD, top: 0.0, right: 0.0, bottom: 0.0 } }
     v.row("entry", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(face) }) { mut v =>
         stack_button(f, r, current, mut v)
-        let style = ui.Style { pad: ui.Insets.xy(10.0, 0.0), bg: .Some(ui.Color.clear()), pressed_bg: .Some(f.look.under), pressed_opacity: .Some(0.7), radius: finish.control, opacity: if r.dim { 0.6 } else { 1.0 } }
-        v.col("in", ui.Box { w: .Fill, h: .Fill, justify: .Center, gap: 3.0, style: v.style(style) }) { mut v =>
+        let pad = ui.Insets { left: LABEL_PAD, top: 0.0, right: TRAIL, bottom: 0.0 }
+        let style = ui.Style { pad, bg: .Some(ui.Color.clear()), pressed_bg: .Some(f.look.under), pressed_opacity: .Some(0.7), radius: finish.control, opacity: if r.dim { 0.6 } else { 1.0 } }
+        v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: LABEL_PAD, style: v.style(style) }) { mut v =>
             row_press(f, r, false, goes_there(r), mut v)
-            desk.base.one_line("name", r.text, .Fill, name_style(f, r), mut v)
-            let detail = if r.mark is .Quiet { folder_and_count(f, r) } else { "${r.also}  ·  ${r.mark.word()}  ${r.lasts}".trim() }
-            let ink = if r.mark is .Finished { f.look.quiet } else { mark_ink(f, r.mark) }
-            desk.base.one_line("detail", detail, .Fill, desk.base.words(f.text_size(desk.base.SMALL), ink), mut v)
-        }
-        let quiet = f.look.quiet.with_alpha(0.7)
-        v.canvas_static("open-${f.look.kind is .Dark}", ui.Size { w: 8.0, h: 14.0 }) { mut p =>
-            let pen = ui.canvas.StrokeStyle { width: 1.8, ink: quiet }
-            stroke(mut p, pen, 1.5, 2.0, 6.5, 7.0)
-            stroke(mut p, pen, 6.5, 7.0, 1.5, 12.0)
+            v.col("labels", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                desk.base.one_line("name", r.text, .Fill, name_style(f, r), mut v)
+                let detail = if r.mark is .Quiet { folder_and_count(f, r) } else { "${r.also}  ·  ${r.mark.word()}  ${r.lasts}".trim() }
+                let ink = if r.mark is .Finished { f.look.quiet } else { mark_ink(f, r.mark) }
+                desk.base.one_line("detail", detail, .Fill, desk.base.words(f.text_size(desk.base.SMALL), ink), mut v)
+            }
         }
     }
 }
@@ -45,7 +48,8 @@ priv fn card_ground(f: desk.base.Facts) -> ui.Color { f.look.ground.mix_srgb(f.l
 /// The folder goes first where the text is large, so that the number of panes is there whole.
 priv fn folder_and_count(f: desk.base.Facts, r: Row) -> str {
     let .Some(at) = f.list else { return r.also.clone() }
-    if words_wide(f, r.also) <= at.w - 2.0 * PAD - 126.0 { return r.also.clone() }
+    let used = 2.0 * PAD + LEAD + STACK_W + LABEL_PAD + TRAIL
+    if words_wide(f, r.also) <= at.w - used { return r.also.clone() }
     let i = r.also.rfind("·") ?? { return r.also.clone() }
     r.also[i + 2..].trim().clone()
 }
@@ -57,7 +61,7 @@ priv fn stack_button(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<M
     let .Some(key) = r.key else { return }
     let closed = r.folded ?? false
     let face = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), pressed_bg: .Some(f.look.picked) }
-    v.stack("tabs", ui.Box.fixed(72.0, 56.0)) { mut v =>
+    v.stack("tabs", ui.Box.fixed(STACK_W, 56.0)) { mut v =>
         v.button_box("press", "", .Fill, .Fill, v.style(face), .Fold { computer: r.computer.clone(), key: key.clone(), on: !closed })
         v.describe_label(if closed { "Show tabs in ${r.text}" } else { "Hide tabs in ${r.text}" })
         v.row("stack", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>

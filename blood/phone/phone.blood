@@ -19,10 +19,10 @@ priv fn open_at(dark: bool, icons: [u8], directory: [u8]) -> u64 {
 
 priv fn start(theme: ui.tokens.Theme, on_list: bool, icons: [u8], storage: str) -> u64 needs { Io } {
     let a = desk.app.App.new(true)
+    a.shade.follows = true
     a.system_is(if theme is .Dark { .Dark } else { .Light })
-    let config = config_at(storage)
-    let _ = desk.first_look(mut a, config)
-    let h = Held { app: a, on_list, storage: storage.clone(), edge: Edge { config }, surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
+    let _ = desk.first_look(mut a, bphux.net.config_path())
+    let h = Held { app: a, on_list, storage: storage.clone(), surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
     h.read_last()
     std.hot.box_new<Held>(move h)
 }
@@ -148,7 +148,8 @@ pub fn turn(handle: u64) -> u32 {
         if !h.view.is_open() { h.view = ui.Window.adopt(handle, h.view.core.theme, .Standard {}) }
         h.turn(handle)
     } }
-    h.surface.requests(0, false)
+    let frames = if h.app.windows.any({ w => w.settling_slide() }) { 1u32 } else { 0u32 }
+    h.surface.requests(0, false) | frames
 }
 
 /// What gets the letters: 0 for nothing, 1 for a pane, 2 for a field.
@@ -176,17 +177,39 @@ pub fn pane_at(handle: u64, x: f32, y: f32) -> bool {
     hit
 }
 
-/// Probe once when a finger locks horizontally, then commit on release.
+/// Lock the destination once. A remote rearrangement must not turn a
+/// preview into a switch to a different pane.
 @export("phux_native_swipe")
 pub fn swipe(handle: u64, x: f32, y: f32, dx: f32, commit: bool) -> bool {
     let accepted = false
     with(handle) { mut h =>
         let w = h.app.front() ?? { return }
         let msg = h.app.windows[w].swipe(x, y, dx) ?? { return }
-        if commit { h.came.push(.In { win: h.app.windows[w].id, msg: move msg }) }
+        if commit {
+            if !h.app.windows[w].same_destination(dx) { return }
+            h.app.windows[w].release_slide(true)
+            h.came.push(.In { win: h.app.windows[w].id, msg: move msg })
+        } else {
+            h.app.windows[w].begin_slide(msg, dx)
+            if h.app.windows[w].sliding() { h.app.behind = true }
+        }
         accepted = true
     }
     accepted
+}
+
+@export("phux_native_slide")
+pub fn slide(handle: u64, dx: f32, cancel: bool) -> bool {
+    let tracked = false
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        if !h.app.windows[w].sliding() { return }
+        if cancel { h.app.windows[w].release_slide(false) }
+        else { let _ = h.app.windows[w].track_slide(dx) }
+        h.surface.window.invalidate()
+        tracked = true
+    }
+    tracked
 }
 
 /// Where the next letter comes in the pane that has the keyboard, as x, y, width and height.

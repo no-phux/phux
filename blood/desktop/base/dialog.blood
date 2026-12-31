@@ -92,7 +92,10 @@ pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: 
 pub fn settings_height(f: Facts) -> f32 { std.num.min(f.low() - dialog_top(f, .High) - 16.0, 504.0) }
 
 /// Content height after the back button and the sheet's vertical padding.
-pub fn settings_room(f: Facts) -> f32 { settings_height(f) - 2.0 * ASKS - BUTTON - AROUND }
+pub fn settings_room(f: Facts) -> f32 {
+    if f.hand is .Some(h) { return std.num.max(0.0, f.low() - h.safe.top - 60.0) }
+    settings_height(f) - 2.0 * ASKS - BUTTON - AROUND
+}
 
 /// The title of a dialog with rows. One that asks something has the same words without the room around them.
 pub fn dialog_title<Msg>(f: Facts, text: str, mut v: ui.View<Msg>) {

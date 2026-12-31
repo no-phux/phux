@@ -34,12 +34,18 @@ priv fn Window.preview_tab(w: Window) -> Option<view desk.base.Tab> {
 priv fn Window.wanted_previews(w: Window) -> Vec<desk.base.PaneRef> {
     if w.stowed || !(w.between is .No) { return [] }
     let f: view desk.base.Facts = w.drawn()
+    if shows_spaces(f) { return space_previews(w.areas.finder, f) }
+    if w.slide is .Some(s) { return preview_for(f, s.to.pane) }
     if w.areas.splits.carried is .Some(on) {
-        if f.tile(on) is .None && f.share(on) is .None && f.row(on) is .Some(_) { return [on.clone()] }
-        return []
+        return preview_for(f, on)
     }
     let .Some(tab) = w.preview_tab() else { return [] }
     [p.pane.clone() for p in tab.panes if f.tile(p.pane) is .None && f.share(p.pane) is .None]
+}
+
+priv fn preview_for(f: desk.base.Facts, on: desk.base.PaneRef) -> Vec<desk.base.PaneRef> {
+    if f.tile(on) is .None && f.share(on) is .None && f.row(on) is .Some(_) { return [on.clone()] }
+    []
 }
 
 pub fn App.tend_previews(mut a: App) -> bool {
