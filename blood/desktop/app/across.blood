@@ -139,5 +139,5 @@ pub fn App.found_across(a: App, on: desk.base.PaneRef, n: u64, here: desk.base.T
         return if here.of > 0 { desk.base.Tally { more: here.more || there.of > 0, ..here } } else { desk.base.Tally { of: there.of, ..here } }
     }
     let busy = x.version == 0 && a.lines[n].core.has_agent(on.pane)
-    if here.of > 0 { desk.base.Tally { at: here.at, of: here.of, more: x.hits > 0 || x.all.older, busy } } else { desk.base.Tally { of: x.hits, more: x.all.older, busy } }
+    if here.of > 0 { desk.base.Tally { at: here.at, of: here.of, more: x.hits > 0 || x.all.leaves_out(), busy } } else { desk.base.Tally { of: x.hits, more: x.all.leaves_out(), busy } }
 }

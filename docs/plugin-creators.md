@@ -37,6 +37,22 @@ Turn the plugin off, and its program is ended. Its tiles stay where they are,
 and once it is on again they are run again. `min_phux_version` has to be a phux
 that knows `[[creators]]`.
 
+## Find in your tile
+
+If your tile gives phux text, a document or a conversation, Find in the tile
+looks through what phux holds of it by itself. Of a conversation that is the end:
+at most 200 entries or 512 KiB, and the count then says that there can be more.
+For everything else your flavor declares what it can do under `methods`:
+
+| Method | What a person gets |
+| --- | --- |
+| `find` | Find in the tile. You look through all that you have, mark the matches in your picture and bring one into view. |
+| `text` | Your words in the search through all panes, under **In panes**. Alone it gives no Find in the tile. |
+| Neither | No Find in a tile that gives a picture. The search through all panes finds nothing in any tile. |
+
+A tile can have both, as web pages do. What each is asked and answers is in
+[the protocol](./protocol.md#requests).
+
 ## Its settings
 
 What a plugin wants to know from a person belongs into
