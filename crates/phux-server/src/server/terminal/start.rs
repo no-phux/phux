@@ -27,8 +27,10 @@ use super::super::sizes::UNSEEN;
 use super::again::{self, Ways, folder};
 use super::kept::OneKept;
 use super::last::{Last, Saved};
+use super::question::{Question, lost};
 use super::run::{Before, Run, Told};
-use super::{COMMAND, OPTIONS, Terminals, lock};
+use super::says::opaque;
+use super::{BELL, COMMAND, OPTIONS, Terminals, lock, named};
 
 /// What a person should know of an agent that can't go on.
 const ANEW: &str = "Its conversation can't be taken up, so it would begin a new one.";
@@ -262,6 +264,8 @@ impl Terminals {
         let directory = directory.filter(|path| path.as_os_str().len() <= MAX_DIRECTORY_BYTES);
         let mut seed = kept.as_ref().map_or_else(Vec::new, |kept| kept.seed(rows));
         seed.extend(note.unwrap_or_default().into_bytes());
+        let ended = lost::line(&saved.asked);
+        seed.extend(ended.iter().flat_map(|line| line.bytes()));
         let source = EngineSource::Fresh {
             command: Some(command),
             seed,
@@ -271,9 +275,11 @@ impl Terminals {
             clock: None,
             kept,
         };
+        let left = Last::of(saved);
         let before = Before {
+            question: Question::after(left.now().asked.clone()),
             told: Told {
-                last: Last::of(saved),
+                last: left,
                 status: Status {
                     directory,
                     ..Status::default()
@@ -286,6 +292,10 @@ impl Terminals {
         let run =
             Run::begin(self, key, engine, port, before).map_err(|why| failed("engine", why))?;
         lock(&self.runs).insert(key, run.clone());
+        if ended.is_some() {
+            // Whoever looks at no more than a list finds the line there too.
+            run.port.event(named(BELL), opaque(BELL, Vec::new()));
+        }
         Ok(Run::started(&run))
     }
 
