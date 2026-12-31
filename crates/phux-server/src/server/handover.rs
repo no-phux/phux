@@ -12,6 +12,7 @@
 //! holds are dropped, and then everything that waited is done.
 
 mod before;
+mod children;
 mod file;
 mod memory;
 mod program;
@@ -159,6 +160,8 @@ pub struct Again {
     args: Vec<OsString>,
     /// The file to go on from, if it does.
     pub(super) resume: Option<RawFd>,
+    /// What the program before started, when it goes on from one.
+    children: Vec<i32>,
     env: InheritedUpgradeEnv,
 }
 
@@ -176,6 +179,7 @@ impl Again {
     pub fn of_this_process() -> Result<Self, String> {
         let mut again = Self::read(std::env::args_os().skip(1))?;
         if again.resume.is_some() {
+            again.children = phux_resource::proc_query::children();
             again.env = InheritedUpgradeEnv::take_from_env();
             cleanup_executable_snapshot(again.env.snapshot_dir.as_deref());
             take_name(again.env.source_exe.as_deref());
@@ -222,6 +226,7 @@ impl Again {
         Ok(Self {
             args,
             resume,
+            children: Vec::new(),
             env: InheritedUpgradeEnv::none(),
         })
     }
