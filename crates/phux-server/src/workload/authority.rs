@@ -83,13 +83,10 @@ fn mint_authority(
     Ok(())
 }
 
-/// A new key for a certificate, this host's authority's included.
-///
-/// P-256 until the newest released 1.x reads ML-DSA-87: a 1.x on the same
-/// machine opens this authority, and one elsewhere answers this key's request.
-/// [`super::material::requested_key`] already takes both.
+/// A new ML-DSA-87 key (FIPS 204, the CNSA 2.0 signature): every key this host
+/// makes for a certificate, its authority's included.
 pub(super) fn new_key() -> Result<KeyPair, rcgen::Error> {
-    KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+    KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87)
 }
 
 /// The fields of every workload CA certificate.
