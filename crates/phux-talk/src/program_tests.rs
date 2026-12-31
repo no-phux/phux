@@ -202,7 +202,7 @@ async fn it_ends_with_all_it_started_when_nobody_wants_it_or_may_have_it() -> Te
         let all = started(&at).await?;
         if is_forbidden {
             drop(may);
-            assert_eq!(ends(&mut heard).await?, NOT_ALLOWED);
+            assert_eq!(ends(&mut heard).await?, TURNED_OFF);
         } else {
             drop(talk);
         }

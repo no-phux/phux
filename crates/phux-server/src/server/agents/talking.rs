@@ -18,6 +18,8 @@ pub(super) struct Talking<S> {
     /// Someone looks at it.
     pub(super) is_watched: bool,
     pub(super) line: Option<Line<S>>,
+    /// The last line was to a plugin's program, which only reads.
+    pub(super) was_read: bool,
     /// How many lines there were.
     lines: u64,
     pub(super) questions: Questions,
@@ -56,6 +58,7 @@ impl<S> Talking<S> {
             host: None,
             is_watched: false,
             line: None,
+            was_read: false,
             lines: 0,
             questions: Questions::new(port),
             search: Search::default(),
@@ -91,6 +94,7 @@ impl<S> Talking<S> {
     /// Hang up and forget what was said.
     pub(super) fn ends(&mut self) {
         self.hangs_up();
+        self.was_read = false;
         self.starts_over(Cut::default());
     }
 

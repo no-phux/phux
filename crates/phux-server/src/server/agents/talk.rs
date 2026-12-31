@@ -19,7 +19,7 @@ use phux_protocol::v2::talk::{
 use phux_resource::creator::{
     Answer, AnswerVerdict, Call, CallFailed, Local, OpenView, Refused, ViewFailed, ViewStart,
 };
-use phux_talk::{Heard, News, NoService, Talk};
+use phux_talk::{Heard, News, NoService, TURNED_OFF, Talk};
 use serde::de::DeserializeOwned;
 use tokio::time::Instant;
 
@@ -173,7 +173,14 @@ impl<R: Reach> Session<R> {
     fn does_not_reach(&self, talking: &mut Talking<R::Service>, why: NoService) {
         let is_away = why == NoService::NotInFront;
         let phase = if is_away { Phase::Away } else { Phase::Refused };
-        talking.is_away(phase, why.to_string());
+        // The plugin's program says so too, and either can be first.
+        let is_off = why == NoService::NoApi && talking.was_read;
+        let why = if is_off {
+            TURNED_OFF.to_owned()
+        } else {
+            why.to_string()
+        };
+        talking.is_away(phase, why);
         if is_away {
             self.seek(talking);
         }
@@ -209,6 +216,7 @@ impl<R: Reach> Session<R> {
         let about = lock(&self.log).about();
         let session = subject(&about).to_owned();
         let (talk, heard) = self.reach.start(service.clone(), &session, about.fresh);
+        talking.was_read = !self.reach.takes_words(service);
         let number = talking.begins(service.clone(), talk);
         tokio::task::spawn_local(follow(self.me.clone(), number, heard));
     }

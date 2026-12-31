@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use tokio::task::LocalSet;
 
 use super::super::reach::Reach;
-use super::super::{Agents, CREATOR, OPTIONS, SESSION, lock, ready};
+use super::super::{Agents, CREATOR, Hears as _, OPTIONS, SESSION, lock, ready};
 use crate::policy::testing::{parse_scopes, scoped_grant};
 use crate::server::rights::tests::guest::{Guest, LINE, Place, Tested, same, why};
 
@@ -220,6 +220,13 @@ impl Scene {
     /// Whether everyone is told that one can talk with it.
     pub(super) fn offer(&self, session: BlockKey) -> Option<Value> {
         self.status(session).detail?.get("talk").cloned()
+    }
+
+    /// Nothing reads the agent's conversations from now on.
+    pub(super) async fn turns_off(&self) {
+        self.agent.is_found(Err(NoService::NoApi));
+        self.agents.may_be_reached();
+        a_moment().await;
     }
 
     /// The other end of the last talk that began.

@@ -144,7 +144,8 @@ const CANT_START: &str = "the program that reads this conversation can't be star
 const TOO_SLOW: &str = "the program that reads this conversation does not answer";
 const ENDED: &str = "the program that reads this conversation ended; open it again to retry";
 const TOO_LONG: &str = "the program that reads this conversation says too much at once";
-const NOT_ALLOWED: &str = "the plugin that reads this conversation was turned off";
+/// Why a conversation ends whose [`Reader`] may run no longer.
+pub const TURNED_OFF: &str = "the plugin that reads this conversation was turned off";
 
 /// Have `program` read `session` until nobody wants it or it is over.
 pub(crate) async fn talk(program: Program, session: String, far: Far) {
@@ -204,7 +205,7 @@ impl Talking {
                     None => return Ok(()),
                 },
                 // Nothing is ever sent there.
-                _ = allowed.changed() => return Err(NOT_ALLOWED.into()),
+                _ = allowed.changed() => return Err(TURNED_OFF.into()),
                 room = self.far.news.clone().reserve_owned(), if has_news && is_due => {
                     let Ok(room) = room else {
                         return Ok(());
