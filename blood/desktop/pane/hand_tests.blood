@@ -223,3 +223,4 @@ test "a folded split says which of its panes is in view" {
     x.folded = [desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(8) }, t.pane.clone()]
     assert among(x, t) == "2 of 2"
 }
+

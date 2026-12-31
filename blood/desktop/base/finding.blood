@@ -16,38 +16,251 @@ pub enum Order { Back, On }
 /// How much counts of what is looked for: a capital that was typed does, as in most editors.
 pub fn is_exact(text: str, exact: bool) -> bool { exact || bphux.state.is_exact(text) }
 
-pub const FIND_BAR: f32 = 30.0
-pub const FIND_WIDE: f32 = 390.0
+/// The match in view, counted from 1, and how many there are: 0 of 0 when there is none.
+@derive(Copy, Eq, Show)
+pub struct Tally {
+    pub at: u64 = 0,
+    pub of: u64 = 0,
+    /// Not all was looked through, so there can be more.
+    pub more: bool = false,
+    /// It still looks.
+    pub busy: bool = false,
+}
 
-/// `now` is the match in view and how many there are, when that is known. The field is `bar/keys`.
-pub fn find_bar(f: Facts, text: str, exact: bool, now: Option<(u64, u64)>, order: Order, room: f32, mut v: ui.View<Finding>) {
-    v.row("bar", ui.Box { w: .Fixed { pt: std.num.min(FIND_WIDE, room) }, h: .Fixed { pt: f.room_for(FIND_BAR) }, gap: 4.0, align: .Center, style: v.style(ui.Style { radius: f.look.finish.control, pad: ui.Insets.xy(2.0, 2.0), ..raised(f) }) }) { mut v =>
-        v.field("keys", hinted("Find"), text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: f.room_for(BUTTON) }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), ..field_look(f, true, f.look.text) }) }, |move text: str| -> Finding { .Look { text } })
-        // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
-        v.on_key(.Up, ui.Mods {}, .Step { older: true })
-        v.on_key(.Down, ui.Mods {}, .Step { older: false })
-        v.on_key(.Escape, ui.Mods {}, .End)
-        v.on_input { move e => left(f, e) }
-        v.text("count", counted(text, now), v.style(words(f.text_size(SMALL), f.look.quiet)))
-        tool(f, "case", "Aa", "Match capitals", .Case, exact, mut v)
-        tool(f, "older", "\u{2191}", if order is .Back { "Older match" } else { "Match above" }, .Step { older: true }, false, mut v)
-        tool(f, "newer", "\u{2193}", if order is .Back { "Newer match" } else { "Match below" }, .Step { older: false }, false, mut v)
-        cross_button(f, "done", "Close", BUTTON, f.room_for(BUTTON), mut v, .End)
+/// How high the bar is in the row above a pane, how wide it gets there, and what it leaves of a name beside it.
+priv const FIND_HIGH: f32 = BUTTON
+priv const FIND_WIDE: f32 = 360.0
+priv const FIND_NAME: f32 = 96.0
+/// Around what is in it.
+priv const FIND_EDGE: f32 = 2.0
+priv const FIND_TOOL: f32 = 24.0
+/// In a hand it is as wide as the keyboard, but no wider than a thumb goes. A narrow pane does not make it narrower.
+priv const HAND_LEAST: f32 = 320.0
+priv const HAND_WIDE: f32 = 560.0
+/// Between its pieces there, and beside them.
+pub const HAND_APART: f32 = 6.0
+/// What stays free at a round end that has no button.
+priv const HAND_ROUND: f32 = 14.0
+/// The most that the sign on a button grows with the text of the system. It has to stay in its round.
+priv const SIGN_MOST: f32 = 18.0
+
+/// The pane whose text is looked for.
+pub fn Facts.finds_in(f: Facts) -> Option<PaneRef> {
+    for o in f.over { if o.area == "pane" && o.what == "find" { return o.on.clone() } }
+    .None
+}
+
+/// Where the bar stands. It hides no text: beside the name of its pane, or under a finger in the row of the keys that a
+/// phone lacks, which type nothing while there is something to look for.
+pub fn find_place(f: Facts, t: Tile) -> ui.Rect {
+    let h = f.hand ?? {
+        let wide = if t.head.w < FIND_WIDE + FIND_NAME { t.head.w } else { FIND_WIDE }
+        return ui.Rect.new(t.head.right() - wide, t.head.y + (t.head.h - FIND_HIGH) / 2.0, wide, FIND_HIGH)
     }
+    let (left, right) = (h.safe.left + HAND_APART, f.window.w - h.safe.right - HAND_APART)
+    let wide = std.num.min(std.num.clamp(t.at.w, HAND_LEAST, HAND_WIDE), right - left)
+    let x = std.num.clamp(t.at.x + (t.at.w - wide) / 2.0, left, right - wide)
+    ui.Rect.new(x, f.window.h - h.safe.bottom - (KEY_ROW + TOUCH) / 2.0, wide, TOUCH)
+}
+
+/// What has room in the bar. The count that is told does not change it, or buttons would come and go under the pointer.
+@derive(Copy, Eq)
+priv struct Fits { glass: bool = false, case: bool = false, clear: bool = false }
+
+/// `spare` is for the field, the count and those.
+priv fn fits(f: Facts, spare: f32) -> Fits {
+    let least = f.bar_size(BODY) * 3.6 + digits_wide(f, USUAL)
+    let (tool, picture): (f32, f32) = if f.hand is .Some(_) { (TOUCH, TOUCH) } else { (FIND_TOOL, FIND_TOOL) }
+    let out = Fits {}
+    if spare >= least + tool { out.case = true; least += tool }
+    if spare >= least + tool { out.clear = true; least += tool }
+    out.glass = f.hand is .None && spare >= least + picture
+    out
+}
+
+/// A count that most searches stay below.
+priv const USUAL: str = "999/999"
+
+/// About how wide a count is. All digits have one width.
+priv fn digits_wide(f: Facts, text: str) -> f32 {
+    let wide: f32 = 0.0
+    for c in text.chars() { wide += if c == ' ' || c == '/' { 0.28 } else { 0.57 } }
+    (wide * f.bar_size(SMALL)).ceil()
+}
+
+/// What is said of the matches, in full and as short as it goes.
+priv fn counted(text: str, now: Tally) -> (str, str) {
+    if text.is_empty() || now.busy && now.of == 0 { return ("", "") }
+    if now.of == 0 { return if now.more { ("None so far", "0+") } else { ("No matches", "None") } }
+    let all = "${now.of}${if now.more || now.busy { "+" } else { "" }}"
+    ("${now.at} of ${all}", "${now.at}/${all}")
+}
+
+/// The bar, `wide`. The field is `bar/keys`.
+pub fn find_bar(f: Facts, text: str, exact: bool, now: Tally, order: Order, wide: f32, mut v: ui.View<Finding>) {
+    if f.hand is .Some(_) { hand_bar(f, text, exact, now, order, wide, mut v) } else { desk_bar(f, text, exact, now, order, wide, mut v) }
     v.key(.Enter, ui.Mods {}, .Step { older: order is .Back })
     v.key(.Enter, ui.Mods { shift: true }, .Step { older: order is .On })
     v.key(.Up, ui.Mods {}, .Step { older: true })
     v.key(.Down, ui.Mods {}, .Step { older: false })
 }
 
-priv fn counted(text: str, now: Option<(u64, u64)>) -> str {
-    if text.is_empty() { return "" }
-    let .Some(n) = now else { return "" }
-    if n.1 == 0 { "none" } else { "${n.0} of ${n.1}" }
+/// One piece, as flat as the row that it is in.
+priv fn desk_bar(f: Facts, text: str, exact: bool, now: Tally, order: Order, wide: f32, mut v: ui.View<Finding>) {
+    let spare = wide - 2.0 * FIND_EDGE - 3.0 * FIND_TOOL
+    let has = fits(f, spare)
+    let look = ui.Style { bg: .Some(f.look.raised), radius: f.look.finish.control, border_w: RULE, border: .Some(f.look.edge), pad: ui.Insets.xy(FIND_EDGE, 0.0), blocks_input: true }
+    v.row("bar", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: FIND_HIGH }, align: .Center, style: v.style(look) }) { mut v =>
+        if has.glass { find_picture(f, "glass", 16.0, FIND_TOOL, f.look.quiet, mut v) }
+        typed(f, text, now, FIND_HIGH, if has.glass { 2.0 } else { 6.0 }, spare - taken(f, has), has.clear, mut v)
+        if has.case { case_tool(f, exact, mut v) }
+        steps(f, now, order, mut v)
+        find_tool(f, "done", "Close", .Acts, mut v, .End)
+    }
 }
 
-priv fn tool(f: Facts, key: str, label: str, says: str, move msg: Finding, on: bool, mut v: ui.View<Finding>) {
-    let look = ui.Style { pad: ui.Insets.xy(7.0, 0.0), ..row_ground(f, on) }
-    v.button_box(key, label, .Hug, .Fixed { pt: f.room_for(BUTTON) }, v.style(with_words(look, f.text_size(SMALL), if on { f.look.text } else { f.look.quiet })), move msg)
-    v.describe_label(says)
+/// The pieces of glass that the keys above the keyboard are too.
+priv fn hand_bar(f: Facts, text: str, exact: bool, now: Tally, order: Order, wide: f32, mut v: ui.View<Finding>) {
+    let first = wide - 3.0 * TOUCH - 2.0 * HAND_APART
+    let has = fits(f, first)
+    let glass = ui.Style { blocks_input: true, ..glass_of(f, TOUCH / 2.0) }
+    v.row("bar", ui.Box { w: .Fixed { pt: first }, h: .Fixed { pt: TOUCH }, align: .Center, style: v.style(glass) }) { mut v =>
+        if has.case { case_tool(f, exact, mut v) }
+        typed(f, text, now, TOUCH, if has.case { 0.0 } else { HAND_ROUND }, first - taken(f, has) - if has.clear { 0.0 } else { HAND_ROUND }, has.clear, mut v)
+    }
+    v.row("steps", ui.Box { w: .Fixed { pt: 2.0 * TOUCH }, h: .Fixed { pt: TOUCH }, style: v.style(glass) }) { mut v => steps(f, now, order, mut v) }
+    v.row("end", ui.Box { w: .Fixed { pt: TOUCH }, h: .Fixed { pt: TOUCH }, style: v.style(glass) }) { mut v => find_tool(f, "done", "Close", .Acts, mut v, .End) }
+}
+
+/// What the pictures and buttons take that are there for as long as the bar has this width.
+priv fn taken(f: Facts, has: Fits) -> f32 {
+    let one = if f.hand is .Some(_) { TOUCH } else { FIND_TOOL }
+    let wide: f32 = 0.0
+    for x in [has.glass, has.case, has.clear] { if x { wide += one } }
+    wide
+}
+
+/// The text, how many there are of it, and what empties it. `spare` is for the first two.
+priv fn typed(f: Facts, text: str, now: Tally, high: f32, from: f32, spare: f32, clears: bool, mut v: ui.View<Finding>) {
+    let size = f.bar_size(BODY)
+    // `ui` puts it in the middle with the room for its tails, and all other text by its capitals.
+    let lower = size * 0.25
+    let look = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets { left: from, top: lower, right: 0.0, bottom: 0.0 }, ..lines(size, if text.is_empty() { f.look.quiet } else { f.look.text }) }
+    v.field("keys", hinted("Find"), text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: high }, style: v.style(look) }, |move text: str| -> Finding { .Look { text } })
+    // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
+    v.on_key(.Up, ui.Mods {}, .Step { older: true })
+    v.on_key(.Down, ui.Mods {}, .Step { older: false })
+    v.on_key(.Escape, ui.Mods {}, .End)
+    v.on_input { move e => left(f, e) }
+    if text.is_empty() { return }
+    tally(f, text, now, high, spare, mut v)
+    if clears { find_tool(f, "clear", "Clear the text", .Acts, mut v, .Look { text: "" }) } else if f.hand is .Some(_) { v.spacer("round", .Fixed { pt: HAND_ROUND }, .Fill) }
+}
+
+/// It ends where the buttons begin, so that nothing moves when it counts.
+priv fn tally(f: Facts, text: str, now: Tally, high: f32, spare: f32, mut v: ui.View<Finding>) {
+    let (full, short) = counted(text, now)
+    // The last one takes the most room, and the first already has it.
+    let (most, least) = counted(text, Tally { at: now.of, ..now })
+    let field = f.bar_size(BODY) * if f.hand is .Some(_) { 5.0 } else { 7.0 }
+    let whole = f.hand is .None && digits_wide(f, most) + field <= spare
+    let says = if whole { full.clone() } else { short }
+    if says.is_empty() {
+        // Most searches are over before it is seen.
+        let late = ui.Style { fade_enter: true, opacity_window: ui.OpacityWindow { start: 0.6, end: 1.0 }, transition: .Curve(motion.Spring { duration: 0.6, bounce: 0.0 }) }
+        v.row("busy", ui.Box { w: .Fixed { pt: FIND_TOOL }, h: .Fixed { pt: high }, align: .Center, justify: .Center, style: v.style(late) }) { mut v => spinner(f, "progress", 12.0, mut v) }
+        return
+    }
+    v.row("tally", ui.Box { w: .Fixed { pt: digits_wide(f, if whole { most } else { least }) + 4.0 }, h: .Fixed { pt: high }, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 4.0, bottom: 0.0 } }) }) { mut v =>
+        v.text("count", says, v.style(words(f.bar_size(SMALL), if now.of == 0 { f.look.warn } else { f.look.quiet })))
+        v.describe_label(full)
+        v.describe_live_polite()
+    }
+}
+
+priv fn case_tool(f: Facts, exact: bool, mut v: ui.View<Finding>) { find_tool(f, "case", "Match capitals", if exact { .On } else { .Acts }, mut v, .Case) }
+
+priv fn steps(f: Facts, now: Tally, order: Order, mut v: ui.View<Finding>) {
+    let back = order is .Back
+    let use: Use = if now.of > 0 { .Acts } else { .Nothing }
+    find_tool(f, "older", if back { "Older match" } else { "Match above" }, use, mut v, .Step { older: true })
+    find_tool(f, "newer", if back { "Newer match" } else { "Match below" }, use, mut v, .Step { older: false })
+}
+
+/// How large a button of the bar is, what is free around its ground, and how large its picture is.
+@derive(Copy)
+priv struct ToolSize { wide: f32, high: f32, pad: ui.Insets, radius: f32, picture: f32 }
+
+priv fn tool_size(f: Facts) -> ToolSize {
+    if f.hand is .Some(_) { return ToolSize { wide: TOUCH, high: TOUCH, pad: ui.Insets.all(4.0), radius: TOUCH / 2.0 - 4.0, picture: 20.0 } }
+    ToolSize { wide: FIND_TOOL, high: FIND_HIGH, pad: ui.Insets { left: 1.0, top: 3.0, right: 1.0, bottom: 3.0 }, radius: std.num.max(f.look.finish.control - 2.0, 0.0), picture: 16.0 }
+}
+
+/// What a button of the bar does when it is hit. `On`: it is a switch, and is on.
+@derive(Copy, Eq)
+priv enum Use { Nothing, Acts, On }
+
+/// How it looks now.
+@derive(Copy, Eq)
+priv enum Tone { Rests, Under, On }
+
+/// One that is on keeps its ground. The others have one under the pointer.
+priv fn tool_ground(f: Facts, radius: f32, tone: Tone) -> ui.Style {
+    let bg = match tone { .On => f.look.accent.with_alpha(0.16), .Under => f.look.picked, .Rests => f.look.picked.with_alpha(0.0) }
+    ui.Style { bg: .Some(bg), radius }
+}
+
+priv fn tool_ink(f: Facts, tone: Tone) -> ui.Color {
+    match tone { .On => f.look.accent, .Under => f.look.text, .Rests => if f.hand is .Some(_) { f.look.text } else { f.look.quiet } }
+}
+
+/// A button of the bar. One that can do nothing now keeps its place, paler.
+priv fn find_tool(f: Facts, key: str, says: str, use: Use, mut v: ui.View<Finding>, move msg: Finding) {
+    let size = tool_size(f)
+    let able = use != .Nothing
+    v.stack(key, ui.Box.fixed(size.wide, size.high)) { mut v =>
+        v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: if able && f.hand is .Some(_) { .Some(f.look.picked) } else { .None }, radius: size.radius }), move msg)
+        v.describe_label(says)
+        if use == .On { v.describe(ui.CHECKED, "") }
+        if !able { v.describe(ui.DISABLED, "") }
+        let over = able && v.is_hovered(v.scope_id().child("press"))
+        let tone: Tone = if use == .On { .On } else if over { .Under } else { .Rests }
+        let ink = tool_ink(f, tone)
+        v.row("inset", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: size.pad, opacity: if able { 1.0 } else { 0.35 } }) }) { mut v =>
+            v.row("shape", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(tool_ground(f, size.radius, if tone == .Under && f.hand is .Some(_) { .Rests } else { tone })) }) { mut v =>
+                if key == "case" { case_sign(f, ink, mut v) } else { find_picture(f, key, size.picture, size.picture, ink, mut v) }
+            }
+        }
+    }
+}
+
+priv fn case_sign(f: Facts, ink: ui.Color, mut v: ui.View<Finding>) {
+    let size = std.num.min(f.bar_size(SMALL), SIGN_MOST)
+    v.text("label", "Aa", v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_MEDIUM), ..words(size, ink) }))
+}
+
+/// In a square of 16 points, `side` large in the middle of `wide`.
+priv fn find_picture(f: Facts, name: str, side: f32, wide: f32, ink: ui.Color, mut v: ui.View<Finding>) {
+    let zoom = side / 16.0
+    // A canvas is drawn once for its name.
+    let drawn = "icon-${f.look.kind is .Dark}-${ink == f.look.text}"
+    let ground = f.look.raised
+    v.row("$name-picture", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: side }, align: .Center, justify: .Center }) { mut v =>
+        v.canvas_static(drawn, ui.Size { w: side, h: side }) { mut p =>
+            let pen = ui.canvas.StrokeStyle { width: if zoom > 1.0 { 1.8 } else { 1.4 }, ink, caps: ui.CAP_ROUND }
+            match name {
+                "glass" => { p.arc(ui.canvas.Pt.new(7.0 * zoom, 7.0 * zoom), 4.0 * zoom, 0.0, motion.TAU, pen); line(mut p, pen, zoom, 10.0, 10.0, 13.2, 13.2) },
+                "older" => { line(mut p, pen, zoom, 3.5, 10.2, 8.0, 5.7); line(mut p, pen, zoom, 8.0, 5.7, 12.5, 10.2) },
+                "newer" => { line(mut p, pen, zoom, 3.5, 5.8, 8.0, 10.3); line(mut p, pen, zoom, 8.0, 10.3, 12.5, 5.8) },
+                // A cross in a filled round, so that nobody takes it for the one that closes the bar.
+                "clear" => {
+                    p.arc(ui.canvas.Pt.new(8.0 * zoom, 8.0 * zoom), 3.0 * zoom, 0.0, motion.TAU, ui.canvas.StrokeStyle { width: 6.0 * zoom, ink: ink.with_alpha(0.6) })
+                    let cut = ui.canvas.StrokeStyle { width: 1.3 * zoom, ink: ground, caps: ui.CAP_ROUND }
+                    line(mut p, cut, zoom, 6.0, 6.0, 10.0, 10.0)
+                    line(mut p, cut, zoom, 6.0, 10.0, 10.0, 6.0)
+                },
+                _ => { line(mut p, pen, zoom, 4.0, 4.0, 12.0, 12.0); line(mut p, pen, zoom, 4.0, 12.0, 12.0, 4.0) },
+            }
+        }
+    }
 }
