@@ -55,7 +55,7 @@ fn states(until: &[String]) -> Result<States, Refusal> {
 }
 
 fn number(at: &str) -> u32 {
-    let number = at.trim_start_matches('@').parse();
+    let number = at.rsplit('@').next().and_then(|number| number.parse().ok());
     number.unwrap_or_default()
 }
 
@@ -185,7 +185,7 @@ impl Sent<'_> {
         events: Result<Vec<InputEvent>, Refused>,
     ) -> Result<(String, BlockKey, u32, PromptOutcome), Refusal> {
         let found = server.block(target).await?;
-        let at = format!("@{}", found.alias.0);
+        let at = super::asks::at_of(found.alias.0);
         let socket = server.socket.clone();
         let refuse = |why| refusal_of(&self.verb, &at, &socket, &PromptError::Refused(why));
         let events = events.map_err(refuse)?;

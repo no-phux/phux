@@ -5,10 +5,15 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=install/lib/test-install-system-path.sh
+source "$ROOT/install/lib/test-install-system-path.sh"
+system_path_without_minisign "$TMP/system"
 
 # install.sh appends to the invoking shell's profile; keep that out of the real home.
 export HOME="$TMP/home"
 unset ZDOTDIR XDG_CONFIG_HOME
+# Never offer the host's systemd a service.
+export PHUX_NO_SERVICE=1
 
 INSTALLER_SH="$(command -v dash || echo /bin/sh)"
 VERSION=v9.8.7
@@ -67,7 +72,7 @@ install_archive() {
   local dest=$2
   mkdir -p "$dest" "$TMP/fake-bin"
   STAGE="$STAGE" write_curl "$TMP/fake-bin/curl"
-  PATH="$TMP/fake-bin:/usr/bin:/bin" INSTALL_FIXTURE="$fixture" STAGE="$STAGE" \
+  PATH="$TMP/fake-bin:$SYSTEM_PATH" INSTALL_FIXTURE="$fixture" STAGE="$STAGE" \
     "$INSTALLER_SH" "$ROOT/scripts/install.sh" --version "$VERSION" --os linux --arch x86_64 \
       --install-dir "$dest" >/dev/null
   grep -Fxq ok "$dest/phux"

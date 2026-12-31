@@ -29,7 +29,7 @@ use crate::audit::{self, AuditActor, Kind, Outcome, Transport, audit_actor};
 use crate::auth::{BearerAdmission, ConnectionIdentity, Link, LinkTo, Standing};
 use crate::edge::No;
 use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy};
-use crate::runtime::{Home, IsBehind, Listening, ServerEnv, ServerError};
+use crate::runtime::{ComesFirst, Home, Listening, ServerEnv, ServerError};
 use crate::transport::Incoming;
 use crate::transport::iroh::IrohListen;
 use crate::transport::quic::QuicListener;
@@ -188,9 +188,9 @@ impl Home for Outside {
             .with_satellites(self.entry.ways.inbound())
     }
 
-    fn comes_first(&self) -> IsBehind {
+    fn comes_first(&self) -> ComesFirst {
         let at = self.entry.host.with(|server, _| server.at.clone());
-        Box::new(move || Old::is_beside(&at))
+        Box::new(move || Old::looked_for(&at))
     }
 
     fn stops(&self) -> &CancellationToken {
