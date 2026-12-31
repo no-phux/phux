@@ -21,7 +21,7 @@ test "a picture is sent to the computer of the pane, and its path there is paste
     std.test.assert_eq("program", started(mut a), [["phux", "upload", "--json", "--timeout", "45s", "--", "@1", "/run/p.png"]])
     a.command("paste")
     a.pasted(asker(a), .Loaded { what: "", text: .Some("word"), fault: "" })
-    a.pasted(asker(a), .Ran { what: "/run/p.png", status: .Some(0), out: "{\"receipt\":{\"outcome\":\"completed\",\"path\":\"/there/7.png\"}}", err: "" })
+    a.pasted(asker(a), .Ran { what: "1", status: .Some(0), out: "{\"receipt\":{\"outcome\":\"completed\",\"path\":\"/there/7.png\"}}", err: "" })
     let texts = [text.clone() ?? "" for e in a.early if e.what is .Text { text }]
     std.test.assert_eq("texts", texts, ["/there/7.png ", "word"])
 }
@@ -30,7 +30,7 @@ test "a picture that could not be sent is not pasted, says why, and lets the key
     let a = typing_app()
     paste_picture(mut a)
     tap(mut a, "a")
-    a.pasted(asker(a), .Ran { what: "/run/p.png", status: .Some(1), out: "", err: "no such pane\nmore" })
+    a.pasted(asker(a), .Ran { what: "1", status: .Some(1), out: "", err: "no such pane\nmore" })
     assert a.early.len() == 1 && a.lines[0].note().ends_with("nothing was pasted. no such pane")
     assert a.effects.any({ e => e is .Forget { path: "/run/p.png" } })
 }
@@ -45,4 +45,70 @@ test "a file is pasted as its path here, and sent to a pane on another computer"
     a.command("paste")
     a.pasted(asker(a), .Copied { what: "", items: .Files { paths: ["/d"] } })
     std.test.assert_eq("program", started(mut a), [["phux", "upload", "--json", "--timeout", "45s", "--remote", "mini", "--", "@1", "/d"]])
+}
+
+/// Drops these on the second pane, while the first has the keyboard.
+priv fn drop_on_second(mut a: App, items: [str]) {
+    let _ = a.settle()
+    a.effects.clear()
+    let at = a.windows[0].facts.frames[0].tiles[1].at
+    a.dropped(a.windows[0].id, at.x + 5.0, at.y + 5.0, .Items([x.clone() for x in items]))
+}
+
+priv fn arrived(mut a: App, path: str) { a.pasted(asker(a), .Ran { what: "1", status: .Some(0), out: "{\"receipt\":{\"path\":\"${path}\"}}", err: "" }) }
+
+priv fn typed_in_all(mut a: App) -> str { let _ = a.settle(); a.lines[0].core.typed_out([desk.base.text_key(x) for x in ["a", "'/a b/c' /d ", "'/there/1 x' 'https://a.b' /there/2 "]]) }
+
+test "files dropped on a pane of another computer are sent there one by one, and their paths there are typed" {
+    let a = typing_app()
+    a.lines[0].computer = "mini"
+    drop_on_second(mut a, ["/a b/c", "https://a.b", "/d"])
+    std.test.assert_eq("first", started(mut a), [["phux", "upload", "--json", "--timeout", "9m", "--remote", "mini", "--", "@2", "/a b/c"]])
+    std.test.assert_eq("on its way", a.lines[0].note(), "Sending c to mini (1 of 3).")
+    // Typing goes on in the pane that has the keyboard.
+    tap(mut a, "a")
+    std.test.assert_eq("typed", typed_in_all(mut a), "1:a ")
+    arrived(mut a, "/there/1 x")
+    std.test.assert_eq("second", started(mut a), [["phux", "upload", "--json", "--timeout", "9m", "--remote", "mini", "--", "@2", "/d"]])
+    std.test.assert_eq("nothing yet", typed_in_all(mut a), "")
+    arrived(mut a, "/there/2")
+    std.test.assert_eq("paths", typed_in_all(mut a), "2:paste-'/there/1 x' 'https://a.b' /there/2  ")
+    assert a.sends.is_empty() && a.lines[0].note().is_empty()
+}
+
+test "a dropped file that cannot be sent types nothing and says why" {
+    let a = typing_app()
+    a.lines[0].computer = "mini"
+    drop_on_second(mut a, ["/a", "/d"])
+    a.pasted(asker(a), .Ran { what: "1", status: .Some(1), out: "{\"error\":{\"message\":\"file exceeds the 64 MiB upload limit\"}}", err: "" })
+    std.test.assert_eq("said", a.lines[0].note(), "a could not be sent to mini, so nothing was typed. file exceeds the 64 MiB upload limit")
+    assert a.sends.is_empty() && typed_in_all(mut a) == ""
+}
+
+test "a drop whose pane is gone by then says where the file is" {
+    let a = typing_app()
+    a.lines[0].computer = "mini"
+    drop_on_second(mut a, ["/a"])
+    with_panes(mut a, 0, [1])
+    arrived(mut a, "/there/1")
+    assert typed_in_all(mut a) == "" && a.lines[0].note().ends_with("What you dropped is at /there/1.")
+}
+
+test "files dropped on a pane of this computer are typed as they are" {
+    let a = typing_app()
+    drop_on_second(mut a, ["/a b/c", "/d"])
+    std.test.assert_eq("paths", typed_in_all(mut a), "2:paste-'/a b/c' /d  ")
+    assert started(mut a).is_empty() && a.lines[0].note().is_empty()
+}
+
+test "several files are pasted into a pane on another computer in their order among the keys" {
+    let a = typing_app()
+    a.lines[0].computer = "mini"
+    a.command("paste")
+    a.pasted(asker(a), .Copied { what: "", items: .Files { paths: ["/a", "/d"] } })
+    tap(mut a, "a")
+    arrived(mut a, "/there/1")
+    assert a.early.len() == 2 && a.early[0].what is .Text { text: .None }
+    arrived(mut a, "/there/2")
+    assert a.early[0].what is .Text { text: .Some("/there/1 /there/2 ") }
 }
