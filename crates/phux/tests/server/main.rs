@@ -121,6 +121,7 @@ mod start;
 mod starting;
 mod storms;
 mod tags;
+mod talks;
 mod terminal_browser;
 mod tiles;
 mod upgrade;

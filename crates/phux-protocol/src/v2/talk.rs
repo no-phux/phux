@@ -61,6 +61,19 @@ pub struct Offer {
     /// Why it can't, for a person, when that is so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// The methods that can be used, of [`TELL`] and [`STOP`]. Both, where this
+    /// is left out. Without them it is only read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can: Option<Vec<String>>,
+}
+
+impl Offer {
+    /// Whether `method` can be used.
+    #[must_use]
+    pub fn has(&self, method: &str) -> bool {
+        let can = self.can.as_ref();
+        can.is_none_or(|can| can.iter().any(|one| one == method))
+    }
 }
 
 /// All there is of a conversation at one moment.
@@ -117,7 +130,8 @@ pub struct Entry {
     /// What it says. Empty for most tools.
     #[serde(default)]
     pub text: String,
-    /// Something of it was left out, as it is too long.
+    /// Something of it was left out, as it is too long: the end of its text or
+    /// the beginning of what its tool gave.
     #[serde(default)]
     pub truncated: bool,
     /// Nothing more of it comes.

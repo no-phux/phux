@@ -28,6 +28,9 @@ use crate::state::OsKeys;
 pub(in crate::server) trait Hears: Debug {
     /// It is `session` in `host`, or none. It may be said again.
     fn newest_in(&self, host: BlockKey, session: Option<BlockKey>);
+
+    /// Agents may be reached that were not, or not any more.
+    fn may_be_reached(&self);
 }
 
 /// Which run of each block was told what. One that has no session is not in
@@ -42,6 +45,13 @@ impl Told {
     /// From here on these hear it too.
     pub(in crate::server) fn tells(&mut self, agents: Arc<dyn Hears>) {
         self.agents = Some(agents);
+    }
+
+    /// Look for all agents again.
+    pub(in crate::server) fn look_again(&self) {
+        if let Some(agents) = &self.agents {
+            agents.may_be_reached();
+        }
     }
 }
 

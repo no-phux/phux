@@ -120,12 +120,13 @@ pairing.
 
 ## A pane's agent as a conversation
 
-A 2.0 server talks with an agent that has an API of its own, OpenCode for now, and shows
-that as an output of the agent's session block (creator `phux.agent`, flavor `session`,
+A 2.0 server talks with an agent that has an API of its own, OpenCode for now, or has [a
+plugin](./plugin-talks.md) read what was said, and shows that as an output of the agent's session block (creator `phux.agent`, flavor `session`,
 bound to the terminal's block).
 
 - **Is it there?** `detail.talk` in the block's status: absent, there is only the terminal;
-  `{}`, open it; `{"why":"..."}`, it can't be, and that is why.
+  `{}`, open it; `{"why":"..."}`, it can't be, and that is why. With `can`, only the methods
+  in it work: `{"can":[]}` is a conversation that is only read.
 - **Did it begin?** An agent at its first screen has no conversation, and OpenCode names the
   next one: `detail.fresh` is that, in place of `detail.native_id`. It is `live` with no entries, and
   the first `tell` begins it. The block stays the same. What the agent refuses leaves nothing there.

@@ -55,6 +55,10 @@ impl Picture {
         self.state = state;
     }
 
+    pub(crate) const fn state(&self) -> &State {
+        &self.state
+    }
+
     /// Forget everything but the state, and begin anew with `entries`, the
     /// oldest first.
     pub(crate) fn begin(&mut self, entries: Vec<Entry>, older: bool) {

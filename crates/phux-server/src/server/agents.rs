@@ -10,6 +10,7 @@
 mod host;
 mod log;
 mod reach;
+mod readers;
 mod talk;
 mod talking;
 #[cfg(test)]
@@ -42,6 +43,8 @@ pub(super) use self::host::Told;
 use self::log::{Log, Total};
 pub(super) use self::reach::Here;
 use self::reach::Reach;
+pub(crate) use self::readers::Talker;
+pub(super) use self::readers::Talkers;
 use self::talking::Talking;
 use super::settings::Current;
 use super::terminal::named;
@@ -289,6 +292,15 @@ impl<R: Reach> Hears for Agents<R> {
         }
         if let Some(session) = session.and_then(|session| self.session(session)) {
             session.is_newest_in(host);
+        }
+    }
+
+    fn may_be_reached(&self) {
+        // Each is looked for later, so nothing asks for the newest meanwhile.
+        for newest in lock(&self.newest).values() {
+            if let Some(session) = self.session(*newest) {
+                session.look_soon();
+            }
         }
     }
 }

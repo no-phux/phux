@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 use phux_core::block::{Applied, BlockKey, Caller, Command, Model, Op, Opaque, YOUNG_MS, Young};
@@ -13,6 +14,7 @@ use tokio::time::Instant;
 
 use super::absent::Absent;
 use super::again::Read;
+use super::agents::Talkers;
 use super::agents::Told;
 use super::answers::Answers;
 use super::approvals::Approvals;
@@ -98,6 +100,8 @@ pub(super) struct Server {
     pub(super) passing: BTreeMap<u32, Passing>,
     /// Creators that are started here when they are needed.
     pub(super) makers: Makers,
+    /// The programs that read the conversations of agents.
+    pub(super) talkers: Arc<Talkers>,
     /// Links with computers that one of the two has to open by itself.
     pub(super) links: Option<Rc<Links>>,
     /// The ports that clients forward.
@@ -172,6 +176,7 @@ impl Host {
                 comes: Rc::default(),
                 passing: BTreeMap::new(),
                 makers: Makers::default(),
+                talkers: Arc::default(),
                 links: None,
                 forwards: Forwards::default(),
                 at: PathBuf::new(),

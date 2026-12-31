@@ -10,6 +10,8 @@ pub struct Agent {
     pub stopping: bool = false,
     /// The way to it is not there yet.
     pub joining: bool = false,
+    /// Nothing can be said to it here.
+    pub reads: bool = false,
 }
 
 /// A page or a document that a program publishes. `on` is itself, and `parent` the pane of the program.

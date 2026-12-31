@@ -11,7 +11,7 @@ use std::path::Path;
 use phux_config::plugin::{self, MAX_STARTUP_ENTRIES, PluginConfigEntry, PluginManifest};
 
 use super::spawn::Owner;
-use crate::server::Maker;
+use crate::server::{Maker, Talker};
 
 /// One sidecar the supervisor knows how to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +78,8 @@ pub struct StartupCatalog {
     /// Programs that are started when a tile of theirs is asked for, in the
     /// same order.
     pub creators: Vec<Maker>,
+    /// Programs that read the conversations of agents, in the same order.
+    pub(crate) talkers: Vec<Talker>,
     /// Exact shared validated source; no second manifest-byte read.
     pub snapshot: Option<phux_plugin::catalog::CatalogSnapshot>,
     /// Event-hook owner replacement prepared from the same source.
@@ -157,6 +159,7 @@ fn from_snapshot(snapshot: phux_plugin::catalog::CatalogSnapshot) -> StartupCata
         let bytes = serde_json::to_vec(manifest).unwrap_or_default();
         push_manifest(&mut catalog, manifest, hash_bytes(&bytes));
         catalog.creators.extend(creators_of(manifest));
+        catalog.talkers.extend(talkers_of(manifest));
     }
     catalog.snapshot = Some(snapshot);
     catalog
@@ -190,24 +193,41 @@ fn push_manifest(catalog: &mut StartupCatalog, manifest: &PluginManifest, hash: 
     }
 }
 
+/// Whether a part of it, which names `platforms`, is for this system.
+fn is_for_here(manifest: &PluginManifest, platforms: Option<&[plugin::PluginPlatform]>) -> bool {
+    plugin::platforms_allow(manifest.platforms.as_deref()) && plugin::platforms_allow(platforms)
+}
+
+fn owner_of(manifest: &PluginManifest) -> Owner {
+    Owner {
+        id: manifest.id.clone(),
+        name: manifest.name.clone(),
+        version: manifest.version.clone(),
+        root: manifest.plugin_root.clone(),
+    }
+}
+
+/// The readers of conversations that it names, for this system.
+fn talkers_of(manifest: &PluginManifest) -> impl Iterator<Item = Talker> {
+    let talks = manifest.talks.iter();
+    let talks = talks.filter(|talk| is_for_here(manifest, talk.platforms.as_deref()));
+    talks.map(|talk| Talker {
+        provider: talk.provider.clone(),
+        command: talk.command.iter().map(Into::into).collect(),
+        env: talk.env.clone(),
+        owner: owner_of(manifest),
+    })
+}
+
 /// The creators that it names, for this system.
 fn creators_of(manifest: &PluginManifest) -> impl Iterator<Item = Maker> {
-    let is_for_here = |creator: &&plugin::PluginManifestCreator| {
-        let all = [&manifest.platforms, &creator.platforms];
-        all.iter()
-            .all(|platforms| plugin::platforms_allow(platforms.as_deref()))
-    };
-    let creators = manifest.creators.iter().filter(is_for_here);
+    let creators = manifest.creators.iter();
+    let creators = creators.filter(|one| is_for_here(manifest, one.platforms.as_deref()));
     creators.filter_map(|creator| {
         let command = creator.command.iter().map(Into::into).collect();
         Some(Maker {
             opens: creator.opens.clone(),
-            owner: Some(Owner {
-                id: manifest.id.clone(),
-                name: manifest.name.clone(),
-                version: manifest.version.clone(),
-                root: manifest.plugin_root.clone(),
-            }),
+            owner: Some(owner_of(manifest)),
             ..Maker::new(creator.name.parse().ok()?, command)
         })
     })

@@ -211,6 +211,7 @@ fn entries_flatten_manifest_actions_with_keys() {
         themes: Vec::new(),
         startup: Vec::new(),
         creators: Vec::new(),
+        talks: Vec::new(),
         ui: None,
         skipped: Vec::new(),
     };

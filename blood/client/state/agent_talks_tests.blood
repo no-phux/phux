@@ -195,3 +195,21 @@ test "why a conversation could not be shown is said until it is shown" {
     cuts(mut c, STREAM, 0, 0, b"{\"entries\":[],\"state\":{\"phase\":\"live\"}}")?
     assert c.agent_talks[0].says.is_empty()
 }
+
+test "one that is only read is shown, and nothing goes to it from here" {
+    provide { std.sys.Host } {
+        let c = with_agent("\"talk\":{\"can\":[]}")?
+        assert c.has_agent(first())
+        shows(mut c, true)
+        opens(mut c, asked_views(gone_out(mut c))[0].0, STREAM)?
+        cuts(mut c, STREAM, 0, 0, bphux.server.talk_json("cut"))?
+        changes(mut c, STREAM, 0, 1, state("\"phase\":\"live\",\"busy\":true"))?
+        assert c.agent_talks[0].is_busy() && c.agent_talks[0].only_reads() && !c.is_told_by_agent(A)
+        types(mut c, "Hi")
+        c.says_to_agent(0)
+        c.stop_agent(first())
+        c.settle()
+        assert c.agent_talks[0].draft.line.text.is_empty() && !c.agent_talks[0].is_stopping()
+        assert ![f.0 for f in gone_out(mut c)].contains(bphux.server.BLOCK_CALL)
+    }
+}

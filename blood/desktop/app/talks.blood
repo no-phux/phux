@@ -8,13 +8,13 @@ pub fn App.talks(a: App, w: u64, n: u64, mut out: Vec<desk.base.Share>) {
         if !t.shown { continue }
         let on = desk.base.PaneRef { line: a.lines[n].id, pane: t.pane.clone() }
         if out.any({ x => x.on == on }) { continue }
-        let types = !core.only_looks()
+        let types = !core.only_looks() && !t.only_reads()
         let composing = if types && a.windows[w].facts.focus == .Some(on.clone()) { a.windows[w].areas.pane.composing.clone() } else { "" }
         out.push(desk.base.Share {
             on, picture: false, name: t.provider.clone(), talk: .Some(agent_of(t)), version: t.version, composing, tells: t.sending(),
             line: if types { .Some(t.draft.line.clone()) } else { .None }, undoes: types && t.draft.undoes(),
             says: if t.says.is_empty() { t.stands() } else { t.says.clone() },
-            refused: if types { "" } else { "You only watch here." },
+            refused: if types || t.only_reads() { "" } else { "You only watch here." },
         })
     }
 }
@@ -45,7 +45,7 @@ priv fn App.why_no_talk(a: App, on: desk.base.PaneRef) -> Option<str> {
 priv fn agent_of(t: bphux.state.AgentTalk) -> desk.base.Agent {
     let s: view bphux.server.TalkState = t.talk.state
     let who = std.text.join([bphux.state.one_line(x) for x in [s.agent.clone(), s.model.clone()] if !x.is_empty()], " · ")
-    desk.base.Agent { who: if who.is_empty() { t.provider.clone() } else { who }, busy: t.is_busy(), stopping: t.is_stopping(), joining: t.is_joining() }
+    desk.base.Agent { who: if who.is_empty() { t.provider.clone() } else { who }, busy: t.is_busy(), stopping: t.is_stopping(), joining: t.is_joining(), reads: t.only_reads() }
 }
 
 /// Gives the page `k` what was said, when it is not what it has.

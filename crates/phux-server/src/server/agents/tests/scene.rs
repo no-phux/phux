@@ -8,7 +8,7 @@ use phux_client_core::blocks::{Opening, Request};
 use phux_core::block::{BlockKey, CloseTarget, FlavorRef, Opaque, PlaceAt, Why};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::agent::Fresh;
+use phux_protocol::v2::agent::{About, Fresh};
 use phux_protocol::v2::client::{self as ask, FromClient};
 use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::v2::talk::{
@@ -53,6 +53,8 @@ pub(super) async fn seconds(count: u64) {
 pub(super) struct Played {
     /// Where it is found now.
     found: Mutex<Result<u8, NoService>>,
+    /// It is only read.
+    pub(super) is_mute: Mutex<bool>,
     looked: Mutex<usize>,
     /// The sessions that were followed.
     started: Mutex<Vec<String>>,
@@ -96,8 +98,12 @@ impl Played {
 impl Reach for Arc<Played> {
     type Service = u8;
 
-    fn find(&self, _: BlockKey, provider: &str) -> Local<Result<u8, NoService>> {
-        assert_eq!(provider, "test");
+    fn takes_words(&self, _: &u8) -> bool {
+        !*lock(&self.is_mute)
+    }
+
+    fn find(&self, _: BlockKey, about: &About) -> Local<Result<u8, NoService>> {
+        assert_eq!(about.provider, "test");
         *lock(&self.looked) += 1;
         ready(*lock(&self.found))
     }
@@ -124,6 +130,7 @@ impl Scene {
         let place = Place::new().await?;
         let agent = Arc::new(Played {
             found: Mutex::new(Ok(1)),
+            is_mute: Mutex::default(),
             looked: Mutex::default(),
             started: Mutex::default(),
             begun: Mutex::default(),

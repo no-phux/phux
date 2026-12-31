@@ -232,7 +232,8 @@ case "$1" in
     forget_killed
     name_pane
     if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_source" != compact ]; then
-      stream=$("$phux" agent session open "$target" --provider claude --native-id="$hook_session" 2>/dev/null) || stream=
+      # Which process has this session: another Claude can run in the pane too.
+      stream=$(PHUX_AGENT_PID=$PPID "$phux" agent session open "$target" --provider claude --native-id="$hook_session" 2>/dev/null) || stream=
       stream=${stream:-$target}
       [ -z "$own" ] || { mkdir -p "${own%/*}" && printf '%s\n' "$stream" > "$own"; } 2>/dev/null
       emit session_start

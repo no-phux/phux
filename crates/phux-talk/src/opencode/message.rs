@@ -386,12 +386,14 @@ pub(super) fn tool(
     status: ToolStatus,
     output: &str,
 ) -> Entry {
+    let mut output = words::clean(output);
     Entry {
+        truncated: words::clip_front(&mut output, MAX_OUTPUT_BYTES),
         tool: Some(Tool {
             name: name(called),
             summary,
             status,
-            output: words::end_of(words::clean(output), MAX_OUTPUT_BYTES),
+            output,
         }),
         ..said(id, Role::Tool, "", status != ToolStatus::Running)
     }

@@ -107,6 +107,7 @@ fields for each section. Start with `id`, `name`, `version` and `min_phux_versio
 | A colour scheme | `[[themes]]` | [Theme pack](../examples/plugins/theme-pack/README.md) |
 | A background process | `[[startup]]` | [Agent sidecar](../examples/plugins/agent-sidecar/README.md) |
 | A Lua event handler | `[[lua.scripts]]` | [Journal](../examples/plugins/lua-journal/README.md) |
+| [Conversations](./plugin-talks.md) | `[[talks]]` | An agent's own notes, read in phux |
 | [Tiles](./plugin-creators.md) | `[[creators]]` | [Web pages](../plugins/browser/phux-plugin.toml) |
 | A desktop view | `[ui]` | [Agent board](../examples/plugins/agent-board/README.md) |
 

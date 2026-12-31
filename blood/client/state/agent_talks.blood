@@ -62,7 +62,7 @@ pub fn Core.agent_talk_at(c: Core, pane: PaneId) -> Option<u64> { c.agent_talks.
 /// Whether the agent there can be shown as a conversation.
 pub fn Core.has_agent(c: Core, pane: PaneId) -> bool {
     let block = c.block_of(pane) ?? { return false }
-    c.agent_in(block) is .Some(r) && offer_of(r) is .Talks
+    c.agent_in(block) is .Some(r) && offer_of(r).is_open()
 }
 
 priv fn Core.agent_in(c: Core, block: bphux.server.Key) -> Option<view bphux.server.Row> { c.link_of(block)?.with_block(block)?.agent_of(block) }
@@ -87,7 +87,7 @@ pub fn Core.is_full_screen(c: Core, pane: PaneId) -> bool { if c.pane_at(pane) i
 pub fn Core.shows_talk(c: Core, pane: PaneId) -> bool { if c.agent_talk_at(pane) is .Some(i) { c.agent_talks[i].shown } else { false } }
 
 /// Whether the person reads the agent of that block as a conversation, so that it tells by itself what it asks.
-pub fn Core.is_told_by_agent(c: Core, block: bphux.server.Key) -> bool { c.agent_talks.any { t => t.shown && t.is_live() && c.block_of(t.pane) == .Some(block) } }
+pub fn Core.is_told_by_agent(c: Core, block: bphux.server.Key) -> bool { c.agent_talks.any { t => t.shown && t.is_live() && !t.only_reads() && c.block_of(t.pane) == .Some(block) } }
 
 /// Between the conversation and the terminal. What was read and what is typed stay with it.
 pub fn Core.show_talk(mut c: Core, pane: PaneId, on: bool) {
@@ -143,7 +143,7 @@ priv fn Core.find_agent(mut c: Core, i: u64, block: bphux.server.Key) {
 priv fn AgentTalk.meets(mut t: AgentTalk, session: Option<bphux.server.Key>, provider: str, here: bool, move offer: bphux.server.Offer) {
     if session is .Some(_) { t.provider = provider.clone() }
     if session is .Some(_) && session != t.of { t.of = session; t.begins_anew() }
-    if t.view is .Over && offer is .Talks && !(t.offer is .Talks) { t.view = .None }
+    if t.view is .Over && offer.is_open() && !t.offer.is_open() { t.view = .None }
     t.here = here
     t.offer = move offer
     if t.waits && t.stands().is_empty() { t.says = ""; t.waits = false }
@@ -170,7 +170,7 @@ priv fn Core.follow_agent(mut c: Core, i: u64, block: bphux.server.Key) {
     let next = c.agent_talks[i].view
     let is_ready = if c.link_of(block) is .Some(l) { l.is_ready() } else { false }
     if !is_ready { return }
-    let wants = (c.agent_talks[i].shown || c.agent_talks[i].sought) && c.agent_talks[i].offer is .Talks && (if c.link_of(block) is .Some(l) { l.drawn().contains(block) } else { false })
+    let wants = (c.agent_talks[i].shown || c.agent_talks[i].sought) && c.agent_talks[i].offer.is_open() && (if c.link_of(block) is .Some(l) { l.drawn().contains(block) } else { false })
     c.on_link(block) { mut l, mut out =>
         next = match next {
             .Broken { stream } => { bphux.server.close_view(mut out, stream); .None },
@@ -284,12 +284,15 @@ priv fn AgentTalk.changes(mut t: AgentTalk, json: [u8]) -> bool {
 }
 
 /// The agent is reached.
-pub fn AgentTalk.is_live(t: AgentTalk) -> bool { t.here && t.offer is .Talks && t.talk.state.phase is .Live }
+pub fn AgentTalk.is_live(t: AgentTalk) -> bool { t.here && t.offer.is_open() && t.talk.state.phase is .Live }
+
+/// Nothing can be said to it here, only in its terminal.
+pub fn AgentTalk.only_reads(t: AgentTalk) -> bool { t.offer is .Reads }
 
 /// The way to the agent is not there yet, and nothing stands against it.
 pub fn AgentTalk.is_joining(t: AgentTalk) -> bool { t.talk.state.phase is .Joining && t.stands().is_empty() }
 
-/// The agent works, and can be stopped.
+/// The agent works.
 pub fn AgentTalk.is_busy(t: AgentTalk) -> bool { t.is_live() && t.talk.state.busy }
 
 /// Why nothing reaches the agent now, or empty.
