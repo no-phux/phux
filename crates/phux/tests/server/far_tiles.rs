@@ -139,4 +139,10 @@ fn nothing_is_started_there_that_cannot_be_shown_here() {
     }
     let there = far.does(&["ls", "work", "--json"]);
     assert!(!there.contains("\"@2\""), "{there}");
+
+    // One that did not start is kept there, and named so: `@2` here may be another.
+    let start = ["spawn", "--satellite", "box", "--target", "@1"];
+    let said = near.says(&[&start[..], &["--", "/not/there"]].concat());
+    assert!(said.err.contains("program of box/@2 did"), "{said:?}");
+    assert!(said.err.contains("rm --yes box/@2`"), "{said:?}");
 }

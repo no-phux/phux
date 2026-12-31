@@ -9,7 +9,7 @@ use phux_core::resource::TerminalLaunch;
 
 use super::open::{keeps, named, put, where_to};
 use super::place::{beside, linked_there};
-use super::{Done, EXIT_USAGE, Refusal, Server, codes, without};
+use super::{Done, EXIT_USAGE, Refusal, Server, codes, old, without};
 use crate::commands::attach::far;
 use crate::commands::{NotifyModeArg, SpawnArgs, SpawnSplit};
 
@@ -46,7 +46,8 @@ pub(super) async fn spawn(mut here: Server, computer: &str, args: SpawnArgs) -> 
     keeps(&mut block, args.retain.is_some(), None);
     block.block.notices = args.notify.map(NotifyModeArg::notices);
     let tab = where_to(&mut there, None, None, SpawnSplit::Vertical, 0.5).await;
-    let mut made = put(&mut there, block, operation, tab).await?;
+    let made = put(&mut there, block, operation, tab).await;
+    let mut made = made.map_err(|why| of_there(why, computer))?;
     made.satellite = Some(computer.to_owned());
     let number = made.terminal_id.unwrap_or_default();
     let at = format!("{computer}/@{number}");
@@ -75,4 +76,18 @@ pub(super) async fn spawn(mut here: Server, computer: &str, args: SpawnArgs) -> 
         _ => created!(at, "made {at}, which has ended"),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `put` names a block and its server as those here. A person who followed that would remove a block
+/// of this computer.
+fn of_there(mut why: Refusal, computer: &str) -> Refusal {
+    if why.err.code == codes::UNSUPPORTED_SERVER {
+        return old::older_at(Some(computer));
+    }
+    if why.err.code == codes::SPAWN_FAILED {
+        let there = format!("{computer}/@");
+        why.err.message = why.err.message.replacen('@', &there, 1);
+        why.err.remedy = why.err.remedy.replace('@', &there);
+    }
+    why
 }

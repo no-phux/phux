@@ -8,10 +8,9 @@ use phux_client_core::blocks::Request;
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, CloseTarget, Open, Parent, Party};
 
-use super::{Refusal, Server, codes};
+use super::{Refusal, Server, codes, old};
 use crate::commands::NO_PARENT;
 use crate::commands::confirm::{confirmed_for, confirmed_or_more};
-use crate::exit_codes::EXIT_FAILURE;
 
 /// How a kill was asked for.
 #[derive(Debug, Clone, Copy)]
@@ -38,14 +37,7 @@ impl Server {
         said: &str,
     ) -> Result<(Parent, Option<SessionKey>), Refusal> {
         if !self.link.takes_parents() {
-            let message = "the server is older than `--parent`, and would pass over it";
-            let remedy = "leave it out, or upgrade the server with `phux server upgrade`";
-            return Err(Refusal::new(
-                codes::CLI_ERROR,
-                message,
-                remedy,
-                EXIT_FAILURE,
-            ));
+            return Err(old::older());
         }
         if said == NO_PARENT {
             return Ok((Parent::Nobody, None));

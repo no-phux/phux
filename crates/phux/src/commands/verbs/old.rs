@@ -136,7 +136,12 @@ pub(super) fn there(computer: Option<&str>) -> Refusal {
 /// The server that was asked is of 2.0 too, and could not read a request that
 /// has something newer in it, such as a new option.
 pub(super) fn older() -> Refusal {
-    let (whose, remedy) = far::asked().map_or_else(
+    older_at(far::asked().as_deref())
+}
+
+/// The same of the server on that computer, or with none of the one here.
+pub(super) fn older_at(computer: Option<&str>) -> Refusal {
+    let (whose, remedy) = computer.map_or_else(
         || {
             (
                 "the server".to_owned(),
