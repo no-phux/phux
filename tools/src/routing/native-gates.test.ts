@@ -240,6 +240,11 @@ test("native completion reconciles drafts without running release-please a secon
     },
   };
   expect(evaluate(job(release, "release-please")["if"], ciCompleted)).toBe(true);
+  // blood.yml comes to its end after ci as a rule, and a draft waits for both.
+  const run = { ...table(table(completed.event).workflow_run), name: "blood" };
+  const bloodCompleted = { ...completed, event: { workflow_run: run } };
+  expect(evaluate(job(release, "plan")["if"], bloodCompleted)).toBe(true);
+  expect(evaluate(job(release, "release-please")["if"], bloodCompleted)).toBe(false);
   for (const changed of [
     { event: "pull_request" },
     { head_branch: "topic" },

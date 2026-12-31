@@ -106,7 +106,7 @@ jobs:
       || (github.event.workflow_run.event == 'push'
       && github.event.workflow_run.head_branch == 'main'
       && github.event.workflow_run.head_repository.full_name == github.repository
-      && contains(fromJSON('["ci", "blood", "rune-macos"]'), github.event.workflow_run.name)))
+      && (github.event.workflow_run.name == 'ci' || github.event.workflow_run.name == 'blood' || github.event.workflow_run.name == 'rune-macos')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -191,7 +191,7 @@ jobs:
     needs: [plan, cli-build, sbom, desk-build]
     if: >-
       ${{ !cancelled() && needs.cli-build.result == 'success' && needs.sbom.result == 'success'
-      && contains(fromJSON('["success", "skipped"]'), needs.desk-build.result) }}
+      && (needs.desk-build.result == 'success' || needs.desk-build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
