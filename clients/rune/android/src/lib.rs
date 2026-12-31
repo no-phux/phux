@@ -132,8 +132,9 @@ async fn relay(local: &mut Way, remote: &mut Way) {
     }
 }
 
-// Return only once the authenticated dial succeeded or was refused. Closing the
-// descriptor ends this connection and drops its runtime, including pending reads.
+// Return only once the authenticated dial succeeded or was refused, or to say
+// that the computer is up without its phux. Closing the descriptor ends this
+// connection and drops its runtime, including pending reads.
 fn connect(input: &[u8], workspace: bool) -> Option<UnixStream> {
     dial(
         &phone::authenticated(&serde_json::from_slice(input).ok()?)?,
@@ -149,9 +150,11 @@ fn dial(target: &Target, workspace: bool) -> Option<UnixStream> {
     let mut remote = match runtime.block_on(Way::dial(target, Duration::from_secs(15))) {
         Ok(remote) => remote,
         Err(WayError::Refused(_)) => return refused().ok(),
-        Err(_) => return None,
+        Err(why) => return no_way(&why, workspace),
     };
-    let (ours, local) = bridge(workspace).ok()?;
+    // desk.line.Server.hear_way consumes a status line before the frames.
+    // The WebView bridge starts directly with a frame length.
+    let (ours, local) = bridge(if workspace { "\n" } else { "" }).ok()?;
     std::thread::Builder::new()
         .name("phone-way".into())
         .spawn(move || {
@@ -174,13 +177,15 @@ fn refused() -> std::io::Result<UnixStream> {
     Ok(ours)
 }
 
-fn bridge(workspace: bool) -> std::io::Result<(UnixStream, UnixStream)> {
+/// A way that only says why there is none. Without one, view.c has the words.
+fn no_way(why: &WayError, workspace: bool) -> Option<UnixStream> {
+    let said = why.only_phux_is_silent().filter(|_| workspace)?;
+    Some(bridge(&format!("lost {said}\n")).ok()?.0)
+}
+
+fn bridge(first: &str) -> std::io::Result<(UnixStream, UnixStream)> {
     let (ours, mut local) = UnixStream::pair()?;
-    // desk.line.Server.hear_way consumes a status line before the frames.
-    // The WebView bridge starts directly with a frame length.
-    if workspace {
-        std::io::Write::write_all(&mut local, b"\n")?;
-    }
+    std::io::Write::write_all(&mut local, first.as_bytes())?;
     local.set_nonblocking(true)?;
     Ok((ours, local))
 }
