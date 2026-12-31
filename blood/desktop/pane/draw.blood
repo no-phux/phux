@@ -79,7 +79,7 @@ priv fn body(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pa
 priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
     v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
         // The IME paints its preedit at the logical cursor from the first frame.
-        body(f, t, panes, pages, s.composing.is_empty(), mut v)
+        pinched(s, f, t, mut v) { mut v => body(f, t, panes, pages, s.composing.is_empty(), mut v) }
         if back > 0.0 { pale(f, t, back, mut v) }
         flips(f, t, mut v)
         // One with a line of its own shows them there.

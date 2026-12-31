@@ -19,6 +19,7 @@ A script has one step a line. `#` starts a comment.
 | `size W H` | |
 | `letters PERCENT` | In a hand: the person has set the device's text to that much of its usual size. |
 | `phone TOP FOOT [1]` | It is held in a hand: the bars take that much, or with `1` the keyboard at the foot. |
+| `spread X Y PERCENT`, `spread off` | Two fingers with their middle there, that many hundredths as far apart as at first. `100` puts them down, and `off` lifts them. |
 | `rest X Y`, `swipe X Y DY [DX]` | A finger that rests there, and one that pulls what is there by so many points. |
 | `motion` | From here on things move as they do for a person. Without it each picture shows the end. |
 | `run COMMAND` | `run show-beside session=other` |

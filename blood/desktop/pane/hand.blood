@@ -9,7 +9,7 @@ pub fn hand_over(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     if f.focus is .Some(on) && f.tile(on) is .Some(t) {
         if t.ended { hand_ended(t, f, low, mut v) }
         else if t.below > 0 { newest(f, on, h, low + pad_take(s, f), mut v) }
-        if f.over.is_empty() { picked_marks(s, f, t, mut v) }
+        if f.over.is_empty() && !s.pinches() { picked_marks(s, f, t, mut v) }
     }
     if f.keys_high() > 0.0 && f.focus is .Some(_) { key_row(s, f, h, mut v) }
 }

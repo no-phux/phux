@@ -15,6 +15,9 @@ pub enum Step {
     Letters { percent: f32 },
     /// A finger rests there.
     Rest { x: f32, y: f32 },
+    /// Two fingers are there, and that many hundredths as far apart as at first. They lift with `spread off`.
+    Spread { x: f32, y: f32, percent: f32 },
+    Lift,
     Run { name: str },
     /// What an input method has put together so far, in the pane that has the keyboard. Nothing ends it.
     Compose { text: str },
@@ -116,6 +119,8 @@ priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "phone" && n.len() >= 2 { return [.Hand { top: n[0].to_f32(), foot: n[1].to_f32(), keys: n.len() == 3 }] }
     if verb == "letters" && n.len() == 1 { return [.Letters { percent: n[0].to_f32() }] }
     if verb == "rest" && n.len() == 2 { return [.Rest { x: n[0].to_f32(), y: n[1].to_f32() }] }
+    if verb == "spread" && n.len() == 3 { return [.Spread { x: n[0].to_f32(), y: n[1].to_f32(), percent: n[2].to_f32() }] }
+    if line == "spread off" { return [.Lift] }
     if verb == "focus" { return [.Post { kind: ui.engine.EV_FOCUS, mods: 0, a: 1, b: 0 }] }
     if verb == "blur" { return [.Post { kind: ui.engine.EV_BLUR, mods: 0, a: 0, b: 0 }] }
     if verb == "move" && n.len() == 2 { return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1])] }

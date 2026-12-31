@@ -5,8 +5,8 @@
 /// does not parse is left as it was.
 namespace desk.settings
 
-priv const SIZE_LEAST: i64 = 8
-priv const SIZE_MOST: i64 = 32
+priv const SIZE_LEAST: i64 = desk.base.LEAST_SIZE.to_i64()
+priv const SIZE_MOST: i64 = desk.base.MOST_SIZE.to_i64()
 priv const SIZE_USUAL: i64 = 13
 priv const SCROLL_USUAL: i64 = 50000
 

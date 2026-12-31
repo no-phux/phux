@@ -90,6 +90,20 @@ pub fn hold(handle: u64, x: f32, y: f32) {
     with(handle) { mut h => if h.app.front() is .Some(w) { h.app.hold(h.app.windows[w].id, x, y); h.app.behind = true } }
 }
 
+/// Two fingers: they went down (0) with their middle at that point, are `by` times as far apart as then (1), lifted
+/// (2), or were taken away by the system (3). The size that all text gets when they lift now, or 0 when they do
+/// nothing here. What they scroll comes as a wheel.
+@export("phux_native_pinch")
+pub fn pinch(handle: u64, phase: u32, by: f32, x: f32, y: f32) -> u32 {
+    let size: u32 = 0
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        let how: desk.app.Pinching = match phase { 0 => .Begins { x, y }, 1 => .Goes { by }, 2 => .Ends, _ => .Stops }
+        if h.app.pinch(h.app.windows[w].id, how) is .Some(n) { size = n.to_u32() }
+    }
+    size
+}
+
 /// How the system looks and moves, and how large its text is beside the usual size.
 @export("phux_native_look")
 priv fn look_of(handle: u64, dark: bool, still: bool, text: f32) {

@@ -11,12 +11,13 @@ priv struct KeptWindow { at: u64 = 0, list: bool = true, hide_sidebar: bool = fa
 @derive(std.Json)
 priv struct KeptFold { computer: str = "", session: str = "" }
 @derive(std.Json)
-pub struct Kept { pub windows: Vec<KeptWindow> = [], pub version: str = "", closed: Vec<str> = [], told: Vec<str> = [], folded: Vec<KeptFold> = [] }
+pub struct Kept { pub windows: Vec<KeptWindow> = [], pub version: str = "", closed: Vec<str> = [], told: Vec<str> = [], folded: Vec<KeptFold> = [], letters: f64 = 0.0 }
 
 /// The windows as they were, from what `kept` wrote. False when there is nothing to bring back.
 pub fn App.restore(mut a: App, text: str) -> bool {
     let all = std.json.decode<Kept>(text) ?? { return false }
     a.updates.told = all.version.clone()
+    a.brings_letters(all.letters)
     a.gone = all.closed.clone()
     a.told = all.told.clone()
     a.folded = [(x.computer.clone(), x.session.clone()) for x in all.folded]
@@ -89,7 +90,7 @@ priv fn pair(of: [f64]) -> Option<(f32, f32)> { if of.len() == 2 { .Some((of[0].
 
 /// What to write down, or empty while a connection has not said what it shows.
 pub fn App.kept(a: App) -> str {
-    let all = Kept { version: a.updates.told.clone(), closed: newest(a.gone), told: newest(a.told), folded: [KeptFold { computer: x.0.clone(), session: x.1.clone() } for x in a.folded] }
+    let all = Kept { version: a.updates.told.clone(), closed: newest(a.gone), told: newest(a.told), folded: [KeptFold { computer: x.0.clone(), session: x.1.clone() } for x in a.folded], letters: a.kept_letters() }
     for w in a.windows {
         if w.is_quick() { continue }
         let one = KeptWindow { at: w.facts.at, list: w.list, hide_sidebar: w.hide_sidebar, list_width: w.list_w.to_f64(), full: w.full.clone() }

@@ -89,6 +89,7 @@ extension HandSurface {
         try await picture("ios-hand-small", probe)
         try await quickTaps(probe, typed: true)
         try await repaintStep(probe)
+        try await pinchStep(probe)
         try await claudePane(probe, session: session)
         try await claudeQuestion(probe)
         keyboard.qualify("")
