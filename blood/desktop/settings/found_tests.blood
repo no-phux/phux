@@ -1,10 +1,10 @@
 namespace desk.settings
 
 test "Find lists the rows that no command opens, and goes to one without changing it" {
-    let all = setting_commands(true)
+    let all = setting_commands(sheet(true))
     assert all.any({ c => c.name == "settings row=copy" && c.title == "Copy on select" && c.also.contains("clipboard") })
     assert !all.any({ c => c.name == "settings row=font" || c.name.contains("group-") })
-    assert !setting_commands(false).any({ c => c.name == "settings row=meta" })
+    assert !setting_commands(sheet(false)).any({ c => c.name == "settings row=meta" })
     let f = facts()
     f.over = []
     f.window.w = 420.0
@@ -12,7 +12,7 @@ test "Find lists the rows that no command opens, and goes to one without changin
     let s = loaded("", "")
     let out = desk.base.Out {}
     let rows = sheet(false)
-    for c in setting_commands(false) {
+    for c in setting_commands(sheet(false)) {
         command(mut s, f, desk.base.named(c.name), .None, mut out)
         let (start, stop) = visible_rows(rows, s.at)
         assert "settings row=${rows[s.at]}" == c.name
@@ -21,4 +21,36 @@ test "Find lists the rows that no command opens, and goes to one without changin
     assert !out.asks.any({ a => a is .Save { .. } })
     command(mut s, f, desk.base.named("settings"), .None, mut out)
     assert s.at == 1
+}
+
+test "a phone has only the settings that do something there, in the sheet and in Find" {
+    let f = facts()
+    f.mac = true
+    f.hand = .Some(desk.base.Hand { far: true })
+    let rows = sheet_of(f)
+    assert [r.clone() for r in rows if is_group(r)] == ["group-look", "group-terminal", "group-cursor", "group-input"]
+    assert rows[rows.len() - 1] == "bell"
+    let gone = ["font", "repeat", "meta", "copy", "scrollback", "notes", "ended", "check-update", "channels", "updates", "start", "login", "quick", "icon", "awake"]
+    for name in gone {
+        assert sheet(true).contains(name) && !rows.contains(name)
+        assert !setting_commands(rows).any({ c => c.name == "settings row=${name}" })
+    }
+    assert rows.len() + gone.len() + 2 == sheet(true).len()
+}
+
+test "the settings that a phone draws leave them out, and the keys and the search pass them by" {
+    let f = facts()
+    f.mac = true
+    f.window = ui.WindowInfo { w: 393.0, h: 852.0, scale: 3.0, focused: true }
+    for far in [false, true] {
+        f.hand = .Some(desk.base.Hand { far })
+        let s = loaded("", "")
+        let out = desk.base.Out {}
+        update(mut s, f, .Search { text: "notif" }, mut out)
+        assert rows_of(s, sheet_of(f)).is_empty() == far
+        update(mut s, f, .Search { text: "" }, mut out)
+        let seen: Vec<str> = []
+        for _ in 0..40u64 { update(mut s, f, .Step { by: 1 }, mut out); seen.push(rows_of(s, sheet_of(f))[s.at].clone()) }
+        assert seen.contains("notes") != far && seen.contains("icon") != far && seen.contains("bell")
+    }
 }

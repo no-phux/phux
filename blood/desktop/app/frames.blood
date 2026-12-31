@@ -231,7 +231,8 @@ pub fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, li
     a.next += 1
     let facts = desk.base.Facts.new(a.look.clone(), a.mac)
     facts.commands = a.commands()
-    facts.settings = desk.settings.setting_commands(a.mac)
+    facts.hand = a.hand
+    facts.settings = desk.settings.setting_commands(desk.settings.sheet_of(facts))
     for c in facts.commands {
         if desk.base.parse_chord(if a.mac { c.mac } else { c.linux }, a.mac) is .Some(k) { facts.keys.push((k, c.name.clone())) }
     }

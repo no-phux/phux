@@ -36,7 +36,7 @@ test "Terminal stays selected through keyboard jumps and search results stand al
         update(mut s, f, .Step { by: 1 }, mut out)
     }
     update(mut s, f, .Search { text: "cursor" }, mut out)
-    let found = rows_of(s, false)
+    let found = rows_of(s, sheet(false))
     assert found == ["cursor", "rounded", "cursor-motion", "laser", "lightning", "laser-strength"]
     assert visible_rows(found, s.at) == (0, found.len())
     assert parent_group(current_group(found, 0)).is_empty()
@@ -80,7 +80,7 @@ test "manual updates are first in search and leave the daily preference alone" {
     let s = loaded("", "")
     let out = desk.base.Out {}
     update(mut s, f, .Search { text: "update" }, mut out)
-    assert rows_of(s, false) == ["check-update", "channels", "updates"]
+    assert rows_of(s, sheet(false)) == ["check-update", "channels", "updates"]
     out.asks.clear()
     update(mut s, f, .Take, mut out)
     assert out.asks.len() == 1 && out.asks[0] is .Run { act, .. } && act.name == "check-update"

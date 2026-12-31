@@ -175,7 +175,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Section { first } => { s.query = ""; s.at = first; s.scroll = desk.base.Scroll {} },
         .Browse { name } => {
             s.query = ""
-            s.at = sheet(f.mac).find_index({ row => row == name }) ?? 1
+            s.at = sheet_of(f).find_index({ row => row == name }) ?? 1
             s.scroll = desk.base.Scroll {}
             take(mut s, f, o, mut out)
         },
@@ -204,7 +204,7 @@ priv fn move_by(mut s: State, f: desk.base.Facts, what: str, by: i64) {
         s.scroll.follow(n, fit(f, what), s.pick)
         return
     }
-    let rows = rows_of(s, f.mac)
+    let rows = rows_of(s, sheet_of(f))
     if rows.is_empty() { return }
     s.at = step_of(s.at, rows.len(), by)
     if is_group(rows[s.at]) { s.at = step_of(s.at, rows.len(), by) }
@@ -217,7 +217,7 @@ priv fn wheel(mut s: State, f: desk.base.Facts, what: str, dy: f32) {
         s.pick = s.scroll.turn(dy, f.row_high(), n, fit(f, what), s.pick)
         return
     }
-    let rows = rows_of(s, f.mac)
+    let rows = rows_of(s, sheet_of(f))
     if s.at >= rows.len() { return }
     // Only the visible section scrolls. Keep the stored indices in sheet coordinates.
     let (start, stop) = visible_rows(rows, s.at)
@@ -240,7 +240,7 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
     if o.what == "old" { return }
     if o.what == "cursors" { keep_cursor(mut s, f, mut out); return }
     if o.what == "fonts" { keep_font(mut s, f, mut out); return }
-    let rows = rows_of(s, f.mac)
+    let rows = rows_of(s, sheet_of(f))
     if s.at >= rows.len() { return }
     activate_setting(mut s, f, rows[s.at], mut out)
 }

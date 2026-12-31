@@ -1,9 +1,8 @@
 /// Which rows the sheet has now, and what each of them says.
 namespace desk.settings
 
-/// The rows now: who had the old app has one more.
-priv fn rows_of(s: State, mac: bool) -> Vec<str> {
-    let rows = sheet(mac)
+/// Which of these rows there are now: who had the old app has one more.
+priv fn rows_of(s: State, move rows: Vec<str>) -> Vec<str> {
     if !came(s).is_empty() { rows.push("old") }
     let query = s.query.trim().lower()
     if !query.is_empty() { rows.retain { name => !is_group(name) && matches_setting(name, query) } }
@@ -31,10 +30,10 @@ priv const SEARCH_TERMS: [(str, str); 18] = [
     ("laser-strength", "laser trail strength lazer intensity"),
 ]
 
-/// The rows that no command opens, as commands that go to them, for Find.
-pub fn setting_commands(mac: bool) -> Vec<desk.base.Command> {
+/// Those of the rows that no command opens, as commands that go to them, for Find.
+pub fn setting_commands(rows: [str]) -> Vec<desk.base.Command> {
     let out: Vec<desk.base.Command> = []
-    for name in sheet(mac) {
+    for name in rows {
         if is_group(name) || ["theme", "font", "cursor", "keys", "check-update", "channels"].any({ own => own == name }) { continue }
         let (title, help) = words_of(name)
         let more = SEARCH_TERMS.find_index({ row => row.0 == name })
@@ -46,7 +45,7 @@ pub fn setting_commands(mac: bool) -> Vec<desk.base.Command> {
 
 /// The page begins at that row, or at its first setting.
 priv fn go_to(mut s: State, f: desk.base.Facts, row: str) {
-    let rows = rows_of(s, f.mac)
+    let rows = rows_of(s, sheet_of(f))
     s.at = rows.find_index({ name => name == row }) ?? 1
     let (start, stop) = visible_rows(rows, s.at)
     s.scroll.follow(stop, sheet_fit(f, rows, start), s.at)

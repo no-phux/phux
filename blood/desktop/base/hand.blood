@@ -62,6 +62,9 @@ priv const LEAST: f32 = 11.0
 /// What an iPhone gives the text of a list at its usual size.
 priv const READ: f32 = 17.0
 
+/// Whether this is a phone, which runs no programs of its own.
+pub fn Facts.is_far(f: Facts) -> bool { if f.hand is .Some(h) { h.far } else { false } }
+
 /// The lower end of what can be seen: above the bars, or above the keyboard.
 pub fn Facts.low(f: Facts) -> f32 { if f.hand is .Some(h) { f.window.h - h.safe.bottom } else { f.window.h } }
 
