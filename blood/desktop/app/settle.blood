@@ -53,6 +53,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     a.settle_plugins()
     a.settle_lua()
     a.settle_widgets()
+    a.settle_voice()
     a.copy_late()
     let looked = a.look_after_server()
     let waited = a.asked.len() + a.early.len()
@@ -68,6 +69,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         a.arrive(w)
         a.fill_as_kept(w)
         if a.arrange(w) { changed = true }
+        a.take_sizes(w)
         if a.goes_on(w) { changed = true }
         if a.show_pages(w) { changed = true }
     }

@@ -73,13 +73,13 @@ export function needed(pkg: string, from = wanted()): string[] {
  * Blood's packages at COMMIT that phux needs, fetched once for this machine. All come from one commit:
  * those of the last release may not fit a newer standard library.
  */
-function source(cache: string, commit: string): { pkg: string; names: string[] } {
+function source(cache: string, commit: string, from = wanted()): { pkg: string; names: string[] } {
   const directory = join(cache, `source-${commit.slice(0, 10)}`);
   const pkg = join(directory, "pkg");
   mkdirSync(pkg, { recursive: true });
   const lacks = (name: string) => !existsSync(join(pkg, name, "package.blood"));
   for (;;) {
-    const names = needed(pkg);
+    const names = needed(pkg, from);
     const missing = names.filter(lacks);
     if (missing.length === 0) return { pkg, names };
     fetchPackages(directory, commit, missing);
@@ -145,12 +145,17 @@ function pinned(): string {
   return parseBloodPin(readFileSync(join(ROOT, ".config/blood-toolchain.json"), "utf8")).commit;
 }
 
+/** The folder of one of Blood's packages at the pinned commit, as Blood has it. */
+export function bloodPackage(name: string): string {
+  return join(source(cacheDirectory(), pinned(), [name]).pkg, name);
+}
+
 /** The View host is shipped with ui, but is not a desktop workspace member. */
 export function androidUi(): string {
   return join(cacheDirectory(), `source-${pinned().slice(0, 10)}`, "pkg/ui/android");
 }
 
-function cacheDirectory(): string {
+export function cacheDirectory(): string {
   return join(process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache"), "phux/blood");
 }
 

@@ -30,11 +30,11 @@ import {
   recordedDigest,
   releaseManifest,
   soakPassed,
-  staleAssets,
   verifiedAsset,
   verifiedDesktop,
   verifiedDist,
 } from "./release-manifest.ts";
+import { staleAssets } from "./stale-assets.ts";
 
 // Every line shape the POSIX installers' awk parser accepts.
 const LINE =

@@ -14,6 +14,7 @@ struct HandOrder: Decodable {
 final class HandOrders {
     unowned let surface: HandSurface
     private var bytes = [UInt8](repeating: 0, count: 4096)
+    private lazy var attachments = makeAttachments()
 
     init(surface: HandSurface) { self.surface = surface }
 
@@ -24,7 +25,14 @@ final class HandOrders {
             if count > UInt64(bytes.count) { bytes = [UInt8](repeating: 0, count: Int(count)); continue }
             let data = Data(bytes.prefix(Int(count)))
             if bytes.count > 4096 { bytes = [UInt8](repeating: 0, count: 4096) }
-            if let order = try? JSONDecoder().decode(HandOrder.self, from: data) { carryOut(order) }
+            guard let order = try? JSONDecoder().decode(HandOrder.self, from: data) else { continue }
+            #if targetEnvironment(simulator)
+            let start = CACurrentMediaTime()
+            #endif
+            carryOut(order)
+            #if targetEnvironment(simulator)
+            HandSurface.noteOrder(order.what, since: start)
+            #endif
         }
     }
 
@@ -34,6 +42,7 @@ final class HandOrders {
         case "hosts": surface.answer(order.n, computers())
         case "copy": UIPasteboard.general.string = order.text
         case "paste": paste(order.n)
+        case "attach": attachments.show(request: order.n, over: surface, at: surface.attachFrom)
         case "link": open(order.text)
         case "computers": surface.computersRequested?()
         case "old": surface.olderServer?(order.text)
@@ -67,12 +76,27 @@ final class HandOrders {
     private func paste(_ n: UInt32) {
         if let text = UIPasteboard.general.string { return surface.answer(n, text) }
         guard let picture = Attachments.pasted() else { return surface.answer(n, nil) }
-        let file = FileManager.default.temporaryDirectory
-            .appending(path: "phux-paste-\(UUID().uuidString).\(picture.fileExtension)")
-        do {
-            try picture.data.write(to: file, options: [.atomic, .completeFileProtection])
-            surface.answer(n, picture: file.path)
-        } catch { surface.answer(n, nil) }
+        guard let path = Attachments.kept(picture) else { return surface.answer(n, nil) }
+        surface.answer(n, picture: path)
+    }
+
+    private func makeAttachments() -> Attachments {
+        let made = Attachments()
+        made.covering = { [weak surface] in surface?.keyboard.cover($0) }
+        made.picked = { [weak surface] n, paths in surface?.answer(n, Self.answer(paths)) }
+        return made
+    }
+
+    /// The paths of all that was picked, or of none: half of it would look like all.
+    static func answer(_ paths: [String?]) -> String? {
+        if paths.isEmpty { return nil }
+        let there = paths.compactMap { $0 }
+        let whole = there.count == paths.count
+        if !whole { there.forEach { try? FileManager.default.removeItem(atPath: $0) } }
+        let fault = paths.count == 1 ? "This file could not be read, or is larger than 48 MB."
+            : "\(paths.count - there.count) of \(paths.count) files could not be read or are larger than 48 MB, so none was attached."
+        let said: [String: Any] = ["files": whole ? there : [], "fault": whole ? "" : fault]
+        return (try? JSONSerialization.data(withJSONObject: said)).map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// The address of a computer by the name that Blood knows it by.

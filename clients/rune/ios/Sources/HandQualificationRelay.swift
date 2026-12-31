@@ -1,7 +1,7 @@
 #if targetEnvironment(simulator)
 import Foundation
 
-/// The check's slow relay for one connection. Blood gets one end of a socketpair; the other end is pumped to the network
+/// The check's slow relay for a connection. Blood gets one end of a socketpair; the other end is pumped to the network
 /// at once, and bytes from the network come back in small pieces with a pause between them, until the check calls
 /// `speedUp()`. A greeting and the session's first picture are then many turns apart, so a turn falls between them. Only
 /// the check uses it. The relay's own ends are closed once both pumps have stopped; Blood closes its own end. The latest
@@ -9,6 +9,8 @@ import Foundation
 @MainActor
 enum QualificationRelay {
     private static var latest: Ends?
+    /// A connection that comes after `speedUp()` is fast from the start.
+    private static var isFast = false
 
     /// The end Blood gets, or the network's way unchanged if the pair cannot be made.
     static func relayed(_ network: Int32) -> Int32 {
@@ -20,14 +22,19 @@ enum QualificationRelay {
         let flags = fcntl(network, F_GETFL)
         if flags >= 0 { _ = fcntl(network, F_SETFL, flags & ~O_NONBLOCK) }
         let ends = Ends(mine, network)
+        if isFast { ends.speedUp() }
         latest = ends
         Thread { pump(from: mine, to: network, ends: ends, shaped: false) }.start()
         Thread { pump(from: network, to: mine, ends: ends, shaped: true) }.start()
         return blood
     }
 
-    /// Stops the slowing for the rest of the connection: called once the check has typed what it needed to.
+    /// Connections from now on are slow until `speedUp()`.
+    static func slowDown() { isFast = false }
+
+    /// Stops the slowing, also for later connections: called once the check has typed what it needed to.
     static func speedUp() {
+        isFast = true
         latest?.speedUp()
     }
 

@@ -3,7 +3,8 @@
 #
 # usage: build.sh OUT
 #
-# Beside it goes OUT-notices.md, for what is compiled in. On Linux WGPU is the folder that
+# Beside it go OUT-notices.md, for what is compiled in, OUT-voice, the program that turns speech into text
+# (blood/voice), and OUT-voice-parts with what that one needs beside it. On Linux WGPU is the folder that
 # .github/actions/wgpu-native filled, /usr/local if unset; the program looks for its library in `lib`
 # beside itself.
 set -euo pipefail
@@ -13,6 +14,15 @@ root="$(cd "$here/../.." && pwd)"
 mkdir -p "$(dirname "$1")"
 out="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 : "${BLOOD:?names the compiler}"
+# The speech engine of a Mac is built for macOS 15. On an older one the app runs without it, and says so.
+(cd "$root" && MACOSX_DEPLOYMENT_TARGET=15.0 BLOOD_NO_RELR=1 bun tools/main.ts voice build voice.main --release -o "$out-voice")
+rm -rf "$out-voice-parts"
+mkdir "$out-voice-parts"
+cp "$root/blood/.work/voice/hex-notices.md" "$out-voice-parts/HEX-NOTICES.md"
+cp "$root/blood/.work/voice/host/vendor/transcribe/share/licenses/transcribe/LICENSE.silero_vad" "$out-voice-parts/"
+if [ "$(uname -s)" = Darwin ]; then
+  cp "$root"/blood/.work/voice/host/vendor/transcribe/metallib/{default,ggml-tensor}.metallib "$out-voice-parts/"
+fi
 case "$(uname -s)" in
   # The oldest that Blood can build for. It takes 15.0, and does not say so, when asked for an older one.
   Darwin) export MACOSX_DEPLOYMENT_TARGET=14.4 ;;

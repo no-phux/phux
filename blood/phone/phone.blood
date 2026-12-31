@@ -34,6 +34,15 @@ pub fn save(handle: u64) {
     h.save_at = .None
 }
 
+/// The app is in the background, and iOS stops it soon. Draws nothing, as it may not there.
+@export("phux_native_leave")
+pub fn leave(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    h.app.give_sizes_back()
+    provide { std.os.Libc } { provide { std.sys.Host } { for l in mut h.app.lines { l.send() } } }
+}
+
 /// The person is back at an app that the system may have stopped, and its connections may be gone.
 @export("phux_native_returned")
 pub fn returned(handle: u64) {
@@ -103,7 +112,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, t_ns: u64) {
 @export("phux_native_text")
 pub fn write(handle: u64, bytes: [u8], done: bool, from: u32, to: u32) {
     let text = std.text.from_utf8_lossy(bytes)
-    with(handle) { mut h => h.put(if done { .Commit { text: text.clone() } } else { .Preedit { text: text.clone(), cursor_start: from, cursor_end: to } }) }
+    with(handle) { mut h => if done { h.wrote(text) } else { h.put(.Preedit { text: text.clone(), cursor_start: from, cursor_end: to }) } }
 }
 
 /// Runs a command by its name in the list of commands.
@@ -176,6 +185,19 @@ pub fn caret(handle: u64, mut out: [f32]) -> bool {
     out[2] = r.w
     out[3] = r.h
     true
+}
+
+/// How the pane with the keyboard came to its size, as words for the check on a simulator. How long they are, and as
+/// many as fit in `out`.
+@export("phux_native_sizes")
+pub fn sizes(handle: u64, mut out: [u8]) -> u64 {
+    let n: u64 = 0
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        let said = h.app.size_facts(w)
+        for b in std.bytes.of_str(said) { if n < out.len { out[n] = b; n += 1 } }
+    }
+    n
 }
 
 /// Nanoseconds until the next turn, or the largest number when only news ends the wait.

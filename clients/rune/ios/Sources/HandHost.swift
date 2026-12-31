@@ -111,6 +111,14 @@ func handPresentFrame(
         return 0
     }
     #endif
+    // The display link draws it at the next refresh.
+    if surface.drawsTooSoon {
+        surface.owesFrame = true
+        #if targetEnvironment(simulator)
+        HandPaceCounts.all.hold()
+        #endif
+        return 0
+    }
     let dropped = ui_metal_dropped_frames(metal)
     // With the view's own layout, a frame lands in UIKit's transaction, so the
     // two never show different sizes.
@@ -125,8 +133,9 @@ func handPresentFrame(
     let lost = ui_metal_dropped_frames(metal) != dropped
     surface.owesFrame = lost
     #if targetEnvironment(simulator)
-    HandSurface.noteDraw(since: drawStart, lost: lost)
+    surface.noteDraw(since: drawStart, lost: lost)
     #endif
+    surface.drawnAt = CACurrentMediaTime()
     return spent
 }
 

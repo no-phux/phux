@@ -139,9 +139,18 @@ final class PhoneInput: UITextView, UITextViewDelegate {
         publish()
     }
     override func insertText(_ value: String) {
-        if value == "\n", context?.multiline != true, !composing {
-            named("Enter")
-        } else { mutate { super.insertText(value) } }
+        if value == "\n" || value == "\r", context?.multiline != true { enter() } else { mutate { super.insertText(value) } }
+    }
+    /// Return ends what is being composed or dictated: that goes first, whole, and then the key. Left to UIKit it
+    /// would be a newline in the text, and wait there until dictation is over.
+    private func enter() {
+        if let captured = composition ?? (composing ? context : nil) {
+            guard let current = context, sameDocument(captured, current) else { return }
+            programmatic { super.unmarkText() }
+            commit(captured)
+        }
+        guard let captured = context else { return }
+        emit(["op":"key", "name":"Enter", "ctrl":false, "alt":false, "shift":false, "command":false], captured)
     }
     override func deleteBackward() { mutate { super.deleteBackward() } }
     override func replace(_ range: UITextRange, withText value: String) {
@@ -167,6 +176,11 @@ final class PhoneInput: UITextView, UITextViewDelegate {
             return
         }
         if dictating { return }
+        commit(captured)
+    }
+
+    /// Sends what the document holds now.
+    private func commit(_ captured: InputContext) {
         let finishedComposition = composition != nil
         composition = nil
         if raw { publishRaw(captured, finishedComposition: finishedComposition) } else {

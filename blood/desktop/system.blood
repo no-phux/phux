@@ -6,7 +6,7 @@ pub fn take_drops(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mu
         let i = a.windows.find_index({ w => r.is_open(w.id) && r.window_handle(w.id) == d.window }) ?? { continue }
         a.behind = true
         let win = a.windows[i].id
-        a.dropped(win, d.x, d.y, d.text)
+        a.dropped(win, d.x, d.y, d.what)
     }
 }
 
@@ -25,7 +25,7 @@ pub fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> V
         match e {
             .Open { items } => for x in items { a.ask(desk.edge.asked(x)) },
             .Service { name, items } => for x in items { a.ask(desk.edge.at_folder(x, name == "session-at-folder")) },
-            .Dropped { window, x, y, what } => edge.drops.push(desk.edge.Drop { window, x: x.to_f32(), y: y.to_f32(), text: match what { .Items(x) => desk.pane.quoted(x), .Text(x) => x.clone() } }),
+            .Dropped { window, x, y, what } => edge.drops.push(desk.edge.Drop { window, x: x.to_f32(), y: y.to_f32(), what: what.clone() }),
             .Look { dark } => a.system_is(if dark { .Dark } else { .Light }),
             .Still { on } => a.motion = if on { .Instant } else { .Full },
             .Notice { id, button, text } => heard.push(.Notice { id: id.clone(), reply: desk.edge.reply_of(button, text) }),

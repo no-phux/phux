@@ -31,6 +31,11 @@ enum InputContractTests {
             try synchronize()
         }
 
+        /// The operations in short, such as "text ls" and "key Enter".
+        var sent: [String] {
+            operations.map { "\($0["op"] ?? "") \($0["text"] ?? $0["name"] ?? "")" }
+        }
+
         func synchronize() throws {
             guard let context = InputContext(snapshot) else {
                 throw Failure(description:"Input fixture produced an invalid snapshot.")
@@ -60,12 +65,13 @@ enum InputContractTests {
         try rejectedEdit()
         try compositionRevision()
         try rawComposition()
+        try rawReturn()
         try rawReplacement()
         try rawCursor()
         try hardwareRouting()
         try directionalSelection()
         try dismissal()
-        return ["field-editing", "rejected-edit", "composition-revision", "raw-composition",
+        return ["field-editing", "rejected-edit", "composition-revision", "raw-composition", "raw-return",
                 "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal"]
     }
 
@@ -148,6 +154,26 @@ enum InputContractTests {
         preserved.input.unmarkText()
         try require(preserved.operations.last?["op"] as? String == "cancel",
                     "Canceling composition with the sentinel intact must clear preedit")
+    }
+
+    /// Return is always the key, and what was being composed goes before it, once.
+    private static func rawReturn() throws {
+        for value in ["\n", "\r"] {
+            let f = try Fixture(kind: "terminal", text: "", anchor: 0, focus: 0)
+            f.input.insertText("ls")
+            f.input.insertText(value)
+            f.input.textViewDidChange(f.input)
+            try require(f.sent == ["text ls", "key Enter"], "Return must send Enter after the text: \(f.sent)")
+        }
+        let f = try Fixture(kind: "terminal", text: "", anchor: 0, focus: 0)
+        f.input.setMarkedText("日本", selectedRange: NSRange(location: 2, length: 0))
+        f.input.insertText("\n")
+        f.input.textViewDidChange(f.input)
+        try require(Array(f.sent.suffix(2)) == ["text 日本", "key Enter"] && f.sent.filter { $0 == "text 日本" }.count == 1,
+                    "Return must commit the composition once and then send Enter: \(f.sent)")
+        try require(f.input.text == PhoneInput.rawDocument, "Return left text in the raw buffer")
+        f.input.insertText("x")
+        try require(f.sent.last == "text x", "Typing after Return must send only its text: \(f.sent)")
     }
 
     private static func rawReplacement() throws {

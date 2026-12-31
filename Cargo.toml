@@ -152,8 +152,8 @@ quinn = { version = "0.11", default-features = false, features = ["runtime-tokio
 # n0's relays as the fallback path. phux runs its own pinned TLS inside.
 iroh = { version = "1.6", default-features = false, features = ["tls-ring", "portmapper", "fast-apple-datapath"] }
 # Share the TLS provider and feature set between listeners and dialers.
-# aws_lc_rs supplies only the post-quantum X25519MLKEM768 key exchange that
-# phux_dial::tls::provider() puts ahead of ring's groups.
+# phux_dial::tls::provider() is AWS-LC: it has the post-quantum key exchange
+# and signatures that ring lacks. ring stays for quinn and iroh.
 rustls = { version = "0.23", default-features = false, features = ["ring", "aws_lc_rs", "std", "logging"] }
 
 [profile.release]

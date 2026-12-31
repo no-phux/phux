@@ -1,0 +1,43 @@
+# What the person says goes to the pane that they were in when they began, and nothing presses Return.
+# before "$REPO/blood/desktop/scripts/speak.sh" "echo spoken words land here"
+focus
+size 1100 700
+wait $
+run speak
+wait Listening
+wait spoken words land here
+shot listening.png
+# The keyboard goes to another pane meanwhile.
+run split-right
+wait Listening
+run speak
+wait Writing
+shot writing.png
+run focus-left
+wait here. 
+gone Writing
+shot landed.png
+key enter
+wait spoken words land here.
+# Escape throws it away, and it can still be had.
+run speak
+wait Listening
+# The same words stand in the pane already, so there is nothing to wait for.
+sleep 900
+key escape
+gone Listening
+sleep 500
+run insert-spoken
+sleep 200
+shot again.png
+# Its pane is closed before the text is there.
+run speak
+wait Listening
+sleep 900
+run speak
+run close-pane
+wait Not put in
+shot kept.png
+click Copy
+wait copied: echo spoken words land here.
+gone Not put in
