@@ -219,3 +219,7 @@ priv fn toggle(f: desk.base.Facts, on: bool, mut v: ui.View<Msg>) {
         v.rect("knob", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: v.style(ui.Style { bg: .Some(if on { f.look.ground } else { f.look.text }), radius: f.look.finish.pill }) })
     }
 }
+
+priv fn visible_rows(rows: [str], at: u64) -> (u64, u64) {
+    if rows.is_empty() || !is_group(rows[0]) { (0, rows.len()) } else { bounds(rows, at) }
+}

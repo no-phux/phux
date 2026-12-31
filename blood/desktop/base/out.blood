@@ -161,6 +161,8 @@ pub enum Ask {
     /// The cursor where a program did not choose one.
     Cursor { shape: vt.CursorShape },
     Rebind { keys: Vec<(Chord, str)>, after: Vec<(Vec<Chord>, str)> },
+    /// The keys of copy mode, as `config.toml` has them for every client.
+    CopyKeys { keys: bphux.input.CopyKeys },
     /// The computers whose panes may use this one's ssh-agent.
     Lend { to: Vec<str> },
     /// What each plugin may do, by its id, as the settings say.
