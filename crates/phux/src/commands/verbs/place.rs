@@ -14,6 +14,7 @@ use super::aim::read;
 use super::asks::at_of;
 use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Server, codes, old};
 use crate::commands::attach::far;
+use crate::commands::link_error::with_computer;
 use crate::commands::{InsertPaneArgs, MvArgs, SlotAction, SlotArgs, SpawnSplit, SwapPaneArgs};
 
 /// Next to a block, divided as the arguments say.
@@ -161,6 +162,14 @@ pub(super) async fn linked_there(server: &Server, computer: &str) -> Result<Serv
     })
 }
 
+/// `why` from the server on `computer`, with its blocks as they are named here.
+fn named_there(mut why: Refusal, computer: &str) -> Refusal {
+    for words in [&mut why.err.message, &mut why.err.remedy] {
+        *words = with_computer(words, computer);
+    }
+    why
+}
+
 /// Show a block of a linked computer beside `target`. It goes on there.
 async fn show(
     mut server: Server,
@@ -170,7 +179,9 @@ async fn show(
     there: &str,
 ) -> Done {
     let mut far = linked_there(&server, computer).await?;
-    let key = far.block_in_view(there).await?;
+    let key = far.block_in_view(there).await;
+    // This verb asks both servers, so only here is it known whose words these are.
+    let key = key.map_err(|why| named_there(why, computer))?;
     let host = far.link.host().await?.host;
     let host = same(&host).map_err(LinkError::from)?;
     let block = far.view()?.block(key).cloned();
