@@ -22,7 +22,8 @@ pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
         let sent = std.mem.take(mut r.sent)
         let kept = r.replay(sent)
         // The answer. When a later picture leaves them out again, they may be asked for again.
-        if !r.short { r.asked_older = false }
+        if !r.short { r.asked_older = false; r.let_go = false }
+        r.older_comes = false
         // What is behind a full-screen program is not told.
         if r.screen.modes.screen is .Alternate { if !r.shown { r.left_out = true } }
         else if !kept || !r.short { r.left_out = r.short }
@@ -39,15 +40,18 @@ pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
         // A program that writes has these rows for itself.
         r.says = ""
         // A terminal that was reset has all of its room again.
-        if Ground.of(r.screen).gone_since(was) is .None { r.gets_room(r.roomy) }
+        if Ground.of(r.screen).gone_since(was) is .None { hold_to(mut r.screen, r.room) }
         r.drops()
         r.drop_replies()
     }
     true
 }
 
-/// What had no room here any more, the server still has.
-priv fn Replica.drops(mut r: Replica) { if !r.roomy && r.screen.primary.evicted_rows > 0 { r.left_out = true } }
+/// What had no room here any more, the server still has. It is worth asking for when there is more room than for that.
+priv fn Replica.drops(mut r: Replica) {
+    if r.screen.primary.evicted_rows == 0 { return }
+    match r.room { .Few => r.left_out = true, .Usual => r.let_go = true, .All => {} }
+}
 
 /// Shows a line of text and nothing else, such as why there is no terminal.
 pub fn Replica.note(mut r: Replica, text: str) {
@@ -90,7 +94,7 @@ pub fn Replica.show(mut r: Replica, sent: [u8], cols: u64, rows: u64, follows: b
     r.says = ""
     r.gen = Generation { stream: 0, bootstrap: 1 }
     r.shown = true
-    r.roomy = true
+    r.room = .Usual
     r.phase = .Live
     r.drop_replies()
 }

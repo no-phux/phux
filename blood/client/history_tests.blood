@@ -78,3 +78,17 @@ test "a pane keeps sixteen thousand rows, or sixteen megabytes of wide ones" {
     wide.feed(sent(1, 20000, 10))
     assert wide.scrollback_len() > 10_000 && wide.scrollback_len() < 10_600
 }
+
+test "a pane that is searched has room for all that a server keeps, and gives it up again" {
+    let r = Replica.new(45, 30)
+    r.gets_room(.All)
+    r.screen.feed(sent(1, 60000, 45))
+    assert r.screen.scrollback_len() == 60001 - 30 && r.screen.primary.evicted_rows == 0
+    let wide = Replica.new(200, 30)
+    wide.gets_room(.All)
+    wide.screen.feed(sent(1, 60000, 200))
+    assert wide.screen.scrollback_len() > 40000 && wide.screen.scrollback_len() < 42000
+    r.gets_room(.Usual)
+    // As one that the server sends anew.
+    assert r.replay(sent(1, 60000, 45)) == false && r.screen.scrollback_len() < HISTORY_ROWS + 1500
+}
