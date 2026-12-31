@@ -2,8 +2,8 @@
 
 use phux_client_core::blocks::Request;
 use phux_core::block::{BlockKey, PlaceAt, Why};
-use phux_protocol::v2::talk::MAX_TELL_BYTES;
-use phux_talk::{NoService, Work};
+use phux_protocol::v2::talk::{Change, MAX_TELL_BYTES, Phase, State};
+use phux_talk::{News, NoService, TURNED_OFF, Work};
 use serde_json::json;
 
 use super::super::{Hears as _, lock};
@@ -310,6 +310,50 @@ fn an_agent_that_is_only_read_is_told_nothing() -> Tested {
         assert_eq!(scene.agent.started(), ["ses_1"]);
         Ok(())
     })
+}
+
+/// The plugin's program and the look for another one both say why it is over.
+/// Whichever is first, a person hears what they can do something about.
+#[test]
+fn who_reads_with_a_plugin_that_is_turned_off_hears_just_that() -> Tested {
+    let off = || {
+        let phase = Phase::Refused;
+        let why = Some(TURNED_OFF.to_owned());
+        let state = State {
+            phase,
+            why,
+            ..State::default()
+        };
+        vec![Change::State(state)]
+    };
+    for program_is_first in [true, false] {
+        played(async {
+            let scene = Scene::new().await?;
+            *lock(&scene.agent.is_mute) = true;
+            let session = scene.session("ses_1").await?;
+            let mut one = scene.person(session)?;
+            one.looks().await?;
+            a_moment().await;
+            let far = scene.far()?;
+            one.sees()?;
+            if program_is_first {
+                far.news.send(News::Changes(off())).await?;
+                drop(far);
+                a_moment().await;
+                assert_eq!(one.sees()?, [Seen::Changes(off())]);
+                scene.turns_off().await;
+            } else {
+                scene.turns_off().await;
+                assert_eq!(one.sees()?, [Seen::Changes(off())]);
+                drop(far.news.send(News::Changes(off())).await);
+                a_moment().await;
+            }
+            assert_eq!(one.sees()?, [], "it is said once");
+            assert_eq!(scene.offer(session), None);
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 /// A plugin came or went.

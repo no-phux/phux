@@ -46,7 +46,7 @@ use tokio::runtime::Builder;
 use tokio::sync::mpsc;
 use tokio::task::LocalSet;
 
-pub use program::{Program, Reader};
+pub use program::{Program, Reader, TURNED_OFF};
 pub use service::{NoService, Service};
 pub use talk::{Far, Heard, News, Question, Talk, Work, pair};
 
