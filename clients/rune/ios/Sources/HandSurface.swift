@@ -299,7 +299,7 @@ final class HandSurface: UIView {
         landed(at: at, time: touch.timestamp)
     }
 
-    /// The first finger is down. These three are what a touch comes to, and what the simulator's check does.
+    /// The first finger is down. A touch and the simulator's check come to these three.
     func landed(at: CGPoint, time: TimeInterval = CACurrentMediaTime()) {
         var clock = LandingClock()
         #if targetEnvironment(simulator)
@@ -308,6 +308,7 @@ final class HandSurface: UIView {
         haptics.prepare(after: HandTouches.prepareDelay, ["medium"])
         clock.step("haptics")
         coast = nil
+        keyboard.input.forget()
         touches.began(at: at, time: time)
         beganInPane = phux_native_pane_at(handle, Float(at.x), Float(at.y))
         clock.step("pane_at")

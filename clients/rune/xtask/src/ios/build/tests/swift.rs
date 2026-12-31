@@ -140,3 +140,17 @@ fn attach_menu_from_more_opens_clear_of_the_returning_keyboard() {
         30,
     );
 }
+
+#[test]
+fn hangul_syllables_keep_their_final_consonant() {
+    if !darwin() {
+        return;
+    }
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, include_str!("swift/typed_hangul.swift"));
+    execute(
+        &[&sources().join("TypedHangul.swift"), &main],
+        Some(&apple_environment().unwrap()),
+        30,
+    );
+}
