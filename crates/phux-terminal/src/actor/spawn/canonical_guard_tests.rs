@@ -237,16 +237,13 @@ async fn refusal_does_not_wedge_the_pane_for_later_writes() {
         write_and_wait(&input_tx, b"hello\n".to_vec()).await,
         WriteCompletion::Delivered
     );
-    let got = tokio::time::timeout(DELIVERY_DEADLINE, pty_rx.recv())
-        .await
-        .expect("must not hang")
-        .expect("pty output channel open");
-    match got {
-        PtyEvent::Bytes { chunk: bytes, .. } => {
-            assert!(bytes.windows(5).any(|w| w == b"hello"));
-        }
-        PtyEvent::Eof => panic!("pane closed unexpectedly"),
-    }
+    // A PTY may give even a short word in pieces.
+    let got = reader::collect_until(&mut pty_rx, |got| got.len() >= b"hello".len());
+    assert!(
+        got.starts_with(b"hello"),
+        "only the later write is echoed: {:?}",
+        String::from_utf8_lossy(&got)
+    );
     let _ = pty.child.kill();
 }
 

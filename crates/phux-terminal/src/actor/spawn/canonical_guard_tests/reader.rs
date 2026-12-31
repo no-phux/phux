@@ -101,7 +101,10 @@ async fn one_pty_byte_is_delivered_without_waiting_for_a_full_batch() {
 /// Completion is the expected output, never a quiet spell: dropping a
 /// pane's input writes a newline and `VEOF`, whose echo is a whole line
 /// that lands before a slow-starting child prints anything.
-fn collect_until(rx: &mut mpsc::Receiver<PtyEvent>, done: impl Fn(&[u8]) -> bool) -> Vec<u8> {
+pub(super) fn collect_until(
+    rx: &mut mpsc::Receiver<PtyEvent>,
+    done: impl Fn(&[u8]) -> bool,
+) -> Vec<u8> {
     let mut got = Vec::new();
     let mut last_progress = std::time::Instant::now();
     while last_progress.elapsed() < DELIVERY_DEADLINE {
@@ -333,20 +336,29 @@ fn inline_pty_write_leaves_pending_output_for_the_authoritative_reader() {
         )
         .expect("wait for pending output"),
         1,
-        "the prefix must already be readable before the inline write"
+        "the earlier echo must have begun before the inline write"
     );
     let (input_tx, input_rx) = mpsc::channel(1);
     let fast = PtyFastPath::new(input_tx, Arc::new(Mutex::new(master)), writer);
 
     assert_eq!(fast.try_direct(b"after"), DirectWrite::Wrote);
-    let mut actual = [0; 64];
-    let n = reader
-        .read(&mut actual)
-        .expect("the authoritative reader retains the prefix");
-    assert!(
-        actual[..n].starts_with(prefix),
-        "output reordered: {:?}",
-        &actual[..n]
+    // An echo may come in pieces, and a piece may end anywhere.
+    let mut echoed = Vec::new();
+    let deadline = std::time::Instant::now() + DELIVERY_DEADLINE;
+    while echoed.len() < b"beforeafter".len() && std::time::Instant::now() < deadline {
+        let mut piece = [0; 64];
+        match reader.read(&mut piece) {
+            Ok(n) => echoed.extend_from_slice(&piece[..n]),
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(err) => panic!("reading the echo: {err}"),
+        }
+    }
+    assert_eq!(
+        String::from_utf8_lossy(&echoed),
+        "beforeafter",
+        "output lost or reordered"
     );
 
     fast.close();
