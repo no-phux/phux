@@ -145,18 +145,6 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
     }
 }
 
-/// Leave the title visible unless the keyboard or a low split makes that impractical.
-priv fn session_room(f: desk.base.Facts) -> u64 {
-    let o: view desk.base.Over = f.over[f.over.len() - 1]
-    let top = if f.hand is .Some(h) { h.safe.top + desk.base.AROUND } else { desk.base.AROUND }
-    let low = f.low() - 3.0 * desk.base.AROUND
-    if o.on is .Some(on) && f.tile(on) is .Some(t) {
-        let below = t.head.bottom() + desk.base.TIGHT
-        if low - below >= 3.0 * height(f) { top = std.num.max(top, below) }
-    }
-    return std.num.max((low - top) / height(f), 1.0).to_u64()
-}
-
 /// How many rows have room in the window.
 pub fn room(f: desk.base.Facts) -> u64 {
     if showing(f, "sessions") { return session_room(f) }
@@ -303,23 +291,6 @@ priv fn row_symbol(f: desk.base.Facts, r: Row, i: u64, ink: ui.Color, quiet: ui.
     }
     split_position(f, i, mut v)
     if showing(f, "menu") && f.hand is .Some(_) { menu_mark(f, r, if destructive(r) { ink } else { quiet }, mut v) }
-}
-
-/// Keep the host column level even when one workspace has a very long name.
-priv fn session_label(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
-    let ink = if r.current || r.go is .Run { .. } { f.look.accent } else { f.look.text }
-    v.canvas_static("symbol-${r.title}-${r.current}", ui.Size { w: 16.0, h: 16.0 }) { mut p =>
-        if r.go is .Run { name } { command_icon(if name == "new-session" { "new-pane" } else { "split-right" }, ui.canvas.StrokeStyle { width: 1.35, ink }, mut p) }
-        else { symbol(r.go, ink, mut p) }
-    }
-    let size = f.text_size(desk.base.BODY)
-    desk.base.one_line("name", r.title, .Fill, ui.Style { font: ui.Font.sized(size, ui.FACE_SEMIBOLD), ..desk.base.words(size, ink) }, mut v)
-    if r.detail.is_empty() {
-        if r.current { desk.base.one_line("current", "Current", .Hug, desk.base.words(f.text_size(desk.base.SMALL), ink), mut v) }
-        return
-    }
-    let width = desk.base.menu_rect(f, 0.0, 0.0, menu_wide(f, []), 1).w
-    desk.base.one_line("host", r.detail, .Fixed { pt: (width * 0.36).floor() }, desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet), mut v)
 }
 
 priv fn split_position(f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) {

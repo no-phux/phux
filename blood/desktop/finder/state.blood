@@ -96,53 +96,6 @@ priv fn follow_row(mut s: State, f: desk.base.Facts, all: [Row], by: i64) {
     s.scroll.follow(all.len, room(f), s.at)
 }
 
-priv fn roll_spaces(mut s: State, all: [Row], by: f32) {
-    s.wheel += by
-    if s.wheel.abs() < 80.0 { return }
-    move_space(mut s, all, if s.wheel < 0.0 { 1 } else { -1 })
-    s.wheel = 0.0
-}
-
-priv fn space_at(all: [Row], row: u64) -> Option<desk.base.Place> {
-    if row < all.len && all[row].go is .Show { place } { return .Some(place.clone()) }
-    .None
-}
-
-priv fn pan_spaces(mut s: State, all: [Row], o: desk.base.Over, drag: ui.DragEvent, stride: f32, row: u64, mut out: desk.base.Out) {
-    s.pull = 0.0
-    if drag.kind is .Start { s.pressed_space = space_at(all, row); return }
-    if drag.kind is .Cancel { s.pressed_space = .None; return }
-    if !desk.base.is_pulled(drag) {
-        if drag.kind is .End { tap_space(mut s, all, o, row, mut out) }
-        return
-    }
-    s.pressed_space = .None
-    drag_spaces(mut s, all, drag, stride, mut out)
-}
-
-priv fn drag_spaces(mut s: State, all: [Row], drag: ui.DragEvent, stride: f32, mut out: desk.base.Out) {
-    if drag.dy.abs() > drag.dx.abs() {
-        if drag.kind is .End && drag.dy > 60.0 { out.asks.push(.Close) }
-        return
-    }
-    let travel = std.num.clamp(-drag.dx / stride, -1.0, 1.0)
-    if drag.kind is .Move { s.pull = travel; return }
-    if travel.abs() >= 0.22 { move_space(mut s, all, if travel > 0.0 { 1 } else { -1 }) }
-}
-
-priv fn tap_space(mut s: State, all: [Row], o: desk.base.Over, row: u64, mut out: desk.base.Out) {
-    let pressed = std.mem.take(mut s.pressed_space) ?? { return }
-    let now = space_at(all, row) ?? { return }
-    if pressed.line != now.line || pressed.session != now.session { return }
-    take(mut s, all, row, o, .Here, mut out)
-}
-
-priv fn move_space(mut s: State, all: [Row], by: i64) {
-    let count = all.find_index({ r => r.go is .Run { .. } }) ?? all.len
-    if count < 2 { return }
-    s.space = if count == 2 { std.num.clamp(s.space + by, 0, 1) } else { s.space + by }
-}
-
 priv fn switch_search(mut s: State, o: desk.base.Over, name: str, mut out: desk.base.Out) {
     let what = if name == "keys" { "keys" } else { "all" }
     out.asks.push(.Close)
