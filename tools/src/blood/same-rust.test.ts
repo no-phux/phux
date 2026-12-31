@@ -92,7 +92,7 @@ test("the phone app and the action that compiles them make other tests", () => {
   }
 });
 
-test("a phux comes from a green run of a push or a candidate, of a commit on BLOOD", () => {
+test("a phux comes from a green run of a push or a candidate, of a commit on main", () => {
   const own = { id: 1 };
   const good = {
     id: 7,
@@ -181,7 +181,7 @@ test("only a trial takes a compiler that a branch made", () => {
   const action = readFileSync(repoPath(".github/actions/blood-engine/action.yml"), "utf8");
   // Nothing is published of a run for which this is true, and refusal() and enginesOf() hold it away from the others.
   expect(action.replace(/\s+/g, " ")).toContain(
-    "TRIAL: >- ${{ github.ref != 'refs/heads/BLOOD' && github.ref != 'refs/heads/main' && " +
+    "TRIAL: >- ${{ github.ref != 'refs/heads/main' && " +
       "(github.event_name == 'pull_request' || github.event.inputs.only != '') }}",
   );
   expect(action).not.toContain("actions/artifacts");
@@ -192,7 +192,7 @@ test("a push that is red elsewhere gives its compiler on, if that was tried", ()
     id: 7,
     path: ".github/workflows/blood.yml",
     event: "push",
-    head_branch: "BLOOD",
+    head_branch: "main",
     head_sha: "a",
     status: "completed",
     conclusion: "failure",

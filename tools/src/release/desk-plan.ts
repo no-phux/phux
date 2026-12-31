@@ -2,8 +2,7 @@
 // that the channel offers. Until then that one stays as it is.
 import { writeOutputs } from "../lib/actions.ts";
 import { describe, Failure } from "../lib/command.ts";
-import { git } from "../lib/git.ts";
-import { ROOT } from "../lib/repo.ts";
+import { isEarlier } from "../lib/git.ts";
 import { diffPaths } from "../routing/detect.ts";
 import { matchesAny } from "../routing/routes.ts";
 import { publishedSha } from "./release-manifest.ts";
@@ -42,21 +41,12 @@ export function appChange(paths: readonly string[], withProof = false): string |
   });
 }
 
-function isBelow(older: string, sha: string): boolean {
-  try {
-    git(["merge-base", "--is-ancestor", older, sha], ROOT);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function why(sha: string): string | undefined {
   try {
     const last = publishedSha("blood", "phux-blood");
-    if (!SHA.test(last) || !isBelow(last, sha)) return "no earlier app";
-    // On BLOOD a new app goes to everybody, so there a changed proof waits for the next one.
-    const change = appChange(diffPaths(last, sha), process.env["GITHUB_REF_NAME"] !== "BLOOD");
+    if (!SHA.test(last) || !isEarlier(last, sha)) return "no earlier app";
+    // On main a new app goes to everybody, so there a changed proof waits for the next one.
+    const change = appChange(diffPaths(last, sha), process.env["GITHUB_REF_NAME"] !== "main");
     if (change === undefined) console.error(`the app of ${last} stays`);
     return change === undefined ? undefined : `${change} changed since ${last}`;
   } catch (error) {

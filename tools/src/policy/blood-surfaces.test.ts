@@ -112,7 +112,7 @@ test("Blood's newest commit holds nothing back, and moves the pin only when all 
   expect(limits.reduce((sum, each) => sum + each, 0)).toBeLessThan(Number(tip["timeout-minutes"]));
 });
 
-test("a failure of any job on BLOOD opens an issue, and a report that fails turns nothing red", () => {
+test("a failure of any job on main opens an issue, and a report that fails turns nothing red", () => {
   const report = job(workflow("blood-report.yml"), "issue");
   expect(report["continue-on-error"]).toBe(true);
   const all = jobs(workflow("blood.yml"));
@@ -132,7 +132,7 @@ test("the blood channel is built beside the tests and published after those that
   for (const name of ["rune", "rest", "scripts"]) expect(about).toContain(name);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   expect(publish["if"]).toBe(
-    "${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/BLOOD' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",
+    "${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/main' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",
   );
   expect(needsOf(job(blood, "cli"))).toEqual(["plan", "engine"]);
   // A Mac builds its own engine, and is what everybody waits for.
@@ -147,20 +147,20 @@ test("the blood channel is built beside the tests and published after those that
   expect(table(blood["concurrency"])["group"]).toBe(
     "blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}",
   );
-  // Nothing on BLOOD is stopped halfway.
+  // Nothing on main is stopped halfway.
   expect(table(blood["concurrency"])["cancel-in-progress"]).toBe(
-    "${{ github.ref != 'refs/heads/BLOOD' }}",
+    "${{ github.ref != 'refs/heads/main' }}",
   );
 });
 
-test("a landing takes what a candidate built, on BLOOD alone, and does everything else itself", () => {
+test("a landing takes what a candidate built, on main alone, and does everything else itself", () => {
   const blood = workflow("blood.yml");
   const plan = steps(job(blood, "plan"));
   const taking = plan.filter((step) => step["id"] === "built");
   expect(taking.map((step) => [step["uses"], step["if"]])).toEqual([
     [
       "./.github/actions/blood-built",
-      "steps.release.outputs.phux == 'true' && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_BUILT != 'off'",
+      "steps.release.outputs.phux == 'true' && github.ref == 'refs/heads/main' && vars.BLOOD_BUILT != 'off'",
     ],
   ]);
   expect(table(job(blood, "plan")["outputs"])["built"]).toBe("${{ steps.built.outputs.run }}");
@@ -256,7 +256,7 @@ test("the desktop app never holds the client up, and is tried with the phux of i
   expect(table(early["with"])).toEqual({ ...table(proof["with"]), phux: false });
   expect(table(proof["with"])["phux"]).toBe("${{ needs.plan.outputs.release == 'true' }}");
   for (const way of [publish, quick]) {
-    for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"])
+    for (const part of ["!failure()", "== 'refs/heads/main'", "vars.BLOOD_DESKTOP == 'on'"])
       expect(str(way["if"])).toContain(part);
     expect(way["concurrency"]).toEqual(job(blood, "publish")["concurrency"]);
   }
@@ -331,16 +331,16 @@ test("a published phux never runs in a job that has Apple's keys", () => {
   expect(upgrade["continue-on-error"]).toBeUndefined();
 });
 
-test("only BLOOD signs and publishes", () => {
+test("only main signs and publishes", () => {
   const blood = workflow("blood.yml");
-  expect(str(job(blood, "publish")["if"])).toContain("github.ref == 'refs/heads/BLOOD'");
+  expect(str(job(blood, "publish")["if"])).toContain("github.ref == 'refs/heads/main'");
   for (const id of ["cli-mac", "desk"]) {
     const secrets = Object.entries(table(job(blood, id)["secrets"]));
     expect(secrets.length).toBe(5);
     for (const [name, value] of secrets) {
-      expect(value).toBe(`\${{ github.ref == 'refs/heads/BLOOD' && secrets.${name} || '' }}`);
+      expect(value).toBe(`\${{ github.ref == 'refs/heads/main' && secrets.${name} || '' }}`);
     }
-    expect(table(job(blood, id)["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/BLOOD' }}");
+    expect(table(job(blood, id)["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/main' }}");
   }
   // Nothing for Linux is signed by Apple, and what tries the app has no secrets.
   expect(job(blood, "cli")["secrets"]).toBeUndefined();

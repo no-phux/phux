@@ -1,5 +1,5 @@
 # phux's tests with the engine, compiled once for all jobs of a run that need them or the phux they start. When a green
-# run on BLOOD's commits compiled all of them from the same Rust, those are taken (tools/src/blood/same-rust.ts), also
+# run on main's commits compiled all of them from the same Rust, those are taken (tools/src/blood/same-rust.ts), also
 # where fewer would do. Which tests run is not said here.
 name: test-build
 description: Compile phux's tests into phux-tests-ARCH, or take those of the same Rust.

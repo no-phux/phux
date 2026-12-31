@@ -1,4 +1,4 @@
-# Tries Blood's newest green commit for blood.yml, which commits it to BLOOD when everything passed.
+# Tries Blood's newest green commit for blood.yml, which proposes it for main when everything passed.
 # Its failures say something about Blood, and leave the run green. `report` opens an issue for them.
 name: blood-tip
 

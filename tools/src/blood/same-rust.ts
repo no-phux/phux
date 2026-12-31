@@ -1,4 +1,4 @@
-// The phux of an earlier commit on BLOOD that was made of the same Rust and the same engine. It becomes this
+// The phux of an earlier commit on main that was made of the same Rust and the same engine. It becomes this
 // commit's when the terminal client, the page of `phux web` and the build's name in it are replaced, and nothing is compiled.
 // The compiled tests are found in the same way, and all of them run again.
 import {
@@ -102,7 +102,7 @@ export function keep(target: string): number {
 }
 
 /**
- * The newest run, of a push or a candidate, that passed as a whole, whose commit is on BLOOD and that left NAME.
+ * The newest run, of a push or a candidate, that passed as a whole, whose commit is on main and that left NAME.
  * One that TRUSTED knows needs no more than to have left it. FILE is the artifact of that run to take, when NAME
  * only says what is in it. It has to be older than NAME: a job that ran again may have put another in its place.
  */
@@ -141,14 +141,14 @@ function isBefore(note: unknown): (artifact: unknown) => boolean {
 function doubt(run: Table, landed: (sha: string) => string | undefined): string | undefined {
   const sha = str(run["head_sha"]) ?? "";
   const tree = landed(sha);
-  return tree === undefined ? "its commit is not on BLOOD" : refusal(run, sha, tree);
+  return tree === undefined ? "its commit is not on main" : refusal(run, sha, tree);
 }
 
-/** The tree of SHA if BLOOD, as it was fetched last, has that commit. */
-function onBlood(sha: string): string | undefined {
+/** The tree of SHA if main, as it was fetched last, has that commit. */
+function onMain(sha: string): string | undefined {
   if (!/^[0-9a-f]{40}$/.test(sha)) return undefined;
   try {
-    git(["merge-base", "--is-ancestor", sha, "refs/remotes/origin/BLOOD"], ROOT);
+    git(["merge-base", "--is-ancestor", sha, "refs/remotes/origin/main"], ROOT);
     return git(["rev-parse", `${sha}^{tree}`], ROOT).trim();
   } catch {
     return undefined;
@@ -173,9 +173,9 @@ function fetched(zip: string, digest: string, name: string, into: string): void 
   }
 }
 
-function fetchBlood(): void {
-  const blood = "+refs/heads/BLOOD:refs/remotes/origin/BLOOD";
-  git(["fetch", "-q", "--no-tags", "--depth=513", "origin", blood]);
+function fetchMain(): void {
+  const main = "+refs/heads/main:refs/remotes/origin/main";
+  git(["fetch", "-q", "--no-tags", "--depth=513", "origin", main]);
 }
 
 /** What of blood/ is in PHUX and changes without the Rust: each is replaced, or this fails. */
@@ -190,8 +190,8 @@ export function take(target: string, phux: string, client: string, page: string)
   const next = `${phux}.same`;
   let run = "";
   try {
-    fetchBlood();
-    const found = find(artifact(target), api, onBlood);
+    fetchMain();
+    const found = find(artifact(target), api, onMain);
     if (found !== undefined) {
       fetched(found.zip, found.digest, "phux", next);
       // An artifact does not keep it.
@@ -214,7 +214,7 @@ export function take(target: string, phux: string, client: string, page: string)
 }
 
 /**
- * Whose compiler counts, but for a green run on BLOOD's commits and a push that tried its own: this run's. A TRIAL, which nothing is published
+ * Whose compiler counts, but for a green run on main's commits and a push that tried its own: this run's. A TRIAL, which nothing is published
  * from, takes that of any run of this repository, so that a new pin is compiled once and not in each trial.
  */
 export function compilerFrom(own: string, isTrial: boolean): (run: Table) => boolean {
@@ -237,7 +237,7 @@ export const TRIED_COMPILER = [
 ] as const;
 
 /**
- * Whether RUN, of a push to BLOOD, tried its compiler: what is red elsewhere in it says nothing of that, as the
+ * Whether RUN, of a push to main, tried its compiler: what is red elsewhere in it says nothing of that, as the
  * compiler is made of the pin alone. Never of a candidate, whose branch may have been anybody's.
  */
 export function triedCompiler(
@@ -247,7 +247,7 @@ export function triedCompiler(
 ): boolean {
   const { id, path, event, head_branch: branch, head_sha: sha } = run;
   const [head, here] = [run["head_repository"], run["repository"]].map((each) => table(each)["id"]);
-  if (here === undefined || head !== here || event !== "push" || branch !== "BLOOD") return false;
+  if (here === undefined || head !== here || event !== "push" || branch !== "main") return false;
   if (str(path)?.split("@")[0] !== WORKFLOW || landed(str(sha) ?? "") === undefined) return false;
   const repository = process.env["GITHUB_REPOSITORY"] ?? "no-phux/phux";
   const said = github.json(`repos/${repository}/actions/runs/${String(id)}/jobs?per_page=100`);
@@ -262,10 +262,10 @@ export function triedCompiler(
 export function takeCompiler(name: string, file: string, isTrial: boolean): number {
   let run = "";
   try {
-    if (!isTrial) fetchBlood();
+    if (!isTrial) fetchMain();
     const known = compilerFrom(process.env["GITHUB_RUN_ID"] ?? "", isTrial);
-    const trusted = (from: Table): boolean => known(from) || triedCompiler(from, api, onBlood);
-    const found = find(name, api, onBlood, trusted);
+    const trusted = (from: Table): boolean => known(from) || triedCompiler(from, api, onMain);
+    const found = find(name, api, onMain, trusted);
     if (found !== undefined) {
       fetched(found.zip, found.digest, "toolchain.tar", file);
       run = found.run;
@@ -288,8 +288,8 @@ export function takeTests(cpu: string, file: string, targets: string, e2e: boole
   const name = testArtifact(cpu);
   let run = "";
   try {
-    fetchBlood();
-    const found = find(name, api, onBlood, undefined, `phux-tests-${cpu}`);
+    fetchMain();
+    const found = find(name, api, onMain, undefined, `phux-tests-${cpu}`);
     if (found !== undefined) {
       fetched(found.zip, found.digest, "phux-tests.tar.zst", file);
       check(file, targets, e2e);

@@ -1,5 +1,5 @@
 // Which jobs of blood.yml a change needs. What counts as a change is everything since the last commit
-// that the workflow passed, on this branch or on BLOOD. A failed run after that one still stands for its
+// that the workflow passed, on this branch or on main. A failed run after that one still stands for its
 // green jobs where later commits cannot have broken them.
 import { writeOutputs } from "../lib/actions.ts";
 import { describe } from "../lib/command.ts";
@@ -187,9 +187,9 @@ interface History {
   readonly base: string | undefined;
 }
 
-/** The workflow's runs on this branch and on BLOOD, newest first. */
+/** The workflow's runs on this branch and on main, newest first. */
 function listed(branch: string): BranchRuns[] {
-  return [...new Set([branch, "BLOOD"])].map((name) => {
+  return [...new Set([branch, "main"])].map((name) => {
     const query = ["run", "list", "--workflow", "blood.yml", "--branch", name, "--limit", "200"];
     const fields = ["--json", "conclusion,event,headSha,displayTitle,status", "--jq", ".[]"];
     return { name, runs: ghLines([...query, ...fields]) };
@@ -370,7 +370,7 @@ function since(branch: string): History {
     if (last === undefined) return { paths: undefined, lists, base: undefined };
     const paths = diffPaths(last.base, "HEAD");
     writeOutputs({
-      quick: last.on === "BLOOD" && branch === last.on && isQuick(paths, last.runs, last.base),
+      quick: last.on === "main" && branch === last.on && isQuick(paths, last.runs, last.base),
     });
     return { paths, lists, base: last.base };
   } catch (error) {
@@ -406,7 +406,7 @@ export function main(branch: string, options: Options): number {
   const needed = lanes(history.paths, released);
   if (names.length > 0) return choose(only(needed, names), released);
   // A run on the same files need not be repeated, nor the green jobs of a failed run on the changes before.
-  const candidate = branch !== "BLOOD";
+  const candidate = branch !== "main";
   const earlier = proofs("HEAD", { includeFailed: candidate });
   let headTree = "";
   try {

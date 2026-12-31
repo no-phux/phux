@@ -1,9 +1,9 @@
 # Blood's terminal engine in place of libghostty (blood/README.md), and the blood channel.
 #
-# A push to BLOOD is tested and built for release side by side, and published when all of it is green.
+# A push to main is tested and built for release side by side, and published when all of it is green.
 # `engine` builds engine and terminal client once for each Linux, and every other job takes them.
 # `plan` leaves out what the change cannot break, and what has passed on the same files (`passed`). A failed
-# run still writes down its green jobs, for the commits after it. By hand or by the clock BLOOD does all of
+# run still writes down its green jobs, for the commits after it. By hand or by the clock main does all of
 # the rest, but only x86_64 while the push of its commit still has a run.
 #
 # That run also tries Blood's newest green commit (blood-tip.yml), which `roll` commits when every lane passes.
@@ -14,8 +14,8 @@ run-name: ${{ inputs.only && format('only {0}', inputs.only) || '' }}
 
 on:
   push:
-    branches: [BLOOD]
-  # next.yml on main starts this every four hours: GitHub runs schedules from main only.
+    branches: [main]
+  # next.yml starts this every four hours.
   workflow_dispatch:
     inputs:
       package:
@@ -27,7 +27,7 @@ on:
         type: string
         default: ""
       tip:
-        description: On BLOOD, also try Blood's newest green commit.
+        description: On main, also try Blood's newest green commit.
         type: boolean
         default: true
 
@@ -36,10 +36,10 @@ permissions:
   actions: read
 
 concurrency:
-  # Each push to BLOOD is tested and built at once, and only `publish` waits. The clock's runs wait too.
+  # Each push to main is tested and built at once, and only `publish` waits. The clock's runs wait too.
   group: blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
-  # On BLOOD a run may be publishing.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/BLOOD' }}
+  # On main a run may be publishing.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_INCREMENTAL: "0"
@@ -87,7 +87,7 @@ jobs:
         with: *history
       - uses: ./.github/actions/setup-bun
       - id: push
-        if: github.ref == 'refs/heads/BLOOD' && github.event_name == 'workflow_dispatch'
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun tools/main.ts blood-proof busy "$GITHUB_SHA"
@@ -98,17 +98,17 @@ jobs:
           PACKAGE: ${{ inputs.package }}
         run: |
           # A candidate builds what a landing would.
-          if [ "$GITHUB_REF_NAME" = BLOOD ] || [ "$PACKAGE" = true ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
+          if [ "$GITHUB_REF_NAME" = main ] || [ "$PACKAGE" = true ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
           else echo phux=false >> "$GITHUB_OUTPUT"; fi
       - id: desk
-        if: steps.push.outputs.busy != 'true' && vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/BLOOD' || inputs.package)
+        if: steps.push.outputs.busy != 'true' && vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/main' || inputs.package)
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun tools/main.ts desk-plan "$GITHUB_SHA"
       # With BLOOD_BUILT off, or when this fails, a landing builds its own.
       - id: built
         continue-on-error: true
-        if: steps.release.outputs.phux == 'true' && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_BUILT != 'off'
+        if: steps.release.outputs.phux == 'true' && github.ref == 'refs/heads/main' && vars.BLOOD_BUILT != 'off'
         uses: ./.github/actions/blood-built
         with:
           github-token: ${{ github.token }}
@@ -118,17 +118,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ steps.release.outputs.phux == 'true' && steps.built.outputs.run == '' }}
           BUSY: ${{ steps.push.outputs.busy }}
-          ONLY: ${{ github.ref_name != 'BLOOD' && inputs.only || '' }}
+          ONLY: ${{ github.ref_name != 'main' && inputs.only || '' }}
         run: |
           options=()
           if [ "$BUSY" = true ]; then options+=(--x86); fi
-          if [ "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" = BLOOD/workflow_dispatch ]; then options+=(--everything); fi
+          if [ "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" = main/workflow_dispatch ]; then options+=(--everything); fi
           if [ "$RELEASE" = true ]; then options+=(--released); fi
           bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
 
   # Red ends the run of a candidate. A push may have had none.
   guards:
-    if: github.repository == 'no-phux/phux' && (github.ref != 'refs/heads/BLOOD' || github.event_name == 'push') && inputs.only == ''
+    if: github.repository == 'no-phux/phux' && (github.ref != 'refs/heads/main' || github.event_name == 'push') && inputs.only == ''
     permissions:
       actions: write
       contents: read
@@ -178,7 +178,7 @@ jobs:
   # The clock's commit had it before.
   lint:
     needs: [plan, engine]
-    if: needs.plan.outputs.pool == 'true' && (github.ref != 'refs/heads/BLOOD' || github.event_name == 'push')
+    if: needs.plan.outputs.pool == 'true' && (github.ref != 'refs/heads/main' || github.event_name == 'push')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps:
@@ -363,14 +363,14 @@ jobs:
       channel: blood
       hosts: macos
       built: ${{ needs.plan.outputs.built != '' }}
-      sign: ${{ github.ref == 'refs/heads/BLOOD' }}
-    # The same Developer ID as stable: one macOS privacy identity. For BLOOD alone.
+      sign: ${{ github.ref == 'refs/heads/main' }}
+    # The same Developer ID as stable: one macOS privacy identity. For main alone.
     secrets: &apple
-      APPLE_DEVELOPER_ID_P12: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_DEVELOPER_ID_P12 || '' }}
-      APPLE_DEVELOPER_ID_PASSWORD: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_DEVELOPER_ID_PASSWORD || '' }}
-      APPLE_NOTARY_KEY_P8: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_NOTARY_KEY_P8 || '' }}
-      APPLE_NOTARY_KEY_ID: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_NOTARY_KEY_ID || '' }}
-      APPLE_NOTARY_ISSUER_ID: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
+      APPLE_DEVELOPER_ID_P12: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_DEVELOPER_ID_P12 || '' }}
+      APPLE_DEVELOPER_ID_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_DEVELOPER_ID_PASSWORD || '' }}
+      APPLE_NOTARY_KEY_P8: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_NOTARY_KEY_P8 || '' }}
+      APPLE_NOTARY_KEY_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_NOTARY_KEY_ID || '' }}
+      APPLE_NOTARY_ISSUER_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
 
   # A job that ran out of time counts as cancelled, not as failed, and what waited for it as skipped. So
   # whoever publishes asks for both, of each job below it.
@@ -380,7 +380,7 @@ jobs:
     needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, cli, cli-mac]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
-      github.ref == 'refs/heads/BLOOD' &&
+      github.ref == 'refs/heads/main' &&
       (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}
     permissions:
       actions: read
@@ -407,7 +407,7 @@ jobs:
       ref: ${{ github.sha }}
       channel: blood
       built: ${{ needs.plan.outputs.built != '' }}
-      sign: ${{ github.ref == 'refs/heads/BLOOD' }}
+      sign: ${{ github.ref == 'refs/heads/main' }}
     secrets: *apple
   # With the phux of this run, or without one the phux that is out.
   desk-proof:
@@ -417,7 +417,7 @@ jobs:
     with:
       ref: ${{ github.sha }}
       phux: ${{ needs.plan.outputs.release == 'true' }}
-      signed: ${{ github.ref == 'refs/heads/BLOOD' }}
+      signed: ${{ github.ref == 'refs/heads/main' }}
   # With the phux that is out.
   desk-quick:
     name: desk-proof
@@ -427,7 +427,7 @@ jobs:
     with:
       ref: ${{ github.sha }}
       phux: false
-      signed: ${{ github.ref == 'refs/heads/BLOOD' }}
+      signed: ${{ github.ref == 'refs/heads/main' }}
 
   # It may be out before phux: `desk-proof` tries the app with the phux that people have as well.
   publish-desk:
@@ -435,7 +435,7 @@ jobs:
     needs: [plan, engine, client, app-tests, windows, desk, desk-proof]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
-      github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
+      github.ref == 'refs/heads/main' && vars.BLOOD_DESKTOP == 'on' &&
       needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}
     permissions:
       actions: read
@@ -453,7 +453,7 @@ jobs:
     needs: [plan, engine, app-tests, desk, desk-quick]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
-      github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
+      github.ref == 'refs/heads/main' && vars.BLOOD_DESKTOP == 'on' &&
       needs.desk.result == 'success' && needs.desk-quick.result == 'success' }}
     permissions:
       actions: read
@@ -466,7 +466,7 @@ jobs:
 
   tip:
     name: tip
-    if: github.repository == 'no-phux/phux' && github.event_name == 'workflow_dispatch' && github.ref_name == 'BLOOD' && inputs.tip
+    if: github.repository == 'no-phux/phux' && github.event_name == 'workflow_dispatch' && github.ref_name == 'main' && inputs.tip
     permissions:
       actions: read
       contents: read
@@ -480,21 +480,20 @@ jobs:
     needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, tip]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
-      github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
+      github.ref_name == 'main' && needs.tip.outputs.tip != '' &&
       (needs.tip.outputs.moved != 'true' || needs.tip.outputs.compilers == 'true') }}
-    permissions:
-      actions: write
-      contents: write
     uses: ./.github/workflows/blood-roll.yml
     with:
       tip: ${{ needs.tip.outputs.tip }}
       source: ${{ needs.tip.outputs.source }}
+    secrets:
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
     needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, desk-quick, publish-desk, publish-quick, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
       issues: write
     uses: ./.github/workflows/blood-report.yml

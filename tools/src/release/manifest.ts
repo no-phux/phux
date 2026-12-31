@@ -47,7 +47,7 @@ export function assetName(channel: Channel, id: string, target: string): string 
 /** Of a channel's moving prerelease. */
 export const NOTES: Record<CommitChannel, string> = {
   next: "Moving next channel (green main). Not a stable release.",
-  blood: "Moving blood channel (green BLOOD: phux on the Blood engine). Not a stable release.",
+  blood: "Moving blood channel (green main, published with each push). Not a stable release.",
 };
 
 /** For a channel's notes: which run compiled the phux of `sha`. The one that signs it may be another. */

@@ -16,20 +16,21 @@ import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
 const MACOS_BUDGET = [
-  "blood.yml cli-mac → build-cli.yml mac on xcode-27 | push branches BLOOD, workflow_dispatch",
+  "blood.yml cli-mac → build-cli.yml mac on xcode-27 | push branches main, workflow_dispatch",
   // After the one above, when it has given its Mac back.
-  "blood.yml cli-mac → build-cli.yml mac-upgrade on xcode-27 | push branches BLOOD, workflow_dispatch",
+  "blood.yml cli-mac → build-cli.yml mac-upgrade on xcode-27 | push branches main, workflow_dispatch",
   // Only when something in the desktop app has changed since the last one.
-  "blood.yml desk → desk-build.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
+  "blood.yml desk → desk-build.yml mac on macos-26 | push branches main, workflow_dispatch",
   // Its two halves, when both builds have given their Macs back.
-  "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
-  "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
+  "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
+  "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
   // Instead of the two above, for a change of the app alone.
-  "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
-  "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
+  "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
+  "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
   // Only when Blood's newest commit has passed and is another than the pinned one.
-  "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches BLOOD, workflow_dispatch",
-  "desk-ui-proof.yml mac on macos-26 | workflow_dispatch",
+  "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches main, workflow_dispatch",
+  // Only for a new Blood.
+  "desk-ui-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
@@ -39,8 +40,9 @@ const MACOS_BUDGET = [
   // By hand, one at a time.
   "phone-proof.yml app on macos-26 | workflow_dispatch",
   "phone-proof.yml library on macos-26 | workflow_dispatch",
-  "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
-  "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
+  "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
 ];

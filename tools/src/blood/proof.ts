@@ -308,7 +308,7 @@ export function underWay(answer: unknown): boolean {
 }
 
 export function busy(sha: string): number {
-  const query = `${WORKFLOW.split("/").at(-1) ?? ""}/runs?event=push&branch=BLOOD&head_sha=${sha}`;
+  const query = `${WORKFLOW.split("/").at(-1) ?? ""}/runs?event=push&branch=main&head_sha=${sha}`;
   writeOutputs({ busy: underWay(api.json(`${repository()}/actions/workflows/${query}`)) });
   return 0;
 }
