@@ -96,7 +96,7 @@ async fn its_first_line_says_why_there_is_no_way_and_no_secret() {
     for (error, line) in [
         (
             WayError::Refused("secret".into()),
-            "refused The server refused the connection.\n",
+            "refused The server refused this phone. Pair it again.\n",
         ),
         (broke, "lost The connection failed.\n"),
     ] {
@@ -175,4 +175,39 @@ async fn an_old_server_that_hangs_up_without_a_word_is_told_from_a_lost_one() {
     assert_eq!(hung_up(b"", None).await, b"");
     // One that has answered is not asked again.
     assert_eq!(hung_up(ONE, refusal()).await, ONE);
+}
+
+/// QUIC says no only after the stream is open, so the first line was empty.
+#[tokio::test]
+async fn a_pairing_that_quic_refuses_late_is_refused_and_not_lost() {
+    use std::os::fd::FromRawFd;
+    const UNAUTHORIZED: u32 = quictun::tunnel::AUTH_FAILED_CODE;
+    let dir = tempfile::tempdir().unwrap();
+    let server = quictun::testing::quic_server(dir.path(), b"phux-quic/1");
+    let config = std::ffi::CString::new(format!(
+        r#"{{"endpoint":"quic://{}","token":"{}"}}"#,
+        server.local_addr().unwrap(),
+        "ab".repeat(32)
+    ))
+    .unwrap();
+    // SAFETY: borrow the configuration for this call, then own the returned fd.
+    let fd = unsafe { phux_blood_way_pipe(config.as_ptr(), std::ptr::null_mut()) };
+    assert!(fd >= 0, "{}", crate::ffi::last_error());
+    let mut ours = UnixStream::from_std(unsafe { Socket::from_raw_fd(fd) }).unwrap();
+    let refuse = async {
+        let peer = server.accept().await.unwrap().await.unwrap();
+        let (_send, mut token) = peer.accept_bi().await.unwrap();
+        token.read_exact(&mut [0; 4 + 32]).await.unwrap();
+        assert_eq!(ours.read_u8().await.unwrap(), b'\n');
+        ours.write_all(ONE).await.unwrap();
+        peer.close(UNAUTHORIZED.into(), b"unauthorized");
+        let mut said = String::new();
+        ours.read_to_string(&mut said).await.unwrap();
+        said
+    };
+    let said = tokio::time::timeout(LONG, refuse).await.unwrap();
+    assert_eq!(
+        said,
+        "refused The server refused this phone. Pair it again.\n"
+    );
 }

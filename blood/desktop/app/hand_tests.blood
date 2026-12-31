@@ -254,6 +254,18 @@ test "a phone has no computer of its own to reach or to show" {
     }
 }
 
+test "a computer that refused the phone is tried again once the person was at its pairings" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let a = App.new(true)
+        a.hand = .Some(desk.base.Hand { safe: BARS, far: true })
+        a.lines.push(desk.line.Line.open(1, "box", "", .Last))
+        a.lines[0].server.stands = .Refused
+        assert a.lines[0].server.wake(a.now) is .None
+        assert a.hand_command(0, "refresh")
+        assert a.lines[0].server.stands is .Trying && a.lines[0].server.wake(a.now) is .Some(_)
+    } }
+}
+
 test "a finger that rests on an end holds that end, and moves nothing until it moves" {
     let s = held(393.0, 852.0)?
     s.app.windows[0].to_front()

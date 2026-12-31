@@ -137,7 +137,7 @@ pub enum Msg {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Help { SignIn, TryNow }
+pub enum Help { SignIn, TryNow, PairAgain }
 
 pub fn commands() -> Vec<desk.base.Command> {
     [

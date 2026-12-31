@@ -17,5 +17,10 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time"] }
 tracing = "0.1"
 url = "2"
 
+[dev-dependencies]
+# A QUIC server that refuses, as `phux-dial` tests with.
+quictun = { git = "https://github.com/no-phux/quictun", tag = "v0.2.0", default-features = false, features = ["provision", "testing"] }
+tempfile = "3"
+
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
