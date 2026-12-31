@@ -1,7 +1,5 @@
 //! What every command says about a pane of another computer.
 
-use std::time::Duration;
-
 use serde_json::Value;
 
 use crate::box_there::Any;
@@ -114,8 +112,11 @@ fn a_wait_for_a_computer_that_is_away_is_not_told_again_and_again() -> std::io::
     until("the command runs", || started.exists().then_some(()));
     if let Any::Two(server) = &mut far {
         assert!(server.end().success());
-        // Long enough for some tries to reach it.
-        std::thread::sleep(Duration::from_secs(3));
+        let tries = || near.ran_there().lines().count();
+        let had = tries();
+        until("some tries to reach it", || {
+            (tries() > had + 4).then_some(())
+        });
         server.again();
     }
     until("it ends", || run.try_wait().ok()?);
