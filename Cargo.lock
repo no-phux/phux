@@ -3289,6 +3289,7 @@ dependencies = [
  "phux-creator-kit",
  "phux-design",
  "phux-dial",
+ "phux-document",
  "phux-frozen",
  "phux-lua",
  "phux-mcp",
@@ -3571,6 +3572,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "phux-document"
+version = "0.192.9"
+dependencies = [
+ "phux-core",
+ "phux-protocol",
+ "phux-resource",
+ "phux-tile",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "phux-frozen"
 version = "0.192.9"
 dependencies = [
@@ -3651,8 +3664,6 @@ version = "0.192.9"
 dependencies = [
  "base64 0.23.1",
  "bytes",
- "phux-client",
- "phux-client-core",
  "phux-core",
  "phux-protocol",
  "phux-resource",
@@ -3922,6 +3933,7 @@ dependencies = [
  "phux-protocol",
  "phux-resource",
  "rustix",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

@@ -451,7 +451,7 @@ fn doctor_names_a_plugin_that_is_broken() -> Tested {
     };
     let path = source.display().to_string();
     phux(&server, &["plugin", "install", &path, "--yes"]).ok();
-    assert_eq!(says(), Some((json!("pass"), "\"1 plugin\"".to_owned())));
+    assert_eq!(says(), Some((json!("pass"), "\"2 plugins\"".to_owned())));
 
     let listed = phux(&server, &["plugin", "list", "--json"]).json();
     let installed = listed["plugins"][0]["plugin_root"].as_str();

@@ -210,6 +210,7 @@ fn entries_flatten_manifest_actions_with_keys() {
         sidebar: Vec::new(),
         themes: Vec::new(),
         startup: Vec::new(),
+        creators: Vec::new(),
         ui: None,
         skipped: Vec::new(),
     };

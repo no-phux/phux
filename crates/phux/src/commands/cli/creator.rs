@@ -23,6 +23,11 @@ pub(crate) enum CreatorAction {
         #[usage(value_name = "PROGRAM", trailing_var_arg, required)]
         program: Vec<std::ffi::OsString>,
     },
+    /// Hold the texts and pictures that are tiles of the server
+    ///
+    /// Showing one starts this. It goes on while there is one, also when the
+    /// server is upgraded, and ends a minute after the last one was closed.
+    Document,
     /// Hold the browser pages of the server, each in a browser of its own
     ///
     /// Opening a page starts this. It goes on while there is a page, also when

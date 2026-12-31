@@ -7157,6 +7157,13 @@
         "name": {
           "$ref": "#/$defs/CreatorName",
           "description": "Its name."
+        },
+        "opens": {
+          "description": "The addresses and formats that its flavors open. Of several creators that\noffer the same, only the one that counts here has it. A server that does\nnot know who opens what has this on no line.",
+          "items": {
+            "$ref": "#/$defs/Opens"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -9755,6 +9762,33 @@
           "type": "object"
         }
       ]
+    },
+    "Opens": {
+      "description": "What a flavor opens.",
+      "properties": {
+        "flavor": {
+          "$ref": "#/$defs/FlavorName",
+          "description": "Which of the creator's flavors."
+        },
+        "formats": {
+          "description": "The formats that it shows, such as `text/markdown`. An HTML page that is\nto have no network is `text/html;network=none`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "schemes": {
+          "description": "The schemes of the addresses that it goes to, such as `https`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "flavor"
+      ],
+      "type": "object"
     },
     "OperationId": {
       "description": "Chosen by the caller to name one request, so that asking again does\nnot do it twice.",

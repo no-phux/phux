@@ -1,67 +1,56 @@
 //! A document: a text or a picture that somebody gave, shown as it is.
 //!
 //! Its content comes through [`WRITE`] and never as the name of a file, so
-//! whoever may open one reads nothing of this computer by it. No browser and no
-//! folder of its own: this only keeps what it was given, and says it again.
+//! whoever may open one reads nothing of this computer by it. This only keeps
+//! what it was given, and says it again.
+
+use std::path::{Path, PathBuf};
 
 use phux_core::block::{Opaque, Outcome};
+use phux_protocol::v2::host::open::{Named, WRITE};
 use phux_protocol::v2::host::{TEXT, TextAsked};
 use phux_resource::creator::{
-    Body, Call, CallFailed, InputVerdict, MAX_SNAPSHOT_BYTES, NewSnapshot, Report, Rows, Start,
-    Status, Tag, status_line,
+    Body, Call, CallFailed, InputVerdict, NewSnapshot, Report, Rows, Start, StartSummary, Status,
+    Tag, status_line,
 };
-use phux_tile::{Order, Said, Voice, failed_at};
-use serde::{Deserialize, Serialize};
+use phux_tile::given::{answer, args, content, keep, left, refused, rows};
+use phux_tile::{Kind, Order, Said, Voice, failed_at};
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::declare::CONTENT;
-use crate::methods::{answer, args, refused, rows};
+use crate::declare::{CONTENT, FORMATS, declaration};
 
-/// The method that gives a tile its content. The argument is the content
-/// itself, and its format says what it is.
-pub const WRITE: &str = "write";
-/// Up to this much is kept with the block, and is there after a restart.
-pub const KEPT_BYTES: usize = phux_core::block::MAX_SAVED_BYTES;
-/// What a document may be.
-pub const FORMATS: [&str; 7] = [
-    "text/markdown",
-    "text/plain",
-    "application/json",
-    "image/png",
-    "image/jpeg",
-    "image/gif",
-    "image/webp",
-];
-
-/// What is a page, and needs a browser.
-pub const HTML: &str = "text/html";
-/// The same, from somebody who means it to have no network: a page that has it
-/// does not take it.
-pub const HTML_ALONE: &str = "text/html;network=none";
-
-/// How a document is opened.
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct Options {
-    /// What it is called.
-    pub(crate) name: String,
+/// Hold the documents of the server at `socket` until none is left. If another
+/// program does that already, there is nothing to do.
+///
+/// # Errors
+///
+/// It cannot keep its files beside the socket, or the server says no.
+pub async fn run(socket: &Path) -> Result<(), String> {
+    phux_tile::run(socket, Documents).await
 }
 
-/// The content of a call, unless a document cannot be that.
-pub(crate) fn content(given: Opaque, formats: &[&str]) -> Result<Opaque, CallFailed> {
-    let format = &*given.format;
-    if !formats.contains(&format) {
-        let format = format.escape_default().take(80).collect::<String>();
-        return Err(refused(format!("it cannot show {format}")));
+struct Documents;
+
+impl Kind for Documents {
+    const FOLDER: &'static str = "documents";
+
+    fn declaration(&self) -> Value {
+        declaration()
     }
-    if given.bytes.len() > MAX_SNAPSHOT_BYTES {
-        let most = MAX_SNAPSHOT_BYTES / (1024 * 1024);
-        return Err(refused(format!("that is more than {most} MiB")));
+
+    fn review(&self, _: &str, saved: Opaque, kept: Option<&Opaque>) -> (Opaque, StartSummary) {
+        let options: Named = serde_json::from_slice(&saved.bytes).unwrap_or_default();
+        let summary = StartSummary {
+            whole: Some(left(&options.name, kept)),
+            ..StartSummary::default()
+        };
+        (saved, summary)
     }
-    if !format.starts_with("image/") && std::str::from_utf8(&given.bytes).is_err() {
-        return Err(refused(format!("that is no {format}: it is not UTF-8")));
+
+    fn begin(&self, start: Start, _: PathBuf, voice: Voice, told: mpsc::UnboundedReceiver<Order>) {
+        tokio::task::spawn_local(lives(start, voice, told));
     }
-    Ok(given)
 }
 
 struct Document {
@@ -78,7 +67,7 @@ struct Document {
 }
 
 /// Hold a document until it is closed.
-pub(crate) async fn run(start: Start, voice: Voice, mut told: mpsc::UnboundedReceiver<Order>) {
+async fn lives(start: Start, voice: Voice, mut told: mpsc::UnboundedReceiver<Order>) {
     let mut document = match Document::new(start, voice.clone()) {
         Ok(document) => document,
         Err(why) => return voice.say(failed_at("options", why)),
@@ -116,7 +105,7 @@ pub(crate) async fn run(start: Start, voice: Voice, mut told: mpsc::UnboundedRec
 
 impl Document {
     fn new(start: Start, voice: Voice) -> Result<Self, String> {
-        let options: Options =
+        let options: Named =
             serde_json::from_slice(&start.options.bytes).map_err(|why| why.to_string())?;
         let content = start.saved;
         Ok(Self {
@@ -150,7 +139,7 @@ impl Document {
         self.content = Some(content);
         self.rows = None;
         self.is_new = true;
-        Ok(answer(&serde_json::json!({})))
+        Ok(answer(&json!({})))
     }
 
     /// The text as it was given. What a picture shows nobody can read.
@@ -188,18 +177,21 @@ impl Document {
     }
 }
 
-/// Have the server keep it. Of one that is too large, nothing: an older one
-/// must not come back in its place.
-pub(crate) fn keep(content: &Opaque) -> Said {
-    let saved = if content.bytes.len() <= KEPT_BYTES {
-        content.clone()
-    } else {
-        Opaque {
-            format: "text/plain".into(),
-            bytes: b"This was too large to be kept over a restart. Show it again."
-                .as_slice()
-                .into(),
-        }
-    };
-    Said::Report(Report::BlockKeep { saved })
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_left_in_it_is_said() {
+        let given = |format: &str, bytes: &str| Opaque {
+            format: format.into(),
+            bytes: bytes.as_bytes().to_vec().into(),
+        };
+        let said = || given("application/json", r#"{"name": "plan\n"}"#);
+        let whole = |kept| Documents.review("document", said(), kept).1.whole;
+        let kept = given("text/plain", "abc");
+        let left = "plan\\u{a}\nwith what an earlier run left in it: 3 bytes of text/plain";
+        assert_eq!(whole(Some(&kept)).as_deref(), Some(left));
+        assert!(whole(None).is_some_and(|whole| whole.ends_with("nothing in it yet")));
+    }
 }

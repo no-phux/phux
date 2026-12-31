@@ -14,8 +14,6 @@ workspace = true
 
 [dependencies]
 phux-core.workspace = true
-phux-client.workspace = true
-phux-client-core.workspace = true
 phux-protocol.workspace = true
 phux-resource.workspace = true
 phux-tile.workspace = true

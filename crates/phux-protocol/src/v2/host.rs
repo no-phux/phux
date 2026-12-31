@@ -22,6 +22,7 @@ use crate::wire::frame::{FileChunk, FrameKind, MAX_FILE_UPLOAD_CHUNK, write_file
 pub mod clipboard;
 pub mod find;
 pub mod one_attach;
+pub mod open;
 
 /// What Git knows of a folder. Asked a [`CheckoutAsked`], it answers a
 /// [`CheckoutAnswer`](crate::checkout::CheckoutAnswer) in [`JSON`].

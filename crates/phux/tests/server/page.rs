@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::{BlockKey, FlavorRef, Opaque, RunState};
+use phux_core::block::{BlockKey, RunState};
 use phux_core::{OperationId, SessionKey};
 use phux_protocol::ids::StreamId;
 use phux_protocol::input::InputEvent;
@@ -36,6 +36,7 @@ pub mod guest;
 mod held;
 mod image;
 pub mod moves;
+mod plugin;
 mod show;
 mod whole;
 
@@ -153,17 +154,7 @@ pub fn opening(url: &str) -> Opening {
 }
 
 fn opening_with(options: &Value) -> Opening {
-    let flavor = FlavorRef {
-        creator: phux_page::CREATOR.parse().unwrap(),
-        flavor: phux_page::FLAVOR.parse().unwrap(),
-        from: None,
-        base: None,
-    };
-    let options = Opaque {
-        format: phux_page::FORMAT.into(),
-        bytes: options.to_string().into_bytes().into(),
-    };
-    Opening::new(flavor, options)
+    phux_client::blocks::opening(phux_page::CREATOR, phux_page::FLAVOR, options).unwrap()
 }
 
 pub fn at(client: &Client, block: BlockKey) -> wire::BlockRef {
@@ -531,7 +522,7 @@ fn the_command_line_has_pages_by_the_same_words() {
         spawn("chrome", &["--", "--no-sandbox"]),
     ] {
         assert_eq!(no.code, Some(2), "{no:?}");
-        assert!(no.err.contains("[defaults] browser"), "{no:?}");
+        assert!(no.err.contains("settings of the plugin"), "{no:?}");
     }
     let page = spawn("chromium", &[]).json();
     let page = format!("@{}", page["terminal_id"]);

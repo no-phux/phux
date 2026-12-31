@@ -29,6 +29,7 @@ use tokio::task::{JoinError, JoinHandle};
 
 use super::{CreatorAction, CreatorArgs};
 
+mod document;
 mod page;
 mod window;
 
@@ -53,6 +54,7 @@ pub(crate) fn run(args: CreatorArgs, socket: Option<PathBuf>) -> ExitCode {
     };
     let program = match args.action {
         CreatorAction::Run { program } => program,
+        CreatorAction::Document => return document::run(&runtime, &socket),
         CreatorAction::Page => return page::run(&runtime, &socket),
         CreatorAction::Window => return window::run(&runtime, &socket),
     };

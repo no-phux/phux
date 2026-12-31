@@ -7724,7 +7724,8 @@ tile opens beside this pane, and its number prints to stdout. The same command
 again shows what is there now in the same tile.
 
 HTML from a file has no network unless `--network` is given. An address, HTML
-and SVG need Chrome or Chromium where the server runs.
+and SVG need a plugin that shows them where the server runs. The one that comes
+with phux needs Chrome or Chromium.
 
 Usage: phux show [FLAGS] <FILE|ADDRESS>
 

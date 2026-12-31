@@ -47,6 +47,48 @@ const SCRUB_ENV: &[&str] = &[
 /// another terminal's pane must not hand it to a sidecar (OSC 7577).
 const OSC7577_TOKEN: &str = "OSC7577_TOKEN";
 
+/// The plugin that a program belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Owner {
+    /// Manifest `id`.
+    pub(crate) id: String,
+    /// Manifest `name`.
+    pub(crate) name: String,
+    /// Manifest `version`.
+    pub(crate) version: String,
+    /// The folder with the manifest.
+    pub(crate) root: PathBuf,
+}
+
+impl Owner {
+    /// Have `command` run in the plugin's folder, for the plugin and for no
+    /// pane, with a folder under `plugins` for what it keeps.
+    pub(crate) fn has(
+        &self,
+        command: &mut std::process::Command,
+        plugins: &Path,
+    ) -> io::Result<()> {
+        let state = phux_plugin::paths::plugin_state_dir(plugins, &self.id);
+        phux_plugin::paths::create_state_dir(&state)?;
+        for key in SCRUB_ENV {
+            command.env_remove(key);
+        }
+        for key in crate::upgrade::HANDOFF_ENV_VARS {
+            command.env_remove(key);
+        }
+        command
+            .current_dir(&self.root)
+            .env_remove(OSC7577_TOKEN)
+            .env("PHUX_PLUGIN_ID", &self.id)
+            .env("PHUX_PLUGIN_NAME", &self.name)
+            .env("PHUX_PLUGIN_VERSION", &self.version)
+            .env("PHUX_PLUGIN_ROOT", &self.root)
+            .env("PHUX_PLUGIN_STATE", &state)
+            .env("PHUX_PLUGIN_STATE_ROOT", &state);
+        Ok(())
+    }
+}
+
 /// A live sidecar. Drop is the last resort: `SIGKILL` the group only when
 /// the direct child has not been reaped. `killpg` on a pgid we already
 /// waited would hit whatever process reused that group. `kill_on_drop`
@@ -169,7 +211,6 @@ pub(super) fn create_dir_private(path: &Path) -> io::Result<()> {
 struct PreparedIo {
     pidfile: PathBuf,
     plugin_state: PathBuf,
-    canonical_state: PathBuf,
     log: File,
     null: File,
 }
@@ -184,12 +225,9 @@ fn prepare_io(spec: &StartupSpec, state_dir: &Path, plugins: &Path) -> io::Resul
         create_dir_private(parent)?;
     }
     create_dir_private(&plugin_state)?;
-    let canonical_state = phux_plugin::paths::plugin_state_dir(plugins, &spec.plugin_id);
-    phux_plugin::paths::create_state_dir(&canonical_state)?;
     Ok(PreparedIo {
         pidfile,
         plugin_state,
-        canonical_state,
         log: open_append(&log_path)?,
         null: File::open("/dev/null")?,
     })
@@ -213,7 +251,6 @@ pub(super) fn spawn_child(
     let PreparedIo {
         pidfile,
         plugin_state,
-        canonical_state,
         log,
         null,
     } = prepare_io(spec, state_dir, plugins)?;
@@ -222,26 +259,14 @@ pub(super) fn spawn_child(
 
     let mut cmd = tokio::process::Command::new(program);
     cmd.args(spec.command.iter().skip(1))
-        .current_dir(&spec.plugin_root)
         .kill_on_drop(true)
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    for key in SCRUB_ENV {
-        cmd.env_remove(key);
-    }
-    for key in crate::upgrade::HANDOFF_ENV_VARS {
-        cmd.env_remove(key);
-    }
-    cmd.env_remove(OSC7577_TOKEN);
+    spec.owner().has(cmd.as_std_mut(), plugins)?;
     cmd.env("PHUX_SOCKET", socket)
-        .env("PHUX_PLUGIN_ID", &spec.plugin_id)
-        .env("PHUX_PLUGIN_NAME", &spec.plugin_name)
-        .env("PHUX_PLUGIN_VERSION", &spec.plugin_version)
-        .env("PHUX_PLUGIN_ROOT", &spec.plugin_root)
-        .env("PHUX_PLUGIN_STATE", &plugin_state)
-        .env("PHUX_PLUGIN_STATE_ROOT", &canonical_state);
+        .env("PHUX_PLUGIN_STATE", &plugin_state);
     // Captured before `fork`. The child compares `getppid` to this value,
     // which is correct when the server is pid 1 or a subreaper reparents it.
     // SAFETY: `getpid` reads this process's pid.

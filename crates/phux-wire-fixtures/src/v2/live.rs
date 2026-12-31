@@ -134,6 +134,7 @@ fn creator_line() -> Value {
     json!({
         "name": "acme.board", "declared": declaration(), "down": down("creator_away"),
         "blocks": 2,
+        "opens": [{"flavor": "board", "schemes": ["https"], "formats": ["text/plain"]}],
     })
 }
 

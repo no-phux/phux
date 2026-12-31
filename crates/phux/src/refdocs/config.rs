@@ -199,6 +199,13 @@ const SECTIONS: &[Section] = &[
                   ceilings enforced at dispatch).",
     },
     Section {
+        key: "plugin-settings",
+        header: "[plugin-settings]",
+        summary: "What a plugin wants to know from you, in a table named by \
+                  its id: `[plugin-settings.\"com.phux.browser\"]`. Only the \
+                  plugin reads it, so its page says what may stand there.",
+    },
+    Section {
         key: "browser",
         header: "[browser]",
         summary: "A certificate that browsers trust, beside the one that \

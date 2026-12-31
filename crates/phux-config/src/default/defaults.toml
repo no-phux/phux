@@ -76,9 +76,8 @@ shell-integration = false
 # WAYLAND_DISPLAY) and no BROWSER; true or false forces it. Read when the server starts.
 # browser-shim = true
 
-# The browser that shows web pages in panes here (`phux spawn --app chrome
-# --browser URL`), and arguments for it. Unset, it is the Chrome or Chromium
-# that is found. Whoever opens a page can say no other. Read when a page starts.
+# The older place for what shows web pages in panes here. It counts while
+# `command` under `[plugin-settings."com.phux.browser"]` says nothing.
 # browser = ["chromium"]
 
 # Keep a pane inspectable after its program exits: its exit status, last

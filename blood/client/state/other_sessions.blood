@@ -84,7 +84,7 @@ priv fn Core.other_pane(c: Core, l: bphux.server.Link, v: bphux.server.View, r: 
         asker_gone: status.detail.occupant.shell_waits(),
         ask: c.question(l, v, r),
         ended: if v.stopped(r.block.key) is .Some(_) { .Some(r.block.flavor.clone()) } else { .None },
-        made: shown_by(r.block),
+        made: c.made_as(r.block, .None),
         notices: r.block.notices,
     }
 }

@@ -40,6 +40,25 @@ priv fn says_found(mut c: Core, request: Vec<u8>, json: str) fails { std.Malform
     c.apply(bphux.server.BLOCK_RESULT, frame([(1, request.clone()), (4, answer.view_of().to_vec())]))?
 }
 
+/// How the page of the toy is drawn once it declared `words`.
+priv fn declared_as(words: str) -> Shown fails { std.Malformed } {
+    let c = with_page("\"flavor\":\"page\"")?
+    assert c.shown_in(PAGE) is .Page
+    let n = (bphux.field(out_of(mut c, bphux.server.CREATORS_READ)[0], 1) ?? b"").to_vec()
+    c.apply(bphux.server.CREATORS, frame([(1, n), (4, std.bytes.of_str("{\"creators\":[{\"name\":\"toy\",\"declared\":{\"flavors\":[{\"name\":\"page\",${words}}]}}]}"))]))?
+    c.shown_in(PAGE)
+}
+
+test "a tile is drawn as what its flavor declares, and by its name while that says nothing" {
+    let (picture, input) = ("\"outputs\":[{\"formats\":[\"image/jpeg\"]}]", "\"input\":[\"x\"]")
+    assert declared_as(picture)? is .Picture
+    assert declared_as("${picture},${input}")? is .Window
+    assert declared_as("${picture},${input},\"methods\":[{\"name\":\"navigate\"}]")? is .Page
+    assert declared_as("\"outputs\":[{\"formats\":[\"text/plain\",\"image/png\"]}]")? is .Paper
+    assert declared_as("\"outputs\":[{\"formats\":[\"text/plain\"]}],\"methods\":[{\"name\":\"share.list\"}]")? is .Folder
+    assert declared_as("\"outputs\":[{\"formats\":[\"toy.sheet/7\"]}]")? is .Page
+}
+
 test "the server is asked once what a tile can do, and a preset does what it stands on does" {
     let c = with_page("\"flavor\":\"page\"")?
     assert c.finds_itself(PAGE) is .None && c.finds_itself(PaneId.local(2)) == .Some(false)

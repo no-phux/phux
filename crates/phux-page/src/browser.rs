@@ -120,12 +120,6 @@ fn find(name: &str, paths: &[PathBuf]) -> Result<PathBuf, String> {
     })
 }
 
-/// Whether `name` is what people call a browser that can show pages.
-#[must_use]
-pub fn is_browser(name: &str) -> bool {
-    !known(name).is_empty()
-}
-
 fn known(name: &str) -> &'static [&'static str] {
     match name.to_ascii_lowercase().as_str() {
         "" => &[
@@ -169,7 +163,7 @@ mod tests {
     use phux_tile::log;
     use tokio::io::AsyncReadExt as _;
 
-    use super::{complaint, find, is_browser, start};
+    use super::{complaint, find, start};
 
     /// A browser starts a dozen programs, and one that hangs ends none. A pipe
     /// that all of them hold says when the last is gone.
@@ -193,12 +187,6 @@ mod tests {
         let all = held.read_to_end(&mut rest);
         tokio::time::timeout(Duration::from_secs(20), all).await??;
         Ok(())
-    }
-
-    #[test]
-    fn a_browser_has_a_name_that_says_so() {
-        assert!(is_browser("chromium") && is_browser("Google Chrome"));
-        assert!(!is_browser("/bin/sh") && !is_browser("mybrowser"));
     }
 
     #[test]

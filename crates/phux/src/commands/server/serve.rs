@@ -12,9 +12,10 @@ use phux_core::block::{Op, Opaque};
 use phux_core::resource::TerminalLaunch;
 use phux_core::{Attrs, SessionLifetime};
 use phux_protocol::v2::host::RETURNS;
+use phux_protocol::v2::host::open::Opens;
 use phux_resource::creator::Creator;
 use phux_server::ServerEnv;
-use phux_server::server::{Again, Config, Listen, Programs, Start, dir_of, until_signal};
+use phux_server::server::{Again, Config, Listen, Maker, Programs, Start, dir_of, until_signal};
 use phux_server::transport::iroh::{IrohListen, relay_urls};
 
 use super::run::{
@@ -178,17 +179,32 @@ fn creators(
     all
 }
 
-/// The creators that phux can be itself, and what it is started with for that.
+/// The creators that phux is itself, whatever plugins there are, and what it is
+/// started with for that.
 fn programs() -> Programs {
-    let own = [
-        (phux_page::CREATOR, "page"),
-        (phux_window::CREATOR, "window"),
-    ];
-    let named = own.into_iter().filter_map(|(name, does)| {
-        let args = vec!["creator".into(), does.into()];
-        Some((name.parse().ok()?, args))
+    [document(), window()].into_iter().flatten().collect()
+}
+
+fn own(name: &str, does: &str) -> Option<Maker> {
+    let command = ["phux", "creator", does].map(Into::into);
+    Some(Maker::new(name.parse().ok()?, command.into()))
+}
+
+fn document() -> Option<Maker> {
+    let mut maker = own(phux_document::CREATOR, "document")?;
+    let flavor = phux_document::FLAVOR;
+    maker.opens.push(Opens {
+        flavor: flavor.parse().ok()?,
+        schemes: Vec::new(),
+        formats: phux_document::FORMATS.map(str::to_owned).into(),
     });
-    named.collect()
+    // One program had web pages and these.
+    maker.was = Some(("sh.phux.page".parse().ok()?, flavor.parse().ok()?));
+    Some(maker)
+}
+
+fn window() -> Option<Maker> {
+    own(phux_window::CREATOR, "window")
 }
 
 /// Where others can come in, of what the administrator of this machine leaves.

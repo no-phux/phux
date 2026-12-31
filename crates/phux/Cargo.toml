@@ -66,6 +66,7 @@ phux-mcp.workspace = true
 phux-usage.workspace = true
 # `phux agent tree|surface|page|doc|app`: the producers the verbs run.
 # `phux creator page`: browser pages on the server.
+phux-document.workspace = true
 phux-page.workspace = true
 # `phux creator window`: programs with windows on the server.
 phux-window.workspace = true

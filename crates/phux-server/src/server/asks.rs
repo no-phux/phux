@@ -93,6 +93,8 @@ impl Server {
         if matches!(message, FromClient::Detach(_)) {
             return false;
         }
+        let mut message = message;
+        self.makers.renamed.in_request(&mut message);
         let head = Head::of(&message);
         let starts = matches!(message, FromClient::Apply(_)).then(|| message.clone());
         if let Err(no) = self.do_or_hold(client, message, now) {

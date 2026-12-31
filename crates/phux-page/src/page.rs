@@ -6,18 +6,19 @@ use std::time::{Duration, Instant};
 
 use phux_core::block::{Opaque, Outcome};
 use phux_protocol::input::InputEvent;
+use phux_protocol::v2::host::open::{HTML, HTML_ALONE, NAVIGATE, WRITE};
 use phux_protocol::v2::host::{FIND, TEXT};
 use phux_resource::creator::{
     Activity, Call, CallFailed, Report, Size, Start, StartSummary, Status, Stop, Tag, status_line,
 };
+use phux_tile::given::{answer, content, keep};
 use phux_tile::{Hands, Kind, Order, Outlet, Said, Voice, failed_at, tidy};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::address::{is_address, is_web, outward};
 use crate::browser::Settings;
-use crate::declare::{DOCUMENT, FORMAT, declaration};
-use crate::document::{self, HTML, HTML_ALONE, WRITE, content, keep};
+use crate::declare::{FORMAT, declaration};
 use crate::find::Finder;
 use crate::keys::{self, Pointer};
 use crate::methods;
@@ -54,8 +55,8 @@ impl Kind for Pages {
         declaration()
     }
 
-    fn review(&self, flavor: &str, saved: Opaque, kept: Option<&Opaque>) -> (Opaque, StartSummary) {
-        review(flavor, saved, kept)
+    fn review(&self, _: &str, saved: Opaque, kept: Option<&Opaque>) -> (Opaque, StartSummary) {
+        review(saved, kept)
     }
 
     fn begin(
@@ -65,13 +66,9 @@ impl Kind for Pages {
         voice: Voice,
         told: mpsc::UnboundedReceiver<Order>,
     ) {
-        if start.flavor.as_str() == DOCUMENT {
-            tokio::task::spawn_local(document::run(start, voice, told));
-        } else {
-            let browser = self.browser.clone();
-            let place = Place { home, browser };
-            tokio::task::spawn_local(lives(start, place, voice, told));
-        }
+        let browser = self.browser.clone();
+        let place = Place { home, browser };
+        tokio::task::spawn_local(lives(start, place, voice, told));
     }
 }
 
@@ -461,7 +458,7 @@ impl Page {
         } else {
             self.tools.say("Page.navigate", &json!({"url": HERE}));
         }
-        Ok(methods::answer(&json!({})))
+        Ok(answer(&json!({})))
     }
 
     fn asked(&mut self, request: u64, call: Call) {
@@ -470,7 +467,7 @@ impl Page {
             return self.voice.say(Said::Answer(request, answer));
         }
         let is_alone = self.shown.as_ref().is_some_and(|shown| !shown.has_network);
-        if is_alone && call.method.as_str() == "navigate" {
+        if is_alone && call.method.as_str() == NAVIGATE {
             let why = "this page is shown without network".to_owned();
             return self
                 .voice

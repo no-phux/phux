@@ -11,6 +11,7 @@ const BUNDLED_UNITS: &[&str] = &[
     "distros/starter",
     "plugins/agent-stats",
     "plugins/agent-tools",
+    "plugins/browser",
     "plugins/continuum",
     "plugins/host-stats",
     "plugins/usage",
