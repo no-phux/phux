@@ -35,3 +35,19 @@ priv fn browse(rows: [Row], mode: Scope) -> Vec<Row> {
     }
     out
 }
+
+/// What the pane ran, newest first, or best first once something is typed.
+priv fn ran_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
+    let wanted = bphux.input.Wanted.new(s.query)
+    let scored: Vec<(i64, u64)> = []
+    for i in 0..f.ran.len() { if wanted.score(f.ran[i].text, "") is .Some(n) { scored.push((if wanted.is_empty() { 0 } else { n }, i)) } }
+    bphux.input.by_score(mut scored)
+    let out: Vec<Row> = []
+    for (_, i) in scored {
+        let r: view bphux.input.Ran = f.ran[i]
+        let detail = if r.up == 1 { "1 line up" } else { "${r.up} lines up" }
+        out.push(Row { title: r.text.clone(), detail, marks: wanted.marks(r.text), go: .Command { row: r.row, text: r.text.clone() } })
+    }
+    if out.is_empty() { out.push(Row { title: if f.ran.is_empty() { "No commands to go to" } else { "Nothing matches" }, detail: if f.ran.is_empty() { "A shell marks them with shell-integration on" } else { "" }, why: "none", go: .None }) }
+    out
+}

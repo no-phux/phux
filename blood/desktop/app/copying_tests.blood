@@ -154,3 +154,25 @@ test "a pane too wide for its room follows the cursor, and shows the start of it
     let _ = a.settle()
     std.test.assert_eq("left out", a.windows[0].facts.frames[0].tiles[0].left, 0)
 }
+
+test "the finder lists what the pane ran, takes in the older lines, and goes there" {
+    let make = "\x1b]133;A\x07$ \x1b]133;B\x07make\r\n\x1b]133;C\x07a\r\nb\r\nc\r\nd\r\ne\r\n\x1b]133;D;0\x07"
+    let a = reading("${make}\x1b]133;A\x07$ \x1b]133;B\x07")
+    let on = a.windows[0].facts.focus
+    let out = desk.base.Out {}
+    out.run_on("jump-to-command", on)
+    a.carry_out(0, mut out)
+    let _ = a.settle()
+    assert a.lines[0].core.keep_all == .Some(pane_no(1))
+    prints(mut a, "ls\r\n\x1b]133;C\x07x\r\n")
+    std.test.assert_eq("listed", [r.text.clone() for r in a.windows[0].facts.ran], ["ls", "make"])
+    let o = a.windows[0].top() ?? desk.base.Over { area: "" }
+    let f = a.windows[0].facts.clone()
+    desk.finder.update(mut a.windows[0].areas.finder, f, .Typed { text: "mak" }, mut out)
+    assert [r.title.clone() for r in desk.finder.rows(a.windows[0].areas.finder, f, o)] == ["make"]
+    desk.finder.update(mut a.windows[0].areas.finder, f, .Take { row: .None }, mut out)
+    a.carry_out(0, mut out)
+    let _ = a.settle()
+    for p in a.lines[0].core.client.panes { if p.id == pane_no(1) { std.test.assert_eq("there", p.replica.screen.row_text(0).trim(), "$ make") } }
+    assert a.windows[0].top() is .None && a.lines[0].core.keep_all is .None
+}

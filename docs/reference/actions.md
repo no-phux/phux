@@ -80,6 +80,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `next-unseen` | Pane |  | Jump to the next waiting pane, then to what nobody has seen, finishes and bells first |
 | `find-in-panes` | Pane | `text?` (bare opens an interactive prompt) | Find text in every pane's screen and history, then go to a match in copy mode |
 | `find-jump` | — | `resource` (`@N`, or `host/@N` for a pane on another machine); `text`; `nth?` (which match, counting from the newest); `session?` (the pane's session, when it is not this one) | Go to a pane and open copy mode on a match of its text |
+| `jump-to-command` | Pane |  | List the commands run in the focused pane, whose shell has to mark them (`defaults.shell-integration`), and scroll to the one you choose |
 | `return-from-attention` | Pane |  | Return to where attention navigation started |
 | `navigate-back` | Pane |  | Go back to the pane, tab, session or machine visited before this one |
 | `navigate-forward` | Pane |  | Go forward again after navigating back |

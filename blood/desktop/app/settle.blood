@@ -7,7 +7,7 @@ pub fn App.catch_up(mut a: App, told: bool) -> bool {
     let said = false
     for l in mut a.lines { if std.mem.take(mut l.core.touched) { said = true } }
     if said { let _ = a.settle(); return true }
-    if told || a.behind || a.windows.any({ w => !(w.between is .No) }) || a.lines.any({ l => l.core.approvals_due }) { return a.settle() }
+    if told || a.behind || a.lists_ran() || a.windows.any({ w => !(w.between is .No) }) || a.lines.any({ l => l.core.approvals_due }) { return a.settle() }
     if !std.mem.take(mut a.typed) && !a.lines.any({ l => l.core.printed }) { return false }
     let called = a.names_shown()
     let at: u64 = 0
@@ -77,6 +77,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     for w in a.windows { keep_all(w.facts.frames, mut kept); keep_all(w.drawn().frames, mut kept); kept.append_move(w.kept_panes.clone()) }
     a.panes.keep(kept)
     if a.seek_on() { changed = true }
+    if a.list_ran() { changed = true }
     // What was drawn right after a message had the facts from before it.
     if std.mem.take(mut a.behind) { changed = true }
     let found = a.found()

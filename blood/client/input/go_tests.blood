@@ -240,3 +240,52 @@ test "a link of a document into another session is a reason to wake, and leads t
     r.wait(100)
     assert r.core.client.focus() == .Some(pid(9)) && r.input.wake(r.core.client) is .None
 }
+
+/// Prompts and commands as zsh, bash and fish mark them.
+priv fn shell_ran(command: str, printed: str) -> str { "\x1b]133;A\x07$ \x1b]133;B\x07${command}\r\n\x1b]133;C\x07${printed}\x1b]133;D;0\x07" }
+
+test "a command chosen from the list comes to the top of its pane" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"jump-to-command\"\n")
+    let many = std.text.join(["row" for _ in 0..60u64], "\r\n")
+    r.print(1, "${shell_ran("make one", "${many}\r\n")}${shell_ran("make two", "")}${shell_ran("make one", "${many}\r\n")}\x1b]133;A\x07$ \x1b]133;B\x07half")
+    r.send(F1)
+    assert r.core.client.overlay is .Some(.Menu { rows, .. }) && [c.label.clone() for c in rows] == ["make one", "make two", "make one"]
+    // The older of the two that read the same, though more came since.
+    r.send("\x1b[B\x1b[B")
+    r.print(1, "\r\nmore\r\n")
+    r.send("\r")
+    let t: view vt.Terminal = r.core.client.panes[0].replica.screen
+    assert r.core.client.overlay is .None && r.core.keep_all is .None
+    std.test.assert_eq("at the top", t.scrollback_len() - t.viewport_offset(), 0)
+    r.send("${F1}two\r")
+    std.test.assert_eq("found by its words", r.core.client.panes[0].replica.screen.row_text(0).trim(), "$ make two")
+}
+
+test "the list of commands waits for the older lines, and Escape ends the wait" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"jump-to-command\"\n")
+    r.print(1, shell_ran("new", ""))
+    r.core.client.panes[0].replica.left_out = true
+    r.send(F1)
+    assert r.core.client.overlay is .Some(.Wait { .. }) && r.core.keep_all == .Some(pid(1))
+    r.wait(100)
+    assert r.core.client.overlay is .Some(.Wait { .. })
+    r.core.client.panes[0].replica.left_out = false
+    r.wait(100)
+    assert r.core.client.overlay is .Some(.Menu { .. }) && r.core.keep_all == .Some(pid(1))
+    r.send("\x1b[27u")
+    r.core.client.panes[0].replica.left_out = true
+    r.send("${F1}\x1b[27u")
+    r.wait(100)
+    r.wait(6000)
+    assert r.core.client.overlay is .None && r.core.keep_all is .None
+    r.send("${F1}")
+    r.wait(6000)
+    assert r.core.client.overlay is .Some(.Menu { .. })
+}
+
+test "a pane without marks says that it has no commands" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"jump-to-command\"\n")
+    r.print(1, "$ ls\r\na\r\n")
+    r.send(F1)
+    assert r.core.client.overlay is .None && r.said().starts_with("no commands")
+}

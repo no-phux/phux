@@ -75,6 +75,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "next-unseen",
     "find-in-panes",
     "find-jump",
+    "jump-to-command",
     "return-from-attention",
     "navigate-back",
     "navigate-forward",
