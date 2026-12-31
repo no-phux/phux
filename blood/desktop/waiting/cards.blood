@@ -18,6 +18,8 @@ pub struct Card {
     pub text: str,
     pub more: bphux.state.More = bphux.state.More {},
     pub choices: Vec<str> = [],
+    /// Where it is answered. For some questions that is only the program that asks.
+    pub at: bphux.state.AnswerAt = .Here,
     pub id: str = "",
     /// What the program calls its question.
     pub asked: str = "",
@@ -41,7 +43,7 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id ?? "").cmp(age(s, b.id ?? "")) }
     for w in questions {
         if w.id is .None { out.push(Card { about: .Blocked, name: whose(w), text: "It waits for you in its pane.", id: card_id(w), line: w.place.line, pane: w.place.pane.clone() }); continue }
-        out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", more: w.more.clone(), choices: w.answers.clone(), id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
+        out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", more: w.more.clone(), choices: w.answers.clone(), at: w.at, id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
     }
     for h in s.held {
         let note = if h.away { is_away(h.computer) } else if s.stale == h.id { "The list changed. Nothing was sent." } else if h.secret { IN_A_TERMINAL } else { "" }
