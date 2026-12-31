@@ -1,6 +1,7 @@
 //! What a person or a program does to a block: input, its size, who has the
 //! keyboard, and signals.
 
+use std::cell::Cell;
 use std::io::Write as _;
 
 use bytes::Bytes;
@@ -28,7 +29,20 @@ impl Client {
 
     /// Hear until a view shows this.
     pub fn shows(&mut self, stream: StreamId, text: &str) {
-        self.until(text, |client| client.views[&stream].text().contains(text));
+        // Only what is new since the last look: a large picture comes in many messages, and to
+        // read all of it after each takes longer than the server does.
+        let looked = Cell::new((0, 0));
+        self.until(text, |client| {
+            let view = &client.views[&stream];
+            let (cuts, len) = looked.replace((view.cuts, view.bytes.len()));
+            let is_same = cuts == view.cuts;
+            let from = if is_same {
+                len.saturating_sub(text.len())
+            } else {
+                0
+            };
+            String::from_utf8_lossy(&view.bytes[from..]).contains(text)
+        });
     }
 
     pub fn type_in(&mut self, stream: StreamId, text: &str) {
