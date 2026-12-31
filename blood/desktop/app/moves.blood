@@ -54,14 +54,19 @@ pub fn App.shut(mut a: App, w: u64, on: desk.base.PaneRef, undo: bool) {
     a.go_on_from(w, on)
 }
 
-/// A shell in the folder of a pane whose program ended, where that one was. The server puts nothing beside a
+/// Whether it starts as it was, and no shell takes its place: a restart of the server ended it and not the person or
+/// itself, or it is no terminal, where no shell can come.
+priv fn starts_as_it_was(core: bphux.state.Core, p: bphux.state.Pane) -> bool { core.can_start(p.id) && (p.is_content || was_cut(core, p.id)) }
+
+priv fn was_cut(core: bphux.state.Core, id: bphux.state.PaneId) -> bool { if core.stopped_in(id) is .Some(s) { s.cut } else { false } }
+
+/// What ran in a pane again, or a shell in the folder of a pane whose program ended, where that one was. The server puts nothing beside a
 /// pane that has ended, so it goes beside its neighbour, or has the tab to itself as that one had.
 pub fn App.start_again(mut a: App, on: desk.base.PaneRef) {
     let n = a.line(on.line) ?? { return }
     let p = a.lines[n].core.client.pane(on.pane) ?? { return }
     if p.ended is .None { return }
-    // Anything but a terminal has no shell to come in its place.
-    if p.is_content && a.lines[n].core.can_start(on.pane) { let _ = a.lines[n].core.enter(on.pane); return }
+    if starts_as_it_was(a.lines[n].core, p) { let _ = a.lines[n].core.enter(on.pane); return }
     let cwd = p.cwd.clone()
     let by = a.lines[n].core.neighbour_of(on.pane)
     // First, so that the session is never without a pane.
