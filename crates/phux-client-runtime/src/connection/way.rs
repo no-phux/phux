@@ -15,7 +15,7 @@ use super::silence::diagnose;
 use super::trace::phase;
 use super::{ConnectionEnd, Target, Transport};
 use crate::dial::{Dial, dial_message, timed_out};
-use crate::reconnect::is_fatal_refusal;
+use crate::reconnect::{NOT_LISTENING, is_fatal_refusal};
 
 /// Why there is no [`Way`], or no more.
 #[derive(Debug, Error)]
@@ -32,6 +32,14 @@ pub enum WayError {
 }
 
 impl WayError {
+    /// What to say on a phone when the computer answered the probe that
+    /// follows a silent dial, so it is not asleep. `None`: that is not known.
+    #[must_use]
+    pub fn only_phux_is_silent(&self) -> Option<&'static str> {
+        matches!(self, Self::Broke(why) if why.to_string().contains(NOT_LISTENING))
+            .then_some("The computer answers, but phux does not")
+    }
+
     fn broke(why: String) -> Self {
         Self::Broke(io::Error::other(why))
     }
