@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.17.0-blood.1 (2026-12-31)
+## [0.17.0-blood.1](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.5...opencode-plugin-v0.17.0-blood.1) (2026-12-31)
 
 For phux 2.0, under the npm tag `blood`. phux 1.x keeps 0.16.
 
