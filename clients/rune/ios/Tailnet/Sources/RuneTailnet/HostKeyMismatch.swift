@@ -58,7 +58,8 @@ public struct HostKeyMismatch: Sendable, Equatable {
     func explanation(of subject: String) -> String {
         let file = "/etc/ssh/ssh_host_\((presented?.type ?? "ED25519").lowercased())_key.pub"
         return """
-        The SSH host key of \(subject) is not one your tailnet lists, so Phux stopped before signing in.
+        The SSH host key of \(subject) is not one your tailnet lists, so Phux did not sign in. \
+        Something else may have answered: check before you try again.
 
         \(fingerprints)
 
@@ -66,7 +67,7 @@ public struct HostKeyMismatch: Sendable, Equatable {
         ssh-keygen -lf \(file)
 
         If it prints the key shown now, the tailnet's list is old: restart Tailscale on that computer, then try again. \
-        If it prints another key, something else may have answered. Don't sign in.
+        If it prints another key, don't sign in.
         """
     }
 }
