@@ -323,14 +323,16 @@ final class TailscaleSetupController: UITableViewController {
 
     private func showPairingFailure(_ error: Error, peer: TailnetPeer, username: String) {
         showPairingFailure(detail: Self.pairingFailure(error), peer: peer, username: username,
-                           retry: !Self.needsKeySignIn(error))
+                           copy: HostKeyMismatch.of(error)?.fingerprints, retry: !Self.needsKeySignIn(error))
     }
 
-    private func showPairingFailure(detail: String, peer: TailnetPeer, username: String, retry: Bool = true) {
+    private func showPairingFailure(detail: String, peer: TailnetPeer, username: String,
+                                    copy: String? = nil, retry: Bool = true) {
         message = detail
         UINotificationFeedbackGenerator().notificationOccurred(.error)
-        let alert = SSHAccountPrompt.failure(peer: peer, message: detail, retry: retry ? { [weak self] in
-            self?.confirmSSH(peer, username: username)
+        let alert = SSHAccountPrompt.failure(peer: peer, message: detail, copy: copy, retry: retry ? { [weak self] in
+            guard let self else { return }
+            self.confirmSSH(TailnetPairing.current(peer, among: self.snapshot.peers), username: username)
         } : nil, back: { [weak self] in
             self?.navigationController?.popToRootViewController(animated: true)
         })

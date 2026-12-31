@@ -57,7 +57,7 @@ public enum SSHFailure: Error, Sendable, Equatable, LocalizedError {
     /// Nothing answered at the address (refused, unreachable, timed out).
     case unreachable(String)
     /// The host key matched none the tailnet reported for this computer.
-    case hostKeyMismatch
+    case hostKeyMismatch(HostKeyMismatch)
     /// Every method was tried and refused. `passwordAccepted` says whether
     /// the server, when last asked, would take a password. When it would
     /// not, it wants a step this client can't answer: keyboard-interactive
@@ -76,7 +76,7 @@ public enum SSHFailure: Error, Sendable, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unreachable: "SSH could not reach this computer. Check Tailscale and Remote Login."
-        case .hostKeyMismatch: "The SSH host key did not match this computer's tailnet map."
+        case let .hostKeyMismatch(keys): keys.explanation(of: "this computer")
         case .authenticationFailed(passwordAccepted: true): "SSH requires the computer account password."
         case .authenticationFailed(passwordAccepted: false): "This computer asks for a sign-in step Phux can't answer yet, such as a one-time code."
         case .keyOnly: "This computer accepts only SSH key sign-in, which Phux doesn't do."
@@ -130,7 +130,7 @@ final class SSHConnection: Sendable {
                 try channel.pipeline.syncOperations.addHandler(
                     AuthenticationWatch(
                         authenticated: authenticated, onBanner: onBanner,
-                        failure: { serverAuth.rejected ? .hostKeyMismatch : userAuth.failure }
+                        failure: { serverAuth.rejected.map(SSHFailure.hostKeyMismatch) ?? userAuth.failure }
                     )
                 )
             }
@@ -343,10 +343,10 @@ private final class OfferingUserAuth: NIOSSHClientUserAuthenticationDelegate, @u
     }
 }
 
-/// Applies an ``SSHHostKeyPolicy`` and remembers a rejection.
+/// Applies an ``SSHHostKeyPolicy`` and remembers the keys of a rejection.
 private final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate, @unchecked Sendable {
     private let policy: SSHHostKeyPolicy
-    private(set) var rejected = false
+    private(set) var rejected: HostKeyMismatch?
 
     init(policy: SSHHostKeyPolicy) {
         self.policy = policy
@@ -356,10 +356,11 @@ private final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate, @unc
         hostKey: NIOSSHPublicKey,
         validationCompletePromise: EventLoopPromise<Void>
     ) {
-        guard SSHHostKeyPolicyCheck.accepts(String(openSSHPublicKey: hostKey), policy: policy)
-        else {
-            rejected = true
-            validationCompletePromise.fail(SSHFailure.hostKeyMismatch)
+        let presented = String(openSSHPublicKey: hostKey)
+        if case let .pinned(keys) = policy, !SSHHostKeyPolicyCheck.accepts(presented, policy: policy) {
+            let mismatch = HostKeyMismatch(presented: presented, listed: keys)
+            rejected = mismatch
+            validationCompletePromise.fail(SSHFailure.hostKeyMismatch(mismatch))
             return
         }
         validationCompletePromise.succeed(())
