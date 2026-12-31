@@ -61,7 +61,7 @@ fix.
 - **You can't reach it with ssh at all**: use [Tailscale](https://docs.phux.sh/tailscale),
   or [a relay](./remote-reference.md#relays) that both computers can reach.
 
-[More fixes](./remote-reference.md#troubleshooting).
+[More fixes](./remote-troubleshooting.md).
 
 **An older phux cannot pair with a new server.** New servers and the machines
 that pair with them sign with ML-DSA-87, which phux reads since 0.194.0: update

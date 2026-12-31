@@ -61,6 +61,12 @@ priv fn strip_tools(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, e
 priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: ui.View<Msg>) {
     let here = f.focus == .Some(t.pane.clone())
     let end = strip_width(x, t)
+    let taken = end < t.head.w
+    // The bar to find text is a part of the row, and the name gives way to it.
+    if f.hand is .None && f.finds_in() == .Some(t.pane.clone()) {
+        end = std.num.min(end, desk.base.find_place(f, t).x - t.head.x - desk.base.PAD)
+        if end <= 0.0 { return }
+    }
     v.row("strip", ui.Box.fixed(end, t.head.h)) { mut v =>
         let show = if f.hand is .Some(_) { here } else { f.detached || v.hover_within(v.scope_id()) }
         // Revealing the tools must never move the title or truncate it under the pointer.
@@ -71,7 +77,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
         let space = end - kept - apart
         let board = here && show_board(f, t, space)
         let width = space - if board { HIGH } else { 0.0 }
-        caption(f, x, t, here, width, end < t.head.w, mut v)
+        caption(f, x, t, here, width, taken, mut v)
         if board { header_board(f, t, mut v) }
         if apart > 0.0 { v.spacer("apart", .Fixed { pt: apart }, .Fixed { pt: 1.0 }) }
         if show && fits > 0.0 { visible_tools(f, t, fits, mut v) }

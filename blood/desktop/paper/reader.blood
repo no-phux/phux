@@ -221,9 +221,9 @@ pub fn Reader.seek(mut r: Reader, text: str, exact: bool) {
 }
 
 /// The match in view, and how many there are.
-pub fn Reader.found(r: Reader) -> Option<(u64, u64)> {
+pub fn Reader.found(r: Reader) -> Option<desk.base.Tally> {
     let .Some(s) = r.sought else { return .None }
-    .Some(if s.hits.is_empty() { (0, 0) } else { (s.at + 1, s.hits.len()) })
+    .Some(if s.hits.is_empty() { desk.base.Tally {} } else { desk.base.Tally { at: s.at + 1, of: s.hits.len() } })
 }
 
 priv fn Reader.finds(mut r: Reader, move does: desk.base.Finding) {

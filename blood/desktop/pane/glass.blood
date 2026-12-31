@@ -357,7 +357,7 @@ pub fn Panes.tick(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pan
     let i = p.all.find_index({ g => g.pane == on }) ?? { return false }
     let out: Vec<ui.terminal.PaneAction> = []
     p.all[i].view.dirty = false
-    let none = p.all[i].found() is .Some((_, 0))
+    let none = p.all[i].found() is .Some(n) && n.of == 0
     lend(mut p.all[i], mut pane) { mut v => v.tick(now_ns, mut out) }
     p.all[i].whole_words(mut pane.replica.screen)
     let changed = p.all[i].view.dirty
