@@ -90,7 +90,7 @@ Two `paired` exceptions:
 - [Organization-managed credentials](./security.md#managed-by-an-organization): registered certificate, no pairing token.
 - [Tailnet owner access](./config.md#tailnet-owner-devices): your own Tailscale devices connect over QUIC without either.
 
-Network connections (including relay hops) prefer X25519MLKEM768, falling back to X25519.
+Network connections (including relay hops) use the post-quantum key exchange X25519MLKEM768 and nothing else. A client, server or self-hosted relay without it cannot connect: update phux there, and open shared sessions in a current browser.
 
 ## Who can do what
 
