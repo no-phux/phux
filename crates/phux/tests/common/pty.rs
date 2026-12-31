@@ -57,6 +57,7 @@ fn isolated_client_command(
     command.env("RUST_LOG", "off");
     command.env("XDG_CONFIG_HOME", config);
     command.env("XDG_STATE_HOME", &ambient::isolated_xdg().state);
+    command.env("XDG_DATA_HOME", ambient::isolated_xdg().data());
     configure(config, &mut command);
     // Not before: some start from an empty environment.
     if command.get_env("PHUX_BLOOD_TUI").is_none() {

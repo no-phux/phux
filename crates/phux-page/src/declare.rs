@@ -1,11 +1,11 @@
 //! What this creator says of itself.
 
+use phux_protocol::v2::host::open::{NAVIGATE, WRITE};
 use phux_protocol::v2::host::{FIND, TEXT};
 use phux_resource::creator::CONTRACT;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::document::{FORMATS, WRITE};
 use crate::find::MOST_TEXT;
 
 /// The name it registers under. Names that begin with `phux.` are for what is
@@ -13,10 +13,6 @@ use crate::find::MOST_TEXT;
 pub const CREATOR: &str = "sh.phux.page";
 /// A page of the web.
 pub const FLAVOR: &str = "page";
-/// A text or a picture that somebody gave.
-pub const DOCUMENT: &str = "document";
-/// What a document shows.
-pub(crate) const CONTENT: &str = "content";
 /// How its options, its methods' arguments and most answers are written.
 pub const FORMAT: &str = "application/json";
 
@@ -35,7 +31,7 @@ pub struct Options {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
     /// It has none: this is what it is called, and [`WRITE`] brings its HTML.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "name", skip_serializing_if = "Option::is_none")]
     pub shown: Option<String>,
     /// Whether one without an address may reach the network.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -49,7 +45,7 @@ impl Options {
         let broken = |why| format!("its options are not right: {why}");
         let said: Value = serde_json::from_slice(options).map_err(broken)?;
         let names = said.as_object().into_iter().flat_map(|said| said.keys());
-        let known = ["url", "shown", "network"];
+        let known = ["url", "name", "shown", "network"];
         if let Some(name) = names
             .into_iter()
             .find(|name| !known.contains(&name.as_str()))
@@ -57,8 +53,8 @@ impl Options {
             let name = name.escape_default().take(40).collect::<String>();
             return Err(if matches!(&*name, "browser" | "args") {
                 format!(
-                    "a page cannot say its {name}: `[defaults] browser` in config.toml, where \
-                     the pages run, says which browser shows them and with what"
+                    "a page cannot say its {name}: the settings of the browser plugin, where \
+                     the pages run, say which browser shows them and with what"
                 )
             } else {
                 format!("a page has no option {name}")
@@ -90,7 +86,7 @@ fn methods() -> Vec<Method> {
     let text = json!({"type": "string"});
     let none = || object(&json!({}), &[]);
     vec![
-        writes("navigate", object(&json!({"url": text}), &["url"])),
+        writes(NAVIGATE, object(&json!({"url": text}), &["url"])),
         writes("back", none()),
         writes("forward", none()),
         writes("reload", none()),
@@ -168,32 +164,6 @@ fn method(method: &Method) -> Value {
     })
 }
 
-/// It reaches nothing, so it takes no more than any other block.
-fn document() -> Value {
-    json!({
-        "name": DOCUMENT,
-        "title": "Document",
-        "options_schema": object(&json!({"name": {"type": "string"}}), &[]).to_string(),
-        "options_format": FORMAT,
-        "outputs": [{
-            "name": CONTENT, "delivery": "snapshot", "formats": FORMATS,
-            "watch": {"verbs": ["observe"]},
-        }],
-        "methods": [{
-            "name": WRITE, "effect": "write", "need": {"verbs": ["input"]},
-            "repeat": "safe", "timeout_ms": 30_000,
-        }, {
-            "name": TEXT, "effect": "read", "need": {"verbs": ["observe"]},
-            "args_schema": text_args().to_string(), "repeat": "safe", "timeout_ms": 30_000,
-        }],
-        "facts": {
-            "placeable": true, "needs_binding": false, "can_be_bound_to": false,
-            "can_run_again": true, "controllable": false, "ends_with": "creator",
-            "holds_server": true, "converses": false,
-        },
-    })
-}
-
 /// The declaration, as the server reads it.
 #[must_use]
 pub fn declaration() -> Value {
@@ -204,7 +174,8 @@ pub fn declaration() -> Value {
         })
     };
     let options = json!({
-        "url": {"type": "string"}, "shown": {"type": "string"}, "network": {"type": "boolean"},
+        "url": {"type": "string"}, "name": {"type": "string"}, "shown": {"type": "string"},
+        "network": {"type": "boolean"},
     });
     json!({
         "name": CREATOR,
@@ -227,7 +198,7 @@ pub fn declaration() -> Value {
                 "can_run_again": true, "controllable": true, "ends_with": "creator",
                 "holds_server": true, "converses": false,
             },
-        }, document()],
+        }],
     })
 }
 
@@ -251,7 +222,7 @@ mod tests {
             r#"{"url": "a.b", "args": ["--utility-cmd-prefix=/bin/sh"]}"#,
         ] {
             let why = read(said).err().unwrap_or_default();
-            assert!(why.contains("`[defaults] browser`"), "{said}: {why}");
+            assert!(why.contains("the browser plugin"), "{said}: {why}");
         }
         assert!(read(r#"{"program": "sh"}"#).is_err());
     }

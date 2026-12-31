@@ -189,6 +189,7 @@ mod tests {
                 "phux.mission",
                 "phux.share",
                 "phux.terminal",
+                "sh.phux.document",
                 "sh.phux.page",
                 "sh.phux.window",
             ]

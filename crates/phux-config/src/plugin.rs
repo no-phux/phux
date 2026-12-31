@@ -2,8 +2,10 @@
 
 pub mod actions;
 pub mod builtin;
+mod creators;
 mod invocation;
 mod lint;
+pub use creators::PluginManifestCreator;
 pub use invocation::{ActionProtocol, Capability};
 mod loader;
 mod lua;
@@ -81,6 +83,10 @@ pub struct PluginManifest {
     /// Long-running sidecars the server supervises (`[[startup]]`).
     #[serde(default)]
     pub startup: Vec<PluginManifestStartup>,
+    /// Programs that make tiles, started when one is asked for
+    /// (`[[creators]]`).
+    #[serde(default)]
+    pub creators: Vec<PluginManifestCreator>,
     /// In-app UI scripts a desktop client may run (`[ui]`).
     #[serde(default)]
     pub ui: Option<PluginManifestUi>,

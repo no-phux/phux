@@ -64,6 +64,10 @@ pub(super) struct RawPluginManifest {
     themes: Vec<RawPluginManifestTheme>,
     #[serde(default)]
     startup: Vec<RawPluginManifestStartup>,
+    /// Programs that make tiles. The server starts one when a tile of it is
+    /// asked for.
+    #[serde(default)]
+    creators: Vec<super::creators::RawPluginManifestCreator>,
     /// In-app UI for the desktop app: scripts in a confined engine
     /// with only the capabilities listed.
     #[serde(default)]
@@ -253,16 +257,9 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest, PluginManifes
         id_of_sidebar,
         "plugin sidebar section",
     )?;
-    let themes = raw
-        .themes
-        .into_iter()
-        .map(|theme| normalize_theme(&theme, &plugin_root))
-        .collect::<Result<Vec<_>, _>>()?;
-    reject_duplicate_ids(
-        themes.iter().map(|theme| theme.name.as_str()),
-        "plugin theme",
-    )?;
+    let themes = normalize_themes(&raw.themes, &plugin_root)?;
     let startup = normalize_startup_section(raw.startup, raw.lua, &plugin_root, &id)?;
+    let creators = super::creators::normalize(raw.creators)?;
     let ui = raw
         .ui
         .map(|ui| super::ui::normalize_ui(&ui.entry, &ui.contract, &ui.capabilities, &plugin_root))
@@ -288,9 +285,21 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest, PluginManifes
         sidebar,
         themes,
         startup,
+        creators,
         ui,
         skipped,
     })
+}
+
+fn normalize_themes(
+    raw: &[RawPluginManifestTheme],
+    plugin_root: &Path,
+) -> Result<Vec<PluginManifestTheme>, PluginManifestError> {
+    let themes = raw.iter().map(|theme| normalize_theme(theme, plugin_root));
+    let themes = themes.collect::<Result<Vec<_>, _>>()?;
+    let names = themes.iter().map(|theme| theme.name.as_str());
+    reject_duplicate_ids(names, "plugin theme")?;
+    Ok(themes)
 }
 
 /// Validate one `[[themes]]` entry: a usable catalog name and a relative

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use phux_page::HTML;
+use phux_protocol::v2::host::open::HTML;
 use usage::Args;
 
 use crate::commands::{JsonOpt, SpawnSplit};
@@ -17,7 +17,8 @@ use crate::commands::{JsonOpt, SpawnSplit};
             stdout. The same command again shows what is there now in the same \
             tile.\n\n\
             HTML from a file has no network unless `--network` is given. An \
-            address, HTML and SVG need Chrome or Chromium where the server runs.",
+            address, HTML and SVG need a plugin that shows them where the server \
+            runs. The one that comes with phux needs Chrome or Chromium.",
     example = "phux show plan.md",
     example = "phux show localhost:3000",
     example = "make-report | phux show - --name report --type md",
@@ -110,6 +111,19 @@ impl Source {
 /// A drawing, which only a browser draws with all that is in it.
 pub(crate) const SVG: &str = "image/svg+xml";
 
+/// All that can be shown, if somebody there opens it.
+pub(crate) const FORMATS: [&str; 9] = [
+    "text/markdown",
+    "text/plain",
+    "application/json",
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    HTML,
+    SVG,
+];
+
 /// The format that a name or the end of a file's name stands for.
 pub(crate) fn format_named(end: &str) -> Option<&'static str> {
     Some(match end.to_ascii_lowercase().as_str() {
@@ -128,7 +142,7 @@ pub(crate) fn format_named(end: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HTML, SVG, Source, format_named};
+    use super::{FORMATS, Source, format_named};
 
     #[test]
     fn every_type_is_one_that_a_tile_can_be() {
@@ -137,10 +151,10 @@ mod tests {
         ];
         for name in all {
             let format = format_named(name).unwrap_or_default();
-            assert!(
-                [HTML, SVG].contains(&format) || phux_page::FORMATS.contains(&format),
-                "{name}: {format}"
-            );
+            assert!(FORMATS.contains(&format), "{name}: {format}");
+        }
+        for format in phux_document::FORMATS {
+            assert!(FORMATS.contains(&format), "{format}");
         }
         assert_eq!(format_named("exe"), None);
     }

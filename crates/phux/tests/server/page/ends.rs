@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
-use phux_server::server::{SOCKET, serve};
+use phux_server::server::{Maker, SOCKET, serve};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
@@ -281,8 +281,8 @@ fn whoever_asks_for_what_nobody_makes_reads_what_to_do() {
     let _stops = stop.clone().drop_guard();
     let mut config = plain(dir.clone(), stop);
     // This program knows no such flag.
-    let ends = vec!["--no-such-flag".into()];
-    config.programs = [("acme.ends".parse().unwrap(), ends)].into();
+    let ends = vec!["phux".into(), "--no-such-flag".into()];
+    config.programs = vec![Maker::new("acme.ends".parse().unwrap(), ends)];
     std::thread::spawn(move || in_this_thread(serve(config)).unwrap());
     let mut client = Client::new(&dir.join(SOCKET));
     let work = session(&mut client, "work");
@@ -290,7 +290,7 @@ fn whoever_asks_for_what_nobody_makes_reads_what_to_do() {
         ("acme.board", "Start the program that makes it"),
         ("acme.ends", "was started and ended at once"),
     ] {
-        let mut opening = phux_page::opening("http://a.invalid/").unwrap();
+        let mut opening = opening("http://a.invalid/");
         opening.block.made_by.creator = creator.parse().unwrap();
         let open = Request::open_tab(work, None, &OpenTab::of(opening));
         let no = client.apply(OperationId::from_bytes(rand_bytes()), &open);

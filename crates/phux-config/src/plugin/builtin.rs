@@ -1,8 +1,8 @@
 //! Built-in plugins: first-party plugins compiled into the `phux` binary and
 //! switched on or off by short name under `[builtin-plugins]`.
 //!
-//! The binary materializes its bundle into an immutable snapshot under the
-//! data root (`distro::bundled_snapshot`). [`apply`] turns every enabled
+//! The binary materializes its bundle into an immutable snapshot under
+//! [`root`] (`distro::bundled_snapshot`). [`apply`] turns every enabled
 //! name into an ordinary `[[plugins]]` entry pointing into that snapshot, so
 //! every consumer that reads `Config::plugins` (server, TUI, MCP, CLI) sees
 //! the plugin without knowing it is built in.
@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 use super::{PluginConfigEntry, load_plugin_manifest, resolve_manifest_path};
 use crate::Config;
-pub use crate::data_root;
+use crate::data_root;
+use crate::instance::{BuildKind, DEV_PROFILE, build_kind};
 
 /// Every built-in plugin, by its `[builtin-plugins]` name. Each one ships as
 /// `plugins/<name>/phux-plugin.toml` inside the bundled snapshot, and the
@@ -19,6 +20,7 @@ pub use crate::data_root;
 pub const BUILTIN_PLUGINS: &[&str] = &[
     "agent-stats",
     "agent-tools",
+    "browser",
     "continuum",
     "host-stats",
     "usage",
@@ -50,6 +52,18 @@ pub fn unknown(cfg: &Config) -> impl Iterator<Item = &str> {
         .filter(|name| !is_builtin(name))
 }
 
+/// Where the snapshot of what comes with this phux is: the data root, or its
+/// `phux-dev` sibling for a development build, which writes nothing beside what
+/// an installed phux has.
+#[must_use]
+pub fn root() -> Option<PathBuf> {
+    let root = data_root()?;
+    if build_kind() != BuildKind::Dev {
+        return Some(root);
+    }
+    Some(root.with_file_name(format!("phux-{DEV_PROFILE}")))
+}
+
 /// The manifest built-in `name` loads from, inside `snapshot`.
 #[must_use]
 pub fn manifest_in(snapshot: &Path, name: &str) -> PathBuf {
@@ -59,7 +73,7 @@ pub fn manifest_in(snapshot: &Path, name: &str) -> PathBuf {
 /// The built-in name whose current manifest is `manifest_path`, if it is one.
 #[must_use]
 pub fn name_of(manifest_path: &Path) -> Option<&'static str> {
-    let snapshot = crate::distro::bundled_snapshot(&data_root()?).ok()??;
+    let snapshot = crate::distro::bundled_snapshot(&root()?).ok()??;
     BUILTIN_PLUGINS
         .iter()
         .copied()
@@ -67,7 +81,7 @@ pub fn name_of(manifest_path: &Path) -> Option<&'static str> {
 }
 
 /// Append an entry for every enabled built-in plugin to `cfg.plugins`, after
-/// the user's own, from the current bundled snapshot under [`data_root`].
+/// the user's own, from the current bundled snapshot under [`root`].
 ///
 /// A built-in whose plugin id an entry already claims (a distro or the
 /// person listed the same plugin) is skipped: the catalog refuses two
@@ -77,7 +91,7 @@ pub fn apply(cfg: &mut Config, config_path: &Path) {
     if enabled(cfg).is_empty() {
         return;
     }
-    let snapshot = match data_root().map(|root| crate::distro::bundled_snapshot(&root)) {
+    let snapshot = match root().map(|root| crate::distro::bundled_snapshot(&root)) {
         Some(Ok(Some(snapshot))) => snapshot,
         Some(Err(err)) => {
             tracing::warn!(error = %err, "built-in plugins skipped: bundled snapshot unreadable");
@@ -163,18 +177,15 @@ mod tests {
     }
 
     #[test]
-    fn opt_in_builtins_stay_off_by_default() -> TestResult {
-        let mut cfg = config("")?;
-        assert!(enabled(&cfg).is_empty());
-        apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo()?);
-        assert!(cfg.plugins.is_empty());
+    fn only_the_browser_is_on_by_default() -> TestResult {
+        assert_eq!(enabled(&config("")?), ["browser"]);
         Ok(())
     }
 
     #[test]
     fn switched_on_builtin_appends_after_user_entries() -> TestResult {
         let mut cfg = config(
-            "[builtin-plugins]\ncontinuum = true\n\n[[plugins]]\nmanifest = \"/mine/phux-plugin.toml\"\n",
+            "[builtin-plugins]\nbrowser = false\ncontinuum = true\n\n[[plugins]]\nmanifest = \"/mine/phux-plugin.toml\"\n",
         )?;
         apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo()?);
         assert_eq!(cfg.plugins.len(), 2);
@@ -186,7 +197,8 @@ mod tests {
 
     #[test]
     fn switched_off_builtin_adds_nothing() -> TestResult {
-        let mut cfg = config("[builtin-plugins]\ncontinuum = true\nusage = false\n")?;
+        let mut cfg =
+            config("[builtin-plugins]\nbrowser = false\ncontinuum = true\nusage = false\n")?;
         cfg.builtin_plugins.insert("continuum".into(), false);
         apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo()?);
         assert!(cfg.plugins.is_empty());
@@ -195,7 +207,7 @@ mod tests {
 
     #[test]
     fn unknown_name_is_reported_and_ignored() -> TestResult {
-        let mut cfg = config("[builtin-plugins]\nnot-a-plugin = true\n")?;
+        let mut cfg = config("[builtin-plugins]\nbrowser = false\nnot-a-plugin = true\n")?;
         assert_eq!(unknown(&cfg).collect::<Vec<_>>(), ["not-a-plugin"]);
         assert!(enabled(&cfg).is_empty());
         apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo()?);
@@ -207,7 +219,7 @@ mod tests {
     fn builtin_already_listed_by_id_is_not_added_twice() -> TestResult {
         let listed = repo()?.join("plugins/continuum/phux-plugin.toml");
         let mut cfg = config(&format!(
-            "[builtin-plugins]\ncontinuum = true\nusage = true\n\n[[plugins]]\nmanifest = {:?}\nenabled = false\n",
+            "[builtin-plugins]\nbrowser = false\ncontinuum = true\nusage = true\n\n[[plugins]]\nmanifest = {:?}\nenabled = false\n",
             listed.display().to_string()
         ))?;
         // A different copy of the same plugin id, e.g. an older snapshot.
@@ -228,7 +240,7 @@ mod tests {
 
     #[test]
     fn missing_snapshot_manifest_is_skipped() -> TestResult {
-        let mut cfg = config("[builtin-plugins]\ncontinuum = true\n")?;
+        let mut cfg = config("[builtin-plugins]\nbrowser = false\ncontinuum = true\n")?;
         let empty = tempfile::tempdir()?;
         apply_from(&mut cfg, Path::new("/nowhere/config.toml"), empty.path());
         assert!(cfg.plugins.is_empty());

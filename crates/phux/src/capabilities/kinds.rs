@@ -14,7 +14,7 @@ use crate::commands::verbs;
 /// How long a server that may run has to say what others declared to it.
 const SAYS_WITHIN: Duration = Duration::from_secs(2);
 
-/// What the creators that are part of phux declare, by name.
+/// What the creators that come with phux declare, by name.
 pub(crate) fn built_in() -> Vec<Declaration> {
     let own = phux_server::server::declarations();
     let beside = [
@@ -23,8 +23,12 @@ pub(crate) fn built_in() -> Vec<Declaration> {
         verbs::mission_declaration(),
     ];
     let mut all: Vec<_> = own.iter().chain(&beside).map(as_sent).collect();
-    all.push(as_sent(&phux_page::declaration()));
-    all.push(as_sent(&phux_window::declaration()));
+    let programs = [
+        phux_document::declaration(),
+        phux_page::declaration(),
+        phux_window::declaration(),
+    ];
+    all.extend(programs.iter().map(as_sent));
     all.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
     all
 }

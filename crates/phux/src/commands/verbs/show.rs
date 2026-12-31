@@ -15,17 +15,18 @@ use phux_client::app::ShowDocument;
 use phux_client::blocks::{LinkError, same};
 use phux_client::tree::DocumentInput;
 use phux_client_core::blocks::{Opening, Request};
-use phux_core::block::{Block, CloseTarget, FlavorRef, PlaceAt};
-use phux_page::{FORMATS, HTML, HTML_ALONE, KEPT_BYTES, WRITE};
+use phux_core::block::{Block, CloseTarget, FlavorRef, MAX_SAVED_BYTES, PlaceAt};
 use phux_protocol::v2 as wire;
+use phux_protocol::v2::host::open::{HTML, HTML_ALONE, WRITE};
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::MAX_SNAPSHOT_BYTES;
 use sha2::{Digest as _, Sha256};
 
+use super::opener::{What, before};
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
 use crate::commands::attach::far;
 use crate::commands::ls::local_hostname;
-use crate::commands::{SVG, ShowArgs, Source, format_named};
+use crate::commands::{FORMATS, SVG, ShowArgs, Source, format_named};
 
 /// How often a file that is followed is looked at.
 const LOOKS_EVERY: Duration = Duration::from_millis(300);
@@ -52,8 +53,7 @@ fn refused(why: impl Into<String>, remedy: &str) -> Refusal {
 fn format_of(args: &ShowArgs, path: &Path, bytes: &[u8]) -> Result<&'static str, Refusal> {
     const TYPES: &str = "`--type` is md, html, text, json, svg, png, jpg, gif or webp";
     if let Some(said) = &args.kind {
-        let known = FORMATS.into_iter().chain([HTML, SVG]);
-        let whole = known.into_iter().find(|format| format == said);
+        let whole = FORMATS.into_iter().find(|format| format == said);
         let why = || format!("there is no type {}", crate::output::quoted(said));
         return (whole.or_else(|| format_named(said))).ok_or_else(|| refused(why(), TYPES));
     }
@@ -152,15 +152,15 @@ fn key(source: &Source, content: &Content) -> String {
     format!("{KEY}{}", hex::encode(&digest[..16]))
 }
 
-/// The tile that is made for it.
-fn opening(content: &Content) -> Result<Opening, LinkError> {
-    match &content.given {
-        Given::Address(url) => phux_page::opening(url),
-        Given::Bytes(given) => match given.format.as_str() {
-            HTML => phux_page::showing(&content.name, true),
-            HTML_ALONE => phux_page::showing(&content.name, false),
-            _ => phux_page::document(&content.name),
-        },
+impl Content {
+    fn what(&self) -> What<'_> {
+        match &self.given {
+            Given::Address(url) => What::Address(url),
+            Given::Bytes(given) => What::Content {
+                name: &self.name,
+                format: given.format.as_str(),
+            },
+        }
     }
 }
 
@@ -171,7 +171,7 @@ pub(super) async fn run(mut server: Server, args: ShowArgs) -> Done {
     }
     let content = read(&args, &source)?;
     let key = key(&source, &content);
-    let opening = opening(&content)?;
+    let opening = server.opening(content.what()).await?;
     let place = server.place_to_show(&args).await?;
     let known = if args.new {
         None
@@ -205,7 +205,7 @@ fn say(server: &Server, tile: &wire::Match, given: &Given, is_new: bool) {
     let at = far::address(&phux_protocol::ids::ResourceId::local(tile.alias.0));
     let is_kept = match given {
         Given::Address(_) => true,
-        Given::Bytes(content) => content.bytes.len() <= KEPT_BYTES,
+        Given::Bytes(content) => content.bytes.len() <= MAX_SAVED_BYTES,
     };
     if server.json {
         let shown = ShowDocument {
@@ -223,7 +223,7 @@ fn say(server: &Server, tile: &wire::Match, given: &Given, is_new: bool) {
         created!(at, "{at} shows it anew");
     }
     if !is_kept {
-        let most = KEPT_BYTES >> 20;
+        let most = MAX_SAVED_BYTES >> 20;
         eprintln!("over {most} MiB is not kept: after a restart of the server, show it again");
     }
 }
@@ -279,7 +279,9 @@ impl Server {
         match self.block(&format!("^{block}")).await {
             Err(why) if why.err.code == codes::NO_SUCH_TARGET => Ok(None),
             // One that was moved away is somebody's own now.
-            Ok(tile) if tile.session != session || *tile.made_by != made_by => Ok(None),
+            Ok(tile) if tile.session != session || !before::is_of(&tile.made_by, &made_by) => {
+                Ok(None)
+            }
             Ok(tile) => {
                 self.wake(&tile).await?;
                 Ok(Some(tile))

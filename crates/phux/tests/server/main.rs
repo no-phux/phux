@@ -102,6 +102,7 @@ mod project;
 mod read;
 mod rec;
 mod relayed;
+mod renamed;
 mod resource;
 mod retry;
 mod revoked;

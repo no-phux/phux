@@ -18,6 +18,7 @@ use phux_protocol::wire::frame::{AttachTarget, SessionLifetime as Asked};
 use serde::Serialize;
 
 use super::attach::shown_last;
+use super::opener::What;
 use super::window;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes, without};
 use crate::commands::attach::far;
@@ -333,7 +334,7 @@ pub(super) async fn spawn(mut server: Server, args: SpawnArgs) -> Done {
     let keep = args.retain.is_some();
     let notices = args.notify.map(NotifyModeArg::notices);
     let made = if let (Some(browser), Some(url)) = (&args.app, &args.browser) {
-        let mut page = page_at(browser, url, &args.command)?;
+        let mut page = page_at(&mut server, browser, url, &args.command).await?;
         keeps(&mut page, keep);
         page.block.notices = notices;
         put(&mut server, page, operation, at).await?
@@ -382,13 +383,21 @@ pub(super) fn say_made(server: &Server, made: Made) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// A web page at `url`. Which browser shows it is for the settings of whoever
-/// runs the server to say, so a name only says that it is one.
-fn page_at(browser: &str, url: &str, args: &[String]) -> Result<Opening, Refusal> {
-    const REMEDY: &str = "name `chrome` and nothing after `--`; `[defaults] browser` in \
-                          config.toml says which browser shows web pages, and with what";
+/// What people call a browser here. Which one shows a page is for whoever runs
+/// the server to say, so a name only says that it is one.
+const BROWSERS: [&str; 4] = ["chrome", "google chrome", "google-chrome", "chromium"];
+
+/// A web page at `url`.
+async fn page_at(
+    server: &mut Server,
+    browser: &str,
+    url: &str,
+    args: &[String],
+) -> Result<Opening, Refusal> {
+    const REMEDY: &str = "name `chrome` and nothing after `--`; the settings of the plugin that \
+                          shows web pages say which browser does, and with what";
     let refused = |why| Refusal::new(codes::USAGE_ERROR, why, REMEDY, EXIT_USAGE);
-    if !phux_page::is_browser(browser) {
+    if !BROWSERS.contains(&&*browser.to_ascii_lowercase()) {
         let why = format!(
             "a page cannot say to run {}",
             crate::output::quoted(browser)
@@ -399,7 +408,7 @@ fn page_at(browser: &str, url: &str, args: &[String]) -> Result<Opening, Refusal
         let why = "a page cannot say what its browser is started with".to_owned();
         return Err(refused(why));
     }
-    Ok(phux_page::opening(url)?)
+    server.opening(What::Address(url)).await
 }
 
 /// `phux agent app run chrome --browser URL`: the page is beside the block this
@@ -411,7 +420,7 @@ pub(super) async fn program(
     args: Vec<String>,
 ) -> Done {
     let opening = match url {
-        Some(url) => page_at(&name, &url, &args)?,
+        Some(url) => page_at(&mut server, &name, &url, &args).await?,
         None => window::app(name, args, None)?,
     };
     let at = beside(&mut server, pane.unwrap_or("."), SpawnSplit::Vertical, 0.5).await;

@@ -2,6 +2,8 @@
 //! and off by short name, loaded from the bundled snapshot.
 use super::support::{TestHome, repo_root};
 
+/// It is on unless the person says otherwise.
+const BROWSER: &str = "com.phux.browser";
 const CONTINUUM: &str = "com.phux.demo.continuum";
 
 fn listed_ids(home: &TestHome) -> Vec<String> {
@@ -41,7 +43,7 @@ fn enable_by_name_loads_from_the_snapshot_and_disable_by_id_removes_it() {
         config.contains("[builtin-plugins]\ncontinuum = true\n"),
         "{config}"
     );
-    assert_eq!(listed_ids(&home), [CONTINUUM]);
+    assert_eq!(listed_ids(&home), [BROWSER, CONTINUUM]);
 
     let output = home.run_ok(&["plugin", "disable", CONTINUUM]);
     assert!(
@@ -50,6 +52,8 @@ fn enable_by_name_loads_from_the_snapshot_and_disable_by_id_removes_it() {
     );
     let config = std::fs::read_to_string(home.config_toml()).unwrap();
     assert!(config.contains("continuum = false"), "{config}");
+    assert_eq!(listed_ids(&home), [BROWSER]);
+    home.run_ok(&["plugin", "disable", "browser"]);
     assert!(listed_ids(&home).is_empty());
 }
 
@@ -66,7 +70,7 @@ fn a_builtin_the_config_already_lists_loads_once() {
         ),
     )
     .unwrap();
-    assert_eq!(listed_ids(&home), [CONTINUUM]);
+    assert_eq!(listed_ids(&home), [CONTINUUM, BROWSER]);
     let output = home.run_ok(&["plugin", "list", "--json"]);
     let value: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(

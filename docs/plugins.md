@@ -107,6 +107,7 @@ fields for each section. Start with `id`, `name`, `version` and `min_phux_versio
 | A colour scheme | `[[themes]]` | [Theme pack](../examples/plugins/theme-pack/README.md) |
 | A background process | `[[startup]]` | [Agent sidecar](../examples/plugins/agent-sidecar/README.md) |
 | A Lua event handler | `[[lua.scripts]]` | [Journal](../examples/plugins/lua-journal/README.md) |
+| [Tiles](./plugin-creators.md) | `[[creators]]` | [Web pages](../plugins/browser/phux-plugin.toml) |
 | A desktop view | `[ui]` | [Agent board](../examples/plugins/agent-board/README.md) |
 
 ### Manifest defaults and limits
@@ -210,6 +211,7 @@ persistent `PHUX_PLUGIN_STATE` outside replaceable code.
 - **Panes** are ordinary panes with `PHUX_PLUGIN_PANE_ID`, `PHUX_SOCKET` and
   `PHUX_TERMINAL_ID`.
 - **Startup sidecars**: see [below](#startup-sidecars).
+- **Creators**: as a sidecar, and `PHUX_CREATOR_SERVER`.
 
 A plugin's `exec` widget runs in the client with no added plugin variables,
 from the client's working directory.
@@ -407,7 +409,7 @@ the starter [distro](./distros.md) enables some of them.
 
 [Built-in plugins](./builtin-plugins.md) ship inside phux and are switched
 on and off by name under `[builtin-plugins]`: `agent-stats` (work per
-agent), `agent-tools`, `continuum`, `host-stats` (this host's load, memory,
+agent), `agent-tools`, `browser` (web pages, on by default), `continuum`, `host-stats` (this host's load, memory,
 swap, disk and agents over the last day, sampled by a startup sidecar), and
 `usage` (vendor plan limits).
 

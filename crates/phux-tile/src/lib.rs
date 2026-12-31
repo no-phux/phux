@@ -9,6 +9,7 @@
 //! - `host`: which tile a line is for, and coming back after an upgrade.
 //! - `folder`: what is kept on disk.
 //! - `tile`: what a tile hears and says.
+//! - `given`: the arguments of its methods, and content that it is to show.
 //! - `picture`: the newest picture, when the server is ready for it.
 //! - `hands`: what a person does in it.
 //! - `keys`: keys by the names that scripts have for them.
@@ -19,6 +20,7 @@
 
 mod door;
 mod folder;
+pub mod given;
 mod hands;
 mod host;
 mod keys;

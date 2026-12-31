@@ -5,10 +5,12 @@ use std::net::SocketAddr;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
+use phux_client::blocks::opening;
 use phux_core::block::{OnEnd, RunState};
 use phux_dial::quic::{QuicDial, dial};
 use phux_dial::{CertTrust, TlsClientIdentity};
 use phux_protocol::v2::client::{Hello, Hold};
+use phux_protocol::v2::host::open::WRITE;
 use tokio::io::{AsyncWriteExt as _, copy};
 
 use super::*;
@@ -290,7 +292,7 @@ fn nobody_who_opens_a_page_says_what_is_run() -> Tested {
         ] {
             let page = host.opens(client, &options).unwrap();
             let why = Host::why(client, page);
-            assert!(why.contains("[defaults] browser"), "{why}");
+            assert!(why.contains("the settings of the browser plugin"), "{why}");
         }
         for url in ["file:///etc/hosts", "chrome://settings", "data:text/html,a"] {
             let page = host.opens(client, &json!({"url": url})).unwrap();
@@ -364,7 +366,11 @@ fn a_page_never_leaves_the_web() -> Tested {
 fn a_document_is_for_whoever_may_open_and_type() -> Tested {
     let mut host = Host::new(&no_browser())?;
     let on = format!("@session:{}", host.session);
-    let document = phux_page::document("plan")?;
+    let document = opening(
+        phux_document::CREATOR,
+        phux_document::FLAVOR,
+        &json!({"name": "plan"}),
+    )?;
     let open = Request::open_tab(host.session, None, &OpenTab::of(document));
     let write = |client: &mut Client, block, format: &str, text: &str| {
         let block = at(client, block);
@@ -373,7 +379,7 @@ fn a_document_is_for_whoever_may_open_and_type() -> Tested {
                 request_id,
                 caller: None,
                 to: Box::new(Target::Block(block)),
-                method: phux_page::WRITE.to_owned(),
+                method: WRITE.to_owned(),
                 args: wire::Opaque::new(format, text.as_bytes().to_vec()),
                 operation: same(&OperationId::from_bytes(rand_bytes())),
                 confirm: None,

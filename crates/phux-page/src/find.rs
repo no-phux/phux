@@ -16,12 +16,12 @@ use phux_protocol::search::MAX_SEARCH_TEXT;
 use phux_protocol::v2::host::TextAsked;
 use phux_protocol::v2::host::find::{Asked, Found};
 use phux_resource::creator::{Call, CallFailed, Rows};
+use phux_tile::given::{answer, args, failed, refused, rows};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout};
 
-use crate::methods::{answer, args, failed, refused, rows};
 use crate::tools::Tools;
 
 /// Most bytes of what is looked for, as in a search of everything.

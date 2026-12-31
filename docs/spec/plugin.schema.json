@@ -257,6 +257,51 @@
         }
       ]
     },
+    "RawOpens": {
+      "additionalProperties": false,
+      "properties": {
+        "flavor": {
+          "description": "Which of the creator's flavors.",
+          "type": "string"
+        },
+        "formats": {
+          "default": [],
+          "description": "The formats that it shows, such as `text/markdown`. An HTML page that is\nto have no network is `text/html;network=none`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "formats-append": {
+          "default": [],
+          "description": "The formats that it shows, such as `text/markdown`. An HTML page that is\nto have no network is `text/html;network=none`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "schemes": {
+          "default": [],
+          "description": "The schemes of the addresses that it goes to, such as `https`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "schemes-append": {
+          "default": [],
+          "description": "The schemes of the addresses that it goes to, such as `https`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "flavor"
+      ],
+      "type": "object"
+    },
     "RawPluginManifestAction": {
       "additionalProperties": false,
       "properties": {
@@ -453,6 +498,68 @@
         }
       },
       "required": [
+        "command"
+      ],
+      "type": "object"
+    },
+    "RawPluginManifestCreator": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "`phux` as the first word is the server's own program.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command-append": {
+          "description": "`phux` as the first word is the server's own program.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The name that it registers under at the server, such as\n`com.example.board`. `phux.` is for what is part of the server.",
+          "type": "string"
+        },
+        "opens": {
+          "description": "The addresses and formats that its flavors open. The first plugin that\noffers one gets it.",
+          "items": {
+            "$ref": "#/definitions/RawOpens"
+          },
+          "type": "array"
+        },
+        "opens-append": {
+          "description": "The addresses and formats that its flavors open. The first plugin that\noffers one gets it.",
+          "items": {
+            "$ref": "#/definitions/RawOpens"
+          },
+          "type": "array"
+        },
+        "platforms": {
+          "default": null,
+          "items": {
+            "$ref": "#/definitions/PluginPlatform"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "platforms-append": {
+          "default": null,
+          "items": {
+            "$ref": "#/definitions/PluginPlatform"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
         "command"
       ],
       "type": "object"
@@ -1068,6 +1175,20 @@
     "build-append": {
       "items": {
         "$ref": "#/definitions/RawPluginManifestBuild"
+      },
+      "type": "array"
+    },
+    "creators": {
+      "description": "Programs that make tiles. The server starts one when a tile of it is\nasked for.",
+      "items": {
+        "$ref": "#/definitions/RawPluginManifestCreator"
+      },
+      "type": "array"
+    },
+    "creators-append": {
+      "description": "Programs that make tiles. The server starts one when a tile of it is\nasked for.",
+      "items": {
+        "$ref": "#/definitions/RawPluginManifestCreator"
       },
       "type": "array"
     },

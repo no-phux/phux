@@ -66,9 +66,17 @@
 [builtin-plugins]
 agent-stats = false
 agent-tools = false
+browser = true
 continuum = false
 host-stats = false
 usage = false
+
+# What a plugin wants to know from you, in a table named by the plugin's id.
+# phux passes over it: the plugin's own words say what may stand there.
+#
+# [plugin-settings."com.phux.browser"]
+# command = ["chromium"]   # what shows web pages in tiles; unset, what is found
+[plugin-settings]
 
 # Federation satellites are remote phux servers a hub can route to. The registry
 # lands before routing so operators can declare stable names and endpoints.

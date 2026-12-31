@@ -1,27 +1,18 @@
-//! What starts when a page or a document is opened again, for who reads it
+//! What starts when a page is opened again, for who reads it
 //! before a yes.
 
 use phux_core::block::Opaque;
 use phux_core::escape_command;
 use phux_resource::creator::{StartSummary, status_line};
+use phux_tile::given::left;
 use serde_json::Value;
 
 use crate::address::{address, outward};
-use crate::declare::{DOCUMENT, FORMAT, Options};
-use crate::document;
+use crate::declare::{FORMAT, Options};
 
 /// What starts from `saved` when an earlier run left `kept`, and what a person
 /// should know of that.
-pub(crate) fn review(flavor: &str, saved: Opaque, kept: Option<&Opaque>) -> (Opaque, StartSummary) {
-    if flavor == DOCUMENT {
-        let options: document::Options = serde_json::from_slice(&saved.bytes).unwrap_or_default();
-        let whole = Some(left(&options.name, kept));
-        let summary = StartSummary {
-            whole,
-            ..StartSummary::default()
-        };
-        return (saved, summary);
-    }
+pub(crate) fn review(saved: Opaque, kept: Option<&Opaque>) -> (Opaque, StartSummary) {
     let Ok(options) = Options::read(&saved.bytes) else {
         return (saved, StartSummary::default());
     };
@@ -89,18 +80,6 @@ fn goes_to(url: &str, first: Option<&str>) -> StartSummary {
     }
 }
 
-/// What an earlier run left can be long, or a picture.
-fn left(name: &str, kept: Option<&Opaque>) -> String {
-    let left = kept.map_or_else(
-        || "with nothing in it yet".to_owned(),
-        |kept| {
-            let (length, format) = (kept.bytes.len(), one(&kept.format));
-            format!("with what an earlier run left in it: {length} bytes of {format}")
-        },
-    );
-    format!("{}\n{left}", one(name))
-}
-
 fn one(text: &str) -> String {
     escape_command(&[text.to_owned()])
 }
@@ -108,7 +87,6 @@ fn one(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::declare::FLAVOR;
 
     fn options(said: &str) -> Opaque {
         Opaque {
@@ -117,14 +95,14 @@ mod tests {
         }
     }
 
-    fn reads(flavor: &str, said: &str, kept: Option<&Opaque>) -> (Option<String>, Option<String>) {
-        let (_, summary) = review(flavor, options(said), kept);
+    fn reads(said: &str, kept: Option<&Opaque>) -> (Option<String>, Option<String>) {
+        let (_, summary) = review(options(said), kept);
         (summary.note, summary.whole)
     }
 
     #[test]
     fn a_page_says_where_it_begins() {
-        let page = |said, kept| reads(FLAVOR, said, kept);
+        let page = reads;
         let some = |text: &str| Some(text.to_owned());
         assert_eq!(
             page(r#"{"url": "http://a.b/c"}"#, None),
@@ -138,7 +116,7 @@ mod tests {
 
         // It went somewhere else, and goes on there.
         let kept = options(r#"{"url": "http://c.d/?x=1"}"#);
-        let (starts, summary) = review(FLAVOR, options(r#"{"url": "http://a.b/"}"#), Some(&kept));
+        let (starts, summary) = review(options(r#"{"url": "http://a.b/"}"#), Some(&kept));
         let starts = Options::read(&starts.bytes).map(|options| options.url);
         assert_eq!(starts, Ok("http://c.d/?x=1".to_owned()));
         assert_eq!(summary.note, some("http://c.d/…"));
@@ -159,7 +137,7 @@ mod tests {
         let left = "with what an earlier run left in it: 3 bytes of text/html";
         let network = r#"{"shown": "a?b", "network": true}"#;
         assert_eq!(
-            reads(FLAVOR, network, Some(&kept)),
+            reads(network, Some(&kept)),
             (
                 Some("with network: a?b".into()),
                 Some(format!("a?b\n{left}"))
@@ -167,17 +145,8 @@ mod tests {
         );
         // It went to an address from there.
         let kept = options(r#"{"url": "http://c.d/"}"#);
-        let (note, whole) = reads(FLAVOR, network, Some(&kept));
+        let (note, whole) = reads(network, Some(&kept));
         assert_eq!(note.as_deref(), Some("with network: http://c.d/"));
         assert!(whole.is_some_and(|whole| whole.starts_with("http://c.d/\n")));
-        let kept = Opaque {
-            format: "text/html".into(),
-            bytes: b"<p>".as_slice().into(),
-        };
-        let document = r#"{"name": "plan\n"}"#;
-        let (note, whole) = reads(DOCUMENT, document, Some(&kept));
-        assert_eq!((note, whole), (None, Some(format!("plan\\u{{a}}\n{left}"))));
-        let (_, whole) = reads(DOCUMENT, document, None);
-        assert!(whole.is_some_and(|whole| whole.ends_with("nothing in it yet")));
     }
 }

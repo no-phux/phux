@@ -148,6 +148,11 @@ A [creator](./creators.md) is a client that also makes blocks: it declares what 
 has, and the server asks it to start, show and end them. `phux-creator-kit` checks
 one against the rules.
 
+`CREATORS_READ` asks what the creators of a server declare: how a tile is drawn, and
+what can be asked of it, goes by that and not by names. `opens` in a creator's line
+says which addresses and formats its flavors open there. Each is named once, at the
+one that is to be asked, whether it runs already or not.
+
 ## Changing the wire
 
 - Declare a message in `crates/phux-protocol/src/v2`: the struct, its bytes and its

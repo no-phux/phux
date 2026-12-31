@@ -104,6 +104,7 @@ mod peer;
 mod place;
 mod plugins;
 mod put;
+mod renamed;
 mod rest;
 mod rights;
 mod same;
@@ -155,6 +156,7 @@ use links::Links;
 use listeners::{Guests, Outside};
 use place::Address;
 use plugins::Beside;
+use renamed::Renamed;
 use rest::Rest;
 use settings::Current;
 use socket::Entry;
@@ -167,7 +169,7 @@ pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
 pub use interpreter::{Interpreter, Speaks};
 pub use listeners::Listen;
-pub use makers::Programs;
+pub use makers::{Maker, Programs};
 pub use old::Old;
 pub use place::{SOCKET, dir_of};
 pub use settings::Settings;
@@ -231,7 +233,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     read_connections(&host, &config.dir);
     let start = config.start;
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
-    makers::lives_at(&host, address.path(), config.programs);
+    let plugins = config.plugins.as_ref();
+    makers::lives_at(&host, address.path(), config.programs, plugins);
     offer_agent(&host, address.path(), &config.stop);
     // Before anything runs that is to know of it.
     let interpreter = config.interpreter;
@@ -413,7 +416,7 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
     }
     let path = place::prepare(&config.dir)?;
     let now = now_stamp();
-    let opened = open(&path, place::is_usual(&config.dir), now)?;
+    let mut opened = open(&path, place::is_usual(&config.dir), now)?;
     for aside in &opened.unseen {
         tracing::warn!(?aside, "a part of the store was set aside");
     }
@@ -431,7 +434,9 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
     copies::keep(path, opened.journal_seq == 0, config.stop.clone());
     let mut keys = OsKeys;
     let id = InstanceId::from_bytes(keys.fresh());
-    let stored = Stored::new(opened.store, opened.journal_seq);
+    let mut stored = Stored::new(opened.store, opened.journal_seq);
+    let goes_on = config.again.as_ref().is_some_and(Again::goes_on);
+    Renamed::of(&config.programs).on_record(&mut opened.model, &mut stored, goes_on, now)?;
     let registry = Registry::new(opened.model, stored, Rest::new(id), id, Box::new(OsKeys));
     let registry = registry.map_err(|why| Error::Records(why.to_string()))?;
     Ok(Host::new(

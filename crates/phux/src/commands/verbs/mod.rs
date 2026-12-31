@@ -48,6 +48,7 @@ mod notices;
 mod old;
 mod open;
 mod open_url;
+mod opener;
 mod organize;
 mod pane;
 mod paste;

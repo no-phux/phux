@@ -18,6 +18,7 @@ use phux_config::plugin::{self, PluginManifest};
 use phux_config::socket::default_socket_path;
 
 use super::config_action::ConfigAction;
+pub(crate) use bundled::builtin_that_opens;
 use config_json::{print_agents_json, print_plugins_json};
 use live_feed::{
     AgentProjection, LiveAgentFeed, ManifestAgentRow, ProjectionSource, fetch_live_feed,

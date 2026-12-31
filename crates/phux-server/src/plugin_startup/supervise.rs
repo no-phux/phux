@@ -62,6 +62,7 @@ struct Supervisor {
     catalog: StartupCatalog,
     observation: Option<super::observation::SharedObservation>,
     hooks: Option<crate::hooks::HookDispatcher>,
+    offer: super::Offer,
     report_at: Instant,
     retired: Vec<phux_plugin::activation::EntryObservation>,
     slots: Vec<Slot>,
@@ -81,6 +82,7 @@ pub(super) async fn run(
     root: CancellationToken,
     observation: super::observation::SharedObservation,
     hooks: Option<crate::hooks::HookDispatcher>,
+    offer: super::Offer,
 ) {
     let blocked = phux_config::production::refuse_dev_on_production_state(&cfg.state_dir).is_err();
     if blocked {
@@ -111,6 +113,7 @@ pub(super) async fn run(
         catalog: StartupCatalog::default(),
         observation: Some(observation),
         hooks,
+        offer,
         report_at: Instant::now(),
         retired: Vec::new(),
         slots: Vec::new(),
@@ -293,6 +296,7 @@ impl Supervisor {
         self.retire_changed(&desired).await;
         self.replace_hooks(&catalog).await;
         self.catalog = catalog;
+        (self.offer)(&self.catalog.creators);
         if let Some(observation) = &self.observation {
             observation.lock().reconciled(&self.catalog);
         }
