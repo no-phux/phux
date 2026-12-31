@@ -7,10 +7,8 @@
 //!
 //! Ready is the first detector publication after submit: an observed
 //! transition off the `unknown` this verb binds, and reads back, before
-//! typing. Before typing it also mints a delegated credential on the pane's
-//! session and points the typed line's `PHUX_SOCKET` at it, so the agent
-//! never runs on the caller's authority; a launch that fails before
-//! anything is typed revokes it.
+//! typing. The agent gets no credential of its own: it runs with the full
+//! rights of the user, like any other program in the pane.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
