@@ -30,7 +30,7 @@ pub(crate) struct SpawnArgs {
     pub(crate) target: Option<String>,
 
     /// Open a new tab in this existing local session.
-    #[usage(long, value_name = "NAME", conflicts("--target", "--satellite"))]
+    #[usage(long, value_name = "NAME", complete = crate::commands::completers::sessions, conflicts("--target", "--satellite"))]
     pub(crate) session: Option<String>,
 
     /// Placement axis: `horizontal` stacks the panes, `vertical`
@@ -136,6 +136,7 @@ pub(crate) struct InsertPaneArgs {
     #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
     /// Already-created pane to insert; no implicit spawn occurs.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) new_pane: String,
     /// Split axis: `horizontal` stacks the panes, `vertical` places
     /// them side-by-side.

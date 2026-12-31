@@ -25,7 +25,7 @@ use usage::Args;
 )]
 pub(crate) struct LsArgs {
     /// List this session's panes.
-    #[usage(conflicts("--all"))]
+    #[usage(conflicts("--all"), complete = crate::commands::completers::sessions)]
     pub(crate) session: Option<String>,
 
     /// Show keys, lifetimes, tabs, and runs; never collapse.
@@ -301,6 +301,7 @@ pub(crate) struct RelaunchArgs {
 )]
 pub(crate) struct RestoreArgs {
     /// Only this session's panes.
+    #[usage(complete = crate::commands::completers::sessions)]
     pub(crate) session: Option<String>,
     /// Print one line per pane, not a summary.
     #[usage(short = 'v', long)]
@@ -330,6 +331,7 @@ pub(crate) struct RestoreArgs {
 )]
 pub(crate) struct OrganizeArgs {
     /// Move only the tabs of this session.
+    #[usage(complete = crate::commands::completers::sessions)]
     pub(crate) session: Option<String>,
 
     /// Print what would move, and why, and change nothing.

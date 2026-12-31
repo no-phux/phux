@@ -40,7 +40,7 @@ test "phux is told the server, unless it asks none" {
 }
 
 test "a phux without the settings commands is said to be too old, and no page opens" {
-    let ask = bphux.state.Errand { args: [], failed: "", then: .Settings }
+    let ask = bphux.state.Errand { args: [], failed: "", then: .Settings { find: "" } }
     let old = Done { tag: 1, status: .Some(2), out: "", err: "{\"schema_version\":1,\"error\":{\"code\":\"usage_error\",\"message\":\"unrecognized subcommand 'settings'\"},\"remedy\":\"Usage\",\"exit_code\":2}\n" }
     let core = bphux.state.Core.new(80, 24, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     settings_done(ask, old, mut core)

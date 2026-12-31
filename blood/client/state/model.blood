@@ -211,7 +211,7 @@ pub struct Rect { pub x: u64 = 0, pub y: u64 = 0, pub w: u64 = 0, pub h: u64 = 0
 /// one of them in full, or what came of deciding one. The last two are about settings: all of them
 /// are shown, or `key` was written, `back` to what it was.
 @derive(Eq, Show)
-pub enum Then { Nothing, Reported, SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool }, Settings, SettingSaved { key: str, back: bool } }
+pub enum Then { Nothing, Reported, SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool }, Settings { find: str }, SettingSaved { key: str, back: bool } }
 
 pub struct Client {
     pub connection: Connection = .Connecting,

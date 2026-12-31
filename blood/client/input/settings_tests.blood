@@ -19,7 +19,7 @@ priv fn settings_json() -> str {
 
 priv fn settings_rig() -> Rig {
     let r = Rig.new("[keybindings.global]\n\"F1\" = \"settings\"\n")
-    r.core.act(.Show { overlay: settings_shown(settings_json()) })
+    r.core.act(.Show { overlay: settings_shown(settings_json(), "") })
     r
 }
 
@@ -203,4 +203,11 @@ test "a file that does not load is said so, and Escape leaves" {
     r.send("\x1b")
     r.wait(1000)
     assert r.core.client.overlay is .None
+}
+
+test "the settings open on what they are asked to find" {
+    let r = Rig.new("")
+    r.core.act(.Show { overlay: settings_shown(settings_json(), "theme") })
+    std.test.assert_eq("found", r.setting(), "theme.accent")
+    assert settings_rows(r.page()).len() == 1
 }
