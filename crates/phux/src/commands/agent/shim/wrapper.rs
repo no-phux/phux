@@ -21,6 +21,9 @@ use super::{SCHEMA_MARKER, SHIM_SCHEMA};
 /// the `phux.transcript/v1` entry `phux agent hook-transcript` prints
 /// unless `PHUX_AGENT_TRANSCRIPT=0`; `PHUX_AGENT_EMIT_RAW=1` opts the whole
 /// payload into a `provider_raw` record. Both are fed on stdin.
+///
+/// `--phux-mail <event>` is the one hook that answers Claude: it prints the
+/// reply of `phux mail hook-context`, or nothing.
 #[allow(
     clippy::too_many_lines,
     reason = "one shell script, rendered as one literal so it reads as the script it is"
@@ -247,6 +250,18 @@ if [ "${{1:-}}" = "--phux-hook" ]; then
   export PHUX_TIMEOUT="${{PHUX_TIMEOUT:-2}}"
   read_payload
   set_state "$2"
+  exit 0
+fi
+
+# This pane's unread mail as the hook's one JSON reply. Taken once; what
+# cannot be written is released for the next hook. An address alone is not
+# a pane, and `PHUX_AGENT_REPORTING=0` turns it off, as in the plugin.
+if [ "${{1:-}}" = "--phux-mail" ]; then
+  [ "$#" -eq 2 ] || exit 2
+  [ "${{PHUX_AGENT_REPORTING:-1}}" != 0 ] || exit 0
+  [ -n "${{PHUX_TERMINAL_ID:-}}" ] || exit 0
+  export PHUX_TIMEOUT="${{PHUX_TIMEOUT:-2}}"
+  "$phux" mail hook-context --event "$2" 2>/dev/null
   exit 0
 fi
 

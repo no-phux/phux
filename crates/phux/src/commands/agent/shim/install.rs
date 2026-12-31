@@ -11,7 +11,7 @@ use phux_config::is_executable;
 
 use super::rc::{install_rc_block, remove_rc_block, shell_activation, shell_rc};
 use super::wrapper::render_wrapper;
-use super::{HOOKS, InstallReport, MANIFEST, SCHEMA_MARKER, SHIM_SCHEMA};
+use super::{HOOKS, InstallReport, MAIL_EVENTS, MANIFEST, SCHEMA_MARKER, SHIM_SCHEMA};
 
 /// Where the wrapper installed as `claude` lives for this user.
 pub(super) fn shim_dir_for(home: &Path) -> PathBuf {
@@ -54,16 +54,21 @@ pub(super) fn install_claude_into(
     std::fs::create_dir_all(&shim_dir)
         .map_err(|err| format!("could not create {}: {err}", shim_dir.display()))?;
 
-    let hook_command =
-        |arm: &str| format!("{} --phux-hook {arm}", sh_quote(&shim.to_string_lossy()));
+    let quoted = sh_quote(&shim.to_string_lossy());
+    let lifecycle = HOOKS
+        .iter()
+        .map(|(event, matcher, arm)| (*event, *matcher, format!("{quoted} --phux-hook {arm}")));
+    let mail = MAIL_EVENTS
+        .iter()
+        .map(|event| (*event, "", format!("{quoted} --phux-mail {event}")));
     let mut hooks = serde_json::Map::new();
-    for (event, matcher, arm) in HOOKS {
+    for (event, matcher, command) in lifecycle.chain(mail) {
         let group = serde_json::json!({
             "matcher": matcher,
-            "hooks": [{ "type": "command", "command": hook_command(arm) }]
+            "hooks": [{ "type": "command", "command": command }]
         });
         if let serde_json::Value::Array(groups) = hooks
-            .entry(*event)
+            .entry(event)
             .or_insert_with(|| serde_json::Value::Array(Vec::new()))
         {
             groups.push(group);

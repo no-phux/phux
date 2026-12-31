@@ -167,7 +167,9 @@ with the `phux:phux-mail` skill. Push integrations take mail with
 `phux mail wait --lease --json` and confirm with `phux mail settle` (an
 unsettled batch is retried after 60 seconds; confirmation is idempotent).
 Hook integrations use `phux mail hook-context`; unread mail stays available
-through `phux mail read --peek` after an interrupted hook.
+through `phux mail read --peek` after an interrupted hook. For Claude Code the
+plugin or the `install-claude` wrapper is enough; after an update of phux, run
+`phux agent install-claude` again when `phux doctor` calls the wrapper stale.
 
 **Recovery.** `mail send --operation-id HEX32 --json` names the send. After
 an uncertain error (`error.recovery`), resend the identical payload with the

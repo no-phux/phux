@@ -31,7 +31,7 @@ const MANIFEST: &str = "claude-install.json";
 /// Behavioral version of the generated wrapper, stamped into the script so
 /// an installed copy (which a binary upgrade does not rewrite) can be
 /// recognized as stale by `install-claude` and `phux doctor`.
-pub(crate) const SHIM_SCHEMA: u32 = 11;
+pub(crate) const SHIM_SCHEMA: u32 = 12;
 
 /// Prefix of the wrapper's schema stamp line. A `#` comment, so it is inert
 /// to `/bin/sh` and greppable without executing anything.
@@ -56,6 +56,18 @@ const HOOKS: &[(&str, &str, &str)] = &[
     ("Notification", "idle_prompt", "done"),
     ("Stop", "", "done"),
     ("SessionEnd", "", "clear"),
+];
+
+/// The hook events that hand unread mail to Claude, each registered beside
+/// its [`HOOKS`] row as `<shim> --phux-mail <event>`. A hook of its own:
+/// the lifecycle hooks print nothing, and mail does not wait behind them.
+/// `phux mail hook-context` must know every one.
+const MAIL_EVENTS: &[&str] = &[
+    "SessionStart",
+    "UserPromptSubmit",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "Stop",
 ];
 
 pub(super) fn run_install_claude(shell: Option<&str>, real: Option<&Path>) -> ExitCode {
@@ -86,9 +98,12 @@ pub(super) fn run_install_claude(shell: Option<&str>, real: Option<&Path>) -> Ex
                         "reported lifecycle edges to the detector but never read the hook \
                          payload, so it could not open or feed the pane's agent session \
                          stream"
-                    } else {
+                    } else if prior == 5 {
                         "fed the agent session stream lifecycle records only, so phones \
                          and other stream readers could not show the conversation"
+                    } else {
+                        "did not hand Claude its phux mail, which waited until Claude ran \
+                         `phux mail read`"
                     };
                     outln!(
                         "schema {prior} {was}; a Claude already running picks the new shim up \
