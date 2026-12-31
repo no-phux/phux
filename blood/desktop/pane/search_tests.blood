@@ -140,3 +140,20 @@ test "the matches stay on their lines when a pane lets go of its oldest ones" {
     turns(mut panes, mut core, 1)
     std.test.assert_eq("same", shows(panes, core), was)
 }
+
+test "a match that was gone to stays in view when the next picture had begun by then" {
+    let panes = Panes.new()
+    let core = part_of(100, 200)
+    looks_for(mut panes, mut core, "line 55")
+    std.test.assert_eq("not yet", tally(panes, core), desk.base.Tally { more: true, busy: true })
+    // All of it comes, and at once the first of the next picture, for another size.
+    sent_anew(mut core, numbered(0, 200), 2)
+    let begin = std.bytes.Bytes.new()
+    bphux.put_field(mut begin, 4, bphux.be(2, 4))
+    assert core.client.panes[0].replica.view_frame(bphux.server.CUT_BEGIN, begin)
+    turns(mut panes, mut core, 1)
+    std.test.assert_eq("gone to", shows(panes, core), "line 55")
+    sent_anew(mut core, numbered(0, 200), 3)
+    turns(mut panes, mut core, 2)
+    std.test.assert_eq("stays", shows(panes, core), "line 55")
+}

@@ -1,10 +1,11 @@
-# A line that only another computer has yet, found over a slow way there while its program writes on.
+# A line that only another computer has yet, found over a slow way there while its program writes on. The first picture has
+# 5000 lines above the screen, and a server keeps some 10000 in a window this wide (`history-bytes`).
 # needs host-pipe
 focus
 size 1000 640
 wait $
 run toggle-list
-sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nsleep 0.5\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"; phux server --ensure; phux new -s far --json -- /bin/sh -c 'seq -f "row %.0f end" 12000; n=0; while :; do n=$((n+1)); echo tick $n; sleep 0.2; done'; unset PHUX_SOCKET; sleep 2; phux host add box ssh://box
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nsleep 0.5\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"; phux server --ensure; phux new -s far --json -- /bin/sh -c 'seq -f "row %.0f end" 8000; n=0; while :; do n=$((n+1)); echo tick $n; sleep 0.2; done'; unset PHUX_SOCKET; sleep 2; phux host add box ssh://box
 wait ended 0
 run toggle-list
 run reconnect

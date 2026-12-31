@@ -35,6 +35,8 @@ pub struct Replica {
     pub again: bool = false,
     pub phase: Phase,
     pub gen: Generation,
+    /// The one on screen while the next has only begun.
+    priv before: Generation = Generation {},
     pub seq: u64,
     /// Of a 2.0 view: whether its next picture leaves older lines out, whether they are not here, and
     /// whether they were asked for.
@@ -149,6 +151,9 @@ pub fn Replica.drop_picture(mut r: Replica) {
     let id = store.images[0].id
     let _ = r.screen.sink.kitty.execute(std.bytes.of_str("a=d,d=I,i=$id,q=2"), 0, 0, 0, vt.RowId.new(0), r.screen.is_alt_screen(), r.screen.size(), .None)
 }
+
+/// Which picture is on screen. The next one is not until it is whole.
+pub fn Replica.on_screen(r: Replica) -> Generation { if r.phase is .Live { r.gen } else { r.before } }
 
 /// Whether `screen` holds something to draw. After a resize the last whole screen stands until the
 /// next one is there, so that the pane does not go blank in between.
