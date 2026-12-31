@@ -12,14 +12,17 @@ use phux_protocol::v2::terminal::{
     ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, RENEW_SECS, UNASK,
 };
 use serde_json::{Value, json};
-use tokio::signal::unix::{SignalKind, signal};
-use tokio::time::{Duration, Instant};
+use tokio::time::{Duration, Instant, timeout};
 
 use super::asks::{at_of, call, written};
 use super::{Done, EXIT_FAILURE, Refusal, Server, agents, codes, without};
 use crate::commands::AskArgs;
+use crate::commands::attach::far::Coming;
 use crate::commands::update::handoff::command_at;
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
+
+/// How long a server has to take a question back once its asker is stopped.
+const TAKEN_BACK_WITHIN: Duration = Duration::from_secs(5);
 
 const LEAVE: &str = "leave it out; the words of the question can say it";
 
@@ -39,6 +42,7 @@ pub(super) async fn run(mut server: Server, args: AskArgs) -> Done {
         // Before it is asked, so that its end is not missed.
         agents::watched(&mut server, &block).await?;
     }
+    let mut stopped = args.wait.then(Coming::to_the_verb);
     let at = at_of(block.alias.0);
     let is_new = question.is_some();
     let mut is_kept = true;
@@ -103,8 +107,11 @@ pub(super) async fn run(mut server: Server, args: AskArgs) -> Done {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let state = if args.wait {
-        one.wait(&mut server, deadline).await?
+    let state = if let Some(stopped) = &mut stopped {
+        tokio::select! {
+            state = one.wait(&mut server, deadline) => state?,
+            _ = stopped.come() => one.stop(&mut server).await?,
+        }
     } else {
         one.state(&mut server).await?
     };
@@ -183,6 +190,26 @@ impl One {
         self.state(server).await
     }
 
+    /// [`Self::take_back`] for whoever is stopped, and does not wait long.
+    pub(super) async fn stop(&self, server: &mut Server) -> Result<AskState, Refusal> {
+        let back = async {
+            // The server may just have been replaced.
+            agents::watched(server, &self.block).await?;
+            self.take_back(server).await
+        };
+        timeout(TAKEN_BACK_WITHIN, back).await.unwrap_or_else(|_| {
+            Err(Refusal::new(
+                codes::NOT_ANSWERED,
+                "the server has not said that it took the question back",
+                format!(
+                    "`phux agent questions {}` shows whether it is open",
+                    self.at
+                ),
+                EXIT_FAILURE,
+            ))
+        })
+    }
+
     /// Whether the session's records say that it is open. The server says so
     /// before it says that it is over.
     fn is_open(&self, server: &Server, key: BlockKey) -> bool {
@@ -194,16 +221,15 @@ impl One {
         })
     }
 
-    /// Its answer, or that it was taken back, as an interrupt here does. The
-    /// block is [watched](agents::watched) since before it was asked.
+    /// Its answer, or that it was taken back. The block is
+    /// [watched](agents::watched) since before it was asked. Whoever drops this
+    /// can still [stop](Self::stop) it.
     pub(super) async fn wait(
         &self,
         server: &mut Server,
         deadline: Option<Instant>,
     ) -> Result<AskState, Refusal> {
         let key = same(&self.block.block.block).map_err(LinkError::from)?;
-        let stopped = stopped();
-        tokio::pin!(stopped);
         let mut renews = Instant::now();
         loop {
             if !self.is_open(server, key) || renews <= Instant::now() {
@@ -233,7 +259,6 @@ impl One {
                 }
             };
             tokio::select! {
-                () = &mut stopped => return self.take_back(server).await,
                 () = slept => {
                     // The answer may have come just now.
                     if let Ok(said) = self.said(server, Some(false)).await?
@@ -258,18 +283,6 @@ impl One {
                 },
             }
         }
-    }
-}
-
-/// An interrupt, or a plain `kill`. Whatever else ends this, the server finds
-/// out by itself.
-pub(super) async fn stopped() {
-    let Ok(mut terminate) = signal(SignalKind::terminate()) else {
-        return drop(tokio::signal::ctrl_c().await);
-    };
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = terminate.recv() => {}
     }
 }
 

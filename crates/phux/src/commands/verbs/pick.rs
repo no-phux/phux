@@ -5,9 +5,10 @@ use std::path::PathBuf;
 use phux_protocol::v2::terminal::{ASK, ASK_ARGS, AskState, Asked};
 use tokio::sync::oneshot;
 
-use super::ask::{One, keeps_answers, read, stopped};
+use super::ask::{One, keeps_answers, read};
 use super::asks::{at_of, call};
 use super::{Refusal, Server, agents, there};
+use crate::commands::attach::far::Coming;
 
 /// How it ended, when that was not at the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,18 +23,33 @@ pub(crate) enum Ended {
 pub(crate) fn ask(
     socket: PathBuf,
     asked: &Asked,
-    over: oneshot::Receiver<()>,
+    mut over: oneshot::Receiver<()>,
     fits: impl Fn(&str) -> bool,
 ) -> Option<Ended> {
     let (runtime, server) = there(socket, false).ok()?;
-    let ended = runtime.block_on(asks(server.ok()?, asked, over, fits));
-    ended.ok().flatten()
+    let server = server.ok()?;
+    runtime.block_on(async {
+        let mut stopped = Coming::to_the_verb();
+        let ended = asks(server, asked, &mut over, &mut stopped, fits).await;
+        if let Ok(ended @ Some(_)) = ended {
+            return ended;
+        }
+        if over.is_terminated() {
+            return None;
+        }
+        // The question is gone and the list is not, which a signal still ends.
+        tokio::select! {
+            _ = &mut over => None,
+            _ = stopped.come() => Some(Ended::Interrupted),
+        }
+    })
 }
 
 async fn asks(
     mut server: Server,
     asked: &Asked,
-    mut over: oneshot::Receiver<()>,
+    over: &mut oneshot::Receiver<()>,
+    stopped: &mut Coming,
     fits: impl Fn(&str) -> bool,
 ) -> Result<Option<Ended>, Refusal> {
     let Some(block) = server.own_block().await? else {
@@ -52,9 +68,10 @@ async fn asks(
     loop {
         let state = tokio::select! {
             biased;
-            _ = &mut over => None,
-            () = stopped() => {
-                one.take_back(&mut server).await?;
+            _ = &mut *over => None,
+            _ = stopped.come() => {
+                // It ends, whatever became of the question.
+                let _ = one.stop(&mut server).await;
                 return Ok(Some(Ended::Interrupted));
             }
             state = one.wait(&mut server, None) => Some(state?),
