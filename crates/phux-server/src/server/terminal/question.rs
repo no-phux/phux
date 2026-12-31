@@ -146,6 +146,8 @@ struct Over {
 impl Question {
     /// What was carried here from the server process before.
     pub(super) fn goes_on(mut self) -> Self {
+        // The server before may be too old to have stored the names.
+        self.renamed.notify_one();
         self.end_if_over();
         let before = self.said.clone().filter(|_| self.open.is_some());
         Self { before, ..self }

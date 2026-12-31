@@ -476,3 +476,12 @@ fn the_next_run_knows_what_was_asked_before() -> Result<(), String> {
     assert_eq!(program.names(), []);
     Ok(())
 }
+
+/// The server before may have had no place for them, so they are stored again.
+#[tokio::test]
+async fn the_names_are_stored_after_an_upgrade() {
+    let question = Question::default().goes_on();
+    let told = question.renamed.notified();
+    let told = tokio::time::timeout(std::time::Duration::ZERO, told).await;
+    assert!(told.is_ok());
+}

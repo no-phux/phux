@@ -71,6 +71,19 @@ fn the_client_is_told_which_pane_or_tab() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// The client can't begin there, and in another pane nobody would expect the keyboard.
+#[test]
+fn a_tile_of_another_computer_is_refused() {
+    let (near, far) = (Any::start(2), Any::start(2));
+    near.links(&far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    near.does(&["new", "--json", "-s", "here", "--", "/bin/cat"]);
+    near.does(&["insert-pane", "@1", "box/@1"]);
+    let mut person = near.at_a_terminal("attach", &["@2"]);
+    person.await_painted(&["runs on another computer", "phux attach here"], SOON);
+    assert!(!person.wait_exit(SOON).success());
+}
+
 #[test]
 #[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn the_keyboard_is_in_the_pane_or_tab_that_was_named() -> Result<(), Box<dyn Error>> {
