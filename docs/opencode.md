@@ -16,7 +16,7 @@ when it needs you, and picks up messages from your other agents by itself.
 [Install phux](./install.md) first. Then add the plugin, once:
 
 ```sh
-opencode plugin add @phux/opencode@blood
+opencode plugin add @phux/opencode
 ```
 
 This also takes the place of an older one.
@@ -128,7 +128,7 @@ prints another path than `~/.local/bin/phux`, change it in both places.
 ## Update
 
 ```sh
-opencode plugin add @phux/opencode@blood
+opencode plugin add @phux/opencode
 ```
 
 Then start OpenCode again.
@@ -136,7 +136,7 @@ Then start OpenCode again.
 ## Remove
 
 ```sh
-opencode plugin remove @phux/opencode@blood
+opencode plugin remove @phux/opencode
 ```
 
 If you added the block to `~/.zshrc`, take that out too. Your running shells stay

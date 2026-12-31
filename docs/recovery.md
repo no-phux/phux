@@ -125,10 +125,10 @@ else, and `phux status` names it. A firewall that lets the first port through ha
 let that one through too, or your phone sees phux 1.x alone. Relays and iroh
 lead to phux 1.x until it is gone.
 
-To go back to phux 1.x, run `phux channel stable`: your 1.x sessions are as you
+To go back to phux 1.x, run `phux update --channel stable --version v0.194.0`: your 1.x sessions are as you
 left them, and what you make in 2.0 stays in 2.0. Programs run on in the old
 server while it runs; after that you get new shells in the same folders.
-`phux channel blood` brings you to 2.0 again. `phux update --rollback` undoes only
+`phux update` brings you to 2.0 again. `phux update --rollback` undoes only
 the last update, so after a second one it leads to another 2.0.
 
 Plugins of agents and the old Phux app may know only 1.x. `phux update` and

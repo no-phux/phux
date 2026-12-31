@@ -1671,10 +1671,10 @@ Global flags:
 Show or switch the release channel
 
 Bare `phux channel` reports the rail this install follows and what is published
-there. `phux channel next` follows green `main`; `phux channel blood` the same
-phux on the Blood terminal engine and terminal UI; `phux channel latest` (also
-`stable`) the numbered releases. Switching persists the choice and updates as
-`phux update --channel` does.
+there. `phux channel next` follows green `main`; `phux channel blood` has the
+newest of phux, with its desktop app; `phux channel latest` (also `stable`) the
+numbered releases. Switching persists the choice and updates as `phux update
+--channel` does.
 
 Usage: phux channel [--json] [CHANNEL]
 

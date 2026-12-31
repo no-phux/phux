@@ -29,7 +29,8 @@ What these kept on disk stays where it is, untouched.
 
 ## Not in phux 2.0 yet
 
-These say so, and `phux channel stable` goes back to phux 1.x, which has them:
+These say so, and `phux update --channel stable --version v0.194.0`
+goes back to phux 1.x, which has them:
 [your 1.x sessions are as you left them](./recovery.md).
 
 | Command | Was for |

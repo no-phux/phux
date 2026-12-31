@@ -48,7 +48,7 @@ fn integration(agent: SkillAgent, ctx: &Ctx) -> Integration {
                 ],
                 "@phux/opencode",
             )),
-            install: "opencode plugin add @phux/opencode@blood",
+            install: "opencode plugin add @phux/opencode",
         },
         SkillAgent::Pi => Integration {
             agent: "pi",

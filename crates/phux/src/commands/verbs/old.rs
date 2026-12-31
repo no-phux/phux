@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::commands::attach::far;
 use crate::commands::diagnostics::server_pid;
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::own_program::{self, FAR_WAY};
+use crate::commands::own_program::{self, FAR_WAY, back_to_one};
 use crate::commands::sh_quote;
 use crate::commands::update::handoff::{typed, typed_at};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
@@ -103,8 +103,12 @@ fn on_card(old: &Old, came: Option<&Came>, is_reached: bool) -> String {
             typed_at(&old.socket, "server stop")
         )
     } else {
-        "To see them, with phux 1.x:\n  phux channel stable\nTo come back here:\n  phux channel blood"
-            .to_owned()
+        concat!(
+            "To see them, with phux 1.x:\n  ",
+            back_to_one!(),
+            "\nTo come back here:\n  phux update"
+        )
+        .to_owned()
     };
     format!(
         "The phux from before 2.0 still runs\nUntil they end, {} stay in it.{came}\n\n{ways}",
@@ -188,8 +192,9 @@ pub(crate) fn after_update() -> Option<String> {
     Some(format!(
         "\nThis is phux 2.0. In a new terminal `phux` {opens}.\n\
          Nothing was ended: {runs}.{lacks}{goes_on}\n\
-         To go back to phux 1.x: phux channel stable (your 1.x sessions are as you left them, and \
-         what you make in 2.0 stays in 2.0)"
+         To go back to phux 1.x: {} (your 1.x sessions are as you left them, and \
+         what you make in 2.0 stays in 2.0)",
+        back_to_one!()
     ))
 }
 
@@ -394,7 +399,7 @@ mod tests {
         let none = read(json!({ "why": "it is damaged" }))?;
         let far = on_card(&old, Some(&none), false);
         assert!(far.contains("did not come along: it is damaged."));
-        assert!(far.contains("\n  phux channel stable\n"), "{far}");
+        assert!(far.contains(concat!("\n  ", back_to_one!(), "\n")), "{far}");
         assert!(!far.contains("--socket"), "nothing gets there: {far}");
         Ok(())
     }

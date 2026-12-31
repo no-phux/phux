@@ -29,7 +29,7 @@ export interface PhuxOpenCodeV2Options {
 
 /** This process's environment, naming a pane only when it runs in it. */
 function ownEnvironment(options: PhuxOpenCodeV2Options): NodeJS.ProcessEnv {
-  setIntegrationUpdate("opencode plugin add @phux/opencode@blood");
+  setIntegrationUpdate("opencode plugin add @phux/opencode");
   return confirmOwnPane(process.env, {
     ...(options.executable === undefined ? {} : { executable: options.executable }),
     onProblem: (problem) => console.error(`phux OpenCode: ${problem}`),

@@ -129,9 +129,7 @@ impl UpdateError {
                 "build from source: see https://docs.phux.sh/installation#build-from-source"
                     .to_owned()
             }
-            Self::OldSystem(_) => {
-                "use `--channel stable` or `--channel next` on this Mac".to_owned()
-            }
+            Self::OldSystem(_) => "update macOS first; the phux that is here stays".to_owned(),
             Self::Fetch(_) => "check network access to github.com, then retry; \
                  `phux update --check` re-reads the release manifest, and \
                  `--version vX.Y.Z` installs a pinned release without it"

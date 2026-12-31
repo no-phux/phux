@@ -40,9 +40,20 @@ use crate::exit_codes::EXIT_FAILURE;
 /// does not know them.
 const HANDED_BY: &str = "_PHUX_HANDED_BY";
 
+/// The command that brings back the last phux 1.x, from any channel. The numbered releases have 2.0.
+macro_rules! back_to_one {
+    () => {
+        "phux update --channel stable --version v0.194.0"
+    };
+}
+pub(crate) use back_to_one;
+
 /// For a person whose 1.x server no program here reaches.
-pub(crate) const FAR_WAY: &str = "`phux channel stable` brings back a phux that reaches it, and \
-                                  ends nothing; `phux channel blood` comes back here";
+pub(crate) const FAR_WAY: &str = concat!(
+    "`",
+    back_to_one!(),
+    "` brings back a phux that reaches it, and ends nothing; `phux update` comes back here"
+);
 
 /// Whether a command that names the 1.x server on `socket` gets there.
 pub(crate) fn reaches(socket: &Path) -> bool {
@@ -261,8 +272,11 @@ enum No {
 
 fn refusal(socket: &Path, pid: i32, why: &No) -> Refusal {
     let at = format!("at {} (pid {pid})", socket.display());
-    let mut remedy = "this phux speaks only 2.0; for a 1.x server, `phux channel stable` brings \
-                      back a phux that speaks it, and ends nothing";
+    let mut remedy = concat!(
+        "this phux speaks only 2.0; for a 1.x server, `",
+        back_to_one!(),
+        "` brings back a phux that speaks it, and ends nothing"
+    );
     let message = match why {
         No::Program(None) => format!("something that is not phux 2.0 answers {at}"),
         No::Program(Some(version)) => {

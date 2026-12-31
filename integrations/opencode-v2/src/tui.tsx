@@ -15,7 +15,7 @@ export default Plugin.define({
   id: "phux.tui",
   setup(ctx) {
     if (process.env.PHUX_AGENT_REPORTING === "0") return;
-    setIntegrationUpdate("opencode plugin add @phux/opencode@blood");
+    setIntegrationUpdate("opencode plugin add @phux/opencode");
     const env = confirmOwnPane(process.env, {
       onProblem: (problem) => console.error(`phux OpenCode: ${problem}`),
     });

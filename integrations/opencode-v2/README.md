@@ -6,21 +6,21 @@ OpenCode still manages shell commands and permissions.
 ## Install
 
 ```sh
-opencode plugin add @phux/opencode@blood   # OpenCode 2.2 or newer
-opencode plugin @phux/opencode@blood       # OpenCode 1.x
+opencode plugin add @phux/opencode   # OpenCode 2.2 or newer
+opencode plugin @phux/opencode       # OpenCode 1.x
 ```
 
-This is the one for phux 2.0. phux 1.x needs the one without `@blood`.
+This is the one for phux 2.0. phux 1.x needs `@phux/opencode@0.16.5`.
 
 On 2.2+, the server plugin loads the terminal companion automatically.
 Check `opencode plugin list`, then [test reconnection](https://docs.phux.sh/opencode).
 
 ```sh
 opencode plugin check
-opencode plugin add @phux/opencode@blood   # the newest one
+opencode plugin add @phux/opencode   # the newest one
 ```
 
-To uninstall, run `opencode plugin remove @phux/opencode@blood` and delete the
+To uninstall, run `opencode plugin remove @phux/opencode` and delete the
 optional zsh block below. If you pinned a version, name that one.
 Running phux shells stay open.
 

@@ -136,7 +136,7 @@ test("a phux of another protocol major gets no reports and no mail wait, and the
   expect(pane.lifecycle).toEqual([]);
   expect(pane.calls).toEqual([]);
   expect(pane.errors).toHaveLength(1);
-  expect(pane.errors[0].join(" ")).toContain("opencode plugin add @phux/opencode@blood");
+  expect(pane.errors[0].join(" ")).toContain("opencode plugin add @phux/opencode");
 });
 
 test("an ordinary pane retains visible-session lifecycle, permissions, and mail", async () => {

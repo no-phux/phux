@@ -241,16 +241,15 @@ For a direct archive install:
 ```sh
 phux update            # install from the saved channel and hand off the server
 phux channel next      # switch to a published green main build
-phux channel blood     # the same, on the Blood terminal engine and terminal UI
+phux channel blood     # the newest of phux, with its desktop app
 phux channel stable    # return to numbered releases
 phux update --rollback # undo the last update: its binaries and channel
 ```
 
-**Blood** is phux 2.0. What runs in your 1.x server goes on in it, and
+Coming from phux 1.x, what runs in your 1.x server goes on in it, and
 [your sessions come along](./recovery.md#coming-from-phux-1x).
-On this channel, `phux` and `phux attach` draw with a terminal UI written in
-Blood. A phux built from source has no terminal UI unless it is built with one:
-`just blood-tui attach`. On a Mac this channel needs
+A phux built from source has no terminal UI unless it is built with one:
+`just blood-tui attach`. On a Mac phux needs
 macOS 14.4 or newer; on an older one, the installer and `phux update` stop
 before they replace anything.
 

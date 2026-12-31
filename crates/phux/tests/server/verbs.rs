@@ -418,7 +418,8 @@ fn what_1x_had_is_refused_with_what_to_do_instead() {
             "{line}: {said:?}"
         );
         assert_eq!(
-            said.err.contains("phux channel stable"),
+            said.err
+                .contains("phux update --channel stable --version v0.194.0"),
             is_gap,
             "{line}: {said:?}"
         );

@@ -21,7 +21,7 @@ pub(crate) fn interactive_tty_preflight() -> Result<(), ExitCode> {
     if !blood::is_here() {
         error!("this phux was built without its terminal UI, so it can't attach");
         hint!(
-            "`phux channel blood` installs one that has it; in a checkout, `just blood-tui attach` \
+            "`phux update` installs one that has it; in a checkout, `just blood-tui attach` \
              builds it, and {}=PATH names one",
             blood::CLIENT_ENV
         );

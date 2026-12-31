@@ -210,3 +210,13 @@ fn the_newest_that_reaches_it_stands_in() -> io::Result<()> {
     assert_eq!(within(Duration::from_millis(200)), Err(TimeUp::Timeout));
     Ok(())
 }
+
+/// Our own tests take that version as the last 1.x too.
+#[test]
+fn the_way_back_is_to_the_last_1x() -> Result<(), Box<dyn std::error::Error>> {
+    let old: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../.config/old-phux.json"))?;
+    let version = old["version"].as_str().ok_or("no version")?;
+    assert!(back_to_one!().ends_with(&format!("--version v{version}")));
+    Ok(())
+}

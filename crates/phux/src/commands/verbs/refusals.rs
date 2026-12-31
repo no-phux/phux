@@ -10,6 +10,7 @@ use crate::commands::agent::AgentAction;
 use crate::commands::agent::tree::{SurfaceAction, TreeAction};
 use crate::commands::attach::far;
 use crate::commands::json_err::{CliError, Refusal, codes};
+use crate::commands::own_program::back_to_one;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// Where to find what there is.
@@ -67,7 +68,7 @@ pub(crate) fn gone(what: &str, instead: &str) -> Refusal {
 /// is empty.
 pub(super) fn only_in_one(what: &str, instead: &str) -> Refusal {
     let message = format!("{what} is not in phux 2.0 yet");
-    let back = "`phux channel stable` goes back to phux 1.x, which has it";
+    let back = concat!("`", back_to_one!(), "` goes back to phux 1.x, which has it");
     let remedy = if instead.is_empty() {
         back.to_owned()
     } else {

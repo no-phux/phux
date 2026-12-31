@@ -154,7 +154,7 @@ use() { # NAME: a window, typing, pictures, with a server of 2.0 of its own
 }
 sessions() { phux ls 2>&1 | grep -q proof; }
 # On a Mac only a path leads to the program of a server of 1.x, and the update put another one there.
-goes_on() { sessions || { [ "$mac" -eq 1 ] && kill -0 "$server" && { ! phux ls 2>&1; } | grep 'phux channel stable'; }; }
+goes_on() { sessions || { [ "$mac" -eq 1 ] && kill -0 "$server" && { ! phux ls 2>&1; } | grep 'phux update --channel stable --version'; }; }
 
 installer="$kit/install.sh"
 if [ "$mac" -eq 1 ]; then
@@ -170,9 +170,9 @@ if [ "$mac" -eq 1 ]; then
   fi
 fi
 publish "$old" "$old_app"
-# The line of the page, as a person copies it. The installer that it gets is the kit's.
-line="$(grep -E '^curl .*--app --channel blood$' "$root/docs/blood-desktop.md")"
-cp "$installer" "$SERVED/install.sh"
+# The line of the page, as a person copies it, for this channel. The installer that it gets is the kit's.
+line="$(grep -E '^curl .*/install .*--app$' "$root/docs/blood-desktop.md") --channel blood"
+cp "$installer" "$SERVED/install"
 say "      $line"
 check "install it with the line of docs/blood-desktop.md" env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" bash -o pipefail -c "${line:?}"
 check "the app and phux are of one build" is "$old" "$old_app"

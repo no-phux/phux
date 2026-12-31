@@ -110,12 +110,6 @@ By hand: `gh workflow run blood.yml --ref main`.
 Builds of the former `BLOOD` branch count as older than all of `main`'s
 (`isEarlier` in [`git.ts`](../tools/src/lib/git.ts)), so the channel goes on from them.
 
-An integration for phux 2.0 goes out as `X.Y.Z-blood.N`, under npm's tag `blood`, so
-that phux 1.x keeps `latest`. Its version is in its `package.json` and in
-`.release-please-manifest.json`. Push the tag `opencode-plugin-vX.Y.Z-blood.N`, make a draft release
-for it, and run `gh workflow run agent-integration-release.yml --ref main -f tag=TAG -f dry_run=false`.
-From 2.0.0 on, the commands that name `@blood` lose it.
-
 ## LTS
 
 `lts` gives installs fewer, vetted updates (`phux channel lts`, or the

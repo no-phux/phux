@@ -156,9 +156,7 @@ jobs:
         run: bash blood/desktop/patches/probe/whole.sh "$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood" "$RUNNER_TEMP/kit/phux" "$RUNNER_TEMP/proof/quit"
       - name: Try the installer
         if: ${{ !cancelled() && matrix.part == 'install' }}
-        run: |
-          bash install/test-install-app-macos.sh
-          bash install/test-install-blood-app-macos.sh
+        run: bash install/test-install-blood-app-macos.sh
       # The rule is the installer's, which is that of phux update too; the proof's own phux may lack it. It must
       # let a notarized app of ours through, and stop one of another name, team or without a certificate.
       - name: Try the signature check of phux update
