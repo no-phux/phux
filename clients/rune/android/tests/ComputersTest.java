@@ -289,9 +289,10 @@ public final class ComputersTest implements Computers.Vault {
         // These write text: a colon with Shift is what the layout says.
         for (int code : new int[]{KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.KEYCODE_A})
             assert Workspace.namedKey(code) == 0 : code;
-        assert Workspace.packed(0xf701, false, false, false, true) == 0x10f701 : "a held arrow repeats";
-        assert Workspace.packed('c', true, false, false, false) == 0x80063 : "Control-C";
-        assert Workspace.packed(0xf708, false, true, true, false) == 0x6f708 : "Alt-Shift-F5";
+        assert Workspace.packed(0xf701, false, false, false, false, true) == 0x10f701 : "a held arrow repeats";
+        assert Workspace.packed('c', false, true, false, false, false) == 0x80063 : "Control-C";
+        assert Workspace.packed('k', true, false, false, false, false) == 0x1006b : "Command-K, from Meta";
+        assert Workspace.packed(0xf708, false, false, true, true, false) == 0x6f708 : "Alt-Shift-F5";
     }
 
     public static void main(String[] args) throws Exception {

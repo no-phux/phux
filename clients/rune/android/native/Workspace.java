@@ -359,10 +359,10 @@ final class Workspace extends ContextWrapper {
         }
         @Override public boolean onKeyDown(int code, KeyEvent event) {
             int named = namedKey(code);
-            if (named != 0 || event.isCtrlPressed() || event.isAltPressed()) {
+            if (named != 0 || event.isCtrlPressed() || event.isAltPressed() || event.isMetaPressed()) {
                 int value = named == 0 ? event.getUnicodeChar(0) : named;
                 if (value <= 0) return super.onKeyDown(code, event);
-                key(packed(value, event.isCtrlPressed(), event.isAltPressed(), event.isShiftPressed(), event.getRepeatCount() > 0));
+                key(packed(value, event.isMetaPressed(), event.isCtrlPressed(), event.isAltPressed(), event.isShiftPressed(), event.getRepeatCount() > 0));
                 return true;
             }
             int c = event.getUnicodeChar();
@@ -372,8 +372,8 @@ final class Workspace extends ContextWrapper {
     }
 
     /** A key with its UI_MOD_* above it. Android presses a held key again, and Blood does a command only for the first. */
-    static int packed(int key, boolean ctrl, boolean alt, boolean shift, boolean again) {
-        return ((shift ? 2 : 0) | (alt ? 4 : 0) | (ctrl ? 8 : 0) | (again ? 16 : 0)) << 16 | key;
+    static int packed(int key, boolean cmd, boolean ctrl, boolean alt, boolean shift, boolean again) {
+        return ((cmd ? 1 : 0) | (shift ? 2 : 0) | (alt ? 4 : 0) | (ctrl ? 8 : 0) | (again ? 16 : 0)) << 16 | key;
     }
 
     /** The codes of Blood's ui_host_abi.h, or 0 for a key that writes text. */
