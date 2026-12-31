@@ -172,14 +172,59 @@ assert identical bounds across the interaction.
 
 ## Agents and authority
 
-The server derives agent state on a tick from the foreground process and
-manifest rules, with hysteresis; a host lifecycle stream outranks detection.
-The record is published as `phux.agent/v1` metadata. Authority is checked on
-every dispatch, not only admission: the kind catalog classifies each frame and
-the grant must cover it ([remote](./remote.md), [agents](./agents.md)). Mail
-and claims have a store of their own
-([organization](./organization.md#mail-and-claims),
-[substrate](./substrate.md)).
+Mail and claims have a store of their own
+([organization](./organization.md#mail-and-claims), [substrate](./substrate.md)).
+
+### Whose word on an agent counts
+
+The [detector](../crates/phux-terminal/src/agent_detect/detector.rs) of a
+terminal finds the agent by its foreground process and says what it does. Its
+evidence has [ranks](../crates/phux-agent-session/src/state.rs), weakest first:
+screen rules, a hook's report, the record stream of a live agent session.
+
+- While a stream has the word, a hook's report waits and the screen is not
+  published. When the stream ends, the screen is read anew.
+- A hook's word is not final: a screen that a rule knows can replace it.
+- A hook's report that comes before the process is known waits for it a moment.
+- What `phux agent set` declares is no evidence. It is
+  [a value at the block](../crates/phux/src/commands/verbs/declared.rs), beside
+  what was found, and whoever lists agents puts it on top. So neither
+  overwrites the other.
+
+Users see this as [one list](./program-sequences.md#precedence).
+
+### Checking a right, and taking it back
+
+A creator declares what each thing it offers takes, and
+[`rights.rs`](../crates/phux-server/src/server/rights.rs) compares that with the
+grant for each request and block. Nothing is worked out once at admission.
+
+- A block that moves can leave a grant's reach.
+  [`withdraw.rs`](../crates/phux-server/src/server/withdraw.rs) then ends the
+  views and input leases that the client may not have any more, in the step that
+  moved it.
+- [`watch.rs`](../crates/phux-server/src/server/watch.rs) judges every
+  connection that is here on a record: when one comes, when a record changes and
+  when one runs out. If the record gives less than at the greeting, the
+  connection ends, and the client has to come again.
+- The order counts: the connection is cut first, so that nothing it has sent is
+  done any more. Then its leases end, and then the rest of it goes. Programs
+  run on.
+- A record that can't be read for a moment is no verdict. A registry that stays
+  broken for [a few seconds](../crates/phux-server/src/runtime/revocation.rs)
+  ends the connections that rely on it. Don't make every error a revocation, and
+  don't go on for good with the last state that was fine.
+
+### A satellite that dials out
+
+[`uplink.rs`](../crates/phux-server/src/uplink.rs) holds one connection to the
+hub, and joins each stream that the hub opens to the satellite's own socket,
+byte for byte. The satellite takes the hub for its owner. For a paired device
+that passes through, the hub writes into `HELLO` what it
+[may do there at most](../crates/phux-server/src/server/within.rs), and the
+satellite holds it to that. This only takes away, so a hub that is not trusted
+is not made safe by it. To end the link, revoke the satellite's credential on
+the hub ([linking machines](./remote-reference.md#linking-machines)).
 
 ### Plan usage snapshots
 
