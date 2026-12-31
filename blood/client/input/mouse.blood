@@ -273,6 +273,9 @@ pub fn Input.dragged(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen
             if !text.is_empty() { i.out.push(.CopyText { text }) }
             // A click on a pane whose program is gone closes it.
             else if !left && p.ended is .Some(_) { i.out.push(.ClosePane { pane: pane.clone() }) }
+            else if !left && copy.shape is .Block && i.copy_keys.taking == 1 && focus_of(c) == .Some(pane.clone()) && steps_to(t, copy.cursor) is .Some(steps) {
+                for _ in 0..steps.abs() { i.out.push(.SendKey { key: step_key(steps) }) }
+            }
             else if !left && to is .Some(link) && way_at(p, at.1, at.0) == to { i.out.push(.Follow { pane: pane.clone(), to: link.clone() }) }
         },
     }

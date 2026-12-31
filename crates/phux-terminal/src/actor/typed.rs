@@ -22,7 +22,7 @@ const CHARS: usize = 200;
 /// Where the shell reads its next command, and what it ran last.
 #[derive(Debug, Default)]
 pub(super) struct Typed {
-    /// On the first row of the input. It moves with the row.
+    /// Where the input starts. It moves with the text.
     input: Option<TrackedGridRef<'static>>,
     /// Where the last command stands. What is above was run before.
     last: Option<TrackedGridRef<'static>>,
@@ -33,7 +33,7 @@ pub(super) struct Typed {
 impl Typed {
     /// All that is there was run before.
     pub(super) fn starts_below(&mut self, terminal: &GhosttyTerminal<'static>) {
-        self.last = input_row(terminal);
+        self.last = input_start(terminal);
     }
 
     /// Fold the marks of one write: the last command, when it is another one or
@@ -44,7 +44,7 @@ impl Typed {
         for (n, effect) in effects.iter().enumerate() {
             match effect {
                 Effect::InputStart => {
-                    self.input = input_row(terminal);
+                    self.input = input_start(terminal);
                     is_new = true;
                 }
                 Effect::CommandStart => {
@@ -94,6 +94,23 @@ impl Typed {
         let mut rows = first..cursor.min(first + ROWS);
         Some(cursor >= first && rows.all(|y| is_wrapped(terminal, y) == Some(true)))
     }
+
+    /// Bytes for the end of a snapshot, which has no marks of its own: they mark
+    /// where the line that is being typed starts, and put the cursor back.
+    fn start_mark(&self, terminal: &GhosttyTerminal<'static>) -> Option<String> {
+        if !self.is_being_typed(terminal)? {
+            return None;
+        }
+        let start = self.input.as_ref()?.point(Space::Active).ok()??;
+        let (x, y) = (terminal.cursor_x().ok()?, terminal.cursor_y().ok()?);
+        Some(format!(
+            "\x1b[{};{}H\x1b]133;B\x1b\\\x1b[{};{}H",
+            start.y + 1,
+            start.x + 1,
+            y + 1,
+            x + 1
+        ))
+    }
 }
 
 impl TerminalActor {
@@ -103,6 +120,15 @@ impl TerminalActor {
         let mut modes = self.master_fd().and_then(proc_query::line_modes)?;
         modes.line &= !self.is_at_prompt();
         Some(modes)
+    }
+
+    /// See [`Typed::start_mark`]. Empty when no shell reads a line.
+    pub(super) fn input_mark(&self) -> String {
+        let canonical = self.terminal.borrow();
+        let terminal = canonical.try_terminal();
+        terminal
+            .and_then(|terminal| self.typed.start_mark(terminal))
+            .unwrap_or_default()
     }
 
     fn is_at_prompt(&self) -> bool {
@@ -128,9 +154,9 @@ impl TerminalActor {
     }
 }
 
-fn input_row(terminal: &GhosttyTerminal<'static>) -> Option<TrackedGridRef<'static>> {
-    let y = u32::from(terminal.cursor_y().ok()?);
-    track(terminal, Point::Active(Coordinate { x: 0, y }))
+fn input_start(terminal: &GhosttyTerminal<'static>) -> Option<TrackedGridRef<'static>> {
+    let (x, y) = (terminal.cursor_x().ok()?, terminal.cursor_y().ok()?);
+    track(terminal, Point::Active(Coordinate { x, y: y.into() }))
 }
 
 fn track(terminal: &GhosttyTerminal<'static>, at: Point) -> Option<TrackedGridRef<'static>> {
@@ -360,6 +386,30 @@ mod tests {
         assert_eq!(typed.is_being_typed(&terminal), Some(true));
         terminal.vt_write(b"\r\n");
         assert_eq!(typed.is_being_typed(&terminal), Some(false));
+        Ok(())
+    }
+
+    /// A client that comes later learns where the line starts.
+    #[test]
+    fn a_snapshot_is_told_where_the_line_starts() -> Result<(), libghostty_vt::Error> {
+        let mut terminal = GhosttyTerminal::new(10, 6)?;
+        let pending = PendingEffects::default();
+        install(&mut terminal, &pending)?;
+        let mut typed = Typed::default();
+        terminal.vt_write(b"out\r\n\x1b]133;A\x07$ \x1b]133;B\x07");
+        assert_eq!(typed.observe(&terminal, &pending.take()), None);
+        terminal.vt_write(b"echo one two\x1b[D");
+        let mark = |line, from, to| {
+            Some(format!(
+                "\x1b[{line};{from}H\x1b]133;B\x1b\\\x1b[{};{}H",
+                line + 1,
+                to
+            ))
+        };
+        assert_eq!(typed.start_mark(&terminal), mark(2, 3, 4));
+        terminal.vt_write(b"\r\n\x1b]133;C\x07");
+        let _ = typed.observe(&terminal, &pending.take());
+        assert_eq!(typed.start_mark(&terminal), None);
         Ok(())
     }
 }
