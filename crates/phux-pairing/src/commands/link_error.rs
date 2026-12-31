@@ -36,6 +36,39 @@ pub fn set_asked(computer: &str) {
     let _ = ASKED.set(computer.to_owned());
 }
 
+/// `error` with the blocks in it as they are named from here, when it is about
+/// another computer. The server there, and a verb that knows only a number,
+/// say `@N`. What names the computer after it stays.
+pub(super) fn told_here(error: &CliError) -> Option<CliError> {
+    let computer = ASKED.get()?;
+    let there = format!(" on '{computer}'");
+    let mut error = error.clone();
+    for words in [&mut error.message, &mut error.remedy] {
+        if !words.contains(&there) {
+            *words = with_computer(words, computer);
+        }
+    }
+    Some(error)
+}
+
+/// Each `@N` in `words` becomes `computer/@N`, but not a part of a longer word.
+#[must_use]
+pub fn with_computer(words: &str, computer: &str) -> String {
+    let mut said = String::with_capacity(words.len());
+    let mut before = ' ';
+    for (at, one) in words.char_indices() {
+        let is_word = before.is_alphanumeric() || "/._-".contains(before);
+        let rest = words[at..].strip_prefix('@');
+        if !is_word && rest.is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())) {
+            said.push_str(computer);
+            said.push('/');
+        }
+        said.push(one);
+        before = one;
+    }
+    said
+}
+
 /// The server that was asked is of 2.0 too, and could not read a request that
 /// has something newer in it, such as a new option.
 fn older() -> Refusal {
@@ -125,6 +158,23 @@ impl From<LinkError> for Refusal {
                 Self::new(codes::TIMEOUT, message, remedy, EXIT_UNREACHABLE)
             }
             LinkError::Nonsense(_) => Self::new(codes::TRANSPORT, message, "", EXIT_FAILURE),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_computer;
+
+    #[test]
+    fn a_number_from_there_gets_its_computer_once() {
+        for (said, is) in [
+            ("@3 may still be running", "box/@3 may still be running"),
+            ("open `x @6 y`, not '@7'", "open `x box/@6 y`, not 'box/@7'"),
+            ("`phux kill box/@3` ends it", "`phux kill box/@3` ends it"),
+            ("me@10.0.0.1, @N and @", "me@10.0.0.1, @N and @"),
+        ] {
+            assert_eq!(with_computer(said, "box"), is);
         }
     }
 }

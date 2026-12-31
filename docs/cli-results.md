@@ -32,9 +32,9 @@ still return a receipt on stdout.
 | `send-keys`, `paste` | `sent: true`, `pane` and `terminal_id` (first), `terminal_ids[]`, `events` per pane; paste adds `untrusted`. Satellite IDs are null, and `pane` is `HOST/@N`. With `--when-quiet`, `server_too_old` exits 2 and `timed_out` exits 124. Earlier panes in a tag can already have received input; reconcile unknown delivery before retrying. |
 | `resize` | `terminal_id` (null for a satellite), `requested` and `applied` (each `cols`, `rows`), `held`. A size mismatch prints the receipt with `held: false` and exits 1. |
 | `take`, `give` | `terminal_id` (null for a satellite), `held`, `ttl_secs` (null on release) |
-| `signal` | `target`, `signal`, `delivered` and `signaled` (both true) |
-| `kill` | `target`, `killed` (nullable count), `members?`, `accepted: true`, `end_observed: false`. Acceptance alone cannot establish process exit. |
-| `rename` | `session` (new name), `renamed_from`, `renamed` (`from`, `to`) |
+| `signal` | `target` (`HOST/@N` on another computer), `signal`, `delivered` and `signaled` (both true) |
+| `kill` | `target` (`HOST/@N` on another computer), `killed` (nullable count), `members?`, `accepted: true`, `end_observed: false`. Acceptance alone cannot establish process exit. |
+| `rename` | `session` (new name), `renamed_from`, `renamed` (`from`, `to`). `renamed_from` and `from` are `HOST/@N` on another computer. |
 | `detach` | `session`, `detached` (count) |
 | `ask` | `event: "asked"`, `terminal`, `id`, `question`, `suggestions[]`, nullable `elapsed_seconds`, `surface?`. [Limits](./building.md#read-and-answer-asks). |
 | `approvals`; `approve`, `deny` | [Records](./agent-reference.md#approval-records) and decisions. |

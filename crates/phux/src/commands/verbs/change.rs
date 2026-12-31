@@ -152,7 +152,10 @@ pub(super) async fn rename(mut server: Server, args: RenameArgs) -> Done {
     };
     server.done(&request).await?;
     if server.json {
-        return Ok(crate::output::json(&rename_document(&args.target, &name)));
+        return Ok(crate::output::json(&rename_document(
+            &as_written(&args.target),
+            &name,
+        )));
     }
     outln!(
         "renamed {}{} to {}",
@@ -190,7 +193,7 @@ async fn set_locked(mut server: Server, target: &str, locked: bool) -> Done {
         return Ok(crate::output::json(&serde_json::json!({
             "schema_version": 1,
             "operation": verb,
-            "target": target,
+            "target": as_written(target),
             "key": tab.to_string(),
         })));
     }
@@ -287,7 +290,7 @@ async fn kill_tagged(mut server: Server, target: &str, yes: bool, json: bool) ->
 
 fn killed(json: bool, target: &str, members: Option<u32>) -> ExitCode {
     if json {
-        return crate::output::json(&KillDocument::new(target, members, members));
+        return crate::output::json(&KillDocument::new(&as_written(target), members, members));
     }
     outln!("killed {target}{}", on_there());
     ExitCode::SUCCESS
@@ -334,7 +337,7 @@ pub(super) async fn rm(mut server: Server, args: RmArgs) -> Done {
         return Ok(crate::output::json(&serde_json::json!({
             "schema_version": 1,
             "operation": "rm",
-            "target": target,
+            "target": as_written(target),
         })));
     }
     outln!("removed {}{}", quoted(target), on_there());

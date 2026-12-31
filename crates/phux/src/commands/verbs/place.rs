@@ -11,6 +11,7 @@ use phux_protocol::v2::words::Target;
 use serde_json::json;
 
 use super::aim::read;
+use super::asks::at_of;
 use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Server, codes, old};
 use crate::commands::attach::far;
 use crate::commands::{InsertPaneArgs, MvArgs, SlotAction, SlotArgs, SpawnSplit, SwapPaneArgs};
@@ -87,6 +88,7 @@ fn placed_document(operation: &str, blocks: &[(&str, &One)]) -> ExitCode {
     let mut said = json!({ "schema_version": 1, "operation": operation });
     for (name, one) in blocks {
         said[format!("{name}terminal_id")] = one.number.into();
+        said[format!("{name}at")] = at_of(one.number).into();
         said[format!("{name}block")] = one.key.to_string().into();
     }
     crate::output::json(&said)

@@ -353,26 +353,32 @@
 .sessions[].windows number
 # insert-pane
  record
+.new_at text
 .new_block text
 .new_terminal_id number
 .operation text
 .schema_version number
+.target_at text
 .target_block text
 .target_terminal_id number
 # mv
  record
 .operation text
 .schema_version number
+.source_at text
 .source_block text
 .source_terminal_id number
+.target_at text
 .target_block text
 .target_terminal_id number
 # swap-pane
  record
+.first_at text
 .first_block text
 .first_terminal_id number
 .operation text
 .schema_version number
+.second_at text
 .second_block text
 .second_terminal_id number
 # ask
@@ -441,6 +447,7 @@
 .waited_ms number
 # snapshot --cells
  record
+.at text
 .cells list
 .cols number
 .cursor record

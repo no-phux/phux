@@ -57,6 +57,7 @@ mod door;
 mod edge_again;
 mod enrolled;
 mod far_tiles;
+mod far_verbs;
 mod files;
 mod first_use;
 mod for_reader;

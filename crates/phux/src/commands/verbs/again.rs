@@ -12,6 +12,7 @@ use serde_json::json;
 use super::restore::how_to_agree;
 use super::{Done, Refusal, Server, codes};
 use crate::commands::RelaunchArgs;
+use crate::commands::attach::far::{as_written, asked};
 use crate::commands::confirm::{NOT_CONFIRMED, confirmed_for};
 use crate::commands::json_err::CliError;
 use crate::commands::pair::what_it_runs;
@@ -71,13 +72,13 @@ pub(super) async fn run(mut server: Server, args: RelaunchArgs) -> Done {
         return Ok(crate::output::json(&json!({
             "schema_version": 1,
             "verb": "relaunch",
-            "target": target,
+            "target": as_written(target),
             "key": format!("^{key}"),
             "terminal_id": at,
             "run": run.map(|run| run.id.0),
         })));
     }
-    outln!("relaunched {target} as {at}");
+    outln!("relaunched {} as {at}", as_written(target));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -138,11 +139,14 @@ fn agree(
     }
     if !args.approve_raw {
         let why = format!("only a person has {target} run again");
-        let how = how_to_agree(&format!("^{key}"));
+        // From another computer a change goes only by the number.
+        let named = asked().map_or_else(|| format!("^{key}"), |_| as_written(target));
+        let how = how_to_agree(&named);
         let hint = format!("see what it runs and approve it at a terminal: `{how}`");
         return Err(unread(&why, &hint));
     }
-    eprintln!("This runs again on this computer:");
+    let place = asked().map_or_else(|| "this computer".to_owned(), |there| format!("'{there}'"));
+    eprintln!("This runs again on {place}:");
     for line in what_it_runs(read) {
         eprintln!("  {line}");
     }

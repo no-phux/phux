@@ -39,11 +39,13 @@ export type Ask = {
 
 export type InsertPane = {
   readonly direction: string;
+  readonly new_at: string;
   readonly new_terminal_id: number;
   readonly operation: string;
   readonly ratio: number;
   readonly schema_version: 1;
   readonly session_id: number;
+  readonly target_at: string;
   readonly target_terminal_id: number;
 };
 
@@ -174,8 +176,10 @@ export type MovePane = {
   readonly ratio: number;
   readonly schema_version: 1;
   readonly session_id: number;
+  readonly source_at: string;
   readonly source_session_id?: number | null;
   readonly source_terminal_id: number;
+  readonly target_at: string;
   readonly target_terminal_id: number;
 };
 
@@ -213,6 +217,7 @@ export type Run = {
 };
 
 export type Snapshot = {
+  readonly at?: string | null;
   readonly cells?: readonly ({
     readonly col: number;
     readonly row: number;
@@ -296,9 +301,11 @@ export type SurfaceSnapshot = {
 };
 
 export type SwapPane = {
+  readonly first_at: string;
   readonly first_terminal_id: number;
   readonly operation: string;
   readonly schema_version: 1;
+  readonly second_at: string;
   readonly second_terminal_id: number;
   readonly session_id: number;
 };
