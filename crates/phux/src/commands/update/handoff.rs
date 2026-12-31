@@ -114,7 +114,10 @@ impl Served {
         let upgrade = format!("`{}`", command(&self.socket, self.is_usual));
         let said = match &self.went {
             Handoff::Current => return None,
-            Handoff::Upgrading => "server upgrading in place; sessions preserved".to_owned(),
+            // `phux upgrade --all` says it too, and that one installs nothing.
+            Handoff::Upgrading => {
+                "server restarted on the binary installed on disk; sessions preserved".to_owned()
+            }
             Handoff::Behind(version) => {
                 format!("the server still runs {version}; {upgrade} takes it along")
             }
@@ -208,6 +211,19 @@ mod tests {
         assert!(
             other.ends_with("run `phux --socket /run/phux/phux2.sock upgrade`"),
             "{other}"
+        );
+    }
+
+    #[test]
+    fn a_server_that_was_restarted_does_not_read_like_an_update() {
+        let served = Served {
+            socket: PathBuf::from("/run/phux/phux2.sock"),
+            is_usual: true,
+            went: Handoff::Upgrading,
+        };
+        assert_eq!(
+            served.line(Channel::Blood).as_deref(),
+            Some("server restarted on the binary installed on disk; sessions preserved")
         );
     }
 
