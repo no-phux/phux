@@ -175,6 +175,10 @@ priv fn deaf(mut s: State, mut out: desk.base.Out) {
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    if news is .Due { what } && what == "sessions ${s.title_turn}" {
+        if std.mem.take(mut s.title) is .Some(on) { choose_session(f, on, mut out) }
+        return
+    }
     if news is .Due { what } && what == "title ${s.title_turn}" {
         if std.mem.take(mut s.title) is .Some(on) { choose_pane(f, on, mut out) }
         return
@@ -199,7 +203,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Steer { drag } => steer_arrows(mut s, f, drag, mut out),
         .Composing { text } => s.composing = text,
         .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
-        .Rename { on } => out.run_on("rename-pane", .Some(on)),
+        .Rename { on } => { s.title = .None; out.run_on("rename-pane", .Some(on)) },
         .HeaderAction { on, name } => if !s.pressed {
             // Split and fill read the client's current focus even for a targeted command.
             if (name == "split-right" || name == "split-down" || name == "fill-window") && f.focus != .Some(on.clone()) {
@@ -207,10 +211,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             }
             out.run_on(name, .Some(on))
         },
-        .Pull { on, drag } => {
-            if drag.kind is .Start { out.asks.push(.Focus { on: on.clone() }) }
-            out.asks.push(.Carry { on, drag })
-        },
+        .Pull { on, drag } => carry_title(on, drag, mut out),
         .Menu { on, x, y } => menu(on, x, y, mut out),
         .Title { on, drag } => title_drag(mut s, f, on, drag, mut out),
         .Follow { on, target, clear } => follow(mut s, f, on, target, clear, mut out),

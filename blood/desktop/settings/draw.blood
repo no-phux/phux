@@ -9,6 +9,11 @@ priv const SEARCH_H: f32 = 32.0
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     if o.what == NEXT { guide(s, f, mut v); return }
+    if f.hand is .Some(h) { mobile(s, f, h, o, mut v); return }
+    desktop_dialog(s, f, o, mut v)
+}
+
+priv fn desktop_dialog(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let page = page(s, o.what)
     let (title, n) = page.clone() ?? ("Settings", 0)
     let split = page is .None && wide(f)
@@ -20,13 +25,17 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         if page is .Some(_) { choices(s, f, o.what, n, mut v) }
         else { preferences(s, f, mut v) }
     }) { mut v =>
-        v.on_input { move e => match e.kind {
-            .Key { key, .. } => if f.is_held(e) { .Take } else { navigation(key, e.mods.shift) },
-            .Text { text } => .Send(.Letter { text: text.clone() }),
-            .Wheel { dy, precise, .. } => .Send(.Turn { dy: f.wheeled(dy, precise) }),
-            _ => .Pass,
-        } }
+        settings_keys(f, mut v)
     }
+}
+
+priv fn settings_keys(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    v.on_input { move e => match e.kind {
+        .Key { key, .. } => if f.is_held(e) { .Take } else { navigation(key, e.mods.shift) },
+        .Text { text } => .Send(.Letter { text: text.clone() }),
+        .Wheel { dy, precise, .. } => if f.hand is .Some(_) { .Pass } else { .Send(.Turn { dy: f.wheeled(dy, precise) }) },
+        _ => .Pass,
+    } }
 }
 
 /// What is wrong in the file of the settings.

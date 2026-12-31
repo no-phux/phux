@@ -2,8 +2,8 @@
 namespace desk.settings
 
 /// The rows now: who had the old app has one more.
-priv fn rows_of(s: State, mac: bool) -> Vec<str> {
-    let rows = sheet(mac)
+priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
+    let rows = sheet(mac, hand)
     if !came(s).is_empty() { rows.push("old") }
     let query = s.query.trim().lower()
     if !query.is_empty() { rows.retain { name => !is_group(name) && matches_setting(name, query) } }

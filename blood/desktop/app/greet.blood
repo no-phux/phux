@@ -15,7 +15,7 @@ pub enum Greeting {
 pub fn App.greet(mut a: App, front: u64) {
     let n = a.showing(front) ?? { return }
     if a.greeting is .Said { text } {
-        if !(a.windows[front].top() is .Some(o) && o.area == "finder" && o.what != "menu") { return }
+        if !(a.windows[front].top() is .Some(o) && o.area == "finder" && o.what is "all" | "keys") { return }
         for l in mut a.lines { l.unsay(text) }
         a.greeting = .Known
         return

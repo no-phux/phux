@@ -32,6 +32,7 @@ extern uint32_t phux_native_turn(uint64_t);
 extern uint32_t phux_native_writes(uint64_t);
 extern bool phux_native_pane_at(uint64_t, float, float);
 extern bool phux_native_swipe(uint64_t, float, float, float, bool);
+extern bool phux_native_slide(uint64_t, float, bool);
 extern uint64_t phux_native_order(uint64_t, uint8_t *, uint64_t);
 extern uint64_t phux_native_rests(uint64_t);
 extern uint64_t phux_native_watched(uint64_t, int32_t *, uint64_t);
@@ -227,17 +228,17 @@ static void begin_scroll(uint64_t h, int32_t a, int32_t b, uint64_t now) {
         phux_native_event(h, BLOOD_ANDROID_EV_MOVE, 0, view.touch.x * 16, view.touch.y * 16, now);
 }
 
-static void finish_swipe(uint64_t h, const uint8_t *bytes, size_t len) {
+static bool finish_swipe(uint64_t h, const uint8_t *bytes, size_t len) {
     float travel = view.touch.direction * view.touch.dx;
     if (travel < 26 || travel <= fabsf(view.touch.dy) * 1.25f)
-        return;
+        return false;
     // BloodView sends viewport velocity in px/s, opposite the finger.
     float vx = 0;
     if (len == 8 && view.density > 0) {
         memcpy(&vx, bytes, sizeof vx);
         vx = -vx * view.touch.direction / view.density;
     }
-    if (vx > -240 && travel + fmaxf(0, vx) * .06f >= 56)
+    return vx > -240 && travel + fmaxf(0, vx) * .06f >= 56 &&
         phux_native_swipe(h, view.touch.x, view.touch.y, view.touch.dx, true);
 }
 
@@ -255,15 +256,22 @@ static bool swipe(uint64_t h, uint32_t mods, int32_t a, int32_t b, uint64_t now,
         return false;
     view.touch.dx += a / 16.f;
     view.touch.dy += b / 16.f;
-    if (phase == UI_WHEEL_PHASE_ENDED)
-        finish_swipe(h, bytes, len);
-    if (phase == UI_WHEEL_PHASE_ENDED || phase == UI_WHEEL_PHASE_CANCELLED)
+    if (phase == UI_WHEEL_PHASE_ENDED || phase == UI_WHEEL_PHASE_CANCELLED) {
+        if (phase == UI_WHEEL_PHASE_CANCELLED || !finish_swipe(h, bytes, len))
+            phux_native_slide(h, view.touch.dx, true);
         view.touch.swiping = false;
+    } else {
+        phux_native_slide(h, view.touch.dx, false);
+    }
     return true;
 }
 
 static void keyboard(uint64_t h, uint32_t kind) {
     if (kind == BLOOD_ANDROID_EV_BLUR || kind == BLOOD_ANDROID_EV_RESIZE) {
+        if (view.touch.swiping) {
+            phux_native_slide(h, view.touch.dx, true);
+            view.touch.swiping = false;
+        }
         view.pane = false;
         view.touch.finger = false;
     }

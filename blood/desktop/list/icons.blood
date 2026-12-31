@@ -2,6 +2,12 @@ namespace desk.list
 
 priv const TARGET: f32 = 28.0
 
+priv fn settings_button(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let disc = desk.base.Disc.Glass
+    let pen = ui.canvas.StrokeStyle { width: 1.45, ink: disc.ink(f) }
+    desk.base.disc_button(f, "settings", "Settings", target(f), target(f), disc, 16.0, mut v, |mut p: ui.canvas.Ctx| desk.base.settings_icon(mut p, pen), .Run { name: "settings" })
+}
+
 priv fn target(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { TARGET } }
 
 @derive(Copy)

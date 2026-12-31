@@ -61,8 +61,9 @@ extension HandSurface {
         probe.note("first tap: landed \(first.landMs) ms, main back late \(first.lateMs) ms, steps \(HandSurface.lastLanding)")
         try await wait("the keyboard") { self.keyboard.isUp }
         try await wait("the pane to make room for the keyboard") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
-        // The app is dark until a person chooses otherwise, and this phone is light.
-        try await wait("a keyboard as dark as the terminal") { self.keyboard.input.keyboardAppearance == .dark }
+        // A fresh install follows the phone until the person chooses a theme.
+        let expected: UIKeyboardAppearance = traitCollection.userInterfaceStyle == .light ? .light : .dark
+        try await wait("a keyboard matching the system theme") { self.keyboard.input.keyboardAppearance == expected }
         try probe.checkpoint("shell output")
         // A size that is taken 0.4 s after coming back must not disturb a line that is typed just then.
         for pause in [0, 200, 350, 420, 600] { try await resumeKeepsTyping(probe, pause: pause) }

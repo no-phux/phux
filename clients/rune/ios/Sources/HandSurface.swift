@@ -430,6 +430,10 @@ final class HandSurface: UIView {
     private var swipeOffset: CGFloat { 32 * tanh(touches.displacement / 100) }
 
     func followSwipe() {
+        if phux_native_slide(handle, Float(touches.displacement), false) {
+            link?.isPaused = false
+            return
+        }
         guard !UIAccessibility.isReduceMotionEnabled else { return }
         let shift = CABasicAnimation(keyPath: "transform.translation.x")
         let offset = swipeOffset
@@ -442,6 +446,7 @@ final class HandSurface: UIView {
 
     private func settleSwipe(committed: Bool) {
         layer.removeAnimation(forKey: "swipe")
+        if phux_native_slide(handle, Float(touches.displacement), !committed) { return }
         guard !UIAccessibility.isReduceMotionEnabled else { return }
         let spring = CASpringAnimation(keyPath: "transform.translation.x")
         spring.fromValue = committed ? -swipeOffset : swipeOffset
@@ -477,16 +482,6 @@ final class HandSurface: UIView {
     override func accessibilityPerformEscape() -> Bool { run("back"); return true }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
-        let step: CGFloat
-        switch direction {
-        case .down: step = -bounds.height / 2
-        case .up: step = bounds.height / 2
-        default: return false
-        }
-        point(3, CGPoint(x: bounds.midX, y: bounds.midY))
-        scroll(by: CGVector(dx: 0, dy: step), 0)
-        turn()
-        UIAccessibility.post(notification: .pageScrolled, argument: nil)
-        return true
+        reader.scroll(direction)
     }
 }

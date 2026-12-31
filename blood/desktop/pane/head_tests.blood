@@ -33,6 +33,21 @@ priv fn strip_id(t: desk.base.Tile) -> ui.Id {
 /// Under a finger the title belongs to its place, and not to the pane.
 priv fn touched_strip() -> ui.Id { ui.Id.root().child("title").index(0).child("strip") }
 
+test "the desktop name opens the workspace picker after a click" {
+    let t = tile_of()
+    t.head = ui.Rect.new(0.0, 0.0, 300.0, 22.0)
+    t.at = ui.Rect.new(0.0, 22.0, 300.0, 100.0)
+    let h = Header { f: facts(t) }
+    let scene = ui.Scene.open<Msg>(256, 320.0, 122.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(h, mut ui.Window.headless(.Dark), ui.OutlineText {}, draw_header)
+    let _ = scene.input_serial_with(mut h, .Down { x: 10.0, y: 10.0 }, 1, draw_header, press_header)
+    let _ = scene.input_serial_with(mut h, .Up { x: 10.0, y: 10.0 }, 1, draw_header, press_header)
+    let due = due_in(h.out)
+    heard(mut h.s, h.f, .Due { what: due }, mut h.out)
+    assert h.out.asks.any({ a => a is .Open { over } && over.what == "sessions" })
+}
+
 test "only hovering the header reveals its tools and leaves the title draggable" {
     let t = tile_of()
     t.name = "shell"
