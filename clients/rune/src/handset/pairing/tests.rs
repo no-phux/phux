@@ -144,6 +144,11 @@ fn failures_that_spent_nothing_keep_the_code_and_others_return_to_welcome() {
     for (error, failure, keeps) in [
         ("the server did not answer", Failure::Unreachable, true),
         (
+            "the server did not answer; the pairing code may already be used",
+            Failure::Unanswered,
+            false,
+        ),
+        (
             "Could not save the device key: the phone's key store is locked.",
             Failure::DeviceKey,
             true,

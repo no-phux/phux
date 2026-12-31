@@ -42,6 +42,7 @@ leaves the VPN connected and your saved pairings intact.
 | Symptom | What to do |
 | --- | --- |
 | Computer unreachable (`enroll_unreachable`) | Check the network and listener, then retry the same code. |
+| Connection failed after the code was sent (`enroll_unanswered`) | The code may already be used. Generate a new code. |
 | Code expired or used (`enroll_code_rejected`) | Generate a new code. |
 | Device key failed (`enroll_device_key`) | Check the [connection diagnostics](../connection-diagnostics.md). |
 | Saving failed after enrollment | Tap **Retry** to save the issued identity without spending another ticket. |

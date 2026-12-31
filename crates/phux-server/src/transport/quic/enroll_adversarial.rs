@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_dial::enroll::{EnrollDial, check_issued_chain, enroll};
+use phux_dial::enroll::{EnrollDial, EnrollPhase, check_issued_chain, enroll, enroll_observed};
 use phux_dial::{CertTrust, DialError};
 use phux_protocol::enroll::Request;
 
@@ -263,4 +263,53 @@ async fn a_certificate_less_terminal_connection_is_refused_before_any_stream() {
         Err(DialError::AuthRefused(_) | DialError::Connect(_)) => {}
         other => panic!("a certificate-less peer must be refused, got {other:?}"),
     }
+}
+
+/// A reply that never reaches the device has spent the ticket all the same:
+/// after the request goes out, no error means that the code still works.
+#[tokio::test]
+async fn a_lost_reply_leaves_the_ticket_spent_and_enrolls_nothing_more() {
+    let paired = Paired::new();
+    let (listener, addr) = paired.listener(true);
+    let proxy = phux_dial::testing::DropProxy::start(addr).await.unwrap();
+    let dial = EnrollDial {
+        addr: proxy.addr(),
+        alternates: Vec::new(),
+        server_name: "localhost".to_owned(),
+        trust: paired.trust(),
+        inner: None,
+    };
+    let ticket = paired.ticket();
+    let ask = || Request {
+        ticket: ticket.clone(),
+        csr: csr(&rcgen::KeyPair::generate().unwrap()),
+    };
+    let held = || {
+        let registry = crate::workload::WorkloadRegistry::load(&paired.paths.registry).unwrap();
+        registry.credentials().len()
+    };
+    let request = ask();
+    let lost = enroll_observed(&dial, &request, |phase| {
+        if phase == EnrollPhase::Write {
+            proxy.blackhole_downstream();
+        }
+    });
+    let issued = async {
+        while held() == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::select! {
+            reply = lost => panic!("the reply was dropped, got {reply:?}"),
+            _ = listener.accept() => panic!("an enrollment is never a phux connection"),
+            () = issued => {}
+        }
+    })
+    .await
+    .expect("the server issues");
+
+    let again = enroll_on(&listener, addr, paired.trust(), ask()).await;
+    assert!(matches!(again, Err(DialError::AuthRefused(_))), "{again:?}");
+    assert_eq!(held(), 1, "the retry enrolled nothing");
 }

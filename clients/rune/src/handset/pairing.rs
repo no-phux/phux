@@ -80,6 +80,9 @@ pub(crate) fn is_pairing_link(url: &str) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
     Unreachable,
+    /// The request went out and no usable answer came: the computer may have
+    /// paired this phone and used up the code.
+    Unanswered,
     CodeRejected,
     DeviceKey,
     Other,
@@ -89,7 +92,9 @@ impl Failure {
     pub(crate) fn classify(error: &str) -> Self {
         let text = error.to_lowercase();
         let mentions = |phrases: &[&str]| phrases.iter().any(|p| text.contains(p));
-        if mentions(&["key store", "device key", "enrollment key"]) {
+        if mentions(&[crate::mobile::CODE_MAY_BE_USED]) {
+            Self::Unanswered
+        } else if mentions(&["key store", "device key", "enrollment key"]) {
             Self::DeviceKey
         } else if mentions(&[
             "refused this device's credential",
@@ -120,6 +125,13 @@ impl Failure {
                 format!("Couldn't reach {name}"),
                 "Check that the computer is awake and running phux, and that this phone is on \
                  the same network or tailnet. Then try again.",
+            ),
+            Self::Unanswered => Problem::new(
+                format!("Couldn't finish pairing with {name}"),
+                format!(
+                    "The connection failed after this phone sent the code, so the code may \
+                     already be used. On the computer, run {PAIR_COMMAND} for a fresh code."
+                ),
             ),
             Self::CodeRejected => Problem::new(
                 "This pairing code can't be used",
