@@ -34,7 +34,7 @@ priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.P
     if !in_window(f, c) { return false }
     match c.needs {
         .Agent => { let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }; t.has_talk || !t.no_talk.is_empty() },
-        .Busy => desk.base.why_not_on(f, if on is .Some(_) { on.clone() } else { f.focus.clone() }, .Busy).is_empty(),
+        .Busy | .Searched => desk.base.why_not_on(f, if on is .Some(_) { on.clone() } else { f.focus.clone() }, c.needs).is_empty(),
         .Ended | .Wanted | .Heard | .Muted => {
             let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }
             match c.needs { .Ended => t.ended, .Wanted => t.wants is .Some(_), .Heard => t.notices is .On, _ => !(t.notices is .On) }

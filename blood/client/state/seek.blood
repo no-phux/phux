@@ -1,9 +1,12 @@
 /// A search in a tile that looks through itself, as a browser's page does: its creator marks what is there and shows the
-/// match in its own picture. Which flavors do so, the server is asked once.
+/// match in its own picture. Which flavors do so, and how each is drawn, the server is asked once.
 namespace bphux.state
 
 /// The method that a flavor declares for it.
 pub const FIND: str = "find"
+/// The one of what goes to addresses, and the one of what has files.
+priv const NAVIGATES: str = "navigate"
+priv const LISTS: str = "share.list"
 
 /// What a flavor declares, as the computer that runs it says.
 priv struct Declares {
@@ -14,6 +17,8 @@ priv struct Declares {
     /// Nobody said so yet.
     asked: bool = true,
     finds: bool = false,
+    /// None: by its words nothing is certain.
+    drawn: Option<Shown> = .None,
 }
 
 /// Which match is shown, counted from 1, and of how many. `more`: not everything was looked through.
@@ -65,7 +70,7 @@ pub fn Core.learn_finds(mut c: Core) {
 }
 
 /// The creator and its own flavor that a block of this session is of.
-priv fn Core.made_in(c: Core, block: bphux.server.Key) -> Option<(str, str)> {
+pub fn Core.made_in(c: Core, block: bphux.server.Key) -> Option<(str, str)> {
     let b = c.link?.mirror.view?.row(block)?.block.clone()
     .Some((b.creator, b.stands_on))
 }
@@ -183,10 +188,42 @@ priv fn Core.declared(mut c: Core, from: Option<bphux.server.Key>, body: [u8]) {
     for creator in items(list, "creators") {
         let flavors = if creator.get_view("declared") is .Some(d) { items(d, "flavors") } else { [] }
         for f in flavors {
-            if !items(f, "methods").any({ m => word(m, "name") == FIND }) { continue }
-            for d in mut c.declares { if d.there == from && d.creator == word(creator, "name") && d.flavor == word(f, "name") { d.finds = true } }
+            for d in mut c.declares {
+                if d.there != from || d.creator != word(creator, "name") || d.flavor != word(f, "name") { continue }
+                d.finds = has_method(f, FIND)
+                d.drawn = drawn_by(f)
+            }
         }
     }
+}
+
+priv fn has_method(flavor: std.json.Value, name: str) -> bool { items(flavor, "methods").any({ m => word(m, "name") == name }) }
+
+/// How a flavor is drawn, by what comes of it and what it takes.
+priv fn drawn_by(flavor: std.json.Value) -> Option<Shown> {
+    if has_method(flavor, LISTS) { return .Some(.Folder) }
+    let (pictures, papers) = (false, false)
+    for output in items(flavor, "outputs") {
+        for format in items(output, "formats") {
+            match body_for(format.as_str() ?? "") { .Picture => { pictures = true }, .Paper => { papers = true }, _ => {} }
+        }
+    }
+    // Which of the two it is, its content says.
+    if papers { return .Some(.Paper) }
+    if !pictures { return .None }
+    if items(flavor, "input").is_empty() { return .Some(.Picture) }
+    .Some(if has_method(flavor, NAVIGATES) { .Page } else { .Window })
+}
+
+/// What a block is: by what its flavor declares, and while nobody said that, by its name.
+pub fn Core.made_as(c: Core, b: bphux.server.Block, there: Option<bphux.server.Key>) -> Shown {
+    let named = shown_by(b)
+    if named is .Terminal | .Talk { named } else { c.declared_as(b.creator, b.stands_on, there) ?? named }
+}
+
+pub fn Core.declared_as(c: Core, creator: str, flavor: str, there: Option<bphux.server.Key>) -> Option<Shown> {
+    let i = c.declares.find_index({ d => d.there == there && d.creator == creator && d.flavor == flavor }) ?? { return .None }
+    c.declares[i].drawn
 }
 
 priv fn items(v: std.json.Value, name: str) -> Vec<std.json.Value> {

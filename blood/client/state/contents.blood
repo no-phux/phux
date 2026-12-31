@@ -40,7 +40,8 @@ pub enum Shown {
     Unknown,
 }
 
-/// What it says it is, by the words of phux's own creators, which others may use too.
+/// What it says it is, by the words of phux's own creators, which others may use too. An older server says no more, and
+/// `made_as` knows better once a creator said what its flavors are.
 pub fn shown_by(b: bphux.server.Block) -> Shown {
     if b.creator == bphux.server.TERMINAL { return .Terminal }
     if b.converses { return .Talk }
@@ -49,7 +50,7 @@ pub fn shown_by(b: bphux.server.Block) -> Shown {
 
 /// The pane of this session or another.
 pub fn Core.shown_in(c: Core, id: PaneId) -> Shown {
-    let made = if c.pane_at(id) is .Some(i) { c.client.panes[i].made } else if c.pane_elsewhere(id) is .Some(p) { p.made } else { .Unknown }
+    let made = c.made_here(id)
     if made is .Talk | .Folder | .Window { return made }
     // A document may be a picture, and of what says nothing known the content tells.
     if c.pane_at(id) is .Some(i) && c.client.panes[i].is_content && c.content_at(id) is .Some(k) {
@@ -60,6 +61,15 @@ pub fn Core.shown_in(c: Core, id: PaneId) -> Shown {
         }
     }
     made
+}
+
+priv fn Core.made_here(c: Core, id: PaneId) -> Shown {
+    let i = c.pane_at(id) ?? { return if c.pane_elsewhere(id) is .Some(p) { p.made } else { .Unknown } }
+    let made = c.client.panes[i].made
+    if made is .Terminal | .Talk { return made }
+    let k = c.block_of(id) ?? { return made }
+    let (creator, flavor) = c.made_in(k) ?? { return made }
+    c.declared_as(creator, flavor, c.host_of(c.far_of(k))) ?? made
 }
 
 pub struct Content {
