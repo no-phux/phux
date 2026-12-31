@@ -80,7 +80,7 @@ final class TailscaleSetupController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch section {
         case 0: "Signing in adds a discovery-only Phux device to your tailnet. Its state stays on this phone, outside backups. No logs are uploaded."
-        case 1: message ?? "Choose an online Mac or Linux computer. Phux signs in to it over SSH once to get a pairing code; there's nothing else to type. Swipe a computer to reach it through a jump host."
+        case 1: message?.unhyphenated ?? "Choose an online Mac or Linux computer. Phux signs in to it over SSH once to get a pairing code; there's nothing else to type. Swipe a computer to reach it through a jump host."
         default: "Keep the Tailscale app connected to the same tailnet. Phux's discovery does not replace the phone's VPN. If SSH is unavailable, scan a pairing QR instead."
         }
     }
