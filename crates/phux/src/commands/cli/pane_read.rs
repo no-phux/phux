@@ -235,6 +235,9 @@ pub(crate) struct WaitArgs {
             `--all` follows the whole server instead: every pane's events, and \
             sessions and panes being created, renamed, moved and removed. Each \
             line names its pane, or `server` for a server-wide event.\n\n\
+            `--clients` follows what each client shows instead: one \
+            `client-view-changed` when it switches its session, tab or pane, and \
+            when it shows nothing any more.\n\n\
             With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` \
             prints the first matching event and exits 0; `--timeout DURATION` exits \
             124; a stream the server closes before an `--until` event exits 1.\n\n\
@@ -243,7 +246,8 @@ pub(crate) struct WaitArgs {
     example = "phux watch build",
     example = "phux watch --json @7",
     example = "phux watch --until asked --timeout 120 reviewer",
-    example = "phux watch --all --json | jq -c 'select(.event == \"asked\")'"
+    example = "phux watch --all --json | jq -c 'select(.event == \"asked\")'",
+    example = "phux watch --clients --json"
 )]
 pub(crate) struct WatchArgs {
     /// Target selector. Omit for the most-recently-focused session.
@@ -254,12 +258,17 @@ pub(crate) struct WatchArgs {
     #[usage(long, conflicts("session"))]
     pub(crate) all: bool,
 
+    /// Follow which session, tab and pane each client shows.
+    #[usage(long, conflicts("session", "--all"))]
+    pub(crate) clients: bool,
+
     /// Exit 0 as soon as an event with this name arrives. Repeatable. The
     /// names are the ones this stream prints, such as `agent_state`,
     /// `asked`, `bell`, `command_finished`, `idle`, and `pane_closed`.
     /// Server-wide events such as `session_created` and `session_renamed`
     /// need `--all`. An unrecognized name, or a server-wide one without
-    /// `--all`, is a usage error (exit 2).
+    /// `--all`, is a usage error (exit 2). `client-view-changed` needs
+    /// `--clients`, which has no other.
     #[usage(long, value_name = "EVENT")]
     pub(crate) until: Vec<String>,
 

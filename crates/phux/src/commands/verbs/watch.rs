@@ -3,6 +3,7 @@
 
 mod lines;
 mod reading;
+mod views;
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -16,6 +17,7 @@ use serde_json::Value;
 
 use self::lines::{Line, OF_BLOCK, OF_SESSION};
 use self::reading::Reading;
+use self::views::OF_CLIENT;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes, without};
 use crate::commands::watch::on::{HANDLER_TIMEOUT, handle};
 use crate::commands::{OnArgs, WatchArgs};
@@ -24,8 +26,17 @@ use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 pub(super) async fn watch(mut server: Server, args: WatchArgs) -> Done {
     let instead = "leave it out, and it tells what happens from now on";
     without(&[("--after", args.after.is_some(), instead)])?;
-    let found = watched(&mut server, args.session.as_deref(), args.all).await?;
-    known(&mut server, &args.until, found.as_ref()).await?;
+    let found = watched(
+        &mut server,
+        args.session.as_deref(),
+        args.all || args.clients,
+    )
+    .await?;
+    if args.clients {
+        known_of_clients(&args.until)?;
+    } else {
+        known(&mut server, &args.until, found.as_ref()).await?;
+    }
     let timeout = args
         .timeout
         .map(|time| Duration::from_secs(time.secs_ceil()));
@@ -34,7 +45,8 @@ pub(super) async fn watch(mut server: Server, args: WatchArgs) -> Done {
         timeout,
         deadline: timeout.map(|timeout| Instant::now() + timeout.max(FIRST_READ_FLOOR)),
     };
-    follow(server, found, &until, None).await
+    let reading = Reading::start(&mut server.link, found.as_ref(), args.clients).await?;
+    follow(server, reading, found.is_none(), &until, None).await
 }
 
 pub(super) async fn on(mut server: Server, args: OnArgs) -> Done {
@@ -50,7 +62,8 @@ pub(super) async fn on(mut server: Server, args: OnArgs) -> Done {
         command: args.command,
     };
     let forever = Until::default();
-    follow(server, found, &forever, Some(&handler)).await
+    let reading = Reading::start(&mut server.link, found.as_ref(), false).await?;
+    follow(server, reading, found.is_none(), &forever, Some(&handler)).await
 }
 
 /// The one block to follow, or `None` for all there are.
@@ -91,6 +104,10 @@ async fn known(server: &mut Server, until: &[String], of: Option<&Match>) -> Res
     let Some(word) = until.iter().find(|word| !words.contains(word)) else {
         return Ok(());
     };
+    if OF_CLIENT.contains(&word.as_str()) {
+        let why = format!("'{word}' is of what clients show");
+        return Err(unknown(why, "`phux watch --clients` tells it".to_owned()));
+    }
     let only_of_all = OF_SESSION.contains(&word.as_str());
     let (why, remedy) = if only_of_all {
         let why = format!("'{word}' is not of one pane");
@@ -99,8 +116,21 @@ async fn known(server: &mut Server, until: &[String], of: Option<&Match>) -> Res
         let why = format!("'{word}' is not an event this stream emits");
         (why, format!("use one of: {}", words.join(", ")))
     };
-    let code = codes::UNKNOWN_EVENT_NAME;
-    Err(Refusal::new(code, why, remedy, EXIT_USAGE))
+    Err(unknown(why, remedy))
+}
+
+fn known_of_clients(until: &[String]) -> Result<(), Refusal> {
+    let mut until = until.iter();
+    let Some(word) = until.find(|word| !OF_CLIENT.contains(&word.as_str())) else {
+        return Ok(());
+    };
+    let why = format!("'{word}' is not of what clients show");
+    let remedy = format!("with `--clients`, use: {}", OF_CLIENT.join(", "));
+    Err(unknown(why, remedy))
+}
+
+fn unknown(why: String, remedy: String) -> Refusal {
+    Refusal::new(codes::UNKNOWN_EVENT_NAME, why, remedy, EXIT_USAGE)
 }
 
 /// The events that a creator says its blocks have, of whatever kind they are.
@@ -118,12 +148,11 @@ async fn declared(server: &mut Server, of: Option<&Match>) -> Result<BTreeSet<St
 
 async fn follow(
     mut server: Server,
-    found: Option<Match>,
+    mut reading: Reading,
+    all: bool,
     until: &Until,
     handler: Option<&Handler>,
 ) -> Done {
-    let all = found.is_none();
-    let mut reading = Reading::start(&mut server.link, found.as_ref()).await?;
     let (mut is_over, mut is_gone) = (false, false);
     loop {
         let lines = match next(&mut server, &mut reading, until.deadline).await {

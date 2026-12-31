@@ -40,6 +40,7 @@ mod cli;
 mod cli_asks;
 mod cli_watch;
 mod client;
+mod client_views;
 mod clipboard;
 mod colors;
 mod copies;

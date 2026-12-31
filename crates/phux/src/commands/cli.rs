@@ -3,6 +3,7 @@
 
 mod agents;
 mod attach;
+mod clients;
 mod clipboard;
 mod creator;
 mod git;
@@ -29,6 +30,7 @@ mod worktree;
 
 pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
+pub(crate) use self::clients::*;
 pub(crate) use self::clipboard::*;
 pub(crate) use self::creator::*;
 pub(crate) use self::git::*;
@@ -97,6 +99,9 @@ pub(crate) enum Command {
     #[usage(alias = "list")]
     #[usage(help_heading = "Sessions", display_order = 12)]
     Ls(LsArgs),
+
+    #[usage(help_heading = "Sessions", display_order = 22)]
+    Clients(ClientsArgs),
 
     #[usage(help_heading = "Scripting", display_order = 148)]
     Whoami(WhoamiArgs),

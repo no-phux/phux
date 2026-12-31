@@ -49,6 +49,7 @@ still return a receipt on stdout.
 | `version` | 1 | `client` and `server`, each with `version` and `protocol` |
 | `logs` | 2 | `state_dir`, `server_log`, `client_logs[]`. Rows: `path`, `exists`, `size_bytes`, `modified_unix`; client rows add `pid`. |
 | `ls` | 5 | `sessions[]`, `blocks[]`, `computers[]`. [Fields](./building.md#session-inventory). |
+| `clients` | 1 | `clients[]`: `client` (its number), `name`, `platform` (null when it does not say), `viewing` (null, or `session` by name, `tab` by key and `pane` as `@N`, each null when not known) |
 | `search` | none | `hits[]` (`pane`, `session`, `lines_up`, `nth`, `text`). Empty results exit 1; `nth` counts matches in that pane from zero, newest first. |
 | `wait` | by target | On a pane, stdout holds the screen, `outcome` and `polls` on match or timeout. For a tree or text document, stdout holds the matching snapshot only on success. A timeout: `timed_out` on stderr, exit 124. |
 | `resource show` | 1 | `resource` (`@N`, or `HOST/@N` on another computer), `kind`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `controller`, `sized_by`, `ports`, and `block`, the row of `ls` |

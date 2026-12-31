@@ -39,6 +39,7 @@ bootstrap
 channel
 chat read x
 claim list
+clients
 clipboard copy
 completion zsh
 config show
