@@ -55,3 +55,17 @@ test "what was picked first gets to its own pane when more is asked for meanwhil
     a.fetched(CHOSEN, 2, .Copied { what: "", items: .Files { paths: ["/late"] } })
     assert a.effects.any({ e => e is .Forget { path } && path == "/late" })
 }
+
+test "what takes a while to come out of the phone is said, and no longer once it is there" {
+    let a = typing_app()
+    let _ = a.settle()
+    a.lines[0].computer = "mini"
+    a.fetch(0, CHOSEN, .None)
+    for says in ["Getting the video ready.", "Making the video smaller."] {
+        a.fetched(CHOSEN, 1, .Loaded { what: "", text: .Some(says.clone()), fault: "" })
+        std.test.assert_eq("said", a.lines[0].note(), says)
+    }
+    a.fetched(CHOSEN, 1, .Loaded { what: "", text: .None, fault: "It is too large." })
+    std.test.assert_eq("said", a.lines[0].note(), "It is too large.")
+    assert a.fetching.is_empty()
+}

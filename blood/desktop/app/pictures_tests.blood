@@ -112,3 +112,43 @@ test "several files are pasted into a pane on another computer in their order am
     arrived(mut a, "/there/2")
     assert a.early[0].what is .Text { text: .Some("/there/1 /there/2 ") }
 }
+
+/// Its connection is lost, or there again.
+priv fn linked(mut a: App, up: bool) {
+    a.lines[0].core.client.connection = if up { .Attached } else { .Lost { why: "it broke", tries: 1 } }
+    a.send_waiting()
+}
+
+test "a film whose connection breaks on the way is sent again when that is back, and typed once" {
+    let a = typing_app()
+    a.lines[0].computer = "mini"
+    drop_on_second(mut a, ["/a"])
+    assert started(mut a).len() == 1
+    linked(mut a, false)
+    a.pasted(asker(a), .Ran { what: "1", status: .Some(1), out: "{\"receipt\":{\"path\":\"\",\"message\":\"cut off\"}}", err: "" })
+    std.test.assert_eq("said", a.lines[0].note(), "a is sent as soon as mini is reached again.")
+    assert !a.effects.any({ e => e is .Forget { .. } }) && started(mut a).is_empty()
+    linked(mut a, false)
+    assert started(mut a).is_empty()
+    linked(mut a, true)
+    std.test.assert_eq("again", started(mut a).len(), 1)
+    std.test.assert_eq("on its way", a.lines[0].note(), "Sending a to mini.")
+    arrived(mut a, "/there/1")
+    assert a.sends.is_empty() && a.lines[0].note().is_empty()
+}
+
+test "a film for a connection that is away waits for it, and one that breaks each time is given up" {
+    let a = typing_app()
+    a.lines[0].computer = "mini"
+    let on = a.windows[0].facts.frames[0].tiles[1].pane.clone()
+    linked(mut a, false)
+    assert a.sends_drop(a.windows[0].id, on, ["/a"]) && started(mut a).is_empty()
+    for _ in 0..MOST_AGAIN {
+        linked(mut a, true)
+        std.test.assert_eq("tries", started(mut a).len(), 1)
+        linked(mut a, false)
+        a.pasted(asker(a), .Ran { what: "1", status: .Some(1), out: "", err: "cut off" })
+    }
+    assert a.sends.is_empty() && a.lines[0].note().ends_with("nothing was typed. cut off")
+    assert a.effects.any({ e => e is .Forget { path: "/a" } })
+}

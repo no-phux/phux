@@ -5,6 +5,7 @@
 //! keyboard/IME input. Never selects a user's simulator or the
 //! installed/production phux server.
 
+mod attach;
 mod capture;
 mod diagnostics;
 pub(crate) mod lane;
@@ -148,6 +149,10 @@ impl Lane {
         let pid = self.launch(&configuration)?;
         let report = self.collect_report(pid, false)?;
         let resumed = self.resume_identity(&report)?;
+        // What the pickers do has nothing to do with the transport, and takes minutes.
+        if self.line_two && self.transport == "quic" {
+            self.attach()?;
+        }
         self.write_evidence(&report, &resumed, pid)
     }
 
