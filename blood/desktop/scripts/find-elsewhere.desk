@@ -4,8 +4,9 @@ size 1000 640
 wait $
 sh phux new -s zebra --json
 wait ended 0
-sh phux spawn --session zebra --json -- sh -c "seq 120; echo unique-needle; while :; do seq 5; sleep 0.3; done"
-wait ended 0
+sh phux wait "$(phux spawn --session zebra -- sh -c "seq 120; echo unique-needle; while :; do seq 5; sleep 0.3; done")" --tail 0 --until unique-needle --timeout 30 >/dev/null && echo the line is there
+# Find searches once, so the line must be there before. `ended 0` alone was said for the command above.
+wait ended 0: the line is there
 wait zebra, text
 run find
 wait Search panes
