@@ -60,16 +60,3 @@ test "in a hand the menu fills the window with a pane only where it shows severa
     f.window.w = 393.0
     assert names(rows(State {}, f, menu)).is_empty()
 }
-
-test "Find goes to a setting by its title or by other words for it" {
-    let f = some_facts()
-    f.settings = [desk.base.Command { name: "settings row=copy", title: "Copy on select", group: .App, also: "send selected text to the clipboard" }]
-    for typed in ["copy on sel", "clipboard", "> clipboard"] {
-        let s = State { query: typed.clone() }
-        let all = rows(s, f, open_all())
-        assert all[0].title == "Copy on select" && all[0].detail == "Settings"
-        assert all[0].go is .Run { name } && name == "settings row=copy"
-    }
-    assert !names(rows(State { query: "@clipboard" }, f, open_all())).contains("Copy on select")
-    assert !names(rows(State {}, f, open_all())).contains("Copy on select")
-}

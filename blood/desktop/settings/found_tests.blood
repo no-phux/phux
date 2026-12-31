@@ -1,0 +1,24 @@
+namespace desk.settings
+
+test "Find lists the rows that no command opens, and goes to one without changing it" {
+    let all = setting_commands(true)
+    assert all.any({ c => c.name == "settings row=copy" && c.title == "Copy on select" && c.also.contains("clipboard") })
+    assert !all.any({ c => c.name == "settings row=font" || c.name.contains("group-") })
+    assert !setting_commands(false).any({ c => c.name == "settings row=meta" })
+    let f = facts()
+    f.over = []
+    f.window.w = 420.0
+    f.window.h = 400.0
+    let s = loaded("", "")
+    let out = desk.base.Out {}
+    let rows = sheet(false)
+    for c in setting_commands(false) {
+        command(mut s, f, desk.base.named(c.name), .None, mut out)
+        let (start, stop) = visible_rows(rows, s.at)
+        assert "settings row=${rows[s.at]}" == c.name
+        assert s.scroll.first(stop, sheet_fit(f, rows, start), s.at) == s.scroll.top
+    }
+    assert !out.asks.any({ a => a is .Save { .. } })
+    command(mut s, f, desk.base.named("settings"), .None, mut out)
+    assert s.at == 1
+}
