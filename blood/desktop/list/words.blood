@@ -126,12 +126,14 @@ priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.Vie
         match help {
             .SignIn => v.button_box("sign", "Sign In", .Hug, .Fixed { pt: desk.base.TOUCH }, look, .Sign { computer: computer.clone() }),
             .TryNow => v.button_box("again", "Try Now", .Hug, .Fixed { pt: desk.base.TOUCH }, look, .Again { computer: computer.clone() }),
+            .PairAgain => v.button_box("pair", "Pair Again", .Hug, .Fixed { pt: desk.base.TOUCH }, look, .Run { name: "computers" }),
         }
         return
     }
     match help {
         .SignIn => desk.base.small_button(f, "sign", "Sign In", .Calm, mut v, .Sign { computer: computer.clone() }),
         .TryNow => desk.base.small_button(f, "again", "Try Now", .Calm, mut v, .Again { computer: computer.clone() }),
+        .PairAgain => desk.base.small_button(f, "pair", "Pair Again", .Calm, mut v, .Run { name: "computers" }),
     }
 }
 

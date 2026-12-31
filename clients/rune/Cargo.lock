@@ -3075,8 +3075,10 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "phux-client-runtime",
+ "quictun",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "url",
@@ -3388,6 +3390,8 @@ version = "0.2.0"
 source = "git+https://github.com/no-phux/quictun?tag=v0.2.0#003c4cc96b81595bda57ab4eb0d9f8edc32828d5"
 dependencies = [
  "quinn",
+ "rcgen",
+ "rustix",
  "rustls",
  "sha2 0.11.1",
  "thiserror 2.0.21",
