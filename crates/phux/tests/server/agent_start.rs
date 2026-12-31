@@ -166,9 +166,15 @@ fn an_agent_that_is_not_seen_is_said_to_be_missing() {
 }
 
 /// What runs in place of Claude: it calls the hook that each line names, with
-/// the rest of the line for what Claude tells it.
+/// the rest of the line for what Claude tells it. `mail` names the event whose
+/// mail it takes, and what the hook answers is on the screen.
 const HOOKS: &str = "#!/bin/sh
 while read -r arm told; do
+  if [ \"$arm\" = mail ]; then
+    \"$HOME/.local/share/phux/shims/claude\" --phux-mail \"$told\"
+    echo \"answered-$told\"
+    continue
+  fi
   printf %s \"$told\" | \"$HOME/.local/share/phux/shims/claude\" --phux-hook \"$arm\"
 done
 ";
@@ -216,6 +222,21 @@ fn the_wrapper_of_claude_tells_what_claude_does() {
     hook("done", r#"{"hook_event_name":"Stop"}"#);
     is("done");
     assert_eq!(asks(), None);
+
+    // Its mail is what the next hook answers, once.
+    let body = "rebase-it";
+    let send = [
+        "mail", "send", &at, "-t", "pr-1", "-m", body, "--as", "@749",
+    ];
+    phux(&server, &send).ok();
+    hook("mail", "Stop");
+    shows(&server, &at, "answered-Stop");
+    let screen = || phux(&server, &["snapshot", &at]).out;
+    assert_eq!(screen().matches(body).count(), 1, "{}", screen());
+    hook("mail", "PostToolUse");
+    shows(&server, &at, "answered-PostToolUse");
+    assert_eq!(screen().matches(body).count(), 1, "{}", screen());
+
     let log = phux(&server, &["agent", "log", "--json", &at]).json();
     let records = log["records"].as_array().unwrap().iter();
     let kinds: Vec<_> = records.filter_map(|one| one["type"].as_str()).collect();

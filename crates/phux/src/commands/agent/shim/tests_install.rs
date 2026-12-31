@@ -3,7 +3,7 @@
 use super::install::{install_claude_into, installed_shim_schema, uninstall_claude_from};
 use super::rc::install_rc_block;
 use super::wrapper::render_wrapper;
-use super::{BLOCK_BEGIN, HOOKS, SHIM_SCHEMA};
+use super::{BLOCK_BEGIN, HOOKS, MAIL_EVENTS, SHIM_SCHEMA};
 use crate::commands::sh_quote;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
@@ -59,6 +59,38 @@ fn run_on_pty(wrapper: &Path, envs: &[(&str, &str)]) -> (u32, String) {
         status.exit_code(),
         String::from_utf8_lossy(&output).into_owned(),
     )
+}
+
+/// The hook settings register every `HOOKS` row and mail event, no more, and
+/// stay private.
+fn assert_hook_settings(shim_dir: &Path) {
+    let settings = shim_dir.join("claude-hooks.json");
+    let mode = std::fs::metadata(&settings).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "hook settings must stay private");
+    let json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+    let hooks = json["hooks"].as_object().expect("hooks object");
+    let groups: usize = hooks
+        .values()
+        .map(|groups| groups.as_array().map_or(0, Vec::len))
+        .sum();
+    assert_eq!(groups, HOOKS.len() + MAIL_EVENTS.len());
+    let shim = sh_quote(&shim_dir.join("claude").to_string_lossy());
+    let lifecycle = HOOKS
+        .iter()
+        .map(|(event, matcher, arm)| (event, *matcher, format!("{shim} --phux-hook {arm}")));
+    let mail = MAIL_EVENTS
+        .iter()
+        .map(|event| (event, "", format!("{shim} --phux-mail {event}")));
+    for (event, matcher, command) in lifecycle.chain(mail) {
+        assert!(
+            hooks[*event].as_array().is_some_and(|groups| groups
+                .iter()
+                .any(|group| group["matcher"] == matcher
+                    && group["hooks"][0]["command"] == command.as_str())),
+            "{event} {matcher:?} -> {command}"
+        );
+    }
 }
 
 #[test]
@@ -119,29 +151,7 @@ fn install_over_a_stale_shim_upgrades_it_and_uninstall_removes_exactly_its_own_f
         serde_json::from_slice(&std::fs::read(shim_dir.join(super::MANIFEST)).unwrap()).unwrap();
     assert_eq!(manifest["shim_schema"], serde_json::json!(SHIM_SCHEMA));
 
-    // The hook settings register every `HOOKS` row and stay private.
-    let settings = shim_dir.join("claude-hooks.json");
-    let mode = std::fs::metadata(&settings).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600, "hook settings must stay private");
-    let json: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
-    let hooks = json["hooks"].as_object().expect("hooks object");
-    let groups: usize = hooks
-        .values()
-        .map(|groups| groups.as_array().map_or(0, Vec::len))
-        .sum();
-    assert_eq!(groups, HOOKS.len());
-    let shim = sh_quote(&shim_dir.join("claude").to_string_lossy());
-    for (event, matcher, arm) in HOOKS {
-        let command = format!("{shim} --phux-hook {arm}");
-        assert!(
-            hooks[*event].as_array().is_some_and(|groups| groups
-                .iter()
-                .any(|group| group["matcher"] == *matcher
-                    && group["hooks"][0]["command"] == command.as_str())),
-            "{event} {matcher:?} -> {arm}"
-        );
-    }
+    assert_hook_settings(&shim_dir);
 
     // Re-installing is idempotent and leaves exactly one managed block.
     let again = install_claude_into(&shim_dir, &rc, "zsh", Some(&real), &phux).unwrap();
