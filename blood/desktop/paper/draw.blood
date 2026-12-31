@@ -38,7 +38,7 @@ priv fn Paper.part_between(p: Paper, f: desk.base.Facts, r: Row, x: Part, from: 
 }
 
 /// A part of a row, cut where its letters change their colour.
-fn pieces(p: Paper, f: desk.base.Facts, r: Row, x: Part, lit: [Lit]) -> Vec<(Part, Option<ui.Color>)> {
+pub fn pieces(p: Paper, f: desk.base.Facts, r: Row, x: Part, lit: [Lit]) -> Vec<(Part, Option<ui.Color>)> {
     for l in lit {
         let (from, to) = (std.num.max(x.from, l.span.from), std.num.min(x.to, l.span.to))
         if l.over is .None || from >= to || x.ink is .Button | .Fold | .Done | .Open { continue }
