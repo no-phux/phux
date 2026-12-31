@@ -40,8 +40,9 @@ that knows `[[creators]]`.
 ## Find in your tile
 
 If your tile gives phux text, a document or a conversation, Find in the tile
-looks through that by itself. For everything else your flavor declares what it
-can do under `methods`:
+looks through what phux holds of it by itself. Of a conversation that is the end:
+at most 200 entries or 512 KiB, and the count then says that there can be more.
+For everything else your flavor declares what it can do under `methods`:
 
 | Method | What a person gets |
 | --- | --- |
