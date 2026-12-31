@@ -187,6 +187,10 @@ priv fn on_tab(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: O
                 else { return .Some(unsupported("move-tab without a place")) }
             .Some(.MoveTab { to: std.num.clamp(to, 0, end).to_u64() })
         },
+        "move-tab-to-session" => {
+            let p = focus ?? { return .None }
+            .Some(menu("Move tab to…", to_sessions(c, p, true), 0))
+        },
         "rename-tab" => {
             let .Some(t) = c.tab() else { return .None }
             if a.str_arg("name") is .Some(name) { .Some(.RenameTab { name }) } else { .Some(prompt(.RenameTab, t.name)) }

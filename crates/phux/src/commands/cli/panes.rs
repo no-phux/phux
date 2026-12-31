@@ -162,22 +162,33 @@ pub(crate) struct InsertPaneArgs {
     pub(crate) json: bool,
 }
 
-/// Move a pane into another session, or beside another pane
+/// Move a pane or its tab beside a pane or to another session
 ///
-/// When DEST names a session, SOURCE joins it as a pane and keeps its
-/// process, scrollback, and id; it is not placed in the destination's
-/// layout. Otherwise DEST is a pane and SOURCE is inserted beside it,
-/// crossing sessions when needed.
+/// When DEST names a session, SOURCE gets a tab of its own there, last in
+/// its order, and keeps its process, scrollback, and id. Otherwise DEST is
+/// a pane and SOURCE is inserted beside it, crossing sessions when needed.
+///
+/// With `--new-session` the session is made first, and DEST is its name;
+/// without DEST it gets a name as `phux new` gives one.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux mv @7 review",
+    example = "phux mv --new-session @7 api",
+    example = "phux mv --tab @7 review",
     example = "phux mv --split vertical @7 @9"
 )]
 pub(crate) struct MvArgs {
     /// Pane to move.
     pub(crate) source: String,
     /// Destination session, or the pane to place SOURCE beside.
-    pub(crate) dest: String,
+    #[usage(required_unless = "--new-session")]
+    pub(crate) dest: Option<String>,
+    /// Make the destination session, named DEST.
+    #[usage(long)]
+    pub(crate) new_session: bool,
+    /// Move the whole tab that SOURCE is in. DEST is then a session.
+    #[usage(long)]
+    pub(crate) tab: bool,
     /// Split axis beside a destination pane: `horizontal` stacks the
     /// panes, `vertical` places them side-by-side.
     #[usage(long, value_enum, default = "horizontal")]

@@ -1,0 +1,29 @@
+namespace desk.finder
+
+priv fn with_others(what: str) -> (desk.base.Facts, desk.base.Over) {
+    let f = some_facts()
+    f.computers[0].sessions.push(desk.base.Session { name: "web", id: 7, line: line() })
+    f.computers.push(desk.base.Computer { name: "box", up: true, sessions: [desk.base.Session { name: "far", id: 8, line: line() }] })
+    let o = desk.base.Over { area: "finder", what: what.clone(), on: .Some(pane(1)) }
+    f.over = [o.clone()]
+    (f, o)
+}
+
+test "a pane or its tab goes to another session of its computer, or to a new one of the typed name" {
+    for (what, whole) in [(MOVE_PANE, false), (MOVE_TAB, true)] {
+        let (f, o) = with_others(what)
+        let s = State {}
+        assert names(rows(s, f, o)) == "web Type a name for a new session"
+        let out = desk.base.Out {}
+        update(mut s, f, .Take { row: .None }, mut out)
+        assert out.asks.len() == 2 && out.asks[0] is .Close
+        assert out.asks[1] is .Input { act, .. } && act is .ToSession { pane: p, tab, id } && p.id == 1 && tab == whole && id == 7
+        s.query = "api"
+        assert names(rows(s, f, o)) == "New Session: api"
+        out = desk.base.Out {}
+        update(mut s, f, .Take { row: .None }, mut out)
+        assert out.asks[1] is .Input { act, .. } && act is .ToNewSession { tab, name, .. } && tab == whole && name == "api"
+        s.query = "work"
+        assert names(rows(s, f, o)) == "It is in that session"
+    }
+}

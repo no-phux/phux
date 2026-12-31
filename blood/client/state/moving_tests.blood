@@ -1,0 +1,32 @@
+namespace bphux.state
+
+priv const API: bphux.server.Key = bphux.server.Key { hi: 1, lo: 77 }
+
+/// The number of the request that went out last.
+priv fn last_request(c: Core) -> u32 { if c.link is .Some(l) { l.asked } else { 0 } }
+
+priv fn api_made(mut c: Core, request: u32) fails { std.Malformed } {
+    let all = "{\"session\":\"${API.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"
+    c.apply(bphux.server.APPLIED, frame([(1, num(request.to_u64(), 4)), (4, std.bytes.of_str(all))]))?
+}
+
+test "a tab goes into a session once that is made, and an empty one goes again when it may not" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    c.act(.ToNewSession { pane: PaneId.local(1), tab: true, name: "api" })
+    let first = asked(mut c)
+    assert first.len() == 1 && first[0].contains("session_create") && first[0].contains("\"api\"")
+    api_made(mut c, last_request(c))?
+    let then = asked(mut c)
+    assert then.len() == 1 && then[0].contains("tab_move") && then[0].contains(API.text())
+    c.apply(bphux.ERROR, frame([(1, num(last_request(c).to_u64(), 4)), (3, b"no")]))?
+    let end = asked(mut c)
+    assert end.len() == 1 && end[0].contains("\"close\"") && end[0].contains(API.text()) && end[0].contains("\"only_if_empty\":true")
+}
+
+test "nothing is made or moved for a session that is gone" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    c.act(.ToSession { pane: PaneId.local(1), tab: false, id: 5 })
+    assert asked(mut c).is_empty() && !c.client.notices.is_empty()
+}

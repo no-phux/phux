@@ -31,7 +31,12 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
             return (named.collect(), args.json);
         }
         C::InsertPane(args) => return (vec![&mut args.target, &mut args.new_pane], args.json),
-        C::Mv(args) => return (vec![&mut args.source, &mut args.dest], args.json),
+        C::Mv(args) => {
+            // The name of a session that is not there yet is no target.
+            let dest = args.dest.as_mut().filter(|_| !args.new_session);
+            let named = std::iter::once(&mut args.source).chain(dest);
+            return (named.collect(), args.json);
+        }
         C::SwapPane(args) => return (vec![&mut args.first, &mut args.second], args.json),
         C::Slot(args) => match &mut args.action {
             SlotAction::Add { pane, to, json } => return (vec![pane, to], *json),

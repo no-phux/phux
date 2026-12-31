@@ -59,6 +59,8 @@ computer, session and pane, also those of other computers.
   the install line once more if the file manager does not offer the app.
 - **Split and drag.** Drag a pane by its name to another place, also beside a pane of
   another computer.
+- **Move to another session.** Choose **Move Pane to Session** or **Move Tab to Session** in Find, then a
+  session, or type a name for a new one. What runs goes on.
 - **Order and fold.** Drag a session by its name to its place in the list. The arrow before
   the name folds it to one line, which still says when a pane in it asks for you.
 - **Move through the list with the keyboard.** Ctrl+Shift+H (Cmd+Shift+B on a Mac) opens the list if it is hidden

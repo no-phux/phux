@@ -13,26 +13,26 @@ use crate::life::{command, session};
 use crate::server::{Server, until};
 
 /// The blocks of a session as `phux ls` says it.
-fn blocks(server: &Server, session: &str) -> Vec<Value> {
+pub(crate) fn blocks(server: &Server, session: &str) -> Vec<Value> {
     let listed = phux(server, &["ls", "--json", session]).json();
     listed["blocks"].as_array().unwrap().clone()
 }
 
 /// Another block in a tab of its own.
-fn another(server: &Server, session: &str) -> String {
+pub(crate) fn another(server: &Server, session: &str) -> String {
     let args = ["spawn", "--session", session, "--", "cat"];
     let made = phux(server, &args);
     assert_eq!(made.code, Some(0), "{made:?}");
     made.out.trim().to_owned()
 }
 
-fn tab(blocks: &[Value], at: &str) -> Value {
+pub(crate) fn tab(blocks: &[Value], at: &str) -> Value {
     let block = blocks.iter().find(|block| block["at"] == at).unwrap();
     block["place"]["tab"].clone()
 }
 
 #[track_caller]
-fn done(server: &Server, args: &[&str]) {
+pub(crate) fn done(server: &Server, args: &[&str]) {
     let said = phux(server, args);
     assert_eq!(said.code, Some(0), "{args:?} {said:?}");
 }

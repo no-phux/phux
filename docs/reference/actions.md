@@ -18,7 +18,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `approval-review` | — | `id` (approval identity) | Read and review one pending approval before deciding |
 | `approval-decide` | — | `id`, `decision` = `approve` \| `deny` | Submit one explicit approval decision without retrying |
 | `split-pane` | Pane | `direction` = `horizontal` \| `vertical`; `host?` (satellite); `resource?` (`@N` or `host/@N`) | Split the focused pane side-by-side (vertical divider) |
-| `move-pane` | Pane | `target` (local pane id; picker-supplied) | Move the focused pane beside another pane… |
+| `move-pane` | Pane | `target` (local pane id; picker-supplied) | Move the focused pane beside another pane, or to another or a new session… |
 | `kill-pane` | Pane | `terminals?` (selector the confirm committed; omitted opens the confirm) | Kill the focused pane's terminal… |
 | `close-view` | Pane |  | Hide the focused pane; its terminal keeps running |
 | `reopen-views` | Tab |  | Show hidden terminals, one tab each |
@@ -39,6 +39,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `last-tab` | Tab |  | Switch back to the tab you were on before this one (also `last-window`) |
 | `select-tab` | — | `index` (0-based tab position); `toggle = true` goes to the last tab when `index` is the one shown | Focus the tab at a given index (also `select-window`) |
 | `move-tab` | — | `index` (0-based destination) or `delta` (signed slots, e.g. `-1`); clamped to the ends | Move the active tab to another position in the tab order (also `move-window`) |
+| `move-tab-to-session` | Tab |  | Move the active tab, with all that runs in it, to another or a new session… |
 | `rename-tab` | Tab | `name?` (bare opens an interactive prompt) | Rename the active tab (interactive prompt) (also `rename-window`) |
 | `lock-tab` | Tab |  | Lock the active tab: closing it or its last pane is refused until unlocked (also `lock-window`) |
 | `unlock-tab` | Tab |  | Unlock the active tab so it can be closed again (also `unlock-window`) |

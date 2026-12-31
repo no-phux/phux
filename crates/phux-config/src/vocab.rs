@@ -34,6 +34,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "last-tab",
     "select-tab",
     "move-tab",
+    "move-tab-to-session",
     "rename-tab",
     "lock-tab",
     "unlock-tab",

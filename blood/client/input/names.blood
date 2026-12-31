@@ -1,12 +1,12 @@
 /// Every action name a phux config may use (crates/phux-config/src/vocab.rs), and the older ones.
 namespace bphux.input
 
-pub const ACTION_NAMES: [str; 100] = [
+pub const ACTION_NAMES: [str; 101] = [
     "approvals", "approval-review", "approval-decide", "split-pane", "move-pane", "kill-pane",
     "close-view", "reopen-views", "new-tab", "go-to-directory", "find-path", "insert-path",
     "answer-ask", "close-tab", "kill-session", "delete-empty-session", "organize",
     "organize-session", "organize-undo", "session-actions", "next-tab", "previous-tab",
-    "last-tab", "select-tab", "move-tab", "rename-tab", "lock-tab", "unlock-tab",
+    "last-tab", "select-tab", "move-tab", "move-tab-to-session", "rename-tab", "lock-tab", "unlock-tab",
     "rename-session", "focus-direction", "resize-pane", "show-help", "getting-started",
     "copy-mode", "copy-mode-key", "clear-selection", "scroll-page-up", "scroll-page-down",
     "scroll-half-page-up", "scroll-half-page-down", "scroll-to-top", "scroll-to-bottom",

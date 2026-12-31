@@ -699,9 +699,11 @@
     ],
     "properties": {
       "dest": {},
+      "new-session": {},
       "ratio": {},
       "source": {},
-      "split": {}
+      "split": {},
+      "tab": {}
     }
   },
   "new": {

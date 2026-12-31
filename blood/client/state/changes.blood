@@ -217,6 +217,8 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
             // The person sent it here, so it gets the keyboard.
             let _ = c.opens(if to is .Some(by) { bphux.server.place_beside(block, by, two_side(side)) } else { bphux.server.place_in_tab(block, s) }, .Some(block)) ?? { return true }
         },
+        .ToSession { pane, tab, id } => c.to_session(pane, tab, id),
+        .ToNewSession { pane, tab, name } => c.to_new_session(pane, tab, name),
         .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.send_away([p.clone()], bphux.server.close_for(.Block { key }, if undo { KEPT_MS } else { 0 })) } } },
         .Reopen { panes } => c.reopen(panes),
         .KeepAwake { mode } => c.call_host("host.keep_awake", bphux.server.HOST_JSON, std.bytes.of_str("{\"mode\":${std.json.encode(mode)}}")),

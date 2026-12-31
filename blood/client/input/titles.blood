@@ -6,7 +6,7 @@ namespace bphux.input
 /// argument (`direction=left`, or empty), and the title.
 priv struct Title { group: u64, action: str, args: str, text: str }
 
-pub const TITLES: [(u64, str, str, str); 87] = [
+pub const TITLES: [(u64, str, str, str); 88] = [
     (0, "split-pane", "direction=vertical", "Split right"), (0, "split-pane", "direction=horizontal", "Split below"),
     (0, "move-pane", "", "Move pane…"), (0, "kill-pane", "", "Kill pane…"), (0, "close-view", "", "Hide pane (keeps running)"),
     (0, "focus-direction", "direction=left", "Focus pane on the left"), (0, "focus-direction", "direction=right", "Focus pane on the right"),
@@ -30,6 +30,7 @@ pub const TITLES: [(u64, str, str, str); 87] = [
     (1, "new-tab", "", "New tab"), (1, "go-to-directory", "", "New tab in folder…"), (1, "close-tab", "", "Kill tab…"),
     (1, "lock-tab", "", "Lock tab"), (1, "unlock-tab", "", "Unlock tab"), (1, "next-tab", "", "Next tab"), (1, "last-tab", "", "Last tab"),
     (1, "previous-tab", "", "Previous tab"), (1, "tab-picker", "", "Go to tab…"), (1, "rename-tab", "", "Rename tab…"),
+    (1, "move-tab-to-session", "", "Move tab to session…"),
     (1, "reopen-views", "", "Show hidden panes"),
     (2, "session-picker", "", "Go to session…"), (2, "kill-session", "", "Kill session…"), (2, "delete-empty-session", "", "Delete empty session…"),
     (2, "new-session", "", "New session…"),

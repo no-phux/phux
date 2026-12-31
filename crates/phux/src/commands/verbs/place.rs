@@ -6,13 +6,19 @@ use std::time::Duration;
 
 use phux_client::blocks::{Link, LinkError, same};
 use phux_client_core::blocks::Request;
-use phux_core::block::{BlockKey, PlaceAt, Share, Side, Stack};
+use phux_core::block::{BlockKey, CloseTarget, PlaceAt, Share, Side, Stack};
+use phux_core::session::Attrs;
+use phux_core::{SessionKey, SessionLifetime};
 use phux_protocol::v2::words::Target;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::aim::read;
-use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Server, codes, old};
+use super::open::is_taken;
+use super::{
+    Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Server, codes, no_session, old,
+};
 use crate::commands::attach::far;
+use crate::commands::new::{name_taken, new_session_name};
 use crate::commands::{InsertPaneArgs, MvArgs, SlotAction, SlotArgs, SpawnSplit, SwapPaneArgs};
 
 /// Next to a block, divided as the arguments say.
@@ -59,11 +65,31 @@ impl Server {
         let tab = view.tab_of(one.key).and_then(|tab| view.tab(tab));
         let mut stacks = tab.into_iter().flat_map(|tab| tab.layout.leaves());
         let stack = stacks.find(|stack| stack.holds(one.key));
-        stack.cloned().ok_or_else(|| {
-            let message = format!("@{} is on no screen", one.number);
-            let remedy = "`phux mv --help` says how to put it somewhere";
-            Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE)
-        })
+        stack.cloned().ok_or_else(|| on_no_screen(one))
+    }
+
+    /// What puts a block in a tab of its own in a session, or with `tab` all of
+    /// the tab that it is in.
+    async fn join_session(
+        &mut self,
+        one: &One,
+        tab: bool,
+        to: SessionKey,
+    ) -> Result<Request, Refusal> {
+        if !tab {
+            let (index, name) = (None, None);
+            let at = PlaceAt::NewTab {
+                session: to,
+                index,
+                name,
+            };
+            return Ok(Request::place(one.key, at));
+        }
+        self.block_in_view(&format!("^{}", one.key)).await?;
+        let tab = self.view()?.tab_of(one.key);
+        let tab = tab.ok_or_else(|| on_no_screen(one))?;
+        // The server takes a place behind the last one for the end.
+        Ok(Request::move_tab(tab, to, u16::MAX))
     }
 
     /// Do it, and say so.
@@ -84,32 +110,41 @@ impl Server {
 }
 
 fn placed_document(operation: &str, blocks: &[(&str, &One)]) -> ExitCode {
+    crate::output::json(&placed_words(operation, blocks))
+}
+
+fn placed_words(operation: &str, blocks: &[(&str, &One)]) -> Value {
     let mut said = json!({ "schema_version": 1, "operation": operation });
     for (name, one) in blocks {
         said[format!("{name}terminal_id")] = one.number.into();
         said[format!("{name}block")] = one.key.to_string().into();
     }
-    crate::output::json(&said)
+    said
 }
 
 pub(super) async fn mv(mut server: Server, args: MvArgs) -> Done {
     let source = server.one(&args.source).await?;
-    if let Target::Named(name) = &read(&args.dest)?.target
-        && let Some(session) = server.session(name.as_str()).await?
-    {
-        let at = PlaceAt::NewTab {
-            session: same(&session.session.key).map_err(LinkError::from)?,
-            index: None,
-            name: None,
-        };
-        let summary = format!("moved @{} to {}", source.number, session.session.name);
-        let request = Request::place(source.key, at);
+    if args.new_session {
+        return to_new(server, &source, args.dest, args.tab).await;
+    }
+    let dest = args.dest.unwrap_or_default();
+    let session = if args.tab {
+        Some(server.known_session(&dest).await?)
+    } else if let Target::Named(name) = &read(&dest)?.target {
+        server.session(name.as_str()).await?
+    } else {
+        None
+    };
+    if let Some(session) = session {
+        let to = same(&session.session.key).map_err(LinkError::from)?;
+        let request = server.join_session(&source, args.tab, to).await?;
+        let summary = moved(&source, args.tab, &session.session.name);
         let blocks = [("source_", &source)];
         return server
             .placed(&request, "move-pane", &blocks, &summary)
             .await;
     }
-    let target = server.one(&args.dest).await?;
+    let target = server.one(&dest).await?;
     let at = beside(target.key, args.split, args.ratio)?;
     let summary = format!("moved @{} beside @{}", source.number, target.number);
     let blocks = [("source_", &source), ("target_", &target)];
@@ -117,6 +152,44 @@ pub(super) async fn mv(mut server: Server, args: MvArgs) -> Done {
     server
         .placed(&request, "move-pane", &blocks, &summary)
         .await
+}
+
+fn moved(source: &One, tab: bool, session: &str) -> String {
+    let what = if tab { "the tab of " } else { "" };
+    format!("moved {what}@{} to {session}", source.number)
+}
+
+/// Move it, or its tab, into a session that is made for it.
+async fn to_new(mut server: Server, source: &One, name: Option<String>, tab: bool) -> Done {
+    let name = match name {
+        Some(name) => name,
+        None => new_session_name(&server.session_names().await?),
+    };
+    let (lifetime, attrs) = (SessionLifetime::Persistent, Attrs::default());
+    let create = Request::create_session(name.clone(), lifetime, attrs, &[]);
+    let made = match server.link.done(&create).await {
+        Err(why) if is_taken(&why) => return Err(name_taken(&name)),
+        made => made?,
+    };
+    let session = made.session.ok_or_else(|| no_session(&name))?;
+    let to = same(&session).map_err(LinkError::from)?;
+    let done = match server.join_session(source, tab, to).await {
+        Ok(request) => server.done(&request).await.map(drop),
+        Err(why) => Err(why),
+    };
+    if let Err(why) = done {
+        // Nothing came into it, so it goes again. Why it did not is what counts.
+        let empty = Request::close_if_empty(CloseTarget::Session(to));
+        let _ = server.link.done(&empty).await;
+        return Err(why);
+    }
+    if server.json {
+        let mut said = placed_words("move-pane", &[("source_", source)]);
+        said["session"] = name.into();
+        return Ok(crate::output::json(&said));
+    }
+    outln!("{}{}", moved(source, tab, &name), far::on_there());
+    Ok(ExitCode::SUCCESS)
 }
 
 pub(super) async fn insert(mut server: Server, args: InsertPaneArgs) -> Done {
@@ -247,6 +320,12 @@ async fn step(mut server: Server, target: &str, back: bool, operation: &str) -> 
     server
         .placed(&request, operation, &[("", &pane)], &summary)
         .await
+}
+
+fn on_no_screen(one: &One) -> Refusal {
+    let message = format!("@{} is on no screen", one.number);
+    let remedy = "`phux mv --help` says how to put it somewhere";
+    Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE)
 }
 
 fn alone(one: &One) -> Refusal {

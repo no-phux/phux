@@ -43,7 +43,7 @@ Tabs and panes:
   wait          Block until a pane meets a condition
   watch         Stream a pane's events as they happen
   resize        Set a pane's grid size
-  mv            Move a pane into another session, or beside another pane
+  mv            Move a pane or its tab beside a pane or to another session
   search        Find text across every pane
   upload        Upload a local file without attaching or submitting input
   tag           Read and write pane tags (address them with #tag)
@@ -4739,19 +4739,25 @@ Global flags:
 ## `phux mv`
 
 ```text
-Move a pane into another session, or beside another pane
+Move a pane or its tab beside a pane or to another session
 
-When DEST names a session, SOURCE joins it as a pane and keeps its process,
-scrollback, and id; it is not placed in the destination's layout. Otherwise DEST
-is a pane and SOURCE is inserted beside it, crossing sessions when needed.
+When DEST names a session, SOURCE gets a tab of its own there, last in its
+order, and keeps its process, scrollback, and id. Otherwise DEST is a pane and
+SOURCE is inserted beside it, crossing sessions when needed.
 
-Usage: phux mv [FLAGS] <SOURCE> <DEST>
+With `--new-session` the session is made first, and DEST is its name; without
+DEST it gets a name as `phux new` gives one.
+
+Usage: phux mv [FLAGS] <SOURCE> [DEST]
 
 Arguments:
   <SOURCE>  Pane to move.
-  <DEST>    Destination session, or the pane to place SOURCE beside.
+  [DEST]    Destination session, or the pane to place SOURCE beside.
 
 Flags:
+      --new-session    Make the destination session, named DEST.
+      --tab            Move the whole tab that SOURCE is in. DEST is then a
+                       session.
       --split <SPLIT>  Split axis beside a destination pane: `horizontal` stacks
                        the panes, `vertical` places them side-by-side.
                        [possible values: horizontal, h, vertical, v]
@@ -4768,6 +4774,10 @@ Global flags:
 
 Examples:
     $ phux mv @7 review
+
+    $ phux mv --new-session @7 api
+
+    $ phux mv --tab @7 review
 
     $ phux mv --split vertical @7 @9
 ```
