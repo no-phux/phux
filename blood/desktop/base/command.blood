@@ -13,7 +13,7 @@ pub enum Group { Pane, Session, Window, App, Plugin }
 
 /// What has to be there for a command to mean something. One that lacks it is dimmed, with the reason.
 @derive(Copy, Eq, Show)
-pub enum Needs { Nothing, Pane, Split, Selection, Document, Undo, Kept, Waiting, Sign, Ended, PluginAsks, PluginFailed, Wanted, Old, Heard, Muted, Agent, Busy }
+pub enum Needs { Nothing, Pane, Split, Selection, Document, Undo, Kept, Waiting, Sign, Ended, PluginAsks, PluginFailed, Wanted, Old, Heard, Muted, Agent, Busy, Searched }
 
 pub struct Command {
     /// As a config and a script write it: `split-right`.
@@ -92,6 +92,7 @@ pub fn why_not_on(f: Facts, on: Option<PaneRef>, needs: Needs) -> str {
         .Agent => if on is .Some(p) && f.tile(p) is .Some(t) { if t.has_talk { "" } else if t.no_talk.is_empty() { "no agent runs there" } else { t.no_talk.clone() } } else { "no agent runs there" },
         .Busy => if on is .Some(p) && f.share(p) is .Some(x) && x.talk is .Some(a) && a.busy { "" } else { "no agent works there" },
         .Document => if f.shares.any({ x => !x.picture }) { "" } else { "no document is shown" },
+        .Searched => if on is .Some(p) { if f.tile(p) is .Some(t) && !t.finds { "nothing can be found there" } else { "" } } else { "no pane has the focus" },
         .Selection => if f.selection is .Some(_) { "" } else { "nothing is selected" },
     }
 }

@@ -3,6 +3,7 @@
 namespace desk.pane
 
 /// A search of a pane, beside what `ui.terminal` knows of it. Rows are counted from the first one the terminal ever had.
+@derive(Copy)
 priv struct Search {
     /// The row at the top when it began, and whether that was the end, which goes on with new output.
     from: u64,

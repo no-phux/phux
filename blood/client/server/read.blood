@@ -108,6 +108,7 @@ priv fn read_block(c: std.json.Cursor) -> Block fails { std.json.Bad, std.Malfor
     let by = c.field("made_by")?
     b.creator = by.field("creator")?.as_str()?
     b.flavor = by.field("flavor")?.as_str()?
+    b.stands_on = by.opt_str("base")? ?? b.flavor.clone()
     b.name = c.opt_str("name")? ?? ""
     b.notices = notices_of(c.opt_str("notices")? ?? "") ?? .On
     if c.opt_field("detached")? is .Some(d) { b.detached = .Some(read_why(d.field("why")?)?) }

@@ -124,7 +124,10 @@ pub fn App.arrive_across(mut a: App, w: u64) -> bool {
 pub fn App.tell_found(a: App, w: u64, mut to: desk.base.Frame) {
     a.windows[w].tell_found(mut to)
     let n = a.line(to.line) ?? { return }
-    for t in mut to.tiles { if t.found is .Some(now) { t.found = .Some(a.found_across(t.pane, n, now)) } }
+    for t in mut to.tiles {
+        t.found = found_through(a.lines[n].core, t)
+        if t.found is .Some(now) { t.found = .Some(a.found_across(t.pane, n, now)) }
+    }
 }
 
 /// What is found in the other one too. None of it is counted twice: an agent often has on its screen what it said last.

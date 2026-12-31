@@ -102,6 +102,8 @@ pub struct Tile {
     pub has_talk: bool = false,
     /// Why not, when an agent is there. Empty for no agent.
     pub no_talk: str = "",
+    /// There is a way to look for something in it.
+    pub finds: bool = true,
     /// It asked to be told of keys that are let go.
     pub releases: bool = false,
 }

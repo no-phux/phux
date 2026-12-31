@@ -24,6 +24,7 @@ pub fn Core.line_over(mut c: Core) {
     let .Some(l) = std.mem.take(mut c.link) else { return }
     l.renew()
     c.link = .Some(move l)
+    c.forgets_seeks(.None)
 }
 
 /// How much was typed that has not gone out. Nobody gets it.
@@ -57,6 +58,7 @@ pub fn Core.frame(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         c.detached(bphux.uint(body, 1), text_of(body, 2))
         return
     }
+    if (kind == bphux.server.BLOCK_RESULT || kind == bphux.server.CREATORS || kind == bphux.ERROR) && c.seek_answered(.None, kind, body)? { return }
     if kind == bphux.server.BLOCK_RESULT || kind == bphux.ERROR { if c.host_said(kind, body)? || c.folder_answered(kind, body)? || c.drive_answered(.None, kind, body)? || c.send_answered(.None, kind, body)? || c.told(.None, kind, body) { return } }
     if (kind == bphux.server.DONE || kind == bphux.server.BLOCK_RESULT || kind == bphux.ERROR) && c.talked(kind, body) { return }
     if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = .Some(other_version(text_of(body, 3))); return }
@@ -190,6 +192,7 @@ pub fn Core.show_session(mut c: Core) {
     c.land()
     c.choose_due()
     c.find_due()
+    c.learn_finds()
 }
 
 priv fn Core.show_tabs(mut c: Core, l: bphux.server.Link, v: bphux.server.View) {

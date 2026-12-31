@@ -125,6 +125,9 @@ pub struct Core {
     priv browsing: Option<(u32, str)> = .None,
     priv waiting: Vec<Waiting> = [],
     priv sending: Vec<Sending> = [],
+    /// Searches in tiles that look through themselves, and which do.
+    pub seeks: Vec<Seek> = [],
+    priv declares: Vec<Declares> = [],
     /// What became of the files of `send_file`. The client takes them.
     pub sent: Vec<Sent> = [],
     /// Random bytes that keep this connection's operation ids apart from any other's.

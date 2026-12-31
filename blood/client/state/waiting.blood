@@ -17,6 +17,10 @@ priv enum Why {
     /// Something that a tile was to do. `there` is the computer that was asked, when it is another one: each counts its
     /// requests from the start.
     Drive { id: PaneId, copies: bool, there: Option<bphux.server.Key> },
+    /// A search in the tile `block`.
+    Seek { block: bphux.server.Key, there: Option<bphux.server.Key> },
+    /// What the creators there declare.
+    Declares { there: Option<bphux.server.Key> },
 }
 
 priv struct Waiting { request: u32, why: Why }

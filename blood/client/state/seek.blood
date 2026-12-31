@@ -1,0 +1,197 @@
+/// A search in a tile that looks through itself, as a browser's page does: its creator marks what is there and shows the
+/// match in its own picture. Which flavors do so, the server is asked once.
+namespace bphux.state
+
+/// The method that a flavor declares for it.
+pub const FIND: str = "find"
+
+/// What a flavor declares, as the computer that runs it says.
+priv struct Declares {
+    /// None: the server here.
+    there: Option<bphux.server.Key>,
+    creator: str,
+    flavor: str,
+    /// Nobody said so yet.
+    asked: bool = true,
+    finds: bool = false,
+}
+
+/// Which match is shown, counted from 1, and of how many. `more`: not everything was looked through.
+@derive(Copy, Eq, Show)
+pub struct Hits { pub at: u64 = 0, pub of: u64 = 0, pub more: bool = false }
+
+pub struct Seek {
+    pub pane: PaneId,
+    priv block: bphux.server.Key,
+    /// The computer that is asked, when it is another one.
+    priv there: Option<bphux.server.Key>,
+    priv text: str = "",
+    priv exact: bool = false,
+    /// What was said last.
+    pub hits: Hits = Hits {},
+    /// The request that has no answer. One goes out at a time, so that a newer text takes the place of those that wait.
+    priv request: u32 = 0,
+    /// The text was not asked for yet.
+    priv anew: bool = false,
+    /// Steps that wait: to the next match, or below 0 to the one before.
+    priv steps: i64 = 0,
+    /// Something may be marked there.
+    priv marked: bool = false,
+}
+
+/// More steps than that are not kept for a tile that is slow to answer.
+priv const MOST_STEPS: i64 = 32
+
+pub fn Seek.busy(s: Seek) -> bool { s.request != 0 || s.anew || s.steps != 0 }
+
+/// Asks what the tiles of this session can do, once for each flavor that is no terminal.
+pub fn Core.learn_finds(mut c: Core) {
+    let new: Vec<Declares> = []
+    for i in 0..c.client.panes.len() {
+        let k = c.block_of(c.client.panes[i].id) ?? { continue }
+        let (creator, flavor) = c.made_in(k) ?? { continue }
+        let there = c.host_of(c.far_of(k))
+        if creator == bphux.server.TERMINAL || !c.is_there(there) { continue }
+        if c.declares.any({ d => d.there == there && d.creator == creator && d.flavor == flavor }) { continue }
+        if !new.any({ d => d.there == there }) {
+            let n: u32 = 0
+            c.on_link(k) { mut l, mut out => { n = l.number(); bphux.server.read_creators(mut out, n) } }
+            c.waiting.push(Waiting { request: n, why: .Declares { there } })
+        }
+        let one = Declares { there, creator, flavor }
+        c.declares.push(one.clone())
+        new.push(move one)
+    }
+}
+
+/// The creator and its own flavor that a block of this session is of.
+priv fn Core.made_in(c: Core, block: bphux.server.Key) -> Option<(str, str)> {
+    let b = c.link?.mirror.view?.row(block)?.block.clone()
+    .Some((b.creator, b.stands_on))
+}
+
+/// Whether that computer can be asked something now.
+priv fn Core.is_there(c: Core, there: Option<bphux.server.Key>) -> bool {
+    let host = there ?? { return if c.link is .Some(l) { l.is_ready() } else { false } }
+    if c.far_at(host) is .Some(i) { c.far[i].stands is .Here } else { false }
+}
+
+/// Whether the tile can be told to look through itself. None: nobody knows yet.
+pub fn Core.finds_itself(c: Core, pane: PaneId) -> Option<bool> {
+    if c.only_looks() { return .Some(false) }
+    let k = c.block_of(pane) ?? { return .Some(false) }
+    let (creator, flavor) = c.made_in(k) ?? { return .Some(false) }
+    if creator == bphux.server.TERMINAL { return .Some(false) }
+    let there = c.host_of(c.far_of(k))
+    let i = c.declares.find_index({ d => d.there == there && d.creator == creator && d.flavor == flavor }) ?? { return .None }
+    if c.declares[i].asked { .None } else { .Some(c.declares[i].finds) }
+}
+
+/// Looks for a text there, from what is in view. The same again changes nothing.
+pub fn Core.seek(mut c: Core, pane: PaneId, text: str, exact: bool) {
+    let k = c.block_of(pane) ?? { return }
+    let there = c.host_of(c.far_of(k))
+    let i = c.seeks.find_index({ s => s.pane == pane }) ?? {
+        if text.is_empty() || !c.is_there(there) { return }
+        c.seeks.push(Seek { pane: pane.clone(), block: k, there })
+        c.seeks.len() - 1
+    }
+    if c.seeks[i].text == text && c.seeks[i].exact == exact { return }
+    c.seeks[i].text = text.clone()
+    c.seeks[i].exact = exact
+    c.seeks[i].anew = true
+    c.seeks[i].steps = 0
+    c.seeks_on(i)
+}
+
+/// To the next match or the one before. False when nothing is looked for there.
+pub fn Core.seek_step(mut c: Core, pane: PaneId, older: bool) -> bool {
+    let i = c.seeks.find_index({ s => s.pane == pane }) ?? { return false }
+    if c.seeks[i].text.is_empty() { return true }
+    let steps = c.seeks[i].steps + if older { -1 } else { 1 }
+    if steps <= MOST_STEPS && steps >= -MOST_STEPS { c.seeks[i].steps = steps }
+    c.seeks_on(i)
+    true
+}
+
+/// The search is over, and nothing stays marked there.
+pub fn Core.seek_ends(mut c: Core, pane: PaneId) {
+    let i = c.seeks.find_index({ s => s.pane == pane }) ?? { return }
+    let s = c.seeks.remove(i) ?? { return }
+    if s.marked { let _ = c.ask_seek(s, "", 0) }
+}
+
+/// The next of what waits, once nothing is on its way.
+priv fn Core.seeks_on(mut c: Core, i: u64) {
+    let s = c.seeks[i].clone()
+    if s.request != 0 || !s.busy() { return }
+    let step: i64 = if s.anew || s.steps == 0 { 0 } else if s.steps > 0 { 1 } else { -1 }
+    s.request = c.ask_seek(s, s.text, step)
+    s.anew = false
+    s.steps -= step
+    s.marked = !s.text.is_empty()
+    c.seeks[i] = move s
+}
+
+priv fn Core.ask_seek(mut c: Core, s: Seek, text: str, step: i64) -> u32 {
+    if !c.is_there(s.there) || c.host_of(c.far_of(s.block)) != s.there { return 0 }
+    let args = "{\"text\":${std.json.encode(text)},\"exact\":${s.exact},\"step\":${step}}"
+    let (seed, block, n) = (c.seed.clone(), s.block, 0u32)
+    c.on_link(block) { mut l, mut out => { n = l.number(); l.ask_block(mut out, seed, n, block, FIND, args, false) } }
+    c.waiting.push(Waiting { request: n, why: .Seek { block, there: s.there } })
+    n
+}
+
+/// Nobody answers any more on that connection.
+pub fn Core.forgets_seeks(mut c: Core, there: Option<bphux.server.Key>) {
+    c.waiting.retain { w => !(w.why is .Seek { there: at, .. } | .Declares { there: at } && at == there) }
+    c.seeks.retain { s => s.there != there }
+    c.declares.retain { d => d.there != there }
+}
+
+/// Takes the answer to one of these. False when it answers something else.
+pub fn Core.seek_answered(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
+    let request = bphux.uint(body, 1).to_u32()
+    let from = c.host_of(far)
+    let w = c.waiting.find_index({ w => w.request == request && w.why is .Seek { there, .. } | .Declares { there } && there == from }) ?? { return false }
+    if c.waiting[w].why is .Declares { .. } {
+        if kind == bphux.server.CREATORS { c.declared(from, body) }
+        // The list comes in parts.
+        if kind == bphux.server.CREATORS && bphux.uint(body, 5) != 0 { return true }
+        for d in mut c.declares { if d.there == from { d.asked = false } }
+        let _ = c.waiting.remove(w) ?? { return false }
+        c.touched = true
+        return true
+    }
+    let _ = c.waiting.remove(w) ?? { return false }
+    let i = c.seeks.find_index({ s => s.request == request && s.there == from }) ?? { return true }
+    c.seeks[i].request = 0
+    if kind == bphux.ERROR { c.seeks[i].hits = Hits {}; c.tile_says(c.seeks[i].pane.clone(), one_line(text_of(body, 3))) }
+    else {
+        let got = std.json.decode_bytes<std.json.Value>(bphux.server.block_result(body)?.1) ?? std.json.Value.Null
+        c.seeks[i].hits = Hits { at: count(got, "at"), of: count(got, "of"), more: if got.get_view("more") is .Some(m) { m.as_bool() ?? false } else { false } }
+    }
+    c.seeks_on(i)
+    c.touched = true
+    true
+}
+
+priv fn count(v: std.json.Value, name: str) -> u64 { if v.get_view(name) is .Some(n) { n.as_u64() ?? 0 } else { 0 } }
+
+priv fn Core.declared(mut c: Core, from: Option<bphux.server.Key>, body: [u8]) {
+    let list = std.json.decode_bytes<std.json.Value>(bphux.field(body, 4) ?? b"") ?? { return }
+    for creator in items(list, "creators") {
+        let flavors = if creator.get_view("declared") is .Some(d) { items(d, "flavors") } else { [] }
+        for f in flavors {
+            if !items(f, "methods").any({ m => word(m, "name") == FIND }) { continue }
+            for d in mut c.declares { if d.there == from && d.creator == word(creator, "name") && d.flavor == word(f, "name") { d.finds = true } }
+        }
+    }
+}
+
+priv fn items(v: std.json.Value, name: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let list = v.get_view(name) ?? { return out }
+    while list.at_view(out.len()) is .Some(x) { out.push(x.to_owned()) }
+    out
+}

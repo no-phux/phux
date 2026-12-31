@@ -208,6 +208,7 @@ priv fn App.describe_tile(a: App, mut tile: desk.base.Tile, core: bphux.state.Co
     tile.again = tile.ended && p.is_content && core.can_start(p.id)
     terminal_state(mut tile, p)
     if a.panes.of(tile.pane) is .Some(g) { tile.found = g.found(p.replica); tile.copying = g.has_all(p.replica); if a.hand is .Some(_) { tile.picked = desk.pane.picked_in(g, p.replica.screen, p.replica.screen.rows()) } }
+    tile.finds = may_find(core, tile)
     if core.client.copy is .Some(c) && c.pane == p.id { tile.copying = .Some(copying(c)) }
     // Nothing of its terminal is seen or reached.
     if tile.kind is .Talk && tile.has_talk { tile.below = 0; tile.copying = .None; tile.mouse = false; tile.moves = false; tile.arrows = false }

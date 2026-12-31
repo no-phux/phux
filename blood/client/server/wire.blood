@@ -4,6 +4,8 @@ namespace bphux.server
 
 pub const APPLY: u8 = 0x57
 pub const SESSION_READ: u8 = 0x5A
+/// What can make blocks here, and what each declares.
+pub const CREATORS_READ: u8 = 0x5D
 pub const SUBSCRIBE: u8 = 0x5E
 pub const VIEW_OPEN: u8 = 0x5F
 pub const VIEW_CLOSE: u8 = 0x60
@@ -20,6 +22,7 @@ pub const BLOCK_CALL: u8 = 0x6A
 pub const DONE: u8 = 0xD5
 pub const APPLIED: u8 = 0xD6
 pub const SESSION_VIEW: u8 = 0xD8
+pub const CREATORS: u8 = 0xDB
 pub const EVENT: u8 = 0xDC
 pub const VIEW_OPENED: u8 = 0xDD
 pub const VIEW_REFUSED: u8 = 0xED
@@ -365,4 +368,10 @@ pub fn applied(body: [u8]) -> Applied fails { std.json.Bad, std.Malformed } {
     let views = c.field("views")?
     while views.next_elem()? is .Some(v) { got.views.push((key_of(v, "session")?, v.field("view")?.as_u64()?)) }
     got
+}
+
+pub fn read_creators(mut out: std.bytes.Bytes, request: u32) {
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 1, request.to_u64(), 4)
+    bphux.put_frame(mut out, CREATORS_READ, body)
 }
