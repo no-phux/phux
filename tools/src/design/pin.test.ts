@@ -1,24 +1,27 @@
 // design-pin against local consumer repositories and a fake `gh` on PATH.
-import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure, UsageError } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { BRANCH, designPin } from "./pin.ts";
 
+// Nearly all the time here goes into starting programs, and a busy Mac makes each start several
+// times slower. So what the tests share is made once, and git starts no upkeep and copies no hooks.
 const OLD = "1".repeat(40);
 const NEW = "2bd".repeat(13) + "e";
 const scratch = mkdtempSync(join(tmpdir(), "design-pin-test-"));
+const bin = join(scratch, "bin");
+const template = join(scratch, "consumer.git");
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-// The consumer's own pin script: writes tokens derived from the revision
-// unless TOKENS_FIXED says the tokens did not change.
-const PIN_SCRIPT = `import json, os, sys
-rev = sys.argv[2]
-json.dump({"rev": rev}, open("phux-design.lock.json", "w"))
-if not os.environ.get("TOKENS_FIXED"):
-    open("tokens.css", "w").write(":root { --rev: " + rev[:4] + "; }\\n")
+// Stands in for the consumer's own pin script: writes tokens derived from the
+// revision unless TOKENS_FIXED says the tokens did not change.
+const FAKE_PYTHON = `#!/bin/sh
+[ "$1 $2 $3 $#" = "-B scripts/phux-design.py pin 4" ] || exit 9
+printf '{"rev": "%s"}' "$4" > phux-design.lock.json
+[ -n "$TOKENS_FIXED" ] || printf ':root { --rev: %.4s; }\\n' "$4" > tokens.css
 `;
 
 const FAKE_GH = `#!/bin/sh
@@ -30,57 +33,61 @@ case "$1 $2" in
 esac
 `;
 
-const git = (cwd: string, ...args: string[]) => capture(["git", ...args], { cwd }).trim();
+const GIT_CONFIG = `[user]
+  name = t
+  email = t@example.com
+[maintenance]
+  auto = false
+[receive]
+  autogc = false
+`;
+
+const FIXTURE = {
+  PATH: `${bin}:${process.env["PATH"]}`,
+  // Belt and braces: a real gh, if it were ever reached, cannot authenticate.
+  GH_TOKEN: "fixture-invalid",
+  GH_HOST: "fixture.invalid",
+  GIT_CONFIG_GLOBAL: join(scratch, "gitconfig"),
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_TEMPLATE_DIR: join(scratch, "no-hooks"),
+};
+
+const git = (cwd: string, ...args: string[]) =>
+  capture(["git", ...args], { cwd, env: { ...process.env, ...FIXTURE } }).trim();
 
 let dir = "";
 let env: Record<string, string | undefined> = {};
 
-/** A bare consumer remote whose main pins OLD. */
-function consumer(name: string): void {
-  const work = join(dir, "work", name);
-  mkdirSync(join(work, "scripts"), { recursive: true });
+/** The bare remote that each consumer is a copy of; its main pins OLD. */
+beforeAll(() => {
+  const work = join(scratch, "work");
+  for (const made of [bin, work, FIXTURE.GIT_TEMPLATE_DIR]) mkdirSync(made);
+  writeFileSync(join(bin, "gh"), FAKE_GH, { mode: 0o755 });
+  writeFileSync(join(bin, "python3"), FAKE_PYTHON, { mode: 0o755 });
+  writeFileSync(FIXTURE.GIT_CONFIG_GLOBAL, GIT_CONFIG);
   writeFileSync(join(work, "phux-design.lock.json"), JSON.stringify({ rev: OLD }));
   writeFileSync(join(work, "tokens.css"), ":root { --rev: 1111; }\n");
-  writeFileSync(join(work, "scripts/phux-design.py"), PIN_SCRIPT);
   git(work, "init", "--quiet", "--initial-branch", "main");
   git(work, "add", "-A");
-  git(
-    work,
-    "-c",
-    "user.name=t",
-    "-c",
-    "user.email=t@example.com",
-    "commit",
-    "--quiet",
-    "-m",
-    "init",
-  );
-  git(dir, "clone", "--quiet", "--bare", work, join(dir, "remotes", `${name}.git`));
-}
+  git(work, "commit", "--quiet", "-m", "init");
+  git(scratch, "clone", "--quiet", "--bare", work, template);
+});
+
+const consumer = (name: string) =>
+  cpSync(template, join(dir, "remotes", `${name}.git`), { recursive: true });
 
 const remote = (repository: string) => `file://${join(dir, "remotes", `${repository}.git`)}`;
 
 beforeEach(() => {
   dir = mkdtempSync(join(scratch, "case-"));
-  mkdirSync(join(dir, "bin"));
-  writeFileSync(join(dir, "bin/gh"), FAKE_GH);
-  chmodSync(join(dir, "bin/gh"), 0o755);
   writeFileSync(join(dir, "open.json"), "[]");
   writeFileSync(join(dir, "gh.log"), "");
-  env = Object.fromEntries(
-    ["PATH", "GH_LOG", "GH_OPEN", "GH_TOKEN", "GH_HOST"].map((key) => [key, process.env[key]]),
-  );
-  process.env["PATH"] = `${join(dir, "bin")}:${process.env["PATH"]}`;
-  process.env["GH_LOG"] = join(dir, "gh.log");
-  process.env["GH_OPEN"] = join(dir, "open.json");
-  // Belt and braces: a real gh, if it were ever reached, cannot authenticate.
-  process.env["GH_TOKEN"] = "fixture-invalid";
-  process.env["GH_HOST"] = "fixture.invalid";
+  const set = { ...FIXTURE, GH_LOG: join(dir, "gh.log"), GH_OPEN: join(dir, "open.json") };
+  env = Object.fromEntries(Object.keys(set).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, set);
   delete process.env["TOKENS_FIXED"];
-  // Prove the fake answers before any test drives it.
-  expect(capture(["sh", "-c", "command -v gh"], { env: process.env }).trim()).toBe(
-    join(dir, "bin/gh"),
-  );
+  // Prove the fake is the one found before any test drives it.
+  expect(Bun.which("gh", { PATH: FIXTURE.PATH })).toBe(join(bin, "gh"));
 });
 
 afterEach(() => {
@@ -139,15 +146,21 @@ test("a consumer whose tokens already match is left alone", () => {
 
 test("one consumer's failure does not stop the others, and fails the run", () => {
   consumer("website");
+  process.env["TOKENS_FIXED"] = "1";
   const lines: string[] = [];
   const log = spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
+  let failure: unknown;
   try {
-    expect(() => designPin(NEW, ["missing", "website"], remote)).toThrow(/^missing: /);
+    designPin(NEW, ["missing", "website"], remote);
+  } catch (error) {
+    failure = error;
   } finally {
     log.mockRestore();
   }
-  expect(lines).toEqual(["https://github.com/no-phux/fixture/pull/1"]);
-  expect(() => designPin(NEW, ["missing"], remote)).toThrow(Failure);
+  expect(failure).toBeInstanceOf(Failure);
+  expect(String(failure)).toContain("missing: ");
+  expect(String(failure)).not.toContain("website: ");
+  expect(lines).toEqual([`website: tokens unchanged since ${OLD.slice(0, 12)}`]);
 });
 
 test("only a full 40-hex revision is accepted", () => {
