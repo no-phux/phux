@@ -117,6 +117,8 @@ final class Workspace extends ContextWrapper {
 
     synchronized void close() {
         closed = true;
+        // They belong to the window, and the app's other screens are always dark.
+        surface.setDarkStatusBarIcons(false);
         worker.shutdownNow();
         for (ParcelFileDescriptor socket : pending.values()) discard(socket);
         pending.clear();
