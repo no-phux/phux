@@ -1,4 +1,3 @@
-/// The cases are the Rust ones, from `phux-client-core/src/multi_pane/`.
 namespace bphux.screen
 
 priv fn pane(id: u64) -> bphux.state.PaneId { bphux.state.PaneId.local(id.to_u32()) }

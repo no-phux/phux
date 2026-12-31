@@ -45,9 +45,9 @@ phux-terminal-api.workspace = true
 # `phux agent explain` evaluates detection manifests with no daemon running.
 phux-agent-rules.workspace = true
 phux-client.workspace = true
-# `archive import --plan` prints the shared host/directory/project lines.
-phux-client-core.workspace = true
-# The attach loop's reconnect cadence is the client runtime's ladder.
+# `film` draws terminals; `archive import --plan` prints the shared lines.
+phux-client-core = { workspace = true, features = ["native-engine"] }
+# The way to a server: dialing, sign-in, pairing, forwards.
 phux-client-runtime = { workspace = true, features = ["iroh"] }
 # In-process performance telemetry: `phux perf` renders a `PerfReport`.
 phux-perf.workspace = true

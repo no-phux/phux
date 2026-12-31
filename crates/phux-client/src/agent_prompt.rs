@@ -59,14 +59,14 @@ pub fn validate_prompt_text(text: &str) -> Result<(), Refusal> {
 /// never splitting it (`docs/protocol.md#input`).
 ///
 /// The rule is
-/// [`phux_client_core::input_replay::validate_apply_input_batch`], the same
+/// [`phux_client_core::input_batch::validate_apply_input_batch`], the same
 /// one the replay journal applies.
 ///
 /// # Errors
 ///
 /// Returns [`Refusal::TooLarge`] with `wire: true` for either cap.
 pub fn validate_batch(events: &[InputEvent]) -> Result<(), Refusal> {
-    use phux_client_core::input_replay::{BatchTooLarge, validate_apply_input_batch};
+    use phux_client_core::input_batch::{BatchTooLarge, validate_apply_input_batch};
 
     validate_apply_input_batch(events).map_err(|too_large| {
         let (unit, measured, limit) = match too_large {

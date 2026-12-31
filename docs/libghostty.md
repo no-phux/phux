@@ -65,8 +65,7 @@ for the command lines and arguments.
 - Not the wire: `phux-protocol` is pure Rust; libghostty
   glue lives in `phux-vt`.
 - A client replica never answers terminal queries; the server's terminal is
-  the only answerer and the replica drops replies ([engine
-  adapter](../crates/phux-client-core/src/engine/ghostty.rs)).
+  the only answerer and the replica drops replies.
 - Does not paint chrome or decide which agent occupies a pane.
 - A text-only client runs no replica: it uses `GET_SCREEN`
   ([architecture](./architecture.md#bytes-out-events-in)).

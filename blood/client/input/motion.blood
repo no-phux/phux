@@ -1,5 +1,4 @@
-/// Vi's moves by text, on rows given as one scalar per cell, 0 for an empty one
-/// (crates/phux-client-core/src/motion.rs).
+/// Vi's moves by text, on rows given as one scalar per cell, 0 for an empty one.
 namespace bphux.input
 
 @derive(Copy)

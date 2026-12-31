@@ -27,14 +27,14 @@ use phux_protocol::v2::terminal::{EVENT, SCREEN, VT, act_of, event_bytes};
 use phux_protocol::v2::{self as wire, BlockRef, Data, Size};
 
 use crate::blocks::SessionView;
-use crate::engine::ClipboardText;
-use crate::engine::ghostty::{TerminalTheme, apply_terminal_theme};
+use crate::engine::{ClipboardText, TerminalTheme, apply_terminal_theme};
 
 mod back;
 mod chosen;
 mod copied;
 mod found;
 mod picture;
+mod search;
 mod text;
 
 pub use chosen::Letter;

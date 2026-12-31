@@ -10,7 +10,8 @@
 use std::collections::VecDeque;
 
 use bytes::Bytes;
-use phux_protocol::caps::{BootstrapLimits, ClientCapabilities, Layer, LayerSet};
+use phux_protocol::ResourceKind;
+use phux_protocol::caps::{BootstrapLimits, ClientCapabilities, Layer, LayerSet, ResourceKindSet};
 use phux_protocol::wire::frame::{ErrorCode, FrameKind};
 #[cfg(unix)]
 use tokio::net::UnixStream;
@@ -48,7 +49,13 @@ use {crate::handshake::encode, phux_protocol::wire::framing};
 pub const fn control_caps() -> ClientCapabilities {
     ClientCapabilities::new()
         .with_layers(LayerSet::with(&[Layer::L3]))
-        .with_resource_kinds(phux_client_core::session::KERNEL_RESOURCE_KINDS)
+        .with_resource_kinds(ResourceKindSet::with(&[
+            ResourceKind::Terminal,
+            ResourceKind::AgentSession,
+            ResourceKind::AccessibilityTree,
+            ResourceKind::PixelSurface,
+            ResourceKind::Document,
+        ]))
 }
 
 /// A connection that attaches to nothing, never redials, and lives as long

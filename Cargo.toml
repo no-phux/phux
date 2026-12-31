@@ -117,7 +117,6 @@ tempfile = "3"
 rusqlite = { version = "0.41", features = ["bundled"] }
 # Predictive echo needs both cell widths and grapheme boundaries.
 unicode-width = "0.2"
-unicode-segmentation = "1"
 # Wire compression uses the pure-Rust backend on native and wasm targets.
 flate2 = "1.1"
 # Dev-only instruction-count benchmarks; Valgrind is a separate host tool.

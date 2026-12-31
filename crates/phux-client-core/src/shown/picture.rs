@@ -66,7 +66,7 @@ impl Picture {
         })
     }
 
-    /// What draws it: a [`crate::grid::GridProjector`], or a renderer.
+    /// What a renderer draws.
     #[must_use]
     pub const fn terminal(&self) -> &Terminal<'static> {
         &self.terminal

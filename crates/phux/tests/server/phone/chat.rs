@@ -1,6 +1,6 @@
 //! What an agent's hooks tell the server, read on the phone.
 
-use phux_client_core::session::agent_stream::parse_records;
+use phux_client_core::agent_stream::parse_records;
 use phux_core::block::BlockKey;
 use phux_protocol::v2::Change;
 use phux_protocol::v2::agent::{CREATOR, Page, READ, READ_ARGS, RECORDED, Read};

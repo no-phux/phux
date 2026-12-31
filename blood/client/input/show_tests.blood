@@ -1,4 +1,4 @@
-/// The text form golden tests compare, the same as `golden/main.rs` prints.
+/// The text form golden tests compare.
 namespace bphux.input
 
 priv fn put_hex(mut out: std.bytes.Bytes, bytes: [u8]) {

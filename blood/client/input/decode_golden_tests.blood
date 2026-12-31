@@ -1,4 +1,4 @@
-/// phux's own decoder's answers, from `golden/run.sh decode`. Each line is the bytes in hex, then the
+/// The answers of the decoder of phux 1.x, which people's keys must keep. Each line is the bytes in hex, then the
 /// events they gave.
 namespace bphux.input
 

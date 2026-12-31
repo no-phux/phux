@@ -18,7 +18,6 @@ pub mod dev;
 pub mod echo_hop;
 mod histogram;
 mod process;
-pub mod render;
 mod report;
 mod sched;
 mod throttle;

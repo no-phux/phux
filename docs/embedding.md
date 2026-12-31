@@ -81,7 +81,7 @@ impl Pane {
 - `State::Old` is a server of phux 1.x. This does not speak to it.
 
 Paint a terminal with libghostty's own render state, which says what changed
-since the last frame. [`phux film`](../crates/phux/src/commands/verbs/film.rs)
+since the last frame. [`film.rs`](../crates/phux/src/commands/verbs/film.rs)
 is a whole client this way, from the connection to the picture.
 
 Build needs `LIBGHOSTTY_VT_SYS_OPTIMIZE = "ReleaseFast"` under `[env]` in

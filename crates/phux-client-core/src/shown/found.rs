@@ -2,8 +2,8 @@
 
 use libghostty_vt::Error;
 
+use super::search::scan_history_for_needle;
 use super::{Letter, Picture};
-use crate::engine::ghostty::scan_history_for_needle;
 
 /// More of them are of no use to anyone.
 const MOST: usize = 10_000;
@@ -20,10 +20,7 @@ impl Picture {
             return Vec::new();
         }
         let found = scan_history_for_needle(self.terminal(), needle, MOST, false);
-        let found = found.unwrap_or_default().into_iter();
-        found
-            .map(|(first, last)| ((first.x, first.y), (last.x, last.y)))
-            .collect()
+        found.unwrap_or_default()
     }
 
     /// Mark exactly these letters, as a choice of the person is.

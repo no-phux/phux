@@ -483,7 +483,8 @@ mod tests {
         std::fs::write(
             &config,
             format!(
-                "extends = [\"{}\"]\nplugins-append = [{{ manifest = \"{}\" }}]\n",
+                "extends = [\"{}\"]\nplugins-append = [{{ manifest = \"{}\" }}]\n\
+                 [builtin-plugins]\nbrowser = false\n",
                 layer.display(),
                 first.display()
             ),

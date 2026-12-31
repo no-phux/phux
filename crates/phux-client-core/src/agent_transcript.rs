@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::agent_stream::MAX_RECORD_BYTES;
+use crate::agent_stream::MAX_RECORD_BYTES;
 
 /// The `data.schema` word that marks a transcript entry.
 pub const TRANSCRIPT_SCHEMA: &str = "phux.transcript/v1";
@@ -247,7 +247,7 @@ pub(crate) fn keep_tail(text: &mut String, max_bytes: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::agent_stream::parse_records;
+    use crate::agent_stream::parse_records;
 
     fn entry(role: TranscriptRole, text: &str) -> TranscriptEntry {
         TranscriptEntry {

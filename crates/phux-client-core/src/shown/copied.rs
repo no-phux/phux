@@ -5,8 +5,7 @@ use std::rc::Rc;
 
 use libghostty_vt::{Error, Terminal};
 
-use crate::engine::ClipboardText;
-use crate::engine::ghostty::clipboard_text;
+use crate::engine::{ClipboardText, clipboard_text};
 
 /// What a program put on the clipboard and nobody took yet.
 #[derive(Debug, Default)]

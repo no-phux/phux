@@ -24,9 +24,9 @@
     "sleep": 0
   },
   "phux-client-core": {
-    "allow": 20,
-    "unwrap": 346,
-    "expect": 220,
+    "allow": 0,
+    "unwrap": 1,
+    "expect": 28,
     "sleep": 0
   },
   "phux-client-runtime": {
@@ -120,7 +120,7 @@
     "sleep": 0
   },
   "phux-perf": {
-    "allow": 14,
+    "allow": 13,
     "unwrap": 0,
     "expect": 6,
     "sleep": 2

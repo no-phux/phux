@@ -13,7 +13,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { git } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
 
@@ -24,6 +24,11 @@ const STORED = [RECORDS, RECEIPTS, "crates/phux-server/src/org_store/v1/launch.r
 const FROZEN = [
   ":(glob)crates/*/tests/fixtures/frozen/**",
   ":(glob)blood/client/net/golden/frozen/**",
+];
+// Formats with no reader left, so nothing can break them.
+const RETIRED = [
+  // The 1.x desktop app's own note of a move between sessions that it had not finished.
+  "organize-journal",
 ];
 const FIELD = /^\s*(?:pub(?:\([a-z]+\))?\s+)?([a-z_][a-z0-9_]*):\s.*,\s*$/;
 
@@ -58,7 +63,7 @@ function frozenFailures(base: string, cwd: string): string[] {
     !existsSync(join(cwd, path)) &&
     kept.has(`${inFrozen(path)}\n${git(["show", `${from}:${path}`], cwd)}`);
   const edited = changed
-    .filter((path) => !moved(path))
+    .filter((path) => !RETIRED.includes(basename(dirname(path))) && !moved(path))
     .map(
       (path) =>
         `${path}: frozen fixture changed; restore it and freeze the new shape in a new fixture (crates/phux-frozen)`,

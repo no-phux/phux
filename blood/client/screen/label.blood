@@ -1,4 +1,4 @@
-/// What a pane and a tab are called, by the rules of `phux-client-core/src/pane_label.rs`: the name
+/// What a pane and a tab are called, by one rule everywhere: the name
 /// a person gave, else the work the program says it is doing, else what runs and where.
 namespace bphux.screen
 

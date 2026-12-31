@@ -1,5 +1,4 @@
-/// Where every pane and every rule between panes goes. The arithmetic is the Rust client's
-/// (`phux-client-core/src/multi_pane/rasterize.rs`), cell for cell: two clients on one session
+/// Where every pane and every rule between panes goes. Two clients on one session
 /// must agree on each pane's size, because the size is sent to the program in it.
 namespace bphux.screen
 

@@ -1,6 +1,6 @@
 [package]
 name = "phux-client-core"
-description = "Frontend-neutral synchronous session kernel and reusable client-side terminal policies."
+description = "What every client knows of a session, without I/O."
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -14,31 +14,22 @@ workspace = true
 
 [features]
 default = []
-# Safe native libghostty checkpoint host.
+# Terminals in libghostty, for `shown`.
 native-engine = ["dep:libghostty-vt", "dep:phux-vt"]
 
 [dependencies]
-# Stable IDs, ungated wire/input atoms, bootstrap profiles, and layout records.
-# libghostty conversions live in phux-vt.
+# The messages, and the ids in them.
 phux-protocol.workspace = true
-# The generic binary split tree (`LayoutNode<L>`) and its edits.
+# The block model.
 phux-core.workspace = true
-# Kernel-side performance telemetry (`perf` module), always on.
-phux-perf.workspace = true
-# Cell widths for predictive echo.
-unicode-width = { workspace = true }
-# Grapheme clusters for predictive echo.
-unicode-segmentation = { workspace = true }
 serde = { workspace = true }
-# AgentSession resources stream `AgentEventsJsonlV1` records (one JSON object
-# per line). The kernel decodes every line before a frontend sees it, so the
-# JSON parser lives in the substrate; the workspace already pins one.
+# Agent records are lines of JSON.
 serde_json.workspace = true
 thiserror.workspace = true
+# What an operation id is made from.
 sha2 = "0.11"
 libghostty-vt = { workspace = true, optional = true }
-# Shared libghostty glue: the GHOSTSNP codec, render pool, bounded Kitty
-# storage and PNG setup. A leaf, so it never depends back on this crate.
+# Pictures in a terminal. A leaf: it never depends on this crate.
 phux-vt = { workspace = true, optional = true, features = ["kitty"] }
 
 [dev-dependencies]

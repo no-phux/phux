@@ -1,16 +1,6 @@
 //! Fresh ids for the operations a client repeats after a lost connection.
 
-use phux_protocol::ids::{InputOperationId, OperationId};
-
-/// Mint a fresh non-zero 128-bit acknowledged-input operation id.
-#[must_use]
-pub fn mint_input_operation_id() -> InputOperationId {
-    loop {
-        if let Some(id) = InputOperationId::new(uuid::Uuid::new_v4().into_bytes()) {
-            return id;
-        }
-    }
-}
+use phux_protocol::ids::OperationId;
 
 /// A fresh random operation id.
 #[must_use]

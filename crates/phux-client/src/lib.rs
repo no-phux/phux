@@ -39,7 +39,6 @@ pub mod own_pane;
 pub mod pane_requests;
 pub mod ports;
 pub mod recovery;
-pub mod terminal;
 pub mod tree;
 pub use phux_client_runtime::{local_forward, project_identity};
 pub mod copy;
@@ -63,5 +62,5 @@ pub mod upload;
 pub mod wait;
 pub mod whoami;
 
-pub use phux_client_core::session::agent_transcript;
-pub use phux_client_core::{layout, other_major, rename};
+pub use phux_client_core::agent_transcript;
+pub use phux_client_core::{other_major, rename};

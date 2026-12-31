@@ -8,7 +8,6 @@
 
 pub mod connection;
 pub mod input;
-pub mod input_replay;
 pub mod outcome;
 mod reply_deadline;
 

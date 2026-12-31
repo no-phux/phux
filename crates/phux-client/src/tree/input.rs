@@ -3,10 +3,10 @@
 //! receives it as a `document_input` event alongside its publishes.
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{AgentEvent, Command, CommandResult, ErrorCode, FrameKind};
+use phux_protocol::wire::frame::{
+    AgentEvent, Command, CommandResult, CommandValue, ErrorCode, FrameKind,
+};
 pub use phux_protocol::wire::frame::{DocumentInput, DocumentKey};
-
-use phux_client_core::document_input::copied_text;
 
 use super::{TreeError, map_refusal, require_support};
 use crate::attach::AttachError;
@@ -103,6 +103,17 @@ async fn send(
             "SEND_DOCUMENT_INPUT answered with an unrecognised result: {other:?}"
         ))
         .into()),
+    }
+}
+
+/// The text of the host's clipboard in the reply to a copy; `None` when
+/// nothing was copied.
+fn copied_text(result: &CommandResult) -> Option<String> {
+    match result {
+        CommandResult::OkWith(CommandValue::Bytes(bytes)) if !bytes.is_empty() => {
+            Some(String::from_utf8_lossy(bytes).into_owned())
+        }
+        _ => None,
     }
 }
 

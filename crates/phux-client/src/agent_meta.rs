@@ -203,6 +203,22 @@ mod tests {
         }
     }
 
+    /// A record as released images wrote it, with a word that this build
+    /// does not know.
+    #[test]
+    fn a_frozen_record_reads_whole() -> Result<(), serde_json::Error> {
+        let frozen = include_bytes!("../tests/fixtures/frozen/agent-record/0001.json");
+        let read = AgentRecord {
+            name: "claude".to_owned(),
+            kind: Some("claude".to_owned()),
+            state: AgentMetaState::Working,
+            attention: Some(AgentAttention::Normal),
+            session: Some("fleet-1".to_owned()),
+        };
+        assert_eq!(serde_json::from_slice::<AgentRecord>(frozen)?, read);
+        Ok(())
+    }
+
     #[test]
     fn the_shell_check_reads_the_cursor_row_not_the_whole_screen() {
         let at_prompt = marked_screen(

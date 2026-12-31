@@ -1,4 +1,4 @@
-/// phux's own keymap's answers, from `golden/run.sh keymap`: a config, the problems it has, and what
+/// The answers of the keymap of phux 1.x, which people's configs must keep: a config, the problems it has, and what
 /// each run of keys does.
 namespace bphux.input
 
