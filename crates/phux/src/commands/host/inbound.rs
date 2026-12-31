@@ -310,7 +310,8 @@ pub(super) fn run_join(code: &str, mail_only: bool, share_only: bool, json: bool
                 codes::WORKLOAD,
                 format!("could not join the hub: {err}"),
                 "mint a fresh code with `phux host ticket NAME` on the hub; a code works once \
-                 and only for a few minutes",
+                 and only for a few minutes. If a fresh one is refused too, phux on the hub may \
+                 be too old to read this computer's key: update it there first",
             );
             return json_err::emit(json, &err, 1);
         }
