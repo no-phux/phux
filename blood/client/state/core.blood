@@ -19,7 +19,7 @@ pub struct Core {
     pub near: bool = false,
     /// Frames to send.
     pub out: std.bytes.Bytes,
-    /// How many bells rang in its panes.
+    /// How many bells are to be heard, of any pane that the server tells of, in view or not.
     pub bells: u64 = 0,
     /// Bytes for the person's terminal: bells and clipboard writes.
     pub tty: std.bytes.Bytes,

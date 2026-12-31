@@ -86,6 +86,7 @@ pub fn Core.take_news(mut c: Core, news: bphux.server.News, kind: u8, body: [u8]
         .Picture { block } => if !c.newest(block, kind, body) { c.picture(block, kind, body) },
         .Shows { block, format, takes } => c.shows(block, format, takes),
         .Note { block, note } => { c.show_session(); c.note(block, note) },
+        .Rang { block } => { c.show_session(); c.heard_bell(block) },
         .Clipboard { wanted } => c.clipboard_asked(wanted, .None),
         .Over { block, why, how } => c.view_over(block, one_line(why), how),
     }
@@ -374,10 +375,9 @@ priv fn Core.take_keyboard(mut c: Core, taken: bool) {
     c.on_link(block) { mut l, mut out => l.take_keyboard(mut out, block, taken) }
 }
 
-/// A pane keeps the mark of its bell until someone looks.
+/// A pane keeps the mark of its bell until someone looks. What is heard of it is for `heard_bell`.
 pub fn Core.rang(mut c: Core, i: u64) {
     let n = c.client.panes[i].notices
-    if n.tells() { c.bells += 1 }
     if !n.counts() { return }
     let seen = match c.client.focus() { .Some(f) => c.client.focused && f == c.client.panes[i].id, .None => false }
     if !seen && !c.client.panes[i].bell { c.client.panes[i].bell = true; c.touched = true }

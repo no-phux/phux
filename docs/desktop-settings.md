@@ -114,9 +114,9 @@ notify = false
 sound = true
 ```
 
-A sound comes with its notification, so not for a pane in view. `[notifications]
-sound = true` gives `blocked`, `failed` and `done` the alert sound; a bell has only
-its own. A name is a sound of the system: on a Mac one from `~/Library/Sounds`,
+A sound comes with its notification, so not for a pane in view. A bell is heard from
+any pane, in view or not, unless you muted it. `[notifications] sound = true` gives
+`blocked`, `failed` and `done` the alert sound; a bell has only its own. A name is a sound of the system: on a Mac one from `~/Library/Sounds`,
 `/Library/Sounds` or `/System/Library/Sounds`, on Linux one from the sound theme,
 such as `"message"`. A file starts with `/` or `~/`. When one can't be played, you hear
 the system's alert, and the app says so once.

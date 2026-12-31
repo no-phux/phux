@@ -110,6 +110,8 @@ pub enum News {
     Say { text: str },
     /// A program wants the person told of something, wherever they are. The session changed too.
     Note { block: Key, note: Note },
+    /// A program rang its bell, just now. The session changed too.
+    Rang { block: Key },
 }
 
 pub fn Link.new(name: str, start: Start) -> Link { Link { name: name.clone(), start: start.clone() } }

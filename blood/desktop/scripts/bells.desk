@@ -1,0 +1,13 @@
+# A bell in a tab out of view is heard.
+focus
+wait $
+run new-pane
+wait 6 of 6
+wait $
+type clear; sleep 2; echo rang-$((2+6)); printf '\007'
+key enter
+run previous-tab
+gone sleep 2
+wait played: /etc/hosts
+run next-tab
+wait rang-8
