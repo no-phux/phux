@@ -2,7 +2,8 @@
 namespace bphux.server
 
 /// `text` is what happened and why, and `enter` what Enter does. `starts`: `then` starts it, and does not end it.
-pub struct Stopped { pub text: str, pub enter: str = "", pub then: Option<Request> = .None, pub starts: bool = false }
+/// `cut`: a restart of the server ended it, and not itself.
+pub struct Stopped { pub text: str, pub enter: str = "", pub then: Option<Request> = .None, pub starts: bool = false, pub cut: bool = false }
 
 /// For who has the keyboard there.
 pub fn Stopped.said(s: Stopped) -> str { "${s.text} ${s.enter}".trim().clone() }
@@ -18,12 +19,13 @@ pub fn View.stopped(v: View, block: Key) -> Option<Stopped> {
     if run.state == "lost" {
         return .Some(Stopped { text: "The server lost hold of this. It may still be running.", enter: "Press Enter to end it.", then: .Some(kill_run(block, run.id)) })
     }
+    let cut = run.how == "unobserved" && run.server != v.server
     let what = if run.how == "not_started" { full_stop("This could not be started${said(r, ": ")}") }
-        else if run.how == "unobserved" && run.server != v.server { and_note(r, "This ended when the server was restarted.") }
+        else if cut { and_note(r, "This ended when the server was restarted.") }
         else if run.signal is .Some(n) { "This was ended by signal ${n}." }
         else { match run.code { .Some(n) if n != 0 => "This ended with code ${n}.", _ => "This ended." } }
-    if !b.can_run_again { return .Some(Stopped { text: what }) }
-    .Some(Stopped { text: what, enter: "Press Enter to start it again.", then: .Some(run_again(block, b.revision)), starts: true })
+    if !b.can_run_again { return .Some(Stopped { text: what, cut }) }
+    .Some(Stopped { text: what, enter: "Press Enter to start it again.", then: .Some(run_again(block, b.revision)), starts: true, cut })
 }
 
 priv fn full_stop(what: str) -> str { if what.ends_with(".") || what.ends_with("!") || what.ends_with("?") { what.clone() } else { "${what}." } }

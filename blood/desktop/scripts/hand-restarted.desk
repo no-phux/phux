@@ -1,0 +1,22 @@
+# A program that a restart of the server ended is started again in its place, with a finger and by the person alone.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+sh phux new -s job --json -- sh -c 'echo ran-$((40+2)); exec cat' > /dev/null
+wait ended 0
+click job
+wait ran-42
+type kept
+wait kept
+sh phux server restart
+wait ended 0
+wait ended in a restart
+gone New Shell
+shot ended.png
+click Start Again
+wait ran-42
+gone Start Again
+type typed-again
+wait typed-again
+shot again.png

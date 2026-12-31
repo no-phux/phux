@@ -55,6 +55,9 @@ phux relaunch @4   # start one pane again
 phux rm @4         # forget it instead
 ```
 
+In the desktop app and on a phone, such a pane says that it ended in a restart, and
+**Start Again** runs its program in place.
+
 `phux restore` never replays an agent's one-shot task, and never types into
 a program. It starts your default shell, another shell listed in
 `/etc/shells` that a pane was started as, enabled agent integrations, a
