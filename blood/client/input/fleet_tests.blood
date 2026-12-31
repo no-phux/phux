@@ -9,19 +9,34 @@ priv fn fleet_rig() -> Rig {
     r.core.client.panes[2].ask = .Some(bphux.state.Question { id: "q", text: "Go on?" })
     r.core.client.sessions.push(bphux.state.SessionRow { id: 3, name: "three", tabs: 1 })
     r.core.client.far_agents.push(bphux.state.FarAgent { pane: pid(20), session: "two", session_id: 2, name: "druid", state: "blocked" })
+    r.core.order_waits()
     r
 }
 
-test "agent-fleet lists this session's panes, then the others' agents" {
+test "agent-fleet lists what waits, then this session's panes and the others' agents" {
     let r = fleet_rig()
     r.send("\x01A")
-    std.test.assert_eq(r.menu(), r.menu(), "Agents: ◔ 0.0 wizard, · 0.1 n2, ● 1.0 Go on?, ● druid · two, Switch to three,")
+    std.test.assert_eq(r.menu(), r.menu(), "Agents: ● 1.0 Go on?, ● druid · two, ◔ 0.0 wizard, · 0.1 n2, Switch to three,")
     let .Some(.Menu { rows, chosen, .. }) = r.core.client.overlay else { assert false; return }
-    std.test.assert_eq("detail", rows[0].detail, "working · castle")
+    std.test.assert_eq("detail", rows[2].detail, "working · castle")
     // The one that waits is under the cursor, so Enter alone goes there.
-    assert chosen == 2
+    assert chosen == 0
     r.send("\r")
     assert r.core.client.focus() == .Some(pid(3))
+}
+
+test "agent-fleet opens on what has waited longest, in this session or another" {
+    let r = Rig.new("")
+    r.core.client.sessions[1].id = 2
+    r.core.client.far_agents.push(bphux.state.FarAgent { pane: pid(20), session: "two", session_id: 2, name: "druid", state: "blocked" })
+    r.core.order_waits()
+    r.asks(3, "Older?", [])
+    r.asks(1, "Newer?", [])
+    r.core.client.far_agents.push(bphux.state.FarAgent { pane: pid(21), session: "two", session_id: 2, name: "bard", state: "blocked" })
+    r.core.order_waits()
+    r.send("\x01A")
+    std.test.assert_eq(r.menu(), r.menu(), "Agents: ● druid · two, ● 1.0 Older?, ● 0.0 Newer?, ● bard · two, · 0.1 n2,")
+    assert r.core.client.overlay is .Some(.Menu { chosen, .. }) && chosen == 0
 }
 
 test "typing finds an agent of another session, and Enter goes to it" {

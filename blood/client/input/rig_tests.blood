@@ -17,9 +17,10 @@ pub fn Rig.in_tabs(config: str, tabs: [Vec<u64>]) -> Rig {
     r
 }
 
-/// No server says what programs ask, so the client forgets it whenever the server says something.
+/// No server says what programs ask, so the client forgets it whenever the server says something. They are asked anew in
+/// the same order.
 pub fn Rig.still_asks(mut r: Rig) {
-    for q in r.asked { if r.core.pane_at(q.0) is .Some(i) { r.core.client.panes[i].ask = .Some(q.1.clone()) } }
+    for q in r.asked { if r.core.pane_at(q.0) is .Some(i) { r.core.client.panes[i].ask = .Some(q.1.clone()); r.core.order_waits() } }
 }
 
 /// The client is in this session now.

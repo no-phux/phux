@@ -24,7 +24,7 @@ priv fn waits_here(p: bphux.state.Pane) -> bool { p.ask is .Some(_) }
 /// Opens on the first pane that waits for the person.
 priv fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
-    let first: Option<u64> = .None
+    let waits: Vec<(bphux.state.PaneId, u64)> = []
     for t in 0..c.tabs.len() {
         let n: u64 = 0
         let named = false
@@ -34,7 +34,7 @@ priv fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {
             n += 1
             let id = s.pane()
             let .Some(p) = c.pane(id) else { continue }
-            if first is .None && waits_here(p) { first = .Some(rows.len()) }
+            if waits_here(p) || bphux.screen.pane_state(p) == .Some(.NeedsYou) { waits.push((id.to_owned(), rows.len())) }
             let mark = fleet_mark(if waits_here(p) { .NeedsYou } else { bphux.screen.pane_state(p) ?? .Unknown })
             let title = bphux.screen.pane_name(p)
             let who = if p.ask is .Some(q) { q.text.clone() } else if !p.agent.is_empty() { p.agent.clone() } else if title.is_empty() { "no agent" } else { title }
@@ -48,11 +48,20 @@ priv fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {
         let before = rows.len()
         for a in c.far_agents {
             if a.session_id != s.id { continue }
+            if far_state(a) is .NeedsYou { waits.push((a.pane.clone(), rows.len())) }
             let mark = fleet_mark(far_state(a))
             rows.push(bphux.state.Choice { label: "${mark.0} ${a.name} · ${s.name}", detail: listed_words([a.pane.host.clone(), mark.1.clone(), a.notices.word()]), action: .FindJump { pane: a.pane.clone(), session: s.name.clone(), text: "", nth: 0 } })
         }
         if rows.len() == before { rows.push(bphux.state.Choice { label: "Switch to ${s.name}", detail: tab_count(s.tabs), action: .SwitchSession { name: s.name.clone() } }) }
     }
     if rows.is_empty() { return .Say { text: "there is no pane to list" } }
-    menu("Agents", move rows, first ?? 0)
+    menu("Agents", oldest_first(c, rows, waits), 0)
+}
+
+/// Puts the rows of panes that wait before the others, the one that has waited longest on top.
+priv fn oldest_first(c: bphux.state.Client, rows: Vec<bphux.state.Choice>, waits: Vec<(bphux.state.PaneId, u64)>) -> Vec<bphux.state.Choice> {
+    let order: Vec<u64> = []
+    for w in c.waits { for x in waits { if x.0 == w.pane { order.push(x.1) } } }
+    for i in 0..rows.len() { if !order.contains(i) { order.push(i) } }
+    [rows[i].clone() for i in order]
 }

@@ -126,25 +126,17 @@ priv fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<b
     if rows.is_empty() { .None } else { .Some(menu("Move pane beside…", move rows, 0)) }
 }
 
-/// The question of the next pane that waits, in tab order and round again, as the answers it
-/// suggests. `Input.start` goes to that pane. A question without any is answered in the pane.
-/// A pane that waits and asks nothing is gone to.
+/// The question of the pane that has waited longest, or of the next one after `focus` when that waits too, and round
+/// again, as the answers it suggests. `Input.start` goes to that pane. A question without any is answered in the pane.
 priv fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
-    let first: Option<bphux.state.PaneId> = .None
-    let next: Option<bphux.state.PaneId> = .None
-    let past = focus is .None
-    for t in c.tabs {
-        for s in t.root.slots() {
-            let id = s.pane()
-            if c.pane(id) is .Some(p) && waits_here(p) {
-                if first is .None { first = .Some(id.to_owned()) }
-                if past && next is .None { next = .Some(id.to_owned()) }
-            }
-            if focus is .Some(f) && f == id { past = true }
-        }
+    let all: Vec<bphux.state.PaneId> = []
+    for w in c.waits {
+        let front = c.tabs.any { t => t.root.slots().any { s => s.pane() == w.pane } }
+        if front && c.pane(w.pane) is .Some(p) && waits_here(p) { all.push(w.pane.clone()) }
     }
-    if next is .None { next = first.clone() }
-    question_of(c, next ?? { return .None })
+    if all.is_empty() { return .None }
+    let next = if focus is .Some(f) && all.find_index({ x => x == f }) is .Some(i) { (i + 1) % all.len() } else { 0 }
+    question_of(c, all[next])
 }
 
 /// What `id` asks, with its answers. One that only rang is gone to.

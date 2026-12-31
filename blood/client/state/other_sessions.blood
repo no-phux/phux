@@ -50,6 +50,7 @@ pub fn Core.keep_shown(mut c: Core, mut old: Core) {
     }
     c.elsewhere = std.mem.take(mut old.elsewhere)
     c.peers = std.mem.take(mut old.peers)
+    c.client.waits = std.mem.take(mut old.client.waits)
 }
 
 /// After the sessions are listed: which of them wait for the person, and which finished.

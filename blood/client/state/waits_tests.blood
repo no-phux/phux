@@ -1,0 +1,42 @@
+namespace bphux.state
+
+priv fn ask_json(block: bphux.server.Key, revision: u64) -> str {
+    "{\"ask\":{\"block\":\"${block.text()}\",\"ask\":{\"id\":\"q\",\"title\":\"Go on?\",\"revision\":${revision},\"form\":\"confirm\",\"answerable\":true}}}"
+}
+
+priv fn waiting_now(c: Core) -> str { std.text.join(["${w.pane.id}" for w in c.client.waits], " ") }
+
+test "what waits is kept in the order it began in, here and in other sessions" {
+    let c = looking()?
+    change_said(mut c, 1, ask_json(B, 1))?
+    said_there(mut c, 1, ask_json(FAR_BLOCK, 1))?
+    change_said(mut c, 2, ask_json(A, 1))?
+    std.test.assert_eq("in turn", waiting_now(c), "2 8 1")
+    // Another question in place of the last one has not waited yet.
+    change_said(mut c, 3, ask_json(B, 2))?
+    std.test.assert_eq("asked anew", waiting_now(c), "8 1 2")
+    change_said(mut c, 4, "{\"ask_over\":{\"block\":\"${A.text()}\",\"ask\":\"q\"}}")?
+    std.test.assert_eq("answered", waiting_now(c), "8 2")
+}
+
+test "an agent that is blocked keeps its place when its question comes" {
+    let c = looking()?
+    change_said(mut c, 1, "{\"status\":{\"block\":\"${B.text()}\",\"status\":{\"activity\":\"needs_you\",\"detail\":{\"agent\":\"claude\"}}}}")?
+    change_said(mut c, 2, ask_json(A, 1))?
+    change_said(mut c, 3, ask_json(B, 1))?
+    std.test.assert_eq("both", waiting_now(c), "2 1")
+}
+
+test "a switch to another session forgets no wait before the others are read again" {
+    provide { std.sys.Host } {
+        let c = looking()?
+        change_said(mut c, 1, ask_json(B, 1))?
+        said_there(mut c, 1, ask_json(FAR_BLOCK, 1))?
+        change_said(mut c, 2, ask_json(A, 1))?
+        let next = bphux.net.renewed(mut c, .None, 0)
+        std.test.assert_eq("on the way", waiting_now(next), "2 8 1")
+        // The panes of the session that is read ask no more. The other one is not read yet.
+        greeted(mut next)?
+        std.test.assert_eq("there", waiting_now(next), "8")
+    }
+}
