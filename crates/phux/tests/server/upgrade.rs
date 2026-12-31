@@ -5,7 +5,6 @@ use std::error::Error;
 use std::fs::File;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use phux_client_core::blocks::{Ask, OpenTab, Request};
 use phux_core::block::{BlockKey, OnEnd, RunState};
