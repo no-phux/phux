@@ -14,23 +14,48 @@ priv fn scroll_room(f: desk.base.Facts, high: f32, answers: bool) -> f32 {
     std.num.max(high - 2.0 * desk.base.AROUND - footer, 0.0)
 }
 
+/// All that a window has above the keyboard of a phone.
+priv fn most(f: desk.base.Facts) -> f32 { f.low() - 2.0 * desk.base.AROUND - if f.hand is .Some(h) { h.safe.top } else { 0.0 } }
+
+/// Whether the field of the chosen card stands below the scrolling part. The keyboard of a phone leaves so little room
+/// that the field could scroll out of view there. One that is out of view loses the keyboard, and what is typed.
+pub fn field_below(f: desk.base.Facts, c: Card) -> bool { f.hand is .Some(_) && takes_words(c) }
+
+priv fn takes_words(c: Card) -> bool { c.about is .Question && c.note.is_empty() }
+
+/// What that field takes, with the line that says whose it is.
+priv fn foot_high(s: State, f: desk.base.Facts, all: [Card]) -> f32 {
+    if !all.any({ c => c.id == chosen(s) && field_below(f, c) }) { return 0.0 }
+    f.press_high() + desk.base.AROUND + if all.len() > 1 { foot_line(f) + desk.base.AROUND } else { 0.0 }
+}
+
+priv fn foot_line(f: desk.base.Facts) -> f32 { (f.text_size(desk.base.SMALL) * 1.35).ceil() }
+
+/// Another question can be in view above it, so it names its own where there are several.
+priv fn foot_field(s: State, f: desk.base.Facts, c: Card, several: bool, mut v: ui.View<Msg>) {
+    if several { desk.base.line_of("whose", "${c.name}: ${c.text}".replace("\n", " "), .Fill, foot_line(f), desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet), mut v) }
+    field(s, f, c, desk.talk.told(f, c.more, wide_in(f)), true, mut v)
+}
+
 /// What this area has open over the window: the waiting list, over the panes beside the list.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let _ = o
     if s.alone { troubles_alone(s, f, mut v); return }
     let all = cards(s, f)
-    let high = highest(f)
+    let foot = foot_high(s, f, all)
+    let high = if foot > 0.0 { std.num.max(highest(f), std.num.min(foot + LEAST_BODY, most(f))) } else { highest(f) }
     let answers = answering(s, all)
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
         v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
-            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(f, high, answers), gap: desk.base.AROUND }) { mut v =>
+            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(f, high - foot, answers), gap: desk.base.AROUND }) { mut v =>
                 // Server errors can span many lines. Keep the answer keys outside that scroll area.
                 if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
                 if all.is_empty() && !s.deciding.is_empty() { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))) }
                 else if all.is_empty() && s.troubles.is_empty() { v.text("empty", "The agent moved on. Nothing is waiting. Esc closes.", v.style(ink(f, f.look.quiet))) }
                 for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), all.len() > 1, mut v) }
             }
+            if foot > 0.0 { for c in all { if c.id == chosen(s) { foot_field(s, f, c, all.len() > 1, mut v) } } }
             if answers { how(s, f, all, mut v) }
         }
     }
@@ -82,7 +107,7 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several:
     v.col("c${i}", ui.Box { h: .Hug, gap: desk.base.AROUND, style: box }) { mut v =>
         let told = desk.talk.told(f, c.more, wide_in(f))
         question(s, f, c, told, mut v)
-        if c.about is .Question && c.note.is_empty() { field(s, f, c, told, here, mut v) }
+        if takes_words(c) && !(here && field_below(f, c)) { field(s, f, c, told, here, mut v) }
         if c.about is .Question | .Blocked { aside(s, f, c, mut v) }
         if c.about is .Approval { decisions(s, f, c, here, mut v) }
         if c.about is .Moved { plain(f, "OK", mut v, .Dismiss { id: c.id.clone() }) }
