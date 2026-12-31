@@ -12,7 +12,7 @@ use jni::{
 };
 use phux_client_runtime::{
     Target,
-    connection::Way,
+    connection::{Way, WayError},
     enroll::{DeviceSigner, enroll_target_blocking, pairing_code},
 };
 use serde_json::{Value, json};
@@ -104,18 +104,22 @@ async fn relay(mut local: Way, mut remote: Way) -> Option<()> {
     }
 }
 
-// Return only once the authenticated dial succeeded. Closing the descriptor
-// ends this connection and drops its runtime, including pending reads.
+// Return only once the authenticated dial succeeded, or to say that the
+// computer is up without its phux. Closing the descriptor ends this
+// connection and drops its runtime, including pending reads.
 fn connect(input: &[u8], workspace: bool) -> Option<UnixStream> {
     let target = phone::authenticated(&serde_json::from_slice(input).ok()?)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .ok()?;
-    let remote = runtime
-        .block_on(Way::dial(&target, Duration::from_secs(15)))
-        .ok()?;
-    let (ours, local) = bridge(workspace).ok()?;
+    let remote = match runtime.block_on(Way::dial(&target, Duration::from_secs(15))) {
+        Ok(remote) => remote,
+        Err(why) => return no_way(&why, workspace),
+    };
+    // desk.line.Server.hear_way consumes a status line before the frames.
+    // The WebView bridge starts directly with a frame length.
+    let (ours, local) = bridge(if workspace { "\n" } else { "" }).ok()?;
     std::thread::Builder::new()
         .name("phone-way".into())
         .spawn(move || {
@@ -129,13 +133,15 @@ fn connect(input: &[u8], workspace: bool) -> Option<UnixStream> {
     Some(ours)
 }
 
-fn bridge(workspace: bool) -> std::io::Result<(UnixStream, UnixStream)> {
+/// A way that only says why there is none. Without one, view.c has the words.
+fn no_way(why: &WayError, workspace: bool) -> Option<UnixStream> {
+    let said = why.only_phux_is_silent().filter(|_| workspace)?;
+    Some(bridge(&format!("lost {said}\n")).ok()?.0)
+}
+
+fn bridge(first: &str) -> std::io::Result<(UnixStream, UnixStream)> {
     let (ours, mut local) = UnixStream::pair()?;
-    // desk.line.Server.hear_way consumes a status line before the frames.
-    // The WebView bridge starts directly with a frame length.
-    if workspace {
-        std::io::Write::write_all(&mut local, b"\n")?;
-    }
+    std::io::Write::write_all(&mut local, first.as_bytes())?;
     local.set_nonblocking(true)?;
     Ok((ours, local))
 }

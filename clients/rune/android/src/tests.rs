@@ -4,7 +4,7 @@ use super::*;
 fn only_the_native_workspace_reads_a_status_line_before_frames() {
     use std::io::{Read, Write};
     for workspace in [false, true] {
-        let (mut phone, mut local) = bridge(workspace).unwrap();
+        let (mut phone, mut local) = bridge(if workspace { "\n" } else { "" }).unwrap();
         local.write_all(b"\0\0\0\x01x").unwrap();
         drop(local);
         let mut bytes = Vec::new();
@@ -16,6 +16,28 @@ fn only_the_native_workspace_reads_a_status_line_before_frames() {
         };
         assert_eq!(bytes, expected);
     }
+}
+
+#[test]
+fn a_computer_that_answers_without_its_phux_is_named_in_the_workspace() {
+    use std::io::Read;
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let target = Target::quic(free.local_addr().unwrap().to_string());
+    drop(free);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let why = runtime
+        .block_on(Way::dial(&target, Duration::from_millis(200)))
+        .unwrap_err();
+    let mut said = String::new();
+    let mut way = no_way(&why, true).unwrap();
+    way.read_to_string(&mut said).unwrap();
+    assert_eq!(said, "lost The computer answers, but phux does not\n");
+    assert!(no_way(&why, false).is_none());
+    let silent = WayError::Broke(std::io::ErrorKind::TimedOut.into());
+    assert!(no_way(&silent, true).is_none());
 }
 
 #[test]
