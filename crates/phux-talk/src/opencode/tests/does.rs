@@ -89,10 +89,8 @@ fn a_message_that_is_refused_is_not_said_again() -> Tested {
 fn a_message_that_gets_no_answer() -> Tested {
     run(async |mut fake| {
         let sees = fake.talk();
-        // Nobody has to wait for that.
-        tokio::time::pause();
-        fake.world.borrow_mut().cuts = usize::MAX;
-        let unknown = sees.talk.tell(FIRST, "a".to_owned()).await;
+        let told = sees.talk.tell(FIRST, "a".to_owned());
+        let unknown = fake.hurried(told).await;
         assert!(
             matches!(unknown, Err(CallFailed::Unknown { .. })),
             "{unknown:?}"

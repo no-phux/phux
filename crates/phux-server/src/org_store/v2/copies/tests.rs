@@ -1,6 +1,6 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
 use phux_core::block::{HostKey, Model, Transition};
@@ -111,8 +111,13 @@ fn a_copy_from_the_future_does_not_stop_the_next() -> Checked {
 }
 
 /// A copy is of one moment: it opens, and holds a commit whole.
+///
+/// One that a commit falls into is made again, and given up after five times.
+/// So each gets three commits, and the last one before it was begun may be in
+/// its way too. Then it is left alone, and comes however slow this computer is.
 #[test]
 fn a_copy_made_between_commits_is_a_whole_state() -> Checked {
+    const COPIES: usize = 20;
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("v2.sqlite3");
     let mut store = store(&path)?;
@@ -120,28 +125,34 @@ fn a_copy_made_between_commits_is_a_whole_state() -> Checked {
     let copies = std::thread::scope(|scope| -> Result<Vec<_>, Box<dyn std::error::Error>> {
         scope.spawn(|| {
             let made = made;
-            for n in 0..20 {
-                // It may say that the store changed too often, and no more.
-                if let Ok(Some(copy)) = copy_each_day(&path, SystemTime::now()) {
+            for n in 0..COPIES {
+                let copy = copy_each_day(&path, SystemTime::now()).map(|copy| {
+                    // Else it is the one of today, and there is no other.
                     let to = dir.path().join(format!("copy-{n}.sqlite3"));
-                    if std::fs::rename(copy, &to).is_ok() && made.send(to).is_err() {
-                        return;
-                    }
+                    copy.map(|copy| std::fs::rename(copy, &to).map(|()| to))
+                });
+                if made.send(copy).is_err() {
+                    return;
                 }
             }
         });
         let mut copies = Vec::new();
-        for at in 1.. {
-            store.commit(&Transition::default(), &Beside::default(), at, Stamp(at))?;
-            match more.recv_timeout(Duration::from_millis(5)) {
-                Ok(copy) => copies.push(copy),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => break,
+        let mut at = 0;
+        while copies.len() < COPIES {
+            let mut early = None;
+            for _ in 0..3 {
+                at += 1;
+                store.commit(&Transition::default(), &Beside::default(), at, Stamp(at))?;
+                early = more.recv_timeout(Duration::from_millis(5)).ok();
+                if early.is_some() {
+                    break;
+                }
             }
+            let copy = early.map_or_else(|| more.recv(), Ok)?;
+            copies.push(copy?.ok_or("none was made")??);
         }
         Ok(copies)
     })?;
-    assert!(!copies.is_empty());
     let mut before = 0;
     for copy in copies {
         let opened = Store::open(&copy, Stamp(9))?;
