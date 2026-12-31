@@ -5,6 +5,7 @@ use phux_protocol::enroll::Request;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use super::CODE_MAY_BE_USED;
 use crate::connection::AttemptTrace;
 
 /// The ceiling on waiting for the reply once the request is sent. By then
@@ -41,14 +42,16 @@ impl EnrollmentTrace {
         dial: &EnrollDial,
         request: &Request,
     ) -> Result<String, String> {
-        let sent = AtomicBool::new(false);
+        let (sent, exposed) = (AtomicBool::new(false), AtomicBool::new(false));
         let exchanged = enroll_observed(dial, request, |phase| {
-            if phase == EnrollPhase::Read {
-                sent.store(true, Ordering::Relaxed);
+            match phase {
+                EnrollPhase::Write => exposed.store(true, Ordering::Relaxed),
+                EnrollPhase::Read => sent.store(true, Ordering::Relaxed),
+                _ => {}
             }
             self.record(dial_phase(phase));
         });
-        self.wait(name, crate::dial::DIAL_TIMEOUT, &sent, exchanged)
+        self.wait(name, crate::dial::DIAL_TIMEOUT, &sent, &exposed, exchanged)
             .await
     }
 
@@ -63,20 +66,28 @@ impl EnrollmentTrace {
         request: &Request,
     ) -> Result<String, String> {
         self.record("enroll_connect");
-        // The iroh exchange reports no phases: its whole budget stays fixed,
+        // Reaching the server reports no phase: the whole budget stays fixed,
         // with room for a `phux pair --confirm` hold.
         let budget = dial.timeout + crate::dial::DIAL_TIMEOUT + phux_dial::enroll::CONFIRM_WAIT;
-        let sent = AtomicBool::new(false);
-        Box::pin(self.wait(name, budget, &sent, phux_dial::iroh::enroll(dial, request))).await
+        let (sent, exposed) = (AtomicBool::new(false), AtomicBool::new(false));
+        let exchanged = phux_dial::iroh::enroll_observed(dial, request, |phase| {
+            if phase == EnrollPhase::Write {
+                exposed.store(true, Ordering::Relaxed);
+            }
+        });
+        Box::pin(self.wait(name, budget, &sent, &exposed, exchanged)).await
     }
 
     /// `budget` bounds reaching the server and handing it the request; once
     /// `sent` says the request went out, the reply gets [`REPLY_WAIT`] more.
+    /// Once `exposed` says any of it may have gone out, every error but a
+    /// refusal adds [`CODE_MAY_BE_USED`].
     async fn wait(
         &self,
         name: &str,
         budget: Duration,
         sent: &AtomicBool,
+        exposed: &AtomicBool,
         exchanged: impl std::future::Future<Output = Result<String, DialError>>,
     ) -> Result<String, String> {
         let mut exchanged = std::pin::pin!(exchanged);
@@ -87,14 +98,25 @@ impl EnrollmentTrace {
             Err(_) => Err(budget),
             Ok(result) => Ok(result),
         };
+        let worded = |why: String| {
+            if exposed.load(Ordering::Relaxed) {
+                format!("{why}; {CODE_MAY_BE_USED}")
+            } else {
+                why
+            }
+        };
         match outcome {
             Err(waited) => {
                 self.record("enroll_deadline");
-                Err(crate::dial::timed_out(name, waited))
+                Err(worded(crate::dial::timed_out(name, waited)))
             }
             Ok(Err(error)) => {
                 self.record(error_phase(&error));
-                Err(crate::dial::dial_message(name, &error))
+                let message = crate::dial::dial_message(name, &error);
+                Err(match error {
+                    DialError::AuthRefused(_) => message,
+                    _ => worded(message),
+                })
             }
             Ok(Ok(chain)) => Ok(chain),
         }
