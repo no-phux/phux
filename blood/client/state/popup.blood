@@ -3,9 +3,16 @@ namespace bphux.state
 
 pub struct Popup { pub pane: PaneId, pub title: str }
 
+/// Below this many rows a border would leave a box no room for a question and its keys.
+priv const BARE_BELOW: u64 = 4
+
+/// Whether every box in `area` does without its border.
+pub fn is_bare(area: Rect) -> bool { area.h < BARE_BELOW }
+
 /// The cells of the box and of the terminal inside its border: four fifths of `area`, but at least
 /// 24 by 8 where there is room.
 pub fn popup_box(area: Rect) -> (Rect, Rect) {
+    if is_bare(area) { return (area, area) }
     let w = std.num.min(std.num.max(area.w * 4 / 5, 24), area.w)
     let h = std.num.min(std.num.max(area.h * 4 / 5, 8), area.h)
     let outer = Rect { x: area.x + (area.w - w) / 2, y: area.y + (area.h - h) / 2, w, h }
