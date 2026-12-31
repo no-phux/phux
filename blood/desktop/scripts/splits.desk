@@ -29,7 +29,7 @@ wait d2
 run go-back
 gone a2
 wait c2
-run go-back
+run go-forward
 wait a2
 wait d2
 run even-out

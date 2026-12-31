@@ -222,7 +222,7 @@ test "going back twice is where one was, and an ended pane is passed over" {
     assert focused(a) == 2
     a.command("go-back")
     let _ = a.settle()
-    assert focused(a) == 3
+    assert focused(a) == 1
 }
 
 test "evening out counts the panes on both sides of any line" {

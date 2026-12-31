@@ -302,7 +302,7 @@ pub fn Over.is_panel(o: Over) -> bool { o.area == "finder" || o.area == "waiting
 
 /// The commands that take the person to a pane. They work while the card of questions is open, and close it.
 pub fn leaves_card(name: str) -> bool {
-    for x in ["new-", "split-", "next-", "previous-", "tab-", "focus-", "go-back"] { if name.starts_with(x) { return true } }
+    for x in ["new-", "split-", "next-", "previous-", "tab-", "focus-", "go-back", "go-forward"] { if name.starts_with(x) { return true } }
     false
 }
 

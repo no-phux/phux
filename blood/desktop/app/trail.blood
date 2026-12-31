@@ -1,8 +1,64 @@
 namespace desk.app
 
 priv const TRAIL: u64 = 50
+/// So long a step may take. What has the keyboard on the way is not visited.
+priv const STEP_NS: u64 = 10000000000
 
-/// To the pane that had the keyboard before this one, and again back to this. False when there is none.
+/// The panes visited, oldest first, and which one this is, as `Visits` of the terminal client has them.
+/// The trail beside it has each pane once, by when it was used.
+pub struct Way {
+    pub places: Vec<Past> = [],
+    pub at: u64 = 0,
+    /// The step to `at` is under way until then at the latest.
+    pub until: u64 = 0,
+}
+
+/// Anywhere but where a step led drops what lay forward.
+pub fn Way.visit(mut y: Way, now: Past, now_ns: u64) {
+    if y.at < y.places.len() && y.places[y.at].is_same(now) {
+        y.places[y.at] = now.clone()
+        y.until = 0
+        return
+    }
+    if now_ns < y.until { return }
+    y.places.truncate(y.at + 1)
+    y.places.push(now.clone())
+    y.at = y.places.len() - 1
+    if y.places.len() > TRAIL { let _ = y.places.remove(0) ?? { return }; y.at -= 1 }
+}
+
+/// `go-back` and `go-forward`: to the nearest pane visited that is still there.
+pub fn App.step(mut a: App, w: u64, back: bool) {
+    let y = a.windows[w].way.clone()
+    if y.places.is_empty() { return }
+    let here: Option<Past> = if a.now < y.until { .Some(y.places[y.at].clone()) } else if a.windows[w].facts.focus is .Some(f) { a.past(f) } else { .None }
+    let there = if here is .Some(p) { p.is_same(y.places[y.at]) } else { false }
+    // Without a pane here, the last one visited is the first one back.
+    let i = if back && !there { y.at + 1 } else { y.at }
+    loop {
+        if back { if i == 0 { return }; i -= 1 } else { i += 1; if i >= y.places.len() { return } }
+        let to = y.places[i].clone()
+        if here is .Some(p) && to.is_same(p) { continue }
+        if !a.return_to(w, to, .None) { continue }
+        a.windows[w].to_front()
+        a.windows[w].way.at = i
+        a.windows[w].way.until = a.now + STEP_NS
+        return
+    }
+}
+
+/// False when it is no longer there, or in the session of the line `except`.
+priv fn App.return_to(mut a: App, w: u64, to: Past, except: Option<u64>) -> bool {
+    if a.out_of_sight(to) { return false }
+    let session = a.still_in(to) ?? { return false }
+    if except is .Some(n) && a.lines[n].is_to(to.computer, session) { return false }
+    let from = a.lines.find_index({ l => l.computer == to.computer })
+    let place: Option<desk.base.Place> = if from is .Some(n) { .Some(desk.base.Place { line: a.lines[n].id, session: session.clone(), pane: .Some(to.pane.clone()) }) } else { .None }
+    a.visit(w, to.computer, session, place, .Here)
+    true
+}
+
+/// To the pane used last before this one, for one that has ended. False when there is none.
 pub fn App.go_back(mut a: App, w: u64) -> bool { a.back_except(w, .None) }
 
 pub fn App.back_except(mut a: App, w: u64, except: Option<u64>) -> bool {
@@ -11,13 +67,7 @@ pub fn App.back_except(mut a: App, w: u64, except: Option<u64>) -> bool {
     for i in 0..all {
         let to = a.windows[w].trail[all - 1 - i].clone()
         if now is .Some(p) && to.is_same(p) { continue }
-        if a.out_of_sight(to) { continue }
-        let session = a.still_in(to) ?? { continue }
-        if except is .Some(n) && a.lines[n].is_to(to.computer, session) { continue }
-        let from = a.lines.find_index({ l => l.computer == to.computer })
-        let place: Option<desk.base.Place> = if from is .Some(n) { .Some(desk.base.Place { line: a.lines[n].id, session: session.clone(), pane: .Some(to.pane.clone()) }) } else { .None }
-        a.visit(w, to.computer, session, place, .Here)
-        return true
+        if a.return_to(w, to, except) { return true }
     }
     false
 }

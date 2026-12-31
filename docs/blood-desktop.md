@@ -65,6 +65,9 @@ computer, session and pane, also those of other computers.
 - **Nothing is lost by closing.** Undo brings a pane back. Closing the app ends
   nothing. After the server started anew, the list shows what did not come back,
   and starts it again when you say so.
+- **Go back and forward.** **Go Back** (Ctrl+Shift+[ or Cmd+[) goes to the pane you were in before, again to the one
+  before that, also in another session or on another computer. **Go Forward** returns. It has no key until you give it
+  one under **Keys**. Panes that are gone are passed over, and going somewhere new drops what lay forward.
 
 The first time, the app starts a phux server when none runs, and opens a shell. If you
 had the older desktop app, [your settings come along once](./move-desktop.md). The older app keeps its own.
