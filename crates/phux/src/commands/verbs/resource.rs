@@ -378,7 +378,7 @@ async fn wait(
         kept => kept?,
     }
     server.waits = true;
-    let ended = await_end(server, key, deadline).await?;
+    let ended = await_end(server, &found, key, deadline).await?;
     let block = server.row(&found).await.ok();
     let waited = Waited::of(&found, ended, block, started);
     Ok(finish(server.json, &waited))
@@ -388,7 +388,13 @@ fn is_missing(why: &LinkError) -> bool {
     matches!(why, LinkError::Refused(failed) if failed.code == ErrorCode::NotFound)
 }
 
-async fn await_end(server: &mut Server, key: BlockKey, deadline: Deadline) -> Result<End, Refusal> {
+async fn await_end(
+    server: &mut Server,
+    found: &wire::Match,
+    key: BlockKey,
+    deadline: Deadline,
+) -> Result<End, Refusal> {
+    let run = server.run_in(found);
     if let Some(end) = look(server, key) {
         return Ok(end);
     }
@@ -414,6 +420,11 @@ async fn await_end(server: &mut Server, key: BlockKey, deadline: Deadline) -> Re
                     return Ok(End::Left(exit));
                 }
             }
+        }
+        // A restart ended it, and another runs there now.
+        if server.is_after(found, run) {
+            let (status, signal) = (None, None);
+            return Ok(End::Left(ExitDoc { status, signal }));
         }
         if let Some(end) = look(server, key) {
             return Ok(end);
@@ -461,7 +472,7 @@ fn look(server: &Server, key: BlockKey) -> Option<End> {
 
 enum End {
     Exited,
-    /// So did its block, and this is all there is of it.
+    /// This is all there is of it: its block has gone too, or runs another.
     Left(ExitDoc),
     Gone,
     TimedOut,

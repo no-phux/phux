@@ -193,7 +193,8 @@ is mail.
 
 `wait`, `run` and `ask --wait` for a pane of another computer do the same when that
 computer or the hub is upgraded or restarted, for as long as their `--timeout`
-allows.
+allows. A restart of that computer ends what ran there: `run` then exits 1 with
+`outcome_unknown`, and `resource wait` says `exited` without a status.
 
 ## Which pane is yours
 
