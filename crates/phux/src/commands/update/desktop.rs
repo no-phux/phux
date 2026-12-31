@@ -55,7 +55,7 @@ pub(crate) enum Desktop {
     /// The newest there is, of this commit in short.
     Current(String),
     /// The channel has none, or has it no more. The installed one stays.
-    NotOffered,
+    NotOffered(Channel),
     /// One is there, in this directory, and it did not come with this CLI.
     LeftAlone(PathBuf),
     /// Left as it was.
@@ -70,7 +70,7 @@ impl Desktop {
             Self::WentBack => ("went_back", None),
             Self::Available(commit) => ("available", Some(commit.clone())),
             Self::Current(_) => ("current", None),
-            Self::NotOffered => ("not_offered", None),
+            Self::NotOffered(_) => ("not_offered", None),
             Self::LeftAlone(place) => ("left_alone", Some(place.display().to_string())),
             Self::Failed(why) => ("failed", Some(why.clone())),
         };
@@ -91,9 +91,10 @@ impl Desktop {
             }
             Self::Available(commit) => format!("a newer Phux Blood is ready ({commit})"),
             Self::Current(commit) => format!("Phux Blood is current ({commit})"),
-            Self::NotOffered => {
-                "the blood channel has no Phux Blood now; yours stays as it is".to_owned()
-            }
+            Self::NotOffered(channel) => format!(
+                "the {} channel has no Phux Blood now; yours stays as it is",
+                channel.as_str()
+            ),
             Self::LeftAlone(place) => format!(
                 "Phux Blood in {place} did not come with this phux and stays as it is; \
                  the installer takes it over with `--applications-dir {place}`",
@@ -212,27 +213,30 @@ fn is_own_dir(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|kind| kind.is_dir())
 }
 
-/// The blood channel's manifest was read, and names no app for the installed one to follow.
-fn has_no_offer(env: &UpdateEnv<'_>, plan: &Plan) -> bool {
-    env.desktop.is_some()
-        && plan.channel == Channel::Blood
-        && plan.latest.is_some()
-        && plan.app.is_none()
+/// The channel's manifest was read, and names no app for the installed one to follow. Whoever asks for a
+/// version by its number moves the CLI alone.
+const fn has_no_offer(env: &UpdateEnv<'_>, plan: &Plan) -> bool {
+    env.desktop.is_some() && !plan.pinned && plan.latest.is_some() && plan.app.is_none()
 }
 
-/// A commit as [`Desktop`] names it.
-fn in_short(commit: &str) -> String {
-    commit.chars().take(7).collect()
+/// A build's tag as [`Desktop`] names it: a version, or the start of a commit.
+fn in_short(tag: &str) -> Option<String> {
+    let tag = tag.trim();
+    if let Some(version) = tag.strip_prefix('v') {
+        return Some(version.to_owned());
+    }
+    let (_, commit) = tag.split_once('.')?;
+    Some(commit.chars().take(7).collect())
 }
 
 fn short(build: &Build) -> String {
-    in_short(build.commit().unwrap_or_default())
+    in_short(&build.tag()).unwrap_or_default()
 }
 
 /// Whether the channel has a newer app than the installed one.
 pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
     if has_no_offer(env, plan) {
-        return Some(Desktop::NotOffered);
+        return Some(Desktop::NotOffered(plan.channel));
     }
     let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     Some(if holds(app, build) {
@@ -248,7 +252,7 @@ pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
 /// that has none.
 pub(super) fn follow(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
     if has_no_offer(env, plan) {
-        return Some(Desktop::NotOffered);
+        return Some(Desktop::NotOffered(plan.channel));
     }
     let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     if holds(app, build) {
@@ -256,7 +260,7 @@ pub(super) fn follow(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
     }
     let from = fs::read_to_string(app.join(layout().build))
         .ok()
-        .and_then(|tag| Some(in_short(tag.trim().strip_prefix("blood.")?)));
+        .and_then(|tag| in_short(&tag));
     Some(match replace(env, plan, build, app) {
         Ok(()) => Desktop::Updated {
             from,
@@ -320,7 +324,7 @@ fn replace(env: &UpdateEnv<'_>, plan: &Plan, build: &Build, app: &Path) -> Resul
     } else {
         download(env, plan.host_target, build, &staging)?
     };
-    if built(&fresh) < built(app) {
+    if is_of_channel(app, build) && built(&fresh) < built(app) {
         return Err(older(build));
     }
     swap(app, &fresh, &kept, &staging, &plan.target).map_err(|err| not_replaced(&err))
@@ -361,6 +365,18 @@ fn known_older(app: &Path, plan: &Plan, build: &Build) -> bool {
         return false;
     };
     outcome::known_older(own, phux_config::build_name::ancestors(), sha, target)
+}
+
+/// Whether the installed app is of the channel that `build` is of. Whoever changes the channel wants the
+/// app of the new one, which can be older.
+fn is_of_channel(app: &Path, build: &Build) -> bool {
+    let tag = fs::read_to_string(app.join(layout().build)).unwrap_or_default();
+    match build {
+        Build::Stable(_) => tag.starts_with('v'),
+        Build::Commit(channel, _) => tag
+            .split_once('.')
+            .is_some_and(|(name, _)| name == channel.as_str()),
+    }
 }
 
 /// When an app was built, in seconds. The signed archive says so for the file that names the build. This

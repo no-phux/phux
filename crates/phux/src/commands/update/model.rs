@@ -292,6 +292,12 @@ impl Plan {
         self.change == VersionChange::Upgrade
     }
 
+    /// Whether the target is a numbered release of phux 1.x.
+    pub(crate) fn goes_to_one(&self) -> bool {
+        let two = Version::parse("2.0.0");
+        matches!(&self.target, Build::Stable(version) if Some(*version) < two)
+    }
+
     /// The manifest entry for the target, when the manifest names it. A pin
     /// to any other release is verified against its own sidecar.
     pub(super) fn vouched(&self) -> Option<&Entry> {

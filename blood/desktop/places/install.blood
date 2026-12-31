@@ -4,10 +4,6 @@ namespace desk.places
 priv fn installed(mut s: State, said: str) {
     let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
     // update_available describes the plan before installation. `to` is what actually landed.
-    if cli_only(v) {
-        s.update = .Current { now: text_at(v, "to") }
-        return
-    }
     let app = v.get_view("desktop") ?? { s.say("Could not confirm a desktop update. Check for updates again."); return }
     desktop_result(mut s, app, text_at(v, "to"))
 }

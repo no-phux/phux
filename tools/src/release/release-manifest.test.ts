@@ -25,6 +25,7 @@ import {
 } from "./manifest.ts";
 import {
   assetDigests,
+  hasDesktop,
   ltsRefusal,
   newestStable,
   recordedDigest,
@@ -59,9 +60,7 @@ describe("manifest", () => {
   test("names cover every target on every channel", () => {
     for (const channel of CHANNELS) {
       const products = table(fixture(channel)["products"]);
-      expect(Object.keys(products)).toEqual(
-        channel === "blood" ? ["phux", "phux-blood"] : ["phux"],
-      );
+      expect(Object.keys(products)).toEqual(channel === "next" ? ["phux"] : ["phux", "phux-blood"]);
       const artifacts = table(table(products["phux"])["artifacts"]);
       const identity = isCommitChannel(channel) ? `${channel}.${"a".repeat(40)}` : "v9.8.7";
       expect(Object.keys(artifacts)).toEqual([...TARGETS]);
@@ -101,7 +100,10 @@ describe("manifest", () => {
 describe("stable", () => {
   test("digests come from GitHub and must exist for every asset", () => {
     const names = TARGETS.map((target) => assetName("stable", "1.2.3", target));
-    const assets = names.map((name) => ({ name, digest: `sha256:${"d".repeat(64)}` }));
+    const assets = names.map((name) => ({
+      name,
+      digest: `sha256:${"d".repeat(64)}`,
+    }));
     const found = (given: unknown[]) => assetDigests(given, "stable", "1.2.3");
     expect(found(assets)).toEqual(digests("d"));
     for (const broken of [assets.slice(0, -1), [...assets.slice(1), { name: names[0] }]]) {
@@ -118,6 +120,23 @@ describe("stable", () => {
     ]);
     expect(newest?.["tag_name"]).toBe("v0.10.0");
     expect(newestStable([{ tag_name: "desktop-v0.20.0" }])).toBeUndefined();
+  });
+
+  test("the desktop app is named only when the release has all of it; 1.x has none", () => {
+    const names = desktopAssetNames("stable", "2.0.0");
+    expect(names).toEqual([
+      ...TARGETS.map((target) => `phux-desktop-v2.0.0-${target}.tar.gz`),
+      "phux-desktop-v2.0.0-aarch64-apple-darwin.dmg",
+    ]);
+    const files = names.flatMap((name) => [name, `${name}.sha256`, `${name}.sha256.minisig`]);
+    const assets = files.map((name) => ({ name }));
+    expect(hasDesktop(assets, "2.0.0")).toBe(true);
+    expect(hasDesktop([{ name: assetName("stable", "2.0.0", TARGETS[0]) }], "2.0.0")).toBe(false);
+    expect(() => hasDesktop(assets.slice(1), "2.0.0")).toThrow(`v2.0.0 is missing ${names[0]}`);
+    expect(desktopOf(fixture("stable"))).toEqual({
+      version: "9.8.7",
+      sha: "a".repeat(40),
+    });
   });
 });
 
@@ -236,7 +255,10 @@ describe.each([...COMMIT_CHANNELS])("%s", (channel) => {
       stale,
     );
     // A publish of the CLI carries it over.
-    expect(desktopOf(fixture("blood"))).toEqual({ version: "9.8.6", sha: "b".repeat(40) });
+    expect(desktopOf(fixture("blood"))).toEqual({
+      version: "9.8.6",
+      sha: "b".repeat(40),
+    });
     expect(desktopOf(fixture("next"))).toBeUndefined();
     expect(desktopOf(undefined)).toBeUndefined();
   });
@@ -259,7 +281,11 @@ test("bridge records keep the pre-manifest shape", () => {
   const sha = "c".repeat(40);
   const [name, text] = bridgeRecord(sha, "1.2.3");
   expect(name).toBe("channel.json");
-  expect(JSON.parse(text)).toMatchObject({ product: "phux", sha, version: "1.2.3" });
+  expect(JSON.parse(text)).toMatchObject({
+    product: "phux",
+    sha,
+    version: "1.2.3",
+  });
 });
 
 test("bad arguments are usage errors before any I/O", () => {

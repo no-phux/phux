@@ -7,7 +7,7 @@ pinned_flag=""
 pin_sha256=""
 install_dir="${PHUX_INSTALL_DIR:-${HOME:-}/.local/bin}"
 applications_dir="${PHUX_DESKTOP_APPLICATIONS_DIR:-}"
-rune=0
+app_wanted=0
 dry_run=0
 verbose=0
 os=""
@@ -40,7 +40,7 @@ while [ "$#" -gt 0 ]; do
     --os) os="$2" repo=0 ;;
     --arch) arch="$2" repo=0 ;;
     # --rune is the app's earlier flag; scripts and bookmarks still pass it.
-    --app | --desktop | --rune) rune=1 ;;
+    --app | --desktop | --rune) app_wanted=1 ;;
     --dry-run) dry_run=1 ;;
     --verbose) verbose=1 ;;
     --no-modify-path) modify_path=0 ;;
@@ -53,7 +53,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in --app | --desktop | --rune | --dry-run | --verbose | --no-modify-path | --no-repo | --service | --no-service) shift ;; *) shift 2 ;; esac
 done
 
-if [ "$rune" -eq 1 ]; then
+if [ "$app_wanted" -eq 1 ]; then
   [ "$channel" != next ] && [ -z "$pin" ] \
     || die "--channel $channel and pins do not combine with --app"
 fi
@@ -109,21 +109,19 @@ trap cleanup EXIT
 trap_signals
 
 cli_archive=0
-rune_installed=""
-if [ "$rune" -eq 1 ] && [ "$channel" = blood ]; then
+app_installed=""
+if [ "$app_wanted" -eq 1 ]; then
   install_blood_app
-elif [ "$rune" -eq 1 ]; then
-  install_rune
 else
   install_cli "$pin" "$pin_sha256"
 fi
 [ "$dry_run" -eq 1 ] || offer_service
-[ "$dry_run" -eq 1 ] || { [ "$rune" -eq 1 ] && [ "$channel" != blood ]; } || hand_over_server
+[ "$dry_run" -eq 1 ] || hand_over_server
 if [ "$dry_run" -eq 1 ]; then
   :
-elif [ -n "$rune_installed" ]; then
+elif [ -n "$app_installed" ]; then
   [ "$cli_archive" -eq 0 ] || report_path
-  printf '%s\n' "$rune_installed"
+  printf '%s\n' "$app_installed"
 else
   report_path
 fi

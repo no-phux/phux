@@ -25,7 +25,7 @@ pub struct State {
 pub enum Update { Unknown, Current { now: str }, Newer { now: str, next: str }, Installed }
 
 priv const CHANNELS: [(str, str, str); 4] = [
-    ("blood", "Blood", "Desktop and CLI preview"),
+    ("blood", "Blood", "The newest, before a release"),
     ("stable", "Stable", "Numbered releases"),
     ("next", "Next", "Preview of the next release"),
     ("lts", "LTS", "Long-term support"),
@@ -318,17 +318,11 @@ pub fn channel_of(said: str) -> str {
     channel_name(text_at(std.json.decode<std.json.Value>(said) ?? std.json.Value.Null, "channel"))
 }
 
-priv fn cli_only(v: std.json.Value) -> bool {
-    let key = text_at(v, "channel")
-    key != "blood" && !channel_name(key).is_empty()
-}
-
 priv fn State.checked_version(mut s: State, said: str) {
     s.update = checked(said)
     if s.update is .Unknown { s.say("Could not read the update information. Try again."); return }
     if s.update is .Current { .. } {
         let v = std.json.decode<std.json.Value>(said) ?? { return }
-        if cli_only(v) { return }
         if v.get_view("desktop") is .Some(app) { desktop_result(mut s, app, text_at(v, "current_label")) }
     }
 }

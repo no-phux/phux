@@ -69,26 +69,30 @@ export function serverAssetName(channel: Channel, id: string): string {
 
 /**
  * The desktop app in Blood: an archive for each target, which the installer and `phux update` take, and
- * a disk image to download. Only a notarized Mac app gets an image. The manifest names only its commit:
- * {@link desktopEntry}.
+ * a disk image to download. Only a notarized Mac app gets an image. The manifest names only its version
+ * and commit: {@link desktopEntry}. `id` is as for {@link assetName}.
  */
-export function desktopAssetNames(channel: CommitChannel, sha: string): string[] {
+export function desktopAssetNames(channel: Channel, id: string): string[] {
   const names = TARGETS.map((target) =>
-    assetName(channel, sha, target).replace("phux-", "phux-desktop-"),
+    assetName(channel, id, target).replace("phux-", "phux-desktop-"),
   );
-  return [...names, `phux-desktop-${channel}.${sha}-${SERVER_TARGET}.dmg`];
+  const image = assetName(channel, id, SERVER_TARGET).replace(/\.tar\.gz$/, ".dmg");
+  return [...names, image.replace("phux-", "phux-desktop-")];
 }
 
 /** The product of the desktop app in a manifest. */
 export const DESKTOP = "phux-blood";
 
 /**
- * The newest published desktop app. It has a commit of its own, as it is built only when it changed and
- * comes after the CLI. Its archives' signed checksums are beside them. Older clients and installers
+ * The newest published desktop app. A numbered release has it at the CLI's own version and commit. On
+ * blood it has a commit of its own, as it is built only when it changed and comes after the CLI. Its archives' signed checksums are beside them. Older clients and installers
  * ignore this product.
  */
 export function desktopEntry(version: string, sha: string): Table {
-  return { version: valid(VERSION, version, "app version"), sha: valid(SHA, sha, "app sha") };
+  return {
+    version: valid(VERSION, version, "app version"),
+    sha: valid(SHA, sha, "app sha"),
+  };
 }
 
 export function manifestEntry(document: Table | undefined, product = "phux"): unknown {
@@ -172,7 +176,13 @@ export function now(): string {
 
 /** The pre-manifest next pointer an older binary reads (ADR-0176 decision 8). */
 export function bridgeRecord(sha: string, version: string): [string, string] {
-  const record: Table = { schema_version: 1, channel: "next", product: "phux", sha, version };
+  const record: Table = {
+    schema_version: 1,
+    channel: "next",
+    product: "phux",
+    sha,
+    version,
+  };
   record["published_at"] = now();
   return ["channel.json", `${JSON.stringify(record, null, 2)}\n`];
 }
@@ -184,12 +194,18 @@ function fakeDigests(first: number): Record<string, string> {
   );
 }
 
+/** On blood the app is older than the CLI; a numbered release has both. */
+const fixtureApp = (channel: Channel): Table =>
+  channel === "blood"
+    ? desktopEntry("9.8.6", "b".repeat(40))
+    : desktopEntry("9.8.7", "a".repeat(40));
+
 export function fixture(channel: Channel): Table {
   return manifest(
     channel,
     entry(channel, "9.8.7", "a".repeat(40), "0.9", fakeDigests(1)),
     "2026-01-01T00:00:00Z",
-    channel === "blood" ? desktopEntry("9.8.6", "b".repeat(40)) : undefined,
+    channel === "next" ? undefined : fixtureApp(channel),
   );
 }
 

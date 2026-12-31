@@ -58,9 +58,7 @@ const KNOWN: [Known; 6] = [
     Known {
         what: "the old Phux app",
         last: [u64::MAX; 3],
-        update: "curl -fsSL --retry 3 \
-                 https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh \
-                 | sh -s -- --app --channel blood",
+        update: "curl -fsSL https://phux.sh/install | sh -s -- --app",
         find: app,
     },
 ];

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# scripts/install.sh --app --channel blood: Phux Blood goes beside an installed Phux, with the channel's
-# CLI, and what must be refused is. The network is a fake curl serving $SERVED by basename; HOME
+# scripts/install.sh --app: Phux Blood goes beside an installed Phux, with the channel's CLI, and what
+# must be refused is, on the blood channel and from a numbered release. The network is a fake curl serving $SERVED by basename; HOME
 # is a temp directory. The archives are packed by packaging/blood-desktop/bundle.sh.
 set -euo pipefail
 export PHUX_NO_SERVICE=1
@@ -148,4 +148,32 @@ serve third
 refused 'refusing to replace an unrelated'
 refused 'do not combine with --app' --revision "$commit"
 [[ -z "$(find "$XDG_DATA_HOME" -name '.phux-desktop-install*')" ]] || fail "scratch directories stay"
+
+# A numbered release: the app has the CLI's version, and is named by it.
+release="v$(jq -r .products.phux.version "$ROOT/packaging/release-manifest/stable.json")"
+export HOME="$TMP/stable home" XDG_DATA_HOME="$TMP/stable data"
+mkdir -p "$HOME"
+bash "$ROOT/packaging/pack-release.sh" --id "$release" --target "$TARGET" --bin-dir "$TMP/build" \
+  --out-dir "$SERVED" >/dev/null 2>&1
+jq --indent 2 --arg digest "$(sha "$SERVED/phux-$release-$TARGET.tar.gz")" \
+  ".products.phux.artifacts[\"$TARGET\"].sha256 = \$digest" \
+  "$ROOT/packaging/release-manifest/stable.json" > "$SERVED/stable.json"
+stable() {
+  PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$TMP/install.sh" --os linux --arch x86_64 \
+    --install-dir "$TMP/stable cli" --no-modify-path --app "$@" >"$TMP/out" 2>"$TMP/err"
+}
+pack_stable() {
+  serve stable "$1"
+  bash "$ROOT/packaging/blood-desktop/bundle.sh" pack "$TMP/pack/phux-blood" "$release" "$TARGET" "$SERVED" >/dev/null
+}
+stable --dry-run || fail "stable plan: $(cat "$TMP/err")"
+grep -Fxq "url: https://github.com/no-phux/phux/releases/download/$release/phux-desktop-$release-$TARGET.tar.gz" "$TMP/out" \
+  || fail "stable plan: $(cat "$TMP/out")"
+pack_stable v0.0.1
+if stable; then fail "took another release's app"; fi
+grep -Fq 'holds another build' "$TMP/err" || fail "another release's app: $(cat "$TMP/err")"
+pack_stable "$release"
+stable || fail "stable install: $(cat "$TMP/err")"
+[[ "$(cat "$XDG_DATA_HOME/phux-blood/phux-build")" == "$release" ]] || fail "not the release's app"
+[[ -x "$TMP/stable cli/phux" && -f "$TMP/stable cli/.phux-blood-app" ]] || fail "phux update cannot find the stable app"
 echo "Phux Blood install test passed"

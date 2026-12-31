@@ -192,12 +192,32 @@ export function newestStable(rows: Iterable<unknown>): Table | undefined {
   return newest?.row;
 }
 
-function stableEntry(row: Table): Table {
-  const tag = str(row["tag_name"]) ?? "";
+/** The products of a numbered release: the CLI, and the desktop app if it is all there. */
+type Products = { phux: Table; desktop?: Table };
+
+function numbered(channel: "stable" | "lts", tag: string, assets: unknown[]): Products {
   const version = parseTag(tag)?.version.join(".") ?? "";
   const sha = tagCommit(tag);
-  const digests = assetDigests(list(row["assets"]), "stable", version);
-  return entry("stable", version, sha, protocolAt(sha), digests);
+  const digests = assetDigests(assets, channel, version);
+  const phux = entry(channel, version, sha, protocolAt(sha), digests);
+  return hasDesktop(assets, version) ? { phux, desktop: desktopEntry(version, sha) } : { phux };
+}
+
+/**
+ * Whether the release of `version` has the desktop app. Releases of phux 1.x have none; one with only
+ * some of it is broken.
+ */
+export function hasDesktop(assets: readonly unknown[], version: string): boolean {
+  const names = new Set(assets.map((asset) => table(asset)["name"]));
+  const wanted = desktopAssetNames("stable", version).flatMap((name) => [
+    name,
+    `${name}.sha256`,
+    `${name}.sha256.minisig`,
+  ]);
+  const missing = wanted.filter((name) => !names.has(name));
+  if (missing.length === wanted.length) return false;
+  if (missing.length > 0) throw new Failure(`v${version} is missing ${missing.join(", ")}`);
+  return true;
 }
 
 function stable(out: string, publish: boolean): number {
@@ -211,10 +231,10 @@ function stable(out: string, publish: boolean): number {
   const current = publishedManifest("stable");
   const row = newestStable(listing);
   if (row === undefined) throw new Failure("nothing is published on stable");
-  let phux: Table;
+  let products: Products;
   let failed = false;
   try {
-    phux = stableEntry(row);
+    products = numbered("stable", str(row["tag_name"]) ?? "", list(row["assets"]));
   } catch (error) {
     // Keep what clients see now; the red job says the lane needs a look.
     status("error", `stable phux: ${describe(error)}`);
@@ -222,10 +242,11 @@ function stable(out: string, publish: boolean): number {
     if (!isTable(previous) || Object.keys(previous).length === 0) {
       throw new Failure("nothing is published on stable");
     }
-    phux = previous;
+    const desktop = desktopOf(current);
+    products = desktop === undefined ? { phux: previous } : { phux: previous, desktop };
     failed = true;
   }
-  const document = manifest("stable", phux, now());
+  const document = manifest("stable", products.phux, now(), products.desktop);
   writeFileSync(out, render(document));
   console.log(`wrote ${out}`);
   if (publish) publishManifest(document, current);
@@ -279,10 +300,8 @@ function lts(tag: string, out: string, publish: boolean): number {
       `${tag} (${sha}) has no passing ${SOAK_CONTEXT} status; run soak.yml with ref ${tag} first`,
     );
   }
-  const version = parseTag(tag)?.version.join(".") ?? "";
-  const digests = assetDigests(list(row["assets"]), "lts", version);
-  const phux = entry("lts", version, sha, protocolAt(sha), digests);
-  const document = manifest("lts", phux, now());
+  const { phux, desktop } = numbered("lts", tag, list(row["assets"]));
+  const document = manifest("lts", phux, now(), desktop);
   writeFileSync(out, render(document));
   console.log(`wrote ${out}`);
   if (publish) publishManifest(document, publishedManifest("lts"));
@@ -448,7 +467,13 @@ export const releaseManifest: Command = {
   fixtures [--check]                       rewrite or check the golden fixtures`,
   run(args) {
     const flag = { type: "string" } as const;
-    const options = { out: flag, sha: flag, dist: flag, tag: flag, "built-by": flag };
+    const options = {
+      out: flag,
+      sha: flag,
+      dist: flag,
+      tag: flag,
+      "built-by": flag,
+    };
     const switches = {
       publish: { type: "boolean" },
       check: { type: "boolean" },

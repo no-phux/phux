@@ -231,10 +231,10 @@ install_completions() {
 
 # Blood builds for macOS 14.4 at the least (tools/src/dev/blood.ts).
 require_macos() {
-  [ "$channel" = blood ] && [ "$(uname -s)" = Darwin ] || return 0
+  [ "$target" = aarch64-apple-darwin ] && [ "$(uname -s)" = Darwin ] || return 0
   have="$(sw_vers -productVersion)"
   macos_at_least "$have" 14.4 \
-    || die "The blood channel needs macOS 14.4 or newer; this Mac has ${have}. Nothing was installed."
+    || die "phux needs macOS 14.4 or newer; this Mac has ${have}. Nothing was installed."
 }
 
 # PIN and PIN_SHA256 pin the CLI; empty follows the channel.
@@ -246,7 +246,7 @@ install_cli() {
       return
     fi
     if install_repo "$manager"; then
-      [ "$rune" -eq 1 ] || install_dir=/usr/bin
+      [ "$app_wanted" -eq 1 ] || install_dir=/usr/bin
       detail ok "installed phux from the phux $manager repository; $manager keeps it updated"
       return
     fi

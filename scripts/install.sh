@@ -34,18 +34,18 @@ usage() {
   cat <<'EOF'
 Usage: curl -fsSL https://phux.sh/install | sh -s -- [options]
 
-Installs phux and phux-mcp. With --app, installs Phux, the desktop
-app (Apple silicon macOS 14+, or x86_64 or arm64 GNU/Linux), and the CLI
-only when none is found.
+Installs phux and phux-mcp. With --app, installs Phux Blood, the desktop
+app, too. Both need Apple silicon with macOS 14.4 or newer, or x86_64 or
+arm64 GNU/Linux.
 
   --channel <stable|latest|next|blood|lts>
                                   Release channel (default: stable, or $PHUX_CHANNEL).
-                                  lts is the promoted long-term-support release; blood is
-                                  next on the Blood terminal engine.
+                                  lts is the promoted long-term-support release; blood has
+                                  the newest of phux, before a release does.
   --version <X.Y.Z>               Pin a stable release (vX.Y.Z also accepted).
   --revision <sha>                Pin a next or blood build by its 40-character commit.
   --sha256 <hex>                  Expected digest of a pinned artifact, instead of its sidecar.
-  --install-dir <dir>             Where phux, phux-mcp and the phux-rune launcher go
+  --install-dir <dir>             Where phux and phux-mcp go
                                   (default: $PHUX_INSTALL_DIR, or ~/.local/bin).
   --no-modify-path                Leave the shell profile alone (also $PHUX_NO_MODIFY_PATH=1).
   --no-repo                       On Debian, Ubuntu, Fedora and RHEL, install the release
@@ -56,9 +56,8 @@ only when none is found.
                                   asking: a systemd user unit plus linger, so sessions
                                   survive logout and reboot. Default: ask on a terminal,
                                   install otherwise (also $PHUX_NO_SERVICE=1).
-  --app                           Install the Phux desktop app from its own feed; takes no
-                                  pin. With --channel blood, install Phux Blood, the app on
-                                  Blood, beside it, and the blood channel's CLI.
+  --app                           Install Phux Blood, the desktop app, and the channel's
+                                  CLI. Takes no pin.
   --desktop                       The same as --app.
   --applications-dir <dir>        Desktop destination (default: /Applications if writable,
                                   else ~/Applications on macOS; $XDG_DATA_HOME or
@@ -723,10 +722,10 @@ install_completions() {
 
 # Blood builds for macOS 14.4 at the least (tools/src/dev/blood.ts).
 require_macos() {
-  [ "$channel" = blood ] && [ "$(uname -s)" = Darwin ] || return 0
+  [ "$target" = aarch64-apple-darwin ] && [ "$(uname -s)" = Darwin ] || return 0
   have="$(sw_vers -productVersion)"
   macos_at_least "$have" 14.4 \
-    || die "The blood channel needs macOS 14.4 or newer; this Mac has ${have}. Nothing was installed."
+    || die "phux needs macOS 14.4 or newer; this Mac has ${have}. Nothing was installed."
 }
 
 # PIN and PIN_SHA256 pin the CLI; empty follows the channel.
@@ -738,7 +737,7 @@ install_cli() {
       return
     fi
     if install_repo "$manager"; then
-      [ "$rune" -eq 1 ] || install_dir=/usr/bin
+      [ "$app_wanted" -eq 1 ] || install_dir=/usr/bin
       detail ok "installed phux from the phux $manager repository; $manager keeps it updated"
       return
     fi
@@ -821,7 +820,7 @@ install_server_app() {
   detail ok "installed phux Server.app ${build_id} to ${versions}/Current"
 }
 
-# --- the Phux app ------------------------------------------------------------
+# --- desktop apps ------------------------------------------------------------
 
 plist() {
   /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null
@@ -880,33 +879,17 @@ register_desktop_entry() {
   mkdir -p "$entries" || return 1
   [ ! -d "${entries}/$2.desktop" ] || return 1
   entry="$(mktemp "${entries}/.phux-desktop.XXXXXX")" || return 1
-  # The executable is replaced; the field codes after it (`%u`) stay. The
-  # name is set here because older archives of Phux still carry the previous one.
-  if PHUX_DESKTOP_EXEC="\"${executable}\"" PHUX_DESKTOP_ICON="$icon" awk -v id="$2" '
+  # The executable is replaced; the field codes after it (`%u`) stay.
+  if PHUX_DESKTOP_EXEC="\"${executable}\"" PHUX_DESKTOP_ICON="$icon" awk '
     /^Exec=/ { codes = $0; sub(/^Exec=[^ ]*/, "", codes); print "Exec=" ENVIRON["PHUX_DESKTOP_EXEC"] codes; next }
     /^Icon=/ { print "Icon=" ENVIRON["PHUX_DESKTOP_ICON"]; next }
-    /^Name=/ && id == "sh.phux.rune" { print "Name=Phux"; next }
     { print }
   ' "$desktop_source" > "$entry" && chmod 644 "$entry" && mv -f "$entry" "${entries}/$2.desktop"; then
-    ! grep -q '^MimeType=.*x-scheme-handler/phux' "$desktop_source" || register_scheme_handler "$entries" "$2.desktop"
+    ! command -v update-desktop-database >/dev/null 2>&1 || update-desktop-database "$entries" >/dev/null 2>&1 || true
     return 0
   fi
   rm -f "$entry"
   return 1
-}
-
-# phux://connect links open the app: the entry's MimeType names the scheme,
-# and the desktop's own tools make it the handler. Without them a desktop
-# still reads the entry when it next scans; nothing here is fatal. Phux Blood
-# only says that it can open them: which app does is the person's choice.
-register_scheme_handler() {
-  if command -v update-desktop-database >/dev/null 2>&1; then
-    update-desktop-database "$1" >/dev/null 2>&1 || true
-  fi
-  if [ "$2" != sh.phux.blood.desktop ] && command -v xdg-mime >/dev/null 2>&1; then
-    xdg-mime default "$2" x-scheme-handler/phux >/dev/null 2>&1 \
-      || phux_message warn "could not make Phux open phux:// links; run: xdg-mime default $2 x-scheme-handler/phux"
-  fi
 }
 
 # Launch Services learns a bundle's schemes when it is first opened; register
@@ -914,137 +897,6 @@ register_scheme_handler() {
 register_bundle_macos() {
   lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
   [ ! -x "$lsregister" ] || "$lsregister" -f "$1" >/dev/null 2>&1 || true
-}
-
-# The update feed names one version, with a digest per target. Sets build_id,
-# build_sha256 and the asset names; versions keep their -alpha.N here.
-resolve_rune() {
-  [ -s "${work}/rune" ] || fetch_manifest rune "${work}/rune" \
-    || die "the Phux app feed is malformed"
-  [ "$(manifest_value "${work}/rune" schema)" = 1 ] \
-    || die "the Phux app feed has an unsupported schema; update this installer"
-  build_id="$(manifest_value "${work}/rune" version)"
-  matches "$build_id" "${SEMVER}(-alpha\\.(0|[1-9][0-9]*))?" || die "the feed names an invalid Phux app version"
-  build_sha256="$(manifest_value "${work}/rune" "targets.${target}.sha256")"
-  matches "$build_sha256" '[0-9a-f]{64}' || die "the feed publishes no Phux app digest for ${target}"
-  case "$target" in
-    aarch64-apple-darwin) asset_name="phux-rune-${build_id}-macos-arm64.zip" ;;
-    aarch64-unknown-linux-gnu) asset_name="phux-rune-${build_id}-linux-aarch64.tar.gz" ;;
-    *) asset_name="phux-rune-${build_id}-linux-x86_64.tar.gz" ;;
-  esac
-  asset_url="${RELEASES}/rune-v${build_id}/${asset_name}"
-  sidecar_url="${asset_url}.sha256"
-}
-
-# The bundle is Phux.app; archives from before the rename hold "Phux Rune.app".
-# Either is accepted, alone. A bundle from before the rename keeps its name
-# when installed: it replaces itself only from the path it was built to expect.
-unpack_rune_macos() {
-  app_name=""
-  unzip -Z1 "${work}/${asset_name}" > "${work}/members" || die "could not read the archive"
-  unzip -Z -l "${work}/${asset_name}" | awk '$1 ~ /^l/ { found = 1 } END { exit found }' \
-    || die "the archive contains symlinks"
-  while IFS= read -r member; do
-    case "$member" in
-      */../* | */..) die "unsafe archive member path: $member" ;;
-      "Phux.app/"*) top="Phux.app" ;;
-      "Phux Rune.app/"*) top="Phux Rune.app" ;;
-      *) die "unexpected archive member: $member" ;;
-    esac
-    [ -z "$app_name" ] || [ "$app_name" = "$top" ] || die "the archive holds more than one app"
-    app_name="$top"
-  done < "${work}/members"
-  mkdir "${work}/rune-app"
-  unzip -q "${work}/${asset_name}" -d "${work}/rune-app"
-  [ -n "$app_name" ] || die "the archive holds no app"
-  app="${work}/rune-app/${app_name}"
-  [ -x "${app}/Contents/MacOS/phux-rune" ] || die "the archive has no Phux executable"
-  codesign --verify --deep --strict "$app" || die "the Phux signature does not verify"
-  [ "$(plist "$app" CFBundleIdentifier)" = sh.phux.rune ] || die "the archive is not Phux"
-  [ "$(plist "$app" CFBundleShortVersionString)" = "$build_id" ] || die "the bundle is not version ${build_id}"
-  minimum_macos="$(plist "$app" LSMinimumSystemVersion)" || die "the bundle has no minimum macOS version"
-  macos_at_least "$(sw_vers -productVersion)" "$minimum_macos" || die "Phux requires macOS ${minimum_macos}"
-  # A build named Phux updates itself from either path, and its archive keeps
-  # the former directory name only so older installs can unpack it.
-  install_name="$app_name"
-  [ "$(plist "$app" CFBundleName || true)" != Phux ] || install_name="Phux.app"
-}
-
-publish_rune_macos() {
-  installed="${applications_dir}/${install_name}"
-  if [ -e "$installed" ] && [ "$(plist "$installed" CFBundleIdentifier || true)" != sh.phux.rune ]; then
-    die "refusing to replace an unrelated ${installed}"
-  fi
-  app_publish="$(mktemp -d "${applications_dir}/.phux-desktop-install.XXXXXX")"
-  ditto "$app" "${app_publish}/${install_name}"
-  app_publishing=1
-  if [ -e "$installed" ]; then mv "$installed" "${app_publish}/previous.app"; fi
-  app_published=1
-  mv "${app_publish}/${install_name}" "$installed"
-  app_publishing=0
-  xattr -d com.apple.quarantine "$installed" 2>/dev/null || true
-  [ "$install_name" != Phux.app ] || retire_renamed_app
-}
-
-# Installs from before the rename left "Phux Rune.app" here. It goes once a
-# release named Phux.app is in place, and only when its identifier says it is
-# this app.
-retire_renamed_app() {
-  renamed="${applications_dir}/Phux Rune.app"
-  [ -d "$renamed" ] && [ ! -L "$renamed" ] || return 0
-  [ "$(plist "$renamed" CFBundleIdentifier || true)" = sh.phux.rune ] || return 0
-  if mv "$renamed" "${app_publish}/renamed.app"; then
-    detail info "removed ${renamed}; Phux.app replaces it"
-  else
-    phux_message warn "could not remove ${renamed}; Phux.app replaces it"
-  fi
-}
-
-install_rune_macos() {
-  for tool in unzip ditto codesign lockf; do
-    command -v "$tool" >/dev/null 2>&1 || die "$tool is required to install Phux"
-  done
-  fetch_verified
-  unpack_rune_macos
-  lock_applications
-  publish_rune_macos
-  register_bundle_macos "$installed"
-  detail ok "installed Phux ${build_id} to ${applications_dir}"
-  rune_installed="Phux is installed. Open Phux from $(pretty_path "$(cd "$applications_dir" && pwd -P)")."
-}
-
-rune_member() {
-  case "${1#*/}" in
-    phux-rune | phux-rune.release | README.md | LICENSE | NOTICE | THIRD-PARTY-NOTICES.txt | \
-    Inter-OFL.txt | JetBrainsMono-OFL.txt | PaperMono-OFL.txt | \
-    tmd | tmd-LICENSE.txt | tmd-THIRD-PARTY-NOTICES.md | tmd-VERSION.txt | \
-    sh.phux.rune.desktop | sh.phux.rune.png) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-# Regular files under one directory, checked before anything is extracted: a
-# link must never redirect a later member.
-unpack_rune_linux() {
-  stem="${asset_name%.tar.gz}"
-  tar -tzf "${work}/${asset_name}" > "${work}/members" || die "could not read the archive"
-  tar -tvzf "${work}/${asset_name}" > "${work}/types" || die "could not read archive types"
-  LC_ALL=C awk 'substr($0,1,1) !~ /[-d]/ { bad=1 } END { exit bad }' "${work}/types" \
-    || die "Phux archive members must be regular files or directories, not links"
-  while IFS= read -r member; do
-    case "$member" in
-      "$stem" | "$stem/") continue ;;
-      "$stem"/*) rune_member "$member" && continue ;;
-    esac
-    die "unexpected archive member: $member"
-  done < "${work}/members"
-  mkdir "${work}/rune-app"
-  tar -xzf "${work}/${asset_name}" -C "${work}/rune-app" --no-same-owner
-  app="${work}/rune-app/${stem}"
-  [ -x "${app}/phux-rune" ] || die "the archive has no Phux executable"
-  [ -f "${app}/phux-rune.release" ] || die "the archive is not a Phux release"
-  [ "$("${app}/phux-rune" --version 2>/dev/null)" = "phux-rune ${build_id}" ] \
-    || die "the binary does not run here, or is not version ${build_id}; nothing was installed"
 }
 
 lock_applications_linux() {
@@ -1055,73 +907,12 @@ lock_applications_linux() {
   app_locked=1
   trap_signals
 }
-
-publish_rune_linux() {
-  lock_applications_linux
-  installed="${applications_dir}/phux-rune"
-  [ ! -L "$installed" ] || die "refusing to replace a symlink: ${installed}"
-  if [ -e "$installed" ] && [ ! -f "${installed}/phux-rune.release" ]; then
-    die "refusing to replace an unrelated ${installed}"
-  fi
-  app_publish="$(mktemp -d "${applications_dir}/.phux-desktop-install.XXXXXX")"
-  cp -R "$app" "${app_publish}/phux-rune"
-  app_publishing=1
-  if [ -e "$installed" ]; then mv "$installed" "${app_publish}/previous.app"; fi
-  app_published=1
-  mv "${app_publish}/phux-rune" "$installed"
-  app_publishing=0
-}
-
-install_rune_linux() {
-  fetch_verified
-  unpack_rune_linux
-  publish_rune_linux
-  bundle="$(cd "$installed" && pwd -P)"
-  if ! { mkdir -p "$install_dir" && [ ! -d "${install_dir}/phux-rune" ] \
-    && ln -sf "${bundle}/phux-rune" "${install_dir}/phux-rune"; }; then
-    phux_message warn "could not install the phux-rune launcher; run ${bundle}/phux-rune"
-  fi
-  register_desktop_entry "${installed}/sh.phux.rune.desktop" sh.phux.rune phux-rune sh.phux.rune.png \
-    || phux_message warn "could not register the menu entry; run ${bundle}/phux-rune"
-  detail ok "installed Phux ${build_id} to ${installed}"
-  run="$(shell_quote "${bundle}/phux-rune")"
-  if [ "$(command -v phux-rune 2>/dev/null || true)" = "${install_dir}/phux-rune" ] \
-    && [ "$(readlink "${install_dir}/phux-rune" 2>/dev/null || true)" = "${bundle}/phux-rune" ]; then
-    run='phux-rune'
-  fi
-  rune_installed="Phux is installed. Open Phux from your apps (or run \`${run}\`)."
-}
-
-# On its own feed: there is no channel to pick and nothing to pin, and the
-# app updates itself from here on.
-install_rune() {
-  case "$target" in
-    aarch64-apple-darwin | x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu) ;;
-    *) die "no Phux app build for ${target}" ;;
-  esac
-  [ "$target" != aarch64-apple-darwin ] || [ "$dry_run" -eq 1 ] || [ "$(uname -s)" = Darwin ] \
-    || die "the macOS build of Phux installs only on macOS"
-  if ! has_cli; then
-    detail info "phux CLI not found; installing it first"
-    install_cli "" ""
-  fi
-  resolve_rune
-  if [ "$dry_run" -eq 1 ]; then
-    print_plan rune "$applications_dir"
-    return
-  fi
-  if [ "$target" = aarch64-apple-darwin ]; then
-    install_rune_macos
-  else
-    install_rune_linux
-  fi
-}
 # --- the Phux Blood app -------------------------------------------------------
 
-# The desktop app of the blood channel. The channel's manifest names its commit,
-# which is often another one than the CLI's: it is published after the CLI, and
-# only when it changed. It goes beside Phux, which stays as it is and keeps
-# opening phux:// links until the person says otherwise in Phux Blood.
+# The desktop app. A numbered release has it beside the CLI. On the blood channel
+# the manifest names its commit, which is often another one than the CLI's: it is
+# published after the CLI, and only when it changed. The 1.x app stays as it is and
+# keeps opening phux:// links until the person says otherwise in Phux Blood.
 # `phux update` brings newer ones (its phux-build file says which one it is).
 
 # PROGRAM SAID: what this Linux lacks to run it, with the command that installs it. SAID names one library at most.
@@ -1162,7 +953,7 @@ unpack_blood_app() {
   tar -xzf "${work}/${asset_name}" -C "${work}/blood-app" --no-same-owner
   app="${work}/blood-app/${asset_stem}/${blood_app}"
   [ -x "${app}/${blood_program}" ] || die "${asset_name} has no Phux Blood program"
-  [ "$(cat "${app}/${blood_build}" 2>/dev/null)" = "${channel}.${build_id}" ] \
+  [ "$(cat "${app}/${blood_build}" 2>/dev/null)" = "$app_build" ] \
     || die "${asset_name} holds another build; nothing was installed"
   if [ "$target" = aarch64-apple-darwin ]; then
     codesign --verify --deep --strict "$app" || die "the Phux Blood signature does not verify"
@@ -1211,7 +1002,7 @@ keep_links() {
 # The channel's CLI, unless a package manager keeps the one here.
 install_blood_cli() {
   if [ ! -e "${install_dir}/phux" ] && has_cli; then
-    phux_message warn "the phux CLI here is not the ${channel} channel's; Phux Blood may ask for a newer server"
+    phux_message warn "another phux CLI is here already and stays; Phux Blood may ask for a newer server"
     return
   fi
   repo=0
@@ -1232,9 +1023,11 @@ install_blood_app() {
     *) blood_app=phux-blood blood_program=phux-blood blood_build=phux-build ;;
   esac
   load_manifest "$channel" "${work}/manifest"
-  build_id="$(manifest_value "${work}/manifest" products.phux-blood.sha)"
+  if tracks_commits; then named=sha form='[0-9a-f]{40}'; else named=version form="$SEMVER"; fi
+  build_id="$(manifest_value "${work}/manifest" "products.phux-blood.${named}")"
   [ -n "$build_id" ] || die "the ${channel} channel has no Phux Blood yet; nothing was installed"
-  matches "$build_id" '[0-9a-f]{40}' || die "the manifest names an invalid Phux Blood commit"
+  matches "$build_id" "$form" || die "the manifest names an invalid Phux Blood ${named}"
+  if tracks_commits; then app_build="${channel}.${build_id}"; else app_build="v${build_id}"; fi
   # Its signed checksum counts; the manifest has none for it.
   build_sha256=""
   name_asset phux-desktop "$target"
@@ -1251,7 +1044,7 @@ install_blood_app() {
   where="$(pretty_path "$(cd "$applications_dir" && pwd -P)")"
   if [ "$target" = aarch64-apple-darwin ]; then
     register_bundle_macos "$installed"
-    rune_installed="Phux Blood is installed. Open Phux Blood from ${where}.$(only_checksums " Apple's signature and our team there were checked on the app.")"
+    app_installed="Phux Blood is installed. Open Phux Blood from ${where}.$(only_checksums " Apple's signature and our team there were checked on the app.")"
     return
   fi
   bundle="$(cd "$installed" && pwd -P)"
@@ -1259,7 +1052,7 @@ install_blood_app() {
   register_desktop_entry "${installed}/sh.phux.blood.desktop" sh.phux.blood phux-blood sh.phux.blood.png \
     || phux_message warn "could not register the menu entry; run ${bundle}/phux-blood"
   keep_links "$opened"
-  rune_installed="Phux Blood is installed. Open Phux Blood from your apps (or run \`$(shell_quote "${bundle}/phux-blood")\`).$(only_checksums)"
+  app_installed="Phux Blood is installed. Open Phux Blood from your apps (or run \`$(shell_quote "${bundle}/phux-blood")\`).$(only_checksums)"
 }
 
 
@@ -1271,7 +1064,7 @@ pinned_flag=""
 pin_sha256=""
 install_dir="${PHUX_INSTALL_DIR:-${HOME:-}/.local/bin}"
 applications_dir="${PHUX_DESKTOP_APPLICATIONS_DIR:-}"
-rune=0
+app_wanted=0
 dry_run=0
 verbose=0
 os=""
@@ -1304,7 +1097,7 @@ while [ "$#" -gt 0 ]; do
     --os) os="$2" repo=0 ;;
     --arch) arch="$2" repo=0 ;;
     # --rune is the app's earlier flag; scripts and bookmarks still pass it.
-    --app | --desktop | --rune) rune=1 ;;
+    --app | --desktop | --rune) app_wanted=1 ;;
     --dry-run) dry_run=1 ;;
     --verbose) verbose=1 ;;
     --no-modify-path) modify_path=0 ;;
@@ -1317,7 +1110,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in --app | --desktop | --rune | --dry-run | --verbose | --no-modify-path | --no-repo | --service | --no-service) shift ;; *) shift 2 ;; esac
 done
 
-if [ "$rune" -eq 1 ]; then
+if [ "$app_wanted" -eq 1 ]; then
   [ "$channel" != next ] && [ -z "$pin" ] \
     || die "--channel $channel and pins do not combine with --app"
 fi
@@ -1373,21 +1166,19 @@ trap cleanup EXIT
 trap_signals
 
 cli_archive=0
-rune_installed=""
-if [ "$rune" -eq 1 ] && [ "$channel" = blood ]; then
+app_installed=""
+if [ "$app_wanted" -eq 1 ]; then
   install_blood_app
-elif [ "$rune" -eq 1 ]; then
-  install_rune
 else
   install_cli "$pin" "$pin_sha256"
 fi
 [ "$dry_run" -eq 1 ] || offer_service
-[ "$dry_run" -eq 1 ] || { [ "$rune" -eq 1 ] && [ "$channel" != blood ]; } || hand_over_server
+[ "$dry_run" -eq 1 ] || hand_over_server
 if [ "$dry_run" -eq 1 ]; then
   :
-elif [ -n "$rune_installed" ]; then
+elif [ -n "$app_installed" ]; then
   [ "$cli_archive" -eq 0 ] || report_path
-  printf '%s\n' "$rune_installed"
+  printf '%s\n' "$app_installed"
 else
   report_path
 fi

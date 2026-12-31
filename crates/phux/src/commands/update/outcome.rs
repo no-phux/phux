@@ -231,7 +231,7 @@ impl Outcome {
         ];
         lines.extend(self.action_lines());
         let servers = self.servers.iter();
-        lines.extend(servers.filter_map(|served| served.line(self.plan.channel)));
+        lines.extend(servers.filter_map(|served| served.line(self.plan.goes_to_one())));
         lines.extend(self.desktop.as_ref().map(Desktop::line));
         lines
     }

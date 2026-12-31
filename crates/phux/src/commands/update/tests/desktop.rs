@@ -1,4 +1,4 @@
-//! Phux Blood, when it is installed, follows the app that the blood channel names.
+//! Phux Blood, when it is installed, follows the app that the channel names.
 use super::*;
 use crate::commands::update::desktop::{self, Desktop};
 use crate::commands::update::{apply, server_bundle};
@@ -34,6 +34,7 @@ pub(super) fn seed_app(place: &Path, marker: &str, build: &str) -> std::io::Resu
 
 /// The commit of the published app: not the CLI's.
 const APP_SHA: &str = "dddddddddddddddddddddddddddddddddddddddd";
+const APP_VERSION: &str = "9.9.9";
 
 /// Name the app of `APP_SHA` in `channel`'s manifest, and serve one there that says it is `build`,
 /// signed with `seed`.
@@ -45,11 +46,8 @@ fn publish_app(
     seed: u8,
 ) -> Tested {
     name_app(fake, channel)?;
-    let cli = shared::asset(
-        Product::Phux,
-        &Build::Commit(channel, APP_SHA.to_owned()),
-        target(),
-    );
+    let version = Version::parse(APP_VERSION).ok_or("no version")?;
+    let cli = shared::asset(Product::Phux, &channel.build(version, APP_SHA), target());
     let asset = server_bundle::beside(&cli, "phux-desktop-");
     let source = workdir.join("desktop");
     seed_app(&source.join(&asset.stem), "new", build)?;
@@ -74,7 +72,8 @@ fn name_app(fake: &mut FakeReleases, channel: Channel) -> Tested {
         .get_mut(channel.as_str())
         .ok_or("no manifest")?;
     let mut document: serde_json::Value = serde_json::from_str(named)?;
-    document["products"]["phux-blood"] = serde_json::json!({"version": "9.9.9", "sha": APP_SHA});
+    document["products"]["phux-blood"] =
+        serde_json::json!({"version": APP_VERSION, "sha": APP_SHA});
     *named = document.to_string();
     Ok(())
 }
@@ -281,7 +280,7 @@ fn an_app_that_the_channel_has_no_more_stays_and_that_is_said() -> Tested {
         let outcome = update(&fake, &bin, Some(app.clone()), &opts)?;
         assert_eq!(
             (outcome.action, &outcome.desktop),
-            (action, &Some(Desktop::NotOffered))
+            (action, &Some(Desktop::NotOffered(Channel::Blood)))
         );
         let said: Vec<_> = outcome
             .lines()
@@ -338,40 +337,53 @@ fn nothing_is_installed_or_touched_without_phux_blood() -> Tested {
     Ok(())
 }
 
-/// Even if a release there had such a file.
+/// On stable the app has the version of the CLI. One from another channel goes to it as well, also when
+/// it is newer: the person changed the channel.
 #[test]
-fn stable_and_next_never_look_at_an_installed_app() -> Tested {
-    for channel in [Channel::Stable, Channel::Next] {
+fn an_installed_app_follows_the_numbered_releases() -> Tested {
+    for (before, at) in [("v0.0.1", 1), ("blood.newest", 4_000_000_000)] {
         let scratch = tempfile::tempdir()?;
         let bin = seed_bin(scratch.path());
-        let app = seed_app(&scratch.path().join("apps"), "old", "blood.before")?;
+        let app = seed_app(&scratch.path().join("apps"), "old", before)?;
+        built_at(&app, at)?;
         let mut fake = FakeReleases::new("v0.13.0");
-        let opts = if channel == Channel::Next {
-            publish_commit(&mut fake, scratch.path(), channel, NEXT_SHA);
-            UpdateOpts {
-                channel: Some(ChannelArg::Next),
-                ..opts()
-            }
-        } else {
-            publish(&mut fake, scratch.path(), "v9.9.9");
-            opts()
+        publish(&mut fake, scratch.path(), "v9.9.9");
+        let channel = Channel::Stable;
+        publish_app(&mut fake, scratch.path(), channel, "v9.9.9", RELEASE_SEED)?;
+        let look = UpdateOpts {
+            check: true,
+            ..opts()
         };
-        name_app(&mut fake, channel)?;
-        let outcome = update(&fake, &bin, Some(app.clone()), &opts)?;
-        assert_eq!(
-            (outcome.action, &outcome.desktop),
-            (Action::Installed, &None)
-        );
-        assert!(!outcome.lines().iter().any(|line| line.contains("Blood")));
-        assert!(
-            !fake
-                .downloads
-                .borrow()
-                .iter()
-                .any(|url| url.contains("phux-desktop"))
-        );
-        assert_eq!(program(&app)?, "old\n");
+        let looked = update(&fake, &bin, Some(app.clone()), &look)?;
+        assert_eq!(looked.desktop, Some(Desktop::Available("9.9.9".to_owned())));
+        let outcome = update(&fake, &bin, Some(app.clone()), &opts())?;
+        let Some(Desktop::Updated { from, to }) = &outcome.desktop else {
+            return Err(format!("{before}: {:?}", outcome.desktop).into());
+        };
+        let from = from.as_deref();
+        assert_eq!(from, Some(if at == 1 { "0.0.1" } else { "newest" }));
+        assert_eq!(to, "9.9.9");
+        assert_eq!(program(&app)?, "new\n");
+        let again = update(&fake, &bin, Some(app), &opts())?;
+        assert_eq!(again.desktop, Some(Desktop::Current("9.9.9".to_owned())));
     }
+    Ok(())
+}
+
+/// The release key signed it, but nobody asked to go back.
+#[test]
+fn an_app_never_goes_back_within_the_numbered_releases() -> Tested {
+    let scratch = tempfile::tempdir()?;
+    let bin = seed_bin(scratch.path());
+    let app = seed_app(&scratch.path().join("apps"), "newest", "v10.0.0")?;
+    built_at(&app, 4_000_000_000)?;
+    let mut fake = FakeReleases::new("v0.13.0");
+    publish(&mut fake, scratch.path(), "v9.9.9");
+    let channel = Channel::Stable;
+    publish_app(&mut fake, scratch.path(), channel, "v9.9.9", RELEASE_SEED)?;
+    let outcome = update(&fake, &bin, Some(app.clone()), &opts())?;
+    assert!(matches!(&outcome.desktop, Some(Desktop::Failed(said)) if said.contains("older")));
+    assert_eq!(program(&app)?, "newest\n");
     Ok(())
 }
 
@@ -475,7 +487,7 @@ fn an_app_is_kept_when_the_channel_names_an_older_one() -> Tested {
     Ok(())
 }
 
-/// The CLI goes back to a version that the person names, and the app stays: it is not on that channel.
+/// The CLI goes to a version that the person names, and the app stays, though the channel has a newer one.
 #[test]
 fn an_older_version_that_is_asked_for_is_installed_and_the_app_stays() -> Tested {
     let scratch = tempfile::tempdir()?;
@@ -483,6 +495,7 @@ fn an_older_version_that_is_asked_for_is_installed_and_the_app_stays() -> Tested
     let app = seed_app(&scratch.path().join("apps"), "newest", "blood.newest")?;
     let mut fake = FakeReleases::new("v0.13.0");
     publish(&mut fake, scratch.path(), "v0.0.1");
+    name_app(&mut fake, Channel::Stable)?;
     let pinned = UpdateOpts {
         tag: Some("v0.0.1".to_owned()),
         channel: Some(ChannelArg::Stable),

@@ -59,15 +59,14 @@ pub(crate) fn published(body: &str, channel: Channel, target: &str) -> Result<En
         })
 }
 
-/// The newest Phux Blood that the manifest names. It has a commit of its own, published after the CLI.
-/// Only the blood channel has one.
+/// The newest Phux Blood that the manifest names. A numbered release has it at the CLI's version; on a
+/// channel of commits it has one of its own, published after the CLI.
 pub(crate) fn published_app(body: &str, channel: Channel) -> Option<Build> {
-    if channel != Channel::Blood {
-        return None;
-    }
     let document: serde_json::Value = serde_json::from_str(body).ok()?;
-    let sha = document["products"]["phux-blood"]["sha"].as_str()?;
-    release::is_lower_hex(sha, 40).then(|| Build::Commit(channel, sha.to_owned()))
+    let app = &document["products"]["phux-blood"];
+    let version = Version::parse(app["version"].as_str()?)?;
+    let sha = app["sha"].as_str()?;
+    release::is_lower_hex(sha, 40).then(|| channel.build(version, sha))
 }
 
 /// A manifest and its signature.

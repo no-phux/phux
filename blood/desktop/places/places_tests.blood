@@ -145,15 +145,15 @@ test "manual checks clear old offers and a CLI update cannot offer itself twice"
     assert words(s, f, "update").contains("1.1") && titles(rows(s, f, "update")) == "Check Again, Update Channel"
 }
 
-test "the CLI alone can be current on Stable without an installed desktop result" {
+test "Stable updates the app as Blood does" {
     let s = State {}
     let f = with_box(.Here, "")
     f.update_channel = "Stable"
     let out = desk.base.Out {}
-    let said = "{\"channel\":\"stable\",\"current_label\":\"1.0\",\"to\":\"1.0\",\"update_available\":false,\"desktop\":null}"
+    let said = "{\"channel\":\"stable\",\"current_label\":\"1.0\",\"to\":\"1.0\",\"update_available\":false,\"desktop\":{\"result\":\"current\"}}"
     for what in ["check", "install"] {
         heard(mut s, f, .Ran { what: what.clone(), status: .Some(0), out: said.clone(), err: "" }, mut out)
-        assert !s.failed && words(s, f, "update").contains("Stable CLI")
+        assert !s.failed && words(s, f, "update").contains("up to date")
     }
     assert rows(s, f, "update")[1].detail == "Stable"
     assert titles(rows(s, f, "channels")) == "Blood, Stable, Next, LTS"

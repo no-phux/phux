@@ -141,6 +141,7 @@ fn resolve_plan(
         pin,
         host_target,
     )?;
+    let app = app.filter(|_| !plan.pinned);
     Ok(Plan { app, ..plan })
 }
 
@@ -185,7 +186,7 @@ fn install_release(
     env: &UpdateEnv<'_>,
     plan: Plan,
 ) -> Result<Outcome, UpdateError> {
-    channel::require_system(plan.channel, channel::macos().as_deref())?;
+    channel::require_system(channel::macos().as_deref())?;
     let bin_dir = plan
         .install
         .bin_dir()
@@ -430,9 +431,7 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
     };
 
     let result = execute(opts, &env).map(|mut outcome| {
-        if outcome.plan.channel == Channel::Blood {
-            outcome.desktop = outcome.desktop.or(left_alone);
-        }
+        outcome.desktop = outcome.desktop.or(left_alone);
         outcome
     });
     if shown {

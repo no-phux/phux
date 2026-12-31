@@ -7,18 +7,16 @@ nav: Phux Blood
 # Phux Blood, the new desktop app
 
 A new desktop app for phux, for Linux and for a Mac. It is written in Blood, and
-comes on the `blood` channel. It shows the same sessions as the `phux` command
+comes with every release. It shows the same sessions as the `phux` command
 and as the older desktop app, Phux, and you can have both.
 
 ## Install
 
 ```sh
-curl -fsSL --retry 3 https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh | sh -s -- --app --channel blood
+curl -fsSL https://phux.sh/install | sh -s -- --app
 ```
 
-This installer is the one of the `blood` channel; the one at phux.sh does not know this app yet.
-The same command does it when you have phux already. It then moves that phux to the
-`blood` channel. Open **Phux Blood** from your applications.
+The same command does it when you have phux already. Open **Phux Blood** from your applications.
 
 | | Needs |
 | --- | --- |
@@ -35,9 +33,8 @@ Type `update` in **Find** and choose **Check for Updates**, or use **Settings â€
 If an update is available, choose **Install** and then **Restart to Finish Updating** when prompted.
 Your sessions keep running. Checking manually leaves the daily check setting alone.
 Choose **Update channel** in General or the Software Update dialog to review a switch.
-**Switch and Install** changes the CLI and saves the channel for future updates.
-Only **Blood** updates this desktop app. **Stable**, **Next**, and **LTS** leave it in place.
-You may need to switch back to Blood to access 2.0 sessions.
+**Switch and Install** brings phux and the app of that channel, and saves it for future updates.
+**Blood** has the newest before a release does. **Next** has no desktop app, so yours stays as it is.
 From a terminal, `phux update` brings the next version of both. Then quit the app and open it again.
 [Install options](./install-options.md) says where the files are and how to remove them.
 

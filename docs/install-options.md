@@ -161,28 +161,25 @@ Use Linux paths (`/mnt/c/...`). For a Windows MCP client, call WSL directly:
 
 ## Desktop app
 
-The desktop app needs macOS 14 on Apple
-silicon, or Linux with glibc 2.39, Vulkan, and `libxkbcommon-x11`. It
-updates itself.
+The [desktop app](./blood-desktop.md), Phux Blood, needs macOS 14.4 on Apple
+silicon, or Linux with Vulkan and glibc 2.35. To type with an input method on
+X11, also install `libxcb-imdkit` (`libxcb-imdkit1` on Debian and Ubuntu);
+Wayland needs nothing more.
 
 ```sh
 curl -fsSL https://phux.sh/install | sh -s -- --app
 ```
 
-The installer adds the CLI only if missing. On macOS, the
-[desktop app](./clients.md#desktop) goes in `/Applications` if writable,
+The installer brings the CLI of the same release. On macOS, the app goes in `/Applications` if writable,
 otherwise `~/Applications`. On Linux it uses the data directory: an absolute
 `$XDG_DATA_HOME` or `~/.local/share`. Override the app directory with
 `--applications-dir` or `PHUX_DESKTOP_APPLICATIONS_DIR`.
 
-With `--channel blood`, `--app` installs **Phux Blood** beside Phux, once the
-channel publishes it, together with that channel's CLI. `phux update` then
+`phux update` then
 brings the newest of both, and `phux update --rollback` takes back what the
 last version of phux came with, also with `--applications-dir`. An app that came
 with another copy of phux, or that you moved, stays as it is, and `phux update`
-names it. It needs macOS 14.4 on Apple silicon, or Linux with Vulkan and glibc 2.35. To type with an input method on X11, also install
-`libxcb-imdkit` (`libxcb-imdkit1` on Debian and Ubuntu); Wayland needs nothing
-more. [Phux Blood](./blood-desktop.md) has the command.
+names it. With `--version`, `phux update` changes the CLI alone.
 
 Links that begin with `phux://` go on opening the app that had them. Use
 "Open phux Links with Phux Blood" in the app to change that. To remove the app
@@ -216,7 +213,7 @@ and the server advertises the features it supports.
 | What you use | What to check | How it updates |
 | --- | --- | --- |
 | CLI and server | `phux version` | Package manager or `phux update` for archives |
-| Desktop | **Settings → About & Updates** | App updates are independent of the CLI channel. |
+| Desktop | **Settings → General** | With the CLI, by `phux update` or in the app |
 | iPhone | [TestFlight access](https://phux.sh/download/ios) | TestFlight |
 | Android | Play Store | Play Store |
 | Phone browser | [Web client](https://phux.sh/phone) | Reload the page. |

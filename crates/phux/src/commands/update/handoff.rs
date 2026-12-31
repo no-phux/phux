@@ -3,7 +3,6 @@
 use std::path::{Path, PathBuf};
 
 use phux_client::blocks::Runs;
-use phux_client_runtime::release::Channel;
 use phux_server::upgrade::NO_LINE_ONE;
 
 use crate::commands::upgrade::{RefusalClass, classify};
@@ -68,7 +67,7 @@ impl Handoff {
 }
 
 const LEFT_IN_TWO: &str = "what you made in phux 2.0 goes on in its own server; \
-                           `phux channel blood` brings you back to it";
+                           `phux update` brings you back to it";
 
 pub(crate) const LEFT_IN_ONE: &str =
     "a phux 1.x server goes on with its own program, and everything in it too";
@@ -83,11 +82,11 @@ pub(crate) struct Served {
 }
 
 impl Served {
-    /// A 2.0 server, of whoever went back to a channel of 1.x: no phux there
-    /// can take it over.
-    fn is_left_in_two(&self, channel: Channel) -> bool {
+    /// A 2.0 server, of whoever went back to phux 1.x, which cannot take it
+    /// over.
+    fn is_left_in_two(&self, is_now_one: bool) -> bool {
         let is_refused = matches!(self.went, Handoff::Refused(_));
-        channel != Channel::Blood && is_refused && Runs::at(&self.socket) == Runs::Two
+        is_now_one && is_refused && Runs::at(&self.socket) == Runs::Two
     }
 
     /// A 1.x server, of whoever has a phux without one now.
@@ -103,9 +102,9 @@ impl Served {
         })
     }
 
-    /// What to tell a person who has phux of `channel` now, if there is something.
-    pub(crate) fn line(&self, channel: Channel) -> Option<String> {
-        if self.is_left_in_two(channel) {
+    /// What to tell a person of what became of it, if there is something. `is_now_one` is whether their phux is 1.x now.
+    pub(crate) fn line(&self, is_now_one: bool) -> Option<String> {
+        if self.is_left_in_two(is_now_one) {
             return Some(LEFT_IN_TWO.to_owned());
         }
         if self.is_left_in_one() {
@@ -195,7 +194,7 @@ mod tests {
                 is_usual,
                 went: Handoff::Refused("it would end web".to_owned()),
             };
-            served.line(Channel::Blood).unwrap_or_default()
+            served.line(false).unwrap_or_default()
         };
         let usual = refused(true);
         assert!(usual.starts_with("the running server refused"), "{usual}");
@@ -218,9 +217,9 @@ mod tests {
             is_usual: true,
             went: Handoff::Refused("it cannot resume this server".to_owned()),
         };
-        let two = refused("/run/phux/phux2.sock").line(Channel::Stable);
+        let two = refused("/run/phux/phux2.sock").line(true);
         assert_eq!(two.as_deref(), Some(LEFT_IN_TWO));
-        let one = refused("/run/phux/phux.sock").line(Channel::Stable);
+        let one = refused("/run/phux/phux.sock").line(true);
         assert!(one.is_some_and(|line| line.contains("refused the handoff")));
     }
 
@@ -231,6 +230,6 @@ mod tests {
             is_usual: false,
             went: Handoff::Refused(format!("phux cannot resume this server: {NO_LINE_ONE}")),
         };
-        assert_eq!(served.line(Channel::Blood).as_deref(), Some(LEFT_IN_ONE));
+        assert_eq!(served.line(false).as_deref(), Some(LEFT_IN_ONE));
     }
 }

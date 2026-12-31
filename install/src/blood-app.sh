@@ -1,9 +1,9 @@
 # --- the Phux Blood app -------------------------------------------------------
 
-# The desktop app of the blood channel. The channel's manifest names its commit,
-# which is often another one than the CLI's: it is published after the CLI, and
-# only when it changed. It goes beside Phux, which stays as it is and keeps
-# opening phux:// links until the person says otherwise in Phux Blood.
+# The desktop app. A numbered release has it beside the CLI. On the blood channel
+# the manifest names its commit, which is often another one than the CLI's: it is
+# published after the CLI, and only when it changed. The 1.x app stays as it is and
+# keeps opening phux:// links until the person says otherwise in Phux Blood.
 # `phux update` brings newer ones (its phux-build file says which one it is).
 
 # PROGRAM SAID: what this Linux lacks to run it, with the command that installs it. SAID names one library at most.
@@ -44,7 +44,7 @@ unpack_blood_app() {
   tar -xzf "${work}/${asset_name}" -C "${work}/blood-app" --no-same-owner
   app="${work}/blood-app/${asset_stem}/${blood_app}"
   [ -x "${app}/${blood_program}" ] || die "${asset_name} has no Phux Blood program"
-  [ "$(cat "${app}/${blood_build}" 2>/dev/null)" = "${channel}.${build_id}" ] \
+  [ "$(cat "${app}/${blood_build}" 2>/dev/null)" = "$app_build" ] \
     || die "${asset_name} holds another build; nothing was installed"
   if [ "$target" = aarch64-apple-darwin ]; then
     codesign --verify --deep --strict "$app" || die "the Phux Blood signature does not verify"
@@ -93,7 +93,7 @@ keep_links() {
 # The channel's CLI, unless a package manager keeps the one here.
 install_blood_cli() {
   if [ ! -e "${install_dir}/phux" ] && has_cli; then
-    phux_message warn "the phux CLI here is not the ${channel} channel's; Phux Blood may ask for a newer server"
+    phux_message warn "another phux CLI is here already and stays; Phux Blood may ask for a newer server"
     return
   fi
   repo=0
@@ -114,9 +114,11 @@ install_blood_app() {
     *) blood_app=phux-blood blood_program=phux-blood blood_build=phux-build ;;
   esac
   load_manifest "$channel" "${work}/manifest"
-  build_id="$(manifest_value "${work}/manifest" products.phux-blood.sha)"
+  if tracks_commits; then named=sha form='[0-9a-f]{40}'; else named=version form="$SEMVER"; fi
+  build_id="$(manifest_value "${work}/manifest" "products.phux-blood.${named}")"
   [ -n "$build_id" ] || die "the ${channel} channel has no Phux Blood yet; nothing was installed"
-  matches "$build_id" '[0-9a-f]{40}' || die "the manifest names an invalid Phux Blood commit"
+  matches "$build_id" "$form" || die "the manifest names an invalid Phux Blood ${named}"
+  if tracks_commits; then app_build="${channel}.${build_id}"; else app_build="v${build_id}"; fi
   # Its signed checksum counts; the manifest has none for it.
   build_sha256=""
   name_asset phux-desktop "$target"
@@ -133,7 +135,7 @@ install_blood_app() {
   where="$(pretty_path "$(cd "$applications_dir" && pwd -P)")"
   if [ "$target" = aarch64-apple-darwin ]; then
     register_bundle_macos "$installed"
-    rune_installed="Phux Blood is installed. Open Phux Blood from ${where}.$(only_checksums " Apple's signature and our team there were checked on the app.")"
+    app_installed="Phux Blood is installed. Open Phux Blood from ${where}.$(only_checksums " Apple's signature and our team there were checked on the app.")"
     return
   fi
   bundle="$(cd "$installed" && pwd -P)"
@@ -141,6 +143,6 @@ install_blood_app() {
   register_desktop_entry "${installed}/sh.phux.blood.desktop" sh.phux.blood phux-blood sh.phux.blood.png \
     || phux_message warn "could not register the menu entry; run ${bundle}/phux-blood"
   keep_links "$opened"
-  rune_installed="Phux Blood is installed. Open Phux Blood from your apps (or run \`$(shell_quote "${bundle}/phux-blood")\`).$(only_checksums)"
+  app_installed="Phux Blood is installed. Open Phux Blood from your apps (or run \`$(shell_quote "${bundle}/phux-blood")\`).$(only_checksums)"
 }
 
