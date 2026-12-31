@@ -16,8 +16,8 @@ use crate::commands::attach::far;
 use crate::commands::diagnostics::server_pid;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::own_program::{self, FAR_WAY};
-use crate::commands::sh_quote;
 use crate::commands::update::handoff::{typed, typed_at};
+use crate::commands::{service, sh_quote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// So many tabs are named after an update.
@@ -147,8 +147,18 @@ pub(super) fn none_answers(socket: &Path) -> Refusal {
     let (message, remedy) = match Old::beside(socket) {
         None => {
             let message = format!("no server running at {}", socket.display());
-            let remedy = far::by_number().map_or(starts, str::to_owned);
-            (message, remedy)
+            if let Some(failed) = service::failed(socket) {
+                let why = failed.why.map_or_default(|why| format!(": {why}"));
+                let unit = failed.unit;
+                let message = format!("{message}; its service {unit} failed{why}");
+                let looks = format!(
+                    "`journalctl --user -u {unit}` and `phux service logs` say more; {starts}"
+                );
+                (message, looks)
+            } else {
+                let remedy = far::by_number().map_or(starts, str::to_owned);
+                (message, remedy)
+            }
         }
         Some(old) => {
             let remedy = if own_program::reaches(&old.socket) {
