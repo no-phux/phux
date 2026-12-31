@@ -2,6 +2,7 @@
 //! for it.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use phux_agent_session::asked::AskedPayload;
 use phux_core::Stamp;
@@ -17,10 +18,12 @@ use phux_resource::creator::{
 };
 use phux_resource::proc_query;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
 use tokio::time::{Duration, Instant};
 
 use super::{EVENT, named, typing};
 use crate::state::now_stamp;
+use lost::Name;
 
 /// Most bytes in an answer. No system lets a program read a shorter line.
 const MOST_TYPED: usize = 1000;
@@ -84,6 +87,11 @@ pub(super) struct Question {
     asked: u64,
     /// Those of `phux ask` that are over, the newest last.
     over: VecDeque<Over>,
+    /// Those of the runs before.
+    lost: Vec<Name>,
+    /// Told when [`Self::names`] are others.
+    #[serde(skip)]
+    pub(super) renamed: Arc<Notify>,
     /// Whoever asked what is open said that it waits, and when it last did. The
     /// next server process gives it the whole time again.
     is_waited: bool,
@@ -107,6 +115,8 @@ impl Default for Question {
             before: None,
             asked: u64::try_from(now.as_millis()).unwrap_or_default(),
             over: VecDeque::new(),
+            lost: Vec::new(),
+            renamed: Arc::default(),
             is_waited: false,
             heard: Instant::now(),
             is_watched: false,
@@ -216,6 +226,7 @@ impl Question {
         let withdraw = self.close().filter(|had| *had != id);
         self.by = by;
         self.open = Some(fresh.clone());
+        self.renamed.notify_one();
         Ok(Turn {
             revision: self.asked,
             withdraw,
@@ -241,6 +252,7 @@ impl Question {
         let ask = self.open.take()?;
         self.is_waited = false;
         if matches!(self.by, By::Command) {
+            self.renamed.notify_one();
             if self.over.len() == MOST_OVER {
                 self.over.pop_front();
             }
@@ -531,5 +543,6 @@ fn refused(why: &str) -> AnswerVerdict {
     }
 }
 
+pub(super) mod lost;
 #[cfg(test)]
 mod tests;

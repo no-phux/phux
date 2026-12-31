@@ -14,6 +14,8 @@ use phux_protocol::v2::terminal::Conversation;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
+use super::question::lost::Name;
+
 /// How [`Saved`] is written.
 const FORMAT: &str = "terminal.saved/1";
 
@@ -35,6 +37,9 @@ pub(super) struct Saved {
     /// The same in the older way (OSC 7501).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) token: Option<ResumeToken>,
+    /// The questions of `phux ask` there, the newest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) asked: Vec<Name>,
 }
 
 impl Saved {
@@ -73,9 +78,16 @@ impl Last {
     /// and this one says it anew. Its conversation is only known from there
     /// until it does.
     pub(super) fn of(written: Saved) -> Self {
+        // That one was open is told once.
+        let asked = written.asked.iter().cloned();
+        let asked = asked.map(|name| Name {
+            is_open: false,
+            ..name
+        });
         let now = Saved {
             program: None,
             token: None,
+            asked: asked.collect(),
             ..written.clone()
         };
         Self {
@@ -104,6 +116,10 @@ impl Last {
 
     pub(super) fn asks(&mut self, token: Option<ResumeToken>) {
         self.now.token = token;
+    }
+
+    pub(super) fn asked(&mut self, names: Vec<Name>) {
+        self.now.asked = names;
     }
 
     /// The program says how to start it again, or that it is not to be.
