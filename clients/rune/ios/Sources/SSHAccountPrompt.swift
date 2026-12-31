@@ -114,7 +114,8 @@ enum SSHAccountPrompt {
 
     /// Without `retry` (no sign-in Rune can make would help) it offers no
     /// Try Again, so no password field follows. `copy` is what Copy
-    /// Fingerprints puts on the clipboard.
+    /// Fingerprints puts on the clipboard; with it, trying again is not the
+    /// button that stands out, since something else may have answered.
     static func failure(peer: TailnetPeer, message: String, copy: String? = nil, retry: (() -> Void)?,
                         back: @escaping () -> Void) -> UIAlertController {
         let alert = UIAlertController.alert(title: "Couldn't get a code from \(peer.name)", message: message)
@@ -129,7 +130,7 @@ enum SSHAccountPrompt {
         alert.addAction(instead)
         // Staying put is a choice too: the list still explains what failed.
         alert.addAction(UIAlertAction(title: "OK", style: .cancel))
-        alert.preferredAction = again ?? instead
+        alert.preferredAction = copy == nil ? again ?? instead : instead
         return alert
     }
 }
