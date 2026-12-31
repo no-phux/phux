@@ -84,6 +84,9 @@ extension PairingContractTests {
         try require(keyOnlyFailure.actions.map(\.title) == ["Scan or Paste Instead", "OK"]
                     && keyOnlyFailure.preferredAction === keyOnlyFailure.actions.first,
                     "a key-only machine offers no password retry")
+        let changedKey = SSHAccountPrompt.failure(peer: peer, message: "safe", copy: "fingerprints", retry: {}, back: {})
+        try require(changedKey.actions.map(\.title) == ["Try Again", "Copy Fingerprints", "Scan or Paste Instead", "OK"],
+                    "a refused host key can be copied, and is tried again only by a tap")
         OnboardingStatus.record(.failed, peer: peer, failure: SSHFailure.unreachable("SECRET-CREDENTIAL"))
         let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
         let bytes = try Data(contentsOf: documents.appendingPathComponent("rune-onboarding-status.json"))
