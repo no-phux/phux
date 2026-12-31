@@ -39,6 +39,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as the desktop app's performance overlay. Labs never depend on it. |
 | `[labs]` | Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads. |
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
+| `[plugin-settings]` | What a plugin wants to know from you, in a table named by its id: `[plugin-settings."com.phux.browser"]`. Only the plugin reads it, so its page says what may stand there. |
 | `[browser]` | A certificate that browsers trust, beside the one that paired devices know: `certificate = "tailscale"`, or the paths of two PEM files as `certificate` and `key`. |
 | `[audit]` | How the server writes its signed audit log: `reads` is `summary` (default, folds local owner reads into one `command.summary` record per minute) or `full` (one record per read). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
@@ -259,9 +260,8 @@ shell-integration = false
 # WAYLAND_DISPLAY) and no BROWSER; true or false forces it. Read when the server starts.
 # browser-shim = true
 
-# The browser that shows web pages in panes here (`phux spawn --app chrome
-# --browser URL`), and arguments for it. Unset, it is the Chrome or Chromium
-# that is found. Whoever opens a page can say no other. Read when a page starts.
+# The older place for what shows web pages in panes here. It counts while
+# `command` under `[plugin-settings."com.phux.browser"]` says nothing.
 # browser = ["chromium"]
 
 # Keep a pane inspectable after its program exits: its exit status, last
@@ -638,9 +638,17 @@ exclusive = true
 [builtin-plugins]
 agent-stats = false
 agent-tools = false
+browser = true
 continuum = false
 host-stats = false
 usage = false
+
+# What a plugin wants to know from you, in a table named by the plugin's id.
+# phux passes over it: the plugin's own words say what may stand there.
+#
+# [plugin-settings."com.phux.browser"]
+# command = ["chromium"]   # what shows web pages in tiles; unset, what is found
+[plugin-settings]
 
 # Federation satellites are remote phux servers a hub can route to. The registry
 # lands before routing so operators can declare stable names and endpoints.

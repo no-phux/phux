@@ -437,7 +437,7 @@
         },
         "browser": {
           "default": null,
-          "description": "The browser that shows web pages in panes on this machine, and\narguments for it. Its first word is `chrome`, `chromium` or a path.\nUnset, it is the Chrome or Chromium that is found. Nobody who opens a\npage can say another. Read at each page's start.",
+          "description": "The older place for the browser that shows web pages in panes on this\nmachine, and arguments for it. It counts while `command` under\n`[plugin-settings.\"com.phux.browser\"]` says nothing, and is the same.",
           "items": {
             "type": "string"
           },
@@ -448,7 +448,7 @@
         },
         "browser-append": {
           "default": null,
-          "description": "The browser that shows web pages in panes on this machine, and\narguments for it. Its first word is `chrome`, `chromium` or a path.\nUnset, it is the Chrome or Chromium that is found. Nobody who opens a\npage can say another. Read at each page's start.",
+          "description": "The older place for the browser that shows web pages in panes on this\nmachine, and arguments for it. It counts while `command` under\n`[plugin-settings.\"com.phux.browser\"]` says nothing, and is the same.",
           "items": {
             "type": "string"
           },
@@ -3494,6 +3494,15 @@
         "offline": false
       },
       "description": "`[organize]`: the judge behind `phux organize`."
+    },
+    "plugin-settings": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "default": {},
+      "description": "`[plugin-settings.\"<plugin id>\"]`: what each plugin wants to know from\nthe person. Only the plugin reads its table.",
+      "type": "object"
     },
     "plugins": {
       "default": [],

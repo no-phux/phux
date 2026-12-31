@@ -34,10 +34,10 @@ A method needs the verbs beside it ([who can do what](../authority.md)). A creat
 | `phux.terminal` | `command` | `INPUT` | `clipboard` |
 | `phux.terminal` | `command` | `INPUT+SIGNAL` | `signal`, `end` |
 | `phux.terminal` | `command` | `OBSERVE` | `ports`, `GET_SCREEN`, `text` |
+| `sh.phux.document` | `document` | `INPUT` | `write` |
+| `sh.phux.document` | `document` | `OBSERVE` | `text` |
 | `sh.phux.page` | `page` | `INPUT` | `navigate`, `back`, `forward`, `reload`, `click`, `drag`, `type`, `paste`, `key`, `scroll`, `write`, `find` |
 | `sh.phux.page` | `page` | `OBSERVE` | `copy`, `tree`, `look`, `text` |
-| `sh.phux.page` | `document` | `INPUT` | `write` |
-| `sh.phux.page` | `document` | `OBSERVE` | `text` |
 | `sh.phux.window` | `app` | `INPUT` | `copy`, `tree`, `click`, `drag`, `type`, `paste`, `key`, `scroll` |
 | `sh.phux.window` | `app` | `OBSERVE` | `look` |
 | `sh.phux.window` | `window` | `INPUT` | `copy`, `tree`, `click`, `drag`, `type`, `paste`, `key`, `scroll` |

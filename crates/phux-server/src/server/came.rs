@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use futures_util::future::join3;
+use futures_util::future::join4;
 use phux_config::socket::LINE_ONE_SOCKET;
 use phux_config::{instance, loader};
 use phux_core::Stamp;
@@ -27,6 +27,7 @@ use super::again::{self, Ended, Over};
 use super::before::Left;
 use super::copies::restore;
 use super::host::{Host, Server};
+use super::makers::{self, COMES_WITHIN};
 use super::old::names;
 use super::place::{STORE, dir_of, is_usual};
 use crate::atomic::write_atomic;
@@ -261,7 +262,13 @@ pub(super) async fn begin(host: Host, over: Over, left: Left, is_wanted: bool) {
         ended.extend(host.with(|server, _| server.came_along()));
     }
     // A creator may come much later than the others.
-    join3(
+    let come_back = async {
+        if is_wanted {
+            makers::come_back(&host, COMES_WITHIN).await;
+        }
+    };
+    join4(
+        come_back,
         again::stopped(&host, over, &ended),
         follow(&host),
         left.late(&host, is_wanted),

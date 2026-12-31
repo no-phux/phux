@@ -6,12 +6,13 @@
 //! under the record's limit; what does not fit follows, as `HOST_VIEW` does.
 
 use phux_core::block::{CreatorName, FlavorRef, Model};
+use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{CreatorsRead, FlavorsRead};
 use phux_protocol::v2::server::{Creators as CreatorsSent, Flavors as FlavorsSent};
 use phux_protocol::v2::{FlavorList, Record as _};
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::creator::Flavor;
+use phux_resource::creator::{Flavor, Need};
 
 use super::asks::{Answer, broken, not_yet};
 use super::host::Server;
@@ -53,7 +54,7 @@ impl Server {
         let lines = self
             .creators_for(&one.rights)?
             .iter()
-            .map(creator_line)
+            .map(|known| self.creator_line(known))
             .collect::<Result<Vec<_>, _>>()?;
         say_creators(self, client, ask.request_id, lines);
         Ok(())
@@ -61,18 +62,63 @@ impl Server {
 
     /// The creators that someone with these rights may know of.
     fn creators_for(&self, rights: &Rights) -> Result<Vec<Known>, No> {
-        let known = self.registry.known().map_err(|why| broken(&why))?;
+        let mut known = self.registry.known().map_err(|why| broken(&why))?;
+        let new = self.new_openers(&known);
         if rights.is_owners() {
+            known.extend(new);
             return Ok(known);
         }
         let model = self.registry.model();
+        // What it needs is not known before it runs, and is no secret then.
+        let creates = rights.opens(model, &Need::of(&[Verb::Create]));
+        let new = new.into_iter().filter(|_| creates);
         let viewer = rights.viewer();
         let seen = model.blocks().filter(|block| viewer.sees_row(block));
         let made: Vec<&FlavorRef> = seen.map(|block| &*block.made_by).collect();
         let known = known.into_iter();
         Ok(known
             .filter_map(|one| as_seen(one, &made, model, rights))
+            .chain(new)
             .collect())
+    }
+
+    /// Those that open something and never ran here.
+    fn new_openers(&self, known: &[Known]) -> Vec<Known> {
+        let is_new = |name: &&CreatorName| known.iter().all(|one| one.name != **name);
+        let new = self.makers.openers().filter(is_new);
+        let new = new.map(|name| Known {
+            name: name.clone(),
+            declaration: None,
+            up: false,
+            blocks: 0,
+        });
+        new.collect()
+    }
+
+    fn creator_line(&self, known: &Known) -> Result<wire::CreatorLine, No> {
+        // One that is started when it is needed can be used.
+        let is_down = !(known.up || self.makers.can_start(&known.name));
+        let down = is_down.then(|| {
+            wire::Down {
+                why: wire::DownWhy::CreatorAway.into(),
+                note: None,
+                again: None,
+            }
+            .into()
+        });
+        let declared = known.declaration.as_ref();
+        let opens = self.makers.opened_by(&known.name).iter();
+        let opens = opens.filter(|opens| {
+            let has = |flavor: &Flavor| flavor.name.as_str() == opens.flavor.as_str();
+            declared.is_none_or(|declared| declared.flavors.iter().any(has))
+        });
+        Ok(wire::CreatorLine {
+            name: shown(&known.name)?,
+            declared: declared.map(shown).transpose()?,
+            down,
+            blocks: known.blocks,
+            opens: opens.cloned().map(Into::into).collect(),
+        })
     }
 }
 
@@ -192,23 +238,6 @@ fn line(creator: &CreatorName, flavor: &Flavor, default: bool) -> Result<wire::F
 fn options_of(flavor: &Flavor) -> wire::Opaque {
     let bytes = flavor.options_schema.clone().unwrap_or_default();
     wire::Opaque::new(flavor.options_format.as_str(), bytes)
-}
-
-fn creator_line(known: &Known) -> Result<wire::CreatorLine, No> {
-    let down = (!known.up).then(|| {
-        wire::Down {
-            why: wire::DownWhy::CreatorAway.into(),
-            note: None,
-            again: None,
-        }
-        .into()
-    });
-    Ok(wire::CreatorLine {
-        name: shown(&known.name)?,
-        declared: known.declaration.as_ref().map(shown).transpose()?,
-        down,
-        blocks: known.blocks,
-    })
 }
 
 fn shown<T: serde::de::DeserializeOwned>(value: &impl serde::Serialize) -> Result<T, No> {

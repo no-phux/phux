@@ -77,6 +77,12 @@
     "expect": 136,
     "sleep": 7
   },
+  "phux-document": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
+  },
   "phux-frozen": {
     "allow": 1,
     "unwrap": 0,

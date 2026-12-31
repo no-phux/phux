@@ -39,7 +39,7 @@ pub use archived::{archived, from_archive};
 pub use asker::Asker;
 pub use computer::{Became, Computer, News, Once, Records, StandIn, State, Tries, Wake, Welcome};
 pub use document::{COPY, LOOK, TREE};
-pub use launch::terminal;
+pub use launch::{opening, terminal};
 pub use link::{Link, LinkError};
 pub use only::{NotOne, only_one};
 pub use requests::{DataRow, Upload};

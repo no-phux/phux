@@ -77,16 +77,17 @@ pub fn scrub_ambient_phux(cmd: &mut Command) {
 }
 
 /// `Command::new(bin)` with [`scrub_ambient_phux`] already applied and
-/// `XDG_STATE_HOME` / `XDG_CONFIG_HOME` pointed at this test process's
-/// [`isolated_xdg`] directories. A caller that sets either key afterwards
-/// wins; `env_clear` drops both and drops [`NO_UPDATE_CHECK_ENV`]. Call
+/// `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` pointed at this test process's
+/// [`isolated_xdg`] directories. A caller that sets one of them afterwards
+/// wins; `env_clear` drops them and drops [`NO_UPDATE_CHECK_ENV`]. Call
 /// [`disable_update_check`] again after `env_clear`.
 pub fn phux_cmd(bin: impl AsRef<OsStr>) -> Command {
     let mut cmd = Command::new(bin);
     scrub_ambient_phux(&mut cmd);
     let xdg = isolated_xdg();
     cmd.env("XDG_STATE_HOME", &xdg.state)
-        .env("XDG_CONFIG_HOME", &xdg.config);
+        .env("XDG_CONFIG_HOME", &xdg.config)
+        .env("XDG_DATA_HOME", xdg.data());
     disable_update_check(&mut cmd);
     cmd
 }
@@ -130,6 +131,11 @@ impl XdgDirs {
         std::fs::create_dir_all(&dirs.state).expect("create isolated XDG_STATE_HOME");
         std::fs::create_dir_all(&dirs.config).expect("create isolated XDG_CONFIG_HOME");
         dirs
+    }
+
+    /// Where a server puts the plugins that come with it.
+    pub fn data(&self) -> PathBuf {
+        self.state.with_file_name("data")
     }
 
     pub fn apply(&self, cmd: &mut Command) {

@@ -90,7 +90,8 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-usage` | plan-usage collector (`phux.usage/v1`) |
 | `phux-chat` | [chats](./chat.md) as blocks: a creator that is linked in |
 | `phux-share` | shared folders as blocks: the files, the trash, the search and what changed |
-| `phux-page` | web pages as blocks, through the same door as anybody's [creator](./creators.md) |
+| `phux-document` | texts and pictures as blocks, which clients draw themselves |
+| `phux-page` | web pages as blocks: the program of the [plugin `browser`](../plugins/browser/README.md) |
 | `phux-screen` | the screen of a Mac as a film, by ScreenCaptureKit, and its pictures as JPEG and PNG; empty on other systems |
 | `phux-tile` | what a program has that makes tiles of pictures: its connection as a creator, coming back after an upgrade, its folder, the newest picture |
 | `phux-window` | programs with windows as blocks: on Linux each on a screen of its own that nobody sits at, and what is on the screen of whoever sits there |

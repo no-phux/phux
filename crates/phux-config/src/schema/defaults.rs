@@ -69,10 +69,9 @@ pub struct DefaultsCfg {
     #[serde(rename = "browser-shim")]
     pub browser_shim: Option<bool>,
 
-    /// The browser that shows web pages in panes on this machine, and
-    /// arguments for it. Its first word is `chrome`, `chromium` or a path.
-    /// Unset, it is the Chrome or Chromium that is found. Nobody who opens a
-    /// page can say another. Read at each page's start.
+    /// The older place for the browser that shows web pages in panes on this
+    /// machine, and arguments for it. It counts while `command` under
+    /// `[plugin-settings."com.phux.browser"]` says nothing, and is the same.
     pub browser: Option<Vec<String>>,
 
     /// Whether a Terminal spawned without `retain_secs` stays in the

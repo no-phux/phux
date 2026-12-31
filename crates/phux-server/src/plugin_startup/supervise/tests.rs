@@ -20,6 +20,7 @@ fn supervisor(root: &CancellationToken, dir: &std::path::Path) -> Supervisor {
         catalog: super::StartupCatalog::default(),
         observation: None,
         hooks: None,
+        offer: Box::new(|_| {}),
         report_at: Instant::now(),
         retired: Vec::new(),
         slots: Vec::new(),

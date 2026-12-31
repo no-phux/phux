@@ -63,6 +63,7 @@ phux-core = { path = "crates/phux-core" }
 phux-agent-rules = { path = "crates/phux-agent-rules" }
 phux-agent-session = { path = "crates/phux-agent-session" }
 phux-chat = { path = "crates/phux-chat" }
+phux-document = { path = "crates/phux-document" }
 phux-page = { path = "crates/phux-page" }
 phux-share = { path = "crates/phux-share" }
 phux-talk = { path = "crates/phux-talk" }

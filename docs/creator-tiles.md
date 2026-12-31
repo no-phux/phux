@@ -35,21 +35,26 @@ this.
 
 ## Web pages
 
-Web pages come from such a program too, `phux creator page`. You don't start it:
-the server does when somebody opens a page there or runs one again, from
+Web pages come from such a program too, of the plugin
+[`browser`](../plugins/browser/README.md), which ships with phux and is on. It
+opens `http` and `https` addresses and HTML, and any plugin
+[can take its place](./plugin-creators.md#two-that-open-the-same). You don't start it: the server does when somebody opens a page there or runs one again, from
 whichever computer. It ends by itself a minute
 after its last page was closed, and the browser of a page ends with that page. A
 browser that stops answering is ended after half a minute. Pages end with the
 server, are opened again by the next one as shells are, and go on through `phux upgrade`.
+With the plugin off they are away, and once it is on again they are opened again.
 
 Which browser it is, and with which arguments, only the settings on the
 computer of the pages say. Without them it is the Chrome or Chromium that is
 found there:
 
 ```toml
-[defaults]
-browser = ["chromium"]
+[plugin-settings."com.phux.browser"]
+command = ["chromium"]
 ```
+
+`browser` under `[defaults]`, where this was before, counts while that is missing.
 
 A page goes to `http` and `https` addresses, or is empty. Local files, `data:`
 and the browser's own pages are refused, also when a page or a redirect asks for

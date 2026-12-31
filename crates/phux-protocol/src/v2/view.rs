@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::ask::Ask;
 use super::declaration::Declaration;
 use super::facts::Facts;
+use super::host::open::Opens;
 use super::keys::{
     Alias, BlockKey, BlockRef, HostKey, InstanceId, OperationId, RunId, SessionKey, Stamp, TabKey,
 };
@@ -302,6 +303,11 @@ pub struct CreatorLine {
     pub down: Option<Kept<Down>>,
     /// How many blocks it has.
     pub blocks: u32,
+    /// The addresses and formats that its flavors open. Of several creators that
+    /// offer the same, only the one that counts here has it. A server that does
+    /// not know who opens what has this on no line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opens: Vec<Kept<Opens>>,
 }
 
 /// What a flavor name can mean on this host. The message carries each one's

@@ -5,15 +5,15 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use phux_core::block::Opaque;
-use phux_protocol::v2::host::JSON;
-use phux_resource::creator::{Call, CallFailed, Rows, Size};
+use phux_protocol::v2::host::open::NAVIGATE;
+use phux_resource::creator::{Call, CallFailed, Size};
+use phux_tile::given::{answer, args, failed, refused};
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
 use crate::address::address;
-use crate::declare::{FORMAT, PNG};
+use crate::declare::PNG;
 use crate::keys;
 use crate::page::dense;
 use crate::tools::Tools;
@@ -73,40 +73,6 @@ struct Drag {
     y2: f64,
 }
 
-pub(crate) fn args<T: DeserializeOwned>(call: &Call) -> Result<T, CallFailed> {
-    // Who has nothing to say may say nothing.
-    let bytes: &[u8] = if call.args.bytes.is_empty() {
-        b"{}"
-    } else {
-        &call.args.bytes
-    };
-    serde_json::from_slice(bytes).map_err(|why| refused(why.to_string()))
-}
-
-pub(crate) const fn refused(why: String) -> CallFailed {
-    CallFailed::Refused { why }
-}
-
-pub(crate) const fn failed(why: String) -> CallFailed {
-    CallFailed::Failed { why }
-}
-
-pub(crate) fn answer(value: &Value) -> Opaque {
-    Opaque {
-        format: FORMAT.into(),
-        bytes: value.to_string().into_bytes().into(),
-    }
-}
-
-/// The rows that a search asked for.
-pub(crate) fn rows(all: &Rows, up: u32) -> Result<Opaque, CallFailed> {
-    let bytes = serde_json::to_vec(&all.block(up)).map_err(|why| failed(why.to_string()))?;
-    Ok(Opaque {
-        format: JSON.into(),
-        bytes: bytes.into(),
-    })
-}
-
 /// Do what `call` names. Its places are in pixels of the page as it is shown.
 pub(crate) async fn carry_out(
     tools: &Tools,
@@ -133,7 +99,7 @@ pub(crate) async fn carry_out(
             let marked = ask("Runtime.evaluate", marked).await?;
             return Ok(answer(&json!({"text": marked["result"]["value"]})));
         }
-        "navigate" => {
+        NAVIGATE => {
             let Address { url } = args(call)?;
             let url = address(&url).map_err(refused)?;
             let went = ask("Page.navigate", json!({"url": url})).await?;

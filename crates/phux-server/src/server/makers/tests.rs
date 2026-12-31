@@ -19,7 +19,9 @@ const LATE: &str = "toy.late";
 fn is_started_here(place: &Place) -> Tested {
     let late: CreatorName = LATE.parse()?;
     place.host.with(|server, _| {
-        server.makers.programs.insert(late.clone(), Vec::new());
+        server
+            .makers
+            .offer(vec![Maker::new(late.clone(), Vec::new())]);
         server.makers.started.insert(late, 0);
     });
     Ok(())
@@ -134,8 +136,8 @@ async fn just_there(place: &Place) -> Tested<(ConnId, CreatorGeneration, Outgoin
     let (line, mut hears) = Line::new();
     let id = place.host.with(|server, _| {
         // What the server starts itself ends at once.
-        let args = vec!["--help".into()];
-        server.makers.programs.insert(late.clone(), args);
+        let command = vec!["phux".into(), "--help".into()];
+        server.makers.offer(vec![Maker::new(late.clone(), command)]);
         server.registry.connect(&late, Box::new(line))
     });
     let registers = FromCreator::CreatorRegister {
@@ -194,4 +196,37 @@ async fn one_that_hangs_is_in_nobodys_way() -> Tested {
         }
     };
     LocalSet::new().run_until(test).await
+}
+
+/// The first of several gets it, and the others what is left.
+#[test]
+fn what_two_open_the_first_one_gets() -> Tested {
+    let opens = |schemes: &[&str], formats: &[&str]| {
+        let all = |of: &[&str]| of.iter().map(|one| (*one).to_owned()).collect();
+        Some(Opens {
+            flavor: "x".parse().ok()?,
+            schemes: all(schemes),
+            formats: all(formats),
+        })
+    };
+    let maker = |name: &str, opens: Option<Opens>| -> Tested<Maker> {
+        let mut maker = Maker::new(name.parse()?, Vec::new());
+        maker.opens.extend(opens);
+        Ok(maker)
+    };
+    let all = [
+        maker("a.first", opens(&["https"], &[]))?,
+        maker("a.second", opens(&["http", "https"], &["text/html"]))?,
+        maker("a.third", opens(&["http"], &["text/html"]))?,
+        maker("a.first", opens(&["gemini"], &[]))?,
+    ];
+    let named = by_name(all.into_iter());
+    let has = |name: &str| -> Tested<_> { Ok(named[&name.parse()?].opens.clone()) };
+    assert_eq!(has("a.first")?, Vec::from_iter(opens(&["https"], &[])));
+    assert_eq!(
+        has("a.second")?,
+        Vec::from_iter(opens(&["http"], &["text/html"]))
+    );
+    assert_eq!(has("a.third")?, []);
+    Ok(())
 }

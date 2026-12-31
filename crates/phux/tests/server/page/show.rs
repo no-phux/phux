@@ -142,7 +142,7 @@ fn what_cannot_be_shown_leaves_no_tile() {
         (vec![&unknown], "nothing says what it is"),
         (vec![&broken], "UTF-8"),
         (vec!["/no/such.md"], "No such file"),
-        (vec!["file:///etc/hosts"], "http and https"),
+        (vec!["file:///etc/hosts"], "nothing here opens 'file'"),
         (vec![&*page], "/no/such/browser"),
         (vec![&large, "--network"], "4 MiB"),
         (vec!["-", "--follow"], "--follow"),

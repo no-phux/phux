@@ -14,9 +14,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::hooks::Heard;
 use super::host::Host;
+use super::makers::come_back;
 use crate::edge::{Mismatch, Viewer};
 use crate::hooks::{HookCatalog, HookDispatcher, spawn_hook_dispatcher};
-use crate::plugin_startup::{PluginStartupConfig, StartupHandle, install};
+use crate::plugin_startup::{Offer, PluginStartupConfig, StartupHandle, install};
 
 /// See the module.
 #[derive(Debug)]
@@ -74,7 +75,15 @@ impl Beside {
         let stop = CancellationToken::new();
         let id = host.with(|server, _| server.id.as_bytes().to_vec());
         let given = Some(hooks.clone());
-        let (scripts, over) = install(config, socket, id, given, stop.clone());
+        let on = host.clone();
+        let offer: Offer = Box::new(move |makers| {
+            // One that is allowed again has its tiles again.
+            if on.with(|server, _| server.makers.offer(makers.to_vec())) {
+                let on = on.clone();
+                tokio::task::spawn_local(async move { come_back(&on, Duration::ZERO).await });
+            }
+        });
+        let (scripts, over) = install(config, socket, id, given, offer, stop.clone());
         host.with(|server, _| {
             server.plugins = Some(Plugins {
                 hooks,

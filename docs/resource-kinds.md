@@ -15,7 +15,7 @@ moved, named, closed and watched. The program that makes a kind is its
 | A terminal | `phux.terminal` | `phux spawn -- COMMAND` |
 | An agent's conversation | `phux.agent` | It comes with [the agent](./agents.md) |
 | A web page, or HTML | `sh.phux.page` | `phux show localhost:3000`, `phux show report.html` |
-| A text or a picture | `sh.phux.page` | `phux show plan.md` |
+| A text or a picture | `sh.phux.document` | `phux show plan.md` |
 | A program with windows | `sh.phux.window` | `phux spawn --app NAME` ([Linux](./private-displays.md)) |
 | Yours | The name you choose | [Write a creator](./creators.md) |
 
@@ -43,8 +43,9 @@ that it is not.
 HTML that is shown has no network: only what is in the file is there, and the
 tile says which computers it asked for. `--network` lets it out, to `localhost`
 and to devices near the server as well. An address is a page of the web like any
-other. Both, and SVG, need [a browser](./creator-tiles.md#web-pages) where the
-server runs; texts and other pictures need none.
+other. Both, and SVG, need a plugin that opens them, such as the one for
+[web pages](./creator-tiles.md#web-pages) that ships with phux, and what that
+needs where the server runs. Texts and other pictures need none.
 
 ### terminal-browser
 

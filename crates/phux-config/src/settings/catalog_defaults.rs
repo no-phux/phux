@@ -133,7 +133,8 @@ pub(super) const ROWS: &[SettingSpec] = &[
         detail: "The first word is chrome, chromium or a path, and the rest are arguments for \
                  it. Unset uses the Chrome or Chromium on this machine. phux keeps each page to \
                  http and https addresses, and refuses a browser that does not. Whoever opens a \
-                 page can name no other browser. Read when a page starts.",
+                 page can name no other browser. Read when a page starts. command under \
+                 [plugin-settings.\"com.phux.browser\"] counts before it.",
         applies: Applies::NextSpawn,
     },
     SettingSpec {
