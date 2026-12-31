@@ -1,5 +1,15 @@
 [
   {
+    "date": "2026-12-31",
+    "title": "Read the newest commit without a pipe that can break",
+    "body": "In 0.1.111."
+  },
+  {
+    "date": "2026-12-31",
+    "title": "Update zbus in the Rune app as well",
+    "body": "In 0.1.111."
+  },
+  {
     "date": "2026-12-28",
     "title": "Let a phone type into a screen it drives",
     "body": "In 0.1.110."
@@ -387,16 +397,6 @@
   {
     "date": "2026-12-21",
     "title": "Unify phone keys and group panes by tab in Sessions",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Keep top tabs shown while the sidebar is folded",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Send a phone pane's size with its attach",
     "body": "In 0.1.100."
   }
 ]
