@@ -43,8 +43,9 @@ From a terminal, `phux update` brings the next version of both. Then quit the ap
 On the left is a list, and your panes are beside it. The list has every
 computer, session and pane, also those of other computers.
 
-- **What waits for you** stands above the list: questions of agents, on every
-  computer. Answer there, or in the notification.
+- **What waits for you** stands above the list: questions of agents,
+  agents that are blocked, and approvals, on every computer. Answer a question
+  there, or in the notification.
 - **Find** does everything. Type a command, a session, or words that stand in a
   pane. An [address](./targets.md) such as `box/@2` or `work:logs` and a `phux://` link go
   there too. **Copy Address** in the menu of a pane gives you its own.

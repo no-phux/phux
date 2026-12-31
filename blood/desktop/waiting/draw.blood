@@ -113,7 +113,7 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several:
         let told = desk.talk.told(f, c.more, wide_in(f))
         question(s, f, c, told, mut v)
         if takes_words(c) && !(here && field_below(f, c)) { field(s, f, c, told, here, mut v) }
-        if c.about is .Question { aside(s, f, c, mut v) }
+        if c.about is .Question | .Blocked { aside(s, f, c, mut v) }
         if c.about is .Approval { decisions(s, f, c, here, mut v) }
         if c.about is .Moved { plain(f, "OK", mut v, .Dismiss { id: c.id.clone() }) }
     }
