@@ -108,6 +108,8 @@ priv fn wording(ask: bphux.state.Ask, terms: bphux.state.Terms) -> (str, str, st
         .RenameSession => ("Rename session", "Rename", "Session name"),
         .RenamePane => ("Rename pane", "Rename", "Pane name"),
         .NewSession => ("New session", "Create", "Session name"),
+        .PaneToNew => ("Move pane to a new session", "Move", "Session name"),
+        .TabToNew => ("Move tab to a new session", "Move", "Session name"),
         .FindInPanes => ("Find in all panes", "Find", "Text to find"),
         .NewWorktree => ("New worktree", "Create", "Branch name"),
         .Popup => ("Run command in popup", "Run", "Shell command"),

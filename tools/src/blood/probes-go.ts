@@ -112,6 +112,30 @@ export const GO: Record<string, Probe> = {
       await c.sees("ready", "tab-two");
     },
   },
+  "move-to-a-session": {
+    covers: ["action:move-pane", "action:move-tab-to-session"],
+    config: bind({ F1: '"move-pane"', F2: '"move-tab-to-session"' }),
+    async run(c) {
+      await ready(c);
+      await secondTab(c);
+      const [first, second] = await c.server.panes(c.session);
+      // A pane into a session that is made for it.
+      await answered(c, () => c.type(F1));
+      c.type("new sess\r");
+      await c.sees("Move pane to a new session");
+      c.type("api\r");
+      const holds = (n: number) => async (): Promise<boolean> =>
+        (await c.server.sessions()).includes("api") && (await c.server.tabs("api")) === n;
+      await until(holds(1), "a tab in the new session", { show: c.screen });
+      expect((await c.server.panes("api")).includes(second!), "the same pane to run on there");
+      // The tab that is left into one that is there. The view stays, though nothing is left in it.
+      await answered(c, () => c.type(F2));
+      c.type("api\r");
+      await until(holds(2), "a second tab there", { show: c.screen });
+      expect((await c.server.panes("api")).includes(first!), "the first pane to run on there");
+      await c.loses("ready");
+    },
+  },
   "hide-and-reopen": {
     covers: ["action:close-view", "action:reopen-views"],
     config: bind({ F1: '"close-view"', F2: '"reopen-views"' }),

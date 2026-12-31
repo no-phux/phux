@@ -122,6 +122,7 @@ mod storms;
 mod tags;
 mod terminal_browser;
 mod tiles;
+mod to_session;
 mod upgrade;
 mod verbs;
 mod watch;

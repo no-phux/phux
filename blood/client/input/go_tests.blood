@@ -177,7 +177,7 @@ test "a search that finds nothing says so until the next key" {
 test "move-pane lists every other pane and moves the focused one beside the one chosen" {
     let r = Rig.new("[keybindings.global]\n\"F1\" = \"move-pane\"\n\"F2\" = { action = \"move-pane\", target = 3 }\n\"F3\" = { action = \"move-pane\", target = 8 }\n")
     r.send(F1)
-    assert r.core.client.overlay is .Some(o) && o is .Menu { rows, .. } && rows.len() == 2 && rows[0].detail == "@2" && rows[1].detail == "@3"
+    assert r.core.client.overlay is .Some(o) && o is .Menu { rows, .. } && rows[0].detail == "@2" && rows[1].detail == "@3" && rows[rows.len() - 1].label == "New session…"
     for keys in ["\x1b[B\r", F2] {
         r.send(keys)
         // Down, then Enter: the third pane.

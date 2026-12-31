@@ -63,7 +63,7 @@ priv fn chrome_menu(title: str, map: Keymap, names: Vec<(str, str, str)>) -> bph
 /// active one.
 priv fn tab_actions(c: bphux.state.Client, index: u64, map: Keymap) -> bphux.state.Action {
     let t = c.tabs[index]
-    let names: Vec<(str, str, str)> = [("New tab", "new-tab", ""), ("Rename…", "rename-tab", ""), ("Move left", "move-tab", "delta=-1"), ("Move right", "move-tab", "delta=1")]
+    let names: Vec<(str, str, str)> = [("New tab", "new-tab", ""), ("Rename…", "rename-tab", ""), ("Move left", "move-tab", "delta=-1"), ("Move right", "move-tab", "delta=1"), ("Move to session…", "move-tab-to-session", "")]
     if t.locked { names.push(("Unlock", "unlock-tab", "")) } else {
         names.push(("Lock", "lock-tab", ""))
         names.push(("Kill…", "close-tab", ""))
@@ -111,7 +111,7 @@ priv fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
     menu("Go to session", move rows, 0)
 }
 
-/// The panes `source` can go beside. `.None` when it is the only one.
+/// The panes `source` can go beside, and the sessions it can go to.
 priv fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.state.Action> {
     let rows: Vec<bphux.state.Choice> = []
     for t in c.tabs {
@@ -123,7 +123,19 @@ priv fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<b
             rows.push(bphux.state.Choice { label: "${bphux.screen.tab_name(c, t)} · pane ${n}", detail: beside.address(), action: .MovePane { pane: source.clone(), beside: beside.to_owned() } })
         }
     }
-    if rows.is_empty() { .None } else { .Some(menu("Move pane beside…", move rows, 0)) }
+    rows.append_move(to_sessions(c, source, false))
+    .Some(menu("Move pane to…", move rows, 0))
+}
+
+/// The other sessions of this server, and a new one, for a pane or with `tab` the tab that it is in.
+priv fn to_sessions(c: bphux.state.Client, pane: bphux.state.PaneId, tab: bool) -> Vec<bphux.state.Choice> {
+    let rows: Vec<bphux.state.Choice> = []
+    for s in bphux.state.picker_order(c, false) {
+        if s.id == c.session.id || s.intake { continue }
+        rows.push(bphux.state.Choice { label: "Session: ${s.name}", detail: tab_count(s.tabs), action: .ToSession { pane: pane.clone(), tab, id: s.id } })
+    }
+    rows.push(bphux.state.Choice { label: "New session…", detail: "", action: prompt(if tab { .TabToNew } else { .PaneToNew }, "") })
+    rows
 }
 
 /// The question of the next pane that waits, in tab order and round again, as the answers it

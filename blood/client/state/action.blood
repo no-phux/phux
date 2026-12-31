@@ -53,6 +53,10 @@ pub enum Action {
     SendPane { pane: PaneId, session: str },
     /// `key` is what `Pane.key` says of it there.
     TakePane { pane: PaneId, key: Vec<u8>, beside: Option<PaneId>, side: Direction },
+    /// Moves a pane, or with `tab` all of the tab that it is in, into the session with this live id. The view stays.
+    ToSession { pane: PaneId, tab: bool, id: u32 },
+    /// The same into a session that is made for it.
+    ToNewSession { pane: PaneId, tab: bool, name: str },
     /// Gives every pane of the tab in view the same room.
     EvenOut,
     /// Closes panes at once. With `undo` the server keeps them for a while, for `Reopen`.

@@ -1,0 +1,47 @@
+/// A block or a whole tab that goes into another session, or into one that is made for it.
+namespace bphux.server
+
+@derive(Copy)
+pub enum Part { Block { key: Key }, Tab { key: Key } }
+
+/// On its way to a session that is made for it. `to` is there once that is made.
+@derive(Copy)
+priv struct Moving { request: u32, part: Part, to: Option<Key> = .None }
+
+/// Last in a session's order: a server takes a place behind the end for the end.
+priv const LAST: u64 = 65535
+
+/// Puts it last in that session. A block gets a tab of its own there.
+pub fn move_into(part: Part, session: Key) -> Request {
+    match part { .Block { key } => place_in_tab(key, session), .Tab { key } => move_tab(key, session, LAST) }
+}
+
+/// A session with nothing in it. Refused when one has that name.
+pub fn create_session(name: str) -> Request {
+    let w = begun("session_create")
+    w.field_str("name", name)
+    w.field_str("lifetime", "persistent")
+    w.key("attrs")
+    w.begin_object()
+    w.end_object()
+    w.key("tabs")
+    w.begin_array()
+    w.end_array()
+    done(move w)
+}
+
+/// Makes a session of that name, and moves `part` there once it is made.
+pub fn Link.move_to_new(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], part: Part, name: str) {
+    l.moving = .Some(Moving { request: l.ask(mut out, seed, create_session(name)), part })
+}
+
+/// A request was answered: with the session that it made, or with none when it was refused. A session whose first tab may
+/// not come goes again.
+pub fn Link.moves_on(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: u32, made: Option<Key>, refused: bool) {
+    let .Some(m) = l.moving else { return }
+    if m.request != request { return }
+    l.moving = .None
+    if m.to is .Some(session) { if refused { let _ = l.ask(mut out, seed, end_session(session, true)) }; return }
+    let .Some(session) = made else { return }
+    l.moving = .Some(Moving { request: l.ask(mut out, seed, move_into(m.part, session)), part: m.part, to: made })
+}

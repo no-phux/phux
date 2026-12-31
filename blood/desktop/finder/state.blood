@@ -33,6 +33,8 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "find", title: "Find", group: .App, also: "search palette commands", mac: "cmd-k", linux: "ctrl-shift-k" },
         desk.base.Command { name: "keys", title: "Keys", group: .App, also: "shortcuts bindings help", mac: "cmd-/", linux: "ctrl-shift-/" },
+        desk.base.Command { name: MOVE_PANE.clone(), title: "Move Pane to Session", group: .Pane, also: "send another new session break out", needs: .Pane, menu: true },
+        desk.base.Command { name: MOVE_TAB.clone(), title: "Move Tab to Session", group: .Session, also: "send another new session", needs: .Pane },
     ]
 }
 
@@ -40,13 +42,13 @@ priv const SEARCH: str = "place/keys/box/search/field"
 
 /// Carries out one of this area's commands. The same key closes it.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    let what = if act.name == "keys" { "keys" } else { "all" }
+    let what = if act.name == "keys" || moves(act.name) { act.name.clone() } else { "all" }
     if !f.over.is_empty() {
         let top: view desk.base.Over = f.over[f.over.len() - 1]
         if top.area == "finder" && top.what == what { out.asks.push(.Close); return }
     }
     s = State {}
-    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone(), keys: SEARCH.clone() } })
+    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone(), on: if moves(what) { on.clone() } else { .None }, keys: SEARCH.clone() } })
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
@@ -103,6 +105,7 @@ priv fn activate(mut s: State, move go: Go, o: desk.base.Over, put: desk.base.Pu
         .None => {},
         .Run { name } => { out.asks.push(.Close); out.run_on(name, o.on) },
         .Switch { splits } => out.asks.push(.Open { over: desk.base.Over { splits, ..o.clone() } }),
+        .Move { to, name } => move_there(o, to, name, mut out),
         .End { computer, session } => { out.asks.push(.Close); out.ask_close(computer, session) },
         .Show { place } => { out.asks.push(.Close); out.asks.push(.Show { place, put }) },
         .Read { place, text } => { out.asks.push(.Close); out.asks.push(.Read { place, text }) },
@@ -130,6 +133,8 @@ pub enum Go {
     Options,
     Switch { splits: Vec<desk.base.PaneRef> },
     End { computer: str, session: str },
+    /// Into that session, or into a new one of that name.
+    Move { to: Option<u32>, name: str },
     None,
     Run { name: str },
     Show { place: desk.base.Place },
@@ -174,6 +179,7 @@ priv fn around(line: str, at: u64) -> (str, u64) {
 pub fn rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     if o.what == "menu" { return menu_rows(s, f, o) }
     if o.what == "keys" { return key_rows(s, f) }
+    if moves(o.what) { return target_rows(s, f, o) }
     if s.query.trim().is_empty() { home(f) } else { found(s, f) }
 }
 

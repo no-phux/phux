@@ -1,0 +1,29 @@
+# A pane goes into a session that is made for it, and a whole tab into one that is there. Both run on.
+focus
+wait $
+run new-pane
+wait shell @3
+type echo pane-$((1+1))
+key enter
+wait pane-2
+run move-pane-to-session
+wait Type a name for a new session
+type api
+wait New Session: api
+shot move-session.png
+key enter
+gone New Session: api
+sh until phux ls --json api | grep -q '"at"'; do sleep 0.1; done
+wait ended 0
+run new-pane
+wait $
+run split-right
+wait $
+run move-tab-to-session
+wait api
+key enter
+gone Type a name
+sh until [ "$(phux ls --json api | grep -o '"at"' | wc -l)" = 3 ]; do sleep 0.1; done
+wait ended 0
+run show session=api
+wait pane-2

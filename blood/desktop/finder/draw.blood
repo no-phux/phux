@@ -24,10 +24,10 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     if o.what == "menu" { menu(s, f, o, all, first, end, at, mut v) }
     else {
         let keys = o.what == "keys"
-        desk.base.dialog(f, if keys { "Keys" } else { "Find" }, .High, if keys { WIDE } else { FINDER_W }, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
+        desk.base.dialog(f, if keys { "Keys" } else if o.what == MOVE_PANE { "Move Pane to Session" } else if o.what == MOVE_TAB { "Move Tab to Session" } else { "Find" }, .High, if keys { WIDE } else { FINDER_W }, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
             v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: search_height(f) }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
                 v.canvas_static("glass", ui.Size { w: 16.0, h: 16.0 }) { mut p => lens(mut p, ui.canvas.StrokeStyle { width: 1.6, ink: f.look.accent }) }
-                let empty = if keys { "Keys — search commands or shortcuts" } else if f.hand is .Some(_) { "Search" } else if f.window.w < 360.0 { "Search panes or commands…" } else { "Search panes, sessions and commands…" }
+                let empty = if keys { "Keys — search commands or shortcuts" } else if moves(o.what) { "Session, or a new name…" } else if f.hand is .Some(_) { "Search" } else if f.window.w < 360.0 { "Search panes or commands…" } else { "Search panes, sessions and commands…" }
                 let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(desk.base.PAD, 10.0), ..desk.base.lines(f.text_size(desk.base.TITLE), if s.query.is_empty() { f.look.quiet } else { f.look.text }) }
                 v.field("field", desk.base.hinted(empty), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: f.room_for(40.0) }, style: v.style(style) }) { move text => .Typed { text } }
                 v.on_input { move e => pressed(s, f, o, all, e) }
@@ -172,7 +172,7 @@ priv fn shortcuts(f: desk.base.Facts, o: desk.base.Over, all: [Row], at: u64, sw
     let keys: Vec<(str, str)> = []
     if at >= all.len { return keys }
     if all[at].why.is_empty() {
-        keys.push((desk.base.sign(f, .Enter), if o.what == "keys" { "change it" } else if switching { "switch" } else { "open" }))
+        keys.push((desk.base.sign(f, .Enter), if o.what == "keys" { "change it" } else if moves(o.what) { "move" } else if switching { "switch" } else { "open" }))
         if switching { keys.push(("↑↓", "move")); return keys }
     }
     if all[at].go is .Show { .. } | .Visit { .. } { keys.push((desk.base.Chord { key: .Enter, mods: ui.Mods { cmd: true } }.shown(f.mac), "beside")) }
