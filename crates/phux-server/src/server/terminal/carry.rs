@@ -138,6 +138,16 @@ fn read(state: &Opaque, file: &Arc<File>) -> Result<(Head, EngineState), String>
     Ok((head, state))
 }
 
+/// The program that goes on in `state`, if it is of a terminal.
+pub(in crate::server) fn child_of(state: &Opaque) -> Option<i32> {
+    if *state.format != *FORMAT {
+        return None;
+    }
+    let head = state.bytes.split(|byte| *byte == b'\n').next()?;
+    let head: Head = serde_json::from_slice(head).ok()?;
+    Some(head.child)
+}
+
 /// An engine that did not come in one.
 fn in_a_file(whole: &[u8]) -> io::Result<StoredEngine> {
     let file = tempfile::tempfile()?;
@@ -401,7 +411,7 @@ mod tests {
 
     use phux_core::block::Opaque;
 
-    use super::{FORMAT, read};
+    use super::{FORMAT, child_of, read};
 
     type Tested = Result<(), Box<dyn std::error::Error>>;
 
@@ -423,6 +433,8 @@ mod tests {
         let read = |state: &Opaque| read(state, &file);
         let (read_head, read_state) = read(&state(FORMAT, whole.clone()))?;
         assert_eq!((read_head.cols, read_head.child), (80, 7));
+        assert_eq!(child_of(&state(FORMAT, whole.clone())), Some(7));
+        assert_eq!(child_of(&state("acme.carried/1", whole.clone())), None);
         let mut engine = read_state.whole.ok_or("no engine")?;
         assert_eq!(engine.part()?, Some(b"a".to_vec()));
         assert_eq!(engine.part()?, None);

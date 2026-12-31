@@ -55,7 +55,7 @@ use phux_terminal_api::TerminalEngineFactory;
 
 use super::host::Host;
 use super::settings::Current;
-pub(super) use carry::{How, can_go_on};
+pub(super) use carry::{How, can_go_on, child_of};
 pub(super) use copies::Copies;
 use kept::Kept;
 use run::Run;

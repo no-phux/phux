@@ -38,6 +38,14 @@ pub(super) struct Memory {
     hooks: Option<Vec<Did>>,
 }
 
+impl Memory {
+    /// The creators among the children of this process.
+    pub(super) fn maker_pids(&self) -> impl Iterator<Item = i32> {
+        let pids = self.makers.iter().map(|(_, pid)| i32::try_from(*pid));
+        pids.filter_map(Result::ok)
+    }
+}
+
 impl Server {
     /// Whether everyone was told what became of what they sent.
     pub(in crate::server) fn owes_nothing(&self) -> bool {
