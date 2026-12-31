@@ -10,6 +10,7 @@ use phux_core::block::Model;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::{Activity, BlockKey, Change, LeftWhy, Open, Outcome, SessionKey};
+use serde::{Deserialize, Serialize};
 
 use super::same::record;
 use crate::hooks::{AGENT_STATE_UNKNOWN, HookEvent};
@@ -20,6 +21,18 @@ pub(super) struct Heard {
     blocks: BTreeMap<BlockKey, Known>,
     sessions: BTreeMap<SessionKey, String>,
     clients: BTreeMap<u32, Shown>,
+    /// How many wait before hooks hear again what agents do. Each has to
+    /// [let go](Self::let_go).
+    held: usize,
+}
+
+/// What hooks heard of a block, for the next server process. A word that only
+/// a newer one knows is as good as none.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Did {
+    block: BlockKey,
+    says: Open<Activity>,
+    activity: Open<Activity>,
 }
 
 #[derive(Debug, Clone)]
@@ -99,7 +112,53 @@ impl Heard {
             blocks: blocks.map(|block| (block.key, Known::of(&block))).collect(),
             sessions: sessions.map(|one| (one.key, one.name)).collect(),
             clients: BTreeMap::new(),
+            held: 0,
         }
+    }
+
+    /// What hooks heard that agents do.
+    pub(super) fn did(&self) -> Vec<Did> {
+        let blocks = self.blocks.iter();
+        let blocks = blocks.map(|(block, known)| Did {
+            block: *block,
+            says: known.says.into(),
+            activity: known.activity.into(),
+        });
+        blocks.collect()
+    }
+
+    /// Go on from what hooks heard of the server process before.
+    pub(super) fn remember(&mut self, did: Vec<Did>) {
+        for did in did {
+            if let Some(known) = self.blocks.get_mut(&did.block) {
+                known.says = did.says.known().copied().unwrap_or_default();
+                known.activity = did.activity.known().copied().unwrap_or_default();
+            }
+        }
+    }
+
+    /// Hooks hear nothing more of what agents do, until [`Self::let_go`].
+    pub(super) const fn hold(&mut self) {
+        self.held += 1;
+    }
+
+    /// Hooks hear again what agents do, and first what is not as they heard it
+    /// last: `now` is what each block says.
+    pub(super) fn let_go(
+        &mut self,
+        now: impl IntoIterator<Item = (BlockKey, wire::Status)>,
+    ) -> Vec<HookEvent> {
+        self.held = self.held.saturating_sub(1);
+        if self.held > 0 {
+            return Vec::new();
+        }
+        let mut said = Vec::new();
+        for (block, status) in now {
+            said.extend(self.says(block, &status).map(|()| block));
+        }
+        // Only once all is known, since a block is told of with its parts.
+        let news = said.into_iter().filter_map(|block| self.news(block));
+        news.collect()
     }
 
     /// What hooks hear of this change to a session, or to the host.
@@ -115,7 +174,11 @@ impl Heard {
                 let why = left.as_ref().map(|left| &left.why);
                 self.gone(*block, why).into_iter().collect()
             }
-            Change::Status { block, status } => self.status(*block, status).into_iter().collect(),
+            Change::Status { .. } if self.held > 0 => Vec::new(),
+            Change::Status { block, status } => {
+                let news = self.says(*block, status).and_then(|()| self.news(*block));
+                news.into_iter().collect()
+            }
             Change::Client(line) => self.client(line),
             Change::ClientGone { client } => {
                 let was = self.clients.remove(client).unwrap_or_default();
@@ -195,9 +258,8 @@ impl Heard {
         })
     }
 
-    /// A block and its parts are told of as one: each says of the same agent
-    /// what it does.
-    fn status(&mut self, block: BlockKey, status: &wire::Status) -> Option<HookEvent> {
+    /// Take what a block says. `None` when that can't be told.
+    fn says(&mut self, block: BlockKey, status: &wire::Status) -> Option<()> {
         let Open::Known(says) = status.activity else {
             return None;
         };
@@ -210,6 +272,12 @@ impl Heard {
         let known = self.blocks.get_mut(&block)?;
         known.says = says;
         known.agent = ["agent_kind", "agent"].map(detail);
+        Some(())
+    }
+
+    /// What is new of a block and its parts. They are told of as one: each says
+    /// of the same agent what it does.
+    fn news(&mut self, block: BlockKey) -> Option<HookEvent> {
         let whole = self.whole(block);
         let activity = self.does(whole);
         let known = self.blocks.get_mut(&whole)?;
@@ -342,6 +410,53 @@ mod tests {
         assert_eq!(told(BLOCK, Activity::NeedsYou), None);
         assert_eq!(told(PART, Activity::Unknown), None);
         assert_eq!(told(BLOCK, Activity::Working), of_whole("working"));
+    }
+
+    /// The next server process hears again what every agent does, bit by bit.
+    #[test]
+    fn an_upgrade_is_no_news_and_hides_none() -> serde_json::Result<()> {
+        let says = |activity| match status(activity) {
+            Change::Status { status, .. } => (*status).clone(),
+            _ => wire::Status::default(),
+        };
+        let mut before = heard();
+        assert_eq!(
+            before.hear(Some(HERE), &status(Activity::NeedsYou)).len(),
+            1
+        );
+        let goes_on = |before: &Heard| -> serde_json::Result<Heard> {
+            let mut next = heard();
+            next.remember(serde_json::from_value(serde_json::to_value(before.did())?)?);
+            next.hold();
+            for bit in [Activity::Idle, Activity::NeedsYou] {
+                assert!(next.hear(Some(HERE), &status(bit)).is_empty());
+            }
+            Ok(next)
+        };
+        let mut same = goes_on(&before)?;
+        assert!(same.let_go([(BLOCK, says(Activity::NeedsYou))]).is_empty());
+
+        // It changed once nobody was told any more.
+        before.hold();
+        assert!(
+            before
+                .hear(Some(HERE), &status(Activity::Working))
+                .is_empty()
+        );
+        let mut other = goes_on(&before)?;
+        let events = other.let_go([(BLOCK, says(Activity::Working))]);
+        let words = events.first().map(|event| &event.context);
+        let words = words.map(|words| [&words["from"], &words["to"]]);
+        assert_eq!(words, Some([&"blocked".to_owned(), &"working".to_owned()]));
+        assert!(
+            other
+                .hear(Some(HERE), &status(Activity::Working))
+                .is_empty()
+        );
+
+        // There is no next one after all.
+        assert_eq!(before.let_go([(BLOCK, says(Activity::Working))]).len(), 1);
+        Ok(())
     }
 
     #[test]

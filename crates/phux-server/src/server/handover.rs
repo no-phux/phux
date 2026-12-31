@@ -271,7 +271,9 @@ pub(super) async fn stay(
         if let Some(upgrade) = &upgrade {
             let how = upgrade.look_ahead(&asked).await;
             open.send_replace(false);
+            upgrade.host.with(|server, _| server.hold_hooks());
             upgrade.run(asked, how).await;
+            upgrade.host.with(|server, _| server.let_hooks_go());
             open.send_replace(true);
         }
     }
