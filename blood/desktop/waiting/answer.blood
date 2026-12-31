@@ -7,7 +7,7 @@ priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let all = cards(s, f)
     let .Some(row) = card_of(all, id) else { return }
     if row.about is .Approval { s.fault = "An approval is not sent with Return. Use its own key."; return }
-    if row.about != .Question { return }
+    if !takes_words(row) { return }
     let text = draft_text(s, id).trim()
     if text.is_empty() { return }
     if text.len() > 4096 { s.fault = "The answer is too long. The limit is 4096 bytes."; return }
