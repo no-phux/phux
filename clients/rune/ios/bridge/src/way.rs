@@ -20,11 +20,14 @@ const DIAL: Duration = Duration::from_secs(15);
 
 /// Whether another try is of no use, and what to say. Never what the peer
 /// said, nor an error that may have a credential in it.
-const fn why_it_ended(why: &WayError) -> (bool, &'static str) {
+fn why_it_ended(why: &WayError) -> (bool, &'static str) {
     match why {
         WayError::Refused(_) => (true, "The server refused this phone. Pair it again."),
         WayError::Nonsense(_) => (true, "The server sent an invalid frame."),
-        WayError::Broke(_) => (false, "The connection failed."),
+        WayError::Broke(_) => {
+            let known = why.only_phux_is_silent();
+            (false, known.unwrap_or("The connection failed."))
+        }
     }
 }
 
