@@ -77,19 +77,23 @@ credential is another person, not an extension of the owner's authority.
 
 ### Audience binding
 
-A credential names one server; a local delegated agent credential also names
-one session. A hop grants no authority elsewhere. Relay route admission is not
-consumer authorization: relayed consumers use end-to-end TLS with the origin,
-which authenticates workload certificates and enforces scopes.
+A credential names one server. A hop grants no authority elsewhere. Relay
+route admission is not consumer authorization: relayed consumers use end-to-end
+TLS with the origin, which authenticates workload certificates and enforces
+scopes.
 
 ### Narrow delegation that keeps the human
 
 Committed changes record an [`Actor`](../crates/phux-core/src/actor.rs),
 including `on_behalf_of` when a delegated principal exercises another
-principal's grant. Delegation only narrows. The current local agent grant
-carries Inventory, Observe, Input, and Bind on its own session (12 hours
-default, 24 max) in memory, not in the
-workload registry ([agent safety](./agent-reference.md#safety)).
+principal's grant. Delegation only narrows.
+
+**The 2.0 server mints no delegated credential:** nothing sets `on_behalf_of`,
+and an agent in a pane has the owner's socket
+([agent safety](./agent-reference.md#safety)). In 1.x `phux agent start` made
+one. It carried Inventory, Observe, Input, and Bind on its own session (12 hours
+default, 24 max), in memory and not in the workload registry. What follows are
+the constraints for whoever brings it back.
 
 Minting or withdrawing a delegated credential requires Terminate on the owner
 socket; scoped grants cannot mint and there is no Mint capability. A scoped
@@ -98,13 +102,13 @@ implemented. Running a Lead with owner authority requires a person attending,
 never as an unattended credential-minting workaround. A future worker-launch
 grant must mint with the owner keeper (or a human pre-mint), restricted to the
 task's owner-created sessions and on-behalf-of human, no broader than the
-current local agent grant, with the Lead recorded as delegator and credentials
+1.x agent grant, with the Lead recorded as delegator and credentials
 ending with the task.
 
-A cold restart drops the ledger and ends every delegated credential: **no
-unattended re-mint** without a durable grant ledger and explicit authority
-design. In-place upgrade preserves the live ledger. Cloud agents and bots have
-no implicit path to local credentials merely because an adapter can call phux.
+A cold restart ends every delegated credential, and an in-place upgrade keeps
+them: **no unattended re-mint** without a durable grant ledger and explicit
+authority design. Cloud agents and bots have no implicit path to local
+credentials merely because an adapter can call phux.
 
 ### Origin checks
 

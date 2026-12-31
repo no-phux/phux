@@ -327,12 +327,9 @@ asked.
 - **Destructive commands ask.** `kill`, `rm`, `detach`, `approve`, and the
   `interrupt`, `terminate` and `kill` signals ask on a terminal and refuse
   without `--yes` when there is none.
-- **`phux agent start` mints a narrower key.** It can list, read and type
-  into panes in its own session only (`INVENTORY`, `OBSERVE`, `INPUT`,
-  `BIND`), and ends on expiry (12 hours by default), session deletion,
-  withdrawal, or server restart. `phux whoami --json` shows its
-  `on_behalf_of`. **This is not a sandbox:** any program running as your user
-  can reach the main socket.
+- **An agent in a pane has your full rights.** Any program running as your user
+  can reach the main socket, also one that `phux agent start` started. A 1.x
+  server gave that one a narrower key; phux 2.0 does not.
 - **Held actions wait for you.** A key enrolled with a held verb such as
   `?signal` waits for `phux approve ID` or `phux deny ID`; `phux approvals`
   lists them ([security](./security.md)).

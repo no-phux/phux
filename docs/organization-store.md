@@ -53,6 +53,27 @@ they are gone, and the next server starts again what
 started twice: where it is not certain that the one before has ended, the block
 waits for a person.
 
+### A lost run
+
+[`before.rs`](../crates/phux-server/src/server/before.rs) settles each run that
+an earlier server left. It looks for the program by its recorded identity, never
+by its process id alone, and gives it half a second to be gone.
+
+| What it finds | The run |
+| --- | --- |
+| The program is gone | Ended, and nobody saw how |
+| It is still there | Lost |
+| No word whether it was started | Lost |
+
+- No new run starts on a lost one: `may_be_running`.
+- The server goes on looking for a program that is still there, and the run has
+  ended once that has. No restart is needed for it.
+- Closing the block, as `phux kill` does, ends the program too, if it is certain
+  that it is the one on record. It is asked first and then made to.
+
+So a lost run needs neither a guessed `kill` nor an edit of the store. The
+[test with a killed server](../crates/phux/tests/server/life.rs) goes through it.
+
 ## What came from phux 1.x
 
 The first start on the usual socket reads the store of 1.x, `org/v1.sqlite3`,

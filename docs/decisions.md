@@ -105,8 +105,8 @@ When changing a decision, update its tests and documentation.
 - Agent panes are named after their kind, unique on the server (`opencode`,
   `opencode-2`); a name never moves to another pane. A chosen name is stored
   as written; a shared one is ambiguous, never guessed.
-- The owner socket has full same-UID authority; delegated sockets only narrow
-  it. Remote consumers need scoped mTLS plus bearer admission
+- The owner socket has full same-UID authority, also for an agent in a
+  pane. Remote consumers need scoped mTLS plus bearer admission
   ([remote](./remote.md)).
 - Clients pin the server's CA at pairing and never learn one from a
   connection. Enrollment tickets are single-use.
@@ -132,7 +132,8 @@ When changing a decision, update its tests and documentation.
   Alternate screens are never kept
   ([security](./security.md#kept-scrollback)).
 - One keeper writes each work store; shared work has one home store.
-  Delegated credentials cannot mint ([substrate](./substrate.md)).
+  A delegated credential, which 2.0 has none of yet, may not mint another
+  ([substrate](./substrate.md)).
 - Lua (`phux-lua`) is the one embedded scripting runtime for Rex-compatible
   configuration, plugins, and scripts; other logic lives in scripts that call
   `phux`. Plugin actions stay external (`stdio-v1` JSON lines for interactive
