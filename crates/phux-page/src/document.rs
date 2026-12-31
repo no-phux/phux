@@ -5,16 +5,17 @@
 //! folder of its own: this only keeps what it was given, and says it again.
 
 use phux_core::block::{Opaque, Outcome};
+use phux_protocol::v2::host::{TEXT, TextAsked};
 use phux_resource::creator::{
-    Body, Call, CallFailed, InputVerdict, MAX_SNAPSHOT_BYTES, NewSnapshot, Report, Start, Status,
-    Tag, status_line,
+    Body, Call, CallFailed, InputVerdict, MAX_SNAPSHOT_BYTES, NewSnapshot, Report, Rows, Start,
+    Status, Tag, status_line,
 };
 use phux_tile::{Order, Said, Voice, failed_at};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::declare::CONTENT;
-use crate::methods::{answer, refused};
+use crate::methods::{answer, args, refused, rows};
 
 /// The method that gives a tile its content. The argument is the content
 /// itself, and its format says what it is.
@@ -68,6 +69,8 @@ struct Document {
     voice: Voice,
     name: String,
     content: Option<Opaque>,
+    /// Its text, once somebody looked for something in it.
+    rows: Option<Rows>,
     /// The server has not taken the last one yet.
     is_busy: bool,
     /// The server does not have what is here.
@@ -122,6 +125,7 @@ impl Document {
             name: options.name,
             is_new: content.is_some(),
             content,
+            rows: None,
             is_busy: false,
         })
     }
@@ -135,14 +139,31 @@ impl Document {
     }
 
     fn asked(&mut self, call: Call) -> Result<Opaque, CallFailed> {
+        if call.method.as_str() == TEXT {
+            return self.text(&call);
+        }
         if call.method.as_str() != WRITE {
             return Err(refused(format!("a document has no {}", call.method)));
         }
         let content = content(call.args, &FORMATS)?;
         self.voice.say(keep(&content));
         self.content = Some(content);
+        self.rows = None;
         self.is_new = true;
         Ok(answer(&serde_json::json!({})))
+    }
+
+    /// The text as it was given. What a picture shows nobody can read.
+    fn text(&mut self, call: &Call) -> Result<Opaque, CallFailed> {
+        let TextAsked { up, .. } = args(call)?;
+        let given = self.content.as_ref().map_or("", |content| {
+            // It was looked at when it came.
+            let is_text = !content.format.starts_with("image/");
+            let text = is_text.then(|| std::str::from_utf8(&content.bytes));
+            text.and_then(Result::ok).unwrap_or_default()
+        });
+        let all = self.rows.get_or_insert_with(|| Rows::new(given));
+        rows(all, up)
     }
 
     /// Give the server the newest, once it has the one before.

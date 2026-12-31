@@ -98,8 +98,18 @@ impl Tools {
 
     /// Ask, and wait for the answer. Whoever gives up waiting leaves nothing.
     pub(crate) async fn ask(&self, method: &str, params: Value) -> Answer {
+        self.ask_in(None, method, params).await
+    }
+
+    /// The same, of what `session` is about when that is not the page.
+    pub(crate) async fn ask_in(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> Answer {
         let (send, answer) = oneshot::channel();
-        let id = self.say(method, &params);
+        let id = self.say_in(session, method, &params);
         let _waits = Waits { of: self, id };
         if !self.is_gone.get() {
             self.waits.borrow_mut().insert(id, send);
@@ -110,6 +120,10 @@ impl Tools {
     /// Ask without wanting the answer. Everything is carried out in the order
     /// it was asked.
     pub(crate) fn say(&self, method: &str, params: &Value) -> u64 {
+        self.say_in(None, method, params)
+    }
+
+    fn say_in(&self, session: Option<&str>, method: &str, params: &Value) -> u64 {
         let id = self.asked.get() + 1;
         self.asked.set(id);
         let mut message = json!({"id": id, "method": method, "params": params});
@@ -117,9 +131,11 @@ impl Tools {
         let of_browser = ["Target.", "Browser."]
             .iter()
             .any(|of| method.starts_with(of));
-        if let Some(session) = self.session.borrow().as_ref().filter(|_| !of_browser) {
+        let page = self.session.borrow();
+        if let Some(session) = session.or(page.as_deref()).filter(|_| !of_browser) {
             message["sessionId"] = json!(session);
         }
+        drop(page);
         let mut line = message.to_string().into_bytes();
         line.push(0);
         if self.silent.get().is_none() {

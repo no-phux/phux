@@ -8,6 +8,7 @@
 //! - `page`: one page, from its browser's start to its end.
 //! - `document`: a text or a picture, which needs no browser.
 //! - `methods`: what can be asked of a page by name.
+//! - `find`: looking for text in all of a page, and marking it there.
 //! - `address`: where a page may go.
 //! - `keys`: keys and the pointer, in the browser's words.
 //! - `open`: having one made, from any other program.
@@ -21,6 +22,7 @@ mod address;
 mod browser;
 mod declare;
 mod document;
+mod find;
 mod keys;
 mod methods;
 mod open;

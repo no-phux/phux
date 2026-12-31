@@ -19,7 +19,7 @@ A method needs the verbs beside it ([who can do what](../authority.md)). A creat
 | `phux.agent` | `session` | `OBSERVE` | `read` |
 | `phux.chat` | `chat` | `INPUT` | `phux.tell/1` |
 | `phux.chat` | `chat` | `INPUT+ORGANIZE` | `add`, `remove` |
-| `phux.chat` | `chat` | `OBSERVE` | `read` |
+| `phux.chat` | `chat` | `OBSERVE` | `read`, `text` |
 | `phux.mission` | `board` | `CREATE+INPUT+ORGANIZE` | `start`, `auto`, `auto_add` |
 | `phux.mission` | `board` | `INPUT+ORGANIZE` | `take`, `done`, `reopen`, `brief`, `auto_off` |
 | `phux.share` | `folder` | `INPUT` | `share.write`, `share.edit`, `share.move`, `share.remove`, `share.restore` |
@@ -34,9 +34,10 @@ A method needs the verbs beside it ([who can do what](../authority.md)). A creat
 | `phux.terminal` | `command` | `INPUT` | `clipboard` |
 | `phux.terminal` | `command` | `INPUT+SIGNAL` | `signal`, `end` |
 | `phux.terminal` | `command` | `OBSERVE` | `ports`, `GET_SCREEN`, `text` |
-| `sh.phux.page` | `page` | `INPUT` | `navigate`, `back`, `forward`, `reload`, `click`, `drag`, `type`, `paste`, `key`, `scroll`, `write` |
-| `sh.phux.page` | `page` | `OBSERVE` | `copy`, `tree`, `look` |
+| `sh.phux.page` | `page` | `INPUT` | `navigate`, `back`, `forward`, `reload`, `click`, `drag`, `type`, `paste`, `key`, `scroll`, `write`, `find` |
+| `sh.phux.page` | `page` | `OBSERVE` | `copy`, `tree`, `look`, `text` |
 | `sh.phux.page` | `document` | `INPUT` | `write` |
+| `sh.phux.page` | `document` | `OBSERVE` | `text` |
 | `sh.phux.window` | `app` | `INPUT` | `copy`, `tree`, `click`, `drag`, `type`, `paste`, `key`, `scroll` |
 | `sh.phux.window` | `app` | `OBSERVE` | `look` |
 | `sh.phux.window` | `window` | `INPUT` | `copy`, `tree`, `click`, `drag`, `type`, `paste`, `key`, `scroll` |
