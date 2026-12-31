@@ -1,0 +1,41 @@
+/// One number of what needs the person, whichever place shows it.
+namespace desk.app
+
+priv fn agent_says(mut a: App, i: u64, state: str) {
+    a.lines[0].core.client.panes[i].agent = "claude"
+    a.lines[0].core.client.panes[i].agent_state = state.clone()
+}
+
+/// The panes that their rows, and the phone's widget, mark as asking.
+priv fn rows_asking(a: App) -> u64 {
+    let n: u64 = 0
+    for t in tabs_of(a.lines[0]) { for p in t.panes { if p.mark is .Asks { n += 1 } } }
+    n
+}
+
+test "a blocked agent counts as its mark says, with a question or not, and a finished one does not" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    agent_says(mut a, 0, "blocked")
+    agent_says(mut a, 1, "done")
+    let _ = a.settle()
+    assert rows_asking(a) == 1 && a.waits_for_person() == 1
+    // What it asks makes it no second one.
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Go?" })
+    let _ = a.settle()
+    assert rows_asking(a) == 1 && a.waits_for_person() == 1 && a.waiting()[0].open()
+    agent_says(mut a, 0, "working")
+    a.lines[0].core.client.panes[0].ask = .None
+    let _ = a.settle()
+    assert rows_asking(a) == 0 && a.waits_for_person() == 0
+}
+
+test "a blocked agent of another session counts too, unless it is muted" {
+    let a = app_with("")
+    attached(mut a, 0, [1])
+    let far = bphux.state.FarAgent { pane: bphux.state.PaneId.local(9), session: "there", session_id: 2, name: "claude", state: "blocked" }
+    a.lines[0].core.client.far_agents = [far.clone(), bphux.state.FarAgent { pane: bphux.state.PaneId.local(8), state: "done", ..far.clone() }]
+    assert a.waiting().len() == 1 && a.waiting()[0].id is .None
+    a.lines[0].core.client.far_agents = [bphux.state.FarAgent { notices: .Off, ..far }]
+    assert a.waiting().is_empty()
+}

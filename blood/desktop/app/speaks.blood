@@ -40,7 +40,7 @@ priv fn App.goal_of(a: App, w: u64, on: Option<desk.base.PaneRef>) -> Result<(de
     if a.windows[w].top() is .Some(o) && o.area == "waiting" {
         let id = a.windows[w].areas.waiting.chosen.clone()
         for q in f.waiting { if q.is(id) { return .Ok((.Question { id, win: a.windows[w].id }, ANSWER.clone())) } }
-        return .Err("An approval is given with its key or its button, not by voice.")
+        return .Err("Only a question is answered by voice. An approval has its key and its button.")
     }
     let .Some(at) = on else { return .Err("No pane has the keyboard.") }
     if a.no_words(at) is .Some(why) { return .Err(why) }
