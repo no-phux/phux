@@ -235,5 +235,5 @@ priv fn muted_word(panes: [desk.base.PaneRow]) -> str {
 }
 
 priv fn rank(mark: desk.base.Mark) -> u64 {
-    match mark { .Quiet | .Hidden | .Ended => 0, .Working => 1, .Rang => 2, .Finished => 3, .Failed => 4, .Asks => 5 }
+    match mark { .Quiet | .Hidden | .Ended => 0, .Printed => 1, .Working => 2, .Rang => 3, .Finished => 4, .Failed => 5, .Asks => 6 }
 }

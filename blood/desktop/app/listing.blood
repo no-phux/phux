@@ -121,7 +121,7 @@ priv fn row_of(l: desk.line.Line, p: view bphux.state.Pane) -> desk.base.PaneRow
     let given = !p.title.trim().is_empty()
     desk.base.PaneRow {
         pane: desk.base.PaneRef { line: l.id, pane: p.id.clone() }, name: called(p), given, idle: p.own_shell && !given && p.agent.is_empty(), agent: desk.base.if_any(p.agent), state: desk.base.if_any(p.agent_state),
-        asks: asks(p), mark: mark_of(p), notices: p.notices, path: if p.is_content { "" } else { folder_of(l.core.client, p).trim() }, runs: runs_of(l.core, p), title: p.program_title.clone(), exit: exit_of(p.last_exit), kind: l.core.shown_in(p.id),
+        asks: asks(p), mark: with_output(l, p.id, mark_of(p)), notices: p.notices, path: if p.is_content { "" } else { folder_of(l.core.client, p).trim() }, runs: runs_of(l.core, p), title: p.program_title.clone(), exit: exit_of(p.last_exit), kind: l.core.shown_in(p.id),
     }
 }
 
@@ -169,6 +169,7 @@ priv fn row_elsewhere(l: desk.line.Line, id: bphux.state.PaneId) -> desk.base.Pa
         row.asks = p.ask is .Some(_) && !p.asker_gone
         row.mark = match mark_from(row.asks, state) { .Quiet | .Working if p.ended is .Some(_) => .Ended, m => m }
     }
+    row.mark = with_output(l, id, row.mark)
     row
 }
 
@@ -229,6 +230,13 @@ priv fn mark_of(p: view bphux.state.Pane) -> desk.base.Mark {
         .Some(.Working) => .Working,
         _ => .Quiet,
     }
+}
+
+/// What nobody saw it print shows only where nothing else is to be said. The server keeps one mark for a pane,
+/// and a bell takes the place of the output.
+priv fn with_output(l: desk.line.Line, id: bphux.state.PaneId, mark: desk.base.Mark) -> desk.base.Mark {
+    if mark is .Quiet && l.core.marks.any({ m => m.pane == id && m.mark is .Bell }) { return .Rang }
+    if mark is .Quiet && l.core.marks.any({ m => m.pane == id && m.mark is .Output }) { .Printed } else { mark }
 }
 
 priv fn mark_from(asks: bool, state: str) -> desk.base.Mark {

@@ -288,7 +288,7 @@ test "working and finished leave the same name width and keep rename aligned" {
         let at = ui.Rect.new(0.0, 0.0, width, 600.0)
         f.list = .Some(at)
         let (left, _) = field_at(State {}, f, at, 3, r.depth)
-        for mark in [desk.base.Mark.Working, desk.base.Mark.Finished] {
+        for mark in [desk.base.Mark.Working, desk.base.Mark.Finished, desk.base.Mark.Printed] {
             r.mark = mark
             let v = ui.View.new<Msg>(64, width - 2.0 * PAD, desk.base.ROW)
             let id = v.scope_id().child("in")

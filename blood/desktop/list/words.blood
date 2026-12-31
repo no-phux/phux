@@ -72,7 +72,7 @@ priv fn row_name(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     let (what, place) = if r.depth < 2 || !r.also.is_empty() { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
     // Long names get the flexible column. Keep the folder in the same line when space is tight.
     let need = what.len().to_f32() * f.wide_as(desk.base.LETTER, desk.base.SMALL) + inset(r.depth) + name_space(f, r) + 7.0 * PAD
-    if place.is_empty() || !(r.mark is .Quiet) || f.list is .Some(at) && need > at.w {
+    if place.is_empty() || !(r.mark is .Quiet | .Printed) || f.list is .Some(at) && need > at.w {
         let full = if r.also.is_empty() { r.text.clone() } else { "${r.text} · ${r.also}" }
         desk.base.one_line("name", full, .Fill, name_style(f, r), mut v)
         return
@@ -95,16 +95,19 @@ priv fn row_status(f: desk.base.Facts, r: Row, narrow: bool, mut v: ui.View<Msg>
     if !r.muted.is_empty() { v.text("muted", r.muted, v.style(small)) }
     if r.mark is .Quiet { return }
     if !narrow && !r.lasts.is_empty() { v.text("time", r.lasts, v.style(small)) }
-    if r.mark is .Working | .Finished {
+    if r.mark is .Working | .Finished | .Printed {
         v.canvas_static("state", ui.Size { w: 12.0, h: 12.0 }) { mut p =>
             if r.mark is .Working {
                 p.arc(ui.canvas.Pt.new(6.0, 6.0), 4.0, -1.571, 3.142, ui.canvas.StrokeStyle { width: 2.0, ink: f.look.accent })
+            } else if r.mark is .Printed {
+                p.arc(ui.canvas.Pt.new(6.0, 6.0), 1.5, 0.0, 6.284, ui.canvas.StrokeStyle { width: 3.0, ink: f.look.quiet })
             } else {
                 let pen = ui.canvas.StrokeStyle { width: 1.7, ink: f.look.good }
                 stroke(mut p, pen, 1.5, 6.0, 4.75, 9.25)
                 stroke(mut p, pen, 4.25, 9.25, 10.5, 2.5)
             }
         }
+        v.describe_label(r.mark.word())
         return
     }
     v.text("state", r.mark.word(), v.style(desk.base.words(size, mark_ink(f, r.mark))))
@@ -164,6 +167,6 @@ priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
         .Asks | .Rang => f.look.warn,
         .Failed => f.look.bad,
         .Finished => f.look.good,
-        .Quiet | .Hidden | .Ended | .Working => f.look.quiet,
+        .Quiet | .Hidden | .Ended | .Printed | .Working => f.look.quiet,
     }
 }
