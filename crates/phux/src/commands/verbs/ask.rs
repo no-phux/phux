@@ -12,7 +12,7 @@ use phux_protocol::v2::terminal::{
     ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, RENEW_SECS, UNASK,
 };
 use serde_json::{Value, json};
-use tokio::time::{Duration, Instant, timeout};
+use tokio::time::{Duration, Instant, timeout, timeout_at};
 
 use super::asks::{at_of, call, written};
 use super::{Done, EXIT_FAILURE, Refusal, Server, agents, codes, without};
@@ -23,6 +23,9 @@ use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
 /// How long a server has to take a question back once its asker is stopped.
 const TAKEN_BACK_WITHIN: Duration = Duration::from_secs(5);
+
+/// How long a wait whose time is up looks once more whether there is an answer.
+const LAST_LOOK: Duration = Duration::from_secs(1);
 
 const LEAVE: &str = "leave it out; the words of the question can say it";
 
@@ -288,13 +291,38 @@ impl One {
         agents::watched(server, &self.block).await.map(drop)
     }
 
-    /// Its answer, or that it was taken back. The block is
-    /// [watched](agents::watched) since before it was asked.
+    /// Its answer, or that it was taken back, or until `deadline`, also while
+    /// the server is away. The block is [watched](agents::watched) since before
+    /// it was asked.
     async fn wait(
         &self,
         server: &mut Server,
         deadline: Option<Instant>,
     ) -> Result<AskState, Refusal> {
+        server.waits = true;
+        let Some(at) = deadline else {
+            return self.over(server).await;
+        };
+        if let Ok(state) = timeout_at(at, self.over(server)).await {
+            return state;
+        }
+        // The answer may have come just now.
+        let last = timeout(LAST_LOOK, self.said(server, Some(false))).await;
+        if let Ok(Ok(Ok(said))) = last
+            && let state @ AskState::Answered { .. } = read(&said)?
+        {
+            return Ok(state);
+        }
+        Err(Refusal::new(
+            codes::TIMED_OUT,
+            "nobody has answered it yet, and it stays open",
+            format!("`{}` reads the answer", self.command()),
+            EXIT_WAIT_TIMEOUT,
+        ))
+    }
+
+    /// What ended it.
+    async fn over(&self, server: &mut Server) -> Result<AskState, Refusal> {
         let key = same(&self.block.block.block).map_err(LinkError::from)?;
         let mut renews = Instant::now();
         loop {
@@ -317,27 +345,7 @@ impl One {
                     Err(why) => return Err(why.into()),
                 }
             }
-            let slept = async {
-                match deadline {
-                    Some(at) => tokio::time::sleep_until(at).await,
-                    None => std::future::pending().await,
-                }
-            };
             tokio::select! {
-                () = slept => {
-                    // The answer may have come just now.
-                    if let Ok(said) = self.said(server, Some(false)).await?
-                        && let state @ AskState::Answered { .. } = read(&said)?
-                    {
-                        return Ok(state);
-                    }
-                    return Err(Refusal::new(
-                        codes::TIMED_OUT,
-                        "nobody has answered it yet, and it stays open",
-                        format!("`{}` reads the answer", self.command()),
-                        EXIT_WAIT_TIMEOUT,
-                    ));
-                }
                 () = tokio::time::sleep_until(renews) => {}
                 next = server.link.next() => match next {
                     // Asking it again finds the next server.

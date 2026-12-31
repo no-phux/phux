@@ -155,6 +155,7 @@ pub(super) async fn linked_there(server: &Server, computer: &str) -> Result<Serv
         link,
         json: server.json,
         socket: server.socket.clone(),
+        waits: false,
     })
 }
 

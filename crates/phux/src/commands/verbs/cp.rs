@@ -76,7 +76,13 @@ async fn end(
     let socket = far.as_ref().map_or(&*server.socket, Far::socket).to_owned();
     let link = connect(&socket).await?;
     let json = server.json;
-    Ok(End::new(Server { link, json, socket }, far))
+    let server = Server {
+        link,
+        json,
+        socket,
+        waits: false,
+    };
+    Ok(End::new(server, far))
 }
 
 /// The server that takes it shows the file once the digest of the one that

@@ -37,6 +37,7 @@ pub(super) async fn serve(server: Server, signs_all: bool) -> Done {
         link: back(&socket).await?,
         json: false,
         socket: socket.clone(),
+        waits: false,
     };
     outln!("Serving your ssh-agent to panes on {host}; {how}; Ctrl-C stops");
     loop {

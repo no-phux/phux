@@ -48,6 +48,7 @@ pub(super) async fn wait(mut server: Server, args: WaitArgs) -> Done {
         }
     }
     let json = server.json;
+    server.waits = true;
     let result = poll(
         &condition,
         deadline,
@@ -121,6 +122,7 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
         return Ok(report(unknown, &target, json));
     };
     typed?;
+    server.waits = true;
     let mut shell = Shell {
         server,
         block: found,

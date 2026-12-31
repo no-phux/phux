@@ -5,7 +5,7 @@
 use std::error::Error;
 use std::net::{SocketAddr, UdpSocket};
 use std::process::{Child, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -239,5 +239,94 @@ fn a_computer_that_joined_on_the_port_of_1x_finds_the_hub_beside_it() -> Result<
     old.wait()?;
     hub.stops()?;
     server.wait()?;
+    Ok(())
+}
+
+/// Whoever waits there goes on, though the computer is away for a moment.
+#[test]
+fn waits_outlast_an_upgrade_of_the_hub() -> Result<(), Box<dyn Error>> {
+    let (here, there) = (Computer::new()?, Computer::new()?);
+    paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
+    let own = two_free()?.0.to_string();
+    let mut servers = [serves(&here, &own)?, there.starts(&["--session", "work"])?];
+    until("its port", || {
+        let status = here.phux(&["status", "--json"]).ok()?;
+        let status = (status.code == Some(0)).then(|| status.json())?;
+        status["remote_listeners"][0]["bound"]
+            .as_bool()?
+            .then_some(())
+    });
+    joins(&there, &here, "box", &own, &[])?;
+    until("the link", || {
+        (here.phux(&["ls", "box"]).ok()?.code == Some(0)).then_some(())
+    });
+    let spawned = there.phux(&["spawn", "--json", "--session", "work", "--", "/bin/cat"])?;
+    let cat = format!("@{}", spawned.json()["terminal_id"]);
+    let far = format!("box/{cat}");
+
+    let begins = |args: &[&str]| {
+        let mut command = here.command(args);
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        command.spawn()
+    };
+    let go = there.home.path().join("go");
+    let line = "touch began; while [ ! -f go ]; do sleep 0.1; done; echo it-is-done";
+    let line = format!("cd '{}'; {line}", there.home.path().display());
+    let waits = [
+        begins(&["wait", "--timeout", "90", "--until", "needle", &far])?,
+        begins(&["run", "--timeout", "90", "box/@1", &line])?,
+        begins(&[
+            "ask",
+            "--wait",
+            "--timeout",
+            "90",
+            "--id",
+            "go",
+            &far,
+            "Go?",
+        ])?,
+    ];
+    until("the command", || {
+        there.home.path().join("began").exists().then_some(())
+    });
+    until("the question", || {
+        let open = there.phux(&["agent", "questions", &cat]).ok()?;
+        open.out.contains("Go?").then_some(())
+    });
+    here.does(&["upgrade"])?;
+    std::fs::write(go, "")?;
+    there.does(&["agent", "answer", "--id", "go", "--text", "yes", &cat])?;
+    there.does(&["send-keys", &cat, "needle", "Enter"])?;
+    for (child, told) in waits.into_iter().zip(["", "it-is-done", "yes"]) {
+        let ended = child.wait_with_output()?;
+        assert!(ended.status.success(), "{told}: {ended:?}");
+        let out = String::from_utf8(ended.stdout)?;
+        assert!(out.contains(told), "{out}");
+    }
+
+    // It is away for good: a wait has only its own time.
+    let began = Instant::now();
+    let late = begins(&[
+        "ask",
+        "--wait",
+        "--timeout",
+        "8",
+        "--id",
+        "late",
+        &far,
+        "Late?",
+    ])?;
+    until("the last question", || {
+        let open = there.phux(&["agent", "questions", &cat]).ok()?;
+        open.out.contains("Late?").then_some(())
+    });
+    there.stops()?;
+    let late = late.wait_with_output()?;
+    assert_eq!(late.status.code(), Some(124), "{late:?}");
+    assert!(began.elapsed() < Duration::from_secs(30));
+    here.stops()?;
+    for server in &mut servers {
+        server.wait()?;
+    }
     Ok(())
 }

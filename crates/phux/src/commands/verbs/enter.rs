@@ -41,6 +41,7 @@ pub(crate) fn attach_there(
         link,
         json: false,
         socket: far.socket().to_owned(),
+        waits: false,
     };
     done(runtime, Ok(server), |server| {
         attach::there(server, computer, session, rec)

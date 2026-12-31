@@ -7,13 +7,81 @@ use std::time::Duration;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{ANOTHER_PATH, not_a_socket};
+use phux_core::SessionKey;
 use tokio::time::error::Elapsed;
+use tokio::time::{Instant, sleep, timeout};
 
-use super::{greeted, old};
+use super::{BACK_WITHIN, LOOK_AGAIN, Server, answers_within, connect, greeted, old};
 use crate::commands::attach::far;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::update::handoff::typed_at;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE};
+
+/// How long another computer may be away: longer than an upgrade or a restart
+/// takes, of the server there or of the one here that it is linked to.
+const FAR_BACK_WITHIN: Duration = Duration::from_secs(60);
+/// Between two tries to reach it. While a computer that joined this one is
+/// away, the server here says so at once.
+const PAUSE: Duration = Duration::from_millis(500);
+
+impl Server {
+    /// Connect once more, after the server was replaced, and watch what was
+    /// watched. Where a verb waits for something, another computer may first
+    /// have to come back; whoever has less time may drop this.
+    pub(super) async fn again(&mut self) -> Result<(), Refusal> {
+        let watched = self.link.watched();
+        self.link = self.reached(self.back_by()).await?;
+        if let Some(session) = watched {
+            self.keep(session).await?;
+        }
+        Ok(())
+    }
+
+    /// Keep the records of the session with this key. Each server that answers
+    /// may be replaced before it has said them.
+    pub(super) async fn keep(&mut self, session: SessionKey) -> Result<(), Refusal> {
+        let until = self.back_by();
+        loop {
+            match self.link.watch(session).await {
+                Err(why) if why.is_lost() && Instant::now() < until => {
+                    sleep(LOOK_AGAIN).await;
+                    self.link = self.reached(until).await?;
+                }
+                watched => return Ok(watched?),
+            }
+        }
+    }
+
+    fn back_by(&self) -> Instant {
+        let most = if self.is_patient() {
+            FAR_BACK_WITHIN
+        } else {
+            BACK_WITHIN
+        };
+        Instant::now() + most
+    }
+
+    fn is_patient(&self) -> bool {
+        self.waits && far::is_way(&self.socket)
+    }
+
+    /// The server that answers now, or until then where that is waited for.
+    async fn reached(&self, until: Instant) -> Result<Link, Refusal> {
+        while self.is_patient() && Instant::now() < until {
+            let within = answers_within();
+            match timeout(within, Box::pin(greeted(&self.socket))).await {
+                Ok(Ok(link)) => return Ok(link.answers_within(within)),
+                Err(_) | Ok(Err(LinkError::Io(_) | LinkError::Over(_) | LinkError::Silent(_))) => {
+                    sleep(PAUSE).await;
+                }
+                // Its socket goes when the way is given up for good. What is
+                // wrong is said below.
+                Ok(Err(_)) => break,
+            }
+        }
+        Box::pin(connect(&self.socket)).await
+    }
+}
 
 pub(super) async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
     let met = match tokio::time::timeout(within, greeted(socket)).await {
