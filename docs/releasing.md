@@ -107,6 +107,12 @@ every four hours with everything in it, and Blood's newest compiler. By
 hand: `gh workflow run blood.yml --ref BLOOD`. For one commit that is on
 `BLOOD`: `gh workflow run next.yml --ref BLOOD -f sha=COMMIT`.
 
+An integration for phux 2.0 goes out from `BLOOD` as `X.Y.Z-blood.N`, under npm's tag `blood`, so
+that phux 1.x keeps `latest`. Its version is in its `package.json` and in
+`.release-please-manifest.json`. Push the tag `opencode-plugin-vX.Y.Z-blood.N`, make a draft release
+for it, and run `gh workflow run agent-integration-release.yml --ref BLOOD -f tag=TAG -f dry_run=false`.
+When `BLOOD` merges, the commands that name `@blood` lose it.
+
 ## LTS
 
 `lts` gives installs fewer, vetted updates (`phux channel lts`, or the

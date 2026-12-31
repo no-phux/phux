@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.17.0-blood.1 (2026-12-31)
+
+For phux 2.0, under the npm tag `blood`. phux 1.x keeps 0.16.
+
+### Features
+
+* A chat can begin at OpenCode's first screen, before any message.
+* phux learns which session a pane shows, and never what is said in it.
+* `/phux` in OpenCode Desktop begins a session, and `/phux NAME` comes back to it.
+* `phux_ls` takes the place of `phux_documents`.
+
+### Bug Fixes
+
+* The session stays when OpenCode loads the plugin again.
+
+### Removed
+
+* Mail through `phux chat run`, which phux 2.0 does not have.
+
 ## [0.16.5](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.4...opencode-plugin-v0.16.5) (2026-12-26)
 
 

@@ -30,7 +30,7 @@ phux new --json -s web -c ~/src/web -- codex
 
 fx runs through the built-in `fx acp` profile ([ACP sessions](./acp.md)) or as
 an [MCP](#mcp) client. On OpenCode 1.x, install the plugin with
-`opencode plugin @phux/opencode`. The optional
+`opencode plugin @phux/opencode@blood`. The optional
 [OpenCode Rune fleet panel](../integrations/opencode-rune/README.md) shows your
 agents and their questions inside that app.
 
