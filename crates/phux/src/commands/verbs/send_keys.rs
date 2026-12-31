@@ -212,9 +212,16 @@ impl Server {
     }
 
     /// What runs in a block whose session is watched.
-    fn run_in(&self, found: &wire::Match) -> Option<RunId> {
+    pub(super) fn run_in(&self, found: &wire::Match) -> Option<RunId> {
         let key = same(&found.block.block).ok()?;
         let block = self.link.mirror().view()?.block(key)?;
         Some(block.run.as_ref()?.id)
+    }
+
+    /// Whether it was started again since `run`, as after a restart of its
+    /// server. Then that one has ended, and nothing more is known of it.
+    pub(super) fn is_after(&self, found: &wire::Match, run: Option<RunId>) -> bool {
+        let now = self.run_in(found);
+        run.is_some() && now.is_some() && now != run
     }
 }

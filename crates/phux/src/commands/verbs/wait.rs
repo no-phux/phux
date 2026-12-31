@@ -14,7 +14,7 @@ use phux_client::run::{
 use phux_client::send_keys::events_for;
 use phux_client::snapshot::ScreenState;
 use phux_client::wait::{DEFAULT_POLL_INTERVAL, MatchScope, Screens, has_semantic_marks, poll};
-use phux_core::block::BlockKey;
+use phux_core::block::{BlockKey, RunId};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{Detail, ScreenAsked};
 
@@ -124,6 +124,7 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
     typed?;
     server.waits = true;
     let mut shell = Shell {
+        run: server.run_in(&found),
         server,
         block: found,
         key,
@@ -131,6 +132,7 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
         last: ScreenState::default(),
     };
     let ended = match watch_for_end(&command, &nonce, deadline, &mut shell).await {
+        Err(_) if shell.is_replaced() => return Err(replaced(&target, &command)),
         Err(_) if shell.over => {
             // With `--force` it may have run in another shell than the block's.
             let code = if args.force {
@@ -156,14 +158,35 @@ fn shell_ended(target: &str, command: &str) -> Refusal {
     Refusal::new(codes::OUTCOME_UNKNOWN, message, remedy, EXIT_FAILURE)
 }
 
+/// Another shell is there now, which knows nothing of the command.
+fn replaced(target: &str, command: &str) -> Refusal {
+    let message = format!(
+        "the shell in '{target}' was replaced while '{command}' ran, so its exit code is not known"
+    );
+    let remedy = "a restart of the phux server there ends what runs in it; look at how far it \
+                  got before you run it again";
+    Refusal::new(codes::OUTCOME_UNKNOWN, message, remedy, EXIT_FAILURE)
+}
+
 /// The shell that a command was typed in, until one of the two ends.
 struct Shell {
     server: Server,
     block: wire::Match,
     key: BlockKey,
+    run: Option<RunId>,
     /// It has ended, and the last read was of after that.
     over: bool,
     last: ScreenState,
+}
+
+impl Shell {
+    fn is_replaced(&self) -> bool {
+        self.server.is_after(&self.block, self.run)
+    }
+
+    fn is_over(&self) -> bool {
+        self.is_replaced() || self.server.ended(self.key).is_some()
+    }
 }
 
 impl Screens for &mut Shell {
@@ -174,11 +197,11 @@ impl Screens for &mut Shell {
         if self.over && history.is_none() {
             return Err(shell_ended(&at_of(self.block.alias.0), "a command"));
         }
-        let over = self.server.ended(self.key).is_some();
+        let over = self.is_over();
         let read = self.server.read(&self.block, history, cells).await;
         self.over = match &read {
             Ok(_) => over,
-            Err(why) => over || why.err.code == codes::NO_SUCH_TARGET,
+            Err(why) => self.is_over() || why.err.code == codes::NO_SUCH_TARGET,
         };
         let screen = read?;
         self.last = screen.clone();
