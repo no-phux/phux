@@ -12,7 +12,7 @@ priv const REDIRECTS: Vec<str> = ["redirect_uri", "redirecturi", "redirect_url",
 
 /// What `url` needs, or `.None` when it is the same wherever it is opened.
 pub fn way_back(url: str) -> Option<WayBack> {
-    let u = std.url.parse(url) ?? { return .None }
+    let u = WebAddress.parse(url)?
     if sent_back(u) is .Some(port) { return .Some(WayBack { port, url: url.clone(), returns: true }) }
     if !loops(u.host) { return .None }
     let port = u.port ?? (if u.scheme == "https" { 443 } else { 80 })
@@ -20,14 +20,14 @@ pub fn way_back(url: str) -> Option<WayBack> {
 }
 
 /// The port a sign-in comes back to, when it names one.
-priv fn sent_back(u: std.url.Url) -> Option<u16> {
+priv fn sent_back(u: WebAddress) -> Option<u16> {
     let .Some(query) = u.query else { return .None }
     let at: u64 = 0
     loop {
         let p = std.url.next_param(query, mut at) ?? { return .None }
         if !REDIRECTS.contains(std.text.lower(p.key)) { continue }
         let back = web_link(p.value) ?? { continue }
-        let to = std.url.parse(back.0) ?? { continue }
+        let to = WebAddress.parse(back.0) ?? { continue }
         // The browser goes to exactly this host, and a forward listens on 127.0.0.1 and [::1] only.
         if to.port is .Some(port) { if loops(to.host) && listens_on(to.host) == to.host { return .Some(port) } }
     }
@@ -38,13 +38,10 @@ priv fn listens_on(host: str) -> str {
     if host == "0.0.0.0" || host == "[::]" { "localhost" } else if host.starts_with("127.") { "127.0.0.1" } else { host.clone() }
 }
 
-priv fn reached(u: std.url.Url) -> str {
-    let out = "${u.scheme}://${listens_on(u.host)}"
-    if u.port is .Some(p) { out.push(":${p}") }
-    out.push(u.path)
-    if u.query is .Some(q) { out.push("?${q}") }
-    if u.fragment is .Some(f) { out.push("#${f}") }
-    out
+priv fn reached(u: WebAddress) -> str {
+    let here = u.clone()
+    here.host = listens_on(u.host)
+    here.text()
 }
 
 /// What the question says about it.

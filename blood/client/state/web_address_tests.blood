@@ -1,0 +1,39 @@
+namespace bphux.state
+
+/// What `web_link` lets through and Blood's own parser takes.
+priv fn known(raw: str) -> Option<WebAddress> {
+    let a = WebAddress.parse(raw)?
+    if a.scheme != "http" && a.scheme != "https" || a.signed || a.host.is_empty() { return .None }
+    for b in std.bytes.of_str(a.host) { if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '.' || b == '-' || b == '_' || b == ':' || b == '[' || b == ']') { return .None } }
+    .Some(a)
+}
+
+priv fn agree(raw: str) needs { std.test.Asserts } {
+    let (own, theirs) = (WebAddress.plain(raw), known(raw))
+    // Only Blood's knows letters beyond ASCII, which a host can have only behind a percent sign.
+    if own is .None && theirs is .Some(a) && a.host.contains("xn--") && raw.contains("%") { return }
+    if own != theirs { std.test.assert_eq("$raw: $own", "$raw: $theirs", "Blood's parser") }
+}
+
+test "the parser of a browser's client agrees with Blood's own" {
+    for raw in ["http:", "http://", "http:a", "HTTPS:////Ex.Example", "http://a:80/", "https://a:443", "http://a:443/", "http://a:/", "http://a:0/", "http://a:65536/", "http://a:080/", "http://a:8x/", "http://:80/",
+        "http://@a/", "http://:@a/", "http://b@a/", "http://@b@a/", "http://a@", "ftp://a/", "://a", "", "http://a?", "http://a#", "http://a?#", "http://a?b#c?d#e", "http://a/?'\"<>`{}^|#'\"<>`{}^|", "http://a/'\"<>`{}^|",
+        "http://a/b/../c", "http://a/..", "http://a/b/.", "http://a/b/%2E%2e/", "http://a/.%2e", "http://a//b//../c", "http://a/%2e", "http://a/%zz%", "http://a/b/../../../c/", "http://a/...", "http://a/;p=1/../",
+        "http://1/", "http://127.1/", "http://0x7f.1/", "http://0177.0.0.1/", "http://2130706433/", "http://4294967296/", "http://1.2.3.4.5/", "http://1.2.3.256/", "http://256.1.1.1/", "http://1.2.3.4./", "http://1..2/", "http://a.1/", "http://a.0x/",
+        "http://0x/", "http://09/", "http://1.08/", "http://a.b./", "http://./", "http://../", "http://.1/", "http://1.2.3.0xg/", "http://99999999999999999999999/", "http://a..b/", "http://%31.%32/", "http://%41b/", "http://a%2fb/", "http://a%/",
+        "http://%C3%A9.example/", "http://xn--9ca.example/", "http://xn--/", "http://a_b-/", "http://a*b/", "http://a|b/", "http://[::1]/", "http://[::]:81/", "http://[1:2:3:4:5:6:7:8]/", "http://[1:0:0:4:0:0:0:8]/", "http://[2001:DB8::0:1]/",
+        "http://[::ffff:1.2.3.4]/", "http://[::1.2.3.4]/", "http://[64:ff9b::1.2.3.4]/", "http://[1::2::3]/", "http://[::1/", "http://[::1]a/", "http://[::1%25eth0]/", "http://[]/", "http://[1.2.3.4]/", "http://[1:0:3:4:5:6:7:8]/", "http://::1/", "http://[::1]:/", "http://a]/"] {
+        agree(raw)
+    }
+    // Pieces in any order: 20,000 of them take a second.
+    let pieces = ["http", "https", ":", "//", "/", "?", "#", "@", ".", "..", "%2e", "%", "%41", "[", "]", "::", "0", "1", "255", "0x", "256", "a", "xn--", "B", "-", "_", "'", "\"", "^", "|", "{", "&", "=", "+", "ffff"]
+    let seed: u64 = 7
+    for _ in 0..20000 {
+        let raw = "http://"
+        for _ in 0..1 + seed % 9 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+            raw.push(pieces[(seed >> 33) % pieces.len()])
+        }
+        agree(raw)
+    }
+}
