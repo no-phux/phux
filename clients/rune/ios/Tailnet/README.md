@@ -41,6 +41,9 @@ tailnet owner is not an operating-system account.
   points at `phux pair` rather than asking for a password.
 - `onBanner` receives only a bounded `https://login.tailscale.com/a/...` check URL
   for netmap-pinned Tailscale SSH, never arbitrary SSH output.
+- `.hostKeyMismatch` carries the refused key and the listed ones as public
+  fingerprints (`HostKeyMismatch`). Nothing dials again until the person taps
+  **Try Again**, which compares with the keys the netmap lists by then.
 - Other failures implement `LocalizedError` and carry no remote output or pairing
   secrets.
 
