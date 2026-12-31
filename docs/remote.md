@@ -61,7 +61,7 @@ fix.
 - **You can't reach it with ssh at all**: use [Tailscale](https://docs.phux.sh/tailscale),
   or [a relay](./remote-reference.md#relays) that both computers can reach.
 
-[More fixes](./remote-reference.md#troubleshooting).
+[More fixes](./remote-troubleshooting.md).
 
 ## Looking for something?
 
