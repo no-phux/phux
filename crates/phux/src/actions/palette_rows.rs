@@ -9,7 +9,7 @@ pub(super) const PALETTE_ROWS: &[ActionSpec] = &[
     "Review pending credential requests and held actions on the attached server" },
     row! { "split-pane", Pane, "Split right", [("direction", Str("vertical"))],
     "Split the focused pane side-by-side (vertical divider)",
-    "`direction` = `horizontal` | `vertical`; `host?` (satellite); `resource?` (`@N` or `host/@N`)" },
+    "`direction` = `horizontal` | `vertical`; `host?` (satellite: the pane runs there and is shown here); `cwd?`; `resource?` (`@N` or `host/@N`)" },
     row! { "move-pane", Pane, "Move pane…", [],
     "Move the focused pane beside another pane, or to another or a new session…",
     "`target` (local pane id; picker-supplied)" },

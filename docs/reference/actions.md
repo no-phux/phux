@@ -17,7 +17,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `approvals` | Session |  | Review pending credential requests and held actions on the attached server |
 | `approval-review` | — | `id` (approval identity) | Read and review one pending approval before deciding |
 | `approval-decide` | — | `id`, `decision` = `approve` \| `deny` | Submit one explicit approval decision without retrying |
-| `split-pane` | Pane | `direction` = `horizontal` \| `vertical`; `host?` (satellite); `resource?` (`@N` or `host/@N`) | Split the focused pane side-by-side (vertical divider) |
+| `split-pane` | Pane | `direction` = `horizontal` \| `vertical`; `host?` (satellite: the pane runs there and is shown here); `cwd?`; `resource?` (`@N` or `host/@N`) | Split the focused pane side-by-side (vertical divider) |
 | `move-pane` | Pane | `target` (local pane id; picker-supplied) | Move the focused pane beside another pane, or to another or a new session… |
 | `kill-pane` | Pane | `terminals?` (selector the confirm committed; omitted opens the confirm) | Kill the focused pane's terminal… |
 | `close-view` | Pane |  | Hide the focused pane; its terminal keeps running |

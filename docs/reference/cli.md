@@ -8120,8 +8120,9 @@ With `--target`, the server creates and places the pane atomically beside a
 split leaf. `--session NAME` opens a new tab in that session, even if it is
 empty. Without a placement flag, spawn uses the parent pane's session when
 known, or the most recently active session. The new pane's id prints to stdout.
-`--satellite NAME` on a hub routes the spawn to that linked machine and prefixes
-the id with its host. Does not auto-start a server.
+With `--satellite NAME` on a hub it runs on that linked machine, in the session
+last shown there, and `--target` says beside which pane it is shown here. Its id
+then has the machine before it. Does not auto-start a server.
 
 Usage: phux spawn [FLAGS] [COMMAND]…
 
@@ -8130,9 +8131,9 @@ Arguments:
               follow `--`: `phux spawn -- htop`.
 
 Flags:
-      --satellite <NAME>          Route the spawn to a machine linked to this
-                                  hub (a name from `phux host ls --role
-                                  satellite`).
+      --satellite <NAME>          Start it on a machine linked to this hub (a
+                                  name from `phux host ls --role satellite`),
+                                  and show it here beside `--target`.
       --target <TARGET>           Existing local pane beside which to place the
                                   new pane.
       --session <NAME>            Open a new tab in this existing local session.
@@ -8194,6 +8195,8 @@ Examples:
     $ phux spawn --session work -- htop
 
     $ phux spawn --target @7 --split vertical -- npm run dev
+
+    $ phux spawn --satellite box --target @7 --split vertical
 
     $ phux spawn --notify off -- npm run watch
 

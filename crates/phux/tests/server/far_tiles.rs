@@ -83,3 +83,60 @@ fn a_tile_is_not_made_of_what_is_not_there() {
         assert!(said.err.contains(why), "{said:?}");
     }
 }
+
+#[test]
+fn a_pane_is_started_on_a_linked_computer_and_shown_here_in_one_step() {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.links(&far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    near.does(&["new", "--json", "-s", "here", "--", "/bin/cat"]);
+    let spawn = ["spawn", "--satellite", "box", "--json"];
+    let key = "0123456789abcdef0123456789abcdef";
+    let beside = ["--target", "@1", "--split", "vertical"];
+    let once = ["--idempotency-key", key, "--", "/bin/cat"];
+    let made = near.does(&[&spawn[..], &beside, &once].concat());
+    let said: serde_json::Value = serde_json::from_str(&made).unwrap();
+    assert_eq!(said["satellite"], "box");
+    assert_eq!(said["terminal_id"], 2);
+    assert_eq!(said["session"], "work");
+    assert_eq!(said["shown_as"], 2);
+    assert_eq!(said["block"]["at"], "box/@2");
+    let (mut client, block, host) = guest(&near);
+    assert_eq!(said["block"]["id"], block.to_string());
+    assert_eq!(name_of(&client.host_view(), host), Some("box"));
+
+    // Asked again, it makes and shows no second one.
+    let again = near.does(&[&spawn[..], &beside, &once].concat());
+    let again: serde_json::Value = serde_json::from_str(&again).unwrap();
+    assert_eq!(again["replayed"], true);
+    assert_eq!(again["block"]["id"], said["block"]["id"]);
+    assert_eq!(again["shown_as"], 2);
+    let count = |on: &Any, session| on.does(&["ls", session, "--json"]).matches("\"@").count();
+    assert_eq!(count(&far, "work"), count(&near, "here"));
+
+    // A folder that is not there does not stop it.
+    let gone = near.home().join("not-there");
+    let folder = ["--cwd", gone.to_str().unwrap()];
+    near.does(&[&spawn[..], &beside, &folder].concat());
+}
+
+#[test]
+fn nothing_is_started_there_that_cannot_be_shown_here() {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.links(&far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    near.does(&["new", "--json", "-s", "here", "--", "/bin/cat"]);
+    for (args, why) in [
+        (&["--satellite", "box", "--target", "@7"][..], "@7"),
+        (&["--satellite", "box"], "needs `--target`"),
+        (&["--satellite", "elsewhere", "--target", "@1"], "elsewhere"),
+    ] {
+        let said = near.says(&[&["spawn"][..], args].concat());
+        assert_ne!(said.code, Some(0));
+        assert!(said.err.contains(why), "{said:?}");
+    }
+    let there = far.does(&["ls", "work", "--json"]);
+    assert!(!there.contains("\"@2\""), "{there}");
+}

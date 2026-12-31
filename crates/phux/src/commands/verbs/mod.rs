@@ -66,6 +66,7 @@ mod send_keys;
 mod share;
 mod show;
 mod snapshot;
+mod spawn_there;
 mod start;
 pub(crate) mod started;
 mod tag;
