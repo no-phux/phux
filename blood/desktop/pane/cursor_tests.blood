@@ -337,6 +337,76 @@ test "a full store of forms loses ours and not a program's" {
     }
 }
 
+priv const PLAIN: vt.Rgb = vt.Rgb { r: 9, g: 8, b: 7 }
+
+/// Whether `text`, at the left with the cursor off it, is in that colour.
+priv fn CursorTest.shows(mut c: CursorTest, text: str, ink: vt.Rgb) -> bool {
+    c.write("\r\x1b[2K${text}\x1b[0m  ")
+    let got = c.ink(0.0, false)
+    got[0] == ink.r && got[1] == ink.g && got[2] == ink.b
+}
+
+priv fn bold_test(bright: bool, bold: Option<vt.Rgb>) -> CursorTest {
+    let c = cursor_test(.Instant)
+    let base = desk.base.blank(.Dark).term.palette.clone()
+    let _ = c.panes.wear(.Dark, 13.0, .Some(desk.base.Ink { fg: base.base_fg, bg: base.base_bg, cursor: base.base_cursor, ansi: base.base_ansi, dark: true, bold }))
+    c.panes.behave(desk.base.Manner { bold_bright: bright })
+    c
+}
+
+test "bold text in the first eight colours is bright with the switch on, and only then" {
+    let ansi = desk.base.blank(.Dark).term.palette.base_ansi
+    let (on, off) = (bold_test(true, .None), bold_test(false, .None))
+    assert on.shows("\x1b[1;31mX", ansi[9]) && off.shows("\x1b[1;31mX", ansi[1])
+    assert on.shows("\x1b[31mX", ansi[1]) && on.shows("\x1b[1;92mX", ansi[10])
+    // A colour of its own stays, also one that is equal to a slot.
+    assert on.shows("\x1b[1;38;2;${ansi[1].r};${ansi[1].g};${ansi[1].b}mX", ansi[1])
+    assert on.shows("\x1b[1mX", desk.base.blank(.Dark).term.palette.base_fg)
+    // The switch counts at once for a pane that is open.
+    on.panes.behave(desk.base.Manner {})
+    assert on.shows("\x1b[1;31mX", ansi[1])
+}
+
+test "a theme's bold colour is for bold text without one, with the switch off too" {
+    let base = desk.base.blank(.Dark).term.palette.clone()
+    let c = bold_test(false, .Some(PLAIN))
+    assert c.shows("\x1b[1mX", PLAIN) && c.shows("X", base.base_fg) && c.shows("\x1b[1;31mX", base.base_ansi[1])
+    // A pane that comes later has it, and the next theme takes it away.
+    assert c.panes.fresh(on()).view.bold_fg == .Some(PLAIN)
+    let _ = c.panes.wear(.Dark, 13.0, .None)
+    assert c.shows("\x1b[1mX", base.base_fg)
+}
+
+test "reversed bold text has its colour behind it" {
+    let c = bold_test(true, .Some(PLAIN))
+    // The same colour as a background that is asked for.
+    for (style, same) in [("1;7;31", "101"), ("1;7", "48;2;9;8;7"), ("7;31", "41")] { assert c.behind(style) == c.behind(same) }
+    assert c.behind("1;7;31") != c.behind("7;31")
+}
+
+/// What is painted last under the first cell.
+priv fn CursorTest.behind(mut c: CursorTest, style: str) -> Vec<f32> {
+    c.write("\r\x1b[2K\x1b[${style}mX\x1b[0m  ")
+    let out: Vec<f32> = []
+    for q in c.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r[0] == 0.0 && r[1] == 0.0 && r[2] == 10.0 && r[3] == 20.0 { out = [x.to_f32() for x in std.simd.f16x4.to_array(q.fill)] }
+    }
+    assert !out.is_empty()
+    out
+}
+
+test "an icon in bold has the colour that a bold letter has" {
+    provide { std.sys.Host } {
+        for style in ["\x1b[1m", "\x1b[1;31m", "\x1b[1;2;31m", "\x1b[1;7;31m", "\x1b[?5h\x1b[1m"] {
+            let c = bold_test(true, .Some(PLAIN))
+            c.icons()
+            c.write("\x1b[2K${style}\u{f07b}\x1b[0m ${style}Z\x1b[0m  ")
+            assert c.ink(0.0, true) == c.ink(2.0, false)
+        }
+    }
+}
+
 test "lightning strikes from where the cursor was, changes nothing else and is soon over" {
     let c = cursor_test(.Full)
     c.panes.behave(desk.base.Manner { lightning: true })

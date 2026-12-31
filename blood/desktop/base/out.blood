@@ -215,6 +215,8 @@ pub struct Manner {
     pub meta: Meta = .Off,
     /// Text differs at least this much from what is behind it. 1 leaves all as it is.
     pub contrast: f32 = 1.0,
+    /// Bold text in the first eight colours is drawn in the bright ones.
+    pub bold_bright: bool = false,
     /// The height of a row in text sizes. 0 is what the font wants.
     pub line: f32 = 0.0,
     /// The room between the text and the edge of its frame, in points.
@@ -247,6 +249,8 @@ pub struct Ink {
     pub fg: vt.Rgb,
     pub bg: vt.Rgb,
     pub cursor: vt.Rgb,
+    /// Bold text that has no colour of its own.
+    pub bold: Option<vt.Rgb> = .None,
     pub ansi: [vt.Rgb; 16],
     pub dark: bool,
 }

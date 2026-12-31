@@ -41,6 +41,8 @@ pub struct Palette {
     pub accent: Rgb,
     pub selection: Option<Rgb> = .None,
     pub cursor: Option<Rgb> = .None,
+    /// Bold text that has no colour of its own.
+    pub bold: Option<Rgb> = .None,
     pub dark: bool,
     /// How many of these its file leaves out. They are another theme's.
     pub filled: u64 = 0,
