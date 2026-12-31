@@ -17,9 +17,11 @@ final class Attachments: NSObject {
         let fileExtension: String
         let data: Data
     }
-    /// The request, and copies of all that was picked in its order: nil for one that could not be read. Empty when
-    /// the person left the picker. A menu that they put away says nothing.
-    var picked: ((UInt32, [String?]) -> Void)?
+    /// The request, and all that was picked in its order. Empty when the person left the picker. A menu that they
+    /// put away says nothing.
+    var picked: ((UInt32, [PickedCopy]) -> Void)?
+    /// What the person reads until then. A video can take minutes to come out of the library.
+    var waits: ((UInt32, String) -> Void)?
     /// A picker covers the surface, or no longer does.
     var covering: ((Bool) -> Void)?
     private var request: UInt32 = 0
@@ -54,8 +56,10 @@ final class Attachments: NSObject {
     }
 
     private func presenter(over host: UIView) -> UIViewController? {
-        guard let root = host.window?.rootViewController, root.presentedViewController == nil else { return nil }
-        return root
+        // What covers it takes the picker instead. Without this a menu that is still going away would swallow the tap.
+        var top = host.window?.rootViewController
+        while let over = top?.presentedViewController, !over.isBeingDismissed { top = over }
+        return top
     }
 
     private func photos(_ filter: PHPickerFilter, from presenter: UIViewController) {
@@ -143,30 +147,27 @@ final class Attachments: NSObject {
     /// A copy that only this app can read, and its path.
     nonisolated static func kept(_ file: File) -> String? {
         // The person reads this name while it is on its way.
-        let image = UTType(filenameExtension: file.fileExtension)?.conforms(to: .image) == true
-        let name = "\(image ? "photo" : "file")-\(UUID().uuidString.prefix(8).lowercased()).\(file.fileExtension)"
+        let type = UTType(filenameExtension: file.fileExtension)
+        let kind = type?.conforms(to: .image) == true ? "photo" : type?.conforms(to: .movie) == true ? "video" : "file"
+        let name = "\(kind)-\(UUID().uuidString.prefix(8).lowercased()).\(file.fileExtension)"
         let url = FileManager.default.temporaryDirectory.appending(path: name)
         do { try file.data.write(to: url, options: [.atomic, .completeFileProtection]) } catch { return nil }
         return url.path
     }
 
-    /// Copied at once, so that only one of many is in memory. Read without loading what the cap would refuse.
-    nonisolated static func copy(of url: URL) -> String? {
-        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maximumBytes,
-              let data = try? Data(contentsOf: url) else { return nil }
-        return file(data, named: url.lastPathComponent).flatMap(kept)
-    }
-
-    /// A photo's temporary file lives only for the callback that names it.
-    private static func load(_ provider: NSItemProvider) async -> String? {
-        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
-        let image = types.first { [.png, .jpeg, .gif, .webP].contains($0) } ?? types.first { $0.conforms(to: .image) }
-        guard let type = image ?? types.first(where: { $0.conforms(to: .movie) }) else { return nil }
-        return await withCheckedContinuation { continuation in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
-                continuation.resume(returning: url.flatMap(copy(of:)))
+    /// All of them in their order, one at a time, so that only one is converted at once.
+    private func gather(_ providers: [NSItemProvider], for request: UInt32) async -> [PickedCopy] {
+        var all: [PickedCopy] = []
+        for (at, provider) in providers.enumerated() {
+            let video = PickedCopy.kind(of: provider)?.conforms(to: .movie) == true
+            let count = providers.count == 1 ? "" : " (\(at + 1) of \(providers.count))"
+            waits?(request, "Getting the \(video ? "video" : "photo") ready\(count).")
+            let copy = await PickedCopy.load(provider) { [weak self] in
+                self?.waits?(request, "Making the video small enough to send\(count).")
             }
+            all.append(copy)
         }
+        return all
     }
 }
 
@@ -175,23 +176,22 @@ extension Attachments: PHPickerViewControllerDelegate, UIDocumentPickerDelegate,
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         let request = request
         picker.dismiss(animated: true)
-        Task {
-            var paths: [String?] = []
-            for result in results { paths.append(await Self.load(result.itemProvider)) }
-            picked?(request, paths)
-        }
+        let providers = results.map(\.itemProvider)
+        Task { picked?(request, await gather(providers, for: request)) }
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         let request = request
         Task {
-            let paths = await Task.detached {
-                let read = urls.prefix(Self.maximumCount).map { Self.copy(of: $0) }
-                // The picker made these for this app alone.
-                urls.forEach { try? FileManager.default.removeItem(at: $0) }
-                return read
-            }.value
-            picked?(request, paths)
+            var all: [PickedCopy] = []
+            // The picker made these for this app alone.
+            for url in urls.prefix(Self.maximumCount) {
+                all.append(await PickedCopy.keep(url) { [weak self] in
+                    self?.waits?(request, "Making the video small enough to send.")
+                })
+            }
+            urls.forEach { try? FileManager.default.removeItem(at: $0) }
+            picked?(request, all)
         }
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { picked?(request, []) }
@@ -201,7 +201,8 @@ extension Attachments: PHPickerViewControllerDelegate, UIDocumentPickerDelegate,
         let photo = (info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.85)
         let request = request
         picker.dismiss(animated: true) { [weak self] in
-            self?.picked?(request, [photo.flatMap { Self.file($0, named: "photo.jpg") }.flatMap(Self.kept)])
+            let path = photo.flatMap { Self.file($0, named: "photo.jpg") }.flatMap(Self.kept)
+            self?.picked?(request, [path.map { .there($0) } ?? .unread])
         }
     }
     func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {

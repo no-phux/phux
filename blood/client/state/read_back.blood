@@ -28,7 +28,7 @@ pub fn Core.gives_room(mut c: Core, i: u64) {
 /// Whether all of a pane's history is kept here. A server on this computer has it at hand and its link does
 /// not break, so of that one's terminals only those that someone looks back in. A document is made here.
 pub fn Core.keeps_all(c: Core, p: Pane) -> bool {
-    if !c.near || p.is_content || p.searched || p.replica.screen.viewport_offset() > 0 { return true }
+    if !c.near || p.is_content || p.searched || c.keep_all == .Some(p.id.clone()) || p.replica.screen.viewport_offset() > 0 { return true }
     if p.replica.screen.selection() is .Some(_) { return true }
     if c.client.copy is .Some(k) { if k.pane == p.id { return true } }
     c.block_of(p.id) is .Some(b) && c.far_of(b) is .Some(_)
@@ -41,7 +41,7 @@ priv fn Core.wants_older(c: Core, p: Pane) -> bool {
     let back = p.replica.screen.viewport_offset()
     if back > 0 && back + AHEAD * p.replica.screen.rows() >= above { return true }
     // A search looks through all of it.
-    if p.searched { return true }
+    if p.searched || c.keep_all == .Some(p.id.clone()) { return true }
     if c.client.copy is .Some(k) { return k.pane == p.id && (k.cursor.row == 0 || k.typing || !k.search.is_empty()) }
     false
 }

@@ -112,7 +112,8 @@ mod tests {
     fn coming_back_leaves_a_refusal_for_the_person() {
         let mut desk = desk();
         desk.connection.status = Status::Failed;
-        desk.connection.error = Some("mini refused the pairing token (unauthorized)".to_owned());
+        desk.connection.error =
+            Some("mini refused this device's credential (unauthorized)".to_owned());
         desk.link.tries = 3;
         desk.resume_link(Some(Duration::from_secs(120)));
         assert_eq!(desk.link.tries, 0);

@@ -7,7 +7,7 @@ use super::work::Work;
 use crate::activation::SessionLifetime;
 use crate::actor::Verb;
 use crate::block::check::is_name;
-use crate::block::open::Extra;
+use crate::block::open::{Extra, Open};
 use crate::block::request::{NewTab, Op};
 use crate::block::rule::Record;
 use crate::block::run::CloseTarget;
@@ -76,6 +76,11 @@ impl Work<'_> {
                 }
                 let mut session = self.session_mut(*session)?;
                 session.attrs.project_link.clone_from(project);
+                Ok(())
+            }
+            Op::SessionNotices { session, notices } => {
+                self.may_edit(Record::Session(*session))?;
+                self.session_mut(*session)?.notices = (*notices).into();
                 Ok(())
             }
             Op::SessionMove { session, before } => self.move_session(*session, *before),
@@ -153,6 +158,7 @@ impl Work<'_> {
             lifetime,
             awaiting: false,
             place: None,
+            notices: Open::default(),
             tabs: Vec::new(),
             view: 0,
             attrs: attrs.clone().into(),

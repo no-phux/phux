@@ -170,6 +170,7 @@ impl Scene {
             } else {
                 StartNow::AlreadyRunning
             },
+            notices: None,
         };
         let block = Box::new(block);
         let made = self.apply(Op::Open {

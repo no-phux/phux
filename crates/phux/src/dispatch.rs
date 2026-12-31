@@ -59,7 +59,7 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         Command::Launch(args) => commands::launch::run(args),
         Command::Rec(args) => commands::rec::run(args),
         Command::Play(args) => commands::play::run(args, socket),
-        Command::Pick(args) => commands::pick::run(args),
+        Command::Pick(args) => commands::pick::run(args, socket),
         Command::Agent(args) => commands::agent::run(args, socket),
         Command::Config(args) => commands::config::run_config(&args.action, socket),
         Command::Migrate(args) => commands::migrate::run(args, socket),

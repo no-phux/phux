@@ -3,6 +3,7 @@
 
 mod agents;
 mod attach;
+mod clients;
 mod clipboard;
 mod creator;
 mod git;
@@ -12,6 +13,7 @@ mod mission;
 mod more;
 mod open_url;
 mod options;
+mod pane;
 mod pane_input;
 mod pane_read;
 mod panes;
@@ -29,6 +31,7 @@ mod worktree;
 
 pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
+pub(crate) use self::clients::*;
 pub(crate) use self::clipboard::*;
 pub(crate) use self::creator::*;
 pub(crate) use self::git::*;
@@ -38,6 +41,7 @@ pub(crate) use self::mission::*;
 pub(crate) use self::more::*;
 pub(crate) use self::open_url::*;
 pub(crate) use self::options::*;
+pub(crate) use self::pane::*;
 pub(crate) use self::pane_input::*;
 pub(crate) use self::pane_read::*;
 pub(crate) use self::panes::*;
@@ -98,6 +102,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Sessions", display_order = 12)]
     Ls(LsArgs),
 
+    #[usage(help_heading = "Sessions", display_order = 22)]
+    Clients(ClientsArgs),
+
     #[usage(help_heading = "Scripting", display_order = 148)]
     Whoami(WhoamiArgs),
 
@@ -150,9 +157,8 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 51)]
     Clipboard(ClipboardArgs),
 
-    /// The link to a pane
-    #[usage(hide)]
-    Pane(Refused),
+    #[usage(help_heading = "Tabs and panes", display_order = 53)]
+    Pane(PaneArgs),
 
     #[usage(help_heading = "Sessions", display_order = 15)]
     Detach(DetachArgs),

@@ -21,6 +21,7 @@ pub struct Read {
     pub copy: bool = false,
     pub repeat_letters: bool = true,
     pub notes: bool = true,
+    pub sounds: desk.base.Sounds = desk.base.Sounds {},
     pub updates: bool = true,
     /// As phux writes it: `off`, `while-agents-work` or `always`.
     pub awake: str = "off",
@@ -43,6 +44,7 @@ pub struct Read {
     pub rights: Vec<(str, Vec<str>)> = [],
     /// The file of `ground = "image"`.
     pub image: str = "",
+    pub icons: Vec<bphux.state.IconRule> = [],
     pub fault: str = "",
 }
 
@@ -57,6 +59,9 @@ pub fn read_of(layers: [bphux.input.Layer], desk: str) -> Read {
 /// What `config.toml` says, and what the old app had where that says nothing.
 priv fn Read.shared(mut r: Read, layers: [bphux.input.Layer], desk: str) {
     let doc = together(layers, mut r.fault)
+    let bad: Vec<str> = []
+    r.icons = bphux.screen.icons_of(doc, mut bad)
+    if !bad.is_empty() && r.fault.is_empty() { r.fault = bad[0].clone() }
     let rune = with_old(doc.get_table("rune") ?? toml.Value.Table { entries: [] }, desk)
     let theme = doc.get_table("theme") ?? toml.Value.Table { entries: [] }
     let defaults = doc.get_table("defaults") ?? toml.Value.Table { entries: [] }
@@ -64,6 +69,7 @@ priv fn Read.shared(mut r: Read, layers: [bphux.input.Layer], desk: str) {
     r.fonts = fonts_of(rune)
     r.look(layers, rune)
     r.ground(layers, rune)
+    r.sounds = sounds_of(rune, notes)
     if rune.get("font-size") is .Some(v) {
         let n: i64 = match v { .Int(n) => n, .Float(n) => n.round().to_i64(), _ => 0 }
         if n >= SIZE_LEAST && n <= SIZE_MOST { r.size = n }

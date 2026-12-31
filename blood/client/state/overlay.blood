@@ -66,7 +66,7 @@ pub struct PathsFound {
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup, Plugin, Lua, Reply }
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, PaneToNew, TabToNew, FindInPanes, NewWorktree, Popup, Plugin, Lua, Reply }
 
 /// Whether a question may take the place of what is open: nothing, or something that any key closes.
 pub fn Client.may_be_asked(c: Client) -> bool {

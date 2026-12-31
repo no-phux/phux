@@ -1,0 +1,24 @@
+# Alt and a click bring a shell's cursor to that place of the line that is typed.
+focus
+size 1000 640
+wait $
+type exec env PS1='b''> ' bash --norc
+key enter
+wait b>
+type clear; PS1='\e]133;A\a\045 \[\e]133;B\a\]'
+key enter
+gone b>
+type echo one two
+wait echo one two
+alt click cell 1 8
+type X
+wait echo Xone two
+# On the prompt it sends nothing.
+alt click cell 1 1
+type Y
+wait echo XYone two
+# With the button down it selects a block.
+alt drag cell 1 3 cell 1 6
+run copy
+wait copied: echo
+shot option-click.png

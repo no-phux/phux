@@ -22,6 +22,7 @@ enum PairingContractTests {
         try tailnetProducerImport()
         try await confirmationAndCommit()
         try await saveRetry()
+        try pairedAgain()
         try await cancelledLateCompletion()
         return ["pairing-import", "pairing-confirmation", "pairing-save-retry", "pairing-cancelled-identity",
                 "tailnet-account", "tailnet-errors", "tailnet-import"]
@@ -123,6 +124,21 @@ enum PairingContractTests {
         try require(discarded == 0, "a saved identity is not discarded on sheet teardown")
     }
 
+    private static func pairedAgain() throws {
+        func computer(_ endpoint: String, _ authority: String?, _ name: String?) -> [String: Any] {
+            var values: [String: Any] = ["endpoint": endpoint]
+            values["authority_ca"] = authority
+            values["name"] = name
+            return values
+        }
+        let others = [computer("quic://old:8788", "sha256:aa", "mini"), computer("quic://other:8788", "sha256:bb", "mini"),
+                      computer("quic://named:8788", "sha256:aa", "desk"), computer("quic://bare:8788", nil, "mini")]
+        try require(HostSettings.replaced(by: computer("quic://new:8788", "sha256:aa", "mini"), in: others) == ["quic://old:8788"],
+                    "a new pairing takes the place of an old one of the same computer, and of no other")
+        try require(HostSettings.replaced(by: computer("quic://new:8788", nil, "mini"), in: others).isEmpty,
+                    "a name alone does not make it the same computer")
+    }
+
     private static func saveRetry() async throws {
         var enrolled = 0, saves = 0, connected = 0
         let flow = PairingFlow(enroll: { invite, _ in
@@ -151,7 +167,7 @@ enum PairingContractTests {
         let cases: [(String, PairingFailure, String)] = [
             ("studio did not answer (SECRET-CREDENTIAL); check that it is up", .unreachable, "enroll_unreachable"),
             ("studio: could not resolve SECRET-CREDENTIAL: no such host", .unreachable, "enroll_unreachable"),
-            ("studio refused the pairing token (enrollment refused: SECRET-CREDENTIAL)", .codeRejected, "enroll_code_rejected"),
+            ("studio refused this device's credential (enrollment refused: SECRET-CREDENTIAL)", .codeRejected, "enroll_code_rejected"),
             ("Could not create the device enrollment key. SECRET-CREDENTIAL", .deviceKey, "enroll_device_key"),
             ("SECRET-CREDENTIAL", .other, "unknown")]
         var titles = Set<String>()

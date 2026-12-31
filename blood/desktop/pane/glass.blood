@@ -75,6 +75,7 @@ pub struct Panes {
     priv shape: Option<vt.CursorShape> = .None,
     /// A theme file's colours are in use, so a text-size change must not put the house colours back.
     priv custom: bool = false,
+    priv bold: Option<vt.Rgb> = .None,
     priv accent: Option<vt.Rgb> = .None,
     priv good: Option<vt.Rgb> = .None,
     priv quiet: Option<vt.Rgb> = .None,
@@ -123,46 +124,6 @@ pub fn Panes.selected(p: Panes, pane: desk.base.PaneRef) -> bool {
     if p.of(pane) is .Some(g) { g.selected() } else { false }
 }
 
-/// Another theme. The window takes its colours from it too. A text-size change keeps a theme file's colours.
-pub fn Panes.themed(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32) -> desk.base.Look {
-    if p.custom && p.kind == kind { return p.look(size) }
-    p.custom = false
-    p.wear(kind, size, .None)
-}
-
-/// The same, with the colours of a theme file when there are some.
-pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Option<desk.base.Ink>) -> desk.base.Look {
-    let one = desk.base.blank(kind)
-    p.kind = kind
-    p.palette = one.term.palette.clone()
-    p.custom = ink is .Some(_)
-    p.accent = if ink is .Some(c) { c.accent } else { .None }
-    p.good = if ink is .Some(c) { c.good } else { .None }
-    p.quiet = if ink is .Some(c) { c.quiet } else { .None }
-    if ink is .Some(c) {
-        p.palette.base_fg = c.fg
-        p.palette.base_bg = c.bg
-        p.palette.base_cursor = c.cursor
-        p.palette.base_ansi = c.ansi
-    }
-    // Open panes keep their place. The next look paints these colours under the program's own.
-    for g in mut p.all {
-        // The letter under the cursor and the selection have the colours of the view.
-        g.view.set_custom_theme(desk.base.colours(kind), kind)
-        g.seen = .None
-        g.fitted = false
-    }
-    p.look(size)
-}
-
-priv fn Panes.look(p: Panes, size: f32) -> desk.base.Look {
-    let look = desk.base.Look.of(p.kind, size, p.palette.base_fg, p.palette.base_bg)
-    if p.accent is .Some(c) { look.accent = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
-    if p.good is .Some(c) { look.good = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
-    if p.quiet is .Some(c) { look.quiet = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
-    look
-}
-
 /// The cursor the person asked for, until they leave it to the program.
 pub fn Panes.cursor(mut p: Panes, shape: vt.CursorShape) {
     if p.shape == .Some(shape) { return }
@@ -200,6 +161,7 @@ pub fn Panes.behave(mut p: Panes, manner: desk.base.Manner) {
     p.manner = manner
     for g in mut p.all {
         lay(manner, p.behind, mut g.view)
+        g.view.bold_is_bright = manner.bold_bright
         g.blinks = manner.blinks
         g.seen = .None
     }
@@ -226,6 +188,8 @@ pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     view.cursor_blink_enabled = false
     put_on(p.faces, mut view)
     lay(p.manner, p.behind, mut view)
+    view.bold_is_bright = p.manner.bold_bright
+    view.bold_fg = p.bold
     // An emoji is as wide as the cells it has. A Mac's text does that by itself.
     view.color_emoji_icons = std.os.target_os() == 0
     Glass { pane: pane.clone(), view, blinks: p.manner.blinks }
@@ -392,7 +356,7 @@ pub fn Panes.tick(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pan
     let i = p.all.find_index({ g => g.pane == on }) ?? { return false }
     let out: Vec<ui.terminal.PaneAction> = []
     p.all[i].view.dirty = false
-    let none = p.all[i].found() is .Some((_, 0))
+    let none = p.all[i].found() is .Some(n) && n.of == 0
     lend(mut p.all[i], mut pane) { mut v => v.tick(now_ns, mut out) }
     p.all[i].whole_words(mut pane.replica.screen)
     let changed = p.all[i].view.dirty

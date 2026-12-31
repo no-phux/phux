@@ -27,3 +27,41 @@ test "what the person picks goes to the pane that asked, and a picker that they 
         assert e.answered(last, said.clone()) is .Some(.Heard { news: .Loaded { fault, .. }, .. }) && fault == why
     }
 }
+
+test "a picker that is still reading says so, and its answer comes after that" {
+    let e = Edge {}
+    let a = desk.app.App.new(true)
+    a.effects.clear()
+    a.effects.push(.Choose)
+    provide { std.os.Libc } { provide { std.sys.Host } { assert e.turn(mut a).is_empty() } }
+    let n = e.orders[0].n
+    assert e.answered(n, .Some("{\"waits\":\"Getting the video ready.\"}")) is .Some(.Heard { news: .Loaded { text: .Some(says), fault, .. }, .. }) && says == "Getting the video ready." && fault.is_empty()
+    assert e.answered(n, .Some("{\"files\":[\"\\/tmp\\/a.mov\"],\"fault\":\"\"}")) is .Some(.Heard { news: .Copied { items: .Files { paths }, .. }, .. }) && paths == ["/tmp/a.mov"]
+    assert e.answered(n, .None) is .None
+}
+
+test "a picked file that cannot be read says that, and not that a phone runs no programs" {
+    let e = Edge {}
+    let a = desk.app.App.new(true)
+    a.effects.clear()
+    let to = desk.app.Asker { win: 1, area: desk.app.EARLY, what: "1" }
+    a.effects.push(.Exec { to, args: ["phux", "upload", "--json", "--timeout", "9m", "--remote", "mini", "--", "@1", "/nowhere/photo.jpg"], cwd: "" })
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let came = e.turn(mut a)
+        assert came.len() == 1 && came[0] is .Heard { news: .Ran { status: .Some(1), err, .. }, .. } && err == "This phone could not read it."
+    } }
+}
+
+test "the settings are found on the phone, and other programs are still refused" {
+    let a = desk.app.App.new(true)
+    let e = Edge { config: "/phone/phux/config.toml" }
+    for args in [["phux", "config", "path"], ["phux", "theme", "list"]] {
+        a.effects.push(.Exec { to: desk.app.Asker { win: 1, area: "settings", what: "path" }, args: [x.clone() for x in args], cwd: "" })
+    }
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let out = e.turn(mut a)
+        assert out.len() == 2
+        assert out[0] is .Heard { news: .Ran { status, out: said, .. }, .. } && status == .Some(0) && said == "/phone/phux/config.toml"
+        assert out[1] is .Heard { news: .Ran { status, .. }, .. } && status is .None
+    } }
+}

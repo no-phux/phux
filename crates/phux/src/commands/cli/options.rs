@@ -217,6 +217,17 @@ pub(crate) enum NotifyModeArg {
     Off,
 }
 
+impl NotifyModeArg {
+    pub(crate) const fn notices(self) -> phux_core::block::Notices {
+        use phux_core::block::Notices;
+        match self {
+            Self::On => Notices::On,
+            Self::UnreadOnly => Notices::UnreadOnly,
+            Self::Off => Notices::Off,
+        }
+    }
+}
+
 /// What follows a command that no server has. It is refused in words, whatever
 /// it was given.
 #[derive(Debug, usage::Args)]

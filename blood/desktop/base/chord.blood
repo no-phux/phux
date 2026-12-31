@@ -120,6 +120,17 @@ pub fn Chord.of(key: ui.KeyIn, mods: ui.Mods) -> Chord {
     Chord { key: k, mods }
 }
 
+/// With Control, how far each goes in a list.
+pub const LIST_KEYS: [(u32, i64); 4] = [('n', 1), ('j', 1), ('p', -1), ('k', -1)]
+
+/// What a key is to a list: Down or Up for those of `LIST_KEYS`, and otherwise itself.
+pub fn list_key(key: ui.KeyIn, mods: ui.Mods, mac: bool) -> ui.KeyIn {
+    let .Char { ch } = key else { return key }
+    if mod_bits(mods, mac) != bphux.input.CTRL { return key }
+    for (own, by) in LIST_KEYS { if own == ch { return if by > 0 { .Down } else { .Up } } }
+    key
+}
+
 /// phux's bits for the modifiers.
 pub fn mod_bits(m: ui.Mods, mac: bool) -> u16 {
     let ctrl = if mac { m.ctrl } else { m.cmd }

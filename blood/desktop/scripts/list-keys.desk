@@ -1,0 +1,31 @@
+# The keyboard goes into the list and comes back, and nothing that is pressed there is typed in the pane.
+size 1000 640
+focus
+wait $
+type echo one-$((1+1))
+key enter
+wait one-2
+run new-pane
+wait 6 of 6
+gone one-2
+linux key ctrl-shift-b
+mac key cmd-b
+gone This computer
+linux key ctrl-shift-h
+mac key cmd-shift-b
+wait This computer
+wait List. Arrows move
+type jk
+key up down
+tree list-keys.txt
+shot list-keys.png
+key enter
+wait one-2
+linux key ctrl-shift-h
+mac key cmd-shift-b
+type kj
+key down
+key escape
+type echo back-$((2+2))
+key enter
+wait back-4

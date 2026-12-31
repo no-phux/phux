@@ -17,7 +17,7 @@ priv fn under_name(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, pr
 
 /// The tile that the list has for it, larger.
 priv fn hand_icon(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
-    let program: Option<u64> = if f.row(t.pane) is .Some(p) { desk.list.program_of(p) } else { .None }
+    let program: Option<desk.list.Picture> = if f.row(t.pane) is .Some(p) { desk.list.program_of(p) } else { .None }
     v.row("kind", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
         v.row("large", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { scale: 1.35 }) }) { mut v => desk.list.tile(f, t.kind, 1, program, mut v) }
     }

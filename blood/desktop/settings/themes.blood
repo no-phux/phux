@@ -16,6 +16,7 @@ pub struct Theme {
     pub cursor: vt.Rgb = vt.Rgb { r: 236, g: 233, b: 226 },
     pub dark: bool = true,
     pub ansi: [vt.Rgb; 16] = [vt.Rgb { r: 236, g: 233, b: 226 }; 16],
+    pub bold: Option<vt.Rgb> = .None,
     /// How many colours its file leaves out.
     pub filled: u64 = 0,
 }
@@ -27,7 +28,7 @@ pub fn Theme.said(t: Theme) -> str {
 }
 
 pub fn Theme.ink(t: Theme) -> desk.base.Ink {
-    let ink = desk.base.Ink { fg: t.fg, bg: t.bg, cursor: t.cursor, ansi: t.ansi, dark: t.dark }
+    let ink = desk.base.Ink { fg: t.fg, bg: t.bg, cursor: t.cursor, bold: t.bold, ansi: t.ansi, dark: t.dark }
     if t.from is .House {
         let (accent, good, quiet) = palette_overrides(t.id)
         if accent is .Some(bits) { ink.accent = .Some(desk.base.rgb_of(bits)) }
@@ -160,7 +161,7 @@ priv fn theme_lost(s: State) -> Option<str> {
 }
 
 priv fn of_palette(id: str, title: str, from: Origin, p: bphux.screen.Palette) -> Theme {
-    Theme { title: title.clone(), from, id: id.clone(), bg: rgb(p.bg), fg: rgb(p.fg), accent: rgb(p.accent), cursor: rgb(p.cursor ?? p.ansi[15]), dark: p.dark, ansi: ansi_of(p.ansi), filled: p.filled }
+    Theme { title: title.clone(), from, id: id.clone(), bg: rgb(p.bg), fg: rgb(p.fg), accent: rgb(p.accent), cursor: rgb(p.cursor ?? p.ansi[15]), dark: p.dark, bold: if p.bold is .Some(c) { .Some(rgb(c)) } else { .None }, ansi: ansi_of(p.ansi), filled: p.filled }
 }
 
 priv fn got_theme(mut s: State, name: str, text: str, mut out: desk.base.Out) {

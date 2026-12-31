@@ -185,11 +185,20 @@ test "motion smoothing steps through saved levels and applies each change" {
 }
 
 test "how a pane looks is read as the Rust app reads it, and a wrong number is named" {
-    let r = read_of(alone("[rune]\nfont-family = [\"No Such\", \"Menlo\"]\noption-as-meta = \"left\"\nminimum-contrast = 3\nline-height = 1.5\ncursor-blink = \"off\"\n[rune.activity.bell]\nsound = \"Glass\"\n"), "")
+    let r = read_of(alone("[rune]\nfont-family = [\"No Such\", \"Menlo\"]\noption-as-meta = \"left\"\nminimum-contrast = 3\nbold-is-bright = true\nline-height = 1.5\ncursor-blink = \"off\"\n[rune.activity.bell]\nsound = \"Glass\"\n"), "")
     assert r.fonts == ["No Such", "Menlo"] && r.fault.is_empty()
-    assert r.manner == desk.base.Manner { meta: .Left, contrast: 3.0, line: 1.5, blinks: false, bell: true, secure: true }
+    assert r.manner == desk.base.Manner { meta: .Left, contrast: 3.0, bold_bright: true, line: 1.5, blinks: false, secure: true }
+    assert r.sounds == desk.base.Sounds { bell: .Some("Glass") }
     let odd = read_of(alone("[rune]\nline-height = 9\n"), "")
     assert odd.manner.line == 0.0 && odd.fault.starts_with("Line 2: line-height")
+}
+
+test "each status has a sound of its own, or that of the notifications, and a bell only its own" {
+    assert read_of([], "").sounds == desk.base.Sounds {}
+    let all = read_of(alone("[notifications]\nsound = true\n[rune.activity.blocked]\nsound = \"~/ding.wav\"\n[rune.activity.failed]\nsound = false\n"), "")
+    assert all.sounds == desk.base.Sounds { blocked: .Some("~/ding.wav"), done: .Some("") }
+    let s = read_of(alone("[rune.activity.done]\nsound = \" \"\n[rune.activity.bell]\nsound = true\n"), "").sounds
+    assert s == desk.base.Sounds { bell: .Some("") }
 }
 
 test "the room around the text goes up and down in steps, and a wrong number is named" {

@@ -348,7 +348,7 @@ pub(crate) enum LuaAction {
         action: Option<String>,
 
         /// The session the action or script applies to.
-        #[usage(short = 's', long, value_name = "SESSION")]
+        #[usage(short = 's', long, value_name = "SESSION", complete = crate::commands::completers::sessions)]
         session: Option<String>,
 
         /// The pane the action or script applies to.

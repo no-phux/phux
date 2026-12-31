@@ -85,21 +85,21 @@ priv struct Shown { view: ui.terminal.PaneState, icons: Option<desk.pane.IconFon
 /// Its pixels: how wide, how high, and the bytes.
 priv struct Pixels { wide: u64, high: u64, bytes: Vec<u8>, cell: ui.terminal.CellMetrics }
 
-/// Whether something of another colour than the ground is in there, which is given in cells.
-priv fn Pixels.inked(p: Pixels, col: f32, row: f32, wide: f32, high: f32) -> bool {
+/// Whether something of another colour than the ground is in there, which is given in cells. It differs by more than the
+/// soft edge of a neighbour does, unless `more` is less.
+priv fn Pixels.inked(p: Pixels, col: f32, row: f32, wide: f32, high: f32, more: u8 = 60) -> bool {
     let ground = p.bytes[p.bytes.len() - 4..].to_vec()
     for y in (row * p.cell.cell_h).round().to_u64()..((row + high) * p.cell.cell_h).round().to_u64() {
         for x in (col * p.cell.cell_w).round().to_u64()..((col + wide) * p.cell.cell_w).round().to_u64() {
             let at = 4 * (y * p.wide + x)
-            // More than the soft edge of a neighbour.
-            for i in 0..3u64 { if std.num.max(p.bytes[at + i], ground[i]) - std.num.min(p.bytes[at + i], ground[i]) > 60 { return true } }
+            for i in 0..3u64 { if std.num.max(p.bytes[at + i], ground[i]) - std.num.min(p.bytes[at + i], ground[i]) > more { return true } }
         }
     }
     false
 }
 
 /// As a pane draws it. None where nothing can be drawn.
-priv fn drawn(text: str, icons: bool, size: f32 = 13.0, cols: u64 = 12) -> Option<Pixels> needs { ui.WindowHost, std.sys.Fs } {
+priv fn drawn(text: str, icons: bool, size: f32 = 13.0, cols: u64 = 12, fonts: [str] = []) -> Option<Pixels> needs { ui.WindowHost, std.sys.Fs } {
     let r = ui.app.Runner.open_headless<u32, Shown>(.Scale1x)
     defer r.close()
     r.set_idle_wait_ms(0)
@@ -108,7 +108,7 @@ priv fn drawn(text: str, icons: bool, size: f32 = 13.0, cols: u64 = 12) -> Optio
     if !r.is_open(1) { return .None }
     let cell = ui.terminal.CellMetrics.default_mono()
     let _ = r.with_window(1) { mut w =>
-        let _ = wear_first(mut w, [])
+        let _ = wear_first(mut w, fonts)
         // The build puts it there.
         if icons { wear_icons(mut w, ["../../${ICONS}"], mut s.icons) }
         cell = measure(mut w, PLAIN, size, 1.0, 0.0)
@@ -158,6 +158,29 @@ test "each icon has a picture of its own, in both planes, and letters look the s
     } }
 }
 
+/// A font with letters and no icon. The usual one of a computer may be a Nerd Font, which has them all.
+priv const LETTERS: str = "../../../../clients/rune/assets/fonts/PaperMono-Regular.ttf"
+/// Where the build puts a font with icons, and one with a few signs alone.
+priv const NERD: str = "../../JetBrainsMonoNLNerdFontMono-Regular.ttf"
+priv const OTHER: str = "../../PhuxMarks.ttf"
+
+test "the later fonts of a list draw what the first lacks, and the app's icons the rest" {
+    provide { std.sys.Host } { provide { ui.WindowHost } {
+        for icon in ["\u{f07b}", "\u{f024b}"] {
+            let one = drawn(icon, true, 13.0, 12, [LETTERS]) ?? { return }
+            let listed = drawn(icon, true, 13.0, 12, [LETTERS, "No Such Font", NERD]) ?? { return }
+            // The font of the list draws it, and not the app over it.
+            assert listed.bytes != one.bytes
+            assert listed.bytes == (drawn(icon, false, 13.0, 12, [LETTERS, NERD]) ?? { return }).bytes
+            // In their order, and what the first has stays its own.
+            assert listed.bytes == (drawn(icon, true, 13.0, 12, [LETTERS, OTHER, NERD]) ?? { return }).bytes
+            assert (drawn("a", true, 13.0, 12, [LETTERS, NERD]) ?? { return }).bytes == (drawn("a", true, 13.0, 12, [LETTERS]) ?? { return }).bytes
+            // No font of these has it, and one name that is there is no list.
+            for fonts in [[LETTERS, OTHER], ["No Such Font", LETTERS]] { assert (drawn(icon, true, 13.0, 12, fonts) ?? { return }).bytes == one.bytes }
+        }
+    } }
+}
+
 test "a pane full of icons in as many colours shows each of them" {
     provide { std.sys.Host } { provide { ui.WindowHost } {
         let text = ""
@@ -179,8 +202,10 @@ test "the separators of a prompt reach every edge of their cell at any size" {
                 for (icon, edge) in [(left.clone(), 1.0f32), (right.clone(), 2.0)] {
                     let p = drawn(" \u{1b}[97m$icon", true, size) ?? { return }
                     let (dot_w, dot_h) = (1.0 / p.cell.cell_w, 1.0 / p.cell.cell_h)
-                    // A plain triangle ends there in a point.
-                    if left != "\u{e0b0}" { assert p.inked(1.0, 0.0, 1.0, dot_h) && p.inked(1.0, 1.0 - dot_h, 1.0, dot_h) }
+                    // A plain triangle ends there in a point, and a flame in thin tips: in cells of some widths, as at
+                    // size 16 in many fonts, they cover a fifth of a dot.
+                    let more: u8 = if left == "\u{e0c0}" { 20 } else { 60 }
+                    if left != "\u{e0b0}" { assert p.inked(1.0, 0.0, 1.0, dot_h, more) && p.inked(1.0, 1.0 - dot_h, 1.0, dot_h, more) }
                     let from = if edge == 1.0 { edge } else { edge - dot_w }
                     for part in [0.1f32, 0.3, 0.7, 0.9] { assert p.inked(from, part, dot_w, dot_h) }
                 }

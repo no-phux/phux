@@ -7,7 +7,7 @@ use crate::block::ids::BlockRef;
 use crate::block::layout::{LayoutNode, Share, Side};
 use crate::block::names::{ExternalId, FlavorRef};
 use crate::block::party::{Attribution, Reach, Role};
-use crate::block::record::{OnEnd, Why};
+use crate::block::record::{Notices, OnEnd, Why};
 use crate::keys::{BlockKey, SessionKey, TabKey};
 
 /// Where to put a block. A share left out is [`Share::HALF`].
@@ -101,6 +101,10 @@ pub struct NewBlock {
     pub borrow: bool,
     /// Whether it starts now.
     pub start: StartNow,
+    /// What a person hears of it from its first moment. Absent: what its
+    /// session says. Given, it takes the right to organize the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notices: Option<Notices>,
 }
 
 /// What only the server can say about a new block. It goes to `apply` beside

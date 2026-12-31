@@ -1,0 +1,20 @@
+# Panes stand under the name of their tab, and that name finds them all.
+focus
+size 1000 640
+wait $
+run split-right
+wait shell @3
+run new-pane
+wait shell @4
+run split-right
+wait shell @5
+sh tab=$(phux ls --json work | tr -d ' \n' | grep -o '"tab":"[^"]*"' | cut -d'"' -f4 | uniq | tail -1); phux rename "^${tab#^}" zebra
+linux key ctrl-shift-k
+mac key cmd-k
+wait Commands
+wait zebra
+shot home.png
+type zeb
+wait zebra
+gone Recent
+shot typed.png

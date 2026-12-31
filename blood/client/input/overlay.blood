@@ -3,6 +3,21 @@ namespace bphux.input
 
 pub fn Input.show(mut i: Input, move overlay: bphux.state.Overlay) { i.out.push(.Show { overlay }) }
 
+/// The key that a box names at its lower edge, or `.None` for a word that is no key.
+priv fn hinted(word: str) -> Option<bphux.state.Key> {
+    let code: u32 = match std.text.ascii_lower_str(word) {
+        "esc" => K_ESCAPE, "⏎" => K_ENTER, "tab" => K_TAB, "del" => K_DELETE,
+        "↑" => K_UP, "↓" => K_DOWN, "←" => K_LEFT, "→" => K_RIGHT,
+        _ => { if word.len() != 1 { return .None }; return .Some(bphux.state.Key { code: (ascii_key(word.byte(0).to_u32())?).0, text: word.clone() }) },
+    }
+    .Some(named(code, 0))
+}
+
+/// A key for `o`, whichever it is. Only a sheet needs to know how much of it is seen.
+pub fn Input.key_over(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, o: bphux.state.Overlay, k: bphux.state.Key) {
+    if o is .Sheet { .. } { i.sheet_key(c, s, o, k) } else { i.overlay_key(c, o, k) }
+}
+
 pub fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, k: bphux.state.Key) {
     if o is .Link { .. } { i.out.push(link_key(k)); return }
     // Letting go of a key says nothing.
@@ -52,7 +67,7 @@ priv fn Input.prompt_key(mut i: Input, c: bphux.state.Client, ask: bphux.state.A
         if ask == .Reply { if !was.text.is_empty() { i.out.push(.Dismiss); i.out.push(.TypedReply { text: was.text.clone() }) }; return }
         let name = was.text.trim()
         if name.is_empty() {
-            let note = match ask { .FindInPanes => "Enter a value.", .NewWorktree => "Enter a branch name.", .Popup => "Enter a command.", .RenameTab | .RenameSession | .RenamePane | .NewSession | .Plugin | .Lua | .Reply => "Enter a name." }
+            let note = match ask { .FindInPanes => "Enter a value.", .NewWorktree => "Enter a branch name.", .Popup => "Enter a command.", .RenameTab | .RenameSession | .RenamePane | .NewSession | .PaneToNew | .TabToNew | .Plugin | .Lua | .Reply => "Enter a name." }
             i.show(.Prompt { ask, text: was.text.clone(), cursor: was.at, note })
             return
         }
@@ -65,6 +80,7 @@ priv fn Input.prompt_key(mut i: Input, c: bphux.state.Client, ask: bphux.state.A
             .RenamePane => .RenamePane { name },
             .NewWorktree => new_worktree(c, focus_of(c), name),
             .Popup => .Popup { command: was.text.clone(), cwd: "", host: "" },
+            .PaneToNew | .TabToNew => .ToNewSession { pane: focus_of(c) ?? { return }, tab: ask == .TabToNew, name },
             .NewSession | .FindInPanes | .Plugin | .Lua | .Reply => .NewSession { name },
         })
         return
@@ -92,8 +108,8 @@ priv fn Input.menu_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
     if k.code == K_ENTER || taken is .Some(_) {
         if left.is_empty() { return }
         i.out.push(.Dismiss)
-        // As a bound action would.
-        if c.popup is .Some(_) && !(rows[left[at]].action is .RunPlugin { .. } | .TellPlugin { .. } | .TellLua { .. }) { i.out.push(.ClosePopup) }
+        // As a bound action would. What asks may be in the popup itself.
+        if c.popup is .Some(_) && !(rows[left[at]].action is .RunPlugin { .. } | .TellPlugin { .. } | .TellLua { .. } | .Reply { .. }) { i.out.push(.ClosePopup) }
         i.start(c, rows[left[at]].action.clone())
         return
     }

@@ -19,7 +19,7 @@ pub struct Core {
     pub near: bool = false,
     /// Frames to send.
     pub out: std.bytes.Bytes,
-    /// How many bells rang in its panes.
+    /// How many bells are to be heard, of any pane that the server tells of, in view or not.
     pub bells: u64 = 0,
     /// Bytes for the person's terminal: bells and clipboard writes.
     pub tty: std.bytes.Bytes,
@@ -80,6 +80,8 @@ pub struct Core {
     pub find_in: Vec<(PaneId, str)> = [],
     /// What `find-in-panes` looks for once every session of the server is read.
     priv to_find: Option<str> = .None,
+    /// The pane whose commands are listed: all of its history is kept here until then.
+    pub keep_all: Option<PaneId> = .None,
     pub reload: bool = false,
     /// `client.collapsed` changed, for the event loop to save.
     pub folded: bool = false,
@@ -158,6 +160,8 @@ pub struct Core {
     pub far: Vec<Far> = [],
     /// Questions of a session that the person put away here, those answered here, and the answer being typed.
     priv put_away: Vec<bphux.server.Asked> = [],
+    /// The `phux pick` whose list is up.
+    priv picking: Option<Picking> = .None,
     priv replied: Vec<bphux.server.Asked> = [],
     priv typing: Option<Typing> = .None,
     priv agreed: Vec<Agreed> = [],

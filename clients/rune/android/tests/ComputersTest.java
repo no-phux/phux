@@ -154,6 +154,22 @@ public final class ComputersTest implements Computers.Vault {
         assert app().list().hosts.length() == 0;
     }
 
+    private static JSONObject called(String endpoint, String authority) throws Exception {
+        JSONObject issued = fresh(endpoint);
+        issued.getJSONObject("configuration").put("name", "mini").put("authority_ca", authority);
+        return issued;
+    }
+
+    private void pairedAgain() throws Exception {
+        assert app().save(called("old", "sha256:aa"));
+        assert app().save(called("other", "sha256:bb"));
+        assert app().list().hosts.length() == 5;
+        assert app().save(called("new", "sha256:aa"));
+        assert app().list().hosts.length() == 5;
+        fails(() -> app().open(host("old", "abcd")));
+        assert app().open(host("other", "abcd")).has("key"); // the same name, another computer
+    }
+
     private void retryCleanup() throws Exception {
         failDelete = true;
         assert !app().forget(c);
@@ -224,14 +240,43 @@ public final class ComputersTest implements Computers.Vault {
         assert app().open(host("a", "abcd")).getString("key").equals("new-key");
     }
 
+    /** The other screens are always dark: a light workspace must not leave them its dark status icons. */
+    private static void closingRestoresStatusIcons() throws Exception {
+        // android.jar has no View to construct. Allocate both, and stop where the platform begins.
+        java.lang.reflect.Field raw = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        raw.setAccessible(true);
+        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) raw.get(null);
+        Object surface = unsafe.allocateInstance(org.bloodlang.ui.BloodView.class);
+        Workspace workspace = (Workspace) unsafe.allocateInstance(Workspace.class);
+        java.lang.reflect.Field icons = field(surface, "darkIcons");
+        icons.set(surface, true);
+        field(workspace, "surface").set(workspace, surface);
+        field(workspace, "pending").set(workspace, new HashMap<>());
+        field(workspace, "worker").set(workspace, java.util.concurrent.Executors.newSingleThreadExecutor());
+        try { workspace.close(); }
+        catch (RuntimeException stub) { assert "Stub!".equals(stub.getMessage()) : stub; }
+        assert Boolean.FALSE.equals(icons.get(surface)) : "dark status icons outlive the workspace";
+    }
+
+    private static java.lang.reflect.Field field(Object of, String name) throws Exception {
+        java.lang.reflect.Field field = of.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
     public static void main(String[] args) throws Exception {
         File root = new File(args[0]);
+        closingRestoresStatusIcons();
         new ComputersTest(root).isolatedRetry();
         new ComputersTest(root).replaceAndForget();
+        new ComputersTest(root).pairedAgain();
         new ComputersTest(root).retryCleanup();
         new ComputersTest(root).interrupted();
         new ComputersTest(root).lockedForgetAndInterruptedIndex();
         new ComputersTest(root).failedReplacementKeepsOriginal();
+        assert ShareActivity.isWeb("https://example.org/doc") && ShareActivity.isWeb("http://box.test:3000");
+        for (String url : new String[]{"intent://x#Intent;end", "file:///data", "javascript:1", "phux://connect", "about:blank"})
+            assert !ShareActivity.isWeb(url) : url;
         System.out.println("Computer migration, retry, replacement, forgetting and atomicity passed");
     }
 }

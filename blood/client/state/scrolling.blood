@@ -43,3 +43,16 @@ pub fn Pane.replaced(mut p: Pane) {
 pub enum Goal { Nowhere, Newest, Oldest }
 
 pub fn Pane.at_oldest(p: Pane) -> bool { p.goal is .Oldest && p.replica.screen.viewport_offset() >= p.replica.screen.scrollback_len() }
+
+/// Puts the prompt of a command that `pane` ran at the top, or as near to it as there are rows below.
+pub fn Core.scroll_to_command(mut c: Core, pane: PaneId, row: u64, text: str) {
+    let i = c.pane_at(pane) ?? return
+    let t: view vt.Terminal = c.client.panes[i].replica.screen
+    let .Some(at) = bphux.input.command_at(t, row, text) else { c.say(.Info, "that command is no longer in this pane"); return }
+    let up = (t.scrollback_len() - t.viewport_offset()).to_i64() - at.to_i64()
+    c.scroll_pane(i, .Delta(up))
+    if std.mem.take(mut c.client.copy) is .Some(k) {
+        if k.pane == pane { k.cursor = Pos { row: at }; k.anchor = .None }
+        c.client.copy = .Some(move k)
+    }
+}

@@ -1,0 +1,10 @@
+# A question out of view plays the file that is set. A bell whose file is missing rings the system's alert, and says why.
+focus
+wait $
+type printf '\007'
+key enter
+wait rang
+wait The sound /nowhere/ding.wav can't be played.
+sh phux new -s far --json -- bash -c '~/ask --id far-q . "Which colour?"; exec cat' > /dev/null
+wait Waiting 1
+wait played: /etc/hosts

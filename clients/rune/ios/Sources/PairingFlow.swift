@@ -48,7 +48,7 @@ enum PairingFailure: Error, Equatable {
         let text = error.localizedDescription.lowercased()
         func mentions(_ phrases: String...) -> Bool { phrases.contains { text.contains($0) } }
         if mentions("keychain", "secure enclave", "device key", "enrollment key") { self = .deviceKey }
-        else if mentions("refused the pairing token", "enrollment refused", "enrollment ticket") { self = .codeRejected }
+        else if mentions("refused this device's credential", "enrollment refused", "enrollment ticket") { self = .codeRejected }
         else if mentions("did not answer", "stopped answering", "could not resolve", "resolved to no addresses") {
             self = .unreachable
         } else { self = .other }
@@ -223,4 +223,15 @@ final class PairingFlow {
     #if targetEnvironment(simulator)
     var qualificationOperation: Task<Void, Never>? { operation }
     #endif
+}
+
+extension HostSettings {
+    /// The addresses of earlier pairings of the same computer: its authority,
+    /// which no other has, under the same name. The new pairing takes their place.
+    static func replaced(by entry: [String: Any], in others: [[String: Any]]) -> [String] {
+        guard let authority = entry["authority_ca"] as? String, !authority.isEmpty,
+              let name = entry["name"] as? String else { return [] }
+        return others.filter { $0["authority_ca"] as? String == authority && $0["name"] as? String == name }
+            .compactMap { $0["endpoint"] as? String }.filter { $0 != entry["endpoint"] as? String }
+    }
 }

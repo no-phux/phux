@@ -1,6 +1,6 @@
 namespace desk.list
 
-pub struct Lifted { pub name: str, pub kind: bphux.state.Shown, pub program: Option<u64>, pub count: u64, pub x: f32, pub y: f32, pub window: bool }
+pub struct Lifted { pub name: str, pub kind: bphux.state.Shown, pub program: Option<Picture>, pub count: u64, pub x: f32, pub y: f32, pub window: bool }
 
 /// A connection may also report tabs of other sessions. MovePane addresses its attached session only.
 priv fn attached_tab(f: desk.base.Facts, r: Row) -> bool {
@@ -70,7 +70,7 @@ priv fn row_drag(mut s: State, f: desk.base.Facts, all: [Row], i: u64, on: desk.
     s.carrying = .Some(all[i].same())
     if !(to is .Split) {
         let r: view Row = all[i]
-        s.lifted = .Some(Lifted { name: r.text.clone(), kind: r.kind, program: r.program, count: r.count, x: drag.x, y: drag.y, window: to is .Window })
+        s.lifted = .Some(Lifted { name: r.text.clone(), kind: r.kind, program: r.program.clone(), count: r.count, x: drag.x, y: drag.y, window: to is .Window })
     }
     if to is .Order {
         s.tab_y = .Some(drag.y)
@@ -103,7 +103,5 @@ priv fn carry_row(mut s: State, f: desk.base.Facts, all: [Row], on: desk.base.Pa
     if previous == .Some(r.same()) || desk.base.is_pulled(drag) {
         row_drag(mut s, f, all, at, on, drag, mut out)
     } else if drag.kind is .Move { s.pressed = .Some(r.same()) }
-    else if drag.kind is .End && r.to is .Some(to) {
-        update(mut s, f, .Go { to: to.clone(), put: .Here }, mut out)
-    }
+    else if drag.kind is .End && pressed(s, f, r) is .Some(does) { update(mut s, f, does, mut out) }
 }

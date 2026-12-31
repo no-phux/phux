@@ -78,6 +78,7 @@ fn schema_contracts() -> Value {
         { "invocation": "phux resource show --json", "schema_version": phux_client::resource::show::SHOW_SCHEMA_VERSION, "kind": "document" },
         { "invocation": "phux resource methods --json", "schema_version": phux_client::resource::methods::METHODS_SCHEMA_VERSION, "kind": "document" },
         { "invocation": "phux resource wait --json", "schema_version": phux_client::resource::wait::WAIT_SCHEMA_VERSION, "kind": "document" },
+        { "invocation": "phux clients --json", "schema_version": 1, "kind": "document" },
         { "invocation": "phux watch --json", "schema_version": null, "kind": "ndjson", "note": "event vocabulary is the compatibility contract" },
         { "invocation": "phux --json failures", "schema_version": crate::commands::json_err::ERROR_SCHEMA_VERSION, "kind": "error" }
     ])

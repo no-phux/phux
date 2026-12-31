@@ -30,6 +30,10 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
             icon_button(f, "computer", "Add computer", .Globe, false, target(f), mut v, .Run { name: "computers" })
         }
     }
+    if f.list_has_keys() {
+        v.on_input { move e => key(f, e) }
+        v.describe_label("List. Arrows move, Enter opens")
+    }
 }
 
 priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
@@ -43,17 +47,18 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     let tall = heights(all, f)
     let start = start_of(s, f, tall, room)
     let end = window_end(start, tall, room + s.rest)
+    let cursor = cursor_at(s, f, all)
     let used: f32 = 0.0
     for h in tall[start..end] { used += h }
     v.stack("tree", ui.Box.fill()) { mut v =>
         here_ground(s, f, all, tall, start, end, mut v)
         let window = ui.ListAt { first: start, end, anchor: start, top: -s.rest, sticky: .None, count: all.len() }
         v.list("rows", ui.Box { h: .Fill, style: v.style(ui.Style { snap_children: !s.slides }) }, window) { mut v =>
-            for i in start..end { row(s, f, all[i], i, Ends { first: starts_group(all, i), last: ends_group(all, i) }, mut v) }
+            for i in start..end { row(s, f, all[i], i, Ends { first: starts_group(all, i), last: ends_group(all, i) }, cursor, mut v) }
             // A drag ends without a word when its row is gone, so that one stays, below what can be seen.
             if pulled_row(s, all) is .Some(i) && (i < start || i >= end) {
                 v.spacer("below", .Fill, .Fixed { pt: std.num.max(room - used, 0.0) })
-                row(s, f, all[i], i, Ends { first: starts_group(all, i), last: ends_group(all, i) }, mut v)
+                row(s, f, all[i], i, Ends { first: starts_group(all, i), last: ends_group(all, i) }, cursor, mut v)
             }
         }
         v.on_input { move e => scrolled(f, e.kind) }
@@ -127,13 +132,15 @@ priv fn ends_group(all: [Row], i: u64) -> bool {
     all[i + 1].depth != 2
 }
 
-priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, ends: Ends, mut v: ui.View<Msg>) {
+priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, ends: Ends, cursor: Option<u64>, mut v: ui.View<Msg>) {
+    let ringed = cursor == .Some(i)
     // The space above is no part of what is marked.
     let look = ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 }, animate: true, transition: f.smoothing.curve(desk.base.MOVES), fade_enter: s.slides && r.depth > 1 }
     v.stack_at("row", r.same(), ui.Box { h: .Fixed { pt: entry_h(f, r) + space_above(r) }, style: v.style(look) }) { mut v =>
         if r.summary {
             let current = s.resume is .Some(pair) && pair.0 == r.computer && pair.1 == r.session
             session_entry(f, r, current, ends, mut v)
+            if ringed { cursor_ring(f, mut v) }
             return
         }
         if r.depth > 0 && !r.here && !f.glass { group_face(f, r, ends.last, mut v) }
@@ -141,7 +148,9 @@ priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, ends: Ends, mut v: ui.
         if r.folded is .Some(on) && r.key is .Some(key) {
             v.row("end", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => arrow(f, r, on, key, mut v) }
         }
+        if ringed { cursor_ring(f, mut v) }
     }
+    if ringed { v.describe(ui.SELECTED, "") }
     // Only what is on top hears the wheel; the list below it does not.
     v.on_input { move e => scrolled(f, e.kind) }
 }

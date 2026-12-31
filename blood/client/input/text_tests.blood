@@ -78,3 +78,8 @@ test "a repeat and a letter outside ASCII still type when the terminal only name
         std.test.assert_eq(bytes, with_text(key).text, text)
     }
 }
+
+test "what was typed is read without the prompt, wrapped, wide and beside a prompt at the right" {
+    let t = terminal(8, 12, "\x1b]133;A\x07top\r\n$ \x1b]133;B\x07echo 日本 long er\r\n\x1b]133;C\x07x\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07ls\x1b[4C12:00\r\n\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07now")
+    std.test.assert_eq("commands", [r.text.clone() for r in commands_ran(t)], ["ls", "echo 日本 long er"])
+}

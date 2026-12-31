@@ -8606,6 +8606,17 @@
             "null"
           ]
         },
+        "notices": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Notices"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a person hears of it from its first moment. Absent: what its\nsession says. Given, it takes the right to organize the session."
+        },
         "on_end": {
           "$ref": "#/$defs/OnEnd",
           "description": "What happens to the record when its run ends."
@@ -8942,6 +8953,33 @@
           },
           "required": [
             "session_set_project"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Change what a person hears of the blocks made in a session from now on.\nThose that are there keep what they have.",
+          "properties": {
+            "session_notices": {
+              "properties": {
+                "notices": {
+                  "$ref": "#/$defs/Notices",
+                  "description": "What is heard of a new one."
+                },
+                "session": {
+                  "$ref": "#/$defs/SessionKey",
+                  "description": "The session."
+                }
+              },
+              "required": [
+                "session",
+                "notices"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "session_notices"
           ],
           "type": "object"
         },
@@ -10804,6 +10842,15 @@
           },
           "type": "array",
           "uniqueItems": true
+        },
+        "notices": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Notices"
+            }
+          ],
+          "description": "What a person hears of a block that is made in it, unless the request\nsays otherwise. Left out while nobody changed it.",
+          "x-open": true
         },
         "place": {
           "description": "Its rank among this host's sessions, set when people move it. Without\none it stands at [`Self::created`] times 4096, so a new one is last.\nEvery list sorts by rank and then by key.",

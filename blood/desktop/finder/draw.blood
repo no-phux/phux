@@ -6,7 +6,12 @@ priv const WIDE: f32 = 600.0
 priv const FINDER_W: f32 = 380.0
 priv const RESULT: f32 = 28.0
 
-priv fn showing(f: desk.base.Facts, what: str) -> bool { !f.over.is_empty() && f.over[f.over.len() - 1].what == what }
+/// The list of commands looks as Find does.
+priv fn showing(f: desk.base.Facts, what: str) -> bool {
+    if f.over.is_empty() { return false }
+    let now: view str = f.over[f.over.len() - 1].what
+    now == what || now == "commands" && what == "all"
+}
 
 priv fn height(f: desk.base.Facts) -> f32 {
     if showing(f, "menu") || f.hand is .Some(_) { f.row_high() } else if showing(f, "keys") { 36.0 } else { RESULT }
@@ -24,10 +29,10 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     if o.what == "menu" { menu(s, f, o, all, first, end, at, mut v) }
     else {
         let keys = o.what == "keys"
-        desk.base.dialog(f, if keys { "Keys" } else { "Find" }, .High, if keys { WIDE } else { FINDER_W }, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
+        desk.base.dialog(f, if keys { "Keys" } else if o.what == "commands" { "Go to an Earlier Command" } else if o.what == MOVE_PANE { "Move Pane to Session" } else if o.what == MOVE_TAB { "Move Tab to Session" } else { "Find" }, .High, if keys { WIDE } else { FINDER_W }, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
             v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: search_height(f) }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
                 v.canvas_static("glass", ui.Size { w: 16.0, h: 16.0 }) { mut p => lens(mut p, ui.canvas.StrokeStyle { width: 1.6, ink: f.look.accent }) }
-                let empty = if keys { "Keys — search commands or shortcuts" } else if f.hand is .Some(_) { "Search" } else if f.window.w < 360.0 { "Search panes or commands…" } else { "Search panes, sessions and commands…" }
+                let empty = if keys { "Keys — search commands or shortcuts" } else if o.what == "commands" { "Search what this pane ran…" } else if moves(o.what) { "Session, or a new name…" } else if f.hand is .Some(_) { "Search" } else if f.window.w < 360.0 { "Search panes or commands…" } else { "Search panes, sessions and commands…" }
                 let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(desk.base.PAD, 10.0), ..desk.base.lines(f.text_size(desk.base.TITLE), if s.query.is_empty() { f.look.quiet } else { f.look.text }) }
                 v.field("field", desk.base.hinted(empty), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: f.room_for(40.0) }, style: v.style(style) }) { move text => .Typed { text } }
                 v.on_input { move e => pressed(s, f, o, all, e) }
@@ -106,7 +111,7 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
             if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) {
                 if name == "find" || name == "keys" { return .Send(.Chord { name }) }
             }
-            match key {
+            match desk.base.list_key(key, e.mods, f.mac) {
                 // The keyboard stays with the picked row, which is the one that is marked.
                 .Tab => .Send(.Step { by: if e.mods.shift { -1 } else { 1 } }),
                 .Down => .Send(.Step { by: 1 }),
@@ -174,7 +179,7 @@ priv fn shortcuts(f: desk.base.Facts, o: desk.base.Over, all: [Row], at: u64, sw
     let keys: Vec<(str, str)> = []
     if at >= all.len { return keys }
     if all[at].why.is_empty() {
-        keys.push((desk.base.sign(f, .Enter), if o.what == "keys" { "change it" } else if switching { "switch" } else { "open" }))
+        keys.push((desk.base.sign(f, .Enter), if o.what == "keys" { "change it" } else if moves(o.what) { "move" } else if switching { "switch" } else if o.what == "commands" { "go there" } else { "open" }))
         if switching { keys.push(("↑↓", "move")); return keys }
     }
     if all[at].go is .Show { .. } | .Visit { .. } { keys.push((desk.base.Chord { key: .Enter, mods: ui.Mods { cmd: true } }.shown(f.mac), "beside")) }
@@ -217,7 +222,7 @@ priv fn row_face(f: desk.base.Facts, r: Row, lit: bool) -> ui.Style {
     if showing(f, "all") { ground.transition = f.smoothing.curve(desk.base.MOVES) }
     if lit { ground.bg = .Some(f.look.accent) }
     if !can || lit { ground.hover_bg = .None }
-    ground.pad = ui.Insets.xy(desk.base.PAD, 0.0)
+    ground.pad = ui.Insets { left: if r.inset { 3.0 * desk.base.PAD } else { desk.base.PAD }, top: 0.0, right: desk.base.PAD, bottom: 0.0 }
     ground
 }
 

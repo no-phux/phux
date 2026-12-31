@@ -9,6 +9,10 @@ if [[ $- == *i* && -z $_phux_marks ]]; then
     _phux_seen=1
     printf '\033]133;A\a'
   }
-  PROMPT_COMMAND="_phux_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+  # Last, as a prompt theme may set PS1 anew each time.
+  _phux_input() {
+    [[ $PS1 == *'133;B'* ]] || PS1+='\[\e]133;B\a\]'
+  }
+  PROMPT_COMMAND="_phux_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"$'\n_phux_input'
   PS0=$'\033]133;C\a'"${PS0-}"
 fi

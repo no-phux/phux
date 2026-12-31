@@ -52,3 +52,10 @@ test "a key of the file that is typed in panes is left out and said, and the usu
     assert !keys.one.any({ k => !k.0.is_free() }) && !keys.more.any({ k => !k.0[0].is_free() })
     assert read_of([], text).fault.contains("desktop.toml")
 }
+
+test "keys that two commands were given are shown for the one that they run" {
+    let (s, f) = begun()
+    f.after = keys_of(f, "[keys]\nsettings = \"ctrl-b s\"\ntext-size = \"ctrl-b s\"\n").more
+    assert f.keys_of("text-size") == "Ctrl+B S" && f.keys_of("settings") != "Ctrl+B S"
+    assert ran_of(typed_now(mut s, f, "s")) == "text-size"
+}

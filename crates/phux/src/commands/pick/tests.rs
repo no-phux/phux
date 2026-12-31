@@ -51,12 +51,14 @@ fn escape_and_ctrl_keys_cancel_but_an_arrow_does_not() {
 }
 
 #[test]
-fn the_ask_title_carries_only_what_the_sentinel_grammar_can() {
-    let title = ask_title("pick-1", "Which?s=x", &items(&["a|b", "c", "d\x07"]));
-    assert_eq!(title, "\x1b]2;phux-ask[pick-1]:Which? s=x?s=c|d\x07");
-    let marker = phux_client_core::ask::parse_ask_title(&title[4..title.len() - 1]).unwrap();
-    assert_eq!(marker.question, "Which? s=x");
-    assert_eq!(marker.suggestions, ["c", "d"]);
+fn only_a_question_with_every_item_is_named_a_pick() {
+    let whole = question("Which?", &items(&["a|b", "c  d"]));
+    assert_eq!(whole.suggestions, ["a|b", "c d"]);
+    assert!(whole.id.starts_with("pick-"));
+    let many: Vec<_> = (0..17).map(|n| n.to_string()).collect();
+    let cut = question("Which?", &many);
+    assert_eq!(cut.suggestions.len(), 16);
+    assert!(cut.id.starts_with("list-"));
 }
 
 #[test]

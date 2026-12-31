@@ -106,7 +106,7 @@ fn issue_under(
     params.use_authority_key_identifier_extension = true;
     // rcgen's default validity (1975 to 4096) matches the self-signed pair
     // this replaces: a leaf is re-issued deliberately, never by expiry.
-    let key = KeyPair::generate()?;
+    let key = super::authority::new_key()?;
     let certificate = params.signed_by(&key, &issuer)?;
     Ok(IssuedServerIdentity {
         chain_pem: format!("{}{ca_pem}", certificate.pem()),
@@ -214,7 +214,7 @@ pub fn rotate_authority(
 /// gets ([`super::authority_params`]).
 fn new_authority() -> Result<(KeyPair, rcgen::Certificate), WorkloadError> {
     let params = super::authority_params()?;
-    let key = KeyPair::generate()?;
+    let key = super::authority::new_key()?;
     let certificate = params.self_signed(&key)?;
     Ok((key, certificate))
 }
@@ -321,6 +321,43 @@ mod tests {
             )
         );
         assert!(!format!("{issued:?}").contains("PRIVATE KEY"));
+    }
+
+    /// `id-ml-dsa-87`, DER-encoded: in a certificate, its key's and its
+    /// signature's algorithm.
+    const ML_DSA_87: &[u8] = &[6, 9, 0x60, 0x86, 0x48, 1, 0x65, 3, 4, 3, 19];
+
+    fn is_ml_dsa(certificate: &[u8]) -> bool {
+        certificate
+            .windows(ML_DSA_87.len())
+            .any(|window| window == ML_DSA_87)
+    }
+
+    /// A new host's identities are post-quantum. A host from before keeps the
+    /// P-256 authority its devices pinned, until it rotates.
+    #[test]
+    fn new_authorities_are_ml_dsa_and_an_older_one_works_until_it_rotates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = crate::test_support::private_tempdir();
+        let new = paths(dir.path());
+        let issued = issue_server_identity(&new, &["localhost".to_owned()])?;
+        for certificate in chain(issued.chain_pem()) {
+            assert!(is_ml_dsa(&certificate));
+        }
+
+        let dir = crate::test_support::private_tempdir();
+        let old = paths(dir.path());
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
+        let ca = super::super::authority_params()?.self_signed(&key)?;
+        phux_dial::cert::write_pair(&old.ca_cert, &old.ca_key, &ca.pem(), &key.serialize_pem())?;
+        let issued = issue_server_identity(&old, &["localhost".to_owned()])?;
+        let certs = chain(issued.chain_pem());
+        assert!(!is_ml_dsa(&certs[1]), "the pinned authority is untouched");
+        assert!(chain_authority(&certs[0], &certs[1..], UnixTime::now()).is_some());
+        rotate_authority(&old, None)?;
+        let (rotated, _) = load_authority_certificate(&old.ca_cert)?;
+        assert!(is_ml_dsa(&rotated));
+        Ok(())
     }
 
     /// Rotation mints a new CA, re-issues the server pair under it with the

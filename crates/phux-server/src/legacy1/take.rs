@@ -141,6 +141,7 @@ impl Reader<'_> {
             lifetime: old.lifetime,
             awaiting: old.awaiting_organization,
             place: None,
+            notices: Open::default(),
             tabs: tabs.iter().map(|tab| tab.key).collect(),
             view: 0,
             attrs: old.attrs.clone().into(),

@@ -12,6 +12,7 @@ use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use crate::commands::verbs::asks::question_json;
+use crate::commands::verbs::clients::Viewing;
 use crate::output::quoted;
 
 /// What is told of a block.
@@ -53,6 +54,16 @@ impl Line {
         Self {
             word: word.to_owned(),
             human: format!("{}\t{word}{human}", of.1),
+            json,
+        }
+    }
+
+    pub(super) fn of_client(word: &str, human: String, fields: Value) -> Self {
+        let mut json = fields;
+        json["event"] = word.into();
+        Self {
+            word: word.to_owned(),
+            human,
             json,
         }
     }
@@ -173,6 +184,16 @@ impl Known {
             blocks: had.into_iter().collect(),
             ..Self::default()
         }
+    }
+
+    /// What a client shows, or `None` for nothing.
+    pub(super) fn viewing(&self, line: &wire::ClientLine) -> Option<Viewing> {
+        let had = line.block.and_then(|block| self.blocks.get(&block.block));
+        Some(Viewing {
+            session: self.sessions.get(&line.session?).cloned(),
+            tab: line.tab.map(|tab| tab.to_string()),
+            pane: had.map(|had| had.at.clone()),
+        })
     }
 
     /// Everything is read again.

@@ -15,3 +15,35 @@ test "the palette has the actions of every group, and those of plugins" {
     let all = labels_of(palette(c, .Some(pane.clone()), map, .None))
     for l in ["Split right", "New session…", "Take the wheel", "Detach", "Find in all panes…", "Fork agent conversation", "Organize everything", "plugin: A: B"] { assert all.contains(l) }
 }
+
+/// The row that Enter takes.
+priv fn first_of(r: Rig) -> str {
+    let .Some(.Menu { filter, rows, .. }) = r.core.client.overlay else { return "no list" }
+    let left = matching(rows, filter)
+    if left.is_empty() { "nothing" } else { rows[left[0]].label.clone() }
+}
+
+test "the palette finds copy mode, resize mode, scrolling and the theme by their words" {
+    let config = "[keybindings.global]\n\"F1\" = \"command-palette\"\n"
+    for (typed, label) in [("copy mode", "Copy mode"), ("resize mode", "Resize mode"), ("scroll", "Scroll page up"), ("scroll top", "Scroll to top"), ("theme", "Theme colors")] {
+        let r = Rig.new(config)
+        r.send("\x1bOP")
+        r.send(typed)
+        std.test.assert_eq(typed, first_of(r), label)
+    }
+    let r = Rig.new(config)
+    r.send("\x1bOP")
+    r.send("resize mode\r")
+    std.test.assert_eq("on", r.input.map.mode, "resize")
+    let r = Rig.new(config)
+    r.send("\x1bOP")
+    r.send("theme\r")
+    std.test.assert_eq("asks", r.errands(), "config settings --json")
+}
+
+test "the palette has no key mode that the config lacks" {
+    let c = bphux.state.Client.new(80, 24)
+    let map = Keymap.read(["[keybindings]\ndefaults = false\n"])
+    let has = map.modes.any({ m => m.name == "resize" })
+    assert !has && !labels_of(palette(c, .None, map, .None)).contains("Resize mode")
+}

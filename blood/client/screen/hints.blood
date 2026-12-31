@@ -1,0 +1,29 @@
+/// The line of keys that a box ends in, and which key a press on its words means.
+namespace bphux.screen
+
+/// Writes `keys`, such as "↑↓ scroll · esc", and keeps where they stand for `key_at`.
+pub fn Frame.write_keys(mut f: Frame, x: u64, y: u64, end: u64, keys: str, s: vt.Style) {
+    let _ = f.write(x, y, end, keys, s)
+    let text = keys.trim_start()
+    f.hints = .Some((x + width(keys) - width(text), y, text.clone()))
+}
+
+/// The key as it is written there: the first word of the hint at a cell. Of a pair of arrows it is the
+/// first on that arrow's own cell, and the second on all the rest. `.None` between two hints.
+pub fn Frame.key_at(f: Frame, col: u64, row: u64) -> Option<str> {
+    let .Some(line) = f.hints else { return .None }
+    if row != line.1 { return .None }
+    let from = line.0
+    for hint in line.2.split(" · ") {
+        let to = from + width(hint)
+        if col >= from && col < to {
+            let word = first_word(hint)
+            for pair in [("↑↓", "↑", "↓"), ("←→", "←", "→")] {
+                if word == pair.0 { return .Some(if col == from { pair.1.clone() } else { pair.2.clone() }) }
+            }
+            return if word.is_empty() { .None } else { .Some(word) }
+        }
+        from = to + width(" · ")
+    }
+    .None
+}

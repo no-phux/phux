@@ -16,8 +16,10 @@ when it needs you, and picks up messages from your other agents by itself.
 [Install phux](./install.md) first. Then add the plugin, once:
 
 ```sh
-opencode plugin add @phux/opencode
+opencode plugin add @phux/opencode@blood
 ```
+
+This also takes the place of an older one.
 
 On OpenCode 1.x, leave out `add`.
 
@@ -64,6 +66,7 @@ half-typed message stays where you typed it. One from OpenCode's first screen is
 after `/new`.
 
 - **Answer in either.** A permission or a question is in both, and one answer closes both.
+- **Or from anywhere.** What OpenCode asks also waits in the app's list, whatever you look at: Cmd+J, or Ctrl+Shift+J on Linux.
 - **Stop** ends the turn, with what its subagents do.
 - **The line under the chat names the agent and the model that will run.** If you choose Plan
   in the terminal, also at the first screen, the chat has it from your next message there.
@@ -126,17 +129,19 @@ prints another path than `~/.local/bin/phux`, change it in both places.
 ## Update
 
 ```sh
-opencode plugin update @phux/opencode
+opencode plugin add @phux/opencode@blood
 ```
+
+Then start OpenCode again.
 
 ## Remove
 
 ```sh
-opencode plugin remove @phux/opencode
+opencode plugin remove @phux/opencode@blood
 ```
 
 If you added the block to `~/.zshrc`, take that out too. Your running shells stay
-open. If you pinned a version, name it: `@phux/opencode@VERSION`.
+open. If `opencode plugin list` names it otherwise, use that name.
 
 [More settings](../integrations/opencode-v2/README.md), such as another phux
 path or socket.

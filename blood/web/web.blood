@@ -211,6 +211,7 @@ pub fn step(handle: u64, now_ns: u64, local_secs: i64) -> u32 {
     t.second = local_secs
     t.core.now_ns = now_ns
     t.act()
+    t.core.offer_pick()
     t.core.settle()
     t.refuse()
     if std.mem.take(mut t.core.opening) is .Some(o) { t.open_page(o) }

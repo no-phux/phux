@@ -137,6 +137,7 @@ fn sound() -> Option<Model> {
         lifetime: SessionLifetime::Persistent,
         awaiting: false,
         place: None,
+        notices: Open::default(),
         tabs: vec![tab(1), tab(2)],
         view: 0,
         attrs: Attrs::default().into(),

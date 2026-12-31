@@ -15,6 +15,10 @@ pub struct State {
     /// A folder that a link names, and the session its shell would be in.
     pub folder: Option<(str, str)> = .None,
     pub link: Option<Link> = .None,
+    /// Counts the links, so that an answer about an earlier one is not taken for this one.
+    pub link_turn: u64 = 0,
+    /// A `file://` link that names a computer, until this one has said its own name.
+    pub named: Option<(desk.base.PaneRef, FileLink)> = .None,
     pub find: Option<Find> = .None,
     /// What an input method has put together so far.
     pub composing: str = "",
@@ -38,6 +42,8 @@ pub struct State {
     pub pivot: Option<(u64, u64)> = .None,
     /// The first and the last cell of the word that a finger rested on, once it moves.
     pub word: Option<((u64, u64), (u64, u64))> = .None,
+    /// Two fingers that change the size of the text, and what is left of them after they lift.
+    pub pinch: Option<Pinch> = .None,
 }
 
 priv const DOUBLE_MS: u64 = 600
@@ -102,7 +108,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "allow", title: "Allow What the Program Asks For", group: .Pane, also: "yes open link clipboard", needs: .Wanted },
         desk.base.Command { name: "refuse", title: "Refuse What the Program Asks For", group: .Pane, also: "no open link clipboard", needs: .Wanted },
         desk.base.Command { name: "copy-pane-id", title: "Copy Address", group: .Pane, also: "id name reference", needs: .Pane, menu: true },
-        desk.base.Command { name: "copy-pane-link", title: "Copy Link to This Pane", group: .Pane, also: "address url share", needs: .Pane },
+        desk.base.Command { name: "copy-pane-link", title: "Copy Link to This Pane", group: .Pane, also: "address url share", needs: .Pane, menu: true },
         desk.base.Command { name: "mute-pane", title: "Mute Pane", group: .Pane, also: "silence quiet notifications notify", needs: .Heard, menu: true },
         desk.base.Command { name: "mute-pane-keep-count", title: "Mute Pane, Keep Its Count", group: .Pane, also: "silence quiet notifications unread notify", needs: .Heard },
         desk.base.Command { name: "unmute-pane", title: "Unmute Pane", group: .Pane, also: "notifications notify", needs: .Muted, menu: true },
@@ -178,6 +184,8 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         return
     }
     if news is .Due { what } { if what == "pressed" { s.pressed = false } else { steer_on(mut s, f, what, mut out) } }
+    if news is .Checkout { turn, answer } { looked(mut s, f, turn, answer, mut out) }
+    if news is .Ran { what: "host", out: name, .. } { host_said(mut s, f, name.trim(), mut out) }
     if news is .Shut { what: "find" } { if std.mem.take(mut s.find) is .Some(x) { out.asks.push(.Touch { on: x.on, touch: .Found }) } }
     if news is .Loaded { what: "paste", text, .. } { if std.mem.take(mut s.into) is .Some(on) { paste(mut s, f, on, text ?? "", mut out) } }
 }

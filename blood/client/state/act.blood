@@ -39,6 +39,8 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ReadClipboard { pane } => c.read_clipboard(pane),
         .Unsupported { name } => c.say(.Warning, "${name} is not in this client yet"),
         .Scroll { pane, rows } => { if c.pane_at(pane) is .Some(i) { c.scroll_pane(i, .Delta(rows)) } },
+        .JumpCommand { pane, row, text } => c.scroll_to_command(pane, row, text),
+        .KeepAll { pane } => { c.keep_all = pane.clone() },
         .ScrollToTop => c.scroll_to(.Top),
         .ScrollToBottom => c.scroll_to(.Bottom),
         .Show { .. } | .Dismiss | .SetCopy { .. } | .LeaveCopy | .SetMode { .. } | .SetPending { .. } | .ToggleSidebar | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ToggleSync => c.act_on_view(a),
@@ -51,7 +53,7 @@ pub fn Core.act(mut c: Core, a: Action) {
 priv fn Core.act_on_view(mut c: Core, a: Action) {
     match a {
         .Show { overlay } => { c.client.overlay = .Some(overlay.clone()) },
-        .Dismiss => { c.client.overlay = .None; c.declined() },
+        .Dismiss => { c.client.overlay = .None; c.keep_all = .None; c.declined() },
         .SetCopy { copy } => {
             if c.client.copy is .None { if c.pane_at(copy.pane) is .Some(i) { c.client.panes[i].replica.screen.decompress_all_scrollback() } }
             c.client.copy = .Some(copy.clone())

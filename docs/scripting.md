@@ -173,6 +173,10 @@ once. `--until EVENT` exits 0 at the first match; event names are in the
 [CLI reference](./reference/cli.md#phux-watch). Server-wide events such as
 `session_created` never reach one pane's stream, so they need `--all`.
 
+`phux watch --clients` prints `client-view-changed` when a client switches its
+session, tab or pane. `phux clients --json` lists what each shows now, in the
+same `viewing`: null for one that shows nothing or left.
+
 ```sh
 phux watch --until command_finished --timeout 600 @7
 phux watch --until asked --timeout 600 @7    # the agent asked a question
@@ -241,7 +245,10 @@ takes `--json`.
 `phux notify-mode TARGET unread-only` leaves a pane its marks and counts and
 takes its toast, sound and system notification; `off` takes the counts too, and
 `on` brings all of it back. It is for every client, stays over restarts, and
-`phux ls` shows it (`notices` in the JSON). An approval is still told, a
+`phux ls` and `phux resource show` show it (`notices` in the JSON). For a
+session it also holds for the panes made in it later. `phux spawn --notify off`
+makes one pane that is quiet from its start, and `phux new --notify off` a
+quiet session. An approval is still told, a
 question asked in the pane is not. What phux 1.x muted is not muted in 2.0.
 
 ## Notes
@@ -264,8 +271,10 @@ out of sight like a `warn` note, unless `[notifications] from-programs = "off"`
 
 ## Asking the person a question
 
-`phux pick api web` shows a list and prints the one they choose. Handle the case
-where they close it without choosing.
+`phux pick api web` shows a list and prints the one they choose. In a phux pane
+the terminal client shows up to 16 items as a list that filters as you type;
+other clients ask it as a question. Handle the case where they close it without
+choosing: it exits 1.
 
 ## The clipboard
 

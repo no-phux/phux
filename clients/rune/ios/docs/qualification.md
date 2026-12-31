@@ -13,6 +13,12 @@ is absent from the typed command. The check selects and copies the answer,
 scrolls to older output and back, and captures the session list and pane at
 393 and 320 points. A second launch uses saved credentials.
 
+Over QUIC the app then opens once more as it does for a person. An XCUITest
+(`ios/UITests`) taps the paperclip, the system's menu and its photo picker, for
+a HEIC photo, a video, and one over the 48 MB that the app may send, which it
+makes smaller first. The run reads all three files on the server and their
+places in the pane. A library in iCloud and the camera need a real phone.
+
 On phux 1.x the expected result is a visible upgrade alert naming the computer.
 The check does not claim terminal access on that server.
 

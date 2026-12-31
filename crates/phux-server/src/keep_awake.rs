@@ -21,7 +21,7 @@ use tracing::{info, warn};
 /// How often the ticker re-decides.
 const TICK: Duration = Duration::from_secs(15);
 
-/// Wakes the ticker when a client switches the mode.
+/// Wakes the ticker when a client switches the mode or an agent begins to work.
 static NUDGE: Notify = Notify::const_new();
 
 /// Re-decide now rather than at the next tick.
@@ -149,10 +149,8 @@ pub(crate) fn spawn(server: impl Wants + 'static, root_token: &CancellationToken
     tokio::task::spawn_local(ticker(server, root_token.clone()));
 }
 
-// ponytail: polled, so the inhibitor lags an agent's state by up to one
-// TICK. The agent record has many writers and deleters; hook them
-// (`ServerState::metadata_set_by` / `metadata_delete_by`) if that lag ever
-// matters.
+// It is nudged when one more agent works. When one stops, the inhibitor stays
+// up to one TICK longer, so an agent that rests a moment does not end it.
 async fn ticker(server: impl Wants, token: CancellationToken) {
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

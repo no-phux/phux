@@ -145,6 +145,11 @@ impl Log {
         &self.head.says
     }
 
+    /// Whether its agent waits for a person.
+    pub(super) fn is_asking(&self) -> bool {
+        !self.head.says.over && self.head.says.activity == Activity::NeedsYou
+    }
+
     pub(super) const fn is_over(&self) -> bool {
         self.head.says.over
     }

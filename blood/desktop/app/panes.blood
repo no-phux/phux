@@ -14,12 +14,22 @@ pub fn App.touch(mut a: App, w: u64, on: desk.base.PaneRef, touch: desk.base.Tou
     for act in a.panes.touch(on, mut a.lines[n].core.client.panes[k], touch, a.now) { a.follow(w, on, act, mut out) }
     if a.panes.selected(on) && touch is .SelectAll { a.offer_all(on) }
     if a.panes.selected(on) && touch is .Input { input: .PointerUp { button: .Left, .. } } { a.offer(on) }
+    if touch is .Input { input: .PointerUp { button: .Left, col, row, mods, .. } } && mods.alt && !a.panes.selected(on) { a.goes_to(n, k, on, col, row) }
     // One thing is selected at a time.
     if !had && a.panes.selected(on) { a.deselect_all_but(on) }
 }
 
+/// Alt and a click bring a shell's cursor to that cell of the line that is typed.
+priv fn App.goes_to(mut a: App, n: u64, k: u64, on: desk.base.PaneRef, col: u64, row: u64) {
+    if !a.panes.clicked_at(on, a.lines[n].core.client.panes[k].replica.screen, col, row) { return }
+    let t: view vt.Terminal = a.lines[n].core.client.panes[k].replica.screen
+    let at = bphux.state.Pos { row: t.scrollback_len() - t.viewport_offset() + row, col }
+    let .Some(steps) = bphux.input.steps_to(t, at) else { return }
+    for _ in 0..steps.abs() { a.type_into(n, on.pane, .SendKey { key: bphux.input.step_key(steps) }) }
+}
+
 pub fn App.follow(mut a: App, w: u64, on: desk.base.PaneRef, act: ui.terminal.PaneAction, mut out: desk.base.Out) {
-    if act is .CopyText(text) { a.copy_out(on, text, mut out) }
+    if act is .CopyText(text) { a.copy_out(w, on, text, mut out) }
     if act is .OpenLink(target) {
         let clear = false
         a.each_pane(on) { mut panes, mut pane, _ => clear = panes.tells(on, pane, target) }

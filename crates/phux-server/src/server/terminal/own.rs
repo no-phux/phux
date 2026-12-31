@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use phux_agent_rules::explain::resolve_kind;
 use phux_protocol::v2::terminal::{Detail, Occupant};
 use phux_resource::creator::{Activity, Progress, Status};
 use phux_terminal_api::agent_detect::ProgramStatusRecord;
@@ -90,8 +91,11 @@ fn with(mut status: Status, said: &ProgramStatusRecord, found: &Detail) -> Statu
         status.note = words.find_map(|text| line(text)).or(failed);
     }
     if let Some(app) = said.app.as_deref().and_then(line) {
+        // The detector's word for it, so that it is one kind whoever tells.
+        let kind = resolve_kind(&app).unwrap_or_else(|| app.clone());
         let detail = Detail {
             agent: Some(app),
+            agent_kind: Some(kind),
             ..found.clone()
         };
         status.detail = serde_json::to_value(detail).ok();
@@ -122,6 +126,7 @@ mod tests {
         let mut told = Told::default();
         told.status.activity = Activity::Working;
         told.detail.agent = Some("claude".to_owned());
+        told.detail.agent_kind = Some("claude".to_owned());
         assert_eq!(own.over(&told), told.status);
 
         let mut asks = said("blocked");
@@ -134,10 +139,23 @@ mod tests {
         assert_eq!(status.note.as_deref(), Some("push toall?"));
         let progress = status.progress.map(|at| (at.done, at.total));
         assert_eq!(progress, Some((40, Some(100))));
-        assert_eq!(status.detail.unwrap_or_default()["agent"], "deploy");
+        let detail = status.detail.unwrap_or_default();
+        assert_eq!(detail["agent"], "deploy");
+        assert_eq!(detail["agent_kind"], "deploy", "not the one found before");
 
         says.send_replace(Vec::new());
         assert_eq!(own.over(&told), told.status);
+    }
+
+    #[test]
+    fn its_kind_is_the_word_that_the_detector_has_for_it() {
+        let mut works = said("working");
+        works.app = Some("claude-code".to_owned());
+        let (_says, heard) = watch::channel(vec![works]);
+        let status = Own::new(heard, Arc::default()).over(&Told::default());
+        let detail = status.detail.unwrap_or_default();
+        assert_eq!(detail["agent"], "claude-code");
+        assert_eq!(detail["agent_kind"], "claude");
     }
 
     #[test]

@@ -1,16 +1,29 @@
 /// What the system shows and sounds for the app outside of its windows.
 namespace desk.app
 
-/// Bells closer to each other than this are heard as one.
-priv const BELLS_NS: u64 = 300000000
+/// The same sound twice within this time is heard once.
+priv const ONE_SOUND_NS: u64 = 300000000
 
 /// Lets a bell be heard, if the person wants that.
 pub fn App.hear_bells(mut a: App) {
     let any = false
     for l in mut a.lines { if std.mem.take(mut l.core.bells) > 0 { any = true } }
-    if !any || !a.manner.bell || a.rang_ns > 0 && a.now < a.rang_ns + BELLS_NS { return }
-    a.rang_ns = a.now
-    a.effects.push(.Ring)
+    if any { a.sound(a.sounds.bell.clone()) }
+}
+
+/// Lets it be heard, if there is one.
+pub fn App.sound(mut a: App, sound: Option<str>) {
+    let .Some(name) = sound else { return }
+    if a.rang is .Some((last, at)) && last == name && a.now < at + ONE_SOUND_NS { return }
+    a.rang = .Some((name.clone(), a.now))
+    a.effects.push(.Ring { sound: name.clone() })
+}
+
+/// Shows what an area has to say, with the sound for a question where somebody waits for an answer.
+pub fn App.show_notice(mut a: App, note: desk.base.Notice) {
+    if a.notices is .None { return }
+    if note.waits { a.sound(a.sounds.blocked.clone()) }
+    a.effects.push(.Notice { note: note.clone() })
 }
 
 /// How many questions and approvals wait, for the number on the Dock.

@@ -46,22 +46,36 @@ From a terminal, `phux update` brings the next version of both. Then quit the ap
 On the left is a list, and your panes are beside it. The list has every
 computer, session and pane, also those of other computers.
 
-- **What waits for you** stands above the list: questions of agents, on every
-  computer. Answer there, or in the notification.
+- **What waits for you** stands above the list: questions of agents,
+  agents that are blocked, and approvals, on every computer. Answer a question
+  there, or in the notification.
 - **Find** does everything. Type a command, a session, or words that stand in a
   pane. An [address](./targets.md) such as `box/@2` or `work:logs` and a `phux://` link go
-  there too. **Copy Address** in the menu of a pane gives you its own.
+  there too. In a session with several tabs the panes stand under the name of their tab, and that name
+  finds them all. **Copy Address** and **Copy Link to This Pane** in the menu of a pane give you its own.
+- **Go back.** Click the tab you are on to return to the tab before it. **Last Tab** in **Find** does the same,
+  and `last-tab` under `[keys]` gives it a key.
+- **Open a folder** with Phux Blood from the file manager: a new pane starts in it. On Linux, run
+  the install line once more if the file manager does not offer the app.
 - **Split and drag.** Drag a pane by its name to another place, also beside a pane of
   another computer.
+- **Move to another session.** Choose **Move Pane to Session** or **Move Tab to Session** in Find, then a
+  session, or type a name for a new one. What runs goes on.
 - **Order and fold.** Drag a session by its name to its place in the list. The arrow before
   the name folds it to one line, which still says when a pane in it asks for you.
+- **Move through the list with the keyboard.** Ctrl+Shift+H (Cmd+Shift+B on a Mac) opens the list if it is hidden
+  and moves the keyboard into it. The arrows or `j` and `k` move the ring, Enter goes there, and Esc gives the keyboard
+  back to your pane. Under `[keys]` the command is `focus-sidebar`, as in the terminal client.
 - **Flip an agent between its terminal and a chat.** Start OpenCode in a pane and press **Chat** above it, or
   Ctrl+Alt+J (Cmd+Shift+J on a Mac). It is the same session, live: what you both said, what it does now, its
   questions with their answers, and a field to write in. Below the field stand its agent and model, and **Stop**
   while it works (Ctrl+Alt+. or Cmd+.). Up has your prompts of before. The same button or key goes back, and what
   you had begun to write stays. The button is there once the phux plugin is in OpenCode. An agent that can't be
   shown so has only its terminal, and the key says why.
+- **New session from Find.** Type a name that nothing has, and choose **New Session** in the last row.
 - **Changes** shows what Git says of the folder of a pane, and whole files. Type to look for a changed file.
+- **A dot in the list** marks a pane that printed something since anyone last looked at it, on any device.
+  Going there clears it.
 - **Nothing is lost by closing.** Undo brings a pane back. Closing the app ends
   nothing. After the server started anew, the list shows what did not come back,
   and starts it again when you say so.
@@ -74,7 +88,9 @@ had the older desktop app, [your settings come along once](./move-desktop.md). T
 | | Linux | Mac |
 | --- | --- | --- |
 | Find: commands, sessions, text | Ctrl+Shift+K | Cmd+K |
+| Down, up in Find and in lists | Ctrl+N, Ctrl+P (or J, K) | Ctrl+N, Ctrl+P (or J, K) |
 | New pane | Ctrl+Shift+T | Cmd+T |
+| New session | Ctrl+Alt+N | Cmd+Shift+N |
 | Split right | Ctrl+Shift+D | Cmd+D |
 | Split down | Ctrl+Shift+E | Cmd+Shift+D |
 | To the pane beside | Ctrl+Alt+arrow | Cmd+Option+arrow |
@@ -113,6 +129,7 @@ nowhere ([Privacy](./privacy.md)). If you use Hex, phux takes the model that Hex
 Press **Ctrl+Shift+,** on Linux or **Cmd+,** on Mac. Choose a section in the
 sidebar or click **Search settings** to find a control across sections. When
 space is tight, the sections appear as tabs. Scrolling stays in the current section.
+**Find** lists the settings too, and Return goes to the one that is marked.
 Up and Down move through all four sections. Type the first letter of a setting to jump to it.
 
 | Section | What you can change |

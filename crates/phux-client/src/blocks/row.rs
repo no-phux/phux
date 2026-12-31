@@ -218,8 +218,10 @@ fn program(status: &Status) -> Option<String> {
     Some(occupant.script.unwrap_or(occupant.foreground))
 }
 
-/// What a newer build made of it is heard, as nothing says otherwise here.
-const fn heard(notices: &Open<Notices>) -> &'static str {
+/// What a person hears of a block, as JSON has it. What a newer build made of
+/// it is heard, as nothing says otherwise here.
+#[must_use]
+pub const fn heard(notices: &Open<Notices>) -> &'static str {
     match notices.known() {
         Some(Notices::UnreadOnly) => "unread_only",
         Some(Notices::Off) => "off",

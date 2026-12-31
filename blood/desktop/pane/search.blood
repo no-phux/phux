@@ -3,11 +3,11 @@
 namespace desk.pane
 
 /// Which match is shown, counted from the newest, and how many there are.
-pub fn Glass.found(g: Glass) -> Option<(u64, u64)> {
+pub fn Glass.found(g: Glass) -> Option<desk.base.Tally> {
     let .Find(b) = g.view.overlay else { return .None }
     if b.query.is_empty() { return .None }
     let n = b.matches.len()
-    .Some((if n == 0 { 0 } else { n - b.active }, n))
+    .Some(desk.base.Tally { at: if n == 0 { 0 } else { n - b.active }, of: n })
 }
 
 /// The row at the top when the search began, in the terminal as it is now.

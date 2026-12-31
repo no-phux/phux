@@ -53,6 +53,10 @@ pub enum Action {
     SendPane { pane: PaneId, session: str },
     /// `key` is what `Pane.key` says of it there.
     TakePane { pane: PaneId, key: Vec<u8>, beside: Option<PaneId>, side: Direction },
+    /// Moves a pane, or with `tab` all of the tab that it is in, into the session with this live id. The view stays.
+    ToSession { pane: PaneId, tab: bool, id: u32 },
+    /// The same into a session that is made for it.
+    ToNewSession { pane: PaneId, tab: bool, name: str },
     /// Gives every pane of the tab in view the same room.
     EvenOut,
     /// Closes panes at once. With `undo` the server keeps them for a while, for `Reopen`.
@@ -177,6 +181,10 @@ pub enum Action {
     /// Does what the way number `way` in a document leads to.
     Follow { pane: PaneId, to: str },
     FindJump { pane: PaneId, session: str, text: str, nth: u64 },
+    /// Scrolls to a command that the pane ran, as `bphux.input.commands_ran` lists it.
+    JumpCommand { pane: PaneId, row: u64, text: str },
+    /// Has all of that pane's history here for as long as its list is open.
+    KeepAll { pane: Option<PaneId> },
     /// What was pressed on "Open a link?". `Core` decides whether it counts.
     LinkOpen,
     LinkNo,

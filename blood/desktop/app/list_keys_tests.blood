@@ -1,0 +1,106 @@
+/// The keyboard in the list: `focus-sidebar`, and what it leaves to the panes.
+namespace desk.app
+
+priv const INTO: ui.Mods = ui.Mods { cmd: true, shift: true }
+
+/// Two tabs, the first with two panes. The pane of the first has the keyboard.
+priv fn listed() -> Desk fails { std.Malformed } {
+    let s = met()?
+    let _ = s.turn(1)?
+    let d = desk_of(move s.app)
+    d.put(.Focus { id: keyboard() })
+    d
+}
+
+priv fn letter(mut d: Desk, text: str) { d.put(.Commit { text: text.clone() }) }
+
+/// Which row has the ring.
+priv fn ringed(d: Desk) -> Option<u64> {
+    let f: view desk.base.Facts = d.app.windows[0].facts
+    if !f.list_has_keys() { return .None }
+    desk.list.rows(f).find_index({ r => r.same() == d.app.windows[0].areas.list.cursor.id })
+}
+
+/// Nothing left for a pane since the last look.
+priv fn silent(mut d: Desk) -> bool {
+    let out = std.mem.take(mut d.app.lines[0].core.out)
+    let at: u64 = 0
+    while (bphux.frame_len(out, at) ?? .None) is .Some(n) {
+        if out.view_of()[at + 4] == bphux.server.INPUT { return false }
+        at += 4 + n
+    }
+    true
+}
+
+test "focus-sidebar moves the keyboard into the list, and Escape gives it back to the pane" {
+    let d = listed()?
+    letter(mut d, "a")
+    assert !silent(mut d)
+    let focus = d.app.windows[0].facts.focus.clone()
+    d.press(.Char { ch: 'h' }, INTO)
+    assert ringed(d) == .Some(2) && d.app.types_at(d.app.windows[0].id) is .None
+    for text in ["j", "a", "b", "word"] { letter(mut d, text) }
+    assert ringed(d) == .Some(3)
+    d.press(.Down, ui.Mods {})
+    assert ringed(d) == .Some(3)
+    d.press(.Tab, ui.Mods {})
+    letter(mut d, "k")
+    d.press(.Up, ui.Mods {})
+    d.press(.Up, ui.Mods {})
+    // The heading of the session is the first that leads anywhere.
+    assert ringed(d) == .Some(1) && silent(mut d)
+    d.press(.Escape, ui.Mods {})
+    assert ringed(d) is .None && d.app.windows[0].facts.focus == focus && silent(mut d)
+    letter(mut d, "a")
+    assert !silent(mut d)
+}
+
+test "Enter in the list goes to the row, and the pane there gets the keyboard" {
+    let d = listed()?
+    let was = d.app.windows[0].facts.focus.clone()
+    d.press(.Char { ch: 'h' }, INTO)
+    d.press(.Down, ui.Mods {})
+    d.press(.Enter, ui.Mods {})
+    assert d.app.windows[0].facts.over.is_empty()
+    let s = Fake { app: move d.app }
+    for n in 2..5u64 { let _ = s.turn(n)? }
+    let f: view desk.base.Facts = s.app.windows[0].facts
+    assert f.focus is .Some(_) && f.focus != was && f.panes_shown() == 1
+}
+
+test "a hidden list is opened first, and what is typed before it is drawn stays out of the pane" {
+    let d = listed()?
+    d.app.command("toggle-list")
+    let _ = d.app.settle()
+    d.shows()
+    assert d.app.windows[0].facts.list is .None
+    d.press(.Char { ch: 'h' }, INTO)
+    assert d.app.windows[0].facts.list is .Some(_) && ringed(d) == .Some(2)
+    // The keyboard follows once the list is drawn.
+    assert d.app.opened == .Some(d.app.windows[0].id)
+    d.app.told(0, .Pane(.Key { key: desk.base.text_key("j") }))
+    assert ringed(d) == .Some(3) && silent(mut d)
+}
+
+test "a command and the filter take the keyboard from the list" {
+    let d = listed()?
+    d.press(.Char { ch: 'h' }, INTO)
+    d.press(.Char { ch: 'b' }, INTO)
+    assert ringed(d) is .None && d.app.windows[0].facts.list is .None
+    d.press(.Char { ch: 'h' }, INTO)
+    d.app.told(0, .List(.ToggleFilter))
+    assert ringed(d) is .None && d.app.windows[0].areas.list.filtering
+    // From the filter it goes to the rows, and all of them are there again.
+    d.app.command("focus-sidebar")
+    assert ringed(d) == .Some(2) && !d.app.windows[0].areas.list.filtering
+}
+
+test "the ring stays in the list when its row goes" {
+    let d = listed()?
+    d.press(.Char { ch: 'h' }, INTO)
+    d.press(.Down, ui.Mods {})
+    let tabs = std.mem.take(mut d.app.windows[0].facts.computers[0].sessions[0].tabs)
+    d.app.windows[0].facts.computers[0].sessions[0].tabs = [tabs[0].clone()]
+    d.app.told(0, .List(.Key { key: desk.base.text_key("k") }))
+    assert ringed(d) == .Some(1)
+}

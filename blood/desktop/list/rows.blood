@@ -31,7 +31,7 @@ pub struct Row {
     pub pane: Option<bphux.state.PaneId> = .None,
     /// What that pane is.
     pub kind: bphux.state.Shown = .Terminal,
-    pub program: Option<u64> = .None,
+    pub program: Option<Picture> = .None,
     /// Whether the person folded this session, where there is something to fold.
     pub folded: Option<bool> = .None,
     /// A session row can be dragged. A pane row can be named, in place.
@@ -51,7 +51,7 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> { tree_rows(f, "") }
 priv fn tree_rows(f: desk.base.Facts, query: str, expanded: Option<(str, str)> = .None) -> Vec<Row> {
     let out: Vec<Row> = []
     for c in f.computers {
-        out.push(Row { text: computer_label(c), depth: 0, computer: c.name.clone(), help: help_for(c) })
+        out.push(Row { text: computer_label(c), depth: 0, computer: c.name.clone(), help: help_for(f, c) })
         let from = out.len()
         let folded = false
         for s in c.sessions {
@@ -111,7 +111,8 @@ priv fn summarize_session(f: desk.base.Facts, s: desk.base.Session, expanded: Op
     sum_up(f, s, mut head)
     if head.mark is .Quiet && !s.folder.is_empty() { head.also = "${s.folder}  ·  ${head.also}" }
     if s.tabs.is_empty() { return }
-    let i = s.tabs.find_index({ t => t.in_view }) ?? 0
+    // The tab that the map shows. Under the list of a phone none is in view.
+    let i = s.tabs.find_index({ t => t.panes.any({ p => s.plan.any({ x => x.pane == p.pane.pane }) }) }) ?? 0
     let t: view desk.base.Tab = s.tabs[i]
     head.program = tab_program(t)
     if t.used < t.panes.len() {
@@ -187,9 +188,15 @@ priv fn computer_label(c: desk.base.Computer) -> str {
 }
 
 /// What a person can do about a computer that is not there. This one has its own message for that.
-priv fn help_for(c: desk.base.Computer) -> Option<Help> {
+priv fn help_for(f: desk.base.Facts, c: desk.base.Computer) -> Option<Help> {
     if c.name.is_empty() || c.up { return .None }
-    match c.stands { .Login => .Some(.SignIn), .Lost => .Some(.TryNow), .Trying | .Here | .Refused | .Old | .Empty | .Paused => .None }
+    match c.stands {
+        .Login => .Some(.SignIn),
+        .Lost => .Some(.TryNow),
+        // Only a phone keeps pairings itself, and another try with the same one is refused too.
+        .Refused if f.hand is .Some(h) && h.far => .Some(.PairAgain),
+        .Trying | .Here | .Refused | .Old | .Empty | .Paused => .None,
+    }
 }
 
 /// A pane that kept running after close. A visit shows it again.
@@ -235,5 +242,5 @@ priv fn muted_word(panes: [desk.base.PaneRow]) -> str {
 }
 
 priv fn rank(mark: desk.base.Mark) -> u64 {
-    match mark { .Quiet | .Hidden | .Ended => 0, .Working => 1, .Rang => 2, .Finished => 3, .Failed => 4, .Asks => 5 }
+    match mark { .Quiet | .Hidden | .Ended => 0, .Printed => 1, .Working => 2, .Rang => 3, .Finished => 4, .Failed => 5, .Asks => 6 }
 }

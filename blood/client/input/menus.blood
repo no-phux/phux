@@ -18,7 +18,7 @@ pub fn bound_as(name: str, args: str) -> Named {
 }
 
 /// What only `Input.run` can do, and the links, for which the whole history is read.
-priv const OWN: [str; 7] = ["navigate-back", "navigate-forward", "next-attention", "next-unseen", "return-from-attention", "set-pane", "url-picker"]
+priv const OWN: [str; 8] = ["jump-to-command", "navigate-back", "navigate-forward", "next-attention", "next-unseen", "return-from-attention", "set-pane", "url-picker"]
 
 /// Every action this client can do, with its keys. The palette offers nothing it cannot.
 priv fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>) -> bphux.state.Action {
@@ -63,7 +63,7 @@ priv fn chrome_menu(title: str, map: Keymap, names: Vec<(str, str, str)>) -> bph
 /// active one.
 priv fn tab_actions(c: bphux.state.Client, index: u64, map: Keymap) -> bphux.state.Action {
     let t = c.tabs[index]
-    let names: Vec<(str, str, str)> = [("New tab", "new-tab", ""), ("Rename…", "rename-tab", ""), ("Move left", "move-tab", "delta=-1"), ("Move right", "move-tab", "delta=1")]
+    let names: Vec<(str, str, str)> = [("New tab", "new-tab", ""), ("Rename…", "rename-tab", ""), ("Move left", "move-tab", "delta=-1"), ("Move right", "move-tab", "delta=1"), ("Move to session…", "move-tab-to-session", "")]
     if t.locked { names.push(("Unlock", "unlock-tab", "")) } else {
         names.push(("Lock", "lock-tab", ""))
         names.push(("Kill…", "close-tab", ""))
@@ -111,7 +111,7 @@ priv fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
     menu("Go to session", move rows, 0)
 }
 
-/// The panes `source` can go beside. `.None` when it is the only one.
+/// The panes `source` can go beside, and the sessions it can go to.
 priv fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.state.Action> {
     let rows: Vec<bphux.state.Choice> = []
     for t in c.tabs {
@@ -123,28 +123,32 @@ priv fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<b
             rows.push(bphux.state.Choice { label: "${bphux.screen.tab_name(c, t)} · pane ${n}", detail: beside.address(), action: .MovePane { pane: source.clone(), beside: beside.to_owned() } })
         }
     }
-    if rows.is_empty() { .None } else { .Some(menu("Move pane beside…", move rows, 0)) }
+    rows.append_move(to_sessions(c, source, false))
+    .Some(menu("Move pane to…", move rows, 0))
 }
 
-/// The question of the next pane that waits, in tab order and round again, as the answers it
-/// suggests. `Input.start` goes to that pane. A question without any is answered in the pane.
-/// A pane that waits and asks nothing is gone to.
-priv fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
-    let first: Option<bphux.state.PaneId> = .None
-    let next: Option<bphux.state.PaneId> = .None
-    let past = focus is .None
-    for t in c.tabs {
-        for s in t.root.slots() {
-            let id = s.pane()
-            if c.pane(id) is .Some(p) && waits_here(p) {
-                if first is .None { first = .Some(id.to_owned()) }
-                if past && next is .None { next = .Some(id.to_owned()) }
-            }
-            if focus is .Some(f) && f == id { past = true }
-        }
+/// The other sessions of this server, and a new one, for a pane or with `tab` the tab that it is in.
+priv fn to_sessions(c: bphux.state.Client, pane: bphux.state.PaneId, tab: bool) -> Vec<bphux.state.Choice> {
+    let rows: Vec<bphux.state.Choice> = []
+    for s in bphux.state.picker_order(c, false) {
+        if s.id == c.session.id || s.intake { continue }
+        rows.push(bphux.state.Choice { label: "Session: ${s.name}", detail: tab_count(s.tabs), action: .ToSession { pane: pane.clone(), tab, id: s.id } })
     }
-    if next is .None { next = first.clone() }
-    question_of(c, next ?? { return .None })
+    rows.push(bphux.state.Choice { label: "New session…", detail: "", action: prompt(if tab { .TabToNew } else { .PaneToNew }, "") })
+    rows
+}
+
+/// The question of the pane that has waited longest, or of the next one after `focus` when that waits too, and round
+/// again, as the answers it suggests. `Input.start` goes to that pane. A question without any is answered in the pane.
+priv fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
+    let all: Vec<bphux.state.PaneId> = []
+    for w in c.waits {
+        let front = c.tabs.any { t => t.root.slots().any { s => s.pane() == w.pane } }
+        if front && c.pane(w.pane) is .Some(p) && waits_here(p) { all.push(w.pane.clone()) }
+    }
+    if all.is_empty() { return .None }
+    let next = if focus is .Some(f) && all.find_index({ x => x == f }) is .Some(i) { (i + 1) % all.len() } else { 0 }
+    question_of(c, all[next])
 }
 
 /// What `id` asks, with its answers. One that only rang is gone to.

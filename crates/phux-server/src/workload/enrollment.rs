@@ -4,8 +4,8 @@ use std::path::Path;
 
 use jiff::Timestamp;
 use rcgen::{
-    CertificateParams, CertificateSigningRequestParams, DnType, ExtendedKeyUsagePurpose, IsCa,
-    Issuer, KeyUsagePurpose, PublicKeyData, SanType,
+    CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyUsagePurpose,
+    PublicKeyData, SanType,
 };
 use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer, UnixTime};
 
@@ -14,7 +14,7 @@ use super::MAX_EXPIRY_SECONDS;
 use super::{
     ClientMaterial, EnrolledFor, MaterialError, RegisteredCredential, WorkloadError, WorkloadPaths,
     WorkloadRegistry, credential_id, load_authority_certificate, load_authority_key,
-    validate_expiry,
+    material::requested_key, validate_expiry,
 };
 
 /// Public enrollment material that has been verified or signed and is ready
@@ -174,22 +174,15 @@ fn sign_request(
     request: &CertificateSigningRequestDer<'static>,
     expires_at: i64,
 ) -> Result<rcgen::Certificate, WorkloadError> {
-    // `from_der` verifies the request's self-signature: proof the requester
-    // holds the private key it asks to have certified.
-    let requested = CertificateSigningRequestParams::from_der(request)
-        .map_err(|_| MaterialError::InvalidRequest)?;
+    let requested = requested_key(request)?;
     let issuer = Issuer::from_ca_cert_der(ca_certificate, load_authority_key(ca_key_path)?)?;
     // The SubjectPublicKeyInfo the certificate will carry is serialized from
     // exactly this key, so its id is the credential id the registry records.
-    let id = credential_id(&requested.public_key.subject_public_key_info());
+    let id = credential_id(&requested.subject_public_key_info());
     // Only the public key is taken from the request; every other field is
     // this authority's choice, so a request cannot ask to become a CA or
     // name itself.
-    let certified = CertificateSigningRequestParams {
-        params: client_certificate_params(expires_at, &id)?,
-        public_key: requested.public_key,
-    };
-    let certificate = certified.signed_by(&issuer)?;
+    let certificate = client_certificate_params(expires_at, &id)?.signed_by(&requested, &issuer)?;
     // Fail closed if the issued key ever differs from the name it carries.
     if credential_id(&subject_public_key_info(certificate.der().as_ref())?) != id {
         return Err(WorkloadError::MalformedAuthority(

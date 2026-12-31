@@ -1,0 +1,29 @@
+/// Moving a pane, or the tab that it is in, into another session of this server.
+namespace bphux.state
+
+priv fn Core.part_of(c: Core, pane: PaneId, tab: bool) -> Option<bphux.server.Part> {
+    if !tab { return .Some(.Block { key: c.block_of(pane)? }) }
+    let i = c.client.tabs.find_index({ t => t.root.holds(pane) })?
+    .Some(.Tab { key: key_from(c.client.tabs[i].id)? })
+}
+
+/// The view stays here. All of it goes on running there.
+pub fn Core.to_session(mut c: Core, pane: PaneId, tab: bool, id: u32) {
+    let to = key_in(c.order_key(id)) ?? { c.say(.Warning, "that session no longer exists; nothing changed"); return }
+    let part = c.part_of(pane, tab) ?? { return }
+    let going: Vec<PaneId> = []
+    for t in c.client.tabs {
+        if !tab || !t.root.holds(pane) { continue }
+        for s in t.root.slots() { for e in s.entries { going.push(e.pane.clone()) } }
+    }
+    if going.is_empty() { going.push(pane.clone()) }
+    c.send_away(going, bphux.server.move_into(part, to))
+}
+
+/// The same into a session that is made for it.
+pub fn Core.to_new_session(mut c: Core, pane: PaneId, tab: bool, name: str) {
+    let part = c.part_of(pane, tab) ?? { return }
+    let .Some(l) = std.mem.take(mut c.link) else { return }
+    l.move_to_new(mut c.out, c.seed, part, name)
+    c.link = .Some(move l)
+}

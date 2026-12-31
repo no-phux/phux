@@ -9,7 +9,7 @@ import { Pictures } from "./pictures.ts";
 import { listen } from "./pointer.ts";
 import { mayReachLocal, whatItWaitsFor, whyNot } from "./refused.ts";
 import { toldIn } from "./told.ts";
-import { typing } from "./typing.ts";
+import { keyboard, typing } from "./typing.ts";
 
 // Before anything else: the secret stays in no address, no history and no bookmark.
 const tab = tabOf();
@@ -31,6 +31,10 @@ const [below, text, above] = ["below", "text", "above"].map((id) =>
 const field = find("keys", HTMLTextAreaElement);
 const reader = find("reader", HTMLElement);
 const says = find("says", HTMLElement);
+// Its button leaves the keyboard with the terminal, as those of the row do.
+says.addEventListener("pointerdown", (e) => {
+  if (e.target instanceof HTMLButtonElement) e.preventDefault();
+});
 
 /** Says something at the foot of the page, with one thing to do about it. */
 function say(words: string, label: string, act: () => void): void {
@@ -85,6 +89,8 @@ function start(aim: Aim, client: Client): void {
     soon();
   };
   const type = (bytes: string) => {
+    // Nobody sees what is typed at a page that is detached, so it must not run at the next connection.
+    if (over) return;
     client.type(bytes);
     // A key leaves at once and waits for no frame.
     round();
@@ -211,6 +217,7 @@ function start(aim: Aim, client: Client): void {
     }
   }
 
+  const wanted = keyboard(field);
   const { cols, rows } = measure();
   client.open(cols, rows, aim);
   if (light.matches) client.colors(true);
@@ -235,7 +242,7 @@ function start(aim: Aim, client: Client): void {
     type,
     motion: () => motion,
     tapped: () => {
-      if (!field.hidden) field.focus({ preventScroll: true });
+      if (!field.hidden) wanted();
     },
   });
   const row = find("row", HTMLElement);

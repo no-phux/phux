@@ -42,6 +42,9 @@ struct Mine {
     quiet: Option<u64>,
     /// The words that it was started with.
     print: String,
+    /// The block that a person killed, while that can be undone.
+    #[serde(default)]
+    killed: Option<String>,
 }
 
 /// All that the rules know of a mission.
@@ -87,7 +90,12 @@ impl Seen {
     const fn is_at_work(&self) -> bool {
         !matches!(
             self.state,
-            State::Open | State::Taken | State::Stopped | State::Done | State::Dropped
+            State::Open
+                | State::Taken
+                | State::Stopped
+                | State::Closing
+                | State::Done
+                | State::Dropped
         )
     }
 
@@ -102,6 +110,7 @@ impl Mine {
             at,
             quiet: None,
             print: task.print.clone(),
+            killed: None,
         }
     }
 
@@ -234,6 +243,17 @@ impl Auto {
                 continue;
             }
             mine.note(task, now);
+            if task.state == State::Closing {
+                // It did not fail: the next one need not wait for it.
+                mine.killed.clone_from(&task.at);
+                self.trying = self.trying.filter(|one| *one != task.number);
+                continue;
+            }
+            if mine.killed.take().is_some_and(|at| task.at != Some(at)) {
+                // It is gone for good, or another does it now.
+                self.forget(task.number);
+                continue;
+            }
             if let Some(what) = mine.trouble(task, now) {
                 let at = task.at.as_ref().map_or_default(|at| format!(" ({at})"));
                 self.stop(format!("task {} {what}{at}", task.number));

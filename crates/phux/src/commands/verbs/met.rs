@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
+use phux_config::socket::{ANOTHER_PATH, not_a_socket};
 use tokio::time::error::Elapsed;
 
 use super::{greeted, old};
@@ -35,6 +36,9 @@ pub(super) fn judged(
         Ok(Err(why @ LinkError::NotLetIn(_))) => {
             far::asked_at(socket).map_or_else(|| why.into(), |asked| far::not_let_in(&asked))
         }
+        Ok(Err(LinkError::Unreached(_))) if let Some(what) = not_a_socket(socket) => {
+            Refusal::new(codes::NO_SERVER, what, ANOTHER_PATH, EXIT_FAILURE)
+        }
         Ok(Err(LinkError::Unreached(why))) if old::is_nobody(&why) && !far::is_way(socket) => {
             old::none_answers(socket)
         }
@@ -54,11 +58,13 @@ pub(super) fn judged(
         ),
         Err(_) => Refusal::new(
             codes::TIMEOUT,
-            format!(
-                "the server at {} did not answer within {} s",
-                socket.display(),
-                within.as_secs_f64()
-            ),
+            {
+                let server = far::asked_at(socket).map_or_else(
+                    || format!("the server at {}", socket.display()),
+                    |asked| format!("the computer '{asked}'"),
+                );
+                format!("{server} did not answer within {} s", within.as_secs_f64())
+            },
             look(socket),
             EXIT_UNREACHABLE,
         ),
@@ -89,5 +95,17 @@ mod tests {
         let said = refusal.err.message;
         assert!(said.contains("doesn't take this computer's key"), "{said}");
         assert!(said.contains("'box'"), "{said}");
+    }
+
+    /// The socket of the way there is phux's own, and gone with the command.
+    #[tokio::test]
+    async fn a_computer_that_is_silent_is_named() {
+        let socket = Path::new("/nowhere/silent.sock");
+        far::way_of_test(socket, "box");
+        let late = tokio::time::timeout(Duration::ZERO, std::future::pending::<()>()).await;
+        let met = Err(late.unwrap_err());
+        let refusal = judged(socket, Duration::from_secs(10), met).unwrap_err();
+        let said = refusal.err.message;
+        assert_eq!(said, "the computer 'box' did not answer within 10 s");
     }
 }

@@ -4,12 +4,10 @@ See [phux on a phone](./MOBILE.md) for controls and setup.
 
 ## Android
 
-- For apps targeting API 37, grant Local Network access in app settings
-  before connecting to a private LAN address.
 - The app stores a software P-256 key in Keystore-wrapped storage.
   Signing happens outside the Keystore.
 - Use **Paste** on the key bar. Long-press Paste and swipe-to-dismiss
-  are unavailable. Status icons can be hard to see on light backgrounds.
+  are unavailable.
 
 ## iPhone
 

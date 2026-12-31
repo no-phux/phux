@@ -30,6 +30,7 @@ Sessions:
   project       Open a project session from a trusted recipe [aliases: p]
   relaunch      Start a stopped pane again
   organize      Put each tab in the session of its repository
+  clients       List who is connected and what each one shows
   worktree      Manage git worktrees and their bound sessions
   archive       Export sessions to an archive file, or import one
 
@@ -42,7 +43,7 @@ Tabs and panes:
   wait          Block until a pane meets a condition
   watch         Stream a pane's events as they happen
   resize        Set a pane's grid size
-  mv            Move a pane into another session, or beside another pane
+  mv            Move a pane or its tab beside a pane or to another session
   search        Find text across every pane
   upload        Upload a local file without attaching or submitting input
   tag           Read and write pane tags (address them with #tag)
@@ -57,6 +58,7 @@ Tabs and panes:
   show          Show a file or a web page as a tile
   clipboard     Copy to or paste from your own clipboard
   reopen        Bring back the pane, tab or session closed last
+  pane          Name a pane so a person or another agent can reach it
 
 Agents:
   agent         See and drive the agents running in panes
@@ -2007,6 +2009,33 @@ Flags:
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>    Colour: auto (default), always, never
+```
+
+## `phux clients`
+
+```text
+List who is connected and what each one shows
+
+One line per client: its number, its name, the device it says it runs on, and
+the session and pane it shows. One that shows nothing, as an app in the
+background or a command, is listed without them. This command leaves itself out.
+
+See also: `phux watch --clients` tells when one shows something else.
+
+Usage: phux clients [--json]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux clients
+
+    $ phux clients --json | jq '.clients[].viewing'
 ```
 
 ## `phux clipboard`
@@ -4710,19 +4739,25 @@ Global flags:
 ## `phux mv`
 
 ```text
-Move a pane into another session, or beside another pane
+Move a pane or its tab beside a pane or to another session
 
-When DEST names a session, SOURCE joins it as a pane and keeps its process,
-scrollback, and id; it is not placed in the destination's layout. Otherwise DEST
-is a pane and SOURCE is inserted beside it, crossing sessions when needed.
+When DEST names a session, SOURCE gets a tab of its own there, last in its
+order, and keeps its process, scrollback, and id. Otherwise DEST is a pane and
+SOURCE is inserted beside it, crossing sessions when needed.
 
-Usage: phux mv [FLAGS] <SOURCE> <DEST>
+With `--new-session` the session is made first, and DEST is its name; without
+DEST it gets a name as `phux new` gives one.
+
+Usage: phux mv [FLAGS] <SOURCE> [DEST]
 
 Arguments:
   <SOURCE>  Pane to move.
-  <DEST>    Destination session, or the pane to place SOURCE beside.
+  [DEST]    Destination session, or the pane to place SOURCE beside.
 
 Flags:
+      --new-session    Make the destination session, named DEST.
+      --tab            Move the whole tab that SOURCE is in. DEST is then a
+                       session.
       --split <SPLIT>  Split axis beside a destination pane: `horizontal` stacks
                        the panes, `vertical` places them side-by-side.
                        [possible values: horizontal, h, vertical, v]
@@ -4739,6 +4774,10 @@ Global flags:
 
 Examples:
     $ phux mv @7 review
+
+    $ phux mv --new-session @7 api
+
+    $ phux mv --tab @7 review
 
     $ phux mv --split vertical @7 @9
 ```
@@ -4783,6 +4822,9 @@ Flags:
                                  an empty state.
       --ephemeral                Make the session ephemeral: it ends when its
                                  last process exits.
+      --notify <MODE>            What you hear of the session's panes, also of
+                                 those made in it later: see `phux notify-mode`.
+                                 [possible values: on, unread-only, off]
   -h, --help                     Print help
 
 Global flags:
@@ -4846,8 +4888,9 @@ Mute or unmute a pane's notifications
 system notification, and tells no phone that is away. `off` also leaves it out
 of counts. `on` restores notifications. It is for every client and stays over
 restarts; `phux ls` shows it. A session, tab or tag target sets every pane it
-holds now. An approval that waits for you is always told; a question that the
-program asks in its pane is muted with it.
+holds now, and a session also those made in it later (`phux spawn --notify` says
+otherwise for one). An approval that waits for you is always told; a question
+that the program asks in its pane is muted with it.
 
 Usage: phux notify-mode [--json] <TARGET> <MODE>
 
@@ -5341,6 +5384,54 @@ Global flags:
       --json                      Print JSON instead of text (`phux help json`).
 ```
 
+## `phux pane`
+
+```text
+Name a pane so a person or another agent can reach it
+
+Usage: phux pane <SUBCOMMAND>
+
+Commands:
+  link  Print a pane's `phux://pane/...` link
+  help  Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux pane link
+
+    $ phux pane link box/@7
+```
+
+## `phux pane link`
+
+```text
+Print a pane's `phux://pane/...` link
+
+Opening the link shows that pane in the desktop app. A pane on another computer
+keeps its host: `phux://pane/HOST/@N`. `--json` adds the id, which `phux
+snapshot` and the other verbs take.
+
+Usage: phux pane link [--json] [TARGET]
+
+Arguments:
+  [TARGET]  Target selector. Omit it inside a pane for that pane; elsewhere the
+            default is the pane in front.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
 ## `phux paste`
 
 ```text
@@ -5408,12 +5499,12 @@ Examples:
 ```text
 Offer a list in the attached client and print the choice
 
-Items are the arguments, else stdin's lines. The list is drawn on this terminal;
-inside a phux pane it is also raised as a `phux-ask` question (at most 16 items)
-that `phux agent answer` can answer, and an attached TUI with the pane focused
-offers it as a picker that filters as you type. The choice is printed on stdout
-with exit 0; Escape, Ctrl-C or Ctrl-D cancel with exit 1; with no terminal it
-exits 2.
+Items are the arguments, else stdin's lines. The list is drawn on this terminal.
+Inside a phux pane the items are also open as a question (at most 16 items),
+which a client or `phux agent answer` can answer. The terminal client shows it
+in the pane with the keyboard as a list that filters as you type, if all items
+are in it. The choice is printed on stdout with exit 0; Escape, Ctrl-C or Ctrl-D
+cancel with exit 1; with no terminal it exits 2.
 
 Usage: phux pick [--prompt <TEXT>] [ITEMS]…
 
@@ -8086,6 +8177,10 @@ Flags:
       --display                   Put a screen of its own beside the new
                                   terminal (Linux): desktop apps that are
                                   started in it open there, not on your screen.
+      --notify <MODE>             What you hear of the pane, from its start: see
+                                  `phux notify-mode`. Default: what its session
+                                  is set to.
+                                  [possible values: on, unread-only, off]
       --json                      Print JSON instead of text (`phux help json`).
   -h, --help                      Print help
 
@@ -8099,6 +8194,8 @@ Examples:
     $ phux spawn --session work -- htop
 
     $ phux spawn --target @7 --split vertical -- npm run dev
+
+    $ phux spawn --notify off -- npm run watch
 
     $ phux spawn --json -c /tmp
 ```
@@ -8799,6 +8896,9 @@ Omit TARGET for the most-recently-focused session.
 panes being created, renamed, moved and removed. Each line names its pane, or
 `server` for a server-wide event.
 
+`--clients` follows what each client shows instead: one `client-view-changed`
+when it switches its session, tab or pane, and when it shows nothing any more.
+
 With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` prints the
 first matching event and exits 0; `--timeout DURATION` exits 124; a stream the
 server closes before an `--until` event exits 1.
@@ -8814,6 +8914,8 @@ Arguments:
 Flags:
       --all                 Follow every pane and session on the server instead
                             of one pane.
+      --clients             Follow which session, tab and pane each client
+                            shows.
       --until <EVENT>       Exit 0 as soon as an event with this name arrives.
                             Repeatable. The names are the ones this stream
                             prints, such as `agent_state`, `asked`, `bell`,
@@ -8821,7 +8923,8 @@ Flags:
                             Server-wide events such as `session_created` and
                             `session_renamed` need `--all`. An unrecognized
                             name, or a server-wide one without `--all`, is a
-                            usage error (exit 2).
+                            usage error (exit 2). `client-view-changed` needs
+                            `--clients`, which has no other.
       --timeout <DURATION>  Give up after this long (exit 124). A bare number is
                             seconds. Subscribing always gets at least 2s.
                             Default: stream until Ctrl-C (exit 0); a server that
@@ -8844,6 +8947,8 @@ Examples:
     $ phux watch --until asked --timeout 120 reviewer
 
     $ phux watch --all --json | jq -c 'select(.event == "asked")'
+
+    $ phux watch --clients --json
 ```
 
 ## `phux web`

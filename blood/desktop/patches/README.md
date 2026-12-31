@@ -37,13 +37,14 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0012 | The lines of boxes in a terminal lie on whole pixels of the screen, equally thick in every cell | #6235 |
 | 0013 | macOS: screen readers get every row of a terminal, and the focus on it | #4340 |
 | 0014 | `Runner.with_access(window)`: what a screen reader gets, which `../native` tells the readers of a Linux, and tests read | #173 |
-| 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and on macOS `monospace` for the system's own font | #6419 |
+| 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and on macOS `monospace` for the system's own font, and more names for the letters that the first lacks; `Window.font_has` | #6419 |
 | 0016 | macOS: a window that nobody sees draws nothing | #6241 |
 | 0017 | Wayland without Vulkan draws through OpenGL | #2572 |
 | 0018 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #6411 |
 | 0019 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
 | 0020 | `view_pane_at` draws one moving cursor while the terminal, its text and its input position stay on the grid | ours |
 | 0021 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
+| 0022 | `PaneState.bold_is_bright` and `bold_fg`: the colour of bold text, and `bolded` for letters that the app draws | ours |
 | 0023 | `PaneState.behind`: a pane lies on a picture, a gradient or the desktop, and its text keeps its contrast to all of that. `ink_on` says the color | ours |
 
 `bindings.sh` makes the C for the Wayland protocols of 0006, 0007 and `../native` out of `wayland-protocols`. The build

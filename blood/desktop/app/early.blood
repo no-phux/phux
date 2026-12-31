@@ -325,3 +325,7 @@ pub fn App.early_wake(a: App) -> Option<u64> {
     }
     first
 }
+
+pub fn App.perform(mut a: App, n: u64, pane: Option<bphux.state.PaneId>, does: bphux.input.Named) {
+    if bphux.input.perform(a.lines[n].core.client, pane, a.shared, .None, does) is .Some(action) { a.lines[n].core.act(action) }
+}

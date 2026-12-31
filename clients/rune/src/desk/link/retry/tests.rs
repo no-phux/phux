@@ -316,7 +316,7 @@ fn repeated_hello_only_failures_keep_widening() {
 #[test]
 fn fatal_refusals_stay_stuck_and_never_earn_the_recovery() {
     for error in [
-        "mini refused the pairing token (unauthorized)",
+        "mini refused this device's credential (unauthorized)",
         "server error VersionIncompatible: server speaks 12",
     ] {
         let (mut desk, _) = window(failed_after_hello(error), 3);
@@ -346,7 +346,7 @@ fn an_unsynced_failure_defers_until_the_poll_observes_it() {
     assert_eq!(desk.link.tries, 0);
 
     // The same deferral, then a refusal once observed: stuck, no timer.
-    let refusal = "mini refused the pairing token (unauthorized)";
+    let refusal = "mini refused this device's credential (unauthorized)";
     let (mut desk, _) = window(failed_after_hello(refusal), 3);
     desk.connection.status = Status::Connecting;
     desk.tend_link(&mut tx);

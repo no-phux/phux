@@ -7,7 +7,7 @@ priv fn words(s: State, f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>)
     if s.pressed == .Some(r.same()) { style.bg = .Some(f.look.picked.mix_srgb(f.look.accent, 0.18)); style.hover_bg = .None }
     v.row("in", ui.Box { w: .Fill, h: .Fill, gap: GAP, align: .Center, style: v.style(style) }) { mut v =>
         let attached = attached_tab(f, r)
-        row_press(f, r, attached, mut v)
+        row_press(f, r, attached, pressed(s, f, r), mut v)
         let closable = can_close(s, f, r, attached)
         let narrow = f.list is .Some(at) && at.w < WITH_ICON
         if r.pane is .Some(_) && !narrow { tile(f, r.kind, r.count, r.program, mut v) }
@@ -35,9 +35,18 @@ priv fn close_slot(f: desk.base.Facts, r: Row, show: bool, mut v: ui.View<Msg>) 
     else { v.spacer("reserve", .Fixed { pt: target(f) }, .Fill) }
 }
 
-priv fn row_press(f: desk.base.Facts, r: Row, attached: bool, mut v: ui.View<Msg>) {
-    if r.to is .Some(to) {
-        v.on_click(.Go { to: to.clone(), put: .Here })
+/// What a press on a row does. On the tab with the keyboard it leads back to the one before it, but not in
+/// a hand, nor from the filter or something open beside the panes: there it leads to the tab itself.
+priv fn pressed(s: State, f: desk.base.Facts, r: Row) -> Option<Msg> {
+    if r.here && r.tab is .Some(_) && f.hand is .None && !s.filtering && f.over.is_empty() { return .Some(.Run { name: "last-tab" }) }
+    goes_there(r)
+}
+
+priv fn goes_there(r: Row) -> Option<Msg> { if r.to is .Some(to) { .Some(.Go { to: to.clone(), put: .Here }) } else { .None } }
+
+priv fn row_press(f: desk.base.Facts, r: Row, attached: bool, press: Option<Msg>, mut v: ui.View<Msg>) {
+    if press is .Some(does) {
+        v.on_click(does.clone())
         if !(r.mark is .Quiet) || !r.muted.is_empty() { v.describe_click_label("${r.text} ${r.also}, ${r.mark.word()} ${r.lasts} ${r.muted}".trim()) }
         else if f.compact() { v.describe_click_label("${r.text}, ${r.also}".trim()) }
     }
@@ -72,7 +81,7 @@ priv fn row_name(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     let (what, place) = if r.depth < 2 || !r.also.is_empty() { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
     // Long names get the flexible column. Keep the folder in the same line when space is tight.
     let need = what.len().to_f32() * f.wide_as(desk.base.LETTER, desk.base.SMALL) + inset(r.depth) + name_space(f, r) + 7.0 * PAD
-    if place.is_empty() || !(r.mark is .Quiet) || f.list is .Some(at) && need > at.w {
+    if place.is_empty() || !(r.mark is .Quiet | .Printed) || f.list is .Some(at) && need > at.w {
         let full = if r.also.is_empty() { r.text.clone() } else { "${r.text} · ${r.also}" }
         desk.base.one_line("name", full, .Fill, name_style(f, r), mut v)
         return
@@ -95,16 +104,19 @@ priv fn row_status(f: desk.base.Facts, r: Row, narrow: bool, mut v: ui.View<Msg>
     if !r.muted.is_empty() { v.text("muted", r.muted, v.style(small)) }
     if r.mark is .Quiet { return }
     if !narrow && !r.lasts.is_empty() { v.text("time", r.lasts, v.style(small)) }
-    if r.mark is .Working | .Finished {
+    if r.mark is .Working | .Finished | .Printed {
         v.canvas_static("state", ui.Size { w: 12.0, h: 12.0 }) { mut p =>
             if r.mark is .Working {
                 p.arc(ui.canvas.Pt.new(6.0, 6.0), 4.0, -1.571, 3.142, ui.canvas.StrokeStyle { width: 2.0, ink: f.look.accent })
+            } else if r.mark is .Printed {
+                p.arc(ui.canvas.Pt.new(6.0, 6.0), 1.5, 0.0, 6.284, ui.canvas.StrokeStyle { width: 3.0, ink: f.look.quiet })
             } else {
                 let pen = ui.canvas.StrokeStyle { width: 1.7, ink: f.look.good }
                 stroke(mut p, pen, 1.5, 6.0, 4.75, 9.25)
                 stroke(mut p, pen, 4.25, 9.25, 10.5, 2.5)
             }
         }
+        v.describe_label(r.mark.word())
         return
     }
     v.text("state", r.mark.word(), v.style(desk.base.words(size, mark_ink(f, r.mark))))
@@ -123,12 +135,14 @@ priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.Vie
         match help {
             .SignIn => v.button_box("sign", "Sign In", .Hug, .Fixed { pt: desk.base.TOUCH }, look, .Sign { computer: computer.clone() }),
             .TryNow => v.button_box("again", "Try Now", .Hug, .Fixed { pt: desk.base.TOUCH }, look, .Again { computer: computer.clone() }),
+            .PairAgain => v.button_box("pair", "Pair Again", .Hug, .Fixed { pt: desk.base.TOUCH }, look, .Run { name: "computers" }),
         }
         return
     }
     match help {
         .SignIn => desk.base.small_button(f, "sign", "Sign In", .Calm, mut v, .Sign { computer: computer.clone() }),
         .TryNow => desk.base.small_button(f, "again", "Try Now", .Calm, mut v, .Again { computer: computer.clone() }),
+        .PairAgain => desk.base.small_button(f, "pair", "Pair Again", .Calm, mut v, .Run { name: "computers" }),
     }
 }
 
@@ -164,6 +178,6 @@ priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
         .Asks | .Rang => f.look.warn,
         .Failed => f.look.bad,
         .Finished => f.look.good,
-        .Quiet | .Hidden | .Ended | .Working => f.look.quiet,
+        .Quiet | .Hidden | .Ended | .Printed | .Working => f.look.quiet,
     }
 }

@@ -79,6 +79,7 @@ gone Fill Window
 shot menu.png
 click Pane Options
 wait Rename Pane
+wait Copy Link to This Pane
 wait Close Pane
 shot options.png
 click Back

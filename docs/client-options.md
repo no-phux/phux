@@ -79,7 +79,8 @@ glob, and `[[sessions]]` gives a session a palette colour
 ([config reference](./reference/config.md)). An icon a program sets with
 [`OSC 1337 SetUserVar=phux_icon`](./program-sequences.md#pane-icon-osc-1337-setuservar)
 wins. Both live in your config, not on the server: `phux config reload`
-applies an edit to the terminal UI; the app reads them at start.
+applies an edit to the terminal UI. In the 2.0 desktop app the icon takes the place of
+the pane's picture in the list, and an edit counts once the file is saved.
 
 ## On an iPhone
 

@@ -17,7 +17,6 @@ phux credentials
 phux fleet
 phux host join --share-only
 phux host ticket --share-only
-phux pane
 phux perf
 phux process
 phux resource execution

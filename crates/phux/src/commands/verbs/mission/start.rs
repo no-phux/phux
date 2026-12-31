@@ -2,7 +2,7 @@
 
 use phux_client::blocks::{LinkError, same};
 use phux_client_core::blocks::Request;
-use phux_core::block::PlaceAt;
+use phux_core::block::{CloseTarget, PlaceAt};
 use phux_protocol::v2 as wire;
 use phux_resource::now_unix_ms;
 use uuid::Uuid;
@@ -40,7 +40,9 @@ pub(super) async fn start(
     let task = found(&mission, number)?;
     task.is_as_seen(number, seen)?;
     let title = task.title.clone();
-    let doer = server.board(mission.clone()).await?.who_is_at(number);
+    let board = server.board(mission.clone()).await?;
+    let (doer, left) = (board.who_is_at(number), board.left_by(number));
+    let killed = board.closing(number);
     launch
         .extra
         .push(first_words(number, &mission.session, seen));
@@ -54,7 +56,9 @@ pub(super) async fn start(
         Refusal::new(codes::CLI_ERROR, message, "", EXIT_FAILURE)
     })?;
     let cwd = Some(ready.cwd().to_path_buf());
-    let opening = open::opening(ready.argv().to_vec(), cwd, ready.env(), restore)?;
+    let mut opening = open::opening(ready.argv().to_vec(), cwd, ready.env(), restore)?;
+    // How it ended is there to be read.
+    open::keeps(&mut opening, true);
 
     let mine = Starting {
         operation: wire::OperationId::from_bytes(*Uuid::new_v4().as_bytes()),
@@ -102,10 +106,21 @@ pub(super) async fn start(
     let change = |task: &mut Task| {
         if task.starting == Some(mine) {
             task.is_done_by(block);
+            task.opened = block;
         }
         Ok(())
     };
     server.change_task(mission.at, number, change).await?;
+    // Only now, so that one is there to be read when this start is refused.
+    let left = left.into_iter().map(CloseTarget::Block);
+    let left = left.map(Request::close_if_empty);
+    // Undoing that kill would give the task a second agent.
+    let killed = killed.map(|block| Request::close(CloseTarget::Block(block), 0));
+    for close in left.chain(killed) {
+        if let Err(why) = server.done(&close).await {
+            tracing::debug!(why = why.err.message, "the block before stays");
+        }
+    }
     // Says so when its program did not start.
     let made = server.made(&applied).await?;
     let at = made.terminal_id.map_or_default(|id| format!(" in @{id}"));

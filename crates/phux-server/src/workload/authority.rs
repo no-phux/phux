@@ -70,7 +70,7 @@ fn mint_authority(
     held: &secure_file::HeldLock<'_>,
 ) -> Result<(), WorkloadError> {
     let params = authority_params()?;
-    let key = KeyPair::generate()?;
+    let key = new_key()?;
     let certificate = params.self_signed(&key)?;
     secure_file::open_owner_dir(cert_path)?;
     // The key lands first: a crash before the certificate leaves a partial
@@ -81,6 +81,12 @@ fn mint_authority(
     written?;
     secure_file::atomic_replace(cert_path, certificate.pem().as_bytes(), held)?;
     Ok(())
+}
+
+/// A new ML-DSA-87 key (FIPS 204, the CNSA 2.0 signature): every key this host
+/// makes for a certificate, its authority's included.
+pub(super) fn new_key() -> Result<KeyPair, rcgen::Error> {
+    KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87)
 }
 
 /// The fields of every workload CA certificate.

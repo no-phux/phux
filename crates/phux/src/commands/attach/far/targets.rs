@@ -7,8 +7,8 @@ use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
 use crate::commands::chat::ChatAction as Chat;
 use crate::commands::share::ShareAction;
 use crate::commands::{
-    Command as C, ForwardAction, GitAction, MissionAction, ProjectAction, ResourceAction,
-    SlotAction, TagAction,
+    Command as C, ForwardAction, GitAction, LuaAction, MissionAction, PaneAction, ProjectAction,
+    ResourceAction, SlotAction, TagAction,
 };
 
 /// The targets of `command`, and whether it answers in JSON.
@@ -31,7 +31,12 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
             return (named.collect(), args.json);
         }
         C::InsertPane(args) => return (vec![&mut args.target, &mut args.new_pane], args.json),
-        C::Mv(args) => return (vec![&mut args.source, &mut args.dest], args.json),
+        C::Mv(args) => {
+            // The name of a session that is not there yet is no target.
+            let dest = args.dest.as_mut().filter(|_| !args.new_session);
+            let named = std::iter::once(&mut args.source).chain(dest);
+            return (named.collect(), args.json);
+        }
         C::SwapPane(args) => return (vec![&mut args.first, &mut args.second], args.json),
         C::Slot(args) => match &mut args.action {
             SlotAction::Add { pane, to, json } => return (vec![pane, to], *json),
@@ -62,6 +67,10 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Notify(args) => (args.pane.as_mut(), args.json.json),
         C::Ask(args) => (Some(&mut args.target), args.json.json),
         C::Rec(args) => (args.target.as_mut(), args.json.json),
+        C::Pane(args) => {
+            let PaneAction::Link { target, json } = &mut args.action;
+            (target.as_mut(), json.json)
+        }
         C::Git(args) => of_git(&mut args.action),
         C::Share(args) => (args.action.share(), args.json),
         C::Resource(args) => match &mut args.action {
@@ -189,7 +198,13 @@ const fn of_agent(action: &mut Agent) -> (Option<&mut String>, bool) {
 /// something, so a new command is on the safe side.
 pub(super) const fn asks(command: &C) -> Asks {
     let reads = match command {
-        C::Snapshot(_) | C::Wait(_) | C::Watch(_) | C::On(_) | C::Rec(_) | C::Git(_) => true,
+        C::Snapshot(_)
+        | C::Wait(_)
+        | C::Watch(_)
+        | C::On(_)
+        | C::Rec(_)
+        | C::Git(_)
+        | C::Pane(_) => true,
         C::Mission(args) => matches!(args.action, None | Some(MissionAction::Show { .. })),
         C::Tag(args) => matches!(args.action, TagAction::Ls { .. }),
         C::Share(args) => args.action.only_reads(),
@@ -232,6 +247,11 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Organize(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
+        C::Web(args) => (args.session.as_ref(), SESSION, false),
+        C::Lua(args) => match &args.action {
+            LuaAction::Do { session, json, .. } => (session.as_ref(), SESSION, *json),
+            _ => return None,
+        },
         C::Play(args) => (args.target.as_ref(), SHOWS, args.json.json),
         C::Launch(args) => (
             args.target.as_ref().or(args.session.as_ref()),
@@ -266,7 +286,7 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Asks, asks, of, only_here};
+    use super::{Asks, C, asks, of, only_here};
 
     fn parsed(line: &str) -> crate::commands::Command {
         let argv = std::iter::once("phux").chain(line.split(' '));
@@ -372,8 +392,8 @@ mod tests {
                     continue;
                 }
             };
-            // `cp` opens a way for each of its two ends itself.
-            let known = matches!(command, crate::commands::Command::Cp(_))
+            // These open the way there themselves.
+            let known = matches!(command, C::Attach(_) | C::Cp(_) | C::Ls(_))
                 || only_here(&command).is_some()
                 || of(&mut command).0.iter().any(|target| *target == "box/@1");
             if !known {
@@ -388,6 +408,7 @@ mod tests {
         for line in [
             "snapshot a",
             "git status a",
+            "pane link a",
             "tag ls a",
             "agent show a",
             "chat read a",
@@ -414,6 +435,8 @@ mod tests {
             "agent fork box/@1",
             "play tape.cast box/@1",
             "detach box/@1",
+            "web box/@1",
+            "lua do --session box/@1 go",
             "chat invite box/@1 Ana",
         ] {
             let command = parsed(line);

@@ -86,6 +86,7 @@ pub(super) async fn run(mut server: Server, target: &str, tab: bool) -> Done {
         env: Vec::new(),
         restore,
         keep: false,
+        notices: None,
         operation: None,
         at: Ok(at),
     };

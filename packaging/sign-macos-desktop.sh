@@ -157,17 +157,7 @@ ditto -c -k --norsrc --keepParent "$app" "$archive"
 
 # The download: the stapled app beside an Applications link, in a signed,
 # notarized and stapled read-only image.
-# The image names the app by its bundle name, not by the directory it was
-# signed in: the updater's zip keeps the app's former directory name,
-# and a download should not.
-name="$(plutil -extract CFBundleName raw "$app/Contents/Info.plist")"
-[[ -n "$name" && "$name" != */* && "$name" != .* ]]
-mkdir "$work/stage"
-ditto "$app" "$work/stage/$name.app"
-ln -s /Applications "$work/stage/Applications"
-hdiutil create -volname "$name" -srcfolder "$work/stage" \
-    -fs HFS+ -format UDZO -ov "$work/download.dmg"
-hdiutil verify "$work/download.dmg"
+bash "$(dirname "${BASH_SOURCE[0]}")/blood-desktop/image.sh" "$app" "$work/download.dmg"
 sign "$work/download.dmg"
 notarize "$work/download.dmg" "${archive%.zip}-dmg-notary.json"
 xcrun stapler staple "$work/download.dmg"

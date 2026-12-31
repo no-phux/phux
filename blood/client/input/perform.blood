@@ -61,6 +61,8 @@ pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Ke
         "extension-health" => .Some(.RunPhux { args: ["plugin", "list"], starting: "", failed: "", then: .ShowAll }),
         "report-bug" => .Some(.ReportBug { note: a.str_arg("note") ?? "" }),
         "reload-config" => .Some(.ReloadConfig),
+        // `Input.run` turns it on.
+        "enter-mode" => if a.str_arg("name") is .Some(mode) && map.modes.any({ m => m.name == mode }) { .Some(.Bound { name: a.name.clone(), args: a.args_text() }) } else { .None },
         "show-help" => .Some(.Show { overlay: .Help { scroll: 0 } }),
         "command-palette" => .Some(palette(c, focus, map, last)),
         "context-menu" => .Some(pane_menu(c, focus, map)),
@@ -185,6 +187,10 @@ priv fn on_tab(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: O
                 else { return .Some(unsupported("move-tab without a place")) }
             .Some(.MoveTab { to: std.num.clamp(to, 0, end).to_u64() })
         },
+        "move-tab-to-session" => {
+            let p = focus ?? { return .None }
+            .Some(menu("Move tab to…", to_sessions(c, p, true), 0))
+        },
         "rename-tab" => {
             let .Some(t) = c.tab() else { return .None }
             if a.str_arg("name") is .Some(name) { .Some(.RenameTab { name }) } else { .Some(prompt(.RenameTab, t.name)) }
@@ -221,7 +227,7 @@ priv fn on_session(c: bphux.state.Client, last: Option<str>, a: Named) -> Option
         "restore-sessions" => .Some(restore_sessions(c)),
         "organize" | "organize-session" | "organize-undo" => .Some(organize(c, a.name)),
         "approvals" => .Some(list_approvals()),
-        "settings" => .Some(open_settings()),
+        "settings" => .Some(open_settings(a.str_arg("find") ?? "")),
         "lock-size" => .Some(.LockSize { locked: true }),
         "unlock-size" => .Some(.LockSize { locked: false }),
         "detach" => .Some(.Detach),

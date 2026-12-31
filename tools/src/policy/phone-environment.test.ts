@@ -247,6 +247,8 @@ cargo() {
     printf fixture-ipa >"$dest/site/PhuxRune.ipa"
 }
 curl() { cat "$out/ota/site/PhuxRune.ipa"; }
+# A Mac has shasum on the script's PATH; a Linux may have only sha256sum there.
+command -v shasum >/dev/null || shasum() { shift 2; sha256sum "$@"; }
 plutil() { printf "STAMP_KEY=%s\\nSTAMP_REV=%s\\n" "$2" "$4"; }
 make_build
 cat "$out/build.log" "$out/package.log"

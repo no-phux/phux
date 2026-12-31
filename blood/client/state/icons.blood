@@ -1,5 +1,4 @@
-/// The glyph before a tab's name: the one the focused pane's program chose, else that of the first
-/// `[[icons]]` entry that fits. The rules are those of `crates/phux-config-core/src/pane_icon.rs`.
+/// The icon of a pane: the one its program chose, else that of the first `[[icons]]` entry that fits. The rules are those of `crates/phux-config-core/src/pane_icon.rs`.
 namespace bphux.state
 
 /// Every one of `process` and `cwd` that is there has to fit, and one has to be there.
@@ -20,12 +19,15 @@ pub fn is_icon(icon: str) -> bool {
 }
 
 /// Empty when the pane has none.
-pub fn icon_of(c: Client, p: Pane) -> str {
-    if is_icon(p.icon) { return p.icon.clone() }
-    for r in c.icons {
+pub fn icon_of(c: Client, p: Pane) -> str { icon_for(p.icon, p.foreground, p.cwd, c.icons, c.home) }
+
+/// The same for a pane of any session. `own` is what its program chose, and `~` in a rule is `home`.
+pub fn icon_for(own: str, foreground: str, cwd: str, rules: [IconRule], home: str) -> str {
+    if is_icon(own) { return own.clone() }
+    for r in rules {
         if r.process is .None && r.cwd is .None { continue }
-        if r.process is .Some(runs) { if runs.is_empty() || runs != p.foreground { continue } }
-        if r.cwd is .Some(at) { if p.cwd.is_empty() || !folder_fits(if at.starts_with("~") { "${c.home}${at[1..at.len()]}" } else { at.clone() }, p.cwd) { continue } }
+        if r.process is .Some(runs) { if runs.is_empty() || runs != foreground { continue } }
+        if r.cwd is .Some(at) { if cwd.is_empty() || !folder_fits(if at.starts_with("~") { "${home}${at[1..at.len()]}" } else { at.clone() }, cwd) { continue } }
         return r.icon.clone()
     }
     ""

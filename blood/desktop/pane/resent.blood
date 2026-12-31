@@ -87,6 +87,12 @@ priv fn top_of(t: vt.Terminal) -> u64 { t.scrollback_len() - t.viewport_offset()
 
 priv fn prompt_above(t: vt.Terminal) -> Option<u64> { t.prev_prompt_row(top_of(t)) }
 
+/// Whether the last press was on that cell too.
+pub fn Panes.clicked_at(p: Panes, on: desk.base.PaneRef, t: vt.Terminal, col: u64, row: u64) -> bool {
+    let .Some(g) = p.of(on) else { return false }
+    g.clicked == .Some((t.primary.evicted_rows + top_of(t) + row, col))
+}
+
 /// Where the last click is now. What was read moved from the row `top` to `now`, and `gone` rows were let go of the
 /// new terminal.
 priv fn moved_with(at: Option<(u64, u64)>, had: Option<Seen>, top: u64, now: Option<u64>, gone: u64) -> Option<(u64, u64)> {

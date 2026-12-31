@@ -68,6 +68,34 @@ pub(super) fn went_on(question: Arc<Mutex<Question>>, port: BlockPort) -> impl F
     }
 }
 
+/// Take back what is open once whoever waits for its answer is gone, however
+/// it ended. One at a time looks after a terminal.
+pub(super) fn watch(question: &Arc<Mutex<Question>>, port: &BlockPort) {
+    let mut now = lock(question);
+    if now.is_watched || now.lapses().is_none() {
+        return;
+    }
+    now.is_watched = true;
+    drop(now);
+    let (question, port) = (question.clone(), port.clone());
+    tokio::task::spawn_local(async move {
+        loop {
+            let until = {
+                let mut now = lock(&question);
+                let until = now.lapses();
+                now.is_watched = until.is_some();
+                until
+            };
+            let Some(until) = until else { return };
+            tokio::time::sleep_until(until).await;
+            let over = lock(&question).lapse();
+            if let Some(id) = over {
+                port.withdraw_ask(&id);
+            }
+        }
+    });
+}
+
 /// What became of each call, so a repeat of one operation is not done twice.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Calls(Arc<Mutex<VecDeque<Done>>>);
@@ -123,14 +151,20 @@ pub(super) fn is_one(call: &Call) -> bool {
 /// what the first one did.
 pub(super) fn answer(
     calls: &Calls,
-    question: &Mutex<Question>,
+    question: &Arc<Mutex<Question>>,
     port: &BlockPort,
     call: &Call,
     there: There,
 ) -> Result {
     if call.method.as_str() == ANSWER {
         // Never remembered as a call is, since it may hold a secret.
-        let state = lock(question).state_of(&read(call, ANSWER_ARGS)?);
+        let of = read(call, ANSWER_ARGS)?;
+        let state = {
+            let mut question = lock(question);
+            question.hears(&of);
+            question.state_of(&of)
+        };
+        watch(question, port);
         let state = state.ok_or_else(|| Refused::new("no such question is known here"))?;
         return json(&state);
     }
@@ -219,6 +253,7 @@ fn ask(question: &Mutex<Question>, port: &BlockPort, call: &Call, there: There) 
     Ok(AskRef {
         id: asked.id,
         revision: Some(turn.revision),
+        waits: None,
     })
 }
 

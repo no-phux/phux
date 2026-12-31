@@ -210,7 +210,7 @@ fn the_phone_app_speaks_of_its_computer_and_of_no_command() {
             assert_eq!(said(&desk, &Standing::NoSessions).0, "No sessions");
             // Refused: the title says why nothing will retry.
             desk.connection.error =
-                Some("mini refused the pairing token (unauthorized)".to_owned());
+                Some("mini refused this device's credential (unauthorized)".to_owned());
             let refused = desk.standing();
             assert!(matches!(&refused, Standing::Unreachable(why) if why.ends_with("Pair again.")));
             assert_eq!(said(&desk, &refused).0, "No longer paired");

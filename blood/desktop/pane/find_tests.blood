@@ -1,0 +1,92 @@
+/// Where the bar to find text stands, and that a finger can hit all of it.
+namespace desk.pane
+
+priv fn draw_find(h: Header, mut v: ui.View<Msg>) { if h.s.find is .Some(x) { find_bar(h.f, x, mut v) } }
+
+/// The places in the bar by their names: `bar`, its field `keys`, and the buttons that have room.
+priv struct Spots { bar: ui.Rect, keys: ui.Rect, all: Vec<(str, ui.Rect)> }
+
+priv const BUTTONS: [(str, str); 5] = [("bar", "case"), ("bar", "clear"), ("steps", "older"), ("steps", "newer"), ("end", "done")]
+
+/// A pane of `wide` from `x` in a window, and how many matches there are in it.
+priv fn find_spots(hand: Option<desk.base.Hand>, window: f32, x: f32, wide: f32, text: str, found: desk.base.Tally) -> Spots {
+    let t = tile_of()
+    let high = if hand is .Some(_) { desk.base.TOUCH } else { 30.0 }
+    t.head = ui.Rect.new(x, 60.0, wide, high)
+    t.at = ui.Rect.new(x, 60.0 + high, wide, 200.0)
+    t.found = .Some(found)
+    let h = Header { f: facts(t) }
+    h.s.find = .Some(Find { on: t.pane.clone(), text: text.clone() })
+    h.f.hand = hand
+    h.f.window = ui.WindowInfo { w: window, h: 400.0, scale: 3.0, focused: true }
+    let scene = ui.Scene.open<Msg>(256, window, 400.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    scene.invalidate()
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_find)
+    let root = ui.Id.root().child("place").child("find")
+    let none = ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    let bar = root.child("bar")
+    let all: Vec<(str, ui.Rect)> = []
+    for (piece, name) in BUTTONS {
+        let on = if hand is .Some(_) { root.child(piece) } else { bar }
+        if scene.rect_of(on.child(name).child("press")) is .Some(r) { all.push((name.clone(), r)) }
+    }
+    Spots { bar: scene.rect_of(bar) ?? none, keys: scene.rect_of(bar.child("keys")) ?? none, all }
+}
+
+priv fn Spots.has(s: Spots, name: str) -> bool { s.all.any({ x => x.0 == name }) }
+
+/// A whole phone, and a pane at each side of a split.
+priv const HELD: [(f32, f32, f32); 4] = [(320.0, 0.0, 320.0), (393.0, 0.0, 393.0), (700.0, 0.0, 240.0), (700.0, 460.0, 240.0)]
+
+test "a finger can hit every button of the bar to find text, also in the narrowest pane" {
+    for text in [0.8f32, 1.0, 2.0] { for (window, x, wide) in HELD {
+        let safe = ui.Insets { left: 0.0, top: 59.0, right: 0.0, bottom: 34.0 }
+        let s = find_spots(.Some(desk.base.Hand { text, safe }), window, x, wide, "word", desk.base.Tally { at: 12, of: 345 })
+        // With the largest letters there is no room for it in the narrowest, where a capital that is typed still counts.
+        assert s.has("case") || wide <= 320.0 && text == 2.0
+        assert s.has("older") && s.has("newer") && s.has("done")
+        assert s.keys.w >= desk.base.TOUCH && s.bar.x >= 0.0
+        for (_, b) in s.all {
+            assert b.w >= desk.base.TOUCH && b.h >= desk.base.TOUCH && b.right() <= window
+            // In the room that the keys above the keyboard have.
+            assert b.y >= 400.0 - 34.0 - desk.base.KEY_ROW && b.bottom() <= 400.0 - 34.0
+        }
+        for i in 1..s.all.len() { assert s.all[i - 1].1.right() <= s.all[i].1.x + 0.01 }
+    } }
+}
+
+test "no button of the bar moves when the count changes" {
+    for hand in [Option<desk.base.Hand>.None, .Some(desk.base.Hand {})] { for wide in [180.0f32, 393.0] {
+        let first = find_spots(hand, 393.0, 0.0, wide, "a", desk.base.Tally { at: 1, of: 9 })
+        for n in [desk.base.Tally {}, desk.base.Tally { busy: true }, desk.base.Tally { at: 12345, of: 23456, more: true }] {
+            let s = find_spots(hand, 393.0, 0.0, wide, "a", n)
+            assert s.all.len() == first.all.len()
+            for i in 0..s.all.len() { assert s.all[i].0 == first.all[i].0 && s.all[i].1 == first.all[i].1 }
+        }
+    } }
+}
+
+test "with a mouse the bar is in the row above its pane, and leaves a name beside it or takes all of the row" {
+    for wide in [120.0f32, 180.0, 300.0, 460.0, 900.0] {
+        let s = find_spots(.None, 1000.0, 50.0, wide, "word", desk.base.Tally { at: 1, of: 16 })
+        assert s.bar.y >= 60.0 && s.bar.bottom() <= 90.0 && s.bar.right() == 50.0 + wide
+        assert s.bar.x == 50.0 || s.bar.x >= 50.0 + 96.0
+        assert s.has("older") && s.has("newer") && s.has("done") && s.keys.w > 0.0
+        assert s.has("clear") == (wide >= 300.0)
+    }
+    assert !find_spots(.None, 1000.0, 0.0, 900.0, "", desk.base.Tally { busy: true }).has("clear")
+}
+
+test "under a finger the bar takes the place of the keys above the keyboard, and has its own without them" {
+    let f = held_facts(393.0, true)
+    f.key_row = .All
+    assert f.keys_high() == desk.base.KEY_ROW
+    f.over = [desk.base.Over { area: "pane", what: "find", on: f.focus.clone() }]
+    assert f.keys_high() == desk.base.KEY_ROW
+    f.key_row = .None
+    assert f.keys_high() == desk.base.KEY_ROW
+    f.hand = .None
+    assert f.keys_high() == 0.0
+}

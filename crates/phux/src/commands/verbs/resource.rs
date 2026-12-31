@@ -113,10 +113,7 @@ fn alias_number(at: Option<&str>) -> Option<u32> {
 }
 
 async fn show(server: &mut Server, target: Option<&str>) -> Done {
-    let found = match (target, server.own_block().await?) {
-        (None, Some(own)) => own,
-        (target, _) => server.block_to_read(target).await?,
-    };
+    let found = server.own_or_read(target).await?;
     let block = server.row(&found).await?;
     let session = session_name(server, found.session).await?;
     let around = around::read(server, &found).await?;
@@ -200,6 +197,7 @@ fn print_show(doc: &Shown<'_>) {
     }
     outln!("title: {}", doc.title);
     outln!("state: {}", doc.block.state);
+    outln!("notify: {}", doc.block.notices.replace('_', "-"));
     if let Some(exit) = &doc.exit {
         outln!("exit: {}", describe_exit(exit));
     }

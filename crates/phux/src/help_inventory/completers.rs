@@ -3,8 +3,8 @@
 use crate::Cli;
 
 /// Value names whose candidates a completer supplies: a TARGET is a live
-/// session or pane, a HOST a registered machine.
-const COMPLETED: &[&str] = &["TARGET", "HOST"];
+/// session or pane, a SESSION a live session, a HOST a registered machine.
+const COMPLETED: &[&str] = &["TARGET", "SESSION", "HOST"];
 
 /// Commands whose TARGET is not a live thing: a machine not registered
 /// yet, and a git worktree (a path or branch). The shell's own file
@@ -14,6 +14,9 @@ const NOT_LIVE: &[&str] = &[
     "phux worktree open",
     "phux worktree remove",
 ];
+
+/// Commands whose `--session` is a name that nothing has yet, or a free label.
+const NEW_SESSION: &[&str] = &["phux agent set", "phux new", "phux server"];
 
 fn completed(names: &[&str]) -> bool {
     names.iter().any(|name| COMPLETED.contains(name))
@@ -53,6 +56,9 @@ fn every_target_and_host_arg_has_a_completer() {
         for flag in meta.flags.iter().filter(|flag| !flag.hide) {
             let mut names = flag.value_names().to_vec();
             names.extend(flag.value_name());
+            if NEW_SESSION.contains(&path.as_str()) && names.contains(&"SESSION") {
+                continue;
+            }
             if completed(&names) && flag.complete().is_none() {
                 problems.push(format!("`{path}` flag {names:?}"));
             }
@@ -60,7 +66,7 @@ fn every_target_and_host_arg_has_a_completer() {
     }
     assert!(
         problems.is_empty(),
-        "add `complete = crate::commands::completers::targets` (or `hosts`):\n{}",
+        "add `complete = crate::commands::completers::targets` (or `sessions`, `hosts`):\n{}",
         problems.join("\n")
     );
 }

@@ -26,7 +26,10 @@ pub fn parse_input(kind: SettingKind, text: &str) -> Result<Edit, String> {
             Ok(set_string(text))
         }
         SettingKind::OptionalText => Ok(set_string(text)),
-        SettingKind::Choice(variants) => parse_choice(text, variants),
+        SettingKind::OptionalNumber { min, max } => parse_number(text, min, max),
+        SettingKind::Choice(variants) | SettingKind::OptionalChoice(variants) => {
+            parse_choice(text, variants)
+        }
         SettingKind::Argv => {
             let words = split_words(text)?;
             Ok(Edit::Set(toml::Value::Array(
@@ -91,6 +94,20 @@ fn parse_int(text: &str, min: i64, max: i64) -> Result<Edit, String> {
         return Err(format!("must be between {min} and {max}"));
     }
     Ok(Edit::Set(toml::Value::Integer(value)))
+}
+
+/// A whole number is written as one: `14`, not `14.0`.
+fn parse_number(text: &str, min: u8, max: u8) -> Result<Edit, String> {
+    if text.parse::<i64>().is_ok() {
+        return parse_int(text, min.into(), max.into());
+    }
+    let value: f64 = text
+        .parse()
+        .map_err(|_| format!("expected a number between {min} and {max}"))?;
+    if !(f64::from(min)..=f64::from(max)).contains(&value) {
+        return Err(format!("must be between {min} and {max}"));
+    }
+    Ok(Edit::Set(toml::Value::Float(value)))
 }
 
 /// Split a command line into words the way a POSIX shell would for the
@@ -249,5 +266,22 @@ mod tests {
             parse_input(SettingKind::Choice(&["left", "right"]), "up").unwrap_err(),
             "expected one of left, right"
         );
+    }
+
+    #[test]
+    fn a_number_need_not_be_whole() {
+        let number = SettingKind::OptionalNumber { min: 1, max: 2 };
+        assert_eq!(
+            parse_input(number, "1.3"),
+            Ok(Edit::Set(toml::Value::Float(1.3)))
+        );
+        assert_eq!(
+            parse_input(number, "2"),
+            Ok(Edit::Set(toml::Value::Integer(2)))
+        );
+        assert_eq!(parse_input(number, "unset"), Ok(Edit::Unset));
+        for bad in ["2.1", "0", "nan", "inf", "wide"] {
+            assert!(parse_input(number, bad).is_err(), "{bad}");
+        }
     }
 }

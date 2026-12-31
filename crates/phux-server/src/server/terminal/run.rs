@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use super::asks::{Calls, conversation, sent};
+use super::asks::{Calls, conversation, sent, watch};
 use super::branch::Branch;
 use super::carry::Turns;
 use super::doubt::Asked;
@@ -197,6 +197,7 @@ impl Run {
         tokio::task::spawn_local(engine.run);
         tokio::task::spawn_local(typing);
         tokio::task::spawn_local(follow.all());
+        watch(&run.question, &run.port);
         Ok(run)
     }
 

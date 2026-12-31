@@ -80,6 +80,7 @@ Drive terminals and agents from your own code.
 Connect computers and decide who gets in.
 
 - [Remote access in detail](./remote-reference.md): routes, relays, hubs, devices
+- [Remote access problems](./remote-troubleshooting.md): usual errors, other VPNs, phones that will not pair
 - [Tailscale](https://docs.phux.sh/tailscale): find and add your machines
 - [SSH](./ssh.md): port forwarding, keys, opening links
 - [Shared files](./share.md): a folder that people and agents work in together

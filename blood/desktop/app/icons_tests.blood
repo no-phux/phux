@@ -1,0 +1,21 @@
+namespace desk.app
+
+priv fn icon_here(a: App) -> str {
+    let out = a.computers()
+    out[0].sessions[0].tabs[0].panes[0].icon.clone()
+}
+
+test "a pane has the icon of its program, else of the first entry that fits, else none" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    assert icon_here(a).is_empty()
+    a.lines[0].core.client.panes[0].foreground = "sleep"
+    a.lines[0].core.client.panes[0].cwd = "/home/me/work/x"
+    a.icons = Icons { home: "/home/me", rules: [bphux.state.IconRule { icon: "W", cwd: .Some("~/work/*") }, bphux.state.IconRule { icon: "S", process: .Some("sleep") }] }
+    assert icon_here(a) == "W"
+    // A computer that told its home directory has another one.
+    a.lines[0].core.client.home = "/Users/me"
+    assert icon_here(a) == "S"
+    a.lines[0].core.client.panes[0].icon = "P"
+    assert icon_here(a) == "P"
+}

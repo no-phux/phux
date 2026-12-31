@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::layout::{LayoutNode, Stack};
-use super::open::{Extra, Kept};
+use super::open::{Extra, Kept, Open};
+use super::record::Notices;
 use crate::activation::{SessionLifetime, Stamp};
 use crate::keys::{BlockKey, Revision, SessionKey, TabKey};
 use crate::session::Attrs;
@@ -29,6 +30,10 @@ pub struct Session {
     /// Every list sorts by rank and then by key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<u64>,
+    /// What a person hears of a block that is made in it, unless the request
+    /// says otherwise. Left out while nobody changed it.
+    #[serde(default, skip_serializing_if = "Notices::are_on")]
+    pub notices: Open<Notices>,
     /// Its tabs, in order.
     pub tabs: Vec<TabKey>,
     /// Rises with every change to anything a reader of the whole session

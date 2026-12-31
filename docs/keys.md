@@ -144,7 +144,7 @@ mode.
 `y` and `Y` exit by default; set `copy-mode-stay = true` under
 `[keybindings]` to clear selection and stay. In the `copy-mode` table,
 `copy-mode-key` maps a chord to a built-in key and `clear-selection` drops
-selection:
+selection. The desktop app uses both too:
 
 ```toml
 [keybindings.modes.copy-mode]
@@ -174,6 +174,15 @@ there in the terminal, the app and the browser:
 
 On a Mac the app takes <kbd>Cmd</kbd> for the last three, and in the app on Linux
 <kbd>C-S-z</kbd> undoes. The Emacs keys of a shell work as well.
+
+### Click in a command line
+
+Hold <kbd>Alt</kbd> (<kbd>Option</kbd> on a Mac) and click in the command you
+are typing: the shell's cursor goes there, as phux sends it the arrow keys. It
+works over wrapped rows, in the terminal and in the app. The shell must mark
+where its input starts: see [Shell
+integration](./program-sequences.md#shell-integration-osc-133). A click
+anywhere else sends no keys, and dragging with <kbd>Alt</kbd> selects a block.
 
 ## Desktop app shortcuts
 

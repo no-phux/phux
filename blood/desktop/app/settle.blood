@@ -7,7 +7,7 @@ pub fn App.catch_up(mut a: App, told: bool) -> bool {
     let said = false
     for l in mut a.lines { if std.mem.take(mut l.core.touched) { said = true } }
     if said { let _ = a.settle(); return true }
-    if told || a.behind || a.windows.any({ w => !(w.between is .No) }) || a.lines.any({ l => l.core.approvals_due }) { return a.settle() }
+    if told || a.behind || a.lists_ran() || a.windows.any({ w => !(w.between is .No) }) || a.lines.any({ l => l.core.approvals_due }) { return a.settle() }
     if !std.mem.take(mut a.typed) && !a.lines.any({ l => l.core.printed }) { return false }
     let called = a.names_shown()
     let at: u64 = 0
@@ -43,7 +43,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     a.windows.retain { w => !w.closed }
     for g in mut a.panes.all { g.view.copy_on_select = a.copy_select }
     a.not_on_quick()
-    a.hide()
+    a.tell_looks()
     for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
     a.reach_hosts()
     a.find_kept()
@@ -55,6 +55,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     a.settle_widgets()
     a.settle_voice()
     a.copy_late()
+    a.send_waiting()
     let looked = a.look_after_server()
     let waited = a.asked.len() + a.early.len()
     a.open_asked()
@@ -77,6 +78,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     for w in a.windows { keep_all(w.facts.frames, mut kept); keep_all(w.drawn().frames, mut kept); kept.append_move(w.kept_panes.clone()) }
     a.panes.keep(kept)
     if a.seek_on() { changed = true }
+    if a.list_ran() { changed = true }
     // What was drawn right after a message had the facts from before it.
     if std.mem.take(mut a.behind) { changed = true }
     let found = a.found()
@@ -116,6 +118,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         w.facts.sign = .None
         w.facts.newer = a.updates.newer.clone()
         w.facts.update_channel = a.updates.channel.clone()
+        w.facts.update_owner = a.updates.owner.clone()
         w.facts.sections = sections.clone()
         w.facts.widgets = says.clone()
         w.facts.plugin_ask = .None
@@ -142,6 +145,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     if a.tend_shares() { changed = true }
     for w in 0..a.windows.len() {
         let asks = desk.base.Out {}
+        a.leave_find(w, mut asks)
         if a.windows[w].look(mut asks) { a.opened = .Some(a.windows[w].id) }
         a.carry_out(w, mut asks)
     }
@@ -212,11 +216,12 @@ priv fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) ->
     out
 }
 
-/// A line that no window shows any more is told that nobody looks at it.
-priv fn App.hide(mut a: App) {
+/// Tells each line whether somebody looks at it. One can leave a window and come back while that has the focus.
+priv fn App.tell_looks(mut a: App) {
     for n in 0..a.lines.len() {
-        if a.used(a.lines[n].id.n) { continue }
-        if a.lines[n].core.client.focused { a.lines[n].core.act(.WindowFocus { focused: false }) }
+        let line = a.lines[n].id.n
+        let focused = a.windows.any({ w => w.facts.window.focused && w.frames.any({ h => h.line == line }) })
+        if a.lines[n].core.client.focused != focused { a.lines[n].core.act(.WindowFocus { focused }) }
     }
 }
 

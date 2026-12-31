@@ -126,6 +126,15 @@ test "neither the settings nor the policy of the computer are passed over" {
     assert a.updates.wake() is .None
 }
 
+test "a check says which package manager phux came from, and that it came from none" {
+    let a = app_with("")
+    for (source, command, owner) in [("dnf", "\"sudo dnf upgrade phux\"", "dnf"), ("direct-release", "null", ""), ("unknown", "null", "")].to_vec() {
+        hears(mut a, "check", "{\"channel\":\"stable\",\"install\":{\"source\":\"${source}\",\"native_command\":${command}}}")
+        let _ = a.settle()
+        std.test.assert_eq(source, a.windows[0].facts.update_owner, owner)
+    }
+}
+
 test "a new version that was installed in the meantime is not offered any more" {
     let a = app_with("")
     hears(mut a, "check", NEWER)

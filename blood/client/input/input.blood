@@ -49,10 +49,9 @@ pub struct Input {
 pub fn Input.new(layers: [str]) -> Input {
     let map = Keymap.read(layers)
     let problems = std.mem.take(mut map.problems)
-    let remaps = read_copy_keys(map.copy_rows, mut problems)
-    let stay = map.copy_stay
+    let copy_keys = map.copy_keys(mut problems)
     let sent: Reports = if map.mouse { .Presses } else { .None }
-    Input { problems, map, copy_keys: CopyKeys { remaps, stay }, decoder: Decoder.new(), sent }
+    Input { problems, map, copy_keys, decoder: Decoder.new(), sent }
 }
 
 /// The same person with a config read again: new keys, while what was typed and visited is kept.
@@ -223,8 +222,7 @@ pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k:
     }
     if c.overlay is .Some(o) {
         if o is .SidebarCursor { row } { i.sidebar_key(c, s, row, k); return }
-        if o is .Sheet { .. } { i.sheet_key(c, s, o, k); return }
-        if !(o is .WhichKey || o is .Card { .. }) { i.overlay_key(c, o, k); return }
+        if !(o is .WhichKey || o is .Card { .. }) { i.key_over(c, s, o, k); return }
         i.out.push(.Dismiss)
         // Enter only closes a card as well: a program would take it for a yes.
         if (k.code == K_ESCAPE || (k.code == K_ENTER && o is .Card { .. })) && is_bare(k) { i.map.reset(); return }
@@ -295,6 +293,7 @@ pub fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.Pan
         "set-pane" => i.set_pane(on, a),
         "switch-session" if farther => i.switch_to(c, a),
         "return-from-attention" => i.return_from_attention(c),
+        "jump-to-command" => i.list_ran(c, on),
         "copy-mode" if c.copy is .Some(_) => {},
         "copy-mode" => { if copy_start(c, on) is .Some(act) { i.start(c, act) } },
         _ => { if perform(c, on, i.map, i.last_session(c), a) is .Some(act) { i.start(c, act) } },
@@ -315,7 +314,12 @@ pub fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Acti
     if a is .FindPaths { root, query, host } {
         if focus_of(c) is .Some(id) { i.show(.Paths { pane: id, root: root.clone(), query: query.clone(), cursor: query.len(), chosen: 0, found: .None }) }
     }
-    if a is .FindJump { pane, session, text, nth } { i.travel(c, pane, session, if text.is_empty() { .Pane } else { .Text { text: text.clone(), nth } }); return }
+    if a is .FindJump { pane, session, text, nth } {
+        let asks = text.is_empty() && asks_there(c, pane)
+        if asks { i.save_origin(c) }
+        i.travel(c, pane, session, if asks { .Question } else if text.is_empty() { .Pane } else { .Text { text: text.clone(), nth } })
+        return
+    }
     // A question is read beside the pane that asks it.
     if a is .Show { overlay } { if overlay is .Menu { rows, .. } && rows.len() > 0 { if rows[rows.len() - 1].action is .Answer { pane, .. } {
         i.save_origin(c)

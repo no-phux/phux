@@ -105,3 +105,13 @@ test "grey text can be read in our own dark theme, like every colour but the bla
     let t = colours(.Dark)
     for i in 1..16u64 { assert ui.terminal.ensure_min_contrast(t.ansi[i], t.bg, 3.0) == t.ansi[i] }
 }
+
+test "the bar says how many matches there are, and when there can be more" {
+    assert counted("", Tally { at: 1, of: 2 }) == ("", "")
+    assert counted("a", Tally { busy: true }) == ("", "")
+    assert counted("a", Tally {}) == ("No matches", "None")
+    assert counted("a", Tally { more: true }) == ("None so far", "0+")
+    assert counted("a", Tally { at: 3, of: 16 }) == ("3 of 16", "3/16")
+    assert counted("a", Tally { at: 3, of: 200, more: true }) == ("3 of 200+", "3/200+")
+    assert counted("a", Tally { at: 3, of: 200, busy: true }) == ("3 of 200+", "3/200+")
+}

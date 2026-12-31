@@ -8,6 +8,7 @@ pub fn steps() -> Vec<desk.base.Command> {
         desk.base.Command { name: "previous-pane", title: "Previous Pane", group: .Pane, holds: true, mac: "cmd-;", linux: "ctrl-shift-;", needs: .Split },
         desk.base.Command { name: "next-tab", title: "Next Tab", group: .Session, holds: true, mac: "cmd-shift-]", linux: "ctrl-shift-pagedown", does: "next-tab" },
         desk.base.Command { name: "previous-tab", title: "Previous Tab", group: .Session, holds: true, mac: "cmd-shift-[", linux: "ctrl-shift-pageup", does: "previous-tab" },
+        desk.base.Command { name: "last-tab", title: "Last Tab", group: .Session, also: "previous back recent", does: "last-tab" },
         desk.base.Command { name: "next-session", title: "Next Session", group: .Session, holds: true, mac: "cmd-down", linux: "ctrl-alt-pagedown" },
         desk.base.Command { name: "previous-session", title: "Previous Session", group: .Session, holds: true, mac: "cmd-up", linux: "ctrl-alt-pageup" },
         desk.base.Command { name: "move-session-up", title: "Move Session Up", group: .Session, holds: true, mac: "cmd-alt-shift-up", linux: "ctrl-alt-shift-pageup" },

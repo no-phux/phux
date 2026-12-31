@@ -1,0 +1,30 @@
+namespace bphux.input
+
+priv const MOVES: str = "[keybindings.global]\n\"F1\" = \"move-pane\"\n\"F2\" = \"move-tab-to-session\"\n"
+
+priv fn with_another() -> Rig {
+    let r = Rig.new(MOVES)
+    r.core.client.sessions.push(bphux.state.SessionRow { id: 77, name: "other", tabs: 1 })
+    r.core.client.sessions.push(bphux.state.SessionRow { id: 78, name: "none", tabs: 0, intake: true })
+    r
+}
+
+test "a pane and a tab are offered every other session that somebody made, and go to the one chosen" {
+    for (key, whole) in [(F1, false), (F2, true)] {
+        let r = with_another()
+        r.send(key)
+        assert r.menu().contains("Session: other") && !r.menu().contains("Session: none")
+        r.send("other\r")
+        assert r.did.any({ a => if a is .ToSession { pane, tab, id } { pane == pid(1) && tab == whole && id == 77 } else { false } })
+    }
+}
+
+test "a new session for a pane or a tab is asked for by its name" {
+    for (key, whole) in [(F1, false), (F2, true)] {
+        let r = with_another()
+        r.send("${key}new sess\r")
+        assert r.core.client.overlay is .Some(o) && o is .Prompt { .. }
+        r.send("api\r")
+        assert r.did.any({ a => if a is .ToNewSession { pane, tab, name } { pane == pid(1) && tab == whole && name == "api" } else { false } })
+    }
+}

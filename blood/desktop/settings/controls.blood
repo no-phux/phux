@@ -89,6 +89,13 @@ priv fn size_keys(f: desk.base.Facts, usual: str) -> str {
     if less.is_empty() || more.is_empty() { usual.clone() } else { "${less}   /   ${more}" }
 }
 
+/// What stands under the name of a setting, where it goes by more than the name.
+priv fn help_of(f: desk.base.Facts, name: str, usual: str) -> str {
+    if name == "size" { return size_keys(f, usual) }
+    if name == "updates" && !f.update_owner.is_empty() { return "Check daily. Updates come from ${f.update_owner}" }
+    usual.clone()
+}
+
 priv fn setting(f: desk.base.Facts, name: str, value: str, i: u64, here: bool, mut v: ui.View<Msg>) {
     let (title, help) = words_of(name)
     let ground = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, here) }
@@ -106,7 +113,7 @@ priv fn setting(f: desk.base.Facts, name: str, value: str, i: u64, here: bool, m
         }
         v.col("label", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
             desk.base.one_line("name", title, .Fill, ui.Style { font: ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MEDIUM), ..desk.base.words(f.text_size(desk.base.BODY), f.look.text) }, mut v)
-            desk.base.one_line("help", if name == "size" { size_keys(f, help) } else { help }, .Fill, desk.base.words(f.text_size(if f.hand is .Some(_) { desk.base.TINY } else { desk.base.SMALL }), f.look.quiet), mut v)
+            desk.base.one_line("help", help_of(f, name, help), .Fill, desk.base.words(f.text_size(if f.hand is .Some(_) { desk.base.TINY } else { desk.base.SMALL }), f.look.quiet), mut v)
         }
         choice_of(f, name, value, i, mut v)
     }

@@ -118,7 +118,7 @@ pub(super) fn blocks() -> Vec<Value> {
 pub(super) fn a_session() -> Value {
     json!({
         "key": session(1), "name": "work", "lifetime": "persistent", "awaiting": true,
-        "place": 4096, "tabs": [tab(1), tab(2)], "view": 40, "created": 1, "needs": ["later"], "revision": 6,
+        "place": 4096, "notices": "off", "tabs": [tab(1), tab(2)], "view": 40, "created": 1, "needs": ["later"], "revision": 6,
         "attrs": {
             "project": "p", "directory": "/work", "host_label": "studio",
             "repository": {
@@ -174,6 +174,7 @@ fn new_block(start: &str, acts_for: &Value) -> Value {
         "key": block(9), "made_by": made_by(), "name": "tests", "options_digest": DIGEST,
         "on_end": "keep", "bound_to": block(1), "runs_in": here(1), "acts_for": acts_for,
         "reach": "granted", "external": "x", "borrow": true, "start": start,
+        "notices": "unread_only",
     })
 }
 
@@ -219,6 +220,7 @@ fn ops() -> Vec<Value> {
         json!({"session_rename": {"session": session(1), "name": "n"}}),
         json!({"session_set_lifetime": {"session": session(1), "lifetime": "persistent"}}),
         json!({"session_set_project": {"session": session(1), "project": "p"}}),
+        json!({"session_notices": {"session": session(1), "notices": "off"}}),
         json!({"session_move": {"session": session(1), "before": session(2)}}),
         json!({"session_accept": {"session": session(1), "expected": 2}}),
         json!({"tab_open": {"session": session(1), "index": 1, "tab": new_tab()}}),

@@ -85,6 +85,7 @@ impl Lane {
         let socket = self.scratch.join(name);
         let address = text(&socket);
         let env = self.prepare_server()?;
+        self.server_env = env.clone();
         let log = File::create(self.out.join("server.log"))?;
         let mut command = Command::new(&self.phux);
         command.args(["--socket", &address, "server", "--session", SESSION]);

@@ -33,10 +33,13 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 
 priv fn pressed(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
-        .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
-        .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
-        .Key { key: .Tab, .. } => .Send(.Tick),
-        .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
+        .Key { key, .. } => match desk.base.list_key(key, e.mods, f.mac) {
+            .Down => .Send(.Step { by: 1 }),
+            .Up => .Send(.Step { by: -1 }),
+            .Tab => .Send(.Tick),
+            .Enter => .Send(.Take { row: .None }),
+            _ => .Pass,
+        },
         .Wheel { dy, precise, .. } => .Send(.Turn { dy: f.wheeled(dy, precise) }),
         _ => .Pass,
     }

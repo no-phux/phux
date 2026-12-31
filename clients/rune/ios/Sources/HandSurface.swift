@@ -12,7 +12,7 @@ final class HandSurface: UIView {
     /// Blood's `UiMetal`.
     private(set) var renderer: OpaquePointer?
     private(set) var laysOut = false
-    /// The last frame found no drawable, or came too soon, so it is drawn once more.
+    /// The last frame was lost, or came too soon or too late, so it is drawn once more.
     var owesFrame = false
     /// When the last one was handed to Metal, and whether the next one may not wait. See `drawsTooSoon`.
     var drawnAt: TimeInterval = 0
@@ -47,7 +47,8 @@ final class HandSurface: UIView {
     private var deferredHold = false
     /// The simulator check turns this off to show the bug the deferral is for. Always on in use.
     var holdDefers = true
-    private var coast: HandCoast?
+    var coast: HandCoast?
+    var pinching: HandPinching?
     private let leaving = HandLeaving()
     /// What a scroll in whole sixteenths of a point left out.
     private var rest = CGVector.zero
@@ -74,6 +75,7 @@ final class HandSurface: UIView {
         edge.install(in: self)
         addSubview(keyboard.input)
         addGestureRecognizer(HandWheel { [weak self] in self?.wheel($0, by: $1, at: $2) })
+        addGestureRecognizer(pinches())
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered)))
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { (view: HandSurface, _: UITraitCollection) in view.look() }
         let center = NotificationCenter.default
@@ -260,11 +262,11 @@ final class HandSurface: UIView {
         phux_native_event(handle, kind, mods, a, b, UInt64(CACurrentMediaTime() * 1e9))
     }
 
-    private func point(_ kind: UInt32, _ at: CGPoint, mods: UInt32 = 0) {
+    func point(_ kind: UInt32, _ at: CGPoint, mods: UInt32 = 0) {
         send(kind, mods: mods, a: Int32((at.x * 16).rounded()), b: Int32((at.y * 16).rounded()))
     }
 
-    private func scroll(by step: CGVector, _ phase: UInt32) {
+    func scroll(by step: CGVector, _ phase: UInt32) {
         let x = step.dx * 16 + rest.dx, y = step.dy * 16 + rest.dy
         rest = CGVector(dx: x - x.rounded(.towardZero), dy: y - y.rounded(.towardZero))
         send(6, mods: phase | UI_WHEEL_PRECISE, a: Int32(x), b: Int32(y))

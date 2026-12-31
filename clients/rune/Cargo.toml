@@ -66,9 +66,9 @@ tempfile = "3"
 # The same digest the runtime uses, for a downloaded update.
 sha2 = "0.11"
 # The phone's device key under Rune's own host (src/handset/identity.rs):
-# P-256 generation, PKCS#8 and DER ECDSA signing. The version and ring
+# P-256 generation, PKCS#8 and DER ECDSA signing. The version and
 # backend phux-client-runtime already links, so no new graph.
-rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 
 # OpenCode's own session timeline in an agent pane (`opencode-view`, below).
 # MIT, from the OpenCode monorepo at one commit whose Rune pin must equal ours

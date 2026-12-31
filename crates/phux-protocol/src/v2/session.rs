@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::keys::{Revision, SessionKey, Stamp, TabKey};
 use super::layout::{LayoutNode, Stack};
-use super::open::{Extra, Kept};
+use super::open::{Extra, Kept, Open};
+use super::record::Notices;
 
 /// A named group of blocks. Which blocks is written on each block; the
 /// session orders its tabs.
@@ -28,6 +29,10 @@ pub struct Session {
     /// Every list sorts by rank and then by key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<u64>,
+    /// What a person hears of a block that is made in it, unless the request
+    /// says otherwise. Left out while nobody changed it.
+    #[serde(default, skip_serializing_if = "Notices::are_on")]
+    pub notices: Open<Notices>,
     /// Its tabs, in order.
     pub tabs: Vec<TabKey>,
     /// Rises with every change to anything a reader of the whole session

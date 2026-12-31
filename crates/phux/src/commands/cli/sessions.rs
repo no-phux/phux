@@ -1,6 +1,6 @@
 //! The `Sessions` verbs that list, create, and manage sessions.
 
-use crate::commands::{EnvAssignment, JsonOpt, RemoteOpt};
+use crate::commands::{EnvAssignment, JsonOpt, NotifyModeArg, RemoteOpt};
 use usage::Args;
 
 /// List sessions
@@ -25,7 +25,7 @@ use usage::Args;
 )]
 pub(crate) struct LsArgs {
     /// List this session's panes.
-    #[usage(conflicts("--all"))]
+    #[usage(conflicts("--all"), complete = crate::commands::completers::sessions)]
     pub(crate) session: Option<String>,
 
     /// Show keys, lifetimes, tabs, and runs; never collapse.
@@ -123,6 +123,11 @@ pub(crate) struct NewArgs {
     /// Make the session ephemeral: it ends when its last process exits.
     #[usage(long)]
     pub(crate) ephemeral: bool,
+
+    /// What you hear of the session's panes, also of those made in it
+    /// later: see `phux notify-mode`.
+    #[usage(long, value_enum, value_name = "MODE")]
+    pub(crate) notify: Option<NotifyModeArg>,
 
     /// Command (and arguments) to run in the seed pane instead of the
     /// default shell. Must follow `--`: `phux new work -- htop`.
@@ -301,6 +306,7 @@ pub(crate) struct RelaunchArgs {
 )]
 pub(crate) struct RestoreArgs {
     /// Only this session's panes.
+    #[usage(complete = crate::commands::completers::sessions)]
     pub(crate) session: Option<String>,
     /// Print one line per pane, not a summary.
     #[usage(short = 'v', long)]
@@ -330,6 +336,7 @@ pub(crate) struct RestoreArgs {
 )]
 pub(crate) struct OrganizeArgs {
     /// Move only the tabs of this session.
+    #[usage(complete = crate::commands::completers::sessions)]
     pub(crate) session: Option<String>,
 
     /// Print what would move, and why, and change nothing.

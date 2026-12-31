@@ -9,7 +9,7 @@ pub fn App.tell_ends(mut a: App, computers: [desk.base.Computer], shown: [desk.b
     let before = std.mem.take(mut a.marks)
     for c in computers { for s in c.sessions { for t in s.tabs { for p in t.panes {
         // One in several places is told of once.
-        if p.mark is .Quiet || a.marks.any({ m => m.on == p.pane }) { continue }
+        if p.mark is .Quiet | .Printed || a.marks.any({ m => m.on == p.pane }) { continue }
         let now = Marked { on: p.pane.clone(), mark: p.mark }
         let had = before.find_index({ m => m.on == p.pane })
         if had is .Some(i) {
@@ -18,6 +18,7 @@ pub fn App.tell_ends(mut a: App, computers: [desk.base.Computer], shown: [desk.b
             let is_end = before[i].mark is .Working && (p.mark is .Finished || p.mark is .Failed)
             if is_end && p.notices.tells() && a.notices is .All && !shown.any({ x => x == p.pane }) {
                 now.told = true
+                a.sound(if p.mark is .Failed { a.sounds.failed.clone() } else { a.sounds.done.clone() })
                 a.effects.push(.Notice { note: desk.base.Notice { id: end_id(p.pane), title: p.name.clone(), body: if p.mark is .Failed { "Failed" } else { "Finished" } } })
             }
         }

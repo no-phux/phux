@@ -14,7 +14,8 @@ As phux wants it: a saved command is started again only by the person (`docs/rec
 - **Panes of two computers** share a window, never a tab. Not tried with two live servers.
 - **"Sign in"** and bringing the port of an ssh computer here are tried with a stand-in `ssh` only. A typed password is
   in no file, argument or log, but Blood cannot overwrite a string in memory.
-- **Files** are read as text up to 1 MB, pictures up to 8 MB. A path that begins with `~` cannot be read.
+- **Files** are read as text up to 1 MB, pictures up to 8 MB. `view-file` cannot read a path that begins with `~`; a
+  click on one can.
 - **Pages** take no right click, no pointer that only moves, no input method, and have no address field. A reader hears
   their name only.
 - **A hidden tile** of any kind is looked at only by giving it a place, which everybody in the session sees.
@@ -47,7 +48,8 @@ What the Rust app for Mac and Linux had and this one does not:
   tables, and all of a screen that scrolls counts as new. Tried with the library that Orca uses, not with Orca.
 - Text cannot be selected across the rows of a list, so the changes copy a file's whole diff.
 - 256 images in a window at most, and a pane in two windows keeps them in one.
-- Other letters come from the font the system chooses, and icons (letters of private use) from one the app brings.
+- Letters that no font of `font-family` has come from the font the system chooses, and icons (letters of private use) from
+  one the app brings, as do all icons when only one of its fonts is installed.
   `font-weight`, `font-features` and `cell-width` of `[rune]` are not read, `cursor-blink` only for `"off"`. Emoji of
   COLRv1 alone are outlines on Linux.
 - Without a graphics card every change draws the whole window, about 30 ms for 1000 by 640 points (Blood #4946). `ui` does

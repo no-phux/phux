@@ -47,6 +47,22 @@ test "copy mode takes what the keys selected, and the program gets none of them"
     std.test.assert_eq("typed", left(mut a, 0), "1:a ")
 }
 
+test "copy mode has the person's own keys, and stays after a copy when the config says so" {
+    let a = reading("one two\r\nfour")
+    let out = desk.base.Out {}
+    let config = "[keybindings]\ncopy-mode-stay = true\n[keybindings.modes.copy-mode]\n\"x\" = { action = \"copy-mode-key\", key = \"y\" }\n"
+    a.windows[0].heard("settings", .Loaded { what: "file", text: .Some(config), fault: "" }, mut out)
+    a.carry_out(0, mut out)
+    does(mut a, .CopyMode)
+    taps(mut a, "k0wvex")
+    std.test.assert_eq("copied", copied(a), "two")
+    assert says(a).starts_with("Copy mode") && a.windows[0].facts.selection is .None
+    taps(mut a, "0y")
+    std.test.assert_eq("again", copied(a), "one")
+    taps(mut a, "q")
+    assert says(a) == "" && left(mut a, 0) == ""
+}
+
 test "copy mode keeps to its text and its view while the program writes on" {
     let a = reading("a1\r\na2\r\na3\r\nword")
     does(mut a, .CopyMode)
@@ -145,6 +161,31 @@ test "a copy takes what is there when the older lines never come, and says so" {
     assert a.lines[0].note() == "4 lines copied, older ones were still coming" && a.late_wake() is .None
 }
 
+test "in a hand a copy lets go of what was selected, and on a computer it stays" {
+    for hand in [true, false] {
+        let a = reading("one two")
+        if hand { a.hand = .Some(desk.base.Hand {}) }
+        does(mut a, .Word { col: 5, row: 0 })
+        assert a.windows[0].facts.selection is .Some(_)
+        a.command("copy")
+        let _ = a.settle()
+        std.test.assert_eq("copied", copied(a), "two")
+        assert a.windows[0].facts.selection is .None == hand
+    }
+}
+
+test "in a hand a copy that waits keeps what is selected until it is made" {
+    let a = reading("c\r\nd\r\ne\r\nf")
+    a.hand = .Some(desk.base.Hand {})
+    older(mut a, .None)
+    does(mut a, .SelectAll)
+    does(mut a, .Input { input: .Copy })
+    assert copied(a).is_empty() && a.windows[0].facts.selection is .Some(_)
+    older(mut a, .Some("a\r\nb\r\nc\r\nd\r\ne\r\nf"))
+    std.test.assert_eq("all of it", copied(a), "a\nb\nc\nd\ne\nf")
+    assert a.windows[0].facts.selection is .None && a.lines[0].note() == "6 lines copied"
+}
+
 test "a pane too wide for its room follows the cursor, and shows the start of its lines once it ended" {
     let a = reading("")
     for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) { p.replica.screen = vt.Terminal.new(4, 300) } }
@@ -153,4 +194,49 @@ test "a pane too wide for its room follows the cursor, and shows the start of it
     for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) { p.ended = .Some(bphux.state.Ended { status: .Some(0) }) } }
     let _ = a.settle()
     std.test.assert_eq("left out", a.windows[0].facts.frames[0].tiles[0].left, 0)
+}
+
+test "the finder lists what the pane ran, takes in the older lines, and goes there" {
+    let make = "\x1b]133;A\x07$ \x1b]133;B\x07make\r\n\x1b]133;C\x07a\r\nb\r\nc\r\nd\r\ne\r\n\x1b]133;D;0\x07"
+    let a = reading("${make}\x1b]133;A\x07$ \x1b]133;B\x07")
+    let on = a.windows[0].facts.focus
+    let out = desk.base.Out {}
+    out.run_on("jump-to-command", on)
+    a.carry_out(0, mut out)
+    let _ = a.settle()
+    assert a.lines[0].core.keep_all == .Some(pane_no(1))
+    prints(mut a, "ls\r\n\x1b]133;C\x07x\r\n")
+    std.test.assert_eq("listed", [r.text.clone() for r in a.windows[0].facts.ran], ["ls", "make"])
+    let o = a.windows[0].top() ?? desk.base.Over { area: "" }
+    let f = a.windows[0].facts.clone()
+    desk.finder.update(mut a.windows[0].areas.finder, f, .Typed { text: "mak" }, mut out)
+    assert [r.title.clone() for r in desk.finder.rows(a.windows[0].areas.finder, f, o)] == ["make"]
+    desk.finder.update(mut a.windows[0].areas.finder, f, .Take { row: .None }, mut out)
+    a.carry_out(0, mut out)
+    let _ = a.settle()
+    for p in a.lines[0].core.client.panes { if p.id == pane_no(1) { std.test.assert_eq("there", p.replica.screen.row_text(0).trim(), "$ make") } }
+    assert a.windows[0].top() is .None && a.lines[0].core.keep_all is .None
+}
+
+/// How often Alt and a click, or a drag to `drop`, sent one of these keys to pane 1.
+priv fn walked(mut a: App, to: (u64, u64), drop: (u64, u64), keys: [bphux.state.Key]) -> u64 {
+    let mods = vt.KeyMods { alt: true }
+    does(mut a, .Input { input: .PointerDown { button: .Left, col: to.0, row: to.1, mods, clicks: .Single, x_pt: 0.0, y_pt: 0.0 } })
+    if drop != to { does(mut a, .Input { input: .PointerMove { col: drop.0, row: drop.1, mods, x_pt: 0.0, y_pt: 0.0 } }) }
+    does(mut a, .Input { input: .PointerUp { button: .Left, col: drop.0, row: drop.1, mods, x_pt: 0.0, y_pt: 0.0 } })
+    a.lines[0].core.typed_out(keys).split(" ").len() - 1
+}
+
+test "Alt and a click walk a shell's cursor there, and a drag selects a block" {
+    let a = reading("out\r\n\x1b]133;A\x07$ \x1b]133;B\x07echo 你好 one two three")
+    let left = [bphux.input.step_key(-1)]
+    let both = [bphux.input.step_key(-1), bphux.input.step_key(1)]
+    let _ = a.lines[0].core.typed_out([])
+    std.test.assert_eq("over the edge", walked(mut a, (13, 1), (13, 1), left), 12)
+    std.test.assert_eq("over a wide one", walked(mut a, (7, 1), (7, 1), left), 16)
+    for beside in [(0u64, 1u64), (1, 0), (18, 2)] { std.test.assert_eq("beside it", walked(mut a, beside, beside, both), 0) }
+    std.test.assert_eq("a drag", walked(mut a, (2, 1), (5, 1), both), 0)
+    assert a.windows[0].facts.selection is .Some(_)
+    prints(mut a, "\r\n\x1b]133;C\x07a program reads")
+    std.test.assert_eq("a program", walked(mut a, (3, 3), (3, 3), both), 0)
 }

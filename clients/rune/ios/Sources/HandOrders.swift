@@ -83,20 +83,32 @@ final class HandOrders {
     private func makeAttachments() -> Attachments {
         let made = Attachments()
         made.covering = { [weak surface] in surface?.keyboard.cover($0) }
-        made.picked = { [weak surface] n, paths in surface?.answer(n, Self.answer(paths)) }
+        made.waits = { [weak surface] n, says in surface?.answer(n, Self.json(["waits": says])) }
+        made.picked = { [weak surface] n, all in surface?.answer(n, Self.answer(all)) }
         return made
     }
 
     /// The paths of all that was picked, or of none: half of it would look like all.
-    static func answer(_ paths: [String?]) -> String? {
-        if paths.isEmpty { return nil }
-        let there = paths.compactMap { $0 }
-        let whole = there.count == paths.count
-        if !whole { there.forEach { try? FileManager.default.removeItem(atPath: $0) } }
-        let fault = paths.count == 1 ? "This file could not be read, or is larger than 48 MB."
-            : "\(paths.count - there.count) of \(paths.count) files could not be read or are larger than 48 MB, so none was attached."
-        let said: [String: Any] = ["files": whole ? there : [], "fault": whole ? "" : fault]
-        return (try? JSONSerialization.data(withJSONObject: said)).map { String(decoding: $0, as: UTF8.self) }
+    static func answer(_ all: [PickedCopy]) -> String? {
+        if all.isEmpty { return nil }
+        let there = all.compactMap { if case let .there(path) = $0 { path } else { nil } }
+        if there.count == all.count { return json(["files": there]) }
+        there.forEach { try? FileManager.default.removeItem(atPath: $0) }
+        return json(["fault": all.count == 1 ? fault(all[0])
+            : "\(all.count - there.count) of \(all.count) files could not be read or are too large, so none was attached."])
+    }
+
+    private static func fault(_ one: PickedCopy) -> String {
+        guard case let .tooLarge(size) = one else {
+            return "It could not be read, so nothing was attached. If it is only in iCloud, check the connection."
+        }
+        let megabyte = 1024 * 1024
+        let most = Attachments.maximumBytes / megabyte
+        return "It has \(max(size / megabyte, most + 1)) MB, and no more than \(most) MB can be attached."
+    }
+
+    private static func json(_ said: [String: Any]) -> String? {
+        (try? JSONSerialization.data(withJSONObject: said)).map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// The address of a computer by the name that Blood knows it by.

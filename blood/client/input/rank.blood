@@ -1,10 +1,15 @@
 /// Which rows of a list what was typed finds, best first, by Blood's `fuzzy`. Every word must be in the row:
 /// in its label, or for less in its detail, where it stands as it was typed. A word with a capital is read exactly.
+/// Letters picked out of the middle of words, as `set` in `Close Other Tabs`, are a loose match. `tight_only`, which
+/// `by_score` calls too, keeps those only when there is nothing better.
 namespace bphux.input
 
 /// What a letter in the detail is worth. One in the label is worth 16, and more at the start of a word or after the
 /// letter before it.
 priv const IN_DETAIL: i64 = 10
+
+/// What a loose match is below all others, also below a row that the finder puts last because it cannot be taken now.
+priv const LOOSE: i64 = 1_000_000_000
 
 /// What was typed, word by word. A word is no `fzf` query: a session may be called `!main`.
 pub struct Wanted { priv m: fuzzy.Matcher, priv words: Vec<Word> }
@@ -21,12 +26,47 @@ pub fn Wanted.is_empty(w: Wanted) -> bool { w.words.is_empty() }
 /// How well a row has the words, or nothing when one is missing. Of two that are as good the shorter label wins.
 pub fn Wanted.score(mut w: Wanted, label: str, detail: str) -> Option<i64> {
     let total = 0 - std.num.min(label.len() / 4, 16).to_i64()
+    let loose = false
     for word in w.words {
-        if w.m.score_only(word.text, label) is .Some(n) { total += n; continue }
-        let _ = w.m.anchored_span(word.slot, detail, .Exact)?
-        total += word.text.len().to_i64() * IN_DETAIL
+        let in_label = w.m.score_only(word.text, label)
+        if in_label is .Some(n) && (w.m.anchored_span(word.slot, label, .Exact) is .Some(_) || is_tight(word.text, label)) { total += n; continue }
+        if w.m.anchored_span(word.slot, detail, .Exact) is .Some(_) { total += word.text.len().to_i64() * IN_DETAIL; continue }
+        total += in_label?
+        loose = true
     }
-    .Some(total)
+    .Some(if loose { total - LOOSE } else { total })
+}
+
+/// Whether the letters can stand in the label so that each starts a word or follows the letter before it.
+priv fn is_tight(word: str, label: str) -> bool {
+    let fold = fuzzy.fold_of(.Smart, word) is .Fold
+    let text: Vec<std.text.Char> = [c for c in label.chars()]
+    // Where the letters so far can end.
+    let ends: Vec<bool> = [false for _ in text]
+    let first = true
+    for letter in word.chars() {
+        let earlier = first
+        let before = false
+        for i in 0..text.len() {
+            let was = ends[i]
+            let same = text[i] == letter || fold && std.text.fold_char(text[i]) == std.text.fold_char(letter)
+            ends[i] = same && (before || earlier && starts_word(text, i))
+            earlier = earlier || was
+            before = was
+        }
+        first = false
+    }
+    ends.contains(true)
+}
+
+/// After a blank or a sign, at a capital after a small letter, and at a digit after a letter.
+priv fn starts_word(text: [std.text.Char], i: u64) -> bool {
+    if i == 0 { return true }
+    let (a, b) = (text[i - 1], text[i])
+    let small = a >= 'a' && a <= 'z'
+    let digit = a >= '0' && a <= '9'
+    let letter = small || a >= 'A' && a <= 'Z' || a >= 128 && a != '…' && a != '·'
+    !letter && !digit || small && b >= 'A' && b <= 'Z' || letter && b >= '0' && b <= '9'
 }
 
 /// The parts of a label that the words are found by, as where each begins and how long it is.
@@ -42,8 +82,14 @@ pub fn Wanted.marks(mut w: Wanted, label: str) -> Vec<(u64, u64)> {
     out
 }
 
+/// Without the loose matches when there is a better one.
+pub fn tight_only(mut found: Vec<(i64, u64)>) {
+    if found.any({ f => f.0 > -LOOSE / 2 }) { found.retain({ f => f.0 > -LOOSE / 2 }) }
+}
+
 /// The best first, and what is as good in the order it came.
 pub fn by_score(mut found: Vec<(i64, u64)>) {
+    tight_only(mut found)
     found.sort_by { (a: (i64, u64), b: (i64, u64)) -> std.Ordering => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
 }
 

@@ -1,0 +1,79 @@
+namespace bphux.state
+
+/// The question `id` of the first pane, which is a list of two.
+priv fn picks(mut c: Core, live: u64, id: str) fails { std.Malformed } {
+    change_said(mut c, live, "{\"ask\":{\"block\":\"${A.text()}\",\"ask\":{\"id\":\"${id}\",\"revision\":1,\"title\":\"Branch\",\"answerable\":true,\"form\":{\"choice\":{\"options\":[{\"id\":\"0\",\"label\":\"alpha\"},{\"id\":\"1\",\"label\":\"beta\"}],\"many\":false,\"custom\":true}}}}}")?
+    c.offer_pick()
+}
+
+priv fn list_up(c: Core) -> Vec<str> {
+    if c.client.overlay is .Some(.Menu { rows, .. }) { [r.label.clone() for r in rows] } else { [] }
+}
+
+priv fn keys_typed(mut c: Core) -> u64 {
+    let n: u64 = 0
+    for f in gone_out(mut c) { if f.0 == bphux.server.INPUT { n += 1 } }
+    n
+}
+
+test "a pick in the pane with the keyboard shows its items alone, and a row answers it" {
+    let c = met()?
+    open_first(mut c)?
+    assert c.focused() == .Some(c.client.panes[0].id.clone())
+    picks(mut c, 1, "pick-7")?
+    assert list_up(c) == ["alpha", "beta"]
+    assert c.client.overlay is .Some(.Menu { title, rows, .. }) && title == "Branch" && rows[1].digit == 0
+    let _ = gone_out(mut c)
+    let row = rows_up(c)[1].action.clone()
+    c.act(.Dismiss)
+    c.act(row)
+    let out = sent_reply(mut c)
+    assert out.len() == 1 && text_of(out[0], 8) == "{\"choice\":{\"chosen\":[\"1\"]}}"
+    // Sent is not put away: nothing is typed, and it does not come back.
+    c.offer_pick()
+    assert keys_typed(mut c) == 0 && list_up(c).is_empty()
+}
+
+priv fn rows_up(c: Core) -> Vec<Choice> { if c.client.overlay is .Some(.Menu { rows, .. }) { rows.clone() } else { [] } }
+
+test "whoever puts the list away cancels the pick with Escape, once" {
+    let c = met()?
+    open_first(mut c)?
+    picks(mut c, 1, "pick-7")?
+    let _ = gone_out(mut c)
+    c.act(.Dismiss)
+    c.offer_pick()
+    assert keys_typed(mut c) == 1
+    c.offer_pick()
+    assert keys_typed(mut c) == 0 && list_up(c).is_empty()
+}
+
+test "a pick that was answered elsewhere takes its list away and types nothing" {
+    let c = met()?
+    open_first(mut c)?
+    picks(mut c, 1, "pick-7")?
+    let _ = gone_out(mut c)
+    change_said(mut c, 2, "{\"ask_over\":{\"block\":\"${A.text()}\",\"ask\":\"pick-7\"}}")?
+    c.offer_pick()
+    assert c.client.overlay is .None && keys_typed(mut c) == 0
+}
+
+test "the list goes with the focus and comes back with it" {
+    let c = met()?
+    open_first(mut c)?
+    picks(mut c, 1, "pick-7")?
+    let first = c.client.panes[0].id.clone()
+    let _ = c.focus_pane(c.client.panes[1].id.clone())
+    c.offer_pick()
+    assert c.client.overlay is .None && c.focused() == .Some(c.client.panes[1].id.clone())
+    let _ = c.focus_pane(first)
+    c.offer_pick()
+    assert list_up(c).len() == 2
+}
+
+test "any other question waits until it is looked at" {
+    let c = met()?
+    open_first(mut c)?
+    picks(mut c, 1, "list-7")?
+    assert c.client.overlay is .None
+}

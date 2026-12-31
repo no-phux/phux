@@ -45,7 +45,22 @@ test "a digit takes the answer it stands at, until something is typed" {
     assert r.core.client.overlay is .Some(.Menu { filter, .. }) && filter == "9"
 }
 
-test "the questions come in tab order and round again" {
+test "the questions come oldest first and round again, wherever the tabs are" {
+    let r = Rig.in_tabs("", [[1], [2], [3], [4]])
+    r.asks(4, "first", [])
+    r.asks(1, "second", [])
+    r.asks(3, "third", [])
+    r.core.act(.SelectTab { index: 1 })
+    r.still_asks()
+    for want in ["first", "second", "third", "first"] {
+        r.send("\x01q")
+        std.test.assert_eq("asked ${r.menu()}", r.menu(), "${want}: Dismiss the question,")
+        r.send("\x1b")
+        r.wait(20)
+    }
+}
+
+test "from a pane that asks, the next question comes and round again" {
     let r = Rig.new("")
     r.asks(1, "one", [])
     r.asks(3, "three", [])

@@ -339,6 +339,7 @@ impl Machine {
                 Start::Yes | Start::Later => StartNow::Later,
                 Start::Already => StartNow::AlreadyRunning,
             },
+            notices: None,
         };
         let announced = matches!(new.start, Start::Already);
         let started_by = if announced {

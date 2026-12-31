@@ -23,12 +23,13 @@ use libghostty_vt::{
     mode::Mode,
     point::{Coordinate as PointCoordinate, Point},
     render::{CellIteration, CellIterator, RowIteration, RowIterator, Snapshot},
-    screen::{CellSemanticContent, CellWide, Screen},
+    screen::{CellSemanticContent, CellWide, RowSemanticPrompt, Screen},
     selection::Selection,
     terminal::CursorStyle as CursorVisualStyle,
 };
 
 mod encoding;
+mod marks;
 mod projection;
 mod rendered;
 mod snapshot;
@@ -36,7 +37,7 @@ mod text_block;
 
 pub use text_block::{RowCount, text_block};
 
-use encoding::{emit_epilogue, emit_screen_mode};
+use encoding::{emit_cluster_mode, emit_epilogue, emit_screen_mode};
 use projection::history_window_start;
 use snapshot::{paint_rows, replay_kitty_graphics_bounded, write_full_paint_prologue};
 
@@ -231,13 +232,15 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         let (cols, rows) = (terminal.cols()?, terminal.rows()?);
         let mut out = BoundedSnapshotBytes::new(max_bytes);
         write_full_paint_prologue(&mut out, terminal)?;
-        paint_rows(terminal, Point::Viewport, (0, usize::from(rows)), &mut out)?;
+        let (_, part) = paint_rows(terminal, Point::Viewport, (0, usize::from(rows)), &mut out)?;
         replay_kitty_graphics_bounded(terminal, &mut out, image_protocols)?;
         emit_epilogue(
             &mut out.bytes,
             &RenderState::new()?.update(terminal)?,
             terminal,
         )?;
+        out.bytes
+            .extend_from_slice(part.at_cursor(terminal)?.as_bytes());
         out.check()?;
 
         Ok(SnapshotBytes {

@@ -7,7 +7,7 @@ use phux_protocol::wire::framing::FramingError;
 
 use crate::connection::DialFailure;
 use crate::connection::io::LinkError;
-use crate::reconnect::{TOKEN_REFUSED, is_fatal_refusal, is_fatal_refusal_detail};
+use crate::reconnect::{CREDENTIAL_REFUSED, is_fatal_refusal, is_fatal_refusal_detail};
 
 /// Why a [`super::Session`] operation failed.
 ///
@@ -84,9 +84,9 @@ impl From<DialError> for SessionError {
             DialError::Io(error) => Self::Io(error),
             DialError::Connect(detail) => Self::Connect(detail),
             // The host refused the token: re-pair, not an overlay loss.
-            DialError::AuthRefused(detail) => Self::Connect(format!(
-                "{TOKEN_REFUSED}, or this device's certificate ({detail})"
-            )),
+            DialError::AuthRefused(detail) => {
+                Self::Connect(format!("the host {CREDENTIAL_REFUSED} ({detail})"))
+            }
             DialError::Unreachable(detail) => Self::Unreachable(detail),
             // Carries the AUTHORITY_CHANGED phrase, so it stays fatal.
             DialError::AuthorityChanged(change) => Self::Connect(change.to_string()),
@@ -178,7 +178,7 @@ mod tests {
         ));
         assert!(matches!(
             from(DialError::AuthRefused("unauthorized".to_owned())),
-            SessionError::Connect(detail) if detail.contains(TOKEN_REFUSED)
+            SessionError::Connect(detail) if detail.contains(CREDENTIAL_REFUSED)
         ));
         assert!(matches!(
             from(DialError::Io(io::ErrorKind::BrokenPipe.into())),

@@ -34,7 +34,7 @@ fn arrange(rt: &mut Runtime<Desk>, native: bool, large: bool, state: &str) {
             }
             "pair" => {
                 d.connection.status = Status::Failed;
-                d.connection.error = Some("studio refused the pairing token (unauthorized)".into());
+                d.connection.error = Some("studio refused this device's credential (unauthorized)".into());
             }
             "update" => {
                 d.connection.status = Status::Failed;

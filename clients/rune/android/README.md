@@ -17,10 +17,12 @@ For paired sessions, a message port carries only frames and connection events.
 Rust authenticates the selected computer using the same trust checks as iOS,
 then carries the frames over `Way`. The page receives no keys, tokens or dial
 addresses. Use a phux 2.0 server and a current Android System WebView. The
-terminal has the web client's keyboard and touch controls. The older native
+terminal has the web client's keyboard and touch controls. Links open in the
+phone's browser. The older native
 Rune interface, attachment picker and 1.x client are unavailable.
 
-For LAN connections, check [Android permissions](../MOBILE_GAPS.md#android).
+On Android 17 the app asks for access to nearby devices before it first dials
+a computer on the local network. After a refusal it links to its settings.
 
 Share a `https://link.phux.computer/` link to phux from Android's share sheet
 to view a session or join a chat. `ShareActivity` opens the bundled Blood

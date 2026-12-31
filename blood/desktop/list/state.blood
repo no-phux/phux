@@ -80,6 +80,7 @@ pub struct State {
     pub serial: u64 = 0,
     pub filtering: bool = false,
     pub query: str = "",
+    pub cursor: Cursor = Cursor {},
     /// The first row of the tree that the person scrolled to.
     pub anchor: u64 = 0,
     /// How much of that row a finger has pushed out at the top.
@@ -116,6 +117,8 @@ pub enum Msg {
     Hover { id: u64, y: f32 },
     Leave { id: u64 },
     ToggleFilter,
+    /// A key, while the list has the keyboard.
+    Key { key: bphux.state.Key },
     Filter { text: str },
     VisitMatch,
     Go { to: desk.base.Place, put: desk.base.Put },
@@ -137,7 +140,7 @@ pub enum Msg {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Help { SignIn, TryNow }
+pub enum Help { SignIn, TryNow, PairAgain }
 
 pub fn commands() -> Vec<desk.base.Command> {
     [
@@ -146,6 +149,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "show-below", title: "Show a Session Below", group: .Session, given: "session" },
         desk.base.Command { name: "fold-session", title: "Fold or Unfold the Session", group: .Session, also: "collapse expand hide list", mac: "cmd-shift-l", linux: "ctrl-shift-l", needs: .Pane },
         desk.base.Command { name: "fold-others", title: "Fold or Unfold All Other Sessions", group: .Session, also: "collapse expand hide list" },
+        desk.base.Command { name: "focus-sidebar", title: "Move the Keyboard into the List", group: .Window, also: "sidebar focus sessions", mac: "cmd-shift-b", linux: "ctrl-shift-h" },
         desk.base.Command { name: "list-wider", title: "Wider List", group: .Window, holds: true },
         desk.base.Command { name: "list-narrower", title: "Narrower List", group: .Window, holds: true },
     ]
@@ -156,6 +160,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     let _ = on
     if act.name == "fold-session" || act.name == "fold-others" { fold(f, act.name == "fold-others", mut out); return }
     if act.name == "list-wider" || act.name == "list-narrower" { width(f, if act.name == "list-wider" { 24.0 } else { -24.0 }, mut out); return }
+    if act.name == "focus-sidebar" { enter(mut s, f, mut out); return }
     let looks = s.awaits is .Some(_)
     s.awaits = .None
     if shows(f, act, mut out) { return }
@@ -208,7 +213,11 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .PickSession { close } => s.closing = close,
         .UseSession { close } => use_session(mut s, f, close, mut out),
         .Hover { .. } | .Leave { .. } => {},
-        .ToggleFilter => if s.filtering { stop_filter(mut s) } else { s.filtering = true },
+        .Key { key } => press(mut s, f, all, key, mut out),
+        .ToggleFilter => if s.filtering { stop_filter(mut s) } else {
+            s.filtering = true
+            if f.list_has_keys() { out.asks.push(.Close) }
+        },
         .Filter { text } => {
             s.query = text
             s.anchor = 0
@@ -336,40 +345,6 @@ priv fn fold(f: desk.base.Facts, others: bool, mut out: desk.base.Out) {
     for x in these { if x.2 != on { out.asks.push(.Fold { computer: x.0.clone(), key: x.1.clone(), on }) } }
 }
 
-/// The first tree row in view. `follow` brings `current` in; a scroll the person made is kept until then.
-pub fn shown_from(anchor: u64, tall: [f32], room: f32, current: u64, follow: bool) -> u64 {
-    let start = std.num.min(anchor, last_start(tall, room))
-    if !follow || tall.is_empty() { return start }
-    let cur = std.num.min(current, tall.len() - 1)
-    if cur < start { return cur }
-    let used: f32 = 0.0
-    // Not under the soft edge, when more follows.
-    for h in tall[start..cur + 1] { used += h }
-    if cur + 1 < tall.len() { used += SOFT }
-    while used > room && start < cur { used -= tall[start]; start += 1 }
-    start
-}
-
-/// The first row when the last one is at the bottom.
-priv fn last_start(tall: [f32], room: f32) -> u64 {
-    let used: f32 = 0.0
-    let i = tall.len()
-    while i > 0 && used + tall[i - 1] <= room { i -= 1; used += tall[i] }
-    if i == tall.len() && i > 0 { i - 1 } else { i }
-}
-
-pub fn shift(start: u64, by: i64, tall: [f32], room: f32) -> u64 {
-    if by < 0 { let up = (-by).to_u64(); if up > start { 0 } else { start - up } } else { std.num.min(start + by.to_u64(), last_start(tall, room)) }
-}
-
-/// How far the draw goes. A long list paints the window, not every row. The last one may be cut.
-pub fn window_end(start: u64, tall: [f32], room: f32) -> u64 {
-    let used: f32 = 0.0
-    let end = start
-    while end < tall.len() && used < room { used += tall[end]; end += 1 }
-    end
-}
-
 /// The tree row of the pane that has the keyboard, or 0.
 pub fn current(f: desk.base.Facts) -> u64 {
     rows(f).find_index({ r => r.here }) ?? 0
@@ -394,6 +369,8 @@ priv fn name_pane(s: State, f: desk.base.Facts, all: [Row], row: u64, mut out: d
     let .Some(pane) = all[row].pane else { return }
     let on = desk.base.PaneRef { line: all[row].line, pane: pane.clone() }
     let depth = all[row].depth
+    // The first press of the two may have led away from it.
+    if !all[row].here && goes_there(all[row]) is .Some(.Go { to, put }) { out.asks.push(.Show { place: to, put }) }
     let act = desk.base.named("rename-pane")
     if f.list is .Some(at) {
         let (x, y) = field_at(s, f, at, row, depth)

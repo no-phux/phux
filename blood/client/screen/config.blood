@@ -132,7 +132,7 @@ pub fn Look.read(layers: Vec<str>, outer: Outer) -> Look {
 }
 
 /// The entries of `[[icons]]`, without those whose icon is none.
-priv fn icons_of(v: toml.Value, mut problems: Vec<str>) -> Vec<bphux.state.IconRule> {
+pub fn icons_of(v: toml.Value, mut problems: Vec<str>) -> Vec<bphux.state.IconRule> {
     let out: Vec<bphux.state.IconRule> = []
     for e in v.get_array("icons") ?? [] {
         let icon = e.get_str("icon") ?? ""

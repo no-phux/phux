@@ -321,7 +321,7 @@ impl OldServer {
             .keep();
         let [request, certificate, private_key] =
             ["request.pem", "certificate.pem", "key.pem"].map(|name| folder.join(name));
-        let key = rcgen::KeyPair::generate()?;
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
         let asked = rcgen::CertificateParams::new(Vec::<String>::new())?.serialize_request(&key)?;
         std::fs::write(&request, asked.pem()?)?;
         std::fs::write(&private_key, key.serialize_pem())?;

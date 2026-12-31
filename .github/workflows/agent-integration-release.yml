@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing component-vX.Y.Z tag to validate
+        description: Existing component-vX.Y.Z or component-vX.Y.Z-blood.N tag to validate
         required: true
         type: string
       dry_run:
@@ -41,6 +41,7 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       package_name: ${{ steps.release.outputs.package_name }}
       publish_npm: ${{ steps.release.outputs.publish_npm }}
+      npm_tag: ${{ steps.release.outputs.npm_tag }}
       dry_run: ${{ steps.release.outputs.dry_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,12 +62,15 @@ jobs:
           set -euo pipefail
           tag="$DISPATCH_TAG"
           dry_run="$DISPATCH_DRY_RUN"
-          if [[ ! "$tag" =~ ^(pi-extension|claude-plugin|opencode-plugin|omp-extension|grok-plugin)-v([0-9]+[.][0-9]+[.][0-9]+)$ ]]; then
-            echo "::error::tag must be <pi-extension|claude-plugin|opencode-plugin|omp-extension|grok-plugin>-vX.Y.Z"
+          if [[ ! "$tag" =~ ^(pi-extension|claude-plugin|opencode-plugin|omp-extension|grok-plugin)-v([0-9]+[.][0-9]+[.][0-9]+(-blood[.][0-9]+)?)$ ]]; then
+            echo "::error::tag must be <pi-extension|claude-plugin|opencode-plugin|omp-extension|grok-plugin>-vX.Y.Z or -vX.Y.Z-blood.N"
             exit 1
           fi
           component="${BASH_REMATCH[1]}"
           version="${BASH_REMATCH[2]}"
+          # One for phux 2.0 has an npm tag of its own: nobody on stable gets it.
+          npm_tag=latest
+          if [[ -n "${BASH_REMATCH[3]}" ]]; then npm_tag=blood; fi
           # npm packages publish to the registry; marketplace plugins (Claude,
           # Grok) are installed from this repository, so their release carries
           # a source archive only.
@@ -98,6 +102,7 @@ jobs:
             echo "version=$version"
             echo "package_name=$package_name"
             echo "publish_npm=$publish_npm"
+            echo "npm_tag=$npm_tag"
             echo "dry_run=$dry_run"
           } >> "$GITHUB_OUTPUT"
 
@@ -240,7 +245,8 @@ jobs:
         if: needs.prepare.outputs.publish_npm == 'true' && needs.prepare.outputs.dry_run == 'true'
         env:
           TARBALL: ${{ steps.artifact.outputs.tarball }}
-        run: npm publish --dry-run --no-audit "$TARBALL"
+          NPM_TAG: ${{ needs.prepare.outputs.npm_tag }}
+        run: npm publish --dry-run --tag "$NPM_TAG" --no-audit "$TARBALL"
 
       - name: Publish exact npm artifact with provenance
         if: needs.prepare.outputs.publish_npm == 'true' && needs.prepare.outputs.dry_run == 'false'
@@ -248,6 +254,7 @@ jobs:
           TARBALL: ${{ steps.artifact.outputs.tarball }}
           PACKAGE_NAME: ${{ needs.prepare.outputs.package_name }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          NPM_TAG: ${{ needs.prepare.outputs.npm_tag }}
         run: |
           set -euo pipefail
           npm install --global npm@12.2.1
@@ -268,7 +275,7 @@ jobs:
             fi
             echo "${PACKAGE_NAME}@${VERSION} already published with identical content; nothing to do."
           else
-            npm publish --provenance --access public --no-audit "$TARBALL"
+            npm publish --provenance --access public --tag "$NPM_TAG" --no-audit "$TARBALL"
           fi
 
       - name: Attach assets and publish component release
@@ -276,6 +283,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.npm_tag == 'blood' }}
         run: |
           set -euo pipefail
           gh release view "$TAG" >/dev/null
@@ -284,4 +292,4 @@ jobs:
           mapfile -t actual < <(gh release view "$TAG" --json assets --jq '.assets[].name' | sort)
           diff -u <(printf '%s\n' "${expected[@]}") <(printf '%s\n' "${actual[@]}")
           # Only CLI releases are Latest (ADR-0176).
-          gh release edit "$TAG" --draft=false --latest=false
+          gh release edit "$TAG" --draft=false --latest=false --prerelease="$PRERELEASE"

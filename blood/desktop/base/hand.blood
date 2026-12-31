@@ -24,6 +24,10 @@ pub struct Hand {
 @derive(Copy, Eq)
 pub struct Picked { pub from: (u64, u64), pub to: (u64, u64), pub above: bool = false, pub below: bool = false }
 
+/// What the text of a terminal can have, in points.
+pub const LEAST_SIZE: f32 = 8.0
+pub const MOST_SIZE: f32 = 32.0
+
 /// The letters of what is read and pressed. Those of the panes keep the size that the person chose.
 pub fn Facts.letters_size(f: Facts) -> f32 { letters_at(f.look.size, f.hand) }
 
@@ -85,8 +89,8 @@ pub fn Facts.keys_for(f: Facts, on: Before) -> KeyRow {
     }
 }
 
-/// How much of the foot of the window they take.
-pub fn Facts.keys_high(f: Facts) -> f32 { if f.key_row is .None { 0.0 } else { KEY_ROW } }
+/// How much of the foot of the window they take, or the bar to find text in their place.
+pub fn Facts.keys_high(f: Facts) -> f32 { if f.key_row is .None && (f.hand is .None || f.finds_in() is .None) { 0.0 } else { KEY_ROW } }
 
 /// How high a button is.
 pub fn Facts.press_high(f: Facts) -> f32 { if f.hand is .Some(_) { f.high_for(TITLE) } else { BUTTON } }

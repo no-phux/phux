@@ -7,7 +7,7 @@ pub const SHOT: str = "shot"
 pub const CHOSEN: str = "file"
 
 /// Who asked, and for what. A phone can still be reading what was picked for one when the next is asked for.
-pub struct Fetching { pub id: u32, what: str, win: u32, line: u32, to: Meant }
+pub struct Fetching { pub id: u32, what: str, win: u32, line: u32, to: Meant, says: str = "" }
 
 /// A picker that was put away may never answer.
 priv const MOST_ASKED: u64 = 8
@@ -36,11 +36,22 @@ priv fn App.take_fetching(mut a: App, what: str, id: u32) -> Option<Fetching> {
     for i in 0..a.fetching.len() { if a.fetching[i].what == what && (id == 0 || a.fetching[i].id == id) { found = .Some(i) } }
     let f = a.fetching.remove(found?) ?? { return .None }
     if id == 0 { a.fetching.retain { x => x.what != what } }
+    if a.numbered(f.line) is .Some(n) { a.lines[n].unsay(f.says) }
     .Some(f)
+}
+
+/// It takes the system a while to hand over what was picked, and until then the person reads this.
+priv fn App.fetch_waits(mut a: App, what: str, id: u32, says: str) {
+    let i = a.fetching.find_index({ f => f.what == what && f.id == id }) ?? { return }
+    let n = a.numbered(a.fetching[i].line) ?? { return }
+    a.lines[n].unsay(a.fetching[i].says)
+    a.lines[n].say(says)
+    a.fetching[i].says = says.clone()
 }
 
 /// The person is done with it. Without files or a picture they thought better of it, or it says what went wrong.
 pub fn App.fetched(mut a: App, what: str, id: u32, news: desk.base.News) {
+    if news is .Loaded { text: .Some(says), .. } { a.fetch_waits(what, id, says); return }
     let asked = a.take_fetching(what, id)
     if news is .Loaded { fault, .. } {
         if asked is .Some(f) && !fault.is_empty() { if a.numbered(f.line) is .Some(n) { a.lines[n].say(fault) } }

@@ -11,6 +11,9 @@ fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=install/lib/test-install-system-path.sh
+source "$ROOT/install/lib/test-install-system-path.sh"
+system_path_without_minisign "$TMP/system"
 SH="$(command -v dash || echo /bin/sh)"
 TARGET=aarch64-apple-darwin
 export HOME="$TMP/home" SERVED="$TMP/served"
@@ -37,7 +40,7 @@ sed "s|^  lsregister=/.*|  lsregister=/usr/bin/true|" "$TMP/host-free.sh" > "$TM
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() {
-  PATH="$TMP/bin:/usr/bin:/bin:/usr/sbin" "$SH" "$TMP/install.sh" --os darwin --arch arm64 --install-dir "$TMP/cli" \
+  PATH="$TMP/bin:$SYSTEM_PATH:/usr/sbin" "$SH" "$TMP/install.sh" --os darwin --arch arm64 --install-dir "$TMP/cli" \
     --no-modify-path --applications-dir "$APPS" --app --channel blood
 }
 refused() {

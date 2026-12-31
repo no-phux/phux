@@ -58,6 +58,7 @@ Rules:
   `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument.
 - Cmd-K (Ctrl-Shift-K on Linux) opens recent destinations. Return goes back to the last pane.
   Type to search destinations and commands together, or choose `>` for commands and `@` for places.
+  In a session with several tabs, panes stand under the name of their tab, which finds all of them (`finder/tabs.blood`).
   To close another session without switching, type `close` and its name or right-click it in the list.
   The confirmation defaults to Cancel and checks the session identity again before closing.
 - What is known of other computers is in `Facts.computers`. `stands` says how a computer is reached (`Here`, `Trying`, `Lost`,
@@ -98,7 +99,8 @@ Rules:
   in `Session.hidden`, where `Visit` brings it back. `app/moves.blood` remembers both actions and moves
   for `undo`. Ending a session or closing several tabs with running jobs still asks first.
 - `changes` is drawn beside the panes (`Facts.dock`) and not over them. Its `Over` says only that it has the keyboard, so
-  the keys of all commands go on working, and any of them gives the keyboard back to the panes.
+  the keys of all commands go on working, and any of them gives the keyboard back to the panes. The list has the
+  keyboard in the same way after `focus-sidebar` (`base.ROWS`).
 - What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and
   nothing runs or is read here. `view-file` with `file` and `line` shows a file there.
 - What programs publish (a page, a picture, a document) is in `Facts.shares`, and is sent only while a window shows it.
@@ -108,7 +110,8 @@ Rules:
 - An agent's conversation is such a tile too: [talk](./talk/README.md).
 - `paper/` lays Markdown out as rows of cells. What it shows comes from agents and other computers: it fetches nothing,
   and `ask-link` with `url` puts a question before a link opens.
-- To open a file at a line, run `edit-file` with `file`, `line` and `cwd`. The file is never read by a shell.
+- To open a file at a line, run `edit-file` with `file`, `line`, `column` and `cwd`. An editor that takes no
+  column gets the line. The file is never read by a shell.
 - A person must not see whether a split is the server's or this window's.
 
 To add to an area, change only its folder. When it needs a fact or an ask that is not there, add it to `base/` and

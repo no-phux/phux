@@ -126,3 +126,12 @@ test "the names of the groups are never picked, and a press moves no row" {
     update(mut s, f, .Pick { row: first + count - 1 }, mut out)
     assert s.scroll.first(rows.len(), count, s.at) == first
 }
+
+test "the switch for daily checks names the package manager that installs phux" {
+    let f = facts()
+    let (_, usual) = words_of("updates")
+    assert help_of(f, "updates", usual) == "Check daily without installing"
+    f.update_owner = "dnf"
+    assert help_of(f, "updates", usual) == "Check daily. Updates come from dnf"
+    assert help_of(f, "check-update", "Review") == "Review"
+}

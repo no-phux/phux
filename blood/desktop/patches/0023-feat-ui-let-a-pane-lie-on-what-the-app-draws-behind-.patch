@@ -8,7 +8,7 @@ pane. The pane then leaves its background out, also in cells that a program pain
 the least contrast counts against both ends. `ink_on` says the color, for an app that draws letters of its own.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index a99087abec96ac1bf0cb1325716536dee8011a44..4dd0af7005a309e074d2fd518155ae217f28d1af 100644
+index ea6fde78bd6b88e86753cb2f6df3a57891cccc36..8bf78d1b74b6ece294f70c3207f5171bf2ece860 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -110,25 +110,34 @@ priv fn rn_resolve_color(palette: vt.Palette, color: vt.Color, fallback: vt.Rgb)
@@ -55,8 +55,8 @@ index a99087abec96ac1bf0cb1325716536dee8011a44..4dd0af7005a309e074d2fd518155ae21
 +    (state.ink_on(fg2, bg1), bg1)
  }
  
- priv fn rn_underline_style(u: vt.Underline) -> UnderlineStyle {
-@@ -1685,6 +1694,7 @@ priv fn rn_emit_row<Msg>(
+ /// `style` with the foreground that its bold asks for: slots 0 to 7 become 8 to 15 with `bold_is_bright`,
+@@ -1696,6 +1705,7 @@ priv fn rn_emit_row<Msg>(
                  if span.end_col > span.start_col && span.start_col < vis_cols {
                      let s_end: u64 = if span.end_col > vis_cols { vis_cols } else { span.end_col }
                      let bg: vt.Rgb = rn_resolve_color(state.snap_palette, span.color, base_bg)
@@ -64,34 +64,34 @@ index a99087abec96ac1bf0cb1325716536dee8011a44..4dd0af7005a309e074d2fd518155ae21
                      rn_paint_col_span(mut v, bidi, span.start_col, s_end, 0.0, ch, step_cw, srgb_to_ui(bg, 1.0))
                  }
              }
-@@ -1755,7 +1765,7 @@ priv fn rn_emit_row<Msg>(
+@@ -1769,7 +1779,7 @@ priv fn rn_emit_row<Msg>(
                      continue
                  }
                  let r_end: u64 = if run.end_col > vis_cols { vis_cols } else { run.end_col }
--                let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, run.style, base_fg, base_bg)
-+                let (fg, _) = rn_resolve_run_colors(state, run.style, base_fg, base_bg)
+-                let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, state.bolded(run.style), base_fg, base_bg)
++                let (fg, _) = rn_resolve_run_colors(state, state.bolded(run.style), base_fg, base_bg)
                  if run.pinned {
                      rn_collect_pinned_cell_art(mut v, run, row_idx, vis_cols, step_cw, ch, scale_factor, fg, method, unmerged_ri, wide_pua, state.media, bidi, block_cursor_col, eff_cursor_text, sel_span, state.selection_fg_override, active, mut vec_prims)
                  }
-@@ -1788,7 +1798,7 @@ priv fn rn_emit_row<Msg>(
+@@ -1802,7 +1812,7 @@ priv fn rn_emit_row<Msg>(
                  if run.end_col <= run.start_col || run.start_col >= vis_cols || run.style.has_attr(vt.ATTR_HIDDEN) {
                      continue
                  }
--                let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, run.style, base_fg, base_bg)
-+                let (fg, _) = rn_resolve_run_colors(state, run.style, base_fg, base_bg)
+-                let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, state.bolded(run.style), base_fg, base_bg)
++                let (fg, _) = rn_resolve_run_colors(state, state.bolded(run.style), base_fg, base_bg)
                  let font: ui.Font = rn_font_for_style(state, run.style, row_font_pt)
                  if run.pinned {
                      rn_emit_pinned_run(
-@@ -2014,7 +2024,7 @@ fn rn_collect_want_glyphs(state: PaneState, mut out: Vec<WantGlyphTex>) {
+@@ -2028,7 +2038,7 @@ fn rn_collect_want_glyphs(state: PaneState, mut out: Vec<WantGlyphTex>) {
                  continue
              }
              let r_end: u64 = if run.end_col > vis_cols { vis_cols } else { run.end_col }
--            let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, run.style, base_fg, base_bg)
-+            let (fg, _) = rn_resolve_run_colors(state, run.style, base_fg, base_bg)
+-            let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, state.bolded(run.style), base_fg, base_bg)
++            let (fg, _) = rn_resolve_run_colors(state, state.bolded(run.style), base_fg, base_bg)
              let n: u64 = run.text.len()
              let at: u64 = 0u64
              let cur_col: u64 = run.start_col
-@@ -3394,7 +3404,7 @@ pub fn view_pane_with<Msg>(state: PaneState, cursor: CursorPaint, mut v: ui.View
+@@ -3408,7 +3418,7 @@ pub fn view_pane_with<Msg>(state: PaneState, cursor: CursorPaint, mut v: ui.View
          _ => 0u64,
      }
  
@@ -101,10 +101,10 @@ index a99087abec96ac1bf0cb1325716536dee8011a44..4dd0af7005a309e074d2fd518155ae21
      let root_st: ui.StyleId = v.style(ui.Style {
          bg: .Some(srgb_to_ui(base_bg, bg_alpha)),
 diff --git a/pkg/ui/terminal/session.blood b/pkg/ui/terminal/session.blood
-index 2b2f749ce7b1aaf64871b5cb4bc497406ac42ada..bbeaa2d8b84dd62a95afb01c704156386f7ee379 100644
+index c4d6629bdb76de8f9d5139e7d76b678fa5315310..11000f897c0be46839365dc581c3435e642aaf5a 100644
 --- a/pkg/ui/terminal/session.blood
 +++ b/pkg/ui/terminal/session.blood
-@@ -213,6 +213,8 @@ pub struct PaneState {
+@@ -217,6 +217,8 @@ pub struct PaneState {
      bold_italic_face: u8 = ui.FACE_MONO,
      pub color_emoji_icons: bool = false,
      pub bg_alpha: f32 = 1.0,

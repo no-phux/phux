@@ -124,6 +124,9 @@ is.
 With `--all` come `session_created`, `session_renamed` and `session_deleted`,
 each with `session` and `name`.
 
+With `--clients` comes only `client-view-changed`, with a row of
+`phux clients --json`: `client`, `name`, `platform` and `viewing`.
+
 There is no cursor and no `seq`. After a gap `watch` reads again and prints the
 difference. For a screen that holds still use `phux wait --idle`.
 

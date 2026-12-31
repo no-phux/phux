@@ -78,6 +78,7 @@ pub fn new_block(creator: &str) -> NewBlock {
         external: None,
         borrow: false,
         start: StartNow::Yes,
+        notices: None,
     }
 }
 

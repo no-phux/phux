@@ -70,6 +70,7 @@ impl Opening {
             external: None,
             borrow: false,
             start: StartNow::Yes,
+            notices: None,
         };
         Self { block, options }
     }
@@ -334,6 +335,12 @@ impl Request {
     #[must_use]
     pub const fn notices(block: BlockKey, notices: Notices) -> Self {
         Self::plain(Op::BlockNotices { block, notices })
+    }
+
+    /// Change what a person hears of the blocks made in a session from now on.
+    #[must_use]
+    pub const fn session_notices(session: SessionKey, notices: Notices) -> Self {
+        Self::plain(Op::SessionNotices { session, notices })
     }
 
     /// Name a tab, or clear its name. Never send a title that was made up for

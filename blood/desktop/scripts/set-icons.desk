@@ -1,0 +1,20 @@
+# The icons that the person's `[[icons]]` and a program give, before the app's own table.
+# before c="$XDG_CONFIG_HOME/phux"; mkdir -p "$c"; printf '[[icons]]\nicon = "\360\237\246\200"\nprocess = "sleep"\n[[icons]]\nicon = "cargo"\nprocess = "tail"\n' >> "$c/config.toml"
+# before phux new -s other --json -- sleep 600
+focus
+size 1000 640
+wait $
+type printf '\033]1337;SetUserVar=phux_icon=%s\007' "$(printf '\360\237\223\246' | base64)"
+key enter
+sleep 500
+shot own.png
+type printf '\033]1337;SetUserVar=phux_icon=\007'; sleep 600
+key enter
+wait sleep, text
+run new-pane
+wait shell, text
+type tail -f /dev/null
+key enter
+wait tail, text
+sleep 500
+shot rules.png

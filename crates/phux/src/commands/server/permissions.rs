@@ -84,12 +84,12 @@ pub(crate) fn status_label(status: &str) -> String {
     status.replace('_', " ")
 }
 
-/// Whether a row was granted after the server started, and may apply only once
-/// a new server runs. Screen Recording does not wait for that: programs that
-/// are started after the grant have it.
+/// Whether a row was granted after the server started, and applies only once a
+/// new server runs. Only Full Disk Access waits for that: programs that are
+/// started after the grant have the others.
 pub(crate) fn granted_after_start(row: &serde_json::Value) -> bool {
     row["status"] == "granted"
-        && row["service"] != "screen_recording"
+        && row["service"] == "full_disk_access"
         && matches!(row["at_start"].as_str(), Some("denied" | "not_determined"))
 }
 
@@ -199,8 +199,8 @@ fn open_pane(
                 "In Privacy & Security > {}, turn on (or add with +){}:\n  {}",
                 service.label(),
                 match service {
-                    PrivacyService::ScreenRecording => "",
-                    _ => " and restart the server",
+                    PrivacyService::FullDiskAccess => " and restart the server",
+                    _ => "",
                 },
                 path.display()
             ),
@@ -259,6 +259,7 @@ mod tests {
         assert!(!row("full_disk_access", "granted", "granted"));
         assert!(!row("full_disk_access", "denied", "denied"));
         assert!(!row("screen_recording", "granted", "not_determined"));
+        assert!(!row("accessibility", "granted", "not_determined"));
     }
 
     #[test]

@@ -1,0 +1,45 @@
+# Finding text on a phone: the bar takes the place of the keys above the keyboard, and stays above the edge without it.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+wait work
+click work
+wait $
+type clear; seq 1 400; echo Needle$((6*7))
+key enter
+wait Needle42
+click More
+wait Pane Options
+click Find
+wait Older match
+shot open.png
+phone 59 336 1
+gone Escape
+type 39
+wait 1 of 14
+shot found.png
+click Older match
+wait 2 of 14
+click Newer match
+wait 1 of 14
+click Match capitals
+click Clear the text
+gone 1 of 14
+type needle
+wait No matches
+shot none.png
+click Match capitals
+wait 1 of 1
+letters 200
+sleep 100
+shot large.png
+letters 100
+phone 59 34
+sleep 100
+shot foot.png
+# Its own round, since the ground behind the bar is called the same.
+click 364 790
+gone Older match
+phone 59 336 1
+wait Escape

@@ -24,6 +24,7 @@ mod asks;
 mod attach;
 mod change;
 mod chat;
+mod clients;
 mod clipboard;
 mod cp;
 mod declared;
@@ -48,7 +49,9 @@ mod old;
 mod open;
 mod open_url;
 mod organize;
+mod pane;
 mod paste;
+pub(crate) mod pick;
 mod pieces;
 mod place;
 pub(crate) mod play;
@@ -431,15 +434,16 @@ async fn with_files(server: Server, command: Command) -> Done {
 async fn in_a_block(server: Server, command: Command) -> Done {
     match command {
         Command::Give(args) => wheel::give(server, args).await,
+        Command::Pane(args) => pane::run(server, args).await,
         Command::Paste(args) => paste::run(server, args).await,
         Command::Resource(args) => resource::run(server, args).await,
         Command::Resize(args) => wheel::resize(server, args).await,
-        Command::Run(args) => wait::run(server, args).await,
+        Command::Run(args) => Box::pin(wait::run(server, args)).await,
         Command::Search(args) => search::run(server, args).await,
         Command::SendKeys(args) => send_keys::run(server, args).await,
         Command::Show(args) => show::run(server, args).await,
         Command::Signal(args) => wheel::signal(server, args).await,
-        Command::Snapshot(args) => snapshot::run(server, args).await,
+        Command::Snapshot(args) => Box::pin(snapshot::run(server, args)).await,
         Command::Take(args) => wheel::take(server, args).await,
         Command::Wait(args) => wait::wait(server, args).await,
         other => Box::pin(for_a_person(server, other)).await,
@@ -454,6 +458,7 @@ async fn for_a_person(server: Server, command: Command) -> Done {
         Command::Approve(args) => approvals::approve(server, args).await,
         Command::Ask(args) => ask::run(server, args).await,
         Command::Chat(args) => chat::run(server, args.action).await,
+        Command::Clients(_) => clients::run(server).await,
         Command::Clipboard(args) => clipboard::run(server, args).await,
         Command::Deny(args) => approvals::deny(server, args).await,
         Command::Notify(args) => asks::notify(server, args).await,

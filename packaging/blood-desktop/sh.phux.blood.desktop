@@ -7,4 +7,4 @@ Icon=sh.phux.blood
 Terminal=false
 StartupWMClass=Phux-blood
 Categories=Development;
-MimeType=x-scheme-handler/phux;
+MimeType=x-scheme-handler/phux;inode/directory;

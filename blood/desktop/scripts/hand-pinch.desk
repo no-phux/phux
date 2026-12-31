@@ -1,0 +1,26 @@
+# Two fingers change the size of the text on a phone. It follows them at once, and the program hears of its new size when they lift.
+# before phux new --json -s wide -- /bin/sh -c 'n=0; was=; say() { set -- $(stty size); now=narrow; [ $2 -gt 40 ] && now=roomy; [ "$now" = "$was" ] || { n=$((n+1)); was=$now; echo $now$n; }; }; trap say WINCH; say; while :; do sleep 0.1; done'
+focus
+size 393 852
+phone 59 34
+wait Sessions
+click wide
+wait roomy1
+spread 14 112 100
+spread 14 112 160
+sleep 100
+shot spread.png
+gone narrow2
+spread off
+wait narrow2
+sleep 400
+shot larger.png
+# Two fingers closer together, and the text is as before or smaller.
+spread 14 112 100
+spread 14 112 50
+sleep 100
+shot pinched.png
+spread off
+wait roomy3
+sleep 400
+shot smaller.png

@@ -10,6 +10,9 @@ export PHUX_NO_SERVICE=1
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=install/lib/test-install-system-path.sh
+source "$ROOT/install/lib/test-install-system-path.sh"
+system_path_without_minisign "$TMP/system"
 SH="$(command -v dash || echo /bin/sh)"
 TARGET=aarch64-apple-darwin
 export HOME="$TMP/home" SERVED="$TMP/served" MISE_TRUSTED_CONFIG_PATHS="$ROOT"
@@ -29,7 +32,7 @@ chmod 755 "$TMP/bin/curl"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 install_mac() {
-  PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --os darwin --arch arm64 \
+  PATH="$TMP/bin:$SYSTEM_PATH" "$SH" "$ROOT/scripts/install.sh" --os darwin --arch arm64 \
     --install-dir "$TMP/cli" --no-modify-path "$@"
 }
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{ print $1 }'; }

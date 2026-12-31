@@ -17,14 +17,16 @@ pub struct App {
     pub letters: desk.base.Letters = desk.base.Letters {},
     pub manner: desk.base.Manner = desk.base.Manner {},
     priv backdrop: Backdrop = Backdrop {},
-    /// When a bell was heard last.
-    priv rang_ns: u64 = 0,
+    pub sounds: desk.base.Sounds = desk.base.Sounds {},
+    /// What was heard last, and when.
+    priv rang: Option<(str, u64)> = .None,
     /// The text of a pane in view has changed, and may be drawn with the next picture.
     pub flowed: bool = false,
     /// Windows still owed a picture, across as many turns as the text waits.
     priv text_windows: Vec<u32> = [],
     /// The keymap of the shared client, which carries out what a command `does`.
     priv shared: bphux.input.Keymap,
+    priv copy_keys: bphux.input.CopyKeys = bphux.input.CopyKeys.new(),
     pub mac: bool,
     /// It is held in a hand. None on a computer.
     pub hand: Option<desk.base.Hand> = .None,
@@ -99,6 +101,7 @@ pub struct App {
     /// The computers whose panes may use this one's ssh-agent, and the question that a notice was made of.
     pub lent: Vec<str> = [],
     pub asked_sign: Option<desk.base.Sign> = .None,
+    pub icons: Icons = Icons {},
     pub widgets: Widgets = Widgets {},
     pub updates: Updates = Updates {},
     pub greeting: Greeting = .Known,
@@ -203,7 +206,6 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
             a.windows[w].facts.window = info
             if info.focused { a.keyed_win = a.windows[w].id }
             a.quick_focus(w)
-            for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
         .TuiInput { input } => if std.mem.replace(mut a.windows[w].tui, .None) is .Some(t) {
@@ -278,14 +280,14 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .WatchThemes { area, what, path } => a.effects.push(.WatchThemes { to: Asker { win, area, what }, path }),
             .WatchConfig { area, what, path } => a.effects.push(.WatchConfig { to: Asker { win, area, what }, path }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
-            .Notice { note } => if !(a.notices is .None) { a.effects.push(.Notice { note }) },
+            .Notice { note } => a.show_notice(note),
             .Withdraw { id } => a.effects.push(.Withdraw { id }),
             .Drive { on, input } => if a.line(on.line) is .Some(n) { a.lines[n].core.drive(on.pane, input) },
             .Checkout { on, of, turn } => a.check_out(w, on, of, turn),
             .Search { text } => a.search(w, text),
             .Connect { computer, starts } => a.connect(computer, starts),
             .Computers => { a.ask_hosts(); a.ask_old() },
-            .Restyle { kind, size } => a.restyle(kind, size),
+            .Restyle { kind, size } => a.restyle(kind, if size > 0.0 { size } else { a.look.size }),
             .Paint { ink } => a.paint(ink),
             .Lend { to } => a.lend(to),
             .Grant { rights } => { a.plugins.rights = rights.clone() },
@@ -300,8 +302,10 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },
             .Cursor { shape } => a.panes.cursor(shape),
             .Quick { chord } => { a.quick_key = chord; if chord is .Some(_) { a.quick = true } },
-            .Notify { notices } => { a.notices = notices },
+            .Notify { notices, sounds } => { a.notices = notices; a.sounds = sounds },
             .Rebind { keys, after } => { for x in mut a.windows { x.facts.keys = keys.clone(); x.facts.after = after.clone() } },
+            .CopyKeys { keys } => { a.copy_keys = keys },
+            .Icons { rules } => { a.icons.rules = rules.clone() },
             .Font { names } => a.fonts = names,
             .Fonts { area, what } => a.effects.push(.Fonts { to: Asker { win, area, what } }),
             .Login { area, what, change } => a.effects.push(.Login { to: Asker { win, area, what }, change }),
@@ -366,8 +370,4 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
     let n = if where is .Some(p) { a.line(p.line) } else { at }
     let .Some(n) = n else { return }
     a.perform(n, if where is .Some(p) { .Some(p.pane.clone()) } else { .None }, does)
-}
-
-pub fn App.perform(mut a: App, n: u64, pane: Option<bphux.state.PaneId>, does: bphux.input.Named) {
-    if bphux.input.perform(a.lines[n].core.client, pane, a.shared, .None, does) is .Some(action) { a.lines[n].core.act(action) }
 }

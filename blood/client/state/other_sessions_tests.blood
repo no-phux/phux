@@ -34,8 +34,8 @@ test "a session that is not shown has its tabs, and says what runs in them" {
     let layout = c.tab_elsewhere(PaneId.local(8)) ?? { assert false; return }
     assert layout.name == "logs" && layout.root.slots()[0].pane() == PaneId.local(8)
     assert c.tab_elsewhere(PaneId.local(999)) is .None
-    said_there(mut c, 1, "{\"status\":{\"block\":\"${FAR_BLOCK.text()}\",\"status\":{\"directory\":\"/srv\",\"activity\":\"working\",\"detail\":{\"agent\":\"claude\",\"occupant\":{\"foreground\":\"node\"}}}}}")?
-    assert c.pane_elsewhere(PaneId.local(8)) is .Some(p) && p.cwd == "/srv" && p.foreground == "node"
+    said_there(mut c, 1, "{\"status\":{\"block\":\"${FAR_BLOCK.text()}\",\"status\":{\"directory\":\"/srv\",\"activity\":\"working\",\"detail\":{\"agent\":\"claude\",\"occupant\":{\"foreground\":\"node\",\"icon\":\"N\"}}}}}")?
+    assert c.pane_elsewhere(PaneId.local(8)) is .Some(p) && p.cwd == "/srv" && p.foreground == "node" && p.icon == "N"
     assert c.agent_elsewhere(PaneId.local(8)) == ("claude", "working") && c.session_of(PaneId.local(8)) == .Some("side")
     // This session is as it was.
     assert c.client.tabs.len() == 1 && c.client.panes.len() == 2

@@ -7,12 +7,12 @@ test "the running tool wins over the tab name and goes away at the prompt" {
     assert program_of(p) is .None
     p.runs = .Some("/usr/bin/node")
     p.agent = .Some("claude-code")
-    assert program_of(p) == .Some(5)
+    assert program_of(p) == .Some(.Program { at: 5 })
     p.agent = .None
     p.runs = .Some("/opt/bin/codex.js")
-    assert program_of(p) == .Some(7)
+    assert program_of(p) == .Some(.Program { at: 7 })
     p.runs = .Some("OpenCode")
-    assert program_of(p) == .Some(25)
+    assert program_of(p) == .Some(.Program { at: 25 })
     p.idle = true
     assert program_of(p) is .None
     p.idle = false
@@ -42,5 +42,26 @@ test "program artwork keeps the split stack and falls back if the font is missin
         assert v.decl.id.contains(icon.child("behind").index(0))
         assert v.decl.id.contains(icon.child("front").child("program")) == loaded
         assert v.decl.id.contains(icon.child("front").child("screen")) != loaded
+    }
+}
+
+test "an icon that was set goes before the program's mark, and needs no font of ours" {
+    let p = pane_row(HERE, 1)
+    p.runs = .Some("vim")
+    p.icon = "\u{1f980}"
+    assert program_of(p) == .Some(.Icon { text: "\u{1f980}" })
+    // Also at a prompt, where a rule for the folder fits.
+    p.idle = true
+    assert program_of(p) is .Some(.Icon { .. })
+    p.icon = ""
+    p.idle = false
+    assert program_of(p) == program_id("vim")
+    let f = facts()
+    f.marks_loaded = false
+    for text in ["\u{1f980}", "\u{e7a8}", "cargo"] {
+        let v = ui.View.new<Msg>(64, 220.0, 600.0)
+        let front = v.scope_id().child("tile").child("front")
+        tile(f, .Terminal, 1, .Some(.Icon { text: text.clone() }), mut v)
+        assert v.decl.id.contains(front.child("icon").child("text")) && !v.decl.id.contains(front.child("screen"))
     }
 }

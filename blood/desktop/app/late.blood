@@ -22,11 +22,14 @@ priv fn App.copy_waits(mut a: App, on: desk.base.PaneRef, goes: Goes) -> bool {
 /// Everything in that pane was selected: any program can paste it with a middle click.
 pub fn App.offer_all(mut a: App, on: desk.base.PaneRef) { if !a.copy_waits(on, .Selected) { a.offer(on) } }
 
-/// The person copied `text`, which is what is selected in that pane.
-pub fn App.copy_out(mut a: App, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
+/// The person copied `text`, which is what is selected in that pane. In a hand it is let go then, and its menu with it:
+/// nothing else there says that the tap did something.
+pub fn App.copy_out(mut a: App, w: u64, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
     let waits = a.copy_waits(on, .Clipboard)
     a.panes.says_copied(on, if waits { .Waits } else { .Done })
-    if !waits { out.asks.push(.Copy { text: text.clone() }) }
+    if waits { return }
+    out.asks.push(.Copy { text: text.clone() })
+    if a.hand is .Some(_) { a.touch(w, on, .Deselect, mut out) }
 }
 
 /// What is selected there goes to the middle click.
@@ -50,8 +53,9 @@ pub fn App.copy_late(mut a: App) {
     if l.goes is .Selected { if all.selected { a.effects.push(.Selected { text: all.text.clone() }) }; return }
     a.panes.says_copied(l.on, .Done)
     if more { a.say("${all.lines} lines copied, older ones were still coming") }
-    else if !all.selected { a.say("${all.lines} lines copied") }
+    else if !all.selected || a.hand is .Some(_) { a.say("${all.lines} lines copied") }
     a.effects.push(.Copy { text: all.text.clone() })
+    if all.selected && a.hand is .Some(_) { a.each_pane(l.on) { mut panes, mut pane, now => let _ = panes.touch(l.on, mut pane, .Deselect, now) } }
 }
 
 pub fn App.late_wake(a: App) -> Option<u64> { if a.copy_later is .Some(l) { .Some(l.since + PATIENCE_NS) } else { .None } }
