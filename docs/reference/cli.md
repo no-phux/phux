@@ -1440,8 +1440,10 @@ pane.
 On a 2.0 server the answer is never typed into the pane: `--wait` waits for it
 and prints it on stdout, and without it the answer is kept for `phux ask
 --result ID TARGET`. A question that was taken back exits 1, and `--timeout`
-running out 124; the question stays open then. With `--for-program` it is told,
-and answered only in the pane, where the agent shows its dialog.
+running out 124; the question stays open then. A restart of the server drops the
+question and its answer, and `--result` says so; an upgrade keeps both. With
+`--for-program` it is told, and answered only in the pane, where the agent shows
+its dialog.
 
 Usage: phux ask [FLAGS] <TARGET> [QUESTION]
 

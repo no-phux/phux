@@ -18,7 +18,8 @@ pub const ASK_ARGS: &str = "terminal.ask/1";
 ///
 /// It is asked an [`AskRef`] and answers an [`AskState`], both as
 /// [`ANSWER_ARGS`]. The last 16 that are over are kept in memory and through an
-/// upgrade, and nowhere else. Whoever waits asks again, see [`AskRef::waits`].
+/// upgrade, and nowhere else. After a restart of the server it refuses, and says
+/// that the question ended with what ran there. Whoever waits asks again, see [`AskRef::waits`].
 pub const ANSWER: &str = "answer";
 /// The method that takes a question back, because nobody waits for its answer.
 ///
