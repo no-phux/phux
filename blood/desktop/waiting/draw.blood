@@ -191,8 +191,11 @@ priv fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Ms
 priv fn field(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, here: bool, mut v: ui.View<Msg>) {
     let hint = if c.more.words || c.choices.is_empty() { "Type an answer" } else { "Type one of these answers" }
     if !here {
-        let shown = if draft_for(s, c.id).is_empty() { hint } else { draft_for(s, c.id) }
-        v.text("field", shown, v.style(ink(f, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text })))
+        let empty = draft_for(s, c.id).is_empty()
+        let shown = if empty { hint } else { draft_for(s, c.id) }
+        let color = if empty { f.look.quiet } else { f.look.text }
+        if f.hand is .None { v.text("field", shown, v.style(ink(f, color))); return }
+        v.button_box("field", shown, .Fill, .Fixed { pt: f.press_high() }, v.style(ui.Style { font: face(f), ..desk.base.field_look(f, false, color) }), .Pick { id: c.id.clone() })
         return
     }
     let id = c.id.clone()
