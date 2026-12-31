@@ -134,6 +134,18 @@ fn the_desktop_apps_settings_are_set_and_taken_back() -> Outcome {
         ("rune.cursor-blink", "off", "cursor-blink = \"off\""),
         ("rune.font-family", "Menlo", "font-family = \"Menlo\""),
         ("rune.bold-is-bright", "true", "bold-is-bright = true"),
+        ("rune.ground", "gradient", "ground = \"gradient\""),
+        (
+            "rune.ground-image",
+            "~/dusk.jpg",
+            "ground-image = \"~/dusk.jpg\"",
+        ),
+        ("rune.glass", "40", "glass = 40"),
+        (
+            "rune.new-window-screen",
+            "main",
+            "new-window-screen = \"main\"",
+        ),
         ("rune.activity.bell.sound", "Glass", "sound = \"Glass\""),
         ("rune.activity.blocked.sound", "on", "sound = true"),
         (
@@ -158,6 +170,7 @@ fn the_desktop_apps_settings_are_set_and_taken_back() -> Outcome {
     for (key, value, why) in [
         ("rune.font-size", "4", "must be between 8 and 32"),
         ("rune.line-height", "wide", "expected a number between"),
+        ("rune.glass", "101", "must be between 0 and 100"),
         (
             "rune.cursor-style",
             "beam",

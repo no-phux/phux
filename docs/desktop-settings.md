@@ -23,6 +23,7 @@ that only the older app reads.
 | `notifications` | Reads it, unless `[notifications] mode` is set |
 | `cursor-style` | Reads it, but a program that asks for a bar or underline gets it |
 | `cursor-blink` | Reads only `"off"` |
+| `ground`, `ground-image`, `glass` | Reads them for the whole app ([Behind the text](#behind-the-text)) |
 | `new-window-screen` | Reads it on a Mac ([its section](#the-screen-of-a-new-app-window)). On Linux the desktop decides |
 | `quick-terminal` | Reads it, until `desktop.toml` has a `quick-key` |
 | `theme`, `[rune.keys]` | [Copies it once](./move-desktop.md#copied-once); then `theme` and `[keys]` in `desktop.toml` count |
@@ -30,8 +31,7 @@ that only the older app reads.
 | `bold-is-bright`; `[rune.activity]`: `sound` | Depends on the build. Early 2.0 builds skip the first, and take only the `sound` of `bell`, as on or off |
 | `motion` | No. `desktop.toml` has `motion` (`"smooth"` or `"snappy"`) and `motion-smoothing` (`"off"` to `"high"`) |
 | `cursor-rounded`, `cursor-smooth` | No. `desktop.toml` has `cursor-rounded` and `cursor-motion` |
-| `glass`, `ground`, `ground-image`, `display-p3` | No |
-| `padding-color`, `extended-palette`, `cursor-thickness` | No |
+| `padding-color`, `extended-palette`, `cursor-thickness`, `display-p3` | No |
 | `cell-width`, `font-weight`, `font-features` | No |
 | `tab-bar`, `tab-previews`, `folded-tabs-shown`, `title-bar` | No |
 | `sidebar-width`, `sidebar-hover-peek`, `notifications-corner` | No |
