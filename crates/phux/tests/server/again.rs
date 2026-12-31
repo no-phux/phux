@@ -1,6 +1,7 @@
 //! What a client asks again of the server that took over, because it did not
 //! hear the answer of the one before, happens once.
 
+use std::process::Child;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, SIGNAL, Signal, TYPED};
 use phux_protocol::v2::{self as wire, Open, Private, Reply, Verdict};
 
-use crate::cli::{claude, phux, with};
+use crate::cli::{Said, claude, phux, phux_command, starts, with};
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{command, made, session, state};
 use crate::server::{Server, until};
@@ -319,25 +320,27 @@ fn a_prompt_that_waited_is_no_command_for_the_shell() {
 
 /// Whoever waits for a text or for an end only reads, and so reads on.
 #[test]
-fn a_wait_goes_on_over_an_upgrade() {
+fn a_wait_goes_on_over_an_upgrade() -> Tested {
     let server = Server::new();
     let script = "read line; echo \"$line\"; read line; exit 7";
     let pane = with(&server, "work", &["/bin/sh", "-c", script]);
-    let text = ["wait", "--until", "at last", "--timeout", "30s", &pane];
-    let end = ["resource", "wait", "--json", "--timeout", "30s", &pane];
-    let (text, end) = std::thread::scope(|scope| {
-        let text = scope.spawn(|| phux(&server, &text));
-        let end = scope.spawn(|| phux(&server, &end));
-        for _ in 0..3 {
-            upgrade(&server);
-        }
-        phux(&server, &["send-keys", &pane, "at last", "Enter"]).ok();
-        let text = text.join().unwrap();
-        phux(&server, &["send-keys", &pane, "and now", "Enter"]).ok();
-        (text, end.join().unwrap())
-    });
-    text.ok();
-    assert_eq!(end.json()["exit"]["status"], 7);
+    // They have no time limit of their own: it would hold for the upgrades too.
+    let waits =
+        |args: &[&str]| starts(phux_command(server.home.path(), &server.socket()).args(args));
+    let text = waits(&["wait", "--until", "at last", &pane])?;
+    let end = waits(&["resource", "wait", "--json", &pane])?;
+    for _ in 0..3 {
+        upgrade(&server);
+    }
+    let said = |mut wait: Child| {
+        until("it ends", || wait.try_wait().ok()?);
+        wait.wait_with_output().map(Said::of)
+    };
+    phux(&server, &["send-keys", &pane, "at last", "Enter"]).ok();
+    said(text)?.ok();
+    phux(&server, &["send-keys", &pane, "and now", "Enter"]).ok();
+    assert_eq!(said(end)?.json()["exit"]["status"], 7);
+    Ok(())
 }
 
 /// A client that was away sends what it kept. Another program may be there.

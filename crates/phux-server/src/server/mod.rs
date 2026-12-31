@@ -128,7 +128,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_core::InstanceId;
 use phux_core::block::CreatorName;
@@ -206,6 +206,8 @@ pub fn declarations() -> [Declaration; 2] {
 const LAST_WORDS: Duration = Duration::from_millis(1_500);
 /// How long the ways in get to say goodbye.
 const HANGS_UP_WITHIN: Duration = Duration::from_secs(5);
+/// How long a program that is just starting may keep a copy of the store's lock.
+const FREE_WITHIN: Duration = Duration::from_secs(20);
 
 /// Serve until [`Config::stop`], on the current
 /// [`LocalSet`](tokio::task::LocalSet).
@@ -413,7 +415,10 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
     }
     let path = place::prepare(&config.dir)?;
     let now = now_stamp();
-    let opened = open(&path, place::is_usual(&config.dir), now)?;
+    let goes_on = config.again.as_ref().is_some_and(Again::goes_on);
+    let opened = open_free(&path, goes_on, || {
+        open(&path, place::is_usual(&config.dir), now)
+    })?;
     for aside in &opened.unseen {
         tracing::warn!(?aside, "a part of the store was set aside");
     }
@@ -488,6 +493,26 @@ fn open(path: &std::path::Path, follows: bool, now: Stamp) -> Result<v2::Opened,
             Store::open(path, now)
         }
         opened => opened,
+    }
+}
+
+/// Open the store at `path`, for a server that `goes_on` as soon as it is free. The one before
+/// it had it in this process, but whatever that was just starting has a copy of its lock until
+/// it runs its own program. Not to wait would end everything that runs here.
+fn open_free(
+    path: &Path,
+    goes_on: bool,
+    open: impl Fn() -> Result<v2::Opened, v2::Error>,
+) -> Result<v2::Opened, v2::Error> {
+    let end = Instant::now() + FREE_WITHIN;
+    loop {
+        match open() {
+            Err(v2::Error::InUse(_)) if goes_on && Instant::now() < end => {
+                tracing::debug!(store = %path.display(), "the store is still held");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            opened => return opened,
+        }
     }
 }
 
