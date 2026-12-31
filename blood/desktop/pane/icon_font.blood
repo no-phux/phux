@@ -4,7 +4,9 @@ namespace desk.pane
 /// Where its tables are. The numbers of a font file are big-endian.
 pub struct IconFont { bytes: Vec<u8>, groups: u64, count: u64, places: u64, wide_places: bool, forms: u64, pub em: f32, pub advance: f32,
     /// How far above the middle of its line a capital of the panes' font has its own, in sizes of that font.
-    pub lift: f32 = 0.0 }
+    pub lift: f32 = 0.0,
+    /// The letters that a font of the person's list has, in their order. The terminal draws those as any other.
+    pub given: Vec<u32> = [] }
 
 /// The first bytes of a form are its count of outlines and its box.
 priv const FORM_HEAD: u64 = 10
@@ -44,6 +46,29 @@ pub fn IconFont.read(move bytes: Vec<u8>) -> Option<IconFont> {
     if em <= 0.0 || advance <= 0.0 { return .None }
     let (count, wide_places) = (u32_at(bytes, groups + 12), u16_at(bytes, head + 50) == 1)
     .Some(IconFont { bytes: move bytes, groups: groups + 16, count, places, wide_places, forms, em, advance })
+}
+
+/// Its icons. The separators are none: like boxes, they are drawn to meet their neighbours, whatever fonts there are.
+pub fn IconFont.letters(f: IconFont) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..f.count {
+        let at = f.groups + 12 * i
+        for letter in u32_at(f.bytes, at)..u32_at(f.bytes, at + 4) + 1 {
+            let l = letter.to_u32()
+            if desk.base.is_icon(l) && !is_separator(l) { out.push(l) }
+        }
+    }
+    out
+}
+
+pub fn IconFont.is_given(f: IconFont, letter: u32) -> bool {
+    let (from, to) = (0u64, f.given.len())
+    while from < to {
+        let mid = (from + to) / 2
+        if f.given[mid] == letter { return true }
+        if f.given[mid] < letter { from = mid + 1 } else { to = mid }
+    }
+    false
 }
 
 priv fn IconFont.number(f: IconFont, letter: u64) -> Option<u64> {

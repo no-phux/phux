@@ -1,23 +1,25 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: phall <phall@noreply.github.com>
 Date: Fri, 25 Dec 2026 01:09:36 +0000
-Subject: [PATCH] feat(ui): register slanted faces, and the system's monospaced
- one
+Subject: [PATCH] feat(ui): register slanted faces, the system's monospaced
+ one, and lists of fonts
 
-Window.font takes ui.FONT_SLANTED with a weight, and on macOS the name monospace, so that a terminal can draw bold and italic text without the name of a font.
+Window.font takes ui.FONT_SLANTED with a weight, and on macOS the name monospace, so that a terminal can draw bold and italic text without the name of a font. More names after the first are the fonts for the letters it lacks, and Window.font_has says which letters a list has.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/abi.blood b/pkg/ui/abi.blood
-index 3c438151aa91aaea25091a1f1e95e373c383d51e..9fe303729f946d898fd96138bab5c0549f3c8825 100644
+index 3c438151aa91aaea25091a1f1e95e373c383d51e..0e06c9f4ff44c3570e4914ff55e7c7105c0f4173 100644
 --- a/pkg/ui/abi.blood
 +++ b/pkg/ui/abi.blood
-@@ -268,6 +268,8 @@ pub const FACE_MONO: u8 = 4u8
+@@ -268,6 +268,10 @@ pub const FACE_MONO: u8 = 4u8
  pub const FACE_LIGHT: u8 = 5u8
  pub const FACE_TABULAR_MONO: u8 = 6u8
  pub const FACE_USER: u8 = 16u8
 +/// Added to the weight that `Window.font` takes, it asks for the slanted face of the family.
 +pub const FONT_SLANTED: u8 = 4u8
++/// What `Window.font_has` gives the host in place of a weight.
++pub const FONT_ASKS: u8 = 8u8
  
  /// An image the renderer holds, uploaded with `MacShell.upload_image`, or an external texture slot
  /// (`ImageId.external`); `0` names none.
@@ -61,8 +63,128 @@ index 8c136e5a04aab6828f07ccd1ab0c488360f60eeb..e93a46799221cf9ff38880bb38d37e8c
             ui_fc_find_postscript(name, path, cap, index_out, len_out);
  }
  
+diff --git a/pkg/ui/linux/letters_linux.h b/pkg/ui/linux/letters_linux.h
+index e150fd3619e5b3d3fcc5aa1d2459cae3be749a63..708f5c893d02c4eeac12face73da37594aa32dde 100644
+--- a/pkg/ui/linux/letters_linux.h
++++ b/pkg/ui/linux/letters_linux.h
+@@ -4,12 +4,15 @@
+ #include <stdbool.h>
+ #include <stdint.h>
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <fontconfig/fontconfig.h>
+ #include <ft2build.h>
+ #include FT_FREETYPE_H
++#include <fontconfig/fcfreetype.h>
+ #include <hb.h>
+ #include "../ui_ime.h"
++#include "fc_linux.h"
+ 
+ #define LETTER_FONTS 24u
+ #define LETTER_MEMO  1024u
+@@ -22,6 +25,13 @@ typedef struct {
+     FcCharSet  *has;
+ } LetterFont;
+ 
++// The fonts named after the first in the list that a face was registered with, in their order.
++#define LATER_FONTS 7u
++typedef struct {
++    LetterFont fonts[LATER_FONTS];
++    uint32_t   count;
++} LaterFonts;
++
+ // memo is direct-mapped by letter. Its fonts are 1-based; 0 is a letter that no font has.
+ typedef struct {
+     LetterFont fonts[LETTER_FONTS];
+@@ -259,16 +269,54 @@ static inline const LetterFont *emoji_font(LetterFonts *l, FT_Library ft) {
+     return l->emoji.path[0] ? &l->emoji : NULL;
+ }
+ 
+-// The faces a run is drawn with: its own, the usual fallback (or NULL), and what is found for its letters.
++static inline void later_fonts_close(LaterFonts *l) {
++    if (!l) return;
++    for (uint32_t i = 0; i < l->count; i++) FcCharSetDestroy(l->fonts[i].has);
++    free(l);
++}
++
++// Reads the 'names' of fonts, one a line. A name that is not installed is left out; NULL when none is.
++static inline LaterFonts *later_fonts_open(FT_Library ft, const char *names, int weight, int slant) {
++    LaterFonts *l = names ? calloc(1, sizeof(LaterFonts)) : NULL;
++    while (l && names && l->count < LATER_FONTS) {
++        const char *end = strchr(names, '\n');
++        size_t n = end ? (size_t)(end - names) : strlen(names);
++        char name[LETTER_PATH];
++        LetterFont *f = &l->fonts[l->count];
++        if (n > 0u && n < sizeof(name)) {
++            memcpy(name, names, n);
++            name[n] = '\0';
++            bool there = strchr(name, '/') ? snprintf(f->path, sizeof(f->path), "%s", name) > 0
++                                           : ui_fc_resolve_name(name, weight, slant, f->path, sizeof(f->path), &f->index, NULL);
++            FT_Face face = NULL;
++            if (there && FT_New_Face(ft, f->path, f->index, &face) == 0) {
++                f->has = FcFreeTypeCharSet(face, NULL);
++                FT_Done_Face(face);
++                if (f->has) l->count++;
++            }
++        }
++        names = end ? end + 1 : NULL;
++    }
++    if (l && l->count == 0u) {
++        free(l);
++        l = NULL;
++    }
++    return l;
++}
++
++// The faces a run is drawn with: its own, those that were named after it (or NULL), the usual fallback (or NULL),
++// and what is found for its letters.
+ typedef struct {
+-    FT_Face      own, usual;
+-    LetterFonts *found;
++    FT_Face           own, usual;
++    const LaterFonts *later;
++    LetterFonts      *found;
+ } LetterFaces;
+ 
+-// Which of them: LETTER_FOUND + i is the font l->fonts[i], and LETTER_BOX none.
++// Which of them: LETTER_FOUND + i is the font found->fonts[i], LETTER_LATER + i later->fonts[i], and LETTER_BOX none.
+ #define LETTER_OWN    0u
+ #define LETTER_USUAL  1u
+ #define LETTER_FOUND  2u
++#define LETTER_LATER  0x100u
+ #define LETTER_BOX    0xFFFFu
+ 
+ static inline bool letter_mark(uint32_t letter) {
+@@ -280,6 +328,7 @@ static inline bool letter_mark(uint32_t letter) {
+ static inline bool letter_in(const LetterFaces *f, uint32_t which, uint32_t letter) {
+     if (which == LETTER_OWN) return FT_Get_Char_Index(f->own, letter) != 0u;
+     if (which == LETTER_USUAL) return f->usual && FT_Get_Char_Index(f->usual, letter) != 0u;
++    if (which >= LETTER_LATER) return FcCharSetHasChar(f->later->fonts[which - LETTER_LATER].has, letter);
+     return FcCharSetHasChar(f->found->fonts[which - LETTER_FOUND].has, letter);
+ }
+ 
+@@ -299,14 +348,17 @@ static inline bool letter_whole_in(const LetterFaces *f, uint32_t which, const u
+ 
+ // Which font draws the letter s[at, to) with its marks: one with all of it, or else one with the letter.
+ static inline uint32_t letter_which(const LetterFaces *f, const uint8_t *s, uint32_t at, uint32_t to) {
+-    uint32_t c = ui_utf8_scalar_at(s, to, at);
++    uint32_t c = ui_utf8_scalar_at(s, to, at), later = f->later ? f->later->count : 0u;
+     if (letter_whole_in(f, LETTER_OWN, s, at, to)) return LETTER_OWN;
++    for (uint32_t i = 0; i < later; i++) if (letter_whole_in(f, LETTER_LATER + i, s, at, to)) return LETTER_LATER + i;
+     if (letter_whole_in(f, LETTER_USUAL, s, at, to)) return LETTER_USUAL;
+     for (uint32_t i = at; i < to; i += letter_bytes(ui_utf8_scalar_at(s, to, i))) {
+         uint32_t font = letter_font(f->found, ui_utf8_scalar_at(s, to, i));
+         if (font && letter_whole_in(f, LETTER_FOUND + font - 1u, s, at, to)) return LETTER_FOUND + font - 1u;
+     }
+     if (letter_in(f, LETTER_OWN, c)) return LETTER_OWN;
++    // What draws nothing does not change the font.
++    for (uint32_t i = 0; i < later && !letter_undrawn(c); i++) if (letter_in(f, LETTER_LATER + i, c)) return LETTER_LATER + i;
+     if (letter_in(f, LETTER_USUAL, c)) return LETTER_USUAL;
+     uint32_t font = letter_font(f->found, c);
+     // What draws nothing is left to the run's own font, which draws nothing for it either.
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index c100a6016a4982dbb8c01f0bf71c7d777de54151..80743a34689ca05a81238d083232b03011c203fc 100644
+index c100a6016a4982dbb8c01f0bf71c7d777de54151..9078d3a27fb4e686048854ef271550f2bce1b79c 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -2085,7 +2085,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
@@ -70,15 +192,33 @@ index c100a6016a4982dbb8c01f0bf71c7d777de54151..80743a34689ca05a81238d083232b030
      BORROW_SHELL(s, host);
      if (!s || !s->gpu || face > 255u) return 0;
 -    return ui_gpu_register_face(s->gpu, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 3u ? 3u : weight)) ? 1u : 0u;
-+    return ui_gpu_register_face(s->gpu, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 7u ? 3u : weight)) ? 1u : 0u;
++    return ui_gpu_register_face(s->gpu, (uint32_t)face, spec, spec_len, (uint32_t)(weight > UI_FONT_ASKS ? 3u : weight)) ? 1u : 0u;
  }
  
  uint64_t blood_linux_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
 diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
-index aec68bed4422a6f5a3d1fb8ad266fc5ead4aa0da..192392b374f2465168e536c8fc7eeec5005d77c4 100644
+index aec68bed4422a6f5a3d1fb8ad266fc5ead4aa0da..288d652ddda248ebe005eca33db0294d45d92f05 100644
 --- a/pkg/ui/linux/text_linux.c
 +++ b/pkg/ui/linux/text_linux.c
-@@ -148,7 +148,7 @@ static int fc_weight(uint32_t w) {
+@@ -51,6 +51,8 @@ _Static_assert(SHAPE_CACHE_MAX_GLYPHS <= SHAPE_INIT_CAP, "SHAPE_CACHE_MAX_GLYPHS
+ // Emoji in colour, and the box of a letter that no font has.
+ #define EMOJI_SLOT    (LETTER_SLOT + LETTER_FONTS)
+ #define BOX_SLOT      (EMOJI_SLOT + 1u)
++// Each face has LATER_FONTS slots from here on for the fonts that were named after it.
++#define LATER_SLOT    (BOX_SLOT + 1u)
+ 
+ // Where a face slot's glyphs come from: a font file and the face inside it.
+ typedef struct {
+@@ -118,6 +120,8 @@ struct UiText {
+     float        scale;
+     FaceFile     faces[UI_FACE_SLOTS];
+     FaceFile     fallback;
++    // NULL for a face that was registered with one name.
++    LaterFonts  *later[UI_FACE_SLOTS];
+     LetterFonts  letters;
+     SizedFont    fonts[FONT_CACHE];
+     uint64_t     clock;
+@@ -148,7 +152,7 @@ static int fc_weight(uint32_t w) {
  }
  
  static bool fc_find_family(const char *name, int weight, bool exact, FaceFile *out) {
@@ -87,37 +227,144 @@ index aec68bed4422a6f5a3d1fb8ad266fc5ead4aa0da..192392b374f2465168e536c8fc7eeec5
                             out->path, sizeof(out->path), &out->index, NULL)) {
          return false;
      }
-@@ -257,8 +257,9 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
+@@ -219,6 +223,7 @@ void ui_text_destroy(UiText *t) {
+     free(t->shaped);
+     free(t->atlas);
+     free(t->colours);
++    for (uint32_t i = 0; i < UI_FACE_SLOTS; i++) later_fonts_close(t->later[i]);
+     letter_fonts_close(&t->letters);
+     forget_shapes(t);
+     free(t);
+@@ -241,14 +246,31 @@ bool ui_text_begin_frame(UiText *t) {
+     return true;
+ }
+ 
++static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli);
++
++// Whether a font of the list that slot 'face' was registered with has 'letter'. False for one name.
++static bool list_has(UiText *t, uint32_t face, uint32_t letter) {
++    const LaterFonts *later = t->later[face];
++    if (!later) return false;
++    for (uint32_t i = 0; i < later->count; i++) if (FcCharSetHasChar(later->fonts[i].has, letter)) return true;
++    const SizedFont *own = get_font(t, face, 12u * 64u);
++    return own && FT_Get_Char_Index(own->ft, letter) != 0u;
++}
++
+ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight) {
+     if (!t || face < UI_FACE_USER || face >= UI_FACE_SLOTS || !spec || spec_len == 0 || spec_len >= PATH_CAP) return false;
+     if (memchr(spec, 0, (size_t)spec_len) != NULL) return false;
++    if (weight == UI_FONT_ASKS) return list_has(t, face, ui_utf8_scalar_at(spec, (uint32_t)spec_len, 0u));
+     char name[PATH_CAP];
+     memcpy(name, spec, (size_t)spec_len);
+     name[spec_len] = 0;
++    // The first line names the font itself, and the others those for the letters it lacks.
++    char *more = strchr(name, '\n');
++    if (more) *more++ = 0;
++    int w = fc_weight(weight & UI_FONT_WEIGHTS);
++    int slant = weight & UI_FONT_SLANTED ? FC_SLANT_ITALIC : FC_SLANT_ROMAN;
+     FaceFile found = { .set = false };
+-    if (memchr(name, '/', (size_t)spec_len)) {
++    if (strchr(name, '/')) {
+         // A spec with a slash is a font file; it counts only when FreeType opens a face in it.
+         FT_Face probe = NULL;
+         if (FT_New_Face(t->ft, name, 0, &probe) == 0) {
+@@ -257,17 +279,19 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
              found.set = true;
          }
      } else {
 -        int w = fc_weight(weight > 3 ? 3 : weight);
 -        if (ui_fc_resolve_name(name, w, found.path, sizeof(found.path), &found.index, NULL)) {
-+        int w = fc_weight(weight & UI_FONT_WEIGHTS);
-+        int slant = weight & UI_FONT_SLANTED ? FC_SLANT_ITALIC : FC_SLANT_ROMAN;
 +        if (ui_fc_resolve_name(name, w, slant, found.path, sizeof(found.path), &found.index, NULL)) {
              found.set = true;
          }
      }
+     // Whatever the slot held before, no glyph or sized face made from it is used again.
+     for (uint32_t i = 0; i < FONT_CACHE; i++) {
+-        if (t->fonts[i].used && (t->fonts[i].key >> 16) == face) drop_font(&t->fonts[i]);
++        uint32_t slot = t->fonts[i].key >> 16, first = LATER_SLOT + face * LATER_FONTS;
++        if (t->fonts[i].used && (slot == face || (slot >= first && slot < first + LATER_FONTS))) drop_font(&t->fonts[i]);
+     }
+     t->atlas_full = true;
+     forget_shapes(t);
++    later_fonts_close(t->later[face]);
++    t->later[face] = found.set ? later_fonts_open(t->ft, more, w, slant) : NULL;
+     t->faces[face] = found;
+     return found.set;
+ }
+@@ -420,7 +444,7 @@ static const GlyphEntry *raster_colour(UiText *t, SizedFont *f, uint64_t key, ui
+ }
+ 
+ static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t subbin) {
+-    // slot and size 25 bits | glyph 24 | subpixel bin 2.
++    // slot and size 28 bits | glyph 24 | subpixel bin 2.
+     uint64_t key = ((uint64_t)f->key << 26) | ((uint64_t)(gid & 0xFFFFFFu) << 2) | (uint64_t)(subbin & 3u);
+     uint32_t home = (uint32_t)((key * 0x9E3779B97F4A7C15uLL) >> (64u - GLYPH_BITS));
+     uint32_t ix = GLYPH_CAP;
+@@ -532,6 +556,10 @@ static SizedFont *font_of(UiText *t, SizedFont *f, SizedFont *fb, uint32_t slot)
+     if (slot == 0u) return f;
+     if (slot == FALLBACK_SLOT) return fb;
+     if (slot == EMOJI_SLOT) return sized_font(t, slot, t->letters.emoji.path, t->letters.emoji.index, f->key & 0xFFFFu);
++    if (slot >= LATER_SLOT) {
++        const LetterFont *l = &t->later[(slot - LATER_SLOT) / LATER_FONTS]->fonts[(slot - LATER_SLOT) % LATER_FONTS];
++        return sized_font(t, slot, l->path, l->index, f->key & 0xFFFFu);
++    }
+     return letter_sized(t, f, slot - LETTER_SLOT + 1u);
+ }
+ 
+@@ -569,11 +597,13 @@ static uint32_t shape_with(UiText *t, SizedFont *p, uint32_t slot, const uint8_t
+ // Shapes s[from, to) in pieces that one font has: 'f', the fallback face, or any other. Each piece is shaped
+ // as a whole, since a letter may look different beside others and a mark sits on its letter.
+ static uint32_t shape_part(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s, uint32_t len, uint32_t from, uint32_t to, uint32_t n) {
+-    const LetterFaces faces = { .own = f->ft, .usual = fb ? fb->ft : NULL, .found = &t->letters };
++    uint32_t face = f->key >> 16;
++    const LetterFaces faces = { .own = f->ft, .usual = fb ? fb->ft : NULL, .later = face < UI_FACE_SLOTS ? t->later[face] : NULL, .found = &t->letters };
+     while (from < to) {
+         uint32_t which = LETTER_OWN;
+         uint32_t end = letter_span(&faces, s, to, from, &which);
+         uint32_t slot = which == LETTER_OWN ? 0u : (which == LETTER_USUAL ? FALLBACK_SLOT : LETTER_SLOT + which - LETTER_FOUND);
++        if (which >= LETTER_LATER && which != LETTER_BOX) slot = LATER_SLOT + face * LATER_FONTS + which - LETTER_LATER;
+         SizedFont *p = which == LETTER_BOX ? NULL : font_of(t, f, fb, slot);
+         if (p) n = shape_with(t, p, slot, s, len, from, end, n);
+         for (uint32_t i = from; !p && i < end; i = letter_end(s, end, i)) if (!push_shaped(t, &n, box_of(f, i))) break;
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index 89d05ffcf0dc7d5b59b6d0bdcc5c18a30df0b464..15aae8bf354ca3f3ec5b03a97c464c12823fdc42 100644
+index 89d05ffcf0dc7d5b59b6d0bdcc5c18a30df0b464..cd4b29f0247568a81633e9251f7f0113b4bf3ded 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
-@@ -138,6 +138,9 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
+@@ -138,6 +138,11 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
  #define UI_FACE_LIGHT        5u
  #define UI_FACE_TABULAR_MONO 6u
  #define UI_FACE_USER         16u
 +// The weight of a registered face: 0 regular to 3 bold, and 4 more for its slanted one.
 +#define UI_FONT_WEIGHTS      3u
 +#define UI_FONT_SLANTED      4u
++// In place of a weight it registers nothing, and asks whether a font of the slot's list has the letter 'spec'.
++#define UI_FONT_ASKS         8u
  #define UI_FACE_SLOTS   256u
  // TextRun.align: bits 0..1 horizontal align (0..2), bit 2 trim cap, bit 3 banded (clip lane 1
  // holds draw band), bits 4..5 backdrop polarity, bit 6 clip-indexed, bit 7 overlay.
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 794654a85c0e7741b8a9bb69e7c9bb5b870b8697..feaa056f18af403e31ac74dc817eea1f6e4f6ce9 100644
+index 794654a85c0e7741b8a9bb69e7c9bb5b870b8697..953431c4ea3f48cd0f945e06a87b565b6385cf5f 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
-@@ -2353,7 +2353,7 @@ static int ui_measure_fc_weight(uint32_t w) {
+@@ -982,7 +982,7 @@ bool ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t
+     if (!g) return false;
+     bool ok = ui_text_register_face(g->text, face, spec, spec_len, weight);
+ #if UI_LINUX_MEASURE_DIRECT_HB
+-    ui_measure_note_face(g->text, face, spec, spec_len, weight, ok);
++    if (weight != UI_FONT_ASKS) ui_measure_note_face(g->text, face, spec, spec_len, weight, ok);
+ #endif
+     return ok;
+ }
+@@ -2313,6 +2313,8 @@ typedef struct {
+     uint8_t         face;
+     bool            used;
+     MeasureFaceFile file;
++    // The fonts named after it, or NULL.
++    LaterFonts     *later;
+ } MeasureRegFace;
+ 
+ typedef struct {
+@@ -2353,7 +2355,7 @@ static int ui_measure_fc_weight(uint32_t w) {
  
  static bool ui_measure_fc_find(const char *name, int weight, bool exact, MeasureFaceFile *out) {
      size_t n = 0u;
@@ -126,7 +373,7 @@ index 794654a85c0e7741b8a9bb69e7c9bb5b870b8697..feaa056f18af403e31ac74dc817eea1f
                             out->path, sizeof(out->path), &out->face_ix, &n)) {
          return false;
      }
-@@ -2381,7 +2381,7 @@ static bool ui_measure_resolve_spec(FT_Library ft, const char *name, size_t len,
+@@ -2381,7 +2383,7 @@ static bool ui_measure_resolve_spec(FT_Library ft, const char *name, size_t len,
      }
      int fw = ui_measure_fc_weight(weight == UI_FACE_LIGHT ? UI_FACE_LIGHT : (weight > 3u ? 3u : weight));
      size_t n = 0u;
@@ -135,20 +382,146 @@ index 794654a85c0e7741b8a9bb69e7c9bb5b870b8697..feaa056f18af403e31ac74dc817eea1f
          out->path_hash = ui_measure_fnv1a((const uint8_t *)out->path, n);
          out->set = true;
          return true;
-@@ -2509,7 +2509,7 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
+@@ -2475,6 +2477,11 @@ static const MeasureRegFace *ui_measure_find_reg_locked(const UiText *t, uint8_t
+ }
+ 
+ #if UI_LINUX_HAS_WGPU
++static void ui_measure_drop_reg_locked(MeasureRegFace *reg) {
++    later_fonts_close(reg->later);
++    memset(reg, 0, sizeof(*reg));
++}
++
+ static void ui_measure_clear_widths_for_locked(MeasureWidthEntry *widths, uint64_t owner_id) {
+     if (!widths || owner_id == 0uLL) return;
+     for (uint32_t i = 0u; i < MEASURE_WIDTH_CAP; i++) {
+@@ -2500,7 +2507,7 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
+         ui_measure_clear_widths_for_locked(g_measure.widths, g_measure.reg_faces[slot].id);
+     }
+     if (!registered || !spec || spec_len == 0 || spec_len >= MEASURE_PATH_CAP || memchr(spec, 0, (size_t)spec_len) != NULL) {
+-        if (slot < MEASURE_REG_CAP) memset(&g_measure.reg_faces[slot], 0, sizeof(g_measure.reg_faces[slot]));
++        if (slot < MEASURE_REG_CAP) ui_measure_drop_reg_locked(&g_measure.reg_faces[slot]);
+         pthread_mutex_unlock(&g_measure_mu);
+         return;
+     }
+@@ -2508,8 +2515,10 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
+         char name[MEASURE_PATH_CAP];
          memcpy(name, spec, (size_t)spec_len);
          name[spec_len] = '\0';
++        char *more = strchr(name, '\n');
++        if (more) *more++ = '\0';
          MeasureFaceFile ff;
 -        if (ui_measure_resolve_spec(g_measure.ft, name, (size_t)spec_len, weight, &ff)) {
-+        if (ui_measure_resolve_spec(g_measure.ft, name, (size_t)spec_len, weight & UI_FONT_WEIGHTS, &ff)) {
++        if (ui_measure_resolve_spec(g_measure.ft, name, strlen(name), weight & UI_FONT_WEIGHTS, &ff)) {
              uint32_t dst_ix = slot < MEASURE_REG_CAP ? slot : free_ix;
              if (dst_ix < MEASURE_REG_CAP) {
                  uint64_t id = ++g_measure.next_reg_id;
+@@ -2519,9 +2528,11 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
+                 g_measure.reg_faces[dst_ix].face = (uint8_t)face;
+                 g_measure.reg_faces[dst_ix].used = true;
+                 g_measure.reg_faces[dst_ix].file = ff;
++                later_fonts_close(g_measure.reg_faces[dst_ix].later);
++                g_measure.reg_faces[dst_ix].later = later_fonts_open(g_measure.ft, more, ui_measure_fc_weight(weight & UI_FONT_WEIGHTS), FC_SLANT_ROMAN);
+             }
+         } else if (slot < MEASURE_REG_CAP) {
+-            memset(&g_measure.reg_faces[slot], 0, sizeof(g_measure.reg_faces[slot]));
++            ui_measure_drop_reg_locked(&g_measure.reg_faces[slot]);
+         }
+     }
+     pthread_mutex_unlock(&g_measure_mu);
+@@ -2533,7 +2544,7 @@ static void ui_measure_forget_text(const UiText *t) {
+     for (uint32_t i = 0; i < MEASURE_REG_CAP; i++) {
+         if (g_measure.reg_faces[i].used && g_measure.reg_faces[i].owner == t) {
+             ui_measure_clear_widths_for_locked(g_measure.widths, g_measure.reg_faces[i].id);
+-            memset(&g_measure.reg_faces[i], 0, sizeof(g_measure.reg_faces[i]));
++            ui_measure_drop_reg_locked(&g_measure.reg_faces[i]);
+         }
+     }
+     pthread_mutex_unlock(&g_measure_mu);
+@@ -2576,14 +2587,14 @@ static double ui_measure_with_locked(const MeasureSizedFont *f, const uint8_t *t
+ }
+ 
+ // The width of text[from, to), in the pieces that text_linux.c's shape_part makes of it.
+-static double ui_measure_part_locked(MeasureSizedFont *f, MeasureSizedFont *fb, const uint8_t *text, uint32_t len, uint32_t from, uint32_t to, uint32_t px_q4) {
+-    const LetterFaces faces = { .own = f->ft, .usual = fb && fb->used ? fb->ft : NULL, .found = &g_measure.letters };
++static double ui_measure_part_locked(MeasureSizedFont *f, MeasureSizedFont *fb, const LaterFonts *later, const uint8_t *text, uint32_t len, uint32_t from, uint32_t to, uint32_t px_q4) {
++    const LetterFaces faces = { .own = f->ft, .usual = fb && fb->used ? fb->ft : NULL, .later = later, .found = &g_measure.letters };
+     double sum = 0.0;
+     while (from < to) {
+         uint32_t which = LETTER_OWN;
+         uint32_t end = letter_span(&faces, text, to, from, &which);
+         const MeasureSizedFont *p = which == LETTER_OWN ? f : (which == LETTER_USUAL ? fb : NULL);
+-        if (!p && which != LETTER_BOX) p = ui_measure_font_locked(&g_measure.letters.fonts[which - LETTER_FOUND], px_q4);
++        if (!p && which != LETTER_BOX) p = ui_measure_font_locked(which >= LETTER_LATER ? &later->fonts[which - LETTER_LATER] : &g_measure.letters.fonts[which - LETTER_FOUND], px_q4);
+         if (p) sum += ui_measure_with_locked(p, text, len, from, end);
+         for (uint32_t i = from; !p && i < end; i = letter_end(text, end, i)) sum += ui_measure_box(px_q4);
+         from = end;
+@@ -2686,16 +2697,17 @@ float ui_text_measure(
+ 
+     double w_px = 0.0;
+     uint32_t len = (uint32_t)text_len, at = 0u;
++    const LaterFonts *later = reg && ff == &reg->file ? reg->later : NULL;
+     const LetterFont *pictures = NULL;
+     while (at < len) {
+         uint32_t bytes = 0u;
+         uint32_t emoji = emoji_after(text, len, at, &bytes);
+         if (bytes && !pictures) pictures = emoji_font(&g_measure.letters, g_measure.ft);
+         if (!pictures) emoji = len;
+-        if (emoji > at) w_px += ui_measure_part_locked(f, fb, text, len, at, emoji, px_q4);
++        if (emoji > at) w_px += ui_measure_part_locked(f, fb, later, text, len, at, emoji, px_q4);
+         if (emoji < len) {
+             double w = ui_measure_emoji_locked(pictures, text, len, emoji, emoji + bytes, px_q4);
+-            w_px += w >= 0.0 ? w : ui_measure_part_locked(f, fb, text, len, emoji, emoji + bytes, px_q4);
++            w_px += w >= 0.0 ? w : ui_measure_part_locked(f, fb, later, text, len, emoji, emoji + bytes, px_q4);
+         }
+         at = emoji + (emoji < len ? bytes : 0u);
+     }
 diff --git a/pkg/ui/mac/metal_mac.m b/pkg/ui/mac/metal_mac.m
-index c9b2ed2e00c95c64774181359ae948dbf2a0c386..64a91eec683aa44d377f6306bfcf3a0e3b24e376 100644
+index c9b2ed2e00c95c64774181359ae948dbf2a0c386..8da970717ed1922e55312423de33a4ffb1eb0d80 100644
 --- a/pkg/ui/mac/metal_mac.m
 +++ b/pkg/ui/mac/metal_mac.m
-@@ -1249,6 +1249,28 @@ static CTFontDescriptorRef file_desc(const uint8_t *path, uint64_t len) {
+@@ -35,6 +35,7 @@
+ #include <dispatch/dispatch.h>
+ #include "ui_abi.h"
+ #include "../ui_clips.h"
++#include "../ui_ime.h"
+ 
+ // C23 embeds the guarded types followed by the shaders as one NUL-terminated MSL string.
+ #include "shaders_msl.h"
+@@ -280,6 +281,8 @@ typedef struct {
+     CTFontDescriptorRef desc;
+     CFArrayRef          features;
+     bool                disable_kern;
++    // What the fonts of a list have together; NULL for a face that was registered with one name.
++    CFCharacterSetRef   letters;
+ } FaceSlot;
+ 
+ typedef struct {
+@@ -1186,12 +1189,15 @@ static void invalidate_face_caches(UiMetal *m) {
+ // `font_mu`, then clears cached frames/widths and marks the glyph atlas for reset next frame.
+ // Preserves `m->faces[face].features` when `desc != NULL`; clears and releases it when
+ // `desc == NULL` (failed rebind resetting the slot to the fallback system face).
+-static void replace_face(UiMetal *m, uint8_t face, CTFontDescriptorRef desc) {
++static void replace_face(UiMetal *m, uint8_t face, CTFontDescriptorRef desc, CFCharacterSetRef letters) {
+     CTFontDescriptorRef old_desc = NULL;
++    CFCharacterSetRef old_letters = NULL;
+     CFArrayRef old_features = NULL;
+     os_unfair_lock_lock(&m->font_mu);
+     old_desc = m->faces[face].desc;
+     m->faces[face].desc = desc;
++    old_letters = m->faces[face].letters;
++    m->faces[face].letters = letters;
+     if (!desc) {
+         old_features = m->faces[face].features;
+         m->faces[face].features = NULL;
+@@ -1201,6 +1207,7 @@ static void replace_face(UiMetal *m, uint8_t face, CTFontDescriptorRef desc) {
+     os_unfair_lock_unlock(&m->font_mu);
+     if (old_desc) CFRelease(old_desc);
+     if (old_features) CFRelease(old_features);
++    if (old_letters) CFRelease(old_letters);
+     invalidate_face_caches(m);
+ }
+ 
+@@ -1249,22 +1256,96 @@ static CTFontDescriptorRef file_desc(const uint8_t *path, uint64_t len) {
      return first;
  }
  
@@ -174,26 +547,137 @@ index c9b2ed2e00c95c64774181359ae948dbf2a0c386..64a91eec683aa44d377f6306bfcf3a0e
 +    return slanted;
 +}
 +
++// The face that one name of a list asks for, or NULL. A name with a slash is a font file; any other is a
++// family or PostScript name.
++static CTFontDescriptorRef named_desc(const uint8_t *name, uint64_t len, uint32_t weight) {
++    if (memchr(name, '/', (size_t)len) != NULL) return file_desc(name, len);
++    CFStringRef s = CFStringCreateWithBytes(NULL, name, (CFIndex)len, kCFStringEncodingUTF8, false);
++    if (!s) return NULL;
++    uint8_t w = (uint8_t)(weight & UI_FONT_WEIGHTS);
++    // `monospace` is no family but the one the system has for it, as on Linux.
++    CTFontDescriptorRef desc = CFEqual(s, CFSTR("monospace")) ? system_mono_desc(w) : family_desc(s, w);
++    CFRelease(s);
++    return (weight & UI_FONT_SLANTED) ? slanted_desc(desc) : desc;
++}
++
++static void add_letters(CFMutableCharacterSetRef all, CTFontDescriptorRef desc) {
++    CTFontRef font = CTFontCreateWithFontDescriptor(desc, 12.0, NULL);
++    CFCharacterSetRef has = font ? CTFontCopyCharacterSet(font) : NULL;
++    if (has) CFCharacterSetUnion(all, has);
++    if (has) CFRelease(has);
++    if (font) CFRelease(font);
++}
++
++// `desc` with the fonts of `later` for the letters it lacks, before those the system chooses. Takes `desc`.
++static CTFontDescriptorRef with_later(CTFontDescriptorRef desc, CFArrayRef later) {
++    const void *key = kCTFontCascadeListAttribute, *value = later;
++    CFDictionaryRef attrs = CFDictionaryCreate(NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++    CTFontDescriptorRef out = attrs ? CTFontDescriptorCreateCopyWithAttributes(desc, attrs) : NULL;
++    if (attrs) CFRelease(attrs);
++    if (!out) return desc;
++    CFRelease(desc);
++    return out;
++}
++
++static bool list_has(UiMetal *m, uint32_t face, const uint8_t *letter, uint64_t len) {
++    os_unfair_lock_lock(&m->font_mu);
++    CFCharacterSetRef has = m->faces[face].letters;
++    bool there = has && CFCharacterSetIsLongCharacterMember(has, ui_utf8_scalar_at(letter, (uint32_t)len, 0u));
++    os_unfair_lock_unlock(&m->font_mu);
++    return there;
++}
++
  bool ui_metal_register_face(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight) {
      if (!m || face < FACE_USER || face >= FACE_SLOTS || !spec || spec_len == 0 || spec_len > 4096) return false;
      if (memchr(spec, 0, (size_t)spec_len) != NULL) return false;
-@@ -1259,10 +1281,13 @@ bool ui_metal_register_face(UiMetal *m, uint32_t face, const uint8_t *spec, uint
-         desc = file_desc(spec, spec_len);
-     } else {
-         CFStringRef name = CFStringCreateWithBytes(NULL, spec, (CFIndex)spec_len, kCFStringEncodingUTF8, false);
-+        uint8_t w = (uint8_t)(weight & UI_FONT_WEIGHTS);
-         if (name) {
+-    // A spec with a slash is a font file; any other is a family or PostScript name.
+-    bool is_path = memchr(spec, '/', (size_t)spec_len) != NULL;
+-    CTFontDescriptorRef desc = NULL;
+-    if (is_path) {
+-        desc = file_desc(spec, spec_len);
+-    } else {
+-        CFStringRef name = CFStringCreateWithBytes(NULL, spec, (CFIndex)spec_len, kCFStringEncodingUTF8, false);
+-        if (name) {
 -            desc = family_desc(name, (uint8_t)(weight > 3 ? 3 : weight));
-+            // `monospace` is no family but the one the system has for it, as on Linux.
-+            desc = CFEqual(name, CFSTR("monospace")) ? system_mono_desc(w) : family_desc(name, w);
-             CFRelease(name);
-         }
-+        if (weight & UI_FONT_SLANTED) desc = slanted_desc(desc);
+-            CFRelease(name);
+-        }
++    if (weight == UI_FONT_ASKS) return list_has(m, face, spec, spec_len);
++    // The first line names the font itself, and the others those for the letters it lacks.
++    const uint8_t *end = spec + spec_len, *line = memchr(spec, '\n', (size_t)spec_len);
++    CTFontDescriptorRef desc = named_desc(spec, (uint64_t)((line ? line : end) - spec), weight);
++    CFMutableArrayRef later = desc && line ? CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks) : NULL;
++    CFMutableCharacterSetRef letters = later ? CFCharacterSetCreateMutable(NULL) : NULL;
++    if (letters) add_letters(letters, desc);
++    while (letters && line) {
++        const uint8_t *name = line + 1;
++        line = memchr(name, '\n', (size_t)(end - name));
++        uint64_t len = (uint64_t)((line ? line : end) - name);
++        CTFontDescriptorRef next = len > 0 ? named_desc(name, len, weight) : NULL;
++        if (!next) continue;
++        CFArrayAppendValue(later, next);
++        add_letters(letters, next);
++        CFRelease(next);
      }
-     replace_face(m, (uint8_t)face, desc);
+-    replace_face(m, (uint8_t)face, desc);
++    if (letters && CFArrayGetCount(later) > 0) {
++        desc = with_later(desc, later);
++    } else if (letters) {
++        CFRelease(letters);
++        letters = NULL;
++    }
++    if (later) CFRelease(later);
++    replace_face(m, (uint8_t)face, desc, letters);
      return desc != NULL;
+ }
+ 
+@@ -3627,10 +3708,19 @@ static inline bool is_simple_single_cp(uint32_t cp) {
+     if (cp >= 0xE000u && cp <= 0xF8FFu) return true;
+     if (cp >= 0xF900u && cp <= 0xFAFFu) return true;
+     if ((cp >= 0xFF01u && cp <= 0xFF9Du) || (cp >= 0xFFA1u && cp <= 0xFFEEu)) return true;
+-    if ((cp >= 0x1D400u && cp <= 0x1D7FFu) || (cp >= 0x20000u && cp <= 0x2FA1Fu)) return true;
++    if ((cp >= 0x1D400u && cp <= 0x1D7FFu) || (cp >= 0x20000u && cp <= 0x2FA1Fu) ||
++        (cp >= 0xF0000u && cp <= 0xFFFFDu)) return true;
+     return false;
+ }
+ 
++// Whether it is the font of the boxes for letters that no font has.
++static bool is_last_resort(CTFontRef font) {
++    CFStringRef name = CTFontCopyPostScriptName(font);
++    bool yes = name && CFEqual(name, CFSTR("LastResort"));
++    if (name) CFRelease(name);
++    return yes;
++}
++
+ static bool cp_glyph_lookup(
+     UiMetal *m,
+     CTFontRef base_font,
+@@ -3743,6 +3833,15 @@ static bool cp_glyph_lookup(
+                 }
+             }
+         }
++    }
++    // A line in the system's own font does not look for letters of private use in the font's list.
++    bool boxed = rf && is_last_resort(rf);
++    if (boxed) {
++        rf = NULL;
++        has_shaped_adv = false;
++    }
++    if (shape_via_ctline && !boxed) {
++        // The line has said it.
+     } else if (CTFontGetGlyphsForCharacters(base_font, u16, g, u16_n) && g[0] != 0 && (u16_n == 1 || g[1] == 0)) {
+         rf = base_font;
+         same_base = true;
+@@ -7970,6 +8069,8 @@ void ui_metal_destroy(UiMetal *m) {
+         m->faces[i].desc = NULL;
+         if (m->faces[i].features) CFRelease(m->faces[i].features);
+         m->faces[i].features = NULL;
++        if (m->faces[i].letters) CFRelease(m->faces[i].letters);
++        m->faces[i].letters = NULL;
+     }
+     for (uint32_t i = 0; i < MAX_IMAGES; i++) m->images[i] = nil;
+     clear_image_ring(m);
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index f1b95c35899a024c4522a7e8c64f056d7f0f1a22..7098d6e1cc0b04a1ee39623d797408f3a1d801c9 100644
+index f1b95c35899a024c4522a7e8c64f056d7f0f1a22..149fccf18a36766863d84b687e780d7fb17686c9 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
 @@ -4256,7 +4256,7 @@ uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64
@@ -201,29 +685,31 @@ index f1b95c35899a024c4522a7e8c64f056d7f0f1a22..7098d6e1cc0b04a1ee39623d797408f3
      bool ok;
      @autoreleasepool {
 -        ok = ui_metal_register_face(s->metal, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 3u ? 3u : weight));
-+        ok = ui_metal_register_face(s->metal, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 7u ? 3u : weight));
++        ok = ui_metal_register_face(s->metal, (uint32_t)face, spec, spec_len, (uint32_t)(weight > UI_FONT_ASKS ? 3u : weight));
      }
      return ok ? 1u : 0u;
  }
 diff --git a/pkg/ui/mac/ui_abi.h b/pkg/ui/mac/ui_abi.h
-index 221798d0596c8ba99de24b77ee9ee168326b86f1..424fc861e2d52a4d254ba57e894d1a8216e908db 100644
+index 221798d0596c8ba99de24b77ee9ee168326b86f1..96f83f6262142f0f16ea41483e76e70a5ba8b02e 100644
 --- a/pkg/ui/mac/ui_abi.h
 +++ b/pkg/ui/mac/ui_abi.h
-@@ -103,6 +103,9 @@ uint64_t ui_metal_render_frame(
+@@ -103,6 +103,11 @@ uint64_t ui_metal_render_frame(
      const ImageInst *images, uint32_t image_count, const ClipRect *clips, uint32_t clip_count,
      float sidebar_w_pt, uint32_t flags
  );
 +// `weight` is 0 regular to 3 bold, and 4 more for the slanted face of the family.
 +#define UI_FONT_WEIGHTS 3u
 +#define UI_FONT_SLANTED 4u
++// In place of a weight it registers nothing, and asks whether a font of the slot's list has the letter `spec`.
++#define UI_FONT_ASKS    8u
  bool     ui_metal_register_face(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight);
  bool     ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len);
  uint64_t ui_metal_field_offsets(UiMetal *m, const uint8_t *text, uint64_t len, float size, uint64_t face, const uint64_t *bytes, uint64_t count, float *out, uint64_t cap);
 diff --git a/pkg/ui/window/shell.blood b/pkg/ui/window/shell.blood
-index 458a23eadb4df16485f170178d3e93329065e515..26eff9052910e7a08b62dd2377ba9c2e3e9dd8b5 100644
+index 458a23eadb4df16485f170178d3e93329065e515..33f81b88053d4ce0b864b3396036b137a34703e6 100644
 --- a/pkg/ui/window/shell.blood
 +++ b/pkg/ui/window/shell.blood
-@@ -894,7 +894,10 @@ pub fn LiveRelayoutPool.unpark_last<Msg>(mut p: ui.LiveRelayoutPool, mut sh: ui.
+@@ -894,7 +894,12 @@ pub fn LiveRelayoutPool.unpark_last<Msg>(mut p: ui.LiveRelayoutPool, mut sh: ui.
  }
  
  /// Registers face slot `face` (`ui.FACE_USER` or above) with family or font path `spec`.
@@ -231,7 +717,24 @@ index 458a23eadb4df16485f170178d3e93329065e515..26eff9052910e7a08b62dd2377ba9c2e
 +/// On Linux, `spec` also accepts bare `monospace`, `sans-serif`, `serif`, and `system-ui`; on macOS
 +/// `monospace` is the one that the system has for that. `weight` is `ui.FACE_REGULAR` to `ui.FACE_BOLD`,
 +/// and `ui.FONT_SLANTED` more for italics, which a family without them gives upright. False when there
-+/// is no such font.
++/// is no such font. Up to seven more names may follow, each on a line of its own: a letter that the first font
++/// lacks comes from the first of these that has it, and then from one that the system chooses. One that is not
++/// installed is passed over.
  pub fn Window.font(mut sh: ui.Window, face: u8, spec: str, weight: u8) -> bool needs { ui.WindowHost } {
      if sh.core.host_handle() == 0u64 { return false }
      let bytes = ui.engine.shell_bytes(spec)
+@@ -902,6 +907,14 @@ pub fn Window.font(mut sh: ui.Window, face: u8, spec: str, weight: u8) -> bool n
+     ui.WindowHost.font(sh.core.host_handle(), face.to_u64(), bytes.view_of(), weight.to_u64()) == 1u64
+ }
+ 
++/// Whether a font of the list that `Window.font` gave to `face` has `letter`. False for a face of one name, and
++/// where the host knows no lists (Windows, Android).
++pub fn Window.font_has(sh: ui.Window, face: u8, letter: str) -> bool needs { ui.WindowHost } {
++    if sh.core.host_handle() == 0u64 || std.os.target() is .Windows { return false }
++    let bytes = ui.engine.shell_bytes(letter)
++    ui.WindowHost.font(sh.core.host_handle(), face.to_u64(), bytes.view_of(), ui.FONT_ASKS.to_u64()) == 1u64
++}
++
+ /// Configures comma-separated OpenType features (e.g. `calt,liga,-dlig,ss01=1`) on `face`;
+ /// passing an empty string clears overrides. Accepts system face slots `0..=6` and user slots
+ /// `16..=255` (rejecting reserved `7..=15`), up to `4096` bytes with no embedded NUL, at most `64`

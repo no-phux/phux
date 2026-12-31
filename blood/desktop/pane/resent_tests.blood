@@ -87,5 +87,14 @@ test "a terminal that is sent anew learns its icons again, and a program's own f
             assert panes.all[0].view.media.find_glyph(0xe0b8) is .Some(_) && !is_told_empty(panes.all[0].view, 0xe0b8)
             assert had == (gen == 1) && !is_told_empty(panes.all[0].view, 0xf115)
         }
+        // A font that has the icon came into the list, and went again.
+        let none: Vec<u32> = []
+        for given in [[0xf07bu32].to_vec(), none] {
+            let .Some(f) = move font else { return }
+            f.given = given.clone()
+            font = .Some(move f)
+            teach(font, mut core.client.panes[0].replica.screen, mut panes.all[0].view)
+            assert is_told_empty(panes.all[0].view, 0xf07b) == given.is_empty() && panes.all[0].view.media.find_glyph(0xe0b8) is .Some(_)
+        }
     }
 }

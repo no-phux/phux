@@ -99,7 +99,7 @@ priv fn Pixels.inked(p: Pixels, col: f32, row: f32, wide: f32, high: f32) -> boo
 }
 
 /// As a pane draws it. None where nothing can be drawn.
-priv fn drawn(text: str, icons: bool, size: f32 = 13.0, cols: u64 = 12) -> Option<Pixels> needs { ui.WindowHost, std.sys.Fs } {
+priv fn drawn(text: str, icons: bool, size: f32 = 13.0, cols: u64 = 12, fonts: [str] = []) -> Option<Pixels> needs { ui.WindowHost, std.sys.Fs } {
     let r = ui.app.Runner.open_headless<u32, Shown>(.Scale1x)
     defer r.close()
     r.set_idle_wait_ms(0)
@@ -108,7 +108,7 @@ priv fn drawn(text: str, icons: bool, size: f32 = 13.0, cols: u64 = 12) -> Optio
     if !r.is_open(1) { return .None }
     let cell = ui.terminal.CellMetrics.default_mono()
     let _ = r.with_window(1) { mut w =>
-        let _ = wear_first(mut w, [])
+        let _ = wear_first(mut w, fonts)
         // The build puts it there.
         if icons { wear_icons(mut w, ["../../${ICONS}"], mut s.icons) }
         cell = measure(mut w, PLAIN, size, 1.0, 0.0)
@@ -154,6 +154,28 @@ test "each icon has a picture of its own, in both planes, and letters look the s
         }
         for text in ["a", "\u{416}", "\u{2192}", "\u{4e2d}"] {
             assert (drawn(text, true) ?? { return }).bytes == (drawn(text, false) ?? { return }).bytes
+        }
+    } }
+}
+
+/// Where the build puts a font with icons, and one with a few signs alone.
+priv const NERD: str = "../../JetBrainsMonoNLNerdFontMono-Regular.ttf"
+priv const OTHER: str = "../../PhuxMarks.ttf"
+
+test "the later fonts of a list draw what the first lacks, and the app's icons the rest" {
+    provide { std.sys.Host } { provide { ui.WindowHost } {
+        for icon in ["\u{f07b}", "\u{f024b}"] {
+            let one = drawn(icon, true, 13.0, 12, [USUAL]) ?? { return }
+            let lacking = drawn(icon, false, 13.0, 12, [USUAL]) ?? { return }
+            let listed = drawn(icon, true, 13.0, 12, [USUAL, "No Such Font", NERD]) ?? { return }
+            // The font of the list draws it, and not the app over it.
+            assert listed.bytes != one.bytes && listed.bytes != lacking.bytes
+            assert listed.bytes == (drawn(icon, false, 13.0, 12, [USUAL, NERD]) ?? { return }).bytes
+            // In their order, and what the first has stays its own.
+            assert listed.bytes == (drawn(icon, true, 13.0, 12, [USUAL, OTHER, NERD]) ?? { return }).bytes
+            assert (drawn("a", true, 13.0, 12, [USUAL, NERD]) ?? { return }).bytes == (drawn("a", true, 13.0, 12, [USUAL]) ?? { return }).bytes
+            // No font of these has it, and one name that is there is no list.
+            for fonts in [[USUAL, OTHER], ["No Such Font", USUAL]] { assert (drawn(icon, true, 13.0, 12, fonts) ?? { return }).bytes == one.bytes }
         }
     } }
 }
