@@ -4,6 +4,16 @@ export function aimOf() {
   return { url: "", secret: "", ticket: "", session: "", shared: false, watches: false };
 }
 
+// What it says without a connection. There is no link here, and no browser to ask.
+export const mayReachLocal = () => Promise.resolve(undefined);
+export const whatItWaitsFor = () => "Connecting.";
+export const whyNot = () => refused ? "The server refused this phone. Pair it again." :
+  "No connection. The computer may be off, or phux may not be running on it. If it no longer knows this phone, pair again.";
+
+/** What `link.ts` does not dial again after. */
+const REFUSED = 4003;
+/** The last connection was refused, not lost. */
+let refused = false;
 let active: Socket | undefined;
 let port: MessagePort | undefined;
 let serial = 0;
@@ -17,11 +27,16 @@ export class Socket extends EventTarget {
   constructor() {
     super();
     active = this;
+    refused = false;
     port?.postMessage(`${this.id}:dial`);
   }
 
   receive(data: string) {
     if (data === "closed") return this.close();
+    if (data === "refused") {
+      refused = true;
+      return this.close(REFUSED);
+    }
     if (data === "open") {
       this.readyState = Socket.OPEN;
       this.dispatchEvent(new Event("open"));
@@ -39,12 +54,12 @@ export class Socket extends EventTarget {
     port?.postMessage(`${this.id}:${btoa(text)}`);
   }
 
-  close() {
+  close(code = 1000) {
     if (this.readyState === 3) return;
     this.readyState = 3;
     if (active === this) active = undefined;
     port?.postMessage(`${this.id}:close`);
-    this.dispatchEvent(new CloseEvent("close"));
+    this.dispatchEvent(new CloseEvent("close", { code }));
   }
 }
 
