@@ -45,7 +45,7 @@ test "it is done once, and never over what was chosen here" {
 test "someone who never had the old app is told nothing" {
     let (own, _) = after(.None, "[rune]\nfont-size = 20\n", "")
     assert own.is_empty()
-    assert came(loaded("", own)).is_empty() && !rows_of(loaded("", ""), false).contains("old")
+    assert came(loaded("", own)).is_empty() && !rows_of(loaded("", ""), sheet(false)).contains("old")
 }
 
 test "a file that is no list of choices is said and changes nothing" {

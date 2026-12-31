@@ -396,9 +396,12 @@ test "the buttons at the foot of Find lie on its card, not on the kit's own dark
 
 test "Find on a phone leaves out what only a computer can do" {
     let f = some_facts()
-    f.commands = [desk.base.Command { name: "check-update", title: "Update", group: .App }, desk.base.Command { name: "whats-new", title: "News", group: .App }, desk.base.Command { name: "mine", title: "Mine", group: .Plugin }]
+    f.commands = [desk.base.Command { name: "check-update", title: "Update", group: .App }, desk.base.Command { name: "whats-new", title: "News", group: .App }, desk.base.Command { name: "mine", title: "Mine", group: .Plugin }, desk.base.Command { name: "focus-sidebar", title: "Move the Keyboard into the List", group: .Window }]
+    let moves = State { query: ">keyboard into" }
+    assert names(rows(moves, f, open_all())) == "Move the Keyboard into the List"
     for (hand, there) in [(desk.base.Hand {}, true), (desk.base.Hand { far: true }, false)] {
         f.hand = .Some(hand)
+        assert !names(rows(moves, f, open_all())).contains("Keyboard")
         assert names(rows(State { query: ">news" }, f, open_all())) == "News"
         for text in [">update", ">mine"] { assert rows(State { query: text.clone() }, f, open_all()).any({ r => r.go is .Run { .. } }) == there }
     }

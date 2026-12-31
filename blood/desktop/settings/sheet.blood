@@ -23,6 +23,16 @@ priv fn section_title(group: str) -> str {
     if terminal_group(group) { "Terminal" } else { group_title(group) }
 }
 
+/// Whether a row changes nothing on a phone. It runs no programs, so it has no server, updates or list of fonts. It has
+/// one window, a finger selects without copying, and it posts no notices yet.
+priv fn needs_a_computer(row: str) -> bool {
+    match row {
+        "font" | "repeat" | "meta" | "copy" | "scrollback" | "notes" | "ended" => true,
+        "check-update" | "channels" | "updates" | "start" | "login" | "quick" | "icon" | "awake" => true,
+        _ => false,
+    }
+}
+
 /// The rows in keyboard order, including the Mac keyboard and startup preferences.
 pub fn sheet(mac: bool) -> Vec<str> {
     let rows = [
@@ -36,6 +46,14 @@ pub fn sheet(mac: bool) -> Vec<str> {
     ].to_vec()
     if !mac { rows.retain { r => r != "meta" && r != "repeat" && r != "icon" && r != "login" } }
     rows
+}
+
+/// Those of them that do something where this window is, and only the groups with something left in them.
+pub fn sheet_of(f: desk.base.Facts) -> Vec<str> {
+    let rows = sheet(f.mac)
+    if !f.is_far() { return rows }
+    rows.retain { r => !needs_a_computer(r) }
+    [rows[i].clone() for i in 0..rows.len() if !is_group(rows[i]) || i + 1 < rows.len() && !is_group(rows[i + 1])]
 }
 
 priv const LABELS: [(str, str, str); 31] = [

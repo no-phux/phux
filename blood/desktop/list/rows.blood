@@ -194,7 +194,7 @@ priv fn help_for(f: desk.base.Facts, c: desk.base.Computer) -> Option<Help> {
         .Login => .Some(.SignIn),
         .Lost => .Some(.TryNow),
         // Only a phone keeps pairings itself, and another try with the same one is refused too.
-        .Refused if f.hand is .Some(h) && h.far => .Some(.PairAgain),
+        .Refused if f.is_far() => .Some(.PairAgain),
         .Trying | .Here | .Refused | .Old | .Empty | .Paused => .None,
     }
 }
