@@ -12,13 +12,17 @@ use phux_protocol::v2::terminal::{
     ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, UNASK,
 };
 use serde_json::{Value, json};
-use tokio::time::Instant;
+use tokio::time::{Duration, Instant, timeout};
 
 use super::asks::{at_of, call, written};
 use super::{Done, EXIT_FAILURE, Refusal, Server, agents, codes, without};
 use crate::commands::AskArgs;
+use crate::commands::attach::far::Coming;
 use crate::commands::update::handoff::command_at;
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
+
+/// How long a server has to take a question back once its asker is stopped.
+const TAKEN_BACK_WITHIN: Duration = Duration::from_secs(5);
 
 const LEAVE: &str = "leave it out; the words of the question can say it";
 
@@ -40,6 +44,9 @@ pub(super) async fn run(mut server: Server, args: AskArgs) -> Done {
     }
     let at = at_of(block.alias.0);
     let is_new = question.is_some();
+    // Whoever only waits for the answer to a question leaves it to its asker.
+    let mut stopped = (args.wait && is_new).then(Coming::to_the_verb);
+    let mut is_stopped = false;
     let mut is_kept = true;
     let (of, mut doc) = if let Some(question) = question {
         let id = args.id.filter(|id| !id.is_empty());
@@ -50,8 +57,12 @@ pub(super) async fn run(mut server: Server, args: AskArgs) -> Done {
             for_program: args.for_program,
             link: None,
         };
-        let said = call(&mut server, &block, ASK, ASK_ARGS, &asked).await;
-        let said = said.map_err(|mut why| {
+        let said = tokio::select! {
+            said = call(&mut server, &block, ASK, ASK_ARGS, &asked) => Some(said),
+            () = stop_of(&mut stopped) => None,
+        };
+        is_stopped = said.is_none();
+        let said = said.transpose().map_err(|mut why| {
             if args.for_program {
                 // A hook tells it from a phux that does not know the flag.
                 why.exit = EXIT_FAILURE;
@@ -69,11 +80,8 @@ pub(super) async fn run(mut server: Server, args: AskArgs) -> Done {
             "elapsed_seconds": null,
         });
         // A server that keeps no answers says only that it was asked.
-        let of = if said.bytes.is_empty() {
-            None
-        } else {
-            Some(read(&said)?)
-        };
+        let said = said.filter(|said| !said.bytes.is_empty());
+        let of = said.map(|said| read(&said)).transpose()?;
         is_kept = of.is_some() && !args.for_program;
         let nameless = AskRef {
             id: asked.id,
@@ -96,8 +104,15 @@ pub(super) async fn run(mut server: Server, args: AskArgs) -> Done {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let state = if args.wait {
-        one.wait(&mut server, deadline).await?
+    let state = if is_stopped {
+        one.stop(&mut server).await?
+    } else if args.wait {
+        tokio::select! {
+            state = one.wait(&mut server, deadline) => state?,
+            () = stop_of(&mut stopped) => one.stop(&mut server).await?,
+            // Any other signal just ends the command.
+            _ = tokio::signal::ctrl_c(), if !is_new => one.stop(&mut server).await?,
+        }
     } else {
         one.state(&mut server).await?
     };
@@ -165,6 +180,38 @@ impl One {
         self.state(server).await
     }
 
+    /// [`Self::take_back`] for whoever is stopped, and does not wait long. It
+    /// may come while the question is asked: a server that is silent reads
+    /// both in turn, and has no question then.
+    pub(super) async fn stop(&self, server: &mut Server) -> Result<AskState, Refusal> {
+        let back = async {
+            let args = wire::Opaque::new(ANSWER_ARGS, written(&self.of)?);
+            let to = self.block.block;
+            match server.link.call_block(to, UNASK, args, false).await {
+                // The server may just have been replaced.
+                Err(why) if why.is_lost() => {
+                    agents::watched(server, &self.block).await?;
+                    self.take_back(server).await
+                }
+                back => {
+                    back?;
+                    self.state(server).await
+                }
+            }
+        };
+        timeout(TAKEN_BACK_WITHIN, back).await.unwrap_or_else(|_| {
+            Err(Refusal::new(
+                codes::NOT_ANSWERED,
+                "the server has not said that it took the question back",
+                format!(
+                    "`phux agent questions {}` shows whether it is open",
+                    self.at
+                ),
+                EXIT_FAILURE,
+            ))
+        })
+    }
+
     /// Whether the session's records say that it is open. The server says so
     /// before it says that it is over.
     fn is_open(&self, server: &Server, key: BlockKey) -> bool {
@@ -176,8 +223,9 @@ impl One {
         })
     }
 
-    /// Its answer, or that it was taken back, as an interrupt here does. The
-    /// block is [watched](agents::watched) since before it was asked.
+    /// Its answer, or that it was taken back. The block is
+    /// [watched](agents::watched) since before it was asked. Whoever drops this
+    /// can still [stop](Self::stop) it.
     pub(super) async fn wait(
         &self,
         server: &mut Server,
@@ -210,9 +258,6 @@ impl One {
                 }
             };
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => {
-                    return self.take_back(server).await;
-                }
                 () = slept => return Err(Refusal::new(
                     codes::TIMED_OUT,
                     "nobody has answered it yet, and it stays open",
@@ -225,6 +270,14 @@ impl One {
                 },
             }
         }
+    }
+}
+
+/// Until a signal comes that the verb hears itself.
+async fn stop_of(stopped: &mut Option<Coming>) {
+    match stopped {
+        Some(stopped) => drop(stopped.come().await),
+        None => std::future::pending().await,
     }
 }
 

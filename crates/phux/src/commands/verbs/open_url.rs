@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_config::open_url::WebLink;
-use phux_protocol::v2::terminal::{ASK, ASK_ARGS, AskState, Asked, LINK_SECS};
+use phux_protocol::v2::terminal::{ASK, ASK_ARGS, AskRef, AskState, Asked, LINK_SECS};
 use phux_protocol::v2::{ClientLine, OPEN_LINK, WebLink as Sent};
 use serde_json::json;
 use tokio::time::Instant;
@@ -14,6 +14,7 @@ use super::ask::{One, read};
 use super::asks::{at_of, call};
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, agents, codes};
 use crate::commands::OpenUrlArgs;
+use crate::commands::attach::far::Coming;
 use crate::commands::ls::local_hostname;
 use crate::commands::open_url::by_hand;
 use crate::commands::update::handoff::command_at;
@@ -52,14 +53,30 @@ pub(super) async fn run(mut server: Server, args: OpenUrlArgs) -> Done {
         for_program: false,
         link: Some(link.as_str().to_owned()),
     };
-    let said = call(&mut server, &block, ASK, ASK_ARGS, &asked).await?;
+    let mut stopped = Coming::to_the_verb();
+    let said = tokio::select! {
+        said = call(&mut server, &block, ASK, ASK_ARGS, &asked) => Some(said?),
+        _ = stopped.come() => None,
+    };
+    let nameless = AskRef {
+        id: asked.id,
+        revision: None,
+    };
     let one = One {
         at: at_of(block.alias.0),
         block,
-        of: read(&said)?,
+        of: said.as_ref().map_or(Ok(nameless), read)?,
     };
     let until = Instant::now() + Duration::from_secs(LINK_SECS);
-    let state = match one.wait(&mut server, Some(until)).await {
+    let waited = if said.is_none() {
+        one.stop(&mut server).await
+    } else {
+        tokio::select! {
+            state = one.wait(&mut server, Some(until)) => state,
+            _ = stopped.come() => one.stop(&mut server).await,
+        }
+    };
+    let state = match waited {
         Err(late) if late.err.code == codes::TIMED_OUT => one.take_back(&mut server).await?,
         state => state?,
     };
