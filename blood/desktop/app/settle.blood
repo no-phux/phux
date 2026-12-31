@@ -116,6 +116,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         w.facts.sign = .None
         w.facts.newer = a.updates.newer.clone()
         w.facts.update_channel = a.updates.channel.clone()
+        w.facts.update_owner = a.updates.owner.clone()
         w.facts.sections = sections.clone()
         w.facts.widgets = says.clone()
         w.facts.plugin_ask = .None

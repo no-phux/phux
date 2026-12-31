@@ -35,6 +35,14 @@ as_root() {
   if [ "$(id -u)" = 0 ]; then "$@" </dev/null; else sudo "$@" </dev/null; fi
 }
 
+# dnf prints its whole transaction even with -q: it is shown only when dnf fails.
+dnf_quietly() {
+  as_root dnf "$@" >"${work}/dnf.log" 2>&1 || {
+    cat "${work}/dnf.log" >&2
+    return 1
+  }
+}
+
 # Add the repository for MANAGER and install phux from it. Every step is
 # chained: a caller's `if` turns off set -e.
 install_repo() {
@@ -56,7 +64,7 @@ install_repo() {
         && as_root install -D -m 644 "${work}/phux.asc" /etc/pki/rpm-gpg/RPM-GPG-KEY-phux \
         && as_root install -m 644 "${work}/phux.repo" /etc/yum.repos.d/phux.repo \
         && as_root rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-phux \
-        && as_root dnf install -y -q phux
+        && dnf_quietly install -y -q phux
       ;;
   esac
 }
