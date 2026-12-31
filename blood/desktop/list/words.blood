@@ -4,12 +4,14 @@ namespace desk.list
 /// Keep activity visible when the close button appears.
 priv fn words(s: State, f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     let style = row_style(f, r)
+    if is_chosen(s, r) { style.hover_bg = .None }
     if s.pressed == .Some(r.same()) { style.bg = .Some(f.look.picked.mix_srgb(f.look.accent, 0.18)); style.hover_bg = .None }
     v.row("in", ui.Box { w: .Fill, h: .Fill, gap: GAP, align: .Center, style: v.style(style) }) { mut v =>
         let attached = attached_tab(f, r)
         row_press(f, r, attached, mut v)
         let closable = can_close(s, f, r, attached)
         let narrow = f.list is .Some(at) && at.w < WITH_ICON
+        if is_chosen(s, r) { v.describe(ui.SELECTED, "") }
         if r.pane is .Some(_) && !narrow { tile(f, r.kind, r.count, r.program, mut v) }
         if r.depth == 0 { host_light(f, r, mut v) }
         row_name(f, r, mut v)
@@ -51,7 +53,7 @@ priv fn row_press(f: desk.base.Facts, r: Row, attached: bool, mut v: ui.View<Msg
 priv fn row_input(f: desk.base.Facts, r: Row, i: u64, e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
         .Down { button: .Right, .. } => if r.depth == 1 && !r.dim { .Send(.SessionMenu { row: r.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass },
-        .Down { button: .Left, clicks, .. } => if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
+        .Down { button: .Left, clicks, .. } => if choosing(f, r, e.mods) is .Some(m) { .Send(move m) } else if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
         .Move => if r.count > 0 && !r.dim { .Send(.Hover { id: r.same(), y: e.rect.y + e.rect.h / 2.0 }) } else { .Pass },
         .Leave | .Cancel => .Send(.Leave { id: r.same() }),
         _ => scrolled(f, e.kind),

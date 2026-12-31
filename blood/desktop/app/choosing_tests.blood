@@ -1,0 +1,42 @@
+namespace desk.app
+
+/// Four tabs of a pane each. The first is in view, and it and the next two are chosen.
+priv fn three_of_four() -> Desk {
+    let a = app_with("")
+    let name = a.lines[0].core.client.session.name.clone()
+    a.lines[0].core.serves(name, [1, 2, 3, 4])
+    a.lines[0].core.has_tabs(name, [[1], [2], [3], [4]])
+    let _ = a.settle()
+    a.command("select-next-tab")
+    a.command("select-next-tab")
+    let _ = a.settle()
+    let d = desk_of(a)
+    d.put(.Focus { id: keyboard() })
+    d
+}
+
+priv fn Desk.chosen(d: Desk) -> u64 { desk.list.chosen(d.app.windows[0].areas.list, d.app.windows[0].facts).len() }
+
+test "the key that closes a pane asks once about all chosen tabs, and after a no they stay chosen" {
+    let d = three_of_four()
+    std.test.assert_eq("chosen", d.chosen(), 3)
+    d.app.command("close-pane")
+    assert d.app.windows[0].top() is .Some(o) && o.what == "close-tabs"
+    std.test.assert_eq("all of them", std.text.join(["${p.pane.id}" for p in d.app.windows[0].areas.make.several], " "), "1 2 3")
+    d.app.told(0, .Away)
+    assert d.app.windows[0].top() is .None
+    std.test.assert_eq("still", d.chosen(), 3)
+}
+
+test "Escape lets the chosen tabs go and is not typed, and typing lets them go too" {
+    let d = three_of_four()
+    d.app.lines[0].core.out.clear()
+    d.press(.Escape, ui.Mods {})
+    std.test.assert_eq("none", d.chosen(), 0)
+    assert d.app.lines[0].core.out.is_empty()
+    d.press(.Escape, ui.Mods {})
+    assert !d.app.lines[0].core.out.is_empty()
+    let e = three_of_four()
+    e.press(.Enter, ui.Mods {})
+    std.test.assert_eq("typed", e.chosen(), 0)
+}

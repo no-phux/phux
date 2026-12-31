@@ -1,0 +1,17 @@
+/// Closing the tabs that are chosen in the list.
+namespace desk.app
+
+/// Closes them in the place of the one pane that `close-pane` means without another word. False when none is chosen.
+pub fn Window.closes_chosen(mut w: Window, name: str, mut out: desk.base.Out) -> bool {
+    if name != "close-pane" { return false }
+    let tabs = desk.list.chosen(w.areas.list, w.facts)
+    if tabs.is_empty() { return false }
+    // After a no they stay chosen.
+    if desk.make.ask_chosen(mut w.areas.make, w.facts, tabs, mut out) is .Done { desk.list.unchoose(mut w.areas.list) }
+    true
+}
+
+/// Escape belongs to the chosen tabs before it belongs to a program.
+priv fn unchooses(w: Window, f: desk.base.Facts, e: ui.InputEvent) -> bool {
+    e.kind is .Key { key: .Escape, .. } && e.mods == ui.Mods {} && !desk.list.chosen(w.areas.list, f).is_empty()
+}

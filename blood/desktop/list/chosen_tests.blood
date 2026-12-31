@@ -1,0 +1,121 @@
+namespace desk.list
+
+/// Six tabs of a pane each, numbered from 1. The first is in view.
+priv fn six() -> desk.base.Facts {
+    let f = facts()
+    let tabs: Vec<desk.base.Tab> = []
+    for i in 0u64..6 { tabs.push(desk.base.Tab { index: i, name: "t${i + 1}", in_view: i == 0, panes: [pane_row(HERE, (i + 1).to_u32())] }) }
+    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [desk.base.Session { name: "a", key: .Some("a"), line: HERE, tabs }] }]
+    f.list = .Some(ui.Rect.new(0.0, 0.0, 220.0, 600.0))
+    f.focus = .Some(pane_row(HERE, 1).pane)
+    f
+}
+
+priv fn numbers(s: State, f: desk.base.Facts) -> str { std.text.join([ "${x.pane.id}" for x in chosen(s, f)], " ") }
+
+/// Presses the row of that tab, as the window tells of it. Says whether the press was taken, or goes on to be a click.
+priv fn press_row(mut s: State, f: desk.base.Facts, tab: u64, mods: ui.Mods) -> bool {
+    let all = shown_rows(s, f)
+    let e = ui.InputEvent { kind: .Down { button: .Left, clicks: 1 }, x: 4.0, y: 4.0, rect: ui.Rect.new(0.0, 0.0, 200.0, 24.0), mods, time_ns: 0 }
+    let out = desk.base.Out {}
+    let taken = if row_input(f, all[tab + 1], tab + 1, e) is .Send(m) { update(mut s, f, m.clone(), mut out); true } else { false }
+    assert out.asks.is_empty()
+    taken
+}
+
+priv fn by_name(mut s: State, f: desk.base.Facts, name: str) -> str {
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named(name), f.focus, mut out)
+    assert out.asks.is_empty()
+    numbers(s, f)
+}
+
+test "Shift-click takes all up to there, from the tab in view or from the last one that was clicked" {
+    let (s, f) = (State {}, six())
+    let shift = ui.Mods { shift: true }
+    assert press_row(mut s, f, 4, shift)
+    std.test.assert_eq("down", numbers(s, f), "1 2 3 4")
+    assert press_row(mut s, f, 2, shift)
+    std.test.assert_eq("less", numbers(s, f), "1 2")
+    assert press_row(mut s, f, 5, ui.Mods { ctrl: true }) && press_row(mut s, f, 3, shift)
+    std.test.assert_eq("up", numbers(s, f), "3 4 5")
+}
+
+test "Ctrl-click takes one more or one less, and on a Mac Cmd-click does" {
+    for mac in [false, true] {
+        let (s, f) = (State {}, six())
+        f.mac = mac
+        let one = if mac { ui.Mods { cmd: true } } else { ui.Mods { ctrl: true } }
+        assert press_row(mut s, f, 3, one) && press_row(mut s, f, 6, one)
+        std.test.assert_eq("more", numbers(s, f), "1 3 6")
+        assert press_row(mut s, f, 1, one)
+        std.test.assert_eq("less", numbers(s, f), "3 6")
+        assert !press_row(mut s, f, 2, if mac { ui.Mods { ctrl: true } } else { ui.Mods { cmd: true } })
+        assert !press_row(mut s, f, 2, ui.Mods {})
+    }
+}
+
+test "a click on the tab in view alone chooses it, and a second one lets it go" {
+    let (s, f) = (State {}, six())
+    assert press_row(mut s, f, 1, ui.Mods { ctrl: true })
+    std.test.assert_eq("one", numbers(s, f), "1")
+    assert press_row(mut s, f, 1, ui.Mods { ctrl: true })
+    std.test.assert_eq("none", numbers(s, f), "")
+}
+
+test "the keyboard alone makes a range, and picks tabs that are apart" {
+    let (s, f) = (State {}, six())
+    f.focus = .Some(pane_row(HERE, 3).pane)
+    let _ = by_name(mut s, f, "select-next-tab")
+    std.test.assert_eq("down", by_name(mut s, f, "select-next-tab"), "3 4 5")
+    std.test.assert_eq("back", by_name(mut s, f, "select-previous-tab"), "3 4")
+    for _ in 0..9 { let _ = by_name(mut s, f, "select-previous-tab") }
+    std.test.assert_eq("up to the first", numbers(s, f), "1 2 3")
+    unchoose(mut s)
+    std.test.assert_eq("this", by_name(mut s, f, "select-this-tab"), "3")
+    f.focus = .Some(pane_row(HERE, 6).pane)
+    std.test.assert_eq("and that", by_name(mut s, f, "select-this-tab"), "3 6")
+    std.test.assert_eq("not that", by_name(mut s, f, "select-this-tab"), "3")
+}
+
+test "going to a tab ends the choice, and what the list does not show is not in it" {
+    let (s, f) = (State {}, six())
+    assert press_row(mut s, f, 4, ui.Mods { shift: true })
+    s.filtering = true
+    s.query = "t2"
+    std.test.assert_eq("filtered", numbers(s, f), "2")
+    s.query = ""
+    let hidden = f.clone()
+    hidden.list = .None
+    std.test.assert_eq("no list", numbers(s, hidden), "")
+    let out = desk.base.Out {}
+    update(mut s, f, .Go { to: desk.base.Place { line: HERE, session: "a", tab: .Some(4) }, put: .Here }, mut out)
+    std.test.assert_eq("gone", numbers(s, f), "")
+}
+
+test "the button of a chosen tab closes all of them, and that of another only its own" {
+    let (s, f) = (State {}, six())
+    assert press_row(mut s, f, 2, ui.Mods { shift: true })
+    for id in [2u32, 5] {
+        let out = desk.base.Out {}
+        update(mut s, f, .Close { on: pane_row(HERE, id).pane }, mut out)
+        assert out.asks.len() == 1 && out.asks[0] is .Run { act, on } && act.name == "close-pane" && on is .None == (id == 2)
+    }
+}
+
+test "chosen tabs that were closed are forgotten" {
+    let (s, f) = (State {}, six())
+    f.focus = .Some(pane_row(HERE, 6).pane)
+    assert press_row(mut s, f, 3, ui.Mods { shift: true })
+    f.computers[0].sessions[0].tabs.truncate(2)
+    f.focus = .Some(pane_row(HERE, 2).pane)
+    std.test.assert_eq("begins anew", by_name(mut s, f, "select-previous-tab"), "1 2")
+}
+
+test "a tab of a computer that is away, and a session, cannot be chosen" {
+    let (s, f) = (State {}, six())
+    let shift = ui.Mods { shift: true }
+    assert !press_row(mut s, f, 0, shift)
+    f.computers[0].up = false
+    assert !press_row(mut s, f, 3, shift)
+}

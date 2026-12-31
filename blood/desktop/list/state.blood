@@ -104,6 +104,7 @@ pub struct State {
     pub stood: Option<(str, str)> = .None,
     /// The command for a session that no server has told of yet.
     pub awaits: Option<Awaited> = .None,
+    pub chosen: Chosen = Chosen {},
 }
 
 /// `from` had the keyboard then. `left` is how often to look for the session again.
@@ -134,6 +135,8 @@ pub enum Msg {
     Pull { computer: str, key: str, drag: ui.DragEvent },
     Carry { on: desk.base.PaneRef, session: str, drag: ui.DragEvent },
     Fold { computer: str, key: str, on: bool },
+    Choose { on: desk.base.PaneRef, range: bool },
+    Unchoose,
 }
 
 @derive(Copy, Eq, Show)
@@ -154,6 +157,7 @@ pub fn commands() -> Vec<desk.base.Command> {
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let _ = on
+    if choose_by_name(mut s, f, act.name) { return }
     if act.name == "fold-session" || act.name == "fold-others" { fold(f, act.name == "fold-others", mut out); return }
     if act.name == "list-wider" || act.name == "list-narrower" { width(f, if act.name == "list-wider" { 24.0 } else { -24.0 }, mut out); return }
     let looks = s.awaits is .Some(_)
@@ -198,6 +202,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     if msg is .Leave { id } && s.hovering is .Some(h) && h.0 != id { return }
     s.hovering = .None
     s.preview = .None
+    if msg is .Go { .. } | .Run { .. } | .Unchoose { unchoose(mut s) }
     let all = shown_rows(s, f)
     match move msg {
         .SessionMenu { row, x, y } => {
@@ -226,7 +231,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             out.asks.push(.Show { place: to, put })
         },
         .Run { name } => out.run(name),
-        .Close { on } => out.run_on("close-pane", .Some(on)),
+        .Close { on } => close_from(s, on, mut out),
         .Scroll { by } => scroll(mut s, f, all, by),
         .Roll { points } => roll(mut s, f, all, points),
         .Rename { row } => name_pane(s, f, all, row, mut out),
@@ -240,6 +245,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             s.expanded = if on { .None } else { .Some((computer, key)) }
             out.asks.push(.Tap)
         } else { out.asks.push(.Fold { computer, key, on }) },
+        .Choose { on, range } => choose_tab(mut s, all, on, range),
+        .Unchoose => {},
     }
 }
 
