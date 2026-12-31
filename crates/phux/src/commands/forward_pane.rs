@@ -33,6 +33,12 @@ impl PaneForward {
         Ok(Self { pane, port })
     }
 
+    /// As the server that has it takes it.
+    pub(in crate::commands) fn target(&self) -> String {
+        ResourceId::local(self.pane).to_string()
+    }
+
+    /// As it is named on this computer.
     pub(in crate::commands) fn label(&self) -> String {
         crate::commands::attach::far::address(&ResourceId::local(self.pane))
     }
