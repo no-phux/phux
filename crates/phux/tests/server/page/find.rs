@@ -1,5 +1,7 @@
 //! Looking for text in all of a page, and in all pages.
 
+use std::time::{Duration, Instant};
+
 use super::*;
 use crate::life::with_sh;
 
@@ -213,8 +215,10 @@ fn nothing_stays_marked_once_nobody_looks() {
     let client = &mut here.client;
     // Whoever comes back at once still has them.
     look(client, page, "image/png", pixels(400, 300, 100));
-    std::thread::sleep(std::time::Duration::from_secs(3));
-    assert_eq!(read(client, page, "look"), marked);
+    let end = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < end {
+        assert_eq!(read(client, page, "look"), marked);
+    }
     here.join();
     let client = &mut here.client;
     until("no trace of it", || {
