@@ -13,4 +13,11 @@ extension PhoneInput {
         for n in 1...12 { names["UIKeyInputF\(n)"] = "F\(n)" }
         return names
     }()
+
+    /// A chord goes by the place of its key where the layout has no Latin letters.
+    func characters(of key: UIKey) -> String {
+        let written = key.charactersIgnoringModifiers
+        guard !key.modifierFlags.isDisjoint(with: [.command, .control]) else { return written }
+        return KeyPlace.character(written, usage: key.keyCode.rawValue, language: textInputMode?.primaryLanguage)
+    }
 }

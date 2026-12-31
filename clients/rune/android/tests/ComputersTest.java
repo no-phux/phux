@@ -296,6 +296,13 @@ public final class ComputersTest implements Computers.Vault {
         assert Workspace.packed(0xf701, false, false, false, true) == 0x10f701 : "a held arrow repeats";
         assert Workspace.packed('c', true, false, false, false) == 0x80063 : "Control-C";
         assert Workspace.packed(0xf708, false, true, true, false) == 0x6f708 : "Alt-Shift-F5";
+        // The key, what a layout writes on it, and what a chord with it is.
+        int[][] chords = {{KeyEvent.KEYCODE_C, 'ㅊ', 'c'}, {KeyEvent.KEYCODE_C, 'с', 'c'}, {KeyEvent.KEYCODE_K, 'κ', 'k'},
+            {KeyEvent.KEYCODE_Q, '/', 'q'}, {KeyEvent.KEYCODE_LEFT_BRACKET, 'х', '['}, {KeyEvent.KEYCODE_1, '١', '1'},
+            {KeyEvent.KEYCODE_C, 'c', 'c'}, {KeyEvent.KEYCODE_COMMA, ',', ','}, {KeyEvent.KEYCODE_SLASH, '.', '.'},
+            {KeyEvent.KEYCODE_CTRL_LEFT, 0, 0}};
+        for (int[] chord : chords)
+            assert ChordKey.of(chord[0], chord[1]) == chord[2] : "chord of key " + chord[0] + " that writes " + chord[1];
     }
 
     public static void main(String[] args) throws Exception {

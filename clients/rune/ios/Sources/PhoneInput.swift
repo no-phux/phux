@@ -294,7 +294,7 @@ final class PhoneInput: UITextView, UITextViewDelegate {
         held.stop()
         let unhandled = Set(presses.filter { press in
             guard !composing, let key = press.key else { return true }
-            let (characters, flags) = (key.charactersIgnoringModifiers, key.modifierFlags)
+            let (characters, flags) = (characters(of: key), key.modifierFlags)
             guard handleKey(characters, flags: flags) else { return true }
             // A command is done once, however long its keys are down.
             guard !flags.contains(.command) else { return false }
