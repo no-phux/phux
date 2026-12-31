@@ -40,6 +40,14 @@ fn it_has_its_mail_and_claims_at_its_hub() -> Result<(), Box<dyn Error>> {
     let join = far.command(&["host", "join", "--mail-only", "-"]);
     let joined = paired::output_with_stdin(join, code.as_bytes());
     assert!(joined.status.success(), "{joined:?}");
+    // A refusal says no more than that, and an older hub gives the same one
+    // for a key that it can't read: a fresh code alone may not help.
+    let join = far.command(&["host", "join", "--mail-only", "-"]);
+    let again = paired::output_with_stdin(join, code.as_bytes());
+    assert_eq!(again.status.code(), Some(1), "{again:?}");
+    let said = String::from_utf8(again.stderr)?;
+    assert!(said.contains("a fresh code"), "{said}");
+    assert!(said.contains("too old to read"), "{said}");
 
     far.does(&["claim", "take", "/there", "--as", "worker"])?;
     let listed = hub.phux(&["claim", "list", "--json"])?;
