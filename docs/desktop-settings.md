@@ -106,6 +106,30 @@ In the older app, Increase Contrast raises the floor to at least 4.5, any
 `cursor-style` other than `"program"` overrides the program, and ligature
 features are dropped.
 
+### Behind the text
+
+In [Phux Blood](./blood-desktop.md) these keys are for the whole app, its
+panes too. Settings › Appearance has them as **Background** and
+**Transparency**:
+
+```toml
+[rune]
+ground = "image"                       # "flat" (default), "gradient" or "image"
+ground-image = "~/Pictures/dusk.jpg"   # begins with / or ~/; it covers the app
+glass = 20                             # percent that shows through the theme's color
+```
+
+- With a picture, `glass` is how much of it shows. Without the key it is as
+  much as the text allows.
+- Without a picture, `glass` is how much of the desktop shows, with no blur:
+  20 is an opacity of 0.8. macOS only for now. With
+  `pane-material = "glass"` in `desktop.toml` it is frosted.
+
+Text stays readable: less shows than you asked for when the theme's text
+would fall under a contrast of 4.5, or its quiet words under 3.
+`minimum-contrast` counts against the darkest and the lightest place behind
+the text. Cells with a color of their own keep it.
+
 Bring a theme of your own, from a Ghostty or OpenCode file too, with
 [`phux theme install`](./themes.md#install-and-select).
 

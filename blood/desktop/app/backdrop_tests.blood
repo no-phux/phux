@@ -1,0 +1,63 @@
+namespace desk.app
+
+priv fn gray(n: u8) -> ui.Color { ui.Color.srgb(n, n, n, 1.0) }
+
+/// A window with panes whose picture was read, `wide` by 300 points large.
+priv fn with_picture(wide: u64, shades: (ui.Color, ui.Color)) -> Desk fails { std.Malformed } {
+    let d = desk_with("find")?
+    d.press(.Escape, ui.Mods {})
+    d.app.manner.ground = .Image
+    d.app.set_backdrop("/dusk.png")
+    let _ = d.app.settle()
+    d.app.windows[0].seen = true
+    let of = Shown { on: desk.base.nowhere(), file: .Some("/dusk.png") }
+    assert d.app.to_paint() is .Some(sketch) && sketch.of == of
+    d.app.know_backdrop(Painted { of: of.clone(), version: 1, size: .Some((wide, 300)), pixels: [], shades: .Some(shades) })
+    d.app.windows[0].hung.push(Hung { of, version: 1, image: ui.ImageId { raw: 7 }, w: wide, h: 300, at: 0 })
+    d.app.windows[0].tell_pictures()
+    let _ = d.app.settle()
+    d.scene.invalidate()
+    d.shows()
+    d
+}
+
+test "the picture covers the window in its middle, and the panes lie on it" {
+    let d = with_picture(300, (gray(0), gray(255)))?
+    assert d.app.to_paint() is .None
+    assert d.shell.core.fb.images.len() == 1
+    std.test.assert_eq("place", std.simd.f32x4.to_array(d.shell.core.fb.images[0].rect), [0.0, -200.0, 1000.0, 1000.0])
+    for g in d.app.panes.all { assert g.view.behind is .Some((dark, light)) && dark != light }
+    let whole: u64 = 0
+    // Only the window itself may have a ground that nothing shows through.
+    for q in d.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r[2] > 300.0 && r[3] > 300.0 && std.simd.f16x4.to_array(q.fill)[3].to_f32() == 1.0 { whole += 1 }
+    }
+    assert whole == 1
+}
+
+test "a picture that cannot be read is told once, and the theme's color stays" {
+    let d = desk_with("find")?
+    d.app.manner.ground = .Image
+    d.app.set_backdrop("/gone.png")
+    let none = Painted { of: Shown { on: desk.base.nowhere(), file: .Some("/gone.png") }, version: 1, size: .None, pixels: [] }
+    d.app.know_backdrop(none)
+    assert d.app.lines[0].note().contains("/gone.png cannot be shown")
+    d.app.lines[0].notes.clear()
+    d.app.know_backdrop(none)
+    let _ = d.app.settle()
+    assert d.app.lines[0].note().is_empty() && d.app.windows[0].facts.behind is .None
+}
+
+test "the desktop shows only through a window that the system opened up" {
+    let d = desk_with("find")?
+    d.app.manner.shows = .Some(0.2)
+    let _ = d.app.settle()
+    assert d.app.windows[0].leaves_open() && d.app.windows[0].facts.behind is .None
+    d.app.windows[0].clear = true
+    let _ = d.app.settle()
+    assert d.app.windows[0].facts.behind is .Some(b) && b.shows == 0.2
+    d.app.manner.ground = .Image
+    let _ = d.app.settle()
+    assert !d.app.windows[0].leaves_open()
+}

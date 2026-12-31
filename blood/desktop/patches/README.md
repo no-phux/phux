@@ -47,6 +47,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0022 | `PaneState.bold_is_bright` and `bold_fg`: the colour of bold text, and `bolded` for letters that the app draws | ours |
 | 0023 | macOS: a window takes a new display link and paints when the Mac or a screen wakes and when the displays change, as the old link may never tick again | ours |
 | 0024 | A path in a terminal is a link without a line number too, when it is rooted or its name ends as files do | ours |
+| 0025 | `PaneState.behind`: a pane lies on a picture, a gradient or the desktop, and its text keeps its contrast to all of that. `ink_on` says the color | ours |
 
 `bindings.sh` makes the C for the Wayland protocols of 0006, 0007 and `../native` out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.

@@ -102,6 +102,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     let says = a.widgets.says()
     let (quick, now) = (a.quick, a.now)
     let undo: Option<str> = if a.undo.is_empty() { .None } else { .Some(a.undo[a.undo.len() - 1].said()) }
+    a.lay_ground()
     for w in mut a.windows {
         w.facts.look = a.look.clone()
         w.facts.look.finish = a.manner.finish

@@ -1,0 +1,15 @@
+/// What the panes lie on, for the colors of their text.
+namespace desk.pane
+
+pub fn Panes.lie_on(mut p: Panes, on: Option<desk.base.Behind>) {
+    if p.behind == on { return }
+    p.behind = on
+    for g in mut p.all { lay(p.manner, on, mut g.view); g.seen = .None }
+}
+
+priv fn lay(manner: desk.base.Manner, on: Option<desk.base.Behind>, mut view: ui.terminal.PaneState) {
+    view.min_contrast = manner.contrast
+    view.bold_is_bright = manner.bold_bright
+    view.bg_alpha = if manner.glass { 0.0 } else { 1.0 }
+    view.behind = if on is .Some(b) { .Some((desk.base.bytes_of(b.dark), desk.base.bytes_of(b.light))) } else { .None }
+}

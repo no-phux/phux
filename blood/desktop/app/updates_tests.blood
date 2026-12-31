@@ -44,7 +44,8 @@ test "the wheel in Settings cannot scroll the session list or change categories"
     d.put(.Tick { now_ns: 1_000_000_000 })
     for x in [500.0f32, 140.0, 44.0] {
         d.put(.Wheel { x, y: 215.0, dy: 800.0, precise: true })
-        assert desk.settings.at_of(d.app.windows[0].areas.settings) == 1
+        // The rows of Appearance do not all fit, so it may move among them.
+        assert desk.settings.at_of(d.app.windows[0].areas.settings) < (desk.settings.sheet(d.app.mac).find_index({ row => row == "group-terminal" }) ?? 0)
         assert !d.app.windows[0].areas.list.rolled
     }
 }

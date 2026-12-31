@@ -1,0 +1,128 @@
+/// What lies behind the text of a window: the theme's own color, a gradient, a picture, or the desktop.
+namespace desk.base
+
+/// `[rune] ground`.
+@derive(Copy, Eq)
+pub enum Ground { Flat, Gradient, Image }
+
+/// What can be seen through the theme's color.
+@derive(Copy, Eq)
+pub enum Back {
+    Nothing,
+    /// The darkest and the lightest place of a picture.
+    Picture { dark: ui.Color, light: ui.Color },
+    /// Whatever is behind the window. The system lays the window over it.
+    Desktop,
+}
+
+/// The theme's color, which begins as `top`, lets `shows` of the back through, of 1. All of it together is between
+/// `dark` and `light`.
+@derive(Copy, Eq)
+pub struct Behind { pub shows: f32, pub top: ui.Color, pub dark: ui.Color, pub light: ui.Color }
+
+/// No pane has this place. The window's own picture hangs there.
+pub fn nowhere() -> PaneRef { PaneRef { line: LineId { n: 0, gen: 0 }, pane: bphux.state.PaneId { id: 0 } } }
+
+/// The contrast that the theme's quiet words keep, as WCAG counts it. Its text keeps `READS`.
+priv const READS_QUIET: f32 = 3.0
+/// How far the gradient leans to the accent.
+priv const LEANS: f32 = 0.12
+
+/// None when only the theme's color is there. `shows` is what the person asked for, and is held where the text can
+/// still be read. Unsaid, a picture shows as much as that allows and the desktop not at all.
+pub fn behind(l: Look, ground: Ground, shows: Option<f32>, back: Back) -> Option<Behind> {
+    let wish = match back { .Nothing => 0.0, .Picture { .. } => shows ?? 1.0, .Desktop => shows ?? 0.0 }
+    let top = if ground is .Gradient { l.ground.mix_srgb(l.accent, LEANS) } else { l.ground }
+    let n = (wish * 100.0).round().to_i64()
+    while n > 0 {
+        let b = laid(top, l.ground, back, n.to_f32() / 100.0)
+        if b.keeps(l.text, READS, l.ground) && b.keeps(l.quiet, READS_QUIET, l.ground) { return .Some(b) }
+        n -= 1
+    }
+    if ground is .Gradient { .Some(laid(top, l.ground, .Nothing, 0.0)) } else { .None }
+}
+
+/// A theme whose own contrast is low keeps most of that.
+priv fn Behind.keeps(b: Behind, ink: ui.Color, least: f32, ground: ui.Color) -> bool {
+    let floor = std.num.min(least, contrast_of(ink, ground) * 0.8)
+    contrast_of(ink, b.dark) >= floor && contrast_of(ink, b.light) >= floor
+}
+
+priv fn laid(top: ui.Color, foot: ui.Color, back: Back, shows: f32) -> Behind {
+    let out = Behind { shows, top, dark: top, light: top }
+    let first = true
+    for veil in [top, foot] {
+        let ends: [ui.Color; 2] = match back {
+            .Nothing => [veil, veil],
+            .Picture { dark, light } => [thinned(veil, dark, shows), thinned(veil, light, shows)],
+            .Desktop => [over_desktop(veil, shows, 0.0), over_desktop(veil, shows, 255.0)],
+        }
+        for c in ends {
+            if first || luminance(c) < luminance(out.dark) { out.dark = c }
+            if first || luminance(c) > luminance(out.light) { out.light = c }
+            first = false
+        }
+    }
+    out
+}
+
+/// As the window mixes them, which is as light is.
+priv fn thinned(veil: ui.Color, back: ui.Color, shows: f32) -> ui.Color {
+    let kept = 1.0 - shows
+    ui.Color { r: veil.r * kept + back.r * shows, g: veil.g * kept + back.g * shows, b: veil.b * kept + back.b * shows, a: 1.0 }
+}
+
+/// As the system mixes them: it adds the bytes. `back` is black or white.
+priv fn over_desktop(veil: ui.Color, shows: f32, back: f32) -> ui.Color {
+    let (kept, more) = (1.0 - shows, back * shows)
+    ui.Color.srgb(added(veil.r * kept, more), added(veil.g * kept, more), added(veil.b * kept, more), 1.0)
+}
+
+priv fn added(c: f32, more: f32) -> u8 { byte_of(ui.linear_to_srgb_u8(c).to_f32() + more) }
+
+priv fn byte_of(n: f32) -> u8 { std.num.min(n, 255.0).round().to_u8() }
+
+priv fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+pub fn contrast_of(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (luminance(a), luminance(b))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+
+pub fn bytes_of(c: ui.Color) -> vt.Rgb { vt.Rgb { r: ui.linear_to_srgb_u8(c.r), g: ui.linear_to_srgb_u8(c.g), b: ui.linear_to_srgb_u8(c.b) } }
+
+/// Into how many parts a picture is cut each way to find its darkest and lightest place, and how many points of a
+/// part are looked at each way. A single bright point hides no letter.
+priv const PARTS: u64 = 32
+priv const POINTS: u64 = 8
+
+/// The darkest and the lightest place. Where the picture lets something through, that may be black or white.
+pub fn shades_of(rgba: [u8], w: u64, h: u64) -> Option<(ui.Color, ui.Color)> {
+    if w == 0 || h == 0 || rgba.len < w * h * 4 { return .None }
+    let (dark, light) = (ui.Color.srgb(255, 255, 255, 1.0), ui.Color.srgb(0, 0, 0, 1.0))
+    for i in 0..PARTS * PARTS {
+        let (low, high) = part_of(rgba, w, h, i % PARTS, i / PARTS)
+        if luminance(low) < luminance(dark) { dark = low }
+        if luminance(high) > luminance(light) { light = high }
+    }
+    .Some((dark, light))
+}
+
+priv fn part_of(rgba: [u8], w: u64, h: u64, x: u64, y: u64) -> (ui.Color, ui.Color) {
+    let sum: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let whole = PARTS * POINTS
+    for i in 0..POINTS * POINTS {
+        let across = (x * POINTS + i % POINTS) * w / whole
+        let at = (((y * POINTS + i / POINTS) * h / whole) * w + across) * 4
+        let there = rgba[at + 3].to_f32() / 255.0
+        for k in 0..3u64 { sum[k] += rgba[at + k].to_f32() * there }
+        sum[3] += 255.0 * (1.0 - there)
+    }
+    let n = (POINTS * POINTS).to_f32()
+    let ends: [ui.Color; 2] = [ui.Color.clear(), ui.Color.clear()]
+    for k in 0..2u64 {
+        let more = sum[3] * k.to_f32()
+        ends[k] = ui.Color.srgb(byte_of((sum[0] + more) / n), byte_of((sum[1] + more) / n), byte_of((sum[2] + more) / n), 1.0)
+    }
+    (ends[0], ends[1])
+}

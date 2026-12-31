@@ -66,6 +66,7 @@ int32_t phux_native_watch_look(void);
 int32_t phux_native_is_seen(uint64_t window);
 int32_t phux_native_title_room(uint64_t window, uint32_t center, uint32_t *wide, uint32_t *high);
 int32_t phux_native_title_press(uint64_t window, uint32_t clicks);
+int32_t phux_native_see_through(uint64_t window, uint32_t on);
 
 /* Linux. A thing in a window as a screen reader gets it; the first is the window itself, with id 0. `role` is AT-SPI's
  * number, `states` has its bits. The texts are places in `text`, each with a NUL behind it: the window's title is

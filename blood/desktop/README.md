@@ -125,6 +125,8 @@ For example, `theme = "cyber-terminal"` works with both `interface-style = "clas
 and `interface-style = "angular"` (square corners). `pane-material = "glass"` gives each pane a raised
 surface with space around it. `"classic"` (the default) keeps the compact dividers. Either material works
 with either corner style. On macOS, Glass also requests a frosted window backdrop.
+`ground`, `ground-image` and `glass` of `[rune]` put a gradient, a picture or the desktop behind the panes
+(`base/behind.blood`): the theme's color over it is as thin as its text allows, and the panes draw no ground.
 `motion = "smooth"` (default) or `"snappy"` changes how quickly the interface settles. `motion-smoothing = "off"`
 turns it off. An explicit `cursor-motion` keeps its own timing. The system's reduced motion preference still applies.
 `cursor-laser = true` adds a trail when cursor motion is enabled, and `cursor-lightning = true` a bolt when the cursor

@@ -1,0 +1,25 @@
+# A picture lies behind the panes, the text on it can be read, and Settings goes from it to a gradient and back.
+# before mkdir -p "$HOME/p"; { printf 'P6 64 64 255\n'; for y in $(seq 64); do for x in $(seq 64); do if [ $(((x / 16 + y / 16) % 2)) = 0 ]; then printf '\377\300\100'; else printf '\020\060\220'; fi; done; done; } > "$HOME/p/ground.ppm"
+focus
+size 1000 640
+wait $
+type clear; printf 'plain \033[31mred \033[90mfaint \033[34mblue \033[30;42mown\033[0m\n'; echo there-$((1+1))
+key enter
+wait there-2
+sleep 300
+shot picture.png
+run settings
+wait Background, button, Picture
+wait Transparency, button, Automatic
+click Increase Transparency
+wait Transparency, button, 10%
+click Background
+wait Background, button, Color
+click Background
+wait Background, button, Gradient
+shot settings.png
+key escape
+wait there-2
+shot gradient.png
+sh ! cmp -s picture.png gradient.png && echo they differ
+wait they differ

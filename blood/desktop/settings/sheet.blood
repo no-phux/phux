@@ -27,7 +27,7 @@ priv fn section_title(group: str) -> str {
 /// one window, a finger selects without copying, and it posts no notices yet.
 priv fn needs_a_computer(row: str) -> bool {
     match row {
-        "font" | "repeat" | "meta" | "copy" | "scrollback" | "notes" | "ended" => true,
+        "ground" | "glass" | "font" | "repeat" | "meta" | "copy" | "scrollback" | "notes" | "ended" => true,
         "check-update" | "channels" | "updates" | "start" | "login" | "quick" | "icon" | "awake" => true,
         _ => false,
     }
@@ -36,7 +36,7 @@ priv fn needs_a_computer(row: str) -> bool {
 /// The rows in keyboard order, including the Mac keyboard and startup preferences.
 pub fn sheet(mac: bool) -> Vec<str> {
     let rows = [
-        "group-look", "theme", "pane-material", "interface-style", "motion-style", "motion", "keys",
+        "group-look", "theme", "ground", "glass", "pane-material", "interface-style", "motion-style", "motion", "keys",
         "group-terminal", "font", "size", "padding",
         "group-cursor", "cursor", "rounded", "cursor-motion", "laser", "lightning", "laser-strength",
         "group-input", "repeat", "meta", "copy", "scrollback", "bell",
@@ -56,8 +56,10 @@ pub fn sheet_of(f: desk.base.Facts) -> Vec<str> {
     [rows[i].clone() for i in 0..rows.len() if !is_group(rows[i]) || i + 1 < rows.len() && !is_group(rows[i + 1])]
 }
 
-priv const LABELS: [(str, str, str); 31] = [
+priv const LABELS: [(str, str, str); 33] = [
     ("theme", "Theme", "Colors for the window and terminal"),
+    ("ground", "Background", "The theme's color, a gradient, or the picture that ground-image names"),
+    ("glass", "Transparency", "How much shows, as far as text stays readable. Press Enter to reset"),
     ("pane-material", "Pane material", "Solid or frosted backgrounds"),
     ("interface-style", "Corner style", "Rounded or angular controls"),
     ("font", "Font", "Typeface for terminal text"),

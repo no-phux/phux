@@ -1,0 +1,54 @@
+namespace desk.base
+
+priv fn looks() -> [Look; 2] {
+    [
+        Look.of(.Dark, 13.0, vt.Rgb { r: 205, g: 214, b: 244 }, vt.Rgb { r: 30, g: 30, b: 46 }),
+        Look.of(.Light, 13.0, vt.Rgb { r: 60, g: 63, b: 85 }, vt.Rgb { r: 239, g: 241, b: 245 }),
+    ]
+}
+
+priv fn gray(n: u8) -> ui.Color { ui.Color.srgb(n, n, n, 1.0) }
+
+test "a picture and the desktop show, and text can be read at their brightest and darkest place" {
+    for l in looks() {
+        for back in [Back.Picture { dark: gray(0), light: gray(255) }, .Picture { dark: gray(90), light: gray(120) }, .Desktop] {
+            for ground in [Ground.Flat, .Gradient] {
+                let b = behind(l, ground, .Some(1.0), back) ?? { assert false; return }
+                assert b.shows > 0.0 && b.shows < 1.0
+                for c in [b.dark, b.light] {
+                    assert contrast_of(l.text, c) >= 4.5
+                    assert contrast_of(l.quiet, c) >= std.num.min(3.0, contrast_of(l.quiet, l.ground) * 0.8)
+                }
+            }
+        }
+    }
+}
+
+test "a fifth of the desktop shows as asked, and an even picture shows more than a bright one" {
+    let l = looks()[0]
+    assert behind(l, .Flat, .Some(0.2), .Desktop) is .Some(b) && b.shows == 0.2
+    let even = behind(l, .Image, .None, .Picture { dark: gray(20), light: gray(60) }) ?? { assert false; return }
+    let bright = behind(l, .Image, .None, .Picture { dark: gray(20), light: gray(250) }) ?? { assert false; return }
+    assert even.shows > bright.shows
+}
+
+test "nothing lies behind the theme's color until it is asked for" {
+    let l = looks()[0]
+    let picture = Back.Picture { dark: gray(0), light: gray(90) }
+    assert behind(l, .Flat, .None, .Nothing) is .None && behind(l, .Flat, .Some(0.5), .Nothing) is .None
+    assert behind(l, .Flat, .None, .Desktop) is .None && behind(l, .Image, .Some(0.0), picture) is .None
+    let g = behind(l, .Gradient, .None, .Nothing) ?? { assert false; return }
+    assert g.shows == 0.0 && g.top != l.ground && g.dark == l.ground
+}
+
+test "the shades of a picture leave out a single point and count what lets through as black and white" {
+    let rgba = Vec.filled(256 * 256 * 4, 100u8)
+    for i in 0..256 * 256u64 { rgba[i * 4 + 3] = 255 }
+    for k in 0..3u64 { rgba[k] = 255 }
+    let (dark, light) = shades_of(rgba.view_of(), 256, 256) ?? { assert false; return }
+    assert bytes_of(dark).r == 100 && bytes_of(light).r < 105
+    for i in 0..256 * 128u64 { rgba[i * 4 + 3] = 0 }
+    let (none, all) = shades_of(rgba.view_of(), 256, 256) ?? { assert false; return }
+    assert bytes_of(none).r == 0 && bytes_of(all).r == 255
+    assert shades_of(rgba.view_of(), 257, 256) is .None && shades_of([], 0, 0) is .None
+}

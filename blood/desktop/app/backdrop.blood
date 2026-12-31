@@ -1,0 +1,57 @@
+/// The picture behind the panes, and what of it and of the desktop can be seen.
+namespace desk.app
+
+/// `ground-image`, as far as it was read.
+pub struct Backdrop {
+    path: str = "",
+    shades: Option<(ui.Color, ui.Color)> = .None,
+    /// It was said that it cannot be shown.
+    failed: bool = false,
+}
+
+pub fn App.set_backdrop(mut a: App, path: str) { if a.backdrop.path != path { a.backdrop = Backdrop { path: path.clone() } } }
+
+/// The file, when it is the window's own picture.
+pub fn Shown.own_file(s: Shown) -> Option<str> { if s.on == desk.base.nowhere() { s.file.clone() } else { .None } }
+
+/// What the panes and the windows lie on now.
+pub fn App.lay_ground(mut a: App) {
+    let image = a.manner.ground is .Image && a.hand is .None && a.manner.shows != .Some(0.0)
+    let back: desk.base.Back = if image && a.backdrop.shades is .Some((dark, light)) { .Picture { dark, light } }
+        else if a.windows.any({ w => w.sees_through() }) { .Desktop } else { .Nothing }
+    let now: Option<desk.base.Behind> = if a.hand is .None { desk.base.behind(a.look, a.manner.ground, a.manner.shows, back) } else { .None }
+    a.panes.lie_on(now)
+    for w in mut a.windows {
+        w.facts.behind = now
+        w.facts.backdrop = if image { a.backdrop.path.clone() } else { "" }
+        w.wants_clear = a.manner.shows is .Some(part) && part > 0.0 && !a.manner.glass && a.hand is .None && !image
+    }
+}
+
+/// The picture was read. The first time that it cannot be, the person hears of it.
+pub fn App.know_backdrop(mut a: App, p: Painted) {
+    if p.of.file != .Some(a.backdrop.path.clone()) { return }
+    a.backdrop.shades = p.shades
+    if p.size is .Some(_) || a.backdrop.failed { return }
+    a.backdrop.failed = true
+    a.say("The picture ${a.backdrop.path} cannot be shown. The theme's color is in its place.")
+}
+
+/// Whether the desktop can be seen through it now.
+pub fn Window.sees_through(w: Window) -> bool { w.clear || w.frosted }
+
+/// Whether the system is to leave out what it has behind the window. With its frost it does so by itself.
+pub fn Window.leaves_open(w: Window) -> bool { w.wants_clear && !w.frosted }
+
+/// The picture, which covers the window, and over it the theme's color as thin as the text allows.
+priv fn backdrop(f: desk.base.Facts, b: desk.base.Behind, mut v: ui.View<Msg>) {
+    let (w, h) = (f.window.w, f.window.h)
+    if !f.backdrop.is_empty() && f.picture_of(desk.base.nowhere(), .Some(f.backdrop.clone())) is .Some(p) && p.w > 0 {
+        let scale = std.num.max(w / p.w.to_f32(), h / p.h.to_f32())
+        v.row("backdrop", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center, justify: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            v.image("picture", ui.Size { w: p.w.to_f32() * scale, h: p.h.to_f32() * scale }, p.image)
+        }
+    }
+    let veil = ui.Gradient { from: b.top.with_alpha(1.0 - b.shows), to: f.look.ground.with_alpha(1.0 - b.shows), vertical: true }
+    v.rect("veil", ui.Box.fill().with_style(v.style(ui.Style { gradient: .Some(veil) })))
+}

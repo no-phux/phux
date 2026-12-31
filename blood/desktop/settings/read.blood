@@ -43,6 +43,8 @@ pub struct Read {
     /// What each plugin may do, by its id.
     pub rights: Vec<(str, Vec<str>)> = [],
     pub icons: Vec<bphux.state.IconRule> = [],
+    /// The file of `ground = "image"`.
+    pub image: str = "",
     pub fault: str = "",
 }
 
@@ -67,6 +69,7 @@ priv fn Read.shared(mut r: Read, layers: [bphux.input.Layer], desk: str) {
     r.fonts = fonts_of(rune)
     r.look(layers, rune)
     r.sounds = sounds_of(rune, notes)
+    r.ground(layers, rune)
     if rune.get("font-size") is .Some(v) {
         let n: i64 = match v { .Int(n) => n, .Float(n) => n.round().to_i64(), _ => 0 }
         if n >= SIZE_LEAST && n <= SIZE_MOST { r.size = n }

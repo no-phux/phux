@@ -43,3 +43,11 @@ pub fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> V
         }
     }
 }
+
+/// Has the desktop show through the window, or no more. True when that is new.
+priv fn open_up(handle: u64, mut w: desk.app.Window) -> bool needs { native.AppSys } {
+    if !w.leaves_open() && !w.clear { return false }
+    let had = w.clear
+    w.clear = native.see_through(handle, w.leaves_open())
+    w.clear != had
+}

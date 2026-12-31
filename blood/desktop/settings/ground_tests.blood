@@ -1,0 +1,47 @@
+namespace desk.settings
+
+priv fn ground_of(text: str) -> Read { read_of(alone("[rune]\n$text"), "") }
+
+test "ground, ground-image and glass of the config are read" {
+    let usual = ground_of("")
+    assert usual.manner.ground is .Flat && usual.manner.shows is .None
+    let r = ground_of("ground = \"image\"\nground-image = \"~/dusk.jpg\"\nglass = 40\n")
+    assert r.fault.is_empty() && r.image == "~/dusk.jpg"
+    assert r.manner.ground is .Image && r.manner.shows == .Some(0.4)
+    assert value_of("ground", r, true) == "Picture" && value_of("glass", r, true) == "40%"
+    assert ground_of("ground = \"gradient\"\n").manner.ground is .Gradient
+    assert value_of("glass", ground_of("ground = \"image\"\nground-image = \"/a.png\"\n"), true) == "Automatic"
+}
+
+test "a ground that cannot be drawn names its line and leaves the theme's color" {
+    for (text, says) in [
+        ("ground = \"photo\"\n", "Line 2: ground must be flat, gradient or image. It is flat."),
+        ("ground = \"image\"\n", "Line 2: the picture needs ground-image, a path that begins with / or ~/."),
+        ("ground = \"image\"\nground-image = \"dusk.jpg\"\n", "Line 2: the picture needs ground-image, a path that begins with / or ~/."),
+        ("glass = 101\n", "Line 2: glass must be a number from 0"),
+    ] {
+        let r = ground_of(text)
+        std.test.assert_eq("fault", r.fault[..std.num.min(says.len(), r.fault.len())], says)
+        assert r.manner.ground is .Flat
+    }
+}
+
+test "Settings steps through the grounds and how much shows, and writes them to the config" {
+    let f = facts()
+    let out = desk.base.Out {}
+    let s = loaded("[rune]\nground-image = \"/a.png\"\n", "")
+    for (name, by, says) in [("ground", 1i64, "Gradient"), ("ground", 1, "Picture"), ("glass", 1, "10%"), ("glass", 1, "20%"), ("glass", -1, "10%"), ("ground", 1, "Color")] {
+        s.at = sheet(false).find_index({ row => row == name }) ?? 0
+        out.asks.clear()
+        nudge(mut s, f, by, mut out)
+        s = loaded(saved_text(s.config.text, out), "")
+        let read = read_now(s)
+        std.test.assert_eq(name, value_of(name, read, false), says)
+        assert read.fault.is_empty()
+    }
+    s = loaded("", "")
+    s.at = sheet(false).find_index({ row => row == "ground" }) ?? 0
+    out.asks.clear()
+    nudge(mut s, f, -1, mut out)
+    assert value_of("ground", read_now(loaded(saved_text("", out), "")), false) == "Gradient"
+}

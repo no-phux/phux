@@ -30,7 +30,7 @@ test "a phone has only the settings that do something there, in the sheet and in
     let rows = sheet_of(f)
     assert [r.clone() for r in rows if is_group(r)] == ["group-look", "group-terminal", "group-cursor", "group-input"]
     assert rows[rows.len() - 1] == "bell"
-    let gone = ["font", "repeat", "meta", "copy", "scrollback", "notes", "ended", "check-update", "channels", "updates", "start", "login", "quick", "icon", "awake"]
+    let gone = ["ground", "glass", "font", "repeat", "meta", "copy", "scrollback", "notes", "ended", "check-update", "channels", "updates", "start", "login", "quick", "icon", "awake"]
     for name in gone {
         assert sheet(true).contains(name) && !rows.contains(name)
         assert !setting_commands(rows).any({ c => c.name == "settings row=${name}" })

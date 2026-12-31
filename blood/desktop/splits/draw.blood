@@ -92,7 +92,7 @@ priv fn alone(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.View<
 
 /// What is said in the row of the names, where there is room for it.
 priv fn aside(f: desk.base.Facts, x: desk.base.Frame, says: str, end: ui.Rect, mut v: ui.View<Msg>) {
-    let background = if f.glass { ui.Color.clear() } else { f.look.ground }
+    let background = if f.glass || f.behind is .Some(_) { ui.Color.clear() } else { f.look.ground }
     v.row("strip", ui.Box { w: .Fixed { pt: end.w }, h: .Fixed { pt: end.h }, gap: desk.base.PAD, align: .Center, justify: .End, style: v.style(ui.Style { bg: .Some(background) }) }) { mut v =>
         v.text("text", says, v.style(small(f, x.notice_ink(f.look))))
         helps(f, x, mut v)

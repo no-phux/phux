@@ -259,6 +259,7 @@ priv fn activate_setting(mut s: State, f: desk.base.Facts, name: str, mut out: d
         "font" => open_fonts(mut s, mut out),
         "cursor-motion" => if read.manner.cursor_motion is .Some(_) { write_desk(mut s, f, [drop_key("cursor-motion")], mut out) },
         "laser-strength" => write_desk(mut s, f, [drop_key("cursor-laser-strength")], mut out),
+        "glass" => write_config(mut s, f, [drop_key("rune.glass")], mut out),
         "old" => { s.pick = 0; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }) },
         "keys" | "check-update" | "channels" => out.run(name),
         _ => change_setting(mut s, f, name, read, mut out),
@@ -274,7 +275,7 @@ priv fn change_setting(mut s: State, f: desk.base.Facts, name: str, read: Read, 
         "laser" => write_desk(mut s, f, [set_value("cursor-laser", flipped(read.manner.laser))], mut out),
         "lightning" => write_desk(mut s, f, [set_value("cursor-lightning", flipped(read.manner.lightning))], mut out),
         "pane-material" => set_material(mut s, f, !read.manner.glass, mut out),
-        "meta" | "interface-style" | "motion-style" => nudge(mut s, f, 1, mut out),
+        "meta" | "ground" | "interface-style" | "motion-style" => nudge(mut s, f, 1, mut out),
         "copy" => write_config(mut s, f, [set_value("rune.copy-on-select", flipped(read.copy))], mut out),
         "bell" => write_config(mut s, f, [set_value("rune.activity.bell.sound", flipped(read.sounds.bell is .Some(_)))], mut out),
         "notes" => write_config(mut s, f, [set_string("notifications.mode", if read.notes { "off" } else { "system" })], mut out),
@@ -340,6 +341,7 @@ priv fn apply(s: State, f: desk.base.Facts, read: Read, size: f32, mut out: desk
     out.asks.push(.Restyle { kind, size })
     out.asks.push(.Font { names: read.fonts.clone() })
     out.asks.push(.Manner { manner: read.manner })
+    out.asks.push(.Backdrop { path: read.image.clone() })
     // One that is still to be read paints itself.
     if worn(s, read) is .Some(t) { out.asks.push(.Paint { ink: .Some(t.ink()) }) } else if read.theme_named() is .None { out.asks.push(.Paint { ink: .None }) }
     out.asks.push(.CopySelect { on: read.copy })

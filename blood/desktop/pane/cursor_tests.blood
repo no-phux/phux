@@ -289,10 +289,12 @@ test "the cursor goes on moving in a pane that has shown an icon, and over one" 
 test "an icon has the colour that a letter has" {
     provide { std.sys.Host } {
         for style in ["", "\x1b[31m", "\x1b[38;5;200;48;5;17m", "\x1b[7m", "\x1b[2;32m", "\x1b[7;2;38;2;10;200;30m", "\x1b[?5h", "\x1b[37;47m"] {
-            for least in [1.0f32, 4.5] {
+            for (least, behind) in [(1.0f32, false), (4.5, false), (1.0, true), (4.5, true)] {
                 let c = cursor_test(.Instant)
                 c.icons()
                 c.panes.all[0].view.min_contrast = least
+                // Once more on a picture.
+                if behind { c.panes.all[0].view.behind = .Some((vt.Rgb { r: 9, g: 9, b: 9 }, vt.Rgb { r: 90, g: 90, b: 90 })) }
                 // The cursor stays off them, then goes on each.
                 c.write("\x1b[2K$style\u{f07b}\x1b[0m ${style}Z\x1b[0m  ")
                 assert c.ink(0.0, true) == c.ink(2.0, false)

@@ -18,6 +18,9 @@ pub struct Facts {
     pub marks_loaded: bool = false,
     pub detached: bool = false,
     pub glass: bool = false,
+    pub behind: Option<Behind> = .None,
+    /// The file of the picture behind the panes.
+    pub backdrop: str = "",
     pub hand: Option<Hand> = .None,
     pub key_row: KeyRow = .None,
     pub smoothing: Timing = Timing {},
