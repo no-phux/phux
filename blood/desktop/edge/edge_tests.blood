@@ -118,3 +118,8 @@ test "a sound is found by its name or as a file, and one that can't be played is
         assert mine && !other && refused == "${again}rang\n" && last == refused && a.lines[0].note().contains("ding.wav can't be played")
     } } }
 }
+
+test "phux is not given a server where it reads files only" {
+    for args in [["phux", "theme", "list", "--json"], ["phux", "plugin", "list", "--json"], ["phux", "pair", "list", "--json"]] { assert is_list(args) }
+    for args in [["phux", "pair", "--json"], ["phux", "ls", "--json"]] { assert !is_list(args) }
+}

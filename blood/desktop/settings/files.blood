@@ -70,8 +70,8 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
                 out.asks.push(.WatchConfig { area: "settings", what: "file", path: s.config.path.clone() })
                 out.asks.push(.Watch { area: "settings", what: "desk", path: s.own.path.clone() })
                 out.asks.push(.WatchThemes { area: "settings", what: "themes", path: beside(path, "themes") })
-                out.asks.push(.Exec { area: "settings", what: "themes", args: ["phux", "theme", "list", "--json"], cwd: "" })
-            } else if what == "themes" { ask_themes(text, mut out) }
+                out.asks.push(list_themes())
+            } else if what == "themes" { ask_themes(mut s, text, mut out); if theme_lost(s) is .Some(_) { show(mut s, f, mut out) } }
             else if what == "fonts" { got_fonts(mut s, text) }
         },
         .Loaded { what, text, fault } => {
@@ -119,7 +119,11 @@ priv fn got_file(mut s: State, f: desk.base.Facts, w: Which, text: Option<str>, 
     if had.how is .Held && !body.is_empty() && body == had.text { return }
     s.holds(w, body)
     match w {
-        .Config => mend_desktop(mut s, f, body, mut out),
+        .Config => {
+            // It may have been installed since phux was asked.
+            if name_lost(s) is .Some(_) { s.installed = .None; out.asks.push(list_themes()) }
+            mend_desktop(mut s, f, body, mut out)
+        },
         .Own => flush_moved(mut s, f, mut out),
     }
     show(mut s, f, mut out)

@@ -13,7 +13,7 @@ priv fn words(s: State, f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>)
         if r.pane is .Some(_) && !narrow { tile(f, r.kind, r.count, r.program, mut v) }
         if r.depth == 0 { host_light(f, r, mut v) }
         row_name(f, r, mut v)
-        if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
+        if r.help is .Some(help) && help_fits(f, r) { help_button(f, help, r.computer, mut v) }
         row_status(f, r, narrow, mut v)
         if closable { close_slot(f, r, v.hover_within(v.scope_id()), mut v) }
     }
@@ -129,6 +129,20 @@ priv fn parts_of(name: str) -> (str, str) {
     (name.clone(), "")
 }
 
+/// The button of a computer, and what stands before its name, on a usual text size.
+priv const HELP: f32 = 62.0
+priv const LIGHT: f32 = 14.0
+
+/// A name keeps this many letters before the button has room. The button is under Computers too.
+priv const LEAST_NAME: u64 = 8
+
+priv fn help_fits(f: desk.base.Facts, r: Row) -> bool {
+    let .Some(at) = f.list else { return true }
+    if f.hand is .Some(_) { return true }
+    let letters = std.num.min(desk.base.cells_of(r.computer), LEAST_NAME).to_f32() * desk.base.LETTER
+    at.w - 4.0 * PAD - 2.0 * GAP - LIGHT >= f.wide_as(letters + HELP, desk.base.SMALL)
+}
+
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
     if f.hand is .Some(_) {
         let look = v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(f.text_size(desk.base.TITLE), f.look.accent) })
@@ -154,8 +168,10 @@ priv fn name_space(f: desk.base.Facts, r: Row) -> f32 {
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
     let left = inset(r.depth)
     if r.pane is .None { left += name_space(f, r) }
+    // Nothing stands behind the name of a computer, so in a narrow list it goes on to the edge.
+    let right = if r.folded is .Some(_) { target(f) } else if r.depth == 0 && r.help is .None { 0.0 } else { PAD }
     ui.Style {
-        pad: ui.Insets { left, top: 0.0, right: if r.folded is .Some(_) { target(f) } else { PAD }, bottom: 0.0 },
+        pad: ui.Insets { left, top: 0.0, right, bottom: 0.0 },
         radius: f.look.finish.control, hover_bg: if r.here || r.to is .None { .None } else { .Some(f.look.side.mix_srgb(f.look.under, 0.68)) },
         animate: true, transition: f.smoothing.curve(desk.base.MOVES),
         opacity: if r.dim { 0.6 } else { 1.0 },

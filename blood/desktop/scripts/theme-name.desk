@@ -1,0 +1,9 @@
+# A theme of config.toml that phux does not have is said, and so is an appearance that is none.
+# before mkdir -p "$XDG_CONFIG_HOME/phux"; printf '[theme]\nname = "Dusk"\n' >> "$XDG_CONFIG_HOME/phux/config.toml"
+focus
+size 1000 640
+wait There is no theme Dusk
+shot theme-name.png
+sh printf 'appearance = "Light"\n' > "$XDG_CONFIG_HOME/phux/desktop.toml"
+wait appearance must be system, dark or light
+gone There is no theme Dusk

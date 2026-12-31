@@ -145,8 +145,18 @@ priv fn got_folder(mut s: State, files: [(str, Result<str, str>)]) {
 
 priv fn unread_themes(s: State) -> Vec<(str, str)> { s.unread.clone() ?? [] }
 
-/// Why the theme from the folder that is chosen can't be worn.
+priv fn list_themes() -> desk.base.Ask { .Exec { area: "settings", what: "themes", args: ["phux", "theme", "list", "--json"], cwd: "" } }
+
+/// The theme that `config.toml` names, when phux has none of that name. Capitals count.
+priv fn name_lost(s: State) -> Option<str> {
+    let had = s.installed.clone()?
+    let (from, id) = read_now(s).theme_named()?
+    if from is .Name && !had.contains(id) { .Some(id) } else { .None }
+}
+
+/// Why the theme that is chosen can't be worn, for one from the folder or one that phux names.
 priv fn theme_lost(s: State) -> Option<str> {
+    if name_lost(s) is .Some(id) { return .Some("There is no theme ${id} for [theme] in config.toml. `phux theme list` has the names.") }
     let unread = s.unread.clone()?
     let id = read_now(s).theme_house
     if !id.starts_with(FOLDER) || s.themes.any({ t => t.id == id }) { return .None }
@@ -169,17 +179,20 @@ priv fn got_theme(mut s: State, name: str, text: str, mut out: desk.base.Out) {
     if worn(s, read_now(s)) is .Some(t) && t.from == from && t.id == name { out.asks.push(.Paint { ink: .Some(t.ink()) }) }
 }
 
-priv fn ask_themes(text: str, mut out: desk.base.Out) {
+priv fn ask_themes(mut s: State, text: str, mut out: desk.base.Out) {
     let v = std.json.decode<std.json.Value>(text) ?? { return }
     let list = v.get_view("themes") ?? { return }
+    let names: Vec<str> = []
     let n: u64 = 0
-    while n < 24 && list.at_view(n) is .Some(a) {
+    while list.at_view(n) is .Some(a) {
         let name = match a.get_view("name") { .Some(x) => x.as_str() ?? "", .None => "" }
         let dir = match a.get_view("dir") { .Some(x) => x.as_str() ?? "", .None => "" }
         n += 1
-        if name.is_empty() || dir.is_empty() { continue }
+        if !name.is_empty() { names.push(name.clone()) }
+        if n > 24 || name.is_empty() || dir.is_empty() { continue }
         out.asks.push(.Load { area: "settings", what: "theme:${name}", path: "${dir}/colors.toml" })
     }
+    s.installed = .Some(names)
 }
 
 priv fn rgb(c: bphux.screen.Rgb) -> vt.Rgb { vt.Rgb { r: c.r, g: c.g, b: c.b } }

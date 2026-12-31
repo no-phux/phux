@@ -30,6 +30,8 @@ pub struct State {
     pub themes: Vec<Theme> = [],
     /// The files in the themes folder that make none, and why. None while the folder was not read.
     pub unread: Option<Vec<(str, str)>> = .None,
+    /// The names that phux has a theme for. None until it said so.
+    pub installed: Option<Vec<str>> = .None,
     /// The fonts to pick from.
     pub fonts: Vec<str> = [],
     pub watching: bool = false,
