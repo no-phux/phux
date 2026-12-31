@@ -117,7 +117,7 @@ pub(super) async fn run(mut server: Server, args: AskArgs) -> Done {
 }
 
 /// Refuse a server that would type the answer, before anything is asked.
-async fn keeps_answers(server: &mut Server, block: &wire::Match) -> Result<(), Refusal> {
+pub(super) async fn keeps_answers(server: &mut Server, block: &wire::Match) -> Result<(), Refusal> {
     let flavor = server.declared(block).await?;
     let has = |name| {
         let mut flavors = flavor.iter();

@@ -128,7 +128,7 @@ pub fn Core.typed_reply(mut c: Core, text: str) {
 }
 
 /// Takes a question off this client's screen. The block still asks it.
-priv fn Core.put_away(mut c: Core, to: bphux.server.Asked) {
+pub fn Core.put_away(mut c: Core, to: bphux.server.Asked) {
     remember(mut c.put_away, to)
     c.show_session()
 }

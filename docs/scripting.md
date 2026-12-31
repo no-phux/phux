@@ -264,8 +264,10 @@ out of sight like a `warn` note, unless `[notifications] from-programs = "off"`
 
 ## Asking the person a question
 
-`phux pick api web` shows a list and prints the one they choose. Handle the case
-where they close it without choosing.
+`phux pick api web` shows a list and prints the one they choose. In a phux pane
+the terminal client shows up to 16 items as a list that filters as you type;
+other clients ask it as a question. Handle the case where they close it without
+choosing: it exits 1.
 
 ## The clipboard
 
