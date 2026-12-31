@@ -54,6 +54,8 @@ pub struct App {
     /// What the system opened this app with, until it can be shown.
     pub asked: Vec<Opening> = [],
     priv hosts: Vec<Host> = [],
+    /// Of this computer.
+    priv color: Option<u32> = .None,
     pub local: Local = .New,
     /// Whether the server of this computer was there when that was last looked at.
     priv up: bool = false,

@@ -36,6 +36,8 @@ pub struct Window {
     /// Compact navigation leaves the wide sidebar preference alone.
     priv hide_sidebar: bool = false,
     pub list_w: f32 = 220.0,
+    /// The list is a rail, or was one until it was hidden.
+    pub rail: bool = false,
     /// Keep the last measured panel while it slides out, including the width allowed by the dock.
     priv last_list: Option<ui.Rect> = .None,
     priv last_dock: Option<ui.Rect> = .None,
@@ -138,7 +140,7 @@ priv fn own_commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "go-back", title: "Go Back", group: .Window, holds: true, mac: "cmd-[", linux: "ctrl-shift-[" },
         desk.base.Command { name: "quick-terminal", title: "Quick Terminal", group: .Window, also: "drop down dropdown quake scratch global hotkey" },
-        desk.base.Command { name: "toggle-list", title: "Show or Hide the List", group: .Window, also: "sidebar panel", mac: "cmd-b", linux: "ctrl-shift-b" },
+        desk.base.Command { name: "toggle-list", title: "Show or Hide the List", group: .Window, also: "sidebar panel rail icons shrink", mac: "cmd-b", linux: "ctrl-shift-b" },
         desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, also: "zoom maximize full", mac: "cmd-enter", linux: "ctrl-shift-enter", needs: .Pane, menu: true },
         desk.base.Command { name: "undo", title: "Undo Close or Move", group: .Pane, also: "restore reopen", mac: "cmd-z", linux: "ctrl-shift-z", needs: .Undo },
         desk.base.Command { name: "start-again", title: "Start Again in Its Place", group: .Pane, also: "new shell", needs: .Ended },
@@ -193,10 +195,13 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     } else { a.window_command(w, name, on) }
 }
 
+/// From the whole list to a rail, to none, and back.
 priv fn Window.toggle_list(mut w: Window) {
     if w.detached is .Some(_) { return }
     desk.list.stop_filter(mut w.areas.list)
+    if w.list && !w.rail { w.rail = true; return }
     w.list = !w.list
+    if w.list { w.rail = false }
 }
 
 priv fn App.window_command(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {

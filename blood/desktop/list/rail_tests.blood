@@ -1,0 +1,55 @@
+/// The rail of pictures, with the three sessions of `pull_tests.blood`.
+namespace desk.list
+
+priv fn railed() -> desk.base.Facts {
+    let f = three()
+    f.rail = true
+    f.list = .Some(ui.Rect.new(0.0, 0.0, RAIL, 600.0))
+    f
+}
+
+test "the rail has one entry for each session, with what its panes ask and the colour of its computer" {
+    let f = railed()
+    f.focus = .Some(pane_row(HERE, 1).pane.clone())
+    f.computers.push(desk.base.Computer { name: "box", up: false, color: .Some(0x4f8bf0), sessions: [desk.base.Session { name: "far", line: HERE, tabs: [desk.base.Tab { index: 0, name: "one", panes: [marked(HERE, 9, .Asks)] }] }] })
+    let all = rows(f)
+    let said: Vec<str> = [rail_says(r) for r in all]
+    std.test.assert_eq("names", std.text.join(said, ", "), "a, b · asks, c, far · box")
+    assert all[0].here && !all[1].here && !all[0].apart && all[3].apart && all[3].dim
+    assert rail_dot(f, all[1].mark) == .Some(f.look.warn) && rail_dot(f, all[0].mark) is .None && rail_dot(f, all[3].mark) is .None
+    assert computer_ink(f, "box") == ui.Color.srgb(0x4f, 0x8b, 0xf0, 1.0)
+    // Folding goes on working, and nothing of it is seen here.
+    f.frames = [desk.base.Frame { line: HERE, session: "a" }]
+    let out = desk.base.Out {}
+    command(mut State {}, f, desk.base.named("fold-others"), .None, mut out)
+    assert !out.asks.is_empty()
+}
+
+test "a click in the rail goes to the session, and to the pane that asks" {
+    let p = Pulled { f: railed() }
+    let w = ui.Scene.open<Msg>(256, RAIL, 600.0)
+    w.prefer(.Instant)
+    let letters = Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }
+    let _ = w.step_with(p, mut ui.Window.headless(.Dark), letters, draw_pulled)
+    for (row, name) in [(0u64, "go a"), (1, "go b"), (2, "go c")] {
+        let y = TOP + head_h(p.f) + PAD + (row.to_f32() + 0.5) * row_h(p.f)
+        let _ = w.input_serial_with(mut p, .Down { x: RAIL / 2.0, y }, 1, draw_pulled, on_pulled)
+        let _ = w.input_serial_with(mut p, .Up { x: RAIL / 2.0, y }, 1, draw_pulled, on_pulled)
+        std.test.assert_eq("row ${row}", p.said, name)
+    }
+    assert rows(p.f)[1].to is .Some(to) && to.pane is .Some(_)
+}
+
+test "a pointer that rests in the rail has the name of the session" {
+    let f = railed()
+    let s = State {}
+    let out = desk.base.Out {}
+    let all = rows(f)
+    update(mut s, f, .Hover { id: all[1].same(), y: 90.0 }, mut out)
+    heard(mut s, f, .Due { what: "preview-1" }, mut out)
+    let .Some((row, y)) = s.preview else { assert false; return }
+    let v = ui.View.new<Msg>(64, 1000.0, 600.0)
+    let name = v.scope_id().child("peek").child("name").child("says")
+    rail_name(f, row, y, mut v)
+    assert row.text == "b" && v.decl.id.contains(name)
+}

@@ -3,6 +3,7 @@ focus
 size 1000 640
 wait $
 run toggle-list
+run toggle-list
 type old=old
 key enter
 # A new pane, and a split of one that is not there yet.

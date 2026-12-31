@@ -121,7 +121,7 @@ priv fn rule(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) -> u
     let at = if d.upright { ui.Rect.new(((d.at.w - 1.0) / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, d.line, d.at.w, 1.0) }
     if f.smoothing.level is .Off { return at }
     let token = f.smoothing.token(desk.base.REFLOW)
-    let key = "${d.upright}:${f.list is .Some(_)}:${f.dock is .Some(_)}:${f.window.w}:${f.window.h}"
+    let key = "${d.upright}:${f.list is .Some(_)}:${f.rail}:${f.dock is .Some(_)}:${f.window.w}:${f.window.h}"
     at.x += v.spring("x:$key", d.at.x, token) - d.at.x
     at.y += v.spring("y:$key", d.at.y, token) - d.at.y
     if d.upright { at.h = v.spring("length:$key", at.h, token) }

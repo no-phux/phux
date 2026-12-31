@@ -49,6 +49,7 @@ pub struct Row {
 pub fn rows(f: desk.base.Facts) -> Vec<Row> { tree_rows(f, "") }
 
 priv fn tree_rows(f: desk.base.Facts, query: str, expanded: Option<(str, str)> = .None) -> Vec<Row> {
+    if f.rail && query.is_empty() { return rail_rows(f) }
     let out: Vec<Row> = []
     for c in f.computers {
         out.push(Row { text: computer_label(c), depth: 0, computer: c.name.clone(), help: help_for(c) })

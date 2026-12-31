@@ -1,0 +1,107 @@
+/// The list as a rail: one picture for each session, between the whole list and none.
+namespace desk.list
+
+/// How wide it is.
+pub const RAIL: f32 = 52.0
+priv const DOT: f32 = 8.0
+
+/// A session stands for all that is in it, as one that is folded does.
+priv fn rail_rows(f: desk.base.Facts) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for c in f.computers {
+        let first = true
+        for s in c.sessions {
+            let r = Row { text: if s.intake { "New" } else { s.name.clone() }, depth: 1, apart: first && !out.is_empty(), key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), session_id: s.id, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }), dim: !c.up }
+            if s.key is .Some(_) && !(s.tabs.is_empty() && s.hidden.is_empty()) { r.folded = .Some(s.folded) }
+            sum_up(f, s, mut r)
+            // Of a computer that is away nobody knows what still works or asks.
+            if !c.up { r.mark = .Quiet; r.lasts = "" }
+            if s.tabs.get_view(s.tabs.find_index({ t => t.in_view }) ?? 0) is .Some(t) {
+                r.program = tab_program(t)
+                if t.used < t.panes.len() { r.kind = t.panes[t.used].kind }
+            }
+            out.push(move r)
+            first = false
+        }
+    }
+    out
+}
+
+priv fn draw_rail(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    v.col("list", ui.Box { w: .Fill, h: .Fill, gap: PAD, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: TOP, right: PAD, bottom: PAD } }) }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center, justify: .Center }) { mut v =>
+            desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
+        }
+        tree(s, f, tree_h(f, at.h), mut v)
+        v.row("foot", ui.Box { h: .Fixed { pt: strip_h(f) }, align: .Center, justify: .Center }) { mut v =>
+            if f.waiting_n() > 0 { waiting(f, target(f), mut v) }
+        }
+    }
+}
+
+priv fn rail_entry(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
+    let under: Option<ui.Color> = if r.here { .None } else { .Some(f.look.side.mix_srgb(f.look.under, 0.68)) }
+    let style = ui.Style { radius: f.look.finish.control, hover_bg: under, opacity: if r.dim { 0.6 } else { 1.0 } }
+    let whole = ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }
+    v.stack("in", ui.Box.fill().with_style(v.style(style))) { mut v =>
+        if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
+        v.describe_label(rail_says(r))
+        v.row("computer", ui.Box { justify: .Start, ..whole }) { mut v =>
+            v.rect("color", ui.Box.fixed(3.0, 16.0).with_style(v.style(ui.Style { radius: 1.5, bg: .Some(computer_ink(f, r.computer)) })))
+        }
+        v.row("icon", whole) { mut v =>
+            // Shells all look the same, so those have letters of their names.
+            if r.program is .Some(_) && f.marks_loaded || !(r.kind is .Terminal) { tile(f, r.kind, 1, r.program, mut v) }
+            else { desk.base.one_line("letters", letters_of(r.text), .Hug, name_style(f, r), mut v) }
+            v.decorative()
+        }
+        if rail_dot(f, r.mark) is .Some(ink) {
+            v.row("news", ui.Box { w: .Fill, h: .Hug, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(3.0) }) }) { mut v =>
+                v.rect("dot", ui.Box.fixed(DOT, DOT).with_style(v.style(ui.Style { radius: DOT / 2.0, bg: .Some(ink) })))
+            }
+        }
+    }
+    v.on_input { move e => if e.kind is .Move { .Send(.Hover { id: r.same(), y: e.rect.y + e.rect.h / 2.0 }) } else { row_input(f, r, i, e) } }
+}
+
+priv fn rail_dot(f: desk.base.Facts, mark: desk.base.Mark) -> Option<ui.Color> {
+    match mark {
+        .Quiet | .Hidden | .Ended => .None,
+        .Working => .Some(f.look.accent),
+        .Rang | .Finished | .Failed | .Asks => .Some(mark_ink(f, mark)),
+    }
+}
+
+/// The colour that phux gives the computer everywhere.
+priv fn computer_ink(f: desk.base.Facts, name: str) -> ui.Color {
+    let i = f.computers.find_index({ c => c.name == name }) ?? { return f.look.quiet }
+    let rgb = desk.base.rgb_of(f.computers[i].color ?? { return f.look.quiet })
+    ui.Color.srgb(rgb.r, rgb.g, rgb.b, 1.0)
+}
+
+priv fn letters_of(name: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for ch in name.chars() { if n < 2 { std.text.push_scalar(mut out, ch) }; n += 1 }
+    out
+}
+
+/// What the rail has no room for.
+priv fn rail_says(r: Row) -> str {
+    let all: Vec<str> = [r.text.clone()]
+    for part in [r.computer.clone(), "${r.mark.word()} ${r.lasts}".trim().clone()] { if !part.is_empty() { all.push(part.clone()) } }
+    std.text.join(all, " · ")
+}
+
+/// The name of the session under the pointer, beside the rail. `y` is the middle of its row.
+pub fn rail_name<M>(f: desk.base.Facts, r: Row, y: f32, mut v: ui.View<M>) {
+    let .Some(side) = f.list else { return }
+    let high = row_h(f)
+    let pad = ui.Insets { left: side.right(), top: std.num.max(y - high / 2.0, 0.0), right: 0.0, bottom: 0.0 }
+    v.stack("peek", ui.Box.fill().with_style(v.style(ui.Style { pad, ..desk.base.comes(f, 3.0) }))) { mut v =>
+        let face = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.raised(f) }
+        v.row("name", ui.Box { w: .Hug, h: .Fixed { pt: high }, align: .Center, style: v.style(face) }) { mut v =>
+            desk.base.one_line("says", rail_says(r), .Hug, ink(f, f.look.text), mut v)
+        }
+    }
+}

@@ -89,12 +89,13 @@ priv fn preview_line(mut l: desk.line.Line, mut panes: desk.pane.Panes, wanted: 
 priv fn peek(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let s: view desk.list.State = w.areas.list
     let .Some((row, y)) = s.preview else { return }
-    let .Some(tab) = w.preview_tab() else { return }
     let f: view desk.base.Facts = w.drawn()
-    let limit = peek_at(f, y) ?? { return }
     let list = list_id(v.scope_id(), f)
     let id = list.child("tree").child("rows").child("row").index(row.same()).child("in")
     if !v.hover_within(id) || v.hover_within(id.child("close")) { return }
+    if f.rail { desk.list.rail_name(f, row, y, mut v); return }
+    let .Some(tab) = w.preview_tab() else { return }
+    let limit = peek_at(f, y) ?? { return }
     let rects = visible_rects(f, tab)
     if rects.is_empty() { rects = w.preview_rects.clone() }
     let body = preview_bounds(rects)

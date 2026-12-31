@@ -10,6 +10,7 @@ wait wants to read your clipboard
 wait first-line-2
 shot said-list.png
 run toggle-list
+run toggle-list
 wait wants to read your clipboard
 shot said-below.png
 click No

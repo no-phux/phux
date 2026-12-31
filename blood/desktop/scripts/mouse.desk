@@ -3,7 +3,10 @@ focus
 size 1000 640
 wait $
 wait This computer
-click Hide
+click Shrink the List
+gone This computer
+shot mouse-rail.png
+click Hide the List
 gone This computer
 shot mouse-hidden.png
 click Show the List

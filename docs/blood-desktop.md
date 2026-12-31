@@ -55,6 +55,10 @@ computer, session and pane, also those of other computers.
   another computer.
 - **Order and fold.** Drag a session by its name to its place in the list. The arrow before
   the name folds it to one line, which still says when a pane in it asks for you.
+- **More room for the panes.** Ctrl+Shift+B (Cmd+B on a Mac), or the button above the list, makes it a rail with one
+  picture for each session: its program or the first letters of its name, the colour of its computer, and a dot when
+  something happened there. Rest the pointer on one for its name, and click to go there. The same key hides the
+  rail, and then brings the whole list back. The app opens again as you left it.
 - **Flip an agent between its terminal and a chat.** Start OpenCode in a pane and press **Chat** above it, or
   Ctrl+Alt+J (Cmd+Shift+J on a Mac). It is the same session, live: what you both said, what it does now, its
   questions with their answers, and a field to write in. Below the field stand its agent and model, and **Stop**

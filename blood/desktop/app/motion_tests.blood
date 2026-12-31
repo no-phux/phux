@@ -116,22 +116,22 @@ test "the sidebar changes pace, reverses and keeps its measured layout until it 
     let last: u64 = 16
     for style in [desk.base.Motion.Smooth, desk.base.Motion.Snappy] {
         d.app.manner.motion = style
-        d.app.command("toggle-list")
+        d.app.windows[0].list = !d.app.windows[0].list
         let _ = d.app.settle()
         assert d.app.windows[0].last_list == measured && d.app.windows[0].facts.corner.w == 78.0
         let frames = d.runs(mut now)
         assert frames > 3 && frames < last
         last = frames
-        d.app.command("toggle-list")
+        d.app.windows[0].list = !d.app.windows[0].list
         let _ = d.app.settle()
         let _ = d.runs(mut now)
     }
-    d.app.command("toggle-list")
+    d.app.windows[0].list = !d.app.windows[0].list
     let _ = d.app.settle()
     d.scene.invalidate()
     for _ in 0..3u64 { now += FRAME_NS; d.put(.Tick { now_ns: now }) }
     assert d.scene.wants_frame_now()
-    d.app.command("toggle-list")
+    d.app.windows[0].list = !d.app.windows[0].list
     let _ = d.app.settle()
     assert d.runs(mut now) < 15
     assert d.app.windows[0].facts.list == measured && !d.scene.wants_frame_now()
@@ -181,7 +181,7 @@ test "a motion takes no more pictures than it may, and none comes after it" {
     let wrong: Vec<str> = []
     // The most that each may take. A Blood that is done sooner is no fault; one picture is no motion.
     for (name, opens, shuts, coming, going) in [("find", "find", "", 12u64, 11u64), ("dialog", "new-pane-in", "", 12, 11), ("list", "toggle-list", "toggle-list", 15, 15)] {
-        for turn in if name == "list" { ["goes", "comes"] } else { ["comes", "goes"] } {
+        for turn in if name == "list" { ["shrinks", "goes", "comes"].to_vec() } else { ["comes", "goes"].to_vec() } {
             if turn == "comes" { d.app.command(opens) } else if shuts.is_empty() { d.press(.Escape, ui.Mods {}) } else { d.app.command(shuts) }
             let _ = d.app.settle()
             let n = d.runs(mut now)

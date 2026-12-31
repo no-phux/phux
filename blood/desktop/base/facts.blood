@@ -42,6 +42,8 @@ pub struct Facts {
     pub recent: Vec<PaneRef> = [],
     /// Where the list is, when it is shown.
     pub list: Option<ui.Rect> = .None,
+    /// It is a rail of pictures, or was one until it was hidden.
+    pub rail: bool = false,
     /// Where the cards are, and how much of its height the list gives them.
     pub spots: Vec<Spot> = [],
     pub list_gives: f32 = 0.0,
@@ -150,6 +152,8 @@ pub struct Computer {
     pub agents: Vec<str> = [],
     /// Its panes may use this computer's ssh-agent.
     pub lent: bool = false,
+    /// Its colour in phux's registry, as 0xRRGGBB.
+    pub color: Option<u32> = .None,
     pub old: Option<Older> = .None,
 }
 

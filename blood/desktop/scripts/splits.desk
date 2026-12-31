@@ -4,6 +4,7 @@ focus
 wait $
 # The list names every session, open or not.
 run toggle-list
+run toggle-list
 gone This computer
 type echo a$((1+1))
 key enter

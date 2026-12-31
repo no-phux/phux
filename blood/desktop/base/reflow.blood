@@ -65,7 +65,7 @@ pub fn pane_bounds<M>(f: Facts, frame: Frame, t: Tile, r: ui.Rect, mut v: ui.Vie
     let remaining = split_progress(frame, line, id, token, mut v)
     // The sidebar already owns its transition. A change of window size
     // likewise puts the grid directly under the pointer.
-    let key = "x:$id:${f.list is .Some(_)}:${f.dock is .Some(_)}:${f.window.w}:${f.window.h}"
+    let key = "x:$id:${f.list is .Some(_)}:${f.rail}:${f.dock is .Some(_)}:${f.window.w}:${f.window.h}"
     let at = ui.Rect.new(v.spring(key, r.x, token), v.spring("y:$key", r.y, token),
         std.num.max(0.0, v.spring("w:$key", r.w, token)), std.num.max(0.0, v.spring("h:$key", r.h, token)))
     if remaining != 0.0 { return opening(f, t, at, remaining) }

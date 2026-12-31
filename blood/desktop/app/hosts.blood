@@ -2,7 +2,7 @@
 namespace desk.app
 
 /// `endpoint` is where it is, as phux has it. `linked`: this computer's server has it linked, and is the way there.
-pub struct Host { pub name: str, pub paused: bool = false, pub linked: bool = false, pub endpoint: str = "" }
+pub struct Host { pub name: str, pub paused: bool = false, pub linked: bool = false, pub endpoint: str = "", pub color: Option<u32> = .None }
 
 /// Who asks for the registry. No area has this name.
 priv const HOSTS: str = "app"
@@ -17,12 +17,26 @@ pub fn App.hosts_said(mut a: App, news: desk.base.News) {
     if status != .Some(0) { return }
     let .Some(hosts) = read_hosts(out) else { return }
     a.hosts = move hosts
+    a.color = own_color(out)
     let gone: Vec<u32> = []
     for l in a.lines {
         let here = l.computer.is_empty() || a.hosts.any({ h => h.name == l.computer && !h.paused })
         if !here && !l.server.left { gone.push(l.id.n) }
     }
     for n in gone { a.effects.push(.Leave { n }) }
+}
+
+priv fn own_color(text: str) -> Option<u32> {
+    let v = std.json.decode<std.json.Value>(text) ?? { return .None }
+    color_of(v.get_view("local")?)
+}
+
+/// `phux` works it out from the name, or has the one that the person picked. An older one says none.
+priv fn color_of(h: view std.json.Value) -> Option<u32> {
+    let hex = h.get_view("color")?.get_view("hex")?.as_str()?
+    let digits: Option<str> = try hex.strip_prefix("#")
+    let n: Option<u64> = try std.num.parse_u64_radix(digits?, 16)
+    .Some(n?.to_u32())
 }
 
 priv fn read_hosts(text: str) -> Option<Vec<Host>> {
@@ -36,7 +50,7 @@ priv fn read_hosts(text: str) -> Option<Vec<Host>> {
         let endpoint = if h.get_view("endpoint") is .Some(x) { x.as_str() ?? "" } else { "" }
         let on = if h.get_view("enabled") is .Some(x) { x.as_bool() ?? true } else { true }
         let linked = if h.get_view("role") is .Some(x) { (x.as_str() ?? "") == "satellite" } else { false }
-        if !name.is_empty() { out.push(Host { name, paused: !on, linked, endpoint }) }
+        if !name.is_empty() { out.push(Host { name, paused: !on, linked, endpoint, color: color_of(h) }) }
     }
     // One that was added too is one computer.
     let added: Vec<str> = [h.name.clone() for h in out if !h.linked]

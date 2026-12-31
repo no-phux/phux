@@ -7,6 +7,7 @@ priv const GAP: f32 = PAD
 
 /// Draws the list. The strips above and below stay put; the tree between them scrolls.
 pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    if f.rail { draw_rail(s, f, at, mut v); return }
     v.col("list", ui.Box { w: .Fill, h: .Fill, gap: PAD, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: TOP, right: PAD, bottom: PAD } }) }) { mut v =>
         head(f, at.w, mut v)
         if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
@@ -108,10 +109,11 @@ priv fn here_ground(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start
     for h in tall[start..i] { top += h }
     let look = f.look
     let finish = look.finish
-    let pad = ui.Insets { left: 2.0, top: top + 2.0 - s.rest, right: 2.0, bottom: 0.0 }
+    // The colour of the computer stands before it in the rail.
+    let pad = ui.Insets { left: if f.rail { 5.0 } else { 2.0 }, top: top + 2.0 - s.rest, right: 2.0, bottom: 0.0 }
     v.col("picked", ui.Box { style: v.style(ui.Style { pad }) }) { mut v =>
         let face = ui.Gradient { from: look.picked.mix_srgb(look.accent, 0.075 * finish.depth), to: look.picked.mix_srgb(look.side, 0.18 * finish.depth), vertical: true, rim_alpha: 0.13 * finish.depth }
-        let style = ui.Style { gradient: .Some(face), radius: finish.pill, animate: true, transition: if s.slides { f.smoothing.curve(desk.base.MOVES) } else { .Snap } }
+        let style = ui.Style { gradient: .Some(face), radius: if f.rail { finish.control } else { finish.pill }, animate: true, transition: if s.slides { f.smoothing.curve(desk.base.MOVES) } else { .Snap } }
         v.rect("ground", ui.Box { w: .Fill, h: .Fixed { pt: entry_h(f, all[i]) - 4.0 }, style: v.style(style) })
     }
 }
@@ -129,6 +131,7 @@ priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, ends: Ends, mut v: ui.
     // The space above is no part of what is marked.
     let look = ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 }, animate: true, transition: f.smoothing.curve(desk.base.MOVES), fade_enter: s.slides && r.depth > 1 }
     v.stack_at("row", r.same(), ui.Box { h: .Fixed { pt: entry_h(f, r) + space_above(r) }, style: v.style(look) }) { mut v =>
+        if f.rail { rail_entry(f, r, i, mut v); return }
         if r.summary {
             let current = s.resume is .Some(pair) && pair.0 == r.computer && pair.1 == r.session
             session_entry(f, r, current, ends, mut v)

@@ -19,6 +19,7 @@ key escape
 wait This computer
 shot cyber-split.png
 run toggle-list
+run toggle-list
 gone This computer
 run toggle-list
 wait This computer

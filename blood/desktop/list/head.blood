@@ -42,7 +42,7 @@ priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
         if compact {
             desk.base.one_line("title", "Sessions", .Fill, ui.Style { font: ui.Font.sized(title_size(f, width - PAD - if show_wait { 3.0 } else { 2.0 } * wide), ui.FACE_SEMIBOLD), pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.text) }, mut v)
         } else {
-            desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
+            desk.base.list_button(f, if f.hand is .Some(_) { "Hide the List" } else { "Shrink the List" }, mut v, .Run { name: "toggle-list" })
             v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
         }
         if show_wait {

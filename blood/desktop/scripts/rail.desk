@@ -1,0 +1,23 @@
+# The list as a rail: a picture for each session. The pointer brings its name, and a click goes there.
+focus
+size 1000 640
+wait $
+sh phux new -s other --json
+wait ended 0
+wait This computer
+click Shrink the List
+gone This computer
+wait other
+shot rail.png
+move 26 87
+sleep 500
+shot rail-name.png
+click other
+type echo in-$((1+1))
+key enter
+wait in-2
+shot rail-other.png
+run toggle-list
+wait Show the List
+run toggle-list
+wait This computer

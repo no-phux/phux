@@ -78,6 +78,7 @@ wait Always allow: git push *
 wait Stop the agent
 shot asks.png
 run toggle-list
+run toggle-list
 size 393 852
 wait git push origin main
 shot phone-asks.png

@@ -39,8 +39,12 @@ pub fn Window.docked(w: Window) -> Dock {
 pub fn Window.list_wide(w: Window) -> Option<f32> {
     if w.facts.compact() { return .None }
     let visible = if w.facts.hand is .Some(_) { !w.hide_sidebar } else { w.list }
-    if visible { .Some(w.list_w) } else { .None }
+    if !visible { return .None }
+    .Some(if w.is_rail() { desk.list.RAIL } else { w.list_w })
 }
+
+/// A finger needs more room than it has.
+pub fn Window.is_rail(w: Window) -> bool { w.rail && w.facts.hand is .None }
 
 /// What the list and the panes have of the window.
 pub fn Window.room(w: Window) -> ui.WindowInfo {
@@ -125,7 +129,7 @@ priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, width: f32, he
         let taken = if detached { corner.w } else { toggle + width }
         if !detached { out.show = .Some(ui.Rect.new(toggle, 0.0, width, std.num.max(HEAD, strip))) }
         clear_titles(mut out, taken)
-    }
+    } else if left < corner.w { clear_titles(mut out, start) }
     out
 }
 
@@ -143,7 +147,7 @@ priv fn place_list(mut out: Plan, w: ui.WindowInfo, wide: f32, start: f32, strip
     if beside { out.corner = ui.Size { w: start, h: strip } }
     let y = if beside || !buttons { 0.0 } else { strip }
     out.list = .Some(ui.Rect.new(0.0, y, left, std.num.max(w.h - y, 0.0)))
-    out.dividers.push(desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(left - GRIP / 2.0, 0.0, GRIP, w.h), area: ui.Rect.new(0.0, 0.0, w.w, w.h) })
+    if wide > desk.list.RAIL { out.dividers.push(desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(left - GRIP / 2.0, 0.0, GRIP, w.h), area: ui.Rect.new(0.0, 0.0, w.w, w.h) }) }
     left
 }
 

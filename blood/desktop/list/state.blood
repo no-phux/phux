@@ -40,6 +40,7 @@ priv fn space_above(r: Row) -> f32 { if r.apart || r.depth == 0 && !r.computer.i
 
 /// The room for the rows in a list that is so high.
 pub fn tree_h(f: desk.base.Facts, h: f32) -> f32 {
+    if f.rail { return std.num.max(h - TOP - head_h(f) - strip_h(f) - 3.0 * PAD, 0.0) }
     let room = list_h(f, h)
     for s in f.sections[0..sections_in(f, h)] { room -= section_h(f, s) + PAD }
     room
@@ -410,6 +411,7 @@ priv fn sign_in(computer: str, mut out: desk.base.Out) {
 }
 
 priv fn width(f: desk.base.Facts, by: f32, mut out: desk.base.Out) {
+    if f.rail && by < 0.0 { return }
     let w = if f.window.w > 1.0 { f.window.w } else { 1000.0 }
     let now = if f.list is .Some(r) { r.w } else { 220.0 }
     out.asks.push(.Divide { of: .List, ratio: std.num.max(now + by, 120.0) / w })

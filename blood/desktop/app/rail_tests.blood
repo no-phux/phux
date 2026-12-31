@@ -1,0 +1,61 @@
+namespace desk.app
+
+priv fn list_now(a: App) -> str {
+    let f: view desk.base.Facts = a.windows[0].facts
+    let .Some(r) = f.list else { return "none" }
+    "${if f.rail { "rail" } else { "list" }} ${r.w.to_u64()}"
+}
+
+priv fn toggled(mut a: App) -> str {
+    a.command("toggle-list")
+    let _ = a.settle()
+    list_now(a)
+}
+
+test "the list goes to a rail, to none and back, and each comes back at the next start" {
+    let a = app_with("")
+    a.windows[0].list_w = 260.0
+    let _ = a.settle()
+    for says in ["rail 52", "none", "list 260"] {
+        std.test.assert_eq("toggled", toggled(mut a), says)
+        std.test.assert_eq("at the next start", list_now(app_with(a.kept())), says)
+    }
+}
+
+test "the panes have the room beside the rail, clear of the window's buttons, and no line to pull" {
+    let a = app_with("")
+    assert a.windows[0].facts.dividers.any({ d => d.of is .List })
+    let _ = toggled(mut a)
+    let f = a.windows[0].facts
+    assert f.frames[0].head.x == 52.0 && !f.dividers.any({ d => d.of is .List })
+    let _ = a.windows[0].set_corner(78.0, 32.0)
+    let _ = a.settle()
+    std.test.assert_eq("beside the buttons", corners(a), "list 32 head 78 32")
+}
+
+test "a rail that is made wider is the list, and one that is made narrower stays" {
+    let a = app_with("")
+    let _ = toggled(mut a)
+    a.command("list-narrower")
+    let _ = a.settle()
+    std.test.assert_eq("narrower", list_now(a), "rail 52")
+    a.command("list-wider")
+    let _ = a.settle()
+    std.test.assert_eq("wider", list_now(a), "list 120")
+}
+
+test "a finger has the whole list, whatever was kept" {
+    let a = app_with("")
+    let _ = toggled(mut a)
+    a.hand = .Some(desk.base.Hand {})
+    let _ = a.settle()
+    assert !a.windows[0].facts.rail
+}
+
+test "the computers have the colours of the registry" {
+    let a = app_with("")
+    registry(mut a, "{\"hosts\":[{\"name\":\"box\",\"color\":{\"hex\":\"#4F8BF0\"}},{\"name\":\"old\"},{\"name\":\"odd\",\"color\":{\"hex\":\"blue\"}}],\"local\":{\"color\":{\"hex\":\"#7C8DA6\"}}}")
+    let _ = a.settle()
+    let colors: Vec<Option<u32>> = [c.color for c in a.windows[0].facts.computers]
+    assert colors == [.Some(0x7c8da6), .Some(0x4f8bf0), .None, .None]
+}
