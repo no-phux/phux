@@ -95,7 +95,7 @@ validate` on the directory to check versions and paths.
 
 Action permissions are in [Plugin action dialogue](./plugin-dialogue.md); Lua
 script permissions are in [Lua capabilities](./lua.md#plugin-event-scripts).
-Granting a picker to an action gives a Lua script no filesystem access.
+A picker for an action gives a Lua script no files.
 
 The [manifest schema](./spec/plugin.schema.json) lists required and optional
 fields for each section. Start with `id`, `name`, `version` and `min_phux_version`.
@@ -107,14 +107,14 @@ fields for each section. Start with `id`, `name`, `version` and `min_phux_versio
 | A colour scheme | `[[themes]]` | [Theme pack](../examples/plugins/theme-pack/README.md) |
 | A background process | `[[startup]]` | [Agent sidecar](../examples/plugins/agent-sidecar/README.md) |
 | A Lua event handler | `[[lua.scripts]]` | [Journal](../examples/plugins/lua-journal/README.md) |
-| [Conversations](./plugin-talks.md) | `[[talks]]` | An agent's own notes, read in phux |
+| [Conversations](./plugin-talks.md) | `[[talks]]` | |
 | [Tiles](./plugin-creators.md) | `[[creators]]` | [Web pages](../plugins/browser/phux-plugin.toml) |
 | A desktop view | `[ui]` | [Agent board](../examples/plugins/agent-board/README.md) |
 
 ### Manifest defaults and limits
 
-- `platforms` accepts `linux`, `macos`, `windows`. Omit it to allow all; an
-  empty array matches none.
+- `platforms` accepts `linux`, `macos`, `windows`. Without it all are
+  allowed; an empty array matches none.
 - Actions default to `protocol = "legacy"`. A nonempty `capabilities` list
   requires `"stdio-v1"` and cannot repeat a capability.
 - Each link handler needs at least one scheme or pattern.
