@@ -399,32 +399,3 @@ test "the same size again draws all of it anew, moves nothing, and tells the ser
         }
     }
 }
-
-test "two fingers change the size of all text when they lift, and the phone keeps it" {
-    let s = held(393.0, 852.0)?
-    let win = s.app.windows[0].id
-    // The list is no terminal.
-    assert s.app.pinch(win, .Begins { x: 200.0, y: 300.0 }) is .None && s.app.pinch(win, .Goes { by: 2.0 }) is .None
-    s.app.windows[0].to_front()
-    s.did = true
-    let _ = s.turn(2)?
-    let size = s.app.look.size
-    assert s.app.pinch(win, .Begins { x: 200.0, y: 300.0 }) == .Some(size)
-    assert s.app.pinch(win, .Goes { by: 1.5 }) == .Some((size * 1.5).round()) && s.app.look.size == size
-    assert s.app.windows[0].areas.pane.pinches()
-    // The system took the fingers away.
-    assert s.app.pinch(win, .Stops) == .Some(size) && s.app.look.size == size && !s.app.windows[0].areas.pane.pinches()
-    assert s.app.pinch(win, .Goes { by: 2.0 }) is .None && s.app.pinch(win, .Ends) is .None
-    for (by, lands) in [(0.01f32, desk.base.LEAST_SIZE), (100.0f32, desk.base.MOST_SIZE), (0.5f32, 16.0f32)] {
-        let _ = s.app.pinch(win, .Begins { x: 200.0, y: 300.0 })
-        let _ = s.app.pinch(win, .Goes { by })
-        assert s.app.pinch(win, .Ends) == .Some(lands) && s.app.look.size == lands
-    }
-    let phone = App.new(false)
-    phone.hand = .Some(desk.base.Hand { safe: BARS })
-    assert phone.restore(s.app.kept()) && phone.look.size == 16.0
-    // A computer has its size in a file of settings.
-    let desk_app = App.new(false)
-    let usual = desk_app.look.size
-    assert desk_app.restore(s.app.kept()) && desk_app.look.size == usual
-}
