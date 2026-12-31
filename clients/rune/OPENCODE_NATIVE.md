@@ -34,7 +34,7 @@ server `INPUT` checks. Honor disabled forwarding and unsupported servers; keep
 credentials memory-only; retire endpoint/transcript/pending input on view or
 connection change. Scope by Phux connection/host, resource and upstream
 identity; a matching native ID alone must not cross machines. See [endpoint
-security](../../docs/security.md#agent-provider-endpoints). Do not add a wire
+security](../../docs/agent-security.md#agent-provider-endpoints). Do not add a wire
 protocol, provider abstraction, second transcript store or phone local service
 discovery without a demonstrated limitation.
 
