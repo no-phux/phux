@@ -19,6 +19,8 @@ pub struct AgentTalk {
     pub pane: PaneId,
     /// It stands in place of the terminal.
     pub shown: bool = true,
+    /// Someone looks for something in its pane, and so in what was said too.
+    pub sought: bool = false,
     /// Who runs the agent, such as `opencode`.
     pub provider: str = "",
     /// What was said and how the agent is. It stays when the agent goes, until the next one has told its own.
@@ -79,6 +81,9 @@ pub fn Core.why_no_talk(c: Core, pane: PaneId) -> str {
     if name.is_empty() { "" } else { "this agent can only be shown in its terminal" }
 }
 
+/// Its program has the whole screen, and so no lines above it.
+pub fn Core.is_full_screen(c: Core, pane: PaneId) -> bool { if c.pane_at(pane) is .Some(i) { c.client.panes[i].replica.screen.is_alt_screen() } else { false } }
+
 pub fn Core.shows_talk(c: Core, pane: PaneId) -> bool { if c.agent_talk_at(pane) is .Some(i) { c.agent_talks[i].shown } else { false } }
 
 /// Whether the person reads the agent of that block as a conversation, so that it tells by itself what it asks.
@@ -96,6 +101,17 @@ pub fn Core.show_talk(mut c: Core, pane: PaneId, on: bool) {
     // Whose questions are shown depends on it.
     c.show_session()
     c.touched = true
+}
+
+/// Reads what was said there while someone looks for something in that pane, though its terminal stays.
+pub fn Core.seek_talk(mut c: Core, pane: PaneId, on: bool) {
+    let i = c.agent_talk_at(pane) ?? {
+        if !on { return }
+        c.agent_talks.push(AgentTalk { pane: pane.clone(), shown: false })
+        c.agent_talks.len() - 1
+    }
+    c.agent_talks[i].sought = on
+    if on && c.agent_talks[i].view is .Over { c.agent_talks[i].view = .None }
 }
 
 /// Follows what is shown and sends what waits. Once after every change.
@@ -148,13 +164,13 @@ priv fn AgentTalk.begins_anew(mut t: AgentTalk) {
     t.sends.retain { s => s.entry is .None }
 }
 
-/// Only while the person sees it.
+/// Only while the person sees it, or looks for something there.
 priv fn Core.follow_agent(mut c: Core, i: u64, block: bphux.server.Key) {
     let session = c.agent_talks[i].of ?? { return }
     let next = c.agent_talks[i].view
     let is_ready = if c.link_of(block) is .Some(l) { l.is_ready() } else { false }
     if !is_ready { return }
-    let wants = c.agent_talks[i].shown && c.agent_talks[i].offer is .Talks && (if c.link_of(block) is .Some(l) { l.drawn().contains(block) } else { false })
+    let wants = (c.agent_talks[i].shown || c.agent_talks[i].sought) && c.agent_talks[i].offer is .Talks && (if c.link_of(block) is .Some(l) { l.drawn().contains(block) } else { false })
     c.on_link(block) { mut l, mut out =>
         next = match next {
             .Broken { stream } => { bphux.server.close_view(mut out, stream); .None },
@@ -183,7 +199,7 @@ pub fn Core.agent_heard(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> 
         let took = c.agent_talks[i].hears(kind, body)
         if took is .Nothing && !c.agent_talks[i].is_answered(kind, body) { continue }
         c.touched = true
-        if took is .Back { why } { c.show_talk(c.agent_talks[i].pane.clone(), false); c.say(.Warning, why) }
+        if took is .Back { why } && c.agent_talks[i].shown { c.show_talk(c.agent_talks[i].pane.clone(), false); c.say(.Warning, why) }
         else if was != c.agent_talks[i].is_live() { c.show_session() }
         return true
     }

@@ -13,7 +13,15 @@ pub enum Last { Top, Bottom }
 @derive(Copy, Eq, Show)
 pub struct Span { pub from: u64, pub to: u64 }
 
-pub struct Sought { pub text: str = "", pub exact: bool = false, pub hits: Vec<Span> = [], pub at: u64 = 0 }
+pub struct Sought {
+    pub text: str = "",
+    pub exact: bool = false,
+    pub hits: Vec<Span> = [],
+    pub at: u64 = 0,
+    /// Where the person was when it began: the byte at the top, and whether that was the end.
+    priv from: u64 = 0,
+    priv at_end: bool = false,
+}
 
 pub struct Reader {
     /// As it came, to copy and to look at. Empty for one that was made of many.
@@ -85,13 +93,29 @@ pub fn Reader.goes_on(mut r: Reader, f: desk.base.Facts, room: ui.Size, was: bph
     let begun = r.paper.doc.place_of(r.begun ?? 0)
     let marks = r.marks()
     let to = if r.chosen > 0 { r.paper.doc.links[r.chosen - 1].clone() } else { "" }
+    let looked = r.sought_places()
     r.paper.goes_on(f, was, now, open)
     r.marked = r.still_marked(marks)
     r.begun = if r.begun is .Some(_) && begun is .Some(b) { r.paper.doc.byte_at(b) } else { .None }
     r.chosen = r.paper.doc.still(r.chosen, to)
     r.look()
+    r.still_sought(looked)
     r.fit(f, room)
     if ends { r.go(r.paper.rows.len()) } else if first is .Some(p) && r.paper.doc.byte_at(p) is .Some(at) { r.go(r.paper.row_with(at).saturating_sub(above)) }
+}
+
+/// The match in view, and where the search began.
+priv fn Reader.sought_places(r: Reader) -> (Option<(str, u64)>, Option<(str, u64)>) {
+    let .Some(s) = r.sought else { return (.None, .None) }
+    (if s.at < s.hits.len() { r.paper.doc.place_of(s.hits[s.at].from) } else { .None }, r.paper.doc.place_of(s.from))
+}
+
+/// They are still the same, though others came or went before them.
+priv fn Reader.still_sought(mut r: Reader, was: (Option<(str, u64)>, Option<(str, u64)>)) {
+    let .Some(s) = std.mem.take(mut r.sought) else { return }
+    if was.0 is .Some(p) && r.paper.doc.byte_at(p) is .Some(at) { s.at = s.hits.find_index({ h => h.from >= at }) ?? s.hits.len().saturating_sub(1) }
+    if was.1 is .Some(p) && r.paper.doc.byte_at(p) is .Some(at) { s.from = at }
+    r.sought = .Some(move s)
 }
 
 /// What is marked, by its place and its words.
@@ -164,7 +188,7 @@ pub fn update(mut r: Reader, f: desk.base.Facts, room: ui.Size, move does: Readi
         .End { last } => r.go(if last is .Top { 0 } else { r.paper.rows.len() }),
         .Source => if r.by is .Some(_) { r.shows = if r.shows is .Drawn { .Source } else { .Drawn }; r.turn_over(f, room) },
         .Copy => r.give(mut out),
-        .Find => if r.sought is .None { r.sought = .Some(Sought {}) },
+        .Find => if r.sought is .None { r.sought = .Some(r.begins("", false)) },
         .Finding(m) => r.finds(move m),
         .All => r.marked = if r.paper.doc.text.is_empty() { .None } else { .Some(Span { from: 0, to: r.paper.doc.text.len() }) },
         .Unmark => r.marked = .None,
@@ -214,16 +238,28 @@ priv fn Reader.follow(mut r: Reader, n: u64) -> Option<str> {
     .None
 }
 
-/// Looks for that from the top of what is in view.
+/// Looks for that from where the person was when the search began.
 pub fn Reader.seek(mut r: Reader, text: str, exact: bool) {
-    r.sought = .Some(Sought { text: text.clone(), exact })
+    let new = r.begins(text, exact)
+    if r.sought is .Some(s) { new.from = s.from; new.at_end = s.at_end }
+    r.sought = .Some(move new)
     r.look_from_here()
 }
 
-/// The match in view, and how many there are.
+priv fn Reader.begins(r: Reader, text: str, exact: bool) -> Sought { Sought { text: text.clone(), exact, from: r.paper.byte_of(r.top), at_end: r.ends() || r.follows && r.paper.rows.is_empty() } }
+
+/// Shows the newest match, or the oldest.
+pub fn Reader.show_last(mut r: Reader, newest: bool) {
+    let .Some(s) = std.mem.take(mut r.sought) else { return }
+    s.at = if newest { s.hits.len().saturating_sub(1) } else { 0 }
+    r.sought = .Some(move s)
+    r.show_hit()
+}
+
+/// The match in view, and how many there are. What has its newest at the end is counted from there, as a terminal is.
 pub fn Reader.found(r: Reader) -> Option<desk.base.Tally> {
     let .Some(s) = r.sought else { return .None }
-    .Some(if s.hits.is_empty() { desk.base.Tally {} } else { desk.base.Tally { at: s.at + 1, of: s.hits.len() } })
+    .Some(if s.hits.is_empty() { desk.base.Tally {} } else { desk.base.Tally { at: if r.follows { s.hits.len() - s.at } else { s.at + 1 }, of: s.hits.len() } })
 }
 
 priv fn Reader.finds(mut r: Reader, move does: desk.base.Finding) {
@@ -247,12 +283,16 @@ priv fn Reader.look(mut r: Reader) {
     r.sought = .Some(move s)
 }
 
-/// Goes to the first match from the top of what is in view.
+/// Goes to the first match from the top of what was in view when it began, or in what has its newest at the end to the
+/// last one that was in view or above. Without one it goes back there.
 priv fn Reader.look_from_here(mut r: Reader) {
-    let from = r.paper.byte_of(r.top)
     r.look()
     let .Some(s) = std.mem.take(mut r.sought) else { return }
-    s.at = s.hits.find_index({ h => h.from >= from }) ?? 0
+    r.go(if s.at_end { r.paper.rows.len() } else { r.paper.row_with(s.from) })
+    if r.follows {
+        let below = r.paper.byte_of(r.top + r.fits)
+        s.at = (s.hits.find_index({ h => h.from >= below }) ?? s.hits.len()).saturating_sub(1)
+    } else { s.at = s.hits.find_index({ h => h.from >= s.from }) ?? 0 }
     r.sought = .Some(move s)
     r.show_hit()
 }
@@ -290,13 +330,13 @@ pub fn draw(r: Reader, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Reading
 priv const WHEEL: f32 = 3.0
 
 /// What is lit of the rows in view.
-priv fn Reader.lit(r: Reader, f: desk.base.Facts, end: u64) -> Vec<Lit> {
+pub fn Reader.lit(r: Reader, f: desk.base.Facts, end: u64) -> Vec<Lit> {
     let out: Vec<Lit> = []
     if r.sought is .Some(s) {
         let (from, to) = (r.paper.byte_of(r.top), r.paper.byte_of(end))
         for i in 0..s.hits.len() {
             let h = s.hits[i]
-            if h.to > from && h.from < to { out.push(Lit { span: h, ink: f.look.accent.with_alpha(if i == s.at { 0.4 } else { 0.18 }) }) }
+            if h.to > from && h.from < to { out.push(if i == s.at { Lit { span: h, ink: f.look.marks.now, over: .Some(f.look.marks.over) } } else { Lit { span: h, ink: f.look.marks.all } }) }
         }
     }
     if r.marked is .Some(m) { out.push(Lit { span: m, ink: f.look.accent.with_alpha(0.28) }) }

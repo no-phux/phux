@@ -34,6 +34,8 @@ pub struct Paper {
     pub unknown: Map<u32, bool> = Map.new(),
 }
 
+pub fn Paper.new() -> Paper { Paper {} }
+
 pub fn Paper.of(source: str, by: bphux.paper.By) -> Paper { Paper { doc: bphux.paper.Doc.of(source, by) } }
 
 /// Text as it is written, each line for itself.

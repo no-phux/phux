@@ -83,6 +83,20 @@ may change something, on a block or on the host. The methods of the host are in
 [`v2/host.rs`](../crates/phux-protocol/src/v2/host.rs): files, folders, Git, and `host.search`, whose
 answer has the [form it has in 1.x](#searching-what-panes-hold).
 
+A block can be searched in two ways. Its creator declares the methods, whatever kind of block it is:
+
+- `text` gives its words in rows, and only reads. `host.search` goes through them.
+- `find` is for a block that looks through itself, such as a page of a browser. It marks what it
+  finds in its own picture and brings one match into view. That moves what others see too, so it
+  is a `write` that needs `input`.
+
+`find` takes `{"text": "word", "exact": false, "step": 0}`. A `step` of 0 looks from what is in view, 1
+goes to the next match and -1 to the one before. The answer is `{"at": 2, "of": 7, "more": false}`: `at`
+counts from 1, and `more` says that not everything was looked through. An empty `text` ends the search
+and takes the marks away. A creator also ends it by itself a little after nobody looks at the block
+any more, since a client whose line broke cannot. The types are in
+[`host/find.rs`](../crates/phux-protocol/src/v2/host/find.rs).
+
 Whatever changes something has an operation id that you choose:
 
 - Send the same request again with the same id, never with a new one. The server

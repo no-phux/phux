@@ -57,6 +57,10 @@ computer, session and pane, also those of other computers.
   and `last-tab` under `[keys]` gives it a key.
 - **Open a folder** with Phux Blood from the file manager: a new pane starts in it. On Linux, run
   the install line once more if the file manager does not offer the app.
+- **Find in This Pane** (Ctrl+Shift+F or Cmd+F, and **Find** in a pane's menu on a phone) looks through all that
+  a pane has: every line a terminal still holds, a whole document or conversation, and a whole page of a browser.
+  In an agent's own terminal it also finds what stands in its conversation, and shows that there. The command is not
+  there for a pane that has no way to be searched.
 - **Split and drag.** Drag a pane by its name to another place, also beside a pane of
   another computer.
 - **Move to another session.** Choose **Move Pane to Session** or **Move Tab to Session** in Find, then a
@@ -89,6 +93,7 @@ had the older desktop app, [your settings come along once](./move-desktop.md). T
 | --- | --- | --- |
 | Find: commands, sessions, text | Ctrl+Shift+K | Cmd+K |
 | Down, up in Find and in lists | Ctrl+N, Ctrl+P (or J, K) | Ctrl+N, Ctrl+P (or J, K) |
+| Find in this pane | Ctrl+Shift+F | Cmd+F |
 | New pane | Ctrl+Shift+T | Cmd+T |
 | New session | Ctrl+Alt+N | Cmd+Shift+N |
 | Split right | Ctrl+Shift+D | Cmd+D |

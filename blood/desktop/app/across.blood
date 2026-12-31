@@ -1,0 +1,143 @@
+/// A search in a pane whose agent has the whole screen. Its terminal has no history, and what was said is that: from the
+/// oldest match on the screen it goes on in the conversation, which stands in the place of the terminal then, and back.
+namespace desk.app
+
+pub struct Across {
+    pub on: desk.base.PaneRef,
+    priv text: str = "",
+    priv exact: bool = false,
+    /// What was said, as the document that the conversation would show, and which version of it. 0: none yet.
+    priv all: bphux.server.Talk = bphux.server.Talk {},
+    priv paper: desk.paper.Paper = desk.paper.Paper.new(),
+    priv version: u64 = 0,
+    /// How many matches that has.
+    priv hits: u64 = 0,
+    /// The search shows the conversation, and not the person.
+    priv led: bool = false,
+    /// Which match to show once the conversation is there: the newest, or the oldest.
+    priv goes: Option<bool> = .None,
+}
+
+priv fn App.across_at(a: App, on: desk.base.PaneRef) -> Option<u64> { a.across.find_index({ x => x.on == on }) }
+
+/// What the search does in either of the two. True when that was all there is to do.
+pub fn App.touch_across(mut a: App, w: u64, on: desk.base.PaneRef, touch: desk.base.Touch) -> bool {
+    match touch {
+        .Find { text, exact } => { a.look_across(on, text, exact); false },
+        .Step { older } => a.step_across(w, on, older),
+        .Found => { a.end_across(w, on); false },
+        _ => false,
+    }
+}
+
+priv fn App.look_across(mut a: App, on: desk.base.PaneRef, text: str, exact: bool) {
+    let n = a.line(on.line) ?? { return }
+    let i = a.across_at(on) ?? {
+        if !a.lines[n].core.has_agent(on.pane) || !a.lines[n].core.is_full_screen(on.pane) || a.lines[n].core.shows_talk(on.pane) { return }
+        a.across.push(Across { on: on.clone() })
+        a.lines[n].core.seek_talk(on.pane, true)
+        a.across.len() - 1
+    }
+    // What has just come is asked for the same again.
+    if a.across[i].text != text || a.across[i].exact != exact { a.across[i].goes = .None }
+    a.across[i].text = text.clone()
+    a.across[i].exact = exact
+    a.count_across(i, n)
+    if a.lines[n].core.shows_talk(on.pane) { a.each_pane(on) { mut panes, mut pane, now => let _ = panes.touch(on, mut pane, .Find { text: text.clone(), exact }, now) } }
+}
+
+/// What the terminal has of it. None in one that shows no more than its screen.
+priv fn App.on_screen(a: App, on: desk.base.PaneRef, n: u64) -> desk.base.Tally {
+    let g = a.panes.of(on) ?? { return desk.base.Tally {} }
+    let p = a.lines[n].core.client.pane(on.pane) ?? { return desk.base.Tally {} }
+    g.found(p.replica) ?? desk.base.Tally {}
+}
+
+priv fn App.step_across(mut a: App, w: u64, on: desk.base.PaneRef, older: bool) -> bool {
+    let i = a.across_at(on) ?? { return false }
+    let n = a.line(on.line) ?? { return false }
+    let screen = a.on_screen(on, n)
+    let talk = a.lines[n].core.shows_talk(on.pane)
+    let here = if !talk { screen } else if a.windows[w].areas.pages.page_of(on) is .Some(p) { p.reader.found() ?? desk.base.Tally {} } else { desk.base.Tally {} }
+    let there = if talk { screen.of } else { a.across[i].hits }
+    // Both count from the newest.
+    let leaves = there > 0 && (here.of == 0 || here.at == if older { here.of } else { 1 })
+    if !leaves { return false }
+    a.lines[n].core.act(.ShowTalk { pane: on.pane.clone(), on: !talk })
+    a.across[i].led = !talk
+    a.across[i].goes = if talk { .None } else { .Some(older) }
+    if talk { a.each_pane(on) { mut panes, mut pane, _ => panes.show_last(on, mut pane, older) } }
+    true
+}
+
+/// A match in the conversation is left there. Its terminal comes back with one press, and by itself without one.
+priv fn App.end_across(mut a: App, w: u64, on: desk.base.PaneRef) {
+    let i = a.across_at(on) ?? { return }
+    let x = a.across.remove(i) ?? { return }
+    let n = a.line(on.line) ?? { return }
+    a.lines[n].core.seek_talk(on.pane, false)
+    if !a.lines[n].core.shows_talk(on.pane) { return }
+    let has = if a.windows[w].areas.pages.page_of(on) is .Some(p) { p.reader.found() is .Some(t) && t.of > 0 } else { false }
+    if x.led && !has { a.lines[n].core.act(.ShowTalk { pane: on.pane.clone(), on: false }) }
+    // Nothing is selected in a terminal that is out of sight.
+    a.each_pane(on) { mut panes, mut pane, now => { let _ = panes.touch(on, mut pane, .Find { text: "", exact: false }, now); let _ = panes.touch(on, mut pane, .Found, now) } }
+}
+
+priv fn App.count_across(mut a: App, i: u64, n: u64) {
+    let k = a.lines[n].core.agent_talk_at(a.across[i].on.pane) ?? { return }
+    let t: view bphux.state.AgentTalk = a.lines[n].core.agent_talks[k]
+    if !t.known { return }
+    let x = a.across[i].clone()
+    let _ = x.paper.doc.goes_on(x.all, t.talk, bphux.paper.rows_with(t.talk, x.text, x.exact))
+    x.all = t.talk.clone()
+    x.version = t.version + 1
+    x.hits = x.paper.find(x.text, x.exact).len()
+    a.across[i] = move x
+}
+
+/// Before the tiles are told: what was said since, and a search whose agent left the screen is one of its terminal alone.
+pub fn App.settle_across(mut a: App) {
+    let gone: Vec<desk.base.PaneRef> = []
+    for i in 0..a.across.len() {
+        let on = a.across[i].on.clone()
+        let n = a.line(on.line) ?? { gone.push(on); continue }
+        let core: view bphux.state.Core = a.lines[n].core
+        if core.client.pane(on.pane) is .None || !core.shows_talk(on.pane) && !core.is_full_screen(on.pane) { gone.push(on); continue }
+        if core.agent_talk_at(on.pane) is .Some(k) && core.agent_talks[k].known && core.agent_talks[k].version + 1 != a.across[i].version { a.count_across(i, n) }
+    }
+    for on in gone { if a.line(on.line) is .Some(n) { a.lines[n].core.seek_talk(on.pane, false) } }
+    a.across.retain { x => !gone.contains(x.on) }
+}
+
+/// The conversation is there by now, and shows the match that was gone to.
+pub fn App.arrive_across(mut a: App, w: u64) -> bool {
+    let came = false
+    for i in 0..a.across.len() {
+        let newest = a.across[i].goes ?? { continue }
+        let (f, x) = (a.windows[w].facts.clone(), a.across[i].clone())
+        if a.windows[w].areas.pages.looks_in(f, x.on, x.text, x.exact) { a.windows[w].areas.pages.show_last(x.on, newest); a.across[i].goes = .None; came = true }
+    }
+    came
+}
+
+/// Which match is in view, and how many there are, for each pane where something is looked for.
+pub fn App.tell_found(a: App, w: u64, mut to: desk.base.Frame) {
+    a.windows[w].tell_found(mut to)
+    let n = a.line(to.line) ?? { return }
+    for t in mut to.tiles {
+        t.found = found_through(a.lines[n].core, t)
+        if t.found is .Some(now) { t.found = .Some(a.found_across(t.pane, n, now)) }
+    }
+}
+
+/// What is found in the other one too. None of it is counted twice: an agent often has on its screen what it said last.
+pub fn App.found_across(a: App, on: desk.base.PaneRef, n: u64, here: desk.base.Tally) -> desk.base.Tally {
+    let i = a.across_at(on) ?? { return here }
+    let x: view Across = a.across[i]
+    if a.lines[n].core.shows_talk(on.pane) {
+        let there = a.on_screen(on, n)
+        return if here.of > 0 { desk.base.Tally { more: here.more || there.of > 0, ..here } } else { desk.base.Tally { of: there.of, ..here } }
+    }
+    let busy = x.version == 0 && a.lines[n].core.has_agent(on.pane)
+    if here.of > 0 { desk.base.Tally { at: here.at, of: here.of, more: x.hits > 0 || x.all.older, busy } } else { desk.base.Tally { of: x.hits, more: x.all.older, busy } }
+}

@@ -82,6 +82,8 @@ pub struct Block {
     pub borrowed: bool = false,
     pub creator: str = "",
     pub flavor: str = "",
+    /// The flavor of the creator's own that this one is or stands on.
+    pub stands_on: str = "",
     /// Empty when nobody gave one.
     pub name: str = "",
     pub notices: Notices = .On,

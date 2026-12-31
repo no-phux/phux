@@ -1,10 +1,12 @@
 //! What this creator says of itself.
 
+use phux_protocol::v2::host::{FIND, TEXT};
 use phux_resource::creator::CONTRACT;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::document::{FORMATS, WRITE};
+use crate::find::MOST_TEXT;
 
 /// The name it registers under. Names that begin with `phux.` are for what is
 /// built into the server.
@@ -118,6 +120,23 @@ fn methods() -> Vec<Method> {
         reads("copy"),
         reads("tree"),
         reads("look"),
+        // Whoever else looks at the page sees it move too.
+        writes(
+            FIND,
+            object(
+                &json!({
+                    "text": {"type": "string", "maxLength": MOST_TEXT},
+                    "exact": {"type": "boolean"},
+                    "step": {"enum": [-1, 0, 1]},
+                }),
+                &["text"],
+            ),
+        ),
+        Method {
+            name: TEXT,
+            reads: true,
+            args: text_args(),
+        },
     ]
 }
 
@@ -126,6 +145,11 @@ fn object(properties: &Value, required: &[&str]) -> Value {
         "type": "object", "properties": properties, "required": required,
         "additionalProperties": false,
     })
+}
+
+fn text_args() -> Value {
+    let rows = json!({"type": "integer", "minimum": 0});
+    object(&json!({"up": rows, "then": rows}), &["up", "then"])
 }
 
 fn need(verb: &str) -> Value {
@@ -158,6 +182,9 @@ fn document() -> Value {
         "methods": [{
             "name": WRITE, "effect": "write", "need": {"verbs": ["input"]},
             "repeat": "safe", "timeout_ms": 30_000,
+        }, {
+            "name": TEXT, "effect": "read", "need": {"verbs": ["observe"]},
+            "args_schema": text_args().to_string(), "repeat": "safe", "timeout_ms": 30_000,
         }],
         "facts": {
             "placeable": true, "needs_binding": false, "can_be_bound_to": false,

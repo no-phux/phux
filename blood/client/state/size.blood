@@ -17,6 +17,14 @@ pub fn Core.want_size(mut c: Core, pane: PaneId, wanted: bool) {
     c.on_link(block) { mut l, mut out => l.want_size(mut out, block, wanted) }
 }
 
+/// Whether the size of the pane is that of another screen.
+pub fn Core.sized_elsewhere(mut c: Core, pane: PaneId) -> bool {
+    let block = c.block_of(pane) ?? { return false }
+    let so = false
+    c.on_link(block) { mut l, _ => so = l.sized_elsewhere(block) }
+    so
+}
+
 /// How a pane came to its size and what was typed into it, in a line for a check that failed.
 pub fn Core.size_facts(mut c: Core, pane: PaneId) -> str {
     let block = c.block_of(pane) ?? { return "no block" }

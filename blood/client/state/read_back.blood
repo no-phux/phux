@@ -8,27 +8,38 @@ priv const AHEAD: u64 = 4
 /// Asks for the older lines of every pane whose reader is near the top of what is here.
 pub fn Core.settle_older(mut c: Core) {
     for i in 0..c.client.panes.len() {
-        c.gives_room(i)
-        if c.client.panes[i].replica.roomy && !c.keeps_all(c.client.panes[i]) { c.client.panes[i].replica.gets_room(false) }
+        let room = c.room_for(c.client.panes[i])
+        c.client.panes[i].replica.gets_room(room)
         let p: view Pane = c.client.panes[i]
         if p.replica.asked_older || !c.wants_older(p) { continue }
         let .Some(k) = c.block_of(p.id) else { continue }
-        // No more than a pane keeps.
+        // No more than there is room for. 0 is all.
+        let lines = if room is .All { 0 } else { bphux.HISTORY_ROWS }
         let asked = false
-        c.on_link(k) { mut l, mut out => asked = l.older(mut out, k, bphux.HISTORY_ROWS) }
+        c.on_link(k) { mut l, mut out => asked = l.older(mut out, k, lines) }
         c.client.panes[i].replica.asked_older = asked
+        c.client.panes[i].replica.older_comes = asked
     }
 }
 
-/// Before anything is printed there: room for all of it, when someone looks back or selected something since.
+/// Before anything is printed there: room for more, when someone looks back or selected something since.
 pub fn Core.gives_room(mut c: Core, i: u64) {
-    if !c.client.panes[i].replica.roomy && c.keeps_all(c.client.panes[i]) { c.client.panes[i].replica.gets_room(true) }
+    let room = c.room_for(c.client.panes[i])
+    if !(room is .Few) { c.client.panes[i].replica.gets_room(room) }
 }
 
-/// Whether all of a pane's history is kept here. A server on this computer has it at hand and its link does
-/// not break, so of that one's terminals only those that someone looks back in. A document is made here.
+/// A search looks through all that the server has. Whoever goes to a match, or closes the search on it, keeps that.
+priv fn Core.room_for(c: Core, p: Pane) -> bphux.Room {
+    if p.is_content { return .Usual }
+    let t: view vt.Terminal = p.replica.screen
+    if p.searched || p.replica.room is .All && (t.viewport_offset() > 0 || t.selection() is .Some(_)) { return .All }
+    if c.keeps_all(p) { .Usual } else { .Few }
+}
+
+/// Whether a pane's history is kept here though nobody searches it. A server on this computer has it at hand and its link does
+/// not break, so of that one's terminals only those that someone looks back in.
 pub fn Core.keeps_all(c: Core, p: Pane) -> bool {
-    if !c.near || p.is_content || p.searched || c.keep_all == .Some(p.id.clone()) || p.replica.screen.viewport_offset() > 0 { return true }
+    if !c.near || c.keep_all == .Some(p.id.clone()) || p.replica.screen.viewport_offset() > 0 { return true }
     if p.replica.screen.selection() is .Some(_) { return true }
     if c.client.copy is .Some(k) { if k.pane == p.id { return true } }
     c.block_of(p.id) is .Some(b) && c.far_of(b) is .Some(_)

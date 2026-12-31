@@ -16,6 +16,8 @@ pub fn catch_up(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) -> boo
     if f.tile(x.on) is .None {
         for r in f.frames { for t in r.tiles { if t.pane.line.n == x.on.line.n && t.pane.pane == x.on.pane { x.on = t.pane.clone(); came = true } } }
     }
+    // Nobody knew yet when it was opened.
+    if f.tile(x.on) is .Some(t) && !t.finds && f.over.len() > 0 && f.over[f.over.len() - 1].what == "find" { out.asks.push(.Close); s.find = .Some(move x); return came }
     let looks = !x.text.is_empty() && f.tile(x.on) is .Some(t) && t.found is .None
     s.find = .Some(move x)
     if looks { look(s, mut out) }
@@ -53,6 +55,6 @@ priv fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
     let at = desk.base.find_place(f, t)
     let place = v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
     v.row("place", ui.Box { w: .Fill, h: .Fill, gap: desk.base.HAND_APART, style: place }) { mut v =>
-        v.scope("find", |move m: desk.base.Finding| -> Msg { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, x.text, x.exact, t.found ?? desk.base.Tally { busy: true }, if f.share(x.on) is .Some(_) { .On } else { .Back }, at.w, mut v))
+        v.scope("find", |move m: desk.base.Finding| -> Msg { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, x.text, x.exact, t.found ?? desk.base.Tally { busy: true }, if f.share(x.on) is .Some(s) && s.line is .None { .On } else { .Back }, at.w, mut v))
     }
 }

@@ -42,3 +42,17 @@ pub fn Glass.whole_words(mut g: Glass, mut t: vt.Terminal) {
     g.view.selection = .Some(whole)
     g.view.snap_dirty = true
 }
+
+/// `ui.terminal` extends a selection with Shift, and has none after a plain click.
+pub fn Glass.anchor(mut g: Glass, input: ui.terminal.PaneInput, mut t: vt.Terminal) {
+    let .PointerDown { button: .Left, col, row, mods, clicks: .Single, .. } = input else { return }
+    let gone = t.primary.evicted_rows
+    if !mods.shift { g.clicked = .Some((gone + t.scrollback_len() - t.viewport_offset() + row, col)); return }
+    if g.selected() { return }
+    let .Some(at) = g.clicked else { return }
+    if at.0 < gone { return }
+    let from = vt.AbsPoint.new(at.0 - gone, at.1)
+    let s = vt.Selection { anchor: from, focus: from, kind: .Char }
+    t.set_selection(s)
+    g.view.selection = .Some(s)
+}

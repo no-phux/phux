@@ -2,22 +2,81 @@
 /// where the person was before.
 namespace desk.pane
 
+/// A search of a pane, beside what `ui.terminal` knows of it. Rows are counted from the first one the terminal ever had.
+@derive(Copy)
+priv struct Search {
+    /// The row at the top when it began, and whether that was the end, which goes on with new output.
+    from: u64,
+    at_end: bool,
+    /// How many rows the terminal had let go of when the matches were found, as they count from the oldest it has.
+    gone: u64,
+    /// The person goes to the match before the oldest one, and older lines are still coming.
+    waits: bool = false,
+}
+
 /// Which match is shown, counted from the newest, and how many there are.
-pub fn Glass.found(g: Glass) -> Option<desk.base.Tally> {
+pub fn Glass.found(g: Glass, r: bphux.Replica) -> Option<desk.base.Tally> {
     let .Find(b) = g.view.overlay else { return .None }
     if b.query.is_empty() { return .None }
     let n = b.matches.len()
-    .Some(desk.base.Tally { at: if n == 0 { 0 } else { n - b.active }, of: n })
+    // A full-screen program has no older lines.
+    let normal = !r.screen.is_alt_screen()
+    .Some(desk.base.Tally { at: if n == 0 { 0 } else { n - b.active }, of: n, more: normal && r.left_out, busy: normal && r.older_comes })
 }
 
 /// The row at the top when the search began, in the terminal as it is now.
 pub fn Glass.from(mut g: Glass, touch: desk.base.Touch, t: vt.Terminal) -> u64 {
     let gone = t.primary.evicted_rows
     let top = t.scrollback_len() - t.viewport_offset()
-    if g.searched is .None && touch is .Find { .. } { g.searched = .Some(gone + top) }
-    let was = g.searched ?? gone + top
-    if touch is .Found { g.searched = .None }
-    was.saturating_sub(gone)
+    if g.search is .None && touch is .Find { .. } { g.search = .Some(Search { from: gone + top, at_end: t.viewport_offset() == 0, gone }) }
+    let .Some(s) = g.search else { return top }
+    if touch is .Found { g.search = .None }
+    if s.at_end { t.scrollback_len() } else { s.from.saturating_sub(gone) }
+}
+
+/// The matches stay on their lines when the terminal has let go of older ones.
+pub fn Glass.keep_matches(mut g: Glass, t: vt.Terminal) {
+    let gone = t.primary.evicted_rows
+    let .Some(s) = g.search else { return }
+    if s.gone != gone { g.move_matches(gone.to_i64() - s.gone.to_i64()) }
+    g.search = .Some(Search { gone, ..s })
+}
+
+/// So many rows further up. Those above the oldest row are gone.
+priv fn Glass.move_matches(mut g: Glass, up: i64) {
+    let .Find(b) = g.view.overlay else { return }
+    let kept: Vec<vt.SearchMatch> = []
+    let before: u64 = 0
+    for i in 0..b.matches.len() {
+        let row = b.matches[i].abs_row.to_i64() - up
+        if row >= 0 { kept.push(vt.SearchMatch { abs_row: row.to_u64(), ..b.matches[i] }) } else if i < b.active { before += 1 }
+    }
+    g.view.overlay = .Find(ui.terminal.FindBar { query: b.query.clone(), matches: move kept, active: b.active - before, case_sensitive: b.case_sensitive })
+}
+
+/// Another terminal took the place: what was at the row `was` is at `now` in it. Its older lines are looked through too.
+pub fn Glass.carry_search(mut g: Glass, was: u64, now: u64, t: vt.Terminal) {
+    let .Some(s) = g.search else { return }
+    let gone = t.primary.evicted_rows
+    g.move_matches(was.to_i64() - s.gone.to_i64() - (now.to_i64() - gone.to_i64()))
+    g.search = .Some(Search { from: (s.from + now).saturating_sub(was), gone, ..s })
+    g.view.find_dirty = true
+    g.view.find_dirty_since_ns = 0
+}
+
+/// Goes to the next match. Before the oldest one it waits for the older lines that are coming.
+pub fn Glass.step(mut g: Glass, mut pane: bphux.state.Pane, older: bool) {
+    let at_oldest = if g.view.overlay is .Find(b) { b.active == 0 } else { false }
+    let waits = older && at_oldest && pane.replica.older_comes
+    if g.search is .Some(s) { g.search = .Some(Search { waits, ..s }) }
+    if !waits { lend(mut g, mut pane) { mut v => v.find_next(if older { -1 } else { 1 }) } }
+}
+
+/// The older lines are here, or there are none.
+pub fn Glass.step_on(mut g: Glass, mut pane: bphux.state.Pane) {
+    let waits = if g.search is .Some(s) { s.waits } else { false }
+    let has_older = if g.view.overlay is .Find(b) { b.active > 0 } else { false }
+    if waits && !g.view.find_dirty && (has_older || !pane.replica.older_comes) { g.step(mut pane, true) }
 }
 
 priv fn search(mut v: ui.terminal.PaneState, text: str, exact: bool, from: u64) {
@@ -78,4 +137,16 @@ pub fn Glass.show_first(mut g: Glass, mut pane: bphux.state.Pane) {
     let (query, exact) = (b.query.clone(), b.case_sensitive)
     let from = g.from(.Bottom, pane.replica.screen)
     lend(mut g, mut pane) { mut v => search(mut v, query, exact, from) }
+}
+
+/// Shows the newest match, or the oldest.
+pub fn Panes.show_last(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, newest: bool) {
+    let i = p.all.find_index({ g => g.pane == on }) ?? { return }
+    let .Find(b) = p.all[i].view.overlay else { return }
+    if b.matches.is_empty() { return }
+    let at = if newest { b.matches.len() - 1 } else { 0 }
+    let row = b.matches[at].abs_row
+    p.all[i].view.overlay = .Find(ui.terminal.FindBar { query: b.query.clone(), matches: b.matches.clone(), active: at, case_sensitive: b.case_sensitive })
+    lend(mut p.all[i], mut pane) { mut v => show(mut v, row) }
+    p.all[i].seen = .None
 }

@@ -200,10 +200,10 @@ const fn button(button: MouseButton) -> (&'static str, u32) {
 }
 
 impl Pointer {
-    /// What the pointer did at a point of the picture that is `dense` pixels
-    /// for each of the page's.
+    /// What the pointer did at a place of the picture, which has `dense` pixels
+    /// for each point of the page.
     pub(crate) fn did(&mut self, event: &MouseEvent, dense: f64, now: Instant) -> Asks {
-        let (x, y) = (event.x / dense, event.y / dense);
+        let (x, y) = (event.x, event.y);
         // A terminal's wheel is four buttons.
         let turned = match event.button {
             MouseButton::Four => Some((0.0, -NOTCH)),
@@ -222,7 +222,7 @@ impl Pointer {
         let kind = match event.action {
             MouseAction::Motion => "mouseMoved",
             MouseAction::Press => {
-                self.pressed(event.button, (x, y), now);
+                self.pressed(event.button, (x / dense, y / dense), now);
                 self.held |= bit;
                 "mousePressed"
             }
@@ -251,7 +251,7 @@ impl Pointer {
     }
 }
 
-/// Go on by so many points, with the pointer there.
+/// Go on by so many points, with the pointer at that place of the picture.
 pub(crate) fn wheel(
     (x, y): (f64, f64),
     (dx, dy): (f64, f64),
@@ -365,7 +365,7 @@ mod tests {
             .1;
         assert_eq!(
             (&down["x"], &down["y"], &down["clickCount"]),
-            (&json!(50.0), &json!(20.0), &json!(1))
+            (&json!(100.0), &json!(40.0), &json!(1))
         );
         let moved = does(MouseAction::Motion, MouseButton::Left, 200.0)
             .remove(0)

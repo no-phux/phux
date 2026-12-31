@@ -115,3 +115,18 @@ test "the bar says how many matches there are, and when there can be more" {
     assert counted("a", Tally { at: 3, of: 200, more: true }) == ("3 of 200+", "3/200+")
     assert counted("a", Tally { at: 3, of: 200, busy: true }) == ("3 of 200+", "3/200+")
 }
+
+test "a match can be seen and read in the colours of a theme, and has its yellow" {
+    let own = marked(.Dark, rgb_of(0xe0e4eb), rgb_of(0x0f1116), rgb_of(0xe5c07b))
+    assert own.active_match_bg == rgb_of(0xe5c07b) && own.match_bg == colours(.Dark).match_bg
+    // Solarized, whose letters are close to its ground, in the dark and in the light. Its yellow hardly shows on that.
+    for (kind, text, ground, yellow) in [(ui.terminal.ThemeKind.Dark, 0x839496u32, 0x002b36u32, 0xb58900u32), (.Light, 0x657b83, 0xfdf6e3, 0xb58900)] {
+        let t = marked(kind, rgb_of(text), rgb_of(ground), rgb_of(yellow))
+        let plain = ui.terminal.srgb_contrast_ratio(rgb_of(text), rgb_of(ground))
+        assert ui.terminal.srgb_contrast_ratio(rgb_of(text), mixed(rgb_of(ground), t.match_bg, 0.62)) >= plain * 0.87
+        assert mixed(rgb_of(ground), t.match_bg, 0.62) != rgb_of(ground)
+        assert ui.terminal.srgb_contrast_ratio(t.active_match_bg, rgb_of(ground)) >= 1.5
+    }
+    // A yellow that is lost on the ground is not taken.
+    assert marked(.Light, rgb_of(0x1f2328), rgb_of(0xfafbfd), rgb_of(0xffe000)).active_match_bg == colours(.Light).active_match_bg
+}

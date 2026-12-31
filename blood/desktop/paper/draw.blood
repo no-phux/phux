@@ -8,7 +8,12 @@ pub enum Msg {
 
 /// A part of the text that stands out: found or marked.
 @derive(Copy)
-pub struct Lit { pub span: Span, pub ink: ui.Color }
+pub struct Lit {
+    pub span: Span,
+    pub ink: ui.Color,
+    /// The colour of its letters, when theirs could not be read there.
+    pub over: Option<ui.Color> = .None,
+}
 
 /// The row `i`, across `wide` points. `chosen` is the link that keys chose.
 pub fn row(p: Paper, f: desk.base.Facts, i: u64, wide: f32, lit: [Lit], chosen: u64, mut v: ui.View<Msg>) {
@@ -17,9 +22,30 @@ pub fn row(p: Paper, f: desk.base.Facts, i: u64, wide: f32, lit: [Lit], chosen: 
         // All of these before the first letter: later ones are not drawn.
         marks(p, f, r, mut v)
         for k in r.from..r.to { ground(p, f, r, p.parts[k], chosen > 0 && p.parts[k].link == chosen, mut v); for l in lit { shine(p, f, r, p.parts[k], l, mut v) } }
-        for k in r.from..r.to { part(p, f, r, p.parts[k], k - r.from, mut v) }
+        let n: u64 = 0
+        for k in r.from..r.to { for (x, over) in pieces(p, f, r, p.parts[k], lit) { part(p, f, r, x, over, n, mut v); n += 1 } }
     }
     if r.kind is .Rule | .Space { v.decorative() }
+}
+
+priv fn Paper.part_between(p: Paper, f: desk.base.Facts, r: Row, x: Part, from: u64, to: u64) -> Part {
+    let out = x
+    out.at = x.at + p.wide_between(f, r.kind, x.ink, x.from, from)
+    out.from = from
+    out.to = to
+    out.wide = p.wide_between(f, r.kind, x.ink, from, to)
+    out
+}
+
+/// A part of a row, cut where its letters change their colour.
+pub fn pieces(p: Paper, f: desk.base.Facts, r: Row, x: Part, lit: [Lit]) -> Vec<(Part, Option<ui.Color>)> {
+    for l in lit {
+        let (from, to) = (std.num.max(x.from, l.span.from), std.num.min(x.to, l.span.to))
+        if l.over is .None || from >= to || x.ink is .Button | .Fold | .Done | .Open { continue }
+        let cut = [(x.from, from, Option<ui.Color>.None), (from, to, l.over), (to, x.to, .None)]
+        return [(p.part_between(f, r, x, c.0, c.1), c.2) for c in cut if c.0 < c.1]
+    }
+    [(x, .None)]
 }
 
 priv fn Paper.is_fresh(p: Paper, to: str) -> bool { p.fresh.any({ x => x.0 == to }) }
@@ -84,7 +110,7 @@ priv fn shine(p: Paper, f: desk.base.Facts, r: Row, x: Part, l: Lit, mut v: ui.V
     let (from, to) = (std.num.max(x.from, l.span.from), std.num.min(x.to, l.span.to))
     if from >= to { return }
     let at = x.at + p.wide_between(f, r.kind, x.ink, x.from, from) + if x.ink is .Button { BUTTON } else { 0.0 }
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(at, r.pad, p.wide_between(f, r.kind, x.ink, from, to), r.text), fill: l.ink })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(at, r.pad, p.wide_between(f, r.kind, x.ink, from, to), r.text), fill: l.ink, radius: 2.5 })
 }
 
 priv fn face(p: Paper, f: desk.base.Facts, r: Row, ink: bphux.paper.Ink) -> u8 {
@@ -92,7 +118,7 @@ priv fn face(p: Paper, f: desk.base.Facts, r: Row, ink: bphux.paper.Ink) -> u8 {
     match ink { .Head if r.kind.is_quiet() => ui.FACE_REGULAR, .Strong | .Head => ui.FACE_BOLD, .Slant => f.faces.leans, _ => ui.FACE_REGULAR }
 }
 
-priv fn part(p: Paper, f: desk.base.Facts, r: Row, x: Part, k: u64, mut v: ui.View<Msg>) {
+priv fn part(p: Paper, f: desk.base.Facts, r: Row, x: Part, over: Option<ui.Color>, k: u64, mut v: ui.View<Msg>) {
     let size = p.size(f, r.kind, x.ink)
     // The room in a button is no part of its name.
     let (said, in_by): (str, f32) = if x.ink is .Button { (p.text_of(x).replace("\u{A0}", " ").trim().clone(), p.wide_as(f, r.kind, x.ink, 0xA0, 1) + BUTTON) } else { (p.text_of(x).trim_end().clone(), 0.0) }
@@ -105,7 +131,7 @@ priv fn part(p: Paper, f: desk.base.Facts, r: Row, x: Part, k: u64, mut v: ui.Vi
             v.row("sign", ui.Box { w: .Fixed { pt: size }, h: .Fill, align: .Center }) { mut v => v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut c => desk.base.chevron(folded, f.look.quiet, mut c) } }
             said = said["▸ ".len..].clone()
         }
-        let look = ui.Style { font: ui.Font.sized(size, face(p, f, r, x.ink)), color: .Some(colour(f, r.kind, x)), text_trim: .Cap, skip_text_measure: true, hover_bg: if x.link > 0 { .Some(f.look.picked) } else { .None } }
+        let look = ui.Style { font: ui.Font.sized(size, face(p, f, r, x.ink)), color: .Some(over ?? colour(f, r.kind, x)), text_trim: .Cap, skip_text_measure: true, hover_bg: if x.link > 0 { .Some(f.look.picked) } else { .None } }
         // A little more than was reckoned: letters that keep apart must not cost the last one.
         desk.base.one_line("text", said, .Fixed { pt: (x.wide - 2.0 * in_by) * 1.03 + 2.0 }, look, mut v)
         if x.link > 0 && p.is_fresh(p.doc.links[x.link - 1]) { return }

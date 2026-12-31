@@ -65,6 +65,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     let called = a.names_shown()
     a.say_kept()
     a.unsay_no_talk()
+    a.settle_across()
     for w in 0..a.windows.len() {
         if a.stand_still(w) { changed = true }
         a.arrive(w)
@@ -77,6 +78,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     let kept: Vec<desk.base.PaneRef> = []
     for w in a.windows { keep_all(w.facts.frames, mut kept); keep_all(w.drawn().frames, mut kept); kept.append_move(w.kept_panes.clone()) }
     a.panes.keep(kept)
+    a.settle_through()
     if a.seek_on() { changed = true }
     if a.list_ran() { changed = true }
     // What was drawn right after a message had the facts from before it.

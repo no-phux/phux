@@ -20,6 +20,7 @@ use crate::wire::encode::Encoder;
 use crate::wire::frame::{FileChunk, FrameKind, MAX_FILE_UPLOAD_CHUNK, write_file_chunk};
 
 pub mod clipboard;
+pub mod find;
 pub mod one_attach;
 
 /// What Git knows of a folder. Asked a [`CheckoutAsked`], it answers a
@@ -125,6 +126,9 @@ pub const APPROVE: &str = "host.approve";
 /// [`TextBlock`](crate::search::TextBlock) in [`JSON`], one without rows once
 /// there are no older ones.
 pub const TEXT: &str = "text";
+/// The method of a block that looks through itself and shows the match, asked a
+/// [`find::Asked`].
+pub const FIND: &str = "find";
 
 /// How each is asked.
 pub const JSON: &str = "host.json/1";

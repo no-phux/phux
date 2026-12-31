@@ -1,0 +1,50 @@
+/// Finding in a tile that is neither a terminal nor a document. Only what made it can look through it, when that says it
+/// does, and shows the match there itself (`state/seek.blood` of the client).
+namespace desk.app
+
+/// Whether there is a way to look for something in the tile. What nobody can say yet counts as one: the bar waits, and
+/// goes when there is none.
+pub fn may_find(core: bphux.state.Core, tile: desk.base.Tile) -> bool {
+    has_text(core, tile) || (core.finds_itself(tile.pane.pane) ?? true)
+}
+
+/// All of its text is here, or would be.
+priv fn has_text(core: bphux.state.Core, tile: desk.base.Tile) -> bool {
+    if tile.kind is .Terminal | .Talk { return true }
+    if core.content_at(tile.pane.pane) is .Some(k) { core.contents[k].body() is .Coming | .Paper } else { false }
+}
+
+/// What the search does in such a tile. True when that was all there is to do.
+pub fn App.touch_through(mut a: App, on: desk.base.PaneRef, touch: desk.base.Touch) -> bool {
+    if !(touch is .Find { .. } | .Step { .. } | .Found) { return false }
+    let n = a.line(on.line) ?? { return false }
+    match touch {
+        .Find { text, exact } if a.lines[n].core.finds_itself(on.pane) == .Some(true) && a.is_picture_at(n, on.pane) => { a.lines[n].core.seek(on.pane, text, exact); true },
+        .Step { older } => a.lines[n].core.seek_step(on.pane, older),
+        .Found => { a.lines[n].core.seek_ends(on.pane); false },
+        _ => false,
+    }
+}
+
+priv fn App.is_picture_at(a: App, n: u64, pane: bphux.state.PaneId) -> bool {
+    let k = a.lines[n].core.content_at(pane) ?? { return false }
+    a.lines[n].core.contents[k].body() is .Picture | .Other
+}
+
+/// What is found there. None while nobody was asked.
+pub fn found_through(core: bphux.state.Core, tile: desk.base.Tile) -> Option<desk.base.Tally> {
+    if has_text(core, tile) { return tile.found }
+    for s in core.seeks { if s.pane == tile.pane.pane { return .Some(desk.base.Tally { at: s.hits.at, of: s.hits.of, more: s.hits.more, busy: s.busy() }) } }
+    .None
+}
+
+/// Nothing stays marked in a tile once no window looks for something in it, whatever closed the bar or took the tile away.
+pub fn App.settle_through(mut a: App) {
+    for n in 0..a.lines.len() {
+        let line = a.lines[n].id
+        for pane in [s.pane.clone() for s in a.lines[n].core.seeks] {
+            let on = desk.base.PaneRef { line, pane: pane.clone() }
+            if !a.windows.any({ w => w.facts.finds_in() == .Some(on.clone()) && w.facts.tile(on) is .Some(_) }) { a.lines[n].core.seek_ends(pane) }
+        }
+    }
+}

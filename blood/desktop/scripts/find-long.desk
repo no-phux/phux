@@ -1,0 +1,31 @@
+# On a phone: what is found is at the start of far more lines than a pane keeps here.
+focus
+size 393 852
+phone 59 34
+wait work
+click work
+sleep 300
+click 200 500
+type clear; seq -f 'row %.0f end' 24000; echo do""ne
+key enter
+wait done
+click More
+wait Find
+run find-in-pane
+wait Older match
+type row 1234 end
+wait 1 of 1
+wait row 1235 end
+shot found.png
+key escape
+gone Older match
+run scroll-to-bottom
+wait row 24000 end
+# Without a match it goes back to the end.
+run find-in-pane
+wait Older match
+type row 1234 endless
+wait No matches
+key escape
+gone Older match
+wait row 24000 end

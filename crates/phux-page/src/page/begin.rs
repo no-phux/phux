@@ -14,6 +14,7 @@ use super::{Film, Page, Place, TITLE};
 use crate::address::{EMPTY, FORBIDDEN, HELD, address, outward};
 use crate::browser;
 use crate::declare::{FORMAT, JPEG, Options, PICTURE, PNG, SHARP};
+use crate::find::Finder;
 use crate::keys::Pointer;
 use crate::review::url_in;
 use crate::tools::{Event, Tools};
@@ -101,6 +102,7 @@ pub(super) async fn begin(
         return Err("its outputs have no name".to_owned());
     };
     let page = Page {
+        finder: Finder::new(tools.clone(), target.clone()),
         tools,
         voice: voice.clone(),
         film,

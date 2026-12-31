@@ -35,14 +35,20 @@ pub struct Replica {
     pub again: bool = false,
     pub phase: Phase,
     pub gen: Generation,
+    /// The one on screen while the next has only begun.
+    priv before: Generation = Generation {},
     pub seq: u64,
     /// Of a 2.0 view: whether its next picture leaves older lines out, whether they are not here, and
     /// whether they were asked for.
     priv short: bool = false,
     pub left_out: bool = false,
     pub asked_older: bool = false,
-    /// Whether it has room for all of the history, or only for the newest.
-    pub roomy: bool = true,
+    /// They are on their way.
+    pub older_comes: bool = false,
+    /// Some were let go of here, of those that there usually is no room for.
+    priv let_go: bool = false,
+    /// How much of its history it has room for.
+    pub room: Room = .Usual,
     pub stale_frames: u64,
     /// The pixels of a cell that the server was told last.
     priv cell: (u64, u64),
@@ -89,27 +95,33 @@ pub fn Replica.drop_replies(mut r: Replica) {
 pub fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
     let next = blank(r.size.0, r.size.1)
     next.pixel_size = pixels(r.size.0, r.size.1, r.cell)
-    if !r.roomy { hold_to(mut next, FEW_ROWS) }
+    hold_to(mut next, r.room)
     next.feed(sent)
     if next.modes.screen is .Primary {
         // The rest is with the server.
-        if !r.roomy { r.screen = move next; return false }
-        let whole = keep_history(mut r.screen, next, sent)
+        if r.room is .Few { r.screen = move next; return false }
+        let whole = keep_history(mut r.screen, next, sent, r.room)
         let kept = whole is .Some(_)
         r.screen = if move whole is .Some(t) { move t } else { move next }
         return kept
     }
     cover(mut r.screen, next.rows(), next.cols(), sent)
-    r.gets_room(r.roomy)
+    hold_to(mut r.screen, r.room)
     true
 }
 
-/// Room for `all` of the history, or only for the newest.
-pub fn Replica.gets_room(mut r: Replica, all: bool) {
-    r.roomy = all
-    // What was asked for does not stay in less.
-    if !all { r.asked_older = false }
-    hold_to(mut r.screen, if all { HISTORY_ROWS } else { FEW_ROWS })
+/// Room for so much of the history from now on.
+pub fn Replica.gets_room(mut r: Replica, room: Room) {
+    let was = r.room
+    if was == room { return }
+    r.room = room
+    // What was asked for does not stay in less, and in more there is a use for what had no room.
+    if room is .Few { r.asked_older = false }
+    if room is .All {
+        r.asked_older = false
+        if r.let_go { r.left_out = true }
+    }
+    hold_to(mut r.screen, room)
 }
 
 /// What the rows of a terminal are counted from: the oldest one it still has.
@@ -139,6 +151,9 @@ pub fn Replica.drop_picture(mut r: Replica) {
     let id = store.images[0].id
     let _ = r.screen.sink.kitty.execute(std.bytes.of_str("a=d,d=I,i=$id,q=2"), 0, 0, 0, vt.RowId.new(0), r.screen.is_alt_screen(), r.screen.size(), .None)
 }
+
+/// Which picture is on screen. The next one is not until it is whole.
+pub fn Replica.on_screen(r: Replica) -> Generation { if r.phase is .Live { r.gen } else { r.before } }
 
 /// Whether `screen` holds something to draw. After a resize the last whole screen stands until the
 /// next one is there, so that the pane does not go blank in between.

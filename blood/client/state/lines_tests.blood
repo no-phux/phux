@@ -4,6 +4,8 @@ namespace bphux.state
 priv const FIRST: u64 = 1000
 /// So many lines a pane that keeps all has at least.
 priv const SURE: u64 = 15000
+/// More than any server here keeps.
+priv const MOST: u64 = 100000
 
 /// A pane that prints `line N` for ever, as its server has it, and what a person at the client expects.
 priv struct Lines {
@@ -16,8 +18,8 @@ priv struct Lines {
     first: u64 = 0,
     since: u64 = 0,
     next: u64 = 0,
-    /// Questions for older lines without an answer yet.
-    asks: u64 = 0,
+    /// The questions for older lines without an answer yet: for how many, where 0 is all.
+    asks: Vec<u64> = [],
     /// The line on top of the view, and whether they went to the oldest one.
     reads: Option<u64> = .None,
     oldest: bool = false,
@@ -72,10 +74,15 @@ priv fn Lines.draws(mut l: Lines, above: u64) fails { std.Malformed } {
     if l.oldest { l.reads = .Some(l.here()) }
 }
 
+priv fn Lines.searched(l: Lines) -> bool { l.c.client.panes[l.pane()].searched }
+
+/// How many lines a VIEW_UP is for.
+priv fn lines_asked(body: [u8]) -> u64 { let n: u64 = 0; for b in (bphux.field(body, 4) ?? b"\x01\x00")[1..] { n = n * 256 + b.to_u64() }; n }
+
 /// Everything that has to be so at any time.
 priv fn Lines.check(mut l: Lines) needs { std.test.Asserts } {
     l.c.settle()
-    for f in gone_out(mut l.c) { if f.0 == bphux.server.VIEW_UP { l.asks += 1; l.is("asks ${l.screen().viewport_offset() > 0 || l.c.client.copy is .Some(_)}", "asks true") } }
+    for f in gone_out(mut l.c) { if f.0 == bphux.server.VIEW_UP { l.asks.push(lines_asked(f.1)); l.is("asks ${l.searched() || l.screen().viewport_offset() > 0 || l.c.client.copy is .Some(_)}", "asks true") } }
     let here = l.here()
     let total = l.screen().total_rows()
     // What is here is the newest of what the server has.
@@ -95,8 +102,10 @@ priv fn Lines.check(mut l: Lines) needs { std.test.Asserts } {
     // Whoever is at the top has all there is, or it is on its way.
     if l.screen().viewport_offset() > 0 && l.top() == here {
         let most = std.num.max(l.first, l.next.saturating_sub(SURE))
-        l.is("${here <= most || l.asks > 0}", "true")
+        l.is("${here <= most || !l.asks.is_empty()}", "true")
     }
+    // And whoever searches has all that the server has.
+    if l.searched() { l.is("${here <= l.first || l.asks.contains(0)}", "true") }
 }
 
 priv fn Lines.check_copy(mut l: Lines, here: u64, total: u64) needs { std.test.Asserts } {
@@ -145,7 +154,8 @@ priv fn Lines.does(mut l: Lines, what: u64, mut t: std.Tape) fails { std.Malform
             l.c.client.panes[i].replica.screen.set_selection(vt.Selection { anchor: vt.AbsPoint.new(row, 0), focus: vt.AbsPoint.new(row, 39), kind: .Char })
             l.picked = .Some((a, l.screen().selected_text()))
         },
-        _ if l.asks > 0 => { l.did.push(" answer"); l.asks -= 1; l.draws(bphux.HISTORY_ROWS)? },
+        15 | 16 => { l.did.push(" search"); let i = l.pane(); l.c.client.panes[i].searched = !l.searched() },
+        _ if !l.asks.is_empty() => { let n = l.asks.remove(0) ?? 0; l.did.push(" answer ${n}"); l.draws(if n == 0 { MOST } else { n })? },
         _ => { let n = t.pick(3000); l.did.push(" print ${n}"); l.prints(false, n)? },
     }
 }
@@ -171,7 +181,7 @@ test "what someone reads and selects stays what it is, whatever the program and 
     // Some have looked at the oldest line before.
     let before: Vec<u64> = if t.pick(3) == 0 { [9, 19, 11] } else { [] }
     for n in 0..t.pick(14) + 2 + before.len() {
-        l.does(if n < before.len() { before[n] } else { t.pick(20) }, mut t)?
+        l.does(if n < before.len() { before[n] } else { t.pick(22) }, mut t)?
         l.check()
     }
 }
