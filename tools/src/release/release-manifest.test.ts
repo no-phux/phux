@@ -23,15 +23,12 @@ import {
   serverAssetName,
   TARGETS,
 } from "./manifest.ts";
+import { assetDigests, hasDesktop, recordedDigest, verifiedAsset } from "./release-assets.ts";
 import {
-  assetDigests,
-  hasDesktop,
   ltsRefusal,
   newestStable,
-  recordedDigest,
   releaseManifest,
   soakPassed,
-  verifiedAsset,
   verifiedDesktop,
   verifiedDist,
 } from "./release-manifest.ts";
