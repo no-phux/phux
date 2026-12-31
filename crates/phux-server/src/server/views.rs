@@ -82,6 +82,8 @@ pub(super) struct Had {
     size: Option<Size>,
     /// It left something out.
     lacks: bool,
+    /// It was asked for by this view when its block had had so many sizes.
+    of: Option<u64>,
 }
 
 impl Had {
@@ -110,6 +112,8 @@ pub(super) enum State {
 #[derive(Debug, Default)]
 pub(super) struct Held {
     asked: u64,
+    /// How many sizes its block had had by then.
+    sizes: u64,
     /// The last chunk its client has, if it was following.
     from: Option<u64>,
     /// Its picture, while a chunk that it stands for is still to come.
@@ -226,11 +230,19 @@ impl Server {
             }
             match item {
                 Item::Chunk { seq, body } => self.chunk(id, *seq, body),
+                // It was drawn at this size when it was opened.
+                Item::Cut { why, cut }
+                    if *why == CutWhy::Resized && self.is_sized(id) && self.has_all(id, cut) => {}
                 // It would show nothing new, and leave out what they read back in.
                 Item::Cut { why, cut } if *why == CutWhy::Final && self.has_all(id, cut) => {}
                 Item::Cut { cut, .. } => self.cut(id, cut, false),
                 Item::Record(_) | Item::Snapshot(_) => {}
             }
+        }
+        if let Item::Cut { why, .. } = item
+            && *why == CutWhy::Resized
+        {
+            self.sizes.drawn(at.block);
         }
     }
 
@@ -298,6 +310,7 @@ impl Server {
             return;
         }
         let stream = id.1;
+        let mut of = None;
         let chunks = match &mut view.state {
             State::Waits(held) if held.lost > cut.after => return self.draw(id),
             State::Waits(held) => {
@@ -312,6 +325,7 @@ impl Server {
                         bytes: wire::Data(Bytes::clone(&body)),
                     });
                 }
+                of = own.then_some(held.sizes);
                 std::mem::take(&mut held.chunks)
             }
             State::Follows(_) | State::Behind | State::Shows(_) => VecDeque::new(),
@@ -321,6 +335,7 @@ impl Server {
         view.had = Had {
             size: cut.size,
             lacks: cut.leaves_out,
+            of,
         };
         if own {
             view.up = None;
@@ -378,6 +393,7 @@ impl Server {
             State::Behind | State::Shows(_) => Held::default(),
         };
         held.asked = asked;
+        held.sizes = self.sizes.count(view.block);
         held.drawn = None;
         view.state = State::Waits(held);
         let open = OpenView {
