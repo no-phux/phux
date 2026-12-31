@@ -1,4 +1,4 @@
-/// Text size by two fingers. A phone has no file of settings: it keeps the size with what was open.
+/// Two fingers preview the size locally. Only the final size goes to Settings.
 namespace desk.app
 
 /// How far two fingers are with what they do.
@@ -17,9 +17,18 @@ pub fn App.pinch(mut a: App, win: u32, how: Pinching) -> Option<f32> {
         .Ends => desk.pane.pinch_ends(mut a.windows[w].areas.pane, true),
         .Stops => desk.pane.pinch_ends(mut a.windows[w].areas.pane, false),
     }
-    if how is .Ends && size is .Some(n) { a.letters_are(n) }
+    if how is .Ends && size is .Some(n) {
+        a.letters_are(n)
+        let out = desk.base.Out {}
+        a.windows[w].save_size(n, mut out)
+        a.carry_out(w, mut out)
+    }
     if size is .Some(_) { a.behind = true }
     size
+}
+
+priv fn Window.save_size(mut w: Window, n: f32, mut out: desk.base.Out) {
+    desk.settings.pinched(mut w.areas.settings, w.facts, n, mut out)
 }
 
 /// All text has that size from now on.

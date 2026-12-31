@@ -23,6 +23,7 @@ wait Theme
 sleep 100
 shot settings.png
 key escape
+wait work
 click work
 wait $
 type clear; echo alpha$((6*7))

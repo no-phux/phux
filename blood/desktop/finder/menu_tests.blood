@@ -1,6 +1,76 @@
 /// The menu of a pane, under a pointer and under a finger.
 namespace desk.finder
 
+test "the title picker resumes a session on its own line and leaves intake out" {
+    let f = some_facts()
+    f.hand = .Some(desk.base.Hand {})
+    f.window.w = 393.0
+    f.window.h = 852.0
+    let menu = desk.base.Over { area: "finder", what: "sessions", on: f.focus.clone() }
+    f.over = [menu.clone()]
+    f.computers[0].sessions.push(desk.base.Session { name: "hidden", intake: true, line: line() })
+    let s = State {}
+    let all = rows(s, f, menu)
+    assert names(all) == "work All Sessions New Session"
+    assert all[0].current && all[0].detail.is_empty()
+    let other = desk.base.LineId { n: 2, gen: 1 }
+    f.computers.push(desk.base.Computer { name: "lab", up: true, sessions: [desk.base.Session { name: "work", line: other }] })
+    let both = rows(s, f, menu)
+    assert both[0].detail == "gcp" && both[1].detail == "lab" && !both[1].current
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    assert out.asks[0] is .Close
+    assert out.asks[1] is .Show { place, .. } && place.line == other && place.session == "work" && place.pane is .None
+}
+
+priv fn picker_view(f: desk.base.Facts, mut v: ui.View<Msg>) { over(State {}, f, f.over[0], mut v) }
+
+test "workspace paging follows the drag, cancels cleanly and refuses a replaced session" {
+    let f = some_facts()
+    f.over = [desk.base.Over { area: "finder", what: "sessions" }]
+    f.computers[0].sessions.push(desk.base.Session { name: "next", line: line() })
+    let s = State {}
+    let out = desk.base.Out {}
+    let d = ui.DragEvent { kind: .Start, x: 140.0, y: 120.0, start_x: 140.0, start_y: 120.0, dx: 0.0, dy: 0.0, rect: ui.Rect.new(0.0, 0.0, 300.0, 400.0) }
+    update(mut s, f, .Pan { drag: d, stride: 300.0, row: 0 }, mut out)
+    update(mut s, f, .Pan { drag: ui.DragEvent { kind: .Move, dx: -120.0, ..d }, stride: 300.0, row: 0 }, mut out)
+    assert s.pull > 0.39 && s.pull < 0.41 && s.space == 0 && out.asks.is_empty()
+    update(mut s, f, .Pan { drag: ui.DragEvent { kind: .Cancel, ..d }, stride: 300.0, row: 0 }, mut out)
+    assert s.pull == 0.0 && s.space == 0 && out.asks.is_empty()
+    update(mut s, f, .Browse { by: 1 }, mut out)
+    assert s.space == 1
+    update(mut s, f, .Pan { drag: d, stride: 300.0, row: 1 }, mut out)
+    f.computers[0].sessions[1].name = "replacement"
+    update(mut s, f, .Pan { drag: ui.DragEvent { kind: .End, ..d }, stride: 300.0, row: 1 }, mut out)
+    assert out.asks.is_empty()
+}
+
+test "the title picker sits below the strip and aligns names across rows at large text sizes" {
+    for scale in [1.0f32, 1.6] {
+        let f = some_facts()
+        f.hand = .Some(desk.base.Hand { safe: ui.Insets { left: 8.0, top: 59.0, right: 8.0, bottom: 100.0 }, text: scale })
+        f.window.w = 393.0
+        f.window.h = 700.0
+        f.over = [desk.base.Over { area: "finder", what: "sessions", on: f.focus.clone() }]
+        let head = ui.Rect.new(16.0, 59.0, 350.0, 48.0)
+        f.frames = [desk.base.Frame { line: line(), tiles: [desk.base.Tile { pane: pane(1), head, at: ui.Rect.new(16.0, 107.0, 350.0, 400.0) }] }]
+        f.computers[0].sessions.push(desk.base.Session { name: "workspace".repeat(20), line: line() })
+        let scene = ui.Scene.open<Msg>(256, f.window.w, f.window.h)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(f, mut shell, ui.OutlineText {}, picker_view)
+        let menu = ui.Id.root().child("place").child("keys")
+        let box = scene.rect_of(menu) ?? { assert false; return }
+        assert box.x == 16.0 && box.right() == 377.0 && box.y == head.bottom() + desk.base.TIGHT
+        assert box.bottom() <= f.low() - desk.base.AROUND
+        let rows = menu.child("sessions").child("rows").child("all")
+        let first = scene.rect_of(rows.child("row0").child("name")) ?? { assert false; return }
+        let last = scene.rect_of(rows.child("row1").child("name")) ?? { assert false; return }
+        assert first.x == last.x && last.right() <= box.right() - desk.base.AROUND
+        assert last.y - first.y == f.row_high()
+    }
+}
+
 test "the menu of an agent's pane leads to its conversation, or shows that there is only its terminal" {
     let f = some_facts()
     let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
@@ -40,7 +110,7 @@ test "pane options go back without closing and keep the original target" {
     f.over = [menu.clone()]
     let s = State {}
     let out = desk.base.Out {}
-    assert names(rows(s, f, menu)) == "Split Right Pane Options"
+    assert names(rows(s, f, menu)) == "Split Right Pane Options Settings"
     update(mut s, f, .Take { row: .Some(1) }, mut out)
     assert names(rows(s, f, menu)) == "Back Rename Pane Close Pane"
     update(mut s, f, .Take { row: .Some(0) }, mut out)
@@ -56,7 +126,7 @@ test "in a hand a file is attached from the menu beside Paste, and a computer ha
     let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
     assert names(rows(State {}, f, menu)) == "Copy Paste Split Right"
     f.hand = .Some(desk.base.Hand { far: true })
-    assert names(rows(State {}, f, menu)) == "Copy Paste Attach Photo or File Split Right"
+    assert names(rows(State {}, f, menu)) == "Copy Paste Attach Photo or File Split Right Settings"
 }
 
 test "in a hand the menu fills the window with a pane only where it shows several" {
@@ -65,9 +135,9 @@ test "in a hand the menu fills the window with a pane only where it shows severa
     f.hand = .Some(desk.base.Hand {})
     let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
     f.window = ui.WindowInfo { w: 951.0, h: 669.0, scale: 3.0, focused: true }
-    assert names(rows(State {}, f, menu)) == "Fill Window"
+    assert names(rows(State {}, f, menu)) == "Fill Window Settings"
     f.window.w = 393.0
-    assert names(rows(State {}, f, menu)).is_empty()
+    assert names(rows(State {}, f, menu)) == "Settings"
 }
 
 priv fn copies(all: [Row]) -> Vec<str> { [r.title.clone() for r in all if r.go is .Run { name } && name.starts_with("copy-pane-")] }

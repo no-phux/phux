@@ -105,7 +105,8 @@ priv fn App.settle_once(mut a: App) -> bool {
     for w in mut a.windows {
         w.facts.look = a.look.clone()
         w.facts.look.finish = a.manner.finish
-        w.facts.smoothing = desk.base.Timing { level: a.manner.smoothing, style: a.manner.motion }
+        let level = if a.hand is .Some(_) && a.motion is .Instant { desk.base.Smoothing.Off } else { a.manner.smoothing }
+        w.facts.smoothing = desk.base.Timing { level, style: a.manner.motion }
         w.facts.system = a.shade.system
         w.facts.held = desk.waiting.held_ids(w.areas.waiting).len()
         w.facts.undo = undo.clone()

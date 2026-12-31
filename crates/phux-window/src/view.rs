@@ -35,6 +35,9 @@ const TRIES_EVERY: Duration = Duration::from_secs(1);
 /// And after this long without a word: Hyprland says nothing of a monitor that
 /// is off until it is on again.
 const SILENT: Duration = Duration::from_secs(5);
+/// How long a button or a key is down at least: a game looks at them some 35
+/// times a second, and never sees one that comes up at once.
+pub(crate) const TAP: Duration = Duration::from_millis(40);
 
 /// A picture that is ready.
 struct Drawn {
@@ -61,7 +64,7 @@ pub(crate) struct View {
     every: u32,
     hands: Hands,
     /// The buttons of the mouse that are held.
-    held: Vec<u32>,
+    held: Vec<(u32, Instant)>,
     outlets: Vec<(&'static str, Outlet)>,
     /// The next picture is due though nothing changed.
     is_new: bool,
@@ -145,14 +148,14 @@ impl View {
     }
 
     /// Do what everything that is seen can do. What it is not for comes back.
-    pub(crate) fn does(&mut self, order: Order) -> Result<Option<Order>> {
+    pub(crate) async fn does(&mut self, order: Order) -> Result<Option<Order>> {
         for (_, outlet) in &mut self.outlets {
             self.is_new |= outlet.hears(&order);
         }
         match order {
             Order::Input(input) => {
                 if let Some(event) = self.hands.takes(&input, &self.voice) {
-                    self.carry_out(event)?;
+                    self.carry_out(event).await?;
                 }
                 Ok(None)
             }
@@ -175,7 +178,7 @@ impl View {
 
     /// Whoever held a key or a button here cannot let go of it any more.
     pub(crate) fn lets_go(&mut self) -> Result<()> {
-        for button in std::mem::take(&mut self.held) {
+        for (button, _) in std::mem::take(&mut self.held) {
             self.screen.button(button, false)?;
         }
         if self.keyboard.is_held() {
@@ -341,7 +344,7 @@ impl View {
         }
     }
 
-    fn carry_out(&mut self, event: InputEvent) -> Result<()> {
+    async fn carry_out(&mut self, event: InputEvent) -> Result<()> {
         match event {
             InputEvent::Key(key) => {
                 let mut acts = self.keyboard.did(&key);
@@ -352,7 +355,7 @@ impl View {
                 }
                 self.screen.acts(&acts)
             }
-            InputEvent::Mouse(mouse) => self.points(&mouse),
+            InputEvent::Mouse(mouse) => self.points(&mouse).await,
             InputEvent::Paste(paste) => {
                 self.pastes(String::from_utf8_lossy(&paste.data).into_owned())
             }
@@ -391,7 +394,7 @@ impl View {
         self.screen.points((pixel(x), pixel(y)), self.sides())
     }
 
-    fn points(&mut self, event: &MouseEvent) -> Result<()> {
+    async fn points(&mut self, event: &MouseEvent) -> Result<()> {
         // Whoever held a button has left: it comes up where the pointer is now.
         let is_outside = event.action == MouseAction::Release && event.x < 0.0;
         if !is_outside {
@@ -424,11 +427,15 @@ impl View {
             MouseButton::Nine => 4,
             _ => return Ok(()),
         };
-        self.held.retain(|held| *held != number);
+        // A viewer may send a whole click at once.
+        if let Some(at) = self.held.iter().position(|(held, _)| *held == number) {
+            let (_, since) = self.held.remove(at);
+            tokio::time::sleep(TAP.saturating_sub(since.elapsed())).await;
+        }
         self.screen.acts(&[Keyboard::holds(event.mods)])?;
         self.screen.button(number, is_down)?;
         if is_down {
-            self.held.push(number);
+            self.held.push((number, Instant::now()));
             return Ok(());
         }
         self.screen.acts(&[Keyboard::holds(ModSet::empty())])

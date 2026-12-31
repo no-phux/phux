@@ -7,6 +7,16 @@ pub const MARKS: u8 = 22
 /// In the app's own face, whose letters are wider than an icon of the same size.
 pub const ICON_SIZE: f32 = 1.4
 
+pub fn settings_icon(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
+    for i in 0..3 {
+        let y = 3.0 + i.to_f32() * 5.0
+        let x = if i == 1 { 10.5 } else { 5.5 }
+        p.line(ui.canvas.Pt.new(1.0, y), ui.canvas.Pt.new(x - 1.8, y), pen)
+        p.arc(ui.canvas.Pt.new(x, y), 1.6, 0.0, 6.284, pen)
+        p.line(ui.canvas.Pt.new(x + 1.8, y), ui.canvas.Pt.new(15.0, y), pen)
+    }
+}
+
 /// `ui.terminal` draws the usual separators of prompts itself.
 pub fn is_icon(letter: u32) -> bool { vt.glyph_is_pua(letter) && !ui.terminal.is_cell_art(letter) }
 

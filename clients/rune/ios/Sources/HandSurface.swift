@@ -430,6 +430,10 @@ final class HandSurface: UIView {
     private var swipeOffset: CGFloat { 32 * tanh(touches.displacement / 100) }
 
     func followSwipe() {
+        if phux_native_slide(handle, Float(touches.displacement), false) {
+            link?.isPaused = false
+            return
+        }
         guard !UIAccessibility.isReduceMotionEnabled else { return }
         let shift = CABasicAnimation(keyPath: "transform.translation.x")
         let offset = swipeOffset
@@ -442,6 +446,7 @@ final class HandSurface: UIView {
 
     private func settleSwipe(committed: Bool) {
         layer.removeAnimation(forKey: "swipe")
+        if phux_native_slide(handle, Float(touches.displacement), !committed) { return }
         guard !UIAccessibility.isReduceMotionEnabled else { return }
         let spring = CASpringAnimation(keyPath: "transform.translation.x")
         spring.fromValue = committed ? -swipeOffset : swipeOffset

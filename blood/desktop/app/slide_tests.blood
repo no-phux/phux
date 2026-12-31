@@ -1,0 +1,63 @@
+namespace desk.app
+
+test "a thumb reveals the folded neighbor before focus changes and can return without a switch" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let before = s.app.windows[0].facts.focus.clone()
+    let msg = s.app.windows[0].swipe(200.0, 320.0, -20.0) ?? { assert false; return }
+    s.app.windows[0].begin_slide(msg, -20.0)
+    let .Some(first) = s.app.windows[0].slide.clone() else { assert false; return }
+    assert first.to.pane != first.from
+    assert preview_for(s.app.windows[0].facts, first.to.pane) == [first.to.pane.clone()]
+    assert s.app.windows[0].track_slide(-135.0)
+    assert s.app.windows[0].slide is .Some(next) && reveal(next) > reveal(first)
+    assert s.has(first.to.position)
+    assert s.app.windows[0].same_destination(-135.0)
+    assert !s.app.windows[0].same_destination(135.0)
+    let folded = s.app.windows[0].facts.frames[0].folded.clone()
+    s.app.windows[0].facts.frames[0].folded = []
+    assert !s.app.windows[0].same_destination(-135.0)
+    s.app.windows[0].facts.frames[0].folded = move folded
+    s.app.windows[0].release_slide(false)
+    s.app.windows[0].advance_slide(1)
+    s.app.windows[0].advance_slide(200_000_001)
+    assert !s.app.windows[0].sliding()
+    assert s.app.windows[0].facts.focus == before
+    assert !s.has(first.to.position)
+}
+
+test "a single pane previews the used pane of the wrapping tab and honors reduced motion" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let first = s.app.windows[0].facts.focus.clone()
+    s.does("next-tab")?
+    let msg = s.app.windows[0].swipe(200.0, 320.0, -20.0) ?? { assert false; return }
+    s.app.windows[0].begin_slide(msg, -20.0)
+    assert s.app.windows[0].slide is .Some(x) && first == .Some(x.to.pane.clone()) && x.to.position == "Tab 1 of 2"
+    s.app.motion = .Instant
+    let _ = s.app.settle()
+    s.app.windows[0].begin_slide(msg, -20.0)
+    assert !s.app.windows[0].sliding()
+}
+
+test "the workspace strip reads folded panes without giving up focus or changing the layout" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let focus = s.app.windows[0].facts.focus.clone()
+    let tiles = s.app.windows[0].facts.frames[0].tiles.clone()
+    s.app.open_over(0, desk.base.Over { area: "finder", what: "sessions", on: focus.clone() })
+    let _ = s.app.settle()
+    assert shows_spaces(s.app.windows[0].facts)
+    let wanted = space_previews(s.app.windows[0].areas.finder, s.app.windows[0].facts)
+    assert !wanted.is_empty()
+    assert wanted.all({ on => focus != .Some(on.clone()) })
+    assert s.has("Current") && s.has("All Sessions")
+    assert s.app.windows[0].facts.focus == focus && s.app.windows[0].facts.frames[0].tiles == tiles
+    assert space_row(-1, 3) == 2 && space_row(3, 3) == 0
+}

@@ -91,11 +91,6 @@ pub fn Held.folder(h: Held) -> str needs { std.sys.Env, std.sys.Fs } {
     if h.storage.is_empty() { bphux.net.state_dir() } else { h.storage.clone() }
 }
 
-/// The settings of the phone, which are its own and not those of a computer.
-priv fn config_at(storage: str) -> str needs { std.sys.Env } {
-    if storage.is_empty() { bphux.net.config_path() } else { "${storage}/config.toml" }
-}
-
 priv fn Held.kept_at(h: Held) -> str needs { std.sys.Env, std.sys.Fs } { "${h.folder()}/phone.json" }
 
 /// Batch the JSON snapshot across a burst of input. The deadline never moves
@@ -166,6 +161,12 @@ priv fn Held.paint(mut h: Held) -> bool needs { ui.WindowHost } {
 pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     let now = std.sys.Clock.now()
     h.app.now = now
+    for w in mut h.app.windows {
+        if !w.settling_slide() { continue }
+        w.advance_slide(now)
+        h.surface.window.invalidate()
+        if !w.sliding() { h.app.behind = true }
+    }
     let news = h.edge.turn(mut h.app)
     let changed = false
     for l in mut h.app.lines { if l.turn() { changed = true } }

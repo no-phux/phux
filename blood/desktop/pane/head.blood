@@ -121,13 +121,8 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
     }
     // The space beside the title is a larger handle between splits.
     if f.hand is .Some(_) {
-        if x.folded.len() > 1 {
-            v.on_drag { e => .Some(.Title { on: t.pane.clone(), drag: e }) }
-            v.describe_label("Switch pane, ${t.name}")
-        } else {
-            v.on_drag { e => touch_title(f.compact(), t, e) }
-            v.describe_label("Menu of ${t.name}")
-        }
+        v.on_drag { e => .Some(.Title { on: t.pane.clone(), drag: e }) }
+        v.describe_label(if x.folded.len() > 1 { "Switch session, ${t.name}. Hold to switch pane" } else { "Switch session, ${t.name}" })
     } else if f.panes_shown() > 1 {
         v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
         v.describe_label("Move pane ${t.name}")
@@ -293,7 +288,8 @@ priv fn name(f: desk.base.Facts, t: desk.base.Tile, primary: str, under: str, he
     }
     v.describe_label(t.name)
     if f.hand is .Some(_) { return }
-    v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
+    v.describe_label("Switch session, ${t.name}. Drag to move pane")
+    v.on_drag { e => .Some(.Title { on: t.pane.clone(), drag: e }) }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, clicks } => if clicks % 2 == 0 { .Send(.Rename { on: t.pane.clone() }) } else { .Pass },
         .Down { button: .Right, .. } => .Send(.Menu { on: t.pane.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y }),

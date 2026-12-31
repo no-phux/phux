@@ -1,10 +1,21 @@
 /// What lies over the window: a dialog, a menu, or the card of what waits.
 namespace desk.app
 
-priv fn window_overlay(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
+priv fn window_overlay(w: Window, f: desk.base.Facts, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let switching = shows_spaces(f)
+    let away = gone_by(f, "workspace-zoom", switching, mut v)
+    if switching {
+        spaces(w.areas.finder, f, f.over[f.over.len() - 1], panes, away, mut v)
+        return
+    }
     let top = std.num.max(HEAD, w.corner.h)
     let open = f.over.any({ o => !desk.base.is_beside(o.area) })
     if !open && w.closing is .Some(c) {
+        if shows_spaces(c.facts) {
+            spaces(c.areas.finder, c.facts, c.facts.over[c.facts.over.len() - 1], panes, away, mut v)
+            untouched(false, mut v)
+            return
+        }
         lies_over(c.areas, c.facts, false, top, mut v)
     } else {
         lies_over(w.areas, f, true, top, mut v)
@@ -57,10 +68,14 @@ priv fn lies_over(a: Areas, f: desk.base.Facts, there: bool, top: f32, mut v: ui
     if f.over.is_empty() { return }
     let o = f.over[f.over.len() - 1].clone()
     if desk.base.is_beside(o.area) { return }
+    if f.hand is .Some(_) && (o.area == "settings" || o.in_settings) {
+        phone_settings(a, f, o, there, mut v)
+        return
+    }
     if o.area == "waiting" && f.hand is .None { card(a, f, o, there, top, mut v); return }
     v.rect("veil", ui.Box.fill().with_style(v.style(veil(f, o, there))))
     // A menu under a finger drops from the button that opened it.
-    let rise: f32 = if o.what != "menu" { 6.0 } else if f.hand is .Some(_) { -8.0 } else { 0.0 }
+    let rise: f32 = if o.what != "menu" && o.what != "sessions" { 6.0 } else if f.hand is .Some(_) { -8.0 } else { 0.0 }
     v.stack("over", ui.Box.fill().with_style(v.style(fading(desk.base.comes(f, rise), there)))) { mut v =>
         v.rect("behind", ui.Box.fill())
         v.describe_label("Close")
@@ -74,7 +89,7 @@ priv fn lies_over(a: Areas, f: desk.base.Facts, there: bool, top: f32, mut v: ui
 
 /// The rest of the window steps back behind a dialog, but not behind a menu or a name that is typed in its place.
 priv fn veil(f: desk.base.Facts, o: desk.base.Over, there: bool) -> ui.Style {
-    if o.what == "menu" || o.at is .Some(_) || o.what == "find" || o.what == "rename-pane" { return ui.Style.plain() }
+    if o.what == "menu" || o.what == "sessions" || o.at is .Some(_) || o.what == "find" || o.what == "rename-pane" { return ui.Style.plain() }
     let part: f32 = if f.look.kind is .Dark { 0.38 } else { 0.16 }
     ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, part)), ..fading(desk.base.comes(f, 0.0), there) }
 }
@@ -96,8 +111,8 @@ priv fn App.split_map(a: App, on: desk.base.PaneRef) -> Vec<bphux.state.Spot> {
 
 priv fn Window.present(mut w: Window, move over: desk.base.Over) {
     let top = w.top()
-    if top is .Some(t) && t.area == "settings" && t.what == "sheet" {
-        over.in_settings = settings_selector(over)
+    if top is .Some(t) && t.area == "settings" && (t.what == "sheet" || t.what == "section") {
+        over.in_settings = settings_selector(over) && (w.facts.hand is .None || over.area != "settings")
     }
     // Opening the same thing again moves the keyboard without stacking it.
     if top is .Some(t) && t.area == over.area && t.what == over.what {

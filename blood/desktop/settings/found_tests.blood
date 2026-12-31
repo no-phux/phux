@@ -22,3 +22,19 @@ test "Find lists the rows that no command opens, and goes to one without changin
     command(mut s, f, desk.base.named("settings"), .None, mut out)
     assert s.at == 1
 }
+
+test "on a phone Find goes to the section of a row, and lists none that a phone does not have" {
+    let f = facts()
+    f.over = []
+    f.hand = .Some(desk.base.Hand {})
+    let all = setting_commands(false, f.hand)
+    assert all.any({ c => c.name == "settings row=copy" }) && !all.any({ c => c.name == "settings row=start" })
+    let rows = sheet(false, f.hand)
+    for c in all {
+        let s = loaded("", "")
+        let out = desk.base.Out {}
+        command(mut s, f, desk.base.named(c.name), .None, mut out)
+        let pages = [over.what.clone() for a in out.asks if a is .Open { over }]
+        assert pages == ["sheet", "section"] && "settings row=${rows[s.at]}" == c.name
+    }
+}

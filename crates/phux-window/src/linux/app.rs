@@ -204,7 +204,7 @@ impl App {
     }
 
     async fn does(&mut self, order: Order) -> Result<()> {
-        let Some(order) = self.view.does(order)? else {
+        let Some(order) = self.view.does(order).await? else {
             return Ok(());
         };
         match order {
@@ -264,7 +264,7 @@ impl App {
                 let windows = self.private.sway.windows().await.map_err(failed)?;
                 let pressed = self.tree.press(&node, &windows, self.dense());
                 if let Some((x, y)) = pressed.await.map_err(failed)? {
-                    self.view.clicks(x, y)?;
+                    self.view.clicks(x, y).await?;
                 }
                 says(&self.view.voice, request, &json!({}));
             }

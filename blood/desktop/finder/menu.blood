@@ -45,6 +45,7 @@ priv fn touch_menu(s: State, f: desk.base.Facts, all: [Row]) -> Vec<Row> {
     for r in destructive { options.push(r.clone()) }
     if s.options { return options }
     if options.len() > 1 { main.push(Row { title: "Pane Options", go: .Options }) }
+    main.push(Row { title: "Settings", go: .Run { name: "settings" } })
     main
 }
 

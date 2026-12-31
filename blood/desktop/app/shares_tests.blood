@@ -39,6 +39,16 @@ test "each letter on the line of a chat is seen at once, since no program answer
     }
 }
 
+test "an app that is shown is told when a key comes up, and a shell is not" {
+    let a = chat_app()
+    let up = ui.InputEvent { kind: .KeyUp { key: .Up }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 9.0, 9.0), mods: ui.Mods {}, time_ns: 0 }
+    for (id, told) in [(1u32, true), (2u32, false)] {
+        let f = a.windows[0].facts.clone()
+        f.focus = .Some(desk.base.PaneRef { line: a.lines[0].id, pane: pane_no(id) })
+        assert (desk.pane.key(f, up) is .Send(_)) == told
+    }
+}
+
 test "a tile that could not start says so, and can't be used" {
     let a = chat_app()
     for p in mut a.lines[0].core.client.panes { if p.is_content { p.stopped = "This could not be started: no browser." } }
