@@ -60,6 +60,26 @@ pub(super) const ROWS: &[SettingSpec] = &[
         "Off when unset. Text with a colour outside those keeps it.",
     ),
     row(
+        "rune.ground",
+        SettingKind::OptionalChoice(&["flat", "gradient", "image"]),
+        "What the app lies on: flat, gradient or image",
+        "flat is the theme's colour, and what unset means. image is the picture of \
+         `rune.ground-image`, and flat while that names none.",
+    ),
+    row(
+        "rune.ground-image",
+        SettingKind::OptionalText,
+        "The picture that `ground = \"image\"` shows, scaled to cover the app",
+        "A file: its path starts with `/` or `~/`.",
+    ),
+    row(
+        "rune.glass",
+        SettingKind::OptionalInteger { min: 0, max: 100 },
+        "How much shows through the theme's colour, in percent",
+        "With a picture it is how much of that shows, and unset is as much as the text \
+         allows. Without one it is how much of the desktop shows, and unset is 0.",
+    ),
+    row(
         "rune.cursor-style",
         SettingKind::OptionalChoice(&["program", "block", "bar", "underline"]),
         "The cursor's shape: program, block, bar or underline",
@@ -103,6 +123,13 @@ pub(super) const ROWS: &[SettingSpec] = &[
         SettingKind::OptionalBool,
         "Show an icon in the menu bar",
         "For a Mac. Off when unset.",
+    ),
+    row(
+        "rune.new-window-screen",
+        SettingKind::OptionalChoice(&["current", "mouse", "main"]),
+        "The screen a new app window opens on: current, mouse or main",
+        "For a Mac. mouse is the screen with the pointer, main the main display. current, \
+         beside the newest window, when unset.",
     ),
     row(
         "rune.quick-terminal",
