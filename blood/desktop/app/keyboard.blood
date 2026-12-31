@@ -24,3 +24,9 @@ pub fn App.give_keys(a: App, w: u64, mut cmds: ui.Cmds<Event>) {
     }
     cmds.focus(keyboard())
 }
+
+/// The window with the focus, or the last one.
+pub fn App.front(a: App) -> Option<u64> {
+    if a.windows.is_empty() { return .None }
+    .Some(a.windows.find_index({ w => w.facts.window.focused }) ?? a.windows.len() - 1)
+}
