@@ -5,6 +5,7 @@
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{Read as _, Seek as _};
+use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -13,7 +14,7 @@ use phux_config::instance::{BuildKind, PROBE_BUILD_KIND_ENV, PROBE_UPGRADE_BLOB_
 use phux_config::socket::{LINE_TWO_SOCKET, is_line_two};
 
 use super::{UPGRADE_SNAPSHOT_DIR, UPGRADE_SOURCE_EXE, UpgradeError};
-use crate::upgrade::{PREFLIGHT_PASSED, SERVES_ANY_NAME};
+use crate::upgrade::{PREFLIGHT_PASSED, SERVES_ANY_NAME, TAKES_STORE_LOCK};
 
 /// The most one probe may take. The server's runtime waits on it, so a hung
 /// candidate costs this much; a healthy one answers in moments, and only the
@@ -150,6 +151,8 @@ pub(crate) struct InheritedUpgradeEnv {
     pub(crate) snapshot_dir: Option<PathBuf>,
     /// The privacy statuses this process started with, before any re-exec.
     pub(crate) privacy_at_start: Option<String>,
+    /// The open file with the lock of the store, unless that is free.
+    pub(crate) store_lock: Option<RawFd>,
 }
 
 impl InheritedUpgradeEnv {
@@ -159,6 +162,7 @@ impl InheritedUpgradeEnv {
             source_exe: None,
             snapshot_dir: None,
             privacy_at_start: None,
+            store_lock: None,
         }
     }
 
@@ -169,6 +173,9 @@ impl InheritedUpgradeEnv {
             source_exe: std::env::var_os(UPGRADE_SOURCE_EXE).map(PathBuf::from),
             snapshot_dir: std::env::var_os(UPGRADE_SNAPSHOT_DIR).map(PathBuf::from),
             privacy_at_start: std::env::var(phux_resource::handoff_env::PRIVACY_AT_START_ENV).ok(),
+            store_lock: std::env::var(phux_resource::handoff_env::STORE_LOCK_ENV)
+                .ok()
+                .and_then(|fd| fd.parse().ok()),
         };
         for key in crate::upgrade::HANDOFF_ENV_VARS {
             if std::env::var_os(key).is_some() {
@@ -194,13 +201,14 @@ pub(super) fn validate_binary(exe: &Path) -> Result<(), UpgradeError> {
 /// the real resume. A resume failure kills every pane, so this is the check
 /// that matters most; a candidate that predates it ignores the variable,
 /// answers `--version`, and proceeds as upgrades always did. Only one that
-/// says so goes on at a socket with a name of its person's own.
+/// says so goes on at a socket with a name of its person's own. Gives whether
+/// it takes over the lock of the store.
 pub(crate) fn preflight_blob(
     exe: &Path,
     socket: &Path,
     blob: &mut File,
     within: Duration,
-) -> Result<(), UpgradeError> {
+) -> Result<bool, UpgradeError> {
     let output = probe_within(
         Command::new(exe)
             .arg("--version")
@@ -221,7 +229,7 @@ pub(crate) fn preflight_blob(
         if !says.contains(PREFLIGHT_PASSED) {
             tracing::warn!("upgrade candidate predates the blob preflight; resuming unverified");
         }
-        return Ok(());
+        return Ok(says.contains(TAKES_STORE_LOCK));
     }
     Err(UpgradeError::Validation(format!(
         "{} cannot resume this server: {}",

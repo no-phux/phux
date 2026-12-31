@@ -224,3 +224,14 @@ final class PairingFlow {
     var qualificationOperation: Task<Void, Never>? { operation }
     #endif
 }
+
+extension HostSettings {
+    /// The addresses of earlier pairings of the same computer: its authority,
+    /// which no other has, under the same name. The new pairing takes their place.
+    static func replaced(by entry: [String: Any], in others: [[String: Any]]) -> [String] {
+        guard let authority = entry["authority_ca"] as? String, !authority.isEmpty,
+              let name = entry["name"] as? String else { return [] }
+        return others.filter { $0["authority_ca"] as? String == authority && $0["name"] as? String == name }
+            .compactMap { $0["endpoint"] as? String }.filter { $0 != entry["endpoint"] as? String }
+    }
+}

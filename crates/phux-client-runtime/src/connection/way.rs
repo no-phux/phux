@@ -180,6 +180,12 @@ impl Way {
         }
     }
 
+    /// End it, and wait until the other side was told. One that is only
+    /// dropped tells it nothing when its runtime goes at once.
+    pub async fn shutdown(self) {
+        self.io.shutdown().await;
+    }
+
     /// This device has another network now. `false`: this way does not go
     /// along, or could not.
     pub fn moves(&mut self) -> bool {

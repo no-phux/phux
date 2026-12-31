@@ -61,8 +61,11 @@ extension HandSurface {
         // since a tap in a mouse-tracking pane goes to the program. The wheel count cannot tell a sideways turn apart from
         // a vertical one; the switch is checked by the pane's word.
         try probe.checkpoint("swipe: vertical drag in a pane that takes the mouse")
-        keyboard.qualify("f=$(mktemp); printf '\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'; stty raw -echo; perl -e 'alarm 12; exec \"cat\"' > \"$f\"; stty sane")
-        try await Task.sleep(for: .seconds(1))
+        // It says when it starts, and takes the mouse eight seconds later: the tap that reads that word has to be the shell's.
+        let ready = "MOUSE" + tag
+        keyboard.qualify("f=$(mktemp); echo \(ready); sleep 8; printf '\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'; stty raw -echo; perl -e 'alarm 12; exec \"cat\"' > \"$f\"; stty sane")
+        try await until("the program that takes the mouse to start") { try await self.wordAboveCaret() } is: { $0 == ready }
+        try await Task.sleep(for: .seconds(9))
         await swipeVertically(by: -120)
         try probe.checkpoint("swipe: sideways drag in a pane that takes the mouse")
         await swipe(by: 110)

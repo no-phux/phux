@@ -13,6 +13,7 @@
 
 mod before;
 mod file;
+mod lock;
 mod memory;
 mod program;
 mod waiting;
@@ -254,6 +255,7 @@ type Runs = BTreeMap<CreatorName, HandedOver>;
 struct Ready {
     program: Arc<Checked>,
     file: File,
+    takes_lock: bool,
     /// Closes the descriptors again for what is started later, if it fails.
     _open: FdFlagsGuard,
     /// The descriptors themselves, and what gives the runs back.
@@ -303,13 +305,14 @@ impl Upgrade<'_> {
         }
     }
 
-    /// Whether the new program can go on from `file`, on this socket.
+    /// Whether the new program can go on from `file`, on this socket, and if so,
+    /// whether it takes over the store's lock.
     async fn try_out(
         &self,
         program: &Arc<Checked>,
         file: &File,
         within: Duration,
-    ) -> Result<(), Not> {
+    ) -> Result<bool, Not> {
         let program = program.clone();
         let mut file = file.try_clone().map_err(failed)?;
         let address = self.listener.local_addr().map_err(failed)?;
@@ -365,7 +368,7 @@ impl Upgrade<'_> {
         may_end: &[wire::BlockKey],
     ) -> Result<Ready, Not> {
         let (runs, file) = self.carry(how, may_end).await?;
-        self.try_out(&program, &file, PROBE_TIMEOUT).await?;
+        let takes_lock = self.try_out(&program, &file, PROBE_TIMEOUT).await?;
         let mut open = FdFlagsGuard::new();
         let carried = runs.values().flat_map(|handed| handed.carried.values());
         let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));
@@ -375,6 +378,7 @@ impl Upgrade<'_> {
         Ok(Ready {
             program,
             file,
+            takes_lock,
             _open: open,
             _runs: runs,
         })
@@ -448,6 +452,12 @@ impl Upgrade<'_> {
         if let Some(began_with) = crate::about::privacy::at_start_env() {
             command.env(PRIVACY_AT_START_ENV, began_with);
         }
+        // Closes it again if this comes back.
+        let _open = if ready.takes_lock {
+            Some(lock::leave_open(self.host, &mut command)?)
+        } else {
+            None
+        };
         Err(command
             .args(&self.again.args)
             .arg(RESUME)

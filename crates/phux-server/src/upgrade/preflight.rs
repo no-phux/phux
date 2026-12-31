@@ -24,6 +24,10 @@ pub const READS_ENGINES: &str = "upgrade-engines-readable";
 /// everything in the server that it goes on from.
 pub const SERVES_ANY_NAME: &str = "upgrade-any-socket-name";
 
+/// Printed after it by a program that takes the lock of the store over, open
+/// as it is. One before it would wait for that lock, which its own process has.
+pub const TAKES_STORE_LOCK: &str = "upgrade-store-lock-taken-over";
+
 /// Said by a build without a 1.x server of what a 1.x one wrote. That server
 /// goes on with its own program, and whoever updated hears no more of it than
 /// that.

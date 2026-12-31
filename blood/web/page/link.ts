@@ -15,13 +15,15 @@ export type Line = {
   replaced: () => void;
   /** The first dial has no answer yet. */
   waits: () => void;
-  /** It was never there. */
+  /** It was never there, or does not take this device. */
   refused: () => void;
 };
 
 const FIRST_MS = 500;
 /** What `phux web` closes a page with when another one is open. */
 const REPLACED = 4001;
+/** What the Android app closes a page with when the computer no longer takes the phone. */
+const REFUSED = 4003;
 /** How long a server may take to say that it is there. */
 const ANSWER_MS = 4000;
 const LONGEST_MS = 15_000;
@@ -103,7 +105,7 @@ export class Link {
       if (e.code === REPLACED) {
         this.end();
         this.line.replaced();
-      } else if (!opened && !this.#was) {
+      } else if (e.code === REFUSED || (!opened && !this.#was)) {
         this.end();
         this.line.refused();
       } else this.#later();
