@@ -93,9 +93,11 @@ fn footer(screen: &ScreenState) -> String {
         .cursor
         .as_ref()
         .map_or_else(|| "none".to_owned(), |c| format!("{},{}", c.x, c.y));
+    let pane = screen.at.as_deref().unwrap_or_default();
+    let pane = pane.strip_prefix('@').unwrap_or(pane);
     let mut out = format!(
-        "pane={} {}x{} cursor={cursor}",
-        screen.pane, screen.cols, screen.rows
+        "pane={pane} {}x{} cursor={cursor}",
+        screen.cols, screen.rows
     );
     if let Some(title) = screen.title.as_deref() {
         let _ = write!(out, " title={}", crate::output::quoted(title));

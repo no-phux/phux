@@ -18,8 +18,12 @@ pub struct InsertPaneDocument {
     pub session_id: u32,
     /// The pane the new leaf went beside.
     pub target_terminal_id: u32,
+    /// The target that names it here: `@N`, or `HOST/@N` on another computer.
+    pub target_at: String,
     /// The inserted pane.
     pub new_terminal_id: u32,
+    /// The target that names it here: `@N`, or `HOST/@N` on another computer.
+    pub new_at: String,
     /// The divider: `horizontal` or `vertical`.
     pub direction: &'static str,
     /// The split ratio.
@@ -40,8 +44,12 @@ pub struct MovePaneDocument {
     pub source_session_id: Option<u32>,
     /// The moved pane.
     pub source_terminal_id: u32,
+    /// The target that names it here: `@N`, or `HOST/@N` on another computer.
+    pub source_at: String,
     /// The pane it landed beside.
     pub target_terminal_id: u32,
+    /// The target that names it here: `@N`, or `HOST/@N` on another computer.
+    pub target_at: String,
     /// The divider: `horizontal` or `vertical`.
     pub direction: &'static str,
     /// The split ratio.
@@ -62,6 +70,10 @@ pub struct SwapPaneDocument {
     pub session_id: u32,
     /// One pane.
     pub first_terminal_id: u32,
+    /// The target that names it here: `@N`, or `HOST/@N` on another computer.
+    pub first_at: String,
     /// The other pane.
     pub second_terminal_id: u32,
+    /// The target that names it here: `@N`, or `HOST/@N` on another computer.
+    pub second_at: String,
 }
