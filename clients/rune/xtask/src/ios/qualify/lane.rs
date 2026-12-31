@@ -81,6 +81,8 @@ pub(crate) struct Lane {
     pub udid: Option<String>,
     pub server: Option<Child>,
     pub env: Env,
+    /// What the server and its commands run with.
+    pub server_env: Env,
     pub sequence: u32,
     pub documents: Option<PathBuf>,
     /// The app processes launched: `""`, then `"resume-"`.
