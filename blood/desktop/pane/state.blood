@@ -42,6 +42,8 @@ pub struct State {
     pub pivot: Option<(u64, u64)> = .None,
     /// The first and the last cell of the word that a finger rested on, once it moves.
     pub word: Option<((u64, u64), (u64, u64))> = .None,
+    /// Two fingers that change the size of the text, and what is left of them after they lift.
+    pub pinch: Option<Pinch> = .None,
 }
 
 priv const DOUBLE_MS: u64 = 600

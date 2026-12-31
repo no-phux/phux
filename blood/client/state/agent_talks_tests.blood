@@ -107,7 +107,7 @@ test "only an agent that offers it can be shown so, and the others say why" {
     // OpenCode without phux's newest plugin.
     reread(mut c, 5, "")?
     c.client.panes[0].agent = "opencode"
-    assert c.why_no_talk(first()).contains("plugin update @phux/opencode")
+    assert c.why_no_talk(first()).contains("plugin add @phux/opencode@blood")
 }
 
 test "after a change that was lost all of it is asked for again, and what was read stays meanwhile" {

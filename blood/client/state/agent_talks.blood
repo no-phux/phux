@@ -75,7 +75,7 @@ pub fn Core.why_no_talk(c: Core, pane: PaneId) -> str {
         return "this agent can only be shown in its terminal"
     }
     let name = if c.pane_at(pane) is .Some(i) { c.client.panes[i].agent.clone() } else { "" }
-    if name == "opencode" { return "OpenCode offers no chat here yet: send it a first message. To chat at once it needs phux's newest plugin: opencode plugin update @phux/opencode, or add in place of update" }
+    if name == "opencode" { return "OpenCode offers no chat here yet: send it a first message. To chat at once it needs phux's newest plugin: opencode plugin add @phux/opencode@blood" }
     if name.is_empty() { "" } else { "this agent can only be shown in its terminal" }
 }
 
