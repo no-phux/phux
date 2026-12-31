@@ -129,6 +129,7 @@ mod terminal_browser;
 mod tiles;
 mod upgrade;
 mod verbs;
+mod waited_for;
 mod watch;
 mod ways;
 mod web;
