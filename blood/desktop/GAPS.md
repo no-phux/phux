@@ -43,7 +43,8 @@ What the Rust app for Mac and Linux had and this one does not:
 ## Blood's `ui`
 
 - No call brings a window to the front, so a link or a second start does not.
-- It finds `plan.md:1` in a pane and not `plan.md`. The label of a link is cut at the pane's width; the question before it
+- It finds `plan.md` in a pane, but not `Makefile` or a name with spaces: those are not underlined, and a click asks the
+  pane's computer whether they are files. The label of a link is cut at the pane's width; the question before it
   opens has all of it.
 - Readers on Linux: a terminal's cursor is told as the end of the text; no boxes of characters, no links in a text, no
   tables, and all of a screen that scrolls counts as new. Tried with the library that Orca uses, not with Orca.

@@ -1,0 +1,90 @@
+/// Names of files without a line number, and with spaces in them.
+namespace desk.pane
+
+priv fn found_in(line: str) -> str {
+    let all: Vec<ui.terminal.DetectedLink> = []
+    ui.terminal.detect_links(line, "/w", mut all)
+    let paths: Vec<str> = []
+    for l in all { if l.target is .File { path, line: n, .. } { paths.push(if n is .Some(k) { "${path}:${k}" } else { path.clone() }) } }
+    std.text.join(paths, " ")
+}
+
+test "a path is a link without a line number" {
+    for (line, want) in [
+        ("notes.txt", "/w/notes.txt"), ("see sub/c.txt.", "/w/sub/c.txt"), ("(a.rs, b.rs)", "/w/a.rs /w/b.rs"), ("/etc/hosts ~/x ./run ../up", "/etc/hosts ~/x /w/run /w/../up"),
+        ("a.rs:3 b.rs", "/w/a.rs:3 /w/b.rs"), ("c.txt: no such file", "/w/c.txt"), ("'c.txt' \"/a/b\"", "/w/c.txt /a/b"), ("\"/tmp/a b\"", ""),
+        // Words, a command of an agent, a comment, an address with a port and a line that is none.
+        ("and/or 1/2 origin/main /clear //x e.g. v1.2 ...", ""), ("localhost:8080", ""), ("a.rs:12x", ""),
+    ] { std.test.assert_eq(line, found_in(line), want) }
+}
+
+priv fn paths(names: [Near]) -> str { std.text.join([x.path.clone() for x in names], "|") }
+
+test "the longest name around the clicked word comes first" {
+    std.test.assert_eq("first word", paths(names_in("cat a", " b.txt")), "cat a b.txt|cat a|a b.txt|a")
+    std.test.assert_eq("last word", paths(names_in("cat a b", ".txt")), "cat a b.txt|a b.txt|b.txt")
+    // Columns are apart, and marks around a name are not in it.
+    std.test.assert_eq("columns", paths(names_in("x  'Make", "file',  y")), "Makefile")
+    let far = names_in("1 2 3 4 5 6 7 8", " 9 a b c d e f")
+    assert far.len() == 16 && far[0].path == "5 6 7 8 9 a b" && far[15].path == "8"
+}
+
+test "the line at the end of a name with spaces is not in it" {
+    let all = names_in("sub/a", " b.txt:12:3")
+    assert all[0] == Near { path: "sub/a b.txt", line: .Some(12), col: .Some(3) }
+    assert all[1] == Near { path: "sub/a" }
+}
+
+priv fn whose(cwd: str) -> desk.base.Facts {
+    let t = tile_of()
+    t.cwd = cwd.clone()
+    facts(t)
+}
+
+/// The turn under which the pane's computer is asked for that path.
+priv fn turn_for(out: desk.base.Out, path: str) -> u64 needs { std.test.Asserts } {
+    for a in out.asks { if a is .Checkout { of: .There { path: p }, turn, .. } { if p == path { return turn } } }
+    assert false
+    0
+}
+
+priv fn is_file() -> bphux.state.CheckoutAnswer { .File(bphux.state.FileText { text: "x" }) }
+
+priv fn opens_card(out: desk.base.Out) -> bool { out.asks.any({ a => a is .Open { .. } }) }
+
+test "a word that is no link asks only when it is the name of a file" {
+    let (s, f, out) = (State {}, whose("/w"), desk.base.Out {})
+    look_near(mut s, f, on(), names_in("a", " b.txt:3"), false, mut out)
+    assert !opens_card(out) && s.link is .None
+    let (short, long) = (turn_for(out, "/w/a"), turn_for(out, "/w/a b.txt"))
+    let then = desk.base.Out {}
+    looked(mut s, f, short, .Refused { why: bphux.state.NOT_THERE.clone() }, mut then)
+    assert !opens_card(then)
+    looked(mut s, f, long, is_file(), mut then)
+    assert opens_card(then) && s.link is .Some(l) && l.shown == "/w/a b.txt" && l.line == .Some(3)
+    // The shorter one is a file as well: the longer one stays.
+    looked(mut s, f, short, is_file(), mut then)
+    assert s.link is .Some(l) && l.shown == "/w/a b.txt" && then.asks.len() == 1
+}
+
+test "a longer name that is a file takes the place of the link that was clicked" {
+    let (s, f, out) = (State {}, whose("/w"), desk.base.Out {})
+    follow(mut s, f, on(), .File { path: "b.txt", line: .None, col: .None }, false, mut out)
+    look_near(mut s, f, on(), names_in("a b", ".txt"), true, mut out)
+    let (own, long) = (turn_for(out, "/w/b.txt"), turn_for(out, "/w/a b.txt"))
+    looked(mut s, f, long, is_file(), mut out)
+    looked(mut s, f, own, .Refused { why: bphux.state.NOT_THERE.clone() }, mut out)
+    assert s.link is .Some(l) && l.shown == "/w/a b.txt" && !l.missing
+    // What is said about an earlier click is not about the next one.
+    follow(mut s, f, on(), .File { path: "c.txt", line: .None, col: .None }, false, mut out)
+    looked(mut s, f, long, is_file(), mut out)
+    assert s.link is .Some(l) && l.shown == "/w/c.txt"
+}
+
+test "a name with spaces is found from home" {
+    let (s, f, out) = (State {}, whose("/w"), desk.base.Out {})
+    look_near(mut s, f, on(), names_in("~/My", " Files/x"), false, mut out)
+    looked(mut s, f, s.link_turn + 1, .Home("/home/me"), mut out)
+    looked(mut s, f, turn_for(out, "/home/me/My Files/x"), is_file(), mut out)
+    assert s.link is .Some(l) && l.shown == "/home/me/My Files/x"
+}

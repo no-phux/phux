@@ -13,7 +13,17 @@ pub fn App.touch(mut a: App, w: u64, on: desk.base.PaneRef, touch: desk.base.Tou
     // What a finger rested on is no longer what is selected.
     if a.hand is .Some(_) && touch is .SelectAll | .Deselect { a.windows[w].facts.under = .None }
     let had = a.panes.selected(on)
-    for act in a.panes.touch(on, mut a.lines[n].core.client.panes[k], touch, a.now) { a.follow(w, on, act, mut out) }
+    for act in a.panes.touch(on, mut a.lines[n].core.client.panes[k], touch, a.now) {
+        let file = act is .OpenLink(.File { .. })
+        a.follow(w, on, act, mut out)
+        if file && touch is .Input { input: .PointerDown { col, row, .. } } { a.look_near(w, on, col, row, true, mut out) }
+    }
+    // Where no link is, the click ends before anything is looked for: it may become a selection.
+    if touch is .Input { input: .PointerUp { button: .Left, col, row, mods, .. } } && (mods.super_key || mods.ctrl) && !a.panes.selected(on) {
+        let linked = false
+        a.each_pane(on) { mut panes, mut pane, now => linked = panes.link_at(on, mut pane, col, row, now).0 is .Some(_) }
+        if !linked { a.look_near(w, on, col, row, false, mut out) }
+    }
     if a.panes.selected(on) && touch is .SelectAll { a.offer_all(on) }
     if a.panes.selected(on) && touch is .Input { input: .PointerUp { button: .Left, .. } } { a.offer(on) }
     if touch is .Input { input: .PointerUp { button: .Left, col, row, mods, .. } } && mods.alt && !a.panes.selected(on) { a.goes_to(n, k, on, col, row) }
@@ -41,6 +51,13 @@ pub fn App.follow(mut a: App, w: u64, on: desk.base.PaneRef, act: ui.terminal.Pa
     }
 }
 
+/// Looks whether the words around that cell are the name of a file.
+priv fn App.look_near(mut a: App, w: u64, on: desk.base.PaneRef, col: u64, row: u64, linked: bool, mut out: desk.base.Out) {
+    let names: Vec<desk.pane.Near> = []
+    a.each_pane(on) { _, mut pane, _ => names = desk.pane.near_at(pane.replica.screen, row, col) }
+    if !names.is_empty() { a.windows[w].update(.Pane(.Near { on: on.clone(), names, linked }), mut out) }
+}
+
 /// A link as the openers of the plugins see it.
 priv fn link_of(target: ui.terminal.LinkTarget, cwd: str) -> (str, bool) {
     match target {
@@ -58,7 +75,10 @@ priv fn link_of(target: ui.terminal.LinkTarget, cwd: str) -> (str, bool) {
 pub fn App.ask_link_at(mut a: App, w: u64, on: desk.base.PaneRef, col: u64, row: u64, mut out: desk.base.Out) {
     let found: Option<ui.terminal.LinkTarget> = .None
     a.each_pane(on) { mut panes, mut pane, now => found = panes.link_at(on, mut pane, col, row, now).0.clone() }
-    if found is .Some(target) { a.follow(w, on, .OpenLink(target.clone()), mut out) }
+    if found is .Some(target) {
+        a.follow(w, on, .OpenLink(target.clone()), mut out)
+        if target is .File { .. } { a.look_near(w, on, col, row, true, mut out) }
+    }
 }
 
 /// What is in that cell: a link, or else a word that a plugin may know.

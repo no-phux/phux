@@ -17,6 +17,8 @@ pub struct State {
     pub link: Option<Link> = .None,
     /// Counts the links, so that an answer about an earlier one is not taken for this one.
     pub link_turn: u64 = 0,
+    /// What else the click may have meant.
+    pub nearby: Option<Nearby> = .None,
     /// A `file://` link that names a computer, until this one has said its own name.
     pub named: Option<(desk.base.PaneRef, FileLink)> = .None,
     pub find: Option<Find> = .None,
@@ -67,6 +69,8 @@ pub enum Msg {
     Mouse { on: desk.base.PaneRef, event: ui.InputEvent },
     /// A link in the pane was clicked with Command or Control. `clear`: the person saw all of where it goes.
     Follow { on: desk.base.PaneRef, target: ui.terminal.LinkTarget, clear: bool },
+    /// The names around the cell of such a click. `linked`: a path was found there, and `Follow` came before.
+    Near { on: desk.base.PaneRef, names: Vec<Near>, linked: bool },
     Finding(desk.base.Finding),
     /// In a pane that is no terminal.
     Page { on: desk.base.PaneRef, does: desk.pages.Msg },
@@ -220,6 +224,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Menu { on, x, y } => menu(on, x, y, mut out),
         .Title { on, drag } => title_drag(mut s, f, on, drag, mut out),
         .Follow { on, target, clear } => follow(mut s, f, on, target, clear, mut out),
+        .Near { on, names, linked } => look_near(mut s, f, on, names, linked, mut out),
         .Finding(m) => finds(mut s, move m, mut out),
         // The app gives it to `pages`, which keeps where the person is in it.
         .Page { .. } => {},

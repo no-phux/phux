@@ -46,6 +46,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0021 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
 | 0022 | `PaneState.bold_is_bright` and `bold_fg`: the colour of bold text, and `bolded` for letters that the app draws | ours |
 | 0023 | macOS: a window takes a new display link and paints when the Mac or a screen wakes and when the displays change, as the old link may never tick again | ours |
+| 0024 | A path in a terminal is a link without a line number too, when it is rooted or its name ends as files do | ours |
 
 `bindings.sh` makes the C for the Wayland protocols of 0006, 0007 and `../native` out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.

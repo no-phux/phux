@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: James Ponwith <jponwith@sandiego.edu>
+Date: Wed, 30 Dec 2026 23:42:26 -0500
+Subject: [PATCH] feat(ui): find a path in a terminal that no line number
+ follows
+
+`notes.txt` and `/etc/hosts` are links as `notes.txt:1` is. A name is one when it ends as files do.
+
+diff --git a/pkg/ui/terminal/bare_links.blood b/pkg/ui/terminal/bare_links.blood
+new file mode 100644
+index 0000000000000000000000000000000000000000..66f86c078651d76f3d974074af8d91cc960f1d65
+--- /dev/null
++++ b/pkg/ui/terminal/bare_links.blood
+@@ -0,0 +1,37 @@
++namespace ui.terminal
++
++/// A path that no line number follows: a rooted one, or one whose name ends as files do. `and/or` is none.
++priv fn lt_try_bare_file(line: str, start: u64, raw_cwd: str, mut cwd_cache: str, mut cwd_ready: bool) -> Option<DetectedLink> {
++    let n = line.len()
++    let end = lt_path_end(line, start)
++    // `a.rs:12x` is no path with a line, and does not become one without it.
++    if end + 1 < n && (line.byte(end) == ':' || line.byte(end) == '(') && std.text.is_ascii_digit(line.byte(end + 1)) {
++        return .None
++    }
++    // A quoted name goes on to the other quote, also past a space.
++    if start > 0 && (line.byte(start - 1) == '"' || line.byte(start - 1) == '\'') && (end >= n || line.byte(end) != line.byte(start - 1)) {
++        return .None
++    }
++    // The end of a sentence.
++    while end > start && line.byte(end - 1) == '.' {
++        end -= 1
++    }
++    let raw: str = line[start..end].clone()
++    if !lt_path_ok(raw) || !lt_names_file(raw) {
++        return .None
++    }
++    let path = lt_resolve(raw_cwd, mut cwd_cache, mut cwd_ready, raw)
++    .Some(DetectedLink { start_byte: start, end_byte: end, target: .File { path, line: .None, col: .None } })
++}
++
++priv fn lt_names_file(raw: str) -> bool {
++    if raw.starts_with("~/") || raw.starts_with("./") || raw.starts_with("../") {
++        return true
++    }
++    let parts = raw.split("/")
++    // `/clear` is a command of an agent, and `//` begins a comment.
++    if parts.len() > 2 && parts[0].is_empty() && !parts[1].is_empty() {
++        return true
++    }
++    lt_has_sep_or_known_ext(parts[parts.len() - 1])
++}
+diff --git a/pkg/ui/terminal/links.blood b/pkg/ui/terminal/links.blood
+index 81bb09ab9546b877247d9e3aa2ca2bebaed436f9..2939b60f641faa4b3e5d55bc50fe668878d118e6 100644
+--- a/pkg/ui/terminal/links.blood
++++ b/pkg/ui/terminal/links.blood
+@@ -453,6 +453,9 @@ priv fn lt_next_link(
+                 if lt_try_file(line, i, raw_cwd, mut cwd_cache, mut cwd_ready) is .Some(link) {
+                     return .Some(link)
+                 }
++                if lt_try_bare_file(line, i, raw_cwd, mut cwd_cache, mut cwd_ready) is .Some(link) {
++                    return .Some(link)
++                }
+             }
+             at_token_start = cluster.kind is .Break
+             i = cluster.end
