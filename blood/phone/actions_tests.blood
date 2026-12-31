@@ -49,3 +49,20 @@ test "inbox links wait for a window and dispatch the waiting command" {
     with(handle) { mut h => assert h.came.any({ e => e is .In { msg: .Run { name }, .. } && name == "waiting" }) }
     std.hot.box_drop<Held>(handle)
 }
+
+test "the widget is given the number that the app shows, approvals too" {
+    let h = held()
+    h.app = voice_app()
+    h.app.lines[0].core.client.panes[0].agent = "claude"
+    h.app.lines[0].core.client.panes[0].agent_state = "blocked"
+    let _ = h.app.settle()
+    h.app.windows[0].facts.held = 1
+    let shown = h.app.windows[0].facts.waiting_n()
+    let handle = std.hot.box_new<Held>(move h)
+    let buf = [0u8; 4096]
+    let n = read_choices(handle, mut buf)
+    let given = std.json.decode_bytes<Choices>(buf[..n]) ?? { assert false; return }
+    assert shown == 2 && given.waiting == shown
+    assert [p.state.clone() for p in given.panes if p.state == "needs_you"].len() == 1
+    std.hot.box_drop<Held>(handle)
+}

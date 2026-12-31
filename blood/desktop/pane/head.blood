@@ -218,7 +218,8 @@ priv fn head_button(f: desk.base.Facts, t: desk.base.Tile, key: str, label: str,
 /// Beside the letters of a button under a finger, so that a short one is wide enough.
 priv const HAND_PAD: f32 = 12.0
 
-priv fn waits(f: desk.base.Facts, t: desk.base.Tile) -> bool { f.waiting.any({ w => w.place.line == t.pane.line && w.place.pane == .Some(t.pane.pane.clone()) }) }
+/// A question that can be answered. One that is only blocked is answered in the pane itself.
+priv fn waits(f: desk.base.Facts, t: desk.base.Tile) -> bool { f.waiting.any({ w => !w.asked.is_empty() && w.place.line == t.pane.line && w.place.pane == .Some(t.pane.pane.clone()) }) }
 
 /// Its row has something to press beside the name and the tools.
 priv fn has_button(f: desk.base.Facts, t: desk.base.Tile) -> bool { lasting_take(f, t) > 0.0 || has_news(f, t) }
