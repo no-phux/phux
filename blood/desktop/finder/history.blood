@@ -1,4 +1,4 @@
-/// The commands that a pane ran, to go back to one.
+/// What a search through the history of the panes found.
 namespace desk.finder
 
 /// Hits already found in the history of panes. The app fills `Facts.search` beside the typing.
