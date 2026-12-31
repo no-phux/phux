@@ -183,6 +183,11 @@ impl Client {
 impl Client {
     /// Say yes or no to what a block asks, once it does. Gives the question.
     pub fn confirms(&mut self, block: BlockKey, yes: bool) -> Ask {
+        self.replies(block, &wire::Reply::Confirm(yes))
+    }
+
+    /// Give this answer to what a block asks, once it does. Gives the question.
+    pub fn replies(&mut self, block: BlockKey, reply: &wire::Reply) -> Ask {
         let asked = |client: &Self| {
             let live = client.mirror.view().unwrap().live_of(block);
             live.and_then(|live| live.asks.first().cloned())
@@ -201,7 +206,7 @@ impl Client {
                 ask: same(&ask.id),
                 revision: ask.revision,
                 operation: same(&OperationId::from_bytes(rand_bytes())),
-                reply: Box::new(wire::Private(wire::Open::Known(wire::Reply::Confirm(yes)))),
+                reply: Box::new(wire::Private(wire::Open::Known(reply.clone()))),
                 asked_by: None,
             };
             answer.into()

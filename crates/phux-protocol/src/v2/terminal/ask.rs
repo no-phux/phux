@@ -50,6 +50,12 @@ pub struct Asked {
     /// Suggested answers, in the order they are offered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suggestions: Vec<String>,
+    /// More than one suggestion may be chosen, and nothing else said. Whoever
+    /// asks reads those chosen in the order they are offered, one a line. Goes
+    /// only to a host whose `HELLO_OK.features` names
+    /// [`ASK_MANY`](crate::v2::ASK_MANY). Says nothing without suggestions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub many: bool,
     /// The agent in the terminal shows this in a dialog of its own. It is told
     /// to whoever looks, and answered there alone. Refused when no agent has
     /// the terminal or a session there, and while a question of somebody who
@@ -118,6 +124,7 @@ mod tests {
             id: "q1".to_owned(),
             question: "Go?".to_owned(),
             suggestions: vec!["yes".to_owned(), "no".to_owned()],
+            many: false,
             for_program: false,
             link: None,
         };
@@ -125,8 +132,11 @@ mod tests {
         assert_eq!(serde_json::from_str::<Asked>(&text)?, asked);
         assert!(!text.contains("for_program"), "an older server has it not");
         assert!(!text.contains("link"), "nor this");
+        assert!(!text.contains("many"), "nor this");
         let bare: Asked = serde_json::from_str(r#"{"id":"q1","question":"Go?"}"#)?;
-        assert!(bare.suggestions.is_empty() && !bare.for_program && bare.link.is_none());
+        assert!(
+            bare.suggestions.is_empty() && !bare.many && !bare.for_program && bare.link.is_none()
+        );
         Ok(())
     }
 

@@ -49,6 +49,7 @@ pub(super) async fn run(mut server: Server, args: OpenUrlArgs) -> Done {
         id: format!("open-url-{}", std::process::id()),
         question: format!("Open a link to {}?", link.host()),
         suggestions: Vec::new(),
+        many: false,
         for_program: false,
         link: Some(link.as_str().to_owned()),
     };

@@ -424,15 +424,22 @@ pub(crate) struct AskArgs {
             question (at most 16 items), which a client or `phux agent answer` \
             can answer. The terminal client shows it in the pane with the \
             keyboard as a list that filters as you type, if all items are in it. \
+            With `--multi` type several numbers, or tick rows with Tab in the \
+            client's list; they are printed one a line, in the order of the items. \
             The choice is printed on stdout with exit 0; Escape, Ctrl-C or \
             Ctrl-D cancel with exit 1; with no terminal it exits 2.",
     example = "phux pick mini macbook powerhouse-1",
-    example = "git branch --format='%(refname:short)' | phux pick --prompt Branch"
+    example = "git branch --format='%(refname:short)' | phux pick --prompt Branch",
+    example = "phux pick --multi mini macbook powerhouse-1"
 )]
 pub(crate) struct PickArgs {
     /// The question shown above the list.
     #[usage(long, default = "Pick one", value_name = "TEXT")]
     pub(crate) prompt: String,
+
+    /// Let more than one be chosen.
+    #[usage(long = "multi")]
+    pub(crate) many: bool,
 
     /// Items to choose from. Omit to read one per line from stdin.
     #[usage(trailing_var_arg)]

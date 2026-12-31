@@ -63,6 +63,22 @@ test "one row, several, what was typed, or nothing" {
     std.test.assert_eq(std.text.join(bad, " | "), bad.len(), 0)
 }
 
+test "a pick of several is answered with all that is ticked, and says when nothing is" {
+    let to = bphux.server.Asked { block: bphux.server.Key { hi: 0, lo: 1 }, ask: "pick-7", revision: 1 }
+    let rows = [bphux.state.Choice { label: n.clone(), action: .ReplyWith { to: to.clone(), id: n.clone() } } for n in ["alpha", "beta", "kiwi"]]
+    for (typed, want) in [("kiwi\t\x7f\x7f\x7f\x7f\t\r", "alpha,kiwi"), ("\t\t\r", ""), ("\r", ""), ("\x1b[27u", "closed")] {
+        let r = Rig.new("")
+        r.core.client.overlay = .Some(.Menu { title: "Which?", filter: "", chosen: 0, rows: rows.clone(), terms: .Some(bphux.state.Terms { several: true }) })
+        r.send(typed)
+        let told = ""
+        for a in r.did { if a is .Reply { reply, .. } { told = reply.clone() } }
+        if want == "closed" { assert told.is_empty() && r.core.client.overlay is .None; continue }
+        if want.is_empty() { assert told.is_empty() && r.core.client.overlay is .Some(.Menu { foot, .. }) && foot == "Nothing ticked"; continue }
+        std.test.assert_eq(typed, told, bphux.server.reply_choices(want.split(",")))
+        assert r.core.client.overlay is .None
+    }
+}
+
 test "a line is sent as it is, empty too, and a paste goes into it" {
     let r = Rig.new("")
     r.core.ask_lua(bphux.lua.Ask { from: "", id: 1, title: "Name", hint: "Ada", confirm: "Greet", until: 9 })

@@ -1,8 +1,11 @@
 namespace bphux.state
 
 /// The question `id` of the first pane, which is a list of two.
-priv fn picks(mut c: Core, live: u64, id: str) fails { std.Malformed } {
-    change_said(mut c, live, "{\"ask\":{\"block\":\"${A.text()}\",\"ask\":{\"id\":\"${id}\",\"revision\":1,\"title\":\"Branch\",\"answerable\":true,\"form\":{\"choice\":{\"options\":[{\"id\":\"0\",\"label\":\"alpha\"},{\"id\":\"1\",\"label\":\"beta\"}],\"many\":false,\"custom\":true}}}}}")?
+priv fn picks(mut c: Core, live: u64, id: str) fails { std.Malformed } { picks_of(mut c, live, id, false)? }
+
+/// `many`: more than one may be chosen.
+priv fn picks_of(mut c: Core, live: u64, id: str, many: bool) fails { std.Malformed } {
+    change_said(mut c, live, "{\"ask\":{\"block\":\"${A.text()}\",\"ask\":{\"id\":\"${id}\",\"revision\":1,\"title\":\"Branch\",\"answerable\":true,\"form\":{\"choice\":{\"options\":[{\"id\":\"0\",\"label\":\"alpha\"},{\"id\":\"1\",\"label\":\"beta\"}],\"many\":${many},\"custom\":${!many}}}}}}")?
     c.offer_pick()
 }
 
@@ -76,4 +79,32 @@ test "any other question waits until it is looked at" {
     open_first(mut c)?
     picks(mut c, 1, "list-7")?
     assert c.client.overlay is .None
+}
+
+test "a pick of several ticks its rows, and is no question of Lua's" {
+    let c = met()?
+    open_first(mut c)?
+    picks_of(mut c, 1, "pick-7", true)?
+    assert list_up(c) == ["alpha", "beta"] && !c.asks_lua()
+    assert c.client.overlay is .Some(.Menu { terms: .Some(t), .. }) && t.several && t.ticked.is_empty()
+    let _ = gone_out(mut c)
+    // Its card has no single row to take in place of several.
+    assert c.client.panes[0].ask is .Some(q) && !q.choices.any({ r => r.action is .Reply { .. } })
+    let row = rows_up(c)[1].action.clone()
+    c.act(.Dismiss)
+    c.act(row)
+    let out = sent_reply(mut c)
+    assert out.len() == 1 && text_of(out[0], 8) == "{\"choice\":{\"chosen\":[\"1\"]}}"
+    c.offer_pick()
+    assert keys_typed(mut c) == 0 && list_up(c).is_empty()
+}
+
+test "whoever puts the list of several away cancels it" {
+    let c = met()?
+    open_first(mut c)?
+    picks_of(mut c, 1, "pick-7", true)?
+    let _ = gone_out(mut c)
+    c.act(.Dismiss)
+    c.offer_pick()
+    assert keys_typed(mut c) == 1
 }

@@ -98,8 +98,9 @@ priv fn Input.menu_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
     let at = std.num.min(chosen, last)
     if terms is .Some(t) && (k.code == K_ENTER || k.code == K_TAB) {
         let on: Option<u64> = if left.is_empty() { .None } else { .Some(left[at]) }
-        if k.code == K_ENTER { i.answer_lua(filter, rows, t, on) }
-        else if t.several && on is .Some(n) { i.show(.Menu { title: title.clone(), filter: filter.clone(), chosen: at, rows: rows.clone(), foot: foot.clone(), terms: .Some(t.tick(n)) }) }
+        if k.code == K_ENTER && rows.any({ r => r.action is .ReplyWith { .. } }) { i.answer_pick(o, t) }
+        else if k.code == K_ENTER { i.answer_lua(filter, rows, t, on) }
+        else if t.several && on is .Some(n) { i.show(.Menu { title: title.clone(), filter: filter.clone(), chosen: at, rows: rows.clone(), terms: .Some(t.tick(n)) }) }
         return
     }
     // The digit of a row takes it, until something else is typed.
@@ -132,6 +133,22 @@ priv fn Input.menu_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
     if line.key(k) && line.text != filter {
         i.show(.Menu { title: title.clone(), filter: line.text.clone(), chosen: 0, rows: rows.clone(), foot: foot.clone(), terms: terms.clone() })
     }
+}
+
+/// Answers a pick with all rows that are ticked. With none it says so and goes on.
+priv fn Input.answer_pick(mut i: Input, o: bphux.state.Overlay, t: bphux.state.Terms) {
+    let .Menu { title, filter, chosen, rows, .. } = o else { return }
+    let asked: Option<bphux.server.Asked> = .None
+    let ids: Vec<str> = []
+    for n in 0..rows.len() {
+        if t.ticked.contains(n) && rows[n].action is .ReplyWith { to, id } { asked = .Some(to.clone()); ids.push(id.clone()) }
+    }
+    let .Some(to) = asked else {
+        i.show(.Menu { title: title.clone(), filter: filter.clone(), chosen, rows: rows.clone(), foot: "Nothing ticked", terms: .Some(t.clone()) })
+        return
+    }
+    i.out.push(.Dismiss)
+    i.out.push(.Reply { to, reply: bphux.server.reply_choices(ids) })
 }
 
 /// The question's answer: the ticked rows, else the one at the cursor, else what was typed when it may be that.

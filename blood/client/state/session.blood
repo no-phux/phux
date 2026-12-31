@@ -341,6 +341,7 @@ pub fn Core.act_on_server(mut c: Core, a: Action) {
         .ToggleZoom => c.zoom(),
         .Detach => { if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish(""); c.clean = false } },
         .Reply { to, reply } => c.reply(to, reply),
+        .ReplyWith { to, id } => c.reply(to, bphux.server.reply_choice(id)),
         .ShowPage { to } => c.show_page(to),
         .TypeReply { to, custom, title } => c.type_reply(to, custom, title),
         .TypedReply { text } => c.typed_reply(text),

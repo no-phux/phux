@@ -56,6 +56,14 @@ pub(super) const LAST_WITHIN: Duration = Duration::from_secs(2);
 /// Longest name of a client that is passed on to others.
 const NAME_CHARS: usize = 128;
 
+/// The `features` of `HELLO_OK`.
+const TAKES: [&str; 4] = [
+    wire::FOR_READER,
+    wire::FOR_RUN,
+    wire::OPEN_LINK,
+    wire::ASK_MANY,
+];
+
 /// Where a connection comes to.
 #[derive(Clone)]
 pub(super) struct Entry {
@@ -456,11 +464,7 @@ impl super::host::Server {
             host: wire::HostKey::from_bytes(*self.known.host().as_bytes()),
             client: id,
             you,
-            features: Some(
-                [wire::FOR_READER, wire::FOR_RUN, wire::OPEN_LINK]
-                    .map(str::to_owned)
-                    .into(),
-            ),
+            features: Some(TAKES.map(str::to_owned).into()),
             program: format!("phux {}", phux_config::build_name::label()),
             within: hello.within.clone(),
             may: Some(told.may),

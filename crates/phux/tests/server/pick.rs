@@ -1,9 +1,11 @@
 //! `phux pick` in a pane: its items are a question that any client answers.
 
+use phux_protocol::v2::Reply;
 use serde_json::json;
 
 use crate::cli::{phux, shows, with};
 use crate::cli_asks::{answer, asks_in, open_in};
+use crate::life::with_sh;
 use crate::server::{Server, built, until};
 
 #[test]
@@ -60,4 +62,45 @@ fn a_plain_kill_ends_it_and_takes_the_question_back() {
     phux(&server, &["send-keys", &other, "kill $(cat pid)", "Enter"]).ok();
     shows(&server, &at, "ended1");
     assert!(open_in(&server, &at).is_null());
+}
+
+fn several_are_picked_and_printed_in_the_order_of_the_input() {
+    let server = Server::new();
+    let mut client = with_sh(&server);
+    let view = client.session_view();
+    let block = client.mirror.view().unwrap().blocks().next().unwrap().key;
+    let at = format!("@{}", view.blocks[0].block.alias.0);
+    let picks = |word: &str| {
+        let line = format!(
+            "printf 'alpha\\nbeta  2h\\ngamma\\n' | {} pick --multi >{word}; echo {word}$?-$(tr '\\n' + <{word})",
+            built("phux").display()
+        );
+        phux(&server, &["send-keys", &at, &line, "Enter"]).ok();
+        asks_in(&server, &at)
+    };
+    let types = |keys: &[&str]| {
+        phux(&server, &[&["send-keys", &at], keys].concat()).ok();
+    };
+
+    // A client gives those that were ticked.
+    picks("told");
+    let chosen = ["2", "1"].map(str::to_owned).into();
+    client.replies(
+        block,
+        &Reply::Choice {
+            chosen,
+            custom: None,
+        },
+    );
+    shows(&server, &at, "told0-beta 2h+gamma+");
+
+    picks("typed");
+    types(&["Enter"]);
+    shows(&server, &at, "nothing chosen");
+    types(&["3 1", "Enter"]);
+    shows(&server, &at, "typed0-alpha+gamma+");
+
+    picks("left");
+    types(&["1 2", "Escape"]);
+    shows(&server, &at, "left1-");
 }

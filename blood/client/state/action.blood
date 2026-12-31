@@ -157,6 +157,8 @@ pub enum Action {
     Answer { pane: PaneId, id: str, text: Option<str> },
     /// Answers a question of the session, with `reply` as its JSON.
     Reply { to: bphux.server.Asked, reply: str },
+    /// Answers it with this choice, or a menu that lets rows be ticked with those of all that are.
+    ReplyWith { to: bphux.server.Asked, id: str },
     /// Asks the person for that answer in words, and gives it.
     TypeReply { to: bphux.server.Asked, custom: bool, title: str },
     TypedReply { text: str },

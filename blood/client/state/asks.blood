@@ -33,7 +33,7 @@ pub fn Core.question(c: Core, l: bphux.server.Link, v: bphux.server.View, r: bph
 /// The choices in words, as `answer` takes them. `opens`: the page that it asks for can be opened here.
 priv fn words_of(q: bphux.server.Ask, opens: bool) -> Vec<str> {
     if !q.takes_answer() { return [] }
-    match q.form { .Confirm => [YES.clone(), NO.clone()], .OpenLink => if opens { [OPEN.clone(), NO.clone()] } else { [NO.clone()] }, .Choice { options, .. } => [one_line(o.label) for o in options], .Text | .Other => [] }
+    match q.form { .Confirm => [YES.clone(), NO.clone()], .OpenLink => if opens { [OPEN.clone(), NO.clone()] } else { [NO.clone()] }, .Choice { options, .. } => [one_line(o.label) for o in options], .Text | .Several { .. } | .Other => [] }
 }
 
 priv fn more_of(q: bphux.server.Ask) -> More {
@@ -80,7 +80,7 @@ priv fn choices_of(q: bphux.server.Ask, to: bphux.server.Asked, opens: bool) -> 
             if custom { out.push(Choice { label: "Something else…", action: .TypeReply { to: to.clone(), custom: true, title: one_line(q.title) } }) }
         },
         .Text => out.push(Choice { label: "Type an answer…", action: .TypeReply { to: to.clone(), custom: false, title: one_line(q.title) } }),
-        .Other => {},
+        .Several { .. } | .Other => {},
     }
     for i in 0..out.len() { out[i].digit = if i < 9 { i + 1 } else { 0 } }
     let all: Vec<Choice> = [read_all(q, out)]
@@ -172,6 +172,6 @@ priv fn reply_of(form: bphux.server.AskForm, text: str) -> Option<str> {
             if custom { .Some(bphux.server.reply_typed(text, true)) } else { .None }
         },
         .Text => .Some(bphux.server.reply_typed(text, false)),
-        .Other => .None,
+        .Several { .. } | .Other => .None,
     }
 }
