@@ -187,7 +187,7 @@ test "a motion takes no more pictures than it may, and none comes after it" {
             let n = d.runs(mut now)
             let most = if turn == "comes" { coming } else { going }
             if n <= 3 || n > most { wrong.push("${name} ${turn} takes ${n} pictures, of ${most}") }
-            if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o) }) }
+            if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o, d.app.windows[0].facts) }) }
             // Time goes on, and nothing asks for a picture.
             d.put(.Tick { now_ns: now + 1_000_000_000 })
             now += 1_000_000_000
@@ -202,7 +202,7 @@ test "the changes come from their edge and go back there, and take no press on t
     let d = desk_with("changes")?
     let now: u64 = 0
     let _ = d.runs(mut now)
-    let dock = over_keys(d.app.windows[0].top() ?? { assert false; return })
+    let dock = over_keys(d.app.windows[0].top() ?? { assert false; return }, d.app.windows[0].facts)
     let at = d.app.windows[0].facts.dock ?? { assert false; return }
     let there = d.scene.rect_of(dock) ?? { assert false; return }
     assert there.x == at.x

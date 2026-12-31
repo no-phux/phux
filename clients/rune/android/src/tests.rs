@@ -67,8 +67,93 @@ async fn relay_keeps_frame_boundaries_and_closes_with_the_page() {
         assert!(server.next().await.unwrap().is_none());
     };
     tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(relay(Way::unix(local), Way::unix(remote)), exchange);
+        let relayed = async {
+            let mut local = Way::unix(local);
+            relay(&mut local, &mut Way::unix(remote)).await;
+        };
+        tokio::join!(relayed, exchange);
     })
     .await
     .unwrap();
+}
+
+const FRAME: &[u8] = b"\0\0\0\x01x";
+const SOON: Duration = Duration::from_secs(5);
+
+/// The phone's end of a way to `server`, once it is dialed, and the server's.
+/// The server keeps its stream, as `phux` does until it closes the connection: a dropped one ends first,
+/// without a reason.
+async fn dialed(
+    server: &quinn::Endpoint,
+    workspace: bool,
+) -> (
+    tokio::net::UnixStream,
+    quinn::Connection,
+    (quinn::SendStream, quinn::RecvStream),
+) {
+    let mut target = Target::quic(server.local_addr().unwrap().to_string());
+    target.token = Some("ab".repeat(32));
+    let ours = tokio::task::spawn_blocking(move || dial(&target, workspace).unwrap());
+    let peer = async {
+        let peer = server.accept().await.unwrap().await.unwrap();
+        let (send, mut token) = peer.accept_bi().await.unwrap();
+        token.read_exact(&mut [0; 4 + 32]).await.unwrap();
+        (peer, (send, token))
+    };
+    let (ours, (peer, stream)) = tokio::join!(ours, peer);
+    let ours = ours.unwrap();
+    ours.set_nonblocking(true).unwrap();
+    (
+        tokio::net::UnixStream::from_std(ours).unwrap(),
+        peer,
+        stream,
+    )
+}
+
+/// QUIC says no only after the stream is open, so the dial succeeded.
+#[tokio::test]
+async fn a_pairing_that_quic_refuses_late_is_refused_and_not_lost() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let dir = tempfile::tempdir().unwrap();
+    let server = quictun::testing::quic_server(dir.path(), b"phux-quic/1");
+    for workspace in [false, true] {
+        let heard = async {
+            let (mut ours, peer, _stream) = dialed(&server, workspace).await;
+            ours.write_all(FRAME).await.unwrap();
+            peer.close(quictun::tunnel::AUTH_FAILED_CODE.into(), b"unauthorized");
+            let mut heard = vec![0; REFUSED.len() + usize::from(workspace)];
+            ours.read_exact(&mut heard).await.unwrap();
+            // It is still there for a client that has not read it yet.
+            ours.write_all(FRAME).await.unwrap();
+            heard
+        };
+        let heard = tokio::time::timeout(SOON, heard).await.unwrap();
+        let first: &[u8] = if workspace { b"\n" } else { b"" };
+        assert_eq!(heard, [first, REFUSED].concat());
+    }
+}
+
+#[test]
+fn a_refused_dial_says_only_that() {
+    use std::io::Read;
+    let mut heard = Vec::new();
+    refused().unwrap().read_to_end(&mut heard).unwrap();
+    assert_eq!(heard, REFUSED);
+}
+
+/// The server's own idle timeout is half a minute.
+#[tokio::test]
+async fn the_server_hears_at_once_that_the_phone_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = quictun::testing::quic_server(dir.path(), b"phux-quic/1");
+    let left = async {
+        let (ours, peer, _stream) = dialed(&server, false).await;
+        drop(ours);
+        peer.closed().await
+    };
+    let why = tokio::time::timeout(SOON, left).await.unwrap();
+    assert!(
+        matches!(why, quinn::ConnectionError::ApplicationClosed(_)),
+        "{why}"
+    );
 }

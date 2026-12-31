@@ -214,13 +214,22 @@ final class Computers {
         return fresh;
     }
 
+    // The same address, or an earlier pairing of the same computer: its
+    // authority, which no other has, under the same name.
+    private static boolean replaces(JSONObject fresh, JSONObject host) throws Exception {
+        if (host.getString("endpoint").equals(fresh.getString("endpoint"))) return true;
+        String authority = fresh.optString("authority_ca");
+        return !authority.isEmpty() && authority.equals(host.optString("authority_ca"))
+                && fresh.has("name") && fresh.optString("name").equals(host.optString("name"));
+    }
+
     boolean save(JSONObject issued) throws Exception {
         JSONObject fresh = validate(issued);
         JSONArray entries = checked();
         JSONArray next = new JSONArray().put(issued);
         for (int i = 0; i < entries.length(); i++) {
             JSONObject entry = entries.getJSONObject(i);
-            if (!host(entry).getString("endpoint").equals(fresh.getString("endpoint"))) next.put(entry);
+            if (!replaces(fresh, host(entry))) next.put(entry);
         }
         commit(next);
         return cleanup(next);

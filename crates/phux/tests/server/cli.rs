@@ -1,7 +1,8 @@
 //! `phux`, as a person or a script runs it.
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 
@@ -16,6 +17,14 @@ pub struct Said {
 }
 
 impl Said {
+    pub fn of(output: Output) -> Self {
+        Self {
+            code: output.status.code(),
+            out: String::from_utf8(output.stdout).unwrap(),
+            err: String::from_utf8(output.stderr).unwrap(),
+        }
+    }
+
     #[track_caller]
     pub fn ok(&self) {
         assert_eq!(self.code, Some(0), "{self:?}");
@@ -45,12 +54,18 @@ pub fn phux(server: &Server, args: &[&str]) -> Said {
 
 /// The same against whatever serves there, for the person whose home that is.
 pub fn phux_at(home: &Path, socket: &Path, args: &[&str]) -> Said {
-    let output: Output = phux_command(home, socket).args(args).output().unwrap();
-    Said {
-        code: output.status.code(),
-        out: String::from_utf8(output.stdout).unwrap(),
-        err: String::from_utf8(output.stderr).unwrap(),
-    }
+    let ran = starts(phux_command(home, socket).args(args)).and_then(Child::wait_with_output);
+    Said::of(ran.unwrap())
+}
+
+/// Start a program whose words are read. One at a time: macOS makes a pipe first and only then
+/// says that no program inherits it. One that another thread starts in between has it too, and
+/// whoever reads the words of the first one waits until both have ended.
+pub fn starts(command: &mut Command) -> std::io::Result<Child> {
+    static ALONE: Mutex<()> = Mutex::new(());
+    let piped = command.stdin(Stdio::null()).stdout(Stdio::piped());
+    let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+    piped.stderr(Stdio::piped()).spawn()
 }
 
 /// It, with nothing of whoever runs the test.

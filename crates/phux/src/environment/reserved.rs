@@ -148,6 +148,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             phux_resource::handoff_env::PRIVACY_AT_START_ENV,
             "PHUX_UPGRADE_SNAPSHOT_DIR",
             "PHUX_UPGRADE_SOURCE_EXE",
+            phux_resource::handoff_env::STORE_LOCK_ENV,
             "PHUX_WAY",
         ],
     },

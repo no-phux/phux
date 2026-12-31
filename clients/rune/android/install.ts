@@ -36,7 +36,7 @@ const paired = await Bun.build({
   plugins: [{
     name: "paired-way",
     setup(build) {
-      build.onResolve({ filter: /\/address\.ts$/ }, () => ({ path: here("paired.ts") }));
+      build.onResolve({ filter: /\/(address|refused)\.ts$/ }, () => ({ path: here("paired.ts") }));
       build.onLoad({ filter: /\/web\/page\/link\.ts$/ }, ({ path }) => ({
         loader: "ts",
         contents: `import { Socket as WebSocket } from ${JSON.stringify(here("paired.ts"))};\n` +

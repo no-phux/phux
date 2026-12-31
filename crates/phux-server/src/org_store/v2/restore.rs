@@ -227,7 +227,7 @@ fn prepare(
     // A snapshot has none. A store that was put aside may have all it did
     // last in there.
     keep(&beside(backup, "-wal"), &beside(ready, "-wal"))?;
-    let opened = Store::read_as(ready, now, Some(behind))?;
+    let opened = Store::read_as(ready, now, Some(behind), None)?;
     let host = opened.model.host();
     drop(opened);
     // Closing folded its log in.

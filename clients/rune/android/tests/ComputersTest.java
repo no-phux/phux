@@ -154,6 +154,22 @@ public final class ComputersTest implements Computers.Vault {
         assert app().list().hosts.length() == 0;
     }
 
+    private static JSONObject called(String endpoint, String authority) throws Exception {
+        JSONObject issued = fresh(endpoint);
+        issued.getJSONObject("configuration").put("name", "mini").put("authority_ca", authority);
+        return issued;
+    }
+
+    private void pairedAgain() throws Exception {
+        assert app().save(called("old", "sha256:aa"));
+        assert app().save(called("other", "sha256:bb"));
+        assert app().list().hosts.length() == 5;
+        assert app().save(called("new", "sha256:aa"));
+        assert app().list().hosts.length() == 5;
+        fails(() -> app().open(host("old", "abcd")));
+        assert app().open(host("other", "abcd")).has("key"); // the same name, another computer
+    }
+
     private void retryCleanup() throws Exception {
         failDelete = true;
         assert !app().forget(c);
@@ -228,6 +244,7 @@ public final class ComputersTest implements Computers.Vault {
         File root = new File(args[0]);
         new ComputersTest(root).isolatedRetry();
         new ComputersTest(root).replaceAndForget();
+        new ComputersTest(root).pairedAgain();
         new ComputersTest(root).retryCleanup();
         new ComputersTest(root).interrupted();
         new ComputersTest(root).lockedForgetAndInterruptedIndex();

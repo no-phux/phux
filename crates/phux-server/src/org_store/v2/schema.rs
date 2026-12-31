@@ -3,7 +3,8 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::Read as _;
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 use rusqlite::config::DbConfig;
@@ -246,9 +247,14 @@ impl Drop for Lock {
     }
 }
 
+impl AsRawFd for Lock {
+    fn as_raw_fd(&self) -> RawFd {
+        self.file.as_raw_fd()
+    }
+}
+
 impl Lock {
     pub(super) fn take(path: &Path) -> Result<Self, Error> {
-        use rustix::fs::{FlockOperation, flock};
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -256,6 +262,24 @@ impl Lock {
             .truncate(false)
             .mode(0o600)
             .open(beside(path, ".lock"))?;
+        Self::hold(file, path)
+    }
+
+    /// The lock of the server that this process was until now, which left it
+    /// open. It was never free, so whatever else has a copy is in nobody's way.
+    pub(super) fn go_on(path: &Path, held: OwnedFd) -> Result<Self, Error> {
+        let held = File::from(held);
+        let (own, there) = (held.metadata()?, beside(path, ".lock").symlink_metadata());
+        if !there.is_ok_and(|there| (there.dev(), there.ino()) == (own.dev(), own.ino())) {
+            // Whoever comes next would lock the one that is there now.
+            return Self::take(path);
+        }
+        Self::hold(held, path)
+    }
+
+    /// Nothing changes for a file that has the lock already.
+    fn hold(file: File, path: &Path) -> Result<Self, Error> {
+        use rustix::fs::{FlockOperation, flock};
         match flock(&file, FlockOperation::NonBlockingLockExclusive) {
             Ok(()) => Ok(Self { file }),
             Err(rustix::io::Errno::WOULDBLOCK) => Err(Error::InUse(path.to_path_buf())),

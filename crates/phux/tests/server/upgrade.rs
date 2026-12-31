@@ -2,8 +2,9 @@
 //! in it goes on.
 
 use std::error::Error;
+use std::fs::File;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use phux_client_core::blocks::{Ask, OpenTab, Request};
 use phux_core::block::{BlockKey, OnEnd, RunState};
@@ -53,6 +54,59 @@ fn a_program_that_counts_does_not_notice() -> Tested {
         assert_eq!(after, all);
         assert!(runs(pid), "it is the same process");
     }
+    Ok(())
+}
+
+/// Where the lock of its store is.
+fn store_lock(server: &Server) -> Result<PathBuf, Box<dyn Error>> {
+    let mut files = std::fs::read_dir(server.dir())?.flatten();
+    let lock = files.find(|file| file.path().extension().is_some_and(|end| end == "lock"));
+    Ok(lock.ok_or("no lock")?.path())
+}
+
+/// Another server that starts just then would write the same store.
+#[test]
+fn nobody_gets_its_store_meanwhile() -> Tested {
+    let mut server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let lock = File::open(store_lock(&server)?)?;
+    // It has it as soon as the lock is free, for however short a time.
+    let waits = std::thread::spawn(move || lock.lock());
+    for _ in 0..3 {
+        upgrade(&server);
+        assert!(!waits.is_finished(), "it had the store");
+    }
+    phux(&server, &["send-keys", &at, "still here", "Enter"]).ok();
+    shows(&server, &at, "still here");
+    assert!(server.end().success());
+    waits.join().map_err(|_| "it did not wait")??;
+    Ok(())
+}
+
+/// What the server was just starting has a copy of the lock of its store, until it
+/// runs its own program. However long that takes, the server does not wait for it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_copy_of_its_lock_is_not_in_its_way() -> Tested {
+    use rustix::process::{Pid, PidfdFlags, PidfdGetfdFlags, pidfd_getfd, pidfd_open};
+
+    let mut server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let path = store_lock(&server)?.canonicalize()?;
+    let mut open = std::fs::read_dir(format!("/proc/{}/fd", server.pid()))?.flatten();
+    let fd = open.find(|fd| std::fs::read_link(fd.path()).is_ok_and(|to| to == path));
+    let fd = fd.ok_or("it has no lock")?.file_name();
+    let fd = fd.to_str().ok_or("no number")?.parse()?;
+    let pid = Pid::from_raw(server.pid().try_into()?).ok_or("no process")?;
+    let process = pidfd_open(pid, PidfdFlags::empty())?;
+    let copy = pidfd_getfd(process, fd, PidfdGetfdFlags::empty())?;
+
+    upgrade(&server);
+    phux(&server, &["send-keys", &at, "still here", "Enter"]).ok();
+    shows(&server, &at, "still here");
+    // The next server finds it free, copy or not.
+    server.restart();
+    drop(copy);
     Ok(())
 }
 

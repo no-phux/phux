@@ -196,9 +196,14 @@ priv fn bar(w: Window, mut v: ui.View<Msg>) {
 /// The one node that has the keyboard while nothing is open over the panes.
 pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 
-/// The node that has it while something is.
-pub fn over_keys(o: desk.base.Over) -> ui.Id {
+/// The node that has it while something is. In a hand the card of what waits lies lower (`low_card`).
+pub fn over_keys(o: desk.base.Over, f: desk.base.Facts) -> ui.Id {
     let id = ui.Id.root().child("w").child("window")
+    if o.area == "waiting" && f.hand is .Some(_) {
+        id = id.child("over").child("low").child("card").child("area")
+        for name in o.keys.split("/") { id = id.child(name) }
+        return id
+    }
     if o.area == "waiting" { id = id.child("card") }
     if o.in_settings { id = id.child("over").child("host").child("sheet").child("content").child("area") }
     else { id = if desk.base.is_beside(o.area) { id.child("dock").child(o.area) } else { id.child("over").child("area") } }
