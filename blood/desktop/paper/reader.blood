@@ -246,7 +246,7 @@ pub fn Reader.seek(mut r: Reader, text: str, exact: bool) {
     r.look_from_here()
 }
 
-priv fn Reader.begins(r: Reader, text: str, exact: bool) -> Sought { Sought { text: text.clone(), exact, from: r.paper.byte_of(r.top), at_end: r.ends() } }
+priv fn Reader.begins(r: Reader, text: str, exact: bool) -> Sought { Sought { text: text.clone(), exact, from: r.paper.byte_of(r.top), at_end: r.ends() || r.follows && r.paper.rows.is_empty() } }
 
 /// Shows the newest match, or the oldest.
 pub fn Reader.show_last(mut r: Reader, newest: bool) {

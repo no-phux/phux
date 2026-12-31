@@ -10,6 +10,8 @@ pub struct App {
     /// The one that had the keyboard last. It gives the size to what other windows show too.
     pub keyed_win: u32 = 0,
     pub panes: desk.pane.Panes,
+    /// The searches of panes that an agent has.
+    pub across: Vec<Across> = [],
     pub look: desk.base.Look,
     pub shade: Shade = Shade {},
     /// The families for the text in the panes, or none for the system's own.

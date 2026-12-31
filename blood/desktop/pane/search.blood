@@ -137,3 +137,15 @@ pub fn Glass.show_first(mut g: Glass, mut pane: bphux.state.Pane) {
     let from = g.from(.Bottom, pane.replica.screen)
     lend(mut g, mut pane) { mut v => search(mut v, query, exact, from) }
 }
+
+/// Shows the newest match, or the oldest.
+pub fn Panes.show_last(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, newest: bool) {
+    let i = p.all.find_index({ g => g.pane == on }) ?? { return }
+    let .Find(b) = p.all[i].view.overlay else { return }
+    if b.matches.is_empty() { return }
+    let at = if newest { b.matches.len() - 1 } else { 0 }
+    let row = b.matches[at].abs_row
+    p.all[i].view.overlay = .Find(ui.terminal.FindBar { query: b.query.clone(), matches: b.matches.clone(), active: at, case_sensitive: b.case_sensitive })
+    lend(mut p.all[i], mut pane) { mut v => show(mut v, row) }
+    p.all[i].seen = .None
+}

@@ -66,8 +66,8 @@ pub fn App.tend_shares(mut a: App) -> bool {
         p.reader.paper.fresh.retain { x => now_ns < x.1 }
         if p.reader.paper.fresh.len() < had { any = true }
     } }
-    for w in 0..a.windows.len() { for on in a.windows[w].areas.pages.in_view() { if a.tell_document(w, on) { came = true } } }
-    if came { for w in mut a.windows { let frames = std.mem.take(mut w.facts.frames); for f in mut frames { w.tell_found(mut f) }; w.facts.frames = move frames } }
+    for w in 0..a.windows.len() { for on in a.windows[w].areas.pages.in_view() { if a.tell_document(w, on) { came = true } }; if a.arrive_across(w) { came = true } }
+    if came { for w in 0..a.windows.len() { let frames = std.mem.take(mut a.windows[w].facts.frames); for f in mut frames { a.tell_found(w, mut f) }; a.windows[w].facts.frames = move frames } }
     any || came
 }
 
@@ -210,7 +210,7 @@ pub fn Window.touch_page(mut w: Window, on: desk.base.PaneRef, touch: desk.base.
 
 /// Which match is in view, in each pane that is no terminal.
 pub fn Window.tell_found(w: Window, mut to: desk.base.Frame) {
-    for t in mut to.tiles { if w.facts.share(t.pane) is .Some(_) { t.found = if w.areas.pages.page_of(t.pane) is .Some(p) { p.reader.found() } else { .None } } }
+    for t in mut to.tiles { if w.facts.share(t.pane) is .Some(_) { t.found = if w.areas.pages.page_of(t.pane) is .Some(p) { p.found() } else { .None } } }
 }
 
 /// All that may be a picture, and the file that is read when it is one.

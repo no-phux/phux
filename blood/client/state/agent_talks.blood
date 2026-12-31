@@ -81,6 +81,9 @@ pub fn Core.why_no_talk(c: Core, pane: PaneId) -> str {
     if name.is_empty() { "" } else { "this agent can only be shown in its terminal" }
 }
 
+/// Its program has the whole screen, and so no lines above it.
+pub fn Core.is_full_screen(c: Core, pane: PaneId) -> bool { if c.pane_at(pane) is .Some(i) { c.client.panes[i].replica.screen.is_alt_screen() } else { false } }
+
 pub fn Core.shows_talk(c: Core, pane: PaneId) -> bool { if c.agent_talk_at(pane) is .Some(i) { c.agent_talks[i].shown } else { false } }
 
 /// Whether the person reads the agent of that block as a conversation, so that it tells by itself what it asks.

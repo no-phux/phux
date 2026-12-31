@@ -53,6 +53,6 @@ priv fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
     let at = desk.base.find_place(f, t)
     let place = v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
     v.row("place", ui.Box { w: .Fill, h: .Fill, gap: desk.base.HAND_APART, style: place }) { mut v =>
-        v.scope("find", |move m: desk.base.Finding| -> Msg { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, x.text, x.exact, t.found ?? desk.base.Tally { busy: true }, if f.share(x.on) is .Some(_) { .On } else { .Back }, at.w, mut v))
+        v.scope("find", |move m: desk.base.Finding| -> Msg { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, x.text, x.exact, t.found ?? desk.base.Tally { busy: true }, if f.share(x.on) is .Some(s) && s.line is .None { .On } else { .Back }, at.w, mut v))
     }
 }

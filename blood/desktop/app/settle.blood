@@ -64,6 +64,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     let called = a.names_shown()
     a.say_kept()
     a.unsay_no_talk()
+    a.settle_across()
     for w in 0..a.windows.len() {
         if a.stand_still(w) { changed = true }
         a.arrive(w)
