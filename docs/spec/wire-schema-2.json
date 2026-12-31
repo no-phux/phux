@@ -8545,7 +8545,7 @@
       "type": "object"
     },
     "NewBlock": {
-      "description": "A block to make, as its opener describes it. What only the server can\nsay about it, such as who opened it, has no field.",
+      "description": "A block to make, as its opener describes it. What only the server can\nsay about it, such as who really opened it, has no field.",
       "properties": {
         "acts_for": {
           "anyOf": [
@@ -8614,6 +8614,17 @@
           "description": "SHA-256 of the options. The options travel beside the command, so\nreceipts never hold secrets and core never has to redact them.",
           "pattern": "^[a-z2-7]{52}$",
           "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The block it counts as started by, if that is not the caller. Kept as\n[`super::Block::started_by`], as something that was only said."
         },
         "reach": {
           "$ref": "#/$defs/Reach",
@@ -9846,6 +9857,29 @@
         "since"
       ],
       "type": "object"
+    },
+    "Parent": {
+      "description": "What a new block counts as started by, where its opener says so.",
+      "oneOf": [
+        {
+          "const": "nobody",
+          "description": "No block, though one may be asking.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "This block, of the same host.",
+          "properties": {
+            "block": {
+              "$ref": "#/$defs/BlockKey"
+            }
+          },
+          "required": [
+            "block"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Party": {
       "description": "Someone who can open a block or be worked for.\n\nEvery list in here may grow, the ones inside a choice too: an older build\nkeeps what it does not know and refuses only a damaged known value.",

@@ -141,6 +141,7 @@ pub(crate) struct NewArgs {
 #[usage(
     example = "phux kill work:logs",
     example = "phux kill --yes work",
+    example = "phux kill --yes --children @7",
     example = "phux kill --server",
     after_help = "See also: `phux rm` removes a pane that has already stopped."
 )]
@@ -158,17 +159,29 @@ pub(crate) struct KillArgs {
     /// server new enough to keep the key.
     #[usage(long = "idempotency-key", value_name = "HEX32", conflicts("--server"))]
     pub(crate) idempotency_key: Option<String>,
-    /// Kill without asking. Without it, `phux kill TARGET` asks on a
-    /// terminal and refuses with exit 2 when stdin is not one. `--server`
-    /// never asks.
-    #[usage(long)]
-    pub(crate) yes: bool,
+    #[usage(flatten)]
+    pub(crate) yes: KillYes,
+    /// Kill the panes that were started from it too, and those started from
+    /// them. Without it they go on running, and the question before the kill
+    /// says how many there are and takes `a` for all of them.
+    #[usage(long, conflicts("--server"))]
+    pub(crate) children: bool,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long, conflicts("--server"))]
     pub(crate) json: bool,
 
     #[usage(flatten)]
     pub(crate) remote: RemoteOpt,
+}
+
+/// Whether `phux kill` asks before.
+#[derive(Debug, Clone, Copy, Args)]
+pub(crate) struct KillYes {
+    /// Kill without asking. Without it, `phux kill TARGET` asks on a
+    /// terminal and refuses with exit 2 when stdin is not one. `--server`
+    /// never asks.
+    #[usage(long)]
+    pub(crate) yes: bool,
 }
 
 /// Rename a session, a tab or a pane

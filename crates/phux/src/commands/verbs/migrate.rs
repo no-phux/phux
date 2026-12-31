@@ -62,6 +62,7 @@ impl Server {
             env: Vec::new(),
             restore: None,
             keep: false,
+            parent: None,
             operation: None,
             at,
         };

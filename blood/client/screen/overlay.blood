@@ -16,7 +16,7 @@ priv fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state
         .Help { scroll } => draw_help(mut f, look, keys, area, scroll),
         .Menu { title, filter, chosen, rows, foot, terms } => draw_menu(mut f, look, area, title, filter, chosen, rows, foot, terms),
         .Prompt { ask, text, cursor, selected, note, title, terms } => draw_prompt(mut f, look, area, wording(ask, terms), text, cursor, selected, note, title),
-        .Confirm { text, yes } => draw_confirm(mut f, look, area, text, yes),
+        .Confirm { text, yes, .. } => draw_confirm(mut f, look, area, text, yes),
         .PaneNumbers => draw_numbers(mut f, look.theme, c, tiling),
         .SidebarCursor { .. } => {},
         .Wait { text } => draw_wait(mut f, look, area, text),
@@ -106,7 +106,7 @@ priv fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least
             let yes = wording(ask, terms).1
             button_hit(prompt_box(look, area, yes), "Cancel", yes, col, row)
         },
-        .Confirm { text, yes } => {
+        .Confirm { text, yes, .. } => {
             let words = confirm_words(yes)
             button_hit(confirm_box(look, area, text, words.2, words.1), words.2, words.1, col, row)
         },

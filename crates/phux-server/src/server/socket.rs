@@ -456,9 +456,14 @@ impl super::host::Server {
             client: id,
             you,
             features: Some(
-                [wire::FOR_READER, wire::FOR_RUN, wire::OPEN_LINK]
-                    .map(str::to_owned)
-                    .into(),
+                [
+                    wire::FOR_READER,
+                    wire::FOR_RUN,
+                    wire::OPEN_LINK,
+                    wire::PARENT,
+                ]
+                .map(str::to_owned)
+                .into(),
             ),
             program: format!("phux {}", phux_config::build_name::label()),
             within: hello.within.clone(),

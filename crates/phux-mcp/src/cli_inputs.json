@@ -615,6 +615,7 @@
       "target"
     ],
     "properties": {
+      "children": {},
       "idempotency-key": {},
       "remote": {},
       "server": {},

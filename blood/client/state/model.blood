@@ -104,6 +104,8 @@ pub struct Pane {
     pub searched: bool = false,
     pub bell: bool = false,
     pub notices: bphux.server.Notices = .On,
+    /// The pane of this session that it counts as started by.
+    pub starter: Option<PaneId> = .None,
     /// Its program reads a password: the terminal does not show what is typed.
     pub password: bool = false,
     /// What a program in it is asking the person.
@@ -289,6 +291,22 @@ pub fn Client.new(cols: u64, rows: u64) -> Client {
 pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
     for p in c.panes { if p.id == id { return .Some(p) } }
     .None
+}
+
+/// The panes of this session that run and were started from `id`, or from one that was: the latest first.
+pub fn Client.started_from(c: Client, id: PaneId) -> Vec<PaneId> {
+    let from: Vec<PaneId> = [id.clone()]
+    let at = 0
+    while at < from.len() {
+        for p in c.panes { if p.starter == .Some(from[at].clone()) && !from.any({ f => f == p.id }) { from.push(p.id.clone()) } }
+        at += 1
+    }
+    let out: Vec<PaneId> = []
+    for i in 1..from.len() {
+        let one = from[from.len() - i].clone()
+        if c.pane(one) is .Some(p) { if p.ended is .None && p.going.is_empty() { out.push(one) } }
+    }
+    out
 }
 
 /// Whether the sidebar is to show, room allowing.

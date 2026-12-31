@@ -37,6 +37,12 @@ impl Link {
         self.has(wire::OPEN_LINK)
     }
 
+    /// Whether a new block here may name its parent.
+    #[must_use]
+    pub fn takes_parents(&self) -> bool {
+        self.has(wire::PARENT)
+    }
+
     /// Put input into a block, and wait until it is there.
     ///
     /// # Errors

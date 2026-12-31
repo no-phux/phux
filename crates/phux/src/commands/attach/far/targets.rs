@@ -7,15 +7,16 @@ use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
 use crate::commands::chat::ChatAction as Chat;
 use crate::commands::share::ShareAction;
 use crate::commands::{
-    Command as C, ForwardAction, GitAction, MissionAction, ProjectAction, ResourceAction,
-    SlotAction, TagAction,
+    Command as C, ForwardAction, GitAction, MissionAction, NO_PARENT, ProjectAction,
+    ResourceAction, SlotAction, TagAction,
 };
 
 /// The targets of `command`, and whether it answers in JSON.
 pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
     let (target, json) = match command {
         C::Spawn(args) => {
-            let named = [&mut args.target, &mut args.session, &mut args.parent];
+            let parent = args.parent.as_mut().filter(|parent| *parent != NO_PARENT);
+            let named = [args.target.as_mut(), args.session.as_mut(), parent];
             return (named.into_iter().flatten().collect(), args.json.json);
         }
         C::Show(args) => {

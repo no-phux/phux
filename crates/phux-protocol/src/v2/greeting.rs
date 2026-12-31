@@ -42,6 +42,10 @@ pub const FOR_RUN: &str = "for_run";
 /// wants to ask, unless nobody at it may answer.
 pub const OPEN_LINK: &str = "open_link";
 
+/// Of `HELLO_OK`'s `features`: a new block may name its
+/// [`Parent`](super::Parent). A server that does not say so would pass over it.
+pub const PARENT: &str = "parent";
+
 const HELLO: u8 = 0x01;
 
 /// The 1.x capability record in every 2.0 `HELLO`: what a 1.x client that

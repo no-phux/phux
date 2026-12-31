@@ -24,6 +24,7 @@ mod asks;
 mod attach;
 mod change;
 mod chat;
+mod children;
 mod clipboard;
 mod cp;
 mod declared;

@@ -31,11 +31,14 @@ pub fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Ove
             if n < slots.len() { i.out.push(.FocusPane { pane: slots[n].pane().to_owned() }) }
         },
         // Enter is No, so that a key pressed a moment too late agrees to nothing.
-        .Confirm { yes, .. } => {
+        .Confirm { yes, more, .. } => {
             if k.mods & (CTRL | ALT | SUPER) != 0 { return }
             if k.text == "y" || k.text == "Y" {
                 i.out.push(.Dismiss)
                 i.start(c, yes.clone())
+            } else if more is .Some(act) && (k.text == "a" || k.text == "A") {
+                i.out.push(.Dismiss)
+                i.start(c, act.clone())
             } else if k.text == "n" || k.text == "N" || k.code == K_ENTER { i.out.push(.Dismiss) }
         },
         .Prompt { ask, text, cursor, selected, title, terms } => i.prompt_key(c, ask, Line.of(text, cursor), selected, title, terms, k),

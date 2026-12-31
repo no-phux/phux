@@ -206,6 +206,13 @@ fn places() -> Vec<Value> {
     places
 }
 
+/// A new block that names its parent.
+fn child_of(parent: &Value) -> Value {
+    let mut child = new_block("yes", &json!("unknown"));
+    child["parent"] = parent.clone();
+    json!({"open": {"block": child, "at": places()[0], "on": null}})
+}
+
 /// Every request, and every place one can name.
 fn ops() -> Vec<Value> {
     let attrs = a_session()["attrs"].clone();
@@ -226,6 +233,8 @@ fn ops() -> Vec<Value> {
         json!({"tab_lock": {"tab": tab(1), "locked": true}}),
         json!({"tab_move": {"tab": tab(1), "to": session(2), "index": 0}}),
         json!({"open": {"block": one, "at": places()[0], "on": FAR}}),
+        child_of(&json!("nobody")),
+        child_of(&json!({"block": block(1)})),
         json!({"swap": {"a": block(1), "b": block(2)}}),
         json!({"set_divider": {"between": [block(1), block(2)], "share": 3333}}),
         json!({"set_front": {"block": block(1)}}),

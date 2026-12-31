@@ -13,6 +13,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::words::Target;
 
 use super::aim::{SessionLine, read};
+use super::children::Asks;
 use super::open::named;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Server, codes};
 use crate::commands::attach::far::{as_written, on_there};
@@ -230,7 +231,12 @@ pub(super) async fn kill(mut server: Server, args: KillArgs) -> Done {
         return Err(nothing_to_kill());
     };
     if matches!(read(&target).map(|said| said.target), Ok(Target::Tag(_))) {
-        return kill_tagged(server, &target, args.yes, json).await;
+        let asks = Asks {
+            json,
+            yes: args.yes.yes,
+            children: args.children,
+        };
+        return kill_tagged(server, &target, asks).await;
     }
     let operation = named(args.idempotency_key.as_deref())?;
     let thing = match server.thing(&target).await {
@@ -242,20 +248,25 @@ pub(super) async fn kill(mut server: Server, args: KillArgs) -> Done {
             _ => return Err(why),
         },
     };
-    let ends = server.view()?.takes_along(thing.close()).ends.len();
+    let ended = server.view()?.takes_along(thing.close()).ends;
+    let ends = ended.len();
     let several = if ends > 1 {
         format!(" ({ends} blocks)")
     } else {
         String::new()
     };
-    let tasks = server.tasks_that_go(&thing, args.yes).await;
-    if let Err(code) = confirmed_for(
+    let tasks = server.tasks_that_go(&thing, args.yes.yes).await;
+    let action = format!("kill {}{target}{several}{tasks}", thing.kind(&target));
+    let asks = Asks {
         json,
-        args.yes,
-        &format!("kill {}{target}{several}{tasks}", thing.kind(&target)),
-    ) {
-        return Ok(code);
-    }
+        yes: args.yes.yes,
+        children: args.children,
+    };
+    let children = match server.children_to_end(&ended, &action, asks).await? {
+        Ok(children) => children,
+        Err(code) => return Ok(code),
+    };
+    server.end_all(&children).await?;
     server
         .make(operation, &Request::close(thing.close(), 0))
         .await?;
@@ -265,24 +276,28 @@ pub(super) async fn kill(mut server: Server, args: KillArgs) -> Done {
 }
 
 /// `#tag` ends every block that has it, as 1.x does.
-async fn kill_tagged(mut server: Server, target: &str, yes: bool, json: bool) -> Done {
+async fn kill_tagged(mut server: Server, target: &str, asks: Asks) -> Done {
     let found = server.tagged(target).await?;
     let several = if found.len() > 1 {
         format!(" ({} blocks)", found.len())
     } else {
         String::new()
     };
-    if let Err(code) = confirmed_for(json, yes, &format!("kill {target}{several}")) {
-        return Ok(code);
-    }
-    for one in &found {
-        let block = same(&one.block.block).map_err(LinkError::from)?;
-        server
-            .done(&Request::close(CloseTarget::Block(block), 0))
-            .await?;
-    }
+    let ended = found.iter().map(|one| same(&one.block.block));
+    let ended: Vec<BlockKey> = ended.collect::<Result<_, _>>().map_err(LinkError::from)?;
+    let action = format!("kill {target}{several}");
+    let children = match server.children_to_end(&ended, &action, asks).await? {
+        Ok(children) => children,
+        Err(code) => return Ok(code),
+    };
+    server.end_all(&children).await?;
+    server.end_all(&ended).await?;
     let members = u32::try_from(found.len()).ok();
-    Ok(killed(json, target, members.filter(|_| found.len() > 1)))
+    Ok(killed(
+        asks.json,
+        target,
+        members.filter(|_| found.len() > 1),
+    ))
 }
 
 fn killed(json: bool, target: &str, members: Option<u32>) -> ExitCode {

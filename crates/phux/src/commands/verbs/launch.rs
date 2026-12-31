@@ -39,6 +39,7 @@ async fn place(server: &mut Server, ready: launch::TerminalReady) -> Done {
             env: ready.env(),
             restore,
             keep: false,
+            parent: None,
             operation: None,
             at: Ok(at),
         },

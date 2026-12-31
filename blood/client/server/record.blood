@@ -77,6 +77,8 @@ pub struct Block {
     pub notices: Notices = .On,
     pub detached: Option<Why> = .None,
     pub bound_to: Option<Key> = .None,
+    /// The block that it counts as started by.
+    pub starter: Option<Key> = .None,
     /// The host and block it runs in.
     pub runs_in: Option<(Key, Key)> = .None,
     pub can_run_again: bool = false,
