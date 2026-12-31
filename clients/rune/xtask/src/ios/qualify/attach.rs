@@ -1,8 +1,8 @@
-//! A photo and a video, attached as a person does it: the paperclip, the
+//! A photo and two videos, attached as a person does it: the paperclip, the
 //! system's menu and its photo picker. Those run in other processes, which
 //! only an `XCUITest` can touch. What comes of it is read on the server.
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, ensure};
@@ -38,7 +38,9 @@ impl Lane {
         self.simctl_with(&["terminate", &udid, &bundle], 60, 1)?;
         self.preserve_connection_diagnostics(Some(&["resume-"]), true)?;
         let (photo, video) = (self.photo()?, self.video()?);
-        self.simctl_with(&["addmedia", &udid, &text(&photo), &text(&video)], 120, 1)?;
+        let large = self.large(&video)?;
+        let all = [&photo, &video, &large].map(|path| text(path));
+        self.simctl_with(&["addmedia", &udid, &all[0], &all[1], &all[2]], 120, 1)?;
         self.pick()?;
         self.typed()
     }
@@ -87,6 +89,19 @@ impl Lane {
         Ok(path)
     }
 
+    /// The same film with room in it that no player reads: more than the app
+    /// may send, as a minute from an iPhone's camera is.
+    fn large(&self, film: &Path) -> Result<PathBuf> {
+        const ROOM: u32 = 50 * 1024 * 1024;
+        let path = self.scratch.join("large.mov");
+        let mut all = fs::read(film)?;
+        all.extend(ROOM.to_be_bytes());
+        all.extend(b"free");
+        all.resize(all.len() + ROOM as usize - 8, 0);
+        fs::write(&path, all)?;
+        Ok(path)
+    }
+
     fn pick(&mut self) -> Result<()> {
         let folder = self.scratch.join("attach");
         for (name, what) in PROJECT {
@@ -120,7 +135,7 @@ impl Lane {
         self.run(&strings(line), 900, Some(&env)).map(drop)
     }
 
-    /// The places of both are in a pane, where the shell waits for the rest.
+    /// The places of all three are in a pane, where the shell waits for the rest.
     fn typed(&mut self) -> Result<()> {
         let phux = text(&self.phux);
         let socket = text(&self.scratch.join("phux2.sock"));
@@ -132,7 +147,7 @@ impl Lane {
             .split_whitespace()
             .collect();
         let places = screen.matches("phux-upload-").count();
-        ensure!(places >= 2, "{places} of 2 places were typed into the pane");
+        ensure!(places >= 3, "{places} of 3 places were typed into the pane");
         Ok(())
     }
 }

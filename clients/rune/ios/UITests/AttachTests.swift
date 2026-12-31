@@ -14,7 +14,9 @@ final class AttachTests: XCTestCase {
         app.launch()
         try openPane()
         try attach("Photo", as: ["jpg", "jpeg"]) { $0.starts(with: [0xff, 0xd8, 0xff]) }
-        try attach("Video", as: ["mov", "mp4"]) { $0.dropFirst(4).starts(with: Array("ftyp".utf8)) }
+        // One of them is larger than what may be sent, and gets there smaller.
+        for at in 0..<2 { try attach("Video", at, as: ["mov", "mp4"]) { $0.dropFirst(4).starts(with: Array("ftyp".utf8)) } }
+        XCTAssert(uploads().contains { $0.pathExtension == "mp4" }, "the large video was not made smaller")
     }
 
     @MainActor
@@ -34,16 +36,17 @@ final class AttachTests: XCTestCase {
     }
 
     @MainActor
-    private func attach(_ kind: String, as endings: [String], is right: (Data) -> Bool) throws {
+    private func attach(_ kind: String, _ at: Int = 0, as endings: [String], is right: (Data) -> Bool) throws {
         let before = Set(uploads())
         // Half of it can be under the edge of its group, which XCTest would not tap.
         clip.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
         let library = app.buttons["Photo Library"]
         try need(library, "the menu")
         library.tap()
-        let item = app.images.matching(NSPredicate(format: "label BEGINSWITH[c] %@", kind)).firstMatch
+        let item = app.images.matching(NSPredicate(format: "label BEGINSWITH[c] %@", kind)).element(boundBy: at)
         try need(item, "a \(kind) in the picker", within: 60)
-        item.tap()
+        // The picker's own process draws it, so XCTest finds no place on it that it would tap.
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let add = app.buttons.matching(NSPredicate(format: "label IN %@", ["Add", "Done"])).firstMatch
         try need(add, "the picker's Add")
         add.tap()
