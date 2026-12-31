@@ -316,8 +316,8 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     if !(mode is .Commands) { places(f, mut rows, mut scored, mut wanted) }
     if !(mode is .Places) { actions(f, mut rows, mut scored, mut wanted) }
     if query.is_empty() { return browse(rows, mode) }
-    if !(mode is .Places) { setting_rows(f, mut rows, mut scored, mut wanted) }
     if !(mode is .Places) { close_rows(f, query, mut rows, mut scored, mut wanted) }
+    if !(mode is .Places) { setting_rows(f, mut rows, mut scored, mut wanted) }
     bphux.input.by_score(mut scored)
     let out: Vec<Row> = []
     let n = std.num.min(scored.len(), KEPT)
