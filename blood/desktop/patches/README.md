@@ -46,6 +46,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0021 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
 | 0022 | `PaneState.bold_is_bright` and `bold_fg`: the colour of bold text, and `bolded` for letters that the app draws | ours |
 | 0023 | `PaneState.behind`: a pane lies on a picture, a gradient or the desktop, and its text keeps its contrast to all of that. `ink_on` says the color | ours |
+| 0024 | Wayland: `blood_linux_see_through` lets the desktop show where a window draws nothing, for `../native` | ours |
 
 `bindings.sh` makes the C for the Wayland protocols of 0006, 0007 and `../native` out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.

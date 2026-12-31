@@ -11,10 +11,11 @@ pub fn title_room(window: u64, center: u32) -> (f32, f32) needs { AppSys } {
     (wide.to_f32(), high.to_f32())
 }
 
-/// Takes away what a window of a Mac has behind all that `ui` draws, or puts it back. True when the desktop is seen
-/// where nothing is drawn. `ui` puts it back by itself at some changes, so it is asked for again at each turn.
+/// Takes away what a window has behind all that `ui` draws, or puts it back. True when the desktop is seen
+/// where nothing is drawn: on macOS and on Wayland. `ui` puts it back by itself at some changes, so it is asked for
+/// again at each turn.
 pub fn see_through(window: u64, on: bool) -> bool needs { AppSys } {
-    std.os.target() is .MacOs && AppSys.see_through(window, if on { 1 } else { 0 }) == 0i32 && on
+    std.os.target() is .MacOs | .Linux && AppSys.see_through(window, if on { 1 } else { 0 }) == 0i32 && on
 }
 
 /// Does what a press on the title bar does: moves the window with the pointer, or what the person chose for a

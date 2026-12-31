@@ -29,7 +29,8 @@ that only the older app reads.
 | `bold-is-bright`; `[rune.activity]`: `sound` | Depends on the build. Early 2.0 builds skip the first, and take only the `sound` of `bell`, as on or off |
 | `motion` | No. `desktop.toml` has `motion` (`"smooth"` or `"snappy"`) and `motion-smoothing` (`"off"` to `"high"`) |
 | `cursor-rounded`, `cursor-smooth` | No. `desktop.toml` has `cursor-rounded` and `cursor-motion` |
-| `glass`, `ground`, `ground-image`, `display-p3` | No |
+| `glass`, `ground`, `ground-image` | [Reads it](#behind-the-text) |
+| `display-p3` | No |
 | `padding-color`, `extended-palette`, `cursor-thickness` | No |
 | `cell-width`, `font-weight`, `font-features` | No |
 | `tab-bar`, `tab-previews`, `folded-tabs-shown`, `title-bar` | No |
@@ -121,8 +122,9 @@ glass = 20                             # percent that shows through the theme's 
 - With a picture, `glass` is how much of it shows. Without the key it is as
   much as the text allows.
 - Without a picture, `glass` is how much of the desktop shows, with no blur:
-  20 is an opacity of 0.8. macOS only for now. With
-  `pane-material = "glass"` in `desktop.toml` it is frosted.
+  20 is an opacity of 0.8. On Linux that needs Wayland and a Vulkan driver;
+  elsewhere the app stays solid. With `pane-material = "glass"` in
+  `desktop.toml` it is frosted on macOS.
 
 Text stays readable: less shows than you asked for when the theme's text
 would fall under a contrast of 4.5, or its quiet words under 3.

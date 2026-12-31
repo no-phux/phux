@@ -52,6 +52,10 @@ static bool tap(const UiLinuxNative *ui, uint32_t what, void *said) {
 
 void native_tap_windows(void) { if (blood_linux_tap) blood_linux_tap(tap); }
 
+int32_t phux_native_see_through(uint64_t window, uint32_t on) {
+    return blood_linux_see_through && blood_linux_see_through(window, on != 0) ? NATIVE_OK : NATIVE_ERR_UNSUPPORTED;
+}
+
 /* ---- Drops ---- */
 
 #define MOST_DROPPED 256

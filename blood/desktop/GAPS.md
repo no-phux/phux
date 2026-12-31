@@ -58,7 +58,7 @@ What the Rust app for Mac and Linux had and this one does not:
   when phux closes unless there is a clipboard manager, and no window without a Vulkan driver.
 - Linux: a program does not hear that a key was let go (Blood #3340), a copied file is pasted as text, a bell needs
   `canberra-gtk-play`, and the window class is `Phux-blood`.
-- **Linux: no window lets the desktop through.** `ui` asks for a surface with alpha for panels only, so `glass` without a
-  picture does nothing there.
+- **X11: no window lets the desktop through.** Its windows open without alpha, and `ui` does not hear whether there is a
+  compositor. So `glass` without a picture does nothing there, nor on Wayland without a Vulkan driver.
 - A middle click pastes into panes only.
 - Not tried by a person: the number on the Dock, Option as Alt, and real input methods.

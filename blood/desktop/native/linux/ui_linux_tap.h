@@ -31,6 +31,7 @@ typedef bool (*UiLinuxTap)(const UiLinuxNative *window, uint32_t what, void *sai
 /* A test of this package alone is without `ui`. */
 extern void blood_linux_tap(UiLinuxTap tap) __attribute__((weak));
 extern bool blood_linux_native(uint64_t host, UiLinuxNative *out) __attribute__((weak));
+extern bool blood_linux_see_through(uint64_t host, bool on) __attribute__((weak));
 extern void blood_linux_ime(uint64_t host, const char *preedit, int32_t caret, const char *commit) __attribute__((weak));
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b) __attribute__((weak));
 
