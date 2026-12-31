@@ -31,7 +31,7 @@ pub enum Dock { None, Beside { wide: f32 }, Over }
 pub fn Window.docked(w: Window) -> Dock {
     if !w.areas.changes.open { return .None }
     let rest = room_of(w.facts.window, w.list_wide())
-    if rest < 2.0 * LEAST_DOCK { return if w.facts.over.any({ o => desk.base.is_beside(o.area) }) { .Over } else { .None } }
+    if rest < 2.0 * LEAST_DOCK { return if w.facts.over.any({ o => o.area == "changes" }) { .Over } else { .None } }
     let wide = if w.dock_w > 0.0 { w.dock_w } else { rest * 0.45 }
     .Beside { wide: std.num.max(std.num.min(wide, rest - LEAST_DOCK), LEAST_DOCK).floor() }
 }
@@ -319,6 +319,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
 
 priv fn window_input(w: Window, f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
     if voice_input(w, f, e) is .Some(m) { return .Send(.Voice(m)) }
+    if f.list_has_keys() { return match desk.list.key(f, e) { .Send(m) => .Send(.List(move m)), .Take => .Take, .Pass => .Pass } }
     // On the list nobody sees where it would be typed.
     if w.covers_panes() { return .Pass }
     if desk.pages.key(w.areas.pages, f, e) is .Some(m) && f.focus is .Some(on) {

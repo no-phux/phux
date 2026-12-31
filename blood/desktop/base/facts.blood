@@ -439,7 +439,12 @@ pub fn Facts.today(f: Facts, on: PaneRef) -> PaneRef {
     on.clone()
 }
 
-/// The area that is shown beside the panes. Every command goes on working while it has the keyboard.
-pub fn is_beside(area: str) -> bool { area == "changes" }
+/// The list has the keyboard. It has a place of its own, so nothing is drawn for this.
+pub const ROWS: str = "rows"
+
+pub fn Facts.list_has_keys(f: Facts) -> bool { !f.over.is_empty() && f.over[f.over.len() - 1].area == ROWS }
+
+/// What is shown beside the panes. Every command goes on working while it has the keyboard.
+pub fn is_beside(area: str) -> bool { area == "changes" || area == ROWS }
 
 pub fn Facts.beside_has_keys(f: Facts) -> bool { if f.over.is_empty() { false } else { is_beside(f.over[f.over.len() - 1].area) } }
