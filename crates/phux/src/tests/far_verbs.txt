@@ -36,6 +36,7 @@ chat read --json A
 chat remove --json A B
 chat send --json -m hi A
 cp --json --pane A /no/such-file box:/x
+forward A
 git branches --json A
 git diff --json A x
 git log --json A
