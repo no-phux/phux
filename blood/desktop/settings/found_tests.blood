@@ -31,7 +31,7 @@ test "on a phone Find goes to the section of a row, and lists none that a phone 
     let rows = sheet(true, f.hand)
     assert [r.clone() for r in rows if is_group(r)] == ["group-look", "group-terminal", "group-cursor", "group-input"]
     let all = setting_commands(true, f.hand)
-    for name in ["ground", "glass", "font", "repeat", "scrollback", "notes", "ended", "check-update", "channels", "updates", "start", "login", "quick", "icon", "awake"] {
+    for name in ["ground", "glass", "font", "repeat", "meta", "copy", "scrollback", "notes", "ended", "check-update", "channels", "updates", "start", "login", "quick", "icon", "awake"] {
         assert sheet(true).contains(name) && !rows.contains(name) && !all.any({ c => c.name == "settings row=${name}" })
     }
     for c in all {
