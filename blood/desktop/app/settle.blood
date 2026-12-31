@@ -55,6 +55,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     a.settle_widgets()
     a.settle_voice()
     a.copy_late()
+    a.send_waiting()
     let looked = a.look_after_server()
     let waited = a.asked.len() + a.early.len()
     a.open_asked()

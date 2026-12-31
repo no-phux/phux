@@ -32,6 +32,7 @@ pub struct Edge {
     config: str = "",
 }
 
+priv const PANE_GONE: str = "The pane is gone."
 priv const NO_PROGRAMS: str = "A phone runs no programs. Do this on a computer."
 
 pub fn Edge.order(mut e: Edge, what: str, text: str) { e.orders.push(Order { what: what.clone(), text: text.clone() }) }
@@ -46,6 +47,11 @@ priv fn Edge.ask(mut e: Edge, what: str, to: desk.app.Asker) {
 /// The answer to order `n`. None when there was nothing to give.
 pub fn Edge.answered(mut e: Edge, n: u32, move text: Option<str>) -> Option<desk.app.Event> {
     let i = e.waits.find_index({ w => w.0 == n })?
+    // The files are still on their way out of the phone's library.
+    if e.waits[i].1.area == desk.app.FETCHED && read_picked(text).waits is .Some(says) {
+        let to = e.waits[i].1.clone()
+        return .Some(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: .Some(says), fault: "" } })
+    }
     let (_, to) = e.waits.remove(i) ?? { return .None }
     if to.area == desk.app.FETCHED { return .Some(e.picked(to, text)) }
     if !is_hosts(to) { return .Some(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: move text, fault: "" } }) }
@@ -53,12 +59,15 @@ pub fn Edge.answered(mut e: Edge, n: u32, move text: Option<str>) -> Option<desk
     .Some(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status, out: move text ?? "", err: "" } })
 }
 
-/// What the person picked, and why some of it could not be read. A picker that they left says nothing.
+/// What the person picked, and why some of it could not be read. A picker that they left says nothing. With `waits`
+/// it is what they read until then, and the answer comes later.
 @derive(std.Json)
-priv struct Picked { files: Vec<str> = [], fault: str = "" }
+priv struct Picked { files: Vec<str> = [], fault: str = "", waits: Option<str> = .None }
+
+priv fn read_picked(text: Option<str>) -> Picked { std.json.decode<Picked>(text ?? "{}") ?? Picked {} }
 
 priv fn Edge.picked(mut e: Edge, to: desk.app.Asker, text: Option<str>) -> desk.app.Event {
-    let p = std.json.decode<Picked>(text ?? "{}") ?? Picked {}
+    let p = read_picked(text)
     for x in p.files { e.pictures.push(x.clone()) }
     let news: desk.base.News = if p.files.is_empty() { .Loaded { what: to.what.clone(), text: .None, fault: p.fault } } else { .Copied { what: to.what.clone(), items: .Files { paths: p.files } } }
     .Heard { to: to.clone(), news }
@@ -80,20 +89,21 @@ priv fn Edge.forget(mut e: Edge, path: str) needs { Io } {
     std.sys.Fs.remove(path) ?? {}
 }
 
-/// Sends the file that `phux upload` would, over the connection that the pane is shown on.
-priv fn Edge.send(mut e: Edge, to: desk.app.Asker, args: [str], mut a: desk.app.App) -> bool needs { Io } {
-    if args.len() < 3 || args[1] != "upload" { return false }
-    let pane = bphux.state.pane_named(args[args.len() - 2]) ?? { return false }
+priv fn is_upload(args: [str]) -> bool { args.len() > 3 && args[1] == "upload" }
+
+/// Sends the file that `phux upload` would, over the connection that the pane is shown on. Says why it can't, or nothing.
+priv fn Edge.send(mut e: Edge, to: desk.app.Asker, args: [str], mut a: desk.app.App) -> str needs { Io } {
+    let pane = bphux.state.pane_named(args[args.len() - 2]) ?? { return PANE_GONE }
     let path = args[args.len() - 1].clone()
     let computer = if args.find_index({ x => x == "--remote" }) is .Some(i) { args[i + 1].clone() } else { "" }
-    let bytes = std.sys.Fs.read(path) ?? { return false }
+    let bytes = std.sys.Fs.read(path) ?? { return "This phone could not read it." }
     for l in mut a.lines {
         if l.computer != computer || l.core.block_of(pane) is .None { continue }
         e.sends.push(to.clone())
-        l.core.send_file(pane, to.what, path[(path.rfind(".") ?? { return false }) + 1..], bytes)
-        return true
+        l.core.send_file(pane, to.what, path[(path.rfind(".") ?? path.len() - 1) + 1..], bytes)
+        return ""
     }
-    false
+    PANE_GONE
 }
 
 /// What the servers said of them since the last turn, as `phux upload` says it.
@@ -186,7 +196,12 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Tap => e.order("tap", ""),
         .Board => e.order("keyboard", ""),
         .Reach { to } => if leads_out(to) { e.order("link", to.url) } else { a.say("A phone cannot open a port of another computer.") },
-        .Exec { to, args, .. } => if is_hosts(to) && args.len() > 2 && args[1] == "host" && args[2] == "ls" { e.ask("hosts", to) } else if asks_config(args) { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .Some(0), out: e.config.clone(), err: "" } }) } else if !e.send(to, args, mut a) { out.push(refused(to)) },
+        .Exec { to, args, .. } => if is_hosts(to) && args.len() > 2 && args[1] == "host" && args[2] == "ls" { e.ask("hosts", to) } else if asks_config(args) {
+            out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .Some(0), out: e.config.clone(), err: "" } })
+        } else if is_upload(args) {
+            let why = e.send(to, args, mut a)
+            if !why.is_empty() { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .Some(1), out: "", err: why } }) }
+        } else { out.push(refused(to)) },
         .SignIn { to, .. } => out.push(refused(to)),
         .Fonts { to } => out.push(refused(to)),
         .Login { to, .. } => out.push(refused(to)),
