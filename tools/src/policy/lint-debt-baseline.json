@@ -182,7 +182,7 @@
   "phux-terminal": {
     "allow": 21,
     "unwrap": 157,
-    "expect": 411,
+    "expect": 409,
     "sleep": 16
   },
   "phux-tile": {

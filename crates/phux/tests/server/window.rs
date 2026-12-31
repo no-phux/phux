@@ -41,6 +41,9 @@ fn shows(home: &Path, path: &str) -> Vec<String> {
     let profile = home.join("profile");
     argv.extend([
         "--no-first-run".to_owned(),
+        // One that this computer gives every new profile may open a page of
+        // its own over the one shown here, and take the keys.
+        "--disable-extensions".to_owned(),
         // Nothing above the page that says it is being tested.
         "--test-type".to_owned(),
         // It says what is in a page only when told to.
