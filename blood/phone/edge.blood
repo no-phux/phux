@@ -206,10 +206,10 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Answer { .. } | .EndSignIn => {},
         .Shoot => a.say(NO_PROGRAMS),
         .Choose => {
-            let to = desk.app.Asker { win: 0, area: desk.app.FETCHED, what: desk.app.CHOSEN }
-            // A menu that was put away gave no answer.
-            e.waits.retain { w => w.1 != to }
-            e.ask("attach", to)
+            // A menu that was put away gives no answer, and the app forgets those in time.
+            e.waits.retain { w => w.1.area != desk.app.FETCHED || a.fetching.any({ f => f.id == w.1.win }) }
+            let id = if a.fetching.is_empty() { 0 } else { a.fetching[a.fetching.len() - 1].id }
+            e.ask("attach", desk.app.Asker { win: id, area: desk.app.FETCHED, what: desk.app.CHOSEN })
         },
         // A phone has none of the commands that ask for it.
         .Voice { .. } => {},

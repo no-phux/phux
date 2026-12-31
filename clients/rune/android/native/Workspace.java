@@ -65,6 +65,8 @@ final class Workspace extends ContextWrapper {
     private final float fontScale;
     private volatile boolean closed;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    /** A file from the cloud can take minutes, and must not keep a connection waiting. */
+    private final ExecutorService copier = Executors.newSingleThreadExecutor();
     private final HashMap<Integer, ParcelFileDescriptor> pending = new HashMap<>();
 
     static boolean available(Context context) {
@@ -107,9 +109,9 @@ final class Workspace extends ContextWrapper {
 
     void save() { surface.postEvent(SAVE, null); }
 
-    private void answer(int n, String value) {
+    private boolean answer(int n, String value) {
         byte[] text = value.getBytes(UTF_8);
-        surface.postEvent(ANSWER, ByteBuffer.allocate(4 + text.length).put(number(n)).put(text).array());
+        return surface.postEvent(ANSWER, ByteBuffer.allocate(4 + text.length).put(number(n)).put(text).array());
     }
 
     // A queued event may be discarded on detach. Transfer ownership only when
@@ -133,6 +135,7 @@ final class Workspace extends ContextWrapper {
     synchronized void close() {
         closed = true;
         worker.shutdownNow();
+        copier.shutdownNow();
         for (ParcelFileDescriptor socket : pending.values()) discard(socket);
         pending.clear();
         hide();
@@ -235,22 +238,25 @@ final class Workspace extends ContextWrapper {
         ClipData several = data == null ? null : data.getClipData();
         if (several != null) for (int i = 0; i < several.getItemCount() && i < MOST_FILES; i++) all.add(several.getItemAt(i).getUri());
         else if (data != null && data.getData() != null) all.add(data.getData());
-        worker.execute(() -> {
+        copier.execute(() -> {
             List<String> paths = new ArrayList<>();
             for (Uri uri : all) {
                 String path = copied(uri);
                 if (path != null) { paths.add(path); continue; }
                 // A part of it would look like all.
-                for (String made : paths) new File(made).delete();
+                remove(paths);
                 attached(n, new ArrayList<>(), "A file could not be read, or is larger than 48 MB, so nothing was attached.");
                 return;
             }
-            attached(n, paths, "");
+            // Blood takes them away once it has them.
+            if (closed || !attached(n, paths, "")) remove(paths);
         });
     }
 
-    private void attached(int n, List<String> paths, String fault) {
-        try { answer(n, new JSONObject().put("files", new JSONArray(paths)).put("fault", fault).toString()); }
+    private static void remove(List<String> paths) { for (String path : paths) new File(path).delete(); }
+
+    private boolean attached(int n, List<String> paths, String fault) {
+        try { return answer(n, new JSONObject().put("files", new JSONArray(paths)).put("fault", fault).toString()); }
         catch (JSONException impossible) { throw new IllegalStateException(impossible); }
     }
 

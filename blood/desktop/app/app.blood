@@ -106,7 +106,7 @@ pub struct App {
     pub old_app: str = "",
     pub lua: Lua = Lua {},
     pub voice: desk.voice.State = desk.voice.State.new(),
-    fetching: Option<Fetching> = .None,
+    fetching: Vec<Fetching> = [],
     /// The clock of this turn.
     pub now: u64 = 0,
 }
@@ -150,7 +150,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             if to.area == WIDGET { a.heard_widget(to.what, news); return }
             if to.area == UPDATES { a.heard_updates(to.what, news); return }
             if to.area == EARLY { a.pasted(to, news); return }
-            if to.area == FETCHED { a.fetched(to.what, news); return }
+            if to.area == FETCHED { a.fetched(to.what, to.win, news); return }
             let w = a.window(to.win) ?? { return }
             if to.area == "tui" {
                 if news is .Loaded { text: .Some(text), .. } { a.told(w, .TuiInput { input: .Paste(text.clone()) }) }

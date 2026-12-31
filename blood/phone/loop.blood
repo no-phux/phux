@@ -61,22 +61,20 @@ pub fn Held.put(mut h: Held, what: ui.Input) {
 }
 
 /// Text that is done. Dictation and some keyboards give Return as a newline at its end, and a program that reads keys
-/// takes that for a new line and not for Enter.
+/// takes that for a new line and not for Enter. Text of several lines is somebody's clipboard, and stays what it is.
 pub fn Held.wrote(mut h: Held, text: str) {
-    let (said, returns) = without_returns(text)
-    if !said.is_empty() || returns == 0 { h.put(.Commit { text: said }) }
-    for _ in 0..returns { h.route(ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: ui.engine.HOST_KEY_ENTER, b: 0, t_ns: h.surface.window.now_ns }) }
+    let before = before_return(text)
+    let enters = before is .Some(_)
+    let said = before ?? text.clone()
+    if !enters || !said.is_empty() { h.put(.Commit { text: said }) }
+    if enters { h.route(ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: ui.engine.HOST_KEY_ENTER, b: 0, t_ns: h.surface.window.now_ns }) }
 }
 
-/// The text up to its last newlines, and how many those are. One in the middle stays what it is.
-priv fn without_returns(text: str) -> (str, u64) {
-    let end = text.len()
-    let n: u64 = 0
-    while text[..end].ends_with("\n") || text[..end].ends_with("\r") {
-        end -= if text[..end].ends_with("\r\n") { 2 } else { 1 }
-        n += 1
-    }
-    (text[..end].clone(), n)
+/// The text before the one Return at its end. None when it has another newline or none.
+priv fn before_return(text: str) -> Option<str> {
+    let end = if text.ends_with("\r\n") { 2 } else if text.ends_with("\n") || text.ends_with("\r") { 1 } else { return .None }
+    let said = text[..text.len() - end]
+    if said.contains("\n") || said.contains("\r") { .None } else { .Some(said.clone()) }
 }
 
 /// The windows that were open, or else the session used last on the first computer. Once it is known which there are.

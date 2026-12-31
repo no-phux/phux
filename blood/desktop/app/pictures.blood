@@ -23,7 +23,7 @@ pub struct Sending {
 /// The clipboard had files or a picture for the paste at place `i`.
 pub fn App.pasted_items(mut a: App, i: u64, items: desk.base.Copied) {
     let (win, line, to) = (a.early[i].win, a.early[i].line, a.early[i].to.clone())
-    let n = a.numbered(line) ?? { let _ = a.early.remove(i) ?? { return }; return }
+    let n = a.numbered(line) ?? { a.forget_items(items); let _ = a.early.remove(i) ?? { return }; return }
     let sent = match items {
         .Files { paths } => {
             if !a.is_away(n, a.pane_of(n, to)) { a.early[i].what = .Text { text: .Some(desk.pane.quoted(paths)) }; return }
@@ -40,9 +40,14 @@ pub fn App.pasted_items(mut a: App, i: u64, items: desk.base.Copied) {
 /// Files were dropped on a pane. False when their paths mean the same where that is.
 pub fn App.sends_drop(mut a: App, win: u32, on: desk.base.PaneRef, items: Vec<str>) -> bool {
     let n = a.line(on.line) ?? { return false }
-    if !a.is_away(n, .Some(on.pane.clone())) || !items.any({ x => x.starts_with("/") }) { return false }
-    let to: Meant = .That { pane: a.lines[n].core.lasting(on.pane), run: a.lines[n].core.run_of(on.pane) }
-    a.sends.push(Sending { id: a.next_sending(), win, line: on.line.n, to, items: items.clone(), holds: false })
+    a.sends_files(win, on.line.n, .That { pane: a.lines[n].core.lasting(on.pane), run: a.lines[n].core.run_of(on.pane) }, items)
+}
+
+/// Sends files that nothing waits for. False when their paths mean the same where the pane is.
+pub fn App.sends_files(mut a: App, win: u32, line: u32, to: Meant, items: Vec<str>) -> bool {
+    let n = a.numbered(line) ?? { return false }
+    if !a.is_away(n, a.pane_of(n, to)) || !items.any({ x => x.starts_with("/") }) { return false }
+    a.sends.push(Sending { id: a.next_sending(), win, line, to: to.clone(), items: items.clone(), holds: false })
     a.send_next(a.sends.len() - 1)
     true
 }
@@ -86,7 +91,7 @@ pub fn App.sent(mut a: App, what: str, status: Option<i64>, said: str, err: str)
     if status == .Some(0) && !there.is_empty() {
         a.effects.push(.Forget { path: s.items[s.at].clone() })
         // The paste was given up meanwhile.
-        if s.holds && a.held(s) is .None { let _ = a.sends.remove(k) ?? { return }; return }
+        if s.holds && a.held(s) is .None { for x in s.items[s.at + 1..] { a.effects.push(.Forget { path: x.clone() }) }; let _ = a.sends.remove(k) ?? { return }; return }
         a.sends[k].items[s.at] = there
         a.sends[k].at += 1
         a.send_next(k)
@@ -107,7 +112,7 @@ priv fn App.all_sent(mut a: App, k: u64) {
     }
     let n = a.numbered(s.line) ?? { return }
     if a.lines[n].is_up() && a.pane_of(n, s.to) is .Some(p) && a.runs_on(n, p, s.to) { a.hand_paste(n, s.win, s.to, text); return }
-    a.lines[n].say("What ran in the pane is gone, so nothing was typed there. What you dropped is at ${text.trim()}.")
+    a.lines[n].say("What ran in the pane is gone, so nothing was typed there. What you sent is at ${text.trim()}.")
 }
 
 /// Gives up all of it, and what comes after a paste goes on.

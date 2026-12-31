@@ -78,10 +78,16 @@ priv fn resume_button(f: desk.base.Facts, name: str, room: f32, mut v: ui.View<M
 
 /// On glass between the round buttons, and as high as they look.
 priv fn hand_resume(f: desk.base.Facts, says: str, mut v: ui.View<Msg>) {
-    v.row("resume-room", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        let glass = desk.base.glass_of(f, desk.base.DISC / 2.0)
-        let face = ui.Style { pad: ui.Insets.xy(16.0, 0.0), pressed_opacity: .Some(0.6), font: ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MEDIUM), color: .Some(f.look.text), text_trim: .Cap, ..glass }
-        v.button_box("resume", says, .Hug, .Fixed { pt: desk.base.DISC }, v.style(face), .Run { name: "dismiss-sessions" })
+    v.stack("resume-room", ui.Box.fill()) { mut v =>
+        v.button_box("resume", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Run { name: "dismiss-sessions" })
         v.describe_label("Dismiss sessions")
+        let glass = desk.base.glass_of(f, desk.base.DISC / 2.0)
+        let face = ui.Style { pad: ui.Insets.xy(16.0, 0.0), pressed_opacity: .Some(0.6), inherit_hover: true, ..glass }
+        let letters = ui.Style { font: ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MEDIUM), ..desk.base.words(f.text_size(desk.base.BODY), f.look.text) }
+        v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.row("pill", ui.Box { w: .Hug, h: .Fixed { pt: desk.base.DISC }, align: .Center, style: v.style(face) }) { mut v =>
+                desk.base.one_line("says", says, .Hug, letters, mut v)
+            }
+        }
     }
 }

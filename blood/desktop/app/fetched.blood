@@ -1,34 +1,64 @@
 /// A picture of the screen, or files that were chosen, for a pane. It takes the person a while, so the pane
-/// is the one that had the keyboard when they asked, and what they type meanwhile does not wait.
+/// is the one whose menu they used, or that had the keyboard when they asked, and what they type meanwhile does not wait.
 namespace desk.app
 
 pub const FETCHED: str = "fetched"
 pub const SHOT: str = "shot"
 pub const CHOSEN: str = "file"
 
-/// Who asked last, and for what.
-pub struct Fetching { what: str, win: u32, line: u32, to: Meant }
+/// Who asked, and for what. A phone can still be reading what was picked for one when the next is asked for.
+pub struct Fetching { pub id: u32, what: str, win: u32, line: u32, to: Meant }
 
-pub fn App.fetch(mut a: App, w: u64, what: str) {
-    let line = a.keyed(w) ?? { return }
-    let n = a.numbered(line) ?? { return }
-    a.fetching = .Some(Fetching { what: what.clone(), win: a.windows[w].id, line, to: a.waits(line) ?? meant(a.lines[n]) })
+/// A picker that was put away may never answer.
+priv const MOST_ASKED: u64 = 8
+
+pub fn App.fetch(mut a: App, w: u64, what: str, on: Option<desk.base.PaneRef>) {
+    let (line, to) = a.fetch_for(w, on) ?? { return }
+    let id = if a.fetching.is_empty() { 1 } else { a.fetching[a.fetching.len() - 1].id + 1 }
+    if a.fetching.len() >= MOST_ASKED { let _ = a.fetching.remove(0) ?? { return } }
+    a.fetching.push(Fetching { id, what: what.clone(), win: a.windows[w].id, line, to })
     a.effects.push(if what == SHOT { .Shoot } else { .Choose })
 }
 
+priv fn App.fetch_for(a: App, w: u64, on: Option<desk.base.PaneRef>) -> Option<(u32, Meant)> {
+    if on is .Some(p) {
+        let n = a.line(p.line)?
+        return .Some((p.line.n, .That { pane: a.lines[n].core.lasting(p.pane), run: a.lines[n].core.run_of(p.pane) }))
+    }
+    let line = a.keyed(w)?
+    let n = a.numbered(line)?
+    .Some((line, a.waits(line) ?? meant(a.lines[n])))
+}
+
+/// Takes the one with this number. A system that has one dialog at a time says 0, and the last one is meant.
+priv fn App.take_fetching(mut a: App, what: str, id: u32) -> Option<Fetching> {
+    let found: Option<u64> = .None
+    for i in 0..a.fetching.len() { if a.fetching[i].what == what && (id == 0 || a.fetching[i].id == id) { found = .Some(i) } }
+    let f = a.fetching.remove(found?) ?? { return .None }
+    if id == 0 { a.fetching.retain { x => x.what != what } }
+    .Some(f)
+}
+
 /// The person is done with it. Without files or a picture they thought better of it, or it says what went wrong.
-pub fn App.fetched(mut a: App, what: str, news: desk.base.News) {
-    let asked: Option<Fetching> = if a.fetching is .Some(f) && f.what == what { std.mem.take(mut a.fetching) } else { .None }
+pub fn App.fetched(mut a: App, what: str, id: u32, news: desk.base.News) {
+    let asked = a.take_fetching(what, id)
     if news is .Loaded { fault, .. } {
         if asked is .Some(f) && !fault.is_empty() { if a.numbered(f.line) is .Some(n) { a.lines[n].say(fault) } }
         return
     }
     let .Copied { items, .. } = news else { return }
     if asked is .Some(f) {
+        // A film can take minutes to get there, so nothing waits for it.
+        if items is .Files { paths } { if a.sends_files(f.win, f.line, f.to, paths) { return } }
         if a.window(f.win) is .Some(w) {
             if a.keep(w, f.line, f.to, .Text { text: .None }) { a.pasted_items(a.early.len() - 1, items); return }
         }
     }
+    a.forget_items(items)
+}
+
+/// They were made for this app and nobody takes them.
+pub fn App.forget_items(mut a: App, items: desk.base.Copied) {
     match items {
         .Picture { path } => a.effects.push(.Forget { path: path.clone() }),
         .Files { paths } => for x in paths { a.effects.push(.Forget { path: x.clone() }) },

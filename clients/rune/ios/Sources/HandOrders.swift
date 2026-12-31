@@ -1,5 +1,4 @@
 import UIKit
-import UniformTypeIdentifiers
 
 /// What Blood asks of the phone after a turn (`Order` in blood/phone/edge.blood).
 struct HandOrder: Decodable {
@@ -77,24 +76,14 @@ final class HandOrders {
     private func paste(_ n: UInt32) {
         if let text = UIPasteboard.general.string { return surface.answer(n, text) }
         guard let picture = Attachments.pasted() else { return surface.answer(n, nil) }
-        guard let path = Self.kept(picture) else { return surface.answer(n, nil) }
+        guard let path = Attachments.kept(picture) else { return surface.answer(n, nil) }
         surface.answer(n, picture: path)
-    }
-
-    /// A copy that only this app can read, and its path.
-    private static func kept(_ file: Attachments.File) -> String? {
-        // The person reads this name while it is on its way.
-        let image = UTType(filenameExtension: file.fileExtension)?.conforms(to: .image) == true
-        let name = "\(image ? "photo" : "file")-\(UUID().uuidString.prefix(8).lowercased()).\(file.fileExtension)"
-        let url = FileManager.default.temporaryDirectory.appending(path: name)
-        do { try file.data.write(to: url, options: [.atomic, .completeFileProtection]) } catch { return nil }
-        return url.path
     }
 
     private func makeAttachments() -> Attachments {
         let made = Attachments()
         made.covering = { [weak surface] in surface?.keyboard.cover($0) }
-        made.picked = { [weak surface] n, files in surface?.answer(n, Self.answer(files.map { $0.flatMap(Self.kept) })) }
+        made.picked = { [weak surface] n, paths in surface?.answer(n, Self.answer(paths)) }
         return made
     }
 

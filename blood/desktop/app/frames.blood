@@ -174,8 +174,8 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "undo" { if !a.undoes_typing(w) { a.undo_last(w) } }
     else if name == "even-out" { a.even_out(w) }
     else if name == "start-again" { if on is .Some(p) { a.start_again(p) } }
-    else if name == "paste-screenshot" { a.fetch(w, SHOT) }
-    else if name == "insert-file" { a.fetch(w, CHOSEN) }
+    else if name == "paste-screenshot" { a.fetch(w, SHOT, on) }
+    else if name == "insert-file" { a.fetch(w, CHOSEN, on) }
     else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].notes.clear(); a.lines[n].offer = .None } }
     else if name == "new-window" {
         if a.showing(w) is .Some(n) {

@@ -62,8 +62,9 @@ test "the phone is told what the app is drawn on, once for each change, and not 
     assert told(h) == ["dark", "light"]
 }
 
-test "a newline at the end of what a keyboard wrote is Enter, and one in the middle is text" {
-    for (text, said, returns) in [("ls", "ls", 0u64), ("ls\n", "ls", 1), ("\n", "", 1), ("\r", "", 1), ("a\r\n", "a", 1), ("a\nb", "a\nb", 0), ("a\nb\n\n", "a\nb", 2), ("日本\n", "日本", 1), ("", "", 0)] {
-        assert without_returns(text) == (said.clone(), returns)
+test "a newline at the end of what a keyboard wrote is Enter, and text of several lines stays text" {
+    for (text, said) in [("ls\n", "ls"), ("\n", ""), ("\r", ""), ("a\r\n", "a"), ("日本\n", "日本")] {
+        assert before_return(text) == .Some(said.clone())
     }
+    for text in ["", "ls", "a\nb", "a\nb\n", "a\n\n"] { assert before_return(text) is .None }
 }

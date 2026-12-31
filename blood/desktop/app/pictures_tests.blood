@@ -91,7 +91,7 @@ test "a drop whose pane is gone by then says where the file is" {
     drop_on_second(mut a, ["/a"])
     with_panes(mut a, 0, [1])
     arrived(mut a, "/there/1")
-    assert typed_in_all(mut a) == "" && a.lines[0].note().ends_with("What you dropped is at /there/1.")
+    assert typed_in_all(mut a) == "" && a.lines[0].note().ends_with("What you sent is at /there/1.")
 }
 
 test "files dropped on a pane of this computer are typed as they are" {

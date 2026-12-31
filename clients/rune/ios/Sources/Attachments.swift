@@ -10,16 +10,16 @@ import UniformTypeIdentifiers
 final class Attachments: NSObject {
     /// Under the server's 64 MiB, so a phone's copies of it stay bounded.
     nonisolated static let maximumBytes = 48 * 1024 * 1024
-    private static let maximumCount = 10
+    nonisolated private static let maximumCount = 10
 
     /// One picked file, or nil when it could not be read.
     struct File: Sendable {
         let fileExtension: String
         let data: Data
     }
-    /// The request, and all that was picked in its order: nil for one that could not be read. Empty when the
-    /// person left the picker. A menu that they put away says nothing.
-    var picked: ((UInt32, [File?]) -> Void)?
+    /// The request, and copies of all that was picked in its order: nil for one that could not be read. Empty when
+    /// the person left the picker. A menu that they put away says nothing.
+    var picked: ((UInt32, [String?]) -> Void)?
     /// A picker covers the surface, or no longer does.
     var covering: ((Bool) -> Void)?
     private var request: UInt32 = 0
@@ -140,21 +140,31 @@ final class Attachments: NSObject {
         return File(fileExtension: clean ? given : "bin", data: data)
     }
 
-    /// Read without loading what the cap would refuse.
-    nonisolated static func file(at url: URL) -> File? {
+    /// A copy that only this app can read, and its path.
+    nonisolated static func kept(_ file: File) -> String? {
+        // The person reads this name while it is on its way.
+        let image = UTType(filenameExtension: file.fileExtension)?.conforms(to: .image) == true
+        let name = "\(image ? "photo" : "file")-\(UUID().uuidString.prefix(8).lowercased()).\(file.fileExtension)"
+        let url = FileManager.default.temporaryDirectory.appending(path: name)
+        do { try file.data.write(to: url, options: [.atomic, .completeFileProtection]) } catch { return nil }
+        return url.path
+    }
+
+    /// Copied at once, so that only one of many is in memory. Read without loading what the cap would refuse.
+    nonisolated static func copy(of url: URL) -> String? {
         guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maximumBytes,
               let data = try? Data(contentsOf: url) else { return nil }
-        return file(data, named: url.lastPathComponent)
+        return file(data, named: url.lastPathComponent).flatMap(kept)
     }
 
     /// A photo's temporary file lives only for the callback that names it.
-    private static func load(_ provider: NSItemProvider) async -> File? {
+    private static func load(_ provider: NSItemProvider) async -> String? {
         let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
         let image = types.first { [.png, .jpeg, .gif, .webP].contains($0) } ?? types.first { $0.conforms(to: .image) }
         guard let type = image ?? types.first(where: { $0.conforms(to: .movie) }) else { return nil }
         return await withCheckedContinuation { continuation in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
-                continuation.resume(returning: url.flatMap(file(at:)))
+                continuation.resume(returning: url.flatMap(copy(of:)))
             }
         }
     }
@@ -166,18 +176,22 @@ extension Attachments: PHPickerViewControllerDelegate, UIDocumentPickerDelegate,
         let request = request
         picker.dismiss(animated: true)
         Task {
-            var files: [File?] = []
-            for result in results { files.append(await Self.load(result.itemProvider)) }
-            picked?(request, files)
+            var paths: [String?] = []
+            for result in results { paths.append(await Self.load(result.itemProvider)) }
+            picked?(request, paths)
         }
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         let request = request
         Task {
-            var files: [File?] = []
-            for url in urls.prefix(Self.maximumCount) { files.append(await Task.detached { Self.file(at: url) }.value) }
-            picked?(request, files)
+            let paths = await Task.detached {
+                let read = urls.prefix(Self.maximumCount).map { Self.copy(of: $0) }
+                // The picker made these for this app alone.
+                urls.forEach { try? FileManager.default.removeItem(at: $0) }
+                return read
+            }.value
+            picked?(request, paths)
         }
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { picked?(request, []) }
@@ -187,7 +201,7 @@ extension Attachments: PHPickerViewControllerDelegate, UIDocumentPickerDelegate,
         let photo = (info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.85)
         let request = request
         picker.dismiss(animated: true) { [weak self] in
-            self?.picked?(request, [photo.flatMap { Self.file($0, named: "photo.jpg") }])
+            self?.picked?(request, [photo.flatMap { Self.file($0, named: "photo.jpg") }.flatMap(Self.kept)])
         }
     }
     func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
