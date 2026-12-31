@@ -280,7 +280,7 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].reach_up(mut pane)
     p.all[i].count_below(pane.replica.screen)
-    let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows(), held: pane.replica.screen.total_rows() }
+    let now = Seen { gen: pane.replica.on_screen(), seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows(), held: pane.replica.screen.total_rows() }
     let metrics = p.cell_on(scale)
     let fitted = p.all[i].fits(metrics, pane.replica.screen)
     if fitted && p.all[i].unchanged(now, now_ns, pane.replica.screen) { return changed }

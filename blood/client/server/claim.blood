@@ -41,6 +41,14 @@ pub fn Link.want_size(mut l: Link, mut out: std.bytes.Bytes, block: Key, wanted:
     if l.looks[i].view is .Open { cells: true, .. } { l.claim_size(mut out, block, wanted) }
 }
 
+/// Whether another client gives the block its size, as far as the server has said on this connection.
+pub fn Link.sized_elsewhere(l: Link, block: Key) -> bool {
+    if !l.mirror.current { return false }
+    let v: view View = l.mirror.view ?? { return false }
+    let r = v.row(block) ?? { return false }
+    if r.live.size is .Some(s) { s.owner is .Some(_) && s.owner != l.own.us } else { false }
+}
+
 pub fn Link.claim_size(mut l: Link, mut out: std.bytes.Bytes, block: Key, wanted: bool) {
     if l.watches { return }
     put_claim(mut out, SIZE_CLAIM, l.number(), l.host, block, if wanted { TAKE_SIZE } else { GIVE_SIZE })

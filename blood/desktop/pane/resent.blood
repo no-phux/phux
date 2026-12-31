@@ -26,8 +26,7 @@ priv const TRIES: u64 = 6
 /// Remembers what is in view, for when the terminal is replaced.
 pub fn Glass.hold(mut g: Glass, r: bphux.Replica) {
     let t: view vt.Terminal = r.screen
-    // Until the new terminal is whole, the one before it is on screen.
-    let gen = if r.phase is .Live { r.gen } else if g.held is .Some(h) { h.gen } else { bphux.Generation {} }
+    let gen = r.on_screen()
     let picked: Option<Picked> = .None
     let above = 0
     if t.selection() is .Some(sel) {
@@ -49,13 +48,13 @@ priv fn cursor_row(t: vt.Terminal) -> u64 { t.primary.pages.total_rows.saturatin
 
 /// Puts back what was held, in a terminal that came in place of another.
 pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
-    if !(pane.replica.phase is .Live) { return }
+    if pane.replica.on_screen().bootstrap == 0 { return }
     let before = std.mem.take(mut pane.scroll_before)
     let read = std.mem.take(mut pane.read_before)
     let to_end = pane.goal is .Newest
     if to_end { pane.goal = .Nowhere }
     let had = g.seen
-    let same = if g.held is .Some(h) { h.gen == pane.replica.gen } else { true }
+    let same = if g.held is .Some(h) { h.gen == pane.replica.on_screen() } else { true }
     if same { g.keep_matches(pane.replica.screen); return }
     let .Some(l) = std.mem.take(mut g.held) else { return }
     // They may have gone on since the last picture.
