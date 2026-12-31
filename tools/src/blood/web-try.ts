@@ -213,6 +213,28 @@ async function one(trial: Trial): Promise<void> {
   await door.exited;
 }
 
+/** The question of a program that wants a page opened shows the address as a browser reads it. */
+async function links(trial: Trial): Promise<void> {
+  const { address, door } = await trial.web();
+  using tab = scoped(new Tab(WIDE));
+  await tab.view.navigate(address);
+  await tab.sees("$");
+  await tab.view.type(`clear; ${trial.phux} open-url "HTTPS://ID.Example:443/a/../b?c='d'"`);
+  await tab.view.press("Enter");
+  await tab.sees("●1");
+  await tab.view.press("a", { modifiers: ["Control"] });
+  await tab.view.press("q");
+  await tab.sees("Open the link…");
+  await tab.view.press("ArrowDown");
+  await tab.view.press("ArrowDown");
+  await tab.view.press("Enter");
+  await tab.sees("https://id.example/b?c=%27d%27");
+  await tab.view.press("Escape");
+  await tab.view.press("c", { modifiers: ["Control"] });
+  door.kill("SIGINT");
+  await door.exited;
+}
+
 /** On a phone: a tap opens the keyboard, a finger scrolls, and the row has the keys that a phone lacks. */
 async function touches(trial: Trial): Promise<void> {
   const { address, door } = await trial.web();
@@ -352,7 +374,15 @@ export async function webTry(phux: string): Promise<number> {
   const trial = new Trial(resolve(phux));
   try {
     await trial.serve();
-    for (const [name, run] of Object.entries({ types, one, pictures, touches, short, returns })) {
+    for (const [name, run] of Object.entries({
+      types,
+      one,
+      links,
+      pictures,
+      touches,
+      short,
+      returns,
+    })) {
       await run(trial);
       status("ok", name);
     }

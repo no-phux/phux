@@ -1,0 +1,155 @@
+/// The address of a web page, taken apart as a browser does it (https://url.spec.whatwg.org).
+namespace bphux.state
+
+@derive(Eq, Show)
+pub struct WebAddress {
+    pub scheme: str,
+    /// It has a user name or a password.
+    pub signed: bool = false,
+    pub host: str,
+    /// None for the usual one of its scheme.
+    pub port: Option<u16>,
+    pub path: str,
+    pub query: Option<str>,
+    pub fragment: Option<str>,
+}
+
+pub fn WebAddress.parse(raw: str) -> Option<WebAddress> {
+    // Blood's own parser has all the names of the world in it, a thirtieth of the whole module for a browser.
+    if std.os.target() is .Wasm { return WebAddress.plain(raw) }
+    let u = std.url.parse(raw) ?? { return .None }
+    let signed = !u.username().is_empty() || !u.password().is_empty()
+    .Some(WebAddress { scheme: u.scheme.clone(), signed, host: u.host.clone(), port: u.port, path: u.path.clone(), query: u.query.clone(), fragment: u.fragment.clone() })
+}
+
+/// Without a user name and a password.
+pub fn WebAddress.text(a: WebAddress) -> str {
+    let out = "${a.scheme}://${a.host}"
+    if a.port is .Some(p) { out.push(":${p}") }
+    out.push(a.path)
+    if a.query is .Some(q) { out.push("?${q}") }
+    if a.fragment is .Some(f) { out.push("#${f}") }
+    out
+}
+
+/// The same for what `web_link` lets through: `raw` is printable ASCII without `\`. None for what it refuses: another
+/// scheme, a user name or password, and a host of other letters than those of a name or a number.
+pub fn WebAddress.plain(raw: str) -> Option<WebAddress> {
+    let b: [u8] = raw
+    let colon = raw.find(":") ?? { return .None }
+    let scheme = std.text.ascii_lower_str(raw[..colon].clone())
+    let usual: u64 = match scheme { "http" => 80, "https" => 443, _ => { return .None } }
+    let from = colon + 1
+    while from < b.len() && b[from] == '/' { from += 1 }
+    let end = first_of(b, from, b.len(), b"/?#")
+    for i in from..end {
+        if b[i] != '@' { continue }
+        if raw[from..i] != "" && raw[from..i] != ":" { return .None }
+        from = i + 1
+        break
+    }
+    let bracket = if from < end && b[from] == '[' { first_of(b, from, end, b"]") } else { from }
+    let cut = first_of(b, bracket, end, b":")
+    let host = host_of(raw[from..cut])?
+    let port = usual
+    if cut + 1 < end {
+        port = 0
+        for i in cut + 1..end {
+            if b[i] < '0' || b[i] > '9' { return .None }
+            port = port * 10 + (b[i] - '0').to_u64()
+            if port > 65535 { return .None }
+        }
+    }
+    let hash = first_of(b, end, b.len(), b"#")
+    let asks = first_of(b, end, hash, b"?")
+    .Some(WebAddress {
+        scheme, host,
+        port: if port == usual { .None } else { .Some(port.to_u16()) },
+        path: path_of(raw[end..asks]),
+        query: if asks < hash { .Some(escaped(raw[asks + 1..hash], b"\"<>'")) } else { .None },
+        fragment: if hash < b.len() { .Some(escaped(raw[hash + 1..], b"\"<>`")) } else { .None },
+    })
+}
+
+/// Where the first of `any` is in `b[from..end]`, or `end`.
+priv fn first_of(b: [u8], from: u64, end: u64, any: [u8]) -> u64 {
+    for i in from..end { if any.any({ x => x == b[i] }) { return i } }
+    end
+}
+
+priv fn escaped(text: str, set: [u8]) -> str {
+    let out = ""
+    for b in std.bytes.of_str(text) {
+        if set.any({ x => x == b }) { out.push("%${std.text.ascii_upper_str(std.enc.hex_str([b]))}") } else { std.text.push_scalar(mut out, b.to_u32()) }
+    }
+    out
+}
+
+/// `path` without its steps to the same folder and to the one above.
+priv fn path_of(path: str) -> str {
+    let steps: Vec<str> = []
+    let last = ""
+    for step in std.text.split(if path.is_empty() { "" } else { path[1..].clone() }, "/") {
+        last = std.text.ascii_lower_str(step).replace("%2e", ".")
+        if last == ".." { steps.truncate(steps.len() - std.num.min(steps.len(), 1)) } else if last != "." { steps.push(escaped(step, b"\"<>^`{}")) }
+    }
+    if last == "." || last == ".." { steps.push("") }
+    "/${std.text.join(steps, "/")}"
+}
+
+priv fn host_of(text: str) -> Option<str> {
+    if text.starts_with("[") {
+        if !text.ends_with("]") || text.contains("%") { return .None }
+        let .V6(ip) = std.sys.IpAddr.parse(text[1..text.len() - 1]) ?? { return .None } else { return .None }
+        let shown = "${ip}"
+        let four = shown.rfind(":") ?? { return .None }
+        if !shown.contains(".") { return .Some("[${shown}]") }
+        // Blood ends one that holds an older address with that, a browser with its two halves.
+        let old: u64 = 0
+        let tail = shown[four + 1..].clone()
+        for part in std.text.split(tail, ".") { old = old * 256 + host_number(part)? }
+        return .Some("[${shown[..four + 1]}${hex(old >> 16)}:${hex(old & 0xFFFF)}]")
+    }
+    let host = ""
+    std.enc.push_percent_decode_lossy(mut host, text)
+    host = std.text.ascii_lower_str(host)
+    if host.is_empty() { return .None }
+    for b in std.bytes.of_str(host) { if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '.' || b == '-' || b == '_') { return .None } }
+    let parts: Vec<str> = [p.clone() for p in std.text.split(host, ".")]
+    if parts.len() > 1 && parts[parts.len() - 1].is_empty() { parts.truncate(parts.len() - 1) }
+    let last = parts[parts.len() - 1].clone()
+    if !last.is_empty() && std.bytes.of_str(last).all({ b => b >= '0' && b <= '9' }) || host_number(last) is .Some(_) { host_of_numbers(parts) } else { .Some(host) }
+}
+
+/// A host of numbers: up to four, of which the last fills what is left.
+priv fn host_of_numbers(parts: Vec<str>) -> Option<str> {
+    if parts.len() > 4 { return .None }
+    let ip: u64 = 0
+    for i in 0..parts.len() {
+        let n = host_number(parts[i])?
+        let last = i + 1 == parts.len()
+        if n >= 1u64 << (if last { 8 * (4 - i) } else { 8 }) { return .None }
+        ip += if last { n } else { n << (8 * (3 - i)) }
+    }
+    .Some("${ip >> 24}.${(ip >> 16) & 255}.${(ip >> 8) & 255}.${ip & 255}")
+}
+
+/// A number as C writes it, at most a little more than 32 bits of it.
+priv fn host_number(text: str) -> Option<u64> {
+    let (base, digits): (u64, str) = if text.starts_with("0x") { (16, text[2..].clone()) } else if text.len() > 1 && text.starts_with("0") { (8, text[1..].clone()) } else { (10, text.clone()) }
+    if text.is_empty() { return .None }
+    let n: u64 = 0
+    for b in std.bytes.of_str(digits) {
+        let d = (if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else { return .None }).to_u64()
+        if d >= base { return .None }
+        n = std.num.min(n * base + d, 1u64 << 40)
+    }
+    .Some(n)
+}
+
+priv fn hex(n: u64) -> str {
+    let all = std.enc.hex_str([(n >> 8).to_u8(), (n & 255).to_u8()])
+    let from: u64 = 0
+    while from < 3 && all.byte(from) == '0' { from += 1 }
+    all[from..].clone()
+}
