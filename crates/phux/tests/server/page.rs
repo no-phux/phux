@@ -522,7 +522,7 @@ fn the_command_line_has_pages_by_the_same_words() {
         spawn("chrome", &["--", "--no-sandbox"]),
     ] {
         assert_eq!(no.code, Some(2), "{no:?}");
-        assert!(no.err.contains("[defaults] browser"), "{no:?}");
+        assert!(no.err.contains("settings of the plugin"), "{no:?}");
     }
     let page = spawn("chromium", &[]).json();
     let page = format!("@{}", page["terminal_id"]);
