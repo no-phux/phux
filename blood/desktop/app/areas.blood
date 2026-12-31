@@ -123,7 +123,7 @@ pub fn Areas.heard(mut a: Areas, f: desk.base.Facts, area: str, move news: desk.
     else if area == "waiting" { desk.waiting.heard(mut a.waiting, f, move news, mut out) }
     else if area == "finder" { desk.finder.heard(mut a.finder, f, move news, mut out) }
     else if area == "make" { desk.make.heard(mut a.make, f, move news, mut out) }
-    else if area == "settings" { desk.settings.heard(mut a.settings, f, move news, mut out) }
+    else if area == "settings" { desk.settings.heard(mut a.settings, f, move news, mut out); desk.settings.keep_values(mut a.settings, f) }
     else if area == "places" { desk.places.heard(mut a.places, f, move news, mut out) }
     else if area == "plugins" { desk.plugins.heard(mut a.plugins, f, move news, mut out) }
     else if area == "changes" { desk.changes.heard(mut a.changes, f, move news, mut out) }

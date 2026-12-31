@@ -150,6 +150,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         a.leave_find(w, mut asks)
         if a.windows[w].look(mut asks) { a.opened = .Some(a.windows[w].id) }
         a.carry_out(w, mut asks)
+        a.windows[w].say_now()
     }
     if a.tend_waiting() { changed = true }
     changed

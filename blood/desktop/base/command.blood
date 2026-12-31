@@ -32,6 +32,8 @@ pub struct Command {
     /// Whether it goes on while its key is held, as a step or a scroll does. Any other is done once: it would go on and
     /// off, or open and close, for as long as that.
     pub holds: bool = false,
+    /// It asks for a name, a place or a choice before it does anything. Its row then ends in "…".
+    pub asks: bool = false,
     /// Whether the menu of a pane has it.
     pub menu: bool = false,
     /// The area that carries it out. `all_commands` fills it in.
@@ -68,6 +70,15 @@ pub fn find_command(all: [Command], name: str) -> Option<view Command> {
     let i = all.find_index({ c => c.name == name })?
     .Some(all[i])
 }
+
+/// What the row of a command says: for one that goes on and off, what it would do now. `title` stays its name.
+pub fn Facts.title_of(f: Facts, c: Command) -> str {
+    let now = if f.titles.find({ x => x.0 == c.name }) is .Some(x) { x.1.clone() } else { c.title.clone() }
+    if c.asks { "${now}…" } else { now }
+}
+
+/// How the setting stands that this command goes to, or empty.
+pub fn Facts.value_of(f: Facts, name: str) -> str { if f.values.find({ x => x.0 == name }) is .Some(x) { x.1.clone() } else { "" } }
 
 /// Why it cannot be done now, or empty.
 pub fn why_not(f: Facts, needs: Needs) -> str { why_not_on(f, f.focus, needs) }

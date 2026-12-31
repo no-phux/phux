@@ -138,7 +138,7 @@ test "host finds Computers, and no command that only has its letters somewhere" 
     let all = rows(State { query: "> host" }, f, open_all())
     assert all[0].title == "Computers"
     assert !all.any({ r => r.title == "Show or Hide the List" || r.title.starts_with("Type in Every Pane") })
-    assert rows(State { query: "> font" }, f, open_all())[0].title == "Choose Font"
+    assert rows(State { query: "> font" }, f, open_all())[0].title == "Choose Font…"
 }
 
 test "Control with N and J goes down in a list, and with P and K up" {
@@ -333,7 +333,7 @@ test "a key can be changed, a conflict is named, and backspace puts the usual on
 test "a command is found by what a person calls it" {
     let f = some_facts()
     f.commands = desk.app.all_commands()
-    for (query, title) in [("resize", "Move the Divider Left"), ("new session", "New Pane in Another Place"), ("kill", "Close Pane"), ("sidebar", "Show or Hide the List")] {
+    for (query, title) in [("resize", "Move the Divider Left"), ("new session", "New Pane in Another Place…"), ("kill", "Close Pane"), ("sidebar", "Show or Hide the List")] {
         let all = rows(State { query: query.clone() }, f, open_all())
         assert all.any({ r => r.title == title })
     }

@@ -19,7 +19,11 @@ priv fn close_rows(f: desk.base.Facts, query: str, mut rows: Vec<Row>, mut score
 
 /// The settings that no command opens. Return goes to the row and changes nothing.
 priv fn setting_rows(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted) {
-    for c in f.settings { add(mut rows, mut scored, mut wanted, move Row { title: c.title.clone(), detail: "Settings", also: c.also.clone(), go: .Run { name: c.name.clone() } }) }
+    for c in f.settings {
+        let value = f.value_of(c.name)
+        let detail = if value.is_empty() { "Settings" } else { "${value} · Settings" }
+        add(mut rows, mut scored, mut wanted, move Row { title: c.title.clone(), detail, also: c.also.clone(), go: .Run { name: c.name.clone() } })
+    }
 }
 
 /// A person browsing with the pointer can reach every command without typing.

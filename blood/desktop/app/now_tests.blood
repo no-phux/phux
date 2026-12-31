@@ -1,0 +1,46 @@
+namespace desk.app
+
+/// The first row that Find has for this, as `title | detail`.
+priv fn finds(mut a: App, typed: str) -> str {
+    let _ = a.settle()
+    let all = desk.finder.rows(desk.finder.State { query: "> ${typed}" }, a.windows[0].facts, desk.base.Over { area: "finder", what: "all" })
+    "${all[0].title} | ${all[0].detail}"
+}
+
+test "Find names a toggle for what it would do now, and still finds it by both words" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    for typed in ["show the list", "hide the list"] { std.test.assert_eq(typed, finds(mut a, typed), "Hide the List | ") }
+    a.command("toggle-list")
+    for typed in ["show the list", "hide the list"] { std.test.assert_eq(typed, finds(mut a, typed), "Show the List | ") }
+    std.test.assert_eq("closed", finds(mut a, "the changes"), "Show the Changes | ")
+    a.command("changes")
+    std.test.assert_eq("open", finds(mut a, "the changes"), "Hide the Changes | ")
+    a.windows[0].to_panes()
+    std.test.assert_eq("beside", finds(mut a, "the changes"), "Go to the Changes | ")
+    a.lines[0].core.client.sync_panes = false
+    std.test.assert_eq("one", finds(mut a, "every pane"), "Type in Every Pane of the Tab | ")
+    a.lines[0].core.client.sync_panes = true
+    std.test.assert_eq("all", finds(mut a, "every pane"), "Stop Typing in Every Pane | ")
+}
+
+test "a command that asks for more ends in three dots, and one that does its work at once does not" {
+    let a = app_with("")
+    attached(mut a, 0, [1])
+    for (typed, says) in [("rename pane", "Rename Pane… | "), ("new session", "New Session… | "), ("split right", "Split Right | "), ("copy address", "Copy Address | ")] {
+        std.test.assert_eq(typed, finds(mut a, typed), says)
+    }
+}
+
+test "Find says how a setting stands, also after its file changed" {
+    let a = app_with("")
+    let out = desk.base.Out {}
+    for (config, size, copy) in [("", "13 pt", "Off"), ("[rune]\nfont-size = 20\ncopy-on-select = true\n", "20 pt", "On")] {
+        a.windows[0].heard("settings", .Loaded { what: "file", text: .Some(config.clone()), fault: "" }, mut out)
+        std.test.assert_eq("size", finds(mut a, "text size points"), "Text size | ${size} · Settings")
+        std.test.assert_eq("font", finds(mut a, "choose font"), "Choose Font… | System")
+        std.test.assert_eq("copy", finds(mut a, "copy on select"), "Copy on select | ${copy} · Settings")
+    }
+    a.updates.channel = "Stable"
+    std.test.assert_eq("channel", finds(mut a, "update channel"), "Choose Update Channel… | Stable")
+}

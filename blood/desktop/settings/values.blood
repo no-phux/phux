@@ -45,6 +45,17 @@ pub fn setting_commands(rows: [str]) -> Vec<desk.base.Command> {
     out
 }
 
+/// Works out what Find says beside each setting. Called when a file or the system was heard.
+pub fn keep_values(mut s: State, f: desk.base.Facts) {
+    let read = read_now(s)
+    s.values = []
+    for name in sheet_of(f) {
+        if is_group(name) { continue }
+        let command = match name { "theme" => "color-schemes", "font" => "choose-font", "cursor" => "cursor-style", "keys" | "check-update" | "channels" => continue, _ => "settings row=${name}" }
+        s.values.push((command, setting_value(s, f, name, read)))
+    }
+}
+
 /// The page begins at that row, or at its first setting.
 priv fn go_to(mut s: State, f: desk.base.Facts, row: str) {
     let rows = rows_of(s, sheet_of(f))
