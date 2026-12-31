@@ -66,6 +66,7 @@ enum InputContractTests {
         try compositionRevision()
         try rawComposition()
         try rawReturn()
+        try hangul()
         try rawReplacement()
         try rawCursor()
         try hardwareRouting()
@@ -75,7 +76,7 @@ enum InputContractTests {
         try dismissal()
         try resumption()
         try framesInOrder()
-        return ["field-editing", "rejected-edit", "composition-revision", "raw-composition", "raw-return",
+        return ["field-editing", "rejected-edit", "composition-revision", "raw-composition", "raw-return", "hangul",
                 "raw-replacement", "raw-cursor", "hardware-routing", "shifted-symbols", "held-key", "directional-selection",
                 "dismissal", "resumption", "frames-in-order"]
     }
