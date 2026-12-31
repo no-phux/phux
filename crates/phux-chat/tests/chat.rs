@@ -20,6 +20,8 @@ use phux_creator_kit::{
     Connected, Form, Host, Link, Linked, MethodSample, On, Opens, Samples, Subject, Use, owner,
     tell,
 };
+use phux_protocol::search::TextBlock;
+use phux_protocol::v2::host::{JSON as HOST_JSON, TEXT, TextAsked};
 use phux_resource::creator::{CallFailed, Local, TELL};
 
 #[derive(Debug, Default)]
@@ -88,7 +90,10 @@ impl Subject for ChatSubject {
                 bad: json("some.other/1", &serde_json::json!({})),
             }),
             comes_back: true,
-            reads: vec![sample(READ, json(READ_ARGS, &After::default()))],
+            reads: vec![
+                sample(READ, json(READ_ARGS, &After::default())),
+                sample(TEXT, json(HOST_JSON, &TextAsked { up: 0, then: 0 })),
+            ],
             calls: Some(sample(TELL, tell("Good evening."))),
             ..Samples::default()
         }
@@ -274,6 +279,44 @@ fn it_is_said_once_and_in_order_whoever_says_it() {
         assert_eq!(room.shown().matches("Yes.").count(), 1);
         let said = |tag: &&phux_resource::creator::Tag| tag.as_str() == phux_chat::SAID;
         assert_eq!(room.host.events(room.block).iter().filter(said).count(), 2);
+    });
+}
+
+/// As a search of everything reads it: from the end, whatever is said meanwhile.
+#[test]
+fn a_search_reads_all_that_was_ever_said() {
+    run(async {
+        let dir = tempfile::tempdir().unwrap();
+        let room = Room::new(dir.path(), None).await;
+        let long = "x".repeat(20_000);
+        let mut all = Vec::new();
+        for n in 0..300 {
+            let text = if n % 40 == 7 { &long } else { "and\nmore" };
+            room.says(owner(), &format!("{n} {text}")).await;
+            all.push(format!("phux: {n} {text}\n"));
+        }
+        let (mut up, mut then, mut read) = (0, 0, Vec::new());
+        loop {
+            let used = Use {
+                method: TEXT.parse().unwrap(),
+                args: json(HOST_JSON, &TextAsked { up, then }),
+                from: owner(),
+            };
+            let block = room.host.read(room.block, used).await.unwrap();
+            let block: TextBlock = serde_json::from_slice(&block.bytes).unwrap();
+            if block.starts.is_empty() {
+                break;
+            }
+            assert!(block.text.len() <= 64 * 1024 && block.up >= up);
+            up = block.up + u32::try_from(block.starts.len()).unwrap();
+            then = block.last;
+            read.push(block.text);
+            // That is not in what this one began with.
+            room.says(owner(), "said since\nin two lines").await;
+        }
+        assert!(read.len() > 2, "{}", read.len());
+        read.reverse();
+        assert_eq!(read.concat(), all.concat());
     });
 }
 
