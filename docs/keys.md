@@ -117,6 +117,8 @@ exclusive = true
   so nothing types into the pane.
 - One mode at a time. Mode tables layer like the rest; `"none"` removes from
   that mode only.
+- A mode is one client's own. It stays on over a config reload that still has
+  it, another session and a server upgrade; a new attach starts without one.
 
 ### Copy-mode keys
 
