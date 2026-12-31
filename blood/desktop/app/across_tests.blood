@@ -95,3 +95,25 @@ test "a conversation that the person opened stays when the search in it ends" {
     s.finds(.End)?
     assert first_tile(s).kind is .Talk
 }
+
+/// The agent of a pane without the word on its screen says that change.
+priv fn Fake.hears(mut s: Fake, seq: u64, change: str) fails { std.Malformed } {
+    s.app.lines[0].core.apply(bphux.server.OUTPUT, frame([(2, num(TALK, 8)), (4, num(0, 4)), (5, num(seq, 8)), (6, std.bytes.of_str("{\"changes\":[${change}]}"))]))?
+    s.goes()?
+}
+
+test "nothing found in a conversation that left something out is not said to be nothing" {
+    for left_out in ["{\"older\":true}", "{\"put\":{\"id\":\"u4\",\"role\":\"user\",\"text\":\"long\",\"truncated\":true,\"final\":true}}"] {
+        let s = looking("nothing here")?
+        s.types("absent")?
+        s.is(false, 0, 0, false)
+        s.hears(2, left_out)?
+        s.is(false, 0, 0, true)
+        // The same in the conversation, and beside a match.
+        s.types("needle")?
+        s.steps(true)?
+        s.is(true, 1, 3, true)
+        s.types("absent")?
+        s.is(true, 0, 0, true)
+    }
+}
