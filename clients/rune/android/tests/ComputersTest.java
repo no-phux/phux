@@ -282,10 +282,27 @@ public final class ComputersTest implements Computers.Vault {
         throw new AssertionError("android.jar has an implementation");
     }
 
+    /** The keys of a hardware keyboard that write no text, against UI_KEY_* in Blood's ui_host_abi.h. */
+    private static void hardwareKeys() {
+        int[][] keys = {{KeyEvent.KEYCODE_MOVE_HOME, 0xf729}, {KeyEvent.KEYCODE_MOVE_END, 0xf72b},
+            {KeyEvent.KEYCODE_PAGE_UP, 0xf72c}, {KeyEvent.KEYCODE_PAGE_DOWN, 0xf72d},
+            {KeyEvent.KEYCODE_FORWARD_DEL, 0xf728}, {KeyEvent.KEYCODE_INSERT, 0xf727},
+            {KeyEvent.KEYCODE_F1, 0xf704}, {KeyEvent.KEYCODE_F12, 0xf70f},
+            {KeyEvent.KEYCODE_DEL, 127}, {KeyEvent.KEYCODE_DPAD_RIGHT, 0xf703}};
+        for (int[] key : keys) assert Workspace.namedKey(key[0]) == key[1] : "key code " + key[0];
+        // These write text: a colon with Shift is what the layout says.
+        for (int code : new int[]{KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.KEYCODE_A})
+            assert Workspace.namedKey(code) == 0 : code;
+        assert Workspace.packed(0xf701, false, false, false, true) == 0x10f701 : "a held arrow repeats";
+        assert Workspace.packed('c', true, false, false, false) == 0x80063 : "Control-C";
+        assert Workspace.packed(0xf708, false, true, true, false) == 0x6f708 : "Alt-Shift-F5";
+    }
+
     public static void main(String[] args) throws Exception {
         File root = new File(args[0]);
         usedLinksOutliveTheApp(root);
         escapeIsTakenBeforeTheKeyboard();
+        hardwareKeys();
         new ComputersTest(root).isolatedRetry();
         new ComputersTest(root).replaceAndForget();
         new ComputersTest(root).pairedAgain();
