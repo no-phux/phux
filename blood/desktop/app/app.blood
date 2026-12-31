@@ -356,7 +356,7 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
     if command is .Some(c) {
         let why = desk.base.why_not_on(a.windows[w].facts, where, c.needs)
         // Its key is pressed in the terminal of an agent, where nothing else says why it stays.
-        if !why.is_empty() { if c.needs is .Agent { a.say_no_talk(where.clone(), why) }; return }
+        if !why.is_empty() { if c.needs is .Agent { a.say_no_talk(where.clone(), why) } else if c.needs is .Forks { a.say("Can't fork: ${why}") }; return }
         if !c.does.is_empty() {
             does = desk.base.named(c.does)
             does.args.append_move(act.args.clone())

@@ -18,6 +18,16 @@ test "the menu of an agent's pane leads to its conversation, or shows that there
     assert rows(State {}, f, menu)[0].title == "Show Terminal"
 }
 
+test "the menu of an agent's pane forks its conversation, also of one that has only its terminal" {
+    let f = some_facts()
+    f.commands = desk.talk.commands()
+    let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
+    f.frames = [desk.base.Frame { line: pane(2).line, tiles: [desk.base.Tile { pane: pane(2), at: ui.Rect.new(0.0, 0.0, 9.0, 9.0) }] }]
+    assert !names(rows(State {}, f, menu)).contains("Fork")
+    f.frames[0].tiles[0].no_talk = "It is too old."
+    assert names(rows(State {}, f, menu)).contains("Fork Conversation Fork Conversation in New Tab")
+}
+
 test "a word beside a title in a menu under a finger is there whole or not at all" {
     let f = some_facts()
     f.window.w = 393.0

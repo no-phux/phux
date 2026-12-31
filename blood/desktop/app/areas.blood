@@ -123,6 +123,7 @@ pub fn Areas.heard(mut a: Areas, f: desk.base.Facts, area: str, move news: desk.
     else if area == "plugins" { desk.plugins.heard(mut a.plugins, f, move news, mut out) }
     else if area == "changes" { desk.changes.heard(mut a.changes, f, move news, mut out) }
     else if area == "pages" { desk.pages.heard(mut a.pages, f, move news, mut out) }
+    else if area == "talk" { desk.talk.heard(f, move news, mut out) }
 }
 
 /// Draws what an area has open over the window. The node of it that takes the keys is called `keys`.

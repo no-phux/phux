@@ -106,6 +106,9 @@ pub struct Tile {
     pub releases: bool = false,
 }
 
+/// Also one that has only its terminal.
+pub fn Tile.has_agent(t: Tile) -> bool { t.has_talk || !t.no_talk.is_empty() }
+
 /// The usual width of a letter in the row of the names.
 pub const LETTER: f32 = 6.6
 

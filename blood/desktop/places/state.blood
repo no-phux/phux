@@ -307,7 +307,7 @@ priv fn State.succeeded(mut s: State, f: desk.base.Facts, what: str, said: str, 
 }
 
 /// The first thing phux says went wrong, without its own name before it.
-priv fn why_failed(err: str) -> str {
+pub fn why_failed(err: str) -> str {
     for line in std.text.split(err, "\n") {
         if (try line.find("error: ")) is .Ok(at) { return line[at + 7..].trim() }
     }

@@ -7,7 +7,7 @@ pub fn needs_a_computer(c: desk.base.Command) -> bool {
     match c.name {
         "check-computer" | "copy-diagnostics" | "links-here" | "links-to-phux" | "check-update" | "install-update" | "channels" => true,
         "pair-phone" | "phones" | "restore-sessions" | "open-old" | "start-server" | "restart-app" | "quit" => true,
-        "paste-screenshot" | "choose-font" | "old-app" | "plugins" | "load-plugins" => true,
+        "paste-screenshot" | "choose-font" | "old-app" | "plugins" | "load-plugins" | "fork-agent" | "fork-agent-tab" => true,
         _ => false,
     }
 }
@@ -33,7 +33,7 @@ priv fn in_window(f: desk.base.Facts, c: desk.base.Command) -> bool {
 priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
     if !in_window(f, c) { return false }
     match c.needs {
-        .Agent => { let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }; t.has_talk || !t.no_talk.is_empty() },
+        .Agent | .Forks => { let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }; t.has_agent() },
         .Busy => desk.base.why_not_on(f, if on is .Some(_) { on.clone() } else { f.focus.clone() }, .Busy).is_empty(),
         .Ended | .Wanted | .Heard | .Muted => {
             let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }
