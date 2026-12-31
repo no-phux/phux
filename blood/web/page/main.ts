@@ -31,6 +31,10 @@ const [below, text, above] = ["below", "text", "above"].map((id) =>
 const field = find("keys", HTMLTextAreaElement);
 const reader = find("reader", HTMLElement);
 const says = find("says", HTMLElement);
+// Its button leaves the keyboard with the terminal, as those of the row do.
+says.addEventListener("pointerdown", (e) => {
+  if (e.target instanceof HTMLButtonElement) e.preventDefault();
+});
 
 /** Says something at the foot of the page, with one thing to do about it. */
 function say(words: string, label: string, act: () => void): void {
@@ -85,6 +89,8 @@ function start(aim: Aim, client: Client): void {
     soon();
   };
   const type = (bytes: string) => {
+    // Nobody sees what is typed at a page that is detached, so it must not run at the next connection.
+    if (over) return;
     client.type(bytes);
     // A key leaves at once and waits for no frame.
     round();

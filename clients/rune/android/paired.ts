@@ -4,6 +4,12 @@ export function aimOf() {
   return { url: "", secret: "", ticket: "", session: "", shared: false, watches: false };
 }
 
+// What it says without a connection. There is no link here, and no browser to ask.
+export const mayReachLocal = () => Promise.resolve(undefined);
+export const whatItWaitsFor = () => "Connecting.";
+export const whyNot = () =>
+  "No connection. The computer may be off, or phux may not be running on it. If it no longer knows this phone, pair again.";
+
 let active: Socket | undefined;
 let port: MessagePort | undefined;
 let serial = 0;
