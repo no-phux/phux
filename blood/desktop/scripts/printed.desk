@@ -20,6 +20,15 @@ shot marked.png
 run next-tab
 wait late-7
 gone new output
+# A bell takes the place of the output on the server, and says so here.
+type clear; sleep 2; echo rang-$((2+6)); printf '\007'
+key enter
+run previous-tab
+gone sleep 2
+wait bell
+run next-tab
+wait rang-8
+gone bell
 type clear; sleep 2; echo last-$((4+5))
 key enter
 run previous-tab

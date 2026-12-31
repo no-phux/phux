@@ -61,6 +61,21 @@ test "output that nobody has seen marks its row until somebody looks, unless the
     assert with_output(a.lines[0], two, .Quiet) is .Quiet
 }
 
+test "a bell in a pane out of view marks its row, though the bell is all the server still says of it" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    let two = bphux.state.PaneId.local(2)
+    a.lines[0].core.mark(two, .Some(("output", 5)))
+    a.lines[0].core.mark(two, .Some(("bell", 6)))
+    let panes: Vec<desk.base.PaneRow> = []
+    for t in tabs_of(a.lines[0]) { for p in t.panes { panes.push(p.clone()) } }
+    assert panes[0].mark is .Quiet && panes[1].mark is .Rang
+    assert row_elsewhere(a.lines[0], two).mark is .Rang
+    assert with_output(a.lines[0], two, .Asks) is .Asks
+    a.lines[0].core.mark(two, .None)
+    assert with_output(a.lines[0], two, .Quiet) is .Quiet
+}
+
 test "a session that comes back to a window is looked at again, and none is while the window is not" {
     let a = app_with("")
     attached(mut a, 0, [1])

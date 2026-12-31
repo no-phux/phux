@@ -232,8 +232,10 @@ priv fn mark_of(p: view bphux.state.Pane) -> desk.base.Mark {
     }
 }
 
-/// What nobody saw it print shows only where nothing else is to be said.
+/// What nobody saw it print shows only where nothing else is to be said. The server keeps one mark for a pane,
+/// and a bell takes the place of the output.
 priv fn with_output(l: desk.line.Line, id: bphux.state.PaneId, mark: desk.base.Mark) -> desk.base.Mark {
+    if mark is .Quiet && l.core.marks.any({ m => m.pane == id && m.mark is .Bell }) { return .Rang }
     if mark is .Quiet && l.core.marks.any({ m => m.pane == id && m.mark is .Output }) { .Printed } else { mark }
 }
 
