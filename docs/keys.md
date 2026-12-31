@@ -146,7 +146,7 @@ mode.
 `y` and `Y` exit by default; set `copy-mode-stay = true` under
 `[keybindings]` to clear selection and stay. In the `copy-mode` table,
 `copy-mode-key` maps a chord to a built-in key and `clear-selection` drops
-selection:
+selection. The desktop app uses both too:
 
 ```toml
 [keybindings.modes.copy-mode]

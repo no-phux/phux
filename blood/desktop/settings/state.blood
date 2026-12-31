@@ -274,10 +274,6 @@ priv fn wheel(mut s: State, f: desk.base.Facts, what: str, dy: f32) {
     s.scroll.top += start
 }
 
-priv fn visible_rows(rows: [str], at: u64) -> (u64, u64) {
-    if rows.is_empty() || !is_group(rows[0]) { (0, rows.len()) } else { bounds(rows, at) }
-}
-
 priv fn step_of(from: u64, n: u64, by: i64) -> u64 {
     if n == 0 { return 0 }
     if by < 0 { (from + n - 1) % n } else { (from + 1) % n }
@@ -348,6 +344,9 @@ priv fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let keys = keys_of(f, s.own.text)
     read.keys = move keys.one
     read.after = move keys.more
+    let wrong: Vec<str> = []
+    out.asks.push(.CopyKeys { keys: bphux.input.Keymap.read([l.text.clone() for l in layers_of(s)]).copy_keys(mut wrong) })
+    if read.fault.is_empty() && !wrong.is_empty() { read.fault = wrong[0].clone() }
     let now = if read.fault.is_empty() { s.amiss() } else { read.fault.clone() }
     if now != had {
         if !had.is_empty() { out.asks.push(.Unsay { text: had }) }
