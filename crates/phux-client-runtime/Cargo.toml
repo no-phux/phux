@@ -84,7 +84,7 @@ base64.workspace = true
 # (rcgen signs through a callback, never holding the key) and the rustls
 # signer that presents it. Both crates are already in the lock through
 # phux-dial and phux-server at these specs.
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 rustls.workspace = true
 # Release checksums are trusted only once a release key signed them.
 # `phux update` and Desktop's updater both verify through

@@ -54,8 +54,8 @@ use serde::{Deserialize, Serialize};
 // Names `tests` reaches through `use super::*`.
 #[cfg(test)]
 use rcgen::{
-    BasicConstraints, CertificateParams, CertificateSigningRequestParams, DnType,
-    ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose,
+    BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
+    KeyUsagePurpose,
 };
 #[cfg(test)]
 use rustls::pki_types::pem::PemObject;
