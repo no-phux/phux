@@ -136,3 +136,13 @@ fn walk(in_json: bool, which: Panes) {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn the_ports_of_a_pane_there_are_looked_for_on_that_pane() {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.links(&far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    let said = near.says(&["forward", "box/@1"]);
+    assert!(said.err.contains("box/@1 listens on no"), "{said:?}");
+}
