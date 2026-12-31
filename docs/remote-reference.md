@@ -90,7 +90,7 @@ Three `paired` exceptions:
 - [Tailnet owner access](./config.md#tailnet-owner-devices): your own Tailscale devices connect over QUIC without either.
 - [Share links](#sharing-a-session-read-only): a browser watches one session over WSS with the link's token alone.
 
-Network connections (including relay hops) prefer X25519MLKEM768, falling back to X25519.
+Network connections (including relay hops) use the post-quantum key exchange X25519MLKEM768 and nothing else. A client, server or self-hosted relay without it cannot connect: update phux there, and open shared sessions in a current browser.
 
 ## Who can do what
 
