@@ -153,3 +153,11 @@ priv fn suggest_next(mut s: State, f: desk.base.Facts, by: i64) {
     let i = if now is .Some(i) { if by < 0 { (i + n - 1) % n } else { (i + 1) % n } } else if by < 0 { n - 1 } else { 0 }
     put_draft(mut s, f, c.id, c.choices[i])
 }
+
+/// A question is taken back for every client. Nothing is typed.
+priv fn dismiss(mut s: State, f: desk.base.Facts, id: str, mut out: desk.base.Out) {
+    for w in f.waiting { if w.is(id) && w.place.pane is .Some(pane) { out.input(w.place.line, .Answer { pane: pane.clone(), id: w.asked.clone(), text: .None }); out.asks.push(.Withdraw { id: id.clone() }); clear_draft(mut s, id) } }
+    s.moved.retain { m => m.id != id }
+    s.done.push(id.clone())
+    s.fault = ""
+}
