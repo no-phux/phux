@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use bytes::Bytes;
 use phux_config::instance::running_executable;
-use phux_core::block::Opaque;
+use phux_core::block::{BlockKey, Opaque};
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::forward;
 use phux_protocol::v2::host::{
@@ -17,7 +17,7 @@ use phux_protocol::v2::host::{
     REVIEW, ReviewAsked, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE,
     UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
 };
-use phux_protocol::v2::host::{clipboard, one_attach as attach};
+use phux_protocol::v2::host::{clipboard, one_attach as attach, unseen};
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
 use serde::Serialize;
@@ -44,7 +44,7 @@ use crate::ssh_agent::Brokers as _;
 const WITHIN_MS: u32 = 100_000;
 
 /// Those that do more than read.
-const WRITES: [&str; 14] = [
+const WRITES: [&str; 15] = [
     APPROVE,
     AWAY,
     KEEP_AWAKE,
@@ -59,6 +59,7 @@ const WRITES: [&str; 14] = [
     forward::OPEN,
     forward::STOP,
     forward::WRITE,
+    unseen::MARK,
 ];
 
 pub(super) type Answered = Result<Opaque, CallFailed>;
@@ -119,6 +120,7 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let looks = [
         (AWAKE, &[Verb::Observe][..]),
         (forward::LIST, &[Verb::Inventory]),
+        (unseen::MARK, &[Verb::Bind]),
     ];
     // Whoever is at the other end may take as long as it likes.
     let carries = [forward::READ, forward::WRITE].map(|name| MethodSpec {
@@ -268,6 +270,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
         }
         clipboard::NEXT => json(&clipboards::next(&host, client).await),
         clipboard::REPLY => json(&clipboards::reply(&host, client, asked(&call)?)?),
+        unseen::MARK => mark_unseen(&host, client, &asked(&call)?),
         PUT => super::put::answer(&host, client, &call).await,
         name if name.starts_with(forward::FORWARDS) => forwards::answer(&host, client, &call).await,
         other => Err(refused(format!("no method {other}"))),
@@ -283,6 +286,28 @@ pub(super) fn asked<T: DeserializeOwned>(call: &Method) -> Result<T, CallFailed>
         return Err(refused(format!("{} is asked in {JSON}", call.name)));
     }
     serde_json::from_slice(&call.args.bytes).map_err(|why| refused(why.to_string()))
+}
+
+fn mark_unseen(host: &Host, client: u32, ask: &unseen::Asked) -> Answered {
+    host.with(|server, now| {
+        let one = server.clients.get(&client);
+        let one = one.ok_or_else(|| refused("that client is gone"))?;
+        if !one.viewer().is_person() {
+            return Err(refused("only a person has marks for what they did not see"));
+        }
+        let keys = ask.blocks.iter();
+        let keys: Vec<_> = keys
+            .map(|key| BlockKey::from_bytes(*key.as_bytes()))
+            .collect();
+        if keys.iter().any(|key| server.known.block(*key).is_none()) {
+            return Err(refused("that block does not exist"));
+        }
+        let news = server
+            .live
+            .mark_unseen(&server.known, &one.viewer(), &keys, now);
+        server.announce(&news);
+        json(&())
+    })
 }
 
 /// Whether the person's config lets programs here use a client's ssh keys.

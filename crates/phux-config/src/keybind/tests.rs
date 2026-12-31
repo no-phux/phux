@@ -85,6 +85,7 @@ fn shipped_keybindings_are_clean_and_documented() {
         ("w", "tab-picker"),
         ("q", "next-attention"),
         ("v", "next-unseen"),
+        ("V", "mark-unseen"),
         ("Q", "return-from-attention"),
         ("A", "agent-fleet"),
         ("G", "go-to-directory"),

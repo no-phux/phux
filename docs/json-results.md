@@ -68,7 +68,7 @@ For input receipts, save `operation_id` first. A state change alone cannot prove
 | `agent emit` | `resource`, `type`, `seq?`, `ts_ms?` (Unix ms). |
 | `notify` | `terminal`, `note`. |
 | `notify-mode` | `terminals[]`, `mode` (`on`, `unread-only`, `off`). |
-| `seen` | `terminals[]`. |
+| `seen`, `unseen` | `terminals[]`. |
 | `agent log` without `--follow` | `resource`, `records[]`; `parent?`, `provider?`, `native_id?`. |
 | [agent start](./reference/cli.md#phux-agent-start) | `terminal`, `name`, `kind`, `integration`, `started`, `ready`, `readiness?`. `--no-wait` sets `readiness?` to null and omits `state` and `shell_check`. |
 | [agent wait](./reference/cli.md#phux-agent-wait) | `satisfied`, `terminal?`, `baseline?`, `state?`, `edge?` (`from`, `to`, `via`), `agent?`, `observations`, `detection?`. |

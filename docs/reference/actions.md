@@ -79,6 +79,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `display-panes` | Pane |  | Number every pane in the tab; press a number to focus that pane |
 | `next-attention` | Pane |  | Jump to the next pane waiting for an answer |
 | `next-unseen` | Pane |  | Jump to the next waiting pane, then to what nobody has seen, finishes and bells first |
+| `mark-unseen` | Pane |  | Give the focused pane the mark of new output, on every client, until the next visit; it alerts nobody |
 | `find-in-panes` | Pane | `text?` (bare opens an interactive prompt) | Find text in every pane's screen and history, then go to a match in copy mode |
 | `find-jump` | — | `resource` (`@N`, or `host/@N` for a pane on another machine); `text`; `nth?` (which match, counting from the newest); `session?` (the pane's session, when it is not this one) | Go to a pane and open copy mode on a match of its text |
 | `jump-to-command` | Pane |  | List the commands run in the focused pane, whose shell has to mark them (`defaults.shell-integration`), and scroll to the one you choose |

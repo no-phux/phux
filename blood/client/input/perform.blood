@@ -116,6 +116,7 @@ priv fn on_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: 
         "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: p.address(c.away) }) } else { .None },
         "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${p.address(c.away)}" }) } else { .None },
         "notify-mode" => notify_mode(c, focus, a),
+        "mark-unseen" => if focus is .Some(p) { .Some(.MarkUnseen { pane: p.clone() }) } else { .None },
         _ => on_text(c, focus, last, a),
     }
 }

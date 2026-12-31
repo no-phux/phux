@@ -107,12 +107,14 @@ copy-mode-stay = false
 # a steps the sidebar's agent filter (all, this session's, needs you);
 # q jumps to the next pane waiting for an answer and Q goes back. v visits
 # the waiting panes, then what nobody has seen yet (a finished agent or a
-# bell, then new output), oldest first, in every session.
+# bell, then new output), oldest first, in every session. V marks the pane
+# as unread, to come back to it: the mark goes with the next visit.
 "A" = "agent-fleet"
 "a" = "agents-filter"
 "q" = "next-attention"
 "Q" = "return-from-attention"
 "v" = "next-unseen"
+"V" = "mark-unseen"
 
 # Settings page.
 "S" = "settings"

@@ -181,6 +181,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 76)]
     Seen(SeenArgs),
 
+    #[usage(help_heading = "Agents", display_order = 77)]
+    Unseen(UnseenArgs),
+
     #[usage(help_heading = "Agents", display_order = 64)]
     Mission(MissionArgs),
 

@@ -112,7 +112,9 @@ impl<'a> Viewer<'a> {
         self.everything
     }
 
-    pub(super) const fn is_person(&self) -> bool {
+    /// Whether a person looks here, who alone has marks for what they did not see.
+    #[must_use]
+    pub const fn is_person(&self) -> bool {
         self.person
     }
 

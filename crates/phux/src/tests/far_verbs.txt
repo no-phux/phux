@@ -88,6 +88,7 @@ tag ls --json A
 tag rm --json A x
 take --json --ttl 5m A
 unlock --json A
+unseen --json A
 upload --json --timeout 5 A no-such-file
 wait --json --until x --timeout 1 A
 watch --json --until exited --timeout 1 A

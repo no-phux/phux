@@ -45,7 +45,7 @@ priv fn pane_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map:
     let rows: Vec<bphux.state.Choice> = []
     for r in [("Split right", "split-pane", "direction=vertical"), ("Split below", "split-pane", "direction=horizontal"), ("Move…", "move-pane", ""),
         (if zoomed { "Unzoom" } else { "Zoom" }, "toggle-zoom", ""), ("Copy", "copy-mode", ""), ("Copy ID", "copy-pane-id", ""), ("Copy link", "copy-pane-link", ""),
-        ("Mute", "notify-mode", "mode=off"), ("Unmute", "notify-mode", "mode=on"), ("Hide (keeps running)", "close-view", ""), ("Kill", "kill-pane", "")] {
+        ("Mute", "notify-mode", "mode=off"), ("Unmute", "notify-mode", "mode=on"), ("Mark as unread", "mark-unseen", ""), ("Hide (keeps running)", "close-view", ""), ("Kill", "kill-pane", "")] {
         let act = if r.1 == "copy-mode" { copy_start(c, focus) ?? continue } else { perform(c, focus, map, .None, bound_as(r.1, r.2)) ?? continue }
         rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: move act })
     }
@@ -63,7 +63,7 @@ priv fn chrome_menu(title: str, map: Keymap, names: Vec<(str, str, str)>) -> bph
 /// active one.
 priv fn tab_actions(c: bphux.state.Client, index: u64, map: Keymap) -> bphux.state.Action {
     let t = c.tabs[index]
-    let names: Vec<(str, str, str)> = [("New tab", "new-tab", ""), ("Rename…", "rename-tab", ""), ("Move left", "move-tab", "delta=-1"), ("Move right", "move-tab", "delta=1"), ("Move to session…", "move-tab-to-session", "")]
+    let names: Vec<(str, str, str)> = [("New tab", "new-tab", ""), ("Rename…", "rename-tab", ""), ("Move left", "move-tab", "delta=-1"), ("Move right", "move-tab", "delta=1"), ("Move to session…", "move-tab-to-session", ""), ("Mark as unread", "mark-unseen", "")]
     if t.locked { names.push(("Unlock", "unlock-tab", "")) } else {
         names.push(("Lock", "lock-tab", ""))
         names.push(("Kill…", "close-tab", ""))

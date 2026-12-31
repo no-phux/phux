@@ -1,7 +1,7 @@
 /// Every action name a phux config may use (crates/phux-config/src/vocab.rs), and the older ones.
 namespace bphux.input
 
-pub const ACTION_NAMES: [str; 101] = [
+pub const ACTION_NAMES: [str; 102] = [
     "approvals", "approval-review", "approval-decide", "split-pane", "move-pane", "kill-pane",
     "close-view", "reopen-views", "new-tab", "go-to-directory", "find-path", "insert-path",
     "answer-ask", "close-tab", "kill-session", "delete-empty-session", "organize",
@@ -14,7 +14,7 @@ pub const ACTION_NAMES: [str; 101] = [
     "next-split-tab", "previous-split-tab", "toggle-zoom", "toggle-sidebar", "focus-sidebar",
     "command-palette", "context-menu", "tab-picker", "session-picker", "agent-fleet",
     "fork-agent", "agents-filter", "focus-pane", "display-panes", "next-attention",
-    "next-unseen", "find-in-panes", "find-jump", "jump-to-command", "return-from-attention", "navigate-back",
+    "next-unseen", "mark-unseen", "find-in-panes", "find-jump", "jump-to-command", "return-from-attention", "navigate-back",
     "navigate-forward", "switch-session", "switch-host", "toggle-project-group", "new-session",
     "new-worktree", "sync-panes", "restore-sessions", "url-picker", "copy-pane-id",
     "copy-pane-link", "notify-mode", "copy-text", "answer-pick", "popup", "last-session", "next-session",

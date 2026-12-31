@@ -108,6 +108,28 @@ test "a tile of another computer is asked for there and nothing of it here" {
     for i in 0..c.client.panes.len() { assert c.keeps_all(c.client.panes[i]) == (c.client.panes[i].id.host == "box") }
 }
 
+/// What a server is asked to mark as unread.
+priv fn asked_marks(out: [(u8, Vec<u8>)]) -> Vec<str> {
+    [text_of(f.1, 6) for f in out if f.0 == bphux.server.BLOCK_CALL && text_of(f.1, 5) == "host.mark_unseen"]
+}
+
+test "a pane is marked as unread by the server of its computer, and one that is muted has no mark" {
+    let c = with_guest()?
+    draw_both(mut c)
+    c.call_far(0)
+    let _ = sent_there(mut c)
+    answers(mut c, YONDER, RUNS)?
+    let _ = (sent_there(mut c), gone_out(mut c))
+    c.act(.MarkUnseen { pane: PaneId.local(1) })
+    let here = asked_marks(gone_out(mut c))
+    assert here.len() == 1 && here[0].ends_with("{\"blocks\":[\"${A.text()}\"]}")
+    c.act(.MarkUnseen { pane: PaneId { host: "box", id: 3 } })
+    assert asked_marks(sent_there(mut c)).len() == 1 && asked_marks(gone_out(mut c)).is_empty()
+    c.client.panes[0].notices = .Off
+    c.act(.MarkUnseen { pane: PaneId.local(1) })
+    assert asked_marks(gone_out(mut c)).is_empty() && c.client.notices[0].text.contains("muted")
+}
+
 test "a split on another computer is phux's to make, and gets the keyboard when it is here" {
     let c = met()?
     c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 80, h: 23 } }])

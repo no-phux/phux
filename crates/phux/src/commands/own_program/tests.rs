@@ -123,6 +123,7 @@ terminal ls
 terminfo setup
 theme list
 unlock @1
+unseen @1
 update
 upgrade
 upload @1 a

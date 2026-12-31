@@ -213,6 +213,27 @@ pub(crate) struct SeenArgs {
     pub(crate) json: JsonOpt,
 }
 
+/// Mark a pane as unread.
+#[derive(Debug, Args)]
+#[usage(
+    about = "Mark a pane as unread on every client",
+    long_about = "Mark a pane as unread on every client\n\n\
+            Gives the pane the unseen mark of new output, to come back to it \
+            later. It alerts nobody, and is not in the `unseen` count of `phux \
+            ls --json`. The next look at the pane clears it, or `phux seen`. A \
+            session, tab or tag target marks every pane it holds now.",
+    example = "phux unseen @4",
+    example = "phux unseen '#review'"
+)]
+pub(crate) struct UnseenArgs {
+    /// The pane, or the session, tab or tag whose panes to mark.
+    #[usage(complete = crate::commands::completers::targets)]
+    pub(crate) target: String,
+
+    #[usage(flatten)]
+    pub(crate) json: JsonOpt,
+}
+
 /// Signal a pane's process group.
 #[derive(Debug, Args)]
 #[usage(

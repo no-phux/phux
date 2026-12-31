@@ -86,6 +86,11 @@ impl One {
         live.showing(model, client, viewer, blocks)
     }
 
+    fn marks(&mut self, viewer: &Viewer<'_>, at: u64) -> News {
+        let (model, live) = (&self.host.model, &mut self.host.live);
+        live.mark_unseen(model, viewer, &[self.block], Stamp(at))
+    }
+
     fn told(&self, news: &News, viewer: &Viewer<'_>) -> Vec<Change> {
         let sent = news.events(&self.host.model, &self.host.live, viewer, None);
         let known = sent
@@ -129,6 +134,40 @@ fn a_phone_and_a_desktop_share_what_is_unseen() {
     let _ = one.shows(2, &PERSON, true);
     let _ = one.host.live.client_gone(2);
     let _ = one.rings(40);
+    assert_eq!(one.unseen(&PERSON), Some(UnseenWhat::Bell));
+}
+
+/// The mark stays while the block that was marked is still in view, and goes with
+/// the next visit.
+#[test]
+fn what_a_person_marks_is_unseen_until_the_next_visit() {
+    let mut one = one(Reach::Granted);
+    let _ = one.shows(1, &PERSON, true);
+    let news = one.marks(&PERSON, 10);
+    let told = one.told(&news, &PERSON);
+    assert!(matches!(told[0], Change::Unseen { .. }), "{told:?}");
+    // It is no bell and no finish, so no list counts it.
+    assert_eq!(one.unseen(&PERSON), Some(UnseenWhat::Output));
+    assert_eq!(one.count(&PERSON), (0, 0));
+    // The client says again what it draws, as after a change of the keyboard.
+    let _ = one.shows(1, &PERSON, true);
+    assert_eq!(one.unseen(&PERSON), Some(UnseenWhat::Output));
+    let _ = one.shows(1, &PERSON, false);
+    let _ = one.shows(1, &PERSON, true);
+    assert_eq!(one.unseen(&PERSON), None);
+    // `phux seen` takes it at once, and an agent marks nothing.
+    let _ = one.marks(&PERSON, 20);
+    let _ = one.looks(&PERSON, 99, 30);
+    assert_eq!(one.unseen(&PERSON), None);
+    let _ = one.marks(&AGENT, 40);
+    assert_eq!(one.unseen(&PERSON), None);
+}
+
+#[test]
+fn a_mark_by_hand_never_hides_a_stronger_one() {
+    let mut one = one(Reach::Granted);
+    let _ = one.rings(10);
+    let _ = one.marks(&PERSON, 20);
     assert_eq!(one.unseen(&PERSON), Some(UnseenWhat::Bell));
 }
 

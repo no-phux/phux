@@ -269,6 +269,25 @@ impl Live {
         self.change_one(model, block, |now, out| now.mark(block, what, at, out))
     }
 
+    /// A person wants to come back to these. Also one that is looked at now is
+    /// marked, until it is shown again.
+    pub fn mark_unseen(
+        &mut self,
+        model: &Model,
+        viewer: &Viewer<'_>,
+        blocks: &[BlockKey],
+        at: Stamp,
+    ) -> News {
+        let mut gathered = Gathered::default();
+        for block in blocks.iter().filter(|_| viewer.is_person()) {
+            let key = whole(model, *block);
+            self.change(model, key, &mut gathered, |now, out| {
+                now.mark(key, UnseenWhat::Output, at, out);
+            });
+        }
+        self.publish(gathered)
+    }
+
     /// It asks something, or changed a question.
     pub fn ask(&mut self, model: &Model, block: BlockKey, ask: wire::Ask) -> News {
         self.change_one(model, block, |now, out| now.ask(block, ask, out))
@@ -384,6 +403,9 @@ impl Live {
     /// A client draws exactly these blocks now. A person's client has seen
     /// them, and goes on seeing them until it says something else. Who sees a
     /// part of a block, such as the conversation of a pane, sees that block.
+    ///
+    /// What it drew before is no new look: it may be marked by
+    /// [`Self::mark_unseen`] since.
     pub fn showing(
         &mut self,
         model: &Model,
@@ -397,7 +419,8 @@ impl Live {
         let wholes: Vec<_> = visible.iter().map(|key| whole(model, *key)).collect();
         visible.extend(wholes);
         let mut gathered = Gathered::default();
-        for key in &visible {
+        let before = self.showing.remove(&client).unwrap_or_default();
+        for key in visible.difference(&before) {
             if self.blocks.contains_key(key) {
                 self.change(model, *key, &mut gathered, |now, out| {
                     now.look(*key, None, out);

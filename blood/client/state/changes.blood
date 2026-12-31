@@ -225,6 +225,7 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         .KeepAwake { mode } => c.call_host("host.keep_awake", bphux.server.HOST_JSON, std.bytes.of_str("{\"mode\":${std.json.encode(mode)}}")),
         .NamePane { pane, name } => { if c.block_of(pane) is .Some(key) { c.ask_server(bphux.server.rename(.Block { key }, name)) } },
         .TellOf { pane, notices } => { if c.block_of(pane) is .Some(key) { c.ask_server(bphux.server.tell_of(key, notices)) } },
+        .MarkUnseen { pane } => c.mark_unseen(pane),
         .PaneToTab { pane } | .ShowPane { pane } => {
             if a is .ShowPane { .. } && c.focus_pane(pane) { return true }
             if c.block_of(pane) is .Some(k) { c.expect_tabs(1); c.ask_server(bphux.server.place_in_tab(k, s)) }

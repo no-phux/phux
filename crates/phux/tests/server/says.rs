@@ -8,6 +8,7 @@ use phux_core::block::{BlockKey, OnEnd, RunState};
 use phux_protocol::v2::client::Showing;
 use phux_protocol::v2::terminal::{BELL, NOTIFY, NOTIFY_BODY, Notify};
 
+use crate::cli::phux;
 use crate::client::{Client, same};
 use crate::life::{command, made, session, state};
 use crate::person::configure;
@@ -123,6 +124,37 @@ fn output_is_unseen_until_someone_looks() {
     let view = client.open_view(block, Some((80, 24)));
     client.type_in(view, "second\n");
     client.until("the next ones", is_new);
+}
+
+/// `phux unseen` marks also what is on a screen, until it is there again.
+#[test]
+fn a_block_is_marked_as_unread_until_the_next_visit() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let block = made(&client.done(&Request::open_tab(
+        session,
+        None,
+        &OpenTab::of(quiet("exec cat")),
+    )));
+    client.send(looks_at(session, &[block]));
+    let is_new = |client: &Client| unseen(client, block) == Some(Happened::Output);
+    let marked = phux(&server, &["unseen", "--json", "work"]).json();
+    assert_eq!(marked["terminals"].as_array().map(Vec::len), Some(1));
+    client.until("it is marked", is_new);
+    let listed = phux(&server, &["ls", "--json", "work"]).json();
+    assert_eq!(listed["sessions"][0]["unseen"], 0);
+    client.send(looks_at(session, &[]));
+    client.send(looks_at(session, &[block]));
+    client.until("it is seen", |client| unseen(client, block).is_none());
+
+    phux(&server, &["unseen", "work"]).ok();
+    client.until("it is marked again", is_new);
+    phux(&server, &["seen", "work"]).ok();
+    client.until("the mark is taken", |client| {
+        unseen(client, block).is_none()
+    });
+    assert_ne!(phux(&server, &["unseen", "@99"]).code, Some(0));
 }
 
 #[test]
