@@ -49,10 +49,9 @@ pub struct Input {
 pub fn Input.new(layers: [str]) -> Input {
     let map = Keymap.read(layers)
     let problems = std.mem.take(mut map.problems)
-    let remaps = read_copy_keys(map.copy_rows, mut problems)
-    let stay = map.copy_stay
+    let copy_keys = map.copy_keys(mut problems)
     let sent: Reports = if map.mouse { .Presses } else { .None }
-    Input { problems, map, copy_keys: CopyKeys { remaps, stay }, decoder: Decoder.new(), sent }
+    Input { problems, map, copy_keys, decoder: Decoder.new(), sent }
 }
 
 /// The same person with a config read again: new keys, while what was typed and visited is kept, and a

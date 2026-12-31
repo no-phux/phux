@@ -26,6 +26,7 @@ pub struct App {
     priv text_windows: Vec<u32> = [],
     /// The keymap of the shared client, which carries out what a command `does`.
     priv shared: bphux.input.Keymap,
+    priv copy_keys: bphux.input.CopyKeys = bphux.input.CopyKeys.new(),
     pub mac: bool,
     /// It is held in a hand. None on a computer.
     pub hand: Option<desk.base.Hand> = .None,
@@ -305,6 +306,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Quick { chord } => { a.quick_key = chord; if chord is .Some(_) { a.quick = true } },
             .Notify { notices } => { a.notices = notices },
             .Rebind { keys, after } => { for x in mut a.windows { x.facts.keys = keys.clone(); x.facts.after = after.clone() } },
+            .CopyKeys { keys } => { a.copy_keys = keys },
             .Font { names } => a.fonts = names,
             .Fonts { area, what } => a.effects.push(.Fonts { to: Asker { win, area, what } }),
             .Login { area, what, change } => a.effects.push(.Login { to: Asker { win, area, what }, change }),
