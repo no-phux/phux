@@ -49,6 +49,7 @@ test "the status of a session says whether it can be shown as a conversation" {
         let json = talk_json("details")
         let c = std.json.Cursor.new(json)
         assert read_detail(c.field("terminal_only")?)?.talk is .None && read_detail(c.field("talks")?)?.talk is .Talks
+        assert read_detail(c.field("reads_only")?)?.talk is .Reads
         assert read_detail(c.field("says_why")?)?.talk == Offer.Not { why: "This OpenCode runs a server of its own" }
     }
 }

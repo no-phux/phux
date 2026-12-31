@@ -296,7 +296,7 @@ impl Supervisor {
         self.retire_changed(&desired).await;
         self.replace_hooks(&catalog).await;
         self.catalog = catalog;
-        (self.offer)(&self.catalog.creators);
+        (self.offer)(&self.catalog);
         if let Some(observation) = &self.observation {
             observation.lock().reconciled(&self.catalog);
         }

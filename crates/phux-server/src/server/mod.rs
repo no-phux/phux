@@ -163,6 +163,7 @@ use settings::Current;
 use socket::Entry;
 use terminal::Terminals;
 
+pub(crate) use agents::Talker;
 pub use answers::JUDGES_WITHIN;
 pub use came::{Came, is_begun, newer, restore_old, session_names};
 pub use config::Config;
@@ -343,8 +344,9 @@ fn with_agents(
     terminals: &Arc<Terminals>,
     others: Vec<Arc<dyn Creator>>,
 ) -> Vec<Arc<dyn Creator>> {
-    let settings = host.with(|server, _| server.settings.clone());
-    let agents = Arc::new(Agents::new(settings, Here::new(terminals.clone())));
+    let (settings, talkers) =
+        host.with(|server, _| (server.settings.clone(), server.talkers.clone()));
+    let agents = Arc::new(Agents::new(settings, Here::new(terminals.clone(), talkers)));
     host.with(|server, _| server.agents.tells(agents.clone()));
     let agents: Arc<dyn Creator> = agents;
     others.into_iter().chain([agents]).collect()

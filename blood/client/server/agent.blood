@@ -10,14 +10,22 @@ priv const AGENTS: str = "phux.agent"
 pub enum Offer {
     None,
     Talks,
+    /// It is only read: what a person says goes to its terminal.
+    Reads,
     /// Not now, or not from here.
     Not { why: str },
 }
 
 priv fn read_offer(status: std.json.Cursor) -> Offer fails { std.json.Bad } {
     let .Some(talk) = status.opt_field("talk")? else { return .None }
-    match talk.opt_str("why")? { .Some(why) => .Not { why: bphux.state.one_line(why) }, .None => .Talks }
+    if talk.opt_str("why")? is .Some(why) { return .Not { why: bphux.state.one_line(why) } }
+    let .Some(can) = talk.opt_field("can")? else { return .Talks }
+    while can.next_elem()? is .Some(x) { if x.as_str()? == "tell" { return .Talks } }
+    .Reads
 }
+
+/// Whether what was said can be shown.
+pub fn Offer.is_open(o: Offer) -> bool { o is .Talks | .Reads }
 
 /// The session of the agent in that block: the newest, and one that is over only when there is no other.
 pub fn View.agent_of(v: View, block: Key) -> Option<view Row> {

@@ -102,7 +102,7 @@ grep -Fq 'missing release doc' "$TMP/missing.err"
 # A binary that has the Blood engine ships its notice, or is not packed.
 ENGINE="$TMP/engine"
 mkdir -p "$ENGINE/bins" "$ENGINE/docs"
-printf 'ok\0write.blood:91\0' > "$ENGINE/bins/phux"
+printf 'ok\0std/bytes.blood\0' > "$ENGINE/bins/phux"
 chmod 755 "$ENGINE/bins/phux"
 bash "$ROOT/packaging/pack-release.sh" \
   --id "$VERSION" --target "$TARGET" --bin-dir "$ENGINE/bins" --out-dir "$ENGINE/out"

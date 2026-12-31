@@ -1036,6 +1036,75 @@
       ],
       "type": "object"
     },
+    "RawPluginManifestTalk": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "It speaks the Agent Client Protocol, version 1, on its input and output.\n`phux` as the first word is the server's own program.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command-append": {
+          "description": "It speaks the Agent Client Protocol, version 1, on its input and output.\n`phux` as the first word is the server's own program.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env": {
+          "default": [],
+          "description": "Names of variables that it gets as the agent has them, such as the one\nthat says where the agent keeps its files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env-append": {
+          "default": [],
+          "description": "Names of variables that it gets as the agent has them, such as the one\nthat says where the agent keeps its files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "only_reads": {
+          "description": "That it only reads what was said, and starts or goes on with nothing. It\nhas to be true: the agent's terminal has the same session open.",
+          "type": "boolean"
+        },
+        "platforms": {
+          "default": null,
+          "items": {
+            "$ref": "#/definitions/PluginPlatform"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "platforms-append": {
+          "default": null,
+          "items": {
+            "$ref": "#/definitions/PluginPlatform"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "provider": {
+          "description": "The agent, by the name that its sessions have in phux, as `claude`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "command",
+        "only_reads"
+      ],
+      "type": "object"
+    },
     "RawPluginManifestTheme": {
       "additionalProperties": false,
       "properties": {
@@ -1330,6 +1399,20 @@
     "startup-append": {
       "items": {
         "$ref": "#/definitions/RawPluginManifestStartup"
+      },
+      "type": "array"
+    },
+    "talks": {
+      "description": "Programs that read the conversations of agents. The server starts one\nwhile someone looks at a conversation.",
+      "items": {
+        "$ref": "#/definitions/RawPluginManifestTalk"
+      },
+      "type": "array"
+    },
+    "talks-append": {
+      "description": "Programs that read the conversations of agents. The server starts one\nwhile someone looks at a conversation.",
+      "items": {
+        "$ref": "#/definitions/RawPluginManifestTalk"
       },
       "type": "array"
     },

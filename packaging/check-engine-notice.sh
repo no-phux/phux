@@ -12,8 +12,8 @@ notices=$1
 shift
 for binary in "$@"; do
   [ -f "$binary" ] || fail "no such binary: $binary"
-  # Blood names a source line where a program can stop. Stripping keeps it.
-  LC_ALL=C grep -aqE '[a-z_]\.blood:[0-9]' "$binary" || continue
+  # Each program of Blood names the files of its standard library, for where it can stop. Stripping keeps that.
+  LC_ALL=C grep -aqE 'std/[a-z0-9_/]+\.blood' "$binary" || continue
   for line in '## Blood (MIT)' 'Copyright (c) 2026 Anomaly' 'UNICODE LICENSE V3'; do
     grep -Fqx -- "$line" "$notices" ||
       fail "$binary has the Blood engine, but $notices has no Blood notice ($line)"

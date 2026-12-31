@@ -105,3 +105,17 @@ test "what is in the way of a prompt is said above the line, and the line stays"
     assert in_the_way(f, f.shares[0], 640.0) == ["The agent is held by another client."] && s.pages[0].room.h < room.h
     assert typing(f, f.shares[0], 640.0, 792.0) is .Some(_)
 }
+
+test "one that is only read has no line and no button to stop it, and says where to write" {
+    let h = in_hand(393.0, 700.0)
+    h.f.waiting = []
+    h.f.shares[0].line = .None
+    h.f.shares[0].talk = .Some(desk.base.Agent { who: "claude", busy: true, reads: true })
+    look(mut h.s, h.f)
+    let scene = ui.Scene.open<Msg>(1024, 393.0, 700.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draws)
+    assert to_press(scene).is_empty()
+    assert has_words(h.f.shares[0])
+}

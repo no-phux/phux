@@ -2,7 +2,7 @@
 //!
 //! An agent that runs in a terminal may have a server beside it that other
 //! programs can ask. This finds that server ([`Service`]), follows one session
-//! of it and tells what goes on there in the words of
+//! of it, or has the [`Program`] of a plugin read one, and tells what goes on there in the words of
 //! [`phux_protocol::v2::talk`], which name no agent. phux's own server is the
 //! only one that uses it: a client never hears of the agent's address or of its
 //! password.
@@ -26,8 +26,10 @@
     clippy::string_slice
 )]
 
+mod acp;
 mod opencode;
 mod picture;
+mod program;
 mod service;
 mod talk;
 mod words;
@@ -44,8 +46,32 @@ use tokio::runtime::Builder;
 use tokio::sync::mpsc;
 use tokio::task::LocalSet;
 
+pub use program::{Program, Reader, TURNED_OFF};
 pub use service::{NoService, Service};
 pub use talk::{Far, Heard, News, Question, Talk, Work, pair};
+
+/// How an agent is reached.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Way {
+    /// By its own server.
+    Service(Service),
+    /// By a program that reads what was said.
+    Program(Program),
+}
+
+impl Way {
+    /// Whether something can be said to it.
+    #[must_use]
+    pub const fn takes_words(&self) -> bool {
+        matches!(self, Self::Service(_))
+    }
+}
+
+impl From<Service> for Way {
+    fn from(service: Service) -> Self {
+        Self::Service(service)
+    }
+}
 
 /// Everyone that is talked with now. There is one in a server. When it is
 /// dropped, all talks end at once.
@@ -57,7 +83,7 @@ pub struct Talks {
 
 /// A talk that begins.
 struct Begin {
-    service: Service,
+    way: Way,
     session: String,
     fresh: Option<Fresh>,
     far: Far,
@@ -76,19 +102,19 @@ impl Talks {
         Self::default()
     }
 
-    /// Follow a session, by the id it has at `service`. It never waits: how it
+    /// Follow a session, by the id it has where `way` goes. It never waits: how it
     /// goes is the news. The talk ends when the last [`Talk`] is dropped and
     /// what was asked through it has its answers, or when [`Heard`] is dropped.
     ///
     /// A session that is not there yet is `fresh`: it is empty, and the first
     /// thing that is told begins it.
     #[must_use]
-    pub fn start(&self, service: Service, session: &str, fresh: Option<Fresh>) -> (Talk, Heard) {
+    pub fn start(&self, way: impl Into<Way>, session: &str, fresh: Option<Fresh>) -> (Talk, Heard) {
         let (talk, heard, far) = pair();
         let news = far.news.clone();
         let session = session.to_owned();
         let begin = Begin {
-            service,
+            way: way.into(),
             session,
             fresh,
             far,
@@ -131,12 +157,19 @@ impl Talks {
 async fn run(mut begins: mpsc::UnboundedReceiver<Begin>) {
     while let Some(begin) = begins.recv().await {
         let Begin {
-            service,
+            way,
             session,
             fresh,
             far,
         } = begin;
-        tokio::task::spawn_local(opencode::talk(service, session, fresh, far));
+        match way {
+            Way::Service(service) => {
+                tokio::task::spawn_local(opencode::talk(service, session, fresh, far));
+            }
+            Way::Program(program) => {
+                tokio::task::spawn_local(program::talk(program, session, far));
+            }
+        }
     }
 }
 

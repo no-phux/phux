@@ -38,6 +38,20 @@ use crate::plugin_startup::{Owner, PluginStartupConfig};
 /// The first word of a command that means the program that the server is.
 const OWN: &str = "phux";
 
+/// What `words` of a plugin start.
+pub(super) fn command_of(words: &[OsString]) -> std::io::Result<Command> {
+    let (first, rest) = words
+        .split_first()
+        .ok_or(std::io::ErrorKind::InvalidInput)?;
+    let mut command = if first == OWN {
+        Command::new(running_executable()?)
+    } else {
+        Command::new(first)
+    };
+    command.args(rest);
+    Ok(command)
+}
+
 /// A program that is a creator. It finds the server in `PHUX_SOCKET`.
 #[derive(Debug, Clone)]
 pub struct Maker {
@@ -67,18 +81,11 @@ impl Maker {
     }
 
     fn start(&self, at: &Path, plugins: Option<&Path>) -> std::io::Result<u32> {
-        let mut words = self.command.iter();
-        let first = words.next().ok_or(std::io::ErrorKind::InvalidInput)?;
-        let mut command = if first == OWN {
-            Command::new(running_executable()?)
-        } else {
-            Command::new(first)
-        };
+        let mut command = command_of(&self.command)?;
         if let Some((owner, plugins)) = self.owner.as_ref().zip(plugins) {
             owner.has(&mut command, plugins)?;
         }
         let child = command
-            .args(words)
             .env("PHUX_SOCKET", at)
             .env(CREATOR_SERVER_ENV, at)
             .stdin(Stdio::null())
@@ -182,6 +189,10 @@ pub(super) fn lives_at(
         server.makers.plugins = plugins.map(|plugins| plugins.profile.clone());
         let named = plugins.map(|plugins| plugins.catalog.creators.clone());
         server.makers.offer(named.unwrap_or_default());
+        if let Some(plugins) = plugins {
+            let talkers = plugins.catalog.talkers.clone();
+            server.talkers.are(talkers, &plugins.profile);
+        }
     });
 }
 

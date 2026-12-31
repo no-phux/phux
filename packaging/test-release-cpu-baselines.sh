@@ -26,13 +26,13 @@ chmod +x "$tmp/bin/cargo" "$tmp/bin/strip" "$tmp/bin/bun"
 GIT_DIR="$(git rev-parse --absolute-git-dir)"
 export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
 mkdir -p "$tmp/engine/bin"
-printf 'vt.blood:1' > "$tmp/engine/bin/bphux"
+touch "$tmp/engine/bin/bphux"
 printf '#!/bin/sh\n' > "$tmp/bin/readelf"
 chmod +x "$tmp/bin/readelf"
 build() { (cd "$tmp/work" && GHOSTTY_DIR="$tmp/engine" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
 # The archive that a Mac's build checks, and what it is asked with: $MINOS is the macOS it says.
 mkdir -p "$tmp/engine/lib"
-printf 'vt.blood:1' > "$tmp/engine/lib/libghostty-vt.a"
+touch "$tmp/engine/lib/libghostty-vt.a"
 # shellcheck disable=SC2016 # expands when the fake runs
 printf '#!/bin/sh\nfor minos in ${MINOS:-14.4}; do echo " minos $minos"; done\n' > "$tmp/bin/otool"
 chmod +x "$tmp/bin/otool"
@@ -52,14 +52,13 @@ grep -Fxq 'strip none --strip-debug target/release/phux' <<<"$output"
 printf '#!/bin/sh\necho Darwin\n' > "$tmp/bin/uname"
 chmod +x "$tmp/bin/uname"
 check_target aarch64-apple-darwin '-C target-cpu=apple-m1' apple-m1
-# A Mac's program with the Blood engine says 14.4, no less and no more; one without it keeps 11.0.
-printf 'vt.blood:1' > "$tmp/with"
-touch "$tmp/without"
+# A Mac's program says 14.4, no less and no more, and no part of the engine's archive says more.
+touch "$tmp/program"
 portable() { MINOS="$1" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/check-binary-portability.sh" "${@:2}" >/dev/null 2>&1; }
-if ! portable 14.4 "$tmp/with" "$tmp/without" || ! portable '11.0 14.4' "$tmp/engine/lib/libghostty-vt.a" ||
-  ! portable 11.0 "$tmp/without" || portable 11.0 "$tmp/with" || portable 15.0 "$tmp/with" ||
-  portable 14.4 "$tmp/without" || portable '14.4 15.0' "$tmp/engine/lib/libghostty-vt.a"; then
-  phux_error 'the macOS floor of a Blood build is not held'
+if ! portable 14.4 "$tmp/program" || ! portable '11.0 14.4' "$tmp/engine/lib/libghostty-vt.a" ||
+  portable 11.0 "$tmp/program" || portable 15.0 "$tmp/program" ||
+  portable '14.4 15.0' "$tmp/engine/lib/libghostty-vt.a"; then
+  phux_error 'the macOS floor is not held'
   exit 1
 fi
 # The rest is as on Linux, wherever this runs.

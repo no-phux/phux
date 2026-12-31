@@ -57,12 +57,9 @@ priv fn starts_with(long: Vec<Chord>, short: Vec<Chord>) -> bool {
 }
 
 /// The keymap the config layers make, oldest first, over the shipped keys. Bad entries are left out
-/// and named in `problems`, in phux's own words.
-pub fn Keymap.read(layers: [str]) -> Keymap { Keymap.over("", layers) }
-
-/// The same with the keys of the person's Lua beneath the config's. Those that cannot be had beside
-/// another key are left out.
-pub fn Keymap.over(lua: str, layers: [str]) -> Keymap {
+/// and named in `problems`, in phux's own words. The keys of the person's Lua lie beneath the config's.
+/// Those that cannot be had beside another key are left out.
+pub fn Keymap.read(layers: [str], lua: str = "") -> Keymap {
     let b = Bindings.read(lua, layers)
     let problems = std.mem.take(mut b.problems)
     let prefix = try { parse_chord(b.prefix)? } catch {

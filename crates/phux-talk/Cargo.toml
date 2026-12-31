@@ -24,8 +24,8 @@ bytes.workspace = true
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
-# Whose a file is.
-nix = { version = "0.31", default-features = false, features = ["fs", "user"] }
+# Whose a file is, and the end of a program with all that it started.
+nix = { version = "0.31", default-features = false, features = ["fs", "process", "signal", "user"] }
 serde.workspace = true
 # What phux does not know is skipped without a look into it.
 serde_json = { workspace = true, features = ["raw_value"] }

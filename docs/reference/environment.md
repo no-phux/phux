@@ -71,7 +71,7 @@ phux sets it for a creator that it starts, and all that this one starts inherits
 
 phux sets these when it starts or wraps an agent, and the agent integrations read them. A launch template spells two of them as `${PHUX_AGENT_SESSION_ID}` and `${PHUX_RESUME_TOKEN}`.
 
-`PHUX_AGENT_ADDRESS`, `PHUX_AGENT_EMIT_RAW`, `PHUX_AGENT_ID`, `PHUX_AGENT_KIND`, `PHUX_AGENT_NAME`, `PHUX_AGENT_PHUX_BIN`, `PHUX_AGENT_REPORTING`, `PHUX_AGENT_TRANSCRIPT`, `PHUX_BIN`, `PHUX_RESUME_TOKEN`
+`PHUX_AGENT_ADDRESS`, `PHUX_AGENT_EMIT_RAW`, `PHUX_AGENT_ID`, `PHUX_AGENT_KIND`, `PHUX_AGENT_NAME`, `PHUX_AGENT_PHUX_BIN`, `PHUX_AGENT_PID`, `PHUX_AGENT_REPORTING`, `PHUX_AGENT_TRANSCRIPT`, `PHUX_BIN`, `PHUX_RESUME_TOKEN`
 
 ### Set for hooks, plugin actions and link handlers
 
