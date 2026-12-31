@@ -4,7 +4,8 @@ namespace bphux.screen
 priv fn draw_popup(mut f: Frame, t: Theme, c: bphux.state.Client, area: bphux.state.Rect) {
     let .Some(up) = c.popup else { return }
     let (outer, inner) = bphux.state.popup_box(area)
-    if outer.w < 2 || outer.h < 2 { return }
+    let bare = bphux.state.is_bare(area)
+    if outer.w < 2 || outer.h == 0 { return }
     // Whatever cursor a pane below has is not where the keyboard goes.
     f.cursor = .None
     let how = ""
@@ -16,11 +17,12 @@ priv fn draw_popup(mut f: Frame, t: Theme, c: bphux.state.Client, area: bphux.st
     // How it ended is news, and a long command is not.
     let room = if inner.w < 4 { 0 } else { inner.w - 2 }
     let title = "${clip(up.title, room - std.num.min(room, width(how)))}${how}"
-    draw_box(mut f, t, outer, clip(title, room), "", "")
+    draw_box(mut f, t, outer, bare, if bare { "" } else { clip(title, room) }, "", "")
     f.fill(inner, vt.Style.default())
     let .Some(p) = shown else { return }
     if !p.replica.drawable() { return }
     let part = part_of(c, p, inner)
     draw_cells(mut f, p, part, Marks {})
+    if bare { let _ = draw_keys(mut f, t, outer.x, outer.x, outer.x + outer.w, outer.y + outer.h - 1, how.strip_prefix(" · ") ?? how) }
     f.cursor = cursor_in(p, part)
 }
