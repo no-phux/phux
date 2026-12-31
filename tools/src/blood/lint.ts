@@ -11,6 +11,8 @@ import { compilerPath, exclusively, settle, WORK, workspace } from "./desk.ts";
 import { VOICE_WORK, voiceWorkspace } from "./voice.ts";
 
 const KNOWN = join(ROOT, "blood/lint-known.json");
+/** Where our Blood is. */
+const PLACES = ["blood", "plugins/claude-talk"];
 const UPSTREAMS = ["origin/blooddesk/main", "@{upstream}"];
 /** How long one who has just written a file waits, in ms: for a build in the same worktree, and for the compiler. */
 const PATIENCE = 2_000;
@@ -51,10 +53,12 @@ const DESK: Place = { cwd: join(WORK, "desktop"), root: WORK, from: "blood" };
 // records of the C interface are as large as libghostty's headers make them. And `shadowed_param`:
 // an entry point takes pointers that may be null, and goes on under the same names with those that are not.
 /** What nothing else of ours is compiled with. */
-const ALONE = ["blood/dev", "blood/engine", "blood/model"].map((from): Place => {
-  const directory = join(ROOT, from);
-  return { cwd: directory, root: directory, from };
-});
+const ALONE = ["blood/dev", "blood/engine", "blood/model", "plugins/claude-talk"].map(
+  (from): Place => {
+    const directory = join(ROOT, from);
+    return { cwd: directory, root: directory, from };
+  },
+);
 /** The client's program is not in the workspace. */
 const CLIENT = join(ROOT, "blood/client");
 ALONE.push({ cwd: CLIENT, root: CLIENT, from: "blood/client", only: "main.blood" });
@@ -72,7 +76,11 @@ const holds = ({ from, under = from, only }: Place, file: string) =>
 
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
-  if (!/^blood\/(?:client|desktop|dev|engine|model|phone|voice|web)\/.*\.blood$/.test(file))
+  if (
+    !/^(?:blood\/(?:client|desktop|dev|engine|model|phone|voice|web)|plugins\/claude-talk)\/.*\.blood$/.test(
+      file,
+    )
+  )
     return false;
   // These are in no workspace, or are bindings to the C of Hex.
   if (/^blood\/(?:desktop\/(?:workspace|patches)|voice\/(?:host|workspace))\//.test(file))
@@ -264,7 +272,7 @@ function listed(...args: string[]): string[] {
 }
 
 function allFiles(): string[] {
-  return listed("ls-files", "-co", "--exclude-standard", "blood");
+  return listed("ls-files", "-co", "--exclude-standard", ...PLACES);
 }
 
 /** What a push answers for at once: the changed files. A finding that they make in another file is CI's to see. */
@@ -272,8 +280,8 @@ export function filesToJudge(): string[] {
   const bases = UPSTREAMS.map((name) => output(["git", "merge-base", name, "HEAD"], { cwd: ROOT }));
   const base = bases.find((commit) => commit !== "");
   if (base === undefined) return [];
-  const untracked = listed("ls-files", "-o", "--exclude-standard", "blood");
-  return [...listed("diff", "--name-only", base, "--", "blood"), ...untracked];
+  const untracked = listed("ls-files", "-o", "--exclude-standard", ...PLACES);
+  return [...listed("diff", "--name-only", base, "--", ...PLACES), ...untracked];
 }
 
 function shown(findings: readonly Finding[], known: Counts): string[] {

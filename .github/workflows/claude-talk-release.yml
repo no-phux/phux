@@ -1,0 +1,89 @@
+# The programs of plugins/claude-talk, which its get.sh fetches. A tag starts it, since the plugin has
+# versions of its own.
+name: claude-talk-release
+
+on:
+  push:
+    tags: ["claude-talk-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, name: linux-arm64 }
+          - { os: macos-26, name: macos-arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Build it for the oldest systems that phux supports
+        working-directory: plugins/claude-talk
+        env:
+          BLOOD_CPU: ${{ runner.os == 'Linux' && 'generic' || '' }}
+          # Packed relocations need the loader of glibc 2.36.
+          BLOOD_NO_RELR: "1"
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then export MACOSX_DEPLOYMENT_TARGET=14.4; unset BLOOD_CPU; fi
+          "$BLOOD" test .
+          "$BLOOD" build --release -o "$RUNNER_TEMP/claude-talk-${{ matrix.name }}"
+      - name: Sign it for this Mac alone
+        if: runner.os == 'macOS'
+        run: |
+          codesign --force --sign - "$RUNNER_TEMP/claude-talk-${{ matrix.name }}"
+          codesign --verify --strict "$RUNNER_TEMP/claude-talk-${{ matrix.name }}"
+      - name: Check what it needs, and that it answers
+        run: |
+          program="$RUNNER_TEMP/claude-talk-${{ matrix.name }}"
+          bash packaging/check-binary-portability.sh "$program"
+          bash packaging/check-engine-notice.sh THIRD-PARTY-NOTICES.md "$program"
+          echo '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":1}}' |
+            "$program" | tee answer
+          jq -e '.id == 0 and .result.agentCapabilities.loadSession' answer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: claude-talk-${{ matrix.name }}
+          path: ${{ runner.temp }}/claude-talk-${{ matrix.name }}
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: programs
+          merge-multiple: true
+      # Installed plugins name the sums of these files, so a release that is there stays as it is.
+      - name: Publish them, never as the latest release
+        run: |
+          grep -Fqx "version = \"${TAG#claude-talk-v}\"" plugins/claude-talk/phux-plugin.toml ||
+            { echo "::error::$TAG is not the version in plugins/claude-talk/phux-plugin.toml"; exit 1; }
+          (cd programs && sha256sum claude-talk-*) | tee programs.sha256 "$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" programs/claude-talk-* programs.sha256 THIRD-PARTY-NOTICES.md \
+            --verify-tag --prerelease --latest=false --title "Claude Code conversations ${TAG#claude-talk-v}" \
+            --notes "The programs of the phux plugin in plugins/claude-talk. \`phux plugin install\` fetches them."

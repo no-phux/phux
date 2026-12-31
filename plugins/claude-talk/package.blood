@@ -1,0 +1,7 @@
+/// `claude-talk`: says what was said in a session of Claude Code, for phux. A plugin of its own, not a part of phux.
+Package {
+    name: "claude-talk"
+    version: "0.1.0"
+    entry: "claude_talk.main"
+    ffi: Ffi {}
+}

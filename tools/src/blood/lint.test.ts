@@ -22,6 +22,7 @@ test("our Blood is that of our packages, without manifests, stores and patches",
   expect(isOurs("blood/engine/abi.blood")).toBe(true);
   expect(isOurs("blood/dev/bench.blood")).toBe(true);
   expect(isOurs("blood/model/views.blood")).toBe(true);
+  expect(isOurs("plugins/claude-talk/session.blood")).toBe(true);
   expect(isOurs("blood/client/package.blood")).toBe(false);
   expect(isOurs("blood/client/.blood/x.blood")).toBe(false);
   expect(isOurs("blood/phone/loop.blood")).toBe(true);

@@ -29,6 +29,7 @@ const MACOS_BUDGET = [
   "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
   // Only when Blood's newest commit has passed and is another than the pinned one.
   "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches main, workflow_dispatch",
+  "claude-talk-release.yml build macos-arm64 on macos-26 | push tags claude-talk-v*",
   // Only for a new Blood.
   "desk-ui-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
