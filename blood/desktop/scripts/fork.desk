@@ -1,0 +1,39 @@
+# An agent's conversation goes on twice: beside its pane, and in a tab. Where it can't, it is said why.
+# before bash "$REPO/blood/desktop/scripts/fork.sh"
+focus
+size 1100 700
+wait $
+run fork-agent
+wait Can't fork: no agent runs there
+run put-away
+gone Can't fork
+# phux knows an agent there, but no program that could go on with its conversation.
+sh phux agent session open --provider unknown --native-id thread-1 work
+wait ended 0
+linux key ctrl-shift-k
+mac key cmd-k
+type >fork conv
+wait Fork Conversation in New Tab
+key enter
+wait Can't fork the conversation
+shot refused.png
+run put-away
+gone Can't fork
+sh phux agent session close @3
+sleep 500
+sh phux agent session open --provider forking --native-id thread-42 work
+sleep 1000
+right cell 8 20
+wait Rename Pane
+scroll 550 500 -900
+wait Fork Conversation in New Tab
+shot menu.png
+click Fork Conversation
+wait began with --fork thread-42
+wait Forked @
+shot beside.png
+run put-away
+gone Forked @
+run fork-agent-tab
+wait Forked @
+shot tab.png

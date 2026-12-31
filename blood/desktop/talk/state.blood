@@ -19,15 +19,42 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "show-conversation", title: "Show Conversation or Terminal", group: .Pane, also: "chat agent messages transcript talk read native tui", mac: "cmd-shift-j", linux: "ctrl-alt-j", needs: .Agent, menu: true },
         desk.base.Command { name: "stop-agent", title: "Stop the Agent", group: .Pane, also: "interrupt cancel chat", mac: "cmd-.", linux: "ctrl-alt-.", needs: .Busy, menu: true },
+        desk.base.Command { name: "fork-agent", title: "Fork Conversation", group: .Pane, also: "copy branch agent split beside", needs: .Forks, menu: true },
+        desk.base.Command { name: "fork-agent-tab", title: "Fork Conversation in New Tab", group: .Pane, also: "copy branch agent", needs: .Forks, menu: true },
     ]
 }
 
 pub fn command(f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let at = on ?? (f.focus ?? { return })
     if act.name == "stop-agent" { out.input(at.line, .StopAgent { pane: at.pane.clone() }); return }
+    if act.name == "fork-agent" || act.name == "fork-agent-tab" { fork_at(f, at, act.name == "fork-agent-tab", mut out); return }
     if act.name != "show-conversation" { return }
     let shown = if f.share(at) is .Some(x) { x.talk is .Some(_) } else { false }
     out.input(at.line, .ShowTalk { pane: at.pane.clone(), on: !shown })
+}
+
+/// phux copies the conversation into a new pane, with the programs and files of this computer. It knows whether it can.
+priv fn fork_at(f: desk.base.Facts, at: desk.base.PaneRef, tab: bool, mut out: desk.base.Out) {
+    let i = f.frames.find_index({ x => x.line == at.line }) ?? { return }
+    let pane = at.pane.address()
+    if !f.frames[i].computer.is_empty() || !at.pane.host.is_empty() {
+        let there = bphux.state.PaneId.local(at.pane.id).address()
+        out.asks.push(.Say { line: at.line, text: "This pane is on another computer. Run `phux agent fork ${there}` there." })
+        return
+    }
+    let args: Vec<str> = ["phux", "agent", "fork", pane.clone()]
+    if tab { args.push("--tab") }
+    out.asks.push(.Exec { area: "talk", what: "${at.line.n} ${pane}", args, cwd: "" })
+}
+
+/// A fork was made, or phux says why not. It is said where the pane is, wherever the person went since.
+pub fn heard(f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    let .Ran { what, status, out: said, err } = news else { return }
+    let cut = what.find(" ") ?? { return }
+    let i = f.frames.find_index({ x => "${x.line.n}" == what[..cut] }) ?? { return }
+    let pane = what[cut + 1..]
+    let text = if status == .Some(0) { "Forked ${pane} into ${said.trim()}" } else { "Can't fork the conversation: ${desk.places.why_failed(err)}" }
+    out.asks.push(.Say { line: f.frames[i].line, text })
 }
 
 pub fn Talk.new() -> Talk { Talk {} }

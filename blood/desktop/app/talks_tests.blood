@@ -74,3 +74,36 @@ test "an agent that has only its terminal has no button, and its command says wh
     s.agent_is(7, ",\"talk\":{}")?
     assert first_tile(s).has_talk && s.app.lines[0].note().is_empty()
 }
+
+/// How phux was started since the last look.
+priv fn Fake.ran(mut s: Fake) -> Vec<(Asker, str)> {
+    let out: Vec<(Asker, str)> = []
+    for e in std.mem.take(mut s.app.effects) { if e is .Exec { to, args, .. } { out.push((to.clone(), std.text.join(args, " "))) } }
+    out
+}
+
+test "an agent's conversation is forked beside it or in a tab, and it is said why it can't be" {
+    let s = met()?
+    let _ = s.ran()
+    s.app.command("fork-agent")
+    assert s.ran().is_empty() && s.app.lines[0].note() == "Can't fork: no agent runs there"
+    s.app.lines[0].notes.clear()
+    // One that has only its terminal can be forked as well.
+    s.has_agent(",\"talk\":{\"why\":\"It is too old.\"}")?
+    let _ = s.ran()
+    s.app.command("fork-agent-tab")
+    s.app.command("fork-agent")
+    let ran = s.ran()
+    assert [r.1.clone() for r in ran] == ["phux agent fork @1 --tab", "phux agent fork @1"]
+    s.app.heard(0, ran[0].0, .Ran { what: ran[0].0.what.clone(), status: .Some(0), out: "@7\n", err: "" })
+    std.test.assert_eq("made", s.app.lines[0].note(), "Forked @1 into @7")
+    s.app.lines[0].notes.clear()
+    s.app.heard(0, ran[1].0, .Ran { what: ran[1].0.what.clone(), status: .Some(2), out: "", err: "phux: error: pane @1 has no agent session\nmore\n" })
+    std.test.assert_eq("refused", s.app.lines[0].note(), "Can't fork the conversation: pane @1 has no agent session")
+    // The programs and files that a fork uses are those of the pane's computer.
+    s.app.lines[0].notes.clear()
+    s.app.lines[0].computer = "box"
+    s.app.windows[0].facts.frames[0].computer = "box"
+    s.app.command("fork-agent")
+    assert s.ran().is_empty() && s.app.lines[0].note().contains("`phux agent fork @1` there")
+}

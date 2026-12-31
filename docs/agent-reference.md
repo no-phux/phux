@@ -118,7 +118,8 @@ agent is ready.
 `phux agent fork @3` starts a copy of that agent's conversation beside it
 (`--tab` for a new tab, also used when the pane is not in the shown layout),
 in the same directory and as its child; the palette's **Fork agent
-conversation** does the same for the focused pane. It works for agents whose
+conversation** does the same for the focused pane, and so do **Fork Conversation** and
+**Fork Conversation in New Tab** in the desktop app's Find and in the menu of a pane. It works for agents whose
 integration declares `fork_args` (Claude Code, Codex, pi) and whose session id
 phux knows from its hooks; otherwise it refuses and opens nothing.
 A fork resumes after a server restart; one of Codex only if
