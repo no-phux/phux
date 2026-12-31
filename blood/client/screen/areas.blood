@@ -17,13 +17,19 @@ pub struct Areas {
     pub strip: Option<bphux.state.Rect> = .None,
 }
 
-/// Divides a window of `cols` by `rows` with a sidebar `width` wide, 0 for none.
+/// A window with fewer rows than this, as a phone on its side has above its keyboard, is for the pane that has the keyboard.
+priv const SHORT_BELOW: u64 = 6
+
+/// Whether there is no room for the tabs, nor for a second pane.
+priv fn is_short(rows: u64) -> bool { rows < SHORT_BELOW }
+
+/// Divides a window of `cols` by `rows` with a sidebar `width` wide, 0 for none. A short one has no bar.
 pub fn share_out(cols: u64, rows: u64, edge: Edge, width: u64, side: Side) -> Areas {
     let w = std.num.min(width, cols)
     let x = if side == .Left { w } else { 0 }
     let c = bphux.state.Rect { x, y: 0, w: cols - w, h: rows }
     let out = Areas { content: c }
-    if rows > 0 {
+    if !is_short(rows) {
         out.bar = .Some(bphux.state.Rect { x, y: if edge == .Top { 0 } else { rows - 1 }, w: c.w, h: 1 })
         c.h -= 1
         if edge == .Top { c.y = 1 }
@@ -36,6 +42,13 @@ pub fn share_out(cols: u64, rows: u64, edge: Edge, width: u64, side: Side) -> Ar
     if w > 0 { out.strip = .Some(bphux.state.Rect { x: if side == .Left { 0 } else { cols - w }, y: 0, w, h: rows }) }
     out.content = c
     out
+}
+
+/// Lays the bar over the titles of a window that has no row for it. The panes keep their size.
+priv fn bar_over(mut a: Areas) {
+    if !(a.bar is .None) || a.content.h == 0 { return }
+    a.bar = .Some(bphux.state.Rect { x: a.content.x, y: a.rail ?? a.content.y, w: a.content.w, h: 1 })
+    a.rail = .None
 }
 
 /// The collapsed sidebar's width.
