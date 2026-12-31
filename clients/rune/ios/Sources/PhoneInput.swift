@@ -22,6 +22,7 @@ final class PhoneInput: UITextView, UITextViewDelegate {
     private var dismissedToken: UInt64?
     private var selection = InputSelection(anchor: 0, focus: 0)
     private var trackpad: Trackpad?
+    private let held = KeyRepeat()
     private var raw: Bool { context?.kind != "field" }
     private var dictating: Bool { textInputMode?.primaryLanguage == "dictation" }
     private var composing: Bool { markedTextRange != nil || dictating }
@@ -99,6 +100,7 @@ final class PhoneInput: UITextView, UITextViewDelegate {
     }
 
     func retire() {
+        held.stop()
         context = nil
         composition = nil
         programmatic {
@@ -111,6 +113,7 @@ final class PhoneInput: UITextView, UITextViewDelegate {
     /// Inactive but still on screen (Control Center, a banner): forget the
     /// document without dropping a keyboard that would come straight back.
     func suspend() {
+        held.stop()
         context = nil
         composition = nil
         programmatic {
@@ -221,10 +224,10 @@ final class PhoneInput: UITextView, UITextViewDelegate {
         }
     }
     func named(_ name: String, ctrl: Bool = false, alt: Bool = false,
-               shift: Bool = false, command: Bool = false) {
+               shift: Bool = false, command: Bool = false, again: Bool = false) {
         guard !composing, let captured = context else { return }
         emit(["op":"key", "name":name, "ctrl":ctrl, "alt":alt,
-              "shift":shift, "command":command], captured)
+              "shift":shift, "command":command, "repeat":again], captured)
     }
     override func paste(_ sender: Any?) {
         guard raw else { super.paste(sender); return }
@@ -244,20 +247,33 @@ final class PhoneInput: UITextView, UITextViewDelegate {
         if let captured = context { emit(["op":"select_all"], captured) }
     }
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        held.stop()
         let unhandled = Set(presses.filter { press in
             guard !composing, let key = press.key else { return true }
-            return !handleKey(key.charactersIgnoringModifiers, flags: key.modifierFlags)
+            let (characters, flags) = (key.charactersIgnoringModifiers, key.modifierFlags)
+            guard handleKey(characters, flags: flags) else { return true }
+            // A command is done once, however long its keys are down.
+            guard !flags.contains(.command) else { return false }
+            held.start(key.keyCode) { [weak self] in
+                guard let self, isFirstResponder else { return false }
+                return handleKey(characters, flags: flags, again: true)
+            }
+            return false
         })
         if !unhandled.isEmpty { super.pressesBegan(unhandled,with:event) }
     }
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        for press in presses { if let key = press.key { held.ended(key.keyCode) } }
+        super.pressesEnded(presses, with: event)
+    }
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        held.stop()
+        super.pressesCancelled(presses, with: event)
+    }
 
-    // Kept separate from UIPress construction so the app's input contract
-    // probe can exercise the same hardware routing as UIKit.
-    @discardableResult
-    func handleKey(_ characters: String, flags: UIKeyModifierFlags) -> Bool {
-        guard !composing, context != nil else { return false }
-        if raw, clipboardCommand(characters, flags: flags) { return true }
-        // UIKit calls the Backspace key "delete" and gives forward Delete DEL.
+    /// What UIKit calls the keys that write no text. `HandKeyboard` has a code for each name.
+    /// UIKit calls the Backspace key "delete" and gives forward Delete DEL.
+    static let names: [String: String] = {
         var names = [UIKeyCommand.inputUpArrow:"Up", UIKeyCommand.inputDownArrow:"Down",
             UIKeyCommand.inputLeftArrow:"Left", UIKeyCommand.inputRightArrow:"Right",
             UIKeyCommand.inputHome:"Home", UIKeyCommand.inputEnd:"End",
@@ -265,13 +281,22 @@ final class PhoneInput: UITextView, UITextViewDelegate {
             UIKeyCommand.inputEscape:"Escape", "\r":"Enter", "\t":"Tab",
             UIKeyCommand.inputDelete:"Backspace", "\u{7F}":"Delete"]
         for n in 1...12 { names["UIKeyInputF\(n)"] = "F\(n)" }
-        let name = names[characters]
+        return names
+    }()
+
+    // Kept separate from UIPress construction so the app's input contract
+    // probe can exercise the same hardware routing as UIKit.
+    @discardableResult
+    func handleKey(_ characters: String, flags: UIKeyModifierFlags, again: Bool = false) -> Bool {
+        guard !composing, context != nil else { return false }
+        if raw, clipboardCommand(characters, flags: flags) { return true }
+        let name = Self.names[characters]
         // Ctrl or Command going down has no character, and a key not named
         // here can have a long one. Rust refuses both, and a refusal drops
         // the keyboard.
         guard name != nil || characters.count == 1, routesKey(name, flags: flags) else { return false }
         named(name ?? characters, ctrl:flags.contains(.control),
-              alt:flags.contains(.alternate), shift:flags.contains(.shift), command:flags.contains(.command))
+              alt:flags.contains(.alternate), shift:flags.contains(.shift), command:flags.contains(.command), again:again)
         return true
     }
 
