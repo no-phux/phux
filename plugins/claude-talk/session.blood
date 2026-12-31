@@ -1,0 +1,203 @@
+/// The file that Claude Code keeps of a session, as far as it was read. Only where each line is stays in memory.
+namespace claude_talk
+
+bundle Files = { std.os.Libc, std.sys.Fs }
+
+priv const CHUNK: u64 = 1048576
+/// Tools are asked with whatever they take. A line that is not read breaks the chain.
+priv const DEEPEST: u64 = 1024
+
+/// Where a line is, and what it hangs on. The words stay in the file.
+priv struct Line {
+    at: u64,
+    len: u64,
+    before: Option<u64>,
+    shows: bool,
+    /// The reply it is a part of. Empty without one.
+    message: str,
+    /// The tools that it calls, and those whose output it has.
+    calls: Vec<str>,
+    gave: Vec<str>,
+}
+
+priv fn unread() -> Unfit { Unfit { why: "the file of this session can't be read" } }
+
+pub linear struct Session {
+    path: str,
+    priv file: std.os.Fd,
+    /// After the last whole line.
+    priv end: u64 = 0,
+    priv lines: Vec<Line> = [],
+    priv known: Map<str, u64> = Map.new(),
+    title: str = "",
+    priv named_by_person: bool = false,
+}
+
+/// The conversation is in another file now, or in a part of it that is gone.
+pub fn Session.is_same(s: Session) -> bool needs { Files } {
+    let now = std.sys.Fs.stat(s.path) ?? { return false }
+    let had = std.sys.Fs.stat_fd(s.file) ?? { return false }
+    now.file_id() == had.file_id() && now.len >= s.end
+}
+
+/// Only a file of the user, at that very place: who names a session must not have phux read what is elsewhere.
+pub fn Session.open(path: str) -> Session needs { Files } fails { Unfit } {
+    let file = std.sys.Fs.open(path, .ReadNonBlockNoFollow) catch { std.sys.IoError { .. } => { fail unread() } }
+    if !is_ours(file, path) {
+        std.sys.Fs.close(move file) ?? {}
+        fail Unfit { why: "the file of this session is not a file of yours in Claude Code's folder" } }
+    Session { path: path.clone(), file }
+}
+
+priv fn is_ours(file: std.os.Fd, path: str) -> bool needs { Files } {
+    let st = std.sys.Fs.stat_fd(file) ?? { return false }
+    let at = std.sys.Fs.resolve(path) ?? { return false }
+    st.kind is .File && at == path && owner(file) is .Some(uid) && std.os.current_euid() == .Some(uid)
+}
+
+priv fn owner(file: std.os.Fd) -> Option<u32> needs { std.os.Libc } {
+    let st = file.borrow().fstat() ?? { return .None }
+    .Some(std.sys.stat_uid(st))
+}
+
+pub fn Session.close(move s: Session) needs { std.sys.Fs } {
+    let Session { file, .. } = move s
+    std.sys.Fs.close(move file) ?? {}
+}
+
+/// Takes in what is new. True when there was any.
+pub fn Session.reads(mut s: Session) -> bool needs { Files } fails { Unfit } {
+    let had = s.end
+    let some = std.bytes.Bytes.new()
+    let doc = std.json.Doc.new()
+    let looked: u64 = 0
+    while s.adds(s.end + some.len(), CHUNK, mut some)? > 0 {
+        let from: u64 = 0
+        while true {
+            let to = std.bytes.find_byte(some, std.num.max(from, looked), some.len(), '\n')
+            if to == some.len() { break }
+            s.takes(mut doc, some.view_range(from, to), s.end + from)?
+            from = to + 1
+        }
+        some.consume(from)
+        s.end += from
+        looked = some.len()
+    }
+    s.end > had
+}
+
+priv fn Session.adds(s: Session, at: u64, len: u64, mut into: std.bytes.Bytes) -> u64 needs { Files } fails { Unfit } {
+    std.sys.Fs.read_at(s.file, at, len, mut into) catch { std.sys.IoError { .. } => { fail unread() } }
+}
+
+priv fn has(line: [u8], what: str) -> bool { std.bytes.find(line, 0, line.len, what) < line.len }
+
+priv fn Session.takes(mut s: Session, mut doc: std.json.Doc, line: [u8], at: u64) fails { Unfit } {
+    // Most of a file is about other things, and some of that is large.
+    let is_title = has(line[0..std.num.min(line.len, 40)], "-title\"")
+    if !is_title && !has(line, "\"uuid\"") { return }
+    doc.parse_bytes_into_with(line, std.json.ParseOptions { max_depth: DEEPEST }) catch { std.json.Bad { .. } => { return } }
+    let n = doc.root()
+    if !n.is_object() { return }
+    let kind = text_at(n, "type") ?? { return }
+    if kind == "custom-title" || kind == "ai-title" { s.takes_title(n); return }
+    if is_set(n, "isSidechain") { return }
+    let uuid = text_at(n, "uuid") ?? { return }
+    if !s.known.contains(uuid) { s.takes_note(n, kind, uuid, at, line.len)? }
+}
+
+/// The one that a person gave stays.
+priv fn Session.takes_title(mut s: Session, n: std.json.DocNode) {
+    let given = text_at(n, "customTitle") ?? ""
+    if !given.is_empty() { s.title = given; s.named_by_person = true; return }
+    let made = text_at(n, "aiTitle") ?? ""
+    if !made.is_empty() && !s.named_by_person { s.title = made }
+}
+
+priv fn Session.takes_note(mut s: Session, n: std.json.DocNode, kind: str, uuid: str, at: u64, len: u64) fails { Unfit } {
+    let says = updates(n, kind, uuid)?
+    let message = if kind == "assistant" && n.get("message") is .Some(m) { text_at(m, "id") ?? "" } else { "" }
+    let line = Line { at, len, before: s.before(n), shows: !says.is_empty(), message, calls: [], gave: [] }
+    for one in says {
+        match one {
+            .Calls { tool, .. } => line.calls.push(tool.clone()),
+            .Gave { tool, .. } => line.gave.push(tool.clone()),
+            .Said { .. } => {},
+        }
+    }
+    s.known.insert(uuid.clone(), s.lines.len())
+    s.lines.push(line)
+}
+
+/// The line that it goes on from. After a compaction that is where it stood, though Claude no longer has it in mind.
+priv fn Session.before(s: Session, n: std.json.DocNode) -> Option<u64> {
+    if text_at(n, "subtype") != .Some("compact_boundary") { return s.place(text_at(n, "parentUuid")) }
+    s.place(text_at(n, "logicalParentUuid")) ?? { return if s.lines.is_empty() { .None } else { .Some(s.lines.len() - 1) } }
+    s.place(text_at(n, "logicalParentUuid"))
+}
+
+priv fn Session.place(s: Session, uuid: Option<str>) -> Option<u64> {
+    let name = uuid ?? { return .None }
+    s.known.lookup(name)
+}
+
+/// The lines that are shown, in order: those that lead to the last one. What a person went back from leads nowhere.
+pub fn Session.conversation(s: Session) -> Vec<u64> {
+    let on: Vec<bool> = Vec.filled(s.lines.len(), false)
+    let messages: std.Set<str> = std.Set.new()
+    let next: Option<u64> = if s.lines.is_empty() { .None } else { .Some(s.lines.len() - 1) }
+    while next is .Some(at) && !on[at] {
+        on[at] = true
+        if !s.lines[at].message.is_empty() { let _ = messages.insert(s.lines[at].message.clone()) }
+        next = s.lines[at].before
+    }
+    // Tools that ran at once hang beside each other, with what they gave.
+    let tools: std.Set<str> = std.Set.new()
+    for i in 0..s.lines.len() {
+        if messages.contains(s.lines[i].message) { on[i] = true }
+        if on[i] { for tool in s.lines[i].calls { let _ = tools.insert(tool.clone()) } }
+    }
+    let out: Vec<u64> = []
+    for i in 0..s.lines.len() {
+        if s.lines[i].shows && (on[i] || s.lines[i].gave.any({ tool => tools.contains(tool) })) { out.push(i) }
+    }
+    out
+}
+
+/// What a line says, read again.
+pub fn Session.says(s: Session, i: u64) -> Vec<Update> needs { Files } fails { Unfit } {
+    let raw = std.bytes.Bytes.new()
+    let _ = s.adds(s.lines[i].at, s.lines[i].len, mut raw)?
+    let doc = std.json.Doc.parse_bytes_with(raw, std.json.ParseOptions { max_depth: DEEPEST }) catch { std.json.Bad { .. } => { fail changed_format() } }
+    let n = doc.root()
+    updates(n, text_at(n, "type") ?? "", text_at(n, "uuid") ?? "")?
+}
+
+/// The file of a session under Claude's folder, or none when nothing was said yet.
+pub fn file_of(home: str, session: str, cwd: str) -> Option<str> needs { Files } fails { Unfit } {
+    // Whoever may open a session on a pane chooses its name, so it is never a path.
+    let _ = std.Uuid.parse(session) catch { std.Malformed { .. } => { fail Unfit { why: "this is no session of Claude Code" } } }
+    let projects = std.sys.Fs.resolve(std.path.join(home, "projects")) ?? { return .None }
+    let found: Vec<str> = []
+    let folder = folder_of(cwd)
+    let at_folder: Option<str> = .None
+    for entry in (std.sys.Fs.list(projects) ?? { return .None }) {
+        let path = std.path.join(std.path.join(projects, entry.name), "$session.jsonl")
+        if !(std.sys.Fs.exists(path) ?? false) { continue }
+        if entry.name == folder { at_folder = .Some(path.clone()) }
+        found.push(path)
+    }
+    if found.len() < 2 { return found.get_cloned(0) }
+    if at_folder is .None { fail Unfit { why: "Claude Code has two files of this session, and nobody can say which is right" } }
+    at_folder
+}
+
+/// What Claude Code calls the folder of the sessions that began in `cwd`.
+priv fn folder_of(cwd: str) -> str {
+    let out = ""
+    for c in cwd.chars() {
+        let u: u32 = c
+        out.push(if u < 128 && std.text.is_ascii_alnum(u.to_u8()) { std.text.from_scalar(u) } else { "-" })
+    }
+    out
+}

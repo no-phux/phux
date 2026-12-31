@@ -63,6 +63,11 @@ jobs:
       - name: The voice's tests
         if: "!cancelled() && inputs.part == 'tests'"
         run: bun tools/main.ts voice test .
+      - name: The tests of what reads Claude Code's sessions
+        if: "!cancelled() && inputs.part == 'tests'"
+        working-directory: plugins/claude-talk
+        run: |
+          "$BLOOD" test .
       - name: Build pdev
         if: "!cancelled() && inputs.part == 'tests'"
         working-directory: blood/dev
