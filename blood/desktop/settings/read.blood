@@ -133,6 +133,7 @@ priv fn Read.permissions(mut r: Read, doc: toml.Value) {
 priv fn Read.appearance(mut r: Read, desk: str, doc: toml.Value) {
     let look = doc.get_str("appearance") ?? ""
     if look == "dark" { r.theme_dark = .Some(true) } else if look == "light" { r.theme_dark = .Some(false) }
+    else if look != "system" && doc.get("appearance") is .Some(_) { r.fault = "Line ${line_of(desk, "appearance")} of desktop.toml: appearance must be system, dark or light. The system's is in use." }
     if doc.get_str("theme") is .Some(id) {
         if id.starts_with(FOLDER) || CATALOG.any({ t => t.0 == id }) { r.theme_house = id }
         else { r.fault = "Line ${line_of(desk, "theme")} of desktop.toml: there is no theme ${id}. The usual one is in use." }

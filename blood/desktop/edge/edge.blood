@@ -358,4 +358,4 @@ priv fn Edge.start_for(mut e: Edge, limit_ns: u64, to: desk.app.Asker, args: [st
 }
 
 /// What phux reads and writes in files only. `phux pair` without a word after it makes a code, and asks the server.
-priv fn is_list(args: [str]) -> bool { args.len() > 2 && (args[1] == "plugin" && args[2] == "list" || args[1] == "pair" && !args[2].starts_with("-")) }
+priv fn is_list(args: [str]) -> bool { args.len() > 2 && (args[1] == "theme" || args[1] == "plugin" && args[2] == "list" || args[1] == "pair" && !args[2].starts_with("-")) }

@@ -346,3 +346,41 @@ test "the title of the list grows with the text, and stays whole beside its butt
     f.hand = .Some(desk.base.Hand { text: 0.8 })
     assert title_size(f, 194.0) < HAND_TITLE
 }
+
+/// How wide the names of the computers are in a list so wide, and how many buttons stand behind them.
+priv fn computers_in(width: f32) -> (Vec<f32>, u64) {
+    let f = facts()
+    f.computers = [
+        desk.base.Computer { name: "", up: true, stands: .Here },
+        desk.base.Computer { name: "powerhouse", up: false, stands: .Lost },
+        desk.base.Computer { name: "locked", up: false, stands: .Login },
+    ]
+    let at = ui.Rect.new(0.0, 0.0, width, 400.0)
+    f.list = .Some(at)
+    let v = ui.View.new<Msg>(256, width, 400.0)
+    let list = v.scope_id().child("list").child("tree").child("rows")
+    draw(State {}, f, at, mut v)
+    let laid = ui.engine.Laid.new(256)
+    ui.engine.place(v.decl, width, 400.0, Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }, mut laid)
+    let names: Vec<f32> = []
+    let buttons: u64 = 0
+    for r in rows(f) {
+        let inside = list.child("row").index(r.same()).child("in")
+        for k in 0..v.decl.len() {
+            let id = v.decl.id[k].bits
+            if id == inside.child("name").bits { names.push(laid.target[k].w) }
+            if id == inside.child("again").bits || id == inside.child("sign").bits { buttons += 1 }
+        }
+    }
+    (names, buttons)
+}
+
+test "a narrow list keeps the name of a computer and leaves its button to Computers" {
+    for (width, least, buttons) in [(120.0f32, 60.0f32, 0u64), (160.0, 100.0, 0), (220.0, 60.0, 2)] {
+        let (names, shown) = computers_in(width)
+        assert names.len() == 3 && shown == buttons
+        for w in names { assert w >= least }
+    }
+    // "This computer" is about 78 points wide.
+    assert computers_in(120.0).0[0] >= 78.0
+}

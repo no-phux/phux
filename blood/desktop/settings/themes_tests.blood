@@ -57,3 +57,43 @@ test "the first picture has the colours that the file names, where the app has t
     assert first is .Some(ink) && !ink.dark && worn(s, read_now(s)) is .Some(t) && t.bg == ink.bg && t.fg == ink.fg
     for own in ["", "appearance = \"light\"\n", "theme = \"file:mine\"\n"] { assert read_of([], own).first_ink() is .None }
 }
+
+/// What phux says of the themes that it has.
+priv fn has_themes(mut s: State, names: [str]) -> desk.base.Out {
+    let out = desk.base.Out {}
+    let all = std.text.join(["{\"name\": \"${n}\", \"dir\": \"/themes/${n}\"}" for n in names], ", ")
+    heard(mut s, facts(), .Ran { what: "themes", status: .Some(0), out: "{\"themes\": [${all}]}", err: "" }, mut out)
+    out
+}
+
+priv fn configured(mut s: State, text: str) -> desk.base.Out {
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Loaded { what: "file", text: .Some(text.clone()), fault: "" }, mut out)
+    out
+}
+
+test "a theme of config.toml that phux does not have is said, also when only its capitals differ" {
+    let s = started("")
+    let _ = configured(mut s, "[theme]\nname = \"Dusk\"\n")
+    // Nothing is said before phux answered.
+    assert s.fault.is_empty()
+    let _ = has_themes(mut s, [])
+    assert s.fault.starts_with("There is no theme Dusk")
+    let _ = has_themes(mut s, ["dusk"])
+    assert s.fault.starts_with("There is no theme Dusk")
+    // The list is asked for anew, since the theme may have come in the meantime.
+    let out = configured(mut s, "[theme]\nname = \"dawn\"\n")
+    assert s.fault.is_empty() && out.asks.any({ a => a is .Exec { what, .. } && what == "themes" })
+    let _ = has_themes(mut s, ["dusk", "dawn"])
+    assert s.fault.is_empty()
+    // What the app has itself goes before it.
+    let own = started("theme = \"nord\"\n")
+    let _ = configured(mut own, "[theme]\nname = \"Dusk\"\n")
+    let _ = has_themes(mut own, ["dusk"])
+    assert own.fault.is_empty()
+}
+
+test "an appearance that is none is said with its line" {
+    for own in ["appearance = \"Light\"\n", "appearance = true\n"] { assert read_of([], own).fault.starts_with("Line 1 of desktop.toml: appearance must be") }
+    for own in ["", "appearance = \"system\"\n", "appearance = \"light\"\n"] { assert read_of([], own).fault.is_empty() }
+}
