@@ -6,8 +6,8 @@ use super::lane::is_uuid;
 
 pub(super) const SESSION: &str = "blood-ios-native";
 #[rustfmt::skip]
-pub(super) const INPUT_CONTRACTS: [&str; 20] = [
-    "field-editing", "rejected-edit", "composition-revision", "raw-composition",
+pub(super) const INPUT_CONTRACTS: [&str; 21] = [
+    "field-editing", "rejected-edit", "composition-revision", "raw-composition", "raw-return",
     "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal",
     "frames-in-order",
     "haptics-prepared-and-ordered", "pairing-import", "pairing-confirmation", "pairing-save-retry",

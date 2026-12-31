@@ -59,7 +59,8 @@ priv fn lies_over(a: Areas, f: desk.base.Facts, there: bool, top: f32, mut v: ui
     if desk.base.is_beside(o.area) { return }
     if o.area == "waiting" && f.hand is .None { card(a, f, o, there, top, mut v); return }
     v.rect("veil", ui.Box.fill().with_style(v.style(veil(f, o, there))))
-    let rise: f32 = if o.what == "menu" { 0.0 } else { 6.0 }
+    // A menu under a finger drops from the button that opened it.
+    let rise: f32 = if o.what != "menu" { 6.0 } else if f.hand is .Some(_) { -8.0 } else { 0.0 }
     v.stack("over", ui.Box.fill().with_style(v.style(fading(desk.base.comes(f, rise), there)))) { mut v =>
         v.rect("behind", ui.Box.fill())
         v.describe_label("Close")

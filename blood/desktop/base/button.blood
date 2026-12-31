@@ -53,7 +53,10 @@ pub fn button_look(f: Facts, weight: Weight) -> ui.Style {
         .Bare => (f.look.quiet, ui.Color.clear(), f.look.under),
         .Warns => (f.look.warn, f.look.warn.with_alpha(0.14), f.look.warn.with_alpha(0.24)),
     }
-    ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(under), ..words(f.text_size(BODY), ink) }
+    let face = ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(under), ..words(f.text_size(BODY), ink) }
+    if f.hand is .None { return face }
+    // Round at its ends, as all that a finger presses is. It gives way under it.
+    ui.Style { pad: ui.Insets.xy(18.0, 0.0), radius: f.press_high() / 2.0, pressed_opacity: .Some(0.65), font: ui.Font.sized(f.text_size(BODY), ui.FACE_MEDIUM), ..face }
 }
 
 /// How wide and how high it is.
@@ -76,20 +79,36 @@ priv fn line(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, zoom: f32, x: f32
 
 /// Shows or hides the list: a window with a column on its left. `name` is what a screen reader says.
 pub fn list_button<Msg>(f: Facts, name: str, mut v: ui.View<Msg>, move msg: Msg) {
-    let side = if f.hand is .Some(_) { TOUCH } else { PICTURE }
+    if f.hand is .Some(_) { hand_list_button(f, name, mut v, move msg); return }
+    let side = PICTURE
     v.stack("list-button", ui.Box.fixed(side, side)) { mut v =>
-        let look = v.style(ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: if f.hand is .None { .Some(f.look.picked) } else { .None }, pressed_bg: .Some(f.look.picked) })
+        let look = v.style(ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), pressed_bg: .Some(f.look.picked) })
         v.button_box("press", "", .Fill, .Fill, look, move msg)
         v.describe_label(name)
-        let (wide, high) = (14.0 * f.zoom(), 11.0 * f.zoom())
+        let (wide, high): (f32, f32) = (14.0, 11.0)
         let at = ui.Insets.xy((side - wide) / 2.0, (side - high) / 2.0)
         v.row("picture", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: at }) }) { mut v =>
             v.row("frame", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, style: v.style(ui.Style { radius: 2.0, border_w: 1.2, border: .Some(f.look.quiet) }) }) { mut v =>
-                v.spacer("left", .Fixed { pt: 4.0 * f.zoom() }, .Fill)
+                v.spacer("left", .Fixed { pt: 4.0 }, .Fill)
                 v.rect("line", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.quiet) }) })
             }
         }
     }
+}
+
+/// Where the list is a page of its own it is the way back, and beside the panes it is a column.
+priv fn hand_list_button<Msg>(f: Facts, name: str, mut v: ui.View<Msg>, move msg: Msg) {
+    let ink = f.look.text
+    let page = f.compact()
+    disc_button(f, "list-button", name, TOUCH, TOUCH, .Glass, 20.0, mut v, |mut p: ui.canvas.Ctx| {
+        let pen = ui.canvas.StrokeStyle { width: 2.0, ink }
+        if page {
+            p.line(ui.canvas.Pt.new(12.0, 3.5), ui.canvas.Pt.new(5.5, 10.0), pen)
+            p.line(ui.canvas.Pt.new(5.5, 10.0), ui.canvas.Pt.new(12.0, 16.5), pen)
+            return
+        }
+        for y in [4.5f32, 10.0, 15.5] { p.line(ui.canvas.Pt.new(3.0, y), ui.canvas.Pt.new(17.0, y), ui.canvas.StrokeStyle { width: 1.6, ink }) }
+    }, move msg)
 }
 
 /// Points down at what is unfolded.

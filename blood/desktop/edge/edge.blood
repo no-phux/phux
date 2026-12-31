@@ -68,7 +68,7 @@ pub linear struct Edge {
 }
 
 /// `window` is `ui`'s handle, and the point is in it.
-pub struct Drop { pub window: u64, pub x: f32, pub y: f32, pub text: str }
+pub struct Drop { pub window: u64, pub x: f32, pub y: f32, pub what: native.Dropped }
 
 /// The person's Lua for one computer.
 priv struct Engine { computer: str, host: bphux.net.Engine }

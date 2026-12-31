@@ -11,6 +11,11 @@ priv fn tool_count(detached: bool, spare: f32, width: f32 = TOOL) -> f32 {
 }
 
 priv fn more(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    if f.hand is .Some(_) {
+        let ink = f.look.text
+        desk.base.disc_button(f, "more", "More", desk.base.TOUCH, t.head.h, .Glass, 20.0, mut v, |mut p: ui.canvas.Ctx| symbol(mut p, "more", false, 1.25, ui.canvas.StrokeStyle { width: 1.6, ink }), .Menu { on: t.pane.clone(), x: t.head.right(), y: t.head.bottom() })
+        return
+    }
     tool(f, t, "more", "More", mut v, .Menu { on: t.pane.clone(), x: t.head.right(), y: t.head.bottom() })
 }
 

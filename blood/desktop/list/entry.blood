@@ -2,10 +2,17 @@
 namespace desk.list
 
 /// The name resumes the workspace. Its stack opens the individual tabs.
-priv fn session_entry(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<Msg>) {
+priv fn session_entry(f: desk.base.Facts, r: Row, current: bool, ends: Ends, mut v: ui.View<Msg>) {
     let finish = f.look.finish
-    let wash = ui.Gradient { from: f.look.side.mix_srgb(f.look.accent, 0.13), to: f.look.side, vertical: false, rim_alpha: 0.08 * finish.depth }
-    let face = ui.Style { gradient: if current { .Some(wash) } else { .None }, radius: finish.panel, pad: ui.Insets.xy(4.0, 0.0) }
+    let (top, bottom): (f32, f32) = (if ends.first { CARD } else { 0.0 }, if ends.last { CARD } else { 0.0 })
+    let corners = ui.CornerRadii.new(top, top, bottom, bottom)
+    v.rect("card", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(card_ground(f)), radii: .Some(corners) })))
+    if !ends.first {
+        // Under the names, not under the pictures.
+        v.row("between", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 86.0, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v => desk.base.rule(f, "line", mut v) }
+    }
+    let wash = ui.Gradient { from: card_ground(f).mix_srgb(f.look.accent, 0.13), to: card_ground(f), vertical: false, rim_alpha: 0.08 * finish.depth }
+    let face = ui.Style { gradient: if current { .Some(wash) } else { .None }, radii: .Some(corners), pad: ui.Insets { left: 4.0, top: 0.0, right: 14.0, bottom: 0.0 } }
     v.row("entry", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(face) }) { mut v =>
         stack_button(f, r, current, mut v)
         let style = ui.Style { pad: ui.Insets.xy(10.0, 0.0), bg: .Some(ui.Color.clear()), pressed_bg: .Some(f.look.under), pressed_opacity: .Some(0.7), radius: finish.control, opacity: if r.dim { 0.6 } else { 1.0 } }
@@ -14,15 +21,31 @@ priv fn session_entry(f: desk.base.Facts, r: Row, current: bool, mut v: ui.View<
             desk.base.one_line("name", r.text, .Fill, name_style(f, r), mut v)
             let detail = if r.mark is .Quiet { folder_and_count(f, r) } else { "${r.also}  ·  ${r.mark.word()}  ${r.lasts}".trim() }
             let ink = if r.mark is .Finished { f.look.quiet } else { mark_ink(f, r.mark) }
-            desk.base.one_line("detail", detail, .Fill, desk.base.words(f.text_size(desk.base.BODY), ink), mut v)
+            desk.base.one_line("detail", detail, .Fill, desk.base.words(f.text_size(desk.base.SMALL), ink), mut v)
+        }
+        let quiet = f.look.quiet.with_alpha(0.7)
+        v.canvas_static("open-${f.look.kind is .Dark}", ui.Size { w: 8.0, h: 14.0 }) { mut p =>
+            let pen = ui.canvas.StrokeStyle { width: 1.8, ink: quiet }
+            stroke(mut p, pen, 1.5, 2.0, 6.5, 7.0)
+            stroke(mut p, pen, 6.5, 7.0, 1.5, 12.0)
         }
     }
 }
 
+/// Where a row stands in its card.
+@derive(Copy)
+priv struct Ends { first: bool, last: bool }
+
+/// The corners of a card of sessions.
+priv const CARD: f32 = 16.0
+
+/// Apart from the ground of the page in every theme.
+priv fn card_ground(f: desk.base.Facts) -> ui.Color { f.look.ground.mix_srgb(f.look.raised, 0.75) }
+
 /// The folder goes first where the text is large, so that the number of panes is there whole.
 priv fn folder_and_count(f: desk.base.Facts, r: Row) -> str {
     let .Some(at) = f.list else { return r.also.clone() }
-    if words_wide(f, r.also) <= at.w - 2.0 * PAD - 100.0 { return r.also.clone() }
+    if words_wide(f, r.also) <= at.w - 2.0 * PAD - 126.0 { return r.also.clone() }
     let i = r.also.rfind("·") ?? { return r.also.clone() }
     r.also[i + 2..].trim().clone()
 }

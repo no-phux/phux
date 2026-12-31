@@ -14,6 +14,8 @@ body width, and nested splits need 960. Swipe the title to step through
 folded panes or, on a single-pane phone tab, through tabs. Tap the terminal
 or the focused pane's keyboard button on phone or Duo. To hide the keyboard,
 tap the rightmost button in the strip above the keys.
+The paperclip above the keys, and More → Attach Photo or File, open the system's
+picker. What is picked is sent to the computer of the pane, and its path there is typed.
 More keeps split actions within reach. Pane Options contains Rename, Mute,
 Copy Address and Close. In New Session, enter a name and press Return or
 Create. Options shows the folder, command and computer.
@@ -104,5 +106,4 @@ The phone opens here by default. Work still to do:
 - signing in to a computer over ssh
 - ports of another computer
 - actions of plugins, and Lua
-- screenshots, and picking photos and files
 - agents' dedicated screens

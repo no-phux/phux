@@ -8,3 +8,22 @@ test "a page of the web leads out of the app, and what only the other computer h
     }
     assert !leads_out(desk.app.Reach { port: .Some(3000), ..to.clone() })
 }
+
+test "what the person picks goes to the pane that asked, and a picker that they leave says nothing" {
+    let e = Edge {}
+    let a = desk.app.App.new(true)
+    a.effects.clear()
+    provide { std.os.Libc } { provide { std.sys.Host } { a.effects.push(.Choose); assert e.turn(mut a).is_empty() } }
+    let n = e.orders[0].n
+    assert e.orders[0].what == "attach"
+    let came = e.answered(n, .Some("{\"files\":[\"/tmp/a.jpg\",\"/tmp/b c.pdf\"]}"))
+    assert came is .Some(.Heard { to, news: .Copied { items: .Files { paths }, .. } }) && to.area == desk.app.FETCHED && to.what == desk.app.CHOSEN && paths == ["/tmp/a.jpg", "/tmp/b c.pdf"]
+    // These are copies, so they go once they are sent.
+    assert e.pictures == ["/tmp/a.jpg", "/tmp/b c.pdf"]
+    for (said, why) in [(Option<str>.None, ""), (.Some("{\"files\":[],\"fault\":\"Too large.\"}"), "Too large.")] {
+        a.effects.push(.Choose)
+        provide { std.os.Libc } { provide { std.sys.Host } { assert e.turn(mut a).is_empty() } }
+        let last = e.orders[e.orders.len() - 1].n
+        assert e.answered(last, said.clone()) is .Some(.Heard { news: .Loaded { fault, .. }, .. }) && fault == why
+    }
+}
