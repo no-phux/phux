@@ -10,14 +10,27 @@ half a minute after the last one looks away.
 
 ## Turning it on
 
-It is not part of phux and off until you install it:
+It is not part of phux and off until you install it, on the computer where Claude runs.
+phux there has to be 2.0, from the `blood` channel:
 
 ```sh
 phux plugin install no-phux/phux/plugins/claude-talk --rev BLOOD
-phux config reload
 ```
 
-`--rev BLOOD` is needed until phux 2.0 is on `main`.
+It also needs [phux's plugin for Claude Code](../../docs/claude-code.md) from the same
+branch, whose hook says which process in the pane is Claude. `claude plugin update` does
+not bring it, so take out the one you have, if any, and add this one:
+
+```sh
+claude plugin marketplace remove phux
+claude plugin marketplace add no-phux/phux#BLOOD
+claude plugin install phux@phux
+```
+
+Then start Claude again: one that was running before has the old hook. Its pane now has
+**Show the conversation**, and Find in This Pane looks through what was said.
+
+`BLOOD` is needed in both until phux 2.0 is on `main`.
 
 Or build it in a checkout with [Blood](https://github.com/anomalyco/blood) and add the
 manifest to `config.toml`:
@@ -34,10 +47,6 @@ plugins = [
 
 `install` gets a small program for your machine from a release of phux and checks it
 against `programs.sha256`. There is one for Linux and for a Mac with Apple silicon.
-
-It needs [phux's plugin for Claude Code](../../docs/claude-code.md), whose hook says
-which session a pane has. A Claude that was running before you updated that plugin has
-to be started again.
 
 `phux plugin disable com.phux.claude-talk` turns it off.
 
