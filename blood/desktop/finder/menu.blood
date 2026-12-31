@@ -30,7 +30,7 @@ priv fn touch_menu(s: State, f: desk.base.Facts, all: [Row]) -> Vec<Row> {
         let r = item.clone()
         if r.go is .Run { name } {
             match name {
-                "select-all" | "copy-pane-id" | "rename-pane" | "unmute-pane" | "mute-pane" | "bring-back" => { options.push(move r); continue },
+                "select-all" | "copy-pane-id" | "copy-pane-link" | "rename-pane" | "unmute-pane" | "mute-pane" | "bring-back" => { options.push(move r); continue },
                 "close-pane" | "stop-agent" => { destructive.push(move r); continue },
                 "changes" => { r.title = "Changes"; options.push(move r); continue },
                 "fill-window" if f.filled => r.title = "Restore Pane",

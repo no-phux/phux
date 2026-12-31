@@ -102,7 +102,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "allow", title: "Allow What the Program Asks For", group: .Pane, also: "yes open link clipboard", needs: .Wanted },
         desk.base.Command { name: "refuse", title: "Refuse What the Program Asks For", group: .Pane, also: "no open link clipboard", needs: .Wanted },
         desk.base.Command { name: "copy-pane-id", title: "Copy Address", group: .Pane, also: "id name reference", needs: .Pane, menu: true },
-        desk.base.Command { name: "copy-pane-link", title: "Copy Link to This Pane", group: .Pane, also: "address url share", needs: .Pane },
+        desk.base.Command { name: "copy-pane-link", title: "Copy Link to This Pane", group: .Pane, also: "address url share", needs: .Pane, menu: true },
         desk.base.Command { name: "mute-pane", title: "Mute Pane", group: .Pane, also: "silence quiet notifications notify", needs: .Heard, menu: true },
         desk.base.Command { name: "mute-pane-keep-count", title: "Mute Pane, Keep Its Count", group: .Pane, also: "silence quiet notifications unread notify", needs: .Heard },
         desk.base.Command { name: "unmute-pane", title: "Unmute Pane", group: .Pane, also: "notifications notify", needs: .Muted, menu: true },
