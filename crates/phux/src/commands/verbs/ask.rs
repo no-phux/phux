@@ -12,12 +12,12 @@ use phux_protocol::v2::terminal::{
     ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, RENEW_SECS, UNASK,
 };
 use serde_json::{Value, json};
-use tokio::time::{Duration, Instant, timeout};
+use tokio::time::{Duration, Instant, timeout, timeout_at};
 
 use super::asks::{at_of, call, written};
 use super::{Done, EXIT_FAILURE, Refusal, Server, agents, codes, without};
 use crate::commands::AskArgs;
-use crate::commands::attach::far::Coming;
+use crate::commands::attach::far::{Coming, is_way};
 use crate::commands::update::handoff::command_at;
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
@@ -222,14 +222,34 @@ impl One {
         })
     }
 
-    /// Go on with the server that takes the place of the one that went away.
-    async fn back(&self, server: &mut Server) -> Result<(), Refusal> {
-        if agents::watched(server, &self.block).await.is_ok() {
-            return Ok(());
+    /// Go on with the server that takes the place of the one that went away, if it comes before
+    /// `deadline`.
+    async fn back(&self, server: &mut Server, deadline: Option<Instant>) -> Result<(), Refusal> {
+        let back = Box::pin(async {
+            let Err(why) = agents::watched(server, &self.block).await else {
+                return Ok(());
+            };
+            // One on another computer has had its time to come back.
+            if is_way(&server.socket) {
+                return Err(why);
+            }
+            let next = server.next_server().await;
+            server.link = next.ok_or_else(|| unanswered("the server"))?;
+            agents::watched(server, &self.block).await.map(drop)
+        });
+        match deadline {
+            Some(at) => (timeout_at(at, back).await).unwrap_or_else(|_| Err(self.late())),
+            None => back.await,
         }
-        let next = server.next_server().await;
-        server.link = next.ok_or_else(|| unanswered("the server"))?;
-        agents::watched(server, &self.block).await.map(drop)
+    }
+
+    fn late(&self) -> Refusal {
+        Refusal::new(
+            codes::TIMED_OUT,
+            "nobody has answered it yet, and it stays open",
+            format!("`{}` reads the answer", self.command()),
+            EXIT_WAIT_TIMEOUT,
+        )
     }
 
     /// Its answer, or that it was taken back. The block is
@@ -252,7 +272,8 @@ impl One {
                         state => return Ok(state),
                     },
                     Err(why) if why.is_lost() => {
-                        self.back(server).await?;
+                        self.back(server, deadline).await?;
+                        renews = Instant::now();
                         continue;
                     }
                     // What runs there now does not know of it, or nothing does.
@@ -276,12 +297,7 @@ impl One {
                     {
                         return Ok(state);
                     }
-                    return Err(Refusal::new(
-                        codes::TIMED_OUT,
-                        "nobody has answered it yet, and it stays open",
-                        format!("`{}` reads the answer", self.command()),
-                        EXIT_WAIT_TIMEOUT,
-                    ));
+                    return Err(self.late());
                 }
                 () = tokio::time::sleep_until(renews) => {}
                 next = server.link.next() => match next {

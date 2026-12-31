@@ -358,17 +358,6 @@ impl Server {
         };
         tokio::time::timeout(BACK_WITHIN, reach).await.ok()
     }
-
-    /// Connect once more, after the server was replaced, and watch what was
-    /// watched.
-    async fn again(&mut self) -> Result<(), Refusal> {
-        let watched = self.link.watched();
-        self.link = connect(&self.socket).await?;
-        if let Some(session) = watched {
-            self.link.watch(session).await?;
-        }
-        Ok(())
-    }
 }
 
 /// How long a server has for its welcome, and may say nothing while a request
