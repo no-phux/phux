@@ -16,7 +16,7 @@ use std::path::Path;
 
 use rcgen::{CertificateParams, DnType, KeyPair, PublicKeyData};
 use rustls::pki_types::pem::{PemObject, SectionKind};
-use rustls::pki_types::{CertificateDer, UnixTime};
+use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer, UnixTime};
 
 use super::{MAX_MATERIAL_BYTES, WorkloadError, credential_id, scrub};
 use crate::secure_file;
@@ -52,14 +52,14 @@ impl std::fmt::Debug for ClientRequest {
 }
 
 impl ClientRequest {
-    /// Generate a key (ECDSA P-256) and a CSR for it. The CSR names nothing
+    /// Generate a key (ML-DSA-87) and a CSR for it. The CSR names nothing
     /// the authority keeps: it certifies only the public key.
     ///
     /// # Errors
     ///
     /// [`WorkloadError::Certificate`] if generation or signing fails.
     pub fn generate() -> Result<Self, WorkloadError> {
-        let key = KeyPair::generate()?;
+        let key = super::authority::new_key()?;
         let mut params = CertificateParams::default();
         params
             .distinguished_name
@@ -82,9 +82,10 @@ impl ClientRequest {
     /// [`WorkloadError::Certificate`] for a CSR that does not parse or whose
     /// self-signature does not verify.
     pub fn held(csr_pem: String, key_file: Vec<u8>) -> Result<Self, WorkloadError> {
-        let request = rcgen::CertificateSigningRequestParams::from_pem(&csr_pem)?;
+        let request = CertificateSigningRequestDer::from_pem_slice(csr_pem.as_bytes())
+            .map_err(|_| super::MaterialError::InvalidRequest)?;
         Ok(Self {
-            public_key: request.public_key.subject_public_key_info(),
+            public_key: super::material::requested_key(&request)?.subject_public_key_info(),
             key: RequestKey::Held(key_file),
             csr_pem,
         })

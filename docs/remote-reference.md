@@ -92,6 +92,8 @@ Three `paired` exceptions:
 
 Network connections (including relay hops) use the post-quantum key exchange X25519MLKEM768 and nothing else. A client, server or self-hosted relay without it cannot connect: update phux there, and open shared sessions in a current browser.
 
+New servers and paired machines sign with ML-DSA-87. A server set up earlier keeps the P-256 certificate its devices pinned; `phux workload authority --rotate` replaces it, and every device then pairs again. Phones sign with a P-256 key from their secure hardware.
+
 ## Who can do what
 
 **A `phux host add` machine can do everything you can there**, including typing into panes; add only machines you control. **The local socket gives full access to any program running as your user.** Other keys/grants: [Security](./security.md#scopes).
