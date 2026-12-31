@@ -24,6 +24,7 @@ mod asks;
 mod attach;
 mod change;
 mod chat;
+mod clients;
 mod clipboard;
 mod cp;
 mod declared;
@@ -454,6 +455,7 @@ async fn for_a_person(server: Server, command: Command) -> Done {
         Command::Approve(args) => approvals::approve(server, args).await,
         Command::Ask(args) => ask::run(server, args).await,
         Command::Chat(args) => chat::run(server, args.action).await,
+        Command::Clients(_) => clients::run(server).await,
         Command::Clipboard(args) => clipboard::run(server, args).await,
         Command::Deny(args) => approvals::deny(server, args).await,
         Command::Notify(args) => asks::notify(server, args).await,

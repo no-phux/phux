@@ -12,11 +12,14 @@ use phux_protocol::v2::{self as wire, Change, SessionKey};
 use phux_protocol::wire::frame::ErrorCode;
 
 use super::lines::{Known, Line};
+use super::views::Views;
 
 pub(super) struct Reading {
     /// Read this session alone.
     only: Option<wire::SessionOn>,
     pub(super) known: Known,
+    /// Tell what clients show, and nothing else.
+    views: Option<Views>,
     listed: BTreeSet<SessionKey>,
     is_listed: bool,
     /// Those that are being read, with the request and what came of it.
@@ -33,6 +36,7 @@ impl Reading {
     pub(super) async fn start(
         link: &mut Link,
         block: Option<&wire::Match>,
+        clients: bool,
     ) -> Result<Self, LinkError> {
         let mut reading = Self {
             only: block.map(|found| wire::SessionOn {
@@ -40,6 +44,7 @@ impl Reading {
                 session: found.session,
             }),
             known: Known::new(block),
+            views: clients.then(Views::default),
             listed: BTreeSet::new(),
             is_listed: false,
             waits: BTreeMap::new(),
@@ -55,6 +60,7 @@ impl Reading {
     /// told once.
     pub(super) async fn listen(&mut self, link: &mut Link) -> Result<(), LinkError> {
         let to = wire::Subscription {
+            host: self.views.is_some(),
             every_session: self.only.is_none(),
             sessions: self.only.iter().copied().collect(),
             ..wire::Subscription::default()
@@ -75,6 +81,9 @@ impl Reading {
         self.seeks = None;
         self.is_read = false;
         self.known.begin();
+        if let Some(views) = &mut self.views {
+            views.begin();
+        }
         self.is_listed = self.only.is_some();
         if let Some(only) = &self.only {
             return self.session(link, only.session).await;
@@ -135,6 +144,9 @@ impl Reading {
                 Vec::new()
             }
             ToClient::EventSent(event) => {
+                if let Some(views) = &mut self.views {
+                    views.hear(event.event.change.known());
+                }
                 let lines = self.known.hear(&event);
                 if let Some(session) = self.known.moved_to(&event) {
                     self.goes_on_in(link, session).await?;
@@ -146,6 +158,14 @@ impl Reading {
         let is_over = self.is_listed && self.waits.is_empty();
         if is_over && !self.is_read && self.seeks.is_none() {
             lines.extend(self.judge(link).await?);
+        }
+        if let Some(views) = &mut self.views {
+            // Before all is read, not every pane has its number here.
+            lines = if self.is_read {
+                views.news(&self.known)
+            } else {
+                Vec::new()
+            };
         }
         Ok(lines)
     }
@@ -227,6 +247,9 @@ impl Reading {
 
     async fn host(&mut self, link: &mut Link, part: &HostViewed) -> Result<Vec<Line>, LinkError> {
         let host = &part.view;
+        if let Some(views) = &mut self.views {
+            views.read(&host.clients);
+        }
         let here = host.sessions.iter().filter(|line| line.host == host.host);
         for session in here.map(|line| line.session.key) {
             self.listed.insert(session);

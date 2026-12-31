@@ -173,6 +173,10 @@ once. `--until EVENT` exits 0 at the first match; event names are in the
 [CLI reference](./reference/cli.md#phux-watch). Server-wide events such as
 `session_created` never reach one pane's stream, so they need `--all`.
 
+`phux watch --clients` prints `client-view-changed` when a client switches its
+session, tab or pane. `phux clients --json` lists what each shows now, in the
+same `viewing`: null for one that shows nothing or left.
+
 ```sh
 phux watch --until command_finished --timeout 600 @7
 phux watch --until asked --timeout 600 @7    # the agent asked a question

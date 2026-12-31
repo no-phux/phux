@@ -30,6 +30,7 @@ Sessions:
   project       Open a project session from a trusted recipe [aliases: p]
   relaunch      Start a stopped pane again
   organize      Put each tab in the session of its repository
+  clients       List who is connected and what each one shows
   worktree      Manage git worktrees and their bound sessions
   archive       Export sessions to an archive file, or import one
 
@@ -2007,6 +2008,33 @@ Flags:
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>    Colour: auto (default), always, never
+```
+
+## `phux clients`
+
+```text
+List who is connected and what each one shows
+
+One line per client: its number, its name, the device it says it runs on, and
+the session and pane it shows. One that shows nothing, as an app in the
+background or a command, is listed without them. This command leaves itself out.
+
+See also: `phux watch --clients` tells when one shows something else.
+
+Usage: phux clients [--json]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux clients
+
+    $ phux clients --json | jq '.clients[].viewing'
 ```
 
 ## `phux clipboard`
@@ -8799,6 +8827,9 @@ Omit TARGET for the most-recently-focused session.
 panes being created, renamed, moved and removed. Each line names its pane, or
 `server` for a server-wide event.
 
+`--clients` follows what each client shows instead: one `client-view-changed`
+when it switches its session, tab or pane, and when it shows nothing any more.
+
 With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` prints the
 first matching event and exits 0; `--timeout DURATION` exits 124; a stream the
 server closes before an `--until` event exits 1.
@@ -8814,6 +8845,8 @@ Arguments:
 Flags:
       --all                 Follow every pane and session on the server instead
                             of one pane.
+      --clients             Follow which session, tab and pane each client
+                            shows.
       --until <EVENT>       Exit 0 as soon as an event with this name arrives.
                             Repeatable. The names are the ones this stream
                             prints, such as `agent_state`, `asked`, `bell`,
@@ -8821,7 +8854,8 @@ Flags:
                             Server-wide events such as `session_created` and
                             `session_renamed` need `--all`. An unrecognized
                             name, or a server-wide one without `--all`, is a
-                            usage error (exit 2).
+                            usage error (exit 2). `client-view-changed` needs
+                            `--clients`, which has no other.
       --timeout <DURATION>  Give up after this long (exit 124). A bare number is
                             seconds. Subscribing always gets at least 2s.
                             Default: stream until Ctrl-C (exit 0); a server that
@@ -8844,6 +8878,8 @@ Examples:
     $ phux watch --until asked --timeout 120 reviewer
 
     $ phux watch --all --json | jq -c 'select(.event == "asked")'
+
+    $ phux watch --clients --json
 ```
 
 ## `phux web`
