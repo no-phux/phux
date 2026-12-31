@@ -41,6 +41,9 @@ export async function webBuild(out: string): Promise<number> {
       "--release",
       "--opt",
       "z",
+      // All parts are then made smaller together, which saves some 9 KB.
+      "--lto",
+      "full",
       "-o",
       wasm,
     ],
