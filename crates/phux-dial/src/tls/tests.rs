@@ -23,7 +23,7 @@ fn pinned_verifier_accepts_only_the_pinned_leaf() {
     let pinned = crate::cert::cert_fingerprint(&cert).expect("fingerprint");
     let verify = |pin: Option<String>| {
         Verifier {
-            provider: Arc::new(rustls::crypto::ring::default_provider()),
+            provider: Arc::new(crate::tls::provider()),
             policy: pin.map_or(Policy::Skip, |p| Policy::Leaf {
                 pin: normalize_fingerprint(&p),
             }),
@@ -141,7 +141,7 @@ async fn handshake(server_asks: bool, identity: &TlsClientIdentity) -> Result<()
     let (cert, key) = (dir.path().join("server.pem"), dir.path().join("server.key"));
     crate::cert::ensure_self_signed(&cert, &key).expect("server pair");
     let fingerprint = crate::cert::cert_fingerprint(&cert).expect("fingerprint");
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(crate::tls::provider());
     let builder = rustls::ServerConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("server versions");
@@ -294,7 +294,7 @@ async fn handshake_with(
     presented: &Issued,
     trust: &CertTrust,
 ) -> Result<(), Option<AuthorityChange>> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(crate::tls::provider());
     let server = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("versions")
@@ -438,8 +438,10 @@ fn require_paired_disables_session_resumption() {
 }
 
 /// The key exchange a pinned phux client agrees with a server whose
-/// provider is `server_provider`.
-async fn negotiated_group(server_provider: rustls::crypto::CryptoProvider) -> rustls::NamedGroup {
+/// provider is `server_provider`, or why they agree on none.
+async fn negotiated_group(
+    server_provider: rustls::crypto::CryptoProvider,
+) -> std::io::Result<rustls::NamedGroup> {
     let dir = tempfile::tempdir().expect("tempdir");
     let (cert, key) = (dir.path().join("server.pem"), dir.path().join("server.key"));
     crate::cert::ensure_self_signed(&cert, &key).expect("server pair");
@@ -464,27 +466,23 @@ async fn negotiated_group(server_provider: rustls::crypto::CryptoProvider) -> ru
         connector.connect(name, client_io),
         acceptor.accept(server_io)
     );
-    accepted.expect("server handshake");
-    dialed
-        .expect("client handshake")
+    accepted?;
+    Ok(dialed?
         .get_ref()
         .1
         .negotiated_key_exchange_group()
         .expect("a key exchange")
-        .name()
+        .name())
 }
 
-/// Two phux endpoints agree on the post-quantum hybrid, so a recorded
-/// session stays sealed against a future quantum computer; a peer without
-/// it still connects over plain X25519.
+/// Two phux endpoints agree on the post-quantum hybrid, and a peer that has
+/// only elliptic curves is refused rather than met halfway.
 #[tokio::test]
-async fn phux_endpoints_negotiate_post_quantum_key_exchange() {
+async fn phux_endpoints_take_only_post_quantum_key_exchange() {
     assert_eq!(
-        negotiated_group(provider()).await,
+        negotiated_group(provider()).await.expect("handshake"),
         rustls::NamedGroup::X25519MLKEM768
     );
-    assert_eq!(
-        negotiated_group(rustls::crypto::ring::default_provider()).await,
-        rustls::NamedGroup::X25519
-    );
+    let classical = rustls::crypto::ring::default_provider();
+    assert!(negotiated_group(classical).await.is_err());
 }
