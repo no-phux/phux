@@ -322,6 +322,7 @@ priv fn window_input(w: Window, f: desk.base.Facts, e: ui.InputEvent) -> ui.Repl
     if f.list_has_keys() { return match desk.list.key(f, e) { .Send(m) => .Send(.List(move m)), .Take => .Take, .Pass => .Pass } }
     // On the list nobody sees where it would be typed.
     if w.covers_panes() { return .Pass }
+    if unchooses(w, f, e) { return .Send(.List(.Unchoose)) }
     if desk.pages.key(w.areas.pages, f, e) is .Some(m) && f.focus is .Some(on) {
         return .Send(.Pane(.Page { on: on.clone(), does: move m }))
     }

@@ -1,0 +1,104 @@
+/// Several tabs chosen together, to be closed at once. A Shift-click takes all up to there, a Cmd-click (Ctrl on
+/// Linux) one more or one less, and commands do both from the tab in view.
+namespace desk.list
+
+/// Each tab is known by its first pane. `from` is where a range begins, and `to` where the last one ended.
+pub struct Chosen { pub tabs: Vec<desk.base.PaneRef> = [], pub from: Option<desk.base.PaneRef> = .None, pub to: Option<desk.base.PaneRef> = .None }
+
+pub fn choices() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "select-next-tab", title: "Select the Next Tab Too", group: .Session, also: "several range multiple down", holds: true, mac: "cmd-shift-down", linux: "alt-shift-down", needs: .Pane },
+        desk.base.Command { name: "select-previous-tab", title: "Select the Previous Tab Too", group: .Session, also: "several range multiple up", holds: true, mac: "cmd-shift-up", linux: "alt-shift-up", needs: .Pane },
+        desk.base.Command { name: "select-this-tab", title: "Select This Tab, or Not", group: .Session, also: "several multiple toggle unselect", needs: .Pane },
+    ]
+}
+
+/// Which tab a row is. One whose computer is away, and a pane out of sight, cannot be chosen.
+priv fn tab_of(r: Row) -> Option<desk.base.PaneRef> {
+    if r.tab is .None || r.dim { return .None }
+    .Some(desk.base.PaneRef { line: r.line, pane: r.pane.clone()? })
+}
+
+priv fn is_chosen(s: State, r: Row) -> bool { if tab_of(r) is .Some(on) { s.chosen.tabs.contains(on) } else { false } }
+
+/// The chosen tabs that the list shows now, from top to bottom. What cannot be seen is never closed with them.
+pub fn chosen(s: State, f: desk.base.Facts) -> Vec<desk.base.PaneRef> {
+    let out: Vec<desk.base.PaneRef> = []
+    if s.chosen.tabs.is_empty() || f.list is .None { return out }
+    for r in shown_rows(s, f) { if tab_of(r) is .Some(on) && s.chosen.tabs.contains(on) { out.push(on) } }
+    out
+}
+
+pub fn unchoose(mut s: State) { s.chosen = Chosen {} }
+
+/// A press that chooses, and does not go there.
+priv fn choosing(f: desk.base.Facts, r: Row, mods: ui.Mods) -> Option<Msg> {
+    let one = if f.mac { mods.cmd } else { mods.ctrl }
+    if !one && !mods.shift { return .None }
+    .Some(.Choose { on: tab_of(r)?, range: mods.shift })
+}
+
+priv fn choose_tab(mut s: State, all: [Row], on: desk.base.PaneRef, range: bool) {
+    forget_gone(mut s, all)
+    let first = s.chosen.tabs.is_empty()
+    // The tab in view looks chosen already, so it is the first of them.
+    if first && here_tab(all) is .Some(x) { s.chosen = Chosen { tabs: [x.clone()], from: .Some(x) } }
+    if range { reach(mut s, all, on); return }
+    if !s.chosen.tabs.contains(on) { s.chosen.tabs.push(on.clone()) }
+    else if !first { s.chosen.tabs = [x.clone() for x in s.chosen.tabs if x != on] }
+    s.chosen.from = .Some(on.clone())
+    s.chosen.to = .None
+}
+
+/// Without the tabs that were closed, or that the list does not show.
+priv fn forget_gone(mut s: State, all: [Row]) {
+    let there = tabs_of(all)
+    let was = std.mem.take(mut s.chosen.tabs)
+    s.chosen.tabs = [x.clone() for x in was if there.contains(x)]
+    if s.chosen.from is .Some(x) && !there.contains(x) { s.chosen.from = .None }
+    if s.chosen.to is .Some(x) && !there.contains(x) { s.chosen.to = .None }
+    if s.chosen.tabs.is_empty() { unchoose(mut s) }
+}
+
+priv fn here_tab(all: [Row]) -> Option<desk.base.PaneRef> { tab_of(all[all.find_index({ r => r.here && r.tab is .Some(_) })?]) }
+
+/// All from where the range began up to `on`, and no other.
+priv fn reach(mut s: State, all: [Row], on: desk.base.PaneRef) {
+    let tabs = tabs_of(all)
+    let to = tabs.find_index({ x => x == on }) ?? { return }
+    let from = if s.chosen.from is .Some(x) { tabs.find_index({ y => y == x }) ?? to } else { to }
+    s.chosen = Chosen { tabs: tabs[std.num.min(from, to)..std.num.max(from, to) + 1].to_vec(), from: .Some(tabs[from].clone()), to: .Some(on.clone()) }
+}
+
+priv fn tabs_of(all: [Row]) -> Vec<desk.base.PaneRef> {
+    let out: Vec<desk.base.PaneRef> = []
+    for r in all { if tab_of(r) is .Some(on) { out.push(on) } }
+    out
+}
+
+/// The same with the keyboard alone. False when it is none of these commands.
+priv fn choose_by_name(mut s: State, f: desk.base.Facts, name: str) -> bool {
+    if name != "select-next-tab" && name != "select-previous-tab" && name != "select-this-tab" { return false }
+    // Nobody would see what is chosen.
+    if f.list is .None { return true }
+    let all = shown_rows(s, f)
+    let here = here_tab(all) ?? { return true }
+    if name == "select-this-tab" { choose_tab(mut s, all, here, false); return true }
+    forget_gone(mut s, all)
+    let tabs = tabs_of(all)
+    let last = s.chosen.to ?? s.chosen.from ?? here
+    let at = tabs.find_index({ x => x == last }) ?? { return true }
+    let next = if name == "select-next-tab" { std.num.min(at + 1, tabs.len() - 1) } else if at > 0 { at - 1 } else { 0 }
+    choose_tab(mut s, all, tabs[next], true)
+    true
+}
+
+/// The button of a chosen tab closes all of them, and that of another one only its own.
+priv fn close_from(s: State, on: desk.base.PaneRef, mut out: desk.base.Out) {
+    if s.chosen.tabs.contains(on) { out.run("close-pane") } else { out.run_on("close-pane", .Some(on.clone())) }
+}
+
+/// Behind the words of a chosen row.
+priv fn chosen_ground(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    v.rect("chosen", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(f.look.accent.with_alpha(0.15)), radius: f.look.finish.control })))
+}

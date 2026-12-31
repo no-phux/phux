@@ -1,0 +1,45 @@
+# Tabs are chosen together and closed with one question: a range with Shift, one by one with Ctrl, and with keys alone.
+size 1000 640
+focus
+wait $
+repeat 5
+run new-pane
+wait $
+end
+wait shell @6
+type sleep $((600+1))
+key enter
+wait sleep, button @ 8,354
+# The tab in view and the three above it. Two stay.
+shift click 85 269
+linux ctrl click 85 235
+linux ctrl click 85 235
+shot chosen.png
+tree chosen.txt
+linux key ctrl-shift-w
+mac key cmd-w
+wait Close 4 panes, with sleep still running?
+shot asked.png
+key escape
+gone still running?
+linux key ctrl-shift-w
+mac key cmd-w
+wait Close 4 panes, with sleep still running?
+key left enter
+gone still running?
+gone shell @4
+gone shell @6
+wait shell @2
+wait shell @3
+move 600 500
+# Escape lets them go, and the program does not hear it.
+linux key alt-shift-up
+mac key cmd-shift-up
+wait shell @2, button, selected
+shot keys.png
+key escape
+gone selected
+type echo still-$((1+1))
+key enter
+wait still-2
+wait shell @2
