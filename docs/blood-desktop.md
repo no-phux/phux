@@ -70,6 +70,7 @@ computer, session and pane, also those of other computers.
   while it works (Ctrl+Alt+. or Cmd+.). Up has your prompts of before. The same button or key goes back, and what
   you had begun to write stays. The button is there once the phux plugin is in OpenCode. An agent that can't be
   shown so has only its terminal, and the key says why.
+- **New session from Find.** Type a name that nothing has, and choose **New Session** in the last row.
 - **Changes** shows what Git says of the folder of a pane, and whole files. Type to look for a changed file.
 - **A dot in the list** marks a pane that printed something since anyone last looked at it, on any device.
   Going there clears it.
@@ -87,6 +88,7 @@ had the older desktop app, [your settings come along once](./move-desktop.md). T
 | Find: commands, sessions, text | Ctrl+Shift+K | Cmd+K |
 | Down, up in Find and in lists | Ctrl+N, Ctrl+P (or J, K) | Ctrl+N, Ctrl+P (or J, K) |
 | New pane | Ctrl+Shift+T | Cmd+T |
+| New session | Ctrl+Alt+N | Cmd+Shift+N |
 | Split right | Ctrl+Shift+D | Cmd+D |
 | Split down | Ctrl+Shift+E | Cmd+Shift+D |
 | To the pane beside | Ctrl+Alt+arrow | Cmd+Option+arrow |

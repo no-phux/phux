@@ -1,0 +1,27 @@
+/// A session of what was typed, when nothing has that name.
+namespace desk.finder
+
+/// As `check_session_name` in `crates/phux-core/src/session_name.rs`: no other name could be typed as an address.
+priv fn can_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 256 || name == "." || name == "=" { return false }
+    if name.contains(":") || name.contains("/@") { return false }
+    for ch in name.chars() { if ch < ' ' || ch >= '\u{7f}' && ch < '\u{a0}' { return false } }
+    !["@", "#", "%", "^"].any({ sign => name.starts_with(sign) })
+}
+
+/// It goes to the computer in view, or to the first that is there, and starts in the folder of the pane. `rows` is all
+/// that was found by the name.
+priv fn fresh_row(f: desk.base.Facts, name: str, rows: [Row]) -> Option<Row> {
+    let low = name.lower()
+    if !can_name(name) || desk.base.is_address(f.computers, name) || rows.any({ r => r.title.lower() == low }) { return .None }
+    // A frame can arrive before the computer's list of sessions catches up.
+    if f.frames.any({ x => x.session.lower() == low }) { return .None }
+    let here: Option<str> = if f.at < f.frames.len() { .Some(f.frames[f.at].computer.clone()) } else { .None }
+    let i = f.computers.find_index({ c => c.up && (here is .None || here == .Some(c.name.clone())) })?
+    let computer = f.computers[i].name.clone()
+    let cwd = if f.focus is .Some(on) && f.tile(on) is .Some(t) { t.folder.clone() } else { "" }
+    .Some(Row { title: "New Session: ${name}", detail: computer.clone(), go: .Make { computer, session: name.clone(), cwd } })
+}
+
+/// The panes were looked through for that text, so no line found later takes the place of the row that Return takes.
+priv fn is_searched(f: desk.base.Facts, query: str) -> bool { f.search is .Some(x) && x.text == query && !x.busy }
