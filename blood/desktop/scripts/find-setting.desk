@@ -1,0 +1,25 @@
+# Find goes to a row of the settings and changes nothing, and what `phux config set` writes is there by itself.
+focus
+run find
+wait Search panes
+type copy on select
+wait Copy on select
+shot find-setting.png
+key enter
+wait Copy on select, button, Off
+wait Scrollback
+key escape
+run find
+wait Search panes
+type terminal text in points
+wait Text size
+key enter
+wait 13 pt
+sh phux config set rune.font-size 20
+wait ended 0
+wait 20 pt
+sh phux config set rune.copy-on-select on
+wait ended 0
+click Input, button
+wait Copy on select, button, On
+shot settings-from-shell.png

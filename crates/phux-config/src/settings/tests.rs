@@ -25,6 +25,18 @@ const OPTIONAL_KEYS: &[&str] = &[
     "voice.timeout-secs",
     "organize.jev-key-command",
     "sidebar.view",
+    "rune.font-family",
+    "rune.font-size",
+    "rune.line-height",
+    "rune.minimum-contrast",
+    "rune.cursor-style",
+    "rune.cursor-blink",
+    "rune.copy-on-select",
+    "rune.option-as-meta",
+    "rune.secure-input",
+    "rune.notifications",
+    "rune.menu-bar-icon",
+    "rune.quick-terminal",
 ];
 
 /// Composite subtrees under the section tables: composition, not knobs.
@@ -91,6 +103,8 @@ fn catalog_covers_every_scalar_leaf_of_the_schema() {
             SettingKind::OptionalBool
                 | SettingKind::OptionalText
                 | SettingKind::OptionalInteger { .. }
+                | SettingKind::OptionalNumber { .. }
+                | SettingKind::OptionalChoice(_)
                 | SettingKind::Argv
         );
         assert_eq!(optional, OPTIONAL_KEYS.contains(&spec.key), "{}", spec.key);
@@ -121,7 +135,8 @@ fn catalog_covers_every_scalar_leaf_of_the_schema() {
 fn choice_variants_match_the_schema_enums() {
     let mut seen = 0;
     for spec in CATALOG {
-        let SettingKind::Choice(variants) = spec.kind else {
+        let (SettingKind::Choice(variants) | SettingKind::OptionalChoice(variants)) = spec.kind
+        else {
             continue;
         };
         seen += 1;
@@ -194,6 +209,7 @@ fn render_value_shapes() {
     );
     assert_eq!(render_value(Some(&false.into())), "false");
     assert_eq!(render_value(Some(&400.into())), "400");
+    assert_eq!(render_value(Some(&f64::from(1.3_f32).into())), "1.3");
     let argv = vec!["curl", "-sf", "-F", "file=@{path}", "a b", "it's"].into();
     assert_eq!(
         render_value(Some(&argv)),

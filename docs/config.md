@@ -176,6 +176,7 @@ that file.
 
 ```sh
 phux config set sidebar.width 32
+phux config set rune.font-size 14   # the desktop app applies it by itself
 phux config unset sidebar.width
 phux config reload
 ```

@@ -40,6 +40,8 @@ pub enum SettingSection {
     Notifications,
     /// `[theme]`.
     Theme,
+    /// `[rune]`: the keys that the 2.0 desktop app reads.
+    Rune,
     /// `[developer]`.
     Developer,
     /// `[labs]`: available independently of `developer.mode`.
@@ -64,6 +66,7 @@ impl SettingSection {
         Self::Chrome,
         Self::Notifications,
         Self::Theme,
+        Self::Rune,
         Self::Voice,
         Self::Organize,
         Self::Update,
@@ -83,6 +86,7 @@ impl SettingSection {
             Self::Chrome => "Chrome",
             Self::Notifications => "Notifications",
             Self::Theme => "Theme",
+            Self::Rune => "Desktop app",
             Self::Developer => "Developer",
             Self::Labs => "Labs",
             Self::Voice => "Voice",
@@ -111,6 +115,7 @@ impl SettingSection {
             Self::Chrome => "chrome",
             Self::Notifications => "notifications",
             Self::Theme => "theme",
+            Self::Rune => "rune",
             Self::Developer => "developer",
             Self::Labs => "labs",
             Self::Voice => "voice",
@@ -151,6 +156,15 @@ pub enum SettingKind {
         /// Largest accepted value.
         max: i64,
     },
+    /// Unset, or one of these names, of which the first is what unset means.
+    OptionalChoice(&'static [&'static str]),
+    /// Unset, or a number within `[min, max]` that need not be whole.
+    OptionalNumber {
+        /// Smallest accepted value.
+        min: u8,
+        /// Largest accepted value.
+        max: u8,
+    },
     /// Unset, or an argv: an array of strings, one per word.
     Argv,
     /// A keybinding chord under the `crate::keybind` grammar, e.g. `C-a`.
@@ -165,7 +179,12 @@ impl SettingKind {
     pub const fn accepts_unset(self) -> bool {
         matches!(
             self,
-            Self::OptionalBool | Self::OptionalInteger { .. } | Self::OptionalText | Self::Argv
+            Self::OptionalBool
+                | Self::OptionalInteger { .. }
+                | Self::OptionalNumber { .. }
+                | Self::OptionalText
+                | Self::OptionalChoice(_)
+                | Self::Argv
         )
     }
 
@@ -263,17 +282,25 @@ pub const CATALOG: &[SettingSpec] = &join_catalog();
 
 mod catalog_defaults;
 mod catalog_rest;
+mod catalog_rune;
 mod catalog_ui;
 
 /// Rows in the whole catalogue.
-const CATALOG_LEN: usize =
-    catalog_defaults::ROWS.len() + catalog_ui::ROWS.len() + catalog_rest::ROWS.len();
+const CATALOG_LEN: usize = catalog_defaults::ROWS.len()
+    + catalog_ui::ROWS.len()
+    + catalog_rune::ROWS.len()
+    + catalog_rest::ROWS.len();
 
-/// The `[defaults]` rows, then the interface's, then the rest, joined at
+/// The `[defaults]` rows, the interface's, the desktop app's, then the rest, joined at
 /// compile time.
 const fn join_catalog() -> [SettingSpec; CATALOG_LEN] {
     let mut rows = [catalog_defaults::ROWS[0]; CATALOG_LEN];
-    let parts: [&[SettingSpec]; 3] = [catalog_defaults::ROWS, catalog_ui::ROWS, catalog_rest::ROWS];
+    let parts: [&[SettingSpec]; 4] = [
+        catalog_defaults::ROWS,
+        catalog_ui::ROWS,
+        catalog_rune::ROWS,
+        catalog_rest::ROWS,
+    ];
     let mut at = 0;
     let mut part = 0;
     while part < parts.len() {
@@ -303,8 +330,18 @@ pub fn render_value(value: Option<&toml::Value>) -> String {
             })
             .collect::<Vec<_>>()
             .join(" "),
+        Some(number @ toml::Value::Float(_)) => short_number(number),
         Some(other) => other.to_string(),
     }
+}
+
+/// The schema keeps numbers as `f32`, so `1.3` comes back as
+/// 1.2999999523162842: write the shortest text that is the same `f32`.
+fn short_number(number: &toml::Value) -> String {
+    number
+        .clone()
+        .try_into::<f32>()
+        .map_or_else(|_| number.to_string(), |number| number.to_string())
 }
 
 /// Single-quote `word` when it contains anything a shell would interpret;

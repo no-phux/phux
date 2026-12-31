@@ -63,6 +63,8 @@ pub struct Facts {
     /// What Undo would undo, as a sentence.
     pub undo: Option<str> = .None,
     pub commands: Vec<Command> = [],
+    /// The rows of the settings page, as commands that go to them. Only Find lists these.
+    pub settings: Vec<Command> = [],
     pub keys: Vec<(Chord, str)> = [],
     /// Commands with several keys, one after the other.
     pub after: Vec<(Vec<Chord>, str)> = [],

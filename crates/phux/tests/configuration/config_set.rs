@@ -120,6 +120,52 @@ fn a_value_that_does_not_fit_changes_nothing() -> Outcome {
     Ok(())
 }
 
+/// The keys of `[rune]` that the 2.0 desktop app reads.
+#[test]
+fn the_desktop_apps_settings_are_set_and_taken_back() -> Outcome {
+    let mine = "[rune]\nfont-family = [\"JetBrains Mono\", \"Menlo\"]\nline-height = 1.2 # airy\n";
+    let home = Home::with(mine)?;
+    for (key, value, line) in [
+        ("rune.font-size", "22", "font-size = 22"),
+        ("rune.line-height", "1.3", "line-height = 1.3 # airy"),
+        ("rune.minimum-contrast", "4.5", "minimum-contrast = 4.5"),
+        ("rune.copy-on-select", "on", "copy-on-select = true"),
+        ("rune.option-as-meta", "left", "option-as-meta = \"left\""),
+        ("rune.cursor-blink", "off", "cursor-blink = \"off\""),
+        ("rune.font-family", "Menlo", "font-family = \"Menlo\""),
+    ] {
+        let (status, said) = home.run(&["set", key, value])?;
+        assert_eq!(status, Some(0), "{key}: {said}");
+        assert_eq!(said["line"], line, "{key}");
+        let shown = if value == "on" { "true" } else { value };
+        assert_eq!(said["setting"]["value"], shown, "{key}");
+        assert_eq!(said["message"], "The desktop app applies it by itself.");
+        if key == "rune.font-family" {
+            assert_eq!(said["previous"], "JetBrains Mono, Menlo");
+        }
+    }
+    let before = home.file()?;
+    for (key, value, why) in [
+        ("rune.font-size", "4", "must be between 8 and 32"),
+        ("rune.line-height", "wide", "expected a number between"),
+        (
+            "rune.cursor-style",
+            "beam",
+            "expected one of program, block",
+        ),
+    ] {
+        let (status, said) = home.run(&["set", key, value])?;
+        assert_eq!(status, Some(2), "{key}: {said}");
+        let message = said["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains(why), "{key}: {message}");
+    }
+    assert_eq!(home.file()?, before);
+    let (_, said) = home.run(&["unset", "rune.font-size"])?;
+    assert_eq!(said["setting"]["origin"], "default");
+    assert!(!home.file()?.contains("font-size"));
+    Ok(())
+}
+
 #[test]
 fn an_unknown_setting_is_refused_with_the_near_one() -> Outcome {
     let home = Home::with(MINE)?;

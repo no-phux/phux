@@ -31,6 +31,27 @@ priv const SEARCH_TERMS: [(str, str); 18] = [
     ("laser-strength", "laser trail strength lazer intensity"),
 ]
 
+/// The rows that no command opens, as commands that go to them, for Find.
+pub fn setting_commands(mac: bool) -> Vec<desk.base.Command> {
+    let out: Vec<desk.base.Command> = []
+    for name in sheet(mac) {
+        if is_group(name) || ["theme", "font", "cursor", "keys", "check-update", "channels"].any({ own => own == name }) { continue }
+        let (title, help) = words_of(name)
+        let more = SEARCH_TERMS.find_index({ row => row.0 == name })
+        let also = if more is .Some(i) { "${help} ${SEARCH_TERMS[i].1}" } else { help }
+        out.push(desk.base.Command { name: "settings row=${name}", title, group: .App, also: also.lower() })
+    }
+    out
+}
+
+/// The page begins at that row, or at its first setting.
+priv fn go_to(mut s: State, f: desk.base.Facts, row: str) {
+    let rows = rows_of(s, f.mac)
+    s.at = rows.find_index({ name => name == row }) ?? 1
+    let (start, stop) = visible_rows(rows, s.at)
+    s.scroll.follow(stop, sheet_fit(f, rows, start), s.at)
+}
+
 priv fn matches_setting(name: str, query: str) -> bool {
     let (title, help) = words_of(name)
     if "${name} ${title} ${help}".lower().contains(query) { return true }
