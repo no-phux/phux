@@ -113,10 +113,20 @@ fn settle(home: &Path) {
     configure(home, &config).unwrap();
 }
 
+/// Types a line and sends it once it is there: with Enter at once Claude Code
+/// takes it for a paste, which Enter does not send.
 fn types(server: &Server, pane: &str, text: &str) {
+    let on_screen = || {
+        let screen = phux(server, &["snapshot", pane]).out;
+        // A long line goes on in the next row.
+        let screen: String = screen.split_whitespace().collect();
+        screen
+            .matches(&text.split_whitespace().collect::<String>())
+            .count()
+    };
+    let had = on_screen();
     phux(server, &["send-keys", pane, text]).ok();
-    // A line that comes at once is taken for a paste, which Enter does not send.
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    until("what was typed", || (on_screen() > had).then_some(()));
     phux(server, &["send-keys", pane, "Enter"]).ok();
 }
 
