@@ -377,6 +377,7 @@ async fn wait(
         }
         kept => kept?,
     }
+    server.waits = true;
     let ended = await_end(server, key, deadline).await?;
     let block = server.row(&found).await.ok();
     let waited = Waited::of(&found, ended, block, started);
@@ -400,9 +401,12 @@ async fn await_end(server: &mut Server, key: BlockKey, deadline: Deadline) -> Re
             None => return Ok(End::TimedOut),
             Some(Err(why)) if is_missing(&why) => return Ok(End::Gone),
             // The next server has what still runs, or says how it ended.
-            Some(Err(why)) if why.is_lost() => match server.again().await {
-                Err(refusal) if refusal.err.code == codes::NO_SUCH_TARGET => return Ok(End::Gone),
-                again => again?,
+            Some(Err(why)) if why.is_lost() => match deadline.run(server.again()).await {
+                None => return Ok(End::TimedOut),
+                Some(Err(refusal)) if refusal.err.code == codes::NO_SUCH_TARGET => {
+                    return Ok(End::Gone);
+                }
+                Some(again) => again?,
             },
             Some(Err(why)) => return Err(why.into()),
             Some(Ok(message)) => {

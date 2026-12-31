@@ -3,7 +3,7 @@
 
 use std::process::Child;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_client_core::blocks::{Ask, Holder, OpenTab, Request};
 use phux_core::OperationId;
@@ -13,6 +13,7 @@ use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, SIGNAL, Signal, TYPED};
 use phux_protocol::v2::{self as wire, Open, Private, Reply, Verdict};
 
+use crate::box_there::Any;
 use crate::cli::{Said, claude, phux, phux_command, starts, with};
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{command, made, session, state};
@@ -318,6 +319,51 @@ fn a_prompt_that_waited_is_no_command_for_the_shell() {
     );
     until("the shell is there", || after.exists().then_some(()));
     assert!(!ran.exists(), "the shell ran the prompt");
+}
+
+/// Only a wait is patient with another computer that went away.
+#[test]
+fn what_is_no_wait_gives_up_on_a_computer_that_is_gone() {
+    let (near, mut far) = (Any::start(2), Any::start(2));
+    near.links(&far);
+    far.does(&["chat", "new", "talk"]);
+    let mut client = Client::new(&far.socket());
+    let work = session(&mut client, "work");
+    let opening = command(&["/bin/cat"]);
+    let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
+    let at = far.does(&["ls", "work", "--json"]);
+    let at: serde_json::Value = serde_json::from_str(&at).unwrap();
+    let at = format!("box/{}", at["blocks"][0]["at"].as_str().unwrap());
+    let keys = [
+        "send-keys",
+        "--when-quiet",
+        "2s",
+        "--timeout",
+        "10s",
+        &at,
+        "x",
+    ];
+    let said = [&["chat", "read", "--wait", "box/talk"][..], &keys].map(|args| {
+        let mut command = near.command(args);
+        command.stdout(std::process::Stdio::piped());
+        command.stderr(std::process::Stdio::piped());
+        command.spawn().unwrap()
+    });
+    // Someone types there until both have begun to wait.
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(3) {
+        let id = OperationId::from_bytes(rand_bytes());
+        assert!(types(&mut client, block, id, "x"));
+    }
+    let gone = Instant::now();
+    if let Any::Two(server) = &mut far {
+        assert!(server.end().success());
+    }
+    for said in said {
+        let said = Said::of(said.wait_with_output().unwrap());
+        assert_ne!(said.code, Some(0), "{said:?}");
+    }
+    assert!(gone.elapsed() < Duration::from_secs(20), "{gone:?}");
 }
 
 /// Whoever waits for a text or for an end only reads, and so reads on.

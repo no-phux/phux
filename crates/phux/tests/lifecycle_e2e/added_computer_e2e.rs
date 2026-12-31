@@ -214,7 +214,7 @@ fn a_computer_that_is_switched_off_does_not_become_another() {
 fn a_wait_that_is_stopped_or_loses_its_computer_leaves_nothing() {
     let mut two = Two::new("main", "work");
     let tmp = two.dir.path().join("tmp");
-    let wait = |two: &Two| -> Child {
+    let wait = |two: &Two, timeout: &str| -> Child {
         let child = two
             .cmd(&[
                 "wait",
@@ -222,7 +222,7 @@ fn a_wait_that_is_stopped_or_loses_its_computer_leaves_nothing() {
                 "--until",
                 "never seen",
                 "--timeout",
-                "60s",
+                timeout,
             ])
             .stderr(Stdio::piped())
             .spawn()
@@ -230,18 +230,20 @@ fn a_wait_that_is_stopped_or_loses_its_computer_leaves_nothing() {
         assert!(eventually(SOON, || sockets_in(&tmp) == 1));
         child
     };
-    let mut stopped = wait(&two);
+    let mut stopped = wait(&two, "60s");
     signal(stopped.id(), libc::SIGTERM).unwrap();
     assert_eq!(stopped.wait().unwrap().code(), Some(143));
     assert_eq!(sockets_in(&tmp), 0);
 
-    let lost = wait(&two);
+    // The computer may come back, so only the time that the wait has ends it.
+    let lost = wait(&two, "5s");
     // It has said something to the far server by then.
     std::thread::sleep(Duration::from_millis(500));
     two.far.sigkill();
     let lost = lost.wait_with_output().unwrap();
     let said = String::from_utf8_lossy(&lost.stderr);
-    assert!(!lost.status.success() && said.contains("'box'"), "{said}");
+    assert_eq!(lost.status.code(), Some(124), "{said}");
+    assert!(said.contains("box/@1"), "{said}");
     assert_eq!(sockets_in(&tmp), 0);
 }
 

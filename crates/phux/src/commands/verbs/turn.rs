@@ -289,6 +289,7 @@ impl Server {
         until: &States,
         deadline: Option<Instant>,
     ) -> Result<AgentWaitResult, Refusal> {
+        self.waits = true;
         let mut seen = Seen::new(before.state, said_again, until);
         let mut waited = AgentWaitResult {
             edge: None,
@@ -333,7 +334,14 @@ impl Server {
             };
             match told {
                 // The next server has the same agents, and tells of them anew.
-                Err(why) if why.is_lost() => self.again().await?,
+                Err(why) if why.is_lost() => {
+                    let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
+                    let left = left.unwrap_or(Duration::MAX);
+                    match tokio::time::timeout(left, self.again()).await {
+                        Ok(again) => again?,
+                        Err(_) => return Ok(waited),
+                    }
+                }
                 told => drop(told?),
             }
             waited.pushes += 1;

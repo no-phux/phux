@@ -97,13 +97,12 @@ pub(crate) use resource::verb_label;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use phux_client::attach::AttachError;
 use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_config::socket::{default_socket_path, is_line_one};
-use phux_core::SessionKey;
 use phux_protocol::v2::Declaration;
 use tokio::runtime::Runtime;
 
@@ -131,6 +130,9 @@ pub(crate) struct Server {
     pub(crate) json: bool,
     /// Where the server listens.
     socket: PathBuf,
+    /// Whether the verb now waits for something, and so also for another
+    /// computer that is away for a moment.
+    waits: bool,
 }
 
 type Done = Result<ExitCode, Refusal>;
@@ -219,7 +221,12 @@ fn there(socket: PathBuf, starts: bool) -> Result<(Runtime, Result<Server, Refus
     } else {
         runtime.block_on(connect(&socket))
     };
-    let server = link.map(|link| Server { link, json, socket });
+    let server = link.map(|link| Server {
+        link,
+        json,
+        socket,
+        waits: false,
+    });
     Ok((runtime, server))
 }
 
@@ -350,32 +357,6 @@ impl Server {
             }
         };
         tokio::time::timeout(BACK_WITHIN, reach).await.ok()
-    }
-
-    /// Connect once more, after the server was replaced, and watch what was
-    /// watched.
-    async fn again(&mut self) -> Result<(), Refusal> {
-        let watched = self.link.watched();
-        self.link = connect(&self.socket).await?;
-        if let Some(session) = watched {
-            self.keep(session).await?;
-        }
-        Ok(())
-    }
-
-    /// Keep the records of the session with this key. Each server that answers
-    /// may be replaced before it has said them.
-    async fn keep(&mut self, session: SessionKey) -> Result<(), Refusal> {
-        let until = Instant::now() + BACK_WITHIN;
-        loop {
-            match self.link.watch(session).await {
-                Err(why) if why.is_lost() && Instant::now() < until => {
-                    tokio::time::sleep(LOOK_AGAIN).await;
-                    self.link = connect(&self.socket).await?;
-                }
-                watched => return Ok(watched?),
-            }
-        }
     }
 }
 
