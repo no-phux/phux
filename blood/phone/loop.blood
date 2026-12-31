@@ -91,6 +91,11 @@ pub fn Held.folder(h: Held) -> str needs { std.sys.Env, std.sys.Fs } {
     if h.storage.is_empty() { bphux.net.state_dir() } else { h.storage.clone() }
 }
 
+/// The settings of the phone, which are its own and not those of a computer.
+priv fn config_at(storage: str) -> str needs { std.sys.Env } {
+    if storage.is_empty() { bphux.net.config_path() } else { "${storage}/config.toml" }
+}
+
 priv fn Held.kept_at(h: Held) -> str needs { std.sys.Env, std.sys.Fs } { "${h.folder()}/phone.json" }
 
 /// Batch the JSON snapshot across a burst of input. The deadline never moves

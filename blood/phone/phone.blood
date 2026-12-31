@@ -20,7 +20,9 @@ priv fn open_at(dark: bool, icons: [u8], directory: [u8]) -> u64 {
 priv fn start(theme: ui.tokens.Theme, on_list: bool, icons: [u8], storage: str) -> u64 needs { Io } {
     let a = desk.app.App.new(true)
     a.system_is(if theme is .Dark { .Dark } else { .Light })
-    let h = Held { app: a, on_list, storage: storage.clone(), surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
+    let config = config_at(storage)
+    let _ = desk.first_look(mut a, config)
+    let h = Held { app: a, on_list, storage: storage.clone(), edge: Edge { config }, surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
     h.read_last()
     std.hot.box_new<Held>(move h)
 }

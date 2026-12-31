@@ -1,0 +1,19 @@
+/// How the app looks in its first picture, before it has read its settings itself.
+namespace desk
+
+/// The colours and the size of the text that the settings at `config` ask for, and what they say.
+/// A file that is missing is not an error.
+pub fn first_look(mut a: desk.app.App, config: str) -> (Vec<bphux.input.Layer>, desk.settings.Read) needs { std.sys.Fs } {
+    let problems: Vec<str> = []
+    let layers = bphux.input.read_layers(config, mut problems)
+    let read = desk.settings.read_of(layers, std.sys.Fs.read_text(desk.settings.beside(config, "desktop.toml")) ?? "")
+    let kind: Option<ui.terminal.ThemeKind> = if read.theme_dark is .Some(dark) { .Some(if dark { .Dark } else { .Light }) } else { .None }
+    a.restyle(kind, read.size.to_f32())
+    if read.first_ink() is .Some(ink) { a.paint(.Some(ink)) }
+    (layers, read)
+}
+
+/// The text of `desktop.toml`. A missing one is not an error.
+priv fn own_settings() -> str needs { std.sys.Env, std.sys.Fs } {
+    std.sys.Fs.read_text(desk.settings.beside(bphux.net.config_path(), "desktop.toml")) ?? ""
+}
