@@ -104,6 +104,8 @@ priv fn channel_rows(current: str) -> Vec<Row> {
 priv fn update_rows(s: State, current: str) -> Vec<Row> {
     if !s.doing.is_empty() { return [] }
     let out = match s.update {
+        // phux refuses to install over a package manager. The words name the command instead.
+        .Newer { .. } if !s.native.is_empty() => [Row { title: "Check Again", run: .Some(desk.base.named("check-update")) }],
         .Newer { next, .. } => [Row { title: "Install ${next}", detail: "Sessions keep running", run: .Some(desk.base.named("install-update")) }],
         .Installed => [Row { title: "Restart to Finish Updating", detail: "Reopens your windows", run: .Some(desk.base.named("restart-app")) }, Row { title: "What Is New", run: .Some(desk.base.named("whats-new")) }],
         .Current { .. } | .Unknown => [Row { title: "Check Again", run: .Some(desk.base.named("check-update")) }],
@@ -130,6 +132,7 @@ priv fn update_status(s: State, current: str) -> str {
     match s.update {
         .Unknown => "",
         .Current { now } => "Phux is up to date. Current version: ${now}",
+        .Newer { now, next } if !s.native.is_empty() => "${next} is available. Current version: ${now}. A package manager installed phux. To update, run: ${s.native}",
         .Newer { now, .. } => "An update is available. Current version: ${now}",
         .Installed => "Update installed. Restart Phux Blood to use the new version.",
     }
