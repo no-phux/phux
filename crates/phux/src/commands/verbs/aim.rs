@@ -8,6 +8,7 @@
 //!   its keyboard in, or for its only block. Otherwise its blocks are listed.
 
 use phux_client::blocks::{Asker, BlockRow, LinkError, NotOne, only_one, row, same};
+use phux_client::selector;
 use phux_client_core::blocks::{Request, SessionView};
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, Facts};
@@ -22,9 +23,17 @@ use crate::commands::json_err::CliError;
 /// A session, as the host's list has it.
 pub(crate) type SessionLine = wire::Kept<wire::SessionLine>;
 
-/// Read a target.
+/// Read a target, or the link to one.
 pub(crate) fn read(target: &str) -> Result<Phrase, Refusal> {
-    let words = if target == "." { "self" } else { target };
+    let of_link = target
+        .starts_with("phux://")
+        .then(|| selector::parse(target).map(|named| named.to_string()))
+        .transpose()
+        .map_err(|why| Refusal::new(codes::INVALID_SELECTOR, why.to_string(), LIST, EXIT_USAGE))?;
+    let words = match of_link.as_deref().unwrap_or(target) {
+        "." => "self",
+        words => words,
+    };
     Phrase::read(words, None).map_err(|why| {
         let error = CliError::new(codes::INVALID_SELECTOR, why.to_string(), LIST);
         Refusal::from_error(error.with_cause_code(why.reason()), EXIT_USAGE)
@@ -107,6 +116,17 @@ impl Server {
         let message = "no client shows a block now, so say which you mean";
         let code = codes::AMBIGUOUS_TARGET;
         Err(Refusal::new(code, message, LIST, EXIT_USAGE))
+    }
+
+    /// The same, but without a target it is first the block that this was typed in.
+    pub(crate) async fn own_or_read(
+        &mut self,
+        target: Option<&str>,
+    ) -> Result<wire::Match, Refusal> {
+        match (target, self.own_block().await?) {
+            (None, Some(own)) => Ok(own),
+            (target, _) => self.block_to_read(target).await,
+        }
     }
 
     /// The block that had this person's keyboard last, while it is still there.

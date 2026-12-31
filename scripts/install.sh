@@ -1208,12 +1208,13 @@ publish_blood_app() {
   fi
 }
 
-# The app that opens phux:// links, by its menu entry. Empty without one.
-links_app() { xdg-mime query default x-scheme-handler/phux 2>/dev/null || true; }
+# The app that opens TYPE, by its menu entry. Empty without one.
+opens() { xdg-mime query default "$1" 2>/dev/null || true; }
 
-# A desktop that nobody told which app opens the links takes the first by name, which the new entry would be.
-keep_links() {
-  if [ -n "$1" ] && [ "$(links_app)" != "$1" ]; then xdg-mime default "$1" x-scheme-handler/phux >/dev/null 2>&1 || true; fi
+# TYPE APP: a desktop that nobody told which app opens links or folders takes the first by name, which the new
+# entry would be.
+keep_app() {
+  if [ -n "$2" ] && [ "$(opens "$1")" != "$2" ]; then xdg-mime default "$2" "$1" >/dev/null 2>&1 || true; fi
 }
 
 # The channel's CLI, unless a package manager keeps the one here.
@@ -1263,10 +1264,11 @@ install_blood_app() {
     return
   fi
   bundle="$(cd "$installed" && pwd -P)"
-  opened="$(links_app)"
+  links_app="$(opens x-scheme-handler/phux)" folders_app="$(opens inode/directory)"
   register_desktop_entry "${installed}/sh.phux.blood.desktop" sh.phux.blood phux-blood sh.phux.blood.png \
     || phux_message warn "could not register the menu entry; run ${bundle}/phux-blood"
-  keep_links "$opened"
+  keep_app x-scheme-handler/phux "$links_app"
+  keep_app inode/directory "$folders_app"
   rune_installed="Phux Blood is installed. Open Phux Blood from your apps (or run \`$(shell_quote "${bundle}/phux-blood")\`).$(only_checksums)"
 }
 

@@ -106,10 +106,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "fleet",
             "`phux pair --only BLOCK --may start` lets another computer start one command here, and `phux ls --all` shows what runs on the others",
         ),
-        Command::Pane(_) => (
-            "pane",
-            "`phux://pane/@N` is the link, with the number that `phux ls NAME` shows",
-        ),
         Command::Perf(_) => (
             "perf",
             "`phux status` says how the server is, and `phux doctor` looks for what is wrong",

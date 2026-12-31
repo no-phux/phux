@@ -54,6 +54,8 @@ computer, session and pane, also those of other computers.
   there too. **Copy Address** and **Copy Link to This Pane** in the menu of a pane give you its own.
 - **Go back.** Click the tab you are on to return to the tab before it. **Last Tab** in **Find** does the same,
   and `last-tab` under `[keys]` gives it a key.
+- **Open a folder** with Phux Blood from the file manager: a new pane starts in it. On Linux, run
+  the install line once more if the file manager does not offer the app.
 - **Split and drag.** Drag a pane by its name to another place, also beside a pane of
   another computer.
 - **Order and fold.** Drag a session by its name to its place in the list. The arrow before

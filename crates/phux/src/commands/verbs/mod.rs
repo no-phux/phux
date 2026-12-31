@@ -49,6 +49,7 @@ mod old;
 mod open;
 mod open_url;
 mod organize;
+mod pane;
 mod paste;
 pub(crate) mod pick;
 mod pieces;
@@ -433,6 +434,7 @@ async fn with_files(server: Server, command: Command) -> Done {
 async fn in_a_block(server: Server, command: Command) -> Done {
     match command {
         Command::Give(args) => wheel::give(server, args).await,
+        Command::Pane(args) => pane::run(server, args).await,
         Command::Paste(args) => paste::run(server, args).await,
         Command::Resource(args) => resource::run(server, args).await,
         Command::Resize(args) => wheel::resize(server, args).await,

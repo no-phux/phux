@@ -90,6 +90,11 @@ fn an_answer_about_a_block_there_names_the_computer() {
     let shown = json(&["resource", "show", "--json", "box/@1"]);
     assert_eq!(shown["resource"], "box/@1", "{shown}");
     assert_eq!(shown["block"]["at"], "box/@1", "{shown}");
+    let linked = json(&["pane", "link", "--json", "box/work"]);
+    let link = "phux://pane/box/@1";
+    let wants = serde_json::json!({"id": "box/@1", "link": link});
+    assert_eq!(linked, wants);
+    assert_eq!(near.does(&["pane", "link", link]).trim(), link);
     let listed = json(&["ls", "--json", "box/work"]);
     assert_eq!(listed["blocks"][0]["at"], "box/@1", "{listed}");
     let listed = near.does(&["ls", "box/work"]);

@@ -34,3 +34,6 @@ wait in-7
 open phux://tab/other/1
 open phux://tab/other/9
 wait has no tab 8
+# A file manager starts it with a folder, as the menu entry says.
+sh printf 'focus\nwait $\ntype echo at-$PWD-$((2+3)); cat\nkey enter\nwait at-/usr/lib-5\n' > "$HOME/folder.desk"; "$DESK" --script "$HOME/folder.desk" file:///usr/lib && echo folder-$((1+1))
+wait folder-2
