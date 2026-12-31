@@ -36,8 +36,9 @@ pub enum AgentScope { All, Session, NeedsYou }
 
 /// A person wants to come back to a pane. The server keeps the mark until it is shown again.
 pub fn Core.mark_unseen(mut c: Core, pane: PaneId) {
-    let .Some(i) = c.pane_at(pane) else { return }
-    if !c.client.panes[i].notices.counts() { c.say(.Warning, "this pane is muted, so it has no mark"); return }
+    // The desktop's list has the panes of the other sessions too.
+    let notices = if c.pane_at(pane) is .Some(i) { c.client.panes[i].notices } else if c.pane_elsewhere(pane) is .Some(p) { p.notices } else { return }
+    if !notices.counts() { c.say(.Warning, "this pane is muted, so it has no mark"); return }
     let block = c.block_of(pane) ?? { return }
     let seed = c.seed
     c.on_link(block) { mut l, mut out => l.call_host(mut out, seed, "host.mark_unseen", bphux.server.HOST_JSON, std.bytes.of_str("{\"blocks\":[\"${block.text()}\"]}")) }

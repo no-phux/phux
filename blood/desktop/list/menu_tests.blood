@@ -1,0 +1,58 @@
+namespace desk.list
+
+/// The menu of that row: what stands in it, and what each of those asks for.
+priv fn menu_of(f: desk.base.Facts, row: u64, move s: State = State {}) -> Vec<str> {
+    let r = rows(f)[row].clone()
+    let out: Vec<str> = []
+    for (does, title) in menu_items(s, f, r) {
+        let had = s.clone()
+        had.menu = .Some(RowMenu { row: r.clone() })
+        let asked = desk.base.Out {}
+        update(mut had, f, .UseMenu { does }, mut asked)
+        assert asked.asks[0] is .Close
+        // A second press of the same button.
+        let n = asked.asks.len()
+        update(mut had, f, .UseMenu { does }, mut asked)
+        assert asked.asks.len() == n
+        let last = match asked.asks[n - 1] {
+            .Show { place, .. } => "show ${place.session}",
+            .Run { act, on } => "${act.name} ${if on is .Some(p) { "${p.pane.id}" } else { "all" }}",
+            _ => "nothing",
+        }
+        out.push("${title}: ${last}")
+    }
+    out
+}
+
+test "the menu of a tab names it, moves it and closes it" {
+    let f = attached_rows()
+    f.focus = .Some(pane_row(HERE, 12).pane.clone())
+    assert row_input(f, rows(f)[3], 3, right_click()) is .Send(.Menu { row, .. }) && row.tab == .Some(1)
+    std.test.assert_eq("in view", menu_of(f, 3), ["Rename Pane…: rename-pane 12", "Move Tab to Session…: move-tab-to-session 12", "Close Pane: close-pane 12"])
+    // All of a split goes, after the question for several tabs.
+    std.test.assert_eq("a split", menu_of(f, 2), ["Show Tab: show a", "Move Tab to Session…: move-tab-to-session 1", "Close Tab: close-pane all"])
+    std.test.assert_eq("of a session that is not shown", menu_of(f, 5), ["Show Tab: show b"])
+    let both = State { chosen: Chosen { tabs: [pane_row(HERE, 1).pane.clone(), pane_row(HERE, 12).pane.clone()] } }
+    assert menu_of(f, 3, both).contains("Close 2 Tabs: close-pane all")
+}
+
+test "a tab can be marked as unread where the app has that command" {
+    let f = attached_rows()
+    f.commands = [desk.base.Command { name: "mark-unseen", title: "Mark as Unread", group: .Pane }]
+    assert menu_of(f, 3).contains("Mark as Unread: mark-unseen 12")
+}
+
+test "a session in view can be renamed from its heading" {
+    let f = attached_rows()
+    std.test.assert_eq("in view", menu_of(f, 1), ["Show Session: show a", "Rename Session…: rename-session 1", "Close Session: end-session all"])
+    std.test.assert_eq("another", menu_of(f, 4), ["Show Session: show b", "Close Session: end-session all"])
+}
+
+test "the menu of a tab that is gone does nothing" {
+    let f = attached_rows()
+    let s = State { menu: .Some(RowMenu { row: rows(f)[3].clone() }) }
+    let _ = f.computers[0].sessions[0].tabs.pop()?
+    let out = desk.base.Out {}
+    update(mut s, f, .UseMenu { does: .Close }, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Close
+}

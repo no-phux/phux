@@ -21,15 +21,46 @@ priv fn tab_target(all: [Row], tall: [f32], start: u64, i: u64, y: f32) -> Optio
     if at == i { .None } else { .Some(at) }
 }
 
+/// The heading above a row. None where a filter has left it out.
+priv fn heading_of(all: [Row], i: u64) -> Option<u64> {
+    let k = i
+    while all[k].depth > 1 && k > 0 { k -= 1 }
+    if all[k].depth == 1 && all[k].line == all[i].line && all[k].session == all[i].session { .Some(k) } else { .None }
+}
+
+/// The heading of the other session that the pointer is over, if that can take the tab: it is on the same server.
+priv fn other_session(all: [Row], tall: [f32], start: u64, i: u64, y: f32) -> Option<u64> {
+    let own = heading_of(all, i)?
+    let top = top_of(tall, start, 0)
+    for j in 0..all.len() {
+        let begins = top + space_above(all[j])
+        top += tall[j]
+        if y < begins || y >= top { continue }
+        let h = heading_of(all, j)?
+        return if h != own && all[h].key is .Some(_) && !all[h].dim && all[h].computer == all[own].computer { .Some(h) } else { .None }
+    }
+    .None
+}
+
+/// From its heading to its last row.
+priv fn box_of(all: [Row], tall: [f32], start: u64, h: u64) -> (f32, f32) {
+    let end = h + 1
+    while end < all.len() && all[end].depth > 1 { end += 1 }
+    let top = top_of(tall, start, h) + space_above(all[h])
+    (top, top_of(tall, start, end) - top)
+}
+
 priv fn tab_line(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start: u64) -> Option<Landing> {
     let y = s.tab_y?
     let i = pulled_row(s, all)?
     let to: Option<(f32, str)> = .None
-    if tab_target(all, tall, start, i, y - tree_top(f)) is .Some(j) {
+    let into: Option<(f32, f32)> = .None
+    if other_session(all, tall, start, i, y - tree_top(f)) is .Some(h) { into = .Some(box_of(all, tall, start, h)) }
+    else if tab_target(all, tall, start, i, y - tree_top(f)) is .Some(j) {
         let edge = if j > i { j + 1 } else { j }
         to = .Some((top_of(tall, start, edge), ""))
     }
-    .Some(Landing { line: all[i].line, from: top_of(tall, start, i), high: tall[i], to })
+    .Some(Landing { line: all[i].line, from: top_of(tall, start, i), high: tall[i], to, into })
 }
 
 priv fn over_list(f: desk.base.Facts, drag: ui.DragEvent) -> bool {
@@ -41,6 +72,10 @@ priv fn drop_row(s: State, f: desk.base.Facts, all: [Row], i: u64, on: desk.base
     let .Some(r) = f.list else { return }
     let tall = heights(all, f)
     let start = start_of(s, f, tall, tree_h(f, r.h))
+    if other_session(all, tall, start, i, drag.y - tree_top(f)) is .Some(h) {
+        out.input(on.line, .ToSession { pane: on.pane.clone(), tab: true, id: all[h].session_id })
+        return
+    }
     let j = tab_target(all, tall, start, i, drag.y - tree_top(f)) ?? { return }
     if all[j].tab is .Some(to) { out.asks.push(.MoveTab { on: on.clone(), to }) }
 }

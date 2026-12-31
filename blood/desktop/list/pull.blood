@@ -8,8 +8,9 @@ pub struct Pull { pub computer: str, pub key: str, pub y: f32, pub dropped: bool
 priv struct Group { first: u64, end: u64, line: desk.base.LineId, key: str }
 
 /// Where the rows of the dragged session are, and where they would land: at a line `at` so far down, in the place
-/// of the session `onto`. Both are measured from the top of the first row in view.
-pub struct Landing { pub line: desk.base.LineId, pub from: f32, pub high: f32, pub to: Option<(f32, str)> }
+/// of the session `onto`. A tab can land `into` another session: how far down that begins, and how high it is.
+/// All are measured from the top of the first row in view.
+pub struct Landing { pub line: desk.base.LineId, pub from: f32, pub high: f32, pub to: Option<(f32, str)>, pub into: Option<(f32, f32)> = .None }
 
 /// This near to an end of the list it scrolls.
 priv const NEAR: f32 = 24.0

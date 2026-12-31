@@ -18,6 +18,7 @@ priv fn carry_input(mut p: Pulled, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui
             .MoveSession { key, .. } => p.said = "reorder ${key}",
             .MoveTab { on, to } => p.said = "tab ${on.pane.id} to ${to}",
             .Run { act, .. } => p.said = act.name.clone(),
+            .Input { act: .ToSession { pane, tab: true, id }, .. } => p.said = "tab ${pane.id} into ${id}",
             _ => {},
         }
     }
@@ -121,4 +122,47 @@ test "returning to the row or cancelling never activates a dragged pane" {
         update(mut s, f, .Carry { on: on.clone(), session: "a", drag: hand(kind, 0.0) }, mut out)
         assert s.carrying is .None && out.asks.len() == 1 && out.asks[0] is .Carry { .. }
     }
+}
+
+/// The sessions a, b and c with the numbers 11, 12 and 13. Rows: 1 a, 2 and 3 its tabs, 4 b, 5 its tab, 6 c, 7 its tab.
+priv fn numbered_rows() -> desk.base.Facts {
+    let f = attached_rows()
+    for i in 0..3 { f.computers[0].sessions[i].id = (11 + i).to_u32() }
+    f
+}
+
+test "a tab that is dropped on another session goes into it, split or not" {
+    let f = numbered_rows()
+    for (row, into) in [(4u64, 12u32), (5, 12), (6, 13), (7, 13)] {
+        std.test.assert_eq("one pane, on row ${row}", from_sidebar(f.clone(), 3, 90.0, middle_of(f, row)), "tab 12 into ${into}")
+        std.test.assert_eq("a split, on row ${row}", from_sidebar(f.clone(), 2, 90.0, middle_of(f, row)), "tab 1 into ${into}")
+    }
+    // On its own heading it stays in its session, and so it does below all.
+    std.test.assert_eq("its own", from_sidebar(f.clone(), 3, 90.0, middle_of(f, 1)), "tab 12 to 0")
+    std.test.assert_eq("below all", from_sidebar(f.clone(), 2, 90.0, middle_of(f, 7) + 100.0), "tab 1 to 1")
+}
+
+test "a folded session takes a tab, one of another server or without a key does not" {
+    let f = numbered_rows()
+    f.computers[0].sessions[1].folded = true
+    std.test.assert_eq("folded", from_sidebar(f.clone(), 3, 90.0, middle_of(f, 4)), "tab 12 into 12")
+    f.computers[0].sessions[2].key = .None
+    std.test.assert_eq("no key", from_sidebar(f.clone(), 3, 90.0, middle_of(f, 6)), "")
+    let far = desk.base.Session { name: "z", id: 9, key: .Some("z"), line: desk.base.LineId { n: 2, gen: 0 }, known: true }
+    f.computers.push(desk.base.Computer { name: "box", up: true, stands: .Here, sessions: [far] })
+    let all = rows(f)
+    let z = all.find_index({ r => r.text == "z" }) ?? { assert false; return }
+    std.test.assert_eq("another server", from_sidebar(f.clone(), 3, 90.0, middle_of(f, z)), "")
+}
+
+test "while a tab is over another session, a box around that says so, and no line" {
+    let f = numbered_rows()
+    let all = rows(f)
+    let tall = heights(all, f)
+    let s = State { carrying: .Some(all[3].same()), tab_y: .Some(middle_of(f, 5)) }
+    let l = landing(s, f, all, tall, 0) ?? { assert false; return }
+    assert l.to is .None && l.into is .Some(box) && box.0 == top_of(tall, 0, 4) + space_above(all[4]) && box.0 + box.1 == top_of(tall, 0, 6)
+    s.tab_y = .Some(middle_of(f, 2))
+    let own = landing(s, f, all, tall, 0) ?? { assert false; return }
+    assert own.to is .Some(_) && own.into is .None
 }

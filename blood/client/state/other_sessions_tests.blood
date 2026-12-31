@@ -57,6 +57,16 @@ test "a pane of another session is closed there" {
     assert ops.len() == 1 && ops[0].contains(FAR_BLOCK.text())
 }
 
+test "a pane of another session is marked as unread, unless it is muted" {
+    let c = looking()?
+    c.act(.MarkUnseen { pane: PaneId.local(8) })
+    let marks = asked_marks(gone_out(mut c))
+    assert marks.len() == 1 && marks[0].ends_with("{\"blocks\":[\"${FAR_BLOCK.text()}\"]}")
+    c.elsewhere.panes[0].notices = .Off
+    c.act(.MarkUnseen { pane: PaneId.local(8) })
+    assert asked_marks(gone_out(mut c)).is_empty() && c.client.notices[0].text.contains("muted")
+}
+
 test "what is in the other sessions stays while the server is away, and is read again" {
     provide { std.sys.Host } {
         let c = looking()?

@@ -61,7 +61,7 @@ priv fn row_press(f: desk.base.Facts, r: Row, attached: bool, press: Option<Msg>
 
 priv fn row_input(f: desk.base.Facts, r: Row, i: u64, e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
-        .Down { button: .Right, .. } => if r.depth == 1 && !r.dim { .Send(.SessionMenu { row: r.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass },
+        .Down { button: .Right, .. } => if has_menu(r) { .Send(.Menu { row: r.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass },
         .Down { button: .Left, clicks, .. } => if choosing(f, r, e.mods) is .Some(m) { .Send(move m) } else if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
         .Move => if r.count > 0 && !r.dim { .Send(.Hover { id: r.same(), y: e.rect.y + e.rect.h / 2.0 }) } else { .Pass },
         .Leave | .Cancel => .Send(.Leave { id: r.same() }),

@@ -1,0 +1,15 @@
+# The menu of a tab of a session that is not in view marks it as unread.
+size 1000 640
+focus
+wait $
+sh phux new -s api --json
+wait ended 0
+wait Fold api
+wait new output
+sh phux seen api && phux seen default
+wait ended 0
+gone new output
+right 85 275
+wait Mark as Unread
+click Mark as Unread
+wait new output
