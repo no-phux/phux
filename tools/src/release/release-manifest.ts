@@ -5,7 +5,7 @@
 // name and record it in channels/<name>.json. `lts` points channels/lts.json at one
 // promoted stable release that is signed and passed the soak gate.
 // Every published manifest gets a `.minisig` from the release key.
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -24,7 +24,6 @@ import {
   desktopAssetNames,
   desktopEntry,
   desktopOf,
-  DIGEST,
   entry,
   entrySha,
   fixtures,
@@ -43,6 +42,7 @@ import {
   type Channel,
   type CommitChannel,
 } from "./manifest.ts";
+import { assetDigests, hasDesktop, recordedDigest, verifiedAsset } from "./release-assets.ts";
 import { compareVersions, parseTag, type Version } from "./publish-plan.ts";
 import { CLI_FAMILIES, DESKTOP_FAMILIES, staleAssets } from "./stale-assets.ts";
 
@@ -95,26 +95,6 @@ function release(tag: string): Table | undefined {
 }
 
 const assetsOf = (release: Table | undefined): Table[] => list(release?.["assets"]).map(table);
-
-/** The SHA-256 GitHub records for the asset `name`. */
-export function recordedDigest(assets: readonly unknown[], name: string): string {
-  const asset = assets.map(table).find((candidate) => candidate["name"] === name);
-  if (asset === undefined) throw new Failure(`${name} is not published`);
-  const value = str(asset["digest"]) ?? "";
-  if (!value.startsWith("sha256:")) throw new Failure(`${name} has no recorded sha256`);
-  return valid(DIGEST, value.slice("sha256:".length), `${name} sha256`);
-}
-
-/** `{target: hex}` from the SHA-256 GitHub records for each of a build's assets. */
-export function assetDigests(
-  assets: readonly unknown[],
-  channel: Channel,
-  id: string,
-): Record<string, string> {
-  return Object.fromEntries(
-    TARGETS.map((target) => [target, recordedDigest(assets, assetName(channel, id, target))]),
-  );
-}
 
 /** Create a prerelease that is never Latest, unless it already exists. */
 function ensurePrerelease(tag: string, notes: string, target?: string): void {
@@ -201,23 +181,6 @@ function numbered(channel: "stable" | "lts", tag: string, assets: unknown[]): Pr
   const digests = assetDigests(assets, channel, version);
   const phux = entry(channel, version, sha, protocolAt(sha), digests);
   return hasDesktop(assets, version) ? { phux, desktop: desktopEntry(version, sha) } : { phux };
-}
-
-/**
- * Whether the release of `version` has the desktop app. Releases of phux 1.x have none; one with only
- * some of it is broken.
- */
-export function hasDesktop(assets: readonly unknown[], version: string): boolean {
-  const names = new Set(assets.map((asset) => table(asset)["name"]));
-  const wanted = desktopAssetNames("stable", version).flatMap((name) => [
-    name,
-    `${name}.sha256`,
-    `${name}.sha256.minisig`,
-  ]);
-  const missing = wanted.filter((name) => !names.has(name));
-  if (missing.length === wanted.length) return false;
-  if (missing.length > 0) throw new Failure(`v${version} is missing ${missing.join(", ")}`);
-  return true;
 }
 
 function stable(out: string, publish: boolean): number {
@@ -309,25 +272,6 @@ function lts(tag: string, out: string, publish: boolean): number {
 }
 
 // --- next and blood ----------------------------------------------------------
-
-/**
- * The digest of the built asset `name`, whose sidecar matches it and
- * carries a signature (ADR-0178).
- */
-export function verifiedAsset(dist: string, name: string): string {
-  const path = join(dist, name);
-  if (!existsSync(path)) throw new Failure(`${name} was not built`);
-  const digest = new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
-  const sidecar = readFileSync(`${path}.sha256`, "utf8").trim().split(/\s+/);
-  if (sidecar.length !== 2 || sidecar[0] !== digest || sidecar[1] !== name) {
-    throw new Failure(`${name}.sha256 does not match ${name}`);
-  }
-  const signature = `${path}.sha256.minisig`;
-  if (!existsSync(signature) || !statSync(signature).isFile()) {
-    throw new Failure(`${name}.sha256 is not signed`);
-  }
-  return digest;
-}
 
 /** `{target: digest}` for each built CLI asset, verified as {@link verifiedAsset} does. */
 export function verifiedDist(
