@@ -394,6 +394,8 @@ priv fn name_pane(s: State, f: desk.base.Facts, all: [Row], row: u64, mut out: d
     let .Some(pane) = all[row].pane else { return }
     let on = desk.base.PaneRef { line: all[row].line, pane: pane.clone() }
     let depth = all[row].depth
+    // The first press of the two may have led away from it.
+    if !all[row].here && goes_there(all[row]) is .Some(.Go { to, put }) { out.asks.push(.Show { place: to, put }) }
     let act = desk.base.named("rename-pane")
     if f.list is .Some(at) {
         let (x, y) = field_at(s, f, at, row, depth)

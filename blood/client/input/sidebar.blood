@@ -85,7 +85,8 @@ pub fn Input.drag_session(mut i: Input, c: bphux.state.Client, s: bphux.screen.S
 pub fn Input.choose(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) {
     match hit {
         .Pane { pane, .. } => i.out.push(.FocusPane { pane: pane.clone() }),
-        .Tab { index } => i.out.push(.SelectTab { index }),
+        // The tab in view leads back to the one before it.
+        .Tab { index } => i.out.push(if index == c.active { .LastTab } else { .SelectTab { index } }),
         .Session { name } => i.out.push(.SwitchSession { name: name.clone() }),
         .Button { action } => i.run(c, focus_of(c), Named.bare(canonical_action(action))),
         .Scope { scope } => i.out.push(.ShowAgents { scope }),
