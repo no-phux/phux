@@ -38,6 +38,8 @@ branch → focused test → just check → pull request → squash merge
 
 ## Not accepted
 
+- A feature in core or the server that a plugin can be, or that a plugin could be
+  with one more hook ([core or plugin](./docs/decisions.md#core-or-plugin)).
 - Another scripting language. Use [Lua](./docs/lua.md) or call `phux` from a script.
 - Loading third-party native plugins into the server. Use [plugin commands](./docs/plugins.md).
 - A homegrown selection, extraction, or image-placement engine (belongs to

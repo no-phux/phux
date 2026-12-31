@@ -21,6 +21,11 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
             // Keep room to read the query while typing in a narrow list.
             if s.filtering && at.w < 180.0 { return }
             if f.waiting_n() > 0 && !badge_fits(f, at.w) { waiting(f, target(f), mut v) }
+            if f.hand is .Some(_) {
+                icon_button(f, "computer", "Add computer", .Globe, false, target(f), mut v, .Run { name: "computers" })
+                hand_button(f, "session", "New session", .Stack, .Main, target(f), mut v, .Run { name: "new-session" })
+                return
+            }
             icon_button(f, "session", "New session", .Stack, false, target(f), mut v, .Run { name: "new-session" })
             icon_button(f, "computer", "Add computer", .Globe, false, target(f), mut v, .Run { name: "computers" })
         }
@@ -44,11 +49,11 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
         here_ground(s, f, all, tall, start, end, mut v)
         let window = ui.ListAt { first: start, end, anchor: start, top: -s.rest, sticky: .None, count: all.len() }
         v.list("rows", ui.Box { h: .Fill, style: v.style(ui.Style { snap_children: !s.slides }) }, window) { mut v =>
-            for i in start..end { row(s, f, all[i], i, ends_group(all, i), mut v) }
+            for i in start..end { row(s, f, all[i], i, Ends { first: starts_group(all, i), last: ends_group(all, i) }, mut v) }
             // A drag ends without a word when its row is gone, so that one stays, below what can be seen.
             if pulled_row(s, all) is .Some(i) && (i < start || i >= end) {
                 v.spacer("below", .Fill, .Fixed { pt: std.num.max(room - used, 0.0) })
-                row(s, f, all[i], i, ends_group(all, i), mut v)
+                row(s, f, all[i], i, Ends { first: starts_group(all, i), last: ends_group(all, i) }, mut v)
             }
         }
         v.on_input { move e => scrolled(f, e.kind) }
@@ -111,18 +116,25 @@ priv fn here_ground(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start
     }
 }
 
-priv fn ends_group(all: [Row], i: u64) -> bool { i + 1 == all.len || all[i + 1].depth != 2 }
+/// Sessions on the page of a phone are one card as long as none of them is open.
+priv fn starts_group(all: [Row], i: u64) -> bool { !all[i].summary || i == 0 || space_above(all[i]) > 0.0 || !all[i - 1].summary }
 
-priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, last: bool, mut v: ui.View<Msg>) {
+priv fn ends_group(all: [Row], i: u64) -> bool {
+    if i + 1 == all.len { return true }
+    if all[i].summary { return space_above(all[i + 1]) > 0.0 }
+    all[i + 1].depth != 2
+}
+
+priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, ends: Ends, mut v: ui.View<Msg>) {
     // The space above is no part of what is marked.
     let look = ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 }, animate: true, transition: f.smoothing.curve(desk.base.MOVES), fade_enter: s.slides && r.depth > 1 }
     v.stack_at("row", r.same(), ui.Box { h: .Fixed { pt: entry_h(f, r) + space_above(r) }, style: v.style(look) }) { mut v =>
         if r.summary {
             let current = s.resume is .Some(pair) && pair.0 == r.computer && pair.1 == r.session
-            session_entry(f, r, current, mut v)
+            session_entry(f, r, current, ends, mut v)
             return
         }
-        if r.depth > 0 && !r.here && !f.glass { group_face(f, r, last, mut v) }
+        if r.depth > 0 && !r.here && !f.glass { group_face(f, r, ends.last, mut v) }
         words(s, f, r, i, mut v)
         if r.folded is .Some(on) && r.key is .Some(key) {
             v.row("end", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => arrow(f, r, on, key, mut v) }
@@ -135,10 +147,10 @@ priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, last: bool, mut v: ui.
 
 /// Adjacent rows share one surface. Only the two outside edges are rounded.
 priv fn group_face(f: desk.base.Facts, r: Row, last: bool, mut v: ui.View<Msg>) {
-    let radius = (f.look.finish.panel + f.look.finish.control) / 2.0
+    let radius = if f.compact() { CARD } else { (f.look.finish.panel + f.look.finish.control) / 2.0 }
     let top = if r.depth == 1 { radius } else { 0.0 }
     let bottom = if last { radius } else { 0.0 }
-    let face = ui.Style { bg: .Some(f.look.side), radii: .Some(ui.CornerRadii.new(top, top, bottom, bottom)) }
+    let face = ui.Style { bg: .Some(if f.compact() { card_ground(f) } else { f.look.side }), radii: .Some(ui.CornerRadii.new(top, top, bottom, bottom)) }
     v.col("session", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: 0.0, top: if top > 0.0 { 2.0 } else { 0.0 }, right: 0.0, bottom: if last { 2.0 } else { 0.0 } } }))) { mut v =>
         v.rect("face", ui.Box.fill().with_style(v.style(face)))
     }

@@ -50,6 +50,15 @@ test "pane options go back without closing and keep the original target" {
     assert out.asks.len() == 2 && out.asks[1] is .Run { on, act } && on == .Some(pane(2)) && act.name == "rename-pane"
 }
 
+test "in a hand a file is attached from the menu beside Paste, and a computer has that in Find" {
+    let f = some_facts()
+    f.commands = [desk.base.Command { name: "insert-file", title: "Insert a File", group: .Pane, needs: .Pane }, desk.base.Command { name: "copy", title: "Copy", group: .Pane, menu: true }, desk.base.Command { name: "paste", title: "Paste", group: .Pane, needs: .Pane, menu: true }, desk.base.Command { name: "split-right", title: "Split Right", group: .Pane, menu: true }]
+    let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
+    assert names(rows(State {}, f, menu)) == "Copy Paste Split Right"
+    f.hand = .Some(desk.base.Hand { far: true })
+    assert names(rows(State {}, f, menu)) == "Copy Paste Attach Photo or File Split Right"
+}
+
 test "in a hand the menu fills the window with a pane only where it shows several" {
     let f = some_facts()
     f.commands = [desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, needs: .Pane, menu: true }]

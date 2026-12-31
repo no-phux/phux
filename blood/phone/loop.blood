@@ -60,6 +60,25 @@ pub fn Held.put(mut h: Held, what: ui.Input) {
         |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
 }
 
+/// Text that is done. Dictation and some keyboards give Return as a newline at its end, and a program that reads keys
+/// takes that for a new line and not for Enter.
+pub fn Held.wrote(mut h: Held, text: str) {
+    let (said, returns) = without_returns(text)
+    if !said.is_empty() || returns == 0 { h.put(.Commit { text: said }) }
+    for _ in 0..returns { h.route(ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: ui.engine.HOST_KEY_ENTER, b: 0, t_ns: h.surface.window.now_ns }) }
+}
+
+/// The text up to its last newlines, and how many those are. One in the middle stays what it is.
+priv fn without_returns(text: str) -> (str, u64) {
+    let end = text.len()
+    let n: u64 = 0
+    while text[..end].ends_with("\n") || text[..end].ends_with("\r") {
+        end -= if text[..end].ends_with("\r\n") { 2 } else { 1 }
+        n += 1
+    }
+    (text[..end].clone(), n)
+}
+
 /// The windows that were open, or else the session used last on the first computer. Once it is known which there are.
 priv fn Held.begin(mut h: Held) needs { Io } {
     let hosts = h.app.reached_hosts()

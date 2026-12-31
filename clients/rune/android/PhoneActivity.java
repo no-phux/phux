@@ -274,6 +274,11 @@ public final class PhoneActivity extends Activity {
         else super.onBackPressed();
     }
 
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request == Workspace.ATTACH && workspace != null) workspace.picked(result == RESULT_OK ? data : null);
+        else super.onActivityResult(request, result, data);
+    }
+
     @Override protected void onPause() {
         if (workspace != null) workspace.save();
         super.onPause();

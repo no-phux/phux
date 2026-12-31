@@ -67,6 +67,12 @@ final class HandKeyboard {
         follow()
     }
 
+    /// A picker of the system is over the surface and has the keyboard, or it is gone.
+    func cover(_ on: Bool) {
+        input.covered = on
+        if !on { follow(); surface.wake() }
+    }
+
     /// The key for it above the keyboard. Away it goes as when a person puts it away, so that it stays away.
     func toggle() {
         if isUp { _ = input.resignFirstResponder() } else { tapped() }

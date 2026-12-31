@@ -113,7 +113,7 @@ priv fn App.all_sent(mut a: App, k: u64) {
 /// Gives up all of it, and what comes after a paste goes on.
 priv fn App.unsent(mut a: App, k: u64, why: str) {
     let s = a.sends.remove(k) ?? { return }
-    a.effects.push(.Forget { path: s.items[s.at].clone() })
+    for x in s.items[s.at..] { a.effects.push(.Forget { path: x.clone() }) }
     if s.holds { let _ = a.early.remove(a.held(s) ?? { return }) ?? { return } }
     let n = a.numbered(s.line) ?? { return }
     let did = if s.holds { "pasted" } else { "typed" }

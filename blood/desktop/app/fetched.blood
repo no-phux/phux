@@ -29,5 +29,8 @@ pub fn App.fetched(mut a: App, what: str, news: desk.base.News) {
             if a.keep(w, f.line, f.to, .Text { text: .None }) { a.pasted_items(a.early.len() - 1, items); return }
         }
     }
-    if items is .Picture { path } { a.effects.push(.Forget { path: path.clone() }) }
+    match items {
+        .Picture { path } => a.effects.push(.Forget { path: path.clone() }),
+        .Files { paths } => for x in paths { a.effects.push(.Forget { path: x.clone() }) },
+    }
 }

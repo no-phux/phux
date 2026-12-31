@@ -72,7 +72,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
         let board = here && show_board(f, t, space)
         let width = space - if board { HIGH } else { 0.0 }
         caption(f, x, t, here, width, end < t.head.w, mut v)
-        if board { one_key(State {}, f, "board", "Show the keyboard", HIGH, mut v) }
+        if board { header_board(f, t, mut v) }
         if apart > 0.0 { v.spacer("apart", .Fixed { pt: apart }, .Fixed { pt: 1.0 }) }
         if show && fits > 0.0 { visible_tools(f, t, fits, mut v) }
     }
@@ -103,10 +103,11 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
     v.row("label", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: t.head.h }, gap: 10.0, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         let primary = headline(x, t)
         let title = std.num.min(width, std.num.max(40.0, width - lasting_take(f, t) - 20.0))
-        name(f, t, primary, here, title, mut v)
-        let room = width - std.num.min(desk.base.cells_of(primary).to_f32() * letter(f) + 22.0, title) - 20.0
+        let under = if two_lines(f, t) { context_says(f, x, t, primary, title - icon_take(f)) } else { "" }
+        name(f, t, primary, under, here, title, mut v)
+        let room = width - std.num.min(desk.base.cells_of(primary).to_f32() * letter(f) + icon_take(f), title) - 20.0
         let available = room - lasting_take(f, t)
-        if !taken { context_label(f, x, t, primary, available, mut v) }
+        if !taken && !two_lines(f, t) { context_label(f, x, t, primary, available, mut v) }
         v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
         if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f, f.look.warn))) }
         notes(f, t, here && !taken, available - news_take(f, t, available), mut v)
@@ -127,33 +128,6 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
     }
 }
 
-/// Tap for the same context menu as a secondary click. A horizontal pull
-/// on a folded title steps through the panes without moving their splits.
-priv fn touch_title(compact: bool, t: desk.base.Tile, e: ui.DragEvent) -> Option<Msg> {
-    if e.kind is .End && !desk.base.is_pulled(e) { return .Some(.Menu { on: t.pane.clone(), x: e.x, y: e.y }) }
-    if !compact { return .Some(.Pull { on: t.pane.clone(), drag: e }) }
-    if !(e.kind is .End) { return .None }
-    if e.dx.abs() < 32.0 || e.dx.abs() <= e.dy.abs() { return .None }
-    let direction = if e.dx < 0.0 { "next" } else { "previous" }
-    .Some(.HeaderAction { on: t.pane.clone(), name: "${direction}-tab" })
-}
-
-/// The host gives the title ownership of the drag, so its timer belongs here too.
-priv fn title_drag(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, e: ui.DragEvent, mut out: desk.base.Out) {
-    if e.kind is .Start {
-        s.title_turn += 1
-        s.title = .Some(on.clone())
-        out.asks.push(.After { area: "pane", what: "title ${s.title_turn}", ms: 400 })
-        return
-    }
-    if desk.base.is_pulled(e) || e.kind is .End | .Cancel { s.title = .None }
-    if !(e.kind is .End) || !f.over.is_empty() { return }
-    if !desk.base.is_pulled(e) { choose_pane(f, on, mut out); return }
-    if e.dx.abs() >= 32.0 && e.dx.abs() > e.dy.abs() {
-        out.run_on(if e.dx < 0.0 { "next-pane" } else { "previous-pane" }, .Some(on.clone()))
-    }
-}
-
 priv fn headline(x: desk.base.Frame, t: desk.base.Tile) -> str {
     if !t.task.is_empty() { return t.task.clone() }
     if t.name != "shell" && !t.name.starts_with("shell @") { return t.name.clone() }
@@ -162,13 +136,18 @@ priv fn headline(x: desk.base.Frame, t: desk.base.Tile) -> str {
 }
 
 priv fn context_label(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, primary: str, free: f32, mut v: ui.View<Msg>) {
-    if free < 56.0 || x.in_step || t.secret || t.copying is .Some(_) || has_news(f, t) { return }
+    let says = context_says(f, x, t, primary, free)
+    if !says.is_empty() { desk.base.one_line("context", says, .Hug, small(f, f.look.quiet), mut v) }
+}
+
+/// Where the pane is, or what of that fits.
+priv fn context_says(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, primary: str, free: f32) -> str {
+    if free < 56.0 || x.in_step || t.secret || t.copying is .Some(_) || has_news(f, t) { return "" }
     let detail = if f.frames.len() > 1 && primary != x.session { x.place() } else { context_word(x, t, primary) }
     let which = among(x, t)
     let both = if detail.is_empty() || detail == primary { which.clone() } else if which.is_empty() { detail } else { "${detail} · ${which}" }
     let says = if context_wide(f, both) <= free { both } else if context_wide(f, which) <= free { which } else { which.replace(" of ", "/") }
-    if says.is_empty() || context_wide(f, says) > free { return }
-    desk.base.one_line("context", says, .Hug, small(f, f.look.quiet), mut v)
+    if context_wide(f, says) > free { "" } else { says }
 }
 
 priv fn context_wide(f: desk.base.Facts, text: str) -> f32 { desk.base.cells_of(text).to_f32() * letter(f) + 34.0 }
@@ -291,13 +270,19 @@ priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Ms
 }
 
 /// The name always drags, even when the rest of the header moves the window.
-priv fn name(f: desk.base.Facts, t: desk.base.Tile, primary: str, here: bool, width: f32, mut v: ui.View<Msg>) {
+priv fn name(f: desk.base.Facts, t: desk.base.Tile, primary: str, under: str, here: bool, width: f32, mut v: ui.View<Msg>) {
     let ink = if here { f.look.text } else { f.look.quiet }
-    v.row("title", ui.Box { w: .Hug, h: .Fixed { pt: t.head.h }, min_w: std.num.min(40.0, width), max_w: width, gap: 6.0, align: .Center }) { mut v =>
-        let icon = width >= 22.0 + 4.0 * letter(f)
-        if icon { v.canvas_static("kind", ui.Size { w: 16.0, h: 16.0 }) { mut p => desk.base.kind_mark(mut p, t.kind, ui.canvas.Pt.new(0.0, 0.0), 1.0, ink) } }
-        let letters = if icon { width - 22.0 } else { width }
-        desk.base.one_line("name", ui.tokens.fit(primary, (letters / letter(f)).to_u64(), .Right), .Hug, small(f, ink), mut v)
+    v.row("title", ui.Box { w: .Hug, h: .Fixed { pt: t.head.h }, min_w: std.num.min(40.0, width), max_w: width, gap: if f.hand is .Some(_) { 10.0 } else { 6.0 }, align: .Center }) { mut v =>
+        let icon = width >= icon_take(f) + 4.0 * letter(f)
+        if icon && f.hand is .Some(_) { hand_icon(f, t, mut v) }
+        else if icon { v.canvas_static("kind", ui.Size { w: 16.0, h: 16.0 }) { mut p => desk.base.kind_mark(mut p, t.kind, ui.canvas.Pt.new(0.0, 0.0), 1.0, ink) } }
+        let letters = if icon { width - icon_take(f) } else { width }
+        let says = ui.tokens.fit(primary, (letters / letter(f)).to_u64(), .Right)
+        if f.hand is .None { desk.base.one_line("name", says, .Hug, small(f, ink), mut v); return }
+        v.col("lines", ui.Box { w: .Hug, h: .Hug, gap: 5.0, justify: .Center }) { mut v =>
+            desk.base.one_line("name", says, .Hug, ui.Style { font: ui.Font.sized(f.bar_size(desk.base.SMALL), ui.FACE_SEMIBOLD), ..small(f, ink) }, mut v)
+            if !under.is_empty() { desk.base.one_line("context", under, .Hug, desk.base.words(f.bar_size(desk.base.TINY) - 1.0, f.look.quiet), mut v) }
+        }
     }
     v.describe_label(t.name)
     if f.hand is .Some(_) { return }
