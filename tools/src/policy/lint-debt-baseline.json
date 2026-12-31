@@ -30,10 +30,10 @@
     "sleep": 0
   },
   "phux-client-runtime": {
-    "allow": 20,
-    "unwrap": 671,
-    "expect": 307,
-    "sleep": 26
+    "allow": 4,
+    "unwrap": 105,
+    "expect": 211,
+    "sleep": 5
   },
   "phux-client": {
     "allow": 6,

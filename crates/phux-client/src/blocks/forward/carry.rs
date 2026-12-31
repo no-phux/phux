@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use bytes::Bytes;
-use phux_client_runtime::control::forward::{Local, LocalStream, LocalTarget, dial};
+use phux_client_runtime::forward::{Local, LocalStream, LocalTarget, dial};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::forward::{
     AT_ONCE, BYTES, CLOSE, MOST_BYTES, Named, Piece, READ, WRITE, read_came, sent_bytes,

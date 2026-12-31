@@ -12,24 +12,10 @@ use crate::reconnect::NOT_LISTENING;
 /// A refusal is one round trip; an unreachable host never answers.
 const PROBE: Duration = Duration::from_secs(1);
 
-/// A native client joins this thread on drop. Don't make it wait for
-/// the diagnostic TCP connection after a failed QUIC attempt.
-pub(super) async fn explain(
-    target: &Target,
-    end: ConnectionEnd,
-    close: &mut tokio::sync::watch::Receiver<bool>,
-) -> ConnectionEnd {
-    tokio::select! {
-        biased;
-        () = super::closed(close) => ConnectionEnd::Closed,
-        end = diagnose(target, end) => end,
-    }
-}
-
 /// `end`, reworded when its host answered a TCP probe.
 // ponytail: a network that drops UDP but passes TCP also reads as stopped;
 // a server-side TCP beacon would tell those apart.
-pub(in crate::connection) async fn diagnose(target: &Target, end: ConnectionEnd) -> ConnectionEnd {
+pub(super) async fn diagnose(target: &Target, end: ConnectionEnd) -> ConnectionEnd {
     let ConnectionEnd::Dropped(Some(why)) = &end else {
         return end;
     };
@@ -83,16 +69,6 @@ mod tests {
             ConnectionEnd::Dropped(Some(why)) => why,
             other => panic!("unexpected end: {other:?}"),
         }
-    }
-
-    #[tokio::test]
-    async fn close_preempts_the_diagnostic_even_when_the_host_can_answer() {
-        let target = Target::quic("127.0.0.1:8788");
-        let (_sender, mut close) = tokio::sync::watch::channel(true);
-        assert!(matches!(
-            explain(&target, silence(&target), &mut close).await,
-            ConnectionEnd::Closed
-        ));
     }
 
     #[tokio::test]

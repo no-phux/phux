@@ -37,7 +37,7 @@ pub use relay::Relayed;
 pub use reply::{Answer, Refusal, Reply, unexpected_reply};
 
 #[cfg(all(test, unix))]
-use {crate::connection::io::is_pong, crate::control::encode, phux_protocol::wire::framing};
+use {crate::handshake::encode, phux_protocol::wire::framing};
 
 /// The control-plane offer a verb negotiates by default: L3 metadata and
 /// the default bootstrap profile.

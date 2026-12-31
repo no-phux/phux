@@ -13,15 +13,9 @@ authors.workspace = true
 workspace = true
 
 [features]
-default = ["engine"]
-# The libghostty engine behind every replica (ADR-0133 decision 4): the
-# owner thread hosts `SessionKernel<GhosttyAdapter>` and publishes the
-# projected grid. Without it a bounded byte adapter keeps the transport and
-# control-plane lanes buildable and testable with no Zig toolchain, the way
-# phux-mobile's headless `wire` lane does.
-engine = ["dep:libghostty-vt", "dep:phux-design", "dep:phux-vt", "phux-client-core/native-engine"]
+default = []
 # Direct device-to-device connections dialed by iroh endpoint id
-# (`iroh://ID` hosts). The CLI and Rune, phones included, turn it on.
+# (`iroh://ID` hosts). The CLI and the phone apps turn it on.
 iroh = ["phux-dial/iroh", "dep:iroh"]
 
 [dependencies]
@@ -46,15 +40,6 @@ phux-protocol.workspace = true
 # The sans-IO session kernel the control plane drives and the one cell
 # layout the owner thread projects.
 phux-client-core.workspace = true
-# Always-on owner-thread metrics (`perf`), reported beside the kernel table.
-phux-perf.workspace = true
-# The engine the owner thread hosts; optional so the headless lane links no
-# Zig (see the `engine` feature).
-libghostty-vt = { workspace = true, optional = true }
-# The extended palette a theme generates (`TerminalTheme::extended`).
-phux-design = { workspace = true, optional = true }
-# Kitty storage bounds and input conversions for the engine owner thread.
-phux-vt = { workspace = true, optional = true, features = ["kitty"] }
 # The QUIC lane's connection handle and close reasons; phux-dial re-exports
 # neither.
 quinn.workspace = true
@@ -86,9 +71,6 @@ rustls.workspace = true
 minisign-verify = "0.3"
 # The open questions of an agent are a JSON command value.
 serde_json.workspace = true
-# Predictive text commits are segmented by grapheme before entering the
-# shared phux-client-core predictor.
-unicode-segmentation.workspace = true
 # `local_forward::LoopbackLink` reads a pane's links with the WHATWG parser
 # browsers use; already locked through phux-config at this spec.
 url = "2"
@@ -113,5 +95,5 @@ tempfile.workspace = true
 phux-dial = { workspace = true, features = ["relay"] }
 # The released 1.x server the end-to-end tests attach to.
 phux-old-server.workspace = true
-# Frame builders for the fed-frame tests.
+# A server's frames, for the session tests.
 phux-wire-fixtures.workspace = true

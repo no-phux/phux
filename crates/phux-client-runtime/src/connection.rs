@@ -1,24 +1,11 @@
-//! The async connection driver: dial, framing, keepalive, the reconnect
-//! ladder, and the pump that feeds the sans-IO control plane.
-//!
-//! One [`run_session`] future owns a session's life: it dials the [`Target`],
-//! writes queued frames, feeds inbound ones, and walks the [`Ladder`] when
-//! the transport drops (a fatal refusal ends the session). A resync redials
-//! at once; a nudge cuts a backoff short. The control plane is shared
-//! through a mutex, and no foreign code runs while it is held.
+//! Where a client connects, and one connection's establishment: the
+//! [`Target`], the lane that reaches it, and the framed bytes over it.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use phux_dial::TlsClientIdentity;
-use tokio::sync::{Notify, watch};
 
-use crate::control::ControlPlane;
-use crate::dial::{
-    DIAL_TIMEOUT, Dial, NoServer, PlanError, load_token, plan_quic_with_token, plan_ws,
-};
-use crate::reconnect::Ladder;
+use crate::dial::{Dial, NoServer, PlanError, load_token, plan_quic_with_token, plan_ws};
 use crate::target::{AuthorityPin, Resolved, Transport as Lane};
 
 /// The lane a session rides.
@@ -331,84 +318,21 @@ impl From<Resolved> for Target {
     }
 }
 
-/// The reconnect policy a session runs under.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ConnectOptions {
-    /// The backoff ladder between attempts.
-    pub ladder: Ladder,
-    /// Attempts a session that never attached gets before it fails.
-    pub initial_attempts: u32,
-    /// Wall-clock cap on the never-attached phase, whichever comes first
-    /// with `initial_attempts`; a consumer waiting for the attach derives
-    /// its deadline from this.
-    pub initial_budget: Duration,
-    /// How long a nudge's liveness probe waits for any inbound traffic.
-    pub probe_timeout: Duration,
-    /// The bound on one dial.
-    pub dial_timeout: Duration,
-}
-
-impl Default for ConnectOptions {
-    fn default() -> Self {
-        Self {
-            ladder: Ladder::INTERACTIVE,
-            initial_attempts: 5,
-            initial_budget: Duration::from_secs(18),
-            probe_timeout: Duration::from_secs(3),
-            dial_timeout: DIAL_TIMEOUT,
-        }
-    }
-}
-
-/// The control plane, shared between the driver and the caller threads.
-pub type Shared = Arc<Mutex<ControlPlane>>;
-
-/// Lock the shared control plane, surviving a poisoned mutex.
-pub fn lock(shared: &Shared) -> MutexGuard<'_, ControlPlane> {
-    shared.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// The signals a caller raises at the driver.
-#[derive(Debug)]
-pub struct Signals {
-    /// Native attempt evidence shared with the synchronous client handle.
-    pub(crate) trace: Arc<Mutex<Option<AttemptTrace>>>,
-    /// Frames were queued on the control plane.
-    pub outbound: Arc<Notify>,
-    /// Drop the socket and redial for fresh snapshots.
-    pub resync: watch::Receiver<u64>,
-    /// Cut a backoff short; probe an attached socket.
-    pub nudge: watch::Receiver<u64>,
-    /// The network path changed: move a QUIC connection onto a fresh
-    /// socket (connection migration), then probe it.
-    pub rebind: watch::Receiver<u64>,
-    /// End the session for good.
-    pub close: watch::Receiver<bool>,
-}
-
-/// Called after the driver changes consumer-visible state, outside the
-/// control-plane lock.
-pub type Wake = Arc<dyn Fn() + Send + Sync>;
-
-/// How one connection ended, deciding the session loop's next move.
+/// Why there is no connection.
 #[derive(Debug)]
 enum ConnectionEnd {
-    /// The consumer closed the session, or the server detached it at the
-    /// consumer's request: clean stop.
-    Closed,
     /// The server closed the socket or the transport failed.
     Dropped(Option<String>),
     /// A refusal no retry can satisfy.
     Refused(String),
-    /// Fresh snapshots were asked for: reconnect at once.
-    Resync,
 }
 
-mod driver;
 mod establish;
 pub(crate) mod io;
 #[cfg(unix)]
 pub(crate) mod linked;
+#[cfg(unix)]
+mod silence;
 mod ssh;
 pub(crate) mod trace;
 #[cfg(unix)]
@@ -436,9 +360,6 @@ pub use ssh::{
     retry_login as ssh_retry_login, set_agent as set_ssh_agent,
     sign_in_refused as ssh_sign_in_refused,
 };
-
-pub(crate) use driver::frames;
-pub use driver::run_session;
 
 /// The registry endpoint of an iroh endpoint id.
 fn iroh_endpoint(id: &str) -> String {

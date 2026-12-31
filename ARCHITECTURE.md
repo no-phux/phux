@@ -24,8 +24,8 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 - `phux-resource` defines kind-neutral stream and lifecycle interfaces.
   `phux-terminal-api` owns Terminal ports; `phux-agent-session` owns agent
   session records. `phux-terminal` owns PTYs and the libghostty actor.
-- `phux-client-core` applies frames and returns effects without I/O;
-  `phux-client-runtime` drives native connections and replicas;
+- `phux-client-core` keeps a client's sessions and pictures without I/O;
+  `phux-client-runtime` dials, signs in, pairs and forwards ports;
   `phux-client` exposes headless operations behind the CLI and MCP.
 - `phux-vt` wraps libghostty; `phux-record` handles asciicast and replay.
   `phux-config-core` finds and layers config; `phux-config` owns schema and

@@ -94,7 +94,7 @@ When changing a decision, update its tests and documentation.
 ## Clients
 
 - `phux-client-core` is sans-IO. `phux-client-runtime`
-  owns client orchestration.
+  owns the way to a server.
 - Pane interiors are libghostty's; chrome is the client's. They never paint
   the same cell.
 

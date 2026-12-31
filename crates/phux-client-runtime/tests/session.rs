@@ -16,7 +16,7 @@ use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, FrameKind, Scope, SpawnResult, StateScope, ViewportInfo,
 };
-use tokio::time::{Instant, timeout};
+use tokio::time::timeout;
 #[path = "support/device.rs"]
 mod device;
 
@@ -217,60 +217,6 @@ fn a_quic_session_types_and_reads_a_terminal() {
         timeout(STEP, session.shutdown())
             .await
             .expect("QUIC close drains");
-        server.stop().await.unwrap();
-    })
-    .unwrap();
-}
-
-/// The reconnecting runtime, attached over QUIC, redials after its token is
-/// revoked: the refusal ends the session with a "re-pair" message instead of
-/// walking the backoff ladder forever.
-#[test]
-fn a_revoked_quic_token_ends_an_attached_runtime() {
-    use phux_client_runtime::control::{ControlOptions, Status};
-    use phux_client_runtime::reconnect::Ladder;
-    use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime};
-    use phux_protocol::wire::frame::AttachTarget;
-
-    async fn wait_for(client: &Client, what: &str, done: impl Fn(Status) -> bool) {
-        let deadline = Instant::now() + STEP;
-        while !done(client.status()) {
-            assert!(
-                Instant::now() < deadline,
-                "timed out waiting for {what}: {:?} {:?}",
-                client.status(),
-                client.last_error()
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }
-
-    run_local(async {
-        let server = OldServer::setup().listen().start().unwrap();
-        let target = device::quic(&server, device::FULL);
-        let options = ClientOptions {
-            control: ControlOptions {
-                client_name: CLIENT.to_owned(),
-                attach: Some(AttachTarget::ByName("main".to_owned())),
-                viewport: (40, 8),
-                ..ControlOptions::default()
-            },
-            connect: ConnectOptions {
-                ladder: Ladder::LOCAL_UPGRADE,
-                ..ConnectOptions::default()
-            },
-        };
-        let client = Runtime::connect(target, options).expect("connect");
-        wait_for(&client, "the attach", |status| status == Status::Attached).await;
-
-        server.revoke_devices().unwrap();
-        client.resync();
-        wait_for(&client, "the refusal", Status::is_terminal).await;
-        assert_eq!(client.status(), Status::Failed);
-        let error = client.last_error().expect("a refusal message");
-        assert!(error.contains("re-pair"), "{error}");
-        client.close();
-        drop(client);
         server.stop().await.unwrap();
     })
     .unwrap();

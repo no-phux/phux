@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::control::forward;
+use crate::forward;
 
 /// What a forward reaches: a host as the server dials it, and a port.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

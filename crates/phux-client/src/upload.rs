@@ -1,4 +1,4 @@
-//! Headless file uploads through the managed runtime.
+//! Headless file uploads.
 //!
 //! Uploading never attaches, resizes, pastes, or submits input. The returned
 //! path belongs to the terminal-owning host, not necessarily this machine.
@@ -6,7 +6,6 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use phux_client_runtime::runtime::RuntimeError;
 use phux_protocol::ResourceId;
 use phux_protocol::wire::frame::MAX_FILE_UPLOAD_SIZE;
 use serde::{Deserialize, Serialize};
@@ -50,7 +49,7 @@ pub struct UploadReceipt {
     pub message: String,
 }
 
-/// Failure before a runtime-managed transfer was started.
+/// Failure before a transfer was started.
 #[derive(Debug, thiserror::Error)]
 pub enum UploadError {
     /// Local file I/O failed.
@@ -68,9 +67,6 @@ pub enum UploadError {
     /// The overall deadline elapsed before a transfer could start.
     #[error("upload deadline elapsed before the transfer started")]
     Deadline,
-    /// The runtime's thread could not start.
-    #[error(transparent)]
-    Runtime(#[from] RuntimeError),
 }
 
 /// Infer a 1–16 character ASCII alphanumeric extension, falling back to `bin`.

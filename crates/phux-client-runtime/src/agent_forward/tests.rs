@@ -11,7 +11,7 @@ use super::{
     AgentServing, Consent, DEADLINE, Question, comment_of, fingerprint, identities, local_agent,
     printable,
 };
-use crate::control::forward::AgentRequest;
+use crate::forward::AgentRequest;
 
 const KEY: &[u8] = b"the-key-blob";
 const OTHER: &[u8] = b"another-key";

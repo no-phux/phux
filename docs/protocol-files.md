@@ -156,7 +156,7 @@ Only a 1.x server answers this. One of 2.0 has
 `AGENT_SESSION_ENDPOINT` (feature `AGENT_SESSION_ENDPOINT`) names an agent
 session and answers where its provider's own server listens on the server's
 host, with credentials. The client talks directly; remote clients reach the
-port through a TCP forward (`LocalForwards::ensure` in `phux-client-runtime`).
+port through a TCP forward.
 
 - It needs `INPUT` on the session's parent Terminal and `INPUT` on the server
   (typing grant + forward grant); a grant naming only the session, its Group,

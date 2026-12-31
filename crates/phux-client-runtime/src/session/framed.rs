@@ -9,7 +9,7 @@ use phux_protocol::wire::frame::FrameKind;
 use phux_protocol::wire::framing::{self, FramingError};
 
 use super::{Session, SessionError};
-use crate::control::encode;
+use crate::handshake::encode;
 
 impl Session {
     /// Encode `frame` and write it to the server.

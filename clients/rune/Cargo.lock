@@ -2377,7 +2377,6 @@ dependencies = [
  "phux-config-core",
  "phux-core",
  "phux-dial",
- "phux-perf",
  "phux-protocol",
  "quinn",
  "rcgen",
@@ -2389,7 +2388,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "unicode-segmentation",
  "url",
  "uuid",
 ]

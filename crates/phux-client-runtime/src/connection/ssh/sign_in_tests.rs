@@ -9,33 +9,6 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// A sign-in that outlasts the dial's deadline, as a key waiting for a
-/// touch does, finishes before the dial starts: asked for once, not
-/// cut off and asked again on the next attempt. Its lock file goes.
-#[cfg(unix)]
-#[tokio::test]
-async fn a_sign_in_slower_than_the_dial_deadline_is_asked_for_once() {
-    // The lane fails at once.
-    let (_dir, asked) = fake_ssh("exit 1");
-    let destination = format!("me@slow-touch-{}", std::process::id());
-    let target = crate::connection::Target::ssh(destination.clone(), "phux".to_owned());
-    let options = crate::connection::ConnectOptions {
-        dial_timeout: std::time::Duration::from_millis(300),
-        ..Default::default()
-    };
-    let (_closer, mut close) = tokio::sync::watch::channel(false);
-    for _ in 0..2 {
-        assert!(super::sign_in(&target, &mut close).await.is_none());
-        let _ = crate::connection::establish::dial(&target, options).await;
-    }
-    let asked = std::fs::read_to_string(&asked).unwrap_or_default();
-    assert_eq!(asked.lines().count(), 1, "asked once");
-    if let Some(control) = phux_config_core::instance::ssh_control_dir(false) {
-        let lock = control.join(format!("{}.login", destination.replace(['@', '-'], "_")));
-        assert!(!lock.exists(), "{} is left behind", lock.display());
-    }
-}
-
 /// A one-shot dial signs in before its deadline: a sign-in that outlasts
 /// it still connects, rather than finding "no answer".
 #[cfg(unix)]

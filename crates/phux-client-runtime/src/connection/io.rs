@@ -11,22 +11,12 @@ use std::time::Duration;
 use bytes::{Bytes, BytesMut};
 use phux_dial::DialError;
 use phux_dial::ws::{WsActivity, WsReader, WsWriter, recv_activity_alive};
-use phux_protocol::wire::frame::{FrameKind, TYPE_PONG};
-use phux_protocol::wire::framing::{FramingError, LENGTH_PREFIX_LEN};
+use phux_protocol::wire::framing::FramingError;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::dial::dial_message;
 
 const MAX_INBOUND_BATCH: usize = 256;
-
-/// Whether `frame` is the `PONG` for `nonce`; decodes nothing but a `PONG`.
-pub(crate) fn is_pong(frame: &[u8], nonce: u64) -> bool {
-    frame.get(LENGTH_PREFIX_LEN) == Some(&TYPE_PONG)
-        && matches!(
-            FrameKind::decode(frame),
-            Ok((FrameKind::Pong { nonce: got }, [])) if got == nonce
-        )
-}
 
 /// How long a send may go without the kernel accepting another chunk.
 ///
@@ -243,16 +233,6 @@ impl Io {
         }
     }
 
-    /// QUIC's own smoothed round-trip estimate; `None` on the other lanes.
-    pub(crate) fn round_trip(&self) -> Option<std::time::Duration> {
-        match self {
-            Self::Stream {
-                quic: Some(link), ..
-            } => link.rtt(),
-            _ => None,
-        }
-    }
-
     /// Borrow a byte stream's reader and writer apart for duplex progress.
     pub(crate) fn stream_halves(&mut self) -> Option<(StreamRead<'_>, StreamWrite<'_>)> {
         let Self::Stream {
@@ -388,24 +368,6 @@ impl Io {
             .rebind(socket)
             .map_err(|error| format!("{name}: rebind: {error}"))?;
         Ok(true)
-    }
-
-    /// Close at once: a QUIC connection and its endpoint are told to go.
-    pub(crate) fn close(self) {
-        if let Self::Stream {
-            quic: Some(link), ..
-        } = &self
-        {
-            link.close();
-            match link {
-                QuicLink::Quinn { endpoint, .. } => {
-                    endpoint.close(quinn::VarInt::from_u32(0), b"");
-                }
-                // Shared by every dial on this runtime: it stays bound.
-                #[cfg(feature = "iroh")]
-                QuicLink::Iroh(_) => {}
-            }
-        }
     }
 
     /// Close and wait until the QUIC endpoint has delivered the close, so

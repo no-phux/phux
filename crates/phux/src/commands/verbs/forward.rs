@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use phux_client::blocks::Link;
 use phux_client::blocks::forward::{Calls, Failed, Here, to_here};
-use phux_client_runtime::control::forward::{LocalTarget, target_label};
+use phux_client_runtime::forward::{LocalTarget, target_label};
 use phux_config::machine_policy::Feature;
 use phux_protocol::forward::{ForwardListener, ForwardSpec};
 use phux_protocol::v2::forward::{ANNOUNCE, LIST, LISTEN, NEXT, Named, News, STOP};

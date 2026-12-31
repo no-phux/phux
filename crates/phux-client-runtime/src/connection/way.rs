@@ -8,10 +8,10 @@ use bytes::Bytes;
 use phux_dial::hub::BESIDE_OLD;
 use thiserror::Error;
 
-use super::driver::diagnose;
 use super::establish::{establish, plan, sign_in};
 use super::io::waits::Waits;
 use super::io::{Io, LinkError, SEND_BUDGET};
+use super::silence::diagnose;
 use super::trace::phase;
 use super::{ConnectionEnd, Target, Transport};
 use crate::dial::{Dial, dial_message, timed_out};
@@ -102,7 +102,7 @@ impl Way {
             Err(end) => Err(match diagnose(target, end).await {
                 ConnectionEnd::Refused(why) => WayError::Refused(why),
                 ConnectionEnd::Dropped(Some(why)) => WayError::broke(why),
-                _ => WayError::broke(format!("{name} is not reached")),
+                ConnectionEnd::Dropped(None) => WayError::broke(format!("{name} is not reached")),
             }),
         }
     }

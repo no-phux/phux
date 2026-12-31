@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use phux_client_runtime::agent_forward::{AgentServing, Consent, Question, local_agent};
-use phux_client_runtime::control::forward::AgentRequest;
+use phux_client_runtime::forward::AgentRequest;
 
 /// The question the client was last given. Only one is asked at a time.
 type Asked = Arc<Mutex<Option<Question>>>;

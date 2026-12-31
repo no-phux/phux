@@ -1,8 +1,7 @@
 //! From a planned [`Dial`] to an established [`Io`], once for every lane.
 //!
-//! The reconnecting driver plans its [`Target`] and establishes it here on
-//! every attempt; a one-shot [`crate::session::Session`] establishes the
-//! [`Dial`] it was handed. Failures stay typed ([`DialFailure`]) so each
+//! A [`Way`](super::Way) plans its [`Target`] and establishes it here; a
+//! [`crate::session::Session`] establishes the [`Dial`] it was handed. Failures stay typed ([`DialFailure`]) so each
 //! words and classifies them in its own vocabulary.
 
 use std::path::{Path, PathBuf};
@@ -12,8 +11,8 @@ use phux_dial::quic::QuicDial;
 use phux_dial::ws::WsDial;
 
 use super::io::Io;
-use super::{ConnectOptions, ConnectionEnd, Target};
-use crate::dial::{Dial, NoServer, PlanError, dial_message, timed_out};
+use super::{ConnectionEnd, Target};
+use crate::dial::{Dial, PlanError, dial_message};
 use crate::reconnect::is_fatal_refusal;
 
 /// Why a dial did not produce a link.
@@ -42,8 +41,8 @@ pub(crate) enum DialFailure {
 }
 
 impl DialFailure {
-    /// How the reconnecting driver treats this failure: a refusal no retry
-    /// can satisfy ends the session; everything else walks the ladder.
+    /// What this failure is to a caller that dials again: a refusal no retry
+    /// can satisfy, or a drop.
     pub(super) fn end(self, name: &str) -> ConnectionEnd {
         match self {
             Self::Uds { path, error } => ConnectionEnd::Dropped(Some(format!(
@@ -76,8 +75,7 @@ impl DialFailure {
     }
 }
 
-/// Sign in for `dial` ahead of its deadline, as the driver does before each
-/// attempt: a key that waits for a touch or an approval is not cut off. Only
+/// Sign in for `dial` ahead of its deadline: a key that waits for a touch or an approval is not cut off. Only
 /// an ssh lane has a sign-in.
 pub(crate) async fn sign_in(dial: &Dial) -> Result<(), DialFailure> {
     let Dial::Ssh {
@@ -177,25 +175,6 @@ async fn establish_quic(plan: &QuicDial) -> Result<Io, DialFailure> {
     Ok(Io::quic(endpoint, connection, stream))
 }
 
-/// The driver's dial for one attempt: plan `target` (a refused plan is
-/// configuration, which no retry changes; a name that did not resolve is
-/// retried), then establish it, all within
-/// `options.dial_timeout`. The plan, and the token it owns, is dropped as
-/// soon as the link is up.
-pub(super) async fn dial(target: &Target, options: ConnectOptions) -> Result<Io, ConnectionEnd> {
-    let name = target.name.as_str();
-    tokio::time::timeout(options.dial_timeout, async {
-        // As 1.x clients expect.
-        let plan = plan(target).await?.without_a_server(NoServer::Start);
-        establish(&plan).await.map_err(|failure| failure.end(name))
-    })
-    .await
-    .map_err(|_| {
-        super::trace::phase("dial_deadline");
-        ConnectionEnd::Dropped(Some(timed_out(name, options.dial_timeout)))
-    })?
-}
-
 /// What to dial for `target`.
 pub(super) async fn plan(target: &Target) -> Result<Dial, ConnectionEnd> {
     super::trace::phase("dial_plan_started");
@@ -210,6 +189,13 @@ pub(super) async fn plan(target: &Target) -> Result<Dial, ConnectionEnd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn dial(target: &Target) -> Result<Io, ConnectionEnd> {
+        let plan = plan(target).await?;
+        establish(&plan)
+            .await
+            .map_err(|failure| failure.end(&target.name))
+    }
 
     #[cfg(not(unix))]
     #[tokio::test]
@@ -228,12 +214,12 @@ mod tests {
         let mut target = Target::ws("ws://127.0.0.1:1");
         target.name = "mini".to_owned();
         target.token_file = Some(token);
-        let Err(err) = dial(&target, ConnectOptions::default()).await else {
+        let Err(err) = dial(&target).await else {
             panic!("a missing token file must refuse the dial");
         };
         let text = match err {
             ConnectionEnd::Refused(text) | ConnectionEnd::Dropped(Some(text)) => text,
-            other => panic!("unexpected end: {other:?}"),
+            other @ ConnectionEnd::Dropped(None) => panic!("unexpected end: {other:?}"),
         };
         assert!(
             text.contains("captured-token-file"),
@@ -247,7 +233,7 @@ mod tests {
     async fn an_unresolved_name_walks_the_ladder() {
         let mut target = Target::quic("mini.invalid:8788");
         target.name = "mini".to_owned();
-        match dial(&target, ConnectOptions::default()).await {
+        match dial(&target).await {
             Err(ConnectionEnd::Dropped(Some(text))) => {
                 assert!(text.contains("could not resolve"), "{text}");
             }
@@ -260,7 +246,7 @@ mod tests {
     async fn a_missing_socket_walks_the_ladder_naming_the_path() {
         let dir = tempfile::tempdir().expect("tempdir");
         let socket = dir.path().join("absent.sock");
-        let Err(end) = dial(&Target::uds(&socket), ConnectOptions::default()).await else {
+        let Err(end) = dial(&Target::uds(&socket)).await else {
             panic!("nothing listens there");
         };
         match end {

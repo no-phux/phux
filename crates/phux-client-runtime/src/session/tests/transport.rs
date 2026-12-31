@@ -175,3 +175,11 @@ fn the_pong_check_reads_only_a_matching_pong() {
         9
     ));
 }
+
+/// Whether `frame` is the `PONG` for `nonce`; decodes nothing but a `PONG`.
+fn is_pong(frame: &[u8], nonce: u64) -> bool {
+    matches!(
+        FrameKind::decode(frame),
+        Ok((FrameKind::Pong { nonce: got }, [])) if got == nonce
+    )
+}

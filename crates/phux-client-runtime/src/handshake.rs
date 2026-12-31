@@ -1,19 +1,23 @@
-//! `HELLO` and its acceptance, once for every client lane.
+//! `HELLO` and its acceptance.
 //!
-//! The reconnecting control plane ([`crate::control::ControlPlane`]) and the
-//! one-shot [`crate::session::Session`] both open with [`hello`] and turn the
-//! server's `HELLO_OK` into a [`ServerInfo`] through [`HelloOk::accept`], so
-//! the two cannot disagree about which handshakes they take. The acceptance
-//! rule itself is `phux_client_core::handshake::validate_hello_ok`, shared
-//! with every tokio-free frontend.
+//! A [`crate::session::Session`] opens with [`hello`] and turns the server's
+//! `HELLO_OK` into a [`ServerInfo`] through [`HelloOk::accept`]. The acceptance
+//! rule itself is `phux_client_core::handshake::validate_hello_ok`.
 
 use phux_client_core::handshake::{HelloOkError, validate_hello_ok};
 use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::caps::{
     BootstrapLimits, BootstrapProfile, ClientCapabilities, ClientPlatform, LayerSet,
-    ServerCapabilities, ServerFeature, ServerFeatureExt, ServerFeatureExtSet, ServerFeatureSet,
+    ServerCapabilities, ServerFeature, ServerFeatureExtSet, ServerFeatureSet,
 };
 use phux_protocol::wire::frame::FrameKind;
+
+/// `frame` as the bytes that go on the wire.
+pub(crate) fn encode(frame: &FrameKind) -> Vec<u8> {
+    let mut encoded = bytes::BytesMut::new();
+    frame.encode(&mut encoded);
+    encoded.to_vec()
+}
 
 /// The `HELLO` a client opens every connection with: this build's protocol
 /// triple and the capabilities it offers.
@@ -99,12 +103,6 @@ impl ServerInfo {
     #[must_use]
     pub const fn has(&self, feature: ServerFeature) -> bool {
         self.features.contains(feature)
-    }
-
-    /// Whether the server advertised an extended feature.
-    #[must_use]
-    pub(crate) const fn has_ext(&self, feature: ServerFeatureExt) -> bool {
-        self.features_ext.contains(feature)
     }
 
     /// The synchronization terms a frame decoder and a replica follow.

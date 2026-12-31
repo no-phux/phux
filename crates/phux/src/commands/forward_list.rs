@@ -116,7 +116,7 @@ impl Row {
 }
 
 fn label(host: &str, port: u16) -> String {
-    phux_client_runtime::control::forward::target_label(host, port)
+    phux_client_runtime::forward::target_label(host, port)
 }
 
 fn listener_json(listener: &ForwardListener) -> serde_json::Value {

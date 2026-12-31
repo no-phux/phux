@@ -19,7 +19,7 @@ use phux_protocol::forward::{
     SSH_AGENTC_REQUEST_IDENTITIES, SSH_AGENTC_SIGN_REQUEST, sign_request_key,
 };
 
-pub use crate::control::forward::{AgentRequest, request_in};
+pub use crate::forward::{AgentRequest, request_in};
 
 /// How long the server waits for an answer; past it a signature is wasted.
 const DEADLINE: Duration = Duration::from_secs(AGENT_REQUEST_SECS);

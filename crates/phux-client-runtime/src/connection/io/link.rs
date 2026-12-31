@@ -54,22 +54,6 @@ impl QuicLink {
         }
     }
 
-    /// The connection's smoothed round-trip estimate.
-    #[cfg_attr(
-        not(feature = "iroh"),
-        expect(
-            clippy::unnecessary_wraps,
-            reason = "an iroh path may have no estimate yet"
-        )
-    )]
-    pub(super) fn rtt(&self) -> Option<std::time::Duration> {
-        match self {
-            Self::Quinn { connection, .. } => Some(connection.rtt()),
-            #[cfg(feature = "iroh")]
-            Self::Iroh(link) => link.rtt(),
-        }
-    }
-
     /// How the connection was closed, as a dial error, once it has been.
     pub(super) fn close_error(&self) -> Option<DialError> {
         match self {

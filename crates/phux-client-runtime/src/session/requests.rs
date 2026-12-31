@@ -7,7 +7,7 @@ use phux_protocol::wire::frame::{Command, CommandResult, FrameKind, Scope, Spawn
 
 use super::reply::refusal_for;
 use super::{Answer, Reply, Session, SessionError};
-use crate::control::forward::request_in;
+use crate::forward::request_in;
 
 /// One metadata value: the bytes, or `None` for an unset key.
 type MetadataValue = Option<Vec<u8>>;

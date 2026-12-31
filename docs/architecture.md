@@ -96,8 +96,8 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-tile` | what a program has that makes tiles of pictures: its connection as a creator, coming back after an upgrade, its folder, the newest picture |
 | `phux-window` | programs with windows as blocks: on Linux each on a screen of its own that nobody sits at, and what is on the screen of whoever sits there |
 | `phux-frozen` | frozen persisted-format fixtures; test support |
-| `phux-client-core` | sans-IO session kernel, layout, predictive echo |
-| `phux-client-runtime` | native client: dialing, reconnect, engine thread, grid publication |
+| `phux-client-core` | what a client keeps of a session, and the picture of a terminal; no I/O |
+| `phux-client-runtime` | reaching a server: dialing, sign-in, pairing, sessions, port forwards |
 | `phux-client` | headless client behind CLI and MCP |
 | `phux-resource` | kind-neutral substrate: stream, lifecycle, facets, companions |
 | `phux-talk` | conversations with agents through their own APIs, on a thread beside the server's |
@@ -140,25 +140,14 @@ These hold because a gate fails when they break.
 
 ## Clients
 
-`phux-client-core` takes frames and returns effects without I/O.
-`phux-client-runtime` adds dialing, reconnect, an engine thread for replicas,
-and a publication table; Rune uses it, while the TUI and browser run the
-kernel in their own loops. The [consumer contract](./embedding.md) owns epochs, delivery, and draw-list rules.
-
-The native driver owns shared-control locking, resumable engine round trips,
-clocks/backoff, and attempt tracing. It releases the control lock during an
-engine batch, then folds outcomes only into the connection epoch that issued
-them; a retired completion cannot reset a replacement publication.
-`ControlPlane::new(now, options)` and `observe_time(now)` take explicit
-monotonic observations (input, upload, and organization expiry never sample a
-platform clock). Connected and embedded `Client` frame pumps share the native
-handoff; direct control-plane drivers supply fresh observations themselves.
-Native construction/lifetime and callback retirement stay separate from the
-synchronous handle.
+`phux-client-core` keeps what a client knows of a session and of each terminal,
+without I/O. `phux-client-runtime` reaches a server: it dials, signs in, pairs
+and forwards ports. `phux-client` puts the two together for the commands, MCP
+and [your own program](./embedding.md).
 
 The terminal UI (`blood/client`) paints pane interiors from libghostty and its
-chrome into one buffer of cells, and writes what changed. Rune paints the runtime draw
-list with the [Rune](https://github.com/anomalyco/rune) framework.
+chrome into one buffer of cells, and writes what changed. The desktop app
+(`blood/desktop`) and the phone apps draw the same tiles in windows.
 
 ### Layout stability
 

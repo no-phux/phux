@@ -126,26 +126,6 @@ pub fn master_options(dir: &Path) -> Vec<String> {
 /// client's own executable knows to answer one prompt and exit.
 pub const ASKPASS_ENV: &str = "PHUX_ASKPASS";
 
-/// Before each attempt on an ssh target, sign in ([`master::ensure`]),
-/// through its askpass program if it has one. Outside the dial's deadline,
-/// so a key that waits for a touch or an approval is not cut off and asked
-/// again. `Some` ends the session: a refusal, or the consumer closing it
-/// meanwhile.
-pub(super) async fn sign_in(
-    target: &super::Target,
-    close: &mut tokio::sync::watch::Receiver<bool>,
-) -> Option<super::ConnectionEnd> {
-    let super::Transport::Ssh { destination, .. } = &target.transport else {
-        return None;
-    };
-    tokio::select! {
-        signed_in = master::ensure(destination, target.ssh_askpass.as_deref()) => {
-            signed_in.err().map(super::ConnectionEnd::Refused)
-        }
-        _ = close.wait_for(|closed| *closed) => Some(super::ConnectionEnd::Closed),
-    }
-}
-
 /// The ssh program: `$PHUX_SSH` when set, otherwise `ssh`.
 #[must_use]
 pub fn program() -> std::ffi::OsString {
