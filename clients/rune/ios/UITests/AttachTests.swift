@@ -5,7 +5,7 @@ import XCTest
 /// `cargo xtask ios qualify` puts the photo and the video in the library, and gives `TEST_RUNNER_*`.
 final class AttachTests: XCTestCase {
     private let given = ProcessInfo.processInfo.environment
-    private lazy var app = XCUIApplication(bundleIdentifier: given["PHUX_APP"] ?? "")
+    private lazy var app = XCUIApplication(bundleIdentifier: given["ATTACH_APP"] ?? "")
 
     override func setUp() { continueAfterFailure = false }
 
@@ -25,7 +25,7 @@ final class AttachTests: XCTestCase {
     @MainActor
     private func openPane() throws {
         if !clip.waitForExistence(timeout: 20) {
-            let session = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", given["PHUX_SESSION"] ?? "")).firstMatch
+            let session = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", given["ATTACH_SESSION"] ?? "")).firstMatch
             if session.waitForExistence(timeout: 20) { session.tap() }
         }
         if !clip.waitForExistence(timeout: 5) { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap() }
@@ -63,7 +63,7 @@ final class AttachTests: XCTestCase {
     }
 
     private func uploads() -> [URL] {
-        let all = FileManager.default.enumerator(at: URL(filePath: given["PHUX_DATA"] ?? ""), includingPropertiesForKeys: nil)
+        let all = FileManager.default.enumerator(at: URL(filePath: given["ATTACH_DATA"] ?? ""), includingPropertiesForKeys: nil)
         return (all?.compactMap { $0 as? URL } ?? []).filter { $0.path.contains("/uploads/") }
     }
 

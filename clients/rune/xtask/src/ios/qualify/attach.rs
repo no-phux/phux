@@ -115,7 +115,7 @@ impl Lane {
             ("SESSION", SESSION.to_owned()),
             ("DATA", text(&self.scratch.join("data"))),
         ] {
-            env.insert(format!("TEST_RUNNER_PHUX_{name}").into(), value.into());
+            env.insert(format!("TEST_RUNNER_ATTACH_{name}").into(), value.into());
         }
         let udid = self.owned()?.to_uppercase();
         let line = [
