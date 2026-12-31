@@ -83,6 +83,8 @@ struct HandChoices: Decodable {
     }
     /// Where an agent was last started on a computer.
     struct Last: Decodable { let host, folder: String }
+    /// How many need the person, as the app's own list counts them: approvals too, which are no pane.
+    var waiting = 0
     let hosts: [String]
     let panes: [Pane]
     let last: [Last]
