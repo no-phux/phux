@@ -361,6 +361,7 @@ fn rights(case: &Case<'_>, out: &mut Faults) {
         Op::SessionRename { session, .. }
         | Op::SessionSetLifetime { session, .. }
         | Op::SessionSetProject { session, .. }
+        | Op::SessionNotices { session, .. }
         | Op::SessionAccept { session, .. } => {
             vec![(Verb::Organize, Record::Session(*session))]
         }

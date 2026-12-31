@@ -241,7 +241,10 @@ takes `--json`.
 `phux notify-mode TARGET unread-only` leaves a pane its marks and counts and
 takes its toast, sound and system notification; `off` takes the counts too, and
 `on` brings all of it back. It is for every client, stays over restarts, and
-`phux ls` shows it (`notices` in the JSON). An approval is still told, a
+`phux ls` and `phux resource show` show it (`notices` in the JSON). For a
+session it also holds for the panes made in it later. `phux spawn --notify off`
+makes one pane that is quiet from its start, and `phux new --notify off` a
+quiet session. An approval is still told, a
 question asked in the pane is not. What phux 1.x muted is not muted in 2.0.
 
 ## Notes

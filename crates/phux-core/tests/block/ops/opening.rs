@@ -1,8 +1,8 @@
 //! Opening blocks, alone and by the tab.
 
 use phux_core::block::{
-    ActsFor, Axis, BlockRef, Claim, CloseTarget, Evidence, Home, LayoutNode, NewBlock, NewTab, Op,
-    Party, PlaceAt, Record, Refusal, Role, Share, Side,
+    ActsFor, Axis, BlockRef, Claim, CloseTarget, Evidence, Home, LayoutNode, NewBlock, NewTab,
+    Notices, Op, Party, PlaceAt, Record, Refusal, Role, Share, Side,
 };
 use phux_core::{Attrs, SessionLifetime, Verb};
 
@@ -72,6 +72,47 @@ fn a_tab_opens_whole_or_not_at_all() {
         assert!(matches!(host.refused(op), Refusal::Layout(_)));
     }
     assert_eq!(host.model, before);
+}
+
+/// It says what is heard of it from its first record on, and takes that from
+/// its session where the request says nothing.
+#[test]
+fn a_block_is_quiet_from_its_start() {
+    let mut host = Host::new();
+    let session = host.work();
+    let there = host.block(new_tab(session));
+    let quiet = |notices| NewBlock {
+        notices,
+        ..new_block(LOCAL)
+    };
+    let heard = |host: &Host, key| host.model.block(key).unwrap().notices.known().copied();
+    let off = host.open(quiet(Some(Notices::Off)), new_tab(session));
+    assert_eq!(heard(&host, off), Some(Notices::Off));
+
+    let quieter = host.ok(Op::SessionNotices {
+        session,
+        notices: Notices::UnreadOnly,
+    });
+    assert_eq!(heard(&host, there), Some(Notices::On));
+    let later = host.open(quiet(None), beside(there, Side::Left));
+    assert_eq!(heard(&host, later), Some(Notices::UnreadOnly));
+    let loud = host.open(quiet(Some(Notices::On)), new_tab(session));
+    assert_eq!(heard(&host, loud), Some(Notices::On));
+
+    host.ok(Op::Undo {
+        original: quieter.operation,
+    });
+    let after = host.open(quiet(None), new_tab(session));
+    assert_eq!(heard(&host, after), Some(Notices::On));
+
+    // As for one that is there: who may only open blocks does not decide it.
+    let on = Record::Session(session);
+    host.forbidden.push((Verb::Organize, on.clone()));
+    let refused = host.refused(open(quiet(Some(Notices::Off)), new_tab(session)));
+    let bound_to = None;
+    let verb = Verb::Organize;
+    assert_eq!(refused, Refusal::Unauthorized { verb, on, bound_to });
+    host.open(quiet(None), new_tab(session));
 }
 
 #[test]

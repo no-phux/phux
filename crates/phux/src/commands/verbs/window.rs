@@ -65,7 +65,9 @@ struct Way {
 /// A terminal, and right of it the screen on which all opens that is started in
 /// it. The screen goes with the terminal.
 pub(super) async fn with_a_screen(server: &mut Server, want: ToMake) -> Result<Made, Refusal> {
-    let screen = Request::open(&phux_window::app(&Options::default())?, want.at?, None);
+    let mut screen = phux_window::app(&Options::default())?;
+    screen.block.notices = want.notices;
+    let screen = Request::open(&screen, want.at?, None);
     let applied = server.make(None, &screen).await?;
     let screen = applied.blocks.first().map(|made| made.block);
     let screen = screen.ok_or_else(|| LinkError::Nonsense("no screen was made".to_owned()))?;

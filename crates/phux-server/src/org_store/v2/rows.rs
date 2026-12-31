@@ -202,6 +202,7 @@ pub(super) fn plain_session(key: SessionKey, now: Stamp) -> Session {
         lifetime: SessionLifetime::Persistent,
         awaiting: false,
         place: None,
+        notices: Open::default(),
         tabs: Vec::new(),
         view: PAST_ANY,
         attrs: Attrs::default().into(),

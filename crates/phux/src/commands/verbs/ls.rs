@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::blocks::{BlockRow, RowPlace, same};
+use phux_client::blocks::{BlockRow, RowPlace, heard as heard_word, same};
 use phux_client::org::KeyNames;
 use phux_core::ResourceKey;
 use phux_core::activation::SessionLifetime;
@@ -64,6 +64,8 @@ struct SessionRow {
     project_link: Option<String>,
     attached: bool,
     attached_clients: usize,
+    /// What a person hears of a block that is made in it.
+    notices: &'static str,
     /// How many of its blocks wait for a person.
     needs_you: u32,
     /// How many finished or asked for attention since a person looked.
@@ -276,6 +278,7 @@ fn session_row(line: &SessionLine, clients: usize) -> Result<SessionRow, LinkErr
         empty: line.blocks == 0,
         lifetime: session.lifetime,
         project_link: session.attrs.project_link.clone(),
+        notices: heard_word(&session.notices),
         attached: clients > 0,
         attached_clients: clients,
         needs_you: line.needs_you,

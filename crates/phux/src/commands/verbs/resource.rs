@@ -200,6 +200,7 @@ fn print_show(doc: &Shown<'_>) {
     }
     outln!("title: {}", doc.title);
     outln!("state: {}", doc.block.state);
+    outln!("notify: {}", doc.block.notices.replace('_', "-"));
     if let Some(exit) = &doc.exit {
         outln!("exit: {}", describe_exit(exit));
     }
