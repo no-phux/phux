@@ -29,3 +29,25 @@ pub fn hold_key(key: u32, mods: u32, command: str) needs { AppSys } fails { KeyE
 
 /// Lets it go.
 pub fn free_key() needs { AppSys } { if std.os.target() is .Linux { let _ = AppSys.hold_key(0, 0, "") } }
+
+/// A screen of a Mac: x, y, width and height, in points from the bottom left of the main one.
+@derive(Copy)
+pub struct Screen {
+    pub frame: [f32; 4],
+    /// Without the menu bar and the Dock.
+    pub room: [f32; 4],
+}
+
+/// Where the pointer is, and the screens, the main one first. None but on a Mac.
+pub fn screens() -> ((f32, f32), Vec<Screen>) needs { AppSys } {
+    let out: Vec<Screen> = []
+    if !(std.os.target() is .MacOs) { return ((0.0, 0.0), out) }
+    // The pointer and 16 screens.
+    let raw: [f32; 130] = [0.0; 130]
+    let n = AppSys.screens(mut raw)
+    for i in 0..n {
+        let at = 2 + i * 8
+        out.push(Screen { frame: [raw[at], raw[at + 1], raw[at + 2], raw[at + 3]], room: [raw[at + 4], raw[at + 5], raw[at + 6], raw[at + 7]] })
+    }
+    ((raw[0], raw[1]), out)
+}

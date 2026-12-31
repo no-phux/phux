@@ -74,3 +74,26 @@ int32_t phux_native_title_press(uint64_t window, uint32_t clicks) {
     else if (press.window == w && (NSEvent.pressedMouseButtons & 1)) [w performWindowDragWithEvent:press];
     return NATIVE_OK;
 }
+
+uint64_t phux_native_screens(float *out, uint64_t cap) {
+    if (!out || cap < 2) return 0;
+    uint64_t n = 0;
+    @autoreleasepool {
+        NSPoint pointer = NSEvent.mouseLocation;
+        out[0] = (float)pointer.x;
+        out[1] = (float)pointer.y;
+        for (NSScreen *screen in NSScreen.screens) {
+            if (cap - 2 < (n + 1) * 8) break;
+            NSRect parts[2] = { screen.frame, screen.visibleFrame };
+            for (int i = 0; i < 2; i++) {
+                float *to = out + 2 + n * 8 + i * 4;
+                to[0] = (float)NSMinX(parts[i]);
+                to[1] = (float)NSMinY(parts[i]);
+                to[2] = (float)NSWidth(parts[i]);
+                to[3] = (float)NSHeight(parts[i]);
+            }
+            n++;
+        }
+    }
+    return n;
+}

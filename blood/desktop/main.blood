@@ -178,6 +178,7 @@ pub fn main() -> u8 needs { Io } {
             // A busy turn has already spent part (sometimes all) of the wait.
             let before_wait = std.sys.Clock.now()
             if !scripted { if wake is .Some(t) { native.wake_in(t.saturating_sub(before_wait)) } }
+            place_new(mut a, opens)
             let host = std.num.max(r.now_ns(), ui.WindowHost.now_ns())
             let more = r.next(mut a,
                 |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| shell(a, opens, wake, before_wait, host, watched, mut sh),
@@ -283,6 +284,7 @@ priv fn startup_settings(mut a: desk.app.App, scripted: bool) needs { Io, native
     let (layers, read) = first_look(mut a, bphux.net.config_path())
     if !scripted { native.repeat_letters(read.repeat_letters) }
     a.old_app = old_app(a.mac)
+    a.manner.screen = read.manner.screen
     a.icons.home = std.sys.Env.var("HOME") ?? ""
     a.quick = read.keeps_quick(layers, std.sys.Fs.read_text(a.old_app) ?? "", a.mac)
 }
@@ -312,7 +314,7 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
     for w in a.windows {
         let win = w.id
         // Its place is still to be worked out.
-        if w.is_quick() && w.opens is .None { continue }
+        if w.unplaced || w.is_quick() && w.opens is .None { continue }
         // The title it opens with is its app id on Wayland, and stays so whatever the title becomes.
         let size = w.opens ?? opens
         let origin: Option<ui.app.Point> = if w.opens_at is .Some(at) { .Some(ui.app.Point { x: at.0, y: at.1 }) } else { .None }

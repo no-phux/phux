@@ -23,6 +23,7 @@ that only the older app reads.
 | `notifications` | Reads it, unless `[notifications] mode` is set |
 | `cursor-style` | Reads it, but a program that asks for a bar or underline gets it |
 | `cursor-blink` | Reads only `"off"` |
+| `new-window-screen` | Reads it on a Mac ([its section](#the-screen-of-a-new-app-window)). On Linux the desktop decides |
 | `quick-terminal` | Reads it, until `desktop.toml` has a `quick-key` |
 | `theme`, `[rune.keys]` | [Copies it once](./move-desktop.md#copied-once); then `theme` and `[keys]` in `desktop.toml` count |
 | `[rune.activity]`: `notify` | Copies it once, when it is `false` for both `done` and `failed`; then `notify-ended` in `desktop.toml` counts |
@@ -34,7 +35,7 @@ that only the older app reads.
 | `cell-width`, `font-weight`, `font-features` | No |
 | `tab-bar`, `tab-previews`, `folded-tabs-shown`, `title-bar` | No |
 | `sidebar-width`, `sidebar-hover-peek`, `notifications-corner` | No |
-| `smooth-scroll`, `trackpad-gestures`, `new-window-screen` | No |
+| `smooth-scroll`, `trackpad-gestures` | No |
 | `quick-terminal-private`, `chief`, `ssh-agent`, `answer-hold-ms` | No |
 | `markdown-viewer`; `badge` and `bounce` in `[rune.activity]` | No |
 | `[sidebar] view` and `[sidebar.views]` | No |
@@ -126,6 +127,29 @@ opened from the Dock, which misses your shell's `SSH_AUTH_SOCK`
 ([SSH](./ssh.md)).
 In the older app, `smooth-scroll` and `trackpad-gestures` stay on unless false,
 and `[rune.keys]` binds the shortcuts ([Key bindings](./keys.md#rune-shortcuts)).
+
+## The screen of a new app window
+
+On a Mac with several screens, `new-window-screen` says which one a new app window
+opens on:
+
+```toml
+[rune]
+new-window-screen = "mouse"       # "current" (default), "mouse" or "main"
+```
+
+| Value | A new app window opens |
+| --- | --- |
+| `"current"` | A step beside the newest one |
+| `"mouse"` | On the screen with the pointer |
+| `"main"` | On the main display of System Settings › Displays |
+
+When the newest one is on that screen already, the next opens a step beside it, as
+with `"current"`. What was open last time comes back to that screen too. When Phux
+Blood had several open, each comes back where it was.
+
+On Linux Phux Blood leaves the place to the desktop. Wayland lets no app choose it,
+so look for this setting in your desktop or compositor.
 
 ## Program activity
 

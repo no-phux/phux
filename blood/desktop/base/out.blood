@@ -205,6 +205,10 @@ pub enum Meta { Off, Both, Left, Right }
 @derive(Copy, Eq)
 pub enum Motion { Smooth, Snappy }
 
+/// The screen that a new window opens on: that of the newest one, the one with the pointer, or the Mac's main one.
+@derive(Copy, Eq, Show)
+pub enum OnScreen { Current, Mouse, Main }
+
 /// How the panes look and behave, besides colours and text size.
 @derive(Copy, Eq)
 pub struct Manner {
@@ -232,6 +236,8 @@ pub struct Manner {
     pub secure: bool = true,
     /// An icon in the menu bar says how much waits. Only a Mac has it.
     pub icon: bool = false,
+    /// Only a Mac lets an app choose.
+    pub screen: OnScreen = .Current,
 }
 
 /// What is heard at a bell, and with a notice of each kind: the name of a sound, a file, or "" for the system's alert.

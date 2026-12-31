@@ -1,0 +1,78 @@
+/// Which screen a new window opens on, with made-up screens.
+namespace desk.app
+
+/// The main one, and a larger one on its left that begins lower.
+priv const SCREENS: [Screen; 2] = [
+    Screen { frame: ui.Rect { x: 0.0, y: 0.0, w: 1500.0, h: 1000.0 }, room: ui.Rect { x: 0.0, y: 60.0, w: 1500.0, h: 900.0 } },
+    Screen { frame: ui.Rect { x: -2000.0, y: -200.0, w: 2000.0, h: 1200.0 }, room: ui.Rect { x: -2000.0, y: -200.0, w: 2000.0, h: 1170.0 } },
+]
+priv const ON_MAIN: (f32, f32) = (700.0, 500.0)
+priv const ON_LEFT: (f32, f32) = (-5.0, 500.0)
+priv const SIZE: (f32, f32) = (1000.0, 600.0)
+
+/// Where a second window opens, when the first is at `last`.
+priv fn second_at(mac: bool, screen: desk.base.OnScreen, last: (f32, f32), pointer: (f32, f32)) -> Option<(f32, f32)> {
+    let a = App.new(mac)
+    a.open_window("", .Last)
+    a.windows[0].place = .Some(last)
+    a.manner.screen = screen
+    a.open_window("", .Last)
+    a.place_new(SCREENS, pointer, SIZE)
+    assert !a.windows[1].unplaced
+    a.windows[1].opens_at
+}
+
+test "a new window opens on the screen that the settings name" {
+    // On the main one: a step beside the last, whichever screen has the pointer.
+    assert second_at(true, .Current, (40.0, 100.0), ON_LEFT) == .Some((64.0, 76.0))
+    assert second_at(true, .Main, (40.0, 100.0), ON_LEFT) == .Some((64.0, 76.0))
+    assert second_at(true, .Mouse, (40.0, 100.0), ON_MAIN) == .Some((64.0, 76.0))
+    // On another one: in its middle, a little above it.
+    assert second_at(true, .Mouse, (40.0, 100.0), ON_LEFT) == .Some((-1500.0, 180.0))
+    assert second_at(true, .Main, (-1800.0, 100.0), ON_LEFT) == .Some((250.0, 260.0))
+    assert second_at(true, .Current, (-1800.0, 100.0), ON_MAIN) == .Some((-1776.0, 76.0))
+    // Elsewhere the desktop decides.
+    assert second_at(false, .Mouse, (40.0, 100.0), ON_LEFT) is .None
+}
+
+test "the edge between two screens belongs to one of them, and a pointer on none means the main one" {
+    let below = Screen { frame: ui.Rect { x: 0.0, y: -800.0, w: 1500.0, h: 800.0 }, room: ui.Rect { x: 0.0, y: -800.0, w: 1500.0, h: 800.0 } }
+    let all = [SCREENS[0], below]
+    for (y, bottom) in [(0.0f32, -800.0f32), (1.0, 0.0), (1000.0, 0.0), (9000.0, 0.0)] {
+        assert chosen(.Mouse, all, (10.0, y)) is .Some(s) && s.frame.y == bottom
+    }
+    assert chosen(.Main, [], ON_MAIN) is .None
+}
+
+test "a window larger than the screen has its title in view" {
+    let small = Screen { frame: ui.Rect { x: 0.0, y: 0.0, w: 800.0, h: 500.0 }, room: ui.Rect { x: 0.0, y: 0.0, w: 800.0, h: 470.0 } }
+    assert place_on(small, SIZE, .None) == (0.0, -130.0)
+}
+
+test "two windows that open at once do not hide each other" {
+    let a = App.new(true)
+    a.manner.screen = .Main
+    a.open_window("", .Last)
+    a.place_new(SCREENS, ON_LEFT, SIZE)
+    a.open_window("", .Last)
+    a.place_new(SCREENS, ON_LEFT, SIZE)
+    assert a.windows[0].opens_at == .Some((250.0, 260.0)) && a.windows[1].opens_at == .Some((274.0, 236.0))
+}
+
+/// Where the windows of the last start open, that were at `places`, on a Mac whose main screen is asked for.
+priv fn back_at(places: [(f32, f32)], crashed: bool) -> Vec<Option<(f32, f32)>> {
+    let windows = ["{\"place\":[${p.0},${p.1}],\"frames\":[{\"session\":\"work\"}]}" for p in places]
+    let text = "{\"windows\":[${std.text.join(windows, ",")}]}"
+    let again = App.new(true)
+    again.manner.screen = .Main
+    if crashed { assert again.come_back(text, "It crashed.") } else { assert again.restore(text) }
+    again.place_new(SCREENS, ON_LEFT, SIZE)
+    [w.opens_at for w in again.windows]
+}
+
+test "the only window of the last start comes to the screen that is asked for, and several stay where they were" {
+    assert back_at([(-1800.0, 100.0)], false) == [.Some((250.0, 260.0))]
+    assert back_at([(30.0, 100.0)], false) == [.Some((30.0, 100.0))]
+    assert back_at([(-1800.0, 100.0)], true) == [.Some((-1800.0, 100.0))]
+    assert back_at([(-1800.0, 100.0), (30.0, 100.0)], false) == [.Some((-1800.0, 100.0)), .Some((30.0, 100.0))]
+}

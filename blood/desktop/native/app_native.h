@@ -126,6 +126,10 @@ uint64_t phux_native_program(uint8_t *out, uint64_t cap);
 /* The person quit. What goes wrong from here on ends the app. */
 void phux_native_quits(void);
 
+/* macOS. Writes the pointer's x and y, then x, y, width and height of each screen and of its part without the menu bar
+ * and the Dock, in points from the bottom left of the main screen, which comes first. Returns how many screens fit. */
+uint64_t phux_native_screens(float *out, uint64_t cap);
+
 /* macOS. An alert of the system that stays when this program is gone. */
 void phux_native_tell(const uint8_t *title, uint64_t title_len, const uint8_t *text, uint64_t text_len);
 

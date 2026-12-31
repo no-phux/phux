@@ -41,6 +41,20 @@ pub fn Read.look(mut r: Read, layers: [bphux.input.Layer], rune: toml.Value) {
         },
         .Some(_) | .None => .Off,
     }
+    r.manner.screen = r.screen(layers, rune)
+}
+
+priv fn Read.screen(mut r: Read, layers: [bphux.input.Layer], rune: toml.Value) -> desk.base.OnScreen {
+    if rune.get("new-window-screen") is .None { return .Current }
+    match rune.get_str("new-window-screen") ?? "" {
+        "current" => .Current,
+        "mouse" => .Mouse,
+        "main" => .Main,
+        _ => {
+            r.fault = "${place_of(layers, "new-window-screen")}: new-window-screen must be current, mouse or main. Current is in use."
+            .Current
+        },
+    }
 }
 
 pub fn Read.room(mut r: Read, own: str, doc: toml.Value) {

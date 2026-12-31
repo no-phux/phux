@@ -160,6 +160,15 @@ priv fn place_quick(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.A
     a.windows[i].lay_quick(at.visible_rect(), at.top_left_origin())
 }
 
+/// Where new windows come, when the settings name a screen. `size` is what one opens with that has none of its own.
+priv fn place_new(mut a: desk.app.App, size: (f32, f32)) needs { native.AppSys } {
+    if !a.windows.any({ w => w.unplaced }) { return }
+    let (pointer, all) = native.screens()
+    a.place_new([desk.app.Screen { frame: rect_of(s.frame), room: rect_of(s.room) } for s in all], pointer, size)
+}
+
+priv fn rect_of(s: [f32; 4]) -> ui.Rect { ui.Rect.new(s[0], s[1], s[2], s[3]) }
+
 /// Measures the letters for each screen that has a window, when the font, its size or a screen is another.
 priv fn measure_screens(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
     a.panes.resize(a.look.size, a.manner.line)

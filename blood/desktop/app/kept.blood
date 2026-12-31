@@ -40,6 +40,8 @@ pub fn App.restore(mut a: App, text: str) -> bool {
         a.windows[i].opens_at = pair(w.place)
         a.windows[i].place = pair(w.place)
     }
+    // Several keep the order that the person gave them, and so does what a crash took.
+    if a.windows.len() > 1 || a.comes_back { for w in mut a.windows { w.unplaced = false } }
     !a.windows.is_empty()
 }
 
