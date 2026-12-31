@@ -154,3 +154,17 @@ fn hangul_syllables_keep_their_final_consonant() {
         30,
     );
 }
+
+#[test]
+fn chords_of_a_layout_without_latin_letters_go_by_place() {
+    if !darwin() {
+        return;
+    }
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, include_str!("swift/key_place.swift"));
+    execute(
+        &[&sources().join("KeyPlace.swift"), &main],
+        Some(&apple_environment().unwrap()),
+        30,
+    );
+}
