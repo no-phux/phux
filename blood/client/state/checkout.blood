@@ -13,6 +13,10 @@ pub enum CheckoutAsk {
     Diff { path: str, area: CheckoutArea },
     /// The start of any file on the pane's computer, by its whole path.
     File { path: str },
+    /// Whether something is at that whole path. `File` when it is, `Refused` with `NOT_THERE` when it is not.
+    There { path: str },
+    /// The home folder on the pane's computer.
+    Home,
     /// Whether something was written: in the checkout, or in the one file `path` when it is not empty. Answered at once
     /// when that is not as `seen` says, else when it changes, and after some time in any case.
     Wait { seen: str, path: str },
@@ -53,6 +57,7 @@ pub enum CheckoutAnswer {
     Status(Checkout),
     Diff(FileDiff),
     File(FileText),
+    Home(str),
     /// How it is now: the next `seen`.
     Stamp(str),
     /// In words for the person.
@@ -65,6 +70,12 @@ pub struct CheckedOut { pub request: u32, pub answer: CheckoutAnswer }
 /// The most of a file that is asked for. A picture is nothing without its end, so more of it: all that a server sends.
 priv const FILE_BYTES: u32 = 1048576
 priv const PICTURE_BYTES: u32 = 8388608
+
+/// How a server answers what is in a folder.
+priv const LISTING: str = "host.reply/1"
+
+/// Why, when nothing is at a path.
+pub const NOT_THERE: str = "That file is not there."
 
 /// By its name.
 pub fn is_picture(path: str) -> bool {
@@ -80,6 +91,8 @@ priv fn question_json(ask: CheckoutAsk) -> str {
         .Diff { path, area } => "{\"op\":\"diff\",\"path\":${std.json.encode(path)},\"area\":\"${area_word(area)}\"}",
         .Wait { seen, path } => "{\"op\":\"wait\",\"seen\":${std.json.encode(seen)}${if path.is_empty() { "" } else { ",\"path\":${std.json.encode(path)}" }}}",
         .File { path } => "{\"path\":${std.json.encode(path)},\"offset\":0,\"max_bytes\":${most_of(path)}}",
+        .There { path } => "{\"path\":${std.json.encode(path)},\"offset\":0,\"max_bytes\":1}",
+        .Home => "{\"path\":\"\"}",
     }
 }
 
@@ -102,7 +115,8 @@ pub fn Core.check_out(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
     let n = c.ask(.Checkout)
     let why = c.host_cannot(.Some(pane.clone()))
     if !why.is_empty() { c.waiting.retain { w => w.request != n }; c.checked.push(CheckedOut { request: n, answer: .Refused { why } }); return n }
-    if ask is .File { .. } { bphux.server.ask_host(mut c.out, n, "host.file", question_json(ask)); return n }
+    if ask is .Home { bphux.server.ask_host(mut c.out, n, "host.folder", question_json(ask)); return n }
+    if ask is .File { .. } | .There { .. } { bphux.server.ask_host(mut c.out, n, "host.file", question_json(ask)); return n }
     let folder = c.folder_of(pane)
     if !folder.is_empty() {
         bphux.server.ask_host(mut c.out, n, "host.checkout", "{\"folder\":${std.json.encode(folder)},\"request\":${question_json(ask)}}")
@@ -131,10 +145,12 @@ pub fn Core.host_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Mal
         .Lent => c.lent(bytes)?,
         .Approvals { seen } => c.approvals_said(seen, bytes),
         .Decided { id } => c.approval_decided(id, .Done, ""),
-        _ => if form == bphux.server.PIECE { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) },
+        _ => if form == bphux.server.PIECE { c.got_file(request, bytes, mut at)? } else if form == LISTING { c.checked.push(CheckedOut { request, answer: home_of(bphux.read_listing(bytes)?) }) } else { c.checked_out(request, bytes) },
     }
     true
 }
+
+priv fn home_of(f: Folder) -> CheckoutAnswer { if f.refused is .Some(r) { .Refused { why: one_line(r.1) } } else { .Home(f.path.clone()) } }
 
 priv fn area_word(a: CheckoutArea) -> str {
     match a { .Conflicted => "conflicted", .Staged => "staged", .Unstaged => "unstaged", .Untracked => "untracked", .Unknown => "unknown" }
@@ -183,7 +199,8 @@ pub fn Core.not_checked_out(mut c: Core, request: u32, text: str) {
 }
 
 priv fn refused_words(text: str) -> str {
-    if text.contains("does not exist") { "That file is not there." }
+    // A file on the way counts as well: nothing can be beneath it.
+    if text.contains("does not exist") || text.contains("Not a directory") { NOT_THERE.clone() }
     else if text.contains("not a regular file") { "That is a folder, or something else that has no text." }
     else if text.contains("not readable") { "The phux server there may not read that file." }
     else { "The server refused: ${one_line(text)}" }
