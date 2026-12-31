@@ -1,0 +1,38 @@
+# A name without a line number is a link, and a click on any word of a name with spaces finds the file.
+focus
+size 1000 640
+wait $
+sh mkdir -p "$HOME/sub"; echo plain > "$HOME/sub/c.txt"; echo spaced > "$HOME/sub/a b.txt"; echo made > "$HOME/Makefile"
+type cd; clear; echo sub/c.txt; echo sub/a b.txt:1; echo Makefile here; echo gone$((1)).txt
+key enter
+wait gone1.txt
+move cell 1 3
+ctrl click cell 1 3
+wait /sub/c.txt
+click Read
+wait plain
+key escape
+gone Read a File
+# On its first word, which is no link, and on its last, which is one.
+move cell 2 2
+ctrl click cell 2 2
+wait /sub/a b.txt, line 1
+shot spaces.png
+click Read
+wait spaced
+key escape
+gone Read a File
+move cell 2 8
+ctrl click cell 2 8
+wait /sub/a b.txt, line 1
+wait Open this file?
+key escape
+gone Open this file?
+move cell 3 2
+ctrl click cell 3 2
+wait /Makefile
+key escape
+gone Open this file?
+move cell 4 2
+ctrl click cell 4 2
+wait There is no such file

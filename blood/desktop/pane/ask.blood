@@ -51,8 +51,9 @@ priv fn follow(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, target: 
         // One that would open as something else than was shown is asked about.
         if bphux.state.web_link(url) is .Some(l) { if l.0 == url || l.0 == "${url}/" { out.asks.push(.Reach { on: on.clone(), url: l.0.clone() }); return } }
     }
-    s.link_turn += 1
+    s.link_turn += TURNS
     s.named = .None
+    s.nearby = .None
     match target {
         .File { path, line, col } => { follow_file(mut s, f, on, path, line, col, mut out); return },
         .Url(url) => {
@@ -73,7 +74,7 @@ priv fn follow_url(mut s: State, on: desk.base.PaneRef, url: str, mut out: desk.
 
 priv fn follow_file(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, path: str, line: Option<u64>, col: Option<u64>, mut out: desk.base.Out) {
     let shown = full(path, f.cwd_of(on))
-    ask_of(s, on, shown, mut out)
+    ask_of(on, shown, s.link_turn, mut out)
     s.link = .Some(Link { on: on.clone(), opens: is_here(f, on) && shown.starts_with("/"), shown, file: true, line, col })
     show_link(on, mut out)
 }
@@ -84,20 +85,25 @@ priv fn show_link(on: desk.base.PaneRef, mut out: desk.base.Out) { out.asks.push
 priv fn is_here(f: desk.base.Facts, on: desk.base.PaneRef) -> bool { f.frames.any({ x => x.line == on.line && x.computer.is_empty() }) && on.pane.host.is_empty() }
 
 /// Asks the pane's computer where home is, or else whether the file is there.
-priv fn ask_of(s: State, on: desk.base.PaneRef, path: str, mut out: desk.base.Out) {
-    if path.starts_with("~/") { out.asks.push(.Checkout { on: on.clone(), of: .Home, turn: s.link_turn }) }
-    if path.starts_with("/") { out.asks.push(.Checkout { on: on.clone(), of: .There { path: path.clone() }, turn: s.link_turn }) }
+priv fn ask_of(on: desk.base.PaneRef, path: str, turn: u64, mut out: desk.base.Out) {
+    if path.starts_with("~/") { out.asks.push(.Checkout { on: on.clone(), of: .Home, turn }) }
+    if path.starts_with("/") { out.asks.push(.Checkout { on: on.clone(), of: .There { path: path.clone() }, turn }) }
 }
+
+/// A path that begins with `~/`, whole.
+priv fn from_home(home: str, path: str) -> str { "${if home == "/" { "" } else { home.clone() }}${path[1..]}" }
 
 /// What that computer said. While it says nothing, or cannot tell, the link stays as it is.
 priv fn looked(mut s: State, f: desk.base.Facts, turn: u64, answer: bphux.state.CheckoutAnswer, mut out: desk.base.Out) {
-    if turn != s.link_turn { return }
+    if turn > s.link_turn { near_said(mut s, f, turn - s.link_turn - 1, answer, mut out); return }
+    // A longer name was a file.
+    if turn < s.link_turn || s.nearby is .Some(n) && n.best < n.names.len() { return }
     let .Some(l) = std.mem.take(mut s.link) else { return }
     match answer {
         .Home(home) => if l.shown.starts_with("~/") {
-            l.shown = "${if home == "/" { "" } else { home.clone() }}${l.shown[1..]}"
+            l.shown = from_home(home, l.shown)
             l.opens = is_here(f, l.on)
-            ask_of(s, l.on, l.shown, mut out)
+            ask_of(l.on, l.shown, turn, mut out)
         },
         .Refused { why } => if why == bphux.state.NOT_THERE { l.missing = true; l.opens = false },
         _ => {},

@@ -1,0 +1,95 @@
+/// What a clicked word may be the name of, or a part of it. Text does not say where a name with spaces ends, nor that
+/// `Makefile` is one, so the pane's computer is asked which of them are files.
+namespace desk.pane
+
+/// A name in the text, and the line after it.
+@derive(Eq, Show)
+pub struct Near { pub path: str, pub line: Option<u64> = .None, pub col: Option<u64> = .None }
+
+/// Those of one click. `best` is the first of them that is a file so far, or how many there are.
+pub struct Nearby { pub on: desk.base.PaneRef, pub names: Vec<Near>, pub best: u64 }
+
+/// So many words on each side of the clicked one can belong to its name.
+priv const WORDS: u64 = 3
+
+/// The numbers from one link to the next: its own, and one for each name near it.
+priv const TURNS: u64 = 32
+
+/// The names around a cell, the longest first.
+pub fn near_at(t: vt.Terminal, row: u64, col: u64) -> Vec<Near> {
+    // A blank cell, which may be past the end of the text.
+    if col >= t.cols() || cells(t, row, col, col + 1).trim().is_empty() { return [] }
+    names_in(cells(t, row, 0, col + 1), cells(t, row, col + 1, t.cols()))
+}
+
+/// `left` ends with what was clicked. Two spaces are between names, as in the columns of `ls`.
+priv fn names_in(left: str, right: str) -> Vec<Near> {
+    let out: Vec<Near> = []
+    let words = "${left}${right}".split(" ")
+    let at = left.split(" ").len() - 1
+    let (lo, hi) = (at, at)
+    while lo > 0 && at - lo < WORDS && !words[lo - 1].is_empty() { lo -= 1 }
+    while hi + 1 < words.len() && hi - at < WORDS && !words[hi + 1].is_empty() { hi += 1 }
+    for less in 0..hi - lo + 1 {
+        let more = hi - lo - less
+        for from in lo..at + 1 {
+            if from + more < at || from + more > hi { continue }
+            let name = named(std.text.join(words[from..from + more + 1].to_vec(), " "))
+            if !name.path.is_empty() && !out.any({ x => x == name }) { out.push(name) }
+        }
+    }
+    out
+}
+
+/// Without the marks around it, and with the line at its end apart.
+priv fn named(text: str) -> Near {
+    let bytes = std.bytes.of_str(text)
+    let (before, after) = (std.bytes.of_str("([{<'\"`@"), std.bytes.of_str(")]}>'\"`,;:."))
+    let (from, to) = (0u64, text.len())
+    while from < to && before.contains(bytes[from]) { from += 1 }
+    let last = to
+    while last > from && bytes[last - 1] != ' ' { last -= 1 }
+    let found: Vec<ui.terminal.DetectedLink> = []
+    ui.terminal.detect_links(text[last..to], "", mut found)
+    if found.len() > 0 && found[0].start_byte == 0 && found[0].target is .File { path, line: .Some(n), col } { return Near { path: "${text[from..last]}${path}", line: .Some(n), col } }
+    while to > from && after.contains(bytes[to - 1]) { to -= 1 }
+    Near { path: text[from..to].clone() }
+}
+
+/// Asks which of them are files. `linked`: the clicked word is a link, which is on screen until a longer name is one.
+priv fn look_near(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, names: [Near], linked: bool, mut out: desk.base.Out) {
+    // A plugin has it.
+    if linked && f.under is .Some(u) && u.on == on && !u.with.is_empty() { return }
+    if !linked { s.link_turn += TURNS; s.link = .None; s.named = .None }
+    let n = Nearby { on: on.clone(), names: [], best: 0 }
+    for x in names {
+        let path = full(x.path, f.cwd_of(on))
+        if s.link is .Some(l) && l.shown == path || n.names.len() + 1 >= TURNS { continue }
+        ask_of(on, path, s.link_turn + n.names.len() + 1, mut out)
+        n.names.push(Near { path, line: x.line, col: x.col })
+    }
+    n.best = n.names.len()
+    s.nearby = .Some(n)
+}
+
+/// What the pane's computer said about name `i`.
+priv fn near_said(mut s: State, f: desk.base.Facts, i: u64, answer: bphux.state.CheckoutAnswer, mut out: desk.base.Out) {
+    let .Some(n) = std.mem.take(mut s.nearby) else { return }
+    if i < n.best {
+        let x = n.names[i].clone()
+        match answer {
+            .Home(home) => if x.path.starts_with("~/") {
+                n.names[i].path = from_home(home, x.path)
+                ask_of(n.on, n.names[i].path, s.link_turn + i + 1, mut out)
+            },
+            .File(_) => {
+                n.best = i
+                let shows = s.link is .Some(_)
+                s.link = .Some(Link { on: n.on.clone(), opens: is_here(f, n.on), shown: x.path, file: true, line: x.line, col: x.col })
+                if !shows { show_link(n.on, mut out) }
+            },
+            _ => {},
+        }
+    }
+    s.nearby = .Some(n)
+}
