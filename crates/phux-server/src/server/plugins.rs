@@ -76,9 +76,16 @@ impl Beside {
         let id = host.with(|server, _| server.id.as_bytes().to_vec());
         let given = Some(hooks.clone());
         let on = host.clone();
-        let offer: Offer = Box::new(move |makers| {
+        let plugins = config.profile.clone();
+        let offer: Offer = Box::new(move |catalog| {
+            let is_new = on.with(|server, _| {
+                if server.talkers.are(catalog.talkers.clone(), &plugins) {
+                    server.agents.look_again();
+                }
+                server.makers.offer(catalog.creators.clone())
+            });
             // One that is allowed again has its tiles again.
-            if on.with(|server, _| server.makers.offer(makers.to_vec())) {
+            if is_new {
                 let on = on.clone();
                 tokio::task::spawn_local(async move { come_back(&on, Duration::ZERO).await });
             }

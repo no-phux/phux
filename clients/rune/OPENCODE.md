@@ -178,7 +178,7 @@ alone.
 
 **Who may write.** The server grants the endpoint only to a caller with input
 on the session terminal and on the server
-([security](../../docs/security.md#agent-provider-endpoints)) — the access
+([security](../../docs/agent-security.md#agent-provider-endpoints)) — the access
 that can already type into the agent. Without it (or while looking/stopped), a
 window draws no composer/dock and writes nothing; its caption says read-only.
 

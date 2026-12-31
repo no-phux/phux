@@ -27,7 +27,6 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::hooks::HookDispatcher;
-use crate::server::Maker;
 
 pub(crate) use plan::StartupCatalog;
 pub(crate) use plan::catalog_from_plugins;
@@ -163,11 +162,13 @@ impl StartupHandle {
     }
 }
 
-/// Takes the creators of a catalog that counts from now on.
-pub(crate) type Offer = Box<dyn Fn(&[Maker])>;
+/// Takes the programs of a catalog that counts from now on, which are started
+/// when they are wanted.
+pub(crate) type Offer = Box<dyn Fn(&StartupCatalog)>;
 
 /// Spawn the supervisor on the current `LocalSet`. It also swaps the catalog of
-/// `hooks` on a reload, and gives `offer` the creators in it. `incarnation` names this server process in the report.
+/// `hooks` on a reload, and gives it to `offer`. `incarnation` names this server
+/// process in the report.
 /// The caller awaits the join handle before dropping the `LocalSet`, after
 /// the root token is cancelled, so the grace period finishes first.
 pub(crate) fn install(

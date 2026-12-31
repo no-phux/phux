@@ -56,10 +56,11 @@ pub(crate) fn clip(text: &mut String, most: usize) -> bool {
     longer
 }
 
-/// The last `most` bytes of `text`.
-pub(crate) fn end_of(mut text: String, most: usize) -> String {
+/// Cut `text` to its last `most` bytes, and say whether it was longer.
+pub(crate) fn clip_front(text: &mut String, most: usize) -> bool {
     let from = text.len().saturating_sub(most);
-    text.split_off(text.ceil_char_boundary(from))
+    text.drain(..text.ceil_char_boundary(from));
+    from > 0
 }
 
 /// `text` clean, in one line and at most `most` bytes.
@@ -128,8 +129,9 @@ mod tests {
         let mut text = "aéé".to_owned();
         assert!(clip(&mut text, 4) && text == "aé");
         assert!(!clip(&mut text, 3) && text == "aé");
-        assert_eq!(end_of("ééa".to_owned(), 4), "éa");
-        assert_eq!(end_of("a".to_owned(), 4), "a");
+        let mut text = "ééa".to_owned();
+        assert!(clip_front(&mut text, 4) && text == "éa");
+        assert!(!clip_front(&mut text, 3) && text == "éa");
         assert_eq!(one_line(" a\n\tb  \x1b[1mcé ", 5), "a b c");
         assert_eq!(one_line(" \n ", 5), "");
     }

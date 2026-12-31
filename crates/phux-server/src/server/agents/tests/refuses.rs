@@ -6,6 +6,7 @@ use phux_protocol::v2::talk::MAX_TELL_BYTES;
 use phux_talk::{NoService, Work};
 use serde_json::json;
 
+use super::super::{Hears as _, lock};
 use super::scene::{Answered, One, Scene, Seen, a_moment, played};
 use crate::server::rights::tests::guest::{LINE, Tested, lease};
 
@@ -289,6 +290,40 @@ fn who_loses_the_pane_loses_the_conversation() -> Tested {
         a_moment().await;
         assert_eq!(one.sees()?.last(), Some(&Seen::Ended(None)));
         assert_eq!(both(&mut one).await?, ["not_found", "not_found"]);
+        Ok(())
+    })
+}
+
+/// One that is only read says so, and is not even started to be told something.
+#[test]
+fn an_agent_that_is_only_read_is_told_nothing() -> Tested {
+    played(async {
+        let scene = Scene::new().await?;
+        *lock(&scene.agent.is_mute) = true;
+        let session = scene.session("ses_1").await?;
+        assert_eq!(scene.offer(session), Some(json!({ "can": [] })));
+        let mut one = scene.person(session)?;
+        assert!(sentence(&mut one).await?.contains("only reads"));
+        assert!(scene.agent.started().is_empty());
+        one.looks().await?;
+        a_moment().await;
+        assert_eq!(scene.agent.started(), ["ses_1"]);
+        Ok(())
+    })
+}
+
+/// A plugin came or went.
+#[test]
+fn agents_are_looked_for_again_when_others_can_be_reached() -> Tested {
+    played(async {
+        let scene = Scene::new().await?;
+        scene.agent.is_found(Err(NoService::NoApi));
+        let session = scene.session("ses_1").await?;
+        assert_eq!(scene.offer(session), None);
+        scene.agent.is_found(Ok(1));
+        scene.agents.may_be_reached();
+        a_moment().await;
+        assert_eq!(scene.offer(session), Some(json!({})));
         Ok(())
     })
 }

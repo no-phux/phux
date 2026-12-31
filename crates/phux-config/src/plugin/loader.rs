@@ -68,6 +68,10 @@ pub(super) struct RawPluginManifest {
     /// asked for.
     #[serde(default)]
     creators: Vec<super::creators::RawPluginManifestCreator>,
+    /// Programs that read the conversations of agents. The server starts one
+    /// while someone looks at a conversation.
+    #[serde(default)]
+    talks: Vec<super::talks::RawPluginManifestTalk>,
     /// In-app UI for the desktop app: scripts in a confined engine
     /// with only the capabilities listed.
     #[serde(default)]
@@ -260,6 +264,7 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest, PluginManifes
     let themes = normalize_themes(&raw.themes, &plugin_root)?;
     let startup = normalize_startup_section(raw.startup, raw.lua, &plugin_root, &id)?;
     let creators = super::creators::normalize(raw.creators)?;
+    let talks = super::talks::normalize(raw.talks)?;
     let ui = raw
         .ui
         .map(|ui| super::ui::normalize_ui(&ui.entry, &ui.contract, &ui.capabilities, &plugin_root))
@@ -286,6 +291,7 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest, PluginManifes
         themes,
         startup,
         creators,
+        talks,
         ui,
         skipped,
     })

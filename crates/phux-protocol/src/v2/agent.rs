@@ -48,6 +48,11 @@ pub struct About {
     /// has none. It is never there beside [`Self::native_id`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fresh: Option<Fresh>,
+    /// The process of the agent, as whoever opened the session says. Without
+    /// it nobody can say for sure that a program in the terminal has this
+    /// session and no other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<i32>,
 }
 
 /// Most bytes in the id and in each name of a [`Fresh`].

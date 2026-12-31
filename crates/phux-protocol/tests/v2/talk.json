@@ -102,6 +102,7 @@
   "details": {
     "terminal_only": { "provider": "claude", "activity": "unknown" },
     "talks": { "provider": "opencode", "native_id": "ses_1", "activity": "working", "talk": {} },
+    "reads_only": { "provider": "claude", "native_id": "ses_1", "pid": 42, "activity": "working", "talk": { "can": [] } },
     "begins": {
       "provider": "opencode",
       "fresh": {

@@ -122,7 +122,7 @@ impl<R: Reach> Session<R> {
             // Nobody could say which of its conversations is meant.
             Err(NoService::NoApi)
         } else {
-            self.reach.find(host, &about.provider).await
+            self.reach.find(host, &about).await
         };
         let was_other = self.found(host, &found);
         found.map(|service| (service, was_other))
@@ -144,10 +144,14 @@ impl<R: Reach> Session<R> {
         };
         drop(talking);
         match found {
-            Ok(_) => self.offers(Some(Offer::default())),
+            Ok(service) => self.offers(Some(Offer {
+                why: None,
+                can: (!self.reach.takes_words(service)).then(Vec::new),
+            })),
             Err(NoService::NoApi) => self.offers(None),
             Err(why @ NoService::Private) => self.offers(Some(Offer {
                 why: Some(why.to_string()),
+                can: None,
             })),
             Err(NoService::NotInFront) => {}
         }
@@ -309,6 +313,10 @@ impl<R: Reach> Session<R> {
         // That took a while.
         self.is_the_one(Some(pane))?;
         let (service, was_other) = found.map_err(|why| Refused::new(why.to_string()))?;
+        if !self.reach.takes_words(&service) {
+            let why = "phux only reads this conversation: use the agent's terminal";
+            return Err(Refused::new(why).into());
+        }
         if was_other {
             let why = "the agent was started again: look at what it says now, then send it again";
             return Err(Refused::new(why).into());

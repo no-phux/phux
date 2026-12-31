@@ -35,6 +35,7 @@ pub(super) async fn session(mut server: Server, action: SessionAction) -> Done {
                 provider,
                 native_id,
                 fresh: fresh.map_err(|why| not_fresh(&why))?,
+                pid: agent_pid(),
             };
             open(server, &target, about).await
         }
@@ -43,6 +44,13 @@ pub(super) async fn session(mut server: Server, action: SessionAction) -> Done {
             close(server, &target).await
         }
     }
+}
+
+/// The process of the agent, as its hook says. In the environment and not a
+/// flag, so that a hook can say it to every phux.
+fn agent_pid() -> Option<i32> {
+    let pid = std::env::var("PHUX_AGENT_PID").ok()?;
+    pid.parse().ok().filter(|pid| *pid > 1)
 }
 
 fn not_fresh(why: impl std::fmt::Display) -> Refusal {

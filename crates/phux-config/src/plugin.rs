@@ -12,6 +12,8 @@ mod lua;
 pub use lua::{PluginLuaCapabilities, PluginLuaGrant, PluginManifestLuaScript};
 mod newer;
 mod profile;
+mod talks;
+pub use talks::PluginManifestTalk;
 mod ui;
 mod validate;
 pub(crate) mod version;
@@ -87,6 +89,10 @@ pub struct PluginManifest {
     /// (`[[creators]]`).
     #[serde(default)]
     pub creators: Vec<PluginManifestCreator>,
+    /// Programs that read the conversations of agents, started while someone
+    /// looks at one (`[[talks]]`).
+    #[serde(default)]
+    pub talks: Vec<PluginManifestTalk>,
     /// In-app UI scripts a desktop client may run (`[ui]`).
     #[serde(default)]
     pub ui: Option<PluginManifestUi>,

@@ -120,12 +120,13 @@ pairing.
 
 ## A pane's agent as a conversation
 
-A 2.0 server talks with an agent that has an API of its own, OpenCode for now, and shows
-that as an output of the agent's session block (creator `phux.agent`, flavor `session`,
+A 2.0 server talks with an agent that has an API of its own, OpenCode for now, or has [a
+plugin](./plugin-talks.md) read what was said, and shows that as an output of the agent's session block (creator `phux.agent`, flavor `session`,
 bound to the terminal's block).
 
 - **Is it there?** `detail.talk` in the block's status: absent, there is only the terminal;
-  `{}`, open it; `{"why":"..."}`, it can't be, and that is why.
+  `{}`, open it; `{"why":"..."}`, it can't be, and that is why. With `can`, only the methods
+  in it work: `{"can":[]}` is a conversation that is only read.
 - **Did it begin?** An agent at its first screen has no conversation, and OpenCode names the
   next one: `detail.fresh` is that, in place of `detail.native_id`. It is `live` with no entries, and
   the first `tell` begins it. The block stays the same. What the agent refuses leaves nothing there.
@@ -146,7 +147,7 @@ bound to the terminal's block).
 
 [`talk.rs`](../crates/phux-protocol/src/v2/talk.rs) has the shapes and limits, and
 [`talk.json`](../crates/phux-protocol/tests/v2/talk.json) has examples with what comes of
-them. [Security](./security.md#conversations-of-an-agent) has who may do it.
+them. [Security](./agent-security.md#conversations-of-an-agent) has who may do it.
 
 ## Agent provider endpoints
 
@@ -160,7 +161,7 @@ port through a TCP forward (`LocalForwards::ensure` in `phux-client-runtime`).
 
 - It needs `INPUT` on the session's parent Terminal and `INPUT` on the server
   (typing grant + forward grant); a grant naming only the session, its Group,
-  or host is not enough ([security](./security.md#agent-provider-endpoints)).
+  or host is not enough ([security](./agent-security.md#agent-provider-endpoints)).
 - Answer JSON (≤16 KiB): `{"kind":"endpoint","provider","url","port","auth"}`
   or `{"kind":"refused","code","message"}`. `auth` is `{"scheme":"none"}` or
   `{"scheme":"basic","username","password"}`. Skip unknown fields; fold

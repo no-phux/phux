@@ -381,6 +381,7 @@ mod tests {
             provider: "test".to_owned(),
             native_id: None,
             fresh: None,
+            pid: None,
         };
         Log::new(about, RecordRing::new(MOST_KEPT), Arc::clone(total))
     }

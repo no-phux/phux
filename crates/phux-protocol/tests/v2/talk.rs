@@ -2,7 +2,9 @@
 //! are held to the same `talk.json`.
 
 use phux_protocol::v2::agent::{About, Detail};
-use phux_protocol::v2::talk::{Chunk, Cut, Offer, Phase, State, Stop, Stopped, Tell, Told};
+use phux_protocol::v2::talk::{
+    Chunk, Cut, Offer, Phase, STOP, State, Stop, Stopped, TELL, Tell, Told,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -61,6 +63,9 @@ fn a_session_says_whether_it_can_be_talked_with() {
     assert_eq!(read::<Detail>("/details/terminal_only").talk, None);
     let talks: Detail = read("/details/talks");
     assert_eq!(talks.talk, Some(Offer::default()));
+    assert!(Offer::default().has(TELL) && Offer::default().has(STOP));
+    let reads = read::<Detail>("/details/reads_only").talk.unwrap();
+    assert!(reads.why.is_none() && !reads.has(TELL) && !reads.has(STOP));
     let why = read::<Detail>("/details/says_why").talk.unwrap().why;
     assert!(why.is_some());
 }

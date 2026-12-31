@@ -99,6 +99,7 @@ Granting a picker to an action gives a Lua script no filesystem access.
 
 The [manifest schema](./spec/plugin.schema.json) lists required and optional
 fields for each section. Start with `id`, `name`, `version` and `min_phux_version`.
+[Defaults and limits](./plugin-manifest.md) has what they accept.
 
 | To add | Section | Example |
 | --- | --- | --- |
@@ -107,36 +108,9 @@ fields for each section. Start with `id`, `name`, `version` and `min_phux_versio
 | A colour scheme | `[[themes]]` | [Theme pack](../examples/plugins/theme-pack/README.md) |
 | A background process | `[[startup]]` | [Agent sidecar](../examples/plugins/agent-sidecar/README.md) |
 | A Lua event handler | `[[lua.scripts]]` | [Journal](../examples/plugins/lua-journal/README.md) |
+| [Conversations](./plugin-talks.md) | `[[talks]]` | An agent's own notes, read in phux |
 | [Tiles](./plugin-creators.md) | `[[creators]]` | [Web pages](../plugins/browser/phux-plugin.toml) |
 | A desktop view | `[ui]` | [Agent board](../examples/plugins/agent-board/README.md) |
-
-### Manifest defaults and limits
-
-- `platforms` accepts `linux`, `macos`, `windows`. Omit it to allow all; an
-  empty array matches none.
-- Actions default to `protocol = "legacy"`. A nonempty `capabilities` list
-  requires `"stdio-v1"` and cannot repeat a capability.
-- Each link handler needs at least one scheme or pattern.
-- Plugin IDs and Lua script names take 1–120 ASCII letters, digits,
-  underscores, hyphens or colons after trimming. Plugin IDs can also contain
-  dots. Dot-only IDs and `server` (any case) are reserved.
-- `command` is a nonempty array of strings; each part is trimmed and must stay
-  nonempty.
-- Agent `state`: `unknown` (default), `idle`, `working`, `blocked`.
-  `attention`: `none`, `low`, `normal` (default), `high`.
-- Pane `placement`: `overlay` (default), `split`, `tab`, `zoomed`.
-- Sidebar `rows`: 1–8 (default 3). Widget `slot`: `left`, `center`, `right`
-  (default); other options depend on the widget `kind`.
-- `rex_api`, if present, must be the integer `1`.
-- `manifest = 2` says the package also has parts for a newer phux. This one
-  loads what it knows and `phux plugin validate` lists what it leaves out.
-  Without that line an unknown key refuses the plugin.
-  Keep `min_phux_version` at the oldest phux the package works with, a 1.x
-  version: an older phux refuses a package that asks for a newer one, whatever
-  else it carries.
-- Lua script names share the eight-entry limit and ID namespace with
-  `[[startup]]`. Paths are relative, `/`-separated `.lua` files under the plugin
-  root; symlinks are refused, including intermediate directories.
 
 ### Lua script grants
 

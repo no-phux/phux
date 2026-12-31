@@ -75,6 +75,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_AGENT_KIND",
             "PHUX_AGENT_NAME",
             "PHUX_AGENT_PHUX_BIN",
+            "PHUX_AGENT_PID",
             "PHUX_AGENT_REPORTING",
             "PHUX_AGENT_TRANSCRIPT",
             "PHUX_BIN",

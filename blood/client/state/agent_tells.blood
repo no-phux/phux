@@ -34,6 +34,7 @@ pub fn Core.types_to_agent(mut c: Core, i: u64, a: Action) -> bool {
     let k = c.agent_talk_at(c.client.panes[i].id) ?? { return false }
     if !c.agent_talks[k].shown { return false }
     if c.only_looks() { if !(a is .SendKey { key } && key.press is .Release) { c.only_watches() }; return true }
+    if c.agent_talks[k].only_reads() { return true }
     match a {
         .Paste { text } => c.agent_talks[k].draft.does(.Insert { text: std.text.from_utf8_lossy(text) }),
         .EditLine { edit, .. } => c.edits_to_agent(k, edit),
@@ -140,7 +141,7 @@ priv fn AgentTalk.puts_back(mut t: AgentTalk, r: Returned) {
 /// Has the agent stop what it does.
 pub fn Core.stop_agent(mut c: Core, pane: PaneId) {
     let k = c.agent_talk_at(pane) ?? { return }
-    if !c.agent_talks[k].is_busy() || c.agent_talks[k].stops is .Some(_) { return }
+    if !c.agent_talks[k].is_busy() || c.agent_talks[k].only_reads() || c.agent_talks[k].stops is .Some(_) { return }
     if c.only_looks() { c.only_watches(); return }
     c.agent_talks[k].stops = .Some(Stopping { operation: bphux.server.operation(c.seed, c.number()), since_ns: c.now_ns })
     c.agent_talks[k].says = ""
