@@ -12,7 +12,7 @@ use jni::{
 };
 use phux_client_runtime::{
     Target,
-    connection::Way,
+    connection::{Way, WayError},
     enroll::{DeviceSigner, enroll_target_blocking, pairing_code},
 };
 use serde_json::{Value, json};
@@ -93,40 +93,85 @@ fn enroll(input: &[u8]) -> Option<Value> {
     Some(saved)
 }
 
-async fn relay(mut local: Way, mut remote: Way) -> Option<()> {
-    loop {
-        let (frame, to) = tokio::select! {
-            frame = local.next() => (frame, &mut remote),
-            frame = remote.next() => (frame, &mut local),
+/// What a refused phone is told in place of the first frame, as on iOS. The
+/// Blood client reads it as a line, and `Session.java` knows it by its start.
+const REFUSED: &[u8] = b"refused The server refused this phone. Pair it again.\n";
+
+/// The frames pass both ways until one side ends. QUIC refuses a pairing only
+/// after the stream is open, so a refusal can come here.
+async fn relay(local: &mut Way, remote: &mut Way) {
+    let mut answered = false;
+    let refused = loop {
+        let sent = tokio::select! {
+            frame = local.next() => {
+                let Ok(Some(frame)) = frame else { return };
+                remote.queue(frame);
+                remote.flush().await
+            }
+            frame = remote.next() => match frame {
+                Ok(Some(frame)) => {
+                    answered = true;
+                    local.queue(frame);
+                    if local.flush().await.is_err() { return }
+                    Ok(())
+                }
+                Ok(None) => return,
+                Err(why) => Err(why),
+            },
         };
-        to.queue(frame.ok()??);
-        to.flush().await.ok()?;
+        if let Err(why) = sent {
+            break !answered && matches!(why, WayError::Refused(_));
+        }
+    };
+    if refused {
+        local.queue(REFUSED.into());
+        if local.flush().await.is_ok() {
+            // Hung up on now, a client that still sends would call it lost.
+            while let Ok(Some(_)) = local.next().await {}
+        }
     }
 }
 
-// Return only once the authenticated dial succeeded. Closing the descriptor
-// ends this connection and drops its runtime, including pending reads.
+// Return only once the authenticated dial succeeded or was refused. Closing the
+// descriptor ends this connection and drops its runtime, including pending reads.
 fn connect(input: &[u8], workspace: bool) -> Option<UnixStream> {
-    let target = phone::authenticated(&serde_json::from_slice(input).ok()?)?;
+    dial(
+        &phone::authenticated(&serde_json::from_slice(input).ok()?)?,
+        workspace,
+    )
+}
+
+fn dial(target: &Target, workspace: bool) -> Option<UnixStream> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .ok()?;
-    let remote = runtime
-        .block_on(Way::dial(&target, Duration::from_secs(15)))
-        .ok()?;
+    let mut remote = match runtime.block_on(Way::dial(target, Duration::from_secs(15))) {
+        Ok(remote) => remote,
+        Err(WayError::Refused(_)) => return refused().ok(),
+        Err(_) => return None,
+    };
     let (ours, local) = bridge(workspace).ok()?;
     std::thread::Builder::new()
         .name("phone-way".into())
         .spawn(move || {
             runtime.block_on(async {
                 if let Ok(local) = tokio::net::UnixStream::from_std(local) {
-                    relay(Way::unix(local), remote).await;
+                    relay(&mut Way::unix(local), &mut remote).await;
                 }
+                // Else the server learns of it only by its idle timeout.
+                let _ = tokio::time::timeout(Duration::from_secs(2), remote.shutdown()).await;
             });
         })
         .ok()?;
     Some(ours)
+}
+
+/// The refusal and nothing after it.
+fn refused() -> std::io::Result<UnixStream> {
+    let (ours, mut local) = UnixStream::pair()?;
+    std::io::Write::write_all(&mut local, REFUSED)?;
+    Ok(ours)
 }
 
 fn bridge(workspace: bool) -> std::io::Result<(UnixStream, UnixStream)> {

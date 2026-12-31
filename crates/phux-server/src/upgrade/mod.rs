@@ -2,7 +2,9 @@
 //! to the program that takes its place, and what that one says of it first.
 
 mod preflight;
-pub use preflight::{NO_LINE_ONE, PREFLIGHT_PASSED, READS_ENGINES, SERVES_ANY_NAME, preflight};
+pub use preflight::{
+    NO_LINE_ONE, PREFLIGHT_PASSED, READS_ENGINES, SERVES_ANY_NAME, TAKES_STORE_LOCK, preflight,
+};
 
 /// How the file of a 2.0 server begins. A 1.x one is JSON.
 pub(crate) const TWO: &[u8] = b"phux2 handover/1\n";

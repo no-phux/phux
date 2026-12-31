@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 use std::io::{BufRead as _, BufReader, Write as _};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -248,11 +248,19 @@ fn a_keeper_whose_socket_is_gone_ends_and_leaves_the_next_ones() {
     let client = Client::new(endpoint.clone(), None);
     client.send_mail(mail("before")).expect("send");
     std::fs::remove_file(&endpoint.socket).expect("remove");
-    std::fs::write(&endpoint.socket, "of another").expect("write");
+    std::fs::write(&endpoint.socket, "of a person").expect("write");
     assert_eq!(leaves(keeper), KeeperExit::Gone);
     assert!(endpoint.socket.exists(), "that one was not its own");
-    let next = run_keeper(&endpoint, Duration::from_millis(50), &|| Ok(Vec::new()));
-    assert_eq!(next.expect("the store is free"), KeeperExit::Idle);
+    // Nor does the next one take away what is no socket.
+    let next = || run_keeper(&endpoint, Duration::from_millis(50), &|| Ok(Vec::new()));
+    assert!(next().is_err());
+    let kept = std::fs::read(&endpoint.socket);
+    assert_eq!(kept.ok().as_deref(), Some(&b"of a person"[..]));
+    std::fs::remove_file(&endpoint.socket).expect("remove");
+    // One that a keeper left which died.
+    drop(UnixListener::bind(&endpoint.socket));
+    assert!(endpoint.socket.exists());
+    assert_eq!(next().expect("the store is free"), KeeperExit::Idle);
 }
 
 /// What it would write is lost, so it carries nothing out.

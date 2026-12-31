@@ -131,6 +131,10 @@ enum HostSettings {
         entry["name"] = UserDefaults.standard.string(forKey: nameKey)
         list.removeAll { $0["endpoint"] as? String == endpoint }
         UserDefaults.standard.set([entry] + list, forKey: computersKey)
+        for endpoint in replaced(by: entry, in: list) {
+            do { try forget(endpoint) }
+            catch { NSLog("Replacing a pairing left cleanup: %@", error.localizedDescription) }
+        }
     }
 
     private static func removeToken(_ endpoint:String) throws {

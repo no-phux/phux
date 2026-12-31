@@ -52,6 +52,7 @@ mod table;
 mod write;
 
 use std::collections::BTreeMap;
+use std::os::fd::{AsRawFd as _, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -89,7 +90,7 @@ pub const RECEIPT_CAP: usize = 10_000;
 pub struct Store {
     conn: Connection,
     path: PathBuf,
-    _lock: Lock,
+    lock: Lock,
     /// Rows in `receipts`, so that keeping to the most allowed is not a scan
     /// on every commit.
     receipts: u64,
@@ -213,6 +214,24 @@ impl Store {
     /// ones after which [`Self::create`] is right. Nothing was changed.
     pub fn open(path: &Path, now: Stamp) -> Result<Opened, Error> {
         Self::read(path, now).map_err(|error| error.at(path))
+    }
+
+    /// [`Self::open`] in the process that had it open before it became another
+    /// program, with the lock from then ([`Self::lock`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`]. The lock is free then.
+    pub fn go_on(path: &Path, held: OwnedFd, now: Stamp) -> Result<Opened, Error> {
+        let opened = Lock::go_on(path, held);
+        let opened = opened.and_then(|lock| Self::read_as(path, now, None, Some(lock)));
+        opened.map_err(|error| error.at(path))
+    }
+
+    /// The open file that has the store's lock.
+    #[must_use]
+    pub fn lock(&self) -> RawFd {
+        self.lock.as_raw_fd()
     }
 
     fn begin(&mut self) -> Result<(&Shape, Transaction<'_>), Error> {
