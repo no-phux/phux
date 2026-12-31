@@ -96,7 +96,7 @@ pub fn State.offer_link(mut s: State, link: str, mut out: desk.base.Out) {
 pub fn State.accept(mut s: State, name: str, mut out: desk.base.Out) {
     let .Some(o) = s.offer else { return }
     if o.name != name { return }
-    s.start_telling("Adding ${name}", "paired", ["phux", "host", "add", "--code", "-", "--", name.clone()], .Some(o.link.clone()), mut out)
+    s.start("Adding ${name}", "paired", ["phux", "host", "add", "--code", "-", "--", name.clone()], mut out, .Some(o.link.clone()))
 }
 
 /// It worked. The list of computers shows the new one.

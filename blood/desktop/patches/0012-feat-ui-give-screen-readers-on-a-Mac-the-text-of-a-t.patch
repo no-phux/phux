@@ -139,10 +139,10 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..90e4710f930b304ac0c62d355fd49b26
  }
  
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index 6632fe4902b4eb76fa15107f6acfac2e3864fb11..f1b95c35899a024c4522a7e8c64f056d7f0f1a22 100644
+index 1511a4e9104e9cbc3f806aa7ad3681b8bcfed6a1..088fc861018c24c1a484ea0dcc4060d9064ceb20 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -1749,7 +1749,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+@@ -1769,7 +1769,7 @@ static void shell_restore_traffic_lights(MacShell *s, NSWindow *win);
      BORROW_SHELL(s, self.shellHandle);
      if (!s || !s->a11y) return @[];
      NSArray *kids = (__bridge NSArray *)ui_mac_a11y_root_children(s->a11y);
@@ -265,10 +265,10 @@ index b00cfd86f2a3dc428fc219fefcda49902943cafb..004f5d90814486a8adbcb1ca2b2bf7aa
          let grid_w: f32 = cols.to_f32() * cw
          let grid_h: f32 = rows.to_f32() * ch
 diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
-index 23721453c8144401144f6c03016f92889c395b40..ceef1bcc0046a4af82d0457ef037a63fe4bf9cd6 100644
+index af680de4b8a42b0d57be31abda476a803107b284..713c72baea13f2d7679ab943c56b1f708b24c625 100644
 --- a/pkg/ui/ui_host_abi.h
 +++ b/pkg/ui/ui_host_abi.h
-@@ -149,13 +149,14 @@
+@@ -167,13 +167,14 @@ static inline uint64_t ui_clamp_scale_milli(uint64_t scale_milli, bool is_panel)
  #define UI_A11Y_ROLE_EMBED        11u
  #define UI_A11Y_ROLE_RADIO_BUTTON 12u
  #define UI_A11Y_ROLE_IMAGE        13u
@@ -285,10 +285,10 @@ index 23721453c8144401144f6c03016f92889c395b40..ceef1bcc0046a4af82d0457ef037a63f
  // Modifier bits blood_ui_register_hotkey and HostEvent.mods share (bits 0..3).
  // EV_RESIZE (kind == 2) carries logical client width/height in 1/16 pt in a/b (width = a / 16.0,
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index d5523fb75cd4b3f7e17b3d23245522a9c139f5ba..6eccebffd6295630796aa454342895d766edba38 100644
+index 2d9f7dc73a5a3b772eac7292245aaea00ecacf78..8aa6c6e7bb9908f788f394a83a84355a0dd0db42 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
-@@ -3462,7 +3462,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
+@@ -3529,7 +3529,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
  }
  
  /// Tells a screen reader more about the target node (open container, just-closed container, or leaf): its `flags` (`CHECKED`,

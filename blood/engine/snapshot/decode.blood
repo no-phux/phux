@@ -85,7 +85,7 @@ priv fn read_terminal(mut r: Payload, limits: Checkpoint) -> (Term, Declared, Sh
     let shape = r.r8()?.to_u32().cast_signed()
     if shape <= 33 { term.mouse_shape = shape }
     let _ = r.r8()?
-    let (now, _, first) = (r.r64()?, r.r64()?, r.r64()?)
+    let (now, _, first) = (r.word()?, r.word()?, r.word()?)
     apply_modes(mut term, now, first)
     if blink == 2 { term.vt.modes.cursor_blink = true }
     let (bg, bg_change) = read_dynamic(mut r)?
@@ -100,8 +100,8 @@ priv fn read_terminal(mut r: Payload, limits: Checkpoint) -> (Term, Declared, Sh
     if bg_change is .Some(c) { term.vt.palette.set(.Background, to_rgb(c)) }
     if fg_change is .Some(c) { term.vt.palette.set(.Foreground, to_rgb(c)) }
     if cursor_change is .Some(c) { term.vt.palette.set(.Cursor, to_rgb(c)) }
-    term.max_bytes = r.r64()?
-    term.max_lines = r.r64()?
+    term.max_bytes = r.word()?
+    term.max_lines = r.word()?
     let tabs: Vec<u64> = []
     for i in 0..(cols + 7) / 8 {
         let stops = r.r8()?.to_u64()
@@ -157,7 +157,7 @@ priv fn blank_screen(term: Term, d: Declared, alternate: bool) -> vt.Screen {
 /// Reads a SCREEN record into `s` and returns its page count and history size.
 priv fn read_screen(mut r: Payload, mut s: vt.Screen, d: Declared, shared: Shared) -> (u64, u64, u8) fails { Error } {
     let pages = r.r16()?.to_u64()
-    let history = r.r64()?
+    let history = r.word()?
     if pages == 0 { fail Error.Corrupt }
     s.cursor.col = std.num.min(r.r16()?.to_u64(), d.cols - 1)
     s.cursor.row = std.num.min(r.r16()?.to_u64(), d.rows - 1)

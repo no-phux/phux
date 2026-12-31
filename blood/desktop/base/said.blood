@@ -29,8 +29,6 @@ pub struct Words { pub key: str, pub text: str, pub ink: ui.Color, pub size: f32
 priv const INSET: f32 = 12.0
 /// Between two texts, and between two cards.
 pub const CARD_GAP: f32 = 6.0
-/// How high its buttons are.
-pub fn answers_high(f: Facts) -> f32 { f.press_high() }
 /// A text of more lines than this scrolls.
 priv const LINES: u64 = 8
 
@@ -115,7 +113,7 @@ pub fn Facts.spot(f: Facts, of: Says) -> Option<ui.Rect> {
 
 /// How high a card of that width is, with so many rows of buttons. It is rather too high than too low.
 pub fn card_high(f: Facts, words: [Words], wide: f32, answers: u64) -> f32 {
-    let high = 2.0 * INSET + answers.to_f32() * (answers_high(f) + CARD_GAP)
+    let high = 2.0 * INSET + answers.to_f32() * (f.press_high() + CARD_GAP)
     for w in words { high += words_high(sized(f, w), wide) + CARD_GAP }
     high - CARD_GAP
 }
@@ -174,5 +172,5 @@ priv fn said<Msg>(w: Words, wide: f32, mut v: ui.View<Msg>) {
 
 /// A row of buttons of a card.
 pub fn card_row<Msg>(f: Facts, key: str, mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: answers_high(f) }, gap: 8.0, align: .Center, justify: .End }) { mut v => buttons(mut v) }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: f.press_high() }, gap: 8.0, align: .Center, justify: .End }) { mut v => buttons(mut v) }
 }
