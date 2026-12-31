@@ -42,6 +42,11 @@ pub const FOR_RUN: &str = "for_run";
 /// wants to ask, unless nobody at it may answer.
 pub const OPEN_LINK: &str = "open_link";
 
+/// Of `HELLO_OK`'s `features`: a terminal on this server takes
+/// [`Asked::many`](super::terminal::Asked::many). One that does not say so
+/// would pass over it and take a single choice.
+pub const ASK_MANY: &str = "ask_many";
+
 const HELLO: u8 = 0x01;
 
 /// The 1.x capability record in every 2.0 `HELLO`: what a 1.x client that

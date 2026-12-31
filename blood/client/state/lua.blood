@@ -57,7 +57,8 @@ pub fn Core.ask_lua(mut c: Core, q: bphux.lua.Ask) {
 /// Whether its question is what covers the panes.
 pub fn Core.asks_lua(c: Core) -> bool {
     match c.client.overlay {
-        .Some(.Menu { terms: .Some(_), .. }) => true,
+        // The list of a pick has terms too.
+        .Some(.Menu { terms: .Some(_), rows, .. }) => !rows.any({ r => r.action is .ReplyWith { .. } }),
         .Some(.Prompt { ask, .. }) => ask == .Lua,
         _ => false,
     }

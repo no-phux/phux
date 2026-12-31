@@ -1,7 +1,7 @@
 //! The question a program asks with its title, and the answer that is typed
 //! for it.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use phux_agent_session::asked::AskedPayload;
 use phux_core::Stamp;
@@ -64,6 +64,17 @@ impl Default for By {
     fn default() -> Self {
         Self::Program(None)
     }
+}
+
+/// What the answer to a question with a name may be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// One of what is proposed, or other words.
+    One,
+    /// One or more of what is proposed.
+    Many,
+    /// Whether this page may be opened.
+    Link(WebLink),
 }
 
 /// What a program asks now, if anything.
@@ -168,8 +179,7 @@ impl Question {
         }
     }
 
-    /// Open `asked` under `id`, about `link` if there is one. The same id while
-    /// it is open replaces that
+    /// Open `asked` under `id`. The same id while it is open replaces that
     /// question. Anything else that was open is withdrawn: the last question
     /// wins, as a title does. Only a dialog does not take the place of a
     /// question of `phux ask`.
@@ -177,7 +187,7 @@ impl Question {
         &mut self,
         id: &str,
         asked: AskedPayload,
-        link: Option<WebLink>,
+        kind: Kind,
         by: By,
     ) -> Result<Turn, String> {
         let id = AskId::new(id).map_err(|why| why.to_string())?;
@@ -185,7 +195,7 @@ impl Question {
         if self.is_waited_for() && matches!(by, By::Dialog { .. }) {
             return Err("somebody waits for the answer to another question there".to_owned());
         }
-        let mut fresh = named_ask(&id, asked, link, self.asked + 1)?;
+        let mut fresh = named_ask(&id, asked, kind, self.asked + 1)?;
         fresh.answerable = !matches!(by, By::Dialog { .. });
         let is_command = |by| matches!(by, By::Command);
         if let Some(open) = &self.open
@@ -351,7 +361,7 @@ impl Question {
 
 fn ask_of(asked: AskedPayload, number: u64) -> Option<Ask> {
     let id = AskId::new(number.to_string()).ok()?;
-    named_ask(&id, asked, None, number).ok()
+    named_ask(&id, asked, Kind::One, number).ok()
 }
 
 /// What stands for `question` in one line, and all of it when that line has not.
@@ -374,12 +384,7 @@ fn in_words(question: &str) -> (String, Option<String>) {
 }
 
 /// The same question a title opens, under an id the caller chose.
-fn named_ask(
-    id: &AskId,
-    asked: AskedPayload,
-    link: Option<WebLink>,
-    revision: u64,
-) -> Result<Ask, String> {
+fn named_ask(id: &AskId, asked: AskedPayload, kind: Kind, revision: u64) -> Result<Ask, String> {
     let (title, body) = in_words(&asked.question);
     let proposed = asked.suggestions.into_iter();
     let proposed = proposed
@@ -393,6 +398,11 @@ fn named_ask(
             note: None,
         })
         .collect();
+    let many = kind == Kind::Many;
+    let link = match kind {
+        Kind::Link(link) => Some(link),
+        Kind::One | Kind::Many => None,
+    };
     let form = if link.is_some() {
         AskForm::OpenLink
     } else if options.is_empty() {
@@ -400,8 +410,8 @@ fn named_ask(
     } else {
         AskForm::Choice {
             options,
-            many: false,
-            custom: true,
+            many,
+            custom: !many,
         }
     };
     let until = link
@@ -434,7 +444,7 @@ fn is_one_line(text: &str) -> bool {
     !text.trim().is_empty() && text.len() <= MOST_TYPED && !text.chars().any(char::is_control)
 }
 
-/// What an answer says in words.
+/// What an answer says in words: a line, or one for each of several choices.
 fn text_of(reply: &Open<Reply>, ask: Option<&Ask>) -> Result<String, &'static str> {
     let text = match reply.known() {
         Some(
@@ -443,7 +453,7 @@ fn text_of(reply: &Open<Reply>, ask: Option<&Ask>) -> Result<String, &'static st
                 custom: Some(text), ..
             },
         ) => Some(text.clone()),
-        Some(Reply::Choice { chosen, .. }) => chosen.first().and_then(|id| label_of(ask?, id)),
+        Some(Reply::Choice { chosen, .. }) => return labels_of(ask, chosen),
         Some(Reply::Confirm(yes)) => Some(if *yes { "yes" } else { "no" }.to_owned()),
         _ => None,
     };
@@ -451,12 +461,19 @@ fn text_of(reply: &Open<Reply>, ask: Option<&Ask>) -> Result<String, &'static st
         .ok_or("the answer is empty, too long or more than one line")
 }
 
-fn label_of(ask: &Ask, id: &str) -> Option<String> {
-    let AskForm::Choice { options, .. } = ask.form.known()? else {
-        return None;
+/// Those chosen, in the order they are offered. Each is one line, or it would
+/// not have been.
+fn labels_of(ask: Option<&Ask>, chosen: &BTreeSet<String>) -> Result<String, &'static str> {
+    let options = match ask.and_then(|ask| ask.form.known()) {
+        Some(AskForm::Choice { options, .. }) => options.as_slice(),
+        _ => &[],
     };
-    let option = options.iter().find(|option| option.id == id)?;
-    Some(option.label.clone())
+    let taken = options.iter().filter(|option| chosen.contains(&option.id));
+    let labels: Vec<_> = taken.map(|option| option.label.as_str()).collect();
+    if labels.is_empty() {
+        return Err("the answer has none of the choices");
+    }
+    Ok(labels.join("\n"))
 }
 
 const fn pasted(text: String) -> InputEvent {

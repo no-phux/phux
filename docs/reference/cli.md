@@ -5412,10 +5412,12 @@ Items are the arguments, else stdin's lines. The list is drawn on this terminal.
 Inside a phux pane the items are also open as a question (at most 16 items),
 which a client or `phux agent answer` can answer. The terminal client shows it
 in the pane with the keyboard as a list that filters as you type, if all items
-are in it. The choice is printed on stdout with exit 0; Escape, Ctrl-C or Ctrl-D
-cancel with exit 1; with no terminal it exits 2.
+are in it. With `--multi` type several numbers, or tick rows with Tab in the
+client's list; they are printed one a line, in the order of the items. The
+choice is printed on stdout with exit 0; Escape, Ctrl-C or Ctrl-D cancel with
+exit 1; with no terminal it exits 2.
 
-Usage: phux pick [--prompt <TEXT>] [ITEMS]…
+Usage: phux pick [--prompt <TEXT>] [--multi] [ITEMS]…
 
 Arguments:
   [ITEMS]…  Items to choose from. Omit to read one per line from stdin.
@@ -5423,6 +5425,7 @@ Arguments:
 Flags:
       --prompt <TEXT>  The question shown above the list.
                        (default: Pick one)
+      --multi          Let more than one be chosen.
   -h, --help           Print help
 
 Global flags:
@@ -5433,6 +5436,8 @@ Examples:
     $ phux pick mini macbook powerhouse-1
 
     $ git branch --format='%(refname:short)' | phux pick --prompt Branch
+
+    $ phux pick --multi mini macbook powerhouse-1
 ```
 
 ## `phux play`

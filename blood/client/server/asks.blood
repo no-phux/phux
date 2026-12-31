@@ -15,6 +15,8 @@ pub enum AskForm {
     Confirm,
     /// One of these, or with `custom` a text instead.
     Choice { options: Vec<Pick>, custom: bool },
+    /// One or more of these. A pick's own list answers it, and no other question here.
+    Several { options: Vec<Pick> },
     Text,
     /// May the page in `open_in` be opened on the person's own machine?
     OpenLink,
@@ -37,7 +39,7 @@ pub struct Ask {
 pub fn Ask.name(a: Ask) -> str { "${a.revision}:${a.id}" }
 
 /// A person is at this client, so who may answer makes no difference to it.
-pub fn Ask.takes_answer(a: Ask) -> bool { a.answerable && !(a.form is .Other) }
+pub fn Ask.takes_answer(a: Ask) -> bool { a.answerable && !(a.form is .Other | .Several { .. }) }
 
 priv fn read_ask(c: std.json.Cursor) -> Ask fails { std.json.Bad } {
     let a = Ask { id: c.field("id")?.as_str()?, title: c.opt_str("title")? ?? "", body: c.opt_str("body")? ?? "" }
@@ -55,20 +57,22 @@ priv fn read_form(f: std.json.Cursor) -> AskForm fails { std.json.Bad } {
     if word == "open_link" { return .OpenLink }
     if word != "choice" { return .Other }
     let .Some(x) = carried(f, word)? else { return .Other }
-    // Picking one of several that belong together would be another answer than the person meant.
-    if x.bool_or("many", false)? { return .Other }
     let options: Vec<Pick> = []
     if x.opt_field("options")? is .Some(all) {
         let list = all
         while list.next_elem()? is .Some(o) { options.push(Pick { id: o.field("id")?.as_str()?, label: o.field("label")?.as_str()?, note: o.opt_str("note")? ?? "" }) }
     }
+    // Picking one of several that belong together would be another answer than the person meant.
+    if x.bool_or("many", false)? { return .Several { options } }
     .Choice { options, custom: x.bool_or("custom", false)? }
 }
 
 /// An answer, as the server's JSON has it.
 pub fn reply_yes(yes: bool) -> str { "{\"confirm\":${yes}}" }
 
-pub fn reply_choice(id: str) -> str { "{\"choice\":{\"chosen\":[${std.json.encode(id)}]}}" }
+pub fn reply_choice(id: str) -> str { reply_choices([id.clone()]) }
+
+pub fn reply_choices(ids: Vec<str>) -> str { "{\"choice\":{\"chosen\":[${std.text.join([std.json.encode(id) for id in ids], ",")}]}}" }
 
 /// What was typed: the answer itself, or in place of what there was to choose from.
 pub fn reply_typed(text: str, custom: bool) -> str {

@@ -239,6 +239,7 @@ impl Log {
             },
             question,
             suggestions,
+            many: false,
             for_program: true,
         })
     }

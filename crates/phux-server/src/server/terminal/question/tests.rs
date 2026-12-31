@@ -7,7 +7,7 @@ use phux_resource::creator::{Answer, AnswerVerdict, Ask, MAX_ASK_BYTES, Reply, W
 use phux_terminal_api::input::{DetachedInput, InputPort};
 
 use super::{
-    Activity, AgentInFront, AskForm, AskRef, AskState, By, LINK_SECS, MAX_STATUS_TEXT_BYTES,
+    Activity, AgentInFront, AskForm, AskRef, AskState, By, Kind, LINK_SECS, MAX_STATUS_TEXT_BYTES,
     MOST_OVER, Question, Stamp, now_stamp, proc_query, text_of, typing,
 };
 use crate::server::host::owner;
@@ -34,7 +34,7 @@ fn a_long_question_is_there_whole() -> Result<(), String> {
     let mut open = |words: &str| {
         let mut asked = asked(&["yes"]);
         asked.question = words.to_owned();
-        let turn = question.open_named("go", asked, None, By::Command)?;
+        let turn = question.open_named("go", asked, Kind::One, By::Command)?;
         Ok::<_, String>(turn.ask.map(|ask| (ask.title, ask.body)))
     };
     let one = "é".repeat(MAX_STATUS_TEXT_BYTES / 2);
@@ -53,6 +53,34 @@ fn a_long_question_is_there_whole() -> Result<(), String> {
     let why = open(&"a".repeat(MAX_ASK_BYTES));
     assert_eq!(why, Err("the question is over 65536 bytes".to_owned()));
     Ok(())
+}
+
+#[test]
+fn several_choices_are_read_one_a_line_as_they_were_offered() {
+    let mut question = Question::default();
+    let labels: Vec<_> = (0..11).map(|n| format!("item {n}")).collect();
+    let labels: Vec<_> = labels.iter().map(String::as_str).collect();
+    let _ = question.open_named("go", asked(&labels), Kind::Many, By::Command);
+    let open = question.open();
+    let form = open.and_then(|ask| ask.form.known());
+    let is_many = matches!(
+        form,
+        Some(AskForm::Choice {
+            many: true,
+            custom: false,
+            ..
+        })
+    );
+    assert!(is_many, "{form:?}");
+    let reply = |ids: &[&str]| {
+        Open::Known(Reply::Choice {
+            chosen: ids.iter().map(|id| (*id).to_owned()).collect(),
+            custom: None,
+        })
+    };
+    let read = text_of(&reply(&["10", "2"]), open);
+    assert_eq!(read.as_deref(), Ok("item 2\nitem 10"));
+    assert!(text_of(&reply(&[]), open).is_err());
 }
 
 /// What a program proposes and a person says ends in a terminal, where a
@@ -139,7 +167,7 @@ fn an_answer_to_a_command_is_kept_and_not_typed() -> Result<(), String> {
     let (typed, _) = typing::Queue::new(InputPort::new(DetachedInput::default()));
     let mut question = Question::default();
     let asks = |question: &mut Question| {
-        let turn = question.open_named("go", asked(&["yes"]), None, By::Command)?;
+        let turn = question.open_named("go", asked(&["yes"]), Kind::One, By::Command)?;
         turn.ask.ok_or("no question").map_err(str::to_owned)
     };
     let first = asks(&mut question)?;
@@ -177,7 +205,7 @@ fn an_answer_to_a_command_is_kept_and_not_typed() -> Result<(), String> {
 fn a_question_that_somebody_waits_for_is_not_taken_back_by_the_agent() -> Result<(), String> {
     let mut question = Question::default();
     let ask = question
-        .open_named("go", asked(&["yes"]), None, By::Command)?
+        .open_named("go", asked(&["yes"]), Kind::One, By::Command)?
         .ask;
     let dialog = By::Dialog {
         agent: Some(AGENT),
@@ -185,7 +213,7 @@ fn a_question_that_somebody_waits_for_is_not_taken_back_by_the_agent() -> Result
     };
     assert!(
         question
-            .open_named("other", asked(&[]), None, dialog)
+            .open_named("other", asked(&[]), Kind::One, dialog)
             .is_err()
     );
     assert_eq!(question.asks(Some(asked(&[])), Some(AGENT)), (None, None));
@@ -207,7 +235,7 @@ fn a_dialog_that_was_refused_is_over_when_its_agent_says_it_is_idle() -> Result<
             waits,
         };
         let ask = question
-            .open_named("go", asked(&["yes"]), None, dialog)?
+            .open_named("go", asked(&["yes"]), Kind::One, dialog)?
             .ask;
         let ask = ask.map(|ask| ask.id).filter(|_| over);
         assert_eq!(question.agent_says(Activity::Idle), ask, "{waits}");
@@ -225,7 +253,7 @@ fn a_dialog_is_over_when_its_agent_goes_on() -> Result<(), String> {
     };
     let mut question = Question::default();
     let ask = question
-        .open_named("go", asked(&["yes"]), None, dialog)?
+        .open_named("go", asked(&["yes"]), Kind::One, dialog)?
         .ask;
     let ask = ask.ok_or("no question")?;
     assert_eq!(question.state_of(&of("go", None)), None, "nobody reads it");
@@ -240,7 +268,7 @@ fn a_dialog_is_over_when_its_agent_goes_on() -> Result<(), String> {
     assert_eq!(question.agent_is(Activity::Working), Some(ask.id));
 
     let ask = question
-        .open_named("go", asked(&["yes"]), None, dialog)?
+        .open_named("go", asked(&["yes"]), Kind::One, dialog)?
         .ask;
     assert_eq!(question.went_on(), ask.map(|ask| ask.id), "it says so");
     Ok(())
@@ -314,7 +342,7 @@ fn asking_again_under_the_same_id_replaces_it() -> Result<(), String> {
     let mut question = Question::default();
     let before = question.asked;
     let mut ask = |id: &str, payload| {
-        let turn = question.open_named(id, payload, None, By::Command)?;
+        let turn = question.open_named(id, payload, Kind::One, By::Command)?;
         let asks = turn
             .ask
             .map(|ask| (ask.id.as_str().to_owned(), ask.revision - before));
@@ -340,7 +368,7 @@ fn asking_again_under_the_same_id_replaces_it() -> Result<(), String> {
 fn a_question_about_a_link_is_over_after_a_while() -> Result<(), String> {
     let mut question = Question::default();
     let link = WebLink::new("https://acme.example/").map_err(|why| why.why)?;
-    let turn = question.open_named("page", asked(&[]), Some(link.clone()), By::Command)?;
+    let turn = question.open_named("page", asked(&[]), Kind::Link(link.clone()), By::Command)?;
     let ask = turn.ask.ok_or("no question")?;
     assert_eq!(ask.form, Open::Known(AskForm::OpenLink));
     let left = ask.until.ok_or("it stays")?.0.saturating_sub(now_stamp().0);
@@ -350,7 +378,7 @@ fn a_question_about_a_link_is_over_after_a_while() -> Result<(), String> {
         agent: Some(AGENT),
         waits: false,
     };
-    let early = question.open_named("other", asked(&[]), None, dialog);
+    let early = question.open_named("other", asked(&[]), Kind::One, dialog);
     assert!(early.is_err(), "somebody waits");
     let over = Ask {
         until: Some(Stamp(1)),
@@ -363,7 +391,7 @@ fn a_question_about_a_link_is_over_after_a_while() -> Result<(), String> {
     };
     assert_eq!(question.state_of(&of), Some(AskState::Withdrawn));
     question.open = Some(over);
-    let again = question.open_named("page", asked(&[]), Some(link), By::Command)?;
+    let again = question.open_named("page", asked(&[]), Kind::Link(link), By::Command)?;
     assert!(again.ask.is_some_and(|ask| ask.revision > turn.revision));
     Ok(())
 }

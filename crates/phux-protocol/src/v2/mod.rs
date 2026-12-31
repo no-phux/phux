@@ -89,7 +89,7 @@ pub use event::{Change, DataAt, Event, Looked, LookedAt, SessionOn, Subscription
 pub use facts::{EndsWith, Facts};
 pub use fault::{Fault, Unreadable};
 pub use greeting::{
-    FOR_READER, FOR_RUN, LEGACY_CAPS, OPEN_LINK, VERSION, offered_version, refuse_version,
+    ASK_MANY, FOR_READER, FOR_RUN, LEGACY_CAPS, OPEN_LINK, VERSION, offered_version, refuse_version,
 };
 pub use json::{MAX_NESTING, Record};
 pub use keys::{

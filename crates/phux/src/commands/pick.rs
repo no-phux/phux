@@ -3,6 +3,7 @@
 //! that a client can offer them too: the terminal client as a list that is
 //! filtered. The first answer counts, typed here or given there.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
@@ -27,13 +28,14 @@ const TAKEN_BACK_WITHIN: Duration = Duration::from_secs(2);
 #[derive(Debug, PartialEq, Eq)]
 enum Step {
     More,
-    Picked(String),
+    Picked(Vec<String>),
     Cancel,
 }
 
 /// The line typed so far, against the items it may name.
 struct Picker<'a> {
     items: &'a [String],
+    many: bool,
     line: Vec<u8>,
 }
 
@@ -51,12 +53,14 @@ impl Picker<'_> {
                 b'\r' | b'\n' => {
                     let typed = String::from_utf8_lossy(&self.line).into_owned();
                     self.line.clear();
-                    if let Some(item) = resolve(self.items, &typed) {
+                    if let Some(chosen) = choices(self.items, self.many, &typed) {
                         echo.extend_from_slice(b"\r\n");
-                        return Step::Picked(item.to_owned());
+                        return Step::Picked(chosen);
                     }
                     if !typed.trim().is_empty() {
                         echo.extend_from_slice(b"\r\n  no such choice");
+                    } else if self.many {
+                        echo.extend_from_slice(b"\r\n  nothing chosen");
                     }
                     echo.extend_from_slice(b"\r\n> ");
                 }
@@ -80,23 +84,43 @@ impl Picker<'_> {
     }
 }
 
-/// The item `typed` names: its exact text (what a client's card types), else
-/// its 1-based number in the list.
-fn resolve<'a>(items: &'a [String], typed: &str) -> Option<&'a str> {
-    let typed = &plain_answer(typed);
-    items
-        .iter()
-        .find(|item| plain_answer(item) == *typed)
-        .or_else(|| {
-            let index: usize = typed.parse().ok()?;
-            items.get(index.checked_sub(1)?)
-        })
-        .map(String::as_str)
+/// Which item `typed` names: by its exact text (what a client's card types),
+/// else by its 1-based number in the list. Of items that read the same, one
+/// that is not `taken` yet.
+fn resolve(items: &[String], typed: &str, taken: &BTreeSet<usize>) -> Option<usize> {
+    let typed = plain_answer(typed);
+    let same = |n: &usize| plain_answer(&items[*n]) == typed;
+    let mut named = (0..items.len()).filter(same).peekable();
+    let first = named.peek().copied();
+    named.find(|n| !taken.contains(n)).or(first).or_else(|| {
+        let n = typed.parse::<usize>().ok()?.checked_sub(1)?;
+        (n < items.len()).then_some(n)
+    })
+}
+
+/// The items that `said` names, in the order of the list: one, or with `many`
+/// also several, one a line (a client's answer) or with blanks or commas
+/// between them (a typed one). None when any of it names no item.
+fn choices(items: &[String], many: bool, said: &str) -> Option<Vec<String>> {
+    let mut taken = BTreeSet::new();
+    if many && said.contains('\n') {
+        for line in said.lines() {
+            taken.insert(resolve(items, line, &taken)?);
+        }
+    } else if let Some(one) = resolve(items, said, &taken) {
+        taken.insert(one);
+    } else if many {
+        let words = said.split(|c: char| c == ',' || c.is_whitespace());
+        for word in words.filter(|word| !word.is_empty()) {
+            taken.insert(resolve(items, word, &taken)?);
+        }
+    }
+    (!taken.is_empty()).then(|| taken.iter().map(|n| items[*n].clone()).collect())
 }
 
 /// The question that offers `items` to the clients. One that cannot have them
 /// all is named otherwise, so that no client shows it in place of the list.
-fn question(prompt: &str, items: &[String]) -> Asked {
+fn question(prompt: &str, items: &[String], many: bool) -> Asked {
     let suggestions = plain_answers(items);
     let is_whole = suggestions.len() == items.len();
     let name = if is_whole { "pick" } else { "list" };
@@ -104,6 +128,7 @@ fn question(prompt: &str, items: &[String]) -> Asked {
         id: format!("{name}-{}", std::process::id()),
         question: prompt.to_owned(),
         suggestions,
+        many,
         for_program: false,
         link: None,
     }
@@ -150,9 +175,15 @@ fn read_keys(mut tty: File, heard: &Sender<Heard>) {
 }
 
 /// Take keys and a client's answer until one of them decides.
-fn decide(tty: &mut File, items: &[String], heard: &Receiver<Heard>) -> io::Result<Step> {
+fn decide(
+    tty: &mut File,
+    items: &[String],
+    many: bool,
+    heard: &Receiver<Heard>,
+) -> io::Result<Step> {
     let mut picker = Picker {
         items,
+        many,
         line: Vec::new(),
     };
     loop {
@@ -168,9 +199,9 @@ fn decide(tty: &mut File, items: &[String], heard: &Receiver<Heard>) -> io::Resu
             Heard::Ended(end) => return end.map(|()| Step::Cancel),
             Heard::Client(Ended::Interrupted) => return Ok(Step::Cancel),
             Heard::Client(Ended::Answered(text)) => {
-                if let Some(item) = resolve(items, &text) {
+                if let Some(chosen) = choices(items, many, &text) {
                     tty.write_all(b"\r\n")?;
-                    return Ok(Step::Picked(item.to_owned()));
+                    return Ok(Step::Picked(chosen));
                 }
             }
         }
@@ -184,6 +215,7 @@ fn pick_on(
     tty: &mut File,
     prompt: &str,
     items: &[String],
+    many: bool,
     socket: Option<PathBuf>,
 ) -> io::Result<Step> {
     let saved = termios::tcgetattr(&*tty)?;
@@ -201,12 +233,15 @@ fn pick_on(
     for (n, item) in items.iter().enumerate() {
         let _ = write!(screen, "  {}) {item}\r\n", n + 1);
     }
+    if many {
+        screen.push_str("  Several: 1 3, then Enter\r\n");
+    }
     screen.push_str("> ");
     let result = tty.write_all(screen.as_bytes()).and_then(|()| {
         let (tell, heard) = mpsc::channel();
-        let offer = socket.map(|socket| offer(socket, question(prompt, items), items, &tell));
+        let offer = socket.map(|socket| offer(socket, question(prompt, items, many), items, &tell));
         std::thread::spawn(move || read_keys(keys, &tell));
-        let step = decide(tty, items, &heard);
+        let step = decide(tty, items, many, &heard);
         if let Some((over, done)) = offer {
             drop(over);
             // A server that hangs is not waited for.
@@ -230,7 +265,7 @@ fn offer(
     let (done, is_done) = mpsc::channel();
     let (items, heard) = (items.to_vec(), heard.clone());
     std::thread::spawn(move || {
-        let fits = |text: &str| resolve(&items, text).is_some();
+        let fits = |text: &str| choices(&items, asked.many, text).is_some();
         if let Some(ended) = pick::ask(socket, &asked, is_over, fits) {
             let _ = heard.send(Heard::Client(ended));
         }
@@ -241,7 +276,11 @@ fn offer(
 
 /// Run `phux pick` as parsed.
 pub(crate) fn run(args: crate::commands::PickArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::PickArgs { prompt, items } = args;
+    let crate::commands::PickArgs {
+        prompt,
+        many,
+        items,
+    } = args;
     let items = match items_from(items, io::stdin().lock()) {
         Ok(items) if !items.is_empty() => items,
         Ok(_) => {
@@ -263,9 +302,11 @@ pub(crate) fn run(args: crate::commands::PickArgs, socket: Option<PathBuf>) -> E
     let in_pane =
         std::env::var_os(crate::environment::TERMINAL_ID_ENV).is_some_and(|v| !v.is_empty());
     let socket = in_pane.then(|| socket.unwrap_or_else(default_socket_path));
-    match pick_on(&mut tty, &prompt, &items, socket) {
-        Ok(Step::Picked(item)) => {
-            outln!("{item}");
+    match pick_on(&mut tty, &prompt, &items, many, socket) {
+        Ok(Step::Picked(chosen)) => {
+            for item in chosen {
+                outln!("{item}");
+            }
             ExitCode::SUCCESS
         }
         Ok(_) => ExitCode::from(EXIT_FAILURE),

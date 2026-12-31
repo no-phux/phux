@@ -25,7 +25,7 @@ use phux_terminal_api::actor::TerminalHandle;
 use phux_terminal_api::agent_detect::ProgramNote;
 use serde::Serialize;
 
-use super::question::{By, Question, Turn};
+use super::question::{By, Kind, Question, Turn};
 use super::reader::agent_in_front;
 use super::{lock, named, no_such_method};
 
@@ -205,6 +205,11 @@ fn ask(question: &Mutex<Question>, port: &BlockPort, call: &Call, there: There) 
         let why = "a question about a link is answered with yes or no, and not by an agent";
         return Err(Refused::new(why).into());
     }
+    let kind = match link {
+        Some(link) => Kind::Link(link),
+        None if asked.many => Kind::Many,
+        None => Kind::One,
+    };
     let payload = AskedPayload {
         id: asked.id.clone(),
         question: asked.question,
@@ -213,7 +218,7 @@ fn ask(question: &Mutex<Question>, port: &BlockPort, call: &Call, there: There) 
         resource: None,
     };
     let turn = lock(question)
-        .open_named(&asked.id, payload, link, by)
+        .open_named(&asked.id, payload, kind, by)
         .map_err(Refused::new)?;
     tell(port, &turn);
     Ok(AskRef {

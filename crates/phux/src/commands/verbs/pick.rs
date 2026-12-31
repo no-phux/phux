@@ -40,6 +40,10 @@ async fn asks(
         return Ok(None);
     };
     keeps_answers(&mut server, &block).await?;
+    // It would take one choice for all of them.
+    if asked.many && !server.link.asks_for_several() {
+        return Ok(None);
+    }
     // Before it is asked, so that its end is not missed.
     agents::watched(&mut server, &block).await?;
     let at = at_of(block.alias.0);

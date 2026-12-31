@@ -7,30 +7,26 @@ priv const PICK: str = "pick-"
 
 priv struct Picking { pane: PaneId, to: bphux.server.Asked }
 
-/// The rows of `q` when it is a pick that can be answered here, and which question they answer.
-priv fn pick_rows(q: Question) -> Option<(bphux.server.Asked, Vec<Choice>)> {
-    if q.at != .Here { return .None }
-    let to: Option<bphux.server.Asked> = .None
-    let rows: Vec<Choice> = []
-    for row in q.choices {
-        let .Reply { to: one, .. } = row.action else { continue }
-        to = .Some(one.clone())
-        // A digit is typed to filter, as anything else is.
-        rows.push(Choice { digit: 0, ..row.clone() })
-    }
-    let one = to?
-    if one.ask.starts_with(PICK) { .Some((one, rows)) } else { .None }
-}
+/// A pick that can be answered here: its question, its rows, and whether several may be ticked.
+priv struct Picks { to: bphux.server.Asked, rows: Vec<Choice>, several: bool }
 
-priv fn Core.pick_in(c: Core, pane: PaneId) -> Option<(bphux.server.Asked, Vec<Choice>)> {
+/// No row has a digit: that is typed to filter, as anything else is.
+priv fn Core.pick_in(c: Core, pane: PaneId) -> Option<Picks> {
     let i = c.pane_at(pane)?
     let q = c.client.panes[i].ask.clone()?
-    pick_rows(q)
+    if q.at == .Sent { return .None }
+    let (to, asked) = c.asked_by(pane, q.id)?
+    if !asked.answerable || !to.ask.starts_with(PICK) { return .None }
+    match asked.form {
+        .Choice { options, .. } => .Some(Picks { rows: [Choice { label: one_line(o.label), detail: one_line(o.note), action: .Reply { to: to.clone(), reply: bphux.server.reply_choice(o.id) } } for o in options], to, several: false }),
+        .Several { options } => .Some(Picks { rows: [Choice { label: one_line(o.label), detail: one_line(o.note), action: .ReplyWith { to: to.clone(), id: o.id.clone() } } for o in options], to, several: true }),
+        _ => .None,
+    }
 }
 
 priv fn Core.shows_pick(c: Core, to: bphux.server.Asked) -> bool {
     let .Some(.Menu { rows, .. }) = c.client.overlay else { return false }
-    rows.len() > 0 && rows[0].action is .Reply { to: one, .. } && one == to
+    rows.any({ r => r.action is .Reply { to: one, .. } | .ReplyWith { to: one, .. } && one == to })
 }
 
 /// Shows the list of a pick, and takes it away when that is over or the keyboard went elsewhere.
@@ -38,7 +34,7 @@ priv fn Core.shows_pick(c: Core, to: bphux.server.Asked) -> bool {
 pub fn Core.offer_pick(mut c: Core) {
     let here = c.focused()
     if c.picking.clone() is .Some(p) {
-        let asks = here == .Some(p.pane.clone()) && c.pick_in(p.pane) is .Some(now) && now.0 == p.to
+        let asks = here == .Some(p.pane.clone()) && c.pick_in(p.pane) is .Some(now) && now.to == p.to
         let shown = c.shows_pick(p.to)
         if asks && shown { return }
         c.picking = .None
@@ -53,6 +49,6 @@ pub fn Core.offer_pick(mut c: Core) {
     let .Some(pane) = here else { return }
     let .Some(found) = c.pick_in(pane) else { return }
     let title = match c.pane_at(pane) { .Some(i) => if c.client.panes[i].ask is .Some(q) { q.text.clone() } else { "" }, .None => "" }
-    c.client.overlay = .Some(.Menu { title, filter: "", chosen: 0, rows: found.1.clone() })
-    c.picking = .Some(Picking { pane, to: found.0.clone() })
+    c.client.overlay = .Some(.Menu { title, filter: "", chosen: 0, rows: found.rows.clone(), terms: if found.several { .Some(Terms { several: true, confirm: "choose" }) } else { .None } })
+    c.picking = .Some(Picking { pane, to: found.to.clone() })
 }

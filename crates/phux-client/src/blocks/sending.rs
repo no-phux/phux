@@ -37,6 +37,12 @@ impl Link {
         self.has(wire::OPEN_LINK)
     }
 
+    /// Whether a terminal here takes a question with several choices.
+    #[must_use]
+    pub fn asks_for_several(&self) -> bool {
+        self.has(wire::ASK_MANY)
+    }
+
     /// Put input into a block, and wait until it is there.
     ///
     /// # Errors

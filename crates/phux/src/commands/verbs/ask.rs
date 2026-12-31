@@ -47,6 +47,7 @@ pub(super) async fn run(mut server: Server, args: AskArgs) -> Done {
             id: id.unwrap_or_else(|| format!("ask-{}", std::process::id())),
             question,
             suggestions: args.suggestions,
+            many: false,
             for_program: args.for_program,
             link: None,
         };
