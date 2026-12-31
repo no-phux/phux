@@ -37,6 +37,9 @@ gone Search settings
 # The keyboard in a field of the list.
 linux key ctrl-shift-b
 mac key cmd-b
+wait Show the List
+linux key ctrl-shift-b
+mac key cmd-b
 wait Filter, button
 click Filter, button
 type echo

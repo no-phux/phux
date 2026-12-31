@@ -28,14 +28,12 @@ priv fn rail_rows(f: desk.base.Facts) -> Vec<Row> {
 }
 
 priv fn draw_rail(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    v.col("list", ui.Box { w: .Fill, h: .Fill, gap: PAD, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: TOP, right: PAD, bottom: PAD } }) }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center, justify: .Center }) { mut v =>
-            desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
-        }
-        tree(s, f, tree_h(f, at.h), mut v)
-        v.row("foot", ui.Box { h: .Fixed { pt: strip_h(f) }, align: .Center, justify: .Center }) { mut v =>
-            if f.waiting_n() > 0 { waiting(f, target(f), mut v) }
-        }
+    v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center, justify: .Center }) { mut v =>
+        desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
+    }
+    tree(s, f, tree_h(f, at.h), mut v)
+    v.row("foot", ui.Box { h: .Fixed { pt: strip_h(f) }, align: .Center, justify: .Center }) { mut v =>
+        if f.waiting_n() > 0 { waiting(f, target(f), mut v) }
     }
 }
 
@@ -68,7 +66,7 @@ priv fn rail_dot(f: desk.base.Facts, mark: desk.base.Mark) -> Option<ui.Color> {
     match mark {
         .Quiet | .Hidden | .Ended => .None,
         .Working => .Some(f.look.accent),
-        .Rang | .Finished | .Failed | .Asks => .Some(mark_ink(f, mark)),
+        _ => .Some(mark_ink(f, mark)),
     }
 }
 

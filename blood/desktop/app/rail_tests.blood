@@ -19,6 +19,7 @@ test "the list goes to a rail, to none and back, and each comes back at the next
     for says in ["rail 52", "none", "list 260"] {
         std.test.assert_eq("toggled", toggled(mut a), says)
         std.test.assert_eq("at the next start", list_now(app_with(a.kept())), says)
+        assert a.windows[0].facts.rail == (says == "rail 52")
     }
 }
 

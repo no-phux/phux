@@ -46,7 +46,7 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.dividers = move dividers
     a.windows[w].facts.list = p.list
     a.windows[w].place_cards(p.list)
-    a.windows[w].facts.rail = a.windows[w].is_rail()
+    a.windows[w].facts.rail = p.list is .Some(_) && a.windows[w].is_rail()
     if p.list is .Some(_) {
         a.windows[w].last_list = p.list
         a.windows[w].facts.corner = p.corner

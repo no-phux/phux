@@ -220,3 +220,27 @@ test "the changes come from their edge and go back there, and take no press on t
     assert d.runs(mut now) <= 15
     assert d.scene.rect_of(dock) is .None
 }
+
+test "a rail that is hidden goes out of the window as a rail, and its rows are those of the list again" {
+    let d = desk_with("find")?
+    let now: u64 = 0
+    d.press(.Escape, ui.Mods {})
+    let whole = desk.list.rows(d.app.windows[0].facts).len()
+    d.app.command("toggle-list")
+    let _ = d.app.settle()
+    let _ = d.runs(mut now)
+    let f = d.app.windows[0].facts.clone()
+    let rail = desk.list.rows(f)
+    assert !rail.is_empty() && rail.len() < whole
+    let color = list_id(keyboard(), f).child("tree").child("rows").child("row").index(rail[0].same()).child("in").child("computer")
+    assert d.scene.rect_of(color) is .Some(_)
+    d.app.command("toggle-list")
+    let _ = d.app.settle()
+    assert d.app.windows[0].facts.list is .None
+    d.scene.invalidate()
+    now += FRAME_NS
+    d.put(.Tick { now_ns: now })
+    assert d.scene.rect_of(color) is .Some(_)
+    let _ = d.runs(mut now)
+    assert d.scene.rect_of(color) is .None && desk.list.rows(d.app.windows[0].facts).len() == whole
+}
