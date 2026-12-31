@@ -59,3 +59,12 @@ pub fn chosen(items: [str]) -> desk.app.Event {
 }
 
 pub fn chosen_not(why: str) -> desk.app.Event { fetched(desk.app.CHOSEN, .Loaded { what: "", text: .None, fault: "The system could not ask for a file: ${why}" }) }
+
+/// Another app wrote the files that it had promised with a drop. They are ours to take away again.
+pub fn Edge.arrived(mut e: Edge, request: str, items: [str]) -> desk.app.Event {
+    for x in items { e.pictures.push(x.clone()) }
+    fetched(request, .Copied { what: "", items: .Files { paths: items.to_vec() } })
+}
+
+/// Nobody waits for a notice that could not be shown, so for one of those nothing is said.
+pub fn arrived_not(request: str, why: str) -> desk.app.Event { fetched(request, .Loaded { what: "", text: .None, fault: "The dropped file did not arrive: ${why}" }) }
