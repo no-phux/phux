@@ -15,7 +15,7 @@ run find-in-pane
 wait Older match
 type row 1234 end
 wait 1 of 1
-wait row 1234 end
+wait row 1235 end
 shot found.png
 key escape
 gone Older match
