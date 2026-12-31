@@ -68,7 +68,7 @@ pub fn desk_with(field: str) -> Desk fails { std.Malformed } { desk_of(opened(fi
 pub fn desk_of(move app: App) -> Desk {
     let d = Desk { app, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) }
     d.shows()
-    if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o) }) }
+    if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o, d.app.windows[0].facts) }) }
     d
 }
 
