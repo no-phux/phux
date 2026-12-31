@@ -85,9 +85,9 @@ fn of_there(mut why: Refusal, computer: &str) -> Refusal {
         return old::older_at(Some(computer));
     }
     if why.err.code == codes::SPAWN_FAILED {
-        let there = format!("{computer}/@");
-        why.err.message = why.err.message.replacen('@', &there, 1);
-        why.err.remedy = why.err.remedy.replace('@', &there);
+        for words in [&mut why.err.message, &mut why.err.remedy] {
+            *words = far::with_computer(words, computer);
+        }
     }
     why
 }

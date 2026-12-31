@@ -14,7 +14,7 @@ use phux_protocol::wire::frame::TerminalSignal;
 use serde_json::json;
 
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes, without};
-use crate::commands::attach::far::from_here;
+use crate::commands::attach::far::{as_written, from_here};
 use crate::commands::confirm::confirmed_for;
 use crate::commands::{GiveArgs, ResizeArgs, SignalArg, SignalArgs, TakeArgs};
 use crate::output::quoted;
@@ -52,6 +52,7 @@ async fn lease(mut server: Server, target: &str, claim: Hold, secs: Option<u32>)
             "ttl_secs": secs,
         })));
     }
+    let target = as_written(target);
     match secs {
         Some(secs) => outln!("phux: took the wheel of {target} (expires in {secs}s)"),
         None => outln!("phux: released the wheel of {target}"),
@@ -189,9 +190,12 @@ pub(super) async fn signal(mut server: Server, args: SignalArgs) -> Done {
         .call_block(found.block, method, asked, is_dangerous)
         .await?;
     if server.json {
-        return Ok(crate::output::json(&signal_document(target, name)));
+        return Ok(crate::output::json(&signal_document(
+            &as_written(target),
+            name,
+        )));
     }
-    outln!("phux: signalled {target} ({name})");
+    outln!("phux: signalled {} ({name})", as_written(target));
     Ok(ExitCode::SUCCESS)
 }
 

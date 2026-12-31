@@ -210,6 +210,6 @@ async fn take(mut server: Server, mission: Mission, number: u32, block: Option<&
         Ok(())
     };
     server.change_task(mission.at, number, change).await?;
-    let what = format!("done by @{}", block.alias.0);
+    let what = format!("done by {}", super::asks::at_of(block.alias.0));
     server.tell(mission, number, &what).await
 }

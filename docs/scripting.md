@@ -127,7 +127,7 @@ for exact bytes. `--json` reports the result by resource kind.
 
 | [Invocation](./reference/cli.md#phux-snapshot) | Result alongside `schema_version` |
 | --- | --- |
-| Pane, v3 | Numeric `pane`, `cols`, `rows`; nullable `cursor` (`x`, `y`, `visible`); string arrays `lines` and `scrollback`, oldest first. |
+| Pane, v3 | `at` (`@N`, or `HOST/@N` on another computer); numeric `pane` (its number where it is), `cols`, `rows`; nullable `cursor` (`x`, `y`, `visible`); string arrays `lines` and `scrollback`, oldest first. |
 | Pane with `--cells` | Adds sparse `cells` with `col`, `row`, optional `semantic` and `style`. |
 | Pane with `--format html` or `--format vt` | `rendered` holds `format` and `data` (HTML text or base64 VT bytes). |
 | `--rendered`, v1 | `cols`, `rows`, nullable `cursor`, dense row-major `cells` of `grapheme` and `style`. Index with `y * cols + x`. |

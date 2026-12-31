@@ -9,6 +9,7 @@ use phux_client::tree::Document;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{GET_SCREEN, SCREEN_JSON, ScreenAsked};
 
+use super::asks::at_of;
 use super::view::Seen;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
 use crate::commands::SnapshotArgs;
@@ -137,6 +138,7 @@ impl Server {
         };
         let mut screen: ScreenState = serde_json::from_slice(&answer.bytes).map_err(nonsense)?;
         screen.pane = of.alias.0;
+        screen.at = Some(at_of(of.alias.0));
         Ok(screen)
     }
 

@@ -133,6 +133,8 @@ fn auto_start_failure(socket_path: &Path) -> Option<String> {
 /// Report `err` on stderr (one JSON line under `json`, prose plus indented
 /// remedy otherwise) and return the exit code. stdout is never touched.
 pub(crate) fn emit(json: bool, err: &CliError, exit_code: u8) -> ExitCode {
+    let from_there = crate::commands::attach::far::told_here(err);
+    let err = from_there.as_ref().unwrap_or(err);
     if json {
         // One unstyled JSON document is the stderr protocol, carrying any
         // warnings the verb raised before it failed.
