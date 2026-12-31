@@ -189,7 +189,7 @@ impl Said {
     }
 }
 
-fn opaque(format: &str, bytes: Vec<u8>) -> Opaque {
+pub(super) fn opaque(format: &str, bytes: Vec<u8>) -> Opaque {
     Opaque {
         format: format.into(),
         bytes: bytes.into(),
