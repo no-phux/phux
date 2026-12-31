@@ -91,6 +91,33 @@ pub(super) fn emit_cluster_mode(
     emit_mode(out, terminal, Mode::GRAPHEME_CLUSTER, b"2027")
 }
 
+/// The palette entries that a program changed (OSC 4), and no others: a client may draw on a terminal
+/// that has some which the pane no longer has, so all go first. Cells name an entry by its number, so
+/// without this a client draws them in its own colour.
+///
+/// Must follow [`emit_screen_mode`]: a client that shows a full-screen program over the normal screen
+/// it has skips what comes before.
+// ponytail: an entry that a program set to the very colour the pane has for it anyway is not seen as
+// changed, so a client with a theme draws its own there. The engines' C interface has no mask of changes.
+pub(super) fn emit_palette(
+    out: &mut Vec<u8>,
+    terminal: &GhosttyTerminal<'_>,
+) -> Result<(), SynthesisError> {
+    let (now, usual) = (terminal.color_palette()?, terminal.default_color_palette()?);
+    out.extend_from_slice(b"\x1b]104\x07");
+    for (index, (now, usual)) in now.0.iter().zip(&usual.0).enumerate() {
+        if now == usual {
+            continue;
+        }
+        let _ = write!(
+            out,
+            "\x1b]4;{index};rgb:{:02x}/{:02x}/{:02x}\x07",
+            now.r, now.g, now.b
+        );
+    }
+    Ok(())
+}
+
 /// 1-based CUP (`CSI <r+1>;<c+1> H`). Inputs are zero-based.
 fn write_cup(out: &mut Vec<u8>, row: u16, col: u16) {
     let r = row.saturating_add(1);

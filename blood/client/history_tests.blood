@@ -60,6 +60,16 @@ test "the normal screen and its history outlive a resize under a full-screen pro
     assert t.row_text(17).trim() == "line 4000 of it" && t.row_text(18).trim() == "$ vim" && t.row_text(19).trim() == "next"
 }
 
+test "a full-screen program's picture brings the palette that the program set" {
+    let t = shown(sent(1, 40, 100), 30, 100)
+    t.feed(b"\x1b]4;5;#040506\x07")
+    let red = "\x1b]104\x07\x1b]4;1;rgb:12/34/56\x07"
+    cover(mut t, 20, 60, full_screen("${red}\x1b[31mred"))
+    assert t.palette.overrides[1] == .Some(vt.Rgb { r: 0x12, g: 0x34, b: 0x56 })
+    // One that the pane no longer has goes.
+    assert t.palette.overrides[5] is .None
+}
+
 test "a program that opens or ends during the resize costs no history" {
     let t = shown(sent(1, 4000, 100), 30, 100)
     cover(mut t, 30, 60, full_screen("opened"))
