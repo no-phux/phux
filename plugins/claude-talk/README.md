@@ -13,9 +13,11 @@ half a minute after the last one looks away.
 It is not part of phux and off until you install it:
 
 ```sh
-phux plugin install no-phux/phux/plugins/claude-talk
+phux plugin install no-phux/phux/plugins/claude-talk --rev BLOOD
 phux config reload
 ```
+
+`--rev BLOOD` is needed until phux 2.0 is on `main`.
 
 Or add the manifest from a checkout to `config.toml`:
 
@@ -43,6 +45,8 @@ Claude that was running before you updated that plugin has to be started again.
 Anthropic makes no promise about what is in that file. Lines of a kind that this
 doesn't know are passed over. When the words are not where they were, it shows an error
 in place of the conversation, and the terminal is there as always.
+
+It was tried with Claude Code on Linux. Nobody has tried it on a Mac yet.
 
 ## Testing
 
