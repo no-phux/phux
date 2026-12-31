@@ -187,6 +187,10 @@ does not prove who sent a message.
 On a machine joined with `phux host join`, mail and claims use the hub's
 store, shared by every machine on it. See [remote](./remote.md).
 
+A `mail wait` there goes on when the hub is upgraded or restarted. It exits 1 when a
+minute, or its `--timeout`, passes without the hub: nobody knows then whether there
+is mail.
+
 ## Which pane is yours
 
 A command run in a pane acts for that pane: mail and claims are signed with
