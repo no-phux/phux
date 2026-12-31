@@ -1,7 +1,7 @@
 /** Every token export and where phux commits it. */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { emitBloodThemes } from "./emit/blood.ts";
+import { emitBloodChrome, emitBloodThemes } from "./emit/blood.ts";
 import { emitColorsets } from "./emit/colorset.ts";
 import { emitCss } from "./emit/css.ts";
 import { emitRust } from "./emit/rust.ts";
@@ -20,7 +20,8 @@ export interface Export {
 const COMMITTED: Record<string, string> = {
   "rust/phux_tokens.rs": "crates/phux-design/src/generated/tokens.rs",
   "derive-vectors.subset.json": "crates/phux-design/tokens/derive-vectors.subset.json",
-  "blood/catalog.blood": "blood/desktop/settings/catalog.blood",
+  "blood/catalog.blood": "blood/client/screen/catalog.blood",
+  "blood/chrome.blood": "blood/desktop/settings/catalog.blood",
   "css/phux-tokens.css": "crates/phux-design/tokens/css/phux-tokens.css",
   "ios/AccentColor.colorset/Contents.json":
     "clients/rune/ios/Assets/AccentColor.colorset/Contents.json",
@@ -39,9 +40,10 @@ export function tokenExports(R: Resolved, S: Sources): Export[] {
   return [
     { path: "derive-vectors.subset.json", bytes: vectorSubset(vectors(R, S)) },
     { path: "rust/phux_tokens.rs", bytes: emitRust(model) },
+    { path: "blood/catalog.blood", bytes: emitBloodThemes(desktopThemes) },
     {
-      path: "blood/catalog.blood",
-      bytes: emitBloodThemes(desktopThemes, R.catalog.aliases, R.finishes),
+      path: "blood/chrome.blood",
+      bytes: emitBloodChrome(desktopThemes, R.catalog.aliases, R.finishes),
     },
     { path: "css/phux-tokens.css", bytes: emitCss(model) },
     ...emitColorsets(R),

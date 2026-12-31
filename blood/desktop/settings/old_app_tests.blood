@@ -101,7 +101,7 @@ test "Cyber Terminal overrides only its own palette and keeps the default interf
     assert theme_value(read) == "Cyber Terminal"
     let ink = t.ink()
     assert read.manner.finish == finish_of("classic") && read.manner.finish.pill > 0.0
-    assert ink.accent == .Some(hex_of("26FF82")) && ink.good == .Some(hex_of("78FFAB")) && ink.quiet == .Some(hex_of("83BCAB"))
+    assert ink.accent == .Some(desk.base.rgb_of(0x26FF82)) && ink.good == .Some(desk.base.rgb_of(0x78FFAB)) && ink.quiet == .Some(desk.base.rgb_of(0x83BCAB))
     t.from = .Name
     assert t.ink().accent is .None && t.ink().good is .None && t.ink().quiet is .None
     assert ours("Light", .Light, .Light).ink().accent is .None

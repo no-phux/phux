@@ -19,6 +19,19 @@ test "the config's theme file is read, and one that cannot be used is named" {
     }
 }
 
+test "a name may be one of phux's own themes, unless a plugin has it" {
+    provide { std.sys.Host } {
+        let problems: Vec<str> = []
+        let want: Vec<str> = ["[theme]\nname = \"cyber-terminal\"\n"]
+        for known in [false, true] {
+            assert theme_of(want, [], known, mut problems) is .Some(p) && p.dark && p.accent == bphux.screen.Rgb.hex(0x26FF82) && p.ansi[1] == bphux.screen.Rgb.hex(0xFF647C)
+        }
+        let at = bphux.in_repo("blood/client/net/golden/theme")
+        let day = bphux.state.Plugin { id: "p", name: "P", root: "/p", themes: [("cyber-terminal", "${at}/day")] }
+        assert theme_of(want, [day], true, mut problems) is .Some(p) && !p.dark && problems.is_empty()
+    }
+}
+
 test "a name may be a plugin's theme" {
     provide { std.sys.Host } {
         let at = bphux.in_repo("blood/client/net/golden/theme")

@@ -7,6 +7,16 @@ test "the config names a theme by its file or its name" {
     assert theme_choice([]).name == "" && theme_choice([]).file == ""
 }
 
+test "all of phux's own themes have their colours" {
+    for t in CATALOG {
+        let p = built_in(t.0) ?? { assert false; return }
+        assert p.dark == t.2 && p.bg != p.fg && p.ansi[15] != p.ansi[1] && t.3.split(" ").len() >= 20
+    }
+    assert built_in("phux") is .Some(p) && p.selection == .Some(Rgb.hex(0x0E4650))
+    assert built_in("nord") is .Some(p) && p.selection is .None && p.accent == Rgb.hex(0x88C0D0)
+    assert built_in("no-such") is .None
+}
+
 test "a theme file may use old names, and one that lacks a colour is not used" {
     let all = "bg = \"#101010\"\nfg = \"#e0e0e0\"\ncolor1 = \"#f00000\"\ncolor2 = \"#00f000\"\ncolor3 = \"#f0f000\"\ncolor4 = \"#4040f0\"\ncolor5 = \"#f000f0\"\ncolor6 = \"#00f0f0\"\n"
     let p = Palette.read(all, false) ?? { assert false; return }

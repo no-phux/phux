@@ -146,3 +146,35 @@ fn contrast_ratio_matches_wcag_endpoints() {
     assert_eq!(Rgb::parse_hex("#7aa2f7ff"), Some(rgb("#7aa2f7")));
     assert_eq!(Rgb::parse_hex("#fff"), None);
 }
+
+/// The desktop app's own themes are names here too, in the colours it draws.
+#[test]
+fn the_desktop_apps_themes_are_in_the_catalog_and_load() {
+    let entries = catalog(&[]);
+    for shared in phux_design::catalog().shipped("rune") {
+        let entry = entries.iter().find(|entry| entry.name == shared.id);
+        let colors = entry.map(ThemeEntry::load);
+        let Some(Ok(colors)) = colors else {
+            panic!("{}: {colors:?}", shared.id);
+        };
+        assert_eq!(
+            colors.background().hex(),
+            shared.bg.to_string().to_lowercase()
+        );
+        assert_eq!(colors.mode == ThemeMode::Dark, shared.dark, "{}", shared.id);
+    }
+    let colors = resolve_selected(
+        &ThemeCfg {
+            slots: BTreeMap::from([(NAME_KEY.to_owned(), "dracula".to_owned())]),
+        },
+        &[],
+    );
+    let Ok(Some(dracula)) = colors else {
+        panic!("{colors:?}");
+    };
+    assert_eq!(dracula.accent(), rgb("#bd93f9"));
+    assert_eq!(dracula.cursor(), rgb("#f8f8f2"));
+    // Its black is not its background, and its selection is the design's.
+    assert_eq!(dracula.ansi16()[0], rgb("#21222c"));
+    assert_eq!(dracula.selection(), rgb("#5c4f7a"));
+}

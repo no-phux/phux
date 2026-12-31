@@ -10,7 +10,7 @@
 //!
 //! Names resolve through [`catalog`]: the managed install directory
 //! (`$XDG_DATA_HOME/phux/themes/<name>`) first, then the `[[themes]]` entries
-//! of enabled plugins. `[theme]` in `config.toml` selects one with the
+//! of enabled plugins, then the themes phux has itself. `[theme]` in `config.toml` selects one with the
 //! reserved keys [`NAME_KEY`] or [`FILE_KEY`]; every other key is a renderer
 //! slot override layered on top.
 
@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::ThemeCfg;
 use crate::plugin::PluginManifest;
 
+mod built_in;
 mod rgb;
 pub use rgb::Rgb;
 use rgb::{BLACK, WHITE};
@@ -84,6 +85,9 @@ pub struct ThemeColors {
     pub mode: ThemeMode,
     /// Resolved colours by semantic key (`background`, `accent`, ...).
     pub colors: BTreeMap<String, Rgb>,
+    /// Palette entries 0..15 of a theme that names all of them.
+    #[serde(skip)]
+    ansi: Option<[Rgb; 16]>,
 }
 
 impl ThemeColors {
@@ -131,7 +135,8 @@ impl ThemeColors {
     /// Palette entries 0..15 in the shared mapping.
     #[must_use]
     pub fn ansi16(&self) -> [Rgb; 16] {
-        ANSI16_KEYS.map(|key| self.required(key))
+        self.ansi
+            .unwrap_or_else(|| ANSI16_KEYS.map(|key| self.required(key)))
     }
 }
 
@@ -164,7 +169,7 @@ pub enum ThemeError {
         key: &'static str,
     },
     /// No catalog entry has this name.
-    #[error("no theme named {}; `phux theme list` shows what is installed", phux_protocol::text::quoted(.0))]
+    #[error("no theme named {}; `phux theme list` has the names", phux_protocol::text::quoted(.0))]
     NotFound(String),
     /// A theme name outside `[a-z0-9_][a-z0-9._+-]*`.
     #[error(
@@ -260,7 +265,11 @@ fn parse(text: &str, light_marker: bool) -> Result<ThemeColors, ParseError> {
             }
         }
     };
-    Ok(ThemeColors { mode, colors })
+    Ok(ThemeColors {
+        mode,
+        colors,
+        ansi: None,
+    })
 }
 
 /// Omarchy's alias and fallback cascade, in its order.
@@ -417,6 +426,8 @@ pub enum ThemeSource {
         /// The plugin id.
         plugin: String,
     },
+    /// phux has it itself, as the desktop app does.
+    BuiltIn,
 }
 
 /// One theme the catalog can resolve.
@@ -424,15 +435,30 @@ pub enum ThemeSource {
 pub struct ThemeEntry {
     /// Catalog name.
     pub name: String,
-    /// The directory holding `colors.toml`.
-    pub dir: PathBuf,
-    /// Installed or plugin-provided.
+    /// The directory holding `colors.toml`; a built-in theme has none.
+    pub dir: Option<PathBuf>,
+    /// Installed, plugin-provided or built in.
     pub source: ThemeSource,
 }
 
-/// Every theme a name can resolve to, sorted by name: the managed directory
-/// first (an install shadows a plugin's theme of the same name), then the
-/// `[[themes]]` of `plugins`.
+impl ThemeEntry {
+    /// The theme's colours.
+    ///
+    /// # Errors
+    ///
+    /// As [`load_dir`].
+    pub fn load(&self) -> Result<ThemeColors, ThemeError> {
+        self.dir
+            .as_deref()
+            .map_or_else(|| built_in::load(&self.name), load_dir)
+    }
+}
+
+/// Every theme a name can resolve to.
+///
+/// The managed directory's and the `[[themes]]` of `plugins` come first, sorted
+/// by name, then the built-in ones in the desktop app's order. An install shadows a plugin's theme of the same name,
+/// and both shadow a built-in one.
 #[must_use]
 pub fn catalog(plugins: &[PluginManifest]) -> Vec<ThemeEntry> {
     let mut entries: BTreeMap<String, ThemeEntry> = BTreeMap::new();
@@ -442,7 +468,7 @@ pub fn catalog(plugins: &[PluginManifest]) -> Vec<ThemeEntry> {
                 theme.name.clone(),
                 ThemeEntry {
                     name: theme.name.clone(),
-                    dir: theme.path.clone(),
+                    dir: Some(theme.path.clone()),
                     source: ThemeSource::Plugin {
                         plugin: manifest.id.clone(),
                     },
@@ -463,14 +489,22 @@ pub fn catalog(plugins: &[PluginManifest]) -> Vec<ThemeEntry> {
                     name.clone(),
                     ThemeEntry {
                         name,
-                        dir: path,
+                        dir: Some(path),
                         source: ThemeSource::Installed,
                     },
                 );
             }
         }
     }
-    entries.into_values().collect()
+    let built_in: Vec<ThemeEntry> = built_in::themes()
+        .filter(|theme| !entries.contains_key(theme.id))
+        .map(|theme| ThemeEntry {
+            name: theme.id.to_owned(),
+            dir: None,
+            source: ThemeSource::BuiltIn,
+        })
+        .collect();
+    entries.into_values().chain(built_in).collect()
 }
 
 /// The catalog entry named `name`.
@@ -535,7 +569,7 @@ pub fn resolve_selected(
     match cfg.selection() {
         ThemeSelection::None => Ok(None),
         ThemeSelection::File(file) => load_file(&expand_home(file)).map(Some),
-        ThemeSelection::Name(name) => load_dir(&find(name, plugins)?.dir).map(Some),
+        ThemeSelection::Name(name) => find(name, plugins)?.load().map(Some),
     }
 }
 

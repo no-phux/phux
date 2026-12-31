@@ -66,8 +66,8 @@ right = [
 # override one slot without hunting for its name. Values accept named colors ("cyan"), hex
 # ("#7aa2f7") and ANSI indices ("12").
 #
-# Two keys select a whole palette underneath the slots: `name` is an
-# installed theme (`phux theme list`, `phux theme install URL`) and
+# Two keys select a whole palette underneath the slots: `name` is a
+# theme of `phux theme list` (`phux theme install URL` adds one) and
 # `file` is any Omarchy-schema colors.toml, e.g. Omarchy's own current
 # theme. Slots set here still override the selected theme.
 #

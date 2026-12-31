@@ -8500,16 +8500,16 @@ Global flags:
 Install, list, and select colour themes
 
 A theme is a directory holding an Omarchy-schema `colors.toml`. Installed themes
-live under the phux data dir; enabled plugins may contribute more. `set` edits
-`[theme] name` in your config and signals attached clients to repaint;
-everything else is local.
+live under the phux data dir; enabled plugins may contribute more, and the
+desktop app's own are built in. `set` edits `[theme] name` in your config and
+signals attached clients to repaint; everything else is local.
 
 Usage: phux theme <SUBCOMMAND>
 
 Commands:
   install  Install a theme from a git URL or a local directory
-  list     List installed and plugin-provided themes; `*` marks the selected one
-           [aliases: ls]
+  list     List installed, plugin-provided and built-in themes; `*` marks the
+           selected one [aliases: ls]
   remove   Remove an installed theme by name [aliases: rm]
   set      Select a theme: write `[theme] name` (or `file`) and signal a reload
   show     Show a theme's resolved colours, or the selected theme's when NAME is
@@ -8560,7 +8560,7 @@ Global flags:
 ## `phux theme list`
 
 ```text
-List installed and plugin-provided themes; `*` marks the selected one
+List installed, plugin-provided and built-in themes; `*` marks the selected one
 
 Usage: phux theme list [--json]
 
@@ -8578,7 +8578,8 @@ Global flags:
 ```text
 Remove an installed theme by name
 
-A plugin-provided theme is refused here: disable the plugin instead.
+A plugin-provided theme is refused here: disable the plugin instead. A built-in
+theme stays.
 
 Usage: phux theme remove [--json] <NAME>
 

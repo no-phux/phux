@@ -3,7 +3,7 @@
 //! A theme is a directory holding an Omarchy-schema `colors.toml`. Names
 //! resolve through [`phux_config::theme::catalog`]: the managed directory
 //! (`$XDG_DATA_HOME/phux/themes/<name>`) first, then the `[[themes]]` of
-//! enabled plugins. `set` edits the one `[theme] name` / `file` key in
+//! enabled plugins, then the desktop app's own. `set` edits the one `[theme] name` / `file` key in
 //! `config.toml` through the settings writer and rings the reload doorbell
 //! so attached clients repaint.
 
@@ -122,18 +122,11 @@ fn list_lines(file: Option<&str>, active: Option<&str>, entries: &[ThemeEntry]) 
         let source = match &entry.source {
             ThemeSource::Installed => "installed".to_owned(),
             ThemeSource::Plugin { plugin } => format!("plugin {plugin}"),
+            ThemeSource::BuiltIn => "built in".to_owned(),
         };
         table.row([marker.to_owned(), entry.name.clone(), source]);
     }
-    let mut lines = if table.is_empty() {
-        Vec::new()
-    } else {
-        table.lines()
-    };
-    if entries.is_empty() {
-        lines.push("No themes installed. Install one with `phux theme install URL`.".to_owned());
-    }
-    lines
+    table.lines()
 }
 
 fn show(name: Option<&str>, json: bool) -> Result<ExitCode, String> {
@@ -141,13 +134,13 @@ fn show(name: Option<&str>, json: bool) -> Result<ExitCode, String> {
     let (label, dir, source, colors) = match (name, cfg.theme.selection()) {
         (Some(name), _) | (None, ThemeSelection::Name(name)) => {
             let entry = theme::find(name, &manifests).map_err(|err| err.to_string())?;
-            let colors = theme::load_dir(&entry.dir).map_err(|err| err.to_string())?;
+            let colors = entry.load().map_err(|err| err.to_string())?;
             (entry.name, entry.dir, Some(entry.source), colors)
         }
         (None, ThemeSelection::File(file)) => {
             let path = theme::expand_home(file);
             let colors = theme::load_file(&path).map_err(|err| err.to_string())?;
-            (file.to_owned(), path, None, colors)
+            (file.to_owned(), Some(path), None, colors)
         }
         (None, ThemeSelection::None) => {
             return Err("no theme selected; name one, or `phux theme set NAME`".to_owned());
@@ -169,7 +162,8 @@ fn show(name: Option<&str>, json: bool) -> Result<ExitCode, String> {
         });
         return Ok(crate::output::json(&doc));
     }
-    outln!("{label} ({}, {})", colors.mode, dir.display());
+    let place = dir.map_or_else(|| "built in".to_owned(), |dir| dir.display().to_string());
+    outln!("{label} ({}, {place})", colors.mode);
     outln!(
         "foreground on background: {contrast:.2}:1{}",
         if contrast < 4.5 {
@@ -198,7 +192,7 @@ fn set(
     let (set_key, unset_key, value, label) = match (name, file) {
         (Some(name), _) => {
             let entry = theme::find(name, &manifests).map_err(|err| err.to_string())?;
-            theme::load_dir(&entry.dir).map_err(|err| err.to_string())?;
+            entry.load().map_err(|err| err.to_string())?;
             (NAME_KEY, FILE_KEY, entry.name.clone(), entry.name)
         }
         (None, Some(file)) => {
@@ -388,13 +382,16 @@ fn copy_theme_dir(src: &Path, dst: &Path) -> Result<(), String> {
 fn remove(name: &str) -> Result<ExitCode, String> {
     let (_, manifests) = load_config()?;
     let entry = theme::find(name, &manifests).map_err(|err| err.to_string())?;
-    match entry.source {
-        ThemeSource::Plugin { plugin } => Err(format!(
+    match (entry.source, entry.dir) {
+        (ThemeSource::Plugin { plugin }, _) => Err(format!(
             "{name} is provided by plugin {plugin}; `phux plugin disable {plugin}` removes it"
         )),
-        ThemeSource::Installed => {
-            std::fs::remove_dir_all(&entry.dir)
-                .map_err(|err| format!("could not remove {}: {err}", entry.dir.display()))?;
+        (ThemeSource::BuiltIn, _) | (_, None) => {
+            Err(format!("{name} is built in and cannot be removed"))
+        }
+        (ThemeSource::Installed, Some(dir)) => {
+            std::fs::remove_dir_all(&dir)
+                .map_err(|err| format!("could not remove {}: {err}", dir.display()))?;
             outln!("removed {name}");
             Ok(ExitCode::SUCCESS)
         }
@@ -406,7 +403,7 @@ fn fail(json: bool, message: &str) -> ExitCode {
         return crate::commands::json_err::Refusal::new(
             crate::commands::json_err::codes::REGISTRY,
             message,
-            "run `phux theme list` to see installed themes",
+            "run `phux theme list` to see the themes",
             1,
         )
         .emit(true);
@@ -423,7 +420,7 @@ mod tests {
     fn the_list_is_a_table_with_the_active_theme_marked() {
         let entry = |name: &str, source| ThemeEntry {
             name: name.to_owned(),
-            dir: PathBuf::from("/t"),
+            dir: None,
             source,
         };
         let entries = [
@@ -434,6 +431,7 @@ mod tests {
                     plugin: "pack".to_owned(),
                 },
             ),
+            entry("ayu", ThemeSource::BuiltIn),
         ];
         assert_eq!(
             list_lines(None, Some("nord"), &entries),
@@ -441,15 +439,12 @@ mod tests {
                 "   THEME    SOURCE",
                 "   dracula  installed",
                 "*  nord     plugin pack",
+                "   ayu      built in",
             ]
         );
         assert_eq!(
             list_lines(Some("~/mine.toml"), None, &[]),
-            [
-                "   THEME        SOURCE",
-                "*  ~/mine.toml  file",
-                "No themes installed. Install one with `phux theme install URL`.",
-            ]
+            ["   THEME        SOURCE", "*  ~/mine.toml  file",]
         );
     }
 

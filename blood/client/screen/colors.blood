@@ -22,6 +22,18 @@ pub fn theme_choice(layers: Vec<str>) -> ThemeChoice {
     ThemeChoice { file: t.get_str("file") ?? "", name: if usable { name.clone() } else { "" } }
 }
 
+/// The theme of that name that phux has itself.
+pub fn built_in(id: str) -> Option<Palette> {
+    let i = CATALOG.find_index({ t => t.0 == id })?
+    let all = [hex_color("#${x}") ?? BLACK for x in CATALOG[i].3.split(" ")]
+    let ansi = [BLACK; 16]
+    for k in 0..16 { ansi[k] = all[k + 4] }
+    .Some(Palette {
+        bg: all[0], fg: all[1], cursor: .Some(all[2]), accent: all[3], ansi, dark: CATALOG[i].2,
+        selection: if all.len() > 20 { .Some(all[20]) } else { .None },
+    })
+}
+
 pub struct Named { priv v: toml.Value }
 
 pub fn Named.get(n: Named, keys: [str]) -> Option<Rgb> {
