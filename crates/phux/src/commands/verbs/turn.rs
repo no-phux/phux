@@ -333,7 +333,14 @@ impl Server {
             };
             match told {
                 // The next server has the same agents, and tells of them anew.
-                Err(why) if why.is_lost() => self.again().await?,
+                Err(why) if why.is_lost() => {
+                    let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
+                    let left = left.unwrap_or(Duration::MAX);
+                    match tokio::time::timeout(left, self.again()).await {
+                        Ok(again) => again?,
+                        Err(_) => return Ok(waited),
+                    }
+                }
                 told => drop(told?),
             }
             waited.pushes += 1;

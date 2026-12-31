@@ -12,7 +12,7 @@ use phux_protocol::v2::terminal::{
     ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, RENEW_SECS, UNASK,
 };
 use serde_json::{Value, json};
-use tokio::time::{Duration, Instant, timeout};
+use tokio::time::{Duration, Instant, timeout, timeout_at};
 
 use super::asks::{at_of, call, written};
 use super::{Done, EXIT_FAILURE, Refusal, Server, agents, codes, without};
@@ -222,6 +222,15 @@ impl One {
         })
     }
 
+    fn late(&self) -> Refusal {
+        Refusal::new(
+            codes::TIMED_OUT,
+            "nobody has answered it yet, and it stays open",
+            format!("`{}` reads the answer", self.command()),
+            EXIT_WAIT_TIMEOUT,
+        )
+    }
+
     /// Its answer, or that it was taken back. The block is
     /// [watched](agents::watched) since before it was asked. Whoever drops this
     /// can still [stop](Self::stop) it.
@@ -232,6 +241,13 @@ impl One {
     ) -> Result<AskState, Refusal> {
         let key = same(&self.block.block.block).map_err(LinkError::from)?;
         let mut renews = Instant::now();
+        let back = async |server: &mut Server| {
+            let back = agents::watched(server, &self.block);
+            match deadline {
+                Some(at) => timeout_at(at, back).await.ok(),
+                None => Some(back.await),
+            }
+        };
         loop {
             if !self.is_open(server, key) || renews <= Instant::now() {
                 match self.said(server, Some(true)).await? {
@@ -242,7 +258,11 @@ impl One {
                         state => return Ok(state),
                     },
                     Err(why) if why.is_lost() => {
-                        agents::watched(server, &self.block).await?;
+                        let Some(back) = back(server).await else {
+                            return Err(self.late());
+                        };
+                        back?;
+                        renews = Instant::now();
                         continue;
                     }
                     // What runs there now does not know of it, or nothing does.
@@ -267,17 +287,15 @@ impl One {
                     {
                         return Ok(state);
                     }
-                    return Err(Refusal::new(
-                        codes::TIMED_OUT,
-                        "nobody has answered it yet, and it stays open",
-                        format!("`{}` reads the answer", self.command()),
-                        EXIT_WAIT_TIMEOUT,
-                    ));
+                    return Err(self.late());
                 }
                 () = tokio::time::sleep_until(renews) => {}
                 next = server.link.next() => match next {
                     Err(why) if why.is_lost() => {
-                        agents::watched(server, &self.block).await?;
+                        let Some(back) = back(server).await else {
+                            return Err(self.late());
+                        };
+                        back?;
                         renews = Instant::now();
                     }
                     next => drop(next?),

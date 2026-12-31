@@ -7,13 +7,63 @@ use std::time::Duration;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{ANOTHER_PATH, not_a_socket};
+use phux_core::SessionKey;
 use tokio::time::error::Elapsed;
+use tokio::time::{Instant, sleep, timeout};
 
-use super::{greeted, old};
+use super::{Server, answers_within, connect, greeted, old};
 use crate::commands::attach::far;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::update::handoff::typed_at;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE};
+
+/// How long another computer may be away: longer than an upgrade or a restart
+/// takes, of the server there or of the one here that it is linked to.
+const FAR_BACK_WITHIN: Duration = Duration::from_secs(60);
+/// Between two tries to reach it. While a computer that joined this one is
+/// away, the server here says so at once.
+const PAUSE: Duration = Duration::from_millis(500);
+
+impl Server {
+    /// Connect once more, after the server was replaced, and watch what was
+    /// watched. One on another computer may first have to come back. Whoever
+    /// has less time drops this, and nothing has changed.
+    pub(super) async fn again(&mut self) -> Result<(), Refusal> {
+        let watched = self.link.watched();
+        let until = Instant::now() + FAR_BACK_WITHIN;
+        while far::is_way(&self.socket) && Instant::now() < until {
+            match Box::pin(self.once_more(watched)).await {
+                Ok(link) => {
+                    self.link = link;
+                    return Ok(());
+                }
+                Err(LinkError::Io(_) | LinkError::Over(_) | LinkError::Silent(_)) => {
+                    sleep(PAUSE).await;
+                }
+                // Its socket goes when the way is given up for good. What is
+                // wrong is said below.
+                Err(_) => break,
+            }
+        }
+        let mut link = Box::pin(connect(&self.socket)).await?;
+        if let Some(session) = watched {
+            Box::pin(link.watch(session)).await?;
+        }
+        self.link = link;
+        Ok(())
+    }
+
+    async fn once_more(&self, watched: Option<SessionKey>) -> Result<Link, LinkError> {
+        let within = answers_within();
+        let met = timeout(within, greeted(&self.socket)).await;
+        let met = met.map_err(|_| LinkError::Silent(within))?;
+        let mut link = met?.answers_within(within);
+        if let Some(session) = watched {
+            link.watch(session).await?;
+        }
+        Ok(link)
+    }
+}
 
 pub(super) async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
     let met = match tokio::time::timeout(within, greeted(socket)).await {

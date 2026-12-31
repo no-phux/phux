@@ -193,6 +193,10 @@ store, shared by every machine on it. See [remote](./remote.md).
 A `mail wait` there goes on when the hub is upgraded or restarted. After a minute
 without the hub it ends with an error.
 
+`wait`, `run` and `ask --wait` for a pane of another computer do the same when that
+computer or the hub is upgraded or restarted, for as long as their `--timeout`
+allows.
+
 ## Which pane is yours
 
 A command run in a pane acts for that pane: mail and claims are signed with
