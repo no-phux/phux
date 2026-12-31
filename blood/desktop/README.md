@@ -58,6 +58,7 @@ Rules:
   `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument.
 - Cmd-K (Ctrl-Shift-K on Linux) opens recent destinations. Return goes back to the last pane.
   Type to search destinations and commands together, or choose `>` for commands and `@` for places.
+  In a session with several tabs, panes stand under the name of their tab, which finds all of them (`finder/tabs.blood`).
   To close another session without switching, type `close` and its name or right-click it in the list.
   The confirmation defaults to Cancel and checks the session identity again before closing.
 - What is known of other computers is in `Facts.computers`. `stands` says how a computer is reached (`Here`, `Trying`, `Lost`,

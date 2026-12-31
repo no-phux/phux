@@ -1,0 +1,58 @@
+/// Panes under the name of their tab, in a session that has more than one.
+namespace desk.finder
+
+/// The rows from `from` up to `to` are panes of the tab of that name.
+priv struct Group { name: str, from: u64, to: u64 }
+
+/// All panes of each tab, those in Recent too: a tab without some of its panes would be a riddle.
+priv fn tab_sections(f: desk.base.Facts, mut out: Vec<Row>) {
+    for c in f.computers { for s in c.sessions {
+        if s.tabs.len() < 2 { continue }
+        for t in s.tabs { section(mut out, t.name, [Row { inset: true, ..destination(f, c, s, p) } for p in t.panes]) }
+    } }
+}
+
+/// The panes of a session that the typed words find, by their own names or by that of their tab.
+priv fn tab_places(session: desk.base.Session, where: str, mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted, mut groups: Vec<Group>) {
+    let several = session.tabs.len() > 1
+    for t in session.tabs {
+        // A tab that nobody named is called after a pane. Alone it has no heading, which would say why the others are found.
+        let named = several || !t.panes.any({ p => p.name == t.name })
+        let by_tab: Option<i64> = if named { wanted.score(t.name, "") } else { .None }
+        let beside_name = if named { t.name.clone() } else { "" }
+        let from = rows.len()
+        for p in t.panes {
+            let row = Row { inset: several, ..pane_place(session, where, p) }
+            let own = wanted.score(row.title, "${row.detail} ${row.also} ${beside_name}")
+            // Below the pane that has the name itself.
+            let n = match (own, by_tab) {
+                (.Some(a), .Some(b)) => std.num.max(a, b - 1),
+                (.Some(a), .None) => a,
+                (.None, .Some(b)) => b - 1,
+                (.None, .None) => { continue },
+            }
+            scored.push((n, rows.len()))
+            rows.push(move row)
+        }
+        if several && rows.len() > from { groups.push(Group { name: t.name.clone(), from, to: rows.len() }) }
+    }
+}
+
+priv fn pane_place(session: desk.base.Session, where: str, p: desk.base.PaneRow) -> Row {
+    let place = desk.base.Place { line: session.line, session: session.name.clone(), pane: .Some(p.pane.pane.clone()) }
+    Row { title: p.name.clone(), detail: where.clone(), also: p.path.clone(), go: .Show { place } }
+}
+
+/// The rows in that order, but the panes of a tab together under its name, where the first of them stands.
+priv fn grouped(rows: [Row], order: [u64], groups: [Group]) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let placed: Vec<u64> = []
+    for i in order {
+        let .Some(g) = groups.find_index({ g => i >= g.from && i < g.to }) else { out.push(rows[i].clone()); continue }
+        if placed.contains(g) { continue }
+        placed.push(g)
+        out.push(head(groups[g].name))
+        for k in order { if k >= groups[g].from && k < groups[g].to { out.push(rows[k].clone()) } }
+    }
+    out
+}

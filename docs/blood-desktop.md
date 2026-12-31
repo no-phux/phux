@@ -51,7 +51,8 @@ computer, session and pane, also those of other computers.
   there, or in the notification.
 - **Find** does everything. Type a command, a session, or words that stand in a
   pane. An [address](./targets.md) such as `box/@2` or `work:logs` and a `phux://` link go
-  there too. **Copy Address** and **Copy Link to This Pane** in the menu of a pane give you its own.
+  there too. In a session with several tabs the panes stand under the name of their tab, and that name
+  finds them all. **Copy Address** and **Copy Link to This Pane** in the menu of a pane give you its own.
 - **Go back.** Click the tab you are on to return to the tab before it. **Last Tab** in **Find** does the same,
   and `last-tab` under `[keys]` gives it a key.
 - **Open a folder** with Phux Blood from the file manager: a new pane starts in it. On Linux, run

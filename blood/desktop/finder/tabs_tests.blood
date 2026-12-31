@@ -1,0 +1,53 @@
+namespace desk.finder
+
+priv fn tab(index: u64, name: str, a: str, b: str) -> desk.base.Tab {
+    let id = (index * 2 + 1).to_u32()
+    desk.base.Tab { index, name: name.clone(), panes: [desk.base.PaneRow { pane: pane(id), name: a.clone() }, desk.base.PaneRow { pane: pane(id + 1), name: b.clone() }] }
+}
+
+/// A session with three tabs of two panes. The keyboard is in the first pane, and the second was used before.
+priv fn three_tabs() -> desk.base.Facts {
+    let f = some_facts()
+    f.waiting = []
+    f.computers[0].sessions[0].tabs = [tab(0, "editor", "vim", "notes"), tab(1, "zebra", "claude", "htop"), tab(2, "servers", "api", "web")]
+    f
+}
+
+/// The titles, with a colon after a heading and a dash before a row that is set in.
+priv fn outline(all: [Row]) -> str {
+    std.text.join([if r.why == "heading" { "${r.title}:" } else if r.inset { "-${r.title}" } else { r.title.clone() } for r in all], " ")
+}
+
+test "each tab is a heading with its panes under it" {
+    let f = three_tabs()
+    let tabs = "editor: -vim -notes zebra: -claude -htop servers: -api -web"
+    assert outline(rows(State {}, f, open_all())) == "Recent: notes ${tabs}"
+    assert outline(rows(State { query: "@" }, f, open_all())) == "gcp work ${tabs}"
+}
+
+test "the name of a tab finds all its panes, and a pane brings the name of its tab" {
+    let f = three_tabs()
+    for (query, want) in [("zebra", "zebra: -claude -htop"), ("zbr", "zebra: -claude -htop"), ("zebra htop", "zebra: -htop"), ("htop", "zebra: -htop"), ("@api", "servers: -api")] {
+        assert outline(rows(State { query: query.clone() }, f, open_all())) == want
+    }
+    let s = State { query: "zebra" }
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .None }, mut out)
+    assert out.asks.any({ a => a is .Show { place, .. } && place.pane == .Some(pane(3).pane.clone()) })
+}
+
+test "every match keeps its heading, and a tab has one" {
+    let f = three_tabs()
+    f.computers[0].sessions[0].tabs[0].panes[1].name = "log one"
+    f.computers[0].sessions[0].tabs[2].panes[0].name = "log"
+    f.computers[0].sessions[0].tabs[2].panes[1].name = "a longer log"
+    assert outline(rows(State { query: "log" }, f, open_all())) == "servers: -log -a longer log editor: -log one"
+}
+
+test "a tab that is alone has no heading, and is found by the name that a person gave it" {
+    let f = some_facts()
+    f.computers[0].sessions[0].tabs[0].name = "zebra"
+    assert outline(rows(State { query: "zebra" }, f, open_all())) == "integrate desk"
+    f.computers[0].sessions[0].tabs[0].name = "desk"
+    assert outline(rows(State { query: "desk" }, f, open_all())) == "desk"
+}

@@ -127,6 +127,8 @@ pub struct Row {
     pub also: str = "",
     /// Where the typed words sit in `title`, as a start and a length.
     pub marks: Vec<(u64, u64)> = [],
+    /// It stands under the name of its tab.
+    pub inset: bool = false,
     pub go: Go,
 }
 
@@ -191,10 +193,14 @@ priv fn home(f: desk.base.Facts) -> Vec<Row> {
     let out: Vec<Row> = []
     section(mut out, "Recent", recent_of(f))
     let panes: Vec<Row> = []
-    for c in f.computers { for s in c.sessions { for t in s.tabs { for p in t.panes {
-        if f.focus == .Some(p.pane.clone()) || f.recent.contains(p.pane) { continue }
-        panes.push(destination(f, c, s, p))
-    } } } }
+    for c in f.computers { for s in c.sessions {
+        if s.tabs.len() > 1 { continue }
+        for t in s.tabs { for p in t.panes {
+            if f.focus == .Some(p.pane.clone()) || f.recent.contains(p.pane) { continue }
+            panes.push(destination(f, c, s, p))
+        } }
+    } }
+    tab_sections(f, mut out)
     section(mut out, "Panes", move panes)
     section(mut out, "Sessions", session_rows(f))
     if out.is_empty() {
@@ -282,7 +288,7 @@ priv fn scope_of(text: str) -> Scope {
     .All
 }
 
-priv fn places(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted) {
+priv fn places(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted, mut groups: Vec<Group>) {
     for c in f.computers {
         let name = if c.name.is_empty() { "This computer" } else { c.name.clone() }
         let detail = if c.up { "computer" } else { "not connected" }
@@ -295,12 +301,8 @@ priv fn places(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u64
             if !session.intake { add(mut rows, mut scored, mut wanted, move Row { title: session.name.clone(), detail: where, go: .Show { place } }) }
             let named = if session.intake { "not in a session yet" } else { session.name.clone() }
             let where = if c.name.is_empty() { named } else { "${named} · ${c.name}" }
-            let panes = session.hidden.clone()
-            for t in session.tabs { for p in t.panes { panes.push(p.clone()) } }
-            for p in panes {
-                let place = desk.base.Place { line: session.line, session: session.name.clone(), pane: .Some(p.pane.pane.clone()) }
-                add(mut rows, mut scored, mut wanted, move Row { title: p.name.clone(), detail: where.clone(), also: p.path.clone(), go: .Show { place } })
-            }
+            for p in session.hidden { add(mut rows, mut scored, mut wanted, pane_place(session, where, p)) }
+            tab_places(session, where, mut rows, mut scored, mut wanted, mut groups)
         }
     }
 }
@@ -321,19 +323,15 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     let wanted = bphux.input.Wanted.new(query)
     let rows: Vec<Row> = []
     let scored: Vec<(i64, u64)> = []
-    if !(mode is .Commands) { places(f, mut rows, mut scored, mut wanted) }
+    let groups: Vec<Group> = []
+    if !(mode is .Commands) { places(f, mut rows, mut scored, mut wanted, mut groups) }
     if !(mode is .Places) { actions(f, mut rows, mut scored, mut wanted) }
-    if query.is_empty() { return browse(rows, mode) }
+    if query.is_empty() { return browse(grouped(rows, [i for i in 0..rows.len()], groups), mode) }
     if !(mode is .Places) { close_rows(f, query, mut rows, mut scored, mut wanted) }
     if !(mode is .Places) { setting_rows(f, mut rows, mut scored, mut wanted) }
     bphux.input.by_score(mut scored)
-    let out: Vec<Row> = []
-    let n = std.num.min(scored.len(), KEPT)
-    for i in 0..n {
-        let row = rows[scored[i].1].clone()
-        row.marks = wanted.marks(row.title)
-        out.push(move row)
-    }
+    let out = grouped(rows, [scored[i].1 for i in 0..std.num.min(scored.len(), KEPT)], groups)
+    for r in mut out { if r.why != "heading" { r.marks = wanted.marks(r.title) } }
     if scored.len() > KEPT { out.push(Row { title: "Keep typing", detail: "${scored.len() - KEPT} more", why: "more", go: .None }) }
     if !(mode is .Commands) && addressed(f, query) is .Some(row) { out.insert(0, row.clone()) ?? {} }
     if !(mode is .All) {
