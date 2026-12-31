@@ -72,9 +72,7 @@ pub struct State {
     /// Where the compact switcher can return without selecting a new pane.
     pub resume: Option<(str, str)> = .None,
     pub expanded: Option<(str, str)> = .None,
-    /// Capture the heading at pointer down. Rows can move while the menu is open.
-    pub menu: Option<Row> = .None,
-    pub closing: bool = false,
+    pub menu: Option<RowMenu> = .None,
     pub preview: Option<(Row, f32)> = .None,
     pub hovering: Option<(u64, f32)> = .None,
     pub serial: u64 = 0,
@@ -112,9 +110,9 @@ pub struct State {
 pub struct Awaited { pub act: bphux.input.Named, pub from: Option<desk.base.PaneRef>, pub left: u64 }
 
 pub enum Msg {
-    SessionMenu { row: Row, x: f32, y: f32 },
-    PickSession { close: bool },
-    UseSession { close: bool },
+    Menu { row: Row, x: f32, y: f32 },
+    PickMenu { at: u64 },
+    UseMenu { does: Does },
     Hover { id: u64, y: f32 },
     Leave { id: u64 },
     ToggleFilter,
@@ -210,13 +208,12 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     if msg is .Go { .. } | .Run { .. } | .Unchoose { unchoose(mut s) }
     let all = shown_rows(s, f)
     match move msg {
-        .SessionMenu { row, x, y } => {
-            s.menu = .Some(row)
-            s.closing = false
+        .Menu { row, x, y } => {
+            s.menu = .Some(RowMenu { row })
             out.asks.push(.Open { over: desk.base.Over { area: "list", what: "menu", at: .Some((x, y)) } })
         },
-        .PickSession { close } => s.closing = close,
-        .UseSession { close } => use_session(mut s, f, close, mut out),
+        .PickMenu { at } => if s.menu is .Some(m) { s.menu = .Some(RowMenu { at, ..m.clone() }) },
+        .UseMenu { does } => use_menu(mut s, f, does, mut out),
         .Hover { .. } | .Leave { .. } => {},
         .Key { key } => press(mut s, f, all, key, mut out),
         .ToggleFilter => if s.filtering { stop_filter(mut s) } else {
@@ -261,16 +258,6 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 
 priv fn unfold_destination(f: desk.base.Facts, to: desk.base.Place, mut out: desk.base.Out) {
     for c in f.computers { for x in c.sessions { if x.folded && x.line == to.line && x.name == to.session && x.key is .Some(key) { out.asks.push(.Fold { computer: c.name.clone(), key: key.clone(), on: false }) } } }
-}
-
-priv fn use_session(mut s: State, f: desk.base.Facts, close: bool, mut out: desk.base.Out) {
-    let row = std.mem.take(mut s.menu) ?? { return }
-    out.asks.push(.Close)
-    let .Some(to) = row.to else { return }
-    let c = f.computers.find_index({ c => c.up && c.name == row.computer }) ?? { return }
-    if !f.computers[c].sessions.any({ x => x.line == row.line && x.id == row.session_id && x.name == row.session && x.key == row.key }) { return }
-    if !close { update(mut s, f, .Go { to: to.clone(), put: .Here }, mut out); return }
-    out.ask_close(row.computer, row.session)
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {

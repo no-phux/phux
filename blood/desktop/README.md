@@ -61,6 +61,8 @@ Rules:
   In a session with several tabs, panes stand under the name of their tab, which finds all of them (`finder/tabs.blood`).
   To close another session without switching, type `close` and its name or right-click it in the list.
   The confirmation defaults to Cancel and checks the session identity again before closing.
+- A right click on a tab or a session in the list has what can be done with it (`list/menu.blood`). A tab that is dragged
+  onto another session of its computer goes into it.
 - What is known of other computers is in `Facts.computers`. `stands` says how a computer is reached (`Here`, `Trying`, `Lost`,
   `Login`, `Refused`) and `why` in words; ask `Connect` to try again now, and `Computers` after changing the registry.
 - To search every pane, ask `Search` with the text. `Facts.search` has the hits, newest first in each pane, and

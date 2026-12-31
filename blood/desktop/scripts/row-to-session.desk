@@ -1,0 +1,54 @@
+# A tab is dragged in the list onto another session and goes into it. The menus of a tab and a session do the rest.
+size 1000 640
+focus
+wait $
+type echo stays-$((1+1))
+key enter
+wait stays-2
+run new-pane
+gone stays-2
+type echo goes-$((2+2))
+key enter
+wait goes-4
+sh phux new -s api --json
+wait ended 0
+wait Fold api
+hold 85 235 85 274
+move 85 275
+shot over.png
+drop 85 275
+sh until [ "$(phux ls --json api | grep -o '"at"' | wc -l)" = 2 ]; do sleep 0.1; done
+wait ended 0
+gone goes-4
+wait stays-2
+run new-pane
+wait $
+wait button @ 8,218
+right 85 201
+wait Show Tab
+wait Move Tab to Session
+wait Close Pane
+shot tab.png
+click Rename Pane
+type kept
+key enter
+wait kept, button
+right 85 201
+wait Move Tab to Session
+click Move Tab to Session
+wait Type a name for a new session
+type api
+key enter
+gone Type a name for a new session
+sh until [ "$(phux ls --json api | grep -o '"at"' | wc -l)" = 3 ]; do sleep 0.1; done
+wait ended 0
+gone kept, button @ 8,184
+move 500 400
+right 85 167
+wait Rename Session
+wait Close Session
+shot session.png
+click Rename Session
+type desk
+key enter
+wait Fold desk

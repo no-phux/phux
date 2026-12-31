@@ -235,14 +235,14 @@ test "right click asks to end the inactive session on its own computer without s
         f.computers[0].name = computer.clone()
         f.computers[0].sessions[1].name = "two words"
         let all = rows(f)
-        assert row_input(f, all[2], 2, right_click()) is .Pass
+        assert row_input(f, all[0], 0, right_click()) is .Pass
         let .Send(msg) = row_input(f, all[3], 3, right_click()) else { assert false; return }
         let s = State {}
         let out = desk.base.Out {}
         update(mut s, f, move msg, mut out)
         assert out.asks.len() == 1 && out.asks[0] is .Open { over } && over.area == "list" && over.at == .Some((48.0, 108.0))
         f.computers[0].sessions[0].folded = true
-        update(mut s, f, .UseSession { close: true }, mut out)
+        update(mut s, f, .UseMenu { does: .Close }, mut out)
         assert out.asks.len() == 3 && out.asks[1] is .Close
         let .Run { act, on: .None } = out.asks[2] else { assert false; return }
         assert act.name == "end-session" && act.args.len() == 2
@@ -252,10 +252,10 @@ test "right click asks to end the inactive session on its own computer without s
 
 test "a replaced session cannot be closed through an old menu" {
     let f = three()
-    let s = State { menu: .Some(rows(f)[3].clone()) }
+    let s = State { menu: .Some(RowMenu { row: rows(f)[3].clone() }) }
     f.computers[0].sessions[1].id += 1
     let out = desk.base.Out {}
-    update(mut s, f, .UseSession { close: true }, mut out)
+    update(mut s, f, .UseMenu { does: .Close }, mut out)
     assert out.asks.len() == 1 && out.asks[0] is .Close
 }
 

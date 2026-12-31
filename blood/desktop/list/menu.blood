@@ -1,0 +1,102 @@
+/// The menu of a row: what can be done with a session, or with a tab.
+namespace desk.list
+
+/// `row` as it was at the press, since rows can move while the menu is open. Once `used`, only its last picture fades.
+pub struct RowMenu { pub row: Row, pub at: u64 = 0, pub used: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum Does { Show, Rename, Move, Unread, Close }
+
+priv const UNREAD: str = "mark-unseen"
+
+/// A row with a menu: a session, or a tab whose computer is there.
+priv fn has_menu(r: Row) -> bool { r.depth == 1 && !r.dim || tab_of(r) is .Some(_) }
+
+/// Only what works on that row. Its connection can move and close the tabs of the session that it shows, and no others.
+priv fn menu_items(s: State, f: desk.base.Facts, r: Row) -> Vec<(Does, str)> {
+    if r.depth == 1 {
+        let out: Vec<(Does, str)> = [(.Show, "Show Session")]
+        if named_by(f, r) is .Some(_) { out.push((.Rename, "Rename Session")) }
+        out.push((.Close, "Close Session"))
+        return out
+    }
+    let out: Vec<(Does, str)> = []
+    let attached = attached_tab(f, r)
+    if !r.here { out.push((.Show, "Show Tab")) }
+    if r.names { out.push((.Rename, "Rename Pane")) }
+    if attached { out.push((.Move, "Move Tab to Session")) }
+    if desk.base.find_command(f.commands, UNREAD) is .Some(c) { out.push((.Unread, c.title.clone())) }
+    if attached {
+        let n = if is_chosen(s, r) { chosen(s, f).len() } else { 1 }
+        out.push((.Close, if n > 1 { "Close ${n} Tabs" } else if r.count > 1 { "Close Tab" } else { "Close Pane" }))
+    }
+    out
+}
+
+/// A connection names the session that it shows. This is a pane of it, which says which one that is.
+priv fn named_by(f: desk.base.Facts, r: Row) -> Option<desk.base.PaneRef> {
+    if !f.frames.any({ x => x.line == r.line && x.session == r.session && !x.opening && x.notice is .None }) { return .None }
+    for c in f.computers { for x in c.sessions {
+        if c.name != r.computer || x.line != r.line || x.id != r.session_id || x.name != r.session { continue }
+        for t in x.tabs { for p in t.panes { return .Some(p.pane.clone()) } }
+    } }
+    .None
+}
+
+priv fn use_menu(mut s: State, f: desk.base.Facts, does: Does, mut out: desk.base.Out) {
+    let .Some(m) = s.menu else { return }
+    if m.used { return }
+    let row = m.row.clone()
+    s.menu = .Some(RowMenu { used: true, ..m.clone() })
+    out.asks.push(.Close)
+    if row.depth == 1 { use_session(mut s, f, row, does, mut out); return }
+    let all = shown_rows(s, f)
+    let i = all.find_index({ r => r.same() == row.same() }) ?? { return }
+    let on = tab_of(all[i]) ?? { return }
+    match does {
+        .Show => if goes_there(all[i]) is .Some(go) { update(mut s, f, go, mut out) },
+        .Rename => name_pane(s, f, all, i, mut out),
+        .Move => out.run_on("move-tab-to-session", .Some(on)),
+        .Unread => out.run_on(UNREAD, .Some(on)),
+        .Close => {
+            // A split closes as a whole, with the question that several tabs get.
+            if all[i].count > 1 && !is_chosen(s, all[i]) { s.chosen = Chosen { tabs: [on.clone()], from: .Some(on.clone()) } }
+            close_from(s, on, mut out)
+        },
+    }
+}
+
+priv fn use_session(mut s: State, f: desk.base.Facts, row: Row, does: Does, mut out: desk.base.Out) {
+    let .Some(to) = row.to else { return }
+    let c = f.computers.find_index({ c => c.up && c.name == row.computer }) ?? { return }
+    if !f.computers[c].sessions.any({ x => x.line == row.line && x.id == row.session_id && x.name == row.session && x.key == row.key }) { return }
+    match does {
+        .Show => update(mut s, f, .Go { to: to.clone(), put: .Here }, mut out),
+        .Rename => if named_by(f, row) is .Some(on) { out.run_on("rename-session", .Some(on)) },
+        .Close => out.ask_close(row.computer, row.session),
+        .Move | .Unread => {},
+    }
+}
+
+/// It shares the panel rows and pointer placement of the pane menu.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let .Some(m) = s.menu else { return }
+    let all = menu_items(s, f, m.row)
+    if all.is_empty() { return }
+    let n = all.len()
+    let at = std.num.min(m.at, n - 1)
+    let (x, y) = o.at ?? (0.0, 0.0)
+    let menu = desk.base.menu_rect(f, x, y, 220.0, n)
+    let (left, top, wide) = (menu.x, menu.y, menu.w)
+    v.col("place", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
+        v.col("keys", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v =>
+            desk.base.rows(f, 0, n, .Some(at), mut v) { i, mut v => desk.base.row(f, i, all[i].1, [], Msg.UseMenu { does: all[i].0 }, mut v) }
+        }
+        v.on_input { move e => match e.kind {
+            .Key { key: .Up, .. } => .Send(.PickMenu { at: (at + n - 1) % n }),
+            .Key { key: .Down, .. } | .Key { key: .Tab, .. } => .Send(.PickMenu { at: (at + 1) % n }),
+            .Key { key: .Enter, repeat: false } => .Send(.UseMenu { does: all[at].0 }),
+            _ => .Pass,
+        } }
+    }
+}
