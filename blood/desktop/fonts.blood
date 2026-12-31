@@ -71,18 +71,36 @@ priv fn wear_icons(mut w: ui.Window, files: [str], mut icons: Option<desk.pane.I
         let found = std.mem.replace(mut icons, .None)
         if found is .None { found = desk.pane.IconFont.read(std.sys.Fs.read(file) ?? []) }
         let .Some(f) = move found else { return }
+        f.given = given(w, f)
         f.lift = if w.font_metrics(100.0, PLAIN) is .Some(m) { (m.cap_height - m.ascent + m.descent) / 200.0 } else { 0.0 }
         icons = .Some(move f)
         return
     }
 }
 
-/// The first of the fonts that is there, or the usual one. Empty when there is not even that.
+/// The icons that a font of the person's list has. The app's own are for the others.
+priv fn given(w: ui.Window, f: desk.pane.IconFont) -> Vec<u32> needs { ui.WindowHost } {
+    // Without a list no letter is in one.
+    if !w.font_has(PLAIN, "a") { return [] }
+    let out: Vec<u32> = []
+    for letter in f.letters() {
+        let text = ""
+        std.text.push_scalar(mut text, letter)
+        if w.font_has(PLAIN, text) { out.push(letter) }
+    }
+    out
+}
+
+/// The first of the fonts that is there, or the usual one. Empty when there is not even that. The others that are there
+/// draw what it lacks.
 priv fn wear_first(mut w: ui.Window, fonts: [str]) -> str needs { ui.WindowHost } {
-    for name in fonts { if wear(mut w, name) { return name.clone() } }
+    let there = [name.clone() for name in fonts if w.font(PLAIN, name, ui.FACE_REGULAR)]
+    if there.len() > 1 && wear(mut w, std.text.join(there, "\n")) { return there[0].clone() }
+    for name in there { if wear(mut w, name) { return name.clone() } }
     if wear(mut w, USUAL) { USUAL.clone() } else { "" }
 }
 
+/// `name` may be several, a line each.
 priv fn wear(mut w: ui.Window, name: str) -> bool needs { ui.WindowHost } {
     if !w.font(PLAIN, name, ui.FACE_REGULAR) { return false }
     // A family without these gives what is nearest.

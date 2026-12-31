@@ -48,7 +48,8 @@ What the Rust app for Mac and Linux had and this one does not:
   tables, and all of a screen that scrolls counts as new. Tried with the library that Orca uses, not with Orca.
 - Text cannot be selected across the rows of a list, so the changes copy a file's whole diff.
 - 256 images in a window at most, and a pane in two windows keeps them in one.
-- Other letters come from the font the system chooses, and icons (letters of private use) from one the app brings.
+- Letters that no font of `font-family` has come from the font the system chooses, and icons (letters of private use) from
+  one the app brings, as do all icons when only one of its fonts is installed.
   `font-weight`, `font-features` and `cell-width` of `[rune]` are not read, `cursor-blink` only for `"off"`. Emoji of
   COLRv1 alone are outlines on Linux.
 - Without a graphics card every change draws the whole window, about 30 ms for 1000 by 640 points (Blood #4946). `ui` does

@@ -37,7 +37,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0012 | The lines of boxes in a terminal lie on whole pixels of the screen, equally thick in every cell | #6235 |
 | 0013 | macOS: screen readers get every row of a terminal, and the focus on it | #4340 |
 | 0014 | `Runner.with_access(window)`: what a screen reader gets, which `../native` tells the readers of a Linux, and tests read | #173 |
-| 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and on macOS `monospace` for the system's own font | #6419 |
+| 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and on macOS `monospace` for the system's own font, and more names for the letters that the first lacks; `Window.font_has` | #6419 |
 | 0016 | macOS: a window that nobody sees draws nothing | #6241 |
 | 0017 | Wayland without Vulkan draws through OpenGL | #2572 |
 | 0018 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #6411 |

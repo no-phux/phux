@@ -1,7 +1,7 @@
 /// The settings of how a pane looks and behaves, and the lists that some are picked from.
 namespace desk.settings
 
-/// One family, or several with commas or as a list, of which the first that is there counts.
+/// One family, or several with commas or as a list, of which the later ones draw what the first lacks.
 priv fn fonts_of(rune: toml.Value) -> Vec<str> {
     match rune.get("font-family") {
         .Some(.Str { v }) => [n.trim().clone() for n in v.replace("\"", "").split(",") if !n.trim().is_empty()],
