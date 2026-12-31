@@ -44,7 +44,7 @@ pub(super) fn land(
 
     let entry = ThemeEntry {
         name: name.to_owned(),
-        dir: final_dir,
+        dir: Some(final_dir),
         source: ThemeSource::Installed,
     };
     Ok((entry, colors))

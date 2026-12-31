@@ -51,6 +51,23 @@ test "a file that is no theme is named with its reason and can't be taken" {
     assert worn.fault.starts_with("The theme half can't be used: it has no background") && painted(said) is .None
 }
 
+test "a theme that phux theme set has chosen is worn, though it is the app's own" {
+    let s = started("")
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Loaded { what: "file", text: .Some("[theme]\nname = \"nord\"\n"), fault: "" }, mut out)
+    assert painted(out) == .Some(vt.Rgb { r: 46, g: 52, b: 64 }) && s.fault.is_empty()
+    assert theme_value(read_now(s)) == "Nord" && s.themes[picked_theme(s, read_now(s))].title == "Nord"
+    // One that the person installed under that name goes before it. What phux has itself has no folder.
+    let asked = desk.base.Out {}
+    let list = "{\"themes\": [{\"name\": \"nord\", \"dir\": \"/t/nord\"}, {\"name\": \"dracula\", \"dir\": null}]}"
+    heard(mut s, facts(), .Ran { what: "themes", status: .Some(0), out: list, err: "" }, mut asked)
+    assert asked.asks.any({ a => a is .Load { path, .. } && path == "/t/nord/colors.toml" })
+    assert !asked.asks.any({ a => a is .Load { path, .. } && path.contains("dracula") })
+    let mine = desk.base.Out {}
+    heard(mut s, facts(), .Loaded { what: "theme:nord", text: .Some("background = \"#102030\"\nforeground = \"#e0e0e0\"\n"), fault: "" }, mut mine)
+    assert painted(mine) == .Some(vt.Rgb { r: 16, g: 32, b: 48 })
+}
+
 test "the first picture has the colours that the file names, where the app has them" {
     let s = started("theme = \"phux-light\"\n")
     let first = read_of([], "theme = \"phux-light\"\n").first_ink()

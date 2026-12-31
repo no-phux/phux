@@ -40,7 +40,7 @@ pub(crate) struct PluginArgs {
 ///
 /// A theme is a directory holding an Omarchy-schema `colors.toml`.
 /// Installed themes live under the phux data dir; enabled plugins may
-/// contribute more. `set` edits `[theme] name` in your config and
+/// contribute more, and the desktop app's own are built in. `set` edits `[theme] name` in your config and
 /// signals attached clients to repaint; everything else is local.
 #[derive(Debug, Args)]
 #[usage(
@@ -56,7 +56,7 @@ pub(crate) struct ThemeArgs {
 /// `phux theme <action>` — the theme catalog.
 #[derive(Debug, Subcommands)]
 pub(crate) enum ThemeAction {
-    /// List installed and plugin-provided themes; `*` marks the selected one
+    /// List installed, plugin-provided and built-in themes; `*` marks the selected one
     #[usage(alias = "ls")]
     List {
         /// Print JSON instead of text (`phux help json`).
@@ -122,6 +122,7 @@ pub(crate) enum ThemeAction {
     /// Remove an installed theme by name
     ///
     /// A plugin-provided theme is refused here: disable the plugin instead.
+    /// A built-in theme stays.
     #[usage(visible_aliases = ["rm"])]
     Remove {
         /// Catalog name.

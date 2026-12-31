@@ -62,7 +62,7 @@ priv fn notification_value(read: Read) -> str {
 }
 
 priv fn theme_value(read: Read) -> str {
-    if read.theme_named() is .Some((from, id)) { return if from is .House { title_of_house(id) } else { id } }
+    if read.theme_named() is .Some((from, id)) { return if from is .File { id } else { title_of_house(id) } }
     if read.theme_dark is .Some(dark) { return if dark { "Dark" } else { "Light" } }
     "System"
 }

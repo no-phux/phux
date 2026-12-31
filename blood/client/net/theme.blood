@@ -15,10 +15,13 @@ priv fn theme_of(layers: Vec<str>, plugins: [bphux.state.Plugin], known: bool, m
         let data = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${home}/.local/share"
         "${data}/phux/themes/${pick.name}/colors.toml"
     }
-    // What the person installed comes before what a plugin brings.
+    // What the person installed comes before what a plugin brings, and that before what phux has itself.
     if pick.file.is_empty() && !(std.sys.Fs.exists(path) ?? false) {
-        if !known { return .None }
-        for p in plugins { for t in p.themes { if t.0 == pick.name { path = "${t.1}/colors.toml" } } }
+        let own = bphux.screen.built_in(pick.name)
+        if !known { return own }
+        let brought = false
+        for p in plugins { for t in p.themes { if t.0 == pick.name { path = "${t.1}/colors.toml"; brought = true } } }
+        if !brought && own is .Some(_) { return own }
     }
     let colors = read_theme(path)
     if colors is .None { problems.push("theme: ${path} cannot be used; showing the usual colours") }

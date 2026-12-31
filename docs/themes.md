@@ -9,13 +9,16 @@ nav: Change themes
 Themes change the status bar, sidebar, borders, pickers and popups; programs
 in panes keep your terminal's colours.
 
-To try a palette, save the
-[example](#write-a-theme) as `colors.toml`, then run:
+phux has the desktop app's themes built in:
 
 ```sh
-phux theme set --file "$PWD/colors.toml"
+phux theme list
+phux theme set nord
 phux theme show
 ```
+
+To try a palette of your own, save the [example](#write-a-theme) as
+`colors.toml` and run `phux theme set --file "$PWD/colors.toml"`.
 
 ## Install and select
 
@@ -24,21 +27,23 @@ at its root; any Omarchy theme works unchanged. `phux theme install` takes a
 git URL, a directory, or a converted Ghostty or OpenCode theme file (`.json`,
 terminal or desktop kind). An OpenCode theme drawing both modes installs as
 `NAME` and `NAME-light`. Nothing runs. [Plugins](./plugins.md) can ship
-themes; installed themes win over plugin themes of the same name.
+themes. For one name, an installed theme wins over a plugin's, and both win
+over a built-in one.
 
-`[theme]` selects a palette with `name` (installed or plugin) or `file` (any
-`colors.toml`); `file` wins if both are set.
+`[theme]` selects a palette with `name` (any in `phux theme list`) or `file`
+(any `colors.toml`); `file` wins if both are set.
 
 ```toml
 [theme]
-name = "nord"                                                     # installed or plugin theme
+name = "nord"                                                     # a name in phux theme list
 # file = "~/.local/state/omarchy/current/theme/colors.toml"      # any colors.toml on disk
 ```
 
 `phux theme set NAME` or `--file PATH` writes one key, removes the other,
 and signals a reload. Pointing `file` at Omarchy's current theme follows its
 switcher ([`phux omarchy setup`](./distros.md#omarchy) wires the repaint
-hook). With nothing selected, the chrome uses the house look (`phux`, or
+hook). The desktop app wears the same theme until you choose another one in
+the app. With nothing selected, the chrome uses the house look (`phux`, or
 `phux-light` in light mode).
 
 Edits to the selected `colors.toml` apply live: the terminal client notices

@@ -108,7 +108,7 @@ priv fn Moved.theme(mut m: Moved, rune: toml.Value, old: toml.Value, mine: toml.
     if name.is_empty() { return }
     if mine.get("theme") is .Some(_) || mine.get("appearance") is .Some(_) { return }
     let id = if FORMER.find_index({ x => x.0 == name }) is .Some(i) { FORMER[i].1.clone() } else { name.clone() }
-    if id.starts_with(FOLDER) || CATALOG.any({ t => t.0 == id }) {
+    if id.starts_with(FOLDER) || bphux.screen.CATALOG.any({ t => t.0 == id }) {
         m.edits.push(set_string("theme", id))
         m.took.push(("Theme", title_of_house(id)))
     }

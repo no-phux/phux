@@ -22,8 +22,8 @@ describe("catalog", () => {
       depth: 0,
     });
     const ex = Object.fromEntries(tokenExports(R, S).map((e) => [e.path, e.bytes]));
-    expect(ex["blood/catalog.blood"]).toContain('"angular" => desk.base.Finish {');
-    expect(ex["blood/catalog.blood"]).toContain(
+    expect(ex["blood/chrome.blood"]).toContain('"angular" => desk.base.Finish {');
+    expect(ex["blood/chrome.blood"]).toContain(
       '"cyber-terminal" => (.Some(0x26FF82), .Some(0x78FFAB), .Some(0x83BCAB))',
     );
   });

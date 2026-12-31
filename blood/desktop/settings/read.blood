@@ -134,7 +134,7 @@ priv fn Read.appearance(mut r: Read, desk: str, doc: toml.Value) {
     let look = doc.get_str("appearance") ?? ""
     if look == "dark" { r.theme_dark = .Some(true) } else if look == "light" { r.theme_dark = .Some(false) }
     if doc.get_str("theme") is .Some(id) {
-        if id.starts_with(FOLDER) || CATALOG.any({ t => t.0 == id }) { r.theme_house = id }
+        if id.starts_with(FOLDER) || bphux.screen.CATALOG.any({ t => t.0 == id }) { r.theme_house = id }
         else { r.fault = "Line ${line_of(desk, "theme")} of desktop.toml: there is no theme ${id}. The usual one is in use." }
     }
 }

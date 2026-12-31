@@ -53,7 +53,7 @@ and grant results out of logs.
 | Command | Fields |
 | --- | --- |
 | `rec`, `rec mark`, `play` | Record: `path`, `format`, `bytes`, `duration_ms`, `frames`, `cols`, `rows`, `truncated`. Mark: `label`, `recordings`. Play: `terminal_id`, `path`, `cols`, `rows`, `events`, `speed`, `idle_limit`, `duration_ms`, `passes`. |
-| `theme list`, `theme show`, `theme install` | List: `active`, `file`, `themes`. Show: `theme` (`name`, `path`, `source`, `mode`, `colors`, `ansi16`, `contrast`). Install: `installed` and `mode` for one entry; `installed[]` for a collection. |
+| `theme list`, `theme show`, `theme install` | List: `active`, `file`, `themes`. Show: `theme` (`name`, `path`, `source`, `mode`, `colors`, `ansi16`, `contrast`). `source` is `installed`, `plugin` or `built_in`; a built-in theme has no `dir` and no `path` (null). Install: `installed` and `mode` for one entry; `installed[]` for a collection. |
 | `theme set`, `theme remove`, `omarchy setup`, `omarchy remove` | Command report. |
 | `omarchy status` | `checks` maps check names to booleans. |
 | `terminfo status`, `terminfo setup`, `terminfo host` | Status: `term`, `configured`, `reason`, `entry`. Setup: `entry`, `ssh_guard`, `term`. Host: `host`, `installed`. |

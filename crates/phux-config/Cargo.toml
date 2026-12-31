@@ -14,6 +14,8 @@ workspace = true
 
 [dependencies]
 phux-config-core.workspace = true
+# The themes that every client has.
+phux-design.workspace = true
 phux-protocol.workspace = true
 serde.workspace = true
 ipnet = { version = "2", features = ["serde"] }

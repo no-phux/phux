@@ -71,6 +71,23 @@ fn a_failed_prose_verb_under_json_is_one_error_line() {
     assert!(doc["error"]["message"].as_str().is_some_and(|m| m.contains("no-such-theme")), "{doc}");
 }
 
+/// Issue #2796: what the desktop app has, the CLI knows too.
+#[test]
+fn a_theme_of_the_desktop_app_can_be_listed_shown_and_set() {
+    let env = SweepEnv::new();
+    let (status, doc) = json_report(&env, &["theme", "set", "nord", "--json"]);
+    assert_eq!(status, 0, "{doc}");
+    let (_, list) = json_report(&env, &["theme", "list", "--json"]);
+    assert_eq!(list["active"], "nord", "{list}");
+    let nord = serde_json::json!({"name": "nord", "dir": null, "source": {"source": "built_in"}});
+    assert!(list["themes"].as_array().is_some_and(|all| all.contains(&nord)), "{list}");
+    let (_, shown) = json_report(&env, &["theme", "show", "--json"]);
+    assert_eq!(shown["theme"]["colors"]["accent"], "#88c0d0", "{shown}");
+    let out = env.command(&["theme", "remove", "nord"]).output().expect("run phux");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nord is built in"), "{out:?}");
+}
+
 #[test]
 fn terminfo_status_follows_setup() {
     let env = SweepEnv::new();
