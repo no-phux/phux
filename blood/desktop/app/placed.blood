@@ -1,0 +1,46 @@
+/// Which screen a new window opens on, as `[rune] new-window-screen` has it, and where there.
+/// Only on a Mac: elsewhere the desktop places the windows.
+namespace desk.app
+
+/// A screen as a Mac has it, which counts up from the bottom.
+@derive(Copy)
+pub struct Screen {
+    pub frame: ui.Rect,
+    /// Without the menu bar and the Dock.
+    pub room: ui.Rect,
+}
+
+/// Places the windows that wait for it. The main screen is the first of `all`; `size` is what a window opens with that
+/// has none of its own.
+pub fn App.place_new(mut a: App, all: [Screen], pointer: (f32, f32), size: (f32, f32)) {
+    let on = chosen(a.manner.screen, all, pointer)
+    for w in mut a.windows {
+        if !std.mem.take(mut w.unplaced) || w.is_quick() { continue }
+        let screen = on ?? { continue }
+        w.opens_at = .Some(place_on(screen, w.opens ?? size, w.opens_at))
+        // The next one may open before the system was asked where this one is.
+        w.place = w.opens_at
+    }
+}
+
+/// None: the screen does not matter, or the system names none.
+priv fn chosen(which: desk.base.OnScreen, all: [Screen], pointer: (f32, f32)) -> Option<Screen> {
+    if all.is_empty() { return .None }
+    match which {
+        .Current => .None,
+        .Main => .Some(all[0]),
+        .Mouse => .Some(all[all.find_index({ s => holds(s.frame, pointer) }) ?? 0]),
+    }
+}
+
+/// The top row of a screen is at its height, and its bottom row above 0.
+priv fn holds(r: ui.Rect, at: (f32, f32)) -> bool { at.0 >= r.x && at.0 < r.x + r.w && at.1 > r.y && at.1 <= r.y + r.h }
+
+/// `at`, when most of the window is on that screen there. Else in the middle, a little above it, with its title in view.
+priv fn place_on(s: Screen, size: (f32, f32), at: Option<(f32, f32)>) -> (f32, f32) {
+    if at is .Some(p) && holds(s.frame, (p.0 + size.0 / 2.0, p.1 + size.1 / 2.0)) { return p }
+    let (wide, high) = (s.room.w - size.0, s.room.h - size.1)
+    let x = s.room.x + std.num.max(wide, 0.0) / 2.0
+    let y = s.room.y + if high > 0.0 { high * 2.0 / 3.0 } else { high }
+    (x.round(), y.round())
+}

@@ -192,6 +192,8 @@ pub extern service AppSys {
     priv fn clipboard_save(window: u64, path: [u8]) -> i32 = "phux_native_clipboard_save"
     @target(os = "macos")
     priv fn take_drops(window: u64) = "phux_native_take_drops"
+    @target(os = "macos")
+    priv fn screens(mut out: [f32]) -> u64 = "phux_native_screens"
     @target(os = "linux")
     priv fn hold_key(key: u32, mods: u32, command: [u8]) -> i32 = "phux_native_hold_key"
     @target(os = "linux")

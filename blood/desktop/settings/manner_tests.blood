@@ -207,3 +207,14 @@ test "the room around the text goes up and down in steps, and a wrong number is 
     let odd = read_of([], "start = \"home\"\npadding = 90\n")
     assert odd.manner.pad == 0.0 && odd.fault.starts_with("Line 2 of desktop.toml: padding")
 }
+
+test "the screen for new windows is the newest one's, the pointer's or the main one" {
+    for (text, screen) in [("", desk.base.OnScreen.Current), ("\"current\"", .Current), ("\"mouse\"", .Mouse), ("\"main\"", .Main)] {
+        let read = read_of(alone(if text.is_empty() { "" } else { "[rune]\nnew-window-screen = ${text}\n" }), "")
+        assert read.manner.screen == screen && read.fault.is_empty()
+    }
+    for bad in ["\"left\"", "2"] {
+        let read = read_of(alone("[rune]\nnew-window-screen = ${bad}\n"), "")
+        assert read.manner.screen is .Current && read.fault.starts_with("Line 2: new-window-screen must be")
+    }
+}

@@ -62,6 +62,8 @@ pub struct Window {
     /// The size and place it opens with. None: the usual size, where the system likes.
     pub opens: Option<(f32, f32)> = .None,
     pub opens_at: Option<(f32, f32)> = .None,
+    /// Its screen is still to be found, by `App.place_new`. It opens after that.
+    pub unplaced: bool = false,
     /// Where it is now, as far as the system says.
     pub place: Option<(f32, f32)> = .None,
     /// Its own buttons, and a press on its title bar: how many in a row.
@@ -237,7 +239,7 @@ pub fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, li
         if desk.base.parse_chord(if a.mac { c.mac } else { c.linux }, a.mac) is .Some(k) { facts.keys.push((k, c.name.clone())) }
     }
     facts.at = at
-    a.windows.push(Window { id, frames, facts, list, list_w, opens_at: a.beside_last() })
+    a.windows.push(Window { id, frames, facts, list, list_w, opens_at: a.beside_last(), unplaced: a.mac && a.manner.screen != .Current })
     let w = a.windows.len() - 1
     let out = desk.base.Out {}
     desk.settings.begin(mut a.windows[w].areas.settings, a.old_app, mut out)
