@@ -132,7 +132,7 @@ impl Store {
         let mut store = Self {
             conn,
             path: path.to_path_buf(),
-            _lock: lock,
+            lock,
             receipts,
             shape,
             fold_at: FOLD_BYTES,
@@ -148,15 +148,17 @@ impl Store {
 
     /// [`Self::open`], without the offer of a backup.
     pub(super) fn read(path: &Path, now: Stamp) -> Result<Opened, Error> {
-        Self::read_as(path, now, None)
+        Self::read_as(path, now, None, None)
     }
 
     /// [`Self::read`]. With `behind` it is a backup, and does not know what was
-    /// given out since, as after a lost write-ahead file.
+    /// given out since, as after a lost write-ahead file. The lock is taken,
+    /// unless it is `held`.
     pub(super) fn read_as(
         path: &Path,
         now: Stamp,
         behind: Option<&Behind>,
+        held: Option<Lock>,
     ) -> Result<Opened, Error> {
         schema::check_place(path)?;
         let none = |empty: fn(PathBuf) -> Error| {
@@ -168,7 +170,7 @@ impl Store {
             look(path, log::read(path)?)?;
             return Err(none(Error::Missing));
         }
-        let lock = Lock::take(path)?;
+        let lock = held.map_or_else(|| Lock::take(path), Ok)?;
         let log = log::read(path)?;
         let traces = Traces::watch(path, log);
         let mut conn = match look(path, log)? {
@@ -227,15 +229,14 @@ impl Store {
             // Turning it on looks like somebody else's commit, and would hide
             // a real one. So all of it is read again.
             drop(conn);
-            drop(lock);
-            let again = Self::read(path, now)?;
+            let again = Self::read_as(path, now, None, Some(lock))?;
             let mended = mended || again.mended;
             return Ok(Opened { mended, ..again });
         }
         let mut store = Self {
             conn,
             path: path.to_path_buf(),
-            _lock: lock,
+            lock,
             receipts,
             shape,
             fold_at: FOLD_BYTES,

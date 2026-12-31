@@ -108,7 +108,7 @@ impl Before {
 
 /// A descriptor that was left open for this process, and for nothing that it
 /// starts.
-fn inherited(fd: RawFd) -> io::Result<OwnedFd> {
+pub(super) fn inherited(fd: RawFd) -> io::Result<OwnedFd> {
     if fd <= libc::STDERR_FILENO {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }

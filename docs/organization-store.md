@@ -25,7 +25,8 @@ nothing happens twice. Another request under that id is refused. Receipts are
 kept for a day.
 
 One server has a store: it holds a lock file beside it. A second one refuses to
-start on it, also on another computer that shares the home.
+start on it, also on another computer that shares the home. An upgrade hands the
+lock from one program to the next, so no other server can come between.
 
 What a program shows is not in it. Lines that a terminal printed are kept only
 with [`[restore] scrollback`](./recovery.md#kept-scrollback), beside the store.
