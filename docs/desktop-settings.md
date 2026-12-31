@@ -26,6 +26,7 @@ that only the older app reads.
 | `quick-terminal` | Reads it, until `desktop.toml` has a `quick-key` |
 | `theme`, `[rune.keys]` | [Copies it once](./move-desktop.md#copied-once); then `theme` and `[keys]` in `desktop.toml` count |
 | `[rune.activity]`: `notify` | Copies it once, when it is `false` for both `done` and `failed`; then `notify-ended` in `desktop.toml` counts |
+| `bold-is-bright`; `[rune.activity]`: `sound` | Depends on the build. Early 2.0 builds skip the first, and take only the `sound` of `bell`, as on or off |
 | `motion` | No. `desktop.toml` has `motion` (`"smooth"` or `"snappy"`) and `motion-smoothing` (`"off"` to `"high"`) |
 | `cursor-rounded`, `cursor-smooth` | No. `desktop.toml` has `cursor-rounded` and `cursor-motion` |
 | `glass`, `ground`, `ground-image`, `display-p3` | No |
