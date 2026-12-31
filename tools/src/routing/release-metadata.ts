@@ -7,6 +7,8 @@ import { ROOT_TRAIN, WORKSPACE_LOCKS } from "../cargo/release-orchestration.ts";
 import { deepEqual, isTable, str, type Table } from "../lib/value.ts";
 
 const SEMVER = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+/** An integration also goes out for phux 2.0, under npm's tag `blood`. */
+const INTEGRATION = /^[0-9]+\.[0-9]+\.[0-9]+(-blood\.[0-9]+)?$/;
 const SKILL_VERSION =
   /^(\s*)version:\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*#\s*x-release-please-version\s*$/;
 
@@ -40,7 +42,7 @@ function versionOnly(format: "toml" | "json", pattern: RegExp, path: string[] = 
 }
 
 export const workspaceManifestOnly = versionOnly("toml", SEMVER, ["workspace", "package"]);
-const integrationManifestOnly = versionOnly("json", SEMVER);
+const integrationManifestOnly = versionOnly("json", INTEGRATION);
 
 /** Path packages by name and registry packages in order, or undefined if malformed. */
 function splitLock(text: string): { path: Map<string, Table>; registry: Table[] } | undefined {
@@ -80,9 +82,10 @@ export const manifestOnly: Check = (before, after) => {
   if (!isTable(old) || !isTable(now)) return false;
   const keys = Object.keys(old);
   if (!deepEqual(keys.toSorted(), Object.keys(now).toSorted())) return false;
-  return keys.every((path) =>
-    [old[path], now[path]].every((value) => SEMVER.test(str(value) ?? "")),
-  );
+  return keys.every((path) => {
+    const pattern = path.startsWith("integrations/") ? INTEGRATION : SEMVER;
+    return [old[path], now[path]].every((value) => pattern.test(str(value) ?? ""));
+  });
 };
 
 export const skillOnly: Check = (before, after) => {
