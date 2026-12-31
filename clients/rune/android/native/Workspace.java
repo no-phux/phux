@@ -363,31 +363,42 @@ final class Workspace extends ContextWrapper {
         }
         @Override public boolean onKeyDown(int code, KeyEvent event) {
             int named = namedKey(code);
-            int mods = (event.isCtrlPressed() ? 8 : 0) | (event.isAltPressed() ? 4 : 0);
-            if (named != 0 || mods != 0) {
+            if (named != 0 || event.isCtrlPressed() || event.isAltPressed()) {
                 int value = named == 0 ? event.getUnicodeChar(0) : named;
                 if (value <= 0) return super.onKeyDown(code, event);
-                if (event.isShiftPressed()) mods |= 2;
-                key((mods << 16) | value);
+                key(packed(value, event.isCtrlPressed(), event.isAltPressed(), event.isShiftPressed(), event.getRepeatCount() > 0));
                 return true;
             }
             int c = event.getUnicodeChar();
             if (c <= 0) return super.onKeyDown(code, event);
             return surface.postEvent(COMMIT, new String(Character.toChars(c)).getBytes(UTF_8));
         }
+    }
 
-        private int namedKey(int code) {
-            switch (code) {
-                case KeyEvent.KEYCODE_DEL: return 127;
-                case KeyEvent.KEYCODE_ENTER: return 13;
-                case KeyEvent.KEYCODE_TAB: return 9;
-                case KeyEvent.KEYCODE_ESCAPE: return 27;
-                case KeyEvent.KEYCODE_DPAD_UP: return 0xf700;
-                case KeyEvent.KEYCODE_DPAD_DOWN: return 0xf701;
-                case KeyEvent.KEYCODE_DPAD_LEFT: return 0xf702;
-                case KeyEvent.KEYCODE_DPAD_RIGHT: return 0xf703;
-                default: return 0;
-            }
+    /** A key with its UI_MOD_* above it. Android presses a held key again, and Blood does a command only for the first. */
+    static int packed(int key, boolean ctrl, boolean alt, boolean shift, boolean again) {
+        return ((shift ? 2 : 0) | (alt ? 4 : 0) | (ctrl ? 8 : 0) | (again ? 16 : 0)) << 16 | key;
+    }
+
+    /** The codes of Blood's ui_host_abi.h, or 0 for a key that writes text. */
+    static int namedKey(int code) {
+        if (code >= KeyEvent.KEYCODE_F1 && code <= KeyEvent.KEYCODE_F12) return 0xf704 + code - KeyEvent.KEYCODE_F1;
+        switch (code) {
+            case KeyEvent.KEYCODE_DEL: return 127;
+            case KeyEvent.KEYCODE_ENTER: return 13;
+            case KeyEvent.KEYCODE_TAB: return 9;
+            case KeyEvent.KEYCODE_ESCAPE: return 27;
+            case KeyEvent.KEYCODE_DPAD_UP: return 0xf700;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return 0xf701;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return 0xf702;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return 0xf703;
+            case KeyEvent.KEYCODE_INSERT: return 0xf727;
+            case KeyEvent.KEYCODE_FORWARD_DEL: return 0xf728;
+            case KeyEvent.KEYCODE_MOVE_HOME: return 0xf729;
+            case KeyEvent.KEYCODE_MOVE_END: return 0xf72b;
+            case KeyEvent.KEYCODE_PAGE_UP: return 0xf72c;
+            case KeyEvent.KEYCODE_PAGE_DOWN: return 0xf72d;
+            default: return 0;
         }
     }
 }
