@@ -182,7 +182,7 @@ answer=$(phux ask --wait --id deploy-7 --suggest yes --suggest no . "Deploy to s
 | `phux ask` exits | When |
 | --- | --- |
 | 0 | It is answered: stdout has the answer, and with `--json` the document has `answer` |
-| 1 | The question was taken back (`not_answered`); Ctrl-C and `kill` do that too |
+| 1 | The question was taken back (`not_answered`). Ctrl-C, `SIGTERM` or a terminal that closes does that too. With `--result` only Ctrl-C does, and only for a pane of this computer: anything else ends the command, and the question stays open. |
 | 124 | `--timeout` ran out (`timed_out`); the question stays open |
 
 A question with `--wait` is open as long as its command waits, also about a pane whose shell is
