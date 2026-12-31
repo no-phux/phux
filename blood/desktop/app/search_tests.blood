@@ -84,7 +84,7 @@ test "a line found in a session with no connection yet is shown and marked once 
     a.opened = .None
     says_needle(mut a, 1)
     assert sessions(a, 0) == "/late "
-    assert a.windows[0].facts.frames[0].tiles[0].found == .Some((1, 1))
+    assert a.windows[0].facts.frames[0].tiles[0].found == .Some(desk.base.Tally { at: 1, of: 1 })
     assert a.opened == .Some(a.windows[0].id)
 }
 
@@ -94,7 +94,7 @@ test "a line found in the session in view is marked there" {
     reads(mut a, "last")
     let _ = a.settle()
     let _ = a.settle()
-    assert a.windows[0].facts.frames[0].tiles[0].found == .Some((1, 1))
+    assert a.windows[0].facts.frames[0].tiles[0].found == .Some(desk.base.Tally { at: 1, of: 1 })
 }
 
 test "who goes elsewhere before the session is there is not taken to the line later" {

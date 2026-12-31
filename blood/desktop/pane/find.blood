@@ -39,8 +39,7 @@ priv fn look(s: State, mut out: desk.base.Out) {
     out.asks.push(.Touch { on: x.on.clone(), touch: .Find { text: x.text.clone(), exact: desk.base.is_exact(x.text, x.exact) } })
 }
 
-/// In the row above its pane, so that it hides no text, and what is found least of all. The pane still takes the wheel
-/// and the mouse.
+/// It hides no text, and what is found least of all. The pane still takes the wheel and the mouse.
 priv fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
     let .Some(t) = f.tile(x.on) else { return }
     v.col("pane", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: t.at.x, top: t.at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
@@ -51,10 +50,9 @@ priv fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
             _ => .Pass,
         } }
     }
-    let wide = desk.base.find_wide(f, t.at.w)
-    let from = std.num.max(t.at.right() - wide, if f.hand is .Some(h) { h.safe.left } else { 0.0 })
-    let place = v.style(ui.Style { pad: ui.Insets { left: from, top: t.head.y + t.head.h - desk.base.find_high(f), right: 0.0, bottom: 0.0 } })
-    v.col("place", ui.Box.fill().with_style(place)) { mut v =>
-        v.scope("find", |move m: desk.base.Finding| -> Msg { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, x.text, x.exact, t.found, if f.share(x.on) is .Some(_) { .On } else { .Back }, wide, mut v))
+    let at = desk.base.find_place(f, t)
+    let place = v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
+    v.row("place", ui.Box { w: .Fill, h: .Fill, gap: desk.base.HAND_APART, style: place }) { mut v =>
+        v.scope("find", |move m: desk.base.Finding| -> Msg { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, x.text, x.exact, t.found ?? desk.base.Tally { busy: true }, if f.share(x.on) is .Some(_) { .On } else { .Back }, at.w, mut v))
     }
 }

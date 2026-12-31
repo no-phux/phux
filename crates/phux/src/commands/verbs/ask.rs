@@ -263,7 +263,7 @@ impl One {
 
 /// An interrupt, or a plain `kill`. Whatever else ends this, the server finds
 /// out by itself.
-async fn stopped() {
+pub(super) async fn stopped() {
     let Ok(mut terminate) = signal(SignalKind::terminate()) else {
         return drop(tokio::signal::ctrl_c().await);
     };

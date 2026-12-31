@@ -16,6 +16,11 @@ wait Older match
 type 39
 wait 1 of 14
 shot find.png
+# What empties the field leaves the keyboard in it.
+click Clear the text
+gone 1 of 14
+type 39
+wait 1 of 14
 key enter
 wait 2 of 14
 key shift-enter
@@ -26,14 +31,14 @@ key down
 wait 1 of 14
 # Far up, and back to where it was when nothing is found.
 type 9x
-wait none
+wait No matches
 key escape
 gone Older match
 wait 420
 run find-in-pane
 wait Older match
 type Needles
-wait none
+wait No matches
 key backspace
 wait 1 of 1
 # What was found is selected.

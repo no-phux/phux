@@ -11,7 +11,7 @@ pub fn hand_over(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         else if t.below > 0 { newest(f, on, h, low + pad_take(s, f), mut v) }
         if f.over.is_empty() && !s.pinches() { picked_marks(s, f, t, mut v) }
     }
-    if f.keys_high() > 0.0 && f.focus is .Some(_) { key_row(s, f, h, mut v) }
+    if f.keys_high() > 0.0 && f.focus is .Some(_) && f.finds_in() is .None { key_row(s, f, h, mut v) }
 }
 
 /// How much of the foot of the window `hand_over` keeps for the pane, so that a notice stands above it.

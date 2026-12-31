@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use phux_protocol::v2::terminal::{ASK, ASK_ARGS, AskState, Asked};
 use tokio::sync::oneshot;
 
-use super::ask::{One, keeps_answers, read};
+use super::ask::{One, keeps_answers, read, stopped};
 use super::asks::{at_of, call};
 use super::{Refusal, Server, agents, there};
 
@@ -53,7 +53,7 @@ async fn asks(
         let state = tokio::select! {
             biased;
             _ = &mut over => None,
-            _ = tokio::signal::ctrl_c() => {
+            () = stopped() => {
                 one.take_back(&mut server).await?;
                 return Ok(Some(Ended::Interrupted));
             }
