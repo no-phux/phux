@@ -27,6 +27,7 @@ mod agreed;
 mod ask_wait;
 mod asks;
 mod audited;
+mod begins;
 mod box_there;
 mod browser_cert;
 mod browsers;
