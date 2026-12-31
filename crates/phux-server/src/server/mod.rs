@@ -250,7 +250,6 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     tracing::info!(dir = %config.dir.display(), "the server is up");
 
     let sums = tokio::task::spawn_local(run_summary_flush_task());
-    keep_awake::spawn(host.clone(), &config.stop);
     tokio::task::spawn_local(absent::posts(host.clone(), config.stop.clone()));
     // What went on in this process did not end with the one before.
     let is_wanted = before.is_none() && start.again;
@@ -260,6 +259,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         Some(before) => before.went_on(&host, &go_on).await,
         None => start::cold(&host, start.first, &address).await?,
     });
+    // It looks at once, and only now is there what a client chose before an upgrade.
+    keep_awake::spawn(host.clone(), &config.stop);
     // What a person starts from here on is theirs, even if it ends at once.
     // Clients come in meanwhile: with many blocks it takes a while.
     let begins = came::begin(host.clone(), again::over(&host), left, is_wanted);
