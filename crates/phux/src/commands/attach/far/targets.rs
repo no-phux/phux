@@ -65,6 +65,7 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Give(args) => (Some(&mut args.target), args.json.json),
         C::Signal(args) => (Some(&mut args.target), args.json.json),
         C::Seen(args) => (Some(&mut args.target), args.json.json),
+        C::Unseen(args) => (Some(&mut args.target), args.json.json),
         C::Notify(args) => (args.pane.as_mut(), args.json.json),
         C::Ask(args) => (Some(&mut args.target), args.json.json),
         C::Rec(args) => (args.target.as_mut(), args.json.json),

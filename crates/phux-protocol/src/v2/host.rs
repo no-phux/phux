@@ -2,7 +2,7 @@
 //!
 //! These are methods of [`Target::Host`](super::Target::Host). They need no
 //! block, but for [`REVIEW`] and [`SEARCH`]: one only tells which folder it is in, whatever kind
-//! it is, and what is about the [`clipboard`] and [`one_attach`]. Each other one but [`KEEP_AWAKE`], [`PUT`], [`RELOAD`], [`RETURNS`], [`SSH_REPLY`] and
+//! it is, and what is about the [`clipboard`], [`one_attach`] and what is [`unseen`]. Each other one but [`KEEP_AWAKE`], [`PUT`], [`RELOAD`], [`RETURNS`], [`SSH_REPLY`] and
 //! [`UPGRADE`] only reads, and all but [`PUT`] are asked in [`JSON`]. All but [`SEARCH`] and
 //! [`AWAKE`] take `Input` or more, for they show what no pane does: a client that
 //! only looks gets none.
@@ -23,6 +23,7 @@ pub mod clipboard;
 pub mod find;
 pub mod one_attach;
 pub mod open;
+pub mod unseen;
 
 /// What Git knows of a folder. Asked a [`CheckoutAsked`], it answers a
 /// [`CheckoutAnswer`](crate::checkout::CheckoutAnswer) in [`JSON`].

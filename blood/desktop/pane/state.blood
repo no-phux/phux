@@ -116,6 +116,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "mute-pane", title: "Mute Pane", group: .Pane, also: "silence quiet notifications notify", needs: .Heard, menu: true },
         desk.base.Command { name: "mute-pane-keep-count", title: "Mute Pane, Keep Its Count", group: .Pane, also: "silence quiet notifications unread notify", needs: .Heard },
         desk.base.Command { name: "unmute-pane", title: "Unmute Pane", group: .Pane, also: "notifications notify", needs: .Muted, menu: true },
+        desk.base.Command { name: "mark-unseen", title: "Mark as Unread", group: .Pane, also: "unseen new later notifications", mac: "cmd-shift-u", linux: "ctrl-alt-u", needs: .Pane, menu: true },
         desk.base.Command { name: "open-with", title: "Open with a Plugin", group: .Pane, given: "id" },
         desk.base.Command { name: "find-in-pane", title: "Find in This Pane", group: .Pane, mac: "cmd-f", linux: "ctrl-shift-f", needs: .Searched, menu: true },
         desk.base.Command { name: "select-all", title: "Select All", group: .Pane, mac: "cmd-a", linux: "ctrl-shift-a", needs: .Pane, menu: true },
@@ -162,6 +163,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         return
     }
     if muting(act.name) is .Some(notices) { out.input(p.line, .TellOf { pane: p.pane.clone(), notices }); return }
+    if act.name == "mark-unseen" { out.input(p.line, .MarkUnseen { pane: p.pane.clone() }); return }
     if act.name == "copy-mode" { out.asks.push(.Touch { on: p.clone(), touch: .CopyMode }); return }
     let page = if f.tile(p) is .Some(t) { std.num.max(t.rows, 2).to_i64() - 1 } else { return }
     match act.name {

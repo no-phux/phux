@@ -1,0 +1,18 @@
+# A pane that is marked as unread keeps the mark while it is in view, and loses it with the next visit.
+focus
+size 1000 640
+wait $
+wait new output
+click 3 of 5
+gone new output
+click 5 of 5
+wait $
+run mark-unseen
+wait new output
+shot marked.png
+run new-pane
+wait 6 of 6
+wait $
+wait new output
+run previous-tab
+gone new output

@@ -64,6 +64,8 @@ pub enum Action {
     Reopen { panes: Vec<PaneId> },
     NamePane { pane: PaneId, name: str },
     TellOf { pane: PaneId, notices: bphux.server.Notices },
+    /// Marks it as if it had printed something that nobody saw, until the next visit.
+    MarkUnseen { pane: PaneId },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
     /// Puts every pane of the session that no tab holds back where this client hid it, or in a tab of its own.

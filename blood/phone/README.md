@@ -17,7 +17,7 @@ tap the rightmost button in the strip above the keys.
 The paperclip above the keys, and More → Attach Photo or File, open the system's
 picker. What is picked is sent to the computer of the pane, and its path there is typed.
 More keeps split actions within reach. Pane Options contains Rename, Mute,
-Copy Address, Copy Link to This Pane and Close. In New Session, enter a name and press Return or
+Mark as Unread, Copy Address, Copy Link to This Pane and Close. In New Session, enter a name and press Return or
 Create. Options shows the folder, command and computer.
 Sessions uses the whole compact screen. Tap a session name to resume it.
 Tap its miniature to choose a tab or an individual pane. Inside a folded

@@ -231,11 +231,18 @@ wrote something, rang its bell, or finished what it was asked. A session's
 ```sh
 phux ls --json | jq -r '.sessions[] | select(.unseen > 0) | "\(.name) \(.unseen)"'
 phux seen @7             # or a session, tab or #tag
+phux unseen @7           # mark it as unread, to come back later
 ```
 
 A look clears the mark on every device of the same person, and a block that is
 shown collects none. In the terminal UI <kbd>C-a</kbd> <kbd>v</kbd>
 (`next-unseen`) goes to the next one.
+
+A mark by hand is that of new output: it alerts nobody and is not counted. A
+pane in view keeps it until you go elsewhere and come back. The same is
+<kbd>C-a</kbd> <kbd>V</kbd> (`mark-unseen`) in the terminal UI, and Mark as
+Unread in the pane menu of the desktop and phone apps. A server that starts
+again forgets all marks. A pane muted with `notify-mode off` shows none.
 
 **Destructive verbs ask.** `kill`, `rm`, `detach`, `approve` and
 `signal interrupt|terminate|kill` ask on a terminal; without one they exit 2

@@ -61,6 +61,7 @@ copy-mode-stay = false
 "q" = "next-attention"
 "Q" = "return-from-attention"
 "v" = "next-unseen"
+"V" = "mark-unseen"
 "S" = "settings"
 "O" = "organize"
 "B" = "report-bug"

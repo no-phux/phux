@@ -202,6 +202,17 @@ test "a pane is muted and heard again, and the menu offers what is not so alread
     assert r.menu().contains("Unmute")
 }
 
+test "a pane is marked as unread by its key, its menu and the palette" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"mark-unseen\"\n\"F2\" = \"context-menu\"\n\"F3\" = \"command-palette\"\n")
+    r.send(F1)
+    assert r.did.any({ a => a is .MarkUnseen { pane } && pane == pid(1) })
+    r.send(F2)
+    assert r.menu().contains("Mark as unread")
+    r.send("\x1b")
+    r.send(F3)
+    assert r.menu().contains("Mark pane as unread")
+}
+
 test "copy-pane-link is the pane's address" {
     let r = Rig.new("[keybindings.global]\n\"F1\" = \"copy-pane-link\"\n")
     r.send(F1)

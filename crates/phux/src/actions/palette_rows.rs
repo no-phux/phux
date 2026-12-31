@@ -42,6 +42,8 @@ pub(super) const PALETTE_ROWS: &[ActionSpec] = &[
     "List the commands run in the focused pane, whose shell has to mark them (`defaults.shell-integration`), and scroll to the one you choose" },
     row! { "next-unseen", Pane, "Next unseen pane", [],
     "Jump to the next waiting pane, then to what nobody has seen, finishes and bells first" },
+    row! { "mark-unseen", Pane, "Mark pane as unread", [],
+    "Give the focused pane the mark of new output, on every client, until the next visit; it alerts nobody" },
     row! { "return-from-attention", Pane, "Back where you were", [],
     "Return to where attention navigation started" },
     row! { "navigate-back", Pane, "Navigate back", [],

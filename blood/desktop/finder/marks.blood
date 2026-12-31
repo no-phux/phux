@@ -56,6 +56,7 @@ priv fn pane_symbol(name: str, pen: ui.canvas.StrokeStyle, mut p: ui.canvas.Ctx)
             p.arc(ui.canvas.Pt.new(10.0, 8.5), 5.0, TURN / 2.0, TURN, pen)
             if name == "mute-pane" { strokes(mut p, pen, [(3.0, 3.0, 17.0, 17.0)]) }
         },
+        "mark-unseen" => { p.arc(ui.canvas.Pt.new(10.0, 10.0), 6.5, 0.0, TURN, pen); p.arc(ui.canvas.Pt.new(10.0, 10.0), 1.5, 0.0, TURN, pen) },
         "changes" => strokes(mut p, pen, [(10.0, 3.0, 10.0, 11.0), (6.0, 7.0, 14.0, 7.0), (6.0, 15.5, 14.0, 15.5)]),
         "bring-back" => { p.arc(ui.canvas.Pt.new(10.0, 10.5), 6.5, -2.6, 2.6, pen); strokes(mut p, pen, [(4.5, 7.2, 4.0, 3.0), (4.5, 7.2, 8.7, 6.6)]) },
         "close-pane" => strokes(mut p, pen, [(4.5, 4.5, 15.5, 15.5), (15.5, 4.5, 4.5, 15.5)]),

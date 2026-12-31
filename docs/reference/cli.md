@@ -77,6 +77,7 @@ Agents:
   notify-mode   Mute or unmute a pane's notifications
   seen          Mark a pane seen on every client
   approve       Approve a held action
+  unseen        Mark a pane as unread on every client
   deny          Deny a held action
 
 Machines:
@@ -8683,6 +8684,35 @@ Examples:
     $ phux unlock @7
 
     $ phux unlock work:editor
+```
+
+## `phux unseen`
+
+```text
+Mark a pane as unread on every client
+
+Gives the pane the unseen mark of new output, to come back to it later. It
+alerts nobody, and is not in the `unseen` count of `phux ls --json`. The next
+look at the pane clears it, or `phux seen`. A session, tab or tag target marks
+every pane it holds now.
+
+Usage: phux unseen [--json] <TARGET>
+
+Arguments:
+  <TARGET>  The pane, or the session, tab or tag whose panes to mark.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux unseen @4
+
+    $ phux unseen '#review'
 ```
 
 ## `phux update`

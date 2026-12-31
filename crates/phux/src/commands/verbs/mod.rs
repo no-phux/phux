@@ -470,6 +470,7 @@ async fn for_a_person(server: Server, command: Command) -> Done {
         Command::On(args) => watch::on(server, args).await,
         Command::OpenUrl(args) => open_url::run(server, args).await,
         Command::Seen(args) => look::seen(server, args).await,
+        Command::Unseen(args) => look::unseen(server, args).await,
         Command::Watch(args) => watch::watch(server, args).await,
         Command::Web(args) => web::run(server, args).await,
         other => to_keep(server, other).await,
