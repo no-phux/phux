@@ -124,3 +124,19 @@ fn failed_saved_host_read_preserves_the_current_computer() {
         30,
     );
 }
+
+#[test]
+fn attach_menu_from_more_opens_clear_of_the_returning_keyboard() {
+    if !darwin() {
+        return;
+    }
+    let source = read(&sources().join("HandSurfaceOrders.swift"));
+    let place = member(&source, "var attachFrom: CGRect");
+    let check = include_str!("swift/attach_place.swift").replace("ATTACH_FROM", &place);
+    let (_dir, root) = temporary();
+    execute(
+        &[&main_swift(&root, &check)],
+        Some(&apple_environment().unwrap()),
+        30,
+    );
+}
