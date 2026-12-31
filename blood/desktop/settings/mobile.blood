@@ -84,7 +84,8 @@ priv fn mobile_index(s: State, f: desk.base.Facts, rows: [str], mut v: ui.View<M
                 v.col("labels", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
                     let face = ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MEDIUM)
                     v.text_box("title", title, .Fill, .Hug, v.style(ui.Style { font: face, color: .Some(if here { f.look.accent } else { f.look.text }) }))
-                    let summary = "${label(rows[first])} · ${label(rows[first + 1])}"
+                    let end = std.num.min(first + 2, bounds(rows, first).1)
+                    let summary = std.text.join([label(name) for name in rows[first..end]], " · ")
                     v.text_box("summary", summary, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.TINY), f.look.quiet)))
                 }
             }
