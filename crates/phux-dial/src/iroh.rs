@@ -344,11 +344,25 @@ pub async fn enroll(
     d: &IrohDial,
     request: &phux_protocol::enroll::Request,
 ) -> Result<String, DialError> {
+    enroll_observed(d, request, |_| {}).await
+}
+
+/// [`enroll`], observed as [`crate::enroll::enroll_observed`] is, from the
+/// request on: reaching the server reports no phase.
+///
+/// # Errors
+///
+/// The same errors as [`enroll`].
+pub async fn enroll_observed(
+    d: &IrohDial,
+    request: &phux_protocol::enroll::Request,
+    observe: impl Fn(crate::enroll::EnrollPhase) + Sync,
+) -> Result<String, DialError> {
     let encoded = request
         .encode()
         .map_err(|err| DialError::Connect(format!("enrollment request: {err}")))?;
     let (link, mut stream) = dial_with_alpn(d, phux_protocol::policy::ENROLL_ALPN).await?;
-    let exchanged = crate::enroll::exchange_inside(&mut stream, &encoded, &|_| {}).await;
+    let exchanged = crate::enroll::exchange_inside(&mut stream, &encoded, &observe).await;
     link.connection.close(0_u32.into(), b"done");
     let _ = tokio::time::timeout(crate::enroll::CLOSE_DRAIN, link.connection.closed()).await;
     crate::enroll::decoded(&exchanged.map_err(crate::enroll::io_lost)?)
