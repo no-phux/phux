@@ -56,7 +56,7 @@ pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     if to_end { pane.goal = .Nowhere }
     let had = g.seen
     let same = if g.held is .Some(h) { h.gen == pane.replica.gen } else { true }
-    if same { return }
+    if same { g.keep_matches(pane.replica.screen); return }
     let .Some(l) = std.mem.take(mut g.held) else { return }
     // They may have gone on since the last picture.
     if before is .Some(n) { l.back = n; l.read = move read }
@@ -65,6 +65,12 @@ pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     if pane.replica.screen.is_alt_screen() { return }
     pane.replica.screen.scroll(.Bottom)
     let clicked = std.mem.take(mut g.clicked)
+    let t: view vt.Terminal = pane.replica.screen
+    if g.search is .Some(s) {
+        // By what was read, or else by where the program writes.
+        let (was, now) = if l.read is .Some(r) && pane.replica.finds(r.place, r.had) is .Some(top) { (r.place.top, top) } else { (g.end, cursor_row(t)) }
+        g.carry_search(s.gone + was, t.primary.evicted_rows + now, t)
+    }
     if l.read is .Some(r) {
         if below(pane.replica, r) is .Some(n) { l.back = n }
         g.below += g.arrived(had, r, pane.replica)

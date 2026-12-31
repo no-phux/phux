@@ -1,0 +1,142 @@
+/// A search of a pane whose terminal goes on: new output, older lines that come, and a terminal that is sent anew.
+namespace desk.pane
+
+test "a search finds what comes with the older lines, and shows it" {
+    let panes = Panes.new()
+    // A terminal that is sent anew gets the colours of the theme first.
+    panes.palette.base_fg = panes.palette.base_ansi[1]
+    let pane = pane_with("five\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 1)
+    pane.replica.screen.primary.evicted_rows = 100
+    let _ = panes.look_at(on(), mut pane, true, 1.0, 0)
+    let _ = panes.touch(on(), mut pane, .Find { text: "two", exact: false }, 0)
+    let _ = panes.look_at(on(), mut pane, true, 1.0, 1)
+    assert panes.of(on()) is .Some(g) && g.found(pane.replica) == .Some(desk.base.Tally {})
+    // The server's older lines are put in front.
+    let ever_had = ever(pane.replica.screen)
+    let all = pane_with("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 1)
+    all.replica.screen.primary.evicted_rows = ever_had - all.replica.screen.primary.pages.total_rows
+    pane = move all
+    // As after a change of the theme or the cursor.
+    panes.all[0].seen = .None
+    let _ = panes.look_at(on(), mut pane, true, 1.0, 2)
+    let _ = panes.tick(on(), mut pane, 1000000000)
+    assert panes.of(on()) is .Some(g) && g.found(pane.replica) == .Some(desk.base.Tally { at: 1, of: 1 })
+    assert pane.replica.text().contains("two")
+}
+
+/// A pane that has the newest of its lines, from `from` to `to`, while a server has the others.
+priv fn part_of(from: u64, to: u64) -> bphux.state.Core {
+    let core = bphux.state.Core.new(20, 4, [1, 2])
+    core.client.panes.push(pane_with(numbered(from, to), 1))
+    core.client.panes[0].replica.left_out = true
+    core.client.panes[0].replica.older_comes = true
+    core
+}
+
+/// Every tenth line has what is looked for.
+priv fn numbered(from: u64, to: u64) -> str { std.text.join([if n % 10 == 0 { "needle ${n}" } else { "line ${n}" } for n in from..to], "\r\n") }
+
+priv fn looks_for(mut panes: Panes, mut core: bphux.state.Core, text: str) {
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 0)
+    let _ = panes.touch(on(), mut core.client.panes[0], .Find { text: text.clone(), exact: false }, 1)
+}
+
+/// What an event loop does after news of the pane.
+priv fn turns(mut panes: Panes, mut core: bphux.state.Core, now: u64) {
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, now * 1000000000)
+    let _ = panes.tick(on(), mut core.client.panes[0], now * 1000000000 + 500000000)
+}
+
+priv fn steps(mut panes: Panes, mut core: bphux.state.Core, older: bool) { let _ = panes.touch(on(), mut core.client.panes[0], .Step { older }, 1) }
+
+priv fn tally(panes: Panes, core: bphux.state.Core) -> desk.base.Tally { panes.all[0].found(core.client.panes[0].replica) ?? desk.base.Tally { of: 999 } }
+
+/// The text of the match that is shown, which is in view.
+priv fn shows(panes: Panes, core: bphux.state.Core) -> str {
+    let .Find(b) = panes.all[0].view.overlay else { return "" }
+    if b.matches.is_empty() { return "" }
+    let t: view vt.Terminal = core.client.panes[0].replica.screen
+    let row = b.matches[b.active].abs_row
+    let top = t.scrollback_len() - t.viewport_offset()
+    if row < top || row >= top + t.rows() { return "out of view" }
+    t.row_text(row - top).trim().clone()
+}
+
+test "the match in view stays the one it is when older lines and new output come" {
+    let panes = Panes.new()
+    let core = part_of(100, 200)
+    looks_for(mut panes, mut core, "needle")
+    steps(mut panes, mut core, true)
+    steps(mut panes, mut core, true)
+    std.test.assert_eq("before", shows(panes, core), "needle 170")
+    std.test.assert_eq("tally", tally(panes, core), desk.base.Tally { at: 3, of: 10, more: true, busy: true })
+    sent_anew(mut core, numbered(0, 215), 2)
+    turns(mut panes, mut core, 1)
+    std.test.assert_eq("after", shows(panes, core), "needle 170")
+    std.test.assert_eq("tally after", tally(panes, core), desk.base.Tally { at: 5, of: 22 })
+    steps(mut panes, mut core, true)
+    std.test.assert_eq("older", shows(panes, core), "needle 160")
+}
+
+test "at the oldest match that is here the one before it is waited for" {
+    let panes = Panes.new()
+    let core = part_of(180, 200)
+    looks_for(mut panes, mut core, "needle")
+    steps(mut panes, mut core, true)
+    steps(mut panes, mut core, true)
+    std.test.assert_eq("waits", shows(panes, core), "needle 180")
+    turns(mut panes, mut core, 1)
+    std.test.assert_eq("still", shows(panes, core), "needle 180")
+    sent_anew(mut core, numbered(0, 200), 2)
+    turns(mut panes, mut core, 2)
+    std.test.assert_eq("came", shows(panes, core), "needle 170")
+    turns(mut panes, mut core, 3)
+    std.test.assert_eq("once", shows(panes, core), "needle 170")
+}
+
+test "at the oldest match of all it goes on at the newest, also when no older lines come after all" {
+    for comes in [true, false] {
+        let panes = Panes.new()
+        let core = part_of(180, 200)
+        core.client.panes[0].replica.older_comes = comes
+        looks_for(mut panes, mut core, "needle")
+        steps(mut panes, mut core, true)
+        steps(mut panes, mut core, true)
+        core.client.panes[0].replica.older_comes = false
+        turns(mut panes, mut core, 1)
+        std.test.assert_eq("wraps", shows(panes, core), "needle 190")
+    }
+}
+
+test "a search that ends without a match goes back to where it began, in the terminal as it is by then" {
+    for back in [0u64, 30] {
+        let panes = Panes.new()
+        let core = part_of(100, 200)
+        core.scroll_pane(0, .Delta(back.to_i64()))
+        looks_for(mut panes, mut core, "nothing")
+        let read = core.client.panes[0].replica.screen.row_text(0).clone()
+        core.client.panes[0].replica.screen.feed(b"\r\nmore\r\nmore")
+        turns(mut panes, mut core, 1)
+        sent_anew(mut core, "${numbered(0, 200)}\r\nmore\r\nmore", 2)
+        turns(mut panes, mut core, 2)
+        let _ = panes.touch(on(), mut core.client.panes[0], .Found, 3)
+        let t: view vt.Terminal = core.client.panes[0].replica.screen
+        if back == 0 { assert t.viewport_offset() == 0 } else { std.test.assert_eq("place", t.row_text(0), read) }
+    }
+}
+
+test "the matches stay on their lines when a pane lets go of its oldest ones" {
+    let panes = Panes.new()
+    let core = part_of(0, 10)
+    let small = vt.Terminal.new(4, 20)
+    small.primary.pages.max_total_rows = 104
+    small.feed(std.bytes.of_str(numbered(0, 104)))
+    core.client.panes[0].replica.screen = move small
+    looks_for(mut panes, mut core, "needle")
+    for _ in 0..4u64 { steps(mut panes, mut core, true) }
+    let was = shows(panes, core)
+    core.client.panes[0].replica.screen.feed(std.bytes.of_str("\r\n${numbered(104, 135)}"))
+    assert core.client.panes[0].replica.screen.primary.evicted_rows > 20
+    turns(mut panes, mut core, 1)
+    std.test.assert_eq("same", shows(panes, core), was)
+}

@@ -34,8 +34,7 @@ pub struct Glass {
     pub left: Option<u64> = .None,
     /// The row and column of the last click, from the first row it ever had. Shift selects from there.
     priv clicked: Option<(u64, u64)> = .None,
-    /// The row at the top when a search began, counted like `left`.
-    priv searched: Option<u64> = .None,
+    priv search: Option<Search> = .None,
     /// What the person looks at, to be found again in a terminal that is sent anew.
     pub held: Option<Hold> = .None,
     /// How many came since.
@@ -335,22 +334,23 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     let out: Vec<ui.terminal.PaneAction> = []
     let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
     if touch is .Input { input } { p.all[i].anchor(input, mut pane.replica.screen) }
+    p.all[i].put_back(mut pane)
     let from = p.all[i].from(touch, pane.replica.screen)
     p.all[i].to_prompt = if touch is .Input { input: .JumpPrompt(way) } { way < 0 && pane.replica.left_out && prompt_above(pane.replica.screen) is .None } else { false }
     lend(mut p.all[i], mut pane) { mut v => match touch {
         .Input { input } => v.handle_input(input, now_ns, mut out),
         .Deselect => { v.term.clear_selection(); v.snap_dirty = true },
         .SelectAll => pick_all(mut v),
-        .CopyMode => {},
+        .CopyMode | .Step { .. } => {},
         .Word { col, row } => select_word(mut v, col, row),
         .Pick { from, to } => select_cells(mut v, from, to),
         .Bottom => { v.term.scroll(.Bottom); v.snap_dirty = true },
         .By { points } => { let _ = v.scroll_by(points, now_ns) },
         .Find { text, exact } => search(mut v, text, exact, from),
-        .Step { older } => v.find_next(if older { -1 } else { 1 }),
         .Found => end_search(mut v, from),
         .Leave => { v.hover = .None },
     } }
+    if touch is .Step { older } { p.all[i].step(mut pane, older) }
     p.all[i].whole_words(mut pane.replica.screen)
     p.all[i].moved(mut pane, now_ns)
     match touch {
@@ -362,20 +362,6 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     if p.all[i].view.drag is .None { p.all[i].hold(pane.replica) }
     out.retain { a => !(a is .SendBytes(_)) }
     out
-}
-
-/// `ui.terminal` extends a selection with Shift, and has none after a plain click.
-pub fn Glass.anchor(mut g: Glass, input: ui.terminal.PaneInput, mut t: vt.Terminal) {
-    let .PointerDown { button: .Left, col, row, mods, clicks: .Single, .. } = input else { return }
-    let gone = t.primary.evicted_rows
-    if !mods.shift { g.clicked = .Some((gone + t.scrollback_len() - t.viewport_offset() + row, col)); return }
-    if g.selected() { return }
-    let .Some(at) = g.clicked else { return }
-    if at.0 < gone { return }
-    let from = vt.AbsPoint.new(at.0 - gone, at.1)
-    let s = vt.Selection { anchor: from, focus: from, kind: .Char }
-    t.set_selection(s)
-    g.view.selection = .Some(s)
 }
 
 /// The panes that have something to do by now.
@@ -393,11 +379,12 @@ pub fn Panes.tick(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pan
     let i = p.all.find_index({ g => g.pane == on }) ?? { return false }
     let out: Vec<ui.terminal.PaneAction> = []
     p.all[i].view.dirty = false
-    let none = p.all[i].found() is .Some(n) && n.of == 0
+    p.all[i].put_back(mut pane)
+    let none = p.all[i].found(pane.replica) is .Some(n) && n.of == 0
     lend(mut p.all[i], mut pane) { mut v => v.tick(now_ns, mut out) }
     p.all[i].whole_words(mut pane.replica.screen)
     let changed = p.all[i].view.dirty
-    if none { p.all[i].show_first(mut pane) }
+    if none { p.all[i].show_first(mut pane) } else { p.all[i].step_on(mut pane) }
     if changed { p.all[i].moved(mut pane, now_ns) } else { p.all[i].plan(mut pane, now_ns) }
     changed
 }
