@@ -1,0 +1,166 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 31 Dec 2026 07:52:39 -0500
+Subject: [PATCH] feat(ui): let the desktop show through a window on Wayland
+
+`blood_linux_see_through` lets the desktop show where a standard window draws nothing, or no more, at any time.
+On Wayland such a window now has a surface with alpha from the start, as panels had, and tells the compositor
+with its opaque region that nothing shows through. It says no on X11, whose windows get their visual when
+they open, and where the driver has no premultiplied surface (OpenGL). Those windows stay as they were.
+
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index e03ce10c8315aff6a40cd1a0576b34a198e50d63..e7ef4bbb647da7cbb662c65f3f57be16bf1ea109 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -904,6 +904,14 @@ bool blood_linux_native(uint64_t host, UiLinuxNative *out) {
+     return s && !s->dead && out->display;
+ }
+ 
++bool blood_linux_see_through(uint64_t host, bool on) {
++    BORROW_SHELL(s, host);
++    if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND || !s->alpha) return false;
++    // A panel is never solid.
++    if (!s->is_panel && s->solid == on) wayland_set_solid(s, !on);
++    return true;
++}
++
+ // --- Shared dispatch -------------------------------------------------------------------------
+ 
+ static uint64_t toggle_fullscreen(LinuxShell *s) {
+@@ -1111,8 +1119,9 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
+         destroy_shell(s, false);
+         return 0uLL;
+     }
+-    if (s->is_panel && (s->kind == UI_SURFACE_WAYLAND || s->x11_argb_colormap)) {
+-        ui_gpu_enable_transparency(s->gpu);
++    if (s->kind == UI_SURFACE_WAYLAND || (s->is_panel && s->x11_argb_colormap)) {
++        s->alpha = ui_gpu_enable_transparency(s->gpu);
++        if (s->alpha && !s->is_panel) wayland_set_solid(s, true);
+     }
+     ui_gpu_set_theme(s->gpu, s->theme_light);
+     uint64_t handle = ui_host_table_alloc(&g_shells, s);
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index b96cc3eff927779b5293c0a0fd8ca7adaccbf301..a2515160b94ffad62807e2c13552b1a4b4ea2709 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -111,6 +111,8 @@ typedef struct LinuxShell {
+     bool          no_key;
+     bool          ignores_mouse;
+     bool          activating;
++    bool          alpha;     // its surface has it
++    bool          solid;     // Wayland: the compositor was told that nothing shows through
+     uint64_t      next_tick_ns;
+     char          title[256];
+ 
+@@ -360,6 +362,7 @@ UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s);
+ UI_LINUX_INTERNAL void     wayland_clear_remap_backoff(LinuxShell *s);
+ UI_LINUX_INTERNAL uint64_t wayland_toggle_fullscreen(LinuxShell *s);
+ UI_LINUX_INTERNAL void     wayland_set_title(LinuxShell *s);
++UI_LINUX_INTERNAL void     wayland_set_solid(LinuxShell *s, bool solid);
+ UI_LINUX_INTERNAL uint64_t wayland_set_cursor(LinuxShell *s, uint32_t kind);
+ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMetrics *out);
+ #if UI_LINUX_HAS_TEXT_INPUT
+diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
+index cd4b29f0247568a81633e9251f7f0113b4bf3ded..70c8098b9a18d7c998a5fb9c554be8bab116ff58 100644
+--- a/pkg/ui/linux/ui_linux.h
++++ b/pkg/ui/linux/ui_linux.h
+@@ -258,14 +258,19 @@ typedef struct UiLinuxOffer {
+ typedef bool (*UiLinuxTap)(const UiLinuxNative *window, uint32_t what, void *said);
+ void     blood_linux_tap(UiLinuxTap tap);
+ bool     blood_linux_native(uint64_t host, UiLinuxNative *out);
++// Has the desktop show where this window draws nothing, or no more. False where it cannot: only Wayland can.
++bool     blood_linux_see_through(uint64_t host, bool on);
+ // What an input method composes, with the caret after `caret` bytes, or enters; NULL for neither.
+ void     blood_linux_ime(uint64_t host, const char *preedit, int32_t caret, const char *commit);
+ 
+ UiGpu   *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale);
+ // The most pixels a side this GPU makes an image or a window; UI_MAX_IMAGE_DIM before there is one.
+ uint32_t ui_gpu_max_dim(const UiGpu *g);
+-// Called once after the native backend chooses an alpha-capable window, before first present.
+-void     ui_gpu_enable_transparency(UiGpu *g);
++// Called once after the native backend chooses an alpha-capable window, before first present. False when the
++// driver has no such surface.
++bool     ui_gpu_enable_transparency(UiGpu *g);
++// Whether what the scene leaves out has the color of set_theme all the same.
++void     ui_gpu_set_solid(UiGpu *g, bool solid);
+ // Sets the opaque background clear theme (false = dark, true = light), matching macOS content_bg.
+ void     ui_gpu_set_theme(UiGpu *g, bool light);
+ void     ui_gpu_resize(UiGpu *g, uint32_t width_pt, uint32_t height_pt, float scale);
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index efc450f35a0d57abf57b5ea86fc3273d328e4024..575940bee9667ccb594c9f55f2211bbdbf3e2876 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -1401,6 +1401,17 @@ static bool create_layer(LinuxShell *s, WaylandRegistry *reg) {
+     return true;
+ }
+ 
++// A window has alpha from its first buffer on: a compositor may not look again at what lies under a window
++// whose buffers get it later (wlroots). What it draws is solid until the region goes, with the next frame.
++void wayland_set_solid(LinuxShell *s, bool solid) {
++    struct wl_region *all = solid ? wl_compositor_create_region(s->wl_comp) : NULL;
++    if (all) wl_region_add(all, 0, 0, INT32_MAX, INT32_MAX);
++    wl_surface_set_opaque_region(s->wl_surf, all);
++    if (all) wl_region_destroy(all);
++    ui_gpu_set_solid(s->gpu, solid);
++    s->solid = solid;
++}
++
+ static void apply_empty_input_region(LinuxShell *s) {
+     if (!s->ignores_mouse || !s->wl_comp || !s->wl_surf) return;
+     struct wl_region *empty = wl_compositor_create_region(s->wl_comp);
+diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
+index d9567f84bc99f8b46291ccdbd9b5b8ea6d780399..e4a257435eef118cf0c9a18e77e76685b4ede64f 100644
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -148,6 +148,7 @@ struct UiGpu {
+     bool                surface_configured;
+     bool                headless;
+     bool                theme_light;
++    bool                solid; // clear to the theme's color, on a surface with alpha too
+     uint32_t            width_pt, height_pt;
+     uint32_t            px_w, px_h;
+     float               scale;
+@@ -964,13 +965,18 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+     return g;
+ }
+ 
+-void ui_gpu_enable_transparency(UiGpu *g) {
+-    if (!g) return;
+-    if (g->panel_alpha_mode != WGPUCompositeAlphaMode_Auto && g->alpha_mode != g->panel_alpha_mode) {
++bool ui_gpu_enable_transparency(UiGpu *g) {
++    if (!g || g->panel_alpha_mode == WGPUCompositeAlphaMode_Auto) return false;
++    if (g->alpha_mode != g->panel_alpha_mode) {
+         g->alpha_mode = g->panel_alpha_mode;
+         // A resize may have configured the swapchain already: the next frame does it again.
+         g->surface_ok = false;
+     }
++    return true;
++}
++
++void ui_gpu_set_solid(UiGpu *g, bool solid) {
++    if (g) g->solid = solid;
+ }
+ 
+ void ui_gpu_set_theme(UiGpu *g, bool light) {
+@@ -1586,8 +1592,8 @@ uint64_t ui_gpu_render_scene(
+         return 0;
+     }
+ 
+-    bool transparent = g->alpha_mode == WGPUCompositeAlphaMode_Premultiplied ||
+-                       g->alpha_mode == WGPUCompositeAlphaMode_Inherit;
++    bool transparent = !g->solid && (g->alpha_mode == WGPUCompositeAlphaMode_Premultiplied ||
++                                     g->alpha_mode == WGPUCompositeAlphaMode_Inherit);
+     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+     ca.view = view;
+     ca.loadOp = WGPULoadOp_Clear;
+@@ -2121,7 +2127,9 @@ uint32_t ui_gpu_max_dim(const UiGpu *g) {
+     return UI_MAX_IMAGE_DIM;
+ }
+ 
+-void ui_gpu_enable_transparency(UiGpu *g) { (void)g; }
++bool ui_gpu_enable_transparency(UiGpu *g) { (void)g; return false; }
++
++void ui_gpu_set_solid(UiGpu *g, bool solid) { (void)g; (void)solid; }
+ 
+ void ui_gpu_set_theme(UiGpu *g, bool light) { (void)g; (void)light; }
+ 

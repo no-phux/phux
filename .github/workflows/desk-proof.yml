@@ -208,7 +208,7 @@ jobs:
       - name: Install a screen for it
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils xvfb xdotool imagemagick sway grim wtype \
+          sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils xvfb xdotool imagemagick sway swaybg grim wtype \
             mesa-vulkan-drivers fonts-dejavu-core at-spi2-core dbus-daemon libglib2.0-bin
       - *kit
       - name: Install, use, update, go back and remove

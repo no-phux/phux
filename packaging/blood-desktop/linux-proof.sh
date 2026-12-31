@@ -5,7 +5,7 @@
 # usage: linux-proof.sh PROGRAM OUT_DIR [ARGUMENT...]   (the arguments go to the app, such as the
 # `--socket` of a server)
 # Then it asks the accessibility bus, as a screen reader does, what the app is called and what is in it.
-# Needs dbus-run-session, at-spi2-core, gdbus, xvfb xdotool imagemagick sway grim wtype and a Vulkan driver, such as Mesa's for the processor.
+# Needs dbus-run-session, at-spi2-core, gdbus, xvfb xdotool imagemagick sway swaybg grim wtype and a Vulkan driver, such as Mesa's for the processor.
 set -uo pipefail
 [ "$#" -ge 2 ] || { sed -n '5p' "$0" >&2; exit 2; }
 program=$1 out=$2
@@ -90,15 +90,23 @@ w_look() { timeout 30 grim "$1"; }
 # In one call: the keyboard comes and goes with wtype, and there is no other.
 w_type() { timeout 30 wtype -s 500 -d 20 "$1" -k Return -s 500; }
 w_shown() { timeout 5 swaymsg -s "$(cat "$XDG_RUNTIME_DIR/sway-socket")" -t get_tree | grep -q sh.phux.blood; }
+# NAME: how light an empty place of the panes is.
+light() { convert "$out/$1-typed.png" -crop 40x40+900+500 +repage -format '%[fx:int(mean*10000)]' info:; }
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
 # shellcheck disable=SC2016
 echo 'exec sh -c "echo $SWAYSOCK >$XDG_RUNTIME_DIR/sway-socket; echo $WAYLAND_DISPLAY >$XDG_RUNTIME_DIR/display"' >"$XDG_RUNTIME_DIR/sway"
+echo 'output * bg #ffffff solid_color' >>"$XDG_RUNTIME_DIR/sway"
 sway -c "$XDG_RUNTIME_DIR/sway" >"$out/sway.log" 2>&1 &
 helpers+=($!)
 if within 10 test -s "$XDG_RUNTIME_DIR/display"; then
   WAYLAND_DISPLAY="$(cat "$XDG_RUNTIME_DIR/display")"
   export WAYLAND_DISPLAY
   use wayland w_look w_type w_shown "$@"
+  # The screen is white behind the dark window. Without alpha the window gets darker.
+  mkdir -p "$XDG_RUNTIME_DIR/config/phux"
+  printf '[rune]\nglass = 60\n' >"$XDG_RUNTIME_DIR/config/phux/config.toml"
+  XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config" use see-through w_look w_type w_shown "$@"
+  if [ "$(light see-through)" -gt "$(light wayland)" ]; then say "ok    see-through: the desktop shows"; else say "FAIL  see-through: nothing shows"; fi
 else
   say "FAIL  wayland: no compositor: $(tail -1 "$out/sway.log")"
 fi

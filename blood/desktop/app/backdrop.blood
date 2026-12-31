@@ -24,7 +24,7 @@ pub fn App.lay_ground(mut a: App) {
     for w in mut a.windows {
         w.facts.behind = now
         w.facts.backdrop = if image { a.backdrop.path.clone() } else { "" }
-        w.wants_clear = a.manner.shows is .Some(part) && part > 0.0 && !a.manner.glass && a.hand is .None && !image
+        w.wants_clear = a.manner.shows is .Some(part) && part > 0.0 && !(a.manner.glass && a.mac) && a.hand is .None && !image
     }
 }
 

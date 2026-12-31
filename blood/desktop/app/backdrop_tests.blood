@@ -57,6 +57,13 @@ test "the desktop shows only through a window that the system opened up" {
     d.app.windows[0].clear = true
     let _ = d.app.settle()
     assert d.app.windows[0].facts.behind is .Some(b) && b.shows == 0.2
+    // Only a Mac has a frost of its own for panes of glass.
+    d.app.manner.glass = true
+    for mac in [true, false] {
+        d.app.mac = mac
+        let _ = d.app.settle()
+        assert d.app.windows[0].leaves_open() != mac
+    }
     d.app.manner.ground = .Image
     let _ = d.app.settle()
     assert !d.app.windows[0].leaves_open()
