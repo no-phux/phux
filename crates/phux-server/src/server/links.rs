@@ -44,6 +44,7 @@ impl Links {
 
     /// Do what the config says now. A link that it still has goes on.
     pub(super) fn follow(&self) -> Result<(), String> {
+        self.ways.inbound().set_leaving(false);
         let inbound = self.ways.follow();
         let computers = self.computers.follow(&self.ways);
         // One list that is wrong leaves the other alone.
@@ -68,6 +69,7 @@ impl Links {
     /// at once. Without a word it would first wait for the silence to be long.
     pub(super) fn part(&self) {
         self.computers.part();
+        self.ways.inbound().set_leaving(true);
         self.ways.inbound().accept_only(&[]);
         self.uplinks.borrow_mut().apply(Vec::new());
     }

@@ -10,6 +10,9 @@ use crate::id::OperationId;
 use crate::wire::Request;
 use std::time::Duration;
 
+/// How often a wait tries to say that it has its mail.
+const SETTLES: u32 = 3;
+
 impl Client {
     /// Send a message. See [`crate::Store::send_mail`].
     pub fn send_mail(&self, request: SendMail) -> Result<Sent, Error> {
@@ -33,8 +36,11 @@ impl Client {
     /// Take the reader's undelivered mail, waiting up to the request's
     /// timeout for some to arrive. The keeper holds the request open; an
     /// empty result means the deadline passed. See [`crate::Store::take_mail`].
+    ///
+    /// A keeper on another host may go while it holds the request. It is asked
+    /// again once it is back, or this fails after a minute without it.
     pub fn wait_mail(&self, request: WaitMail) -> Result<Vec<Mail>, Error> {
-        self.wait_mail_bound(request, None, None)
+        self.take_waiting(request, None)
     }
 
     /// [`Client::wait_mail`], abandoned without taking anything as soon as
@@ -49,7 +55,32 @@ impl Client {
         request: WaitMail,
         lifeline: std::os::fd::BorrowedFd<'_>,
     ) -> Result<Vec<Mail>, Error> {
-        self.wait_mail_bound(request, None, Some(lifeline))
+        self.take_waiting(request, Some(lifeline))
+    }
+
+    /// Mail that another host's keeper marks taken is gone if its answer is
+    /// lost on the way. So a wait there reserves it, and says once it has it.
+    fn take_waiting(
+        &self,
+        request: WaitMail,
+        lifeline: Option<std::os::fd::BorrowedFd<'_>>,
+    ) -> Result<Vec<Mail>, Error> {
+        if !self.is_remote() || request.timeout_ms == 0 {
+            return self.wait_mail_bound(request, None, lifeline);
+        }
+        let receipt = OperationId::generate()?;
+        let reader = request.reader.clone();
+        let mail = self.wait_mail_bound(request, Some(receipt), lifeline)?;
+        if !mail.is_empty() {
+            let settle = SettleMail {
+                reader,
+                receipt,
+                delivered: true,
+            };
+            // Unsettled it comes once more in a minute, which is better than never.
+            let _ = (0..SETTLES).any(|_| self.settle_mail(settle.clone()).is_ok());
+        }
+        Ok(mail)
     }
 
     /// Wait for mail under a receipt that expires unless the harness settles it.
