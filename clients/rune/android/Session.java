@@ -23,6 +23,8 @@ import java.util.concurrent.TimeUnit;
 
 /** One WebView, one target. A redial invalidates all events from its predecessor. */
 final class Session extends ShareActivity.LocalPage {
+    /** "refu", where a frame has its length: the bridge says in place of the first one that this phone is refused. */
+    private static final int REFUSED = 0x72656675;
     private final Activity activity;
     private final byte[] identity;
     private final ExecutorService writes = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
@@ -139,6 +141,7 @@ final class Session extends ShareActivity.LocalPage {
             reads.execute(() -> {
                 try {
                     int size = in.readInt();
+                    if (size == REFUSED) { ended("refused"); return; }
                     if (size < 1 || size > 16777216) { failed(); return; }
                     byte[] frame = ByteBuffer.allocate(4 + size).putInt(size).array();
                     in.readFully(frame, 4, size);
@@ -152,10 +155,12 @@ final class Session extends ShareActivity.LocalPage {
             });
         }
 
-        void failed() {
+        void failed() { ended("closed"); }
+
+        void ended(String how) {
             activity.runOnUiThread(() -> {
                 if (stopped) return;
-                post("closed");
+                post(how);
                 disconnect();
             });
         }
