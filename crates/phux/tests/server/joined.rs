@@ -2,8 +2,10 @@
 //! store there.
 
 use std::error::Error;
+use std::fs::File;
 use std::net::UdpSocket;
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 use crate::line::Computer;
 use crate::paired;
@@ -14,10 +16,12 @@ fn it_has_its_mail_and_claims_at_its_hub() -> Result<(), Box<dyn Error>> {
     let (hub, far) = (Computer::new()?, Computer::new()?);
     paired::write_paired_policy(&hub.home.path().join(".config/phux/config.toml"));
     let at = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.to_string();
+    let log = hub.home.path().join("hub.log");
     let mut server = hub
         .command(&["server", "--session", "work", "--quic", &at])
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .env("RUST_LOG", "info")
+        .stderr(File::create(&log)?)
         .spawn()?;
     until("its port", || {
         let status = hub.phux(&["status", "--json"]).ok()?;
@@ -56,6 +60,31 @@ fn it_has_its_mail_and_claims_at_its_hub() -> Result<(), Box<dyn Error>> {
     hub.does(&[&mail[..], &["--as", "boss"]].concat())?;
     let read = far.phux(&["mail", "read", "--as", "worker"])?;
     assert!(read.out.contains("hello"), "{read:?}");
+
+    // Whoever waits for mail does so over an upgrade of the hub.
+    let reached = || {
+        let said = std::fs::read_to_string(&log).unwrap_or_default();
+        said.matches("satellite connected for mail").count()
+    };
+    let before = reached();
+    let mut waits = far.command(&["mail", "wait", "--as", "worker", "--timeout", "90"]);
+    let waits = waits
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    until("the wait at the hub", || (reached() > before).then_some(()));
+    hub.does(&["upgrade"])?;
+    let mail = ["mail", "send", "box/worker", "-m", "meanwhile", "-t", "one"];
+    hub.does(&[&mail[..], &["--as", "boss"]].concat())?;
+    let sent = Instant::now();
+    let waited = waits.wait_with_output()?;
+    assert!(waited.status.success(), "{waited:?}");
+    let told = String::from_utf8(waited.stdout)?;
+    assert_eq!(told.matches("> meanwhile").count(), 1, "{told}");
+    // It hears of the upgrade by the silence, which is 30 s.
+    assert!(sent.elapsed() < Duration::from_secs(60), "{sent:?}");
+    let again = far.phux(&["mail", "wait", "--as", "worker", "--timeout", "0"])?;
+    assert!(again.out.contains("no mail for worker"), "{again:?}");
 
     // Whoever is not let in hears that, and not that the way was lost.
     let known = hub.phux(&["workload", "list", "--json"])?.json();

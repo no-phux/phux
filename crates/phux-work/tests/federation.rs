@@ -7,9 +7,10 @@
     reason = "assertions in an integration test"
 )]
 
-use std::os::fd::BorrowedFd;
+use std::os::fd::{AsFd as _, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -213,6 +214,92 @@ fn a_wait_through_the_gateway_takes_hub_mail() {
     let mail = waiter.join().unwrap();
     assert_eq!(mail[0].body, "wake up");
     assert_eq!(mail[0].from, "hub/@749");
+}
+
+/// A link whose hub goes: the answers in `loses` are lost on their way, and
+/// then it is not there for as many calls as `gone` says.
+#[derive(Debug)]
+struct Breaks {
+    link: Link,
+    loses: AtomicU32,
+    gone: AtomicU32,
+    /// Has mail come at the hub while it is not there.
+    meanwhile: Client,
+}
+
+fn one_less(of: &AtomicU32) -> bool {
+    let less = |left: u32| left.checked_sub(1);
+    of.try_update(Ordering::SeqCst, Ordering::SeqCst, less)
+        .is_ok()
+}
+
+impl Exchange for Breaks {
+    fn exchange(
+        &self,
+        line: &str,
+        reply: Duration,
+        lifeline: Option<BorrowedFd<'_>>,
+    ) -> Result<String, Error> {
+        if one_less(&self.loses) {
+            // Nobody waits for the hub's answer any more.
+            let (hung_up, _) = std::io::pipe()?;
+            self.link.exchange(line, reply, Some(hung_up.as_fd()))?;
+            return Err(Error::HubLost("the hub went".into()));
+        }
+        if one_less(&self.gone) {
+            if self.gone.load(Ordering::SeqCst) == 0 {
+                send(&self.meanwhile, "@749", &["min-api/@3"], "meanwhile")?;
+            }
+            return Err(Error::NotAsked("no hub".into()));
+        }
+        self.link.exchange(line, reply, lifeline)
+    }
+}
+
+fn breaks(net: &Federation, loses: u32, gone: u32) -> Client {
+    let gateway = Gateway::new(net.hub.clone(), "min-api").unwrap();
+    Client::remote(Arc::new(Breaks {
+        link: Link(gateway),
+        loses: loses.into(),
+        gone: gone.into(),
+        meanwhile: net.hub.clone(),
+    }))
+}
+
+fn wait_for(timeout_ms: u64) -> WaitMail {
+    WaitMail {
+        reader: "@3".into(),
+        timeout_ms,
+        limit: 0,
+    }
+}
+
+#[test]
+fn a_wait_outlasts_its_hub_and_takes_each_message_once() {
+    let net = Federation::new();
+    let boxed = breaks(&net, 1, 2);
+    let mail = boxed.wait_mail(wait_for(30_000)).unwrap();
+    let bodies: Vec<_> = mail.iter().map(|mail| mail.body.as_str()).collect();
+    assert_eq!(bodies, ["meanwhile"]);
+    assert!(boxed.wait_mail(wait_for(0)).unwrap().is_empty());
+}
+
+#[test]
+fn a_wait_whose_hub_stays_away_ends_and_wrote_nothing() {
+    let net = Federation::new();
+    let began = Instant::now();
+    let why = breaks(&net, 1, u32::MAX)
+        .wait_mail(wait_for(1_000))
+        .unwrap_err();
+    assert!(matches!(why, Error::NotAsked(_)), "{why:?}");
+    assert!(!why.write_outcome_unknown());
+    assert!(began.elapsed() < Duration::from_secs(20));
+    // A look is not kept waiting, and a write may have been done.
+    let why = breaks(&net, 1, 0).wait_mail(wait_for(0)).unwrap_err();
+    assert!(matches!(why, Error::HubLost(_)), "{why:?}");
+    let why = send(&breaks(&net, 1, 0), "@3", &["hub/@749"], "hi").unwrap_err();
+    assert!(matches!(why, Error::Keeper(_)), "{why:?}");
+    assert!(why.write_outcome_unknown());
 }
 
 #[test]
