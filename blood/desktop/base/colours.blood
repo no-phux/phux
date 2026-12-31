@@ -15,13 +15,13 @@ pub fn colours(kind: ui.terminal.ThemeKind) -> ui.terminal.Theme {
         .Dark => ui.terminal.Theme {
             fg: srgb(0xe0e4eb), bg: srgb(0x0f1116), cursor: srgb(0xe6ecf5), cursor_text: srgb(0x0f1116)
             selection_bg: srgb(0x344e78), selection_alpha: 0.42
-            match_bg: srgb(0x584818), active_match_bg: srgb(0x9a7a24), link_color: srgb(0x63a9ff)
+            match_bg: srgb(0x5e4a12), active_match_bg: srgb(0xf2bd45), link_color: srgb(0x63a9ff)
             ansi: sixteen(DARK)
         }
         .Light => ui.terminal.Theme {
             fg: srgb(0x1f2328), bg: srgb(0xfafbfd), cursor: srgb(0x1f2328), cursor_text: srgb(0xfafbfd)
             selection_bg: srgb(0xa8c9f7), selection_alpha: 0.48
-            match_bg: srgb(0xffeb96), active_match_bg: srgb(0xffcc40), link_color: srgb(0x1260d6)
+            match_bg: srgb(0xffe58a), active_match_bg: srgb(0xffb224), link_color: srgb(0x1260d6)
             ansi: sixteen(LIGHT)
         }
     }

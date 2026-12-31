@@ -89,8 +89,8 @@ pub fn Facts.keys_for(f: Facts, on: Before) -> KeyRow {
     }
 }
 
-/// How much of the foot of the window they take.
-pub fn Facts.keys_high(f: Facts) -> f32 { if f.key_row is .None { 0.0 } else { KEY_ROW } }
+/// How much of the foot of the window they take, or the bar to find text in their place.
+pub fn Facts.keys_high(f: Facts) -> f32 { if f.key_row is .None && (f.hand is .None || f.finds_in() is .None) { 0.0 } else { KEY_ROW } }
 
 /// How high a button is.
 pub fn Facts.press_high(f: Facts) -> f32 { if f.hand is .Some(_) { f.high_for(TITLE) } else { BUTTON } }
