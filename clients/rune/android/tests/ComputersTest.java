@@ -240,8 +240,33 @@ public final class ComputersTest implements Computers.Vault {
         assert app().open(host("a", "abcd")).getString("key").equals("new-key");
     }
 
+    /** The other screens are always dark: a light workspace must not leave them its dark status icons. */
+    private static void closingRestoresStatusIcons() throws Exception {
+        // android.jar has no View to construct. Allocate both, and stop where the platform begins.
+        java.lang.reflect.Field raw = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        raw.setAccessible(true);
+        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) raw.get(null);
+        Object surface = unsafe.allocateInstance(org.bloodlang.ui.BloodView.class);
+        Workspace workspace = (Workspace) unsafe.allocateInstance(Workspace.class);
+        java.lang.reflect.Field icons = field(surface, "darkIcons");
+        icons.set(surface, true);
+        field(workspace, "surface").set(workspace, surface);
+        field(workspace, "pending").set(workspace, new HashMap<>());
+        field(workspace, "worker").set(workspace, java.util.concurrent.Executors.newSingleThreadExecutor());
+        try { workspace.close(); }
+        catch (RuntimeException stub) { assert "Stub!".equals(stub.getMessage()) : stub; }
+        assert Boolean.FALSE.equals(icons.get(surface)) : "dark status icons outlive the workspace";
+    }
+
+    private static java.lang.reflect.Field field(Object of, String name) throws Exception {
+        java.lang.reflect.Field field = of.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
     public static void main(String[] args) throws Exception {
         File root = new File(args[0]);
+        closingRestoresStatusIcons();
         new ComputersTest(root).isolatedRetry();
         new ComputersTest(root).replaceAndForget();
         new ComputersTest(root).pairedAgain();
