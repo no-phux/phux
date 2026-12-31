@@ -5,7 +5,13 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.system.ErrnoException;
+import android.system.OsConstants;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.WebView;
@@ -16,6 +22,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONObject;
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -26,6 +37,7 @@ public final class PhoneActivity extends Activity {
     private static native byte[] pair(byte[] input, boolean confirmed);
     static native int dial(byte[] identity, boolean workspace);
 
+    private static final String LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private Computers computers;
     private Session session;
@@ -34,6 +46,7 @@ public final class PhoneActivity extends Activity {
     private boolean nativeView;
     private AlertDialog review;
     private boolean enrolling;
+    private Runnable answered;
     private int generation;
     private LinearLayout list;
 
@@ -125,7 +138,7 @@ public final class PhoneActivity extends Activity {
             JSONObject host = saved.hosts.optJSONObject(i);
             String endpoint = host.optString("endpoint");
             String label = host.isNull("name") ? endpoint : host.optString("name") + "\n" + endpoint;
-            button(label, () -> unlock(host));
+            button(label, () -> reach(endpoint, () -> unlock(host)));
             button("Forget " + endpoint, () -> confirmForget(host));
         }
         text("Run phux pair --enroll on your computer, then open or paste the link here.", 17);
@@ -136,6 +149,60 @@ public final class PhoneActivity extends Activity {
         ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
         CharSequence value = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
         review(value == null ? "" : value.toString().trim());
+    }
+
+    private boolean mayReachLocal() {
+        return Build.VERSION.SDK_INT < 37 || checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Dials, after asking for the local network if Android keeps this computer from the app without it. */
+    private void reach(String endpoint, Runnable dial) {
+        if (mayReachLocal()) { dial.run(); return; }
+        screen("Connecting…", endpoint);
+        int turn = generation;
+        worker.execute(() -> {
+            boolean withheld = withheld(Uri.parse(endpoint).getHost());
+            deliver(turn, () -> {
+                if (!withheld) { dial.run(); return; }
+                answered = () -> { if (mayReachLocal()) dial.run(); else refused(endpoint, dial); };
+                text("This computer is on your local network. Allow access to nearby devices to reach it.", 17);
+                requestPermissions(new String[]{LOCAL_NETWORK}, turn);
+            });
+        });
+    }
+
+    // Only Android knows which addresses it counts as local: a private one
+    // behind a VPN is not. It refuses a datagram to those that are.
+    private static boolean withheld(String host) {
+        if (host == null) return false;
+        try (DatagramSocket socket = new DatagramSocket()) {
+            for (InetAddress address : InetAddress.getAllByName(host)) {
+                try {
+                    socket.send(new DatagramPacket(new byte[0], 0, address, 9)); // discard
+                } catch (IOException error) {
+                    if (error.getCause() instanceof ErrnoException
+                            && ((ErrnoException) error.getCause()).errno == OsConstants.EPERM) return true;
+                }
+            }
+        } catch (UnknownHostException error) {
+            return host.endsWith(".local"); // Android does not look these up without it either.
+        } catch (IOException ignored) { }
+        return false;
+    }
+
+    @Override public void onRequestPermissionsResult(int turn, String[] names, int[] results) {
+        Runnable then = answered;
+        answered = null;
+        if (turn == generation && then != null) then.run();
+    }
+
+    private void refused(String endpoint, Runnable dial) {
+        screen("phux can’t reach your local network", endpoint +
+                " is on it. In this app’s settings, open Permissions and allow Nearby devices. Then try again.");
+        button("Open settings", () -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", getPackageName(), null))));
+        button("Try again", () -> reach(endpoint, dial));
+        button("Computers", () -> home(""));
     }
 
     private void unlock(JSONObject host) {
@@ -189,10 +256,11 @@ public final class PhoneActivity extends Activity {
                 JSONObject invite = new JSONObject(new String(request, UTF_8));
                 String peer = invite.getString("peer");
                 String code = invite.getString("code");
+                String endpoint = invite.getJSONObject("configuration").getString("endpoint");
                 deliver(turn, () -> {
                     review = new AlertDialog.Builder(this).setTitle("Pair with this computer?")
                             .setMessage(peer + "\n\nContinue only if you requested this pairing.")
-                            .setPositiveButton("Pair", (d, i) -> enroll(request, code))
+                            .setPositiveButton("Pair", (d, i) -> reach(endpoint, () -> enroll(request, code)))
                             .setNegativeButton("Cancel", (d, i) -> home(""))
                             .setOnCancelListener(d -> home("")).show();
                 });
