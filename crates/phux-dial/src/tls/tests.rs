@@ -220,7 +220,7 @@ async fn a_held_identity_that_requires_pairing_refuses_a_server_that_did_not_ask
     let (certificate, private_key) = client_pair(dir.path());
     let held = HeldIdentity {
         chain: crate::cert::load_certs(&certificate).expect("chain"),
-        key: rustls::crypto::ring::sign::any_supported_type(
+        key: rustls::crypto::aws_lc_rs::sign::any_supported_type(
             &crate::cert::load_key(&private_key).expect("key"),
         )
         .expect("signing key"),
@@ -444,7 +444,14 @@ async fn negotiated_group(
 ) -> std::io::Result<rustls::NamedGroup> {
     let dir = tempfile::tempdir().expect("tempdir");
     let (cert, key) = (dir.path().join("server.pem"), dir.path().join("server.key"));
-    crate::cert::ensure_self_signed(&cert, &key).expect("server pair");
+    // P-256, which a peer without ML-DSA can present too.
+    let other = std::io::Error::other;
+    let pair = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(other)?;
+    let leaf = rcgen::CertificateParams::new(vec!["localhost".to_owned()])
+        .and_then(|params| params.self_signed(&pair))
+        .map_err(other)?;
+    crate::cert::write_pair(&cert, &key, &leaf.pem(), &pair.serialize_pem())
+        .map_err(std::io::Error::other)?;
     let pin = crate::cert::cert_fingerprint(&cert).expect("fingerprint");
     let server = rustls::ServerConfig::builder_with_provider(Arc::new(server_provider))
         .with_protocol_versions(&[&rustls::version::TLS13])

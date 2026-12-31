@@ -4308,8 +4308,8 @@ dependencies = [
 
 [[package]]
 name = "quictun"
-version = "0.2.0"
-source = "git+https://github.com/no-phux/quictun?tag=v0.2.0#003c4cc96b81595bda57ab4eb0d9f8edc32828d5"
+version = "0.3.0"
+source = "git+https://github.com/no-phux/quictun?tag=v0.3.0#17daa20d0b8dd122d90124d20557661f2019d72e"
 dependencies = [
  "getrandom 0.4.3",
  "hex",
@@ -4445,7 +4445,6 @@ checksum = "583c44c2a24fa99b42f798a62fb22a13ec819d1d381d58a424453ebfda8e724e"
 dependencies = [
  "aws-lc-rs",
  "pem",
- "ring",
  "rustls-pki-types",
  "time",
  "x509-parser",
@@ -6653,7 +6652,6 @@ dependencies = [
  "lazy_static",
  "nom",
  "oid-registry",
- "ring",
  "rusticata-macros",
  "thiserror 2.0.21",
  "time",
