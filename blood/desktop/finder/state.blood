@@ -96,53 +96,6 @@ priv fn follow_row(mut s: State, f: desk.base.Facts, all: [Row], by: i64) {
     s.scroll.follow(all.len, room(f), s.at)
 }
 
-priv fn roll_spaces(mut s: State, all: [Row], by: f32) {
-    s.wheel += by
-    if s.wheel.abs() < 80.0 { return }
-    move_space(mut s, all, if s.wheel < 0.0 { 1 } else { -1 })
-    s.wheel = 0.0
-}
-
-priv fn space_at(all: [Row], row: u64) -> Option<desk.base.Place> {
-    if row < all.len && all[row].go is .Show { place } { return .Some(place.clone()) }
-    .None
-}
-
-priv fn pan_spaces(mut s: State, all: [Row], o: desk.base.Over, drag: ui.DragEvent, stride: f32, row: u64, mut out: desk.base.Out) {
-    s.pull = 0.0
-    if drag.kind is .Start { s.pressed_space = space_at(all, row); return }
-    if drag.kind is .Cancel { s.pressed_space = .None; return }
-    if !desk.base.is_pulled(drag) {
-        if drag.kind is .End { tap_space(mut s, all, o, row, mut out) }
-        return
-    }
-    s.pressed_space = .None
-    drag_spaces(mut s, all, drag, stride, mut out)
-}
-
-priv fn drag_spaces(mut s: State, all: [Row], drag: ui.DragEvent, stride: f32, mut out: desk.base.Out) {
-    if drag.dy.abs() > drag.dx.abs() {
-        if drag.kind is .End && drag.dy > 60.0 { out.asks.push(.Close) }
-        return
-    }
-    let travel = std.num.clamp(-drag.dx / stride, -1.0, 1.0)
-    if drag.kind is .Move { s.pull = travel; return }
-    if travel.abs() >= 0.22 { move_space(mut s, all, if travel > 0.0 { 1 } else { -1 }) }
-}
-
-priv fn tap_space(mut s: State, all: [Row], o: desk.base.Over, row: u64, mut out: desk.base.Out) {
-    let pressed = std.mem.take(mut s.pressed_space) ?? { return }
-    let now = space_at(all, row) ?? { return }
-    if pressed.line != now.line || pressed.session != now.session { return }
-    take(mut s, all, row, o, .Here, mut out)
-}
-
-priv fn move_space(mut s: State, all: [Row], by: i64) {
-    let count = all.find_index({ r => r.go is .Run { .. } }) ?? all.len
-    if count < 2 { return }
-    s.space = if count == 2 { std.num.clamp(s.space + by, 0, 1) } else { s.space + by }
-}
-
 priv fn switch_search(mut s: State, o: desk.base.Over, name: str, mut out: desk.base.Out) {
     let what = if name == "keys" { "keys" } else { "all" }
     out.asks.push(.Close)
@@ -232,27 +185,6 @@ pub fn picked(all: [Row], at: u64) -> u64 {
 priv fn under_head(all: [Row], at: u64) -> u64 { if at > 0 && at < all.len() && all[at - 1].why == "heading" { at - 1 } else { at } }
 
 pub fn fault_of(s: State) -> str { s.fault.clone() }
-
-/// Hits already found in the history of panes. The app fills `Facts.search` beside the typing.
-pub fn history(f: desk.base.Facts, query: str) -> Vec<Row> {
-    let out: Vec<Row> = []
-    let .Some(s) = f.search else { return out }
-    if s.text != query.trim() { return out }
-    for h in s.hits {
-        let where = if h.computer.is_empty() { h.name.clone() } else { "${h.name} · ${h.computer}" }
-        let (title, from) = around(h.text, h.from)
-        let marks: Vec<(u64, u64)> = if title.is_char_boundary(from + s.text.len()) { [(from, s.text.len())] } else { [] }
-        out.push(Row { title, detail: where, marks, go: .Read { place: h.place.clone(), text: h.text.trim() } })
-    }
-    out
-}
-
-/// A line from a little before `at`, so that the row shows what was found, and where that is now.
-priv fn around(line: str, at: u64) -> (str, u64) {
-    let blank = line.len() - line.trim_start().len()
-    let from = std.num.min(at, std.num.max(blank, if at > 40 { line.floor_char_boundary(at - 24) } else { 0 }))
-    if from <= blank { (line[from..].clone(), at - from) } else { ("…${line[from..]}", at - from + "…".len()) }
-}
 
 /// What the open finder, keys page or menu shows.
 pub fn rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
@@ -366,4 +298,99 @@ priv fn key_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
     for (_, i) in scored { picked.push(out[i].clone()) }
     if picked.is_empty() { picked.push(Row { title: "Nothing matches", detail: "Try a command or a key", why: "none", go: .None }) }
     picked
+}
+
+/// How many rows a typed query keeps. The rest are ranked and then dropped, so 500 panes stay quick.
+priv const KEPT: u64 = 48
+
+@derive(Copy)
+priv enum Scope { All, Commands, Places }
+
+priv fn scope_of(text: str) -> Scope {
+    if text.starts_with(">") { return .Commands }
+    if text.starts_with("@") && bphux.state.pane_named(text) is .None { return .Places }
+    .All
+}
+
+priv fn places(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted, mut groups: Vec<Group>) {
+    for c in f.computers {
+        let name = if c.name.is_empty() { "This computer" } else { c.name.clone() }
+        let detail = if c.up { "computer" } else { "not connected" }
+        let go: Go = if c.sessions.is_empty() { .None } else { .Visit { computer: c.name.clone(), session: c.sessions[0].name.clone() } }
+        let none = go is .None
+        add(mut rows, mut scored, mut wanted, move Row { title: name, detail: detail.clone(), why: if none { "no session there" } else { "" }, go })
+        for session in c.sessions {
+            let where = if c.name.is_empty() { "session" } else { c.name.clone() }
+            let place = desk.base.Place { line: session.line, session: session.name.clone() }
+            if !session.intake { add(mut rows, mut scored, mut wanted, move Row { title: session.name.clone(), detail: where, go: .Show { place } }) }
+            let named = if session.intake { "not in a session yet" } else { session.name.clone() }
+            let where = if c.name.is_empty() { named } else { "${named} · ${c.name}" }
+            for p in session.hidden { add(mut rows, mut scored, mut wanted, pane_place(session, where, p)) }
+            tab_places(session, where, mut rows, mut scored, mut wanted, mut groups)
+        }
+    }
+}
+
+priv fn actions(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted) {
+    for c in f.commands {
+        if !c.given.is_empty() || !in_window(f, c) { continue }
+        let why = desk.base.why_not(f, c.needs)
+        let detail = if why.is_empty() { c.from.clone() } else { why.clone() }
+        add(mut rows, mut scored, mut wanted, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
+    }
+}
+
+priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
+    let text = s.query.trim()
+    let mode = scope_of(text)
+    let query = if mode is .All { text.clone() } else { text[1..].trim() }
+    let wanted = bphux.input.Wanted.new(query)
+    let rows: Vec<Row> = []
+    let scored: Vec<(i64, u64)> = []
+    let groups: Vec<Group> = []
+    if !(mode is .Commands) { places(f, mut rows, mut scored, mut wanted, mut groups) }
+    if !(mode is .Places) { actions(f, mut rows, mut scored, mut wanted) }
+    if query.is_empty() { return browse(grouped(rows, [i for i in 0..rows.len()], groups), mode) }
+    if !(mode is .Places) { close_rows(f, query, mut rows, mut scored, mut wanted) }
+    if !(mode is .Places) { setting_rows(f, mut rows, mut scored, mut wanted) }
+    bphux.input.by_score(mut scored)
+    let out = grouped(rows, [scored[i].1 for i in 0..std.num.min(scored.len(), KEPT)], groups)
+    for r in mut out { if r.why != "heading" { r.marks = wanted.marks(r.title) } }
+    if scored.len() > KEPT { out.push(Row { title: "Keep typing", detail: "${scored.len() - KEPT} more", why: "more", go: .None }) }
+    if !(mode is .Commands) && addressed(f, query) is .Some(row) { out.insert(0, row.clone()) ?? {} }
+    if !(mode is .All) {
+        if out.is_empty() { out.push(Row { title: "Nothing matches", why: "none", go: .None }) }
+        if mode is .Places && fresh_row(f, query, rows) is .Some(row) { out.push(row.clone()) }
+        return out
+    }
+    let past = history(f, query)
+    let (busy, full, refused) = if f.search is .Some(x) { (x.busy, x.full, x.refused.clone()) } else { (false, false, "") }
+    if out.is_empty() && past.is_empty() {
+        let none = if busy { ("Looking in panes", "") } else { ("Nothing matches", "Try a pane, a session or a command") }
+        out.push(Row { title: none.0, detail: none.1, why: "none", go: .None })
+    }
+    if !past.is_empty() { out.push(head(if full { "In panes, the first ${past.len()}" } else { "In panes" })) }
+    if !refused.is_empty() { out.push(Row { title: refused, why: "none", go: .None }) }
+    for h in past { out.push(h.clone()) }
+    if is_searched(f, query) && fresh_row(f, query, rows) is .Some(row) { out.push(row.clone()) }
+    out
+}
+
+/// What a typed or pasted address or link names, or why it is not there.
+priv fn addressed(f: desk.base.Facts, text: str) -> Option<Row> {
+    if !desk.base.is_address(f.computers, text) { return .None }
+    let place = match desk.base.find_address(f.computers, text) {
+        .At { place } => place,
+        .Not { why, .. } => { return .Some(Row { title: why, why: "none", go: .None }) },
+    }
+    let row: Option<Row> = if place.pane is .Some(pane) { pane_row(f, desk.base.PaneRef { line: place.line, pane: pane.clone() }) } else { .None }
+    let (title, detail) = if row is .Some(r) { (r.title.clone(), "${r.detail} · ${text}") } else { (place.session.clone(), text.clone()) }
+    .Some(Row { title, detail, go: .Show { place } })
+}
+
+priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted, move row: Row) {
+    let n = wanted.score(row.title, "${row.detail} ${row.keys} ${row.said} ${row.also}") ?? { return }
+    // What cannot be done now is below all that can.
+    scored.push((if row.why.is_empty() { n } else { n - 1_000_000 }, rows.len()))
+    rows.push(row)
 }
