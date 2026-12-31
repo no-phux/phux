@@ -33,9 +33,9 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "find", title: "Find", group: .App, also: "search palette commands", mac: "cmd-k", linux: "ctrl-shift-k" },
         desk.base.Command { name: "keys", title: "Keys", group: .App, also: "shortcuts bindings help", mac: "cmd-/", linux: "ctrl-shift-/" },
-        desk.base.Command { name: "jump-to-command", title: "Go to an Earlier Command", group: .Pane, also: "jump history prompt ran scroll", needs: .Pane },
-        desk.base.Command { name: MOVE_PANE.clone(), title: "Move Pane to Session", group: .Pane, also: "send another new session break out", needs: .Pane, menu: true },
-        desk.base.Command { name: MOVE_TAB.clone(), title: "Move Tab to Session", group: .Session, also: "send another new session", needs: .Pane },
+        desk.base.Command { name: "jump-to-command", title: "Go to an Earlier Command", group: .Pane, asks: true, also: "jump history prompt ran scroll", needs: .Pane },
+        desk.base.Command { name: MOVE_PANE.clone(), title: "Move Pane to Session", group: .Pane, asks: true, also: "send another new session break out", needs: .Pane, menu: true },
+        desk.base.Command { name: MOVE_TAB.clone(), title: "Move Tab to Session", group: .Session, asks: true, also: "send another new session", needs: .Pane },
     ]
 }
 
@@ -322,8 +322,9 @@ priv fn actions(f: desk.base.Facts, mut rows: Vec<Row>, mut scored: Vec<(i64, u6
     for c in f.commands {
         if !c.given.is_empty() || !in_window(f, c) { continue }
         let why = desk.base.why_not(f, c.needs)
-        let detail = if why.is_empty() { c.from.clone() } else { why.clone() }
-        add(mut rows, mut scored, mut wanted, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
+        let detail = if !why.is_empty() { why.clone() } else if !c.from.is_empty() { c.from.clone() } else { f.value_of(c.name) }
+        // Its name has both words of a toggle, so "show" finds what would hide now.
+        add(mut rows, mut scored, mut wanted, move Row { title: f.title_of(c), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), also: "${c.also} ${c.title}", why, go: .Run { name: c.name.clone() } })
     }
 }
 

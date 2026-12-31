@@ -55,7 +55,8 @@ Rules:
 - Keep preview reads separate from interactive terminal state. A thumbnail must never claim a
   terminal size, take focus, acknowledge unseen output or reveal password input.
 - What a person can do is a command. A key, a menu row, a button and a row of the finder all say its name. Give
-  `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument.
+  `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument. `asks: true` ends its row in
+  "…", for one that asks for a name, a place or a choice first. One that goes on and off says in `app/now.blood` what it would do now.
 - Cmd-K (Ctrl-Shift-K on Linux) opens recent destinations. Return goes back to the last pane.
   Type to search destinations and commands together, or choose `>` for commands and `@` for places.
   In a session with several tabs, panes stand under the name of their tab, which finds all of them (`finder/tabs.blood`).

@@ -15,7 +15,7 @@ priv fn menu_actions(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
         let shown = c.menu || f.hand is .Some(_) && c.name == "insert-file"
         if !shown || !c.given.is_empty() || !applies(f, c, o.on) { continue }
         let detail = if c.needs is .Agent { agent_detail(f, o.on ?? (f.focus ?? { continue })) } else { "" }
-        let title = if f.hand is .Some(_) && c.name == "show-conversation" { other_view(f, o.on) ?? c.title.clone() } else { c.title.clone() }
+        let title = if c.name == "show-conversation" { other_view(f, o.on) ?? f.title_of(c) } else { f.title_of(c) }
         out.push(Row { title, detail, keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
     }
     out
@@ -57,7 +57,7 @@ priv fn attach_beside_paste(mut main: Vec<Row>) {
     main.insert(if paste is .Some(i) { i + 1 } else { from }, move r) ?? {}
 }
 
-/// A menu under a finger has room for what the action does now, not for both that it can do.
+/// Of the pane that was clicked, which need not be the one that `Facts.titles` is about.
 priv fn other_view(f: desk.base.Facts, on: Option<desk.base.PaneRef>) -> Option<str> {
     let t = f.tile(on ?? f.focus.clone()?)?
     .Some(if t.kind is .Talk { "Show Terminal" } else { "Show Conversation" })

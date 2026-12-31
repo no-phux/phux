@@ -1,0 +1,47 @@
+/// What Find, the menus and the menu bar say of a command now: what a toggle would do, and how a setting stands.
+namespace desk.app
+
+/// Once after every change, when all else that is known is.
+pub fn Window.say_now(mut w: Window) {
+    w.facts.titles = w.toggles()
+    w.facts.values = w.areas.settings.values.clone()
+    if !w.facts.update_channel.is_empty() { w.facts.values.push(("channels", w.facts.update_channel.clone())) }
+}
+
+priv fn Window.toggles(w: Window) -> Vec<(str, str)> {
+    let f: view desk.base.Facts = w.facts
+    let out: Vec<(str, str)> = [
+        ("toggle-list", if f.list is .Some(_) { "Hide the List" } else { "Show the List" }),
+        ("changes", w.changes_do()),
+        ("fill-window", if f.filled { "Restore Pane" } else { "Fill Window" }),
+        ("just-tui", if w.tui is .Some(_) { "Leave Just TUI" } else { "Just TUI" }),
+    ]
+    if f.at < f.frames.len() {
+        let x: view desk.base.Frame = f.frames[f.at]
+        out.push(("type-in-all", if x.in_step { "Stop Typing in Every Pane" } else { "Type in Every Pane of the Tab" }))
+        let (here, others) = unfolded(f, x)
+        out.push(("fold-session", if here { "Fold the Session" } else { "Unfold the Session" }))
+        out.push(("fold-others", if others { "Fold All Other Sessions" } else { "Unfold All Other Sessions" }))
+    }
+    let on = f.focus.clone() ?? { return out }
+    out.push(("select-this-tab", if desk.list.chosen(w.areas.list, f).contains(on) { "Unselect This Tab" } else { "Select This Tab" }))
+    if f.tile(on) is .Some(t) { out.push(("show-conversation", if t.kind is .Talk { "Show Terminal" } else { "Show Conversation" })) }
+    if w.areas.pages.page_of(on) is .Some(p) { out.push(("show-source", if p.reader.shows is .Source { "Hide the Source of a Document" } else { "Show the Source of a Document" })) }
+    out
+}
+
+/// The panel is put away only from inside. From the panes the same command leads into it.
+priv fn Window.changes_do(w: Window) -> str {
+    if !w.areas.changes.open || w.areas.changes.doc is .Some(_) { return "Show the Changes" }
+    if w.facts.over.any({ o => o.area == "changes" }) { "Hide the Changes" } else { "Go to the Changes" }
+}
+
+/// Whether this session is unfolded in the list, and whether any other is.
+priv fn unfolded(f: desk.base.Facts, x: desk.base.Frame) -> (bool, bool) {
+    let (here, others) = (false, false)
+    for c in f.computers { for s in c.sessions {
+        if s.folded || s.intake || s.key is .None || s.tabs.is_empty() && s.hidden.is_empty() { continue }
+        if c.name == x.computer && s.name == x.session { here = true } else { others = true }
+    } }
+    (here, others)
+}

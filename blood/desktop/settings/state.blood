@@ -18,6 +18,8 @@ pub struct State {
     pub astray: str = "",
     /// `desktop.toml`.
     pub own: File = File {},
+    /// How each setting stands, by the command that goes to it. Kept, since working it out reads the files' text.
+    pub values: Vec<(str, str)> = [],
     /// The size of the text in the files when they were last shown, or 0.
     pub sized: i64 = 0,
     pub fault: str = "",
@@ -111,9 +113,9 @@ pub enum Msg {
 pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "settings", title: "Settings", group: .App, also: "preferences options font theme colors", mac: "cmd-,", linux: "ctrl-shift-," },
-        desk.base.Command { name: "color-schemes", title: "Color Schemes", group: .App, also: "theme colors palette appearance" },
-        desk.base.Command { name: "choose-font", title: "Choose Font", group: .App, also: "typography typeface" },
-        desk.base.Command { name: "cursor-style", title: "Cursor Style", group: .App, also: "caret block bar underline" },
+        desk.base.Command { name: "color-schemes", title: "Color Schemes", group: .App, asks: true, also: "theme colors palette appearance" },
+        desk.base.Command { name: "choose-font", title: "Choose Font", group: .App, asks: true, also: "typography typeface" },
+        desk.base.Command { name: "cursor-style", title: "Cursor Style", group: .App, asks: true, also: "caret block bar underline" },
         desk.base.Command { name: "bigger-text", title: "Bigger Text", group: .App, holds: true, mac: "cmd-=", linux: "ctrl-shift-=" },
         desk.base.Command { name: "smaller-text", title: "Smaller Text", group: .App, holds: true, mac: "cmd-minus", linux: "ctrl-shift-minus" },
         desk.base.Command { name: "text-size", title: "Usual Text Size", group: .App, mac: "cmd-0", linux: "ctrl-shift-0" },

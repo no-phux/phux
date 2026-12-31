@@ -88,7 +88,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "links-to-phux", title: "Open phux Links with Phux", group: .App, also: "phux:// url scheme default handler" },
         desk.base.Command { name: "check-update", title: "Check for Updates", group: .App, also: "update phux blood upgrade latest version check for a new version" },
         desk.base.Command { name: "install-update", title: "Install the New Version", group: .App, also: "install update now" },
-        desk.base.Command { name: "channels", title: "Choose Update Channel", group: .App, also: "blood stable next lts release" },
+        desk.base.Command { name: "channels", title: "Choose Update Channel", group: .App, asks: true, also: "blood stable next lts release" },
         desk.base.Command { name: "update-channel", title: "Switch Update Channel", group: .App, given: "channel" },
     ]
 }

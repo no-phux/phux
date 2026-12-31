@@ -6,7 +6,7 @@ mac key cmd-k
 wait Commands
 type host
 wait Computers
-gone Show or Hide the List
+gone Type in Every Pane
 shot host.png
 key escape
 gone Commands
