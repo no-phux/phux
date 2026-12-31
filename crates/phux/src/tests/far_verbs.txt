@@ -72,6 +72,7 @@ run --json A true
 seen --json A
 send-keys --json A x
 send-keys --json E x
+show --json --session A no-such-file
 show --json --target A no-such-file
 signal --json --yes A interrupt
 slot add --json --to A B
@@ -80,6 +81,8 @@ slot out --json A
 slot prev --json A
 snapshot --json A
 snapshot --json --out screen A
+spawn --json --parent A -- /bin/cat
+spawn --json --session A -- /bin/cat
 spawn --json --target A -- /bin/cat
 spawn --json --target A -- no-such-program
 swap-pane --json A B
