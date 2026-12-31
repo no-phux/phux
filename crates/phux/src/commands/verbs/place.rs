@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use phux_client::blocks::{Link, LinkError, same};
 use phux_client_core::blocks::Request;
-use phux_core::block::{BlockKey, CloseTarget, PlaceAt, Share, Side, Stack};
+use phux_core::block::{Block, BlockKey, CloseTarget, HostKey, PlaceAt, Share, Side, Stack};
 use phux_core::session::Attrs;
 use phux_core::{SessionKey, SessionLifetime};
 use phux_protocol::v2::OperationId;
@@ -94,22 +94,32 @@ impl Server {
         Ok(Request::move_tab(tab, to, u16::MAX))
     }
 
-    /// Show the block `there` of the server `far` here as well, at `at`.
-    pub(super) async fn shows(
-        &mut self,
-        far: &mut Self,
-        there: &str,
-        at: PlaceAt,
-        operation: Option<OperationId>,
-    ) -> Result<One, Refusal> {
-        let key = far.block_in_view(there).await?;
-        let host = far.link.host().await?.host;
+    /// The block that `there` means on this server, and the server.
+    async fn block_to_show(&mut self, there: &str) -> Result<(Block, HostKey), Refusal> {
+        let key = self.block_in_view(there).await?;
+        let host = self.link.host().await?.host;
         let host = same(&host).map_err(LinkError::from)?;
-        let block = far.view()?.block(key).cloned();
+        let block = self.view()?.block(key).cloned();
         let block = block.ok_or_else(|| {
             let message = format!("{there} is gone from there");
             Refusal::new(codes::NO_SUCH_TARGET, message, "", EXIT_FAILURE)
         })?;
+        Ok((block, host))
+    }
+
+    /// Show the block `there` of the server `far` on `computer` here as well,
+    /// at `at`.
+    pub(super) async fn shows(
+        &mut self,
+        (far, computer): (&mut Self, &str),
+        there: &str,
+        at: PlaceAt,
+        operation: Option<OperationId>,
+    ) -> Result<One, Refusal> {
+        let found = far.block_to_show(there).await;
+        // This verb asks both servers, so only here is it known whose words these are.
+        let (block, host) = found.map_err(|why| named_there(why, computer))?;
+        let key = block.key;
         let request = Request::show(&block, host, at);
         let made = self.make(operation, &request).await?;
         let number = made.blocks.first().map_or(0, |block| block.alias.0);
@@ -256,6 +266,14 @@ pub(super) async fn linked_there(server: &Server, computer: &str) -> Result<Serv
     })
 }
 
+/// `why` from the server on `computer`, with its blocks as they are named here.
+pub(super) fn named_there(mut why: Refusal, computer: &str) -> Refusal {
+    for words in [&mut why.err.message, &mut why.err.remedy] {
+        *words = far::with_computer(words, computer);
+    }
+    why
+}
+
 /// Show a block of a linked computer beside `target`. It goes on there.
 async fn show(
     mut server: Server,
@@ -266,7 +284,7 @@ async fn show(
 ) -> Done {
     let mut far = linked_there(&server, computer).await?;
     let at = beside(target.key, args.split, args.ratio)?;
-    let new = server.shows(&mut far, there, at, None).await?;
+    let new = server.shows((&mut far, computer), there, at, None).await?;
     let summary = format!(
         "{} is shown as @{} beside @{}",
         args.new_pane, new.number, target.number

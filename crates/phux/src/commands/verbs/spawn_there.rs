@@ -8,7 +8,7 @@ use phux_client::blocks::terminal;
 use phux_core::resource::TerminalLaunch;
 
 use super::open::{keeps, named, put, where_to};
-use super::place::{beside, linked_there};
+use super::place::{beside, linked_there, named_there};
 use super::{Done, EXIT_USAGE, Refusal, Server, codes, old, without};
 use crate::commands::attach::far;
 use crate::commands::{NotifyModeArg, SpawnArgs, SpawnSplit};
@@ -56,7 +56,7 @@ pub(super) async fn spawn(mut here: Server, computer: &str, args: SpawnArgs) -> 
     }
     if made.session.is_some() {
         let made_there = format!("@{number}");
-        let shown = here.shows(&mut there, &made_there, place, operation);
+        let shown = here.shows((&mut there, computer), &made_there, place, operation);
         let shown = shown.await.map_err(|why| {
             let message = format!("{at} runs, but is not shown here: {}", why.err.message);
             let remedy = format!("`phux insert-pane @{} {at}` shows it", target.number);
@@ -80,14 +80,12 @@ pub(super) async fn spawn(mut here: Server, computer: &str, args: SpawnArgs) -> 
 
 /// `put` names a block and its server as those here. A person who followed that would remove a block
 /// of this computer.
-fn of_there(mut why: Refusal, computer: &str) -> Refusal {
+fn of_there(why: Refusal, computer: &str) -> Refusal {
     if why.err.code == codes::UNSUPPORTED_SERVER {
         return old::older_at(Some(computer));
     }
     if why.err.code == codes::SPAWN_FAILED {
-        for words in [&mut why.err.message, &mut why.err.remedy] {
-            *words = far::with_computer(words, computer);
-        }
+        return named_there(why, computer);
     }
     why
 }

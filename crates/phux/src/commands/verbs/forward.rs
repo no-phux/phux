@@ -65,7 +65,7 @@ async fn forward(mut server: Server, args: ForwardArgs) -> Done {
         return Ok(ExitCode::from(EXIT_USAGE));
     }
     if let Some(pane) = &plan.pane {
-        let of = server.block(&pane.label()).await?;
+        let of = server.block(&pane.target()).await?;
         let ports = super::resource::ports(&mut server, &of).await?;
         let ports = ports.ok_or_else(|| {
             let what = of.made_by.flavor.as_str();

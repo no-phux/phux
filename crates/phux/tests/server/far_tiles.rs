@@ -75,7 +75,7 @@ fn a_tile_is_not_made_of_what_is_not_there() {
     near.links(&far);
     near.does(&["new", "--json", "-s", "here", "--", "/bin/cat"]);
     for (other, why) in [
-        ("box/@7", "@7"),
+        ("box/@7", "`box/@7`"),
         ("elsewhere/@1", "no computer 'elsewhere'"),
     ] {
         let said = near.says(&["insert-pane", "@1", other]);
