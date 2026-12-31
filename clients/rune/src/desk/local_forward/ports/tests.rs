@@ -1,4 +1,4 @@
-use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
+use std::net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU16, Ordering};
 
 use phux_client_runtime::Client;
@@ -31,26 +31,21 @@ fn pane() -> ResourceId {
     ResourceId::local(1)
 }
 
-/// The next candidate port, below the range offers skip; each test process
-/// starts at its own place in it, so parallel runs rarely meet.
-static NEXT: AtomicU16 = AtomicU16::new(0);
-
-/// A port below the ephemeral range, held on both loopbacks until the
-/// returned listeners drop, so nothing else takes it before the test lets
-/// a forward bind it.
-fn reserved() -> (u16, Vec<TcpListener>) {
-    const FROM: u16 = 20_000;
-    const SPAN: u16 = 12_000;
-    let start = u16::try_from(std::process::id() % u32::from(SPAN)).unwrap();
-    for _ in 0..SPAN {
-        let port = FROM + (start + NEXT.fetch_add(1, Ordering::Relaxed)) % SPAN;
-        let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, port));
-        let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, port));
-        if let (Ok(v4), Ok(v6)) = (v4, v6) {
-            return (port, vec![v4, v6]);
-        }
-    }
-    panic!("no free port below the ephemeral range");
+/// A port below the ephemeral range that nothing here answers on, another one with each call.
+///
+/// It is asked, not bound: a program that another test starts at that moment holds a copy of each
+/// open listener until it runs, so a port bound here could still be taken right after it is dropped.
+fn free_port() -> u16 {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    // Tests that run beside each other have process ids beside each other.
+    let first = 20_000 + u16::try_from(std::process::id() % 600).unwrap() * 20;
+    (0..2_000)
+        .map(|_| first + NEXT.fetch_add(1, Ordering::Relaxed))
+        .find(|port| {
+            TcpStream::connect((Ipv4Addr::LOCALHOST, *port)).is_err()
+                && TcpStream::connect((Ipv6Addr::LOCALHOST, *port)).is_err()
+        })
+        .unwrap()
 }
 
 /// The pane's server says it listens on `ports`, each `(address, port)`;
@@ -105,10 +100,7 @@ fn forwarded(d: &Desk) -> Vec<u16> {
 #[test]
 fn each_tip_forwards_the_ports_it_named_while_two_are_up() {
     let (mut rt, client) = window();
-    let (page, page_held) = reserved();
-    let (first, first_held) = reserved();
-    let (second, second_held) = reserved();
-    drop((page_held, first_held, second_held));
+    let [page, first, second] = std::array::from_fn(|_| free_port());
     rt.update(|d, tx| {
         open_from_pane(d, tx, page);
         listens(d, &client, tx, &[("127.0.0.1", page), ("127.0.0.1", first)]);
@@ -132,9 +124,9 @@ fn each_tip_forwards_the_ports_it_named_while_two_are_up() {
 #[test]
 fn a_taken_port_port_zero_and_a_linked_machines_pane_are_refused_in_words() {
     let (mut rt, client) = window();
-    let (page, held) = reserved();
-    drop(held);
-    let (busy, _busy_held) = reserved();
+    let page = free_port();
+    let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let busy = held.local_addr().unwrap().port();
     rt.update(|d, tx| {
         open_from_pane(d, tx, page);
         let said = |d: &Desk| d.notice.as_ref().map(|notice| notice.text.clone()).unwrap();

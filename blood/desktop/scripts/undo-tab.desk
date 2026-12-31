@@ -27,7 +27,7 @@ type echo "$tab-$((7+8))"
 key enter
 wait restored-15
 # A kept job returns in its own tab and still reads input.
-type /bin/ca?; echo back-$((6+7))
+type /bin/c[a]t; echo back-$((6+7))
 key enter
 wait cat, group
 run close-pane
