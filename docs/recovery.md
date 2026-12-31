@@ -86,6 +86,18 @@ The legacy `[[restore.program]]` entry is only for OSC 7501 `resume=`.
 `phux service install` runs the server under launchd or systemd (with
 linger on Linux), so it starts at login and after a reboot.
 
+## Open questions
+
+A question of `phux ask` ends with the program in its pane, so a reboot or
+`phux server restart` drops it. `phux upgrade` and `phux update` keep it.
+
+When the pane starts again, it shows a line with the id of the question that
+was open and unanswered, and lists mark the pane as one that rang. The agent
+has to ask again: `phux ask --wait` exits 1 and says that nobody answered,
+and `phux ask --result ID TARGET` says that the question ended. An answer
+that nobody read is lost too. phux stores the ids of the questions, not what was
+asked or answered.
+
 ## Coming from phux 1.x
 
 The first time a 2.0 server starts, it reads the sessions of phux 1.x and
