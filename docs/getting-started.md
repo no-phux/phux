@@ -72,7 +72,7 @@ Done playing? `phux kill demo` ends the session. It asks first.
 The [desktop app](./install.md#desktop-app) shows the same sessions, `demo`
 included. Press <kbd>⌘K</kbd> on macOS or <kbd>Ctrl+Shift+K</kbd> on Linux to
 search every command. Quit the app whenever you like; your programs keep
-running. [The app's keys](./blood-desktop.md#ten-keys).
+running. [The app's keys](./blood-desktop.md#keys).
 
 ## Coming from tmux
 

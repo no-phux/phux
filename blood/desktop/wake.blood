@@ -20,6 +20,7 @@ pub fn app_wake(a: desk.app.App, now: u64) -> Option<u64> {
     if !a.effects.is_empty() || a.behind || a.lines.any({ l => l.core.touched }) || a.opened is .Some(_) { wake = .Some(now) }
     consider(mut wake, a.between_wake())
     consider(mut wake, a.closing_wake())
+    consider(mut wake, a.sizes_wake())
     consider(mut wake, a.minute)
     consider(mut wake, a.shares_wake())
     for l in a.lines { consider(mut wake, l.server.preview_wake()) }
@@ -30,6 +31,7 @@ pub fn app_wake(a: desk.app.App, now: u64) -> Option<u64> {
     consider(mut wake, a.updates.wake())
     consider(mut wake, a.lua.wake())
     consider(mut wake, a.widgets.wake())
+    consider(mut wake, a.voice.wake())
     tui_deadlines(mut wake, a, now)
     wake
 }

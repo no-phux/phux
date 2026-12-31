@@ -11,7 +11,9 @@ priv fn menu_actions(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     let out: Vec<Row> = []
     if o.on is .Some(on) { pane_choices(f, on, mut out) }
     for c in f.commands {
-        if !c.menu || !c.given.is_empty() || !applies(f, c, o.on) { continue }
+        // A phone has no Finder to drag a file from.
+        let shown = c.menu || f.hand is .Some(_) && c.name == "insert-file"
+        if !shown || !c.given.is_empty() || !applies(f, c, o.on) { continue }
         let detail = if c.needs is .Agent { agent_detail(f, o.on ?? (f.focus ?? { continue })) } else { "" }
         let title = if f.hand is .Some(_) && c.name == "show-conversation" { other_view(f, o.on) ?? c.title.clone() } else { c.title.clone() }
         out.push(Row { title, detail, keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
@@ -33,15 +35,26 @@ priv fn touch_menu(s: State, f: desk.base.Facts, all: [Row]) -> Vec<Row> {
                 "changes" => { r.title = "Changes"; options.push(move r); continue },
                 "fill-window" if f.filled => r.title = "Restore Pane",
                 "find-in-pane" => r.title = "Find",
+                "insert-file" => r.title = "Attach Photo or File",
                 _ => {},
             }
         }
         main.push(move r)
     }
+    attach_beside_paste(mut main)
     for r in destructive { options.push(r.clone()) }
     if s.options { return options }
     if options.len() > 1 { main.push(Row { title: "Pane Options", go: .Options }) }
     main
+}
+
+/// Paste does the same with what was copied.
+priv fn attach_beside_paste(mut main: Vec<Row>) {
+    let from = main.find_index({ x => x.go is .Run { name } && name == "insert-file" }) ?? { return }
+    let r = main[from].clone()
+    main.retain { x => !(x.go is .Run { name } && name == "insert-file") }
+    let paste = main.find_index({ x => x.go is .Run { name } && name == "paste" })
+    main.insert(if paste is .Some(i) { i + 1 } else { from }, move r) ?? {}
 }
 
 /// A menu under a finger has room for what the action does now, not for both that it can do.
@@ -52,7 +65,7 @@ priv fn other_view(f: desk.base.Facts, on: Option<desk.base.PaneRef>) -> Option<
 
 /// About how wide a row under a finger is: its title, its picture or place at one end, and what is said beside it.
 priv fn touch_need(f: desk.base.Facts, r: Row) -> f32 {
-    let picture = if r.go is .Show { .. } { 32.0 } else { 0.0 }
+    let picture: f32 = if r.go is .Show { .. } { 32.0 } else { 20.0 + desk.base.PAD }
     desk.base.cells_of(r.title).to_f32() * f.text_size(desk.base.BODY) * 0.55 + picture + 6.0 * desk.base.PAD
 }
 

@@ -1,5 +1,6 @@
 package dev.phux.phone;
 
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -7,11 +8,13 @@ import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Looper;
 import android.os.MessageQueue;
 import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
@@ -20,6 +23,7 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.MimeTypeMap;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
@@ -29,10 +33,17 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -47,10 +58,15 @@ final class Workspace extends ContextWrapper {
     private final String name, endpoint, path;
     private final byte[] identity;
     private final Runnable home;
+    private final Activity activity;
+    /** The order that the open picker answers, or 0. */
+    private int attaching;
     private final boolean dark;
     private final float fontScale;
     private volatile boolean closed;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    /** A file from the cloud can take minutes, and must not keep a connection waiting. */
+    private final ExecutorService copier = Executors.newSingleThreadExecutor();
     private final HashMap<Integer, ParcelFileDescriptor> pending = new HashMap<>();
 
     static boolean available(Context context) {
@@ -66,8 +82,9 @@ final class Workspace extends ContextWrapper {
         return config != null && config.optString("key_id").matches("[0-9a-f]{32}");
     }
 
-    Workspace(Context context, JSONObject entry, Runnable home) {
+    Workspace(Activity context, JSONObject entry, Runnable home) {
         super(context);
+        activity = context;
         this.home = home;
         identity = entry.toString().getBytes(UTF_8);
         JSONObject config = entry.optJSONObject("configuration");
@@ -92,9 +109,9 @@ final class Workspace extends ContextWrapper {
 
     void save() { surface.postEvent(SAVE, null); }
 
-    private void answer(int n, String value) {
+    private boolean answer(int n, String value) {
         byte[] text = value.getBytes(UTF_8);
-        surface.postEvent(ANSWER, ByteBuffer.allocate(4 + text.length).put(number(n)).put(text).array());
+        return surface.postEvent(ANSWER, ByteBuffer.allocate(4 + text.length).put(number(n)).put(text).array());
     }
 
     // A queued event may be discarded on detach. Transfer ownership only when
@@ -118,6 +135,7 @@ final class Workspace extends ContextWrapper {
     synchronized void close() {
         closed = true;
         worker.shutdownNow();
+        copier.shutdownNow();
         for (ParcelFileDescriptor socket : pending.values()) discard(socket);
         pending.clear();
         hide();
@@ -193,7 +211,80 @@ final class Workspace extends ContextWrapper {
                 break;
             case "ring": case "tap": view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); break;
             case "link": openLink(Uri.parse(text)); break;
+            case "attach": attach(n); break;
         }
+    }
+
+    static final int ATTACH = 7;
+    /** Under the 64 MiB that a server takes, and as many at once as on an iPhone. */
+    private static final int MOST_BYTES = 48 * 1024 * 1024, MOST_FILES = 10;
+
+    /** The system's picker has the photos and the files. It gives only what was picked, so this asks for no permission. */
+    private void attach(int n) {
+        attaching = n;
+        Intent pick = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try { activity.startActivityForResult(pick, ATTACH); }
+        catch (android.content.ActivityNotFoundException unavailable) {
+            attached(n, new ArrayList<>(), "This phone has no app to pick a file with.");
+        }
+    }
+
+    void picked(Intent data) {
+        int n = attaching;
+        attaching = 0;
+        if (n == 0 || closed) return;
+        List<Uri> all = new ArrayList<>();
+        ClipData several = data == null ? null : data.getClipData();
+        if (several != null) for (int i = 0; i < several.getItemCount() && i < MOST_FILES; i++) all.add(several.getItemAt(i).getUri());
+        else if (data != null && data.getData() != null) all.add(data.getData());
+        copier.execute(() -> {
+            List<String> paths = new ArrayList<>();
+            for (Uri uri : all) {
+                String path = copied(uri);
+                if (path != null) { paths.add(path); continue; }
+                // A part of it would look like all.
+                remove(paths);
+                attached(n, new ArrayList<>(), "A file could not be read, or is larger than 48 MB, so nothing was attached.");
+                return;
+            }
+            // Blood takes them away once it has them.
+            if (closed || !attached(n, paths, "")) remove(paths);
+        });
+    }
+
+    private static void remove(List<String> paths) { for (String path : paths) new File(path).delete(); }
+
+    private boolean attached(int n, List<String> paths, String fault) {
+        try { return answer(n, new JSONObject().put("files", new JSONArray(paths)).put("fault", fault).toString()); }
+        catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    /** A copy that Blood sends and then takes away, or null. */
+    private String copied(Uri uri) {
+        String type = getContentResolver().getType(uri);
+        String kind = type != null && type.startsWith("image/") ? "photo" : "file";
+        File file = new File(getCacheDir(), kind + "-" + UUID.randomUUID().toString().substring(0, 8) + "." + extension(uri, type));
+        try (InputStream in = getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(file)) {
+            byte[] part = new byte[65536];
+            int total = 0;
+            for (int n; in != null && (n = in.read(part)) > 0; out.write(part, 0, n)) if ((total += n) > MOST_BYTES) break;
+            if (total > 0 && total <= MOST_BYTES) return file.getPath();
+        } catch (IOException | RuntimeException unreadable) { /* The provider is another app: whatever it throws, there is no file. */ }
+        file.delete();
+        return null;
+    }
+
+    /** What a server takes as an extension: 1 to 16 small letters and digits. */
+    private String extension(Uri uri, String type) {
+        String name = "";
+        try (Cursor row = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (row != null && row.moveToFirst() && row.getString(0) != null) name = row.getString(0);
+        } catch (RuntimeException unnamed) { /* Its type says enough. */ }
+        String given = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        if (name.indexOf('.') >= 0 && given.matches("[a-z0-9]{1,16}")) return given;
+        String known = MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
+        return known != null && known.matches("[a-z0-9]{1,16}") ? known : "bin";
     }
 
     private void openLink(Uri uri) {

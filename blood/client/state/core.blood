@@ -134,6 +134,8 @@ pub struct Core {
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
     /// Of `server.Link`.
+    pub gives_way: bool = false,
+    /// Of `server.Link`.
     pub display: Option<bphux.server.Display> = .None,
     /// Whether what this client draws on can show a picture.
     pub shows_pictures: bool = true,

@@ -6,24 +6,52 @@ test "a screenshot goes to the pane that had the keyboard when it was asked for"
     assert a.effects.any({ e => e is .Shoot })
     tap(mut a, "a")
     std.test.assert_eq("typing goes on", a.early.len(), 0)
-    a.fetched(SHOT, .Copied { what: "", items: .Picture { path: "/run/s.png" } })
+    a.fetched(SHOT, 0, .Copied { what: "", items: .Picture { path: "/run/s.png" } })
     std.test.assert_eq("program", started(mut a), [["phux", "upload", "--json", "--timeout", "45s", "--", "@1", "/run/s.png"]])
 }
 
 test "chosen files are typed in quotes, none is nothing, and a dialog that fails says so" {
     let a = typing_app()
     a.command("insert-file")
-    a.fetched(CHOSEN, .Copied { what: "", items: .Files { paths: ["/a b/c", "/d"] } })
+    a.fetched(CHOSEN, 0, .Copied { what: "", items: .Files { paths: ["/a b/c", "/d"] } })
     assert a.early[0].what is .Text { text: .Some("'/a b/c' /d ") }
     a.early.clear()
     a.command("insert-file")
-    a.fetched(CHOSEN, .Loaded { what: "", text: .None, fault: "" })
+    a.fetched(CHOSEN, 0, .Loaded { what: "", text: .None, fault: "" })
     assert a.early.is_empty() && a.lines[0].note().is_empty()
     a.command("insert-file")
-    a.fetched(CHOSEN, .Loaded { what: "", text: .None, fault: "no portal" })
+    a.fetched(CHOSEN, 0, .Loaded { what: "", text: .None, fault: "no portal" })
     std.test.assert_eq("said", a.lines[0].note(), "no portal")
 }
 
 test "a screenshot has a key, on a Mac the one of 1.x" {
     assert all_commands().any({ c => c.name == "paste-screenshot" && c.mac == "cmd-shift-o" && c.linux == "ctrl-shift-s" })
+}
+
+/// The second pane, while the first has the keyboard.
+priv fn second(a: App) -> desk.base.PaneRef { a.windows[0].facts.frames[0].tiles[1].pane.clone() }
+
+test "a file from the menu of a pane goes to that pane, and typing goes on while it is sent" {
+    let a = typing_app()
+    let _ = a.settle()
+    a.lines[0].computer = "mini"
+    a.fetch(0, CHOSEN, .Some(second(a)))
+    a.fetched(CHOSEN, 0, .Copied { what: "", items: .Files { paths: ["/film.mov"] } })
+    assert a.early.is_empty()
+    std.test.assert_eq("program", started(mut a), [["phux", "upload", "--json", "--timeout", "9m", "--remote", "mini", "--", "@2", "/film.mov"]])
+}
+
+test "what was picked first gets to its own pane when more is asked for meanwhile" {
+    let a = typing_app()
+    let _ = a.settle()
+    a.lines[0].computer = "mini"
+    a.fetch(0, CHOSEN, .Some(second(a)))
+    a.fetch(0, CHOSEN, .None)
+    a.fetched(CHOSEN, 1, .Copied { what: "", items: .Files { paths: ["/one"] } })
+    a.fetched(CHOSEN, 2, .Copied { what: "", items: .Files { paths: ["/two"] } })
+    std.test.assert_eq("programs", [x[x.len() - 2].clone() for x in started(mut a)], ["@2", "@1"])
+    assert a.fetching.is_empty()
+    a.effects.clear()
+    a.fetched(CHOSEN, 2, .Copied { what: "", items: .Files { paths: ["/late"] } })
+    assert a.effects.any({ e => e is .Forget { path } && path == "/late" })
 }

@@ -1,0 +1,46 @@
+/// What floats over the panes under a finger: pieces of glass, and the round buttons on them.
+namespace desk.base
+
+/// How wide a round button looks. The finger has all of `TOUCH`.
+pub const DISC: f32 = 38.0
+
+pub fn glass_of(f: Facts, radius: f32) -> ui.Style {
+    let light = ui.Color.srgb(255, 255, 255, 1.0)
+    let depth = f.look.finish.depth
+    let glass = ui.Gradient { from: f.look.raised.mix_srgb(light, 0.07 * depth), to: f.look.raised, vertical: true, rim_alpha: 0.22 * depth }
+    ui.Style { gradient: .Some(glass), radius, border_w: RULE, border: .Some(f.look.edge), shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.28 * depth }
+}
+
+/// How a round button stands among the others.
+@derive(Copy, Eq)
+pub enum Disc {
+    Glass,
+    /// What it opened is open.
+    Lit,
+    /// What most people want there. One in view.
+    Main,
+}
+
+/// The ink of the picture on it.
+pub fn Disc.ink(d: Disc, f: Facts) -> ui.Color { if d is .Glass { f.look.text } else { f.look.ground } }
+
+/// A round button, `wide` and `high` for the finger. `key` is its own in the scope, and `says` is what a screen reader
+/// says. The picture is `side` points wide and high.
+pub fn disc_button<Msg>(f: Facts, key: str, says: str, wide: f32, high: f32, disc: Disc, side: f32, mut v: ui.View<Msg>, picture: |mut ui.canvas.Ctx| -> (), move msg: Msg) {
+    v.stack(key, ui.Box.fixed(wide, high)) { mut v =>
+        v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), move msg)
+        v.describe_label(says)
+        v.row("round", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let size = std.num.min(DISC, std.num.min(wide, high))
+            v.stack("disc", ui.Box.fixed(size, size)) { mut v =>
+                let filled = ui.Style { bg: .Some(f.look.accent), radius: size / 2.0, shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.28 * f.look.finish.depth }
+                v.rect("glass", ui.Box.fill().with_style(v.style(if disc is .Glass { glass_of(f, size / 2.0) } else { filled })))
+                let touch = ui.Style { radius: size / 2.0, bg: .Some(f.look.text.with_alpha(0.0)), pressed_bg: .Some(f.look.text.with_alpha(0.16)), inherit_hover: true }
+                v.row("shape", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(touch) }) { mut v =>
+                    // A canvas is drawn once for its name.
+                    v.canvas_static("picture-${disc is .Glass}-${f.look.kind is .Dark}", ui.Size { w: side, h: side }) { mut p => picture(mut p) }
+                }
+            }
+        }
+    }
+}

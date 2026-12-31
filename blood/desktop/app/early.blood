@@ -41,8 +41,8 @@ priv struct Early {
     since: u64,
     to: Meant,
     what: Typed,
-    /// The file that is on its way to the computer of the pane, whose path this will be.
-    sends: str = "",
+    /// The files that are on their way to the computer of the pane, whose paths this will be.
+    sends: Option<u32> = .None,
 }
 
 priv fn Early.is_text(e: Early) -> bool { e.what is .Key { .. } | .Text { .. } }
@@ -66,8 +66,8 @@ pub fn App.waits(a: App, line: u32) -> Option<Meant> {
     let l: view desk.line.Line = a.lines[n]
     if !l.is_up() { return if a.gives_up(n) { .None } else { .Some(meant(l)) } }
     if l.core.awaits() is .Some(_) { return .Some(.Next { gen: l.id.gen }) }
-    // The session shows no pane yet.
-    if l.core.typed_into().is_empty() { return .Some(meant(l)) }
+    // The session shows no pane yet, or nobody knows whether the connection is still good.
+    if l.server.is_unsure() || l.core.typed_into().is_empty() { return .Some(meant(l)) }
     // What came before goes first.
     let last: Option<Meant> = .None
     for e in a.early { if e.line == line { last = .Some(e.to.clone()) } }
@@ -84,7 +84,7 @@ priv const PAUSE_NS: u64 = 700000000
 
 priv fn App.is_rest(mut a: App, line: u32) -> bool {
     let n = a.numbered(line) ?? { return false }
-    if a.now >= a.lines[n].deaf_ns { return false }
+    if a.now >= a.lines[n].deaf_ns && !a.lines[n].lost { return false }
     a.lines[n].deaf_ns = a.now + PAUSE_NS
     true
 }
@@ -94,6 +94,8 @@ pub fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
     let line = a.keyed(w) ?? { return }
     if bphux.input.clears_line(key) && a.numbered(line) is .Some(n) { a.lines[n].deaf_ns = 0 }
     if a.is_rest(line) { return }
+    // Copying needs no server.
+    if a.numbered(line) is .Some(n) { if a.lines[n].server.is_unsure() && a.copy_key(n, key) { return } }
     if a.waits(line) is .Some(to) {
         // Whether a program wants to know that a key came up is not known yet.
         if !(key.press is .Release) { let _ = a.keep(w, line, to, .Key { key: key.clone() }) }
@@ -111,7 +113,7 @@ pub fn App.paste(mut a: App, w: u64) {
 /// The clipboard was read for the first paste that waits for it.
 pub fn App.pasted(mut a: App, to: Asker, news: desk.base.News) {
     if news is .Ran { what, status, out, err } { a.sent(what, status, out, err); return }
-    let i = a.early.find_index({ e => "${e.line}" == to.what && e.win == to.win && e.what is .Text { text: .None } && e.sends.is_empty() }) ?? { return }
+    let i = a.early.find_index({ e => "${e.line}" == to.what && e.win == to.win && e.what is .Text { text: .None } && e.sends is .None }) ?? { return }
     if news is .Copied { items, .. } { a.pasted_items(i, items); return }
     let text: Option<str> = if news is .Loaded { text, .. } { text.clone() } else { .None }
     if text is .None { let _ = a.early.remove(i) ?? { return }; return }
@@ -159,6 +161,7 @@ pub fn App.makes(a: App, line: u32) -> bool { a.early.any({ e => e.line == line 
 /// Hands over what can go now, and leaves out what can go no more.
 pub fn App.hand_over(mut a: App) {
     for n in 0..a.lines.len() {
+        if std.mem.take(mut a.lines[n].lost) { a.leave_out_rest(n) }
         let missed = a.lines[n].core.take_missed()
         if missed { a.leave_out(a.lines[n].id.n, false) }
     }
@@ -198,6 +201,7 @@ priv fn App.turn_of(mut a: App, i: u64) -> Turn {
         if e.what is .Restore { .. } { return .LeaveAllOut }
         return .LeaveOut
     }
+    if a.lines[n].server.is_unsure() { return wait }
     if e.what is .Restore { undo } { return restore_turn(a.lines[n].core, undo, wait) }
     if !e.is_text() { return .Send }
     a.text_turn(n, e, wait)
@@ -216,12 +220,18 @@ priv fn App.text_turn(a: App, n: u64, e: Early, wait: Turn) -> Turn {
     // A question about a paste is open. What was typed after it comes after it.
     if a.asks_about_paste(e) { return .Wait }
     let p = a.pane_of(n, e.to) ?? { return wait }
-    if e.to is .That { run: .Some(had), .. } { if a.lines[n].core.run_of(p) is .Some(now) && now != had { return .LeaveAllOut } }
+    if !a.runs_on(n, p, e.to) { return .LeaveAllOut }
     if e.what is .Text { text } {
         // Whether it is safe depends on what the program there has asked for.
         if text is .None || !a.is_drawn(n, p) { return wait }
     }
     .Send
+}
+
+/// False when another program runs in the pane by now.
+pub fn App.runs_on(a: App, n: u64, p: bphux.state.PaneId, to: Meant) -> bool {
+    if to is .That { run: .Some(had), .. } { if a.lines[n].core.run_of(p) is .Some(now) { return now == had } }
+    true
 }
 
 priv fn App.asks_about_paste(a: App, e: Early) -> bool {
@@ -242,7 +252,7 @@ priv fn App.hand(mut a: App, e: Early) {
     let n = a.numbered(e.line) ?? { return }
     match e.what {
         .Key { key } => if a.pane_of(n, e.to) is .Some(p) { a.type_into(n, p, .SendKey { key: key.clone() }) },
-        .Text { text } => a.hand_paste(n, e, text ?? ""),
+        .Text { text } => a.hand_paste(n, e.win, e.to, text ?? ""),
         .Run { act } => {
             let pane: Option<bphux.state.PaneId> = if a.lines[n].core.client.focus() is .Some(p) { .Some(p.to_owned()) } else { .None }
             a.perform(n, pane, act)
@@ -254,18 +264,18 @@ priv fn App.hand(mut a: App, e: Early) {
     }
 }
 
-priv fn App.hand_paste(mut a: App, n: u64, e: Early, text: str) {
-    let on = desk.base.PaneRef { line: a.lines[n].id, pane: a.pane_of(n, e.to) ?? { return } }
+pub fn App.hand_paste(mut a: App, n: u64, win: u32, to: Meant, text: str) {
+    let on = desk.base.PaneRef { line: a.lines[n].id, pane: a.pane_of(n, to) ?? { return } }
     // What is no terminal runs none of it.
     if a.lines[n].core.client.pane(on.pane) is .Some(x) && x.is_content { a.type_into(n, on.pane, .Paste { text: std.bytes.of_str(text) }); return }
     let whole = if a.lines[n].core.client.pane(on.pane) is .Some(x) { x.replica.screen.modes().bracketed_paste } else { false }
     // Without its window nobody can be asked about it.
-    let w = a.window(e.win) ?? { a.lines[n].say(bphux.state.LEFT_OUT); return }
+    let w = a.window(win) ?? { a.lines[n].say(bphux.state.LEFT_OUT); return }
     let out = desk.base.Out {}
     let top = a.windows[w].top()
     desk.pane.paste_into(mut a.windows[w].areas.pane, on, text, whole, mut out)
     a.carry_out(w, mut out)
-    if a.windows[w].top() != top { a.opened = .Some(e.win) }
+    if a.windows[w].top() != top { a.opened = .Some(win) }
 }
 
 /// Types into a pane, whether or not it has the keyboard by now.
@@ -286,6 +296,16 @@ priv fn App.leave_out(mut a: App, line: u32, all: bool) {
     if !lost { return }
     a.say_left_out(line)
     if a.numbered(line) is .Some(n) { a.lines[n].deaf_ns = a.now + PAUSE_NS }
+}
+
+/// The start of a line may be lost with the connection. Its end is not to run without it, as in the terminal client:
+/// what waits is dropped, and what follows without a pause is as well.
+priv fn App.leave_out_rest(mut a: App, n: u64) {
+    let line = a.lines[n].id.n
+    let had = a.early.len()
+    a.early.retain { e => e.line != line || !e.is_text() }
+    if a.early.len() < had { a.say_left_out(line) }
+    a.lines[n].deaf_ns = a.now + PAUSE_NS
 }
 
 priv fn App.say_left_out(mut a: App, line: u32) { if a.numbered(line) is .Some(n) { a.lines[n].say(bphux.state.LEFT_OUT) } }

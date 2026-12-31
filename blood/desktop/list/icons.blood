@@ -9,6 +9,7 @@ priv enum Icon { Command, Lens, Plus, Stack, Globe, Filter, Close }
 
 /// The button owns the name, keyboard focus and hover. The drawing has no hit area.
 priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active: bool, wide: f32, mut v: ui.View<Msg>, move msg: Msg) {
+    if f.hand is .Some(_) { hand_button(f, key, name, icon, if active { .Lit } else { .Glass }, wide, mut v, move msg); return }
     v.stack(key, ui.Box.fixed(wide, target(f))) { mut v =>
         let ground = if active { f.look.picked } else { ui.Color.clear() }
         let style = ui.Style { radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(f.look.under) }
@@ -20,6 +21,12 @@ priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active:
             v.canvas_static("icon", ui.Size { w: side, h: side }) { mut p => symbol(icon, color, f.zoom(), mut p) }
         }
     }
+}
+
+/// The same on glass, for a finger.
+priv fn hand_button(f: desk.base.Facts, key: str, name: str, icon: Icon, disc: desk.base.Disc, wide: f32, mut v: ui.View<Msg>, move msg: Msg) {
+    let ink = disc.ink(f)
+    desk.base.disc_button(f, key, name, wide, target(f), disc, 18.0 * f.zoom(), mut v, |mut p: ui.canvas.Ctx| symbol(icon, ink, f.zoom(), mut p), move msg)
 }
 
 priv fn stroke(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32, zoom: f32 = 1.0) {

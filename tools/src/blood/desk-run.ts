@@ -171,6 +171,8 @@ async function drive(
     REPO: ROOT,
     SOCK: SOCKET,
     DESK_STATE: state,
+    // No script hears a microphone or needs the model: one writes a stand-in there (`speak.sh`).
+    DESK_VOICE: process.env["DESK_VOICE"] ?? join(folder, "home", "phux-voice"),
   };
   // A released 1.x, for a server that this phux can't be any more.
   if (text.includes("$OLD_PHUX")) env["OLD_PHUX"] = oldPhux();

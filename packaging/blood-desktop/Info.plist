@@ -99,7 +99,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>A program running in a phux terminal wants to know your location. phux does not use your location itself.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>A program running in a phux terminal wants to use your microphone. phux does not record audio itself.</string>
+	<string>phux writes what you say while you speak to it, and keeps the sound on this Mac. A program running in a phux terminal can ask for the microphone too.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>A program running in a phux terminal wants to use files on a network volume.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

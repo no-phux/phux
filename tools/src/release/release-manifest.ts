@@ -44,6 +44,7 @@ import {
   type CommitChannel,
 } from "./manifest.ts";
 import { compareVersions, parseTag, type Version } from "./publish-plan.ts";
+import { CLI_FAMILIES, DESKTOP_FAMILIES, staleAssets } from "./stale-assets.ts";
 
 const REPO = "no-phux/phux";
 /** The commit status soak.yml sets on a commit that passed it. */
@@ -331,24 +332,6 @@ export function verifiedDesktop(
   );
 }
 
-/** The prefixes of the assets that one publish of a channel replaces: the CLI's, or the desktop app's. */
-const CLI_FAMILIES = ["phux-", "phux-server-"];
-const DESKTOP_FAMILIES = ["phux-desktop-"];
-
-/** The assets of `channel` among `names`, of `families`, that belong to no commit in `keep`. */
-export function staleAssets(
-  channel: CommitChannel,
-  names: readonly string[],
-  keep: readonly string[],
-  families: readonly string[] = CLI_FAMILIES,
-): string[] {
-  const prefixes = families.map((family) => `${family}${channel}.`);
-  return names.filter((name) => {
-    const family = prefixes.find((prefix) => name.startsWith(prefix));
-    return family !== undefined && !keep.some((sha) => name.startsWith(`${family}${sha}-`));
-  });
-}
-
 /**
  * Drop a channel's assets except the commits in `keep`, so a client still
  * downloading the previous build does not 404.
@@ -360,8 +343,14 @@ function prune(
 ): void {
   const names = assetsOf(release(channel)).map((asset) => str(asset["name"]) ?? "");
   for (const name of staleAssets(channel, names, keep, families)) {
-    ghRelease("delete-asset", channel, name, "--yes");
-    console.log(`pruned ${name}`);
+    // The build is out by now, and the next publish drops what is left here.
+    try {
+      ghRelease("delete-asset", channel, name, "--yes");
+      console.log(`pruned ${name}`);
+    } catch (error) {
+      if (!(error instanceof Failure)) throw error;
+      console.log(`::warning title=An old build is still there::${name}: ${error.message}`);
+    }
   }
 }
 

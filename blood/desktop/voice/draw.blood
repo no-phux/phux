@@ -1,0 +1,278 @@
+/// How it looks: the voice as light that runs from the middle outwards, the words as they are heard, and their way into
+/// the pane.
+namespace desk.voice
+
+priv const WIDEST: f32 = 520.0
+priv const LEAST: f32 = 220.0
+priv const WAVE: f32 = 52.0
+/// Between it and the foot of the pane.
+priv const FOOT: f32 = 22.0
+/// So many lines of what is said are in view.
+priv const LINES: u64 = 3
+
+/// The wave goes on between two measures of the voice.
+priv const FLOW: motion.Spring = motion.Spring { duration: 0.12, bounce: 0.0 }
+priv const LIVE: motion.Spring = motion.Spring { duration: 0.22, bounce: 0.0 }
+/// From the panel to the cursor.
+priv const FLIES: motion.Spring = motion.Spring { duration: 0.34, bounce: 0.0 }
+
+pub fn draw(s: State, f: desk.base.Facts, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let flight = v.spring("flight", if s.landed is .Some(_) { 1.0 } else { 0.0 }, f.smoothing.token(FLIES))
+    let live = v.spring("live", if s.records() is .Some(_) { 1.0 } else { 0.0 }, f.smoothing.token(LIVE))
+    let flow = v.spring("flow", s.count.to_f32(), f.smoothing.token(FLOW))
+    let loud = v.spring("loud", if s.loud.is_empty() { 0.0 } else { level(s.loud, 0.0) }, f.smoothing.token(FLOW))
+    let last = s.takes.len().saturating_sub(1)
+    let now: Option<u64> = if s.takes.is_empty() || s.takes[last].aside { .None } else { .Some(last) }
+    if now is .Some(i) {
+        let t: view Take = s.takes[i]
+        if t.goal is .Pane { on } && f.tile(on) is .Some(x) { around(f, x, live * (0.35 + 0.65 * loud), mut v) }
+    }
+    let at = room(s, f, now)
+    if now is .None && s.landed is .Some(l) { lands(f, panes, l, at, flight, mut v) }
+    let pad = ui.Insets { left: at.x, top: at.y, right: std.num.max(f.window.w - at.right(), 0.0), bottom: std.num.max(f.window.h - at.bottom(), 0.0) }
+    v.col("place", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Center, gap: desk.base.CARD_GAP, style: v.style(ui.Style { pad }) }) { mut v =>
+        let wide = std.num.max(std.num.min(at.w, WIDEST), 1.0)
+        cards(s, f, wide, at.h, mut v)
+        if now is .Some(i) { hears(s, s.takes[i], f, wide, s.count.to_f32() - flow, live, loud, mut v) }
+    }
+}
+
+/// What it has to say or to ask, besides what is said now.
+priv fn cards(s: State, f: desk.base.Facts, wide: f32, high: f32, mut v: ui.View<Msg>) {
+    if s.kept is .Some(k) { kept(f, k, wide, high, mut v) }
+    if s.model is .Asked { asks(f, wide, mut v) }
+    if s.model is .Coming { at: percent } { comes_in(f, wide, percent, mut v) }
+    if !s.fault.is_empty() { fault(f, wide, s.fault, mut v) }
+}
+
+/// Where it stands: above the foot of the pane that it is for, or of the window when that is out of view.
+priv fn room(s: State, f: desk.base.Facts, now: Option<u64>) -> ui.Rect {
+    let goal: Option<Goal> = if now is .Some(i) { .Some(s.takes[i].goal.clone()) } else if s.landed is .Some(l) { .Some(l.goal.clone()) } else { .None }
+    let left = if f.list is .Some(r) { r.right() } else { 0.0 }
+    let out = ui.Rect.new(left, 0.0, std.num.max(f.window.w - left, 1.0), f.window.h)
+    if goal is .Some(.Pane { on }) && f.tile(on) is .Some(t) && t.at.w >= LEAST { out = t.at }
+    let free = std.num.max(out.w - 2.0 * desk.base.SECTION, 1.0)
+    // The offer to take back a close stands at the foot too, and is often why a text was kept.
+    let foot = if s.kept is .Some(_) { FOOT + desk.base.TOAST_H + desk.base.CARD_GAP } else { FOOT }
+    ui.Rect.new(out.x + (out.w - free) / 2.0, out.y, free, std.num.max(out.h - foot, 1.0))
+}
+
+/// The edge of the pane that the words are for glows with the voice.
+priv fn around(f: desk.base.Facts, t: desk.base.Tile, light: f32, mut v: ui.View<Msg>) {
+    if light < 0.01 { return }
+    let r = t.surface ?? t.at.inset(-desk.base.AROUND / 2.0)
+    v.stack("around", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
+        v.rect("edge", ui.Box.fixed(r.w, r.h).with_style(v.style(ui.Style { border_w: 1.5, border: .Some(f.look.accent.with_alpha(std.num.min(light, 1.0) * 0.8)), radius: f.look.finish.panel })))
+    }
+}
+
+/// How loud it was so many measures ago, from 0 to 1. What lies between two is between them.
+priv fn level(loud: [u64], ago: f32) -> f32 {
+    let i = ago.floor().to_u64()
+    let part = ago - i.to_f32()
+    measure(loud, i) * (1.0 - part) + measure(loud, i + 1) * part
+}
+
+priv fn measure(loud: [u64], ago: u64) -> f32 { if ago < loud.len() { loud[loud.len() - 1 - ago].to_f32() / 100.0 } else { 0.0 } }
+
+priv fn hears(s: State, t: Take, f: desk.base.Facts, wide: f32, late: f32, live: f32, loud: f32, mut v: ui.View<Msg>) {
+    let look = ui.Style { pad: ui.Insets.xy(desk.base.SECTION, desk.base.PAD), border: .Some(f.look.edge.mix_srgb(f.look.accent, 0.35 + 0.5 * loud * live)), ..desk.base.raised(f) }
+    v.col("shows", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(desk.base.comes(f, 14.0)) }) { mut v =>
+        v.col("panel", ui.Box { w: .Fill, h: .Hug, gap: desk.base.CARD_GAP, style: v.style(look) }) { mut v =>
+            let inner = std.num.max(wide - 2.0 * desk.base.SECTION, 1.0)
+            if !t.words.is_empty() { words(f, t, inner, mut v) }
+            wave(s, f, ui.Size { w: inner, h: WAVE }, late, live, mut v)
+            v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: f.press_high() }, align: .Center, gap: desk.base.AROUND }) { mut v =>
+                let quiet = v.style(desk.base.words(f.text_size(desk.base.SMALL), if t.silent { f.look.warn } else { f.look.quiet }))
+                v.text_box("state", state(f, t), .Fill, .Hug, quiet)
+                if t.ended is .None {
+                    desk.base.small_button(f, "done", "Done", .Calm, mut v, .Stop)
+                    desk.base.cross_button(f, "aside", "Throw Away", f.press_high(), f.press_high(), mut v, .Aside)
+                }
+            }
+        }
+        v.describe_label(if t.words.is_empty() { state(f, t) } else { t.words.clone() })
+        v.describe_live_polite()
+    }
+}
+
+priv fn state(f: desk.base.Facts, t: Take) -> str {
+    let to = if t.name.is_empty() { "" } else { " to ${t.name}" }
+    if t.ended is .Some(_) { return "Writing${to}…" }
+    if !t.hears { return "Waiting for the microphone…" }
+    if t.silent { return "The microphone gives no sound" }
+    let key = f.keys_of("speak")
+    if key.is_empty() { "Listening${to}" } else { "Listening${to} · ${key} ends it" }
+}
+
+/// The last lines of what was heard. Each word comes by itself, and stays where it is while others follow.
+priv fn words(f: desk.base.Facts, t: Take, wide: f32, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(f.text_size(desk.base.TITLE), ui.FACE_REGULAR)
+    let all = t.words.split(" ")
+    let gap = v.measure_text(" ", font) + 1.0
+    let rows: Vec<Vec<u64>> = [[]]
+    let used: f32 = 0.0
+    for i in 0..all.len() {
+        let w = v.measure_text(all[i], font)
+        if used > 0.0 && used + gap + w > wide { rows.push([]); used = 0.0 }
+        used += w + gap
+        let last = rows.len() - 1
+        rows[last].push(i)
+    }
+    let fresh = if t.ended is .Some(_) { all.len() } else { all.len().saturating_sub(2) }
+    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        for r in rows.len().saturating_sub(LINES)..rows.len() {
+            v.row_at("line", r, ui.Box { w: .Fill, h: .Hug, gap, justify: .Center }) { mut v =>
+                for i in rows[r] {
+                    // The newest may still become others, and they glow.
+                    let ink = if i >= fresh { f.look.accent } else { f.look.text }
+                    let look = ui.Style { font, color: .Some(ink), animate: true, ..desk.base.comes(f, 5.0) }
+                    v.text("w${i}", all[i], v.style(look))
+                    v.decorative()
+                }
+            }
+        }
+    }
+}
+
+/// How often each band goes round in `TURN_NS`, how many waves it has, and how high it is.
+priv const BANDS: [(f32, f32, f32); 4] = [(5.0, 9.0, 1.0), (-4.0, 7.0, 0.85), (7.0, 13.0, 0.6), (-6.0, 11.0, 0.7)]
+priv const TURN_NS: u64 = 6000000000
+priv const POINTS: u64 = 30
+priv const ROUND: f32 = 6.2831853
+
+/// Bands of light that fade to nothing at both ends. The voice of now is in the middle, and what was said before runs to both ends.
+priv fn wave(s: State, f: desk.base.Facts, size: ui.Size, late: f32, live: f32, mut v: ui.View<Msg>) {
+    let still = f.smoothing.level is .Off
+    let inks = [f.look.accent, f.look.accent.mix_srgb(f.look.good, 0.65), f.look.text, f.look.accent.mix_srgb(f.look.bad, 0.45)]
+    v.canvas("wave", size) { mut p, _ =>
+        let turn = if still { 0.0 } else { (p.t_ns % TURN_NS).to_f32() / TURN_NS.to_f32() * ROUND }
+        for b in 0..BANDS.len() {
+            let at: Vec<ui.canvas.Pt> = []
+            for i in 0..POINTS {
+                let part = i.to_f32() / (POINTS - 1).to_f32()
+                let out = (part * 2.0 - 1.0).abs()
+                let high = level(s.loud, out * (BARS - 4).to_f32() + std.num.clamp(late, 0.0, 3.0))
+                let swing = std.f32.sin(part * BANDS[b].1 + turn * BANDS[b].0 + b.to_f32() * 2.1)
+                let edge = 1.0 - out * out
+                at.push(ui.canvas.Pt.new(part * size.w, size.h / 2.0 + swing * edge * BANDS[b].2 * (0.1 + 0.9 * live * std.f32.sqrt(high)) * size.h * 0.48))
+            }
+            // The wide and faint ones are its glow.
+            band(at, 10.0, inks[b].with_alpha(0.09 * live), mut p)
+            band(at, 1.7, inks[b].with_alpha(0.3 + 0.65 * live), mut p)
+        }
+        // While the text is made, one light runs along the line.
+        if live < 0.5 {
+            let light = ui.canvas.StrokeStyle { width: 2.0, ink: f.look.accent.with_alpha(1.0 - 2.0 * live), s0: 0.0, s1: 0.3, tail_feather_px: size.w * 0.3, caps: ui.CAP_ROUND, drift: if still { .Still } else { .Slide { period_ns: 1100000000 } } }
+            p.line(ui.canvas.Pt.new(0.0, size.h / 2.0), ui.canvas.Pt.new(size.w, size.h / 2.0), light)
+        }
+    }
+    v.decorative()
+}
+
+/// A smooth line through the middles between the points. A round end of each piece would show as a dot on the next.
+priv fn band(at: [ui.canvas.Pt], width: f32, ink: ui.Color, mut p: ui.canvas.Ctx) {
+    let from = at[0]
+    for i in 1..at.len() - 1 {
+        let to = if i + 2 == at.len() { at[i + 1] } else { ui.canvas.Pt.mid(at[i], at[i + 1]) }
+        let out = (i.to_f32() / (at.len() - 1).to_f32() * 2.0 - 1.0).abs()
+        p.quad_bezier(from, at[i], to, ui.canvas.StrokeStyle { width, ink: ink.with_alpha(ink.a * std.num.min(1.7 * (1.0 - out), 1.0)) })
+        from = to
+    }
+}
+
+/// The text goes to the cursor that it was written at, where a ring spreads.
+priv fn lands(f: desk.base.Facts, panes: desk.pane.Panes, l: Landed, from: ui.Rect, part: f32, mut v: ui.View<Msg>) {
+    let .Pane { on } = l.goal else { return }
+    let .Some(t) = f.tile(on) else { return }
+    if f.smoothing.level is .Off || part >= 1.0 { return }
+    let c = desk.pages.types_at(f, t) ?? panes.cursor_at(t)
+    let goes = part * part * (3.0 - 2.0 * part)
+    let (x0, y0) = (from.x + from.w / 2.0, from.bottom() - WAVE)
+    let x = x0 + (c.x - x0) * goes
+    let y = y0 + (c.y + c.h / 2.0 - y0) * goes - std.f32.sin(goes * ROUND / 2.0) * FOOT
+    let wide = std.num.min(from.w, WIDEST)
+    spot("goes", ui.Rect.new(x - wide / 2.0, y - 14.0, wide, 28.0), mut v) { mut v =>
+        let look = ui.Style { text_align: .Some(.Center), scale: 1.0 - 0.75 * goes, opacity: 1.0 - goes * goes, ..desk.base.words(f.text_size(desk.base.TITLE), f.look.accent) }
+        v.text_box("text", short(l.text), .Fill, .Fill, v.style(look))
+        v.decorative()
+    }
+    let r: f32 = 30.0
+    spot("ring", ui.Rect.new(c.x + c.w / 2.0 - r, c.y + c.h / 2.0 - r, 2.0 * r, 2.0 * r), mut v) { mut v =>
+        let grows = std.num.clamp((part - 0.55) / 0.45, 0.0, 1.0)
+        v.canvas_static("ring", ui.Size { w: 2.0 * r, h: 2.0 * r }) { mut p =>
+            if grows > 0.0 {
+                let middle = ui.canvas.Pt.new(r, r)
+                for (width, ink) in [(5.0f32, 0.18f32), (1.5, 0.9)] { p.arc(middle, 3.0 + (r - 6.0) * grows, 0.0, ROUND, ui.canvas.StrokeStyle { width, ink: f.look.accent.with_alpha(ink * (1.0 - grows)) }) }
+            }
+        }
+        v.decorative()
+    }
+}
+
+priv fn spot(key: str, r: ui.Rect, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
+        v.stack("at", ui.Box.fixed(r.w, r.h)) { mut v => body(mut v) }
+    }
+}
+
+/// The end of it, which was said last.
+priv fn short(text: str) -> str {
+    let all = text.split(" ")
+    let from = all.len().saturating_sub(7)
+    let end = std.text.join(all[from..].to_vec(), " ")
+    if from == 0 { end } else { "… ${end}" }
+}
+
+priv fn panel(f: desk.base.Facts, key: str, wide: f32, edge: ui.Color, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(desk.base.comes(f, 14.0)) }) { mut v =>
+        let look = ui.Style { pad: ui.Insets.all(desk.base.SECTION), border: .Some(edge), ..desk.base.raised(f) }
+        v.col("panel", ui.Box { w: .Fill, h: .Hug, gap: desk.base.PAD, style: v.style(look) }) { mut v => body(mut v) }
+    }
+}
+
+priv fn says(f: desk.base.Facts, key: str, text: str, size: f32, ink: ui.Color, mut v: ui.View<Msg>) { v.text_box(key, text, .Fill, .Hug, v.style(desk.base.lines(f.text_size(size), ink))) }
+
+/// The place of the text is gone. It waits here for the person, and goes nowhere by itself.
+priv fn kept(f: desk.base.Facts, k: Kept, wide: f32, high: f32, mut v: ui.View<Msg>) {
+    panel(f, "kept", wide, f.look.warn, mut v) { mut v =>
+        says(f, "why", if k.name.is_empty() { k.why.clone() } else { "Not put in ${k.name}. ${k.why}" }, desk.base.SMALL, f.look.warn, mut v)
+        v.scroll("all", ui.Box { w: .Fill, h: .Hug, max_h: high / 3.0 }) { mut v => says(f, "text", k.text, desk.base.BODY, f.look.text, mut v) }
+        desk.base.card_row(f, "answers", mut v) { mut v =>
+            desk.base.button(f, "away", "Close", .Calm, mut v, .Away)
+            desk.base.button(f, "copy", "Copy", .Calm, mut v, .Copy)
+            desk.base.button(f, "put", "Put It Here", .Main, mut v, .Put)
+        }
+    }
+}
+
+priv fn asks(f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
+    panel(f, "asks", wide, f.look.accent, mut v) { mut v =>
+        desk.base.dialog_title(f, "Speak, and phux writes", mut v)
+        says(f, "text", "It hears you on this computer alone, and sends your voice nowhere. For that it needs a speech model once: Parakeet by NVIDIA, 697 MB, for English.", desk.base.BODY, f.look.text, mut v)
+        desk.base.card_row(f, "answers", mut v) { mut v =>
+            desk.base.button(f, "away", "Not Now", .Calm, mut v, .Away)
+            desk.base.button(f, "fetch", "Get It", .Main, mut v, .Fetch)
+        }
+    }
+}
+
+priv fn comes_in(f: desk.base.Facts, wide: f32, percent: u64, mut v: ui.View<Msg>) {
+    panel(f, "comes", wide, f.look.accent, mut v) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Fixed { pt: f.press_high() }, align: .Center, gap: desk.base.AROUND }) { mut v =>
+            v.text_box("text", "Getting the voice model, ${percent}%", .Fill, .Hug, v.style(desk.base.words(f.text_size(desk.base.BODY), f.look.text)))
+            desk.base.small_button(f, "away", "Stop", .Calm, mut v, .Away)
+        }
+        let whole = std.num.max(wide - 2.0 * desk.base.SECTION, 1.0)
+        let part = v.spring("part", std.num.min(percent, 100).to_f32() / 100.0, f.smoothing.token(LIVE))
+        v.row("bar", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: v.style(ui.Style { bg: .Some(f.look.under), radius: 2.0, clip_children: true }) }) { mut v =>
+            v.rect("part", ui.Box { w: .Fixed { pt: whole * part }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent), radius: 2.0 }) })
+        }
+    }
+}
+
+priv fn fault(f: desk.base.Facts, wide: f32, text: str, mut v: ui.View<Msg>) {
+    let actions = 38.0
+    let room = ui.Size { w: std.num.min(wide, desk.base.TOAST_W), h: 3.0 * desk.base.TOAST_H }
+    desk.base.toast(f, "fault", text, actions, room, mut v) { mut v => desk.base.toast_action(f, room, "away", "OK", mut v, .Away) }
+}

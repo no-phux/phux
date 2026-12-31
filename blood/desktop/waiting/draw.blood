@@ -142,7 +142,7 @@ priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.V
     // The card says why.
     if c.away { return }
     if s.deciding.any({ d => d.id == c.id }) { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))); return }
-    v.row("decide", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+    v.row("decide", ui.Box { h: .Hug, gap: if f.hand is .Some(_) { desk.base.PAD } else { 4.0 } }) { mut v =>
         if !c.secret { decision(s, f, c, "Approve", true, mut v) }
         decision(s, f, c, "Deny", false, mut v)
     }
@@ -151,12 +151,17 @@ priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.V
 }
 
 priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mut v: ui.View<Msg>) {
-    desk.base.button(f, text, text, if yes { .Main } else { .Calm }, mut v, .Decide { id: c.id.clone(), yes, shown: held_ids(s) })
+    let msg: Msg = .Decide { id: c.id.clone(), yes, shown: held_ids(s) }
+    let weight: desk.base.Weight = if yes { .Main } else { .Calm }
+    if f.hand is .None { desk.base.button(f, text, text, weight, mut v, move msg); return }
+    // Each has its half of the card.
+    v.button_box(text, text, .Fill, .Fixed { pt: f.press_high() }, v.style(ui.Style { text_align: .Some(.Center), ..desk.base.button_look(f, weight) }), move msg)
 }
 
 priv fn choices_fit(f: desk.base.Facts, wide: f32, labels: [str]) -> bool {
     let need = 2.0 * (desk.base.AROUND + desk.base.PAD)
-    for label in labels { need += desk.base.cells_of(label).to_f32() * f.wide_as(8.0, desk.base.BODY) + 2.0 * desk.base.SECTION + desk.base.TIGHT }
+    let beside: f32 = if f.hand is .Some(_) { 36.0 } else { 2.0 * desk.base.SECTION }
+    for label in labels { need += desk.base.cells_of(label).to_f32() * f.wide_as(8.0, desk.base.BODY) + beside + desk.base.TIGHT }
     need - desk.base.TIGHT <= wide
 }
 
@@ -171,7 +176,8 @@ priv fn choices(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
 
 /// The text of a button is cut where the room ends. This one goes on in a next line.
 priv fn long_choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: f.look.finish.control, bg: .Some(f.look.under), hover_bg: .Some(f.look.picked) })
+    let hand = f.hand is .Some(_)
+    let style = v.style(ui.Style { pad: if hand { ui.Insets.xy(16.0, 11.0) } else { ui.Insets.xy(12.0, 5.0) }, radius: if hand { 16.0 } else { f.look.finish.control }, bg: .Some(f.look.under), hover_bg: .Some(f.look.picked) })
     v.col("pick${k}", ui.Box { h: .Hug, style }) { mut v =>
         v.on_click(.Choice { id: id.clone(), text: text.clone() })
         v.text("text", text, v.style(ink(f, f.look.text)))
