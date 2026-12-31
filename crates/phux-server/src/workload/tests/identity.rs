@@ -411,13 +411,11 @@ fn a_client_request_refuses_a_ca_leaf_and_an_expired_one() {
         Issuer::from_ca_cert_der(&ca_der, load_authority_key(&fx.paths.ca_key).unwrap()).unwrap();
     let request = ClientRequest::generate().unwrap();
     let sign = |params: CertificateParams| {
-        let csr = CertificateSigningRequestParams::from_pem(request.csr_pem()).unwrap();
-        let leaf = CertificateSigningRequestParams {
-            params,
-            public_key: csr.public_key,
-        }
-        .signed_by(&issuer)
-        .unwrap();
+        let key = CertificateSigningRequestDer::from_pem_slice(request.csr_pem().as_bytes())
+            .map_err(|_| MaterialError::InvalidRequest)
+            .and_then(|csr| crate::workload::material::requested_key(&csr))
+            .unwrap();
+        let leaf = params.signed_by(&key, &issuer).unwrap();
         format!("{}{ca_pem}", leaf.pem())
     };
     let client_params = || {

@@ -2,6 +2,7 @@
 //! (`docs/remote.md#who-can-connect`): PEM client certificate(s) or one CSR. Anything
 //! carrying a private key is refused undecoded, and errors never echo input.
 
+use aws_lc_rs::signature::{ML_DSA_87, UnparsedPublicKey};
 use rustls::pki_types::pem::{PemObject, SectionKind};
 use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer};
 
@@ -137,13 +138,70 @@ fn classify(sections: &[(SectionKind, Vec<u8>)]) -> Result<ClientMaterial, Mater
     }
 }
 
-/// Parsing verifies the request's self-signature (rcgen `from_der`).
 fn request(der: &[u8]) -> Result<ClientMaterial, MaterialError> {
-    let request = CertificateSigningRequestDer::from(der.to_vec());
-    rcgen::CertificateSigningRequestParams::from_der(&request)
-        .map_err(|_| MaterialError::InvalidRequest)?;
-    Ok(ClientMaterial::Request(request))
+    requested_key(der)?;
+    Ok(ClientMaterial::Request(CertificateSigningRequestDer::from(
+        der.to_vec(),
+    )))
 }
+
+/// The public key a DER certificate signing request asks to have certified,
+/// once its self-signature proves that whoever asks holds the private half.
+///
+/// x509-parser has no ML-DSA, so that signature is checked here. The rest is
+/// P-256 from hardware that has nothing newer (a phone's keystore).
+pub(super) fn requested_key(der: &[u8]) -> Result<RequestedKey, MaterialError> {
+    use x509_parser::prelude::{FromDer as _, X509CertificationRequest};
+
+    let (rest, request) =
+        X509CertificationRequest::from_der(der).map_err(|_| MaterialError::InvalidRequest)?;
+    if !rest.is_empty() {
+        return Err(MaterialError::InvalidRequest);
+    }
+    let info = &request.certification_request_info;
+    let bytes = info.subject_pki.subject_public_key.data.to_vec();
+    let is_ml_dsa = |oid: &x509_parser::der_parser::Oid<'_>| oid.to_id_string() == ML_DSA_87_OID;
+    if is_ml_dsa(&request.signature_algorithm.algorithm)
+        && is_ml_dsa(&info.subject_pki.algorithm.algorithm)
+    {
+        UnparsedPublicKey::new(&ML_DSA_87, &bytes)
+            .verify(info.raw, &request.signature_value.data)
+            .map_err(|_| MaterialError::InvalidRequest)?;
+        return Ok(RequestedKey {
+            algorithm: &rcgen::PKCS_ML_DSA_87,
+            bytes,
+        });
+    }
+    request
+        .verify_signature()
+        .map_err(|_| MaterialError::InvalidRequest)?;
+    let key = rcgen::SubjectPublicKeyInfo::from_der(info.subject_pki.raw)
+        .map_err(|_| MaterialError::InvalidRequest)?;
+    Ok(RequestedKey {
+        algorithm: rcgen::PublicKeyData::algorithm(&key),
+        bytes,
+    })
+}
+
+/// A public key to certify. rcgen's own type for one cannot name ML-DSA.
+#[derive(Debug)]
+pub(super) struct RequestedKey {
+    algorithm: &'static rcgen::SignatureAlgorithm,
+    bytes: Vec<u8>,
+}
+
+impl rcgen::PublicKeyData for RequestedKey {
+    fn der_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
+        self.algorithm
+    }
+}
+
+/// `id-ml-dsa-87` (RFC 9881).
+const ML_DSA_87_OID: &str = "2.16.840.1.101.3.4.3.19";
 
 fn certificate(
     leaf: &[u8],
@@ -203,6 +261,35 @@ mod tests {
             panic!("a certificate chain is accepted");
         };
         assert_eq!(intermediates.len(), 1);
+    }
+
+    /// ML-DSA's self-signature is checked here, not by x509-parser: one
+    /// changed byte of it, or of what it covers, refuses the request.
+    #[test]
+    fn an_ml_dsa_request_must_carry_its_own_signature() -> Result<(), Box<dyn std::error::Error>> {
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87)?;
+        let csr =
+            rcgen::CertificateParams::new(vec!["client".to_owned()])?.serialize_request(&key)?;
+        let der = csr.der().to_vec();
+        let requested = requested_key(&der)?;
+        assert_eq!(
+            rcgen::PublicKeyData::subject_public_key_info(&requested),
+            rcgen::PublicKeyData::subject_public_key_info(&key)
+        );
+        let name = der
+            .windows(6)
+            .position(|bytes| bytes == b"client")
+            .ok_or("no name")?;
+        for at in [name, der.len() - 1] {
+            let mut forged = der.clone();
+            forged[at] ^= 1;
+            assert_eq!(
+                requested_key(&forged).err(),
+                Some(MaterialError::InvalidRequest),
+                "byte {at}"
+            );
+        }
+        Ok(())
     }
 
     #[test]

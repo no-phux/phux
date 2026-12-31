@@ -70,7 +70,7 @@ fn mint_authority(
     held: &secure_file::HeldLock<'_>,
 ) -> Result<(), WorkloadError> {
     let params = authority_params()?;
-    let key = KeyPair::generate()?;
+    let key = new_key()?;
     let certificate = params.self_signed(&key)?;
     secure_file::open_owner_dir(cert_path)?;
     // The key lands first: a crash before the certificate leaves a partial
@@ -81,6 +81,15 @@ fn mint_authority(
     written?;
     secure_file::atomic_replace(cert_path, certificate.pem().as_bytes(), held)?;
     Ok(())
+}
+
+/// A new key for a certificate, this host's authority's included.
+///
+/// P-256 until the newest released 1.x reads ML-DSA-87: a 1.x on the same
+/// machine opens this authority, and one elsewhere answers this key's request.
+/// [`super::material::requested_key`] already takes both.
+pub(super) fn new_key() -> Result<KeyPair, rcgen::Error> {
+    KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
 }
 
 /// The fields of every workload CA certificate.

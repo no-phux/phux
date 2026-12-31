@@ -16,7 +16,7 @@ workspace = true
 bytes.workspace = true
 phux-protocol.workspace = true
 # A device key and the request for its certificate, as phux-client-runtime makes them.
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 # Tells the server to stop, by its process id.
 rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
 serde_json.workspace = true

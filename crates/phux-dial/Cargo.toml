@@ -47,7 +47,7 @@ testing = ["quictun/testing"]
 # Paused time for the Happy Eyeballs attempt-delay tests.
 tokio = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 # So crate-scoped test runs build the `cert` and `relay` modules.
 phux-dial = { path = ".", features = ["provision", "relay", "testing", "iroh"] }
 
