@@ -163,7 +163,7 @@ final class Attachments: NSObject {
             let count = providers.count == 1 ? "" : " (\(at + 1) of \(providers.count))"
             waits?(request, "Getting the \(video ? "video" : "photo") ready\(count).")
             let copy = await PickedCopy.load(provider) { [weak self] in
-                await self?.waits?(request, "Making the video small enough to send\(count).")
+                self?.waits?(request, "Making the video small enough to send\(count).")
             }
             all.append(copy)
         }
@@ -187,7 +187,7 @@ extension Attachments: PHPickerViewControllerDelegate, UIDocumentPickerDelegate,
             // The picker made these for this app alone.
             for url in urls.prefix(Self.maximumCount) {
                 all.append(await PickedCopy.keep(url) { [weak self] in
-                    await self?.waits?(request, "Making the video small enough to send.")
+                    self?.waits?(request, "Making the video small enough to send.")
                 })
             }
             urls.forEach { try? FileManager.default.removeItem(at: $0) }

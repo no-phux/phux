@@ -18,7 +18,7 @@ enum PickedCopy: Sendable, Equatable {
 
     /// `shrinks` is called when that takes a while longer.
     @MainActor
-    static func load(_ provider: NSItemProvider, shrinks: @escaping @Sendable () async -> Void) async -> PickedCopy {
+    static func load(_ provider: NSItemProvider, shrinks: @escaping @MainActor @Sendable () -> Void) async -> PickedCopy {
         guard let type = kind(of: provider) else { return .unread }
         let own: URL? = await withCheckedContinuation { continuation in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { @Sendable url, why in
@@ -41,7 +41,7 @@ enum PickedCopy: Sendable, Equatable {
 
     /// Read without loading what the cap would refuse.
     static func keep(_ url: URL, most: Int = Attachments.maximumBytes,
-                     shrinks: @Sendable () async -> Void) async -> PickedCopy {
+                     shrinks: @MainActor @Sendable () -> Void) async -> PickedCopy {
         guard let size = bytes(in: url) else { return .unread }
         var from = url
         if size > most {
