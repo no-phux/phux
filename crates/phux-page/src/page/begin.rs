@@ -123,7 +123,6 @@ pub(super) async fn begin(
         url: String::new(),
         saved: String::new(),
         is_broken: false,
-        is_doubted: false,
         ends: None,
     };
     page.fits();
