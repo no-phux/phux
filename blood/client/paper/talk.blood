@@ -72,6 +72,24 @@ priv fn Doc.begins(mut d: Doc, id: str, of: (u64, u64), open: Option<bool>) {
     if !d.items.is_empty() { d.gap() }
 }
 
+/// The rows of tools that have the text where only an open one shows it, each by its first entry.
+pub fn rows_with(all: bphux.server.Talk, text: str, exact: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if text.is_empty() { return out }
+    let i: u64 = 0
+    while i < all.said.len() {
+        let end = if all.said[i].by is .Tool { tools_end(all.said, i) } else { i + 1 }
+        let has = all.said[i..end].any({ s => s.call is .Some(c) && c.has(text, exact) })
+        if has { out.push(all.said[i].id.clone()) }
+        i = end
+    }
+    out
+}
+
+priv fn bphux.server.ToolCall.has(c: bphux.server.ToolCall, text: str, exact: bool) -> bool {
+    if exact { c.name.contains(text) || c.about.contains(text) || c.output.contains(text) } else { c.name.lower().contains(text) || c.about.lower().contains(text) || c.output.lower().contains(text) }
+}
+
 /// What the agent thought between two calls is left out, and parts no row.
 priv fn tools_end(said: [bphux.server.Said], from: u64) -> u64 {
     let end = from + 1

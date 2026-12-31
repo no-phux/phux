@@ -146,13 +146,33 @@ priv fn Page.read(mut p: Page, f: desk.base.Facts, by: Option<bphux.paper.By>, m
 priv fn Page.hears(mut p: Page, f: desk.base.Facts, new: bphux.server.Talk) {
     let was = std.mem.replace(mut p.talk.all, new.clone())
     p.note = p.talk.empty()
-    p.reader.goes_on(f, p.room, was, new, p.talk.open, false)
+    if p.reader.sought is .Some(s) { p.talk.found = bphux.paper.rows_with(new, s.text, s.exact) }
+    p.reader.goes_on(f, p.room, was, new, p.talk.opens(), false)
 }
 
 /// Opens a row of tools, or closes it, where it stands.
 priv fn Page.folds(mut p: Page, f: desk.base.Facts, id: str) {
     p.talk.fold(id)
-    p.reader.goes_on(f, p.room, p.talk.all, p.talk.all, p.talk.open, true)
+    p.reader.goes_on(f, p.room, p.talk.all, p.talk.all, p.talk.opens(), true)
+}
+
+/// The rows of tools that have it in what they hide are open meanwhile.
+priv fn Page.seeks(mut p: Page, f: desk.base.Facts, text: str, exact: bool) {
+    let found = bphux.paper.rows_with(p.talk.all, text, exact)
+    if found != p.talk.found {
+        p.talk.found = move found
+        p.reader.goes_on(f, p.room, p.talk.all, p.talk.all, p.talk.opens(), true)
+    }
+    p.reader.seek(text, exact)
+}
+
+/// The search ends. The row that has the match in view stays open.
+priv fn Page.keeps_found(mut p: Page) {
+    let found = std.mem.take(mut p.talk.found)
+    let .Some(s) = p.reader.sought else { return }
+    if s.at >= s.hits.len() { return }
+    let .Some((id, _)) = p.reader.paper.doc.place_of(s.hits[s.at].from) else { return }
+    if found.contains(id) && !p.talk.open.contains(id) { p.talk.open.push(id) }
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, move msg: Msg, mut out: desk.base.Out) {
@@ -225,9 +245,10 @@ pub fn touch(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, touch: des
         .Deselect => .Unmark,
         .Step { older } => .Finding(.Step { older }),
         .Found => .Finding(.End),
-        .Find { text, exact } => { s.pages[i].reader.seek(text, exact); return true },
+        .Find { text, exact } => { s.pages[i].seeks(f, text, exact); return true },
         .Input { .. } | .Word { .. } | .Pick { .. } | .CopyMode | .Leave => return true,
     }
+    if touch is .Found { s.pages[i].keeps_found() }
     if to_line(f, on, does, mut out) { return true }
     let room = s.pages[i].room
     if !x.picture || does is .Finding(_) { let _ = desk.paper.update(mut s.pages[i].reader, f, room, move does, mut out) }
