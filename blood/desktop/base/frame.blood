@@ -75,8 +75,8 @@ pub struct Tile {
     pub arrows: bool = false,
     /// Rows that came below while the person looks further up.
     pub below: u64 = 0,
-    /// Which match of the search is in view, counted from the newest as 1, and how many there are.
-    pub found: Option<(u64, u64)> = .None,
+    /// Which match of the search is in view, in a terminal counted from the newest. None while nothing is looked for.
+    pub found: Option<Tally> = .None,
     /// What copying with the keyboard, or a selection of everything, says there.
     pub copying: Option<str> = .None,
     /// It takes a paste as a whole, and runs none of it by itself.
