@@ -11,6 +11,21 @@ final class HandReader {
 
     init(_ surface: HandSurface) { self.surface = surface }
 
+    func scroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        let bounds = surface.bounds
+        let step: CGFloat
+        switch direction {
+        case .down: step = -bounds.height / 2
+        case .up: step = bounds.height / 2
+        default: return false
+        }
+        surface.point(3, CGPoint(x: bounds.midX, y: bounds.midY))
+        surface.scroll(by: CGVector(dx: 0, dy: step), 0)
+        surface.turn()
+        UIAccessibility.post(notification: .pageScrolled, argument: nil)
+        return true
+    }
+
     func update(_ nodes: UnsafeBufferPointer<A11yNode>, _ text: UnsafeBufferPointer<UInt8>, focus: UInt64?) {
         var next: [UInt64: Element] = [:]
         var moved = nodes.count != elements.count

@@ -482,16 +482,6 @@ final class HandSurface: UIView {
     override func accessibilityPerformEscape() -> Bool { run("back"); return true }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
-        let step: CGFloat
-        switch direction {
-        case .down: step = -bounds.height / 2
-        case .up: step = bounds.height / 2
-        default: return false
-        }
-        point(3, CGPoint(x: bounds.midX, y: bounds.midY))
-        scroll(by: CGVector(dx: 0, dy: step), 0)
-        turn()
-        UIAccessibility.post(notification: .pageScrolled, argument: nil)
-        return true
+        reader.scroll(direction)
     }
 }
