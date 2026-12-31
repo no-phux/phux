@@ -1,3 +1,4 @@
-**Phux app 0.1.110**: 1 change since 0.1.109.
+**Phux app 0.1.111**: 2 changes since 0.1.110.
 
-- Let a phone type into a screen it drives (#3904)
+- Read the newest commit without a pipe that can break (#4181)
+- Update zbus in the Rune app as well (#4218)
