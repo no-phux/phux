@@ -74,7 +74,7 @@
   "phux-dial": {
     "allow": 1,
     "unwrap": 58,
-    "expect": 138,
+    "expect": 137,
     "sleep": 7
   },
   "phux-frozen": {
@@ -142,6 +142,12 @@
     "unwrap": 7,
     "expect": 43,
     "sleep": 1
+  },
+  "phux-screen": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
   },
   "phux-server": {
     "allow": 15,

@@ -71,7 +71,7 @@ async fn stalled_peer(
     let (ca, chain) = client_chain(signer.as_ref());
     let mut roots = rustls::RootCertStore::empty();
     roots.add(ca).unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(phux_dial::tls::provider());
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots),
         Arc::clone(&provider),
