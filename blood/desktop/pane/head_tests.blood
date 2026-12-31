@@ -15,6 +15,21 @@ test "a pane title keeps explicit names intact and gives an idle shell its sessi
     assert context_word(x, t, t.task) == "Studio on build"
 }
 
+test "a pane of another computer beside those of this one names it" {
+    let t = tile_of()
+    t.pane.pane.host = "box"
+    t.name = "npm run dev"
+    t.task = t.name.clone()
+    t.branch = "main"
+    let x = desk.base.Frame { line: t.pane.line, session: "Studio", tiles: [t.clone(), t.clone()] }
+    let f = facts(t)
+    f.frames = [x.clone(), x.clone()]
+    assert context_says(f, x, t, t.task, 400.0) == "on box"
+    t.task = ""
+    t.name = "shell @${t.pane.pane.id}"
+    assert context_says(f, x, t, "Studio", 400.0) == "@${t.pane.pane.id} on box"
+}
+
 priv struct Header { f: desk.base.Facts, s: State = State {}, out: desk.base.Out = desk.base.Out {} }
 
 priv fn draw_header(h: Header, mut v: ui.View<Msg>) {

@@ -40,16 +40,20 @@ pub(super) struct Made {
     pub(super) terminal_id: Option<u64>,
     /// The computer it is on, when that is another one: from here the block is
     /// `SATELLITE/@N`.
-    satellite: Option<String>,
+    pub(super) satellite: Option<String>,
+    /// The number of its tile on this computer, when `--satellite` made it on
+    /// that one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) shown_as: Option<u32>,
     /// The session it is in. Absent when a repeated request finds its block
     /// gone.
-    session: Option<String>,
+    pub(super) session: Option<String>,
     /// Whether it was made before, by the same request.
     replayed: bool,
     /// That phux's server was started for it on that computer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     started_server: bool,
-    block: Option<BlockRow>,
+    pub(super) block: Option<BlockRow>,
 }
 
 /// A terminal as the arguments ask for it. It starts in the folder of the
@@ -222,6 +226,7 @@ impl Server {
         Ok(Made {
             schema_version: 1,
             satellite: far::asked(),
+            shown_as: None,
             terminal_id: block.as_ref().map(|(alias, _)| alias.0.into()),
             session: line.map(|line| line.session.name.clone()),
             replayed: applied.again,
@@ -304,12 +309,10 @@ pub(super) async fn new(mut server: Server, args: NewArgs) -> Done {
 }
 
 pub(super) async fn spawn(mut server: Server, args: SpawnArgs) -> Done {
+    if let Some(computer) = args.satellite.clone() {
+        return super::spawn_there::spawn(server, &computer, args).await;
+    }
     without(&[
-        (
-            "--satellite",
-            args.satellite.is_some(),
-            "`--target` with a block on that computer, such as `box/@1`, opens one beside it",
-        ),
         (
             "--idempotency-key",
             args.display && args.idempotency_key.is_some(),

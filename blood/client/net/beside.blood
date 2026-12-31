@@ -147,7 +147,7 @@ priv fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.C
 }
 
 priv fn approves(t: bphux.state.Then) -> bool { t is .Approvals | .Review { .. } | .Decided { .. } }
-priv fn reads_json(t: bphux.state.Then) -> bool { t is .GoToSession || approves(t) || settles(t) }
+priv fn reads_json(t: bphux.state.Then) -> bool { t is .GoToSession | .UseMade || approves(t) || settles(t) }
 priv fn settles(t: bphux.state.Then) -> bool { t is .Settings | .SettingSaved { .. } }
 
 /// While the config file is read or written, what is typed waits: it is meant for what comes of that.
@@ -183,7 +183,7 @@ priv fn approval_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core
         match e.then {
             .Review { id } => bphux.input.approvals_shown(d.out, .Some(id.clone())),
             .Decided { id, approve } => bphux.input.decision_shown(id, approve),
-            .Nothing | .Reported | .SayLast | .SayAfter | .ShowAll | .GoToSession | .Approvals | .Settings | .SettingSaved => bphux.input.approvals_shown(d.out, .None),
+            .Nothing | .Reported | .SayLast | .SayAfter | .ShowAll | .GoToSession | .UseMade | .Approvals | .Settings | .SettingSaved => bphux.input.approvals_shown(d.out, .None),
         }
     }
     if core.client.overlay is .Some(.Wait { .. }) { core.act(.Show { overlay: shown }); return }
@@ -227,6 +227,7 @@ priv fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
             let name = json_words(d.out, "session", "")
             if name.is_empty() { core.say(.Failure, reason(e.failed, "phux named no session")) } else { core.act(.SwitchSession { name }) }
         },
+        .UseMade => core.use_made(json_words(d.out, "block", "id")),
         .ShowAll => {
             if core.client.overlay is .Some(_) { if !last.is_empty() { core.say(.Info, last) } }
             else { core.act(.Show { overlay: .Sheet { title: "phux", lines, scroll: 0, keys: [], foot: "↑↓ scroll · esc" } }) }

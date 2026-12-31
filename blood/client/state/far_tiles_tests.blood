@@ -108,6 +108,30 @@ test "a tile of another computer is asked for there and nothing of it here" {
     for i in 0..c.client.panes.len() { assert c.keeps_all(c.client.panes[i]) == (c.client.panes[i].id.host == "box") }
 }
 
+test "a split on another computer is phux's to make, and gets the keyboard when it is here" {
+    let c = met()?
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 80, h: 23 } }])
+    c.act(.SplitOn { dir: .Horizontal, host: "box", cwd: "/srv" })
+    assert c.errands.len() == 1 && c.errands[0].then is .UseMade
+    std.test.assert_eq("asks", std.text.join(c.errands[0].args, " "), "spawn --json --satellite box --target ^${A.text()} --split vertical --cwd /srv")
+    // It is said to be made before this client hears of its tile.
+    c.use_made(GUEST.text())
+    assert c.pane_of(GUEST) is .None
+    let l = std.mem.take(mut c.link) ?? { assert false; return }
+    let json = session_of(5, leaf_json(GUEST), guest_json("{\"on\":\"${YONDER.text()}\"}", 7, S, ""))
+    let v = bphux.server.View.of(bphux.server.read_view(std.bytes.of_str(json))?)
+    l.own.settle(v)
+    assert l.own.focused(v) == .Some(GUEST)
+}
+
+test "a split in a folder of this computer asks the server here" {
+    let c = met()?
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 80, h: 23 } }])
+    let _ = gone_out(mut c)
+    c.act(.SplitOn { dir: .Vertical, host: "", cwd: "/srv" })
+    assert c.errands.is_empty() && gone_out(mut c).any({ f => f.0 == bphux.server.APPLY })
+}
+
 test "what is typed into it goes there" {
     let c = with_guest()?
     answers(mut c, YONDER, RUNS)?

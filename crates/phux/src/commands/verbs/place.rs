@@ -9,6 +9,7 @@ use phux_client_core::blocks::Request;
 use phux_core::block::{BlockKey, CloseTarget, PlaceAt, Share, Side, Stack};
 use phux_core::session::Attrs;
 use phux_core::{SessionKey, SessionLifetime};
+use phux_protocol::v2::OperationId;
 use phux_protocol::v2::words::Target;
 use serde_json::{Value, json};
 
@@ -44,13 +45,13 @@ pub(super) fn beside(block: BlockKey, split: SpawnSplit, ratio: f32) -> Result<P
 
 /// A block, as it was named and as requests name it.
 #[derive(Debug, Clone)]
-struct One {
-    key: BlockKey,
-    number: u32,
+pub(super) struct One {
+    pub(super) key: BlockKey,
+    pub(super) number: u32,
 }
 
 impl Server {
-    async fn one(&mut self, target: &str) -> Result<One, Refusal> {
+    pub(super) async fn one(&mut self, target: &str) -> Result<One, Refusal> {
         let found = self.block(target).await?;
         Ok(One {
             key: same(&found.block.block).map_err(LinkError::from)?,
@@ -90,6 +91,28 @@ impl Server {
         let tab = tab.ok_or_else(|| on_no_screen(one))?;
         // The server takes a place behind the last one for the end.
         Ok(Request::move_tab(tab, to, u16::MAX))
+    }
+
+    /// Show the block `there` of the server `far` here as well, at `at`.
+    pub(super) async fn shows(
+        &mut self,
+        far: &mut Self,
+        there: &str,
+        at: PlaceAt,
+        operation: Option<OperationId>,
+    ) -> Result<One, Refusal> {
+        let key = far.block_in_view(there).await?;
+        let host = far.link.host().await?.host;
+        let host = same(&host).map_err(LinkError::from)?;
+        let block = far.view()?.block(key).cloned();
+        let block = block.ok_or_else(|| {
+            let message = format!("{there} is gone from there");
+            Refusal::new(codes::NO_SUCH_TARGET, message, "", EXIT_FAILURE)
+        })?;
+        let request = Request::show(&block, host, at);
+        let made = self.make(operation, &request).await?;
+        let number = made.blocks.first().map_or(0, |block| block.alias.0);
+        Ok(One { key, number })
     }
 
     /// Do it, and say so.
@@ -240,21 +263,11 @@ async fn show(
     there: &str,
 ) -> Done {
     let mut far = linked_there(&server, computer).await?;
-    let key = far.block_in_view(there).await?;
-    let host = far.link.host().await?.host;
-    let host = same(&host).map_err(LinkError::from)?;
-    let block = far.view()?.block(key).cloned();
-    let block = block.ok_or_else(|| {
-        let message = format!("{} is gone", args.new_pane);
-        Refusal::new(codes::NO_SUCH_TARGET, message, "", EXIT_FAILURE)
-    })?;
     let at = beside(target.key, args.split, args.ratio)?;
-    let made = server.link.done(&Request::show(&block, host, at)).await?;
-    let number = made.blocks.first().map_or(0, |block| block.alias.0);
-    let new = One { key, number };
+    let new = server.shows(&mut far, there, at, None).await?;
     let summary = format!(
-        "{} is shown as @{number} beside @{}",
-        args.new_pane, target.number
+        "{} is shown as @{} beside @{}",
+        args.new_pane, new.number, target.number
     );
     if server.json {
         let blocks = [("target_", target), ("new_", &new)];

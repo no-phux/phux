@@ -143,7 +143,7 @@ after them.
 | `[[mirrors]]` | The tile comes back by itself with its session |
 | Picking a screen in an app | `phux spawn --window screen` |
 | `[[producers]]` | `phux creator run` in a pane. It connects again by itself, but nothing starts it |
-| `phux spawn --satellite HOST` | `phux spawn --target HOST/@N` opens one beside a block there |
+| `phux spawn --satellite HOST` | `phux spawn --satellite HOST --target @N` opens one there and shows it here beside `@N`; `phux spawn --target HOST/@N` opens one beside a block there |
 
 ## Where it is in the code
 

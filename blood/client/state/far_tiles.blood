@@ -252,3 +252,25 @@ pub fn Core.ask_reach(mut c: Core) {
     bphux.ping(mut c.far[i].out, 0)
     c.reach = .Some(Reach { pane: to, typed_ns: since, asked: .Some(0) })
 }
+
+/// Splits a pane with a shell in `cwd`, on that computer or with none on this one.
+pub fn Core.split_on(mut c: Core, from: PaneId, dir: SplitDir, host: str, cwd: str) {
+    let .Some(spot) = c.room(from, dir) else { return }
+    if host.is_empty() {
+        c.open_with(bphux.server.open_beside(spot, if dir is .Horizontal { bphux.server.RIGHT } else { bphux.server.BELOW }, bphux.Launch { cwd: cwd.clone() }, ""))
+        return
+    }
+    // phux starts it there and then has it shown here, which are two servers' work.
+    let args: Vec<str> = ["spawn", "--json", "--satellite", host.clone(), "--target", "^${spot.text()}", "--split", if dir is .Horizontal { "vertical" } else { "horizontal" }]
+    if !cwd.is_empty() { args.push("--cwd"); args.push(cwd.clone()) }
+    c.act(.RunPhux { args, starting: "Opening a pane on ${host}…", failed: "No pane on ${host}", then: .UseMade })
+}
+
+/// Gives the keyboard to the block with this key, which phux just made, once it is here.
+pub fn Core.use_made(mut c: Core, key: str) {
+    let block = try { bphux.server.Key.parse(key)? } catch { std.Malformed { .. } => { return } }
+    let .Some(l) = std.mem.take(mut c.link) else { return }
+    if l.mirror.view is .Some(v) { l.own.focus_when_here(v, block) }
+    c.link = .Some(move l)
+    c.show_session()
+}

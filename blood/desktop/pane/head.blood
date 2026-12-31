@@ -149,7 +149,7 @@ priv fn context_label(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile,
 /// Where the pane is, or what of that fits.
 priv fn context_says(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, primary: str, free: f32) -> str {
     if free < 56.0 || x.in_step || t.secret || t.copying is .Some(_) || has_news(f, t) { return "" }
-    let detail = if f.frames.len() > 1 && primary != x.session { x.place() } else { context_word(x, t, primary) }
+    let detail = if t.pane.pane.host.is_empty() && f.frames.len() > 1 && primary != x.session { x.place() } else { context_word(x, t, primary) }
     let which = among(x, t)
     let both = if detail.is_empty() || detail == primary { which.clone() } else if which.is_empty() { detail } else { "${detail} · ${which}" }
     let says = if context_wide(f, both) <= free { both } else if context_wide(f, which) <= free { which } else { which.replace(" of ", "/") }
@@ -167,7 +167,11 @@ priv fn among(x: desk.base.Frame, t: desk.base.Tile) -> str {
 
 priv fn context_word(x: desk.base.Frame, t: desk.base.Tile, primary: str) -> str {
     let id = "@${t.pane.pane.id}"
-    if x.tiles.len() > 1 && t.name.ends_with(" ${id}") && primary != t.name { return id }
+    let twin = x.tiles.len() > 1 && t.name.ends_with(" ${id}") && primary != t.name
+    // Unlike the panes beside it, it runs somewhere else.
+    let host: view str = t.pane.pane.host
+    if !host.is_empty() { return if twin { "${id} on ${host}" } else { "on ${host}" } }
+    if twin { return id }
     if !x.computer.is_empty() { return if primary == x.session { x.computer.clone() } else { x.place() } }
     if !t.branch.is_empty() && t.branch != primary { return t.branch.clone() }
     if x.session != primary { return x.session.clone() }

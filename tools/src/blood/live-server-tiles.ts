@@ -26,7 +26,14 @@ export async function serverTilesCheck(
   writeFileSync(ssh, `#!/bin/sh\n${bridge}\n`, { mode: 0o755 });
   writeFileSync(
     join(config, "phux/config.toml"),
-    '[restore]\non-start = false\n[[satellites]]\nname = "box"\nendpoint = "ssh://box"\n',
+    `[restore]
+on-start = false
+[[satellites]]
+name = "box"
+endpoint = "ssh://box"
+[keybindings.global]
+"F9" = { action = "split-pane", direction = "horizontal", host = "box" }
+`,
   );
   const env = { ...desk.env, XDG_CONFIG_HOME: config, PHUX_SSH: ssh };
   const boot = (home: string): Bun.Subprocess =>
@@ -91,6 +98,16 @@ export async function serverTilesCheck(
     await step("it goes", () => !tile().includes("back"));
     does(far, "snapshot", "@1");
     say("ok  tiles: what ran in it goes on there");
+
+    keys("F9");
+    await step("a split on that computer has a tile here", () => /[$#%>]\s*$/m.test(tile()));
+    keys("echo spl''it", "Enter");
+    await step("which gets the keyboard", () => tile().includes("split"));
+    await step("and runs there", () => does(far, "snapshot", "@2").includes("split"));
+    keys("C-a", "x");
+    await step("closing it asks too", () => /y\/n|\[y\]|Kill|Close/i.test(text()));
+    keys("y");
+    await step("it goes as well", () => !tile().includes("split"));
 
     keys("C-a", "s");
     await step("a linked computer is in the list", () => text().includes("another computer"));

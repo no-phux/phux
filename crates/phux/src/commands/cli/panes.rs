@@ -9,25 +9,27 @@ use usage::{Args, Subcommands};
 /// beside a split leaf. `--session NAME` opens a new tab in that session,
 /// even if it is empty. Without a placement flag, spawn uses the parent
 /// pane's session when known, or the most recently active session.
-/// The new pane's id prints to stdout. `--satellite NAME` on a
-/// hub routes the spawn to that linked machine and prefixes the id with
-/// its host. Does not auto-start a server.
+/// The new pane's id prints to stdout. With `--satellite NAME`
+/// on a hub it runs on that linked machine, in the session last shown
+/// there, and `--target` says beside which pane it is shown here. Its id
+/// then has the machine before it. Does not auto-start a server.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux spawn -- htop",
     example = "phux spawn --session work -- htop",
     example = "phux spawn --target @7 --split vertical -- npm run dev",
+    example = "phux spawn --satellite box --target @7 --split vertical",
     example = "phux spawn --notify off -- npm run watch",
     example = "phux spawn --json -c /tmp"
 )]
 pub(crate) struct SpawnArgs {
-    /// Route the spawn to a machine linked to this hub (a name from
-    /// `phux host ls --role satellite`).
+    /// Start it on a machine linked to this hub (a name from `phux host ls
+    /// --role satellite`), and show it here beside `--target`.
     #[usage(long, value_name = "NAME")]
     pub(crate) satellite: Option<String>,
 
     /// Existing local pane beside which to place the new pane.
-    #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets, conflicts("--satellite"))]
+    #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) target: Option<String>,
 
     /// Open a new tab in this existing local session.

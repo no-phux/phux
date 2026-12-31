@@ -143,6 +143,7 @@ pub fn Core.change(mut c: Core, a: Action) -> bool {
     let focus = c.client.tabs[i].focus.clone()
     match a {
         .Split { dir } => c.split(focus, dir),
+        .SplitOn { dir, host, cwd } => c.split_on(focus, dir, host, cwd),
         .ClosePane { pane } => {
             // One whose program ended has nothing left to come back to.
             let ended = if c.client.pane(pane) is .Some(p) { p.ended is .Some(_) } else { false }

@@ -125,7 +125,7 @@ fn spawn_and_launch_placement_flags_validate() {
     assert_parses(&[
         ("phux spawn --ratio 0.3", false),
         ("phux spawn --target . --ratio 1.0", false),
-        ("phux spawn --target . --satellite edge", false),
+        ("phux spawn --target . --satellite edge", true),
         ("phux launch codex --target . --split vertical", true),
     ]);
 }
