@@ -52,6 +52,7 @@ int32_t phux_native_choose(const uint8_t *encoded, uint64_t len);
 /* The oldest event: a kind byte, then texts that each end in NUL: 'm' menu, 'o' open, 's' service,
  * 'n' notice (id, button, reply), 'c' chosen (request, paths), 'f' failed (id or request, why),
  * 'p' dropped files and links, 't' dropped text (`ui`'s handle of the window, x, y in points, then what),
+ * 'w' dropped files that are still to be written (window, x, y, then the request of the 'c' or 'f' that follows),
  * 'l' open at login ("on", "off", "ask" or "none", why a change failed), 'd' "dark" or "light",
  * and "still" or "moving".
  * `len` is 0 when there is none; `take` removes it when `cap` holds it and returns its length. */

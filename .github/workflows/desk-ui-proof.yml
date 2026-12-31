@@ -52,6 +52,8 @@ jobs:
           "$RUNNER_TEMP/signs_mac_tests"
           xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m outside_mac.m outside_mac_tests.m -framework AppKit -framework ServiceManagement -o "$RUNNER_TEMP/outside_mac_tests"
           "$RUNNER_TEMP/outside_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m drop_mac.m drop_mac_tests.m -framework AppKit -o "$RUNNER_TEMP/drop_mac_tests"
+          "$RUNNER_TEMP/drop_mac_tests"
       - name: Build the app, and get phux
         id: apps
         if: ${{ !cancelled() }}
