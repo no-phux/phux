@@ -25,14 +25,12 @@
 # precisely to keep this floor low, and a runner image bump would silently raise
 # it. PHUX_GLIBC_MAX overrides the ceiling.
 #
-# THE MACOS DEPLOYMENT FLOOR is checked for the same reason: the LC_BUILD_VERSION
-# `minos` must stay at or below 11.0 (rustc's arm64 default), so an Xcode/SDK
-# bump on the runner cannot silently stop the binary launching on older macOS.
-# PHUX_MACOS_MIN_MAX overrides the ceiling.
-#
-# Blood builds for macOS 14.4 at the least (tools/src/dev/blood.ts), and a program that has its engine
-# must not claim less. So when one of the files was built by Blood, each program must say exactly 14.4,
-# and nothing in an engine's archive (*.a) may ask for more.
+# THE MACOS DEPLOYMENT FLOOR is checked for the same reason: phux 2.0 runs on
+# macOS 14.4 and newer, the oldest that Blood builds for (tools/src/dev/blood.ts).
+# A program's LC_BUILD_VERSION `minos` must say exactly that: with more, an
+# Xcode/SDK bump on the runner would silently stop it launching there, and with
+# less it would start on a Mac that its engine cannot run on. Nothing in an
+# engine's archive (*.a) may ask for more. PHUX_MACOS_MIN_MAX overrides the floor.
 #
 # CPU inputs are pinned by packaging/build-release-binaries.sh. ELF GNU property
 # notes are checked below as a second, artifact-level guard against a compiler
@@ -42,9 +40,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../dev/lib/output.sh"
 
 GLIBC_MAX="${PHUX_GLIBC_MAX:-2.35}"
-MACOS_MIN_MAX="${PHUX_MACOS_MIN_MAX:-11.0}"
-BLOOD_MACOS=14.4
-blood=0
+MACOS_MIN_MAX="${PHUX_MACOS_MIN_MAX:-14.4}"
 failures=0
 
 fail() {
@@ -63,9 +59,6 @@ ver_key() {
   [ "$minor" = "$1" ] && minor=0
   printf '%d\n' $((major * 1000 + minor))
 }
-
-# Blood names a source line where a program can stop. Stripping keeps it.
-from_blood() { LC_ALL=C grep -aqE '[a-z_]\.blood:[0-9]' "$1"; }
 
 # The newest macOS that an object of an archive asks for.
 check_macho_archive() {
@@ -108,8 +101,8 @@ check_macho() {
     fail "$bin carries no LC_BUILD_VERSION minos"
   elif [ "$(ver_key "$minos")" -gt "$(ver_key "$MACOS_MIN_MAX")" ]; then
     fail "$bin requires macOS $minos, above the $MACOS_MIN_MAX floor (Xcode/SDK drift?)"
-  elif [ "$blood" -eq 1 ] && [ "$(ver_key "$minos")" -lt "$(ver_key "$BLOOD_MACOS")" ]; then
-    fail "$bin says macOS $minos, but the Blood engine needs $BLOOD_MACOS"
+  elif [ "$(ver_key "$minos")" -lt "$(ver_key "$MACOS_MIN_MAX")" ]; then
+    fail "$bin says macOS $minos, but phux needs $MACOS_MIN_MAX"
   else
     phux_info "portability: $bin requires macOS $minos (floor $MACOS_MIN_MAX)"
   fi
@@ -165,13 +158,6 @@ check_elf() {
   phux_error "usage: check-binary-portability.sh <binary> [<binary>...]"
   exit 2
 }
-
-for bin in "$@"; do
-  if [ -f "$bin" ] && from_blood "$bin"; then
-    blood=1
-    MACOS_MIN_MAX="${PHUX_MACOS_MIN_MAX:-$BLOOD_MACOS}"
-  fi
-done
 
 for bin in "$@"; do
   [ -f "$bin" ] || {

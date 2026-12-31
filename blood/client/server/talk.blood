@@ -51,6 +51,9 @@ pub struct TalkState {
 @derive(Eq, Show)
 pub struct Talk { pub said: Vec<Said> = [], pub older: bool = false, pub state: TalkState = TalkState {} }
 
+/// Something of it is not here, so that what is not found can still have been said.
+pub fn Talk.leaves_out(t: Talk) -> bool { t.older || t.said.any({ s => s.cut }) }
+
 /// It begins with the same entry as that one did, and tells as little of what was before.
 pub fn Talk.goes_on(t: Talk, was: Talk) -> bool { t.older == was.older && !t.said.is_empty() && !was.said.is_empty() && t.said[0].id == was.said[0].id }
 

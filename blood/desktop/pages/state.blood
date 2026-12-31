@@ -168,10 +168,10 @@ priv fn Page.seeks(mut p: Page, f: desk.base.Facts, text: str, exact: bool) {
     p.reader.seek(text, exact)
 }
 
-/// What was said before the oldest of a conversation is only in its terminal.
+/// What a conversation left out, as it is old or long, is only in its terminal.
 pub fn Page.found(p: Page) -> Option<desk.base.Tally> {
     let n = p.reader.found()?
-    .Some(desk.base.Tally { more: n.more || p.talk.all.older, ..n })
+    .Some(desk.base.Tally { more: n.more || p.talk.all.leaves_out(), ..n })
 }
 
 /// Looks for that in a conversation that has just come. False when it is not there yet.

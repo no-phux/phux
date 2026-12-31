@@ -14,7 +14,7 @@ For a normal install, [one command is enough](./install.md).
 
 | OS | Architecture | Notes |
 | --- | --- | --- |
-| macOS 11+ | Apple silicon | no Intel build; the **Blood** channel needs macOS 14.4 |
+| macOS 14.4+ | Apple silicon | no Intel build; phux 1.x, which **stable** still is, runs on macOS 11+ |
 | Linux | x86_64, arm64 | glibc 2.35+ (Debian 12, Ubuntu 22.04); no musl |
 | Windows | x64, arm64 | the Linux build in [WSL 2](#windows-wsl) |
 

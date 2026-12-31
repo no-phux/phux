@@ -2,10 +2,9 @@ namespace desk.app
 
 priv const TRAIL: u64 = 50
 
-/// To the pane that had the keyboard before this one, and again back to this. False when there is none.
-pub fn App.go_back(mut a: App, w: u64) -> bool { a.back_except(w, .None) }
-
-pub fn App.back_except(mut a: App, w: u64, except: Option<u64>) -> bool {
+/// To the pane that had the keyboard before this one, and again back to this. Not to one of the line `except`. False when
+/// there is none.
+pub fn App.go_back(mut a: App, w: u64, except: Option<u64> = .None) -> bool {
     let now: Option<Past> = if a.windows[w].facts.focus is .Some(f) { a.past(f) } else { .None }
     let all = a.windows[w].trail.len()
     for i in 0..all {

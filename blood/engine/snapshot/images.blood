@@ -48,7 +48,7 @@ priv fn read_image(mut r: Payload, alternate: bool) -> Option<Pending> fails { E
     let (id, number, width, height) = (r.r32()?, r.r32()?, r.r32()?, r.r32()?)
     let format = r.r8()?
     let _ = r.r8()?
-    let len = r.r64()?
+    let len = r.word()?
     let p = Pending {
         alternate, id, number, width, height, format, state: 0, loops: 0, current: 0,
         frames: [PendingFrame { gap: 0, len, generation: 0 }],
@@ -59,7 +59,7 @@ priv fn read_image(mut r: Payload, alternate: bool) -> Option<Pending> fails { E
         let _ = r.r32()?
         p.current = r.r32()?
         p.frames[0].gap = r.r32()?
-        for _ in 0..r.r32()? { p.frames.push(PendingFrame { gap: r.r32()?, len: r.r64()?, generation: 0 }) }
+        for _ in 0..r.r32()? { p.frames.push(PendingFrame { gap: r.r32()?, len: r.word()?, generation: 0 }) }
     }
     let pixels = width.to_u64() * height.to_u64()
     if id == 0 || pixels == 0 || pixels > vt.KITTY_MAX_PIXELS || depth_of(format) == 0 || len != pixels * depth_of(format) { return .None }
@@ -211,7 +211,7 @@ pub fn read_page_placements(mut r: Payload, plan: PixelPlan, alternate: bool, ro
 /// One image or frame. It reports no bytes when the image it belongs to is gone.
 pub fn read_pixels(move body: Payload, screens: Vec<Option<Restored>>, mut plan: PixelPlan, t: Addr) -> Progress needs { std.Unsafe } fails { Error } {
     let r = move body
-    let (key, id, frame, len) = (r.r16()?, r.r32()?, r.r32()?, r.r64()?)
+    let (key, id, frame, len) = (r.r16()?, r.r32()?, r.r32()?, r.word()?)
     if key > 1 || (screens[key.to_u64()] is .None) { fail Error.Corrupt }
     let alternate = key == 1
     let nothing: Progress = .Image { alternate, id, frame, bytes: 0 }

@@ -265,8 +265,8 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
 }
 
 pub const UNLIMITED: u64 = 0xFFFF_FFFF_FFFF_FFFF
-pub const DEFAULT_SCROLLBACK_BYTES: u64 = 10_000_000
-pub const DEFAULT_KITTY_LIMIT: u64 = 10_000_000
+priv const DEFAULT_SCROLLBACK_BYTES: u64 = 10_000_000
+priv const DEFAULT_KITTY_LIMIT: u64 = 10_000_000
 
 /// Copies `bytes` into the control block's string `slot`, freeing what it held.
 pub fn keep_bytes(t: Addr, slot: u64, bytes: [u8]) -> Option<Addr> needs { std.Unsafe, Heap } {
