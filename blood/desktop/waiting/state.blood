@@ -154,7 +154,7 @@ pub fn field_keys(s: State, f: desk.base.Facts) -> str {
     let all = cards(s, f)
     let i = all.find_index({ c => c.id == s.chosen }) ?? { return "keys" }
     if all[i].about != .Question || !all[i].note.is_empty() { return "keys" }
-    "keys/box/rows/c${i}/answer"
+    if field_below(f, all[i]) { "keys/box/answer" } else { "keys/box/rows/c${i}/answer" }
 }
 
 /// Records a question the first time it is seen. Tells the system once, and only when that pane is
