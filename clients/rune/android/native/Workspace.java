@@ -361,6 +361,7 @@ final class Workspace extends ContextWrapper {
             int named = namedKey(code);
             if (named != 0 || event.isCtrlPressed() || event.isAltPressed() || event.isMetaPressed()) {
                 int value = named == 0 ? event.getUnicodeChar(0) : named;
+                if (named == 0 && (event.isCtrlPressed() || event.isMetaPressed())) value = ChordKey.of(code, value);
                 if (value <= 0) return super.onKeyDown(code, event);
                 key(packed(value, event.isMetaPressed(), event.isCtrlPressed(), event.isAltPressed(), event.isShiftPressed(), event.getRepeatCount() > 0));
                 return true;

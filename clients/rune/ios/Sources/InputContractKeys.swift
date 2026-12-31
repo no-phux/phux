@@ -2,6 +2,24 @@ import UIKit
 
 #if targetEnvironment(simulator)
 
+/// A press as UIKit reports it, which no app can make otherwise.
+private final class MadeUpPress: UIPress {
+    private final class Key: UIKey {
+        var (written, code, held) = ("", UIKeyboardHIDUsage.keyboardErrorUndefined, UIKeyModifierFlags())
+        override var charactersIgnoringModifiers: String { written }
+        override var keyCode: UIKeyboardHIDUsage { code }
+        override var modifierFlags: UIKeyModifierFlags { held }
+    }
+    private let made: Key
+    override var key: UIKey? { made }
+
+    init(_ written: String, _ code: UIKeyboardHIDUsage, _ held: UIKeyModifierFlags) {
+        made = Key()
+        (made.written, made.code, made.held) = (written, code, held)
+        super.init()
+    }
+}
+
 /// The keys of a hardware keyboard, up to the code that Blood gets.
 extension InputContractTests {
     static func hardwareRouting() throws {
@@ -31,6 +49,12 @@ extension InputContractTests {
         }
         try require(f.input.handleKey("c", flags: .control), "Control-C must reach the terminal")
         try require(HandKeyboard.key(of: f.operations.last ?? [:])! == (99, UI_MOD_CTRL), "Control-C reached Blood as another key")
+        for flags in [UIKeyModifierFlags.control, .command] {
+            f.input.pressesBegan([MadeUpPress("ㅏ", .keyboardK, flags)], with: nil)
+            try require(HandKeyboard.key(of: f.operations.last ?? [:])?.code == 107, "K of a Korean keyboard must reach Blood as K")
+        }
+        f.input.pressesBegan([MadeUpPress("ㅊ", .keyboardC, .command)], with: nil)
+        try require(f.operations.last?["op"] as? String == "copy", "Command-C of a Korean keyboard must copy")
         for name in PhoneInput.names.values {
             try require(HandKeyboard.key(of: ["name":name]) != nil, "Blood gets no key for \(name)")
         }
