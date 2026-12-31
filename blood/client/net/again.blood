@@ -41,6 +41,7 @@ pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move link:
     core.gives_notes = old.gives_notes
     core.kind = old.kind
     core.opens = old.opens
+    core.on_phone = old.on_phone
     core.state_dir = old.state_dir.clone()
     core.client.plugins = std.mem.take(mut old.client.plugins)
     core.look_everywhere()

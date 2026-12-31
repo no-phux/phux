@@ -28,6 +28,8 @@ pub struct Live {
     /// When it last finished what it was asked, whoever looked. The server
     /// decides what counts, so that every client says it of the same moment.
     pub finished: Option<Stamp>,
+    /// Who typed into it last.
+    pub typed: Option<LastTyped>,
     /// What happened in it since this person last looked at it, on any of
     /// their devices ([`super::Port::showing`]).
     pub unseen: Option<Unseen>,
@@ -175,6 +177,17 @@ pub struct ClientRef {
     pub id: u32,
     /// The name it gave.
     pub name: String,
+}
+
+/// The client that typed into a block last. It may have left since.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastTyped {
+    /// The client.
+    pub client: ClientRef,
+    /// The device it says it runs on.
+    pub platform: Option<String>,
+    /// Whether it came over a network or ssh.
+    pub remote: bool,
 }
 
 /// Who decides how large a block is drawn.

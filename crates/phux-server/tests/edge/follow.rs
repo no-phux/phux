@@ -100,6 +100,7 @@ fn now(view: &mut SessionView, change: &Change) {
         Change::Status { block, .. }
         | Change::Size { block, .. }
         | Change::Lease { block, .. }
+        | Change::Typed { block, .. }
         | Change::Down { block, .. }
         | Change::Ask { block, .. }
         | Change::AskOver { block, .. }
@@ -113,6 +114,7 @@ fn now(view: &mut SessionView, change: &Change) {
         Change::Status { status, .. } => row.status = Some(status.clone()),
         Change::Size { size, .. } => row.size = Some(size.clone()),
         Change::Lease { lease, .. } => row.lease.clone_from(lease),
+        Change::Typed { typed, .. } => row.typed = Some(typed.clone()),
         Change::Down { down, .. } => row.down.clone_from(down),
         Change::Unseen { unseen, .. } => row.unseen.clone_from(unseen),
         Change::Finished { at, .. } => row.finished = Some(*at),

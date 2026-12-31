@@ -31,6 +31,7 @@ pub(super) const OF_BLOCK: &[&str] = &[
     "pane_closed",
     "pane_spawned",
     "title_changed",
+    "typist_changed",
     "working",
 ];
 /// What is told of a session, to who watches all of them.
@@ -119,6 +120,8 @@ struct Had {
     asks: Vec<(AskId, u64)>,
     /// How many commands of its shell are over.
     commands: u64,
+    /// Who typed last.
+    typed: Option<wire::Kept<wire::LastTyped>>,
 }
 
 impl Had {
@@ -152,6 +155,24 @@ impl Had {
         self.commands = commands.over;
         let code = commands.last.exit_code;
         Some(Line::exit(&self.at, terminal::COMMAND_FINISHED, code))
+    }
+
+    /// Who typed last, when that is another than before.
+    fn typed(&mut self, typed: Option<&wire::Kept<wire::LastTyped>>) -> Option<Line> {
+        if self.typed.as_ref() == typed {
+            return None;
+        }
+        self.typed = typed.cloned();
+        let typed = typed?;
+        let fields = json!({
+            "client": typed.client.id,
+            "client_name": typed.client.name,
+            "platform": typed.platform,
+            "remote": typed.remote,
+        });
+        let human = format!(" {}", quoted(&typed.client.name));
+        let of = ("terminal", self.at.as_str());
+        Some(Line::new(of, "typist_changed", &human, fields))
     }
 
     /// Those that are new among all that are open.
@@ -262,6 +283,7 @@ impl Known {
         let finished = commands.and_then(|commands| had.finished(commands));
         // Those of a new one ended before anybody here knew of it.
         lines.extend(finished.filter(|_| !is_new));
+        lines.extend(had.typed(one.typed.as_ref()).filter(|_| !is_new));
         lines.extend(had.asked(&one.asks));
         if let Some(status) = &one.status {
             lines.extend(self.status(key, status));
@@ -290,6 +312,12 @@ impl Known {
                 had.map_or_default(|had| ended(&had, left_with(why)))
             }
             Change::Status { block, status } => self.status(*block, status),
+            Change::Typed { block, typed } => {
+                let had = self.blocks.get_mut(block);
+                had.and_then(|had| had.typed(Some(typed)))
+                    .into_iter()
+                    .collect()
+            }
             Change::Ask { block, ask } => {
                 let had = self.blocks.get_mut(block);
                 had.map(|had| {

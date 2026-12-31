@@ -6113,6 +6113,17 @@
           ],
           "description": "What its creator last said about it."
         },
+        "typed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LastTyped"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who typed into it last. Only for a viewer from which nothing is hidden.\nAbsent: nobody did since the server started."
+        },
         "unseen": {
           "anyOf": [
             {
@@ -6592,6 +6603,33 @@
           },
           "required": [
             "lease"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Another client types into a block than before. It goes to a client that\nnames [`TYPED`](super::TYPED), and [`Self::Other`] to the rest.",
+          "properties": {
+            "typed": {
+              "properties": {
+                "block": {
+                  "$ref": "#/$defs/BlockKey",
+                  "description": "The block."
+                },
+                "typed": {
+                  "$ref": "#/$defs/LastTyped",
+                  "description": "Who."
+                }
+              },
+              "required": [
+                "block",
+                "typed"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "typed"
           ],
           "type": "object"
         },
@@ -8050,6 +8088,31 @@
       "description": "One server process.",
       "pattern": "^[a-z2-7]{26}$",
       "type": "string"
+    },
+    "LastTyped": {
+      "description": "The client that typed into a block last, as it was then. It may have left\nsince.",
+      "properties": {
+        "client": {
+          "$ref": "#/$defs/ClientRef",
+          "description": "The client."
+        },
+        "platform": {
+          "description": "The device it says it runs on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remote": {
+          "description": "Whether it came over a network or ssh, and not from this computer.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "client",
+        "remote"
+      ],
+      "type": "object"
     },
     "LayoutNode_NewStack": {
       "description": "A tab's layout, or part of it.",

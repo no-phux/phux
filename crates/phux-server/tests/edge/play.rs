@@ -289,6 +289,7 @@ fn any_news(rng: &mut Rng, host: &mut Host) -> Option<News> {
         }
         5 => live.ask(model, block, facts::ask(id, at.0)),
         6 => live.ask_over(model, block, &facts::ask(id, 1).id),
+        7 if at.0.is_multiple_of(20) => live.typed(model, block, facts::typed(client)),
         7 => live.size(model, block, facts::size(client, 80)),
         8 => {
             let by = (!rng.one_in(3)).then_some(other);
@@ -516,7 +517,7 @@ fn view_plus_events_equals_a_fresh_view() {
     assert!(carried_out.len() > 16, "{carried_out:?}");
     // Every kind of change but those about creators, plugins and `SHOW`, and
     // perhaps the rarest one.
-    assert!(told_of.len() >= 27, "{} {told_of:?}", told_of.len());
+    assert!(told_of.len() >= 28, "{} {told_of:?}", told_of.len());
     assert!(missed > 0 && left > 500, "{missed} missed, {left} left");
 }
 

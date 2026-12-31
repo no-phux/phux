@@ -54,6 +54,7 @@ fn block(view: &wire::BlockView) -> Result<BlockRead, NotTheSame> {
             asks: same(&view.asks)?,
             finished: same(&view.finished)?,
             unseen: same(&view.unseen)?,
+            typed: same(&view.typed)?,
         },
     })
 }
@@ -89,6 +90,7 @@ fn try_changes(change: &wire::Change) -> Result<Vec<Change>, NotTheSame> {
         Told::Finished { block, at } => Change::Finished(same(block)?, same(at)?),
         Told::Size { block, size } => Change::Size(same(block)?, Some(same(size)?)),
         Told::Lease { block, lease } => Change::Lease(same(block)?, same(lease)?),
+        Told::Typed { block, typed } => Change::Typed(same(block)?, same(typed)?),
         Told::Down { block, down } => Change::Down(same(block)?, same(down)?),
         Told::Missed => Change::Unknown,
         // The host's own lists, or what only an owner's tools show.

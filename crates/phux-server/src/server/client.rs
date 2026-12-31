@@ -37,6 +37,15 @@ const MOST_BYTES: usize = 32 * 1024 * 1024;
 /// gets it.
 const SMALL: usize = 64;
 
+/// Where a client runs, as far as its connection tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Origin {
+    /// On this computer.
+    Here,
+    /// It came over a network or ssh.
+    Afar,
+}
+
 /// A client.
 #[derive(Debug)]
 pub(super) struct Client {
@@ -45,6 +54,9 @@ pub(super) struct Client {
     pub(super) platform: Option<String>,
     /// What the person at it can do there.
     pub(super) features: Vec<String>,
+    pub(super) origin: Origin,
+    /// It knows [`Change::Typed`].
+    pub(super) knows_typed: bool,
     /// What it may see and do.
     pub(super) rights: Rights,
     /// The record that says so, when one does. It may be taken back.
@@ -408,7 +420,7 @@ impl Client {
 
     /// Pass on what it asked to hear of.
     pub(super) fn tell(&self, events: Vec<EventSent>) {
-        for event in events {
+        for mut event in events {
             let wanted = event.session.map_or(self.wants.host, |session| {
                 let on = wire::SessionOn {
                     host: event.host,
@@ -417,6 +429,10 @@ impl Client {
                 self.wants.every_session || self.wants.sessions.contains(&on)
             });
             if wanted {
+                let is_typed = matches!(event.event.change, Open::Known(Change::Typed { .. }));
+                if is_typed && !self.knows_typed {
+                    event.event.change = Change::Other.into();
+                }
                 self.out.say(event);
             }
         }

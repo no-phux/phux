@@ -22,14 +22,14 @@ fn starts(server: &Server, args: &[&str]) -> Child {
 }
 
 /// A `watch` that has begun, and what it prints.
-struct Watch {
+pub struct Watch {
     child: Child,
     lines: Receiver<Value>,
 }
 
 impl Watch {
     /// It has begun once it has told of a question at `at`.
-    fn begins(server: &Server, args: &[&str], at: &str) -> Self {
+    pub fn begins(server: &Server, args: &[&str], at: &str) -> Self {
         let mut child = starts(server, args);
         let out = BufReader::new(child.stdout.take().unwrap());
         let (told, lines) = channel();
@@ -51,7 +51,7 @@ impl Watch {
     }
 
     /// Everything of these events, until it ends or `enough` have come.
-    fn all(&self, events: &[&str], enough: usize) -> Vec<Value> {
+    pub fn all(&self, events: &[&str], enough: usize) -> Vec<Value> {
         let mut found = Vec::new();
         while found.len() < enough {
             match self.lines.recv_timeout(SOON) {
@@ -76,7 +76,7 @@ impl Watch {
     }
 
     /// All that it tells before a last question at `at`.
-    fn rest(&self, server: &Server, at: &str) -> Vec<Value> {
+    pub fn rest(&self, server: &Server, at: &str) -> Vec<Value> {
         let question = "Is that all?";
         phux(server, &["ask", "--id", "last", at, question]).ok();
         let mut found = self.up_to(question, |line| line["question"] == question);

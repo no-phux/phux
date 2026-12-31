@@ -3,6 +3,7 @@
 use phux_core::block::BlockKey;
 use phux_core::{FreshKeys as _, OperationId};
 use phux_protocol::kinds::Verb;
+use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{Input, Resize};
 use phux_protocol::v2::server::ViewRefused;
 use phux_protocol::wire::frame::ErrorCode;
@@ -10,6 +11,7 @@ use phux_resource::creator;
 use phux_resource::creator::{InputVerdict, Need};
 
 use super::asks::{not_allowed, not_found};
+use super::client::Origin;
 use super::host::Server;
 use super::rights::On;
 use super::same;
@@ -65,6 +67,9 @@ impl Server {
             Ok(waiting) => waiting,
             Err(why) => return self.refuse_input(id, input.seq, "not_taken", &why.why),
         };
+        if input.act.is_typing() {
+            self.typed_last(block, id.0);
+        }
         let (Some(waiting), Some(host)) = (waiting, self.host()) else {
             return;
         };
@@ -83,6 +88,23 @@ impl Server {
             };
             host.with(|server, _| server.refuse_input(id, seq, reason, &why));
         });
+    }
+
+    /// Say so when another client than before types into a block.
+    fn typed_last(&mut self, block: BlockKey, client: u32) {
+        if self.live.last_typed(block) == Some(client) {
+            return;
+        }
+        let Some(one) = self.clients.get(&client) else {
+            return;
+        };
+        let typed = wire::LastTyped {
+            client: one.reference().into(),
+            platform: one.platform.clone(),
+            remote: one.origin == Origin::Afar,
+        };
+        let news = self.live.typed(&self.known, block, typed.into());
+        self.announce(&news);
     }
 
     /// What that takes in this block. Its creator says it for typing.

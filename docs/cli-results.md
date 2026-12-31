@@ -52,7 +52,7 @@ still return a receipt on stdout.
 | `clients` | 1 | `clients[]`: `client` (its number), `name`, `platform` (null when it does not say), `viewing` (null, or `session` by name, `tab` by key and `pane` as `@N`, each null when not known) |
 | `search` | none | `hits[]` (`pane`, `session`, `lines_up`, `nth`, `text`). Empty results exit 1; `nth` counts matches in that pane from zero, newest first. |
 | `wait` | by target | On a pane, stdout holds the screen, `outcome` and `polls` on match or timeout. For a tree or text document, stdout holds the matching snapshot only on success. A timeout: `timed_out` on stderr, exit 124. |
-| `resource show` | 1 | `resource` (`@N`, or `HOST/@N` on another computer), `kind`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `controller`, `sized_by`, `ports`, and `block`, the row of `ls` |
+| `resource show` | 1 | `resource` (`@N`, or `HOST/@N` on another computer), `kind`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `controller`, `sized_by`, `last_typed_by`, `ports`, and `block`, the row of `ls` |
 | `resource methods` | 1 | `resource`, `kind`, `block`, `methods[]` (`name`, `effect`, `verb`, `mutating`, `dangerous`, `available`, `reason`) |
 | `resource wait` | 1 | `resource`, `outcome` (`exited`: 0, `gone`: 1, `timed_out`: 124), `exit` (nullable), `waited_ms`, `block` |
 

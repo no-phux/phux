@@ -62,8 +62,11 @@ pub struct Client {
 }
 
 impl Client {
+    /// One that knows all that this build's own clients do.
     pub fn new(socket: &Path) -> Self {
-        Self::greets(socket, ask::Hello::new("a test"))
+        let mut hello = ask::Hello::new("a test");
+        hello.features = Some(vec![wire::TYPED.to_owned()]);
+        Self::greets(socket, hello)
     }
 
     /// One that says it only looks.

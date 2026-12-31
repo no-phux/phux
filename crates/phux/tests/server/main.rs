@@ -125,6 +125,7 @@ mod tags;
 mod terminal_browser;
 mod tiles;
 mod to_session;
+mod typist;
 mod upgrade;
 mod verbs;
 mod watch;

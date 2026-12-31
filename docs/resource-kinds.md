@@ -114,6 +114,7 @@ is.
 | `pane_closed` | `exit_status` or null |
 | `exited`, `killed` | `exit_code` or null. How the program ended, also while its pane stays |
 | `title_changed`, `cwd_changed` | `title`, `cwd` |
+| `typist_changed` | `client`, `client_name`, `platform` and `remote` of [who types now](./building.md#who-is-typing) |
 | `idle`, `working`, `needs_you`, `done` | None. What an agent does |
 | `asked` | `id`, `revision`, `question`, `suggestions[]` |
 | `bell`, `command_started` | None |

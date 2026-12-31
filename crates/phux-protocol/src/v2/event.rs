@@ -11,7 +11,7 @@ use super::party::Attribution;
 use super::record::Block;
 use super::run::{Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
-use super::status::{InputLease, SizeOwner, Status, Unseen};
+use super::status::{InputLease, LastTyped, SizeOwner, Status, Unseen};
 use super::view::{ClientLine, CreatorLine, Down, HostLine, Left, SessionLine};
 
 /// The body of an `EVENT`.
@@ -153,6 +153,14 @@ pub enum Change {
         block: BlockKey,
         /// Who alone may. Absent: anyone allowed to.
         lease: Option<Kept<InputLease>>,
+    },
+    /// Another client types into a block than before. It goes to a client that
+    /// names [`TYPED`](super::TYPED), and [`Self::Other`] to the rest.
+    Typed {
+        /// The block.
+        block: BlockKey,
+        /// Who.
+        typed: Kept<LastTyped>,
     },
     /// A block went down or came back.
     Down {

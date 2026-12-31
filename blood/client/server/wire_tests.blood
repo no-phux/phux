@@ -79,18 +79,29 @@ test "any key comes back from its text" (seed: u64, mut t: std.Tape) {
 test "a hello is what the server expects" {
     provide { std.sys.Host } {
         let out = std.bytes.Bytes.new()
-        hello(mut out, "ui", .Acts)
-        // The vector's name is another.
-        assert_like("HELLO", out, bphux.HELLO, [1])
+        hello(mut out, "ui", .Acts, false)
+        // The vector's name is another, and its device may be.
+        assert_like("HELLO", out, bphux.HELLO, [1, 12])
     }
 }
 
 test "only a client that can open pages says so" {
     for who in [Person.Looks, Person.Acts, Person.OpensPages] {
         let out = std.bytes.Bytes.new()
-        hello(mut out, "ui", who)
+        hello(mut out, "ui", who, false)
         assert bphux.field(out.view_of()[5..], 18) == (if who is .OpensPages { .Some(b"\x00\x09open_link") } else { .None })
     }
+}
+
+test "a hello names the device it comes from" {
+    for on_phone in [false, true] {
+        let out = std.bytes.Bytes.new()
+        hello(mut out, "ui", .Acts, on_phone)
+        let word = bphux.field(out.view_of()[5..], 12) ?? b""
+        assert word == std.bytes.of_str(platform(on_phone))
+    }
+    assert platform(true) != platform(false)
+    assert platform(false) is "macos" | "linux" | "windows"
 }
 
 test "what a session is asked for with is as on the Rust side" {

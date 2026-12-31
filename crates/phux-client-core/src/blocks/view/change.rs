@@ -126,6 +126,7 @@ impl SessionView {
             Change::Status(key, status) => self.now(key, before, |live| live.status = status),
             Change::Size(key, size) => self.now(key, before, |live| live.size = size),
             Change::Lease(key, lease) => self.now(key, before, |live| live.lease = lease),
+            Change::Typed(key, typed) => self.now(key, before, |live| live.typed = Some(typed)),
             Change::Down(key, down) => self.now(key, before, |live| live.down = down),
             Change::Ask(key, ask) => self.now(key, before, |live| live.ask(*ask)),
             Change::AskOver(key, id) => {

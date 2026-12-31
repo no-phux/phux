@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::ask::{Ask, AskAnswer};
-use super::live::{Down, InputLease, Live, SizeOwner, Status, Unseen};
+use super::live::{Down, InputLease, LastTyped, Live, SizeOwner, Status, Unseen};
 use super::request::Request;
 
 /// What a client asks of whatever connects it to a server.
@@ -268,6 +268,8 @@ pub enum Change {
     Size(BlockKey, Option<SizeOwner>),
     /// Who alone may type into a block.
     Lease(BlockKey, Option<InputLease>),
+    /// Another client types into a block.
+    Typed(BlockKey, LastTyped),
     /// A block went down or came back.
     Down(BlockKey, Option<Down>),
     /// A change that could not be read. Only a new read can tell what it did.

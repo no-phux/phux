@@ -141,6 +141,8 @@ pub struct Core {
     /// Of `server.Link`.
     pub gives_way: bool = false,
     /// Of `server.Link`.
+    pub on_phone: bool = false,
+    /// Of `server.Link`.
     pub display: Option<bphux.server.Display> = .None,
     /// Whether what this client draws on can show a picture.
     pub shows_pictures: bool = true,

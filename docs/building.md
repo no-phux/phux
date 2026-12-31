@@ -263,6 +263,21 @@ themselves, and `null` while everybody may type:
 `client` is the number of a connection, and `client_name` what it calls itself.
 Use it to pick a prompt, never to grant anything.
 
+`last_typed_by` says which client typed or pasted last:
+
+```json
+{ "client": 7, "client_name": "bphux/0.1.0", "platform": "ios", "remote": true }
+```
+
+`platform` is what the client says it runs on (`macos`, `linux`, `ios`,
+`android`, `web`), or `null` when it says nothing. `remote` is true when it came
+over the network or ssh. It names a client that has left too, until another one
+types. It is `null` until someone types after the server starts or is upgraded,
+and for a caller from whom anything on the server is hidden. `phux send-keys` and
+other programs that send input don't count. Inside a pane,
+`phux resource show --json` without a target asks about that pane. `phux watch`
+prints `typist_changed`, with the same fields, when another client types.
+
 ## Who sized a pane
 
 When views differ in size, the pane takes one view's size and others letterbox

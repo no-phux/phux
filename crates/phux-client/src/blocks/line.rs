@@ -77,7 +77,12 @@ impl Line {
     }
 
     pub(super) async fn greet(mut way: Way, name: &str) -> Result<Self, LinkError> {
-        queue(&mut way, ask::Hello::new(name))?;
+        let hello = ask::Hello {
+            platform: Some(std::env::consts::OS.to_owned()),
+            features: Some(vec![wire::TYPED.to_owned()]),
+            ..ask::Hello::new(name)
+        };
+        queue(&mut way, hello)?;
         way.flush().await?;
         phase("hello_sent");
         let said = next(&mut way).await?;

@@ -63,6 +63,8 @@ struct NowSeen<'a> {
     asks: &'a [wire::Ask],
     unseen: Option<&'a wire::Kept<wire::Unseen>>,
     finished: Option<wire::Stamp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    typed: Option<&'a wire::Kept<wire::LastTyped>>,
 }
 
 impl OneSession<'_> {
@@ -164,6 +166,7 @@ fn now_seen<'a>(now: &'a Now, seen: &Seen<'_>) -> Result<NowSeen<'a>, Mismatch> 
         asks: &now.asks,
         unseen: now.unseen.as_ref().filter(|_| seen.viewer.is_person()),
         finished: now.finished.map(convert::stamp),
+        typed: now.typed.as_ref().filter(|_| seen.viewer.sees_all()),
     })
 }
 

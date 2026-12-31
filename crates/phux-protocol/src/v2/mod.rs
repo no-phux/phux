@@ -89,7 +89,7 @@ pub use event::{Change, DataAt, Event, Looked, LookedAt, SessionOn, Subscription
 pub use facts::{EndsWith, Facts};
 pub use fault::{Fault, Unreadable};
 pub use greeting::{
-    FOR_READER, FOR_RUN, LEGACY_CAPS, OPEN_LINK, VERSION, offered_version, refuse_version,
+    FOR_READER, FOR_RUN, LEGACY_CAPS, OPEN_LINK, TYPED, VERSION, offered_version, refuse_version,
 };
 pub use json::{MAX_NESTING, Record};
 pub use keys::{
@@ -118,8 +118,8 @@ pub use run::{
 pub use server::{DeliveryKind, EndWhy, Failure, ToClient};
 pub use session::{Attrs, Repository, Session, SessionLifetime, Tab};
 pub use status::{
-    Activity, ClientRef, InputLease, Progress, Size, SizeOwner, SizeUnit, Status, Unseen,
-    UnseenWhat,
+    Activity, ClientRef, InputLease, LastTyped, Progress, Size, SizeOwner, SizeUnit, Status,
+    Unseen, UnseenWhat,
 };
 pub use value::{
     ByteSpec, Data, MAX_FORMAT_BYTES, MAX_LIST, Opaque, Private, Secret, TYPES, Text, TypedToken,

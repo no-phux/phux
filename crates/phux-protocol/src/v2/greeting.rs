@@ -42,6 +42,10 @@ pub const FOR_RUN: &str = "for_run";
 /// wants to ask, unless nobody at it may answer.
 pub const OPEN_LINK: &str = "open_link";
 
+/// Of `HELLO`'s `features`: this client knows
+/// [`Change::Typed`](super::Change::Typed).
+pub const TYPED: &str = "typed";
+
 const HELLO: u8 = 0x01;
 
 /// The 1.x capability record in every 2.0 `HELLO`: what a 1.x client that

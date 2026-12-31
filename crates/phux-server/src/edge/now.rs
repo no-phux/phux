@@ -26,6 +26,7 @@ pub(super) struct Now {
     pub(super) asks: Vec<wire::Ask>,
     pub(super) unseen: Option<wire::Kept<wire::Unseen>>,
     pub(super) finished: Option<Stamp>,
+    pub(super) typed: Option<wire::Kept<wire::LastTyped>>,
 }
 
 impl Now {
@@ -74,7 +75,9 @@ impl Now {
             block,
             at: convert::stamp(at),
         });
-        let first = [down, status, size, lease].into_iter().flatten();
+        let typed = self.typed.clone();
+        let typed = typed.map(|typed| Change::Typed { block, typed });
+        let first = [down, status, size, lease, typed].into_iter().flatten();
         let last = [unseen, finished].into_iter().flatten();
         first.chain(asks).chain(last).collect()
     }
@@ -330,6 +333,28 @@ impl Live {
                 now.lease.clone_from(&lease);
                 let block = convert::block(block);
                 out.push(Change::Lease { block, lease });
+            }
+        })
+    }
+
+    /// The number of the client that typed into it last.
+    #[must_use]
+    pub fn last_typed(&self, block: BlockKey) -> Option<u32> {
+        Some(self.blocks.get(&block)?.typed.as_ref()?.client.id)
+    }
+
+    /// This client types into it now.
+    pub fn typed(
+        &mut self,
+        model: &Model,
+        block: BlockKey,
+        typed: wire::Kept<wire::LastTyped>,
+    ) -> News {
+        self.change_one(model, block, |now, out| {
+            if now.typed.as_ref() != Some(&typed) {
+                now.typed = Some(typed.clone());
+                let block = convert::block(block);
+                out.push(Change::Typed { block, typed });
             }
         })
     }

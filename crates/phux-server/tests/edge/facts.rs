@@ -29,6 +29,10 @@ pub fn size(owner: u32, width: u32) -> wire::Kept<wire::SizeOwner> {
     read(json!({"size": size, "owner": client(owner), "pinned": false, "waiting": []}))
 }
 
+pub fn typed(id: u32) -> wire::Kept<wire::LastTyped> {
+    read(json!({"client": client(id), "platform": "ios", "remote": true}))
+}
+
 /// A block alone may type, under its own name.
 pub fn lease(model: &Model, by: BlockKey) -> wire::Kept<wire::InputLease> {
     let block = BlockRef {
