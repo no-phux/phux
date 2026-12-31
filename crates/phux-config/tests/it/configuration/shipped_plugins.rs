@@ -72,3 +72,15 @@ fn agent_panes_plugin_hooks_real_server_events() -> Result<(), Box<dyn std::erro
     assert!(loaded.plugin_root.join("agents.py").is_file());
     Ok(())
 }
+
+#[test]
+fn claude_talk_plugin_only_reads() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = repo_manifest("plugins/claude-talk/phux-plugin.toml")?;
+    let loaded = plugin::load_plugin_manifest(&manifest)?;
+    assert_eq!(loaded.id, "com.phux.claude-talk");
+    assert_eq!(loaded.talks.len(), 1);
+    assert_eq!(loaded.talks[0].provider, "claude");
+    assert_eq!(loaded.talks[0].command, ["python3", "reads.py"]);
+    assert!(loaded.plugin_root.join("reads.py").is_file());
+    Ok(())
+}

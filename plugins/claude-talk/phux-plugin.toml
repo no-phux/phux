@@ -1,0 +1,12 @@
+id = "com.phux.claude-talk"
+name = "phux Claude Conversations"
+version = "0.1.0"
+min_phux_version = "0.192.9"
+description = "Shows what you and Claude Code said in place of its terminal, read from the file that Claude Code keeps of each session."
+platforms = ["linux", "macos"]
+
+[[talks]]
+provider = "claude"
+command = ["python3", "reads.py"]
+only_reads = true
+env = ["HOME", "CLAUDE_CONFIG_DIR"]

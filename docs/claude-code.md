@@ -68,6 +68,8 @@ quit Claude and start it again.
 - To let your phone show the conversation, the plugin passes it to the phux
   server on your computer. Start Claude with `PHUX_AGENT_TRANSCRIPT=0` to turn
   that off.
+- To see what you and Claude said in place of its terminal on phux 2.0, install the
+  [claude-talk plugin](../plugins/claude-talk/README.md). It is new, and it only reads.
 - To remove it: `claude plugin uninstall phux@phux`.
 
 ## Next

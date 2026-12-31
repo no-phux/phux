@@ -1,5 +1,7 @@
 //! A plugin's program reads the conversation of an agent (`[[talks]]`).
 
+mod claude;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
@@ -78,8 +80,11 @@ fn opens(server: &Server, client: &mut Client, target: &str, pid: &str) -> Block
 fn offer(client: &mut Client, session: BlockKey) -> Option<talk::Offer> {
     let view = client.session_view();
     let is_it = |one: &&wire::BlockView| one.block.key == same(&session);
-    let status = view.blocks.iter().find(is_it).unwrap().status.as_ref();
-    let detail: agent::Detail = same(status?.detail.as_ref()?);
+    offered(view.blocks.iter().find(is_it).unwrap())
+}
+
+fn offered(block: &wire::BlockView) -> Option<talk::Offer> {
+    let detail: agent::Detail = same(block.status.as_ref()?.detail.as_ref()?);
     detail.talk
 }
 

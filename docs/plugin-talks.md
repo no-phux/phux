@@ -25,7 +25,9 @@ env = ["ACME_HOME"]
   the program may start or go on with nothing: it only says what is there.
 - `env` names up to eight variables that the program gets as the agent has them.
 
-Without such a plugin phux starts nothing, and there is only the terminal.
+Without such a plugin phux starts nothing, and there is only the terminal. The one for
+[Claude Code](../plugins/claude-talk/README.md) is an example, and is off until you
+install it.
 
 ## When it runs
 
