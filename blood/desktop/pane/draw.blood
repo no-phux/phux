@@ -71,6 +71,8 @@ pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View
 /// What the pane shows, chosen by its format alone.
 priv fn body(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, follows: bool, mut v: ui.View<Msg>) {
     if f.share(t.pane) is .Some(x) && pages.page_of(t.pane) is .Some(p) {
+        // What is read in it has colors for the theme's own ground.
+        if f.behind is .Some(_) { v.rect("paper", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(f.look.ground) }))) }
         let on = t.pane.clone()
         v.scope("page", |move does: desk.pages.Msg| -> Msg { .Page { on: on.clone(), does: move does } }, |mut v: ui.View<desk.pages.Msg>| desk.pages.tile(p, f, x, ui.Size { w: t.at.w, h: t.at.h }, mut v))
     } else if panes.of(t.pane) is .Some(g) { picture(t, g, follows, panes, mut v) }

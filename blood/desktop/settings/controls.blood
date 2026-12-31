@@ -195,7 +195,7 @@ priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.Vie
 }
 
 priv fn stepper(name: str) -> bool {
-    match name { "size" | "padding" | "scrollback" | "motion" | "cursor-motion" | "laser-strength" => true, _ => false }
+    match name { "size" | "glass" | "padding" | "scrollback" | "motion" | "cursor-motion" | "laser-strength" => true, _ => false }
 }
 
 priv fn switched(name: str) -> bool {

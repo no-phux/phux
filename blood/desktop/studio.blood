@@ -15,13 +15,17 @@ priv fn paint_all(jobs: std.sync.Channel<Work>, done: std.sync.Channel<desk.app.
         let Work { sketch, into } = jobs.recv() ?? { return }
         let pixels = move into
         pixels.clear()
+        if sketch.of.own_file() is .Some(_) {
+            let _ = done.send(backdrop_of(sketch))
+            continue
+        }
         let size: Option<(u64, u64)> = match try image.decode_into(sketch.bytes, image.Caps.default(), mut pixels) { .Ok(h) => .Some((h.w.to_u64(), h.h.to_u64())), .Err(_) => .None }
         let _ = done.send(desk.app.Painted { of: sketch.of.clone(), version: sketch.version, size, pixels: move pixels })
     }
 }
 
 /// Shows what is ready and gives out what is next. True when a window has something new.
-priv fn paint(mut s: Studio, jobs: std.sync.Channel<Work>, done: std.sync.Channel<desk.app.Painted>, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) -> bool needs { ui.WindowHost } {
+priv fn paint(mut s: Studio, jobs: std.sync.Channel<Work>, done: std.sync.Channel<desk.app.Painted>, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) -> bool needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
     let changed = false
     let wins = [w.id for w in a.windows]
     for id in wins { let _ = r.with_window(id) { mut w => a.unhang(id, mut w) } }
@@ -32,7 +36,35 @@ priv fn paint(mut s: Studio, jobs: std.sync.Channel<Work>, done: std.sync.Channe
         s.spare = move pixels
     }
     if !s.busy && a.to_paint() is .Some(sketch) {
+        if sketch.of.own_file() is .Some(path) { sketch.bytes = file_of(path) }
         s.busy = jobs.try_send(Work { sketch: move sketch, into: std.mem.take(mut s.spare) }) is .Ok(_)
     }
     changed
 }
+
+/// More than any screen shows of a picture on its longer side.
+priv const LONGEST: u32 = 3840
+priv const FILE: u64 = 67108864
+
+/// The picture behind the panes, no larger than it is seen, and its darkest and lightest place.
+// ponytail: EXIF orientation is not applied, as `image` leaves it out; a photo that lies on its side has to be turned.
+priv fn backdrop_of(sketch: desk.app.Sketch) -> desk.app.Painted {
+    let none = desk.app.Painted { of: sketch.of.clone(), version: sketch.version, size: .None, pixels: [] }
+    let whole = image.decode(sketch.bytes, image.Caps { max_pixels: image.MAX_RASTER_PIXELS }) ?? { return none }
+    let long = std.num.max(whole.w, whole.h)
+    if long > LONGEST {
+        whole = image.resize(whole, part_of(whole.w, long), part_of(whole.h, long)) ?? { return none }
+    }
+    let (w, h) = (whole.w.to_u64(), whole.h.to_u64())
+    let shades = desk.base.shades_of(whole.pixels.view_of(), w, h)
+    desk.app.Painted { of: sketch.of.clone(), version: sketch.version, size: .Some((w, h)), pixels: whole.pixels.clone(), shades }
+}
+
+/// Nothing when it cannot be read. It is read once: a new file under the same name shows after the next start.
+priv fn file_of(path: str) -> Vec<u8> needs { std.sys.Env, std.sys.Fs } {
+    let file = if path.starts_with("~/") { "${std.sys.Env.var("HOME") ?? ""}${path[1..]}" } else { path.clone() }
+    let bytes = std.sys.Fs.read_regular_bounded(file, FILE) ?? { return [] }
+    bytes.view_of().to_vec()
+}
+
+priv fn part_of(n: u32, long: u32) -> u32 { std.num.max((n.to_u64() * LONGEST.to_u64() / long.to_u64()).to_u32(), 1) }

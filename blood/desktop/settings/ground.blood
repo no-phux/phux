@@ -1,0 +1,42 @@
+/// What the window lies on: `ground`, `ground-image` and `glass` of `[rune]`.
+namespace desk.settings
+
+priv const GROUNDS: [(desk.base.Ground, str, str); 3] = [(.Flat, "flat", "Color"), (.Gradient, "gradient", "Gradient"), (.Image, "image", "Picture")]
+
+pub fn Read.ground(mut r: Read, layers: [bphux.input.Layer], rune: toml.Value) {
+    if rune.get("glass") is .Some(_) { r.manner.shows = .Some(r.number(place_of(layers, "glass"), rune, "glass", (0.0, 100.0), 0.0) / 100.0) }
+    r.image = rune.get_str("ground-image") ?? ""
+    let .Some(given) = rune.get("ground") else { return }
+    let i = GROUNDS.find_index({ g => given is .Str { v } && v == g.1 }) ?? {
+        r.fault = "${place_of(layers, "ground")}: ground must be flat, gradient or image. It is flat."
+        return
+    }
+    r.manner.ground = GROUNDS[i].0
+    if r.manner.ground is .Image && !(r.image.starts_with("/") || r.image.starts_with("~/")) {
+        r.manner.ground = .Flat
+        r.fault = "${place_of(layers, "ground")}: the picture needs ground-image, a path that begins with / or ~/."
+    }
+}
+
+priv fn ground_at(read: Read) -> u64 { GROUNDS.find_index({ g => g.0 == read.manner.ground }) ?? 0 }
+
+priv fn ground_value(read: Read) -> str { GROUNDS[ground_at(read)].2.clone() }
+
+/// A picture shows as much as its text allows until the person says how much.
+priv fn shows_value(read: Read) -> str {
+    if read.manner.shows is .Some(part) { return "${(part * 100.0).round().to_i64()}%" }
+    if read.manner.ground is .Image { "Automatic" } else { "0%" }
+}
+
+/// The picture is among them once the file names one.
+priv fn step_ground(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+    let read = read_now(s)
+    let n: u64 = if read.image.is_empty() { 2 } else { 3 }
+    write_config(mut s, f, [set_string("rune.ground", GROUNDS[step_of(std.num.min(ground_at(read), n - 1), n, by)].1)], mut out)
+}
+
+priv fn step_shows(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+    let now = ((read_now(s).manner.shows ?? 0.0) * 100.0).round().to_i64()
+    let next = std.num.clamp(now + by * 10, 0, 100)
+    if next != now || read_now(s).manner.shows is .None { write_config(mut s, f, [set_value("rune.glass", "${next}")], mut out) }
+}

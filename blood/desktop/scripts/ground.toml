@@ -1,0 +1,3 @@
+[rune]
+ground = "image"
+ground-image = "~/p/ground.ppm"

@@ -29,6 +29,8 @@ pub struct Window {
     pub detached: Option<Detached> = .None,
     priv frost_light: Option<bool> = .None,
     priv frosted: bool = false,
+    priv wants_clear: bool = false,
+    pub clear: bool = false,
     priv returning: Option<desk.base.PaneRef> = .None,
     priv arrivals: f32 = 0.0,
     pub frames: Vec<Held> = [],

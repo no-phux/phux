@@ -183,6 +183,8 @@ pub enum Ask {
     /// The families for the text in the panes; the first that is there counts. None is the system's own.
     Font { names: Vec<str> },
     Manner { manner: Manner },
+    /// The picture that `Manner.ground` may ask for.
+    Backdrop { path: str },
     /// Which families have letters of one width. The answer is `Ran` with a line for each.
     Fonts { area: str, what: str },
     /// Whether the app opens at login: changes it, or only asks. A Mac answers with `AtLogin`.
@@ -204,6 +206,9 @@ pub enum Motion { Smooth, Snappy }
 @derive(Copy, Eq)
 pub struct Manner {
     pub glass: bool = false,
+    pub ground: Ground = .Flat,
+    /// How much of the picture or the desktop shows, of 1, when the person said it.
+    pub shows: Option<f32> = .None,
     pub finish: Finish = Finish {},
     pub motion: Motion = .Smooth,
     pub smoothing: Smoothing = .Medium,

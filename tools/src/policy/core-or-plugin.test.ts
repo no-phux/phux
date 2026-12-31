@@ -24,6 +24,8 @@ const SETTINGS = [
   "cursor-motion",
   "ended",
   "font",
+  "glass",
+  "ground",
   "icon",
   "interface-style",
   "keys",

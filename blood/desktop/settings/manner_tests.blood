@@ -76,7 +76,7 @@ test "pane material tiles and keys preserve theme and corners" {
     let f = facts()
     let out = desk.base.Out {}
     assert value_of("pane-material", read_now(s), false) == "Classic"
-    update(mut s, f, .Search { text: "glass" }, mut out)
+    update(mut s, f, .Search { text: "frosted" }, mut out)
     assert rows_of(s, false) == ["pane-material"]
     for (msg, name) in [(Msg.Adjust { row: 0, by: 1 }, "Glass"), (.Nudge { by: -1 }, "Classic"), (.Take, "Glass")] {
         out.asks.clear()

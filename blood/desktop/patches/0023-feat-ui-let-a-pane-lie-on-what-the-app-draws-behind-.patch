@@ -1,0 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Wed, 30 Dec 2026 23:34:21 -0500
+Subject: [PATCH] feat(ui): let a pane lie on what the app draws behind it
+
+`PaneState.behind` is the darkest and the lightest of a picture, a gradient or a see-through window under a
+pane. The pane then leaves its background out, also in cells that a program paints in that very color, and
+the least contrast counts against both ends. `ink_on` says the color, for an app that draws letters of its own.
+
+diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
+index a99087abec96ac1bf0cb1325716536dee8011a44..4dd0af7005a309e074d2fd518155ae217f28d1af 100644
+--- a/pkg/ui/terminal/render.blood
++++ b/pkg/ui/terminal/render.blood
+@@ -110,25 +110,34 @@ priv fn rn_resolve_color(palette: vt.Palette, color: vt.Color, fallback: vt.Rgb)
+     }
+ }
+ 
++/// Whether the pane lies on what the app says is `behind` it. A screen that is reversed, or whose program
++/// set a background, keeps that color.
++fn PaneState.is_bare(state: PaneState) -> bool {
++    state.behind is .Some(_) && !state.snap_reverse_video && state.snap_palette.bg_override is .None
++}
++
++/// The color for text of `fg` in a cell of `bg`. Where the cell shows what is `behind`, text is told from
++/// both ends of that, at least as well as from `bg` up to a contrast of 3.
++pub fn PaneState.ink_on(state: PaneState, fg: vt.Rgb, bg: vt.Rgb) -> vt.Rgb {
++    if state.behind is .Some((dark, light)) && state.is_bare() && bg == state.snap_palette.get(.Background) {
++        return ensure_contrast_between(fg, dark, light, std.f32.max(state.min_contrast, std.f32.min(srgb_contrast_ratio(fg, bg), 3.0)))
++    }
++    ensure_min_contrast(fg, bg, state.min_contrast)
++}
++
+ priv fn rn_resolve_run_colors(
+-    palette: vt.Palette,
+-    min_contrast: f32,
++    state: PaneState,
+     style: vt.Style,
+     base_fg: vt.Rgb,
+     base_bg: vt.Rgb,
+ ) -> (vt.Rgb, vt.Rgb) {
+-    let fg0: vt.Rgb = rn_resolve_color(palette, style.fg(), base_fg)
+-    let bg0: vt.Rgb = rn_resolve_color(palette, style.bg(), base_bg)
++    let fg0: vt.Rgb = rn_resolve_color(state.snap_palette, style.fg(), base_fg)
++    let bg0: vt.Rgb = rn_resolve_color(state.snap_palette, style.bg(), base_bg)
+     let is_rev: bool = style.has_attr(vt.ATTR_REVERSE)
+     let fg1: vt.Rgb = if is_rev { bg0 } else { fg0 }
+     let bg1: vt.Rgb = if is_rev { fg0 } else { bg0 }
+     let fg2: vt.Rgb = if style.has_attr(vt.ATTR_DIM) { srgb_dim_toward(fg1, bg1) } else { fg1 }
+-    let fg3: vt.Rgb = if min_contrast > 1.0 {
+-        ensure_min_contrast(fg2, bg1, min_contrast)
+-    } else {
+-        fg2
+-    }
+-    (fg3, bg1)
++    (state.ink_on(fg2, bg1), bg1)
+ }
+ 
+ priv fn rn_underline_style(u: vt.Underline) -> UnderlineStyle {
+@@ -1685,6 +1694,7 @@ priv fn rn_emit_row<Msg>(
+                 if span.end_col > span.start_col && span.start_col < vis_cols {
+                     let s_end: u64 = if span.end_col > vis_cols { vis_cols } else { span.end_col }
+                     let bg: vt.Rgb = rn_resolve_color(state.snap_palette, span.color, base_bg)
++                    if bg == base_bg && state.is_bare() { continue }
+                     rn_paint_col_span(mut v, bidi, span.start_col, s_end, 0.0, ch, step_cw, srgb_to_ui(bg, 1.0))
+                 }
+             }
+@@ -1755,7 +1765,7 @@ priv fn rn_emit_row<Msg>(
+                     continue
+                 }
+                 let r_end: u64 = if run.end_col > vis_cols { vis_cols } else { run.end_col }
+-                let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, run.style, base_fg, base_bg)
++                let (fg, _) = rn_resolve_run_colors(state, run.style, base_fg, base_bg)
+                 if run.pinned {
+                     rn_collect_pinned_cell_art(mut v, run, row_idx, vis_cols, step_cw, ch, scale_factor, fg, method, unmerged_ri, wide_pua, state.media, bidi, block_cursor_col, eff_cursor_text, sel_span, state.selection_fg_override, active, mut vec_prims)
+                 }
+@@ -1788,7 +1798,7 @@ priv fn rn_emit_row<Msg>(
+                 if run.end_col <= run.start_col || run.start_col >= vis_cols || run.style.has_attr(vt.ATTR_HIDDEN) {
+                     continue
+                 }
+-                let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, run.style, base_fg, base_bg)
++                let (fg, _) = rn_resolve_run_colors(state, run.style, base_fg, base_bg)
+                 let font: ui.Font = rn_font_for_style(state, run.style, row_font_pt)
+                 if run.pinned {
+                     rn_emit_pinned_run(
+@@ -2014,7 +2024,7 @@ fn rn_collect_want_glyphs(state: PaneState, mut out: Vec<WantGlyphTex>) {
+                 continue
+             }
+             let r_end: u64 = if run.end_col > vis_cols { vis_cols } else { run.end_col }
+-            let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, run.style, base_fg, base_bg)
++            let (fg, _) = rn_resolve_run_colors(state, run.style, base_fg, base_bg)
+             let n: u64 = run.text.len()
+             let at: u64 = 0u64
+             let cur_col: u64 = run.start_col
+@@ -3394,7 +3404,7 @@ pub fn view_pane_with<Msg>(state: PaneState, cursor: CursorPaint, mut v: ui.View
+         _ => 0u64,
+     }
+ 
+-    let bg_alpha: f32 = rn_clamp_alpha(state.bg_alpha, 1.0, 1.0)
++    let bg_alpha: f32 = if state.is_bare() { 0.0 } else if state.behind is .Some(_) { 1.0 } else { rn_clamp_alpha(state.bg_alpha, 1.0, 1.0) }
+     let dim_alpha: f32 = rn_clamp_alpha(state.dim_alpha, 0.85, 0.0)
+     let root_st: ui.StyleId = v.style(ui.Style {
+         bg: .Some(srgb_to_ui(base_bg, bg_alpha)),
+diff --git a/pkg/ui/terminal/session.blood b/pkg/ui/terminal/session.blood
+index 2b2f749ce7b1aaf64871b5cb4bc497406ac42ada..bbeaa2d8b84dd62a95afb01c704156386f7ee379 100644
+--- a/pkg/ui/terminal/session.blood
++++ b/pkg/ui/terminal/session.blood
+@@ -213,6 +213,8 @@ pub struct PaneState {
+     bold_italic_face: u8 = ui.FACE_MONO,
+     pub color_emoji_icons: bool = false,
+     pub bg_alpha: f32 = 1.0,
++    /// The darkest and the lightest of what the app draws under a pane, which then draws no background itself.
++    pub behind: Option<(vt.Rgb, vt.Rgb)> = .None,
+     pub dim_alpha: f32 = 0.0,
+     pub cursor_blink_enabled: bool = true,
+     pub copy_on_select: bool = false,
+diff --git a/pkg/ui/terminal/theme.blood b/pkg/ui/terminal/theme.blood
+index 10db67a41205d39e3882881ca6ef7e0553341827..4f16c1dea160f35cfa3251f30d5fe8465a28fc5c 100644
+--- a/pkg/ui/terminal/theme.blood
++++ b/pkg/ui/terminal/theme.blood
+@@ -182,6 +182,27 @@ pub fn ensure_min_contrast(fg: vt.Rgb, bg: vt.Rgb, min_ratio: f32) -> vt.Rgb {
+     target
+ }
+ 
++/// `fg`, or the nearest color toward white or black that has `min_ratio` to both `dark` and `light`. Where none
++/// has it, the one of white and black that comes closer.
++pub fn ensure_contrast_between(fg: vt.Rgb, dark: vt.Rgb, light: vt.Rgb, min_ratio: f32) -> vt.Rgb {
++    let ends: (f32, f32) = (th_luminance(dark), th_luminance(light))
++    if !(min_ratio > 1.0) || th_least_contrast(fg, ends) >= min_ratio { return fg }
++    let white: vt.Rgb = vt.Rgb { r: 255u8, g: 255u8, b: 255u8 }
++    let black: vt.Rgb = vt.Rgb { r: 0u8, g: 0u8, b: 0u8 }
++    let target: vt.Rgb = if th_least_contrast(white, ends) >= th_least_contrast(black, ends) { white } else { black }
++    for step in 1..52u64 {
++        let k: u8 = (step * 5u64).to_u8()
++        let cand: vt.Rgb = vt.Rgb { r: th_mix_channel(fg.r, target.r, k), g: th_mix_channel(fg.g, target.g, k), b: th_mix_channel(fg.b, target.b, k) }
++        if th_least_contrast(cand, ends) >= min_ratio { return cand }
++    }
++    target
++}
++
++priv fn th_least_contrast(c: vt.Rgb, ends: (f32, f32)) -> f32 {
++    let lum: f32 = th_luminance(c)
++    std.f32.min(th_contrast_from_lum(lum, ends.0), th_contrast_from_lum(lum, ends.1))
++}
++
+ priv fn th_mix_channel(from: u8, to: u8, t: u8) -> u8 {
+     let k: u32 = t.to_u32()
+     let inv: u32 = 255u32 - k

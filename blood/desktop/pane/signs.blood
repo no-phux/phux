@@ -139,7 +139,7 @@ priv fn ink_at(view: ui.terminal.PaneState, style: vt.Style, x: u64, y: u64, mov
     let (ink, under) = (one_of(shown, style.fg(), plain), one_of(shown, style.bg(), ground))
     if style.has_attr(vt.ATTR_REVERSE) { std.mem.swap(mut ink, mut under) }
     if style.has_attr(vt.ATTR_DIM) { ink = ui.terminal.srgb_dim_toward(ink, under) }
-    if view.min_contrast > 1.0 { ui.terminal.ensure_min_contrast(ink, under, view.min_contrast) } else { ink }
+    view.ink_on(ink, under)
 }
 
 priv fn is_under_block(view: ui.terminal.PaneState, x: u64, y: u64) -> bool {

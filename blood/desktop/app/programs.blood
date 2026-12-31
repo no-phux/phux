@@ -115,10 +115,9 @@ pub fn App.dropped(mut a: App, win: u32, x: f32, y: f32, what: native.Dropped) {
 pub fn App.sync_images(mut a: App, win: u32, mut to: ui.Window) -> bool needs { ui.WindowHost } {
     a.panes.release(win, mut to)
     let w = a.window(win) ?? { return false }
-    a.windows[w].sync_frost(mut to)
     let seen: Vec<desk.base.PaneRef> = []
     for f in a.windows[w].facts.frames { for t in f.tiles { seen.push(t.pane.clone()) } }
-    let changed = false
+    let changed = a.windows[w].sync_frost(mut to)
     for on in seen {
         let n = a.line(on.line) ?? { continue }
         let k = a.lines[n].core.client.panes.find_index({ p => p.id == on.pane }) ?? { continue }

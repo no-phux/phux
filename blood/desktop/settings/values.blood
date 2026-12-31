@@ -10,8 +10,10 @@ priv fn rows_of(s: State, mac: bool) -> Vec<str> {
     rows
 }
 
-priv const SEARCH_TERMS: [(str, str); 18] = [
+priv const SEARCH_TERMS: [(str, str); 20] = [
     ("pane-material", "classic glass translucent"),
+    ("ground", "background image wallpaper photo"),
+    ("glass", "opacity transparent translucent window background"),
     ("repeat", "key repeat keyboard press and hold accent menu"),
     ("motion", "animations smoothness reduce motion"),
     ("keys", "keyboard shortcuts bindings"),
@@ -39,7 +41,7 @@ priv fn matches_setting(name: str, query: str) -> bool {
 
 pub fn value_of(name: str, read: Read, mac: bool) -> str {
     match name {
-        "theme" | "font" | "size" | "pane-material" | "interface-style" | "motion-style" | "motion" | "padding" => appearance_value(name, read),
+        "theme" | "font" | "size" | "ground" | "glass" | "pane-material" | "interface-style" | "motion-style" | "motion" | "padding" => appearance_value(name, read),
         "cursor" | "rounded" | "laser" | "lightning" | "laser-strength" | "cursor-motion" => cursor_value(name, read),
         "scrollback" => "${read.scrollback} lines",
         "repeat" => repeat_label(read.repeat_letters),
@@ -72,6 +74,8 @@ priv fn appearance_value(name: str, read: Read) -> str {
         "theme" => theme_value(read),
         "font" => if read.fonts.is_empty() { "System" } else { read.fonts[0].clone() },
         "size" => "${read.size} pt",
+        "ground" => ground_value(read),
+        "glass" => shows_value(read),
         "pane-material" => if read.manner.glass { "Glass" } else { "Classic" },
         "interface-style" => if read.manner.finish == finish_of("angular") { "Angular" } else { "Rounded" },
         "motion-style" => if read.manner.motion is .Smooth { "Smooth" } else { "Snappy" },

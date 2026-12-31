@@ -1,0 +1,26 @@
+namespace desk.pane
+
+priv fn gray(n: u8) -> ui.Color { ui.Color.srgb(n, n, n, 1.0) }
+
+/// A place of a picture that is no lighter than `light`.
+pub fn picture_ground(light: u8) -> desk.base.Behind { desk.base.Behind { shows: 0.3, top: gray(20), dark: gray(10), light: gray(light) } }
+
+priv fn told(a: vt.Rgb, b: ui.Color) -> f32 { ui.terminal.srgb_contrast_ratio(a, desk.base.bytes_of(b)) }
+
+test "text on a picture is told from its darkest and its lightest place" {
+    let panes = Panes.new()
+    panes.lie_on(.Some(picture_ground(90)))
+    let view = panes.fresh(desk.base.nowhere()).view
+    let ground = view.snap_palette.get(.Background)
+    // It could be read on the theme's color, and not on the light place.
+    let dim = vt.Rgb { r: 130, g: 130, b: 130 }
+    assert told(dim, gray(90)) < 3.0
+    let ink = view.ink_on(dim, ground)
+    assert told(ink, gray(10)) >= 3.0 && told(ink, gray(90)) >= 3.0
+    // A cell with a color of its own shows no picture, and what a program hides stays hidden.
+    assert view.ink_on(dim, vt.Rgb { r: 1, g: 2, b: 3 }) == dim && view.ink_on(ground, ground) == ground
+    // What the person asks for counts there too.
+    panes.behave(desk.base.Manner { contrast: 6.0 })
+    let far = panes.fresh(desk.base.nowhere()).view.ink_on(vt.Rgb { r: 200, g: 200, b: 200 }, ground)
+    assert told(far, gray(90)) >= 6.0
+}

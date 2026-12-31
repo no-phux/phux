@@ -51,6 +51,21 @@ int32_t phux_native_title_room(uint64_t window, uint32_t center, uint32_t *wide,
     return NATIVE_OK;
 }
 
+/* `ui` lays one plain view, which lets nothing through, under the view that it draws in. */
+int32_t phux_native_see_through(uint64_t window, uint32_t on) {
+    NSWindow *w = native_window_of(window);
+    if (!w) return NATIVE_ERR_NO_APP;
+    NSView *solid = nil;
+    for (NSView *v in w.contentView.subviews) if (v.class == NSView.class && v.layer.opaque) solid = v;
+    if (!solid) return NATIVE_ERR_UNSUPPORTED;
+    if (solid.hidden == (on != 0) && w.opaque == (on == 0)) return NATIVE_OK;
+    solid.hidden = on != 0;
+    w.opaque = on == 0;
+    w.backgroundColor = on ? NSColor.clearColor : NSColor.windowBackgroundColor;
+    [w invalidateShadow];
+    return NATIVE_OK;
+}
+
 /* A window behind others, in the Dock or on another desktop is not seen. */
 int32_t phux_native_is_seen(uint64_t window) {
     NSWindow *w = native_window_of(window);
