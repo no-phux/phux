@@ -342,32 +342,3 @@ priv fn menu_mark(f: desk.base.Facts, r: Row, ink: ui.Color, mut v: ui.View<Msg>
         v.canvas_static("symbol-${r.title}-${f.look.kind is .Dark}", ui.Size { w: 20.0, h: 20.0 }) { mut p => menu_symbol(r, ink, mut p) }
     }
 }
-
-priv fn marked_title(f: desk.base.Facts, r: Row, ink: ui.Color, match_ink: ui.Color, mut v: ui.View<Msg>) {
-    let parts = pieces(r.title, r.marks)
-    for k in 0..parts.len() {
-        let face = if parts[k].1 { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }
-        let color = if parts[k].1 { match_ink } else { ink }
-        desk.base.one_line("p${k}", parts[k].0, .Hug, ui.Style { font: ui.Font.sized(f.text_size(desk.base.BODY), face), ..desk.base.words(f.text_size(desk.base.BODY), color) }, mut v)
-    }
-}
-
-/// The title split where the typed words sit, so those letters can be marked.
-priv fn pieces(title: str, marks: [(u64, u64)]) -> Vec<(str, bool)> {
-    if title.is_empty() || marks.is_empty() { return [(title.clone(), false)] }
-    let on: Vec<bool> = []
-    for _ in 0..title.len() { on.push(false) }
-    for m in marks {
-        let end = std.num.min(m.0 + m.1, title.len())
-        let i = m.0
-        while i < end { on[i] = true; i += 1 }
-    }
-    let out: Vec<(str, bool)> = []
-    let at: u64 = 0
-    let hot = on[0]
-    for i in 1..title.len() {
-        if on[i] != hot { out.push((title[at..i].clone(), hot)); at = i; hot = on[i] }
-    }
-    out.push((title[at..].clone(), hot))
-    out
-}

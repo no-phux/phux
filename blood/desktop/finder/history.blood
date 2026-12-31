@@ -1,0 +1,23 @@
+/// The commands that a pane ran, to go back to one.
+namespace desk.finder
+
+/// Hits already found in the history of panes. The app fills `Facts.search` beside the typing.
+pub fn history(f: desk.base.Facts, query: str) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let .Some(s) = f.search else { return out }
+    if s.text != query.trim() { return out }
+    for h in s.hits {
+        let where = if h.computer.is_empty() { h.name.clone() } else { "${h.name} · ${h.computer}" }
+        let (title, from) = around(h.text, h.from)
+        let marks: Vec<(u64, u64)> = if title.is_char_boundary(from + s.text.len()) { [(from, s.text.len())] } else { [] }
+        out.push(Row { title, detail: where, marks, go: .Read { place: h.place.clone(), text: h.text.trim() } })
+    }
+    out
+}
+
+/// A line from a little before `at`, so that the row shows what was found, and where that is now.
+priv fn around(line: str, at: u64) -> (str, u64) {
+    let blank = line.len() - line.trim_start().len()
+    let from = std.num.min(at, std.num.max(blank, if at > 40 { line.floor_char_boundary(at - 24) } else { 0 }))
+    if from <= blank { (line[from..].clone(), at - from) } else { ("…${line[from..]}", at - from + "…".len()) }
+}
