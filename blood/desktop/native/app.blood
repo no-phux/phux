@@ -39,9 +39,9 @@ pub enum AppEvent {
     /// A `Notice` was answered: `button` is empty when the notice itself was clicked, and `reply` with the
     /// `text` that was typed.
     Notice { id: str, button: str, text: str },
-    /// The paths chosen for a `Choice`; none when the person closed the dialog.
+    /// The paths chosen for a `Choice`; none when the person closed the dialog. Or those of a `Dropped.Promised`.
     Chosen { request: str, items: Vec<str> },
-    /// The `Notice` or `Choice` of this id could not be shown.
+    /// The `Notice` or `Choice` of this id could not be shown, or the files of a `Dropped.Promised` did not come.
     Failed { id: str, message: str },
     /// Whether the app opens at login. `message` says why it could not be changed, or is empty.
     Login { state: AtLogin, message: str },
@@ -59,6 +59,9 @@ pub enum Dropped {
     /// Absolute paths of files and folders, and links.
     Items(Vec<str>),
     Text(str),
+    /// macOS. Files that the other app writes only now, such as the picture of a screenshot. `Chosen` or `Failed`
+    /// follows for `request`.
+    Promised { request: str },
 }
 
 /// Capability-gated host service for the app's menu bar and what the system asks of it.
@@ -105,7 +108,7 @@ priv fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
         'c' => AppEvent.Chosen { request: texts[0].clone(), items: app_after_first(texts) }
         'n' if texts.len() == 3u64 => AppEvent.Notice { id: texts[0].clone(), button: texts[1].clone(), text: texts[2].clone() }
         'f' if texts.len() == 2u64 => AppEvent.Failed { id: texts[0].clone(), message: texts[1].clone() }
-        'p' | 't' if texts.len() > 3u64 => dropped_of(texts, raw[0] == 't')
+        'p' | 't' | 'w' if texts.len() > 3u64 => dropped_of(texts, raw[0])
         'd' if texts[0] == "dark" || texts[0] == "light" => AppEvent.Look { dark: texts[0] == "dark" }
         'd' if texts[0] == "still" || texts[0] == "moving" => AppEvent.Still { on: texts[0] == "still" }
         'l' if texts.len() == 2u64 => AppEvent.Login { state: login_state(texts[0]), message: texts[1].clone() }
@@ -114,10 +117,14 @@ priv fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
 }
 
 /// What lies over the edge counts as on it.
-priv fn dropped_of(texts: Vec<str>, is_text: bool) -> AppEvent {
+priv fn dropped_of(texts: Vec<str>, kind: u8) -> AppEvent {
     AppEvent.Dropped {
         window: std.text.parse_u64(texts[0]) ?? 0, x: std.text.parse_u64(texts[1]) ?? 0, y: std.text.parse_u64(texts[2]) ?? 0
-        what: if is_text { .Text(texts[3].clone()) } else { .Items([x.clone() for x in texts[3u64..]]) }
+        what: match kind {
+            't' => .Text(texts[3].clone())
+            'w' => .Promised { request: texts[3].clone() }
+            _ => .Items([x.clone() for x in texts[3u64..]])
+        }
     }
 }
 
