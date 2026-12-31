@@ -73,7 +73,7 @@ async fn stalled_peer(
     let mut acceptor = phux_server::transport::tls::acceptor_from_pem(&cert, &key).unwrap();
     let mut roots = rustls::RootCertStore::empty();
     roots.add(ca).unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(phux_dial::tls::provider());
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots),
         Arc::clone(&provider),

@@ -91,7 +91,7 @@ async fn handshake_as(
         }
     });
 
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(phux_dial::tls::provider());
     let config = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("client protocol versions")
