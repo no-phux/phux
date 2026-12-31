@@ -20,6 +20,7 @@ pub(super) async fn spawn(mut here: Server, computer: &str, args: SpawnArgs) -> 
         ("--app with --satellite", args.app.is_some(), LATER),
         ("--window with --satellite", args.window.is_some(), LATER),
         ("--display with --satellite", args.display, LATER),
+        ("--parent with --satellite", args.parent.is_some(), LATER),
     ])?;
     // The target was on another computer, and this runs there by now.
     let target = args.target.as_deref().filter(|_| far::asked().is_none());
