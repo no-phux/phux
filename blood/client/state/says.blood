@@ -15,6 +15,7 @@ pub fn Core.say_state(mut c: Core, i: u64, l: bphux.server.Link, v: bphux.server
     c.client.panes[i].frozen = match r.live.status { .Some(s) => s.note == "frozen", .None => false }
     c.client.panes[i].ask = c.question(l, v, r)
     c.client.panes[i].notices = b.notices
+    c.client.panes[i].starter = match b.starter { .Some(key) => if v.row(key) is .Some(_) { .Some(PaneId.local(number_of(v, key))) } else { .None }, .None => .None }
     if !b.notices.counts() { c.client.panes[i].bell = false }
     c.mark(c.client.panes[i].id.clone(), row_unseen(r))
 }

@@ -17,8 +17,8 @@ pub enum Overlay {
     /// Enter did nothing. `title` is a plugin's or a question,
     /// for `Ask.Plugin`, `Ask.Lua` and `Ask.Reply`.
     Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "", title: str = "", terms: Terms = Terms {} },
-    /// Runs `yes` when confirmed.
-    Confirm { text: str, yes: Action },
+    /// Runs `yes` when confirmed, or `more` at the key `a`, which `text` names.
+    Confirm { text: str, yes: Action, more: Option<Action> = .None },
     /// Numbers on every pane; a digit focuses one.
     PaneNumbers,
     /// The keyboard is in the sidebar, on this row of it.

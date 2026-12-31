@@ -58,7 +58,7 @@ pub(super) async fn start(
     let cwd = Some(ready.cwd().to_path_buf());
     let mut opening = open::opening(ready.argv().to_vec(), cwd, ready.env(), restore)?;
     // How it ended is there to be read.
-    open::keeps(&mut opening, true);
+    open::keeps(&mut opening, true, None);
 
     let mine = Starting {
         operation: wire::OperationId::from_bytes(*Uuid::new_v4().as_bytes()),

@@ -9,7 +9,7 @@ use phux_client::blocks::{BlockRow, LinkError, same, terminal};
 use phux_client::project_identity::discover;
 use phux_client::spawn::parse_idempotency_key;
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::{BlockKey, Notices, OnEnd, Open, Outcome, PlaceAt, RunState};
+use phux_core::block::{BlockKey, Notices, OnEnd, Open, Outcome, Parent, PlaceAt, RunState};
 use phux_core::resource::TerminalLaunch;
 use phux_core::session::Attrs;
 use phux_core::{SessionKey, SessionLifetime};
@@ -104,6 +104,8 @@ pub(super) struct ToMake {
     pub keep: bool,
     /// What a person hears of it; what its session says if left out.
     pub notices: Option<Notices>,
+    /// What it counts as started by, if that is not the caller.
+    pub parent: Option<Parent>,
     pub operation: Option<wire::OperationId>,
     pub at: Result<PlaceAt, Refusal>,
 }
@@ -312,18 +314,11 @@ pub(super) async fn spawn(mut server: Server, args: SpawnArgs) -> Done {
     if let Some(computer) = args.satellite.clone() {
         return super::spawn_there::spawn(server, &computer, args).await;
     }
-    without(&[
-        (
-            "--idempotency-key",
-            args.display && args.idempotency_key.is_some(),
-            "leave out one of the two: `--display` makes two blocks, and a key is for one",
-        ),
-        (
-            "--parent",
-            args.parent.is_some(),
-            "leave it out; `--target` says beside which block it opens",
-        ),
-    ])?;
+    without(&[(
+        "--idempotency-key",
+        args.display && args.idempotency_key.is_some(),
+        "leave out one of the two: `--display` makes two blocks, and a key is for one",
+    )])?;
     let operation = named(args.idempotency_key.as_deref())?;
     let at = where_to(
         &mut server,
@@ -333,21 +328,29 @@ pub(super) async fn spawn(mut server: Server, args: SpawnArgs) -> Done {
         args.ratio,
     )
     .await;
+    // One that is gone still answers a request that was carried out before.
+    let (parent, at) = match (args.parent.as_deref(), at) {
+        (Some(parent), Ok(at)) => match server.parent(parent).await {
+            Ok((parent, home)) => (Some(parent), Ok(with_its_parent(&args, at, home))),
+            Err(why) => (None, Err(why)),
+        },
+        (_, at) => (None, at),
+    };
     let keep = args.retain.is_some();
     let notices = args.notify.map(NotifyModeArg::notices);
     let made = if let (Some(browser), Some(url)) = (&args.app, &args.browser) {
         let mut page = page_at(browser, url, &args.command)?;
-        keeps(&mut page, keep);
+        keeps(&mut page, keep, parent);
         page.block.notices = notices;
         put(&mut server, page, operation, at).await?
     } else if let Some(name) = args.app {
         let mut app = window::app(name, args.command, args.cwd)?;
-        keeps(&mut app, keep);
+        keeps(&mut app, keep, parent);
         app.block.notices = notices;
         put(&mut server, app, operation, at).await?
     } else if let Some(name) = &args.window {
         let mut screen = window::shown(name)?;
-        keeps(&mut screen, keep);
+        keeps(&mut screen, keep, parent);
         screen.block.notices = notices;
         put(&mut server, screen, operation, at).await?
     } else {
@@ -358,6 +361,7 @@ pub(super) async fn spawn(mut server: Server, args: SpawnArgs) -> Done {
             restore: None,
             keep,
             notices,
+            parent,
             operation,
             at,
         };
@@ -426,12 +430,25 @@ pub(super) async fn program(
 /// answers a request that was carried out before.
 pub(super) async fn make_terminal(server: &mut Server, want: ToMake) -> Result<Made, Refusal> {
     let mut block = opening(want.argv, want.cwd, want.env, want.restore)?;
-    keeps(&mut block, want.keep);
+    keeps(&mut block, want.keep, want.parent);
     block.block.notices = want.notices;
     put(server, block, want.operation, want.at).await
 }
 
-pub(super) const fn keeps(block: &mut Opening, keep: bool) {
+/// Without a place of its own, a new block is in the session of its parent.
+fn with_its_parent(args: &SpawnArgs, at: PlaceAt, home: Option<SessionKey>) -> PlaceAt {
+    match home {
+        Some(session) if args.target.is_none() && args.session.is_none() => PlaceAt::NewTab {
+            session,
+            index: None,
+            name: None,
+        },
+        _ => at,
+    }
+}
+
+pub(super) const fn keeps(block: &mut Opening, keep: bool, parent: Option<Parent>) {
+    block.block.parent = parent;
     if keep {
         block.block.on_end = OnEnd::Keep;
     }

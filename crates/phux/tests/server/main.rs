@@ -36,6 +36,7 @@ mod by_address;
 mod came;
 mod care;
 mod chats;
+mod children;
 mod cli;
 mod cli_asks;
 mod cli_watch;

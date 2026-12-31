@@ -22,6 +22,24 @@ test "one read asks about the pane the keys before it chose" {
     assert !r.did.any({ a => a is .ClosePane { .. } }) && r.core.client.overlay is .None
 }
 
+test "a kill counts what was started from the pane, and only a takes that along" {
+    for (key, gone) in [("y", "1"), ("a", "3 2 1"), ("\r", "")] {
+        let r = Rig.new("")
+        r.core.client.panes[1].starter = .Some(pid(1))
+        r.core.client.panes[2].starter = .Some(pid(2))
+        r.send("\x01x")
+        assert r.core.client.overlay is .Some(.Confirm { text, .. }) && text.contains("2 panes started from it go on")
+        r.send(key)
+        let ended: Vec<str> = []
+        for a in r.did {
+            if a is .ClosePane { pane } { ended.push("${pane.id}") }
+            if a is .ClosePanes { panes, .. } { for p in panes { ended.push("${p.id}") } }
+        }
+        std.test.assert_eq("closed by ${key}", std.text.join(ended, " "), gone)
+        assert r.core.client.overlay is .None
+    }
+}
+
 test "what was typed for a program that is gone is left out up to the next pause" {
     let r = Rig.new("")
     assert !r.input.leave_out(false, r.now)

@@ -89,7 +89,7 @@ pub use event::{Change, DataAt, Event, Looked, LookedAt, SessionOn, Subscription
 pub use facts::{EndsWith, Facts};
 pub use fault::{Fault, Unreadable};
 pub use greeting::{
-    ASK_MANY, FOR_READER, FOR_RUN, LEGACY_CAPS, OPEN_LINK, TYPED, VERSION, offered_version,
+    ASK_MANY, FOR_READER, FOR_RUN, LEGACY_CAPS, OPEN_LINK, PARENT, TYPED, VERSION, offered_version,
     refuse_version,
 };
 pub use json::{MAX_NESTING, Record};
@@ -112,7 +112,7 @@ pub use record::{
     Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, MAX_TAGS,
     Notices, OnEnd, Why,
 };
-pub use request::{Apart, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
+pub use request::{Apart, NewBlock, NewStack, NewTab, Op, Parent, PlaceAt, StartNow};
 pub use run::{
     CloseTarget, Outcome, Owed, PendingClose, PendingStop, ProcIdentity, Run, RunState, StopBy,
 };

@@ -79,7 +79,14 @@ priv fn on_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: 
         "kill-pane" => {
             let .Some(p) = focus else { return .None }
             let name = match c.pane(p) { .Some(x) => " (${bphux.screen.pane_name(x)})", .None => "" }
-            .Some(confirm("Kill pane ${p.address()}${name} and what runs in it?", .ClosePane { pane: p.clone() }))
+            let text = "Kill pane ${p.address()}${name} and what runs in it?"
+            let yes = bphux.state.Action.ClosePane { pane: p.clone() }
+            let panes = c.started_from(p)
+            let n = panes.len()
+            if n == 0 { return .Some(confirm(text, yes)) }
+            let told = if n == 1 { "1 pane started from it goes on running. Press a to kill that too." } else { "${n} panes started from it go on running. Press a to kill those too." }
+            panes.push(p.clone())
+            .Some(.Show { overlay: .Confirm { text: "${text} ${told}", yes, more: .Some(.ClosePanes { panes, undo: true }) } })
         },
         "move-pane" => move_pane(c, focus, a),
         // Its program keeps running, in no tab.

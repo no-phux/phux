@@ -74,6 +74,7 @@ pub fn new_block(creator: &str) -> NewBlock {
         bound_to: None,
         runs_in: None,
         acts_for: None,
+        parent: None,
         reach: Reach::Granted,
         external: None,
         borrow: false,
@@ -359,7 +360,7 @@ impl Host {
         self.tell_live(key, &was, &is);
     }
 
-    /// A change that is not of the kind this module keeps.
+    /// A change of a kind not kept here.
     pub fn something_else(&mut self, session: SessionKey) {
         let count = self.counts.entry(session).or_default();
         *count += 1;

@@ -57,7 +57,8 @@ pub(super) const LAST_WITHIN: Duration = Duration::from_secs(2);
 const NAME_CHARS: usize = 128;
 
 /// The `features` of `HELLO_OK`.
-const TAKES: [&str; 4] = [
+const TAKES: [&str; 5] = [
+    wire::PARENT,
     wire::FOR_READER,
     wire::FOR_RUN,
     wire::OPEN_LINK,

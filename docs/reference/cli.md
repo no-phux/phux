@@ -3748,6 +3748,11 @@ Flags:
                                  TARGET` asks on a terminal and refuses with
                                  exit 2 when stdin is not one. `--server` never
                                  asks.
+      --children                 Kill the panes that were started from it too,
+                                 and those started from them. Without it they go
+                                 on running, and the question before the kill
+                                 says how many there are and takes `a` for all
+                                 of them.
       --json                     Print JSON instead of text (`phux help json`).
       --remote <HOST>            Use the server on another machine (`phux help
                                  remote`).
@@ -3761,6 +3766,8 @@ Examples:
     $ phux kill work:logs
 
     $ phux kill --yes work
+
+    $ phux kill --yes --children @7
 
     $ phux kill --server
 
@@ -8160,9 +8167,11 @@ Flags:
                                   the same key (32 hex digits) and the same
                                   request answers the first pane instead of
                                   spawning another.
-      --parent <PANE>             The pane the new one is a child of, folded
-                                  under it in lists; `none` for no parent.
-                                  Default: the pane this runs in.
+      --parent <PANE>             The pane the new one counts as started by,
+                                  `started_by` in `phux ls --json`; `none` for
+                                  no pane. Default: the pane this runs in.
+                                  Without `--target` or `--session`, the new
+                                  pane is in its session.
       --app <NAME>                Open a desktop app as a tile; its arguments
                                   follow `--`. On Linux it has a screen of its
                                   own, on a Mac it is also on yours.
@@ -8204,6 +8213,8 @@ Examples:
     $ phux spawn --satellite box --target @7 --split vertical
 
     $ phux spawn --notify off -- npm run watch
+
+    $ phux spawn --parent @7 -- npm test
 
     $ phux spawn --json -c /tmp
 ```

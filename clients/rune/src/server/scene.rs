@@ -162,6 +162,7 @@ impl Scene {
             bound_to,
             runs_in: None,
             acts_for: None,
+            parent: None,
             reach: Reach::Granted,
             external: (!is_shell).then(|| "it".parse().unwrap()),
             borrow: false,

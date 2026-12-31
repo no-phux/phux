@@ -51,6 +51,10 @@ pub const TYPED: &str = "typed";
 /// would pass over it and take a single choice.
 pub const ASK_MANY: &str = "ask_many";
 
+/// Of `HELLO_OK`'s `features`: a new block may name its
+/// [`Parent`](super::Parent). A server that does not say so would pass over it.
+pub const PARENT: &str = "parent";
+
 const HELLO: u8 = 0x01;
 
 /// The 1.x capability record in every 2.0 `HELLO`: what a 1.x client that

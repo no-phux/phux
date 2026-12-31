@@ -115,6 +115,9 @@ priv fn read_block(c: std.json.Cursor) -> Block fails { std.json.Bad, std.Malfor
     b.notices = notices_of(c.opt_str("notices")? ?? "") ?? .On
     if c.opt_field("detached")? is .Some(d) { b.detached = .Some(read_why(d.field("why")?)?) }
     b.bound_to = opt_key(c, "bound_to")?
+    if c.opt_field("started_by")? is .Some(by) {
+        if carried(by.field("party")?, "block")? is .Some(r) { b.starter = .Some(key_of(r, "block")?) }
+    }
     if c.opt_field("runs_in")? is .Some(r) { b.runs_in = .Some((key_of(r, "host")?, key_of(r, "block")?)) }
     let facts = c.field("facts")?
     b.can_run_again = facts.bool_or("can_run_again", false)?

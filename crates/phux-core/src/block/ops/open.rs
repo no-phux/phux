@@ -11,7 +11,7 @@ use crate::block::names::CreatorName;
 use crate::block::open::{Extra, Kept, Open};
 use crate::block::party::{ActsFor, Attribution, Claim, Evidence, Party, Reach, Role};
 use crate::block::record::{Block, Chosen, Home};
-use crate::block::request::{Filled, NewBlock, PlaceAt, StartNow};
+use crate::block::request::{Filled, NewBlock, Parent, PlaceAt, StartNow};
 use crate::block::rule::Record;
 use crate::block::run::{CloseTarget, Run, RunState};
 use crate::keys::{BlockKey, CreatorGeneration, Revision, RunId, SessionKey};
@@ -116,6 +116,7 @@ impl Work<'_> {
             self.may(Verb::Organize, Record::Block(parent))?;
             self.not_closing(CloseTarget::Block(parent))?;
         }
+        let started_by = self.starter(new, filled, on)?;
         let run = self.first_run(new, on, last_run)?;
         let alias = self.take_number()?;
         let block = self.record_of(new, filled, key, session);
@@ -133,6 +134,7 @@ impl Work<'_> {
             chosen: chosen.into(),
             alias,
             revision,
+            started_by: started_by.into(),
             acts_for: self.acts_for(new, key, on)?,
             home: on.map_or(Home::Here, Home::On),
             run: run.map(Into::into),
@@ -154,6 +156,48 @@ impl Work<'_> {
         self.write(block);
         self.reply.blocks.push(Opened { block: key, alias });
         Ok(key)
+    }
+
+    /// Who a new block counts as started by: the caller, unless it names
+    /// another block. That is only its word, and is kept as such.
+    fn starter(
+        &self,
+        new: &NewBlock,
+        filled: &Filled,
+        on: Option<HostKey>,
+    ) -> Result<Attribution, Refusal> {
+        let Some(parent) = new.parent else {
+            return Ok(filled.started_by.clone());
+        };
+        if on.is_some() {
+            return Err(Refusal::Invalid("a parent is on the same host"));
+        }
+        let Parent::Block(key) = parent else {
+            let evidence = match &self.caller.evidence {
+                Evidence::Relayed { by } => Evidence::Relayed { by: *by },
+                _ => Evidence::Issued,
+            };
+            return Ok(Attribution {
+                party: Party::Principal(self.caller.actor.principal.clone().into()).into(),
+                evidence: evidence.into(),
+                label: None,
+            });
+        };
+        self.may(Verb::Organize, Record::Block(key))?;
+        self.not_closing(CloseTarget::Block(key))?;
+        let block = self.block(key)?;
+        if block.home != Home::Here {
+            return Err(Refusal::Invalid("a parent is on the same host"));
+        }
+        let party = Party::Block(self.reference(block)).into();
+        if filled.started_by.party == party {
+            return Ok(filled.started_by.clone());
+        }
+        Ok(Attribution {
+            party,
+            evidence: Evidence::Unconfirmed.into(),
+            label: block.name.clone(),
+        })
     }
 
     /// The next number for a block, which is then spent.

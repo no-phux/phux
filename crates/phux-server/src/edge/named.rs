@@ -5,8 +5,8 @@
 //! and for what was never there.
 
 use phux_core::block::{
-    BlockKey, BlockRef, CloseTarget, LayoutNode, NewBlock, NewStack, NewTab, Op, Party, PlaceAt,
-    Record, Role, Why,
+    BlockKey, BlockRef, CloseTarget, LayoutNode, NewBlock, NewStack, NewTab, Op, Parent, Party,
+    PlaceAt, Record, Role, Why,
 };
 
 use super::seen::Seen;
@@ -146,6 +146,7 @@ fn in_block(new: &NewBlock) -> Vec<Named> {
         bound_to,
         runs_in,
         acts_for,
+        parent,
         reach: _,
         external: _,
         borrow: _,
@@ -155,7 +156,11 @@ fn in_block(new: &NewBlock) -> Vec<Named> {
     let bound_to = bound_to.map(Named::from);
     let runs_in = runs_in.map(Named::Block);
     let acts_for = acts_for.as_ref().and_then(role);
-    [bound_to, runs_in, acts_for]
+    let parent = match parent {
+        Some(Parent::Block(block)) => Some(Named::from(*block)),
+        Some(Parent::Nobody) | None => None,
+    };
+    [bound_to, runs_in, acts_for, parent]
         .into_iter()
         .flatten()
         .collect()

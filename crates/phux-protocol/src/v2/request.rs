@@ -74,7 +74,7 @@ pub enum PlaceAt {
 }
 
 /// A block to make, as its opener describes it. What only the server can
-/// say about it, such as who opened it, has no field.
+/// say about it, such as who really opened it, has no field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NewBlock {
     /// Exactly this key, because another host already chose it: a host link
@@ -99,6 +99,10 @@ pub struct NewBlock {
     /// Whose work it does. Absent: whoever the caller acts for, else the
     /// caller, or unknown where that would have the block work for itself.
     pub acts_for: Option<Role>,
+    /// The block it counts as started by, if that is not the caller. Kept as
+    /// [`super::Block::started_by`], as something that was only said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Parent>,
     /// Who may see that it exists.
     pub reach: Reach,
     /// The creator's own id for it. A creator's announcement needs one: it is
@@ -113,6 +117,16 @@ pub struct NewBlock {
     /// session says. Given, it takes the right to organize the session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notices: Option<Notices>,
+}
+
+/// What a new block counts as started by, where its opener says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Parent {
+    /// No block, though one may be asking.
+    Nobody,
+    /// This block, of the same host.
+    Block(BlockKey),
 }
 
 /// Whether a new block starts.

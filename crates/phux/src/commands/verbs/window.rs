@@ -67,6 +67,7 @@ struct Way {
 pub(super) async fn with_a_screen(server: &mut Server, want: ToMake) -> Result<Made, Refusal> {
     let mut screen = phux_window::app(&Options::default())?;
     screen.block.notices = want.notices;
+    screen.block.parent = want.parent;
     let screen = Request::open(&screen, want.at?, None);
     let applied = server.make(None, &screen).await?;
     let screen = applied.blocks.first().map(|made| made.block);

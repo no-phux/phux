@@ -79,6 +79,11 @@ server and `PHUX_TERMINAL_ID` is its numeric ID; match `phux resource show
 companion IPC by both socket and key: names and numeric IDs are not unique
 across servers.
 
+`phux spawn --parent @N -- COMMAND …` makes the new pane count as started by `@N`,
+as one is that a program in `@N` spawns: `started_by` in `phux ls --json` names it,
+with the evidence `unconfirmed`. `phux kill @N` says how many such panes go on
+running, and `phux kill --children @N` ends them too.
+
 `phux spawn --target @N --split vertical --ratio 0.56 -- COMMAND …` runs it on
 the right with 44% of the split (`horizontal` for below), without attaching
 or selecting a pane. In the mobile app opt in under **Settings → Labs →

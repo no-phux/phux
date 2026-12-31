@@ -394,6 +394,7 @@ fn new_block(name: &CreatorName, announce: &Announce) -> NewBlock {
         bound_to: None,
         runs_in: None,
         acts_for: Some(Role::Unknown),
+        parent: None,
         reach: Reach::OwnerOnly,
         external: Some(announce.external.clone()),
         borrow: false,

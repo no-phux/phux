@@ -23,6 +23,7 @@ pub fn new_block() -> NewBlock {
         bound_to: None,
         runs_in: None,
         acts_for: None,
+        parent: None,
         reach: Reach::Granted,
         external: None,
         borrow: false,

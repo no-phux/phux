@@ -1,8 +1,8 @@
 //! Opening blocks, alone and by the tab.
 
 use phux_core::block::{
-    ActsFor, Axis, BlockRef, Claim, CloseTarget, Evidence, Home, LayoutNode, NewBlock, NewTab,
-    Notices, Op, Party, PlaceAt, Record, Refusal, Role, Share, Side,
+    ActsFor, Axis, BlockRef, Caller, Claim, CloseTarget, Evidence, Home, LayoutNode, NewBlock,
+    NewTab, Notices, Op, Open, Parent, Party, PlaceAt, Record, Refusal, Role, Share, Side,
 };
 use phux_core::{Attrs, SessionLifetime, Verb};
 
@@ -189,6 +189,53 @@ fn a_block_records_who_opened_it_and_for_whom() {
             Err(Refusal::Invalid(_))
         ));
     }
+}
+
+/// A parent that somebody names is kept as said, not as known, and only where
+/// they may arrange the parent.
+#[test]
+fn a_new_block_counts_as_started_by_the_parent_it_names() {
+    let mut host = Host::new();
+    let session = host.work();
+    let lead = host.block(new_tab(session));
+    let other = host.block(new_tab(session));
+    let child = |parent| {
+        let parent = Some(parent);
+        open(
+            NewBlock {
+                parent,
+                ..new_block(LOCAL)
+            },
+            new_tab(session),
+        )
+    };
+    let started_by = |host: &mut Host, caller: &Caller, parent| {
+        let made = host.try_as(caller, child(parent)).unwrap();
+        let block = host.model.block(made.reply.blocks[0].block).unwrap();
+        block.started_by.known.clone()
+    };
+    let is = |block| Open::from(Party::Block(BlockRef { host: HOST, block }));
+
+    let said = started_by(&mut host, &owner(), Parent::Block(lead));
+    assert_eq!(said.party, is(lead));
+    assert_eq!(said.evidence, Evidence::Unconfirmed.into());
+    let caller = from_block(lead);
+    let known = started_by(&mut host, &caller, Parent::Block(lead));
+    assert_eq!(known, caller.attribution(), "it is the caller itself");
+    let said = started_by(&mut host, &caller, Parent::Block(other));
+    assert_eq!(said.party, is(other));
+    let nobody = started_by(&mut host, &caller, Parent::Nobody);
+    assert_eq!(nobody.party, owner().attribution().party);
+
+    host.forbidden = vec![(Verb::Organize, Record::Block(lead))];
+    let refused = host.refused(child(Parent::Block(lead)));
+    assert!(
+        matches!(refused, Refusal::Unauthorized { .. }),
+        "{refused:?}"
+    );
+    host.forbidden.clear();
+    host.ok(close(CloseTarget::Block(lead), 0));
+    host.refused(child(Parent::Block(lead)));
 }
 
 #[test]

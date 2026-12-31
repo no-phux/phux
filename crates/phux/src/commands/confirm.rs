@@ -30,8 +30,32 @@ pub(crate) fn consent_for(
     action: &str,
     answer: impl FnOnce() -> Option<String>,
 ) -> Result<(), ExitCode> {
+    asked(json, yes, interactive, (action, None), answer).map(drop)
+}
+
+/// [`confirmed_for`] where a person may also answer `a`, for more than the
+/// verb does by itself: `more` says what. Whether they did.
+pub(crate) fn confirmed_or_more(
+    json: bool,
+    yes: bool,
+    action: &str,
+    more: &str,
+) -> Result<bool, ExitCode> {
+    let stdin = io::stdin();
+    let interactive = stdin.is_terminal();
+    let action = (action, Some(more));
+    asked(json, yes, interactive, action, || read_answer(&stdin))
+}
+
+fn asked(
+    json: bool,
+    yes: bool,
+    interactive: bool,
+    (action, more): (&str, Option<&str>),
+    answer: impl FnOnce() -> Option<String>,
+) -> Result<bool, ExitCode> {
     if yes {
-        return Ok(());
+        return Ok(false);
     }
     // What is asked is about the pane there, not the one of that number here.
     let there = crate::commands::attach::far::on_there();
@@ -46,9 +70,12 @@ pub(crate) fn consent_for(
         ));
     }
     // Interactive prompt deliberately has no diagnostic label or newline.
-    eprint!("phux: {action}? [y/N] ");
-    if answer().is_some_and(|reply| is_yes(&reply)) {
-        return Ok(());
+    let more = more.map(|more| format!(", a: {more}"));
+    eprint!("phux: {action}? [y/N{}] ", more.as_deref().unwrap_or(""));
+    let reply = answer().unwrap_or_default();
+    let is_more = more.is_some() && reply.trim().eq_ignore_ascii_case("a");
+    if is_more || is_yes(&reply) {
+        return Ok(is_more);
     }
     if json {
         return Err(refuse(json, format!("{action}: not confirmed")));
@@ -102,6 +129,20 @@ mod tests {
             consent_for(false, false, false, "kill x", || unreachable!("never asks")),
             Err(ExitCode::from(NOT_CONFIRMED))
         );
+    }
+
+    #[test]
+    fn a_takes_more_only_where_it_was_offered() {
+        let says = |more, reply: &str| {
+            asked(false, false, true, ("kill x", more), || {
+                Some(reply.to_owned())
+            })
+        };
+        assert_eq!(says(Some("those too"), "a\n"), Ok(true));
+        assert_eq!(says(Some("those too"), "y\n"), Ok(false));
+        let no = Err(ExitCode::from(NOT_CONFIRMED));
+        assert_eq!(says(Some("those too"), "\n"), no);
+        assert_eq!(says(None, "a\n"), no);
     }
 
     /// Under `--json` an unconfirmed verb still exits 2 having sent nothing;

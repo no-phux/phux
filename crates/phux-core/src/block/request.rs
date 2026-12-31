@@ -19,7 +19,7 @@ use crate::session::Attrs;
 
 mod new;
 
-pub use new::{Filled, NewBlock, NewStack, NewTab, PlaceAt, StartNow};
+pub use new::{Filled, NewBlock, NewStack, NewTab, Parent, PlaceAt, StartNow};
 
 /// How a block gets a name that no other block has ([`Op::BlockRename`]):
 /// with `-2` or the next free number behind it. It keeps the one it has if

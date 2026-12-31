@@ -40,6 +40,7 @@ async fn place(server: &mut Server, ready: launch::TerminalReady) -> Done {
             restore,
             keep: false,
             notices: None,
+            parent: None,
             operation: None,
             at: Ok(at),
         },

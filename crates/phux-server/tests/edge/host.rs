@@ -291,6 +291,7 @@ pub fn new_block(name: Option<&str>, reach: Reach, bound_to: Option<BlockKey>) -
         bound_to,
         runs_in: None,
         acts_for: None,
+        parent: None,
         reach,
         external: None,
         borrow: false,

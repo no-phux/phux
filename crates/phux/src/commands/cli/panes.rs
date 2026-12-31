@@ -3,6 +3,9 @@
 use crate::commands::{JsonOpt, NotifyModeArg, Refused, SpawnSplit, resize};
 use usage::{Args, Subcommands};
 
+/// What `spawn --parent` says for no parent.
+pub(crate) const NO_PARENT: &str = "none";
+
 /// Create a pane without attaching
 ///
 /// With `--target`, the server creates and places the pane atomically
@@ -20,6 +23,7 @@ use usage::{Args, Subcommands};
     example = "phux spawn --target @7 --split vertical -- npm run dev",
     example = "phux spawn --satellite box --target @7 --split vertical",
     example = "phux spawn --notify off -- npm run watch",
+    example = "phux spawn --parent @7 -- npm test",
     example = "phux spawn --json -c /tmp"
 )]
 pub(crate) struct SpawnArgs {
@@ -74,9 +78,10 @@ pub(crate) struct SpawnArgs {
     #[usage(long = "idempotency-key", value_name = "HEX32")]
     pub(crate) idempotency_key: Option<String>,
 
-    /// The pane the new one is a child of, folded under it in lists;
-    /// `none` for no parent. Default: the pane this runs in.
-    #[usage(long, value_name = "PANE", conflicts("--satellite"))]
+    /// The pane the new one counts as started by, `started_by` in
+    /// `phux ls --json`; `none` for no pane. Default: the pane this runs in.
+    /// Without `--target` or `--session`, the new pane is in its session.
+    #[usage(long, value_name = "PANE", complete = crate::commands::completers::targets, conflicts("--satellite"))]
     pub(crate) parent: Option<String>,
 
     /// Open a desktop app as a tile; its arguments follow `--`. On Linux it

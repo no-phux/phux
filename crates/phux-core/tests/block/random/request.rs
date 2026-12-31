@@ -332,6 +332,7 @@ impl Machine {
             bound_to: new.bound.and_then(|pick| self.a_block(pick)),
             runs_in: runs_in.map(|key| self.reference(key)),
             acts_for: self.acts(new.acts, creator),
+            parent: None,
             reach: reach(new.private),
             external: id.map(|id| id.parse().unwrap()),
             start: match new.start {

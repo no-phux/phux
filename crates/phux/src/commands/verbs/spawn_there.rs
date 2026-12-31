@@ -42,7 +42,7 @@ pub(super) async fn spawn(mut here: Server, computer: &str, args: SpawnArgs) -> 
         cwd: args.cwd.map(PathBuf::from),
         ..TerminalLaunch::default()
     })?;
-    keeps(&mut block, args.retain.is_some());
+    keeps(&mut block, args.retain.is_some(), None);
     block.block.notices = args.notify.map(NotifyModeArg::notices);
     let tab = where_to(&mut there, None, None, SpawnSplit::Vertical, 0.5).await;
     let mut made = put(&mut there, block, operation, tab).await?;
