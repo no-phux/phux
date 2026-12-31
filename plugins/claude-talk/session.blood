@@ -132,8 +132,9 @@ priv fn Session.takes_note(mut s: Session, n: std.json.DocNode, kind: str, uuid:
 /// The line that it goes on from. After a compaction that is where it stood, though Claude no longer has it in mind.
 priv fn Session.before(s: Session, n: std.json.DocNode) -> Option<u64> {
     if text_at(n, "subtype") != .Some("compact_boundary") { return s.place(text_at(n, "parentUuid")) }
-    s.place(text_at(n, "logicalParentUuid")) ?? { return if s.lines.is_empty() { .None } else { .Some(s.lines.len() - 1) } }
-    s.place(text_at(n, "logicalParentUuid"))
+    if s.place(text_at(n, "logicalParentUuid")) is .Some(at) { return .Some(at) }
+    // The file doesn't always have that line.
+    if s.lines.is_empty() { .None } else { .Some(s.lines.len() - 1) }
 }
 
 priv fn Session.place(s: Session, uuid: Option<str>) -> Option<u64> {
