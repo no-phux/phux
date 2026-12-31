@@ -3,7 +3,7 @@
 
 use super::{ActionSpec, Palette};
 
-/// Why the scroll actions have no palette row.
+/// Why scrolling by half a page has no palette row.
 const SCROLL: &str =
     "made for a key, such as `\"S-PageUp\" = \"scroll-page-up\"` in `[keybindings.global]`";
 
@@ -24,18 +24,10 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
     hidden! { "clear-selection",
     "it only means something as an entry of `[keybindings.modes.copy-mode]`",
     "In copy mode, drop the selection and stay where you are" },
-    hidden! { "scroll-page-up", SCROLL,
-    "Scroll the focused pane's history up a page" },
-    hidden! { "scroll-page-down", SCROLL,
-    "Scroll the focused pane's history down a page" },
     hidden! { "scroll-half-page-up", SCROLL,
     "Scroll the focused pane's history up half a page" },
     hidden! { "scroll-half-page-down", SCROLL,
     "Scroll the focused pane's history down half a page" },
-    hidden! { "scroll-to-top", SCROLL,
-    "Scroll the focused pane to the top of its history" },
-    hidden! { "scroll-to-bottom", SCROLL,
-    "Scroll the focused pane back to the live screen" },
     hidden! { "answer-pick",
     "it is what a row of the `phux pick` picker does",
     "Answer a `phux pick` in a pane: type the choice and Enter, or Escape",
@@ -96,11 +88,6 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
     "Collapse or expand one project group in the sidebar's \
                       Sessions zone",
     "`project` (the project group's key, as the sidebar header carries it)" },
-    hidden! { "copy-mode",
-    "a modal input surface entered from its keybinding, not a \
-                 one-shot command the palette can commit",
-    "Enter copy-mode on the focused pane (scrollback \
-                      navigation, search, selection, yank)" },
     hidden! { "plugin-action",
     "its palette rows are built dynamically from enabled \
                  plugins' manifests, one per manifest action, carrying \
@@ -125,13 +112,6 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
     "Focus a pane by tab index and pane number",
     "`tab` (tab index; `window` also works), `pane` (pane number in \
                  the tab, counted depth-first)" },
-    hidden! { "enter-mode",
-    "parameterized by `name`, a mode the config defines; reached \
-                 from its binding (the shipped resize mode is the prefix then `R`)",
-    "Turn on a key mode: its keys work without the prefix until \
-                      exit-mode or Esc",
-    "`name` (a `[keybindings.modes.<name>]` table); `once?` (`true` \
-                 leaves after one of the mode's keys)" },
     hidden! { "exit-mode",
     "only meaningful inside a key mode, where its own key (or Esc) \
                  reaches it",

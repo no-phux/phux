@@ -105,6 +105,7 @@ pub(crate) enum ProjectAction {
     /// session's git repository. Relinking replaces the link.
     Link {
         /// Session name or key (`^ab23cd`).
+        #[usage(complete = crate::commands::completers::sessions)]
         session: String,
 
         /// Project name (at most 256 bytes, no control characters).
@@ -124,6 +125,7 @@ pub(crate) enum ProjectAction {
     /// archive recorded.
     Unlink {
         /// Session name or key (`^ab23cd`).
+        #[usage(complete = crate::commands::completers::sessions)]
         session: String,
 
         /// Print JSON instead of text (`phux help json`).

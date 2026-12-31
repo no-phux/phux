@@ -33,7 +33,7 @@ pub(crate) struct LaunchArgs {
     pub(crate) acp: bool,
 
     /// Existing session that owns a native agent and its guardian.
-    #[usage(long, value_name = "SESSION")]
+    #[usage(long, value_name = "SESSION", complete = crate::commands::completers::sessions)]
     pub(crate) session: Option<String>,
 
     #[usage(flatten)]

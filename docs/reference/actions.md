@@ -47,15 +47,15 @@ The **Palette** column is the command-palette section the action is offered unde
 | `resize-pane` | Pane | `direction` = `left` \| `right` \| `up` \| `down`; `amount` (cells) | Grow the focused pane to the left |
 | `show-help` | — |  | Open the fuzzy commands and help finder |
 | `getting-started` | phux |  | Getting started: detach, return, the Agents list, and command discovery |
-| `copy-mode` | — |  | Enter copy-mode on the focused pane (scrollback navigation, search, selection, yank) |
+| `copy-mode` | Pane |  | Enter copy-mode on the focused pane (scrollback navigation, search, selection, yank) |
 | `copy-mode-key` | — | `key` (the built-in key, e.g. `j` or `C-b`) | In the `copy-mode` key mode, make a key stand for a built-in copy-mode key |
 | `clear-selection` | — |  | In copy mode, drop the selection and stay where you are |
-| `scroll-page-up` | — |  | Scroll the focused pane's history up a page |
-| `scroll-page-down` | — |  | Scroll the focused pane's history down a page |
+| `scroll-page-up` | Pane |  | Scroll the focused pane's history up a page |
+| `scroll-page-down` | Pane |  | Scroll the focused pane's history down a page |
 | `scroll-half-page-up` | — |  | Scroll the focused pane's history up half a page |
 | `scroll-half-page-down` | — |  | Scroll the focused pane's history down half a page |
-| `scroll-to-top` | — |  | Scroll the focused pane to the top of its history |
-| `scroll-to-bottom` | — |  | Scroll the focused pane back to the live screen |
+| `scroll-to-top` | Pane |  | Scroll the focused pane to the top of its history |
+| `scroll-to-bottom` | Pane |  | Scroll the focused pane back to the live screen |
 | `lock-size` | phux |  | Keep this client's pane sizes: other clients see them letterboxed or cropped |
 | `unlock-size` | phux |  | Let defaults.window-size size the panes again |
 | `detach` | phux |  | Detach this client from the session |
@@ -109,10 +109,10 @@ The **Palette** column is the command-palette section the action is offered unde
 | `plugin-pane` | — | `plugin`, `pane` | Open an enabled plugin's manifest pane |
 | `reload-config` | phux |  | Reload the config file (keybindings, theme, status bar) |
 | `extension-health` | phux |  | Inspect this client's extension registrations, unsupported effects and shared owner health |
-| `settings` | phux |  | Settings: browse, search, and edit every option in place |
+| `settings` | phux | `find?` (what the page searches for when it opens) | Settings: browse, search, and edit every option in place |
 | `report-bug` | phux | `note?` (optional free-text description) | Write a local bug report (session, logs, screen) and copy its path |
 | `rec-mark` | phux | `label?` (bare chord writes an empty marker) | Drop an asciicast marker into the recording in progress |
-| `enter-mode` | — | `name` (a `[keybindings.modes.<name>]` table); `once?` (`true` leaves after one of the mode's keys) | Turn on a key mode: its keys work without the prefix until exit-mode or Esc |
+| `enter-mode` | phux | `name` (a `[keybindings.modes.<name>]` table); `once?` (`true` leaves after one of the mode's keys) | Turn on a key mode: its keys work without the prefix until exit-mode or Esc |
 | `exit-mode` | — |  | Leave the active key mode |
 
 Why the dash rows have no palette entry:
@@ -121,12 +121,8 @@ Why the dash rows have no palette entry:
 - `approval-decide` — committed by the approval review overlay.
 - `copy-mode-key` — it only means something as an entry of `[keybindings.modes.copy-mode]`.
 - `clear-selection` — it only means something as an entry of `[keybindings.modes.copy-mode]`.
-- `scroll-page-up` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
-- `scroll-page-down` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `scroll-half-page-up` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `scroll-half-page-down` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
-- `scroll-to-top` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
-- `scroll-to-bottom` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `answer-pick` — it is what a row of the `phux pick` picker does.
 - `answer-ask` — committed by a question's rows, which `next-attention` opens on an asking pane.
 - `copy-text` — it is what a row of the link picker does; on its own it has no text to copy.
@@ -138,10 +134,8 @@ Why the dash rows have no palette entry:
 - `switch-session` — requires a `name` arg supplied by the session picker (or the fleet's foreign rows), so a bare palette row would have no target to act on.
 - `switch-host` — requires `host` and `name` args supplied by the sidebar's machine segments or the session picker's machine sections, so a bare palette row would have no target to act on.
 - `toggle-project-group` — requires the `project` arg the sidebar's project group header supplies, so a bare palette row would have no project group to act on.
-- `copy-mode` — a modal input surface entered from its keybinding, not a one-shot command the palette can commit.
 - `plugin-action` — its palette rows are built dynamically from enabled plugins' manifests, one per manifest action, carrying `plugin`/`id` args a static row could not supply.
 - `plugin-pane` — same shape as `plugin-action`: dynamic rows from enabled plugins' manifest `[[panes]]`, carrying `plugin`/`pane` args.
 - `find-jump` — it is what a row of the find-in-panes results does; on its own it has no match to go to.
 - `focus-pane` — parameterized by coordinates only the agent-fleet dashboard's rows can supply (the `select-tab` precedent).
-- `enter-mode` — parameterized by `name`, a mode the config defines; reached from its binding (the shipped resize mode is the prefix then `R`).
 - `exit-mode` — only meaningful inside a key mode, where its own key (or Esc) reaches it.

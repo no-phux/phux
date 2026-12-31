@@ -2,7 +2,8 @@
 /// reads and writes the file, with `phux config settings`, `set` and `unset`.
 namespace bphux.input
 
-priv fn open_settings() -> bphux.state.Action { .RunPhux { args: ["config", "settings", "--json"], starting: "", failed: "", then: .Settings } }
+/// `find` is what the page has typed in it when it opens.
+priv fn open_settings(find: str) -> bphux.state.Action { .RunPhux { args: ["config", "settings", "--json"], starting: "", failed: "", then: .Settings { find: find.clone() } } }
 
 priv fn setting_at(v: std.json.Value) -> Option<bphux.state.Setting> {
     let optional = if v.get_view("optional") is .Some(b) { b.as_bool() ?? false } else { false }
@@ -26,10 +27,10 @@ priv fn setting_at(v: std.json.Value) -> Option<bphux.state.Setting> {
 }
 
 /// The page for what `phux config settings --json` printed.
-pub fn settings_shown(json: str) -> bphux.state.Overlay {
+pub fn settings_shown(json: str, find: str) -> bphux.state.Overlay {
     let v = std.json.decode<std.json.Value>(json) ?? { return settings_broken("phux did not list the settings") }
     let list = v.get_view("settings") ?? { return settings_broken("phux did not list the settings") }
-    let page = bphux.state.SettingsPage { path: text_at(v, "config") ?? "" }
+    let page = bphux.state.SettingsPage { path: text_at(v, "config") ?? "", query: find.clone() }
     let n: u64 = 0
     while list.at_view(n) is .Some(one) {
         n += 1

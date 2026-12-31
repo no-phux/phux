@@ -7,7 +7,7 @@ use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
 use crate::commands::chat::ChatAction as Chat;
 use crate::commands::share::ShareAction;
 use crate::commands::{
-    Command as C, ForwardAction, GitAction, MissionAction, PaneAction, ProjectAction,
+    Command as C, ForwardAction, GitAction, LuaAction, MissionAction, PaneAction, ProjectAction,
     ResourceAction, SlotAction, TagAction,
 };
 
@@ -242,6 +242,11 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Organize(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
+        C::Web(args) => (args.session.as_ref(), SESSION, false),
+        C::Lua(args) => match &args.action {
+            LuaAction::Do { session, json, .. } => (session.as_ref(), SESSION, *json),
+            _ => return None,
+        },
         C::Play(args) => (args.target.as_ref(), SHOWS, args.json.json),
         C::Launch(args) => (
             args.target.as_ref().or(args.session.as_ref()),
@@ -276,7 +281,7 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Asks, asks, of, only_here};
+    use super::{Asks, C, asks, of, only_here};
 
     fn parsed(line: &str) -> crate::commands::Command {
         let argv = std::iter::once("phux").chain(line.split(' '));
@@ -382,8 +387,8 @@ mod tests {
                     continue;
                 }
             };
-            // `cp` opens a way for each of its two ends itself.
-            let known = matches!(command, crate::commands::Command::Cp(_))
+            // These open the way there themselves.
+            let known = matches!(command, C::Attach(_) | C::Cp(_) | C::Ls(_))
                 || only_here(&command).is_some()
                 || of(&mut command).0.iter().any(|target| *target == "box/@1");
             if !known {
@@ -425,6 +430,8 @@ mod tests {
             "agent fork box/@1",
             "play tape.cast box/@1",
             "detach box/@1",
+            "web box/@1",
+            "lua do --session box/@1 go",
             "chat invite box/@1 Ana",
         ] {
             let command = parsed(line);
