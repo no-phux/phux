@@ -1,8 +1,10 @@
 //! The signals that end the process while a way to another computer is open.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use phux_resource::proc_query;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::Semaphore;
 
@@ -33,6 +35,10 @@ impl Ends {
     /// kept for it, so begin before there is anything to take away.
     pub(super) fn watch(self) -> Coming {
         let one = |kind: SignalKind, ends: bool| {
+            // Under `nohup` it goes on when its terminal is gone.
+            if kind == SignalKind::hangup() && proc_query::ignores(kind.as_raw_value()) {
+                return None;
+            }
             let heard = signal(kind).ok().filter(|_| ends)?;
             Some((heard, 128 + kind.as_raw_value()))
         };
@@ -45,16 +51,37 @@ impl Ends {
 }
 
 /// The signals that are heard, and the exit code for each.
-pub(super) struct Coming([Option<(Signal, i32)>; 3]);
+pub(crate) struct Coming([Option<(Signal, i32)>; 3]);
+
+/// Whether the verb sees to the signals, and no way ends the process.
+static VERB_HEARS: AtomicBool = AtomicBool::new(false);
 
 impl Coming {
+    /// For a verb that has something to take back when it is stopped: from now
+    /// on it hears every signal itself, also while a way is open. Until then
+    /// they just end the process, so begin right before there is something.
+    pub(crate) fn to_the_verb() -> Self {
+        let coming = Ends::OnEvery.watch();
+        VERB_HEARS.store(true, Ordering::SeqCst);
+        coming
+    }
+
+    /// [`Self::come`], for a way: never once the verb hears them.
+    pub(super) async fn end_the_way(mut self) -> i32 {
+        let code = self.come().await;
+        if VERB_HEARS.load(Ordering::SeqCst) {
+            return std::future::pending().await;
+        }
+        code
+    }
+
     /// Wait for one, and give the exit code that says which.
-    pub(super) async fn come(self) -> i32 {
-        let one = async |heard: Option<(Signal, i32)>| {
-            let (mut signals, code) = heard?;
-            signals.recv().await.map(|()| code)
+    pub(crate) async fn come(&mut self) -> i32 {
+        let one = async |heard: &mut Option<(Signal, i32)>| {
+            let (signals, code) = heard.as_mut()?;
+            signals.recv().await.map(|()| *code)
         };
-        let [interrupt, terminate, hangup] = self.0;
+        let [interrupt, terminate, hangup] = &mut self.0;
         tokio::select! {
             Some(code) = one(interrupt) => code,
             Some(code) = one(terminate) => code,
