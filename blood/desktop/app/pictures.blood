@@ -18,7 +18,13 @@ pub struct Sending {
     /// A paste among the keys waits for it.
     holds: bool,
     says: str = "",
+    /// Its connection is gone, and it goes on with the file at `at` when that is back. So often it did.
+    waits: bool = false,
+    again: u64 = 0,
 }
+
+/// A link that breaks each time under the same file is not to be tried for ever.
+priv const MOST_AGAIN: u64 = 5
 
 /// The clipboard had files or a picture for the paste at place `i`.
 pub fn App.pasted_items(mut a: App, i: u64, items: desk.base.Copied) {
@@ -66,6 +72,7 @@ priv fn App.send_next(mut a: App, k: u64) {
     let s = a.sends[k].clone()
     if s.at >= s.items.len() { a.all_sent(k); return }
     let n = a.numbered(s.line) ?? { a.unsent(k, ""); return }
+    if a.waits_for_link(k, n) { return }
     let p = a.pane_of(n, s.to) ?? { a.unsent(k, "The pane is not there."); return }
     let args: Vec<str> = ["phux", "upload", "--json", "--timeout", if s.holds { "45s" } else { "9m" }]
     if !a.lines[n].computer.is_empty() { args.push("--remote"); args.push(a.lines[n].computer.clone()) }
@@ -79,6 +86,32 @@ priv fn App.send_next(mut a: App, k: u64) {
     }
     if a.held(s) is .Some(i) { a.early[i].since = a.now + SEND_NS }
     a.effects.push(.Exec { to: Asker { win: s.win, area: EARLY, what: "${s.id}" }, args, cwd: "" })
+}
+
+/// A phone that is locked, or changes its network, loses its connection for a while. True when that is waited for.
+/// Nothing waits for a paste among the keys, which is given up in time.
+priv fn App.waits_for_link(mut a: App, k: u64, n: u64) -> bool {
+    if a.sends[k].holds || a.lines[n].is_up() || a.gives_up(n) || a.sends[k].again >= MOST_AGAIN { return false }
+    a.sends[k].waits = true
+    a.sends[k].again += 1
+    a.sends[k].says = "${file_name(a.sends[k].items[a.sends[k].at])} is sent as soon as ${a.where_to(n, .None)} is reached again."
+    a.lines[n].say(a.sends[k].says)
+    true
+}
+
+/// Goes on with those whose connection is back, or given up.
+pub fn App.send_waiting(mut a: App) {
+    // From the last, as one that is given up leaves the list.
+    for i in 0..a.sends.len() {
+        let k = a.sends.len() - 1 - i
+        if k >= a.sends.len() || !a.sends[k].waits { continue }
+        if a.numbered(a.sends[k].line) is .Some(n) {
+            if !a.lines[n].is_up() && !a.gives_up(n) { continue }
+            a.lines[n].unsay(a.sends[k].says)
+        }
+        a.sends[k].waits = false
+        a.send_next(k)
+    }
 }
 
 /// `phux upload` ended. What it wrote is the path on the other side, or why there is none.
@@ -97,6 +130,8 @@ pub fn App.sent(mut a: App, what: str, status: Option<i64>, said: str, err: str)
         a.send_next(k)
         return
     }
+    // It is sent once more from its start: there is a new name for it over there, and none of what came before is typed.
+    if a.numbered(s.line) is .Some(n) { if a.waits_for_link(k, n) { return } }
     let why = text_at(v, if v.get_view("error") is .Some(_) { "error" } else { "receipt" }, "message")
     a.unsent(k, if why.is_empty() { err[..err.find("\n") ?? err.len].clone() } else { why })
 }
