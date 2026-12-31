@@ -5,5 +5,7 @@ test "the box takes four fifths, and at least 24 by 8 while that fits" {
     assert b.0 == (Rect { x: 40, y: 5, w: 80, h: 32 }) && b.1 == (Rect { x: 41, y: 6, w: 78, h: 30 })
     assert popup_box(Rect { x: 0, y: 0, w: 26, h: 9 }).0 == (Rect { x: 1, y: 0, w: 24, h: 8 })
     assert popup_box(Rect { x: 2, y: 3, w: 10, h: 4 }).0 == (Rect { x: 2, y: 3, w: 10, h: 4 })
-    assert popup_box(Rect { x: 0, y: 0, w: 1, h: 1 }).1.w == 0
+    assert popup_box(Rect { x: 0, y: 0, w: 1, h: 4 }).1.w == 0
+    // A border would leave nothing of it.
+    for h in 1..4 { let r = Rect { x: 2, y: 1, w: 40, h }; assert popup_box(r) == (r, r) }
 }
