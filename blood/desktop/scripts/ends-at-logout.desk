@@ -1,0 +1,17 @@
+# The page of another computer says that its sessions end at logout, with the fix to copy. The ssh here is not one: it
+# runs what it is given on this computer, with another server, which no service keeps.
+# needs host-pipe
+focus
+size 1100 700
+wait $
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; phux host add vault ssh://vault; mkdir -p "$HOME/box"; phux --socket "$HOME/box/$SOCK" new -s vaulted --json -c "$HOME/box"
+wait ended 0: Registered vault
+run reconnect
+wait vaulted, text
+run computer name=vault
+wait sessions end at logout
+wait phux service install --adopt
+shot ends-at-logout.png
+click Copy the Fix
+wait copied: phux service install --adopt
+wait Run it on vault
