@@ -3,6 +3,21 @@ namespace bphux.input
 
 pub fn Input.show(mut i: Input, move overlay: bphux.state.Overlay) { i.out.push(.Show { overlay }) }
 
+/// The key that a box names at its lower edge, or `.None` for a word that is no key.
+priv fn hinted(word: str) -> Option<bphux.state.Key> {
+    let code: u32 = match std.text.ascii_lower_str(word) {
+        "esc" => K_ESCAPE, "⏎" => K_ENTER, "tab" => K_TAB, "del" => K_DELETE,
+        "↑" => K_UP, "↓" => K_DOWN, "←" => K_LEFT, "→" => K_RIGHT,
+        _ => { if word.len() != 1 { return .None }; return .Some(bphux.state.Key { code: (ascii_key(word.byte(0).to_u32())?).0, text: word.clone() }) },
+    }
+    .Some(named(code, 0))
+}
+
+/// A key for `o`, whichever it is. Only a sheet needs to know how much of it is seen.
+pub fn Input.key_over(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, o: bphux.state.Overlay, k: bphux.state.Key) {
+    if o is .Sheet { .. } { i.sheet_key(c, s, o, k) } else { i.overlay_key(c, o, k) }
+}
+
 pub fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, k: bphux.state.Key) {
     if o is .Link { .. } { i.out.push(link_key(k)); return }
     // Letting go of a key says nothing.
