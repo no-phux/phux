@@ -51,7 +51,7 @@ priv fn Desk.edit(mut d: Desk, n: u64) {
 pub fn opened(field: str) -> App fails { std.Malformed } {
     let s = met()?
     s.app.restyle(.None, 13.0)
-    if field == "waiting" { s.tell("{\"ask\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":{\"id\":\"q\",\"revision\":1,\"title\":\"Go on?\",\"suggestions\":[\"да\",\"nein, später\"]}}}")? }
+    if field == "waiting" { s.tell("{\"ask\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":{\"id\":\"q\",\"revision\":1,\"title\":\"Go on?\",\"answerable\":true,\"form\":\"text\"}}}")? }
     let _ = s.turn(1)?
     if field == "sign-in" {
         s.app.windows[0].areas.places.signing = .Some(desk.places.Signing { computer: "far", asks: .Some(desk.places.Question { text: "Password", kind: .Secret }) })
