@@ -94,7 +94,7 @@ final class HandKeyboard {
         // A press takes the focus from a field. The room of the keyboard would move a card
         // from under the finger, so it goes when that lifts.
         if now == .nothing && isUp && surface.touches.state == .pressed { return }
-        if now != into { into = now; dismissed = false }
+        if now != into { into = now; dismissed = false; input.forget() }
         let shown = into == .field ? !dismissed : into == .pane && wanted
         if shown && into == .pane && hiding && !isUp { return }
         if shown { place() }
