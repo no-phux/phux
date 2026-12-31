@@ -86,8 +86,9 @@ fn the_candidate_vets_the_blob_before_the_irreversible_exec() {
     );
 
     let older = write_stub_phux(dir.path(), "#!/bin/sh\necho 'phux 0.115.0'\n");
-    preflight_blob(&older, usual, &mut blob(b"{}"), PROBE_TIMEOUT)
+    let takes_lock = preflight_blob(&older, usual, &mut blob(b"{}"), PROBE_TIMEOUT)
         .expect("an older candidate is not refused");
+    assert!(!takes_lock, "it would wait for what its own process has");
 
     let reads = write_stub_phux(
         dir.path(),
@@ -105,9 +106,11 @@ fn the_candidate_vets_the_blob_before_the_irreversible_exec() {
     assert!(no.to_string().contains("serves no socket but"));
     let any_name = write_stub_phux(
         dir.path(),
-        "#!/bin/sh\ncat >/dev/null\necho upgrade-blob-readable\necho upgrade-any-socket-name\n",
+        "#!/bin/sh\ncat >/dev/null\necho upgrade-blob-readable\necho upgrade-any-socket-name\necho upgrade-store-lock-taken-over\n",
     );
-    preflight_blob(&any_name, own, &mut staged, PROBE_TIMEOUT).expect("it serves any name");
+    let takes_lock =
+        preflight_blob(&any_name, own, &mut staged, PROBE_TIMEOUT).expect("it serves any name");
+    assert!(takes_lock);
 }
 
 /// A candidate that can't read the config says why on stdout, and so does the

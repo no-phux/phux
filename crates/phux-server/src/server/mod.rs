@@ -99,6 +99,7 @@ mod makers;
 pub mod measured;
 mod old;
 mod one_attach;
+mod opening;
 mod others;
 mod peer;
 mod place;
@@ -128,11 +129,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use phux_core::FreshKeys as _;
 use phux_core::InstanceId;
 use phux_core::block::CreatorName;
-use phux_core::{FreshKeys as _, Stamp};
 use phux_resource::creator::{Creator, Declaration};
 use thiserror::Error;
 use tokio::task::JoinHandle;
@@ -141,7 +142,7 @@ use tokio_util::sync::CancellationToken;
 use crate::audit::{Recording, run_summary_flush_task};
 use crate::creators::{Linked as Connected, Registry};
 use crate::keep_awake;
-use crate::org_store::v2::{self, Store};
+use crate::org_store::v2;
 use crate::policy::PolicyEngine;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
@@ -206,8 +207,6 @@ pub fn declarations() -> [Declaration; 2] {
 const LAST_WORDS: Duration = Duration::from_millis(1_500);
 /// How long the ways in get to say goodbye.
 const HANGS_UP_WITHIN: Duration = Duration::from_secs(5);
-/// How long a program that is just starting may keep a copy of the store's lock.
-const FREE_WITHIN: Duration = Duration::from_secs(20);
 
 /// Serve until [`Config::stop`], on the current
 /// [`LocalSet`](tokio::task::LocalSet).
@@ -415,10 +414,8 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
     }
     let path = place::prepare(&config.dir)?;
     let now = now_stamp();
-    let goes_on = config.again.as_ref().is_some_and(Again::goes_on);
-    let opened = open_free(&path, goes_on, || {
-        open(&path, place::is_usual(&config.dir), now)
-    })?;
+    let is_usual = place::is_usual(&config.dir);
+    let opened = opening::open(&path, config.again.as_ref(), is_usual, now)?;
     for aside in &opened.unseen {
         tracing::warn!(?aside, "a part of the store was set aside");
     }
@@ -481,39 +478,6 @@ fn hold(
     });
     let pump = tokio::task::spawn_local(host.clone().pump(id, said));
     ((name, linked), pump)
-}
-
-/// The store, made if there is none: with what the 1.x server has, if this one
-/// `follows` it.
-fn open(path: &std::path::Path, follows: bool, now: Stamp) -> Result<v2::Opened, v2::Error> {
-    match Store::open(path, now) {
-        Err(v2::Error::Missing(_) | v2::Error::Unfinished(_)) => {
-            let came = follows.then(|| came::bring(path, now)).flatten();
-            drop(came.map_or_else(|| Store::create(path, &copies::first(now), now), Ok)?);
-            Store::open(path, now)
-        }
-        opened => opened,
-    }
-}
-
-/// Open the store at `path`, for a server that `goes_on` as soon as it is free. The one before
-/// it had it in this process, but whatever that was just starting has a copy of its lock until
-/// it runs its own program. Not to wait would end everything that runs here.
-fn open_free(
-    path: &Path,
-    goes_on: bool,
-    open: impl Fn() -> Result<v2::Opened, v2::Error>,
-) -> Result<v2::Opened, v2::Error> {
-    let end = Instant::now() + FREE_WITHIN;
-    loop {
-        match open() {
-            Err(v2::Error::InUse(_)) if goes_on && Instant::now() < end => {
-                tracing::debug!(store = %path.display(), "the store is still held");
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            opened => return opened,
-        }
-    }
 }
 
 /// Serve on this thread until the system asks it to end.

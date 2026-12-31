@@ -1,6 +1,7 @@
 //! The store as the registry's storage.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::os::fd::RawFd;
 
 use phux_core::Stamp;
 use phux_core::block::{BlockKey, CreatorGeneration, CreatorName, Payload, Transition};
@@ -30,6 +31,11 @@ impl Stored {
 
     pub(super) fn store_mut(&mut self) -> Result<&mut Store, Error> {
         self.store.as_mut().ok_or(Error::LetGo)
+    }
+
+    /// The open file that has the store's lock.
+    pub(super) fn lock(&self) -> Result<RawFd, Error> {
+        Ok(self.store()?.lock())
     }
 
     /// Leave the store to the next server. Tasks may still hold this one, and

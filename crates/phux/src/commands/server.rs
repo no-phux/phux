@@ -59,8 +59,16 @@ pub(crate) fn answer_upgrade_preflight() -> ExitCode {
         });
     match verdict {
         Ok(()) => {
-            use phux_server::upgrade::{PREFLIGHT_PASSED, READS_ENGINES, SERVES_ANY_NAME};
-            let says = [PREFLIGHT_PASSED, READS_ENGINES, SERVES_ANY_NAME, ""];
+            use phux_server::upgrade::{
+                PREFLIGHT_PASSED, READS_ENGINES, SERVES_ANY_NAME, TAKES_STORE_LOCK,
+            };
+            let says = [
+                PREFLIGHT_PASSED,
+                READS_ENGINES,
+                SERVES_ANY_NAME,
+                TAKES_STORE_LOCK,
+                "",
+            ];
             crate::output::bytes(says.join("\n").as_bytes());
             ExitCode::SUCCESS
         }
