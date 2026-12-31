@@ -21,6 +21,7 @@ mod blanks;
 mod kitty;
 mod marks;
 mod modes;
+mod palette;
 mod pool;
 mod rendered;
 mod screen_state;
