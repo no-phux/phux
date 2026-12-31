@@ -18,6 +18,8 @@ pub struct State {
     pub astray: str = "",
     /// `desktop.toml`.
     pub own: File = File {},
+    /// The size of the text in the files when they were last shown, or 0.
+    pub sized: i64 = 0,
     pub fault: str = "",
     pub at: u64 = 0,
     pub query: str = "",
@@ -307,7 +309,10 @@ priv fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
         if !s.fault.is_empty() { tell(f, s.fault, mut out) }
     }
     let theme_file = read.theme_file.clone()
-    apply(s, f, read, mut out)
+    let had_size = std.mem.replace(mut s.sized, read.size)
+    // On a phone two fingers set the size too, and it keeps that one until the size in the file is another.
+    let size = if f.hand is .Some(_) && (had_size == 0 || had_size == read.size) { 0.0f32 } else { read.size.to_f32() }
+    apply(s, f, read, size, mut out)
     if !theme_file.is_empty() { out.asks.push(.Load { area: "settings", what: "theme:${theme_file}", path: theme_file.clone() }) }
     if s.themes.len() < 3 { s.themes = house() }
 }
@@ -326,11 +331,11 @@ priv fn tell(f: desk.base.Facts, fault: str, mut out: desk.base.Out) {
     out.asks.push(.Say { line, text: fault.clone() })
 }
 
-priv fn apply(s: State, f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
+priv fn apply(s: State, f: desk.base.Facts, read: Read, size: f32, mut out: desk.base.Out) {
     // One of the person's own keeps what is shown until its file is read.
     let own = read.theme_named() is .Some(_)
     let kind: Option<ui.terminal.ThemeKind> = if read.theme_dark is .Some(dark) { .Some(if dark { .Dark } else { .Light }) } else if own { .Some(f.look.kind) } else { .None }
-    out.asks.push(.Restyle { kind, size: read.size.to_f32() })
+    out.asks.push(.Restyle { kind, size })
     out.asks.push(.Font { names: read.fonts.clone() })
     out.asks.push(.Manner { manner: read.manner })
     // One that is still to be read paints itself.

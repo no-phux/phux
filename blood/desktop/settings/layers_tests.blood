@@ -31,3 +31,22 @@ test "a copy mode key that is no key is said, and gone once it is mended" {
     heard(mut s, facts(), .Loaded { what: "file", text: .Some("[keybindings]\ncopy-mode-stay = true\n"), fault: "" }, mut desk.base.Out {})
     assert fault_of(s).is_empty()
 }
+
+test "a phone keeps the size that two fingers set until the size in the file is another" {
+    let f = facts()
+    f.hand = .Some(desk.base.Hand {})
+    f.look.size = 19.0
+    let s = loaded("", "")
+    s.sized = 0
+    for (text, size) in [("[rune]\ncopy-on-select = true\n", 0.0f32), ("[rune]\ncopy-on-select = false\n", 0.0f32), ("[rune]\nfont-size = 14\n", 14.0f32)] {
+        let out = desk.base.Out {}
+        heard(mut s, f, .Loaded { what: "file", text: .Some(text.clone()), fault: "" }, mut out)
+        assert out.asks.any({ a => a is .Restyle { size: n, .. } && n == size })
+    }
+    // Without a file, the first change makes one.
+    let s = State { watching: true }
+    heard(mut s, f, .Loaded { what: "file", text: .None, fault: "" }, mut desk.base.Out {})
+    let out = desk.base.Out {}
+    heard(mut s, f, .Saved { what: "file", text: "[rune]\nfont-size = 14\n", fault: "" }, mut out)
+    assert out.asks.any({ a => a is .Restyle { size: n, .. } && n == 14.0 })
+}

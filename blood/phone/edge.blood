@@ -199,7 +199,8 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
             for k in e.kept { if k.path == path || k.kind is .Config { out.push(look(k)) } }
         },
         .Watch { to, path } => e.keep(to, path, .File, mut out),
-        .WatchConfig { to, path } => e.keep(to, path, .Config, mut out),
+        // Its own text too. Settings waits for that before it changes anything there.
+        .WatchConfig { to, path } => { e.keep(to, path, .Config, mut out); out.push(loaded(path, to)) },
         .WatchThemes { to, path } => e.keep(to, path, .Themes, mut out),
         .After { to, ms } => e.timers.push((a.now + ms * 1000000, to.clone())),
         // The server pushes to a phone that is not in view, and one in view shows the card.

@@ -105,6 +105,7 @@ priv fn got_file(mut s: State, f: desk.base.Facts, w: Which, text: Option<str>, 
             let gone = !had.text.is_empty() || had.how is .Broken { .. }
             s.holds(w, "")
             s.stands(w, .Missing)
+            if w is .Config && s.sized == 0 { s.sized = read_now(s).size }
             flush_moved(mut s, f, mut out)
             if gone { show(mut s, f, mut out) }
             return
