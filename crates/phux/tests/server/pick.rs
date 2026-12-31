@@ -64,6 +64,7 @@ fn a_plain_kill_ends_it_and_takes_the_question_back() {
     assert!(open_in(&server, &at).is_null());
 }
 
+#[test]
 fn several_are_picked_and_printed_in_the_order_of_the_input() {
     let server = Server::new();
     let mut client = with_sh(&server);
