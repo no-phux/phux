@@ -45,3 +45,19 @@ fn a_client_or_a_key_picks_and_the_question_is_over() {
     shows(&server, &at, "left1-");
     is_over();
 }
+
+#[test]
+fn a_plain_kill_ends_it_and_takes_the_question_back() {
+    let server = Server::new();
+    let at = with(&server, "work", &["sh"]);
+    let other = with(&server, "other", &["sh"]);
+    let line = format!(
+        "sh -c 'echo $$ >pid; exec {} pick a b'; echo ended$?",
+        built("phux").display()
+    );
+    phux(&server, &["send-keys", &at, &line, "Enter"]).ok();
+    asks_in(&server, &at);
+    phux(&server, &["send-keys", &other, "kill $(cat pid)", "Enter"]).ok();
+    shows(&server, &at, "ended1");
+    assert!(open_in(&server, &at).is_null());
+}
