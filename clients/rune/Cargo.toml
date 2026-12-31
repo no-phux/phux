@@ -7,6 +7,10 @@ resolver = "3"
 [workspace.package]
 version = "0.1.112"
 
+[workspace.lints.cargo]
+# No crate has it: only xtask reads it, and a release changes no lockfile.
+unused_workspace_package_fields = "allow"
+
 [patch.crates-io]
 # The root's: iroh's netwatch without noq-udp's `tracing-log` default, which
 # turns on `tracing/log` across the whole graph.

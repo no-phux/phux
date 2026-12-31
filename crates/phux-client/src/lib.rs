@@ -5,8 +5,7 @@
 //! drive the wire verbs behind every `phux` agent verb and the `phux-mcp`
 //! adapter (`docs/architecture.md#crates`). It owns
 //! no PTY and no screen; the terminal UI is a program of its own,
-//! `blood/client`. The pane-interior
-//! substrate is `phux-client-core`, re-exported as [`layout`].
+//! `blood/client`.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
