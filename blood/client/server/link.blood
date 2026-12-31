@@ -39,6 +39,9 @@ pub struct Link {
     pub stands: Vec<Key> = [],
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
+    /// Its views size a block only while no other client shows it, until this one claims the size. A server that does
+    /// not know of this skips it, and the first to show a block sizes it.
+    pub gives_way: bool = false,
     /// Red, green and blue of text and of what is behind it, for programs that ask. Empty while nobody knows.
     priv colors: Vec<u8> = [],
     /// What it is drawn on. None: a terminal, of which this is guessed from the cell.

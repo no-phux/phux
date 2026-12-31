@@ -4,7 +4,7 @@ namespace desk.pane
 /// Two that are always there, on the left.
 priv const FIRST: [(str, str); 2] = [("esc", "Escape"), ("ctrl", "Control for the next key")]
 /// Between those and the arrows, and as many as there is room for. The others come when it is pulled.
-priv const KEYS: [(str, str); 9] = [("tab", "Tab"), ("back-tab", "Shift and Tab"), ("enter", "Enter"), ("paste", "Paste"), ("^C", "Control C"), ("/", "Slash"), ("|", "Pipe"), ("-", "Hyphen"), ("~", "Tilde")]
+priv const KEYS: [(str, str); 10] = [("tab", "Tab"), ("back-tab", "Shift and Tab"), ("enter", "Enter"), ("attach", "Attach a photo or file"), ("paste", "Paste"), ("^C", "Control C"), ("/", "Slash"), ("|", "Pipe"), ("-", "Hyphen"), ("~", "Tilde")]
 /// As they lie on the pad, row by row.
 priv const PAD: [[(str, str); 3]; 2] = [[("", ""), ("↑", "Up"), ("", "")], [("←", "Left"), ("↓", "Down"), ("→", "Right")]]
 
@@ -70,16 +70,9 @@ priv fn board_key(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.Vie
 /// Keys that belong together, on one piece of glass.
 priv fn group(f: desk.base.Facts, name: str, wide: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
     v.stack(name, ui.Box.fixed(wide, HIGH)) { mut v =>
-        v.rect("glass", ui.Box { w: .Fill, h: .Fill, style: v.style(glass_of(f, HIGH / 2.0)) })
+        v.rect("glass", ui.Box { w: .Fill, h: .Fill, style: v.style(desk.base.glass_of(f, HIGH / 2.0)) })
         v.row("keys", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: HIGH / 2.0, clip_children: true }) }) { mut v => body(mut v) }
     }
-}
-
-priv fn glass_of(f: desk.base.Facts, radius: f32) -> ui.Style {
-    let light = ui.Color.srgb(255, 255, 255, 1.0)
-    let depth = f.look.finish.depth
-    let glass = ui.Gradient { from: f.look.raised.mix_srgb(light, 0.07 * depth), to: f.look.raised, vertical: true, rim_alpha: 0.22 * depth }
-    ui.Style { gradient: .Some(glass), radius, border_w: desk.base.RULE, border: .Some(f.look.edge), shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.28 * depth }
 }
 
 priv fn pulled_keys(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
@@ -137,7 +130,7 @@ priv const SIGN_TEXT: f32 = 22.0
 /// another size and weight than the words beside it.
 priv fn key_face(f: desk.base.Facts, name: str, lit: bool, mut v: ui.View<Msg>) {
     let ink = if lit { f.look.ground } else { f.look.text }
-    if !(turn_of(name) is .Some(_) || name == "tab" || name == "back-tab" || name == "enter" || name == "paste" || name == "pad" || name == "board") {
+    if !(turn_of(name) is .Some(_) || name == "tab" || name == "back-tab" || name == "enter" || name == "attach" || name == "paste" || name == "pad" || name == "board") {
         let size = if name.len() == 1 { SIGN_TEXT } else { KEY_TEXT }
         v.text("label", name, v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_MEDIUM), ..desk.base.words(size, ink) }))
         return
@@ -158,6 +151,7 @@ priv fn key_picture(mut p: ui.canvas.Ctx, name: str, up: bool, pen: ui.canvas.St
             stroke(mut p, pen, 19.5, 13.5, 5.0, 13.5)
             head_of(mut p, (-1.0, 0.0), 5.0, 13.5, 4.5, pen)
         },
+        "attach" => clip(mut p, pen),
         "paste" => {
             rounded(mut p, pen, 5.5, 5.0, 18.5, 20.0, 2.5)
             rounded(mut p, pen, 9.0, 3.0, 15.0, 7.0, 1.5)
@@ -178,6 +172,18 @@ priv fn key_picture(mut p: ui.canvas.Ctx, name: str, up: bool, pen: ui.canvas.St
         },
         _ => {},
     }
+}
+
+/// A paperclip that stands upright.
+priv fn clip(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
+    let half: f32 = 3.1416
+    stroke(mut p, pen, 17.0, 8.0, 17.0, 16.0)
+    p.arc(ui.canvas.Pt.new(12.0, 16.0), 5.0, 0.0, half, pen)
+    stroke(mut p, pen, 7.0, 16.0, 7.0, 6.5)
+    p.arc(ui.canvas.Pt.new(10.5, 6.5), 3.5, half, 2.0 * half, pen)
+    stroke(mut p, pen, 14.0, 6.5, 14.0, 15.5)
+    p.arc(ui.canvas.Pt.new(12.0, 15.5), 2.0, 0.0, half, pen)
+    stroke(mut p, pen, 10.0, 15.5, 10.0, 8.5)
 }
 
 priv fn rounded(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32, r: f32) {
@@ -212,7 +218,7 @@ priv fn head_of(mut p: ui.canvas.Ctx, way: (f32, f32), x: f32, y: f32, size: f32
 priv fn arrow_pad(s: State, f: desk.base.Facts, h: desk.base.Hand, mut v: ui.View<Msg>) {
     at_foot(mut v, "arrows", h, h.safe.bottom + desk.base.KEY_ROW + APART) { mut v =>
         v.row("line", ui.Box { w: .Fill, h: .Hug, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(EDGES, 0.0) }) }) { mut v =>
-            let style = ui.Style { pad: ui.Insets.all(PAD_EDGE), blocks_input: true, ..glass_of(f, HIGH / 2.0) }
+            let style = ui.Style { pad: ui.Insets.all(PAD_EDGE), blocks_input: true, ..desk.base.glass_of(f, HIGH / 2.0) }
             v.col("pad", ui.Box { w: .Hug, h: .Hug, style: v.style(style) }) { mut v =>
                 for i in 0..PAD.len {
                     v.row("row-${i}", ui.Box { w: .Hug, h: .Hug }) { mut v =>
@@ -245,6 +251,7 @@ priv fn extra(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Ou
         "pad" => s.pad = !s.pad,
         "board" => out.asks.push(.Board),
         "paste" => out.run("paste"),
+        "attach" => out.run("insert-file"),
         _ => type_extra(mut s, f, name, mut out),
     }
 }

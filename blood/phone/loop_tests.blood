@@ -61,3 +61,10 @@ test "the phone is told what the app is drawn on, once for each change, and not 
     h.edge.stands_on(h.app.look.kind)
     assert told(h) == ["dark", "light"]
 }
+
+test "a newline at the end of what a keyboard wrote is Enter, and text of several lines stays text" {
+    for (text, said) in [("ls\n", "ls"), ("\n", ""), ("\r", ""), ("a\r\n", "a"), ("日本\n", "日本")] {
+        assert before_return(text) == .Some(said.clone())
+    }
+    for text in ["", "ls", "a\nb", "a\nb\n", "a\n\n"] { assert before_return(text) is .None }
+}

@@ -112,7 +112,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, t_ns: u64) {
 @export("phux_native_text")
 pub fn write(handle: u64, bytes: [u8], done: bool, from: u32, to: u32) {
     let text = std.text.from_utf8_lossy(bytes)
-    with(handle) { mut h => h.put(if done { .Commit { text: text.clone() } } else { .Preedit { text: text.clone(), cursor_start: from, cursor_end: to } }) }
+    with(handle) { mut h => if done { h.wrote(text) } else { h.put(.Preedit { text: text.clone(), cursor_start: from, cursor_end: to }) } }
 }
 
 /// Runs a command by its name in the list of commands.

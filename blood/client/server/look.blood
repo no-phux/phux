@@ -228,7 +228,7 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
 pub fn Link.open_view(mut l: Link, mut out: std.bytes.Bytes, i: u64, up: [u8]) {
     let request = l.number()
     let (cols, rows) = l.looks[i].size
-    open_view(mut out, request, l.host, l.looks[i].block, (cols, rows), l.cell, l.display is .Some(_), up)
+    open_view(mut out, request, l.host, l.looks[i].block, (cols, rows), l.cell, Shown { paints: l.display is .Some(_), gives_way: l.gives_way }, up)
     l.looks[i].view = .Asked { request }
     l.looks[i].has_older = !up.is_empty()
     l.looks[i].told = (cols, rows, l.cell)

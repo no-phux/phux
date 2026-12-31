@@ -139,6 +139,18 @@ When changing a decision, update its tests and documentation.
   actions); there is no general in-process plugin host. Lua runs under its own
   runtime and limits ([lua](./lua.md)).
 
+## Core or plugin
+
+- phux holds, shows and guards tiles of any kind. Core and the server take a
+  feature only when that needs it, or when every client must agree on it.
+- What one person likes (an effect, a sound, a phrase to say), what one tool
+  or agent needs, and any way of working with agents is a
+  [plugin](./plugins.md), also when a first version in core would be shorter.
+- When a plugin cannot do it, the change to phux is the general hook that it
+  lacks, and the feature is the first plugin that uses the hook.
+- A new desktop setting, and plugin code compiled into `phux`, fail
+  `tools/src/policy/core-or-plugin.test.ts` until somebody decides on them.
+
 ## Not doing
 
 - No homegrown selection, extraction, or image-placement engine (that belongs

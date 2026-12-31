@@ -40,6 +40,7 @@ pub fn Core.fit_views(mut c: Core, spots: [Spot]) {
     c.fit_far(at)
     let .Some(l) = std.mem.take(mut c.link) else { return }
     l.cell = c.cell
+    l.gives_way = c.gives_way
     l.display = c.display
     l.trim(mut c.out)
     for s in at { if c.far_of(s.0) is .None { l.fit(mut c.out, s.0, s.1, s.2) } }

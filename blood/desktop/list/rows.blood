@@ -70,8 +70,8 @@ priv fn push_session(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Ses
     if !empty && s.key is .Some(_) { head.folded = .Some(s.folded) }
     if query.is_empty() {
         if f.compact() { summarize_session(f, s, expanded, mut head) }
-        else if head.folded == .Some(true) { head.apart = !was; sum_up(f, s, mut head) }
-        if head.folded == .Some(true) { out.push(head); return true }
+        else if head.folded == .Some(true) { sum_up(f, s, mut head) }
+        if head.folded == .Some(true) { head.apart = !was; out.push(head); return true }
     }
     out.push(head)
     push_contents(f, c, s, query, empty, mut out)

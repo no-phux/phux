@@ -61,7 +61,9 @@ priv fn menu(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], first:
             // the same visible range as the keyboard.
             if f.hand is .None || s.navigating || !o.splits.is_empty() { list(f, all, first, end, marked, mut v); return }
             let high = (end - first).to_f32() * height(f)
-            v.scroll(if s.options { "options" } else { "actions" }, ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+            // One page of it gives way to the other.
+            let page = ui.Box { w: .Fill, h: .Fixed { pt: high }, style: v.style(desk.base.comes(f, 0.0)) }
+            v.scroll(if s.options { "options" } else { "actions" }, page) { mut v =>
                 list(f, all, 0, all.len(), marked, mut v)
             }
         }
@@ -243,7 +245,10 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
         v.describe(if picked { ui.SELECTED } else if !can { ui.DISABLED } else { 0 }, "")
         v.describe_label(spoken(f, r))
         if finder { v.canvas_static("symbol", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(r.go, quiet, mut p) } }
-        else { split_position(f, i, mut v) }
+        else {
+            split_position(f, i, mut v)
+            if showing(f, "menu") && f.hand is .Some(_) { menu_mark(f, r, if destructive(r) { ink } else { quiet }, mut v) }
+        }
         v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             v.decorative()
             marked_title(f, r, ink, if lit { ink } else { f.look.accent }, mut v)
@@ -270,19 +275,24 @@ priv fn split_position(f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn next(ink: ui.Color, mut v: ui.View<Msg>) {
+    v.canvas_static("next", ui.Size { w: 8.0, h: 12.0 }) { mut p =>
+        let pen = ui.canvas.StrokeStyle { width: 1.4, ink }
+        stroke(mut p, pen, 2.0, 2.0, 6.0, 6.0)
+        stroke(mut p, pen, 6.0, 6.0, 2.0, 10.0)
+    }
+}
+
 priv fn trailing(f: desk.base.Facts, r: Row, finder: bool, ink: ui.Color, mut v: ui.View<Msg>) {
     if showing(f, "menu") && f.hand is .Some(_) {
-        menu_mark(r, ink, mut v)
+        // It leads to more, and closes nothing.
+        if r.go is .Options | .Switch { .. } && r.title != "Back" { next(ink, mut v) }
         return
     }
     if finder || showing(f, "menu") {
         if !r.keys.is_empty() { desk.base.one_line("keys", r.keys, .Hug, desk.base.words(f.text_size(desk.base.SMALL), ink), mut v) }
         else if r.go is .Show { .. } | .Visit { .. } | .Read { .. } {
-            v.canvas_static("next", ui.Size { w: 8.0, h: 12.0 }) { mut p =>
-                let pen = ui.canvas.StrokeStyle { width: 1.4, ink }
-                stroke(mut p, pen, 2.0, 2.0, 6.0, 6.0)
-                stroke(mut p, pen, 6.0, 6.0, 2.0, 10.0)
-            }
+            next(ink, mut v)
         }
         return
     }
@@ -293,16 +303,12 @@ priv fn trailing(f: desk.base.Facts, r: Row, finder: bool, ink: ui.Color, mut v:
     }
 }
 
-priv fn menu_mark(r: Row, ink: ui.Color, mut v: ui.View<Msg>) {
-    if r.go is .Options && r.title == "Back" { return }
-    if r.go is .Run { name } {
-        if name == "find-in-pane" {
-            v.canvas_static("lens", ui.Size { w: 16.0, h: 16.0 }) { mut p => lens(mut p, ui.canvas.StrokeStyle { width: 1.4, ink }) }
-            return
-        }
-        if name != "split-right" && name != "split-down" { return }
-    } else if !(r.go is .Options | .Switch { .. }) { return }
-    v.canvas_static("symbol", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(r.go, ink, mut p) }
+/// The picture before a title in a menu under a finger, so that all titles begin at one line.
+priv fn menu_mark(f: desk.base.Facts, r: Row, ink: ui.Color, mut v: ui.View<Msg>) {
+    if r.go is .Show { .. } | .None { return }
+    v.row("mark", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.canvas_static("symbol-${r.title}-${f.look.kind is .Dark}", ui.Size { w: 20.0, h: 20.0 }) { mut p => menu_symbol(r, ink, mut p) }
+    }
 }
 
 priv fn marked_title(f: desk.base.Facts, r: Row, ink: ui.Color, match_ink: ui.Color, mut v: ui.View<Msg>) {

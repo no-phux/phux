@@ -4,7 +4,7 @@ namespace phone
 
 bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
 
-/// `what` is `dial`, `hosts`, `copy`, `paste`, `link`, `ring`, `words` (a `Returned`), `old`, which names a computer with a phux before 2.0, or `ground`, `dark` or `light` as the app is drawn now. `n` is the line to dial for, or what to answer to.
+/// `what` is `dial`, `hosts`, `copy`, `paste`, `attach`, `link`, `ring`, `words` (a `Returned`), `old`, which names a computer with a phux before 2.0, or `ground`, `dark` or `light` as the app is drawn now. `n` is the line to dial for, or what to answer to.
 @derive(std.Json)
 pub struct Order { what: str, n: u32 = 0, text: str = "" }
 
@@ -20,7 +20,7 @@ pub struct Edge {
     next: u32 = 1,
     timers: Vec<(u64, desk.app.Asker)> = [],
     kept: Vec<Kept> = [],
-    /// Pictures that were written for a paste, to be taken away again.
+    /// Copies that were written for a paste or picked by the person, to be taken away again.
     pictures: Vec<str> = [],
     /// Who waits for a file that is on its way to a computer, by its path here.
     sends: Vec<desk.app.Asker> = [],
@@ -45,9 +45,21 @@ priv fn Edge.ask(mut e: Edge, what: str, to: desk.app.Asker) {
 pub fn Edge.answered(mut e: Edge, n: u32, move text: Option<str>) -> Option<desk.app.Event> {
     let i = e.waits.find_index({ w => w.0 == n })?
     let (_, to) = e.waits.remove(i) ?? { return .None }
+    if to.area == desk.app.FETCHED { return .Some(e.picked(to, text)) }
     if !is_hosts(to) { return .Some(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: move text, fault: "" } }) }
     let status: Option<i64> = if text is .Some(_) { .Some(0) } else { .None }
     .Some(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status, out: move text ?? "", err: "" } })
+}
+
+/// What the person picked, and why some of it could not be read. A picker that they left says nothing.
+@derive(std.Json)
+priv struct Picked { files: Vec<str> = [], fault: str = "" }
+
+priv fn Edge.picked(mut e: Edge, to: desk.app.Asker, text: Option<str>) -> desk.app.Event {
+    let p = std.json.decode<Picked>(text ?? "{}") ?? Picked {}
+    for x in p.files { e.pictures.push(x.clone()) }
+    let news: desk.base.News = if p.files.is_empty() { .Loaded { what: to.what.clone(), text: .None, fault: p.fault } } else { .Copied { what: to.what.clone(), items: .Files { paths: p.files } } }
+    .Heard { to: to.clone(), news }
 }
 
 /// Order `n`, a paste, found a picture instead of text. Only a paste into a pane takes one.
@@ -66,7 +78,7 @@ priv fn Edge.forget(mut e: Edge, path: str) needs { Io } {
     std.sys.Fs.remove(path) ?? {}
 }
 
-/// Sends the picture that `phux upload` would, over the connection that the pane is shown on.
+/// Sends the file that `phux upload` would, over the connection that the pane is shown on.
 priv fn Edge.send(mut e: Edge, to: desk.app.Asker, args: [str], mut a: desk.app.App) -> bool needs { Io } {
     if args.len() < 3 || args[1] != "upload" { return false }
     let pane = bphux.state.pane_named(args[args.len() - 2]) ?? { return false }
@@ -76,7 +88,7 @@ priv fn Edge.send(mut e: Edge, to: desk.app.Asker, args: [str], mut a: desk.app.
     for l in mut a.lines {
         if l.computer != computer || l.core.block_of(pane) is .None { continue }
         e.sends.push(to.clone())
-        l.core.send_file(pane, path, path[(path.rfind(".") ?? { return false }) + 1..], bytes)
+        l.core.send_file(pane, to.what, path[(path.rfind(".") ?? { return false }) + 1..], bytes)
         return true
     }
     false
@@ -192,7 +204,13 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Forget { path } => e.forget(path),
         // These follow a sign-in.
         .Answer { .. } | .EndSignIn => {},
-        .Shoot | .Choose => a.say(NO_PROGRAMS),
+        .Shoot => a.say(NO_PROGRAMS),
+        .Choose => {
+            // A menu that was put away gives no answer, and the app forgets those in time.
+            e.waits.retain { w => w.1.area != desk.app.FETCHED || a.fetching.any({ f => f.id == w.1.win }) }
+            let id = if a.fetching.is_empty() { 0 } else { a.fetching[a.fetching.len() - 1].id }
+            e.ask("attach", desk.app.Asker { win: id, area: desk.app.FETCHED, what: desk.app.CHOSEN })
+        },
         // A phone has none of the commands that ask for it.
         .Voice { .. } => {},
     }
