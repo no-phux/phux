@@ -63,6 +63,12 @@ fix.
 
 [More fixes](./remote-troubleshooting.md).
 
+**An older phux cannot pair with a new server.** New servers and the machines
+that pair with them sign with ML-DSA-87, which phux reads since 0.194.0: update
+the older side. A server set up earlier keeps the P-256 certificate its devices
+pinned. `phux workload authority --rotate` replaces it, and every device then
+pairs again. Phones sign with a P-256 key from their secure hardware.
+
 ## Looking for something?
 
 The details live in [Remote access in detail](./remote-reference.md):
