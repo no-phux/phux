@@ -158,6 +158,40 @@ jobs:
       sign: true
     secrets: *apple
 
+  # The files that people get, before they are out.
+  desk-install:
+    name: install ${{ needs.plan.outputs.phux_tag }} (${{ matrix.target }})
+    needs: [plan, cli-build, desk-build]
+    if: ${{ !cancelled() && needs.cli-build.result == 'success' && needs.desk-build.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            target: aarch64-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-${{ matrix.target }}"
+          path: dist
+          merge-multiple: true
+      - name: Install minisign, and on Linux what a desktop has
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet minisign; exit; fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils libwayland-client0 \
+            libxkbcommon0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6
+      - run: bash packaging/blood-desktop/stable-install.sh dist
+
   # Named cli-* so the publish job's download picks it up beside the tarballs.
   sbom:
     name: sbom ${{ needs.plan.outputs.phux_tag }}
@@ -188,10 +222,10 @@ jobs:
 
   cli:
     name: publish ${{ needs.plan.outputs.phux_tag }}
-    needs: [plan, cli-build, sbom, desk-build]
+    needs: [plan, cli-build, sbom, desk-build, desk-install]
     if: >-
       ${{ !cancelled() && needs.cli-build.result == 'success' && needs.sbom.result == 'success'
-      && (needs.desk-build.result == 'success' || needs.desk-build.result == 'skipped') }}
+      && (needs.desk-install.result == 'success' || needs.desk-build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
