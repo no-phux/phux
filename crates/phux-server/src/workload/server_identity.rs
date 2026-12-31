@@ -106,7 +106,7 @@ fn issue_under(
     params.use_authority_key_identifier_extension = true;
     // rcgen's default validity (1975 to 4096) matches the self-signed pair
     // this replaces: a leaf is re-issued deliberately, never by expiry.
-    let key = KeyPair::generate()?;
+    let key = super::authority::new_key()?;
     let certificate = params.signed_by(&key, &issuer)?;
     Ok(IssuedServerIdentity {
         chain_pem: format!("{}{ca_pem}", certificate.pem()),
@@ -214,7 +214,7 @@ pub fn rotate_authority(
 /// gets ([`super::authority_params`]).
 fn new_authority() -> Result<(KeyPair, rcgen::Certificate), WorkloadError> {
     let params = super::authority_params()?;
-    let key = KeyPair::generate()?;
+    let key = super::authority::new_key()?;
     let certificate = params.self_signed(&key)?;
     Ok((key, certificate))
 }
