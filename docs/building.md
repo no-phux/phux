@@ -191,7 +191,8 @@ question back within 30 seconds.
 
 Without `--wait` it ends at once, and `phux ask --result deploy-7 .` prints the
 answer later. The server keeps the last 16 in memory, and through an upgrade,
-but not in its store or a log. A hook whose agent shows a dialog of its own adds
+but not in its store or a log. A restart of the server or a reboot drops them, and the question
+that was open ([what is told then](./recovery.md#open-questions)). A hook whose agent shows a dialog of its own adds
 `--for-program`: people are told, and answer in that pane. phux types nothing
 into a dialog. MCP `phux_ask` has `wait` and `timeout_secs`.
 
