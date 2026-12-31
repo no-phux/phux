@@ -184,6 +184,7 @@ pub fn Core.show_session(mut c: Core) {
     }
     c.link = .Some(move l)
     c.count_elsewhere()
+    c.order_waits()
     c.list_unseen()
     c.end_box()
     c.copy_stays()

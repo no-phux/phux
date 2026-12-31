@@ -1,0 +1,33 @@
+/// Which panes wait for the person, in the order in which this client saw them begin.
+namespace bphux.state
+
+/// A pane that waits. `ask` names its question, and is empty for an agent that is blocked without one.
+@derive(Eq)
+pub struct Wait { pub pane: PaneId, pub ask: str = "" }
+
+priv const MOST_WAITS: u64 = 256
+
+/// Puts what is new last. What still waits keeps its place, and so does a pane that is not read now, as those of the
+/// last session are on the way to another.
+pub fn Core.order_waits(mut c: Core) {
+    let now: Vec<Wait> = []
+    for p in c.client.panes {
+        if p.ask is .Some(q) { now.push(Wait { pane: p.id.clone(), ask: q.id.clone() }) } else if p.agent_state == "blocked" { now.push(Wait { pane: p.id.clone() }) }
+    }
+    for a in c.client.far_agents {
+        if !a.asks && a.state != "blocked" { continue }
+        let ask = if c.pane_elsewhere(a.pane) is .Some(o) { if o.ask is .Some(q) { q.id.clone() } else { "" } } else { "" }
+        now.push(Wait { pane: a.pane.clone(), ask })
+    }
+    let known: Vec<PaneId> = [p.id.clone() for p in c.client.panes]
+    for o in c.elsewhere.panes { known.push(o.id.clone()) }
+    let many = c.client.waits.len() > MOST_WAITS
+    // An agent is often blocked a moment before its question is there. Another question is a new wait.
+    c.client.waits.retain { w => now.any({ n => n.pane == w.pane && (w.ask.is_empty() || n.ask == w.ask) }) || !many && !known.contains(w.pane) }
+    for n in now {
+        match c.client.waits.find_index({ w => w.pane == n.pane }) { .Some(i) => { c.client.waits[i].ask = n.ask.clone() }, .None => c.client.waits.push(n.clone()) }
+    }
+    let had = std.mem.take(mut c.client.waiting)
+    for w in c.client.waits { if had.find_index({ x => x.0 == w.pane }) is .Some(i) { c.client.waiting.push(had.remove(i) ?? { continue }) } }
+    c.client.waiting.append_move(had)
+}

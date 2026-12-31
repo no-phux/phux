@@ -276,6 +276,8 @@ pub struct Client {
     /// Panes of other sessions whose agent waits for the person, and their session.
     pub waiting: Vec<(PaneId, str)> = [],
     pub far_agents: Vec<FarAgent> = [],
+    /// What waits for the person in any session, the oldest first.
+    pub waits: Vec<Wait> = [],
     /// `[sidebar] recent-first`: the sidebar lists the session used last on top.
     pub recent_first: bool = false,
     /// The config's `[[icons]]`.
