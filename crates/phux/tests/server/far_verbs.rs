@@ -42,33 +42,73 @@ fn made(far: &Any, args: &[&str]) -> u64 {
     made["terminal_id"].as_u64().unwrap()
 }
 
+/// Which panes a line of the list gets.
+#[derive(Clone, Copy, PartialEq)]
+enum Panes {
+    There,
+    /// The other computer has none with that number.
+    Gone,
+    /// As `Gone`, but the first of two is one of this computer.
+    FirstHere,
+    SecondHere,
+}
+
 #[test]
 fn every_document_names_the_computer_of_a_pane_there() {
-    walk(true);
+    walk(true, Panes::There);
 }
 
 #[test]
 fn every_verb_names_the_computer_of_a_pane_there() {
-    walk(false);
+    walk(false, Panes::There);
 }
 
-fn walk(in_json: bool) {
+#[test]
+fn every_verb_names_the_computer_of_a_pane_that_is_not_there() {
+    for in_json in [true, false] {
+        walk(in_json, Panes::Gone);
+    }
+}
+
+/// Such a verb may ask both computers.
+#[test]
+fn every_verb_with_a_pane_here_names_the_computer_of_the_other() {
+    for panes in [Panes::FirstHere, Panes::SecondHere] {
+        for in_json in [true, false] {
+            walk(in_json, panes);
+        }
+    }
+}
+
+fn walk(in_json: bool, which: Panes) {
     let near = Any::start(2);
     let far = Any::start(2);
     near.links(&far);
     far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
     far.does(&["mission", "new", "Ship it", "-s", "work"]);
     far.does(&["mission", "add", "a"]);
+    near.does(&["new", "--json", "-s", "here", "--", "/bin/cat"]);
+    let here = match which {
+        Panes::There | Panes::Gone => None,
+        Panes::FirstHere => Some("A"),
+        Panes::SecondHere => Some("B"),
+    };
     let lines = include_str!("../../src/tests/far_verbs.txt").lines();
+    let lines = lines.filter(|line| !line.starts_with('#'));
     let mut wrong = Vec::new();
-    for line in lines.filter(|line| !line.starts_with('#')) {
+    for line in lines.filter(|line| here.is_none() || line.split(' ').any(|word| word == "B")) {
         // The numbers that a hint gives as an example are small.
         let mut panes = Vec::new();
         let args: Vec<String> = line
             .split(' ')
             .filter(|word| in_json || *word != "--json")
             .map(|word| {
+                if here == Some(word) {
+                    return "@1".to_owned();
+                }
                 let pane = match word {
+                    "A" | "E" if which != Panes::There => 4076,
+                    "B" if which != Panes::There => 4077,
                     "A" | "B" => made(&far, &["--", "/bin/cat"]),
                     "E" => made(&far, &["--retain", "--", "/usr/bin/true"]),
                     _ => return word.to_owned(),
@@ -90,7 +130,7 @@ fn walk(in_json: bool) {
             }
         }
         // A computer has only so many terminals.
-        for pane in panes {
+        for pane in panes.into_iter().filter(|_| which == Panes::There) {
             far.says(&["kill", "--yes", &format!("@{pane}")]);
         }
     }
