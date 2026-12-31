@@ -211,3 +211,14 @@ test "the settings open on what they are asked to find" {
     std.test.assert_eq("found", r.setting(), "theme.accent")
     assert settings_rows(r.page()).len() == 1
 }
+
+priv const DING: str = "{\"setting\":{\"key\":\"rune.activity.bell.sound\",\"section\":\"rune\",\"title\":\"Desktop app\",\"kind\":\"text\",\"optional\":true,\"value\":\"Glass\",\"origin\":\"user\"},\"previous\":null,\"line\":\"sound = \\\"Glass\\\"\"}"
+
+test "a setting of a table within its section says which one it is of" {
+    let r = settings_rig()
+    let page = setting_saved(r.page(), DING, "rune.activity.bell.sound", false)
+    r.core.act(.Show { overlay: page })
+    std.test.assert_eq("saved", r.page_said(), "Outcome.Saved: saved [rune.activity.bell] sound = \"Glass\"")
+    let s = bphux.state.Setting { key: "rune.activity.bell.sound", section: "rune", title: "", kind: "text" }
+    std.test.assert_eq("row", s.leaf(), "activity.bell.sound")
+}

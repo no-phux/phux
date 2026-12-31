@@ -55,7 +55,14 @@ pub fn SettingsPage.sections(p: SettingsPage) -> Vec<(str, str)> {
     out
 }
 
+/// The key within its section: `width`, or `activity.bell.sound`.
 pub fn Setting.leaf(s: Setting) -> str {
-    let at = s.key.rfind(".") ?? return s.key.clone()
-    s.key[at + 1..].clone()
+    let section = "${s.section}."
+    if s.key.starts_with(section) { s.key[section.len()..].clone() } else { s.key.clone() }
+}
+
+/// The table that the file has it in: `sidebar`, or `rune.activity.bell`.
+pub fn Setting.table(s: Setting) -> str {
+    let at = s.key.rfind(".") ?? return s.section.clone()
+    s.key[0..at].clone()
 }

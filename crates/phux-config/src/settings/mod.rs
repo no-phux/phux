@@ -149,6 +149,8 @@ pub enum SettingKind {
     OptionalBool,
     /// Unset, or free text.
     OptionalText,
+    /// Unset, `true`, `false`, or the name or file of a sound.
+    OptionalSound,
     /// Unset, or an integer within `[min, max]`.
     OptionalInteger {
         /// Smallest accepted value.
@@ -183,6 +185,7 @@ impl SettingKind {
                 | Self::OptionalInteger { .. }
                 | Self::OptionalNumber { .. }
                 | Self::OptionalText
+                | Self::OptionalSound
                 | Self::OptionalChoice(_)
                 | Self::Argv
         )

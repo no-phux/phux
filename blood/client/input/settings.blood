@@ -242,7 +242,7 @@ pub fn setting_saved(page: bphux.state.SettingsPage, json: str, key: str, back: 
     if p.rows.find_index({ r => r.key == key }) is .Some(i) { p.rows[i] = s.clone() }
     if back { p.undo.truncate(p.undo.len() - std.num.min(p.undo.len(), 1)) } else { p.undo.push((key.clone(), text_at(v, "previous"))) }
     p.outcome = .Some((.Saved, if back { "undid the last change to ${key}" }
-        else if text_at(v, "line") is .Some(line) { "saved [${s.section}] ${line}" }
+        else if text_at(v, "line") is .Some(line) { "saved [${s.table()}] ${line}" }
         else if s.origin == "extends" { "removed your override of ${key}; layer ${s.layer} now sets it to ${unset_words(s.value)}" }
         else { "removed ${key} (shipped default ${unset_words(s.default)} applies)" }))
     .Settings { page: p }

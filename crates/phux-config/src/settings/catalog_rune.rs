@@ -20,6 +20,11 @@ const fn row(
     }
 }
 
+/// The sound of a status that `[notifications] sound` counts for as well.
+const SOUND: &str = "true is the system's alert sound, false is silent. Otherwise the name of a system \
+                     sound, such as `Glass`, or a file that starts with `/` or `~/`. Unset follows \
+                     `notifications.sound`.";
+
 pub(super) const ROWS: &[SettingSpec] = &[
     row(
         "rune.font-family",
@@ -47,6 +52,12 @@ pub(super) const ROWS: &[SettingSpec] = &[
         "The least contrast of text on its background, 1 to 21",
         "WCAG's ratio: dimmer text is made lighter or darker until it reads. Unset and 1 \
          change no colour.",
+    ),
+    row(
+        "rune.bold-is-bright",
+        SettingKind::OptionalBool,
+        "Draw bold text in colours 0 to 7 in the bright ones, 8 to 15",
+        "Off when unset. Text with a colour outside those keeps it.",
     ),
     row(
         "rune.cursor-style",
@@ -99,5 +110,31 @@ pub(super) const ROWS: &[SettingSpec] = &[
         "The key that shows and hides the quick terminal",
         "A chord such as `ctrl+backquote`; `none` and unset leave it off. In the 2.0 app \
          `quick-key` in desktop.toml wins over it, which its Settings page writes.",
+    ),
+    row(
+        "rune.activity.blocked.sound",
+        SettingKind::OptionalSound,
+        "The sound when an agent is blocked or asks you something",
+        SOUND,
+    ),
+    row(
+        "rune.activity.failed.sound",
+        SettingKind::OptionalSound,
+        "The sound when a command fails",
+        SOUND,
+    ),
+    row(
+        "rune.activity.done.sound",
+        SettingKind::OptionalSound,
+        "The sound when an agent finishes",
+        SOUND,
+    ),
+    row(
+        "rune.activity.bell.sound",
+        SettingKind::OptionalSound,
+        "The sound of a program's bell",
+        "true is the system's alert sound. Otherwise the name of a system sound, such as \
+         `Glass`, or a file that starts with `/` or `~/`. Silent when unset, whatever \
+         `notifications.sound` says.",
     ),
 ];

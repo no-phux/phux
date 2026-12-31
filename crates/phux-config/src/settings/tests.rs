@@ -37,6 +37,11 @@ const OPTIONAL_KEYS: &[&str] = &[
     "rune.notifications",
     "rune.menu-bar-icon",
     "rune.quick-terminal",
+    "rune.bold-is-bright",
+    "rune.activity.blocked.sound",
+    "rune.activity.failed.sound",
+    "rune.activity.done.sound",
+    "rune.activity.bell.sound",
 ];
 
 /// Composite subtrees under the section tables: composition, not knobs.
@@ -102,6 +107,7 @@ fn catalog_covers_every_scalar_leaf_of_the_schema() {
             spec.kind,
             SettingKind::OptionalBool
                 | SettingKind::OptionalText
+                | SettingKind::OptionalSound
                 | SettingKind::OptionalInteger { .. }
                 | SettingKind::OptionalNumber { .. }
                 | SettingKind::OptionalChoice(_)
@@ -118,7 +124,8 @@ fn catalog_covers_every_scalar_leaf_of_the_schema() {
             spec.key
         );
         last_section = index;
-        assert_eq!(spec.table(), spec.section.table(), "{}", spec.key);
+        let table = spec.key.split('.').next();
+        assert_eq!(table, Some(spec.section.table()), "{}", spec.key);
         assert!(spec.summary.chars().count() <= 72, "{}", spec.key);
         assert!(
             !spec.summary.ends_with('.') && spec.detail.ends_with('.'),
