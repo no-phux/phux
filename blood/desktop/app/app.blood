@@ -97,6 +97,7 @@ pub struct App {
     /// The computers whose panes may use this one's ssh-agent, and the question that a notice was made of.
     pub lent: Vec<str> = [],
     pub asked_sign: Option<desk.base.Sign> = .None,
+    pub icons: Icons = Icons {},
     pub widgets: Widgets = Widgets {},
     pub updates: Updates = Updates {},
     pub greeting: Greeting = .Known,
@@ -300,6 +301,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Quick { chord } => { a.quick_key = chord; if chord is .Some(_) { a.quick = true } },
             .Notify { notices } => { a.notices = notices },
             .Rebind { keys, after } => { for x in mut a.windows { x.facts.keys = keys.clone(); x.facts.after = after.clone() } },
+            .Icons { rules } => { a.icons.rules = rules.clone() },
             .Font { names } => a.fonts = names,
             .Fonts { area, what } => a.effects.push(.Fonts { to: Asker { win, area, what } }),
             .Login { area, what, change } => a.effects.push(.Login { to: Asker { win, area, what }, change }),

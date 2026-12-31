@@ -1,0 +1,37 @@
+/// The icon that a pane has of its program or of the person's `[[icons]]`, for the list.
+namespace desk.app
+
+/// `home` is the home directory here. It stands for `~` until a computer has told its own.
+pub struct Icons { pub rules: Vec<bphux.state.IconRule> = [], pub home: str = "" }
+
+pub fn App.put_icons(a: App, mut computers: Vec<desk.base.Computer>) {
+    for c in mut computers {
+        let name = c.name.clone()
+        for s in mut c.sessions {
+            for t in mut s.tabs { a.give_icons(name, mut t.panes) }
+            a.give_icons(name, mut s.hidden)
+        }
+    }
+}
+
+priv fn App.give_icons(a: App, computer: str, mut panes: Vec<desk.base.PaneRow>) {
+    for i in 0..panes.len() {
+        let icon = a.icon_at(computer, panes[i].pane)
+        panes[i].icon = move icon
+    }
+}
+
+/// The connection of the row knows it best. A pane out of sight may be known to another one alone.
+priv fn App.icon_at(a: App, computer: str, on: desk.base.PaneRef) -> str {
+    if a.line(on.line) is .Some(n) && a.icon_from(a.lines[n].core, on.pane) is .Some(icon) { return icon }
+    for l in a.lines { if l.computer == computer && a.icon_from(l.core, on.pane) is .Some(icon) { return icon } }
+    ""
+}
+
+/// None when that connection does not know the pane.
+priv fn App.icon_from(a: App, core: bphux.state.Core, id: bphux.state.PaneId) -> Option<str> {
+    let home = if core.client.home.is_empty() { a.icons.home } else { core.client.home }
+    if core.client.pane(id) is .Some(p) { return .Some(bphux.state.icon_for(p.icon, p.foreground, p.cwd, a.icons.rules, home)) }
+    let p = core.pane_elsewhere(id)?
+    .Some(bphux.state.icon_for(p.icon, p.foreground, p.cwd, a.icons.rules, home))
+}

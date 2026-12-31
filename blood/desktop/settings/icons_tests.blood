@@ -1,0 +1,13 @@
+/// `[[icons]]` of `config.toml`.
+namespace desk.settings
+
+test "the icons of config.toml reach the app, and one that is none is said" {
+    let text = "[[icons]]\nicon = \"C\"\nprocess = \"cargo\"\n"
+    let s = State { config: File { path: "/tmp/desk-icons/config.toml", how: .Held, text } }
+    let out = desk.base.Out {}
+    show(mut s, facts(), mut out)
+    let got = [rules.clone() for x in out.asks if x is .Icons { rules }]
+    assert got == [[bphux.state.IconRule { icon: "C", process: .Some("cargo") }]]
+    let bad = read_of(alone("[[icons]]\nicon = \"two words\"\n"), "")
+    assert bad.icons.is_empty() && bad.fault.contains("two words")
+}

@@ -62,6 +62,7 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
         out[c].sessions[s].hidden = a.hidden_of(l)
     }
     for c in mut out { place_sessions(mut c.sessions); c.lent = a.lent.contains(c.name) }
+    a.put_icons(mut out)
     if a.windows.any({ w => w.covers_panes() }) { a.session_plans(mut out) }
     out
 }

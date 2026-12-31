@@ -1,5 +1,14 @@
 /// Only server-reported identity selects a mark. Titles, folder names and shell history are user text.
+/// An icon that a person or a program set goes before it.
 namespace desk.list
+
+/// What the tile of a pane shows in place of what kind of pane it is.
+@derive(Eq)
+pub enum Picture {
+    /// One of `PROGRAMS`.
+    Program { at: u64 },
+    Icon { text: str },
+}
 
 /// Glyphs start at U+E000 in PhuxMarks.ttf. See packaging/blood-desktop/marks.py.
 priv const PROGRAMS: [(str, u32); 38] = [
@@ -15,7 +24,7 @@ priv const PROGRAMS: [(str, u32); 38] = [
     ("zed", 0x084ccf), ("zsh", 0xf15a24),
 ]
 
-priv fn program_id(raw: str) -> Option<u64> {
+priv fn program_id(raw: str) -> Option<Picture> {
     let at: Option<u64> = try raw.rfind("/")
     let base = if at is .Some(i) { raw[i + 1..].lower() } else { raw.lower() }
     let name = match base {
@@ -27,19 +36,40 @@ priv fn program_id(raw: str) -> Option<u64> {
         "google-chrome" => "chrome",
         _ => base,
     }
-    PROGRAMS.find_index({ entry => entry.0 == name })
+    .Some(.Program { at: PROGRAMS.find_index({ entry => entry.0 == name })? })
 }
 
-pub fn program_of(p: desk.base.PaneRow) -> Option<u64> {
+pub fn program_of(p: desk.base.PaneRow) -> Option<Picture> {
+    if !p.icon.is_empty() { return .Some(.Icon { text: p.icon.clone() }) }
     if p.mark is .Ended { return .None }
-    if p.agent is .Some(agent) && program_id(agent) is .Some(i) { return .Some(i) }
+    if p.agent is .Some(agent) && program_id(agent) is .Some(known) { return .Some(known) }
     if p.idle || !(p.kind is .Terminal) { return .None }
     program_id(p.runs?)
 }
 
-pub fn tab_program(t: desk.base.Tab) -> Option<u64> {
+pub fn tab_program(t: desk.base.Tab) -> Option<Picture> {
     if t.used >= t.panes.len() { return .None }
     program_of(t.panes[t.used])
+}
+
+/// The marks need their font. An icon is drawn with what there is.
+pub fn Picture.can_show(p: Picture, f: desk.base.Facts) -> bool { p is .Icon { .. } || f.marks_loaded }
+
+priv fn picture_tile<M>(f: desk.base.Facts, p: Picture, mut v: ui.View<M>) {
+    match p {
+        .Program { at } => program_tile(at, f.look.finish, mut v),
+        .Icon { text } => icon_tile(f, text, mut v),
+    }
+}
+
+/// Two cells fill the tile. Longer ones are smaller, to a size that can be read, and end in "…".
+priv fn icon_tile<M>(f: desk.base.Facts, text: str, mut v: ui.View<M>) {
+    let cells = std.num.max(std.text.str_width(text), 2u64).to_f32()
+    let size = std.num.max(26.0 / cells, 7.0)
+    v.row("icon", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        desk.base.one_line("text", text, .Hug, desk.base.words(size, f.look.text), mut v)
+        v.decorative()
+    }
 }
 
 priv fn program_tile<M>(i: u64, finish: desk.base.Finish, mut v: ui.View<M>) {

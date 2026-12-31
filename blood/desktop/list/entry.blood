@@ -72,8 +72,8 @@ priv fn map_cell(f: desk.base.Facts, r: Row, cell: bphux.state.Rect, tint: ui.Co
     let size = ui.Box.fixed(cell.w.to_f32(), cell.h.to_f32())
     v.row("pane", ui.Box { align: .Center, justify: .Center, style: v.style(face), ..size }) { mut v =>
         if !active || cell.w < 20 || cell.h < 16 { return }
-        if f.marks_loaded && r.program is .Some(i) {
-            v.stack("mark", ui.Box.fixed(20.0, 16.0)) { mut v => program_tile(i, f.look.finish, mut v) }
+        if r.program is .Some(p) && p.can_show(f) {
+            v.stack("mark", ui.Box.fixed(20.0, 16.0)) { mut v => picture_tile(f, p, mut v) }
         } else {
             v.canvas_static("kind", ui.Size { w: 16.0, h: 16.0 }) { mut p =>
                 desk.base.kind_mark(mut p, r.kind, ui.canvas.Pt.new(1.0, 1.0), 0.875, f.look.text)

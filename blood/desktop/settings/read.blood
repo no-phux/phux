@@ -41,6 +41,7 @@ pub struct Read {
     pub lent: Vec<str> = [],
     /// What each plugin may do, by its id.
     pub rights: Vec<(str, Vec<str>)> = [],
+    pub icons: Vec<bphux.state.IconRule> = [],
     pub fault: str = "",
 }
 
@@ -55,6 +56,9 @@ pub fn read_of(layers: [bphux.input.Layer], desk: str) -> Read {
 /// What `config.toml` says, and what the old app had where that says nothing.
 priv fn Read.shared(mut r: Read, layers: [bphux.input.Layer], desk: str) {
     let doc = together(layers, mut r.fault)
+    let bad: Vec<str> = []
+    r.icons = bphux.screen.icons_of(doc, mut bad)
+    if !bad.is_empty() && r.fault.is_empty() { r.fault = bad[0].clone() }
     let rune = with_old(doc.get_table("rune") ?? toml.Value.Table { entries: [] }, desk)
     let theme = doc.get_table("theme") ?? toml.Value.Table { entries: [] }
     let defaults = doc.get_table("defaults") ?? toml.Value.Table { entries: [] }
