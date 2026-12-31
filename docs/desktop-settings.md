@@ -158,6 +158,7 @@ any pane, in view or not, unless you muted it. `[notifications] sound = true` gi
 `/Library/Sounds` or `/System/Library/Sounds`, on Linux one from the sound theme,
 such as `"message"`. A file starts with `/` or `~/`. When one can't be played, you hear
 the system's alert, and the app says so once.
+`phux config set rune.activity.bell.sound Glass` writes one for you.
 
 `working` has no table: work under way never interrupts. Settings →
 Notifications turns all of them off at once.

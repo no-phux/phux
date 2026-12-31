@@ -221,7 +221,9 @@ fn shape(kind: SettingKind) -> Shape {
         SettingKind::Integer { min, max } | SettingKind::OptionalInteger { min, max } => {
             ("integer", None, Some((min, max)))
         }
-        SettingKind::Text | SettingKind::OptionalText => ("text", None, None),
+        SettingKind::Text | SettingKind::OptionalText | SettingKind::OptionalSound => {
+            ("text", None, None)
+        }
         SettingKind::OptionalNumber { min, max } => {
             ("number", None, Some((min.into(), max.into())))
         }

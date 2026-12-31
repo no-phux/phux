@@ -26,6 +26,10 @@ pub fn parse_input(kind: SettingKind, text: &str) -> Result<Edit, String> {
             Ok(set_string(text))
         }
         SettingKind::OptionalText => Ok(set_string(text)),
+        SettingKind::OptionalSound => Ok(parse_bool(text).map_or_else(
+            || set_string(text),
+            |on| Edit::Set(toml::Value::Boolean(on)),
+        )),
         SettingKind::OptionalNumber { min, max } => parse_number(text, min, max),
         SettingKind::Choice(variants) | SettingKind::OptionalChoice(variants) => {
             parse_choice(text, variants)
@@ -266,6 +270,17 @@ mod tests {
             parse_input(SettingKind::Choice(&["left", "right"]), "up").unwrap_err(),
             "expected one of left, right"
         );
+    }
+
+    #[test]
+    fn a_sound_is_a_switch_a_name_or_a_file() {
+        let read = |text| parse_input(SettingKind::OptionalSound, text);
+        assert_eq!(read("on"), Ok(Edit::Set(true.into())));
+        assert_eq!(read("false"), Ok(Edit::Set(false.into())));
+        for text in ["Glass", "~/Sounds/my ding.wav"] {
+            assert_eq!(read(text), Ok(Edit::Set(text.into())));
+        }
+        assert_eq!(read("unset"), Ok(Edit::Unset));
     }
 
     #[test]

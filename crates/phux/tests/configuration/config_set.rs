@@ -133,12 +133,22 @@ fn the_desktop_apps_settings_are_set_and_taken_back() -> Outcome {
         ("rune.option-as-meta", "left", "option-as-meta = \"left\""),
         ("rune.cursor-blink", "off", "cursor-blink = \"off\""),
         ("rune.font-family", "Menlo", "font-family = \"Menlo\""),
+        ("rune.bold-is-bright", "true", "bold-is-bright = true"),
+        ("rune.activity.bell.sound", "Glass", "sound = \"Glass\""),
+        ("rune.activity.blocked.sound", "on", "sound = true"),
+        (
+            "rune.activity.failed.sound",
+            "~/ding.wav",
+            "sound = \"~/ding.wav\"",
+        ),
+        ("rune.activity.done.sound", "false", "sound = false"),
     ] {
         let (status, said) = home.run(&["set", key, value])?;
         assert_eq!(status, Some(0), "{key}: {said}");
         assert_eq!(said["line"], line, "{key}");
         let shown = if value == "on" { "true" } else { value };
         assert_eq!(said["setting"]["value"], shown, "{key}");
+        assert_eq!(said["setting"]["origin"], "user", "{key}");
         assert_eq!(said["message"], "The desktop app applies it by itself.");
         if key == "rune.font-family" {
             assert_eq!(said["previous"], "JetBrains Mono, Menlo");
