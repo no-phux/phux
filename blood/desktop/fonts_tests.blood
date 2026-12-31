@@ -85,14 +85,14 @@ priv struct Shown { view: ui.terminal.PaneState, icons: Option<desk.pane.IconFon
 /// Its pixels: how wide, how high, and the bytes.
 priv struct Pixels { wide: u64, high: u64, bytes: Vec<u8>, cell: ui.terminal.CellMetrics }
 
-/// Whether something of another colour than the ground is in there, which is given in cells.
-priv fn Pixels.inked(p: Pixels, col: f32, row: f32, wide: f32, high: f32) -> bool {
+/// Whether something of another colour than the ground is in there, which is given in cells. It differs by more than the
+/// soft edge of a neighbour does, unless `more` is less.
+priv fn Pixels.inked(p: Pixels, col: f32, row: f32, wide: f32, high: f32, more: u8 = 60) -> bool {
     let ground = p.bytes[p.bytes.len() - 4..].to_vec()
     for y in (row * p.cell.cell_h).round().to_u64()..((row + high) * p.cell.cell_h).round().to_u64() {
         for x in (col * p.cell.cell_w).round().to_u64()..((col + wide) * p.cell.cell_w).round().to_u64() {
             let at = 4 * (y * p.wide + x)
-            // More than the soft edge of a neighbour.
-            for i in 0..3u64 { if std.num.max(p.bytes[at + i], ground[i]) - std.num.min(p.bytes[at + i], ground[i]) > 60 { return true } }
+            for i in 0..3u64 { if std.num.max(p.bytes[at + i], ground[i]) - std.num.min(p.bytes[at + i], ground[i]) > more { return true } }
         }
     }
     false
@@ -179,8 +179,10 @@ test "the separators of a prompt reach every edge of their cell at any size" {
                 for (icon, edge) in [(left.clone(), 1.0f32), (right.clone(), 2.0)] {
                     let p = drawn(" \u{1b}[97m$icon", true, size) ?? { return }
                     let (dot_w, dot_h) = (1.0 / p.cell.cell_w, 1.0 / p.cell.cell_h)
-                    // A plain triangle ends there in a point.
-                    if left != "\u{e0b0}" { assert p.inked(1.0, 0.0, 1.0, dot_h) && p.inked(1.0, 1.0 - dot_h, 1.0, dot_h) }
+                    // A plain triangle ends there in a point, and a flame in thin tips: in cells of some widths, as at
+                    // size 16 in many fonts, they cover a fifth of a dot.
+                    let more: u8 = if left == "\u{e0c0}" { 20 } else { 60 }
+                    if left != "\u{e0b0}" { assert p.inked(1.0, 0.0, 1.0, dot_h, more) && p.inked(1.0, 1.0 - dot_h, 1.0, dot_h, more) }
                     let from = if edge == 1.0 { edge } else { edge - dot_w }
                     for part in [0.1f32, 0.3, 0.7, 0.9] { assert p.inked(from, part, dot_w, dot_h) }
                 }

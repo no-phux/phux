@@ -20,29 +20,29 @@ run undo
 wait b2
 gone Closed
 run split-right
-type /bin/ca?; echo done-$((1+2))
+type /bin/c[a]t; echo done-$((1+2))
 key enter
 # Only the name of the pane has this word, once the server knows what runs.
 wait cat
 mac key cmd-w
 linux key ctrl-shift-w
-gone /bin/ca?
+gone /bin/c[a]t
 wait runs on out of sight
 shot close.png
 click Undo
-wait /bin/ca?
+wait /bin/c[a]t
 gone out of sight
 # Kept again, and brought back by name from the panes out of sight.
 wait cat
 mac key cmd-w
 linux key ctrl-shift-w
-gone /bin/ca?
+gone /bin/c[a]t
 run bring-back
 wait Out of sight
 wait cat
 key enter
 gone Out of sight
-wait /bin/ca?
+wait /bin/c[a]t
 # The original shell resumes when the restored job reads EOF.
 key ctrl-d
 wait done-3

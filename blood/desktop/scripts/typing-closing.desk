@@ -32,7 +32,7 @@ key enter
 wait [old]t{n}x2
 # A running job goes out of sight. Only its name has the word, once the server knows.
 run new-pane
-type /bin/ca?; exit
+type /bin/c[a]t; exit
 key enter
 wait cat
 sh "$HOME/hold"
@@ -44,7 +44,7 @@ key enter
 wait [old]q{n}x2
 # Clear this job so the next wait for cat cannot match a hidden pane.
 run undo
-wait /bin/ca?
+wait /bin/c[a]t
 key ctrl-d
 wait [old]q{n}x2
 gone cat

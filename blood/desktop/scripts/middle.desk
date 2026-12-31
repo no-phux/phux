@@ -2,7 +2,7 @@
 focus
 size 1000 640
 wait $
-type clear; printf 'one two\necho a$((1+1))\necho b$((1+1))\n'; echo end$((1+1))
+type bind 'set enable-bracketed-paste off' 2>/dev/null; clear; printf 'one two\necho a$((1+1))\necho b$((1+1))\n'; echo end$((1+1))
 key enter
 wait end2
 # A word goes in as it is.
