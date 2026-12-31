@@ -64,7 +64,11 @@ pub fn App.hand_command(mut a: App, w: u64, name: str) -> bool {
         "back" => a.hand_back(w),
         "toggle-list" => a.windows[w].hand_sidebar(),
         "dismiss-sessions" => { desk.list.stop_filter(mut a.windows[w].areas.list); a.windows[w].to_front() },
-        "refresh" => { a.ask_hosts(); for l in mut a.lines { l.server.try_sooner(a.now) } },
+        "refresh" => {
+            a.ask_hosts()
+            // The person was at the pairings, so one that was refused may be taken now.
+            for l in mut a.lines { if l.server.stands is .Refused { l.server.try_now() } else { l.server.try_sooner(a.now) } }
+        },
         "fit-here" | "fit-there" => a.size_by_hand(w, name == "fit-here"),
         _ => return false,
     }

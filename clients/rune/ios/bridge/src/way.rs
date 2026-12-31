@@ -22,10 +22,16 @@ const DIAL: Duration = Duration::from_secs(15);
 /// said, nor an error that may have a credential in it.
 const fn why_it_ended(why: &WayError) -> (bool, &'static str) {
     match why {
-        WayError::Refused(_) => (true, "The server refused the connection."),
+        WayError::Refused(_) => (true, "The server refused this phone. Pair it again."),
         WayError::Nonsense(_) => (true, "The server sent an invalid frame."),
         WayError::Broke(_) => (false, "The connection failed."),
     }
+}
+
+/// The line that says so.
+fn no_way(why: &WayError) -> String {
+    let (is_final, said) = why_it_ended(why);
+    format!("{} {said}", if is_final { "refused" } else { "lost" })
 }
 
 /// The person is gone when their end is closed, also before anything is there.
@@ -40,10 +46,12 @@ async fn ended(near: &mut Way) {
 }
 
 /// How the frames ended.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 enum End {
     /// The server hung up on a client that had spoken, and never said a word.
     Unanswered,
+    /// It refused this phone before it said a word. QUIC tells only then.
+    Refused(WayError),
     Over,
 }
 
@@ -72,6 +80,7 @@ async fn relay(near: &mut Way, far: &mut Way) -> End {
         match sent {
             Ok(()) => {}
             Err(WayError::Broke(_)) if asked && !answered => return End::Unanswered,
+            Err(why @ WayError::Refused(_)) if !answered => return End::Refused(why),
             Err(_) => return End::Over,
         }
     }
@@ -90,25 +99,27 @@ async fn run(
     };
     let line = match &dialed {
         Ok(_) => String::new(),
-        Err(why) => {
-            let (is_final, said) = why_it_ended(why);
-            format!("{} {said}", if is_final { "refused" } else { "lost" })
-        }
+        Err(why) => no_way(why),
     };
     let told = near.write_all(format!("{line}\n").as_bytes()).await;
     if let (Ok(()), Ok(mut far)) = (told, dialed) {
         // The end of the socket says that it is over. Why is not for the screen.
         let mut near = Way::unix(near);
-        if relay(&mut near, &mut far).await == End::Unanswered {
-            drop(far);
-            let refusal = tokio::select! {
-                refusal = unheard => refusal,
-                () = ended(&mut near) => None,
-            };
-            if let Some(refusal) = refusal {
-                near.queue(refusal);
-                let _ = near.flush().await;
+        let refusal = match relay(&mut near, &mut far).await {
+            End::Unanswered => {
+                drop(far);
+                tokio::select! {
+                    refusal = unheard => refusal,
+                    () = ended(&mut near) => None,
+                }
             }
+            // The app takes such a line in place of the first frame too.
+            End::Refused(why) => Some(format!("{}\n", no_way(&why)).into()),
+            End::Over => None,
+        };
+        if let Some(refusal) = refusal {
+            near.queue(refusal);
+            let _ = near.flush().await;
         }
     }
 }
