@@ -16,6 +16,7 @@ mod children;
 mod file;
 mod lock;
 mod memory;
+mod part;
 mod program;
 mod waiting;
 
@@ -35,7 +36,6 @@ use phux_core::block::{BlockKey, CreatorName, Fate, RunId};
 use phux_core::{FreshKeys as _, InstanceId};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::host::{Ends, UpgradeAnswer, UpgradeAsked};
-use phux_protocol::wire::frame::DetachReason;
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -54,6 +54,8 @@ use phux_resource::handoff_env::PRIVACY_AT_START_ENV;
 pub(super) use before::Before;
 pub(crate) use file::preflight;
 use memory::Memory;
+pub(super) use part::part;
+use part::part_links;
 use program::{Checked, take_name};
 pub(super) use waiting::{TooMany, Waits};
 
@@ -68,37 +70,6 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 const LEAVES_WITHIN: Duration = Duration::from_millis(500);
 
 type Key = (BlockKey, RunId);
-
-/// How soon the end comes for which [`RETURNS`](wire::host::RETURNS) was said.
-const RETURNS_WITHIN: Duration = Duration::from_secs(10);
-
-/// The server ends. Its clients hear so and hang up: one that only lost its
-/// connection would try again.
-pub(super) async fn part(host: &Host) {
-    host.with(|server, _| {
-        let said = server.returns;
-        let why = if said.is_some_and(|said| said.elapsed() < RETURNS_WITHIN) {
-            DetachReason::Restarting
-        } else {
-            DetachReason::ServerShutdown
-        };
-        for client in server.clients.values() {
-            client.out.part(why);
-        }
-    });
-    host.until(LEAVES_WITHIN, |server| server.clients.is_empty())
-        .await;
-    part_links(host).await;
-}
-
-/// The last clients had their word over these links. It may still be on its
-/// way.
-async fn part_links(host: &Host) {
-    if let Some(links) = host.with(|server, _| server.links.clone()) {
-        drop(tokio::time::timeout(LEAVES_WITHIN, links.heard()).await);
-        links.part().await;
-    }
-}
 
 /// Someone asked for it, and the new program can run here.
 pub(super) struct Asked {
@@ -275,7 +246,9 @@ pub(super) async fn stay(
         if let Some(upgrade) = &upgrade {
             let how = upgrade.look_ahead(&asked).await;
             open.send_replace(false);
+            upgrade.host.with(|server, _| server.hold_hooks());
             upgrade.run(asked, how).await;
+            upgrade.host.with(|server, _| server.let_hooks_go());
             open.send_replace(true);
         }
     }

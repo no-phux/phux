@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::file::Typed;
 use crate::server::answers::Judged;
+use crate::server::hooks::Did;
 use crate::server::host::Server;
 use crate::server::lease::Held;
 use crate::server::send::Said;
@@ -35,6 +36,9 @@ pub(super) struct Memory {
     makers: Vec<(CreatorName, u32)>,
     /// What each block goes back to once nobody shows it.
     sizes: Vec<(BlockKey, Size)>,
+    /// What hooks heard that agents do. A server that says nothing of it told
+    /// them, or had none.
+    hooks: Option<Vec<Did>>,
 }
 
 impl Memory {
@@ -64,6 +68,7 @@ impl Server {
             awake: self.awake.asked,
             makers: self.makers_there(),
             sizes: self.sizes.kept().collect(),
+            hooks: self.hooks_heard(),
         }
     }
 
@@ -77,6 +82,7 @@ impl Server {
             self.started(creator, pid);
         }
         self.sizes.remember(memory.sizes);
+        self.heard_before = memory.hooks;
         for held in memory.leases {
             self.hold_again(held, now);
         }
