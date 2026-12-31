@@ -15,6 +15,7 @@ A script has one step a line. `#` starts a comment.
 | `hold X1 Y1 X2 Y2`, `drop X Y` | A drag that stops with the button down, and its end. |
 | `shift STEP`, `alt STEP`, `ctrl STEP` | With that key down: `shift click 10 20`. |
 | `held key CHORD` | The key again, as a key that stays down gives it. Comes after `key CHORD`. |
+| `up CHORD` | The key comes up. `key` alone leaves it down, for a program that asks. |
 | `files X Y PATH, PATH` | Drops files there, as another app would. |
 | `size W H` | |
 | `letters PERCENT` | In a hand: the person has set the device's text to that much of its usual size. |

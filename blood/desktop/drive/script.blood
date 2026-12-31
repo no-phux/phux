@@ -102,6 +102,7 @@ priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     let n = numbers(rest)
     if verb == "type" { return typed(rest) }
     if verb == "key" { return key_steps(rest, mac) }
+    if verb == "up" { return [if s is .Post { mods, a, .. } { .Post { kind: ui.engine.EV_KEY_UP, mods, a, b: 0 } } else { s.clone() } for s in key_steps(rest, mac)] }
     if verb == "compose" { return [.Compose { text: rest }] }
     if verb == "run" { return [.Run { name: rest }] }
     if verb == "open" { return [.Open { item: rest }] }
