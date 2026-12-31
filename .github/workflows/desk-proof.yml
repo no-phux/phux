@@ -241,6 +241,9 @@ jobs:
           export PHUX="$RUNNER_TEMP/people/bin/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
           "$PHUX" --version
           bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/people" blood/desktop/scripts/{typing,splits,find,opens}.desk
+      - name: Install it as from a numbered release
+        if: ${{ !cancelled() }}
+        run: bash packaging/blood-desktop/stable-install.sh "$RUNNER_TEMP/dist" "$RUNNER_TEMP/kit/phux"
       - name: Press every key in its window
         if: ${{ !cancelled() }}
         run: bash blood/desktop/patches/probe/keys.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/kit/phux" "$RUNNER_TEMP/proof/keys"
