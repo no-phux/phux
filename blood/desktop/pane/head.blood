@@ -103,7 +103,7 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
     v.row("label", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: t.head.h }, gap: 10.0, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         let primary = headline(x, t)
         let title = std.num.min(width, std.num.max(40.0, width - lasting_take(f, t) - 20.0))
-        let under = if two_lines(f, t) { context_says(f, x, t, primary, title - icon_take(f)) } else { "" }
+        let under = under_name(f, x, t, primary, title - icon_take(f))
         name(f, t, primary, under, here, title, mut v)
         let room = width - std.num.min(desk.base.cells_of(primary).to_f32() * letter(f) + icon_take(f), title) - 20.0
         let available = room - lasting_take(f, t)

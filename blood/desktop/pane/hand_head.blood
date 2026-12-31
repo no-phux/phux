@@ -9,6 +9,12 @@ priv fn two_lines(f: desk.base.Facts, t: desk.base.Tile) -> bool {
     f.hand is .Some(_) && f.bar_size(desk.base.SMALL) + f.bar_size(desk.base.TINY) + 5.0 <= t.head.h - 6.0
 }
 
+/// Where the pane is, for the second line. It has that line to itself, so a long one is cut and not left out.
+priv fn under_name(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, primary: str, room: f32) -> str {
+    if room < 56.0 || !two_lines(f, t) { return "" }
+    ui.tokens.fit(context_says(f, x, t, primary, 10000.0), (room / letter(f)).to_u64(), .Right)
+}
+
 /// The tile that the list has for it, larger.
 priv fn hand_icon(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
     let program: Option<u64> = if f.row(t.pane) is .Some(p) { desk.list.program_of(p) } else { .None }
