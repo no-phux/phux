@@ -6,7 +6,7 @@ Subject: [PATCH] test(ui): Blood's own tests of what the patches change
 Most of them compare lines of the source, or count calls.
 
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871aaca825d9 100644
+index c48bf446cb7c5396a272f9513d9d15aee3b067b5..c52a0c7b49d8eec0bf89b60b9df69f376e3152d5 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -867,6 +867,7 @@ typedef struct LinuxShell {
@@ -43,7 +43,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
  
      // (d) ti_leave clears pending commit/preedit/ti_commit_failed; next done emits nothing.
      ti_commit(&s, NULL, "stale");
-@@ -4807,8 +4811,95 @@ static void expect(LinuxShell *s, uint32_t kind, uint32_t mods) {
+@@ -5193,8 +5197,95 @@ static void expect(LinuxShell *s, uint32_t kind, uint32_t mods) {
      assert(ev.kind == kind && ev.mods == mods);
  }
  
@@ -139,7 +139,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      send_x11(&s, XCB_BUTTON_PRESS, 1, XCB_MOD_MASK_SHIFT);
      send_x11(&s, XCB_MOTION_NOTIFY, 0, XCB_BUTTON_MASK_1 | XCB_MOD_MASK_SHIFT | XCB_MOD_MASK_CONTROL);
      send_x11(&s, XCB_MOTION_NOTIFY, 0, XCB_BUTTON_MASK_1 | XCB_MOD_MASK_1);
-@@ -4868,6 +4959,19 @@ int main(void) {
+@@ -5254,6 +5345,19 @@ int main(void) {
      expect(&s, EV_BLUR, 0);
      expect(&s, EV_DOWN, 0);
      expect(&s, EV_UP, 0);
@@ -159,7 +159,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      xkb_state_unref(s.xkb_st);
      xkb_keymap_unref(s.xkb_map);
      xkb_context_unref(s.xkb_ctx);
-@@ -4970,11 +5074,9 @@ static void check_x11(void) {
+@@ -5356,11 +5460,9 @@ static void check_x11(void) {
      assert(sc.kind == EV_SCROLL && sc.mods == (UI_MOD_OPT | UI_WHEEL_NOTCH) && sc.b == 120 * 16);
      assert(mv.t_ns == sc.t_ns);
  
@@ -172,7 +172,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      assert(s.head == s.tail);
      s.ignores_mouse = true;
      send_x11(&s, XCB_BUTTON_PRESS, 4, 0, 100, 100);
-@@ -5069,6 +5171,7 @@ static void check_wayland(void) {
+@@ -5455,6 +5557,7 @@ static void check_wayland(void) {
      // Enter without motion emits EV_MOVE divided by ui_scale only (not buffer scale), then axis.
      ptr_l.enter(&s, s.wl_ptr, 4, s.wl_surf, wl_fixed_from_int(100), wl_fixed_from_int(50));
      ptr_l.axis(&s, s.wl_ptr, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(10));
@@ -180,7 +180,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      HostEvent mv = pop_ev(&s);
      HostEvent sc = pop_ev(&s);
      assert(s.ptr_inside && s.head == s.tail);
-@@ -5081,6 +5184,7 @@ static void check_wayland(void) {
+@@ -5467,6 +5570,7 @@ static void check_wayland(void) {
      assert(left.kind == EV_MOVE && left.a == -16 && left.b == -16 && !s.ptr_inside);
      ptr_l.enter(&s, s.wl_ptr, 6, s.wl_surf, wl_fixed_from_int(250), wl_fixed_from_int(150));
      ptr_l.axis(&s, s.wl_ptr, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(-10));
@@ -188,7 +188,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      mv = pop_ev(&s);
      sc = pop_ev(&s);
      assert(s.ptr_inside && s.head == s.tail);
-@@ -5088,7 +5192,7 @@ static void check_wayland(void) {
+@@ -5474,7 +5578,7 @@ static void check_wayland(void) {
      assert(sc.kind == EV_SCROLL && sc.mods == (UI_MOD_SHIFT | UI_WHEEL_NOTCH) && sc.a == 0 && sc.b == 120 * 16);
  
      // Wayland axis_discrete overrides compositor axis magnitude (e.g. 15 -> 120 pt/notch);
@@ -197,7 +197,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      ptr_l.axis_source(&s, s.wl_ptr, WL_POINTER_AXIS_SOURCE_WHEEL);
      ptr_l.axis_discrete(&s, s.wl_ptr, WL_POINTER_AXIS_VERTICAL_SCROLL, 1);
      ptr_l.axis(&s, s.wl_ptr, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(15));
-@@ -5099,7 +5203,7 @@ static void check_wayland(void) {
+@@ -5485,7 +5589,7 @@ static void check_wayland(void) {
      ptr_l.axis(&s, s.wl_ptr, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(7));
      ptr_l.frame(&s, s.wl_ptr);
      sc = pop_ev(&s);
@@ -206,7 +206,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
  
      teardown_wayland(&s);
      xkb_context_unref(s.xkb_ctx);
-@@ -5217,6 +5321,7 @@ struct xkb_state {
+@@ -5603,6 +5707,7 @@ struct xkb_state {
  typedef struct LinuxShell {
      struct xkb_state *xkb_st;
  } LinuxShell;
@@ -214,7 +214,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
  
  static xkb_keysym_t xkb_state_key_get_one_sym(struct xkb_state *st, uint32_t key) {
      (void)key;
-@@ -8128,7 +8233,7 @@ int main(void) {
+@@ -8514,7 +8619,7 @@ int main(void) {
      }
  }
  
@@ -223,7 +223,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      if std.os.target_os() != 0 { return }
      provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
          let probe = r##"#define _POSIX_C_SOURCE 200809L
-@@ -8137,12 +8242,13 @@ test "opening a Linux window with no Vulkan adapter returns NULL before creating
+@@ -8523,12 +8628,13 @@ test "opening a Linux window with no Vulkan adapter returns NULL before creating
  #include <webgpu/webgpu.h>
  #include <webgpu/wgpu.h>
  
@@ -240,7 +240,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
  }
  static void count_release(WGPUInstance instance) {
      released++;
-@@ -8156,8 +8262,9 @@ static size_t fake_enumerate_adapters(
+@@ -8542,8 +8648,9 @@ static size_t fake_enumerate_adapters(
      assert(instance != NULL);
      assert(options != NULL);
      assert(options->nextInChain == NULL);
@@ -251,7 +251,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      enumerated++;
      return fake_adapter_count;
  }
-@@ -8188,24 +8295,24 @@ int main(void) {
+@@ -8574,24 +8681,24 @@ int main(void) {
  
      fake_adapter_count = 0u;
      assert(ui_gpu_create(&xcb, 32, 16, 1.0f) == NULL);
@@ -283,7 +283,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      return 0;
  }
  "##
-@@ -9392,6 +9499,7 @@ typedef uint32_t xkb_keysym_t;
+@@ -9778,6 +9885,7 @@ typedef uint32_t xkb_keysym_t;
  #define XKB_KEY_space 0x20u
  struct xkb_state { uint32_t mods; };
  typedef struct LinuxShell { struct xkb_state *xkb_st; } LinuxShell;
@@ -291,7 +291,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
  static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
  static uint32_t linux_key_event_mods(uint32_t m, bool r) { return r ? (m | MOD_REPEAT) : m; }
  static uint64_t mono_ns(void) { return 1uLL; }
-@@ -11175,7 +11283,7 @@ static int test_basic_and_sizing(void) {
+@@ -11561,7 +11669,7 @@ static int test_basic_and_sizing(void) {
      if (er[1].size_milli != (uint16_t)(16u * 64u)) return 13;
      if (er[1].rgba[0] != 235u || er[1].rgba[1] != 235u || er[1].rgba[2] != 235u || er[1].rgba[3] != 200u) return 14;
      if (er[2].rgba[0] != 10u || er[2].rgba[1] != 20u || er[2].rgba[2] != 30u) return 15;
@@ -300,7 +300,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      if (er[4].byte_off != p_k1 || er[4].byte_len != 7u) return 17;
      if (er[5].byte_off != p_kh || er[5].byte_len != 4u) return 18;
      linux_oob_filter_free(&oob);
-@@ -11917,7 +12025,7 @@ int main(void) {
+@@ -12303,7 +12411,7 @@ int main(void) {
  }
  
  test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits and push_point carries them with modifiers" {
@@ -309,7 +309,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
          let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
          let sh_h: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.h")?
-@@ -11929,7 +12037,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+@@ -12315,7 +12423,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
              "#define UI_BUTTON_RIGHT   1u",
              "#define UI_BUTTON_MIDDLE  2u",
              "#define UI_BUTTON_SHIFT   16u",
@@ -318,7 +318,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
          ] { assert abi.contains(row) }
          assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);")
          for row in [
-@@ -11944,7 +12052,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+@@ -12330,7 +12438,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
              "static inline bool x11_button_code(uint8_t detail, uint32_t *out)",
              "x11_button_code(bp->detail, &btn)",
              "push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, x11_pointer_mods(s, bp->state) | (btn << UI_BUTTON_SHIFT),",
@@ -327,7 +327,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
          ] { assert x11.contains(row) }
  
          let w_ix = wl.find("static inline bool wayland_button_code(") ?? 0
-@@ -11970,11 +12078,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
+@@ -12356,11 +12464,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
  _Static_assert(UI_BUTTON_RIGHT == 1u, "UI_BUTTON_RIGHT");
  _Static_assert(UI_BUTTON_MIDDLE == 2u, "UI_BUTTON_MIDDLE");
  _Static_assert(UI_BUTTON_SHIFT == 16u, "UI_BUTTON_SHIFT");
@@ -341,7 +341,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
  
  "##
          c_src.push(wl_helper)
-@@ -11986,13 +12094,19 @@ int main(void) {
+@@ -12372,13 +12480,19 @@ int main(void) {
      if (!wayland_button_code(0x110u, &out) || out != UI_BUTTON_LEFT) return 1;
      if (!wayland_button_code(0x111u, &out) || out != UI_BUTTON_RIGHT) return 2;
      if (!wayland_button_code(0x112u, &out) || out != UI_BUTTON_MIDDLE) return 3;
@@ -364,7 +364,7 @@ index 07c15c1121a6d15c08f91863e89ff753299bf6b4..17afe136c8ac29c68a5b28cb93b8871a
      }
      return 0;
 diff --git a/pkg/ui/mac/metal_text_clip_tests.blood b/pkg/ui/mac/metal_text_clip_tests.blood
-index 208ca0a2c9d80968bcd01f7fd24cbe056e1308dc..9af5dc543cfbeb9e3554f8dc48e8854ca3697e56 100644
+index 67468f90106a50aa6eabfcc634b63aff6637de6f..fd68c0aea38ed41a6a9e3bd90434ed47bbf56c2e 100644
 --- a/pkg/ui/mac/metal_text_clip_tests.blood
 +++ b/pkg/ui/mac/metal_text_clip_tests.blood
 @@ -142,7 +142,7 @@ test "wave1 macOS CTFrame multiline alignment reuses cache, chords/drag/headless
@@ -518,7 +518,7 @@ index 5f5219c8302b2f2a084508654d79cbd8bf75fe7b..ca616cec71b421e70d813a1ae16d010f
  }
  
 diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
-index 9ad1c1d26ec36f7ef43b4dae2207b7eb8f06a4e0..a7baf725d56c2aeab613cad9bff66a476879fdbb 100644
+index d06bb2bb0b846f6e046c818139e58e8e9cd02fbb..70be11c43b8c83fee9f78658aeead19ae17500fa 100644
 --- a/pkg/ui/mac_shell_tests.blood
 +++ b/pkg/ui/mac_shell_tests.blood
 @@ -535,7 +535,7 @@ test "macOS native host source contracts, shared ui_host_table wiring, and zero
@@ -527,10 +527,10 @@ index 9ad1c1d26ec36f7ef43b4dae2207b7eb8f06a4e0..a7baf725d56c2aeab613cad9bff66a47
              "RemoveEventHandler(s->hotkey_handler);",
 -            "windowDidResignKey:", "windowDidBecomeKey:", "applicationShouldTerminate:",
 +            "windowDidResignKey:", "windowDidChangeOcclusionState:", "windowDidBecomeKey:", "applicationShouldTerminate:",
-             "NSTrackingMouseEnteredAndExited", ".a = -16, .b = -16",
-             "if (!start_hidden) blood_ui_set_visible(",
-             "static bool            g_app_inited = false;",
-@@ -2825,23 +2825,23 @@ int main(void) {
+             "windowDidResize:", "windowDidDeminiaturize:", "standardWindowButton:",
+             "uint64_t blood_ui_set_traffic_light_inset(",
+             "uint64_t blood_ui_titlebar_insets(",
+@@ -2839,23 +2839,23 @@ int main(void) {
  }
  
  test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_UP and unified button routing keeps modifiers" {
@@ -558,7 +558,7 @@ index 9ad1c1d26ec36f7ef43b4dae2207b7eb8f06a4e0..a7baf725d56c2aeab613cad9bff66a47
              "_Static_assert((UI_BUTTON_MASK & (UI_MOD_CMD | UI_MOD_SHIFT | UI_MOD_OPT | UI_MOD_CTRL | UI_MOD_REPEAT)) == 0u",
          ] { assert c.contains(row) }
          for row in [
-@@ -2849,7 +2849,7 @@ test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_U
+@@ -2863,7 +2863,7 @@ test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_U
              "#define UI_BUTTON_RIGHT   1u",
              "#define UI_BUTTON_MIDDLE  2u",
              "#define UI_BUTTON_SHIFT   16u",

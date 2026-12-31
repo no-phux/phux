@@ -13,7 +13,5 @@ bind() { # PACKAGE XML
   wayland-scanner client-header "$from/$2.xml" "$to-client-protocol.h"
   wayland-scanner private-code "$from/$2.xml" "$to-protocol.c"
 }
-bind "$1" stable/viewporter/viewporter
-bind "$1" staging/fractional-scale/fractional-scale-v1
 bind "$1" unstable/text-input/text-input-unstable-v3
 [ -z "${2:-}" ] || bind "$2" unstable/primary-selection/primary-selection-unstable-v1

@@ -7,10 +7,10 @@ Subject: [PATCH] feat(ui): let an app with C of its own hear what the display
 blood_linux_tap gives the window of the system and its events before ui has them, and blood_linux_ime takes what an input method composes or enters.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 2d96dc309f64faa6550263111580b704557ab7aa..2ad4febe830d4e0f668811ee66e4fb90aff01caf 100644
+index ed6c338153d7d85d3be92414e8314d2b9469e6a0..a499ff2786d601ca4c6b0c648a4ccac460f37299 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -625,6 +625,7 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
+@@ -713,6 +713,7 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
  }
  
  static uint64_t toggle_fullscreen(LinuxShell *s);
@@ -18,7 +18,7 @@ index 2d96dc309f64faa6550263111580b704557ab7aa..2ad4febe830d4e0f668811ee66e4fb90
  static void push_text(LinuxShell *s, uint32_t ch, uint32_t mods, uint64_t ts);
  
  // Dead keys and Compose sequences, from the locale's Compose table. EV_TEXT is Unicode in every
-@@ -873,6 +874,25 @@ UI_LINUX_INTERNAL void key_down(LinuxShell *s, uint32_t key) {
+@@ -961,6 +962,25 @@ UI_LINUX_INTERNAL void key_down(LinuxShell *s, uint32_t key) {
  #include "x11_linux.c"
  #endif
  
@@ -44,7 +44,7 @@ index 2d96dc309f64faa6550263111580b704557ab7aa..2ad4febe830d4e0f668811ee66e4fb90
  // --- Shared dispatch -------------------------------------------------------------------------
  
  static uint64_t toggle_fullscreen(LinuxShell *s) {
-@@ -1092,10 +1112,12 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
+@@ -1180,10 +1200,12 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
      if (slot < UI_MAX_WINDOWS) {
          pthread_mutex_lock(&g_linux_slot_mu);
          g_linux_slot_handle[slot] = handle;
@@ -57,7 +57,7 @@ index 2d96dc309f64faa6550263111580b704557ab7aa..2ad4febe830d4e0f668811ee66e4fb90
      return handle;
  }
  
-@@ -2133,6 +2155,7 @@ static void destroy_shell(LinuxShell *s, bool save_png) {
+@@ -2223,6 +2245,7 @@ static void destroy_shell(LinuxShell *s, bool save_png) {
      pthread_mutex_unlock(&g_linux_a11y_mu);
  #endif
      ui_gpu_destroy(s->gpu);
@@ -65,7 +65,7 @@ index 2d96dc309f64faa6550263111580b704557ab7aa..2ad4febe830d4e0f668811ee66e4fb90
      teardown_wayland(s);
      teardown_x11(s);
      compose_close(s);
-@@ -2681,12 +2704,21 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
+@@ -2775,12 +2798,21 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
          pthread_mutex_unlock(&s->mu);
      }
      if (s->kind == UI_SURFACE_WAYLAND) return wayland_sync_ime_cursor(s, next);
@@ -89,10 +89,10 @@ index 2d96dc309f64faa6550263111580b704557ab7aa..2ad4febe830d4e0f668811ee66e4fb90
  #if UI_LINUX_HAS_TEXT_INPUT
      BORROW_SHELL(s, host);
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index d5452249f492348636aa808e4b5ce85e45e64780..2952eda63ffbacc285eaaed237132d3fa6efda6b 100644
+index a200655092ec2036965d64c6f42ed6d97def3860..01e46e91a77ac4bcbe266855086f924f5e29636f 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -249,6 +249,7 @@ typedef struct LinuxShell {
+@@ -268,6 +268,7 @@ typedef struct LinuxShell {
      bool              x11_mapped;         // non-synthetic MapNotify seen since open or last hide
      bool              x11_acked_full;     // last WM-observed _NET_WM_STATE_FULLSCREEN while mapped
  
@@ -100,7 +100,7 @@ index d5452249f492348636aa808e4b5ce85e45e64780..2952eda63ffbacc285eaaed237132d3f
      pthread_mutex_t mu;
      bool            mu_init;
      int             wake_fds[2];
-@@ -295,6 +296,8 @@ static inline void ui_linux_scrub(uint8_t *buf, size_t len) {
+@@ -314,6 +315,8 @@ static inline void ui_linux_scrub(uint8_t *buf, size_t len) {
      for (size_t i = 0u; i < len; i++) p[i] = 0u;
  }
  
@@ -110,10 +110,10 @@ index d5452249f492348636aa808e4b5ce85e45e64780..2952eda63ffbacc285eaaed237132d3f
  UI_LINUX_INTERNAL uint64_t mono_ns(void);
  UI_LINUX_INTERNAL int      ms_until(uint64_t when, uint64_t now);
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index 6c3099f1e23eae8e2b1da651c2b1b95fea0960ea..538504f6b837b62db46c6555b9798000a5e84795 100644
+index 534519730767b34d28cc78ef187c76a5c4120037..5d35dd705279c3559f98a4b58bf4f607029493a3 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
-@@ -226,6 +226,31 @@ typedef void (*UiLinuxPostPass)(void *ctx, void *device, void *encoder, void *ta
+@@ -231,6 +231,31 @@ typedef void (*UiLinuxPostPass)(void *ctx, void *device, void *encoder, void *ta
  bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx);
  uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
  
@@ -146,7 +146,7 @@ index 6c3099f1e23eae8e2b1da651c2b1b95fea0960ea..538504f6b837b62db46c6555b9798000
  // The most pixels a side this GPU makes an image or a window; UI_MAX_IMAGE_DIM before there is one.
  uint32_t ui_gpu_max_dim(const UiGpu *g);
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 6963041d5965f380b5990b31399f30e3f18aa7fd..1288f683c8fa780da5dfbeeb2e870cc0d9d4f06b 100644
+index 64debaaef59eeb8e89334b3c3cdc1f382e61617c..a8e32128d42bd5c8fcc50abce85fd8299562ffa2 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -351,6 +351,7 @@ static void wl_clip_record_mime(char *dst, size_t dst_cap, int *rank_io, const c
@@ -209,10 +209,10 @@ index 6963041d5965f380b5990b31399f30e3f18aa7fd..1288f683c8fa780da5dfbeeb2e870cc0
      cs->sel_offer = NULL;
      cs->sel_mime[0] = '\0';
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index d46ae489ad69bcfe50422ce19ffad9e238880907..7acfe3be788dcdad379a3408b3a4605b82304615 100644
+index b9a8c255f4b87c9a5968d1c884763cc4b281b218..034c626ec66ca16c9116b7058af3f1cfa1ea331a 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
-@@ -1490,7 +1490,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1543,7 +1543,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
      while ((ev = xcb_poll_for_event(s->xcb)) != NULL) {
          uint8_t type = ev->response_type & 0x7Fu;
          bool synthetic = (ev->response_type & 0x80u) != 0u;

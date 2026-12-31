@@ -67,7 +67,7 @@ pub fn Input.reload(mut i: Input, layers: [str]) {
 
 /// Takes the keys of the person's Lua in place of those it had. Call `plugin_keys` after it.
 pub fn Input.lua_keys(mut i: Input, layers: [str], lua: str) {
-    let map = Keymap.over(lua, layers)
+    let map = Keymap.read(layers, lua)
     for p in map.problems { if !i.problems.contains(p) { i.problems.push(p.clone()) } }
     map.problems.clear()
     // A mode that is on stays on.

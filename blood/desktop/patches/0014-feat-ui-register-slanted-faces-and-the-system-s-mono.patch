@@ -9,7 +9,7 @@ Window.font takes ui.FONT_SLANTED with a weight, and on macOS the name monospace
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/abi.blood b/pkg/ui/abi.blood
-index 3c438151aa91aaea25091a1f1e95e373c383d51e..9fe303729f946d898fd96138bab5c0549f3c8825 100644
+index e2aa6598bcb040369fb3a25f1a63ea3615acf4ce..607dd63b49c627afb2c97cb2a9534fe3c6178aeb 100644
 --- a/pkg/ui/abi.blood
 +++ b/pkg/ui/abi.blood
 @@ -268,6 +268,8 @@ pub const FACE_MONO: u8 = 4u8
@@ -22,7 +22,7 @@ index 3c438151aa91aaea25091a1f1e95e373c383d51e..9fe303729f946d898fd96138bab5c054
  /// An image the renderer holds, uploaded with `MacShell.upload_image`, or an external texture slot
  /// (`ImageId.external`); `0` names none.
 diff --git a/pkg/ui/linux/fc_linux.h b/pkg/ui/linux/fc_linux.h
-index 8c136e5a04aab6828f07ccd1ab0c488360f60eeb..e93a46799221cf9ff38880bb38d37e8c22d102c9 100644
+index 40b94dfcb93765b827f2da4e54807a82fff01758..5f7d29eec312191fc692c655f5bb81ae1af113fb 100644
 --- a/pkg/ui/linux/fc_linux.h
 +++ b/pkg/ui/linux/fc_linux.h
 @@ -45,13 +45,14 @@ static inline bool ui_fc_copy_file(
@@ -62,10 +62,10 @@ index 8c136e5a04aab6828f07ccd1ab0c488360f60eeb..e93a46799221cf9ff38880bb38d37e8c
  }
  
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index c100a6016a4982dbb8c01f0bf71c7d777de54151..80743a34689ca05a81238d083232b03011c203fc 100644
+index 9d47cd362e5cdd6f920ad2f64b6e54c82d1e9cc4..9e5c2b4b6a7ba3be51c62e33e963b2767c052b1f 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -2085,7 +2085,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
+@@ -2165,7 +2165,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
  uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight) {
      BORROW_SHELL(s, host);
      if (!s || !s->gpu || face > 255u) return 0;
@@ -75,10 +75,10 @@ index c100a6016a4982dbb8c01f0bf71c7d777de54151..80743a34689ca05a81238d083232b030
  
  uint64_t blood_linux_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
 diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
-index aec68bed4422a6f5a3d1fb8ad266fc5ead4aa0da..192392b374f2465168e536c8fc7eeec5005d77c4 100644
+index e85bad63886358dec8de2c61b580b0edd99f1b21..2868a475c68498909f902528cf9ec699587a7ca4 100644
 --- a/pkg/ui/linux/text_linux.c
 +++ b/pkg/ui/linux/text_linux.c
-@@ -148,7 +148,7 @@ static int fc_weight(uint32_t w) {
+@@ -151,7 +151,7 @@ static int fc_weight(uint32_t w) {
  }
  
  static bool fc_find_family(const char *name, int weight, bool exact, FaceFile *out) {
@@ -87,7 +87,7 @@ index aec68bed4422a6f5a3d1fb8ad266fc5ead4aa0da..192392b374f2465168e536c8fc7eeec5
                             out->path, sizeof(out->path), &out->index, NULL)) {
          return false;
      }
-@@ -257,8 +257,9 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
+@@ -270,8 +270,9 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
              found.set = true;
          }
      } else {
@@ -100,7 +100,7 @@ index aec68bed4422a6f5a3d1fb8ad266fc5ead4aa0da..192392b374f2465168e536c8fc7eeec5
          }
      }
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index 89d05ffcf0dc7d5b59b6d0bdcc5c18a30df0b464..15aae8bf354ca3f3ec5b03a97c464c12823fdc42 100644
+index 5d35dd705279c3559f98a4b58bf4f607029493a3..e10f85980041fc665a3b1c7cca0b3946de32fb80 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
 @@ -138,6 +138,9 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
@@ -114,10 +114,10 @@ index 89d05ffcf0dc7d5b59b6d0bdcc5c18a30df0b464..15aae8bf354ca3f3ec5b03a97c464c12
  // TextRun.align: bits 0..1 horizontal align (0..2), bit 2 trim cap, bit 3 banded (clip lane 1
  // holds draw band), bits 4..5 backdrop polarity, bit 6 clip-indexed, bit 7 overlay.
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 794654a85c0e7741b8a9bb69e7c9bb5b870b8697..feaa056f18af403e31ac74dc817eea1f6e4f6ce9 100644
+index 01ac36e2468c54656456401ac8aa103dab38d665..b4c71e2654d6f4690f2b2b1c70cdd67d1300d09b 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
-@@ -2353,7 +2353,7 @@ static int ui_measure_fc_weight(uint32_t w) {
+@@ -2234,7 +2234,7 @@ static int ui_measure_fc_weight(uint32_t w) {
  
  static bool ui_measure_fc_find(const char *name, int weight, bool exact, MeasureFaceFile *out) {
      size_t n = 0u;
@@ -126,7 +126,7 @@ index 794654a85c0e7741b8a9bb69e7c9bb5b870b8697..feaa056f18af403e31ac74dc817eea1f
                             out->path, sizeof(out->path), &out->face_ix, &n)) {
          return false;
      }
-@@ -2381,7 +2381,7 @@ static bool ui_measure_resolve_spec(FT_Library ft, const char *name, size_t len,
+@@ -2262,7 +2262,7 @@ static bool ui_measure_resolve_spec(FT_Library ft, const char *name, size_t len,
      }
      int fw = ui_measure_fc_weight(weight == UI_FACE_LIGHT ? UI_FACE_LIGHT : (weight > 3u ? 3u : weight));
      size_t n = 0u;
@@ -135,7 +135,7 @@ index 794654a85c0e7741b8a9bb69e7c9bb5b870b8697..feaa056f18af403e31ac74dc817eea1f
          out->path_hash = ui_measure_fnv1a((const uint8_t *)out->path, n);
          out->set = true;
          return true;
-@@ -2509,7 +2509,7 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
+@@ -2423,7 +2423,7 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
          memcpy(name, spec, (size_t)spec_len);
          name[spec_len] = '\0';
          MeasureFaceFile ff;
@@ -145,7 +145,7 @@ index 794654a85c0e7741b8a9bb69e7c9bb5b870b8697..feaa056f18af403e31ac74dc817eea1f
              if (dst_ix < MEASURE_REG_CAP) {
                  uint64_t id = ++g_measure.next_reg_id;
 diff --git a/pkg/ui/mac/metal_mac.m b/pkg/ui/mac/metal_mac.m
-index c9b2ed2e00c95c64774181359ae948dbf2a0c386..64a91eec683aa44d377f6306bfcf3a0e3b24e376 100644
+index b7f5f5c47e9cdb0e99507c30ccd9d44dba9c8582..2212344e50d64669e81e0f1cf1c5e93b86f3e6e5 100644
 --- a/pkg/ui/mac/metal_mac.m
 +++ b/pkg/ui/mac/metal_mac.m
 @@ -1249,6 +1249,28 @@ static CTFontDescriptorRef file_desc(const uint8_t *path, uint64_t len) {
@@ -193,10 +193,10 @@ index c9b2ed2e00c95c64774181359ae948dbf2a0c386..64a91eec683aa44d377f6306bfcf3a0e
      replace_face(m, (uint8_t)face, desc);
      return desc != NULL;
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index f1b95c35899a024c4522a7e8c64f056d7f0f1a22..7098d6e1cc0b04a1ee39623d797408f3a1d801c9 100644
+index 088fc861018c24c1a484ea0dcc4060d9064ceb20..4393b66762f286bd5f42a10eba28427b81ae384d 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -4256,7 +4256,7 @@ uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64
+@@ -4577,7 +4577,7 @@ uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64
      if (!s || !s->metal || face > 255u) return 0;
      bool ok;
      @autoreleasepool {
@@ -220,10 +220,10 @@ index 221798d0596c8ba99de24b77ee9ee168326b86f1..424fc861e2d52a4d254ba57e894d1a82
  bool     ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len);
  uint64_t ui_metal_field_offsets(UiMetal *m, const uint8_t *text, uint64_t len, float size, uint64_t face, const uint64_t *bytes, uint64_t count, float *out, uint64_t cap);
 diff --git a/pkg/ui/window/shell.blood b/pkg/ui/window/shell.blood
-index 458a23eadb4df16485f170178d3e93329065e515..26eff9052910e7a08b62dd2377ba9c2e3e9dd8b5 100644
+index 54ada33532973ce3bcb25676d9fbbf113f404967..42ce80e2ec80f115ca9aebaee1f5a9d74819ea79 100644
 --- a/pkg/ui/window/shell.blood
 +++ b/pkg/ui/window/shell.blood
-@@ -894,7 +894,10 @@ pub fn LiveRelayoutPool.unpark_last<Msg>(mut p: ui.LiveRelayoutPool, mut sh: ui.
+@@ -962,7 +962,10 @@ pub fn LiveRelayoutPool.unpark_last<Msg>(mut p: ui.LiveRelayoutPool, mut sh: ui.
  }
  
  /// Registers face slot `face` (`ui.FACE_USER` or above) with family or font path `spec`.

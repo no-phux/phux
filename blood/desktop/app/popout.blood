@@ -48,7 +48,7 @@ priv fn left_in(tab: bphux.state.Tab, pane: bphux.state.PaneId) -> Option<bphux.
 priv fn App.take_frame(mut a: App, w: u64, n: u64, mut d: Detached) -> bool {
     let held = a.windows[w].frames[d.at]
     d.replaced = a.windows[w].frames.len() == 1
-    if d.replaced && !a.back_except(w, .Some(n)) { return false }
+    if d.replaced && !a.go_back(w, .Some(n)) { return false }
     d.moved = .Some(held)
     d.below = d.at + 1 < a.windows[w].frames.len() && a.windows[w].frames[d.at + 1].under
     a.drop_frame(w, d.at)

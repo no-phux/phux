@@ -7,10 +7,10 @@ Blood names left, right and middle. Back and Forward take the next two codes, on
 Blood's issue 3940. Delete this patch when that closes.
 
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index bf6bee669fcd8740818523294c9bcb36f2b69285..83aa000e5f4962f67035276793f9556274a5f1d1 100644
+index f5c5df6899f9acc549d8195fc6480b5624198b19..8610ee505f0ea7dd82dc61634c7f19042dba0886 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -145,7 +145,7 @@ typedef struct LinuxShell {
+@@ -156,7 +156,7 @@ typedef struct LinuxShell {
      uint32_t              cur_kind;
      uint32_t              ptr_serial;
      bool                  ptr_inside;
@@ -20,7 +20,7 @@ index bf6bee669fcd8740818523294c9bcb36f2b69285..83aa000e5f4962f67035276793f95562
      int32_t               out_x[MAX_OUTPUTS];
      int32_t               out_y[MAX_OUTPUTS];
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 8f32a6e3931584c1b531de5feaf27cd2b29f9843..0300bf40d5fb41ca137c5bf699b3504e036aced0 100644
+index 97cbfaaabefe5082c423fc26347e79339fdcbe05..194b3f2323c66e913eefb7f7943e0add3ea6cf4f 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -897,6 +897,8 @@ static inline bool wayland_button_code(uint32_t button, uint32_t *out) {
@@ -33,10 +33,10 @@ index 8f32a6e3931584c1b531de5feaf27cd2b29f9843..0300bf40d5fb41ca137c5bf699b3504e
      }
  }
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 8878cb816aef30e2a867cb8f10000474eed12a82..f69e085a820c04d52a7737b8bccba0e867b39a57 100644
+index 31cd8d09148bcd0fd523c5317377c94d0888ab66..f14ddf9daa384278792e825949c2456afa027ed5 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
-@@ -1479,6 +1479,8 @@ static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
+@@ -1531,6 +1531,8 @@ static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
          case 1u: *out = UI_BUTTON_LEFT; return true;
          case 3u: *out = UI_BUTTON_RIGHT; return true;
          case 2u: *out = UI_BUTTON_MIDDLE; return true;
@@ -46,10 +46,10 @@ index 8878cb816aef30e2a867cb8f10000474eed12a82..f69e085a820c04d52a7737b8bccba0e8
      }
  }
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index b5ddbc9237863dfa1320eba11eaae45749216f35..6632fe4902b4eb76fa15107f6acfac2e3864fb11 100644
+index 0a4c9f9c424581730fb0c27f28cfe12b23a39c45..1511a4e9104e9cbc3f806aa7ad3681b8bcfed6a1 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -140,6 +140,7 @@ typedef struct MacShell {
+@@ -153,6 +153,7 @@ typedef struct MacShell {
      // Main-thread-only: true while pointer hover last routed to a hosted sibling (latches one leave event).
      bool               pointer_on_sibling;
      // Drag owner latched at Left/Right/OtherMouseDown (main thread only): 0 none, 1 Blood, 2 hosted sibling.
@@ -57,7 +57,7 @@ index b5ddbc9237863dfa1320eba11eaae45749216f35..6632fe4902b4eb76fa15107f6acfac2e
      uint8_t            left_drag_owner;
      uint8_t            right_drag_owner;
      uint8_t            middle_drag_owner;
-@@ -244,7 +245,7 @@ static UiShellWake     g_wake_pending = UI_SHELL_WAKE_INIT;
+@@ -257,7 +258,7 @@ static UiShellWake     g_wake_pending = UI_SHELL_WAKE_INIT;
  
  _Static_assert((UI_COMMIT_COMPOSED & UI_MOD_REPEAT) == 0u, "UI_COMMIT_COMPOSED/UI_MOD_REPEAT overlap");
  _Static_assert((UI_BUTTON_MASK & (UI_MOD_CMD | UI_MOD_SHIFT | UI_MOD_OPT | UI_MOD_CTRL | UI_MOD_REPEAT)) == 0u, "UI_BUTTON_MASK/UI_MOD_* overlap");
@@ -66,7 +66,7 @@ index b5ddbc9237863dfa1320eba11eaae45749216f35..6632fe4902b4eb76fa15107f6acfac2e
  
  static void finish_close_shell(MacShell *s);
  
-@@ -1477,6 +1478,10 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
+@@ -1490,6 +1491,10 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
  
  static uint32_t translate_mods(NSEventModifierFlags flags);
  
@@ -77,7 +77,7 @@ index b5ddbc9237863dfa1320eba11eaae45749216f35..6632fe4902b4eb76fa15107f6acfac2e
  // The Option keys that are Alt for the app and type no letter: 1 left, 2 right.
  static _Atomic uint32_t g_option_is_alt;
  
-@@ -1590,7 +1595,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+@@ -1606,7 +1611,7 @@ static void shell_restore_traffic_lights(MacShell *s, NSWindow *win);
      [super rightMouseDown:e];
  }
  - (void)otherMouseDown:(NSEvent *)e {
@@ -86,7 +86,7 @@ index b5ddbc9237863dfa1320eba11eaae45749216f35..6632fe4902b4eb76fa15107f6acfac2e
      [super otherMouseDown:e];
  }
  
-@@ -1612,7 +1617,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+@@ -1628,7 +1633,7 @@ static void shell_restore_traffic_lights(MacShell *s, NSWindow *win);
      (void)e;
      BORROW_SHELL(s, self.shellHandle);
      if (!s) return;
@@ -95,7 +95,7 @@ index b5ddbc9237863dfa1320eba11eaae45749216f35..6632fe4902b4eb76fa15107f6acfac2e
      inbox_push(s, (HostEvent){ .kind = 3u, .a = -16, .b = -16, .t_ns = shell_now_ns(s) });
      post_wakeup_event();
  }
-@@ -3525,16 +3530,16 @@ static uint64_t blood_ui_poll_impl(
+@@ -3846,16 +3851,16 @@ static uint64_t blood_ui_poll_impl(
                      double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
                      bool has_sibling = shell_has_sibling_above_metal(dst);
                      bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;
@@ -118,7 +118,7 @@ index b5ddbc9237863dfa1320eba11eaae45749216f35..6632fe4902b4eb76fa15107f6acfac2e
                      if (t == NSEventTypeMouseMoved || is_btn_drag) {
                          uint8_t *owner_ptr = NULL;
                          NSView *__strong *sib_ptr = NULL;
-@@ -3609,7 +3614,7 @@ static uint64_t blood_ui_poll_impl(
+@@ -3930,7 +3935,7 @@ static uint64_t blood_ui_poll_impl(
                          }
                      } else if (is_btn_down) {
                          uint32_t btn = (t == NSEventTypeLeftMouseDown) ? UI_BUTTON_LEFT
@@ -127,7 +127,7 @@ index b5ddbc9237863dfa1320eba11eaae45749216f35..6632fe4902b4eb76fa15107f6acfac2e
                          uint8_t *owner_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_owner
                              : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_owner : &dst->middle_drag_owner);
                          NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
-@@ -3661,7 +3666,7 @@ static uint64_t blood_ui_poll_impl(
+@@ -3982,7 +3987,7 @@ static uint64_t blood_ui_poll_impl(
                          }
                      } else if (is_btn_up) {
                          uint32_t btn = (t == NSEventTypeLeftMouseUp) ? UI_BUTTON_LEFT
@@ -136,7 +136,7 @@ index b5ddbc9237863dfa1320eba11eaae45749216f35..6632fe4902b4eb76fa15107f6acfac2e
                          uint8_t *owner_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_owner
                              : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_owner : &dst->middle_drag_owner);
                          NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
-@@ -3685,7 +3690,7 @@ static uint64_t blood_ui_poll_impl(
+@@ -4006,7 +4011,7 @@ static uint64_t blood_ui_poll_impl(
                                  inbox_push(dst, (HostEvent){ .kind = 5u, .mods = translate_mods(e.modifierFlags) | (btn << UI_BUTTON_SHIFT), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                                  if (!NSPointInRect(pt, dst->metal_view.bounds)) {
                                      if (dst->left_drag_owner == 0u && dst->right_drag_owner == 0u && dst->middle_drag_owner == 0u
@@ -165,10 +165,10 @@ index 76d1b3bd59f388edd365dc9cff954208910ceaca..042e9dcb3ef429f03a9b473d9545f8d2
  }
  
 diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
-index 01f65257ca749acada832207db7b0f718ba191b4..23721453c8144401144f6c03016f92889c395b40 100644
+index 0500dfae9e9dce5ea35587356199effa20c8e499..af680de4b8a42b0d57be31abda476a803107b284 100644
 --- a/pkg/ui/ui_host_abi.h
 +++ b/pkg/ui/ui_host_abi.h
-@@ -171,16 +171,18 @@
+@@ -189,16 +189,18 @@ static inline uint64_t ui_clamp_scale_milli(uint64_t scale_milli, bool is_panel)
  // (kind == 16) events generated by OS key auto-repeat (never on UI_EV_MODS, UI_EV_KEY_UP,
  // EV_SCROLL (kind == 6), composed UI_EV_COMMIT, or blood_ui_register_hotkey).
  #define UI_MOD_REPEAT 16u
@@ -191,7 +191,7 @@ index 01f65257ca749acada832207db7b0f718ba191b4..23721453c8144401144f6c03016f9288
  // Enforced by macOS (windowed surfaces closed off the main thread) and Windows (windowed surfaces
  // closed off their owning UI thread; Windows also sets ERROR_ACCESS_DENIED): both return
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index 9ae76bf52d8a0339b938a81f96c50dcc6ab2405d..d5523fb75cd4b3f7e17b3d23245522a9c139f5ba 100644
+index fd5b0dd2270f5476a027eb3bd0ea5d1247612f4d..2d9f7dc73a5a3b772eac7292245aaea00ecacf78 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
 @@ -1710,12 +1710,14 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg
@@ -211,7 +211,7 @@ index 9ae76bf52d8a0339b938a81f96c50dcc6ab2405d..d5523fb75cd4b3f7e17b3d23245522a9
  
  /// Reply returned by `View.on_input`.
 diff --git a/pkg/ui/window/core.blood b/pkg/ui/window/core.blood
-index 6223e18d80972cdfad32253e36a479cdf11dac7c..0cce253d319e18c7171bc53c8a57aa221e4f019e 100644
+index faf6fd102dcada7fcf2578599511e6bc9b862e5a..08a9ab1a0f25b966329aef91dc6aa4370436221b 100644
 --- a/pkg/ui/window/core.blood
 +++ b/pkg/ui/window/core.blood
 @@ -54,9 +54,9 @@ pub const WHEEL_PRECISE: u32 = 0x00400000u32
