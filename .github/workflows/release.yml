@@ -32,7 +32,7 @@ name: release
 
 on:
   workflow_run:
-    workflows: [ci, rune-macos]
+    workflows: [ci, blood, rune-macos]
     types: [completed]
     branches: [main]
   # Backstop for a missed event, and the stuck-release check.
@@ -106,7 +106,7 @@ jobs:
       || (github.event.workflow_run.event == 'push'
       && github.event.workflow_run.head_branch == 'main'
       && github.event.workflow_run.head_repository.full_name == github.repository
-      && (github.event.workflow_run.name == 'ci' || github.event.workflow_run.name == 'rune-macos')))
+      && (github.event.workflow_run.name == 'ci' || github.event.workflow_run.name == 'blood' || github.event.workflow_run.name == 'rune-macos')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -139,12 +139,24 @@ jobs:
     with:
       ref: ${{ needs.plan.outputs.phux_tag }}
       channel: stable
-    secrets:
+    secrets: &apple
       APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
       APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
       APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
       APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
       APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+
+  # blood.yml has tried the app of this very commit, or the change of it before that.
+  desk-build:
+    name: desktop app ${{ needs.plan.outputs.phux_tag }}
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.phux_tag != '' && vars.BLOOD_DESKTOP == 'on' }}
+    uses: ./.github/workflows/desk-build.yml
+    with:
+      ref: ${{ needs.plan.outputs.phux_tag }}
+      channel: stable
+      sign: true
+    secrets: *apple
 
   # Named cli-* so the publish job's download picks it up beside the tarballs.
   sbom:
@@ -176,8 +188,10 @@ jobs:
 
   cli:
     name: publish ${{ needs.plan.outputs.phux_tag }}
-    needs: [plan, cli-build, sbom]
-    if: ${{ !cancelled() && needs.cli-build.result == 'success' && needs.sbom.result == 'success' }}
+    needs: [plan, cli-build, sbom, desk-build]
+    if: >-
+      ${{ !cancelled() && needs.cli-build.result == 'success' && needs.sbom.result == 'success'
+      && (needs.desk-build.result == 'success' || needs.desk-build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -189,6 +203,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: cli-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.desk-build.result == 'success'
+        with:
+          pattern: desk-*
           path: dist
           merge-multiple: true
       - name: Package for apt and dnf
@@ -206,15 +226,24 @@ jobs:
       - name: Sign the checksums
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
-        run: bash packaging/sign-release.sh dist/phux-*.tar.gz.sha256 dist/phux*.deb.sha256 dist/phux*.rpm.sha256 dist/phux-tokens.css.sha256
+        run: |
+          shopt -s nullglob
+          bash packaging/sign-release.sh dist/phux-*.tar.gz.sha256 dist/phux-*.dmg.sha256 dist/phux*.deb.sha256 dist/phux*.rpm.sha256 dist/phux-tokens.css.sha256
       # `gh release upload` adds assets and never touches the notes.
       - name: Attach every target and publish as Latest
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.phux_tag }}
+          DESK: ${{ needs.desk-build.result == 'success' }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
+          if [ "$DESK" = true ]; then
+            for name in {aarch64-apple-darwin,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu}.tar.gz aarch64-apple-darwin.dmg; do
+              for suffix in "" .sha256 .sha256.minisig; do test -f "dist/phux-desktop-${TAG}-${name}${suffix}"; done
+            done
+          fi
           for target in aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
             for suffix in "" .sha256 .sha256.minisig; do test -f "dist/phux-${TAG}-${target}.tar.gz${suffix}"; done
           done
@@ -228,7 +257,7 @@ jobs:
             "phux-${TAG#v}-1.x86_64.rpm" "phux-${TAG#v}-1.aarch64.rpm"; do
             for suffix in "" .sha256 .sha256.minisig; do test -f "dist/${package}${suffix}"; done
           done
-          gh release upload "$TAG" dist/phux-*.tar.gz dist/phux-*.tar.gz.sha256 dist/phux-*.tar.gz.sha256.minisig \
+          gh release upload "$TAG" dist/phux-*.tar.gz dist/phux-*.tar.gz.sha256 dist/phux-*.tar.gz.sha256.minisig dist/phux-*.dmg* \
             dist/phux*.deb dist/phux*.rpm dist/phux*.deb.sha256* dist/phux*.rpm.sha256* \
             dist/*.cdx.json dist/phux-tokens.css* --clobber
           gh release edit "$TAG" --draft=false --latest

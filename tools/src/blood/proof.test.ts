@@ -155,7 +155,7 @@ test("a failed or skipped candidate lint keeps the pool, and an older green lint
   expect(without(all, [skipped], none, true).pool).toBe(true);
   expect(without(all, [passed], none, true).pool).toBe(false);
   expect(without(all, [passed, failed], none, true).pool).toBe(true);
-  // On BLOOD the candidate's lint is not a job.
+  // On main the candidate's lint is not a job.
   expect(without(all, [failed], none, false).pool).toBe(false);
 });
 

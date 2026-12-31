@@ -186,7 +186,7 @@ export const commands: Record<string, Command> = {
   "blood-same-rust": {
     summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
     usage: "take TARGET PHUX CLIENT PAGE | keep TARGET | tests CPU FILE [TARGETS E2E]",
-    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT, PAGE (`phux.page` of `web-app build`) and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
+    help: "take looks for a green package run whose commit is on origin/main, and puts CLIENT, PAGE (`phux.page` of `web-app build`) and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
     run([action, target, phux, client = "", last]) {
       const cpu = required(target, "TARGET");
       if (action === "keep") return keepPhux(cpu);
@@ -212,7 +212,7 @@ export const commands: Record<string, Command> = {
   "blood-compiler": {
     summary: "Take the Blood compiler that an earlier run kept (CI).",
     usage: "NAME FILE [--trial]",
-    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, from a green package run whose commit is on origin/BLOOD, or from a push to BLOOD in which the jobs that try the compiler were green. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
+    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, from a green package run whose commit is on origin/main, or from a push to main in which the jobs that try the compiler were green. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
     run([name, file, trial]) {
       return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
     },

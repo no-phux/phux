@@ -1,6 +1,5 @@
 # Build and package phux for every CLI target (ADR-0176).
-# Called by release.yml for a stable tag and next.yml for a green commit on next
-# or blood.
+# Called by release.yml for a stable tag, and by next.yml and blood.yml for a commit of main.
 
 name: build-cli
 
@@ -99,9 +98,9 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      # The blood channel's phux carries it. A commit from before that has no way to build it.
+      # phux carries it. A commit from before that has no way to build it.
       - name: Build the terminal client
-        if: inputs.channel == 'blood' && hashFiles('tools/src/dev/blood-client.ts') != ''
+        if: hashFiles('tools/src/dev/blood-client.ts') != ''
         run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
       - name: Build the page of phux web
         if: hashFiles('tools/src/blood/web-app.ts') != ''
@@ -215,10 +214,10 @@ jobs:
           test -n "$channel"
           rustup toolchain install "$channel" --profile minimal
 
-      # Without a change to Rust, the phux that a green run on one of BLOOD's commits compiled is taken: as it was
+      # Without a change to Rust, the phux that a green run on one of main's commits compiled is taken: as it was
       # before Apple's signature, and never a signed one. What follows is done to it here again.
       - &same
-        name: Take the phux of a commit on BLOOD with the same Rust
+        name: Take the phux of a commit on main with the same Rust
         id: same
         if: >-
           inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''
@@ -268,7 +267,7 @@ jobs:
 
       # A kept phux came with an older one.
       - &page
-        if: inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/web-app.ts') != ''
+        if: ${{ !inputs.built && hashFiles('tools/src/blood/web-app.ts') != '' }}
         run: bun tools/main.ts blood-carried take page target/release/phux web.page && cmp web.page "$GHOSTTY_DIR/web/phux.page"
 
       - &pack
@@ -285,7 +284,7 @@ jobs:
       # Installs the archive, attaches with it on a terminal and looks at which UI runs.
       - &attach
         name: Attach with the packed Blood UI
-        if: inputs.channel == 'blood' && hashFiles('tools/src/blood/packed.ts') != ''
+        if: hashFiles('tools/src/blood/packed.ts') != ''
         run: bun tools/main.ts blood-packed "phux-$ID-$TARGET.tar.gz"
 
       # As phux update does it, from the build that is out. It never goes back, so that one must be earlier.
@@ -312,9 +311,11 @@ jobs:
           mkdir .people
           HOME="$PWD/.people" again sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
           build="$("$out" --version)"
-          again git fetch -q --no-tags --depth=513 origin BLOOD
-          if ! git merge-base "${build##*.}" HEAD; then echo "::error::the history here does not reach back to $build"; exit 1; fi
-          if ! git merge-base --is-ancestor "${build##*.}" HEAD~1; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
+          # BLOOD was the channel's branch before main, and all of its builds come before main's.
+          again git fetch -q --no-tags --depth=513 origin main +refs/heads/BLOOD:refs/remotes/origin/BLOOD
+          has() { git merge-base --is-ancestor "${build##*.}" "$1"; }
+          if ! git cat-file -e "${build##*.}^{commit}"; then echo "::error::the history here does not reach back to $build"; exit 1; fi
+          if ! has HEAD~1 && { has HEAD || ! has origin/BLOOD; }; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
           if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade is shown"; exit 0; fi
           bun tools/main.ts blood-upgrades 2.0 "$out" "$own"
           bun tools/main.ts blood-upgrades all "$out" "$own"
@@ -375,7 +376,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
       - name: Build the terminal client
-        if: inputs.channel == 'blood' && !inputs.built
+        if: ${{ !inputs.built }}
         run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
       # Xcode's clang makes no WebAssembly. A Linux job of this run makes the page long before a Mac is here, as
       # a rule, and the page is the same for every system.
@@ -416,17 +417,15 @@ jobs:
       # it had a place for that cannot be built here. Without Apple's
       # certificate it gets one that says nothing, so that a branch tries the same way.
       - name: Take the terminal client out of phux
-        if: inputs.channel == 'blood'
         run: bun tools/main.ts blood-carried take client target/release/phux "$RUNNER_TEMP/bphux"
       - name: Sign and notarize the terminal client
-        if: inputs.channel == 'blood' && inputs.sign
+        if: inputs.sign
         env: *apple
         run: bash packaging/sign-macos-desktop.sh --binaries "$RUNNER_TEMP/bphux"
       - name: Sign the terminal client for this Mac alone
-        if: inputs.channel == 'blood' && !inputs.sign
+        if: ${{ !inputs.sign }}
         run: codesign --force --options runtime --sign - "$RUNNER_TEMP/bphux"
       - name: Put the terminal client back into phux
-        if: inputs.channel == 'blood'
         run: |
           bun tools/main.ts blood-carried put client target/release/phux "$RUNNER_TEMP/bphux"
           codesign --force --sign - target/release/phux

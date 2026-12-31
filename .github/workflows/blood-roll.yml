@@ -1,4 +1,5 @@
-# blood.yml's `roll`: commits the Blood that blood-tip.yml tried, with what was locked and built for it.
+# blood.yml's `roll`: proposes the Blood that blood-tip.yml tried for main, with what was locked and built for it. The
+# pull request merges itself once main's checks pass, and that push publishes it.
 name: blood-roll
 
 on:
@@ -6,6 +7,9 @@ on:
     inputs:
       tip: { type: string, required: true, description: The commit of Blood that passed. }
       source: { type: string, required: true, description: The commit of ours that it was tried with. }
+    secrets:
+      RELEASE_APP_PRIVATE_KEY:
+        required: true
 
 permissions:
   contents: read
@@ -15,14 +19,20 @@ jobs:
     name: commit
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: write
     steps:
+      # What this repository's own token pushes starts no checks.
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app-token
+        with:
+          client-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: BLOOD
+          ref: main
           fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
       # A newer push has its own run.
       - name: Is this still the branch?
         id: head
@@ -38,20 +48,27 @@ jobs:
         if: steps.head.outputs.current == 'true'
         with:
           name: tested
-      - name: Commit the compiler
+      - name: Propose the compiler
         if: steps.head.outputs.current == 'true'
         env:
           TIP: ${{ inputs.tip }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           [[ "$TIP" =~ ^[0-9a-f]{40}$ ]]
           tested=(.config/blood-toolchain.json blood/*/package.*)
           git diff --quiet -- "${tested[@]}" && { echo "already at $TIP"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qm "chore(blood): build the engine with ${TIP:0:10}" -- "${tested[@]}"
-          git push origin HEAD:BLOOD
-          # A push with this token starts no run, and the commit would stay unpublished.
-          gh workflow run blood.yml --ref BLOOD -f tip=false
-          # Beside it, and holding nothing back: the app in a real window of a Mac with this Blood.
-          gh workflow run desk-ui-proof.yml --ref BLOOD
+          title="chore(blood): build the engine with ${TIP:0:10}" branch="chore/blood-${TIP:0:10}"
+          if [ -n "$(git ls-remote origin "refs/heads/$branch")" ]; then echo "$branch is there already"; exit 0; fi
+          git switch -qc "$branch"
+          git commit -qm "$title" -- "${tested[@]}"
+          git push -q origin "$branch"
+          gh pr create --base main --head "$branch" --title "$title" \
+            --body "blood.yml ran everything with this commit of Blood, and all of it passed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # An older one that has not merged yet is out of date.
+          gh pr list --state open --base main --json number,headRefName,isCrossRepository --jq ".[] |
+            select((.isCrossRepository | not) and (.headRefName | test(\"^chore/blood-[0-9a-f]{10}$\")) and .headRefName != \"$branch\") | .number" |
+            while read -r old; do gh pr close "$old" --comment "$branch takes its place."; done
+          gh pr merge "$branch" --auto --squash

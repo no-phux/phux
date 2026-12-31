@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: Commit to build.
+        description: Commit or tag to build.
         required: true
         type: string
       channel:
@@ -38,7 +38,8 @@ on:
         required: false
 
 env:
-  ID: ${{ inputs.channel }}.${{ inputs.ref }}
+  # As build-cli.yml names phux.
+  ID: ${{ inputs.channel == 'stable' && inputs.ref || format('{0}.{1}', inputs.channel, inputs.ref) }}
 
 permissions:
   # Finds the Blood compiler an earlier run built.

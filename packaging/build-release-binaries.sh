@@ -6,12 +6,7 @@ set -euo pipefail
 # shellcheck source=dev/lib/output.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../dev/lib/output.sh"
 
-# What is here speaks 2.0 alone, and whoever is on stable or next has 1.x.
-if [[ ${PHUX_BUILD_CHANNEL:-stable} != blood ]]; then
-  phux_error "only the blood channel ships phux 2.0"
-  exit 1
-fi
-
+channel="${PHUX_BUILD_CHANNEL:-stable}"
 target="${1:?usage: build-release-binaries.sh <target>}"
 case "$target" in
   x86_64-unknown-linux-gnu)
@@ -52,9 +47,9 @@ export PHUX_RELEASE_ARTIFACT=1
 # phux attaches with the terminal client in blood/client, which phux carries inside its
 # own executable: the archive's members, and so the installer and every updater, stay as they are.
 # An engine built elsewhere brings it along.
-# It ships with each push. A numbered release takes the time for whole-program optimization. Without
+# next and blood ship commits. A numbered release takes the time for whole-program optimization. Without
 # it a flood took the same processor time on both servers, and a typed key the same delay, within the noise.
-export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+[[ $channel == stable ]] || export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 PHUX_BLOOD_CLIENT="${PHUX_BLOOD_CLIENT:-$GHOSTTY_DIR/bin/bphux}"
 if [[ ! -f $PHUX_BLOOD_CLIENT ]]; then
   PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
@@ -79,7 +74,8 @@ rm -f -- "$receipt"
 [[ $target != *-linux-gnu ]] || export CARGO_PROFILE_RELEASE_STRIP=none
 cargo build --locked --release --bin phux
 [[ $target != *-linux-gnu ]] || strip --strip-debug target/release/phux
-bun "$(dirname "${BASH_SOURCE[0]}")/../tools/main.ts" build-name target/release/phux \
-  "$PHUX_BUILD_CHANNEL" "${PHUX_BUILD_SHA:?missing the $PHUX_BUILD_CHANNEL commit}"
+# A numbered release goes by its version alone.
+[[ $channel == stable ]] || bun "$(dirname "${BASH_SOURCE[0]}")/../tools/main.ts" build-name target/release/phux \
+  "$channel" "${PHUX_BUILD_SHA:?missing the $channel commit}"
 printf '%s rust=%s engine=blood\n' "$target" "$rust_cpu" \
   > "$receipt"

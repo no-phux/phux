@@ -82,7 +82,7 @@ describe("decide", () => {
     const failed = decide(rows, () => "cancelled", { eventSha: "abc" });
     expect([failed.publish, failed.fail]).toEqual([
       [],
-      "ci.yml is cancelled for abc; not publishing v0.42.0",
+      "ci.yml or blood.yml is cancelled for abc; not publishing v0.42.0",
     ]);
   });
 
@@ -132,7 +132,7 @@ describe("decide", () => {
     const plan = decide(releases, ci);
     expect(plan.publish).toEqual(["pi-v0.2.0"]);
     expect(plan.blocked).toBe(
-      "still draft, ci is not green: pi-extension-v0.3.0 (ci.yml failure for red)",
+      "still draft, ci is not green: pi-extension-v0.3.0 (ci.yml or blood.yml failure for red)",
     );
     expect(plan.fail).toBeUndefined();
   });

@@ -64,14 +64,12 @@ fi
 # The rest is as on Linux, wherever this runs.
 printf '#!/bin/sh\necho Linux\n' > "$tmp/bin/uname"
 
-# Only the blood channel ships what is here.
-for channel in stable next ''; do
-  said="$(PHUX_BUILD_CHANNEL="$channel" build x86_64-unknown-linux-gnu 2>&1)" && status=0 || status=$?
-  if ((status == 0)) || ! grep -Fq 'only the blood channel ships phux 2.0' <<<"$said"; then
-    phux_error "phux 2.0 is not refused for the channel '$channel': $said"
-    exit 1
-  fi
-done
+# A numbered release goes by its version alone, and next by its commit as blood does.
+if grep -Fq build-name <<<"$(PHUX_BUILD_CHANNEL=stable PHUX_BUILD_SHA='' build x86_64-unknown-linux-gnu)" ||
+  ! grep -Fxq 'bun build-name target/release/phux next HEAD' <<<"$(PHUX_BUILD_CHANNEL=next build x86_64-unknown-linux-gnu)"; then
+  phux_error 'a build has the wrong name for its channel'
+  exit 1
+fi
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'
   exit 1

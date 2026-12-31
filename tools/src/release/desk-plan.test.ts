@@ -29,7 +29,7 @@ test.each([
   "tools/src/blood/desk-run.ts",
   "tools/src/blood/desk.test.ts",
   "blood/desktop/scripts/tabs.desk",
-])("%s only tries the app: BLOOD builds none for it, a branch does", (path) => {
+])("%s only tries the app: main builds none for it, a branch does", (path) => {
   expect(appChange([path])).toBeUndefined();
   expect(appChange([path], true)).toBe(path);
 });

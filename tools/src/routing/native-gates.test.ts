@@ -210,7 +210,11 @@ test("the native aggregate cannot waive a selected build as skipped", () => {
 
 test("native completion reconciles drafts without running release-please a second time", () => {
   const release = workflow("release.yml");
-  expect(table(table(release["on"])["workflow_run"])["workflows"]).toEqual(["ci", "rune-macos"]);
+  expect(table(table(release["on"])["workflow_run"])["workflows"]).toEqual([
+    "ci",
+    "blood",
+    "rune-macos",
+  ]);
   const completed = {
     ...push,
     event_name: "workflow_run",
@@ -236,6 +240,11 @@ test("native completion reconciles drafts without running release-please a secon
     },
   };
   expect(evaluate(job(release, "release-please")["if"], ciCompleted)).toBe(true);
+  // blood.yml comes to its end after ci as a rule, and a draft waits for both.
+  const run = { ...table(table(completed.event).workflow_run), name: "blood" };
+  const bloodCompleted = { ...completed, event: { workflow_run: run } };
+  expect(evaluate(job(release, "plan")["if"], bloodCompleted)).toBe(true);
+  expect(evaluate(job(release, "release-please")["if"], bloodCompleted)).toBe(false);
   for (const changed of [
     { event: "pull_request" },
     { head_branch: "topic" },

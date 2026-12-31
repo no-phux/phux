@@ -28,7 +28,8 @@ main commits ──► Release Please draft PR ──► ready + pr-ready-ci
 | `@phux/pi`, `@phux/opencode`, `@phux/omp` on npm; Claude and Grok plugins | `<component>-vX.Y.Z` | `agent-integration-release.yml` |
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
 | The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | built from `main` |
-| `next` and `blood` prereleases | moving `next` and `blood` tags | `next.yml` |
+| Phux Blood, the desktop app | `vX.Y.Z`, beside `phux` | `release.yml` → `desk-build.yml` |
+| `next` and `blood` prereleases | moving `next` and `blood` tags | `next.yml`, `blood.yml` |
 | channel manifests `stable.json`, `next.json`, `blood.json`, `lts.json` (each `.minisig`) | the `channels` release | `bun tools/main.ts release-manifest` |
 
 Linux CLI builds link glibc 2.35 (an `ubuntu:22.04` container). Only CLI
@@ -76,9 +77,9 @@ a successful upload to one does not establish availability on the other.
    moved under it, and after three hours of refused checks or a red `main`,
    with a failed run. `train-alert.yml` opens an issue for any failed run of
    a release workflow. `PHUX_AUTO_RELEASE=false` stops it.
-3. `release.yml` runs on `ci` and `rune-macos` completions on `main`, daily,
+3. `release.yml` runs on `ci`, `blood` and `rune-macos` completions on `main`, daily,
    and by dispatch. A draft ships only when its exact SHA has a green `main`
-   push `ci` and a full native receipt
+   push `ci` and `blood`, and a full native receipt
    ([native qualification](./ci.md#native-apple-qualification)). It builds
    from the tag with the harness on `main`, so an infrastructure fix applies
    to an older tag on the next run. A CLI release needs all three targets and
@@ -95,23 +96,25 @@ when its inputs changed since the commit `next.json` names.
 
 ## Blood
 
-`blood` is `next` for the `BLOOD` branch, phux on the
-[Blood](https://github.com/anomalyco/blood) terminal engine, until that branch
-merges. A push to `BLOOD` starts `blood.yml`, which builds the archives beside
-the tests and publishes them to `blood.json` when phux's own tests are green. `clients/rune`
-and what else `ci.yml` tries go on after that, and open an issue when they fail. It leaves out what the change cannot affect. These builds use
-no LTO, which takes less time than the full LTO of `next` and stable.
+`blood` is every push to `main`, hours before `next`. The push starts
+`blood.yml`, which builds the archives beside the tests and publishes them to
+`blood.json` when phux's own tests are green. The desktop app follows when it
+changed. What else `ci.yml` tries goes on after that, and opens an issue when it
+fails. A run leaves out what the change cannot affect. `next` and `blood` are
+built without LTO; stable takes the time for it.
 
-GitHub runs schedules from `main` only, so `next.yml` there starts `blood.yml`
-every four hours with everything in it, and Blood's newest compiler. By
-hand: `gh workflow run blood.yml --ref BLOOD`. For one commit that is on
-`BLOOD`: `gh workflow run next.yml --ref BLOOD -f sha=COMMIT`.
+`next.yml` starts all of `blood.yml` every four hours, with Blood's newest
+compiler. When everything passes with that one, a pull request moves the pin.
+By hand: `gh workflow run blood.yml --ref main`.
 
-An integration for phux 2.0 goes out from `BLOOD` as `X.Y.Z-blood.N`, under npm's tag `blood`, so
+Builds of the former `BLOOD` branch count as older than all of `main`'s
+(`isEarlier` in [`git.ts`](../tools/src/lib/git.ts)), so the channel goes on from them.
+
+An integration for phux 2.0 goes out as `X.Y.Z-blood.N`, under npm's tag `blood`, so
 that phux 1.x keeps `latest`. Its version is in its `package.json` and in
 `.release-please-manifest.json`. Push the tag `opencode-plugin-vX.Y.Z-blood.N`, make a draft release
-for it, and run `gh workflow run agent-integration-release.yml --ref BLOOD -f tag=TAG -f dry_run=false`.
-When `BLOOD` merges, the commands that name `@blood` lose it.
+for it, and run `gh workflow run agent-integration-release.yml --ref main -f tag=TAG -f dry_run=false`.
+From 2.0.0 on, the commands that name `@blood` lose it.
 
 ## LTS
 

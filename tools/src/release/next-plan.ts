@@ -2,7 +2,7 @@
 // commit its channel publishes.
 import { writeOutputs } from "../lib/actions.ts";
 import { describe, Failure } from "../lib/command.ts";
-import { git } from "../lib/git.ts";
+import { git, isEarlier } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
 import { Classifier } from "../routing/classify.ts";
 import { diffPaths } from "../routing/detect.ts";
@@ -53,7 +53,7 @@ export function needsBuild(previous: string, sha: string, cwd = ROOT): boolean {
   } catch {
     return log("no usable previous commit", true);
   }
-  if (!advances(previous, sha, cwd)) {
+  if (!isEarlier(previous, sha, cwd)) {
     return log("candidate does not advance the published commit", false);
   }
   let why: string | undefined;
@@ -63,16 +63,6 @@ export function needsBuild(previous: string, sha: string, cwd = ROOT): boolean {
     return log(`classification failed: ${describe(error)}`, true);
   }
   return log(why ?? "unchanged", why !== undefined);
-}
-
-/** Main is linear, but its CI jobs can finish in any order. */
-function advances(previous: string, sha: string, cwd: string): boolean {
-  try {
-    return git(["merge-base", previous, sha], cwd).trim() === previous;
-  } catch (error) {
-    console.error(`Cannot establish forward history: ${describe(error)}`);
-    return false;
-  }
 }
 
 function log(why: string, build: boolean): boolean {
