@@ -5,6 +5,10 @@ use thiserror::Error;
 use super::server::{Failed, Failure, NotKnown, ToClient};
 use crate::wire::frame::ErrorCode;
 
+/// How [`Fault::Unknown`] begins. A client knows an older server by it, so it
+/// stays as the first 2.0 servers say it.
+const NOT_KNOWN: &str = "this build does not know ";
+
 /// Why something could not be read or written.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Fault {
@@ -31,7 +35,7 @@ pub enum Fault {
         why: String,
     },
     /// Something this build does not know: newer, not broken.
-    #[error("this build does not know {what} {value}")]
+    #[error("{}{what} {value}", NOT_KNOWN)]
     Unknown {
         /// What kind of thing.
         what: &'static str,
@@ -84,6 +88,17 @@ fn short(mut text: String) -> String {
         text.push_str("...");
     }
     text
+}
+
+impl Failed {
+    /// Whether the server could not read the request because it is older than
+    /// who asked: [`Unreadable::answer`] to a [`Fault::Unknown`]. Nothing was
+    /// done then.
+    #[must_use]
+    pub fn is_from_older(&self) -> bool {
+        let is_unread = self.code == ErrorCode::Unsupported && self.refusal.is_none();
+        is_unread && self.message.starts_with(NOT_KNOWN)
+    }
 }
 
 /// A message that could not be read, and the request to answer about it.

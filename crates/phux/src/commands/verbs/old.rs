@@ -133,6 +133,24 @@ pub(super) fn there(computer: Option<&str>) -> Refusal {
     Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
 }
 
+/// The server that was asked is of 2.0 too, and could not read a request that
+/// has something newer in it, such as a new option.
+pub(super) fn older() -> Refusal {
+    let (whose, remedy) = far::asked().map_or_else(
+        || {
+            (
+                "the server".to_owned(),
+                "`phux upgrade` replaces it, and what runs in it goes on",
+            )
+        },
+        |name| (format!("phux on '{name}'"), "run `phux update` there"),
+    );
+    let message = format!(
+        "{whose} is older than this phux and does not know all that was asked, so nothing was done"
+    );
+    Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
+}
+
 /// Nobody listens on a socket.
 pub(super) fn is_nobody(why: &std::io::Error) -> bool {
     use std::io::ErrorKind::{ConnectionRefused, NotFound};
@@ -326,6 +344,25 @@ mod tests {
     /// As the server wrote it down.
     fn read(came: Value) -> serde_json::Result<Came> {
         serde_json::from_value(came)
+    }
+
+    /// As the server says it, which knows nothing of the option.
+    #[test]
+    fn an_older_server_of_2_0_is_named_as_that() {
+        let failed = phux_protocol::v2::server::Failed {
+            request_id: Some(1),
+            code: phux_protocol::wire::frame::ErrorCode::Unsupported,
+            message: "this build does not know a field in Op".to_owned(),
+            refusal: None,
+            outcome: None,
+            operation: None,
+        };
+        let why = phux_client::blocks::LinkError::Refused(failed.into());
+        assert!(why.to_string().contains("older than this phux"), "{why}");
+        let refusal = Refusal::from(why);
+        assert_eq!(refusal.err.code, codes::UNSUPPORTED_SERVER);
+        assert!(refusal.err.message.contains("older than this phux"));
+        assert_ne!(refusal.err.remedy, "");
     }
 
     #[test]

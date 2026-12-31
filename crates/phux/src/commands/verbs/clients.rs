@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use phux_protocol::v2::ClientLine;
 use serde_json::{Value, json};
 
+use super::asks::at_of;
 use super::{Done, Server};
 use crate::human::{Table, name_cell};
 
@@ -14,7 +15,7 @@ pub(super) struct Viewing {
     pub(super) session: Option<String>,
     /// The key of the tab, as `phux ls --json` has it.
     pub(super) tab: Option<String>,
-    /// `@N`.
+    /// `@N`, or `HOST/@N` on another computer.
     pub(super) pane: Option<String>,
 }
 
@@ -48,7 +49,7 @@ pub(super) async fn run(mut server: Server) -> Done {
         let viewing = Viewing {
             session: session.map(|one| one.session.name.clone()),
             tab: line.tab.map(|tab| tab.to_string()),
-            pane: pane.first().map(|pane| format!("@{}", pane.alias.0)),
+            pane: pane.first().map(|pane| at_of(pane.alias.0)),
         };
         rows.push((line, Some(viewing)));
     }
