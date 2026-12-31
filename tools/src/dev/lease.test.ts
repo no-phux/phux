@@ -336,7 +336,6 @@ describe("just wiring", () => {
     "check",
     "rune-lint",
     "rune-test",
-    "ui-test",
     "rust-lint",
     "gc",
     "build",

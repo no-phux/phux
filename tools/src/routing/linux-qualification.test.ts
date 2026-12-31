@@ -21,14 +21,9 @@ test("Linux CI lints and tests the phone client in parallel", () => {
   expect(evaluate(checks["if"], { inputs: { hosts: "macos" } })).toBe(false);
   const host = steps(checks).find((step) => uses(step) === "./.github/actions/rune-host") ?? {};
   expect(withInput(host, "phase")).toBe("${{ matrix.phase }}");
-  expect(withInput(host, "shard")).toBe("${{ matrix.shard }}");
-  expect(table(table(checks["strategy"])["matrix"])["include"]).toEqual([
-    { phase: "test", shard: "1/2" },
-    { phase: "test", shard: "2/2" },
-    { phase: "lint" },
-  ]);
+  expect(table(table(checks["strategy"])["matrix"])["phase"]).toEqual(["test", "lint"]);
   expect(steps(action("rune-host")).map(run).join("\n")).toContain(
-    "cargo test --locked --all-features",
+    "cargo test --locked --package phux-rune-ios",
   );
 });
 

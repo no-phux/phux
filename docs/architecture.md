@@ -135,9 +135,6 @@ These hold because a gate fails when they break.
   `phux-resource`, `phux-client-runtime`, `phux-terminal-api`, and `phux-vt`
   names no agent harness (`claude`, `codex`, `opencode`, …). Harnesses are data
   there; their code lives in the serving app or integration.
-- Rune's [shape ratchets](../clients/rune/DEVELOP.md#shape): `Desk` and
-  `Connection` gain no field, features import no sibling, and shared code
-  names phone modules no more often than today.
 - `design-gen --check` and generated reference pages fail on hand edits or
   stale exports.
 

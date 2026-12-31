@@ -21,7 +21,7 @@ import { trimStore } from "./desk-store.ts";
 import { withLock } from "./lock.ts";
 
 export const DESKTOP = join(ROOT, "blood/desktop");
-/** The font of the icons, which the Rust app has too. A program built here looks for it in the folder above its own. */
+/** The font of the icons, which the phone apps have too. A program built here looks for it in the folder above its own. */
 const ICONS = "clients/rune/assets/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf";
 const PATCHES = join(DESKTOP, "patches");
 /** Makes the Wayland bindings that the patches include. */

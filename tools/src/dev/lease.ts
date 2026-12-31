@@ -33,8 +33,8 @@
 //   - CI (GITHUB_ACTIONS) has one checkout per job and is never checked.
 //
 // The lease file is `key=value` lines: owner, claimed_at (Unix seconds),
-// caller and head. dev/worktree-prune and clients/rune/upstream/tick.sh read
-// or remove it by that name and format.
+// caller and head. dev/worktree-prune reads or removes it
+// by that name and format.
 import { existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { say } from "../lib/output.ts";

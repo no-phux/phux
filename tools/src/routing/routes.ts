@@ -94,10 +94,8 @@ const ROUTES: Record<string, Surface[]> = {
   ".agents/skills/{using-phux,using-phux-mcp}/**": ["phux"],
   ".agents/skills/using-phux-tools/**": ["integrations"],
   ".agents/lib/**": ["integrations"],
-  // The Rune client has its own workspace, lock and lane (rune-build.yml).
+  // The phone apps have their own workspace, lock and lane (rune-build.yml).
   "clients/rune/**": ["rune"],
-  // The cases that both clients read a document by.
-  "blood/client/paper/acts.json": ["rune"],
   ".github/workflows/rune-build.yml": ["rune"],
   ".github/workflows/rune-macos.yml": ["rune"],
   "just/rune.just": ["rune"],
@@ -166,7 +164,13 @@ const ROUTES: Record<string, Surface[]> = {
  * What each separately built lane compiles from the Cargo graph. Optional dependencies are followed only when their features are enabled.
  */
 const LANE_BUILDS: readonly [Surface, readonly BuildRoot[]][] = [
-  ["rune", [{ dir: "clients/rune", dev: true }]],
+  [
+    "rune",
+    [
+      { dir: "clients/rune/ios/bridge", dev: true },
+      { dir: "clients/rune/android", dev: true },
+    ],
+  ],
 ];
 
 /** The routes named above, without the Cargo closure of LANE_BUILDS. */

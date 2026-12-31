@@ -149,10 +149,10 @@ pub(crate) fn main(args: Vec<String>) -> Result<u8> {
 pub(crate) fn cargo_version(rune: &Path) -> Result<String> {
     let manifest: toml::Table = toml::from_str(&fs::read_to_string(rune.join("Cargo.toml"))?)?;
     let version = manifest
-        .get("package")
-        .and_then(|p| p.get("version")?.as_str());
+        .get("workspace")
+        .and_then(|w| w.get("package")?.get("version")?.as_str());
     Ok(version
-        .context("Cargo.toml names no package version")?
+        .context("Cargo.toml names no workspace version")?
         .to_owned())
 }
 

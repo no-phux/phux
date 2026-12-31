@@ -138,9 +138,9 @@ test.each<[string[], Surface[]]>([
   [["tools/src/lib/git.ts"], []],
   [["tools/src/routing/routes.ts"], []],
   [["clients/rune/src/main.rs"], ["rune"]],
-  [["crates/phux-design/tokens/src/house.json"], ["phux", "rune"]],
+  [["crates/phux-design/tokens/src/house.json"], ["phux"]],
   [["tools/src/design/tokens.ts"], []],
-  [["clients/rune/scripts/notices.ts"], ["rune"]],
+  [["clients/rune/scripts/third-party.ts"], ["rune"]],
   [
     ["clients/rune/src/main.rs", "crates/phux-mcp/src/lib.rs"],
     ["phux", "rune"],
@@ -275,7 +275,7 @@ test("Rune file inputs outside its tree run the Rune lane", () => {
   // include_str!/include_bytes! and #[path] reach past the Cargo graph.
   const literal = /(?:include_(?:str|bytes)!\(\s*|#\[path\s*=\s*)"([^"]+)"/g;
   const inputs = new Set<string>();
-  for (const directory of ["src", "tests", "examples", "benches"]) {
+  for (const directory of ["ios/bridge", "android", "xtask"]) {
     const base = join(ROOT, "clients/rune", directory);
     if (!statSync(base, { throwIfNoEntry: false })) continue;
     for (const source of rustSources(base)) {

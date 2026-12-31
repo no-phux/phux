@@ -12,7 +12,6 @@ mod cli;
 mod ios;
 mod paths;
 #[cfg(test)]
-#[path = "../../src/test_support/script.rs"]
 mod script;
 
 use std::process::ExitCode;

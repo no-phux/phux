@@ -11,9 +11,9 @@ test("inline Rune recipe parity requires every ordered command and its effective
   const script = run(check ?? {});
   const cwd = str(check?.["working-directory"]) ?? ".";
   const commands = script.trim().split("\n");
-  expect(commands).toHaveLength(7);
+  expect(commands).toHaveLength(3);
   expect(commands).toContain(
-    "RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features",
+    "cargo clippy --locked --all-targets --package phux-rune-ios -- -D warnings",
   );
   expect(cwd).toBe("clients/rune");
   const matches = (script: string, directory = cwd) =>

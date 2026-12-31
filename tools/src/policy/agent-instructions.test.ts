@@ -11,9 +11,6 @@ import { repoPath } from "../lib/repo.ts";
 /** Bytes. Raising it needs an ablation that shows the extra text pays. */
 const BUDGET = 512;
 
-/** Bytes. `.opencode/agents/rune-upstream.md` stays concise; enforceable rules live in permissions/tests. */
-const RUNE_UPSTREAM_AGENT_BUDGET = 8192;
-
 /** Completed-epic specs and pure code-restatement docs deleted after audit + ablation. */
 const RETIRED_AGENT_DOCS = [
   "docs/architecture-end-state.md",
@@ -55,12 +52,6 @@ test("only the root carries auto-loaded agent instructions", () => {
     (path) => AUTOLOADED.test(path) && !SHIPPED.test(path) && !CASE_COLLISION_ALLOWLIST.has(path),
   );
   expect(found.toSorted()).toEqual(["AGENTS.md", "CLAUDE.md"]);
-});
-
-test("rune-upstream agent prompt stays under its byte budget", () => {
-  expect(
-    readFileSync(repoPath(".opencode/agents/rune-upstream.md")).byteLength,
-  ).toBeLessThanOrEqual(RUNE_UPSTREAM_AGENT_BUDGET);
 });
 
 test("retired epic and restatement docs do not return", () => {

@@ -34,15 +34,18 @@ const manifest = (version: string) =>
   `[workspace]\nmembers = ["crates/phux-core"]\n[workspace.package]\nversion = "${version}"\n`;
 
 const runeLock = (workspaceVersion: string, runeVersion = "0.1.91", depChecksum = "aaa") =>
-  `version = 3\n\n[[package]]\nname = "phux-core"\nversion = "${workspaceVersion}"\n\n[[package]]\nname = "phux-rune"\nversion = "${runeVersion}"\n\n[[package]]\nname = "serde"\nversion = "1.0.230"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "${depChecksum}"\n`;
+  `version = 3\n\n[[package]]\nname = "phux-core"\nversion = "${workspaceVersion}"\n\n[[package]]\nname = "phux-rune-ios"\nversion = "${runeVersion}"\n\n[[package]]\nname = "serde"\nversion = "1.0.230"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "${depChecksum}"\n`;
 
 const base = commit({
   "Cargo.toml": manifest("0.178.0"),
   "crates/phux-core/Cargo.toml":
     '[package]\nname = "phux-core"\nversion.workspace = true\nedition = "2024"\n',
   "crates/phux-core/src/lib.rs": "pub fn answer() -> u32 { 42 }\n",
-  "clients/rune/Cargo.toml":
-    '[package]\nname = "phux-rune"\nversion = "0.1.91"\nedition = "2024"\n[dependencies]\nphux-core = { path = "../../crates/phux-core" }\n',
+  "clients/rune/Cargo.toml": '[workspace]\nmembers = ["android", "ios/bridge"]\n',
+  "clients/rune/ios/bridge/Cargo.toml":
+    '[package]\nname = "phux-rune-ios"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\nphux-core = { path = "../../../../crates/phux-core" }\n',
+  "clients/rune/android/Cargo.toml":
+    '[package]\nname = "phux-rune-android"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\nphux-core = { path = "../../../crates/phux-core" }\n',
   "clients/rune/Cargo.lock": runeLock("0.178.0"),
   "clients/rune/src/main.rs": "fn main() {}\n",
   "docs/guide.md": "Initial guide.\n",

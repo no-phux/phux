@@ -41,21 +41,6 @@ If the host isn't connected yet, your request waits up to 30 seconds. If the age
 can't start, the sheet opens again with your words and the reason. Closing the app
 loses a waiting request.
 
-## Preview the phone on a computer
-
-Start a [development server](./DEVELOP.md) on a temporary socket.
-Substitute that socket below. Keep the preview off your installed server.
-
-```sh
-cd clients/rune
-env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
-  cargo run -- --phone --socket /tmp/phux-test/s
-```
-
-Add `--snap phone.png --at 3 --size 393x852` to save a frame. The preview
-draws its own keyboard. Test native input and device services in the
-[iOS](./ios/README.md) or [Android](./android/README.md) app.
-
 ## Stand-ins and next steps
 
-[Platform limits and device checks](./MOBILE_GAPS.md) · [Native OpenCode sessions](./OPENCODE_NATIVE.md)
+[Platform limits and device checks](./MOBILE_GAPS.md)

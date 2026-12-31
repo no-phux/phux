@@ -24,17 +24,12 @@ env:
 
 jobs:
   linux-checks:
-    name: ${{ matrix.phase }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }} (linux-x86_64)
+    name: ${{ matrix.phase }} (linux-x86_64)
     if: inputs.hosts == 'linux'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - phase: test
-            shard: 1/2
-          - phase: test
-            shard: 2/2
-          - phase: lint
+        phase: [test, lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -44,7 +39,6 @@ jobs:
       - uses: ./.github/actions/rune-host
         with:
           phase: ${{ matrix.phase }}
-          shard: ${{ matrix.shard }}
 
   # Simulator and unsigned device bundles, driver tests, bridge checks and the
   # same-source CLI share one toolchain. Both transport journeys then reuse

@@ -178,8 +178,7 @@ generation matches the cache. Never present a cached frame as proof of
 recovery. Raw-send success means queued, not delivered. Unknown delivery is
 terminal-wide: clear it with `acknowledge_projection_if` only after the frame
 carrying that fence was presented on a visible, unclipped terminal. Building
-or painting is not presenting, and a late receipt must not clear a newer fence
-(Rune: `clients/rune/src/desk/frame.rs`).
+or painting is not presenting, and a late receipt must not clear a newer fence.
 
 ### Documents, trees, and surfaces
 
