@@ -62,8 +62,8 @@ priv fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state
     let t: view Theme = look.theme
     if all_columns(keys, area) is .Some(l) {
         let r = help_box(look, keys, area)
-        draw_box(mut f, t, r, "Keys · ${look.prefix}", "", "Esc")
-        draw_columns(mut f, t, r, keys, l)
+        draw_box(mut f, t, r, false, "Keys · ${look.prefix}", "", "Esc")
+        draw_columns(mut f, t, bphux.state.Rect { y: r.y + 1, h: r.h - 2, ..r }, keys, l)
         return
     }
     // A header above each group: `.None` stands for it.
@@ -75,43 +75,43 @@ priv fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state
         key_w = std.num.max(key_w, width(keys[i].keys))
     }
     let r = help_box(look, keys, area)
-    let high = r.h - std.num.min(r.h, 2)
+    let high = r.h - std.num.min(r.h, edges(area))
+    let top = r.y + edges(area) - 1
     let from = std.num.min(scroll, lines.len() - std.num.min(lines.len(), high))
-    draw_box(mut f, t, r, "Keys · ${look.prefix}", "", "↑↓ scroll · Esc")
+    draw_box(mut f, t, r, bphux.state.is_bare(area), "Keys · ${look.prefix}", "", "↑↓ scroll · Esc")
     if r.w < 4 { return }
     let end = r.x + r.w - 2
     for i in 0..std.num.min(high, lines.len() - from) {
         let k: view KeyRow = keys[lines[from + i].0]
-        let y = r.y + 1 + i
+        let y = top + i
         if lines[from + i].1 { let _ = f.write(r.x + 2, y, end, k.group, sheet_bold(t, SECTION_HEADER)); continue }
         let _ = f.write(r.x + 2 + key_w - width(k.keys), y, end, k.keys, sheet_bold(t, CHORD))
         let _ = f.write(r.x + 4 + key_w, y, end, k.label, sheet(t, TEXT))
     }
-    draw_scrollbar(mut f, t, r.x + r.w - 1, r.y + 1, high, lines.len(), from)
+    draw_scrollbar(mut f, t, r.x + r.w - 1, top, high, lines.len(), from)
 }
 
 /// What is at a cell while `o` covers the panes. `.Nothing` is outside its box.
 priv fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least: u64, o: bphux.state.Overlay, col: u64, row: u64) -> Hit {
     match o {
         .Menu { filter, chosen, rows, .. } => {
-            let r = list_panel(area, look, rows.len(), 4)
+            let (r, first, high) = menu_place(area, look, rows.len())
             if !holds(r, col, row) { return .Nothing }
             let found = bphux.input.matching(rows, filter).len()
-            let high = r.h - std.num.min(r.h, 4)
-            if col == r.x || col + 1 == r.x + r.w || row < r.y + 3 || row - r.y - 3 >= high { return .Overlay }
-            let i = scrolled(0, std.num.min(chosen, found - std.num.min(found, 1)), found, high) + row - r.y - 3
+            if col == r.x || col + 1 == r.x + r.w || row < first || row - first >= high { return .Overlay }
+            let i = scrolled(0, std.num.min(chosen, found - std.num.min(found, 1)), found, high) + row - first
             if i < found { .Row { index: i } } else { .Overlay }
         },
         .Prompt { ask, terms, .. } => {
             let yes = wording(ask, terms).1
-            button_hit(prompt_box(look, area, yes), "Cancel", yes, col, row)
+            button_hit(prompt_place(look, area, yes), "Cancel", yes, col, row)
         },
         .Confirm { text, yes } => {
             let words = confirm_words(yes)
-            button_hit(confirm_box(look, area, text, words.2, words.1), words.2, words.1, col, row)
+            button_hit(confirm_place(look, area, text, words.2, words.1), words.2, words.1, col, row)
         },
         .Link { link } => if holds(link_box(area, look, link).0, col, row) { .Overlay } else { .Nothing },
-        .Sign { ask } => button_hit(confirm_box(look, area, ask.text, "Sign", "Refuse"), "Sign", "Refuse", col, row).turned(),
+        .Sign { ask } => button_hit(confirm_place(look, area, ask.text, "Sign", "Refuse"), "Sign", "Refuse", col, row).turned(),
         .Help { .. } => if holds(help_box(look, keys, area), col, row) { .Overlay } else { .Nothing },
         .Sheet { lines, .. } => if holds(sheet_box(area, look, lines), col, row) { .Overlay } else { .Nothing },
         .Settings { page } => settings_hit(look, area, page, col, row),
@@ -121,10 +121,23 @@ priv fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least
     }
 }
 
+/// A menu's box, its first row, and how many it shows. The filter is in the box's own first row.
+priv fn menu_place(area: bphux.state.Rect, look: Look, count: u64) -> (bphux.state.Rect, u64, u64) {
+    let r = list_panel(area, look, count, 4)
+    let (above, chrome): (u64, u64) = if bphux.state.is_bare(area) { (1, 1) } else if is_tight(area, 4) { (2, 3) } else { (3, 4) }
+    (r, r.y + above, r.h - std.num.min(r.h, chrome))
+}
+
+/// The title of a box without a border, before what is typed. Returns where that starts.
+priv fn draw_label(mut f: Frame, t: Theme, x: u64, y: u64, end: u64, title: str) -> u64 {
+    f.write(x, y, end, "${clip(title, (end - std.num.min(end, x)) / 2)} › ", sheet_bold(t, ACCENT))
+}
+
 priv fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filter: str, chosen: u64, rows: Vec<bphux.state.Choice>, foot: str, terms: Option<bphux.state.Terms>) {
     let t: view Theme = look.theme
-    let r = list_panel(area, look, rows.len(), 4)
-    if r.w < 4 || r.h < 3 { return }
+    let (r, first, high) = menu_place(area, look, rows.len())
+    let bare = bphux.state.is_bare(area)
+    if r.w < 4 || r.h == 0 { return }
     let found = bphux.input.matching(rows, filter)
     let at = std.num.min(chosen, found.len() - std.num.min(found.len(), 1))
     let how = terms.clone() ?? bphux.state.Terms {}
@@ -134,28 +147,37 @@ priv fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, 
     // A place to tell instead of the count keeps clear of the shortest hint and the corners.
     let room = r.w - std.num.min(r.w, width("⏎ select · Esc") + 7)
     let status = if !foot.is_empty() { clip_left(foot, room) } else if found.is_empty() { "" } else { "${at + 1} of ${found.len()}" }
-    draw_box(mut f, t, r, title, status, keys)
     let x = r.x + 2
     let end = r.x + r.w - 2
-    let _ = f.write(x, r.y + 1, end, "›", sheet_bold(t, ACCENT))
+    let y = if bare { r.y } else { r.y + 1 }
+    let field = x + 2
+    let stop = end
+    if bare {
+        f.fill(r, sheet(t, TEXT))
+        // With no row for it, the one that Enter takes stands where the keys would.
+        if high == 0 && !found.is_empty() { keys = "⏎ ${clip(rows[found[at]].label, r.w / 3)}" }
+        stop = draw_keys(mut f, t, r.x, x + (end - x) / 2, r.x + r.w - 1, y, keys) - 1
+        field = draw_label(mut f, t, x, y, stop, title)
+    } else {
+        draw_box(mut f, t, r, false, title, status, keys)
+        let _ = f.write(x, y, end, "›", sheet_bold(t, ACCENT))
+    }
     let on = vt.Style { fg: t.slots[SURFACE], bg: t.slots[ACCENT], ..vt.Style.default() }
-    draw_field(mut f, t, x + 2, r.y + 1, end, filter, filter.len(), if how.hint.is_empty() { "Type to filter" } else { how.hint }, sheet(t, TEXT), on)
-    if r.h < 4 { return }
+    draw_field(mut f, t, field, y, stop, filter, filter.len(), if how.hint.is_empty() { "Type to filter" } else { how.hint }, sheet(t, TEXT), on)
     let right = r.x + r.w - 1
-    for x in r.x..=right { f.put(x, r.y + 2, if x == r.x { 0x251C } else if x == right { 0x2524 } else { 0x2500 }, sheet(t, BORDER)) }
-    let high = r.h - 4
+    if !is_tight(area, 4) { for x in r.x..=right { f.put(x, r.y + 2, if x == r.x { 0x251C } else if x == right { 0x2524 } else { 0x2500 }, sheet(t, BORDER)) } }
     if high == 0 { return }
     if found.is_empty() {
         let none = if typed { "Enter to use typed text" } else if filter.trim().is_empty() { "Nothing to choose yet" } else if width("No matches. Edit query.") <= end - x { "No matches. Edit query." } else { "No matches" }
-        let _ = f.write(x, r.y + 3, end, clip(none, end - x), sheet(t, TEXT))
+        let _ = f.write(x, first, end, clip(none, end - x), sheet(t, TEXT))
         return
     }
     let from = scrolled(0, at, found.len(), high)
     for i in 0..std.num.min(high, found.len() - from) {
         let n = found[from + i]
-        draw_choice(mut f, t, r, r.y + 3 + i, rows[n], if rows[n].digit > 0 { "${rows[n].digit} " } else if rows.any({ c => c.digit > 0 }) { "  " } else if !how.several { "" } else if how.ticked.contains(n) { "[x] " } else { "[ ] " }, filter, from + i == at)
+        draw_choice(mut f, t, r, first + i, rows[n], if rows[n].digit > 0 { "${rows[n].digit} " } else if rows.any({ c => c.digit > 0 }) { "  " } else if !how.several { "" } else if how.ticked.contains(n) { "[x] " } else { "[ ] " }, filter, from + i == at)
     }
-    draw_scrollbar(mut f, t, right, r.y + 3, high, found.len(), from)
+    draw_scrollbar(mut f, t, right, first, high, found.len(), from)
 }
 
 priv fn draw_choice(mut f: Frame, t: Theme, r: bphux.state.Rect, y: u64, c: bphux.state.Choice, tick: str, filter: str, chosen: bool) {

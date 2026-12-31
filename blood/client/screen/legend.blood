@@ -63,6 +63,18 @@ priv fn legend_of(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Legend {
     let room = area.w * 9 / 10
     let across = std.num.max((room - std.num.min(room, 4) + COLUMN_GAP) / (cell + COLUMN_GAP), 1)
     let high = std.num.max(area.h - std.num.min(area.h, 3), 1)
+    if is_tight(area, 3) {
+        // Keys before the names of their groups, and before the row that stays free below the box.
+        let high = area.h - std.num.min(area.h, edges(area))
+        let shown = if keys.len() <= across * high { keys.len() } else { across * high - std.num.min(high, 1) }
+        for i in 0..shown { if i % high == 0 { l.columns.push([]) }; l.columns[i / high].push(.Key { row: i }) }
+        if shown < keys.len() && high > 0 {
+            if shown % high == 0 { l.columns.push([]) }
+            let last = l.columns.len() - 1
+            l.columns[last].push(.More { hidden: keys.len() - shown })
+        }
+        return l
+    }
     let groups = bunches(keys)
     let tallest: u64 = 1
     let total: u64 = 0
@@ -124,23 +136,26 @@ priv fn draw_legend(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.sta
     for c in l.columns { rows = std.num.max(rows, c.len()) }
     let n = l.columns.len()
     let w = std.num.min((if n == 0 { width(none) } else { n * cell + (n - 1) * COLUMN_GAP }) + 4, area.w)
-    let h = std.num.min(rows + 2, area.h)
+    let bare = bphux.state.is_bare(area)
+    if bare { w = area.w }
+    let h = std.num.min(rows + edges(area), area.h)
     let r = bphux.state.Rect { x: area.x + (area.w - w) / 2, y: area.y + area.h - std.num.min(h + 1, area.h), w, h }
-    draw_box(mut f, t, r, look.prefix, "", "esc")
+    draw_box(mut f, t, r, bare, look.prefix, "", "esc")
     if w < 4 { return }
-    if n == 0 { if h > 2 { let _ = f.write(r.x + 2, r.y + 1, r.x + w - 2, clip(none, w - 4), sheet(t, DIM)) }; return }
-    draw_columns(mut f, t, r, keys, l)
+    let top = r.y + edges(area) - 1
+    if n == 0 { if keys.is_empty() && h > edges(area) { let _ = f.write(r.x + 2, top, r.x + w - 2, clip(none, w - 4), sheet(t, DIM)) }; return }
+    draw_columns(mut f, t, bphux.state.Rect { y: top, h: h - edges(area), ..r }, keys, l)
 }
 
-/// The columns, inside the box `r`.
+/// The columns, in the rows of `r` and between its sides.
 priv fn draw_columns(mut f: Frame, t: Theme, r: bphux.state.Rect, keys: Vec<KeyRow>, l: Legend) {
     let cell = l.key_w + 2 + l.label_w
     let end = r.x + r.w - 2
-    let low = r.y + r.h - 1
+    let low = r.y + r.h
     for i in 0..l.columns.len() {
         let x = r.x + 2 + i * (cell + COLUMN_GAP)
         for j in 0..l.columns[i].len() {
-            let y = r.y + 1 + j
+            let y = r.y + j
             if y >= low || x >= end { break }
             let label = x + l.key_w + 2
             match l.columns[i][j] {
