@@ -60,6 +60,32 @@ fn a_program_that_counts_does_not_notice() -> Tested {
     Ok(())
 }
 
+/// What the server was just starting has a copy of the lock of its store, until it
+/// runs its own program. On a busy computer that is not at once.
+#[test]
+fn it_waits_for_its_store() -> Tested {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let mut files = std::fs::read_dir(server.dir())?.flatten();
+    let lock = files.find(|file| file.path().extension().is_some_and(|end| end == "lock"));
+    let lock = std::fs::File::open(lock.ok_or("no lock")?.path())?;
+    let held = std::thread::spawn(move || {
+        // It gets it as soon as the server before lets go, ahead of the next.
+        lock.lock()?;
+        // The lock lasts as long as this program has its copy.
+        std::process::Command::new("sleep")
+            .arg("0.5")
+            .stdin(lock)
+            .status()
+    });
+    upgrade(&server);
+    until("it had it", || held.is_finished().then_some(()));
+    held.join().map_err(|_| "it did not hold it")??;
+    phux(&server, &["send-keys", &at, "still here", "Enter"]).ok();
+    shows(&server, &at, "still here");
+    Ok(())
+}
+
 /// macOS decides what a process may read when it starts, and it is the same
 /// process after an update. Elsewhere there is nothing to decide.
 #[test]
