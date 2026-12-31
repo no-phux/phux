@@ -26,6 +26,15 @@ pub(super) const PAGE: &str = "<!doctype html><title>new</title><body>\
 pub(super) const LARGE: &str = "<!doctype html><title>large</title><body><script>\
     document.body.innerHTML = '<p>one <b>nee</b>dle of many</p>'.repeat(30000)</script>";
 
+/// White, with clouds beside the word far below. A click there says where it was.
+pub(super) const DEEP: &str = "<!doctype html><title>deep</title><body style='margin:0;height:9000px'>\
+    <canvas id=c width=400 height=300 style='position:absolute;left:0;top:6000px'></canvas>\
+    <p style='position:absolute;top:6100px;background:white'>a needle</p><script>\
+    const on = c.getContext('2d'), all = on.createImageData(400, 300);\
+    for (let n = 0; n < all.data.length; n++) all.data[n] = n % 4 == 3 ? 255 : Math.random() * 256;\
+    on.putImageData(all, 0, 0);\
+    onclick = e => document.title = e.clientX + ' ' + e.clientY</script>";
+
 fn found(at: u64, of: u64, more: bool) -> Value {
     json!({"at": at, "of": of, "more": more})
 }
@@ -211,4 +220,32 @@ fn nothing_stays_marked_once_nobody_looks() {
     until("no trace of it", || {
         (read(client, page, "look") == before).then_some(())
     });
+}
+
+/// The film goes along with a page that is scrolled, on a dense display too, and
+/// a click is where it was made.
+#[test]
+#[ignore = "needs a browser, named by CHROME"]
+fn whoever_goes_to_a_match_sees_it() {
+    let mut here = Here::new();
+    let page = here.open("deep");
+    let client = &mut here.client;
+    says(client, page, "deep");
+    for (scale, width, height) in [(100, 400, 300), (200, 800, 600)] {
+        assert_eq!(find(client, page, "", 0), found(0, 0, false));
+        call(client, page, "scroll", &json!({"dx": 0, "dy": -99999})).unwrap();
+        let stream = look(client, page, "image/png", pixels(width, height, scale));
+        picture_of(client, stream, (width, height));
+        assert_eq!(find(client, page, "needle", 0), found(1, 1, false));
+        // White is a few hundred bytes.
+        until("the clouds", || {
+            (picture(client, stream).len() > 100_000).then_some(())
+        });
+        let click = json!({"x": width / 2, "y": height / 2});
+        call(client, page, "click", &click).unwrap();
+        says(client, page, "200 150");
+        call(client, page, "click", &json!({"x": 40, "y": 60})).unwrap();
+        says(client, page, if scale == 100 { "40 60" } else { "20 30" });
+        client.send(ViewClose { stream });
+    }
 }

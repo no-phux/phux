@@ -232,3 +232,18 @@ test "a mark in what streams stays, and holds the end where it is" {
     std.test.assert_eq("word still", does(mut r, .Copy), "alpha")
     assert r.top == top
 }
+
+test "what is found is marked like in a terminal, and the letters of the match it is at can be read" {
+    let r = reader("a needle, and a needle", false)
+    let _ = does(mut r, .Find)
+    let _ = does(mut r, .Finding(.Look { text: "needle" }))
+    let f = facts()
+    let lit = r.lit(f, r.paper.rows.len())
+    assert lit.len() == 2 && lit[0].ink == f.look.marks.now && lit[1].ink == f.look.marks.all && lit[1].over is .None
+    let row = r.paper.rows[0]
+    let cut = pieces(r.paper, f, row, r.paper.parts[row.from], lit)
+    let said = [r.paper.text_of(x.0) for x in cut]
+    assert said == ["a ", "needle", ", and a needle"]
+    assert cut[1].1 == .Some(f.look.marks.over) && cut[0].1 is .None && cut[2].1 is .None
+    assert cut[2].0.at == cut[1].0.at + cut[1].0.wide
+}

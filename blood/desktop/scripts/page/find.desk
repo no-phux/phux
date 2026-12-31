@@ -9,19 +9,21 @@ wait @SITE@
 click 850 600
 sleep 500
 run find-in-pane
-wait Older match
+wait Match above
 type needle
 wait 1 of 3
 shot first.png
 # Down the page, where nothing of it was on the screen.
-click Newer match
+click Match below
 wait 2 of 3
+sleep 500
+shot two.png
 sh until grep -q 'at [1-9]' "@SAID@"; do sleep 0.1; done
-click Newer match
+click Match below
 wait 3 of 3
-click Newer match
+click Match below
 wait 1 of 3
-click Older match
+click Match above
 wait 3 of 3
 sleep 500
 shot last.png
@@ -30,19 +32,23 @@ wait 3 of 3
 type xyz
 wait No matches
 key escape
-gone Older match
+gone Match above
 # Another tab ends a search too, and it begins anew.
 run find-in-pane
-wait Older match
+wait Match above
 type further
 wait 1 of 1
 key escape
-gone Older match
+gone Match above
 size 393 852
 phone 59 34
+wait Sessions
+click work
 wait Shop, image
-run find-in-pane
-wait Older match
+click More
+wait Pane Options
+click Find
+wait Match above
 type needle
 wait of 3
 sleep 500

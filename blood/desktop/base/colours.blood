@@ -44,3 +44,40 @@ priv fn srgb(bits: u32) -> vt.Rgb {
     let c = rgb_of(bits)
     vt.Rgb { r: c.r, g: c.g, b: c.b }
 }
+
+/// What marks a match, and the one that a search is at. Letters on it are as dark or as light as `over`.
+@derive(Copy)
+pub struct Marks { pub all: ui.Color, pub now: ui.Color, pub over: ui.Color }
+
+/// How much of a mark there is over the ground, as `ui.terminal` draws them.
+priv const MARKED: f32 = 0.62
+priv const MARKED_NOW: f32 = 0.96
+/// Text on a mark can be read as well as this, or nearly as well as on the ground of a theme that has less.
+priv const READS: f32 = 4.5
+priv const NEARLY: f32 = 0.88
+
+/// Our colours with the marks of a search made for a theme's. The match it is at has the theme's own yellow where that
+/// stands out, and the others are as far from the letters as they have to be.
+pub fn marked(kind: ui.terminal.ThemeKind, text: vt.Rgb, ground: vt.Rgb, yellow: vt.Rgb) -> ui.terminal.Theme {
+    let t = colours(kind)
+    if ui.terminal.srgb_contrast_ratio(yellow, ground) >= 3.0 { t.active_match_bg = yellow }
+    let least = std.num.min(READS, ui.terminal.srgb_contrast_ratio(text, ground) * NEARLY)
+    let far: u8 = if kind is .Dark { 0 } else { 255 }
+    let full = t.match_bg
+    for i in 0..20u64 {
+        if ui.terminal.srgb_contrast_ratio(text, mixed(ground, t.match_bg, MARKED)) >= least { break }
+        t.match_bg = mixed(full, vt.Rgb { r: far, g: far, b: far }, (i + 1).to_f32() * 0.05)
+    }
+    t
+}
+
+/// The same for what is no terminal.
+pub fn marks_of(t: ui.terminal.Theme) -> Marks {
+    let c = t.active_match_bg
+    let dark = vt.Rgb { r: 17, g: 19, b: 24 }
+    let light = vt.Rgb { r: 245, g: 246, b: 250 }
+    let over = if ui.terminal.srgb_contrast_ratio(dark, c) >= ui.terminal.srgb_contrast_ratio(light, c) { dark } else { light }
+    Marks { all: ui.Color.srgb(t.match_bg.r, t.match_bg.g, t.match_bg.b, MARKED), now: ui.Color.srgb(c.r, c.g, c.b, MARKED_NOW), over: ui.Color.srgb(over.r, over.g, over.b, 1.0) }
+}
+
+priv fn mixed(a: vt.Rgb, b: vt.Rgb, part: f32) -> vt.Rgb { vt.Rgb { r: step_to(a.r, b.r, part), g: step_to(a.g, b.g, part), b: step_to(a.b, b.b, part) } }

@@ -28,12 +28,13 @@ priv fn Fake.sent(mut s: Fake) -> Vec<(u8, Vec<u8>)> fails { std.Malformed } {
     all
 }
 
+/// A few turns. What went out in them stays there to be read.
 priv fn Fake.passes(mut s: Fake) fails { std.Malformed } {
-    let out = std.mem.take(mut s.app.lines[0].core.out)
+    let all = std.bytes.Bytes.new()
     s.did = true
-    for i in 0..4u64 { let _ = s.turn(i)? }
-    let new = std.mem.replace(mut s.app.lines[0].core.out, move out)
-    s.app.lines[0].core.out.push_bytes(new.view_of())
+    for i in 0..4u64 { all.push_bytes(s.app.lines[0].core.out.view_of()); let _ = s.turn(i)? }
+    all.push_bytes(s.app.lines[0].core.out.view_of())
+    s.app.lines[0].core.out = move all
 }
 
 /// Answers each search since with these, and returns what was asked for.
@@ -52,7 +53,7 @@ priv fn Fake.looks(mut s: Fake, found: str) -> Vec<str> fails { std.Malformed } 
     asked
 }
 
-priv fn Fake.asks(mut s: Fake, move does: desk.base.Finding) fails { std.Malformed } {
+priv fn Fake.asks(mut s: Fake, move does: desk.base.Finding) {
     let out = desk.base.Out {}
     s.app.windows[0].update(.Pane(.Finding(move does)), mut out)
     s.app.carry_out(0, mut out)
@@ -64,7 +65,7 @@ priv fn searching() -> Fake fails { std.Malformed } {
     s.app.command("find-in-pane")
     s.passes()?
     let _ = s.sent()?
-    s.asks(.Look { text: "a" })?
+    s.asks(.Look { text: "a" })
     s
 }
 
@@ -74,7 +75,7 @@ test "a tile that looks through itself is told what to look for, and the bar say
     assert first_tile(s).found is .Some(t) && t.busy
     std.test.assert_eq("asked", s.looks("{\"at\":2,\"of\":7,\"more\":true}")?, ["{\"text\":\"a\",\"exact\":false,\"step\":0}"])
     assert first_tile(s).found == .Some(desk.base.Tally { at: 2, of: 7, more: true })
-    s.asks(.Step { older: false })?
+    s.asks(.Step { older: false })
     std.test.assert_eq("asked", s.looks("{\"at\":3,\"of\":7,\"more\":true}")?, ["{\"text\":\"a\",\"exact\":false,\"step\":1}"])
     assert first_tile(s).found == .Some(desk.base.Tally { at: 3, of: 7, more: true })
     // At rest nothing is asked again.
@@ -86,7 +87,7 @@ test "its marks go when the bar closes, its tab is left or its window is closed"
     let end = "{\"text\":\"\",\"exact\":false,\"step\":0}"
     let bar = searching()?
     let _ = bar.looks("{\"at\":1,\"of\":1}")?
-    bar.asks(.End)?
+    bar.asks(.End)
     bar.passes()?
     std.test.assert_eq("bar", bar.looks("{}")?, [end.clone()])
     assert first_tile(bar).found is .None

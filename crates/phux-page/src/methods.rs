@@ -155,15 +155,12 @@ pub(crate) async fn carry_out(
         "scroll" => {
             let By { dx, dy, x, y } = args(call)?;
             let middle = [size.width, size.height].map(|side| f64::from(side) / 2.0);
-            let at = (
-                x.unwrap_or(middle[0]) / dense,
-                y.unwrap_or(middle[1]) / dense,
-            );
+            let at = (x.unwrap_or(middle[0]), y.unwrap_or(middle[1]));
             let by = (dx / dense, dy / dense);
             all.push(keys::wheel(at, by, 0));
         }
         "click" => all = clicks(tools, dense, args(call)?).await?,
-        "drag" => all = drags(dense, &args(call)?),
+        "drag" => all = drags(&args(call)?),
         other => return Err(refused(format!("a page has no {other}"))),
     }
     for (method, params) in all {
@@ -221,8 +218,11 @@ fn pointer(kind: &str, (x, y): (f64, f64), buttons: u32) -> (&'static str, Value
 
 async fn clicks(tools: &Tools, dense: f64, at: At) -> Result<keys::Asks, CallFailed> {
     let place = match (at.x, at.y, at.node) {
-        (Some(x), Some(y), None) => (x / dense, y / dense),
-        (None, None, Some(node)) => middle_of(tools, &node).await.map_err(failed)?,
+        (Some(x), Some(y), None) => (x, y),
+        (None, None, Some(node)) => {
+            let (x, y) = middle_of(tools, &node).await.map_err(failed)?;
+            (x * dense, y * dense)
+        }
         _ => return Err(refused("say either x and y or a node".to_owned())),
     };
     // A page may show what is there only once the pointer is.
@@ -233,9 +233,9 @@ async fn clicks(tools: &Tools, dense: f64, at: At) -> Result<keys::Asks, CallFai
     ])
 }
 
-fn drags(dense: f64, drag: &Drag) -> keys::Asks {
-    let (x1, y1) = (drag.x1 / dense, drag.y1 / dense);
-    let (dx, dy) = (drag.x2 / dense - x1, drag.y2 / dense - y1);
+fn drags(drag: &Drag) -> keys::Asks {
+    let (x1, y1) = (drag.x1, drag.y1);
+    let (dx, dy) = (drag.x2 - x1, drag.y2 - y1);
     let mut all = vec![pointer("mousePressed", (x1, y1), 1)];
     for step in 1..=STEPS {
         let part = f64::from(step) / f64::from(STEPS);
@@ -249,7 +249,7 @@ fn drags(dense: f64, drag: &Drag) -> keys::Asks {
     all
 }
 
-/// Bring an element into view, and say where its middle is.
+/// Bring an element into view, and say where its middle is, in points.
 async fn middle_of(tools: &Tools, node: &str) -> Result<(f64, f64), String> {
     let tree = tools.ask("Accessibility.getFullAXTree", json!({})).await?;
     let mut nodes = tree["nodes"].as_array().into_iter().flatten();
@@ -313,18 +313,15 @@ mod tests {
 
     #[test]
     fn a_drag_goes_all_the_way_with_the_button_held() {
-        let all = drags(
-            2.0,
-            &Drag {
-                x1: 0.0,
-                y1: 0.0,
-                x2: 64.0,
-                y2: 0.0,
-            },
-        );
+        let all = drags(&Drag {
+            x1: 0.0,
+            y1: 0.0,
+            x2: 64.0,
+            y2: 0.0,
+        });
         let at: Vec<_> = all.iter().map(|(_, said)| said["x"].as_f64()).collect();
         let ends = [at[0], at[4], at[8], at[9]];
-        assert_eq!(ends, [0.0, 16.0, 32.0, 32.0].map(Some));
+        assert_eq!(ends, [0.0, 32.0, 64.0, 64.0].map(Some));
         assert_eq!(
             (&all[8].1["buttons"], &all[9].1["buttons"]),
             (&1.into(), &0.into())

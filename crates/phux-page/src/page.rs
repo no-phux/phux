@@ -270,13 +270,16 @@ impl Page {
         let dense = dense(&self.size);
         let points = |pixels: u32| (f64::from(pixels) / dense).round().max(1.0);
         let (width, height) = (points(self.size.width), points(self.size.height));
-        let whole = json!({"x": 0, "y": 0, "width": width, "height": height, "scale": 1});
+        // Without `scale` the film has only one pixel for each point, whatever
+        // the page is told. A `viewport` has them all, and stays at the top of
+        // the page when that is scrolled. The browser takes places in pixels then.
         let size = json!({
             "width": width, "height": height, "deviceScaleFactor": dense, "mobile": false,
-            // Without this the film has only one pixel for each point.
-            "viewport": whole,
+            "scale": dense,
         });
         self.tools.say("Emulation.setDeviceMetricsOverride", &size);
+        let all = json!({"width": self.size.width, "height": self.size.height});
+        self.tools.say("Emulation.setVisibleSize", &all);
     }
 
     fn happened(&mut self, event: Event) {

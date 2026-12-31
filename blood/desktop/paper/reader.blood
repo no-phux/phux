@@ -330,13 +330,13 @@ pub fn draw(r: Reader, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Reading
 priv const WHEEL: f32 = 3.0
 
 /// What is lit of the rows in view.
-priv fn Reader.lit(r: Reader, f: desk.base.Facts, end: u64) -> Vec<Lit> {
+fn Reader.lit(r: Reader, f: desk.base.Facts, end: u64) -> Vec<Lit> {
     let out: Vec<Lit> = []
     if r.sought is .Some(s) {
         let (from, to) = (r.paper.byte_of(r.top), r.paper.byte_of(end))
         for i in 0..s.hits.len() {
             let h = s.hits[i]
-            if h.to > from && h.from < to { out.push(Lit { span: h, ink: f.look.accent.with_alpha(if i == s.at { 0.4 } else { 0.18 }) }) }
+            if h.to > from && h.from < to { out.push(if i == s.at { Lit { span: h, ink: f.look.marks.now, over: .Some(f.look.marks.over) } } else { Lit { span: h, ink: f.look.marks.all } }) }
         }
     }
     if r.marked is .Some(m) { out.push(Lit { span: m, ink: f.look.accent.with_alpha(0.28) }) }
