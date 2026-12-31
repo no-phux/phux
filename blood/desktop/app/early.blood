@@ -329,3 +329,9 @@ pub fn App.early_wake(a: App) -> Option<u64> {
 pub fn App.perform(mut a: App, n: u64, pane: Option<bphux.state.PaneId>, does: bphux.input.Named) {
     if bphux.input.perform(a.lines[n].core.client, pane, a.shared, .None, does) is .Some(action) { a.lines[n].core.act(action) }
 }
+
+/// The window with the focus, or the last one.
+pub fn App.front(a: App) -> Option<u64> {
+    if a.windows.is_empty() { return .None }
+    .Some(a.windows.find_index({ w => w.facts.window.focused }) ?? a.windows.len() - 1)
+}
