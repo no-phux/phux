@@ -55,14 +55,17 @@ pub fn Input.new(layers: [str]) -> Input {
     Input { problems, map, copy_keys: CopyKeys { remaps, stay }, decoder: Decoder.new(), sent }
 }
 
-/// The same person with a config read again: new keys, while what was typed and visited is kept.
+/// The same person with a config read again: new keys, while what was typed and visited is kept, and a
+/// key mode that the config still has stays on.
 pub fn Input.reload(mut i: Input, layers: [str]) {
+    let (mode, once) = (i.map.mode.clone(), i.map.once)
     let new = Input.new(layers)
     i.problems = std.mem.take(mut new.problems)
     i.copy_keys = std.mem.replace(mut new.copy_keys, CopyKeys {})
     i.map = std.mem.replace(mut new.map, Keymap.read([]))
     i.sent = new.sent
     if !i.lua.is_empty() { let lua = i.lua.clone(); i.lua_keys(layers, lua) }
+    if !mode.is_empty() { let _ = i.map.enter_mode(mode, once) }
 }
 
 /// Takes the keys of the person's Lua in place of those it had. Call `plugin_keys` after it.
@@ -131,7 +134,9 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
         return .Some(i.done_with(c))
     }
     i.settle_reports(c, s)
-    if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
+    // A config read again changes the keys, and the client of a new connection knows of none.
+    let first = i.done_with(c)
+    if first.len() > 0 { return .Some(first) }
     if i.done >= i.queue.len() { return .None }
     // What is typed on the way to a question is for that question.
     if i.trip is .Some(t) { if t.errand is .Question { if !i.turns_back() { return .None } } }
