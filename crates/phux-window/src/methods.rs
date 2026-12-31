@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::net::unix::pipe::Receiver;
 
 use crate::declare::FORMAT;
-use crate::view::View;
+use crate::view::{TAP, View};
 
 type Why = Box<dyn std::error::Error>;
 
@@ -84,7 +84,7 @@ impl View {
             "copy" => return self.copies(request),
             "click" => {
                 let At { x, y } = args(call)?;
-                self.clicks(x, y)?;
+                self.clicks(x, y).await?;
             }
             "drag" => self.drags(&args(call)?).await?,
             "type" => {
@@ -103,6 +103,7 @@ impl View {
                     let acts = self.keyboard.did(&event);
                     self.screen.acts(&acts).map_err(failed)?;
                 }
+                tokio::time::sleep(TAP).await;
                 self.screen.acts(&self.keyboard.rest()).map_err(failed)?;
             }
             "scroll" => {
@@ -122,9 +123,10 @@ impl View {
         Ok(())
     }
 
-    pub(crate) fn clicks(&self, x: f64, y: f64) -> Result<(), CallFailed> {
+    pub(crate) async fn clicks(&self, x: f64, y: f64) -> Result<(), CallFailed> {
         self.at(x, y).map_err(failed)?;
         self.presses(true)?;
+        tokio::time::sleep(TAP).await;
         self.presses(false)
     }
 

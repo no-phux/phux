@@ -90,7 +90,7 @@ impl Joined {
             }
             _ => {}
         }
-        if let Some(Order::Call(request, call)) = self.view.does(order)?
+        if let Some(Order::Call(request, call)) = self.view.does(order).await?
             && let Err(failed) = self.asked(notice, request, &call).await
         {
             self.view.voice.say(Said::Answer(request, Err(failed)));
