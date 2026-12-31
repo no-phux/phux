@@ -1,0 +1,117 @@
+namespace desk.settings
+
+priv fn mobile_facts(width: f32) -> desk.base.Facts {
+    let f = facts()
+    f.window = ui.WindowInfo { w: width, h: 690.0, scale: 2.0, focused: true }
+    let safe = ui.Insets { left: 15.0, top: 47.0, right: 8.0, bottom: 300.0 }
+    f.hand = .Some(desk.base.Hand { safe, keys: true, text: 1.4 })
+    f
+}
+
+priv fn mobile_scene(s: State, f: desk.base.Facts) -> ui.Scene<Msg> {
+    let scene = ui.Scene.open<Msg>(4096, f.window.w, f.window.h)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, |s: State, mut v: ui.View<Msg>| {
+        over(s, f, f.over[f.over.len() - 1], mut v)
+    })
+    scene
+}
+
+priv fn mobile_rect(scene: ui.Scene<Msg>, path: str) -> ui.Rect {
+    let id = ui.Id.root().child("place").child("keys")
+    for part in path.split("/") { id = id.child(part) }
+    scene.rect_of(id) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+}
+
+test "mobile settings fill both layouts and scroll between the bar and keyboard" {
+    for width in [320.0f32, 1024.0] {
+        let f = mobile_facts(width)
+        let s = loaded("", "")
+        let scene = mobile_scene(s, f)
+        assert scene.rect_of(ui.Id.root().child("place")) == .Some(ui.Rect.new(0.0, 0.0, width, f.window.h))
+        let bar = mobile_rect(scene, "bar")
+        let close = mobile_rect(scene, "bar/close/press")
+        let field = mobile_rect(scene, "box/settings/sidebar/search/field")
+        let list = mobile_rect(scene, "sheet")
+        assert bar.y == 47.0 && bar.x >= 15.0 && bar.right() <= width - 8.0
+        assert close.h >= desk.base.TOUCH && close.w >= desk.base.TOUCH
+        assert field.h >= desk.base.TOUCH && field.y >= bar.bottom()
+        assert list.y >= field.bottom() && list.bottom() == f.low()
+        let first = mobile_rect(scene, "sheet/body/sections/group-look")
+        let last = mobile_rect(scene, "sheet/body/sections/group-input")
+        assert first.h >= desk.base.TOUCH && last.bottom() > list.bottom()
+    }
+}
+
+test "touch sections push one overlay and use the shared stepper and selector" {
+    let f = mobile_facts(390.0)
+    let s = loaded("[rune]\nfont-size = 13\n", "")
+    let out = desk.base.Out {}
+    let first = sections(sheet(f.mac, f.hand))[1]
+    update(mut s, f, .Section { first }, mut out)
+    assert out.asks.len() == 1
+    let .Open { over } = out.asks[0] else { assert false; return }
+    assert over.what == "section" && over.area == "settings"
+    f.over.push(over.clone())
+    let scene = mobile_scene(s, f)
+    assert mobile_rect(scene, "bar/back").h >= desk.base.TOUCH
+    assert mobile_rect(scene, "group-terminal").bottom() == f.low()
+    let plus = mobile_rect(scene, "group-terminal/body/preferences/size/control/more")
+    assert plus.w >= desk.base.TOUCH && plus.h >= desk.base.TOUCH
+    out.asks.clear()
+    update(mut s, f, .Adjust { row: first, by: 1 }, mut out)
+    assert saved_text(s.config.text, out).contains("font-size = 14")
+    out.asks.clear()
+    update(mut s, f, .Pick { row: sections(sheet(f.mac, f.hand))[2] }, mut out)
+    assert out.asks.any({ a => a is .Open { over } && over.what == "cursors" })
+    f.over.push(desk.base.Over { area: "settings", what: "cursors" })
+    let picker = mobile_scene(s, f)
+    assert mobile_rect(picker, "cursors/body/choices/choice0").h >= desk.base.TOUCH
+    out.asks.clear()
+    update(mut s, f, .Back, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Close
+    out.asks.clear()
+    update(mut s, f, .Done, mut out)
+    assert out.asks.len() == 3 && out.asks.all({ a => a is .Close })
+}
+
+priv struct MobileTap { s: State, f: desk.base.Facts, out: desk.base.Out = desk.base.Out {} }
+
+priv fn draw_tap(t: MobileTap, mut v: ui.View<Msg>) {
+    over(t.s, t.f, t.f.over[0], mut v)
+}
+
+priv fn take_tap(mut t: MobileTap, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    update(mut t.s, t.f, move msg, mut t.out)
+    cmds
+}
+
+test "tapping an index row opens its settings without activating the first control" {
+    let f = mobile_facts(390.0)
+    let s = loaded("", "")
+    let scene = mobile_scene(s, f)
+    let r = mobile_rect(scene, "sheet/body/sections/group-look")
+    let x = r.x + 24.0
+    let y = r.y + 24.0
+    let t = MobileTap { s, f }
+    let _ = scene.input_serial_with(mut t, .Down { x, y }, 1, draw_tap, take_tap)
+    let _ = scene.input_serial_with(mut t, .Up { x, y }, 1, draw_tap, take_tap)
+    assert t.out.asks.len() == 1 && t.out.asks[0] is .Open { over } && over.what == "section"
+    assert t.s.at == 1
+}
+
+test "mobile search keeps its focus path and uses filtered row indices" {
+    let f = mobile_facts(1024.0)
+    let s = loaded("", "")
+    let out = desk.base.Out {}
+    update(mut s, f, .Search { text: "copy" }, mut out)
+    assert out.asks[0] is .Open { over } && over.keys == SEARCH
+    f.over[0].keys = SEARCH.clone()
+    let scene = mobile_scene(s, f)
+    assert mobile_rect(scene, "results/body/preferences/copy").h >= desk.base.TOUCH
+    out.asks.clear()
+    update(mut s, f, .Pick { row: 0 }, mut out)
+    assert out.asks[0] is .Open { over } && over.keys == "place/keys"
+    assert saved_text("", out).contains("copy-on-select")
+}

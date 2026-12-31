@@ -28,8 +28,6 @@ pub struct Edge {
     old: Option<u32> = .None,
     /// What the phone was last told of the ground.
     ground: Option<ui.terminal.ThemeKind> = .None,
-    /// The file of the settings on this phone. `desktop.toml` and `themes` are beside it.
-    config: str = "",
 }
 
 priv const PANE_GONE: str = "The pane is gone."
@@ -148,9 +146,6 @@ priv fn old_line(a: desk.app.App) -> Option<u32> {
 
 priv fn is_hosts(to: desk.app.Asker) -> bool { to.area == "app" && to.what == "hosts" }
 
-/// What `phux config path` says on a computer.
-priv fn asks_config(args: [str]) -> bool { args == ["phux", "config", "path"] }
-
 priv fn refused(to: desk.app.Asker) -> desk.app.Event {
     .Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: NO_PROGRAMS.clone() } }
 }
@@ -179,6 +174,18 @@ pub fn Edge.wake(e: Edge) -> Option<u64> {
     at
 }
 
+/// Settings asks the CLI where its files live. Both phone hosts give the same resolver an app-private home.
+priv fn Edge.exec(mut e: Edge, to: desk.app.Asker, args: [str], mut a: desk.app.App, mut out: Vec<desk.app.Event>) needs { Io } {
+    if to.area == "settings" && to.what == "path" && args == ["phux", "config", "path"] {
+        out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .Some(0), out: bphux.net.config_path(), err: "" } })
+        return
+    }
+    if is_hosts(to) && args.len() > 2 && args[1] == "host" && args[2] == "ls" { e.ask("hosts", to); return }
+    if !is_upload(args) { out.push(refused(to)); return }
+    let why = e.send(to, args, mut a)
+    if !why.is_empty() { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .Some(1), out: "", err: why } }) }
+}
+
 priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut out: Vec<desk.app.Event>) needs { Io } {
     match x {
         .Dial { n, computer, target, .. } => {
@@ -197,12 +204,7 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Tap => e.order("tap", ""),
         .Board => e.order("keyboard", ""),
         .Reach { to } => if leads_out(to) { e.order("link", to.url) } else { a.say("A phone cannot open a port of another computer.") },
-        .Exec { to, args, .. } => if is_hosts(to) && args.len() > 2 && args[1] == "host" && args[2] == "ls" { e.ask("hosts", to) } else if asks_config(args) {
-            out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .Some(0), out: e.config.clone(), err: "" } })
-        } else if is_upload(args) {
-            let why = e.send(to, args, mut a)
-            if !why.is_empty() { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .Some(1), out: "", err: why } }) }
-        } else { out.push(refused(to)) },
+        .Exec { to, args, .. } => e.exec(to, args, mut a, mut out),
         .SignIn { to, .. } => out.push(refused(to)),
         .Fonts { to } => out.push(refused(to)),
         .Login { to, .. } => out.push(refused(to)),
@@ -215,8 +217,11 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
             for k in e.kept { if k.path == path || k.kind is .Config { out.push(look(k)) } }
         },
         .Watch { to, path } => e.keep(to, path, .File, mut out),
-        // Its own text too. Settings waits for that before it changes anything there.
-        .WatchConfig { to, path } => { e.keep(to, path, .Config, mut out); out.push(loaded(path, to)) },
+        .WatchConfig { to, path } => {
+            // The inherited layers come first. Only the main file's Loaded releases queued edits.
+            e.keep(to, path, .Config, mut out)
+            e.keep(to, path, .File, mut out)
+        },
         .WatchThemes { to, path } => e.keep(to, path, .Themes, mut out),
         .After { to, ms } => e.timers.push((a.now + ms * 1000000, to.clone())),
         // The server pushes to a phone that is not in view, and one in view shows the card.
@@ -239,7 +244,7 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
 }
 
 priv fn Edge.keep(mut e: Edge, to: desk.app.Asker, path: str, kind: Kind, mut out: Vec<desk.app.Event>) needs { Io } {
-    e.kept.retain { k => k.path != path || k.to != to }
+    e.kept.retain { k => k.path != path || k.to != to || k.kind != kind }
     let k = Kept { to: to.clone(), path: path.clone(), kind }
     out.push(look(k))
     e.kept.push(move k)

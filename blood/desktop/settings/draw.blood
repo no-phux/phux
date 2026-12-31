@@ -9,6 +9,11 @@ priv const SEARCH_H: f32 = 32.0
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     if o.what == NEXT { guide(s, f, mut v); return }
+    if f.hand is .Some(h) { mobile(s, f, h, o, mut v); return }
+    desktop_dialog(s, f, o, mut v)
+}
+
+priv fn desktop_dialog(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let page = page(s, o.what)
     let (title, n) = page.clone() ?? ("Settings", 0)
     let split = page is .None && wide(f)
@@ -20,13 +25,17 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         if page is .Some(_) { choices(s, f, o.what, n, mut v) }
         else { preferences(s, f, mut v) }
     }) { mut v =>
-        v.on_input { move e => match e.kind {
-            .Key { key, .. } => if f.is_held(e) { .Take } else { navigation(desk.base.list_key(key, e.mods, f.mac), e.mods.shift) },
-            .Text { text } => .Send(.Letter { text: text.clone() }),
-            .Wheel { dy, precise, .. } => .Send(.Turn { dy: f.wheeled(dy, precise) }),
-            _ => .Pass,
-        } }
+        settings_keys(f, mut v)
     }
+}
+
+priv fn settings_keys(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    v.on_input { move e => match e.kind {
+        .Key { key, .. } => if f.is_held(e) { .Take } else { navigation(desk.base.list_key(key, e.mods, f.mac), e.mods.shift) },
+        .Text { text } => .Send(.Letter { text: text.clone() }),
+        .Wheel { dy, precise, .. } => if f.hand is .Some(_) { .Pass } else { .Send(.Turn { dy: f.wheeled(dy, precise) }) },
+        _ => .Pass,
+    } }
 }
 
 /// What is wrong in the file of the settings.
@@ -57,7 +66,7 @@ priv fn sheet_room(f: desk.base.Facts, rows: [str], group: str) -> f32 {
     let room = if wide(f) {
         desk.base.settings_height(f) - 2.0 * desk.base.ASKS - f.room_for(desk.base.TITLE_H) - f.room_for(desk.base.HINT_H) - 3.0 * gap
     } else {
-        f.low() - desk.base.dialog_top(f, .High) - rest(f) - f.room_for(SEARCH_H) - desk.base.AROUND - tab_rows(f, sheet_of(f), false).1 - gap
+        f.low() - desk.base.dialog_top(f, .High) - rest(f) - f.room_for(SEARCH_H) - desk.base.AROUND - tab_rows(f, sheet(f.mac, f.hand), false).1 - gap
     }
     if terminal_group(group) { room -= tab_rows(f, rows, true).1 + gap }
     if group == "group-cursor" { room -= 52.0 + gap }
@@ -70,7 +79,7 @@ priv fn sheet_fit(f: desk.base.Facts, rows: [str], start: u64) -> u64 {
 }
 
 priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let rows = rows_of(s, sheet_of(f))
+    let rows = rows_of(s, f.mac, f.hand)
     let at = std.num.min(at_of(s), rows.len().saturating_sub(1))
     let (start, stop) = visible_rows(rows, at)
     let group = current_group(rows, start)
@@ -79,7 +88,7 @@ priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.col("settings", ui.Box { w: .Fill, h: .Hug }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fill, h: .Hug }) { mut v => search(s, f, mut v) }
         }
-        tabs(f, sheet_of(f), group, false, mut v)
+        tabs(f, sheet(f.mac, f.hand), group, false, mut v)
         compact_gap("after-tabs", mut v)
         show_rows(s, f, rows, start, stop, at, mut v)
         return

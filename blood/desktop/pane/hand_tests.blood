@@ -90,7 +90,7 @@ priv fn due_in(out: desk.base.Out) -> str {
 
 test "a swipe cancels its hold and a late timer cannot open the next press" {
     let t = tile_of()
-    let f = facts(t)
+    let f = held_facts(393.0, false)
     f.frames[0].folded = [t.pane.clone(), desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(8) }]
     let s = State {}
     let out = desk.base.Out {}
@@ -106,6 +106,47 @@ test "a swipe cancels its hold and a late timer cannot open the next press" {
     assert !out.asks.any({ a => a is .Open { .. } })
     heard(mut s, f, .Due { what: second }, mut out)
     assert out.asks.any({ a => a is .Open { over } && over.splits == f.frames[0].folded })
+    out.asks.clear()
+    title_drag(mut s, f, t.pane, dragged(.End, 0.0, 0.0), mut out)
+    assert out.asks.is_empty()
+}
+
+test "a title tap opens Sessions with or without a folded split and never after a pull" {
+    let f = held_facts(393.0, false)
+    let t = tile_of()
+    let s = State {}
+    for split in [false, true] {
+        if split { f.frames[0].folded = [t.pane.clone(), desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(8) }] }
+        let out = desk.base.Out {}
+        title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+        title_drag(mut s, f, t.pane, dragged(.End, 1.0, 0.0), mut out)
+        assert out.asks.any({ a => a is .Open { over } && over.what == "sessions" && over.on == .Some(t.pane.clone()) })
+        out.asks.clear()
+        title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+        title_drag(mut s, f, t.pane, dragged(.Move, 55.0, 0.0), mut out)
+        title_drag(mut s, f, t.pane, dragged(.End, 0.0, 0.0), mut out)
+        assert !out.asks.any({ a => a is .Run { .. } | .Open { .. } })
+    }
+}
+
+test "a desktop click waits for rename and a drag clears the pending picker" {
+    let t = tile_of()
+    let f = facts(t)
+    let s = State {}
+    for action in ["click", "rename", "drag"] {
+        let out = desk.base.Out {}
+        title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+        title_drag(mut s, f, t.pane, dragged(.End, 0.0, 0.0), mut out)
+        let due = due_in(out)
+        if action == "rename" { update(mut s, f, .Rename { on: t.pane.clone() }, mut out) }
+        if action == "drag" {
+            title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+            title_drag(mut s, f, t.pane, dragged(.End, 60.0, 0.0), mut out)
+            assert out.asks.any({ a => a is .Carry { drag, .. } && drag.dx == 60.0 })
+        }
+        heard(mut s, f, .Due { what: due }, mut out)
+        assert out.asks.any({ a => a is .Open { over } && over.what == "sessions" }) == (action == "click")
+    }
 }
 
 test "an arrow types as the finger lands, and repeats until it comes up" {

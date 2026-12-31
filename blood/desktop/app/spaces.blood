@@ -1,0 +1,181 @@
+/// The title opens a strip of workspaces. Only the centered workspace and
+/// its neighbors need screens; the server still owns every terminal size.
+namespace desk.app
+
+priv fn shows_spaces(f: desk.base.Facts) -> bool {
+    if f.over.is_empty() || f.low() - (f.hand ?? desk.base.Hand {}).safe.top < 246.0 { return false }
+    let o: view desk.base.Over = f.over[f.over.len() - 1]
+    o.area == "finder" && o.what == "sessions"
+}
+
+priv fn space_row(index: i64, count: u64) -> u64 {
+    let n = count.to_i64()
+    ((index % n + n) % n).to_u64()
+}
+
+priv fn space_index(state: desk.finder.State, count: u64) -> i64 {
+    if count < 3 { std.num.clamp(state.space, 0, count.to_i64() - 1) } else { state.space }
+}
+
+priv fn space_session(f: desk.base.Facts, r: desk.finder.Row) -> Option<view desk.base.Session> {
+    let .Show { place } = r.go else { return .None }
+    for c in f.computers {
+        let i = c.sessions.find_index({ s => s.line == place.line && s.name == place.session }) ?? { continue }
+        return .Some(c.sessions[i])
+    }
+    .None
+}
+
+priv fn space_tab(s: desk.base.Session) -> Option<view desk.base.Tab> {
+    s.tabs.get_view(s.tabs.find_index({ t => t.in_view }) ?? 0)
+}
+
+priv fn space_previews(state: desk.finder.State, f: desk.base.Facts) -> Vec<desk.base.PaneRef> {
+    let rows = desk.finder.rows(state, f, f.over[f.over.len() - 1])
+    let n = rows.find_index({ r => r.go is .Run { .. } }) ?? rows.len()
+    let out: Vec<desk.base.PaneRef> = []
+    if n == 0 { return out }
+    let groups: Vec<Vec<desk.base.PaneRef>> = []
+    for by in [0i64, 1, -1] {
+        if groups.len() == n { break }
+        let i = space_row(space_index(state, n) + by, n)
+        let s = space_session(f, rows[i]) ?? { continue }
+        groups.push(space_reads(f, s))
+    }
+    // Share the line's bounded read budget across visible workspaces.
+    for i in 0..8 {
+        for g in groups { if i < g.len() { out.push(g[i].clone()) } }
+    }
+    out
+}
+
+priv fn space_reads(f: desk.base.Facts, s: desk.base.Session) -> Vec<desk.base.PaneRef> {
+    let tab = space_tab(s) ?? { return [] }
+    let out: Vec<desk.base.PaneRef> = []
+    for p in tab.panes {
+        if out.len() == 8 { break }
+        if !s.plan.is_empty() && !s.plan.any({ x => x.pane == p.pane.pane }) { continue }
+        out.append_move(preview_for(f, p.pane))
+    }
+    out
+}
+
+priv fn spaces(state: desk.finder.State, f: desk.base.Facts, o: desk.base.Over, panes: desk.pane.Panes, away: f32, mut v: ui.View<Msg>) {
+    let safe = (f.hand ?? desk.base.Hand {}).safe
+    let rows = desk.finder.rows(state, f, o)
+    let count = rows.find_index({ r => r.go is .Run { .. } }) ?? rows.len()
+    let style = ui.Style { bg: .Some(f.look.side), pad: safe, clip_children: true, opacity: 1.0 - away, group_opacity: true }
+    v.stack("over", ui.Box.fill().with_style(v.style(style))) { mut v =>
+        v.stack("area", ui.Box.fill()) { mut v =>
+            v.col("place", ui.Box.fill()) { mut v =>
+                let zoom = ui.Style { scale: 1.0 + 0.34 * away }
+                v.col("keys", ui.Box { w: .Fill, h: .Fill, justify: .Center, align: .Center, gap: 16.0, style: v.style(zoom) }) { mut v =>
+                    if count > 0 { space_strip(state, f, rows, count, panes, mut v) }
+                    v.row("actions", ui.Box { w: .Hug, h: .Hug, gap: 12.0 }) { mut v =>
+                        for i in count..rows.len() {
+                            desk.base.button(f, rows[i].title, rows[i].title, .Calm, mut v, .Finder(.Take { row: .Some(i) }))
+                        }
+                    }
+                }
+                v.describe_dialog()
+                v.describe_label("Sessions")
+                v.on_click(.Away)
+                space_keys(state, count, mut v)
+            }
+        }
+    }
+}
+
+priv fn space_keys(state: desk.finder.State, count: u64, mut v: ui.View<Msg>) {
+    if count == 0 { return }
+    v.key(.Enter, ui.Mods {}, .Finder(.Take { row: .Some(space_row(space_index(state, count), count)) }))
+    v.key(.Left, ui.Mods {}, .Finder(.Browse { by: -1 }))
+    v.key(.Right, ui.Mods {}, .Finder(.Browse { by: 1 }))
+    v.on_input { move e =>
+        if e.kind is .Wheel { dx, dy, precise, .. } {
+            let by = if dx.abs() > dy.abs() { dx } else { dy }
+            .Send(.Finder(.Roll { by: if precise { by } else { by * 80.0 } }))
+        } else { .Pass }
+    }
+}
+
+priv fn space_strip(state: desk.finder.State, f: desk.base.Facts, rows: [desk.finder.Row], count: u64, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let safe = (f.hand ?? desk.base.Hand {}).safe
+    let room = f.window.w - safe.left - safe.right
+    let wide = std.num.min(room * 0.74, 620.0)
+    let high = std.num.min((f.low() - safe.top - 136.0) * 0.83, wide * if f.compact() { 1.36 } else { 0.64 })
+    let stride = wide + 14.0
+    let at = strip_position(state, f, count, mut v)
+    let center = at.round().to_i64()
+    v.stack("strip", ui.Box.fixed(room, high + 56.0)) { mut v =>
+        for by in [-1i64, 1, 0] {
+            let index = center + by
+            let i = space_row(index, count)
+            if count == 1 && by != 0 { continue }
+            if count == 2 && (index < 0 || index > 1) { continue }
+            let distance = index.to_f32() - at
+            let scale = 1.0 - 0.09 * std.num.min(distance.abs(), 1.0)
+            let x = (room - wide * scale) / 2.0 + distance * stride
+            let r = ui.Rect.new(x, high * (1.0 - scale) / 2.0, wide * scale, high * scale)
+            space_window(f, panes, rows[i], i, r, stride, mut v)
+        }
+    }
+    space_pages(f, center, count, mut v)
+}
+
+priv fn strip_position(state: desk.finder.State, f: desk.base.Facts, count: u64, mut v: ui.View<Msg>) -> f32 {
+    let target = space_index(state, count).to_f32()
+    if f.smoothing.level is .Off { return target }
+    target += state.pull
+    if count < 3 { target = std.num.clamp(target, 0.0, count.to_f32() - 1.0) }
+    let spring = motion.Spring { duration: if state.pull == 0.0 { 0.24 } else { 0.045 }, bounce: 0.0 }
+    v.spring("spaces", target, f.smoothing.token(spring))
+}
+
+priv fn space_pages(f: desk.base.Facts, center: i64, count: u64, mut v: ui.View<Msg>) {
+    v.row("pages", ui.Box { w: .Hug, h: .Fixed { pt: 10.0 }, align: .Center, gap: 6.0 }) { mut v =>
+        let selected = space_row(center, count)
+        if count > 12 { v.text("count", "${selected + 1} / ${count}", v.style(desk.base.words(f.bar_size(desk.base.SMALL), f.look.quiet))); return }
+        for i in 0..count {
+            let color = if i == selected { f.look.accent } else { f.look.quiet.with_alpha(0.36) }
+            v.rect("page${i}", ui.Box.fixed(if i == selected { 16.0 } else { 6.0 }, 6.0).with_style(v.style(ui.Style { radius: 3.0, bg: .Some(color) })))
+        }
+    }
+}
+
+priv fn space_window(f: desk.base.Facts, panes: desk.pane.Panes, row: desk.finder.Row, i: u64, r: ui.Rect, stride: f32, mut v: ui.View<Msg>) {
+    let session = space_session(f, row) ?? { return }
+    // Anchor at the trailing edge: layout clamps negative leading insets.
+    let pad = ui.Insets { left: 0.0, top: r.y, right: 0.0, bottom: 0.0 }
+    v.col_at("space", i, ui.Box { w: .Fixed { pt: std.num.max(0.0, r.right()) }, h: .Fill, align: .End, pad }) { mut v =>
+        v.col("window", ui.Box { w: .Fixed { pt: r.w }, min_w: r.w, h: .Fixed { pt: r.h + 54.0 } }) { mut v =>
+            v.on_drag { drag => .Some(.Finder(.Pan { drag, stride, row: i })) }
+            let host = if row.detail.is_empty() { "" } else { ", ${row.detail}" }
+            v.describe_label(if row.current { "${row.title}${host}, Current" } else { "${row.title}${host}" })
+            let edge = if row.current { f.look.accent } else { f.look.edge }
+            let style = ui.Style { border: .Some(edge), border_w: if row.current { 2.0 } else { 1.0 }, pad: ui.Insets.all(4.0), clip_children: true, ..desk.base.raised(f) }
+            v.stack("glass", ui.Box.fixed(r.w, r.h).with_style(v.style(style))) { mut v =>
+                space_screen(f, session, panes, ui.Size { w: r.w - 8.0, h: r.h - 8.0 }, mut v)
+            }
+            v.row("caption", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 }, align: .Center, gap: 8.0 }) { mut v =>
+                let title = ui.Style { font: ui.Font.sized(f.bar_size(desk.base.BODY), ui.FACE_SEMIBOLD), color: .Some(f.look.text) }
+                desk.base.one_line("name", row.title, .Fill, title, mut v)
+                if !row.detail.is_empty() { desk.base.one_line("host", row.detail, .Fixed { pt: r.w * 0.28 }, desk.base.words(f.bar_size(desk.base.SMALL), f.look.quiet), mut v) }
+                if row.current { v.text("current", "Current", v.style(desk.base.words(f.bar_size(desk.base.SMALL), f.look.accent))) }
+            }
+        }
+    }
+}
+
+priv fn space_screen(f: desk.base.Facts, s: desk.base.Session, panes: desk.pane.Panes, size: ui.Size, mut v: ui.View<Msg>) {
+    let tab = space_tab(s) ?? { return }
+    for i in 0..tab.panes.len() {
+        let p: view desk.base.PaneRow = tab.panes[i]
+        let r = if s.plan.is_empty() { pane_grid(i, tab.panes.len(), size) } else {
+            let spot = s.plan.find({ x => x.pane == p.pane.pane }) ?? { continue }
+            let b = spot.rect
+            ui.Rect.new(b.x.to_f32() * size.w / 60.0, b.y.to_f32() * size.h / 38.0, b.w.to_f32() * size.w / 60.0, b.h.to_f32() * size.h / 38.0)
+        }
+        peek_pane(f, p, panes, r, i, mut v)
+    }
+}

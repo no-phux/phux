@@ -42,15 +42,7 @@ priv fn command_icon(name: str, ink: ui.canvas.StrokeStyle, mut p: ui.canvas.Ctx
             frame(mut p, ink)
             stroke(mut p, ink, 2.0, y, 14.0, y)
         },
-        "settings" => {
-            for i in 0..3 {
-                let y = 3.0 + i.to_f32() * 5.0
-                let x = if i == 1 { 10.5 } else { 5.5 }
-                stroke(mut p, ink, 1.0, y, x - 1.8, y)
-                p.arc(ui.canvas.Pt.new(x, y), 1.6, 0.0, 6.284, ink)
-                stroke(mut p, ink, x + 1.8, y, 15.0, y)
-            }
-        },
+        "settings" => desk.base.settings_icon(mut p, ink),
         "keys" => {
             frame(mut p, ink)
             for i in 0..3 { let x = 4.5 + i.to_f32() * 3.0; stroke(mut p, ink, x, 6.0, x + 1.0, 6.0) }

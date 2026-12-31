@@ -15,6 +15,8 @@ import android.os.Looper;
 import android.os.MessageQueue;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.text.InputType;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
@@ -73,8 +75,12 @@ final class Workspace extends ContextWrapper {
         if (Build.VERSION.SDK_INT < 28 || !Build.SUPPORTED_ABIS[0].equals("arm64-v8a")) return false;
         if (!context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x401000))
             return false;
-        try { System.loadLibrary("phux_workspace"); return true; }
-        catch (LinkageError unavailable) { return false; }
+        try {
+            // All computers share settings. Give Blood a private home before the first render thread starts.
+            Os.setenv("XDG_CONFIG_HOME", context.getFilesDir().getAbsolutePath(), true);
+            System.loadLibrary("phux_workspace");
+            return true;
+        } catch (ErrnoException | LinkageError unavailable) { return false; }
     }
 
     static boolean supports(JSONObject entry) {

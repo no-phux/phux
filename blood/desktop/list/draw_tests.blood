@@ -106,6 +106,28 @@ priv struct Pulled { f: desk.base.Facts, s: State = State {}, said: str = "" }
 
 priv fn draw_pulled(p: Pulled, mut v: ui.View<Msg>) { draw(p.s, p.f, p.f.list ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0), mut v) }
 
+test "the workspace name, detail and divider line up and the trailing edge resumes the session" {
+    let p = Pulled { f: three() }
+    p.f.hand = .Some(desk.base.Hand {})
+    p.f.window.w = 393.0
+    p.f.list = .Some(ui.Rect.new(0.0, 0.0, 393.0, 700.0))
+    let w = ui.Scene.open<Msg>(512, 393.0, 700.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(p, mut ui.Window.headless(.Dark), ui.OutlineText {}, draw_pulled)
+    let row = ui.Id.root().child("list").child("tree").child("rows").child("row").index(rows(p.f)[2].same())
+    let hit = row.child("entry").child("in")
+    let name = w.rect_of(hit.child("labels").child("name")) ?? { assert false; return }
+    let detail = w.rect_of(hit.child("labels").child("detail")) ?? { assert false; return }
+    let line = w.rect_of(row.child("between").child("line")) ?? { assert false; return }
+    assert name.x == detail.x && name.x == line.x && name.right() == detail.right()
+    assert detail.y == name.bottom() + 3.0
+    let x = line.right() - 4.0
+    let y = (name.y + detail.bottom()) / 2.0
+    let _ = w.input_serial_with(mut p, .Down { x, y }, 1, draw_pulled, on_pulled)
+    let _ = w.input_serial_with(mut p, .Up { x, y }, 1, draw_pulled, on_pulled)
+    assert p.said == "go b"
+}
+
 priv fn on_pulled(mut p: Pulled, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let out = desk.base.Out {}
     update(mut p.s, p.f, move msg, mut out)

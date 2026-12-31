@@ -262,6 +262,8 @@ priv fn dock(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
 
 /// All that is in it. Only the panes and the list have another place in a hand.
 priv fn within(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.base.Facts, mut v: ui.View<Msg>) {
+    // Keep the covered workspace out of the screen reader's traversal.
+    if f.hand is .Some(_) && w.top() is .Some(o) && (o.area == "settings" || o.in_settings) { return }
     if !w.covers_panes() { desktop(w, panes, was, mut v) }
     side(w, mut v)
     dock(w, f, mut v)
@@ -270,6 +272,7 @@ priv fn within(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.
     w.draw_return(mut v)
     peek(w, panes, mut v)
     drag_preview(w, panes, mut v)
+    slide_preview(w, panes, mut v)
     v.scope("wants", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.questions(f, mut v))
     toasts(w, mut v)
     v.scope("plugin", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.draw(f, mut v))
@@ -310,7 +313,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
             if t.fading_until > 0 { within(w, panes, f, was, mut v) }
             draw_tui(f, t, panes.icons, mut v)
         } else { within(w, panes, f, was, mut v) }
-        window_overlay(w, f, mut v)
+        window_overlay(w, f, panes, mut v)
         speech(w, panes, mut v)
         // It has no title bar, and what is behind it may look the same.
         if w.is_quick() { v.rect("edge", ui.Box.fill().with_style(v.style(ui.Style { border_w: 1.0, border: .Some(f.look.line) }))) }
