@@ -207,6 +207,7 @@ impl From<LinkError> for Refusal {
     fn from(why: LinkError) -> Self {
         let message = why.to_string();
         match why {
+            LinkError::Refused(failed) if failed.is_from_older() => super::old::older(),
             LinkError::Refused(failed) => {
                 let unknown = failed.outcome == Some(Failure::Unknown);
                 let code = match failed.code {

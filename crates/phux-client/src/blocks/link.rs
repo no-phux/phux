@@ -56,11 +56,21 @@ pub enum LinkError {
     #[error("the server did not answer within {} s", .0.as_secs_f64())]
     Silent(Duration),
     /// It refused a request.
-    #[error("{}", .0.message)]
+    #[error("{}", said(.0))]
     Refused(Box<Failed>),
     /// Words did not mean exactly one block. Nothing was asked of any.
     #[error(transparent)]
     NotOne(#[from] NotOne),
+}
+
+/// An older server names the part of the request that it could not read, which
+/// tells nobody what to do.
+fn said(failed: &Failed) -> &str {
+    if failed.is_from_older() {
+        "the server is older than this phux and does not know all that was asked, so nothing was done"
+    } else {
+        &failed.message
+    }
 }
 
 impl LinkError {
