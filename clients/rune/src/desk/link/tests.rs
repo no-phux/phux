@@ -23,7 +23,7 @@ mod timing;
 
 /// A refused token as the QUIC lane renders it (`dial::dial_message`).
 const QUIC_REFUSED: &str =
-    "mini refused the pairing token (unauthorized); re-pair it with `phux host add mini`";
+    "mini refused this device's credential (unauthorized); re-pair it with `phux host add mini`";
 
 /// A window on a socket nothing answers.
 pub(super) fn desk() -> Desk {

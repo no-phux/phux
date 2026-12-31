@@ -165,7 +165,9 @@ mod tests {
             AttachError::from(SessionError::Unreachable("no route".to_owned())),
             AttachError::Unreachable(_)
         ));
-        let refused = SessionError::Connect("pairing token refused (unauthorized)".to_owned());
+        let refused = SessionError::Connect(
+            "the host refused this device's credential (unauthorized)".to_owned(),
+        );
         assert!(refused.is_fatal_refusal());
         assert!(AttachError::from(refused).is_fatal_refusal());
         assert!(

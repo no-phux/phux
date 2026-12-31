@@ -92,7 +92,7 @@ impl Failure {
         if mentions(&["key store", "device key", "enrollment key"]) {
             Self::DeviceKey
         } else if mentions(&[
-            "refused the pairing token",
+            "refused this device's credential",
             "enrollment refused",
             "enrollment ticket",
         ]) {
