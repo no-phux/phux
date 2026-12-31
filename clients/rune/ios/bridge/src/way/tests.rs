@@ -207,6 +207,7 @@ async fn an_old_server_that_hangs_up_without_a_word_is_told_from_a_lost_one() {
 async fn a_pairing_that_quic_refuses_late_is_refused_and_not_lost() {
     use std::os::fd::FromRawFd;
     const UNAUTHORIZED: u32 = quictun::tunnel::AUTH_FAILED_CODE;
+    const REFUSED: &[u8; 54] = b"refused The server refused this phone. Pair it again.\n";
     let dir = tempfile::tempdir().unwrap();
     let server = quictun::testing::quic_server(dir.path(), b"phux-quic/1");
     let config = std::ffi::CString::new(format!(
@@ -226,13 +227,11 @@ async fn a_pairing_that_quic_refuses_late_is_refused_and_not_lost() {
         assert_eq!(ours.read_u8().await.unwrap(), b'\n');
         ours.write_all(ONE).await.unwrap();
         peer.close(UNAUTHORIZED.into(), b"unauthorized");
-        let mut said = String::new();
-        ours.read_to_string(&mut said).await.unwrap();
+        // Only the line: on Linux a socket that is closed with something unread ends in a reset.
+        let mut said = [0; REFUSED.len()];
+        ours.read_exact(&mut said).await.unwrap();
         said
     };
     let said = tokio::time::timeout(LONG, refuse).await.unwrap();
-    assert_eq!(
-        said,
-        "refused The server refused this phone. Pair it again.\n"
-    );
+    assert_eq!(&said, REFUSED);
 }
