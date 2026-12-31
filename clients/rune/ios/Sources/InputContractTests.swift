@@ -72,9 +72,22 @@ enum InputContractTests {
         try directionalSelection()
         try dismissal()
         try documentChangeWhileEnding()
+        try framesInOrder()
         return ["field-editing", "rejected-edit", "composition-revision", "raw-composition", "raw-return",
                 "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal",
-                "document-change-while-ending"]
+                "document-change-while-ending",
+                "frames-in-order"]
+    }
+
+    private static func framesInOrder() throws {
+        let order = HandFrameOrder()
+        try require(!order.isLate(layingOut: false), "A picture outside a layout is drawn once")
+        try require(!order.isLate(layingOut: true), "The first picture of a layout is drawn once")
+        try require(order.isLate(layingOut: false), "The next one in its transaction must be drawn again")
+        try require(order.isLate(layingOut: true), "So must a second layout's")
+        // One pass of the run loop commits it.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        try require(!order.isLate(layingOut: false), "After the commit a picture is drawn once")
     }
 
     private static func fieldEditing() throws {
