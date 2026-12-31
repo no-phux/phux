@@ -24,3 +24,10 @@ test "a mistake in a file under config.toml is said with its name, and the rest 
     heard(mut s, facts(), .Under { layers: [], problems: [] }, mut desk.base.Out {})
     assert fault_of(s).is_empty()
 }
+
+test "a copy mode key that is no key is said, and gone once it is mended" {
+    let s = loaded("[keybindings.modes.copy-mode]\n\"C-x\" = { action = \"copy-mode-key\", key = \"no such key\" }\n", "")
+    assert fault_of(s).starts_with("copy-mode: C-x")
+    heard(mut s, facts(), .Loaded { what: "file", text: .Some("[keybindings]\ncopy-mode-stay = true\n"), fault: "" }, mut desk.base.Out {})
+    assert fault_of(s).is_empty()
+}
