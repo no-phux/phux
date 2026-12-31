@@ -2,6 +2,27 @@
 /// same commands from Find open their usual standalone dialogs.
 namespace desk.app
 
+/// A mobile settings page owns the screen, including the empty space below
+/// its rows. No dismiss target or pane controls sit behind it.
+priv fn phone_settings(a: Areas, f: desk.base.Facts, o: desk.base.Over, there: bool, mut v: ui.View<Msg>) {
+    let style = ui.Style { blocks_input: true, bg: .Some(f.look.ground), ..fading(desk.base.comes(f, 0.0), there) }
+    v.stack("over", ui.Box.fill().with_style(v.style(style))) { mut v =>
+        if !o.in_settings { draw_over(a, f, o, mut v); return }
+        let h = f.hand ?? { return }
+        v.col("host", ui.Box.fill().with_style(v.style(ui.Style { pad: h.safe }))) { mut v =>
+            v.col("sheet", ui.Box.fill()) { mut v =>
+                v.col("content", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets.xy(desk.base.ASKS, 0.0) }))) { mut v =>
+                    v.row("bar", ui.Box { w: .Fill, h: .Fixed { pt: 60.0 }, align: .Center }) { mut v =>
+                        desk.base.button(f, "back", "Back to Settings", .Bare, mut v, .Away)
+                    }
+                    draw_over(a, f, o, mut v)
+                }
+            }
+        }
+    }
+    untouched(there, mut v)
+}
+
 priv fn settings_selector(o: desk.base.Over) -> bool {
     match o.area {
         "settings" => o.what == "themes" || o.what == "fonts" || o.what == "cursors" || o.what == "old",

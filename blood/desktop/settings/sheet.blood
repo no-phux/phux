@@ -24,7 +24,7 @@ priv fn section_title(group: str) -> str {
 }
 
 /// The rows in keyboard order, including the Mac keyboard and startup preferences.
-pub fn sheet(mac: bool) -> Vec<str> {
+pub fn sheet(mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
     let rows = [
         "group-look", "theme", "pane-material", "interface-style", "motion-style", "motion", "keys",
         "group-terminal", "font", "size", "padding",
@@ -35,7 +35,19 @@ pub fn sheet(mac: bool) -> Vec<str> {
         "start", "login", "quick", "icon", "awake",
     ].to_vec()
     if !mac { rows.retain { r => r != "meta" && r != "repeat" && r != "icon" && r != "login" } }
+    // Only show choices the native workspace can honor. In particular,
+    // desktop notifications do not control phone push delivery.
+    if hand is .Some(_) { rows.retain { r => mobile_setting_available(r) } }
     rows
+}
+
+priv fn mobile_setting_available(name: str) -> bool {
+    match name {
+        "group-app" | "check-update" | "channels" | "updates" | "start" | "login" | "quick" | "icon" | "awake" => false,
+        "group-alerts" | "notes" | "ended" => false,
+        "font" | "repeat" | "scrollback" => false,
+        _ => true,
+    }
 }
 
 priv const LABELS: [(str, str, str); 31] = [

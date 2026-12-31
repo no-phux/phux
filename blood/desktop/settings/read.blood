@@ -46,7 +46,11 @@ pub struct Read {
 
 /// `layers` are `config.toml` and before it the files that it extends, the oldest first.
 pub fn read_of(layers: [bphux.input.Layer], desk: str) -> Read {
-    let r = Read {}
+    read_with(layers, desk, .None)
+}
+
+priv fn read_with(layers: [bphux.input.Layer], desk: str, phone_size: Option<i64>) -> Read {
+    let r = Read { size: phone_size ?? SIZE_USUAL }
     r.shared(layers, desk)
     r.own(desk)
     r

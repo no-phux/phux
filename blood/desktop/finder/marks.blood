@@ -5,6 +5,7 @@ priv fn menu_symbol(r: Row, color: ui.Color, mut p: ui.canvas.Ctx) {
     let pen = ui.canvas.StrokeStyle { width: 1.6, ink: color }
     if r.title == "Back" { strokes(mut p, pen, [(12.0, 4.0, 6.0, 10.0), (6.0, 10.0, 12.0, 16.0)]); return }
     match r.go {
+        .Run { name } if name == "settings" => desk.base.settings_icon(mut p, pen),
         .Run { name } => if !text_symbol(name, pen, mut p) && !pane_symbol(name, pen, mut p) { strokes(mut p, pen, [(4.0, 5.0, 9.0, 10.0), (9.0, 10.0, 4.0, 15.0), (11.0, 15.0, 17.0, 15.0)]) },
         .Options => for i in 0..3u64 {
             let (y, x): (f32, f32) = (4.5 + i.to_f32() * 5.5, if i == 1 { 13.0 } else { 7.0 })

@@ -1,5 +1,42 @@
 namespace phone
 
+test "phone settings release an early edit and read it back in a new workspace" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("phone-settings")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/Application Support/phux/config.toml"
+        for first in [true, false] {
+            let a = desk.app.App.new(true)
+            let e = Edge {}
+            a.effects.clear()
+            let w = a.open_with([], 0, true, 220.0)
+            let reply = e.turn(mut a)
+            assert reply.len() == 1
+            assert reply[0] is .Heard { news: .Ran { what, status: .Some(0), out, .. }, .. } && what == "path" && out == bphux.net.config_path()
+            // Substitute a sandbox before any watch or save can reach the person's files.
+            if reply[0] is .Heard { to, .. } {
+                a.heard(w, to, .Ran { what: "path", status: .Some(0), out: path.clone(), err: "" })
+            }
+            if first {
+                let changes = desk.base.Out {}
+                let facts = a.windows[w].facts.clone()
+                desk.settings.command(mut a.windows[w].areas.settings, facts, desk.base.named("bigger-text"), .None, mut changes)
+                a.carry_out(w, mut changes)
+            }
+            for _ in 0..2 {
+                for event in e.turn(mut a) {
+                    if event is .Heard { to, news } && to.area == "settings" { a.heard(w, to, news.clone()) }
+                }
+            }
+            let text = std.sys.Fs.read_text(path)?
+            assert text.contains("font-size = 14")
+            assert a.windows[w].areas.settings.config.text == text
+            assert a.windows[w].areas.settings.own.how is .Missing
+            assert a.windows[w].areas.settings.fault.is_empty()
+        }
+    } }
+}
+
 test "a page of the web leads out of the app, and what only the other computer has does not" {
     let to = desk.app.Reach { line: 1, computer: "mini", url: "https://a.test/x" }
     assert leads_out(to)

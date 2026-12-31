@@ -9,6 +9,7 @@ priv const RESULT: f32 = 28.0
 priv fn showing(f: desk.base.Facts, what: str) -> bool { !f.over.is_empty() && f.over[f.over.len() - 1].what == what }
 
 priv fn height(f: desk.base.Facts) -> f32 {
+    if showing(f, "sessions") { return f.row_high() }
     if showing(f, "menu") || f.hand is .Some(_) { f.row_high() } else if showing(f, "keys") { 36.0 } else { RESULT }
 }
 
@@ -21,7 +22,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let room = room(f)
     let first = s.scroll.first(all.len(), room, at)
     let end = std.num.min(first + room, all.len())
-    if o.what == "menu" { menu(s, f, o, all, first, end, at, mut v) }
+    if o.what is "menu" | "sessions" { menu(s, f, o, all, first, end, at, mut v) }
     else {
         let keys = o.what == "keys"
         desk.base.dialog(f, if keys { "Keys" } else { "Find" }, .High, if keys { WIDE } else { FINDER_W }, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
@@ -43,8 +44,9 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 /// A pane picker opened from the title has no pointer location.
 priv fn menu_origin(f: desk.base.Facts, o: desk.base.Over, wide: f32) -> (f32, f32) {
     if o.at is .Some(point) { return point }
-    if f.hand is .Some(_) && o.on is .Some(on) && f.tile(on) is .Some(t) {
-        return (t.head.x + wide, t.head.bottom())
+    if o.on is .Some(on) && f.tile(on) is .Some(t) {
+        if f.hand is .Some(_) { return (t.head.x + wide, t.head.bottom()) }
+        if o.what == "sessions" { return (t.head.x, t.head.bottom() + desk.base.TIGHT) }
     }
     ((f.window.w - wide) / 2.0, desk.base.dialog_top(f, .High))
 }
@@ -63,14 +65,21 @@ priv fn menu(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], first:
             let high = (end - first).to_f32() * height(f)
             // One page of it gives way to the other.
             let page = ui.Box { w: .Fill, h: .Fixed { pt: high }, style: v.style(desk.base.comes(f, 0.0)) }
-            v.scroll(if s.options { "options" } else { "actions" }, page) { mut v =>
+            let key = if o.what == "sessions" { "sessions" } else if s.options { "options" } else { "actions" }
+            v.scroll(key, page) { mut v =>
                 list(f, all, 0, all.len(), marked, mut v)
             }
         }
         v.describe_dialog()
-        v.describe_label(if !o.splits.is_empty() { "Panes" } else if s.options { "Pane Options" } else { "Pane actions" })
+        v.describe_label(menu_title(o, s))
         v.on_input { move e => pressed(s, f, o, all, e) }
     }
+}
+
+priv fn menu_title(o: desk.base.Over, s: State) -> str {
+    if o.what == "sessions" { return "Sessions" }
+    if !o.splits.is_empty() { return "Panes" }
+    if s.options { "Pane Options" } else { "Pane actions" }
 }
 
 priv fn list(f: desk.base.Facts, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
@@ -78,13 +87,18 @@ priv fn list(f: desk.base.Facts, all: [Row], first: u64, end: u64, at: u64, mut 
     // Find paints the highlight and its contrasting letters together.
     let slide = picked && !showing(f, "all")
     desk.base.rows_at_height(f, first, end, if slide { .Some(at) } else { .None }, height(f), mut v) { i, mut v =>
-        if f.hand is .Some(_) && showing(f, "menu") && i > first && separates(all[i - 1], all[i]) {
+        if i > first && separator(f, all[i - 1], all[i]) {
             v.stack_at("group", i, ui.Box { w: .Fill, h: .Fixed { pt: height(f) } }) { mut v =>
                 desk.base.rule(f, "line", mut v)
                 row(f, all[i], i, picked && i == at, mut v)
             }
         } else { row(f, all[i], i, picked && i == at, mut v) }
     }
+}
+
+priv fn separator(f: desk.base.Facts, previous: Row, r: Row) -> bool {
+    if showing(f, "sessions") { return previous.go is .Show { .. } && r.go is .Run { .. } }
+    f.hand is .Some(_) && showing(f, "menu") && separates(previous, r)
 }
 
 priv fn destructive(r: Row) -> bool {
@@ -126,8 +140,21 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
     }
 }
 
+/// Leave the title visible unless the keyboard or a low split makes that impractical.
+priv fn session_room(f: desk.base.Facts) -> u64 {
+    let o: view desk.base.Over = f.over[f.over.len() - 1]
+    let top = if f.hand is .Some(h) { h.safe.top + desk.base.AROUND } else { desk.base.AROUND }
+    let low = f.low() - 3.0 * desk.base.AROUND
+    if o.on is .Some(on) && f.tile(on) is .Some(t) {
+        let below = t.head.bottom() + desk.base.TIGHT
+        if low - below >= 3.0 * height(f) { top = std.num.max(top, below) }
+    }
+    return std.num.max((low - top) / height(f), 1.0).to_u64()
+}
+
 /// How many rows have room in the window.
 pub fn room(f: desk.base.Facts) -> u64 {
+    if showing(f, "sessions") { return session_room(f) }
     if showing(f, "menu") && f.hand is .Some(h) {
         return std.num.max((f.low() - h.safe.top - 4.0 * desk.base.AROUND) / height(f), 1.0).to_u64()
     }
@@ -140,6 +167,7 @@ pub fn room(f: desk.base.Facts) -> u64 {
 
 /// About how wide the title and the keys of each row are, side by side.
 pub fn menu_wide(f: desk.base.Facts, all: [Row]) -> f32 {
+    if showing(f, "sessions") { return std.num.min(f.room_for(FINDER_W), WIDE) }
     let wide: f32 = if f.hand is .Some(_) { 212.0 } else { MENU_W }
     for r in all {
         if f.hand is .Some(_) { wide = std.num.max(wide, touch_need(f, r) + said_wide(f, beside(f, r))); continue }
@@ -199,6 +227,7 @@ priv fn finder_hint(f: desk.base.Facts, switching: bool, below: str, move keys: 
 
 priv fn spoken(f: desk.base.Facts, r: Row) -> str {
     let all = r.title.clone()
+    if r.current { all = "${all}, Current" }
     if !r.detail.is_empty() { all = "${all}, ${r.detail}" }
     if !r.said.is_empty() && f.hand is .None { all = "${all}, ${r.said}" }
     all
@@ -217,6 +246,10 @@ priv fn row_face(f: desk.base.Facts, r: Row, lit: bool) -> ui.Style {
     if showing(f, "all") { ground.transition = f.smoothing.curve(desk.base.MOVES) }
     if lit { ground.bg = .Some(f.look.accent) }
     if !can || lit { ground.hover_bg = .None }
+    if r.current {
+        ground.bg = .Some(f.look.accent.mix_srgb(f.look.raised, 0.82))
+        ground.hover_bg = ground.bg
+    }
     ground.pad = ui.Insets.xy(desk.base.PAD, 0.0)
     ground
 }
@@ -244,11 +277,8 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
         // One name for a screen reader, which would read each marked piece of the title by itself.
         v.describe(if picked { ui.SELECTED } else if !can { ui.DISABLED } else { 0 }, "")
         v.describe_label(spoken(f, r))
-        if finder { v.canvas_static("symbol", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(r.go, quiet, mut p) } }
-        else {
-            split_position(f, i, mut v)
-            if showing(f, "menu") && f.hand is .Some(_) { menu_mark(f, r, if destructive(r) { ink } else { quiet }, mut v) }
-        }
+        if showing(f, "sessions") { session_label(f, r, mut v); return }
+        row_symbol(f, r, i, ink, quiet, mut v)
         v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             v.decorative()
             marked_title(f, r, ink, if lit { ink } else { f.look.accent }, mut v)
@@ -259,6 +289,32 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
         }
         trailing(f, r, finder, quiet, mut v)
     }
+}
+
+priv fn row_symbol(f: desk.base.Facts, r: Row, i: u64, ink: ui.Color, quiet: ui.Color, mut v: ui.View<Msg>) {
+    if showing(f, "all") {
+        v.canvas_static("symbol", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(r.go, quiet, mut p) }
+        return
+    }
+    split_position(f, i, mut v)
+    if showing(f, "menu") && f.hand is .Some(_) { menu_mark(f, r, if destructive(r) { ink } else { quiet }, mut v) }
+}
+
+/// Keep the host column level even when one workspace has a very long name.
+priv fn session_label(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
+    let ink = if r.current || r.go is .Run { .. } { f.look.accent } else { f.look.text }
+    v.canvas_static("symbol-${r.title}-${r.current}", ui.Size { w: 16.0, h: 16.0 }) { mut p =>
+        if r.go is .Run { name } { command_icon(if name == "new-session" { "new-pane" } else { "split-right" }, ui.canvas.StrokeStyle { width: 1.35, ink }, mut p) }
+        else { symbol(r.go, ink, mut p) }
+    }
+    let size = f.text_size(desk.base.BODY)
+    desk.base.one_line("name", r.title, .Fill, ui.Style { font: ui.Font.sized(size, ui.FACE_SEMIBOLD), ..desk.base.words(size, ink) }, mut v)
+    if r.detail.is_empty() {
+        if r.current { desk.base.one_line("current", "Current", .Hug, desk.base.words(f.text_size(desk.base.SMALL), ink), mut v) }
+        return
+    }
+    let width = desk.base.menu_rect(f, 0.0, 0.0, menu_wide(f, []), 1).w
+    desk.base.one_line("host", r.detail, .Fixed { pt: (width * 0.36).floor() }, desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet), mut v)
 }
 
 priv fn split_position(f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) {

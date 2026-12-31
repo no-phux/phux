@@ -34,7 +34,8 @@ pub fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) 
 
 priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let style = ui.Style { bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(desk.base.PAD, 0.0) }
-    v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: f.room_for(SEARCH_H) }, align: .Center, gap: desk.base.AROUND, style: v.style(style) }) { mut v =>
+    let high = if f.hand is .Some(_) { f.press_high() } else { f.room_for(SEARCH_H) }
+    v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: high }, align: .Center, gap: desk.base.AROUND, style: v.style(style) }) { mut v =>
         v.canvas_static("glass", ui.Size { w: 14.0, h: 14.0 }) { mut p =>
             let ink = ui.canvas.StrokeStyle { width: 1.5, ink: f.look.quiet }
             p.arc(ui.canvas.Pt.new(5.5, 5.5), 4.5, 0.0, 6.284, ink)
@@ -42,13 +43,15 @@ priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         }
         let ink = if s.query.is_empty() { f.look.quiet } else { f.look.text }
         let field = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(f.text_size(desk.base.BODY), ink) }
-        v.field("field", desk.base.hinted("Search settings"), s.query, ui.FieldSpec { h: .Fixed { pt: f.room_for(desk.base.FIELD) }, style: v.style(field) }) { move text => .Search { text } }
+        let field_h = if f.hand is .Some(_) { high } else { f.room_for(desk.base.FIELD) }
+        v.field("field", desk.base.hinted("Search settings"), s.query, ui.FieldSpec { h: .Fixed { pt: field_h }, style: v.style(field) }) { move text => .Search { text } }
         v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
         v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
         v.on_key(.Enter, ui.Mods {}, .Take)
         v.on_input { move e => desk.base.left(f, e) }
         if !s.query.is_empty() {
-            desk.base.cross_button(f, "clear", "Clear search", desk.base.ASKS, desk.base.ASKS, mut v, .Search { text: "" })
+            let side = if f.hand is .Some(_) { desk.base.TOUCH } else { desk.base.ASKS }
+            desk.base.cross_button(f, "clear", "Clear search", side, side, mut v, .Search { text: "" })
         }
     }
     v.rect("space", ui.Box { h: .Fixed { pt: desk.base.AROUND } })

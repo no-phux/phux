@@ -1,6 +1,12 @@
 /// Reading and writing the two files. See `state.blood` for the rules.
 namespace desk.settings
 
+pub fn pinched(mut s: State, f: desk.base.Facts, size: f32, mut out: desk.base.Out) {
+    let n = size.round().to_i64()
+    if n == read_now(s).size { return }
+    write_config(mut s, f, [set_value("rune.font-size", "${n}")], mut out)
+}
+
 priv fn write_config(mut s: State, f: desk.base.Facts, edits: [desk.base.Edit], mut out: desk.base.Out) {
     let all = edits.to_vec()
     all.push(drop_key("desktop"))

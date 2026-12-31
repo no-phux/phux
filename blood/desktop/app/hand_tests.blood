@@ -13,7 +13,7 @@ priv fn held(wide: f32, high: f32) -> Fake fails { std.Malformed } {
     s
 }
 
-priv fn Fake.does(mut s: Fake, name: str) fails { std.Malformed } {
+pub fn Fake.does(mut s: Fake, name: str) fails { std.Malformed } {
     s.app.command(name)
     s.did = true
     let _ = s.turn(2)?

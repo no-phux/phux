@@ -4,6 +4,14 @@
 
 static int probes, commits, blurs;
 static bool accept;
+static float preview;
+static bool cancelled;
+
+bool phux_native_slide(uint64_t h, float dx, bool cancel) {
+    preview = dx;
+    cancelled = cancel;
+    return true;
+}
 
 bool phux_native_swipe(uint64_t h, float x, float y, float dx, bool commit) {
     assert(x == 30 && y == 240);
@@ -29,6 +37,8 @@ static void start(void) {
     view.density = 3;
     accept = true;
     probes = commits = blurs = 0;
+    preview = 0;
+    cancelled = false;
 }
 
 int main(void) {
@@ -36,6 +46,7 @@ int main(void) {
     start();
     assert(scroll(begin, 5, 0, 0));
     assert(scroll(move, 52, 1, 0));
+    assert(preview == 57 && !commits);
     assert(scroll(end, 0, 0, 0));
     assert(probes == 1);
     assert(commits == 1);
@@ -45,12 +56,14 @@ int main(void) {
     start();
     assert(scroll(begin, -60, 0, 0));
     assert(scroll(UI_WHEEL_PHASE_CANCELLED, 0, 0, 0));
+    assert(cancelled);
     assert(!scroll(end, 0, 0, 0));
     assert(!commits);
     start();
     assert(scroll(begin, 70, 0, 0));
     assert(scroll(move, -140, 0, 0));
     assert(scroll(end, 0, 0, 0));
+    assert(cancelled);
     assert(!commits);
     start();
     assert(scroll(begin, -70, 0, 0));
