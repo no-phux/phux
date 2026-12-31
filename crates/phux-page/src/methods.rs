@@ -5,7 +5,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use phux_core::block::Opaque;
-use phux_resource::creator::{Call, CallFailed, Size};
+use phux_protocol::v2::host::JSON;
+use phux_resource::creator::{Call, CallFailed, Rows, Size};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -72,7 +73,7 @@ struct Drag {
     y2: f64,
 }
 
-fn args<T: DeserializeOwned>(call: &Call) -> Result<T, CallFailed> {
+pub(crate) fn args<T: DeserializeOwned>(call: &Call) -> Result<T, CallFailed> {
     // Who has nothing to say may say nothing.
     let bytes: &[u8] = if call.args.bytes.is_empty() {
         b"{}"
@@ -86,7 +87,7 @@ pub(crate) const fn refused(why: String) -> CallFailed {
     CallFailed::Refused { why }
 }
 
-const fn failed(why: String) -> CallFailed {
+pub(crate) const fn failed(why: String) -> CallFailed {
     CallFailed::Failed { why }
 }
 
@@ -95,6 +96,15 @@ pub(crate) fn answer(value: &Value) -> Opaque {
         format: FORMAT.into(),
         bytes: value.to_string().into_bytes().into(),
     }
+}
+
+/// The rows that a search asked for.
+pub(crate) fn rows(all: &Rows, up: u32) -> Result<Opaque, CallFailed> {
+    let bytes = serde_json::to_vec(&all.block(up)).map_err(|why| failed(why.to_string()))?;
+    Ok(Opaque {
+        format: JSON.into(),
+        bytes: bytes.into(),
+    })
 }
 
 /// Do what `call` names. Its places are in pixels of the page as it is shown.

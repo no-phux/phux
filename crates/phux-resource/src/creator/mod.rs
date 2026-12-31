@@ -101,6 +101,7 @@ mod linked;
 mod message;
 mod output;
 mod port;
+mod rows;
 mod tag;
 mod text;
 mod values;
@@ -140,6 +141,7 @@ pub use port::{
     Announce, Announced, BlockPort, Clear, CoreSide, CreatorPort, Gone, GoneWhy, LogWriter, Report,
     RunAnswer, RunAt, SnapshotWriter, StreamSide, StreamWriter, Undeclared,
 };
+pub use rows::Rows;
 pub use tag::{AskId, Body, Tag};
 pub use values::{
     Activity, MAX_DETAIL_BYTES, MAX_DIRECTORY_BYTES, MAX_LABEL_BYTES, MAX_STATUS_TEXT_BYTES,

@@ -1,6 +1,7 @@
 //! The file of one chat: a JSON object in each line, only ever added to.
 
 use std::collections::{HashMap, VecDeque};
+use std::fmt::Write as _;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, BufRead as _, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
@@ -9,7 +10,9 @@ use std::path::{Path, PathBuf};
 use jiff::{SignedDuration, Timestamp};
 use phux_core::OperationId;
 use phux_core::block::BlockKey;
-use phux_resource::creator::REMEMBER_MS;
+use phux_protocol::search::TextBlock;
+use phux_protocol::v2::host::TextAsked;
+use phux_resource::creator::{REMEMBER_MS, Rows};
 use serde::{Deserialize, Serialize};
 
 use crate::{After, Line, Member, NOT_KNOWING, Page, What};
@@ -18,6 +21,8 @@ use crate::{After, Line, Member, NOT_KNOWING, Page, What};
 const SHOWS: usize = 200;
 /// Most bytes of them.
 const SHOWS_BYTES: usize = 1024 * 1024;
+/// About so many bytes are read at once for a search.
+const READS_BYTES: u64 = 64 * 1024;
 /// Most bytes of one chat. Whoever is invited may write, and the disk is the
 /// owner's.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
@@ -60,6 +65,8 @@ pub(crate) struct Log {
     file: File,
     /// Where each line begins.
     begins: Vec<u64>,
+    /// How many rows were said up to the end of each line ([`said`]).
+    rows: Vec<u32>,
     ends: u64,
     newest: VecDeque<Line>,
     members: Vec<Member>,
@@ -95,6 +102,7 @@ impl Log {
         let mut log = Self {
             file: file.open(path)?,
             begins: Vec::new(),
+            rows: Vec::new(),
             ends: 0,
             newest: VecDeque::new(),
             members: Vec::new(),
@@ -148,6 +156,8 @@ impl Log {
             is_checked,
         } = kept;
         self.begins.push(self.ends);
+        let rows = u32::try_from(said([&line]).len()).unwrap_or(u32::MAX);
+        self.rows.push(self.said().saturating_add(rows));
         self.ends += length as u64;
         self.done.insert(operation, line.at);
         self.newest.push_back(line.clone());
@@ -228,6 +238,11 @@ impl Log {
         self.begins.len() as u64
     }
 
+    /// How many rows were said.
+    fn said(&self) -> u32 {
+        self.rows.last().copied().unwrap_or_default()
+    }
+
     pub(crate) fn members(&self) -> &[Member] {
         &self.members
     }
@@ -263,6 +278,49 @@ impl Log {
         }
         Ok(page)
     }
+
+    /// The rows that end where `asked` says, those said since then left out.
+    pub(crate) fn text(&mut self, asked: TextAsked) -> io::Result<TextBlock> {
+        let last = self.said();
+        let since = match asked.then {
+            0 => 0,
+            then => last.saturating_sub(then),
+        };
+        let up = asked.up.saturating_add(since);
+        let none = TextBlock {
+            up,
+            last,
+            ..TextBlock::default()
+        };
+        let Some(row) = last.checked_sub(up).and_then(|end| end.checked_sub(1)) else {
+            return Ok(none);
+        };
+        // The line that this row is in, and those before it.
+        let line = self.rows.partition_point(|rows| *rows <= row);
+        let ends = self.begins.get(line + 1).copied().unwrap_or(self.ends);
+        let before = &self.begins[..line];
+        let first = before.partition_point(|begins| ends - begins > READS_BYTES);
+        let begins = self.begins[first];
+        self.file.seek(SeekFrom::Start(begins))?;
+        let mut lines = Vec::new();
+        for line in BufReader::new((&self.file).take(ends - begins)).lines() {
+            lines.push(serde_json::from_str::<Kept>(&line?)?.line);
+        }
+        let below = last - self.rows[line];
+        let block = said(&lines).block(up - below);
+        Ok(TextBlock { up, last, ..block })
+    }
+}
+
+/// What a search reads: who said what, and nothing else that happened.
+fn said<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Rows {
+    let mut all = String::new();
+    for line in lines {
+        if let What::Said(text) = &line.what {
+            let _ = writeln!(all, "{}: {}", line.by, text.trim_end());
+        }
+    }
+    Rows::new(&all)
 }
 
 /// Copy a file so that it is there whole or not at all.

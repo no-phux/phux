@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use phux_core::block::{Opaque, Outcome};
 use phux_protocol::input::InputEvent;
+use phux_protocol::v2::host::TEXT;
 use phux_resource::creator::{
     Activity, Call, CallFailed, Report, Size, Start, StartSummary, Status, Stop, Tag, status_line,
 };
@@ -17,6 +18,7 @@ use crate::address::{is_address, is_web, outward};
 use crate::browser::Settings;
 use crate::declare::{DOCUMENT, FORMAT, declaration};
 use crate::document::{self, HTML, HTML_ALONE, WRITE, content, keep};
+use crate::find::{FIND, Finder};
 use crate::keys::{self, Pointer};
 use crate::methods;
 use crate::review::review;
@@ -107,6 +109,7 @@ pub(crate) fn dense(size: &Size) -> f64 {
 
 struct Page {
     tools: Rc<Tools>,
+    finder: Rc<Finder>,
     voice: Voice,
     film: mpsc::UnboundedSender<Film>,
     size: Size,
@@ -306,7 +309,10 @@ impl Page {
                 self.is_broken = true;
                 self.ends_within(ENDS_WITHIN);
             }
-            "Page.frameStartedLoading" if self.is_whole(&about) => self.busy(true),
+            "Page.frameStartedLoading" if self.is_whole(&about) => {
+                self.finder.forgets();
+                self.busy(true);
+            }
             "Page.frameStoppedLoading" if self.is_whole(&about) => self.busy(false),
             // Nobody sees what it asks, and until it has an answer the page
             // does nothing.
@@ -461,8 +467,13 @@ impl Page {
                 .say(Said::Answer(request, Err(CallFailed::Refused { why })));
         }
         let (tools, voice, size) = (self.tools.clone(), self.voice.clone(), self.size);
+        let finder = self.finder.clone();
         tokio::task::spawn_local(async move {
-            let answer = methods::carry_out(&tools, &size, &call).await;
+            let answer = match call.method.as_str() {
+                FIND => finder.finds(&call).await,
+                TEXT => finder.reads(&call).await,
+                _ => methods::carry_out(&tools, &size, &call).await,
+            };
             voice.say(Said::Answer(request, answer));
         });
     }

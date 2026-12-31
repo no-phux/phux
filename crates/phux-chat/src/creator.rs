@@ -15,6 +15,7 @@ use phux_core::block::{
     Attribution, BlockKey, EndsWith, Facts, FlavorName, Opaque, Open, Outcome, Party, RunId,
 };
 use phux_protocol::kinds::Verb;
+use phux_protocol::v2::host::{JSON, TEXT};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockArg, BlockIo, BlockPort, CONTRACT, Call, CallFailed, Carried,
     Creator, CreatorPort, Declaration, Delivery, Effect, EventSpec, Flavor, Gone, Hold, Input,
@@ -185,6 +186,7 @@ fn flavor() -> Flavor {
         methods: vec![
             tell,
             method(READ, Effect::Read, Verb::Observe, Repeat::Safe),
+            method(TEXT, Effect::Read, Verb::Observe, Repeat::Safe),
             // It brings words into an agent, which is not for a guest to do, and
             // for others only where they may say something themselves.
             MethodSpec {
@@ -494,6 +496,15 @@ fn read_page(log: &mut Log, args: &Opaque) -> Result {
     Ok(json(PAGE, &page)?)
 }
 
+/// All that was said, for a search.
+fn read_text(log: &mut Log, args: &Opaque) -> Result {
+    let text = log.text(read(args, JSON)?);
+    let text = text.map_err(|why| CallFailed::Failed {
+        why: why.to_string(),
+    })?;
+    Ok(json(JSON, &text)?)
+}
+
 /// What somebody says.
 fn said(args: &Opaque) -> Result<String, Refused> {
     let tell: Tell = read(args, TELL_FORMAT)?;
@@ -533,6 +544,7 @@ impl BlockIo for Room {
             let me = me.upgrade().ok_or_else(|| Refused::new("it is gone"))?;
             let done = tokio::task::spawn_blocking(move || match call.method.as_str() {
                 READ => read_page(&mut log, &call.args),
+                TEXT => read_text(&mut log, &call.args),
                 _ => me.add(&mut log, &call),
             });
             done.await.map_err(|why| CallFailed::Unknown {
