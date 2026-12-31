@@ -78,3 +78,43 @@ test "a way that cannot be started is drawn as lost, though nothing else happens
         a.lines[0].server.close()
     } } }
 }
+
+test "a sound is found by its name or as a file, and one that can't be played is the system's alert, said once" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let dir = std.test.TempDir.with_prefix("desk-sound")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/ding.wav"
+        assert save(path, "x").is_empty()
+        let gone = "${dir.path()}/gone.wav"
+        assert player(path, true) == .Some(["/usr/bin/afplay", path.clone()]) && player("Glass", false) == .Some(["canberra-gtk-play", "--id=Glass"])
+        assert player(path, false) is .Some(argv) && argv[argv.len() - 1] == path
+        assert player(gone, true) is .None && player(gone, false) is .None && player("no such sound", true) is .None && player("./ding.wav", true) is .None
+        let a = desk.app.App.new(false)
+        a.open_window("", .Last)
+        a.lines.push(desk.line.Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2])))
+        let _ = a.settle()
+        a.effects = [.Ring { sound: "" }, .Ring { sound: path.clone() }, .Ring { sound: gone.clone() }]
+        let e = Edge.new("", true)
+        let _ = e.turn(mut a, 0)
+        let first = e.told()
+        let word = a.lines[0].note()
+        a.lines[0].notes.clear()
+        a.effects = [.Ring { sound: gone.clone() }]
+        let _ = e.turn(mut a, 1)
+        let again = e.told()
+        let quiet = a.lines[0].note()
+        // A file that its player refuses, one that was heard, and one that went on for too long.
+        e.plays.on = [(7, path.clone()), (8, path.clone()), (9, path.clone())]
+        let out: Vec<desk.app.Event> = []
+        let mine = e.played(mut a, bphux.net.Done { tag: 7, status: .Some(1), out: "" }, 2, mut out)
+        let refused = e.told()
+        let _ = e.played(mut a, bphux.net.Done { tag: 8, status: .Some(0), out: "" }, 2, mut out)
+        let _ = e.played(mut a, bphux.net.Done { tag: 9, status: .None, late: true, out: "" }, 2, mut out)
+        let other = e.played(mut a, bphux.net.Done { tag: 7, status: .Some(1), out: "" }, 2, mut out)
+        let last = e.told()
+        Edge.close(move e)
+        assert first == "rang\nplayed: ${path}\nrang\n" && word.contains("gone.wav can't be played")
+        assert again == "${first}rang\n" && quiet.is_empty()
+        assert mine && !other && refused == "${again}rang\n" && last == refused && a.lines[0].note().contains("ding.wav can't be played")
+    } } }
+}

@@ -15,8 +15,67 @@ pub fn Edge.show_signs(mut e: Edge, a: desk.app.App) needs { native.AppSys } {
     e.shown = now
 }
 
+/// The programs that play a sound, by tag, and the sounds that could not be played, which is said once.
+priv struct Plays { on: Vec<(u64, str)> = [], failed: Vec<str> = [] }
+
+/// A sound for a notice is short.
+priv const PLAY_NS: u64 = 30000000000
+
+/// The first of these that can read the file and reach the speakers.
+priv const PLAY: str = "pw-play \"$$1\" 2>/dev/null || paplay \"$$1\" 2>/dev/null || exec canberra-gtk-play --file=\"$$1\""
+
+/// What plays it: a sound of the system by its name, or a file. None when it is not there.
+priv fn player(sound: str, mac: bool) -> Option<Vec<str>> needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if !sound.contains("/") {
+        if !mac { return .Some(["canberra-gtk-play", "--id=${sound}"]) }
+        for dir in ["${home}/Library/Sounds", "/Library/Sounds", "/System/Library/Sounds"] {
+            for kind in ["aiff", "aif", "wav", "caf"] {
+                let path = "${dir}/${sound}.${kind}"
+                if std.sys.Fs.exists(path) ?? false { return .Some(["/usr/bin/afplay", path]) }
+            }
+        }
+        return .None
+    }
+    let path = if sound.starts_with("~/") { "${home}${sound[1..]}" } else { sound.clone() }
+    if !path.starts_with("/") || !(std.sys.Fs.exists(path) ?? false) { return .None }
+    .Some(if mac { ["/usr/bin/afplay", path] } else { ["/bin/sh", "-c", PLAY.clone(), "sh", path] })
+}
+
+/// Plays that sound, or the system's alert for "" and for one that is missing.
+pub fn Edge.ring(mut e: Edge, mut a: desk.app.App, sound: str, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env, std.sys.Fs, native.AppSys } {
+    if sound.is_empty() { e.alert(now_ns, mut out); return }
+    if player(sound, ui.terminal.HostPlatform.current() is .MacOs) is .Some(argv) {
+        if e.dry { e.said.push("played: ${sound}\n"); return }
+        let tag = e.asked.len()
+        if e.jobs.start(bphux.net.Task { tag, argv, limit_ns: PLAY_NS }, now_ns) {
+            e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+            e.plays.on.push((tag, sound.clone()))
+            return
+        }
+    }
+    e.not_played(mut a, sound, now_ns, mut out)
+}
+
+/// True when that was the program of a sound. One that plays for too long was heard.
+pub fn Edge.played(mut e: Edge, mut a: desk.app.App, d: bphux.net.Done, now_ns: u64, mut out: Vec<desk.app.Event>) -> bool needs { std.sys.Process, std.sys.Env, native.AppSys } {
+    let i = e.plays.on.find_index({ x => x.0 == d.tag }) ?? { return false }
+    let sound = e.plays.on[i].1.clone()
+    e.plays.on.retain { x => x.0 != d.tag }
+    if !d.late && d.status != .Some(0) { e.not_played(mut a, sound, now_ns, mut out) }
+    true
+}
+
+priv fn Edge.not_played(mut e: Edge, mut a: desk.app.App, sound: str, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env, native.AppSys } {
+    if !e.plays.failed.contains(sound) {
+        e.plays.failed.push(sound.clone())
+        a.say("The sound ${sound} can't be played. The system's alert is in its place.")
+    }
+    e.alert(now_ns, mut out)
+}
+
 /// Linux has no sound of its own for this. The usual program for it may be missing, and then it is silent.
-pub fn Edge.ring(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env, native.AppSys } {
+priv fn Edge.alert(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env, native.AppSys } {
     if e.dry { e.said.push("rang\n"); return }
     if native.beep() { return }
     e.start(nobody(), ["canberra-gtk-play", "--id=bell"], "", .None, now_ns, mut out)

@@ -55,4 +55,4 @@ The new app doesn't have these yet:
   commands that aren't there, such as `popup`
 - **Themes:** a theme from a file, until you run `phux theme install` on it,
   and following Ghostty or Omarchy
-- **Activity:** colours and sounds of a state, except the sound of the bell
+- **Activity:** colours of a state

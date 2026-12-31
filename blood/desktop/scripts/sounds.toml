@@ -1,0 +1,4 @@
+[rune.activity.blocked]
+sound = "/etc/hosts"
+[rune.activity.bell]
+sound = "/nowhere/ding.wav"

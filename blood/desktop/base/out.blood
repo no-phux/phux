@@ -49,7 +49,7 @@ pub enum To {
 
 /// A notice of the system. Each answer is a button, and `typed` is the title of a field for any other.
 /// A click on a button comes back with its number.
-pub struct Notice { pub id: str, pub title: str, pub body: str, pub answers: Vec<str> = [], pub typed: Option<str> = .None }
+pub struct Notice { pub id: str, pub title: str, pub body: str, pub answers: Vec<str> = [], pub typed: Option<str> = .None, pub waits: bool = false }
 
 /// What the person did with a notice.
 pub enum Reply { Opened, Chose { at: u64 }, Typed { text: str } }
@@ -190,8 +190,8 @@ pub enum Ask {
     Fonts { area: str, what: str },
     /// Whether the app opens at login: changes it, or only asks. A Mac answers with `AtLogin`.
     Login { area: str, what: str, change: Option<bool> },
-    /// What the system is to show a notice for.
-    Notify { notices: Notices },
+    /// What the system is to show a notice for, and what is heard.
+    Notify { notices: Notices, sounds: Sounds },
     /// The key that opens the quick terminal from any program, or none.
     Quick { chord: Option<Chord> },
 }
@@ -226,12 +226,20 @@ pub struct Manner {
     pub pad: f32 = 0.0,
     /// The cursor blinks where the program wants it to.
     pub blinks: bool = true,
-    /// A bell is heard.
-    pub bell: bool = false,
     /// Other apps cannot read the keyboard while a password is typed. Only a Mac has it.
     pub secure: bool = true,
     /// An icon in the menu bar says how much waits. Only a Mac has it.
     pub icon: bool = false,
+}
+
+/// What is heard at a bell, and with a notice of each kind: the name of a sound, a file, or "" for the system's alert.
+/// None is silent.
+@derive(Eq, Show)
+pub struct Sounds {
+    pub bell: Option<str> = .None,
+    pub blocked: Option<str> = .None,
+    pub failed: Option<str> = .None,
+    pub done: Option<str> = .None,
 }
 
 /// What makes a notice while nobody looks at the pane.

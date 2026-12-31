@@ -56,6 +56,46 @@ test "a program's note goes to the person as plain text" {
     assert c.client.overlay is .None && c.client.notices[0].text == "done [2J · work · from @2"
 }
 
+/// The server says that the program of a block of that session rang.
+priv fn rings(mut c: Core, session: bphux.server.Key, block: bphux.server.Key, live: u64) fails { std.Malformed } {
+    let event = "{\"change\":{\"custom\":{\"block\":\"${block.text()}\",\"name\":\"bell\"}}}"
+    let body = std.bytes.Bytes.new()
+    body.push_u16_be(4)
+    body.push_str("bell")
+    c.apply(bphux.server.EVENT, frame([(4, S.bytes().view_of().to_vec()), (5, session.bytes().view_of().to_vec()), (7, num(live, 8)), (8, std.bytes.of_str(event)), (9, body.view_of().to_vec())]))?
+}
+
+test "a bell is heard once, of a pane in view, one out of view and one of another session" {
+    let c = met()?
+    open_first(mut c)?
+    // In view, both the output and the server tell of it.
+    c.apply(bphux.server.CUT_READY, frame([(2, num(9, 8)), (4, num(0, 4))]))?
+    c.apply(bphux.server.OUTPUT, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(8, 8)), (6, b"\x07".to_vec())]))?
+    rings(mut c, S, A, 1)?
+    assert c.bells == 1
+    // Out of view, no output comes. The mark that is kept of it is no other bell.
+    change_said(mut c, 2, "{\"unseen\":{\"block\":\"${B.text()}\",\"unseen\":{\"what\":\"bell\",\"since\":5}}}")?
+    rings(mut c, S, B, 3)?
+    assert c.bells == 2
+    let other = looking()?
+    rings(mut other, OTHER, FAR_BLOCK, 1)?
+    assert other.bells == 1
+}
+
+test "a bell from before the connection was lost is not heard again" {
+    provide { std.sys.Host } {
+        let c = met()?
+        change_said(mut c, 1, "{\"unseen\":{\"block\":\"${B.text()}\",\"unseen\":{\"what\":\"bell\",\"since\":5}}}")?
+        rings(mut c, S, B, 2)?
+        assert std.mem.take(mut c.bells) == 1
+        let next = bphux.net.renewed(mut c, .None, 0)
+        greeted(mut next)?
+        // The server still has its mark.
+        change_said(mut next, 1, "{\"unseen\":{\"block\":\"${B.text()}\",\"unseen\":{\"what\":\"bell\",\"since\":5}}}")?
+        assert next.client.unseen.len() == 1 && next.bells == 0
+    }
+}
+
 /// A client whose second block a person has told so.
 priv fn heard_as(word: str) -> Core fails { std.Malformed } {
     let c = met()?
@@ -67,6 +107,7 @@ priv fn heard_as(word: str) -> Core fails { std.Malformed } {
     c.bells = 0
     c.notes.clear()
     c.rang(1)
+    rings(mut c, S, B, 3)?
     c.note(B, bphux.server.Note { title: "done", body: "" })
     c.settle()
     c

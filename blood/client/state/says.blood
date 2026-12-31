@@ -63,6 +63,12 @@ pub fn Core.note(mut c: Core, block: bphux.server.Key, n: bphux.server.Note) {
     c.tell_note(move PaneNote { pane, title, body: if body.is_empty() { session } else { body }, loud: n.loud })
 }
 
+/// The server's word of a bell, and not the output, is what counts: it comes once, for panes out of view too.
+pub fn Core.heard_bell(mut c: Core, block: bphux.server.Key) {
+    let tells = if c.pane_of(block) is .Some(i) { c.client.panes[i].notices.tells() } else { c.elsewhere.panes.any({ o => o.key == .Some(block) && o.notices.tells() }) }
+    if tells { c.bells += 1 }
+}
+
 /// Runs `command` in a box over the panes, in `cwd` or where the focused pane is.
 pub fn Core.open_box(mut c: Core, command: str, cwd: str, host: str) {
     if !host.is_empty() { c.say(.Warning, "the server opens no popup on another machine yet"); return }
