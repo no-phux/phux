@@ -9,6 +9,8 @@ import { status } from "../lib/output.ts";
 const PATIENCE_MS = 12_000;
 const WIDE = { width: 1000, height: 600 };
 const PHONE = { width: 390, height: 700 };
+/** What a phone on its side has left above its keyboard. */
+const SHORT = { width: 800, height: 122 };
 
 /** Waits until `is` gives something, and fails with what was wanted. */
 async function until<T>(
@@ -281,6 +283,39 @@ async function pictures(trial: Trial): Promise<void> {
   await door.exited;
 }
 
+/** A page of a few rows is for the pane with the keyboard, and one with room shows all again. */
+async function short(trial: Trial): Promise<void> {
+  const { address, door } = await trial.web();
+  using tab = scoped(new Tab(WIDE));
+  const { view } = tab;
+  const size = (to: { width: number; height: number }) =>
+    view.cdp("Emulation.setDeviceMetricsOverride", { ...to, deviceScaleFactor: 1, mobile: true });
+  await view.navigate("about:blank");
+  await view.cdp("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await view.cdp("Emulation.setEmulatedMedia", {
+    features: [{ name: "pointer", value: "coarse" }],
+  });
+  await size(WIDE);
+  await view.navigate(address);
+  await tab.sees("line-200");
+  await view.click("#row button[aria-label^='Control']");
+  await view.type("a");
+  await view.type("-");
+  await until("both panes show", async () => ((await tab.text()).match(/\$/g) ?? []).length > 1);
+  await size(SHORT);
+  await until("the other pane is away", async () => !(await tab.text()).includes("line-200"));
+  await view.type("echo lower-$((40 + 2))");
+  await view.press("Enter");
+  await tab.sees("lower-42");
+  await size(WIDE);
+  await tab.sees("line-200");
+  await view.type("exit");
+  await view.press("Enter");
+  await until("the lower pane is away", async () => !(await tab.text()).includes("lower-42"));
+  door.kill("SIGINT");
+  await door.exited;
+}
+
 /** The server goes and comes back, and the page with it. */
 async function returns(trial: Trial): Promise<void> {
   const { address, door } = await trial.web();
@@ -321,7 +356,7 @@ export async function webTry(phux: string): Promise<number> {
   const trial = new Trial(resolve(phux));
   try {
     await trial.serve();
-    for (const [name, run] of Object.entries({ types, one, pictures, touches, returns })) {
+    for (const [name, run] of Object.entries({ types, one, pictures, touches, short, returns })) {
       await run(trial);
       status("ok", name);
     }
