@@ -194,6 +194,16 @@ impl One {
         })
     }
 
+    /// Go on with the server that takes the place of the one that went away.
+    async fn back(&self, server: &mut Server) -> Result<(), Refusal> {
+        if agents::watched(server, &self.block).await.is_ok() {
+            return Ok(());
+        }
+        let next = server.next_server().await;
+        server.link = next.ok_or_else(|| unanswered("the server"))?;
+        agents::watched(server, &self.block).await.map(drop)
+    }
+
     /// Its answer, or that it was taken back, as an interrupt here does. The
     /// block is [watched](agents::watched) since before it was asked.
     pub(super) async fn wait(
@@ -215,13 +225,12 @@ impl One {
                         state => return Ok(state),
                     },
                     Err(why) if why.is_lost() => {
-                        agents::watched(server, &self.block).await?;
+                        self.back(server).await?;
                         continue;
                     }
                     // What runs there now does not know of it, or nothing does.
                     Err(LinkError::Refused(_)) => {
-                        let why = "what ran there went away, and nobody had answered it";
-                        return Err(Refusal::new(codes::NOT_ANSWERED, why, "", EXIT_FAILURE));
+                        return Err(unanswered("what ran there"));
                     }
                     Err(why) => return Err(why.into()),
                 }
@@ -250,10 +259,8 @@ impl One {
                 }
                 () = tokio::time::sleep_until(renews) => {}
                 next = server.link.next() => match next {
-                    Err(why) if why.is_lost() => {
-                        agents::watched(server, &self.block).await?;
-                        renews = Instant::now();
-                    }
+                    // Asking it again finds the next server.
+                    Err(why) if why.is_lost() => renews = Instant::now(),
                     next => drop(next?),
                 },
             }
@@ -271,6 +278,11 @@ async fn stopped() {
         _ = tokio::signal::ctrl_c() => {}
         _ = terminate.recv() => {}
     }
+}
+
+fn unanswered(gone: &str) -> Refusal {
+    let why = format!("{gone} went away, and nobody had answered it");
+    Refusal::new(codes::NOT_ANSWERED, why, "", EXIT_FAILURE)
 }
 
 pub(super) fn read<T: serde::de::DeserializeOwned>(said: &wire::Opaque) -> Result<T, Refusal> {

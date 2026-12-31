@@ -34,6 +34,11 @@ const MOST: usize = 256;
 /// Longest name of a conversation, in bytes.
 const MOST_NAME: usize = 256;
 
+const UNKNOWN: &str = "no such question is known here";
+/// Of a question that an earlier run had. An answer to it is not stored.
+const LOST: &str = "what ran there has ended since, and the question with it; \
+                    an answer that nobody read is not kept, so ask again";
+
 type Result<T = Opaque> = std::result::Result<T, CallFailed>;
 
 /// Who may show a dialog of its own in the terminal, of which a hook tells.
@@ -159,13 +164,13 @@ pub(super) fn answer(
     if call.method.as_str() == ANSWER {
         // Never remembered as a call is, since it may hold a secret.
         let of = read(call, ANSWER_ARGS)?;
-        let state = {
+        let (state, is_lost) = {
             let mut question = lock(question);
             question.hears(&of);
-            question.state_of(&of)
+            (question.state_of(&of), question.is_lost(&of))
         };
         watch(question, port);
-        let state = state.ok_or_else(|| Refused::new("no such question is known here"))?;
+        let state = state.ok_or_else(|| Refused::new(if is_lost { LOST } else { UNKNOWN }))?;
         return json(&state);
     }
     let Some(operation) = call.operation else {

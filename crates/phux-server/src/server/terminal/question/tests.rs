@@ -415,3 +415,36 @@ fn a_question_about_a_link_is_over_after_a_while() -> Result<(), String> {
     assert!(again.ask.is_some_and(|ask| ask.revision > turn.revision));
     Ok(())
 }
+
+/// The next run is told the names, never the words, and which one was open.
+#[test]
+fn the_next_run_knows_what_was_asked_before() -> Result<(), String> {
+    let mut question = Question::default();
+    let mut open = |id: &str| question.open_named(id, asked(&[]), None, By::Command);
+    open("first")?;
+    open("second")?;
+    let names = question.names();
+    let told: Vec<_> = names.iter().map(|it| (&*it.id, it.is_open)).collect();
+    assert_eq!(told, [("first", false), ("second", true)]);
+
+    let mut next = Question::after(names);
+    let of = |id: &str| AskRef {
+        id: id.to_owned(),
+        revision: None,
+        waits: None,
+    };
+    assert!(next.is_lost(&of("second")) && !next.is_lost(&of("third")));
+    assert_eq!(next.state_of(&of("second")), None);
+    // Asked again, it is a question like any other.
+    next.open_named("second", asked(&[]), None, By::Command)?;
+    assert_eq!(next.state_of(&of("second")), Some(AskState::Open));
+    for n in 0..2 * MOST_OVER {
+        next.open_named(&n.to_string(), asked(&[]), None, By::Command)?;
+    }
+    assert_eq!(next.names().len(), MOST_OVER);
+    // What a program asks with its title it asks again itself.
+    let mut program = Question::default();
+    asks(&mut program, &["yes"])?;
+    assert_eq!(program.names(), []);
+    Ok(())
+}
