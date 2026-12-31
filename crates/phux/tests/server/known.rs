@@ -99,6 +99,70 @@ fn a_program_reports_itself() -> Tested {
     Ok(())
 }
 
+/// The next server hears again what every agent does, and only one of them does
+/// something else.
+#[test]
+fn a_hook_hears_nothing_of_an_upgrade_but_what_changed() -> Tested {
+    let home = tempfile::tempdir()?;
+    let heard = home.path().join("heard");
+    let hook = format!(
+        r#"[[hooks.agent-state-changed]]
+action = {{ kind = "run", command = "echo $PHUX_TERMINAL_ID $PHUX_FROM-$PHUX_TO >> {}" }}
+"#,
+        heard.display()
+    );
+    configure(home.path(), &hook)?;
+    let blocked = r"printf '\033]7501;state=blocked:app=claude-code\033\\'";
+    let itself = program(home.path(), "itself", blocked)?;
+    let goes_on = r#"until [ -e "$HOME/go" ]; do sleep 0.01; done"#;
+    let works = r"printf '\033]7501;state=working:app=claude-code\033\\'";
+    let other = program(
+        home.path(),
+        "other",
+        &format!("{blocked}\n{goes_on}\n{works}"),
+    )?;
+    let server = Server::at(home);
+    let are = |all: &[String]| {
+        until(&format!("{all:?}"), || {
+            let told = fs::read_to_string(&heard).unwrap_or_default();
+            let mut told: Vec<_> = told.lines().map(str::to_owned).collect();
+            told.sort();
+            (told == all).then_some(())
+        });
+    };
+    let mut all = Vec::new();
+    let mut runs = |name: &str, program: &[&str]| {
+        let at = with(&server, name, program);
+        all.push(format!("{} -blocked", at.trim_start_matches('@')));
+        at
+    };
+    for name in ["one", "two"] {
+        let at = runs(name, &["cat"]);
+        phux(&server, &["ask", &at, "Go on?"]).ok();
+    }
+    runs("three", &[itself.to_str().ok_or("no path")?]);
+    let changes = runs("four", &[other.to_str().ok_or("no path")?]);
+    all.sort();
+    are(&all);
+
+    fs::remove_file(&heard)?;
+    fs::write(server.home.path().join("go"), "")?;
+    for _ in 0..2 {
+        let said = phux(&server, &["upgrade", "--json"]);
+        assert_eq!(said.code, Some(0), "{said:?}");
+    }
+    let changes = changes.trim_start_matches('@');
+    let mut news = vec![format!("{changes} blocked-working")];
+    // Each is told of after all that was to be told before.
+    for name in ["late", "later"] {
+        let at = with(&server, name, &[itself.to_str().ok_or("no path")?]);
+        news.push(format!("{} -blocked", at.trim_start_matches('@')));
+        news.sort();
+        are(&news);
+    }
+    Ok(())
+}
+
 /// One that reads keys does not echo either, and hides nothing.
 #[test]
 fn a_password_is_told_from_other_reading() {
