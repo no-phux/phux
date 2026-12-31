@@ -13,6 +13,10 @@ priv struct KeptFold { computer: str = "", session: str = "" }
 @derive(std.Json)
 pub struct Kept { pub windows: Vec<KeptWindow> = [], pub version: str = "", closed: Vec<str> = [], told: Vec<str> = [], folded: Vec<KeptFold> = [], letters: f64 = 0.0 }
 
+/// The registry is known and does not have it, or not under this name any more. On a phone it is known before the windows
+/// come back. Elsewhere it comes after them, and `hosts_said` leaves what it does not have.
+priv fn App.lacks(a: App, computer: str) -> bool { !a.hosts.is_empty() && !computer.is_empty() && !a.reached_hosts().contains(computer) }
+
 /// The windows as they were, from what `kept` wrote. False when there is nothing to bring back.
 pub fn App.restore(mut a: App, text: str) -> bool {
     let all = std.json.decode<Kept>(text) ?? { return false }
@@ -24,7 +28,7 @@ pub fn App.restore(mut a: App, text: str) -> bool {
     for w in all.windows {
         let frames: Vec<Held> = []
         for f in w.frames {
-            if f.session.is_empty() || !(f.share > 0.0) || !(f.tall > 0.0) { continue }
+            if f.session.is_empty() || !(f.share > 0.0) || !(f.tall > 0.0) || a.lacks(f.computer) { continue }
             let quick = a.is_quick(f.computer, f.session)
             let line = a.dial(f.computer, if quick { .Last } else { .Name { name: f.session.clone() } })
             if !quick && !f.pane.is_empty() { a.seek.push((line, f.pane.clone())) }
