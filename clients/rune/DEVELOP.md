@@ -12,5 +12,5 @@ apps is `workspace.package.version` in `Cargo.toml`.
 
 `just rune-check` lints and tests the apps' Rust and the build tool, and
 `just rune-deny` checks the lockfile. CI runs both, builds the iPhone app and
-uses it on a simulator. See [device checks](./MOBILE_GAPS.md#iphone) for what
+uses it on a simulator. See [the phone page](./MOBILE.md#screen-readers-on-iphone) for what
 still needs hardware.
