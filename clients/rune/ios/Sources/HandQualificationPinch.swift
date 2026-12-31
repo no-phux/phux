@@ -7,10 +7,12 @@ extension HandSurface {
     func pinchStep(_ probe: QualificationProbe) async throws {
         func columns(_ what: String) async throws -> Int {
             let tag = String(UUID().uuidString.prefix(4)).uppercased()
-            keyboard.qualify("PS1=; echo \(tag)X$(tput cols)")
+            // The shell waits, or zsh, which hears of a new size late, puts a % of its own below the answer.
+            keyboard.qualify("PS1=; echo \(tag)X$(tput cols); read x")
             let line = try await until("the columns \(what)") { try await self.wordAboveCaret() } is: {
                 $0.hasPrefix(tag + "X") && Int($0.dropFirst(5)) != nil
             }
+            keyboard.qualify("")
             return Int(line.dropFirst(5)) ?? 0
         }
         try probe.checkpoint("pinch: the columns before")
