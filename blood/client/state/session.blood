@@ -9,7 +9,8 @@ pub fn Core.meet(mut c: Core, move l: bphux.server.Link) {
     if c.client.watches { c.client.arranges = false }
     link.watches = c.client.watches
     link.opens = c.may_open()
-    bphux.server.hello(mut c.out, "bphux/0.1.0", link.person())
+    link.on_phone = c.on_phone
+    bphux.server.hello(mut c.out, "bphux/0.1.0", link.person(), link.on_phone)
     link.lock_size(mut c.out, c.locked)
     link.takes = c.role == bphux.TAKE
     if c.elsewhere.on { link.look_everywhere(mut c.out) }

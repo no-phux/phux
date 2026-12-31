@@ -14,7 +14,7 @@ use super::open::{Extra, Kept, Open};
 use super::record::Block;
 use super::run::{Outcome, Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
-use super::status::{ClientRef, InputLease, SizeOwner, Status, Unseen};
+use super::status::{ClientRef, InputLease, LastTyped, SizeOwner, Status, Unseen};
 
 /// A host: its sessions, the hosts it is linked to, who is connected and
 /// what has yet to end.
@@ -251,6 +251,10 @@ pub struct BlockView {
     /// looking. Only the server sees every step, so only it can say. What a
     /// creator says first after a server restart is not a finish.
     pub finished: Option<Stamp>,
+    /// Who typed into it last. Only for a viewer from which nothing is hidden.
+    /// Absent: nobody did since the server started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<Kept<LastTyped>>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

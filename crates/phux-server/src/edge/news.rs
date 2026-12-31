@@ -290,6 +290,7 @@ impl News {
 pub(super) fn told(change: &Change, seen: &Seen<'_>) -> Result<Option<Change>, Mismatch> {
     Ok(match change {
         Change::Unseen { .. } if !seen.viewer.is_person() => None,
+        Change::Typed { .. } if !seen.viewer.sees_all() => None,
         Change::Lease {
             block,
             lease: Some(lease),

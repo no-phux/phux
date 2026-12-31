@@ -83,6 +83,7 @@ pub fn Core.meet_far(mut c: Core, l: bphux.server.Link, v: bphux.server.View) {
             let link = bphux.server.Link.looking()
             link.watches = c.role == bphux.VIEWER
             link.opens = c.may_open()
+            link.on_phone = c.on_phone
             c.far.push(Far { host: h.0, link: move link, out: std.bytes.Bytes.new() })
             c.far.len() - 1
         }

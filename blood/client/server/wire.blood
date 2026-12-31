@@ -65,13 +65,24 @@ priv const OPEN_LINK: str = "open_link"
 @derive(Copy, Eq)
 pub enum Person { Looks, Acts, OpensPages }
 
-pub fn hello(mut out: std.bytes.Bytes, name: str, who: Person) {
+/// The device this client runs on, in the words that the Rust side has for it.
+pub fn platform(on_phone: bool) -> str {
+    match std.os.target() {
+        .MacOs => if on_phone { "ios" } else { "macos" },
+        .Linux => if on_phone { "android" } else { "linux" },
+        .Windows => "windows",
+        .Wasm => "web",
+    }
+}
+
+pub fn hello(mut out: std.bytes.Bytes, name: str, who: Person, on_phone: bool) {
     let body = std.bytes.Bytes.new()
     bphux.put_field(mut body, 1, std.bytes.of_str(name))
     put_uint(mut body, 2, 2, 2)
     put_uint(mut body, 3, 0, 2)
     put_uint(mut body, 4, 0, 2)
     bphux.put_field(mut body, 5, CAPS_1X)
+    bphux.put_field(mut body, 12, std.bytes.of_str(platform(on_phone)))
     if who is .OpensPages {
         let words = std.bytes.Bytes.new()
         words.push_u16_be(OPEN_LINK.len().to_u16())

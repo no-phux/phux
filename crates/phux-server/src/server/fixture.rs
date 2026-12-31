@@ -23,6 +23,8 @@ pub(super) fn a_client(id: u32, out: Out) -> Client {
         id,
         name: "test".to_owned(),
         platform: None,
+        origin: super::client::Origin::Here,
+        knows_typed: false,
         rights: Rights::new(&ConnectionGrant::owner(), false, &a_model()),
         calls: 0,
         listens: 0,

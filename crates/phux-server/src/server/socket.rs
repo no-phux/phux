@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::again::is_the_owner;
 use super::audited::record_connection;
-use super::client::{Client, Out, Written};
+use super::client::{Client, Origin, Out, Written};
 use super::door;
 use super::host::Host;
 use super::listeners::{self, Guests, SEATS, Visit, Who};
@@ -31,6 +31,7 @@ use super::same;
 use super::shown::Drawn;
 use super::way::{self, Ways};
 use super::within;
+use crate::audit::Transport;
 use crate::auth::ConnectionIdentity;
 use crate::policy::WatchedConnection;
 use crate::runtime::note_accept_error;
@@ -472,6 +473,16 @@ impl super::host::Server {
             name: plain(&hello.client_name),
             platform: hello.platform.as_deref().map(plain),
             features: features.take(1).cloned().collect(),
+            origin: if actor.transport == Transport::Local && hello.ssh_origin().is_none() {
+                Origin::Here
+            } else {
+                Origin::Afar
+            },
+            knows_typed: hello
+                .features
+                .iter()
+                .flatten()
+                .any(|word| word == wire::TYPED),
             caller,
             has_left,
             actor,

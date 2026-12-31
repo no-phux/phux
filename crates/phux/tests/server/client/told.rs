@@ -16,6 +16,7 @@ pub(super) fn block(view: &wire::BlockView) -> BlockRead {
             asks: same(&view.asks),
             finished: same(&view.finished),
             unseen: same(&view.unseen),
+            typed: same(&view.typed),
         },
     }
 }
@@ -44,6 +45,7 @@ pub(super) fn change(change: &wire::Change) -> Vec<Change> {
         Told::Lease { block, lease } => Change::Lease(same(block), same(lease)),
         Told::Ask { block, ask } => Change::Ask(same(block), Box::new(same(ask))),
         Told::AskOver { block, ask } => Change::AskOver(same(block), same(ask)),
+        Told::Typed { block, typed } => Change::Typed(same(block), same(typed)),
         Told::Down { block, down } => Change::Down(same(block), same(down)),
         // Nothing these records keep.
         Told::Other

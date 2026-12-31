@@ -60,8 +60,8 @@ pub use host::{
 };
 pub use list::{Question, Row, questions, rows};
 pub use live::{
-    Activity, ClientRef, Down, DownWhy, Happened, Holder, InputLease, Live, Progress, Size,
-    SizeOwner, SizeUnit, Status, Unseen,
+    Activity, ClientRef, Down, DownWhy, Happened, Holder, InputLease, LastTyped, Live, Progress,
+    Size, SizeOwner, SizeUnit, Status, Unseen,
 };
 pub use mirror::{Followed, Heard, Mirror};
 pub use news::{News, Notes, Told};

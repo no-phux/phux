@@ -305,9 +305,10 @@ pub(crate) enum ResourceAction {
     /// Show one resource: kind, lifecycle, exit, process, tags, agent
     ///
     /// Prints `key: value` lines, or with `--json` the stable document.
-    /// `controller` is the connection that last typed into a pane, or
-    /// `null`. `ports` lists the TCP ports the pane's processes listen on;
-    /// its `pid` may be seconds stale: never signal it.
+    /// `last_typed_by` is the client that last typed into a pane, and
+    /// `controller` the one that has its keyboard to itself, or `null`.
+    /// `ports` lists the TCP ports the pane's processes listen on; its
+    /// `pid` may be seconds stale: never signal it.
     Show {
         #[usage(flatten)]
         json: JsonOpt,

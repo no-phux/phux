@@ -31,6 +31,10 @@ fn size_owner(unit: &str) -> Value {
     json!({"size": size(unit), "owner": client(1), "pinned": true, "waiting": [client(2)]})
 }
 
+fn typed() -> Value {
+    json!({"client": client(1), "platform": "macos", "remote": true})
+}
+
 fn lease() -> Value {
     json!({"holder": client(1), "by": owner(), "until": 9})
 }
@@ -101,7 +105,7 @@ fn block_views() -> Vec<Value> {
         json!({
             "block": row, "down": down(DOWN[n % 4]), "status": status(ACTIVITIES[n % 5]),
             "size": size_owner(units[n % 3]), "lease": lease(), "asks": asks(),
-            "unseen": unseen(UNSEEN[n % 3]), "finished": 8,
+            "unseen": unseen(UNSEEN[n % 3]), "finished": 8, "typed": typed(),
         })
     };
     blocks().into_iter().enumerate().map(view).collect()
@@ -172,6 +176,7 @@ fn changes() -> Vec<Value> {
         json!({"creator": creator_line()}),
         json!({"show": {"block": here(1), "by": owner()}}),
         json!({"data": {"at": "host", "key": "k", "revision": 3}}),
+        json!({"typed": {"block": key, "typed": typed()}}),
     ]
 }
 

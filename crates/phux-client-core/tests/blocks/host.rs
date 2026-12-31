@@ -379,6 +379,9 @@ impl Host {
         if was.lease != is.lease {
             changes.push(Change::Lease(key, is.lease.clone()));
         }
+        if was.typed != is.typed {
+            changes.push(Change::Typed(key, is.typed.clone().unwrap()));
+        }
         if was.finished != is.finished {
             changes.push(Change::Finished(key, is.finished.unwrap()));
         }

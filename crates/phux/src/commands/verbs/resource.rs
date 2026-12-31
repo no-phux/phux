@@ -201,6 +201,9 @@ fn print_show(doc: &Shown<'_>) {
     if let Some(exit) = &doc.exit {
         outln!("exit: {}", describe_exit(exit));
     }
+    if let Some(typist) = &doc.around.last_typed_by {
+        outln!("last typed by: {typist}");
+    }
     if let Some(line) = doc.around.ports.as_deref().and_then(ports_line) {
         outln!("{line}");
     }

@@ -189,6 +189,18 @@ pub struct ClientRef {
     pub name: String,
 }
 
+/// The client that typed into a block last, as it was then. It may have left
+/// since.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct LastTyped {
+    /// The client.
+    pub client: Kept<ClientRef>,
+    /// The device it says it runs on.
+    pub platform: Option<String>,
+    /// Whether it came over a network or ssh, and not from this computer.
+    pub remote: bool,
+}
+
 /// Who decides how large a block is drawn. One client does, and the others
 /// that show it wait in line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
