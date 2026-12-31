@@ -283,6 +283,7 @@ priv fn startup_settings(mut a: desk.app.App, scripted: bool) needs { Io, native
     let (layers, read) = first_look(mut a, bphux.net.config_path())
     if !scripted { native.repeat_letters(read.repeat_letters) }
     a.old_app = old_app(a.mac)
+    a.icons.home = std.sys.Env.var("HOME") ?? ""
     a.quick = read.keeps_quick(layers, std.sys.Fs.read_text(a.old_app) ?? "", a.mac)
 }
 

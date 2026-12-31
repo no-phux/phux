@@ -219,6 +219,8 @@ pub struct PaneRow {
     pub given: bool = false,
     /// What runs in it. None at an idle prompt.
     pub runs: Option<str> = .None,
+    /// The icon that its program or the person's `[[icons]]` gives it. Empty when neither does.
+    pub icon: str = "",
     /// Its shell waits. The name says what ran there last, or where it is.
     pub idle: bool = false,
     /// What its program calls itself, and how that one before ended: for the plugins.

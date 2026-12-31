@@ -56,7 +56,7 @@ priv fn preview_card(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane
     let card = ui.Style { blocks_input: false, fade_exit: true, transition: f.smoothing.curve(desk.base.MOVES), pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.raised(f) }
     v.col("preview", ui.Box.fixed(r.w, r.h).with_style(v.style(card))) { mut v =>
         v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.ROW }, gap: 6.0, align: .Center }) { mut v =>
-            let program: Option<u64> = if f.row(on) is .Some(p) { desk.list.program_of(p) } else { .None }
+            let program: Option<desk.list.Picture> = if f.row(on) is .Some(p) { desk.list.program_of(p) } else { .None }
             if r.w >= 100.0 { desk.list.tile(f, kind, 1, program, mut v) }
             desk.base.one_line("name", name, .Fill, desk.base.words(f.text_size(desk.base.BODY), f.look.text), mut v)
         }

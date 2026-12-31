@@ -77,6 +77,7 @@ priv fn Core.other_pane(c: Core, l: bphux.server.Link, v: bphux.server.View, r: 
         program_title: status.title.clone(),
         cwd: status.directory.clone(),
         foreground: status.detail.occupant.foreground.clone(),
+        icon: status.detail.occupant.icon.clone(),
         script: status.detail.occupant.script.clone(),
         own_shell: status.detail.occupant.own_shell,
         command: status.detail.occupant.command.clone(),

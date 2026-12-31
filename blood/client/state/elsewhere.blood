@@ -27,6 +27,8 @@ pub struct OtherPane {
     pub program_title: str = "",
     pub cwd: str = "",
     pub foreground: str = "",
+    /// As sent, like `Pane.icon`.
+    pub icon: str = "",
     pub script: str = "",
     pub own_shell: bool = false,
     pub command: str = "",

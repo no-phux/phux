@@ -190,6 +190,8 @@ pub enum Ask {
     Fonts { area: str, what: str },
     /// Whether the app opens at login: changes it, or only asks. A Mac answers with `AtLogin`.
     Login { area: str, what: str, change: Option<bool> },
+    /// The `[[icons]]` of the config.
+    Icons { rules: Vec<bphux.state.IconRule> },
     /// What the system is to show a notice for, and what is heard.
     Notify { notices: Notices, sounds: Sounds },
     /// The key that opens the quick terminal from any program, or none.

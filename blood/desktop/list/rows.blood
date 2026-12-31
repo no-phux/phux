@@ -31,7 +31,7 @@ pub struct Row {
     pub pane: Option<bphux.state.PaneId> = .None,
     /// What that pane is.
     pub kind: bphux.state.Shown = .Terminal,
-    pub program: Option<u64> = .None,
+    pub program: Option<Picture> = .None,
     /// Whether the person folded this session, where there is something to fold.
     pub folded: Option<bool> = .None,
     /// A session row can be dragged. A pane row can be named, in place.
