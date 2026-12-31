@@ -14,6 +14,7 @@ use phux_protocol::v2::words::Target;
 use serde_json::{Value, json};
 
 use super::aim::read;
+use super::asks::at_of;
 use super::open::is_taken;
 use super::{
     Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Server, codes, no_session, old,
@@ -140,6 +141,7 @@ fn placed_words(operation: &str, blocks: &[(&str, &One)]) -> Value {
     let mut said = json!({ "schema_version": 1, "operation": operation });
     for (name, one) in blocks {
         said[format!("{name}terminal_id")] = one.number.into();
+        said[format!("{name}at")] = at_of(one.number).into();
         said[format!("{name}block")] = one.key.to_string().into();
     }
     said

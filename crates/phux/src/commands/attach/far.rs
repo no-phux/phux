@@ -47,7 +47,7 @@ pub(super) use failed::{none_runs, tried};
 use here::is_number;
 pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
-pub(crate) use named::{address, as_written, from_here, on_there};
+pub(crate) use named::{address, as_written, from_here, on_there, told_here, with_computer};
 pub(crate) use old::is_old;
 pub(crate) use ways::has_started;
 #[cfg(test)]

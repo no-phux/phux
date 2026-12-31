@@ -120,11 +120,13 @@ export type HostSessionJson = {
 
 export type InsertPaneDocument = {
   readonly direction: string;
+  readonly new_at: string;
   readonly new_terminal_id: number;
   readonly operation: string;
   readonly ratio: number;
   readonly schema_version: 1;
   readonly session_id: number;
+  readonly target_at: string;
   readonly target_terminal_id: number;
 };
 
@@ -161,8 +163,10 @@ export type MovePaneDocument = {
   readonly ratio: number;
   readonly schema_version: 1;
   readonly session_id: number;
+  readonly source_at: string;
   readonly source_session_id?: number | null;
   readonly source_terminal_id: number;
+  readonly target_at: string;
   readonly target_terminal_id: number;
 };
 
@@ -249,6 +253,7 @@ export type RunDocument = {
 };
 
 export type ScreenState = {
+  readonly at?: string | null;
   readonly cells?: readonly CellInfo[] | null;
   readonly cols: number;
   readonly cursor: CursorState | null;
@@ -330,9 +335,11 @@ export type SurfaceSnapshotDocument = {
 };
 
 export type SwapPaneDocument = {
+  readonly first_at: string;
   readonly first_terminal_id: number;
   readonly operation: string;
   readonly schema_version: 1;
+  readonly second_at: string;
   readonly second_terminal_id: number;
   readonly session_id: number;
 };

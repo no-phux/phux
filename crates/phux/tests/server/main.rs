@@ -54,6 +54,7 @@ mod dialogs;
 mod door;
 mod enrolled;
 mod far_tiles;
+mod far_verbs;
 mod files;
 mod first_use;
 mod for_reader;

@@ -29,10 +29,10 @@ and grant results out of logs.
 | `notify`, `seen` | Respectively `terminal` and `note`; `terminals`. |
 | `open-url`, `pane link`, `reopen` | Respectively `url`, `opened`; `id`, `link`; `terminal_id` (string). |
 | `tag add`, `tag rm`, `tag ls` | `action`, `terminals[]` (`terminal`, `tags`). |
-| `insert-pane`, `swap-pane` | `operation`, `session_id`. Insert adds `target_terminal_id`, `new_terminal_id`, `direction`, `ratio`. Swap adds `first_terminal_id`, `second_terminal_id`. |
+| `insert-pane`, `swap-pane` | `operation`, `session_id`. Insert adds `target_terminal_id`, `new_terminal_id`, `direction`, `ratio`. Swap adds `first_terminal_id`, `second_terminal_id`. Beside each `…terminal_id`, here and in the next two rows, `…at` is the target for it: `@N`, or `HOST/@N` on another computer, where the number is of that computer. |
 | `slot add`, `slot out`, `slot next`, `slot prev` | `operation`, `session_id`, `terminal_id`. Add includes `slot_terminal_id`. Out includes `direction`, `ratio`. |
 | `mv` | Pane placement: `operation`, `session_id`, `source_terminal_id`, `target_terminal_id`, `direction`, `ratio`; cross-session adds `source_session_id`, `cross_session`. Session destination uses the organization receipt below. |
-| `rm`, `lock`, `unlock`, `relaunch` | Organization commit: `verb`, `target`, `key`, `revision`, `terminal_id`. Raw relaunch may instead report `verb`, `operation`, `admission`, `execution`. |
+| `rm`, `lock`, `unlock`, `relaunch` | Organization commit: `verb`, `target` (`HOST/@N` on another computer), `key`, `revision`, `terminal_id`. Raw relaunch may instead report `verb`, `operation`, `admission`, `execution`. |
 | `restore` | `restored[]`. Dry run (`dry_run: true`): `key`, `action`. Applied: `key`, `result`, plus `terminal_id` on relaunch or `code`, `message`, `review` on refusal. |
 | [`archive import`](./compatibility.md#session-archive-json) | `--plan --json` wraps lines. Otherwise, with or without `--json`: v2 `restored[]`, `skipped_existing[]`, optional `warnings[]` (`session`, `message`), `failed[]` (`name`, `reason`, exit 1). |
 | `organize` | `operation`, `dry_run`, `creates[]` (`session`, `repository`), `moves[]` (a tab: `blocks`, `from`, `to`, and how many `belong` there), `renames[]` (`from`, `to`), `stays[]` (`blocks`, `session`, `why`), `failures[]`. Undo: `operation`, `undone`, `failures[]`. Exit 1 when something failed. |
