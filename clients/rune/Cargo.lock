@@ -3468,7 +3468,7 @@ dependencies = [
 
 [[package]]
 name = "phux-rune"
-version = "0.1.111"
+version = "0.1.112"
 dependencies = [
  "bytes",
  "futures-lite",

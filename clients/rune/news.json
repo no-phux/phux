@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-31",
+    "title": "Make new identities ML-DSA-87",
+    "body": "In 0.1.112."
+  },
+  {
+    "date": "2026-12-31",
     "title": "Read the newest commit without a pipe that can break",
     "body": "In 0.1.111."
   },
@@ -392,11 +397,6 @@
   {
     "date": "2026-12-21",
     "title": "Keep phone labels stable while revealing a selection",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Unify phone keys and group panes by tab in Sessions",
     "body": "In 0.1.100."
   }
 ]
