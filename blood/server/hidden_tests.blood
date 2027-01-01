@@ -6,7 +6,7 @@ priv fn all_of(session: wire.SessionKey, but: Option<wire.Verb> = .None) -> Vec<
 }
 
 /// Everything that it was sent since the last time, as it is on the wire.
-priv fn Bench.sent(mut b: Bench, client: u32) -> Vec<u8> {
+pub fn Bench.sent(mut b: Bench, client: u32) -> Vec<u8> {
     let all = std.bytes.Bytes.new()
     while true {
         let was = all.len()
