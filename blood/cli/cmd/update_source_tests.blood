@@ -44,7 +44,7 @@ test "Homebrew is known by its cellar and its prefix" {
 
 test "cargo is known at home and elsewhere" {
     let i = detect(probe("/home/ada/.cargo/bin/phux"))
-    assert i.source is .Cargo && native(i).contains("\"$$PWD/target/blood/web\"") && native(i).contains("cargo install --locked --path crates/phux")
+    assert i.source is .Cargo && native(i).contains("just rebuild")
     let p = probe("/opt/cargo/bin/phux")
     p.cargo = "/opt/cargo"
     assert detect(p).source is .Cargo
