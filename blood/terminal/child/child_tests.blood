@@ -101,3 +101,33 @@ test "nor where the system can not close them all at once" {
         std.test.assert_eq("open", found_open()?, "0 1 2 ")
     }
 }
+
+/// A socket that came from elsewhere, where nobody asked macOS to leave out the signal.
+priv fn leave_signal(sock: std.os.Fd) needs { std.os.Libc } fails { std.os.Errno } {
+    if std.os.target() is .MacOs { std.os.set_option(sock, std.os.SOL_SOCKET, std.os.SO_NOSIGPIPE, 0)? }
+}
+
+/// What it came to, once to somebody who is there and then to nobody.
+priv fn sent_to_nobody(c: Child, first: bool) -> Option<i32> needs { Tty } fails { std.os.Errno } {
+    let (ours, theirs) = std.os.unix_pair()?
+    let before = try { leave_signal(ours)?; if first { send_terminal(ours, c)? } }
+    std.os.close_quiet(move theirs)
+    let after = try send_terminal(ours, c)
+    std.os.close_quiet(move ours)
+    move before?
+    match after { .Ok(_) => .None, .Err(e) => .Some(e.code) }
+}
+
+test "a terminal for a process that is gone is refused, and no signal ends this one" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let c = Child.start(run_of(["true"]), Size { cols: 80, rows: 24 })?
+        let (one, two) = (try sent_to_nobody(c, true), try sent_to_nobody(c, false))
+        // The terminal of a program that ended takes nothing either.
+        let (_, how) = all_of(mut c)
+        let written = c.write(b"too late")
+        c.close()
+        assert how == Outcome.Exited(0)
+        assert one? == Option.Some(std.os.EPIPE) && two? == Option.Some(std.os.EPIPE)
+        assert !(written is .Nothing)
+    }
+}

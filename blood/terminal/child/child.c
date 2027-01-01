@@ -239,6 +239,23 @@ int phux_longest_line(int fd) {
     return (int)(most > least ? most : least);
 }
 
+// Writing to one that is gone must not end the server with SIGPIPE.
+#ifdef __linux__
+#define QUIET MSG_NOSIGNAL
+static int is_quiet(int sock) { (void)sock; return 1; }
+#else
+#define QUIET 0
+static int is_quiet(int sock) {
+    int is = 0, on = 1;
+    socklen_t len = sizeof is;
+    if (getsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &is, &len) == 0 && is) return 1;
+    if (setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on) == 0) return 1;
+    // So macOS says that the other end is closed.
+    if (errno == EINVAL) errno = EPIPE;
+    return 0;
+}
+#endif
+
 static ssize_t pass(int sock, int *fd, int out) {
     char byte = 'f';
     struct iovec io = {&byte, 1};
@@ -251,7 +268,8 @@ static ssize_t pass(int sock, int *fd, int out) {
     if (out) {
         c->cmsg_level = SOL_SOCKET, c->cmsg_type = SCM_RIGHTS, c->cmsg_len = CMSG_LEN(sizeof(int));
         memcpy(CMSG_DATA(c), fd, sizeof(int));
-        do n = sendmsg(sock, &m, 0); while (n < 0 && errno == EINTR);
+        if (!is_quiet(sock)) return -1;
+        do n = sendmsg(sock, &m, QUIET); while (n < 0 && errno == EINTR);
         return n;
     }
     do n = recvmsg(sock, &m, 0); while (n < 0 && errno == EINTR);
