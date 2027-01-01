@@ -5,8 +5,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use jiff::Timestamp;
-use phux_server::workload::WorkloadPaths;
-use phux_server::workload::tickets::{self, MintedTicket, TAB_SECONDS};
+use phux_edge::workload::WorkloadPaths;
+use phux_edge::workload::tickets::{self, MintedTicket, TAB_SECONDS};
 use serde_json::json;
 
 use super::browser_link::{link_to, says_how_it_opens};

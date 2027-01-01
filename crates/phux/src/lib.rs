@@ -16,6 +16,7 @@ extern crate usage as usage_rs;
 use std::ffi::OsStr;
 use std::process::ExitCode;
 
+pub(crate) use argv::json_output_requested;
 use commands::Command;
 use dispatch::dispatch;
 #[cfg(test)]
@@ -31,6 +32,7 @@ mod output;
 
 mod actions;
 mod argv;
+mod argv_stdin;
 mod capabilities;
 mod commands;
 mod dispatch;
@@ -169,18 +171,6 @@ const fn is_interactive_client(cli: &Cli) -> bool {
     }
 }
 
-pub(crate) fn json_output_requested() -> bool {
-    // usage-rs treats attached values as the same presence flag, even false
-    // or an empty value. Match that grammar before parser/preflight errors.
-    argv::argv()
-        .iter()
-        .take_while(|arg| *arg != "--")
-        .any(|arg| {
-            let bytes = arg.as_encoded_bytes();
-            bytes == b"--json" || bytes.starts_with(b"--json=")
-        })
-}
-
 /// `phux mcp`. In a pane of a 1.x server the tools are those of its program.
 fn serve_tools(args: &[std::ffi::OsString]) -> ExitCode {
     let tools = Command::Mcp(commands::McpArgs {
@@ -311,6 +301,7 @@ fn answered_before_parsing(args: &[std::ffi::OsString]) -> Option<ExitCode> {
 }
 
 fn run_cli() -> ExitCode {
+    argv::set(argv_stdin::words());
     commands::around::set(&commands::for_pairing::Phux);
     let raw: Vec<std::ffi::OsString> = argv::argv().to_vec();
     if let Some(code) = answered_before_parsing(&raw[1..]) {
