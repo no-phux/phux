@@ -1,0 +1,89 @@
+/// What one server process leaves for the next.
+namespace agents
+
+priv const S: u64 = 1_000_000_000
+priv fn when(s: u64) -> Now { Now { at: wire.Stamp { n: 1_000_000 + s * 1000 }, ns: s * S } }
+priv fn asks(id: str, n: u64) -> Call {
+    Call { method: "ask", args: wire.Opaque { format: "terminal.ask/1", bytes: std.bytes.of_str("{\"id\":\"$id\",\"question\":\"Go?\"}") }, operation: .Some(wire.OperationId { hi: 1, lo: n }) }
+}
+priv fn replied(mut s: Seat, c: Call) -> str {
+    match try s.call(c, .None, when(9)) { .Ok(o) => std.text.from_utf8_lossy(o.bytes), .Err(no) => "no: ${no.why}" }
+}
+priv fn tees() -> Book {
+    let b = Book.new()
+    b.add(Manifest.read("kind = \"t\"\nname = \"tee\"\nbinaries = [\"t\"]") ?? { assert false; return b })
+    b
+}
+priv const THEM: [str; 1] = ["t"]
+priv fn in_front() -> Option<Option<Group>> { .Some(.Some(Group { pgid: 7, started: .Some(1), argv: THEM.to_vec() })) }
+
+/// Its hook said that it is done.
+priv fn done() -> Seat {
+    let s = Seat.new(Pace {}, when(0))
+    s.hears(tees(), s.finder.look(tees(), in_front(), .None, S))
+    let call = Call { method: "report", args: wire.Opaque { format: "terminal.report/1", bytes: std.bytes.of_str("{\"activity\":\"done\"}") } }
+    assert (try s.reports(tees(), call, when(5))).is_ok() && s.status(book()).activity == .Known(.Done)
+    s
+}
+
+/// As the next process reads it.
+priv fn next(s: Seat) -> Seat {
+    let notes = s.written()
+    notes.push(("status", wire.as_json(s.status(book()))))
+    let all = [(one.0.clone(), std.json.Value.parse(one.1) ?? { assert false; std.json.Value.Null }) for one in notes]
+    Seat.goes_on({ name => if (all.find { one => one.0 == name }) is .Some(one) { .Some(one.1.clone()) } else { .None } }, "", Pace {}, when(20))
+}
+
+test "a question stays open, and the call that asked it is not done twice" {
+    let s = Seat.new(Pace {}, when(0))
+    let first = replied(mut s, asks("q", 1))
+    let refused = replied(mut s, asks("", 2))
+    assert first.contains("revision") && refused.starts_with("no: ")
+    let t = next(s)
+    assert t.question.open == s.question.open && t.question.open is .Some(_)
+    std.test.assert_eq("asked again", replied(mut t, asks("q", 1)), first)
+    std.test.assert_eq("refused again", replied(mut t, asks("", 2)), refused)
+}
+
+test "what a hook said stands until its agent is found, and then as if it was just said" {
+    let s = done()
+    let t = next(s)
+    assert t.status(book()) == s.status(book())
+    t.hears(tees(), t.finder.look(tees(), in_front(), .None, 21 * S))
+    assert t.status(book()) == s.status(book())
+}
+
+test "an agent that is not there any more is let go" {
+    let t = next(done())
+    assert t.status(book()).detail is .Some(_)
+    for n in 21..24 { t.hears(tees(), t.finder.look(tees(), .Some(.Some(Group { pgid: 9, argv: ["sh"] })), .None, n * S)) }
+    let left = if t.status(book()).detail is .Some(d) { d.text() } else { "" }
+    assert !left.contains("\"agent\":\"t\"") && !left.contains("tee")
+}
+
+test "what became of an answer is known, and nobody can tell it of one that waits" {
+    let a = Answers.new()
+    let of = Of { block: wire.BlockKey {}, ask: wire.AskId.new("q")?, revision: 3 }
+    let became: Vec<Option<Said>> = [.Some(Said { verdict: .Taken }), .Some(Said { verdict: .Refused, why: .Some("it \"says\" no") }), .Some(Said { verdict: .TooLate }), .None]
+    for said in became {
+        a.all.push(Given { operation: wire.OperationId { hi: 0, lo: a.all.len() }, of: of.clone(), run: .None, waiting: [], said: said.clone() })
+    }
+    let b = Answers.new()
+    for text in a.texts() { b.know(std.json.Value.parse(text)?) }
+    for bad in ["1", "[]", "[1,2,3]", "[\"x\",[],null]"] { b.know(std.json.Value.parse(bad)?) }
+    assert b.all.len() == 4 && b.all.all { one => one.of == of }
+    assert b.all[0].said == Option.Some(Said { verdict: .Taken }) && b.all[1].said == a.all[1].said
+    assert b.all[2].said == a.all[2].said && b.all[3].said == Option.Some(Said.unknown())
+}
+
+test "a command that runs on ends at the next server, and one that is over does not again" {
+    let s = Seat.new(Pace {}, when(0))
+    s.runs(.Some("make"))
+    s.wears("X")
+    let t = next(s)
+    let _ = t.ran(.Some(3))
+    let u = next(t)
+    let _ = u.ran(.Some(0))
+    let said = if u.status(book()).detail is .Some(d) { d.text() } else { "" }
+    assert said.contains("\"exit\":3") && said.contains("\"icon\":\"X\"")
+}

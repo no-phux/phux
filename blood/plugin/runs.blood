@@ -1,0 +1,105 @@
+/// The last runs of actions and hooks, one line of JSON each. Whoever runs one writes it down, and `phux plugin log`
+/// reads it. That it can not be written stops nobody.
+namespace plugin
+
+pub const RUNS: str = "plugin-runs.jsonl"
+pub const MOST_RUNS: u64 = 100
+priv const MOST_SAID: u64 = 4096
+priv const SHORTEN_AT: u64 = 1048576
+
+pub struct RunRecord {
+    pub at_unix_ms: u64,
+    /// `action`, `hook` or `startup`.
+    pub kind: str,
+    pub plugin_id: Option<str> = .None,
+    pub name: str,
+    pub command: Vec<str> = [],
+    /// `completed`, `timed_out`, or `started`: phux became the program and can not say how it ended.
+    pub outcome: Option<str> = .None,
+    pub exit_code: Option<i32> = .None,
+    pub duration_ms: u64 = 0,
+    pub stdout: str = "",
+    pub stderr: str = "",
+    pub error: Option<str> = .None,
+    /// Of a program that the server keeps running.
+    pub note: Option<str> = .None,
+}
+
+pub fn RunRecord.is_good(r: RunRecord) -> bool { r.error is .None && r.outcome == .Some("completed") && r.exit_code == .Some(0) }
+
+pub fn RunRecord.has_only_started(r: RunRecord) -> bool { r.error is .None && r.outcome == .Some("started") }
+
+/// The end of a text, and how much is missing.
+pub fn end_of(text: str) -> str {
+    if text.len() <= MOST_SAID { return text.clone() }
+    let from = text.len() - MOST_SAID
+    while from < text.len() && text.byte(from) & 0xc0 == 0x80 { from += 1 }
+    "[... ${from} bytes truncated]\n${text[from..]}"
+}
+
+pub fn RunRecord.json(r: RunRecord) -> str {
+    let o = std.json.object()
+    o.push("at_unix_ms", std.json.Value.from_u64(r.at_unix_ms))
+    o.push("kind", .Str { value: r.kind.clone() })
+    o.push("plugin_id", text_or_null(r.plugin_id))
+    o.push("name", .Str { value: r.name.clone() })
+    o.push("command", std.json.Value.parse(std.json.encode(r.command)) ?? .Null)
+    o.push("outcome", text_or_null(r.outcome))
+    o.push("exit_code", if r.exit_code is .Some(n) { std.json.Value.from_i64(n.to_i64()) } else { .Null })
+    o.push("duration_ms", std.json.Value.from_u64(r.duration_ms))
+    o.push("stdout", .Str { value: r.stdout.clone() })
+    o.push("stderr", .Str { value: r.stderr.clone() })
+    o.push("error", text_or_null(r.error))
+    if r.note is .Some(_) { o.push("note", text_or_null(r.note)) }
+    o.finish().encode()
+}
+
+pub fn text_or_null(text: Option<str>) -> std.json.Value { if text is .Some(t) { .Str { value: t.clone() } } else { .Null } }
+
+priv fn RunRecord.of(line: str) -> Option<RunRecord> {
+    let v = std.json.Value.parse(line) ?? { return .None }
+    let command: Vec<str> = []
+    if v.get_view("command") is .Some(.List { items }) { for i in 0..items.len() { if items[i] is .Str { value } { command.push(value.clone()) } } }
+    .Some(RunRecord {
+        at_unix_ms: number(v, "at_unix_ms")?.to_u64(), kind: word(v, "kind")?, plugin_id: word(v, "plugin_id"), name: word(v, "name")?, command,
+        outcome: word(v, "outcome"), exit_code: if number(v, "exit_code") is .Some(n) { .Some(n.to_i32()) } else { .None },
+        duration_ms: number(v, "duration_ms")?.to_u64(), stdout: word(v, "stdout")?, stderr: word(v, "stderr")?, error: word(v, "error"), note: word(v, "note"),
+    })
+}
+
+pub fn word(v: std.json.Value, key: str) -> Option<str> { if v.get_view(key) is .Some(.Str { value }) { .Some(value.clone()) } else { .None } }
+pub fn number(v: std.json.Value, key: str) -> Option<i64> { if v.get_view(key) is .Some(n) { n.as_i64() } else { .None } }
+
+/// Writes one down in the state folder `state`.
+pub fn note_run(state: str, r: RunRecord) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { config.Trouble } {
+    let path = std.path.join(state, RUNS)
+    if place.guard.forbidden(path) is .Some(no) { fail trouble(no) }
+    std.sys.Fs.make_dir_all(state) catch { e => { fail failed(e) } }
+    let fd = std.sys.Fs.open(path, .ReadWriteCreate) catch { e => { fail failed(e) } }
+    defer std.sys.Fs.close_quiet(move fd)
+    let until = std.sys.Clock.now() + 250 * 1000000
+    while (try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)) is .Err(e) {
+        if !(e.kind is .WouldBlock) { fail failed(e) }
+        if std.sys.Clock.now() > until { fail trouble("plugin run log is busy") }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    let old = text_or_empty(path)?
+    let text = "${r.json()}\n"
+    if old.len() + text.len() > SHORTEN_AT {
+        let lines = [l.clone() for l in "${old}${text}".split("\n") if !l.is_empty()]
+        let from = lines.len() - std.num.min(lines.len(), MOST_RUNS)
+        std.sys.Fs.truncate(fd, 0) catch { e => { fail failed(e) } }
+        old = ""
+        text = "${std.text.join([lines[i].clone() for i in from..lines.len()], "\n")}\n"
+    }
+    let done: u64 = 0
+    while done < text.len() { done += std.sys.Fs.write_at(fd, old.len() + done, std.bytes.of_str(text[done..])) catch { e => { fail failed(e) } } }
+}
+
+/// The newest of them, the oldest first.
+pub fn runs(state: str) -> Vec<RunRecord> needs { std.sys.Fs } fails { config.Trouble } {
+    let all: Vec<RunRecord> = []
+    for line in text_or_empty(std.path.join(state, RUNS))?.split("\n") { if RunRecord.of(line) is .Some(r) { all.push(r) } }
+    let from = all.len() - std.num.min(all.len(), MOST_RUNS)
+    [all[i].clone() for i in from..all.len()]
+}

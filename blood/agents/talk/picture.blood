@@ -1,0 +1,133 @@
+/// What a conversation shows, kept within its limits, and what of it was not told yet. What changes twice before it is
+/// told is told once, so news never pile up.
+namespace agents
+
+/// Room in a cut and in a chunk for what is not an entry: its state and the names of its fields.
+priv const AROUND: u64 = 4 * 1024
+
+@derive(Copy, Eq)
+priv enum ToldOf {
+    /// Nobody heard of it.
+    No,
+    /// They know another one of this name.
+    Old,
+    /// They know it with this much of its text.
+    Upto(u64),
+}
+
+/// An entry, and how large it is as JSON.
+priv struct HeldEntry { entry: Entry, bytes: u64, told: ToldOf }
+
+pub struct TalkPicture {
+    priv held: Vec<HeldEntry> = [],
+    priv bytes: u64 = 0,
+    priv older: bool = false,
+    pub state: TalkState = TalkState {},
+    /// Entries that are told and gone.
+    priv drops: Vec<str> = [],
+    priv older_told: bool = false,
+    priv state_told: TalkState = TalkState {},
+}
+
+/// With the comma behind it.
+priv fn size_of_entry(entry: Entry) -> u64 { std.json.encode(entry).len() + 1 }
+
+priv fn HeldEntry.is_told(h: HeldEntry) -> bool { h.told == .Upto(h.entry.text.len()) }
+
+priv fn HeldEntry.change(h: HeldEntry) -> TalkChange {
+    if h.told is .Upto(told) { .Add(AddText { id: h.entry.id.clone(), text: h.entry.text[told..].clone() }) } else { .Put(h.entry.clone()) }
+}
+
+priv fn TalkPicture.at(p: TalkPicture, id: str) -> Option<u64> { p.held.find_index { h => h.entry.id == id } }
+
+pub fn TalkPicture.get(p: TalkPicture, id: str) -> Option<Entry> { .Some(p.held[p.at(id)?].entry.clone()) }
+
+/// Forgets everything but the state.
+pub fn TalkPicture.begin(mut p: TalkPicture) { p = TalkPicture { state: p.state.clone() } }
+
+priv fn TalkPicture.sets(mut p: TalkPicture, at: u64, entry: Entry, told: ToldOf) {
+    let bytes = size_of_entry(entry)
+    p.bytes = p.bytes - p.held[at].bytes + bytes
+    p.held[at] = HeldEntry { entry: entry.clone(), bytes, told }
+}
+
+/// Puts an entry where `TalkCut.take` puts it.
+pub fn TalkPicture.put(mut p: TalkPicture, entry: Entry) {
+    let told: ToldOf = .No
+    if p.at(entry.id) is .Some(at) {
+        let had = p.held[at].clone()
+        if had.entry == entry { return }
+        if had.told != .No { told = .Old }
+        if had.entry.queued == entry.queued { p.sets(at, entry, told); return p.keep_limits() }
+        p.bytes -= had.bytes
+        let _ = p.held.remove(at) ?? { return }
+    }
+    let at = p.held.len()
+    while !entry.queued && at > 0 && p.held[at - 1].entry.queued { at -= 1 }
+    let bytes = size_of_entry(entry)
+    p.held.insert(at, HeldEntry { entry: entry.clone(), bytes, told }) ?? {}
+    p.bytes += bytes
+    p.keep_limits()
+}
+
+/// Puts more text at the end of an entry, as far as there is room.
+pub fn TalkPicture.add(mut p: TalkPicture, id: str, text: str) {
+    let at = p.at(id) ?? { return }
+    if p.held[at].entry.truncated { return }
+    let had = p.held[at].clone()
+    let whole = "${had.entry.text}$text"
+    if whole.len() > MOST_TEXT {
+        p.sets(at, Entry { text: clipped(whole, MOST_TEXT), truncated: true, ..had.entry.clone() }, if had.told == .No { .No } else { .Old })
+    } else {
+        p.held[at].entry.text = whole
+        p.held[at].bytes += written_len(text)
+        p.bytes += written_len(text)
+    }
+    p.keep_limits()
+}
+
+pub fn TalkPicture.drop(mut p: TalkPicture, id: str) { if p.at(id) is .Some(at) { p.remove(at) } }
+
+priv fn TalkPicture.remove(mut p: TalkPicture, at: u64) {
+    let held = p.held.remove(at) ?? { return }
+    p.bytes -= held.bytes
+    if held.told != .No { p.drops.push(held.entry.id) }
+}
+
+priv fn TalkPicture.keep_limits(mut p: TalkPicture) {
+    while p.held.len() > MOST_ENTRIES || p.bytes > MOST_CUT - AROUND { p.remove(0); p.older = true }
+}
+
+pub fn TalkPicture.has_news(p: TalkPicture) -> bool {
+    !p.drops.is_empty() || p.older != p.older_told || p.state != p.state_told || p.held.any { h => !h.is_told() }
+}
+
+/// All of it, told now.
+pub fn TalkPicture.cut(mut p: TalkPicture) -> TalkCut {
+    p.drops = []
+    p.older_told = p.older
+    p.state_told = p.state.clone()
+    for i in 0..p.held.len() { p.held[i].told = .Upto(p.held[i].entry.text.len()) }
+    TalkCut { entries: [h.entry.clone() for h in p.held], older: p.older, state: p.state.clone() }
+}
+
+/// What is to tell, as much as goes into one chunk, told now. Asked again it gives the rest, and nothing at the end.
+pub fn TalkPicture.changes(mut p: TalkPicture) -> Vec<TalkChange> {
+    let all: Vec<TalkChange> = []
+    for id in std.mem.take(mut p.drops) { all.push(.Drop(id.clone())) }
+    if p.older != p.older_told { p.older_told = p.older; all.push(.Older(p.older)) }
+    if p.state != p.state_told { p.state_told = p.state.clone(); all.push(.State(p.state.clone())) }
+    // Names are short, so two hundred of them take less than their room.
+    let room = MOST_CHUNK - AROUND
+    for one in all { room = room.saturating_sub(one.json().len() + 1) }
+    for i in 0..p.held.len() {
+        if p.held[i].is_told() { continue }
+        let change = p.held[i].change()
+        let size = change.json().len() + 1
+        if size > room { break }
+        room -= size
+        p.held[i].told = .Upto(p.held[i].entry.text.len())
+        all.push(change)
+    }
+    all
+}

@@ -1,0 +1,24 @@
+/// The files that are in this program: the plugins that phux brings along, and the starter settings.
+namespace plugin
+
+pub shareable extern service Carried {
+    fn read(file: u32, part: u32, mut to: [u8]) -> u64 = "phux_carried"
+}
+
+pub struct File { pub name: str, pub text: str }
+
+pub fn carried() -> Vec<File> needs { Carried } {
+    let out: Vec<File> = []
+    loop {
+        let name = part_of(out.len().to_u32(), 0)
+        if name.is_empty() { return out }
+        out.push(File { text: part_of(out.len().to_u32(), 1), name })
+    }
+}
+
+priv fn part_of(file: u32, part: u32) -> str needs { Carried } {
+    let none: [u8; 1] = [0]
+    let bytes: Vec<u8> = Vec.filled(Carried.read(file, part, mut none), 0)
+    let _ = Carried.read(file, part, mut bytes)
+    std.text.from_utf8_lossy(bytes)
+}

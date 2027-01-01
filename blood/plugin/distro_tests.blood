@@ -1,0 +1,44 @@
+namespace plugin
+
+test "a distro is switched on, over to another and off, and a person's notes stay" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Env.Test } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let base = std.sys.Fs.resolve(dir.path())?
+        std.sys.Env.Test.set("XDG_DATA_HOME", "${base}/data")
+        std.sys.Env.Test.set("HOME", base)
+        std.sys.Fs.make_dir_all("${base}/distros/one")?
+        std.sys.write_text("${base}/distros/one/one.toml", "[sidebar]\nwidth = 31\n")?
+        std.sys.write_text("${base}/two.toml", "[sidebar]\nwidth = 32\n")?
+        std.sys.write_text("${base}/bad.toml", "[sidebar]\nwidht = 32\n")?
+        let dirs: Vec<str> = ["${base}/distros"]
+        assert distros(dirs)?.len() == 1
+        let one = find_distro("one", dirs)?
+        assert one == "${base}/distros/one/one.toml" && (try find_distro("none", dirs)).is_err() && (try find_distro("a b", dirs)).is_err()
+        let path = "${base}/config.toml"
+        for before in ["", "# mine\nextends = [\"./two.toml\"]  # why\n\n[sidebar]\nenabled = true\n", "# mine\n[sidebar]\nenabled = true\n"] {
+            std.sys.write_text(path, before)?
+            assert chosen_distro(path)? is .None
+            choose_distro(path, .Some(one.clone()), "0.194.0")?
+            std.test.assert_eq("on", chosen_distro(path)?, .Some(one.clone()))
+            assert config.load_file(path, config.Limits {})?.config.sidebar.width == (if before.contains("two") { 32 } else { 31 })
+            choose_distro(path, .Some("${base}/two.toml"), "0.194.0")?
+            std.test.assert_eq("over", chosen_distro(path)?, .Some("${base}/two.toml"))
+            assert (try choose_distro(path, .Some("${base}/bad.toml"), "0.194.0")).is_err()
+            choose_distro(path, .None, "0.194.0")?
+            let after = std.sys.Fs.read_text(path)?
+            assert chosen_distro(path)? is .None && !after.contains(MARK) && config.load_file(path, config.Limits {})?.config.sidebar.width == (if before.contains("two") { 32 } else { config.Config {}.sidebar.width })
+            for line in before.split("\n") { assert line.starts_with("extends") || after.contains(line) }
+        }
+    }
+    let noted = "extends = [\n  # phux-managed-distro\n  # the good one\n  \"/a\", # really\n  \"/b\",\n]\n"
+    let e = extends_in(noted)? ?? { fail trouble("none") }
+    assert take_ours(noted, e, 0) == "extends = [\n  # the good one\n  # really\n  \n  \"/b\",\n]\n"
+}
+
+test "a layer goes below every other" {
+    assert extended_first("# a\n[x]\nb = 1\n", "l.toml")? == "extends = [\"l.toml\"]\n# a\n[x]\nb = 1\n"
+    assert extended_first("extends = [ \"o\" ] # k\n", "l.toml")? == "extends = [\"l.toml\",  \"o\" ] # k\n"
+    assert extended_first("extends = []\n", "l.toml")? == "extends = [\"l.toml\"]\n"
+    assert (try extended_first("extends = [\"l.toml\"]\n", "l.toml")) is .Err(_)
+}

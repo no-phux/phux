@@ -1,0 +1,54 @@
+/// What the programs that the server keeps running for plugins say. Each has a file, and the older ones behind it are
+/// named `.1` and so on. The server writes them.
+namespace plugin
+
+pub struct Log { pub plugin: str, pub startup: str, pub path: str }
+
+/// Each log in `state`, the folder of that server.
+pub fn logs(state: str) -> Vec<Log> needs { std.sys.Fs } fails { config.Trouble } {
+    let root = std.path.join(state, "plugin-startup")
+    let out: Vec<Log> = []
+    for dir in sorted_in(root)? {
+        if !(dir.kind is .Dir) { continue }
+        for file in sorted_in(std.path.join(root, dir.name))? {
+            let name = file.name.strip_suffix(".log") ?? { continue }
+            if name.is_empty() || name.contains(".") { continue }
+            out.push(Log { plugin: dir.name.clone(), startup: name.clone(), path: "${root}/${dir.name}/${file.name}" })
+        }
+    }
+    out
+}
+
+priv fn sorted_in(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { config.Trouble } {
+    let all = std.sys.Fs.list(dir) catch { e => if e.kind is .NotFound { return [] } else { fail failed(e) } }
+    all.sort_by { (a: std.sys.DirEntry, b: std.sys.DirEntry) -> std.Ordering => a.name.cmp(b.name) }
+    all
+}
+
+/// Its last `most` lines. Where the file has just been begun anew, the one before it has the rest.
+pub fn Log.tail(l: Log, most: u64) -> Vec<str> needs { std.sys.Fs } fails { config.Trouble } {
+    if most == 0 { return [] }
+    let now = last_of(lines_in(l.path)?, most)
+    if now.len() == most { return now }
+    let out = last_of(lines_in("${l.path}.1")?, most - now.len())
+    out.append_move(now)
+    out
+}
+
+priv fn last_of(all: Vec<str>, most: u64) -> Vec<str> { [all[i].clone() for i in all.len() - std.num.min(all.len(), most)..all.len()] }
+
+priv fn lines_in(path: str) -> Vec<str> needs { std.sys.Fs } fails { config.Trouble } {
+    if !config.is_file(path) { return [] }
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: at } => { fail trouble("${path}: ${config.io_reason(std.sys.IoError { kind, path: at })}") },
+        std.Malformed { .. } => { fail trouble("${path}: stream did not contain valid UTF-8") },
+    }
+    lines_of(text)
+}
+
+/// The lines of a text, without a last empty one.
+pub fn lines_of(text: str) -> Vec<str> {
+    let all = [l.strip_suffix("\r") ?? l.clone() for l in text.split("\n")]
+    if all[all.len() - 1].is_empty() { all.truncate(all.len() - 1) }
+    all
+}

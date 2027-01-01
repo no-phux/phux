@@ -1,0 +1,32 @@
+namespace plugin
+
+priv const HOOKS: str = r#"
+[[hooks.pane-exit]]
+when = { exit-code = 0 }
+action = { kind = "run", command = "never" }
+[[hooks.pane-exit]]
+when = { session-startswith = "wo", exit-code = "*" }
+action = { kind = "run", command = ["a", "b c"] }
+[[hooks.pane-exit]]
+action = { kind = "run", command = "too late" }
+[[hooks.client-attached]]
+action = "detach"
+[[hooks.client-attached]]
+action = { kind = "run", command = "consumed" }
+"#
+
+priv fn found(move name: str, move facts: Vec<(str, str)>) -> Vec<HookRun> needs { std.sys.Fs } fails { config.Trouble } {
+    hooks(config.load_text(HOOKS, "c.toml", config.Limits {})?.config, [], Happened { name, facts }, "/s", "/state")
+}
+
+test "the first entry that fits runs, and no other" {
+    let runs: Vec<HookRun> = []
+    provide { std.sys.Host } { runs = found("pane-exit", [("session", "work"), ("exit-code", "3"), ("terminal-id", "7")])? }
+    assert runs.len() == 1
+    assert runs[0].label == "hooks.pane-exit[1]" && runs[0].command == ["a", "b c"]
+    for pair in [("PHUX_EVENT", "pane-exit"), ("PHUX_EXIT_CODE", "3"), ("PHUX_TERMINAL_SERVER", "/s"), ("PHUX_SOCKET", "/s")] { assert runs[0].env.any({ e => e.0 == pair.0 && e.1 == pair.1 }) }
+}
+
+test "an entry with nothing to run here is the one all the same" {
+    provide { std.sys.Host } { assert found("client-attached", [("session", "work")])?.is_empty() }
+}
