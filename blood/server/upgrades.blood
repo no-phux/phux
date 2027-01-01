@@ -38,6 +38,8 @@ pub struct Upgrading {
 priv enum UpgradeStep {
     /// The program that is installed is looked at.
     Looks,
+    /// What waits for the store is tried once more. Everybody is still heard.
+    Keeps { until: u64 },
     /// What was asked for before is done.
     Calms,
     /// The terminals stop being typed into.
@@ -148,7 +150,7 @@ pub fn seen(path: str) -> Option<std.sys.Stat> needs { std.os.Libc } {
     .Some(std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path)) ?? { return .None }))
 }
 
-priv fn Loop.holds(mut l: Loop, move up: Upgrade) needs { std.os.Libc } {
+pub fn Loop.holds(mut l: Loop, move up: Upgrade) needs { std.os.Libc } {
     if move std.mem.replace(mut l.upgrade, .Some(move up)) is .Some(old) { (move old).close() }
 }
 
@@ -167,6 +169,8 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     } }
     let up = std.mem.take(mut l.upgrade) ?? { return }
     if l.ends is .Some(_) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "the server is ending")), now) }
+    if host.why_not_kept(up.step, now) is .Some(why) { return l.stays_for_store(mut host, move up, why, files, now) }
+    if up.step is .Keeps { .. } && !host.kept.waits.has_any() { l.withholds(mut host); up.step = .Calms }
     match up.step {
         // An agent that is asked about now would be forgotten.
         .Calms => if host.is_done() && !l.shells.talks.has_any() {
@@ -208,7 +212,7 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
                 return l.goes_on(mut host, move up, .None, now)
             }
         },
-        .Looks | .Tries => {},
+        .Looks | .Tries | .Keeps { .. } => {},
     }
     l.holds(move up)
 }
@@ -221,7 +225,7 @@ priv fn Loop.is_left(l: Loop) -> bool { !l.conns.any({ c => c.client is .Some(_)
 /// When the next step is due, whatever happens until then.
 pub fn Loop.upgrades_at(l: Loop, now: u64) -> Option<u64> {
     let .Some(up) = l.upgrade else { return .None }
-    match up.step { .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), .Edge => if l.outside.is_gone() && l.rests && l.logs.has_ended() { .Some(now) } else { .None }, .Helpers { .. } => .Some(now + CALMS_AGAIN_NS), _ => .None }
+    match up.step { .Keeps { until } | .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), .Edge => if l.outside.is_gone() && l.rests && l.logs.has_ended() { .Some(now) } else { .None }, .Helpers { .. } => .Some(now + CALMS_AGAIN_NS), _ => .None }
 }
 
 /// The program was tried, or can't be.
@@ -246,13 +250,8 @@ pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u
         return l.goes_on(mut host, move up, .Some(failed_as(.Refused, told)), now)
     }
     if up.step is .Looks {
-        host.upgrading.withholds = true
-        host.leaves_for_next()
-        host.ears.is_leaving(true)
-        host.asks_how_chats_began()
-        l.shuts_door()
-        l.outside.tell(.Hold(true))
-        up.step = .Calms
+        host.tries_store()
+        up.step = .Keeps { until: now + KEEPS_NS }
     } else {
         let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {}
         let own = Own.now(host.began_as, l.socket)
@@ -265,7 +264,7 @@ pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u
     l.holds(move up)
 }
 
-priv fn Loop.shuts_door(mut l: Loop) needs { Io } {
+pub fn Loop.shuts_door(mut l: Loop) needs { Io } {
     if l.shut_until is .None { l.shuts_doors() ?? {} }
     l.shut_until = .Some(NEVER)
 }
@@ -310,7 +309,7 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
 }
 
 /// This server stays. Who asked hears why, if they did not yet.
-priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<edge.No>, now: u64) needs { Io } {
+pub fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<edge.No>, now: u64) needs { Io } {
     let Upgrade { call, file, step, own, image, .. } = move up
     if move own is .Some(o) { (move o).close() }
     if move image is .Some(fd) { std.os.close_quiet(move fd) }
