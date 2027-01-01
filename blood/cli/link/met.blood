@@ -28,7 +28,7 @@ pub fn judged(socket: str, computer: str, wait: u64, why: phux.line.Trouble) -> 
         .Refused(no) if !computer.is_empty() && !(no.code is .PermissionDenied) => phux.link.no_way(no.message),
         .Newer | .NotLetIn(_) | .Refused(_) => phux.link.refusal(why),
         .Unreached { kind, why: said } => unreached(socket, kind, said),
-        .Silent(_) => phux.refused("timeout", "the server at ${socket} did not answer within ${phux.line.seconds(wait)} s", look(socket), 4),
+        .Silent(ns) => phux.refused("timeout", "the server at ${socket} did not answer within ${phux.line.seconds(ns)} s", look(socket), 4),
         _ => phux.refused("no_server", "no phux 2.0 server answers at ${socket}: ${why.text()}", look(socket), 1),
     }
 }

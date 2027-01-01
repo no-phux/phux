@@ -195,8 +195,10 @@ pub fn Line.soon(mut l: Line) -> wire.ToClient needs { Io } fails { Trouble } {
     }
     let had = l.came.len()
     let asked = false
+    // Before the greeting it can't be asked whether it is there.
+    let each = if l.hello.major == 0 { l.patience } else { l.patience / 2 }
     loop {
-        if l.next(.Some(std.sys.Clock.now() + l.patience / 2))? is .Some(m) { return m }
+        if l.next(.Some(std.sys.Clock.now() + each))? is .Some(m) { return m }
         if l.came.len() != had { had = l.came.len(); asked = false; continue }
         if asked || l.hello.major == 0 { fail .Silent(l.patience) }
         l.send(client.Ping { nonce: 0 })?

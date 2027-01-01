@@ -23,9 +23,12 @@ test "a newer phux is spoken of once" {
     }
 }
 
-test "settings that speak of updates, or of other files, keep it from looking" {
-    for text in ["[update]\ncheck = false", "update.check = false", " [ update ]", "extends = [\"x\"]"] { assert says_no_looking(text) }
-    for text in ["", "# [update]", "[theme]\nname = \"update\""] { assert !says_no_looking(text) }
+test "nobody looks where the settings say no, can't be read, or name other files" {
+    for text in [
+        "[update]\ncheck = false", "update.check = false", "[\"update\"]\ncheck = false", "[  update ]\ncheck = false", "\"update\".check = false",
+        "update = { check = false }", "[update]\n\"check\"=false", "[update", "update = 1", "[update]\ncheck = 0", "extends = [\"x\"]", "\"extends\" = \"x\"",
+    ] { assert !allows(text) }
+    for text in ["", "# [update]", "[theme]\nname = \"update\"", "[update]", "[update]\ncheck = true", "[other]\ncheck = false"] { assert allows(text) }
 }
 
 test "an update never hangs for a sentence" {

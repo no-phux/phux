@@ -18,27 +18,24 @@ priv fn say_notice(mut out: phux.Out) -> u8 needs { phux.Io } {
     0
 }
 
-/// `[update] check` of the settings and the policy of this computer may say no. This program reads neither yet, so where
-/// there is one of them it does not look.
+/// The policy of this computer may say no as well. This program does not read that yet, so where there is one it does not
+/// look.
 priv fn may_look() -> bool needs { phux.Io } {
     if std.sys.Env.var_non_empty("PHUX_NO_UPDATE_CHECK") is .Some(_) || place.is_dev() || there("/etc/phux/policy.toml") { return false }
-    !says_no_looking(settings())
+    let path = config.config_path()
+    // Settings that are there and can't be read say nothing, so nobody knows that they allow it.
+    !there(path) || allows(std.sys.Fs.read_text(path) ?? { return false })
 }
 
-/// The text of the settings. Those that are there and can't be read say no, in the words of `says_no_looking`.
-priv fn settings() -> str needs { phux.Io } {
-    let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.config"
-    let path = "${base}/phux/config.toml"
-    if there(path) { std.sys.Fs.read_text(path) ?? "[update]" } else { "" }
-}
-
-/// Whether settings speak of updates at all.
-pub fn says_no_looking(text: str) -> bool {
-    for line in std.text.lines(text) {
-        let words = line.split("#")[0].trim().clone()
-        if words.starts_with("[update") || words.starts_with("[ update") || words.starts_with("update") || words.starts_with("extends") { return true }
-    }
-    false
+/// Whether settings let phux look: they can be read, and `check` under `update` is not switched off. Other files under
+/// them may say no too, and those are not read here.
+pub fn allows(text: str) -> bool {
+    let all = config.parse(text, "") ?? { return false }
+    if all.get("extends") is .Some(_) { return false }
+    let .Some(update) = all.get("update") else { return true }
+    if !(update is .Table(_)) { return false }
+    let .Some(check) = update.get("check") else { return true }
+    check is .Bool(true)
 }
 
 priv fn look() -> Option<Newer> needs { phux.Io } {
