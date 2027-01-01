@@ -158,6 +158,15 @@ jobs:
           echo "$RUNNER_TEMP/tools" >>"$GITHUB_PATH"
           bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$PWD/target/blood/bphux"
           PATH="$RUNNER_TEMP/tools:$PATH" cargo nextest list --locked -p phux --tests --message-format json >/dev/null
+      # There and back between this phux and 2.0.2. Left out: what needs a browser, and what port/batch-1 has.
+      - name: The way back
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bun tools/main.ts server-judge --server "$RUNNER_TEMP/own/phux" \
+            'binary(=server) & test(/^way_back::|^phone::there_and_back::/) - test(/^way_back::(pages|waited_for)::/)'
       # Who counts as the person, with each server as a service that launchd runs.
       - name: As a service
         if: ${{ !cancelled() }}
