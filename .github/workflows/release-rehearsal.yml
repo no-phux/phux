@@ -4,6 +4,11 @@ name: release-rehearsal
 
 on:
   workflow_dispatch:
+    inputs:
+      from-run:
+        description: An earlier run of this workflow, whose builds are updated to these too
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
@@ -58,6 +63,7 @@ jobs:
     uses: ./.github/workflows/release-install.yml
     with:
       unsigned: true
+      from-run: ${{ inputs.from-run }}
 
   stage:
     needs: [plan, cli-build, desk-build]
