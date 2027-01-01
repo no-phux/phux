@@ -5,6 +5,7 @@ import { carriers, letIn } from "./guest.ts";
 import { bytesOf, mouseOf, pasteOf, type Press } from "./keys.ts";
 import { whatItWaitsFor, whyNot } from "./refused.ts";
 import { toldIn } from "./told.ts";
+import { isUp } from "./typing.ts";
 
 const SECRET = "0123456789abcdef".repeat(4);
 const tab = (kept = new Map<string, string>()) => ({
@@ -216,4 +217,16 @@ test("what fails to load is asked for again, ever later, until it is there", asy
   );
   expect(got).toBe("font");
   expect(waits).toEqual([10, 20, 40, 80, 160, 300, 300]);
+});
+
+test("a phone's keyboard is told by the height, and not by a turned phone or a line of words above it", () => {
+  const [tall, short] = [
+    { width: 400, height: 800 },
+    { width: 400, height: 500 },
+  ];
+  expect(isUp(false, tall, short)).toBeTrue();
+  expect(isUp(true, short, tall)).toBeFalse();
+  expect(isUp(true, short, { width: 400, height: 460 })).toBeTrue();
+  expect(isUp(true, short, { width: 800, height: 150 })).toBeTrue();
+  expect(isUp(false, tall, { width: 800, height: 350 })).toBeFalse();
 });

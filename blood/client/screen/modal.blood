@@ -51,7 +51,7 @@ priv fn draw_box(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str, status
         hint = hint[i + " · ".len()..].clone()
     }
     let w = width(hint) + 2
-    if !hint.is_empty() && w < r.w - 1 { let _ = f.write(right - w, low, right, " ${hint} ", sheet(t, DIM)) }
+    if !hint.is_empty() && w < r.w - 1 { f.write_keys(right - w, low, right, " ${hint} ", sheet(t, DIM)) }
 }
 
 /// The first row shown, so that `cursor` is in view and the list is not scrolled past its end.

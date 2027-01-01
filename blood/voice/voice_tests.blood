@@ -52,5 +52,16 @@ test "the model is looked for with us first, then with Hex" {
     assert places("/h", "", true)[1].starts_with("/h/Library/Application Support/hex/")
 }
 
+test "a model that is a link has the size of what it leads to" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Clock.Live } {
+        let dir = std.r#test.TempDir.with_prefix("linked")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        std.sys.Fs.write_atomic("${root}/model", std.bytes.of_str("one"))?
+        std.sys.Fs.symlink("${root}/model", "${root}/link")?
+        assert size_of("${root}/link") == 3
+    }
+}
+
 /// A fifth of a second that swings that far.
 priv fn sound(high: f32) -> Vec<f32> { [if i % 2 == 0 { high } else { -high } for i in 0..3200] }

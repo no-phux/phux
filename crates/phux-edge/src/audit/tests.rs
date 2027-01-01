@@ -288,3 +288,30 @@ fn canonical_hash_and_signature_match_the_pinned_vector() {
     // hash and sig never feed the hash.
     assert_eq!(record.digest(), digest);
 }
+
+/// The log's folder, for the process of the next test that has a full disk.
+const FULL_IN: &str = "PHUX_TEST_AUDIT_FULL_IN";
+
+#[test]
+fn a_line_that_the_disk_has_no_room_for_leaves_nothing() -> std::io::Result<()> {
+    if let Some(dir) = std::env::var_os(FULL_IN) {
+        let mut log = AuditLog::open(Path::new(&dir))?;
+        while log.append(entry(0)).is_ok() {}
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    // No file there grows beyond this, which is no whole number of lines.
+    let limited = "ulimit -f 4 && trap '' XFSZ && exec \"$0\" \"$@\"";
+    let name = "audit::tests::a_line_that_the_disk_has_no_room_for_leaves_nothing";
+    let ran = std::process::Command::new("/bin/sh")
+        .args(["-c", limited])
+        .arg(std::env::current_exe()?)
+        .args([name, "--exact"])
+        .env(FULL_IN, dir.path())
+        .output()?;
+    assert!(ran.status.success(), "{ran:?}");
+    let text = std::fs::read_to_string(dir.path().join(LOG_FILE))?;
+    assert!(text.ends_with('\n'), "{text}");
+    assert_eq!(verify_dir(dir.path())?.failure, None);
+    Ok(())
+}

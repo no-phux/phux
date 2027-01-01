@@ -62,6 +62,7 @@ mod first_use;
 mod for_reader;
 mod forward_calls;
 mod forwards;
+mod full_disk;
 mod goes_on;
 mod grants;
 mod guests;

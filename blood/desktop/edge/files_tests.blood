@@ -3,3 +3,18 @@ namespace desk.edge
 test "an app from a pane starts itself again without the pane's number" {
     std.test.assert_eq("the words", std.text.join(without_pane("/a b/phux-blood"), "|"), "env|-u|PHUX_TERMINAL_ID|/a b/phux-blood")
 }
+
+test "a settings file that is a link has changed when what it leads to has" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Clock.Live } {
+        let dir = std.r#test.TempDir.with_prefix("linked")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let (path, link) = ("${root}/real.toml", "${root}/config.toml")
+        std.sys.Fs.symlink(path, link)?
+        assert stamp_of(link) == "missing"
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("one"))?
+        let before = stamp_of(link)
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("three"))?
+        assert stamp_of(link).starts_with("5:") && stamp_of(link) != before
+    }
+}

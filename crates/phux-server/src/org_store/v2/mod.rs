@@ -65,7 +65,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 pub use copies::{copy_each_day, is_kept_up, set_aside};
 pub use creators::{Creator, IDLE_LINES, LineHashes, Registration};
 pub use data::{Kept as DataKept, Refuse as DataRefuse};
-pub use error::Error;
+pub use error::{Error, has_room};
 pub use mend::SetAside;
 pub use read::Claimed;
 pub use restore::{Restored, Whose};

@@ -21,6 +21,19 @@ pub fn App.go_back(mut a: App, w: u64, except: Option<u64> = .None) -> bool {
     false
 }
 
+/// The frame in view that had the keyboard last.
+pub fn App.used_before(a: App, w: u64) -> Option<u64> {
+    let i = a.windows[w].trail.len()
+    while i > 0 {
+        i -= 1
+        let to: view Past = a.windows[w].trail[i]
+        let session = a.still_in(to) ?? { continue }
+        let at = a.windows[w].frames.find_index({ h => a.lines.any({ l => l.id.n == h.line && l.is_to(to.computer, session) }) })
+        if at is .Some(_) { return at }
+    }
+    .None
+}
+
 /// Whether the person took it off the screen. Going back is no wish to see it again.
 priv fn App.out_of_sight(a: App, p: Past) -> bool {
     a.lines.any({ l => l.computer == p.computer && l.core.client.session.name == p.session && l.core.hidden().any({ h => h.0 == p.pane }) })
