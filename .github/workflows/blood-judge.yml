@@ -78,7 +78,7 @@ jobs:
           tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" -C "$RUNNER_TEMP/programs" --strip-components 2 target/debug/phux-edge
           # With its names it is larger than its place in phux.
           strip "$RUNNER_TEMP/programs/phux-edge"
-          bun tools/main.ts blood-carried put "$RUNNER_TEMP/programs/phux" "$RUNNER_TEMP/programs/phux-edge"
+          bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/programs/phux" "$RUNNER_TEMP/programs/phux-edge"
       - env:
           JUDGE: ${{ matrix.judge }}
           LISTED: ${{ matrix.judge == 'server-judge' && '--listed' || '' }}

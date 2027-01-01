@@ -303,9 +303,9 @@ test("phux gets its edge, then its name, and Apple's signature after all that ch
     const order = [at("blood-edge take"), at("build-name"), at("build-release target")];
     if (name === "mac") {
       const last = order.at(-1) ?? 0;
-      const taken = at("blood-carried take", last);
+      const taken = at("blood-carried take edge", last);
       const signed = at('--binaries "$RUNNER_TEMP/phux-edge"', taken);
-      const back = at("blood-carried put", signed);
+      const back = at("blood-carried put edge", signed);
       const phux = at("--binaries target/release/phux", back);
       order.push(taken, signed, back, phux, at("cmp ", phux));
       // Nothing after the signature writes to it.
@@ -318,7 +318,7 @@ test("phux gets its edge, then its name, and Apple's signature after all that ch
     expect(packing).toEqual(packing.toSorted((a, b) => a - b));
     const making = order.slice(0, -3);
     expect(making).toEqual(making.toSorted((a, b) => a - b));
-    expect(run(all[packing[0] ?? -1] ?? {})).toContain("blood-carried take");
+    expect(run(all[packing[0] ?? -1] ?? {})).toContain("blood-carried take edge");
   }
 });
 

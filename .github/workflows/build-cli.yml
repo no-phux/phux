@@ -178,7 +178,7 @@ jobs:
         run: |
           chmod +x target/release/phux
           bun tools/main.ts blood-edge take "$TARGET" "$RUNNER_TEMP/phux-edge"
-          bun tools/main.ts blood-carried put target/release/phux "$RUNNER_TEMP/phux-edge"
+          bun tools/main.ts blood-carried put edge target/release/phux "$RUNNER_TEMP/phux-edge"
       # A numbered release goes by its version alone. A server of a release goes on only as another one.
       - &name
         name: Write into phux which build it is
@@ -195,7 +195,7 @@ jobs:
       - &portable
         name: Check that phux and the edge in it run on every supported system
         run: |
-          bun tools/main.ts blood-carried take target/release/phux "$RUNNER_TEMP/carried-edge"
+          bun tools/main.ts blood-carried take edge target/release/phux "$RUNNER_TEMP/carried-edge"
           bash packaging/check-binary-portability.sh target/release/phux "$RUNNER_TEMP/carried-edge"
 
       - &pack
@@ -319,7 +319,7 @@ jobs:
       # The edge needs a signature before phux gets its own, and changes with it. Without Apple's certificate it
       # gets one that says nothing, so that a branch tries the same way.
       - name: Take the edge out of phux
-        run: bun tools/main.ts blood-carried take target/release/phux "$RUNNER_TEMP/phux-edge"
+        run: bun tools/main.ts blood-carried take edge target/release/phux "$RUNNER_TEMP/phux-edge"
       - name: Sign and notarize the edge
         if: inputs.sign
         env: *apple
@@ -329,7 +329,7 @@ jobs:
         run: codesign --force --options runtime --identifier sh.phux.edge --sign - "$RUNNER_TEMP/phux-edge"
       - name: Put the edge back into phux
         run: |
-          bun tools/main.ts blood-carried put target/release/phux "$RUNNER_TEMP/phux-edge"
+          bun tools/main.ts blood-carried put edge target/release/phux "$RUNNER_TEMP/phux-edge"
           codesign --force --sign - target/release/phux
 
       - *portable
@@ -346,7 +346,7 @@ jobs:
       - name: See that the edge in phux is the signed one
         run: |
           codesign --verify --strict target/release/phux
-          bun tools/main.ts blood-carried take target/release/phux "$RUNNER_TEMP/carried-edge"
+          bun tools/main.ts blood-carried take edge target/release/phux "$RUNNER_TEMP/carried-edge"
           cmp "$RUNNER_TEMP/phux-edge" "$RUNNER_TEMP/carried-edge"
           codesign --verify --strict "$RUNNER_TEMP/carried-edge"
       - *pack

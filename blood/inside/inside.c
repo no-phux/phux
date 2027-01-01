@@ -1,4 +1,4 @@
-/* The place in this program for phux-edge, which `blood-carried put` fills after the build, with Apple's signature
+/* The place in this program for phux-edge, which `blood-carried put edge` fills after the build, with Apple's signature
    already on it. tools/src/blood/carried.ts knows the layout. Blood has no constant as large as this. */
 #include <errno.h>
 #include <stddef.h>

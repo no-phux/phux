@@ -20,19 +20,19 @@ const numbers = (...all: number[]): Buffer =>
     }),
   );
 const mark = "phux carries its own edge here:\n";
-const program = (length: number, room: number): Buffer =>
+const program = (length: number, room: number, sign = mark): Buffer =>
   Buffer.concat([
-    Buffer.from(`before${mark}`),
+    Buffer.from(`before${sign}`),
     numbers(1, length, room),
     Buffer.from("old\0\0\0\0after"),
   ]);
 
 test("an edge goes in where the old one was, and comes out as it went in", () => {
   writeFileSync(phux, program(3, 7), { mode: 0o755 });
-  take(phux, file);
+  take("edge", phux, file);
   expect(readFileSync(file, "utf8")).toBe("old");
   writeFileSync(file, "signed");
-  put(phux, file);
+  put("edge", phux, file);
   const after = readFileSync(phux);
   expect(after.length).toBe(program(3, 7).length);
   expect(after.subarray(-12).toString()).toBe("signed\0after");
@@ -41,7 +41,7 @@ test("an edge goes in where the old one was, and comes out as it went in", () =>
   expect(after.subarray(38, 46)).not.toEqual(numbers(1));
   expect(statSync(phux).mode & 0o777).toBe(0o755);
   writeFileSync(file, "");
-  take(phux, file);
+  take("edge", phux, file);
   expect(readFileSync(file, "utf8")).toBe("signed");
 });
 
@@ -50,20 +50,33 @@ test("a program without exactly one whole place is left alone", () => {
   const twice = Buffer.concat([program(3, 7), program(3, 7)]);
   for (const bad of [Buffer.from("phux"), twice, program(8, 7), program(3, 70)]) {
     writeFileSync(phux, bad);
-    expect(() => put(phux, file)).toThrow();
+    expect(() => put("edge", phux, file)).toThrow();
     expect(readFileSync(phux).equals(bad)).toBe(true);
   }
   writeFileSync(phux, program(3, 7));
   writeFileSync(file, "too long");
-  expect(() => put(phux, file)).toThrow("room for 7");
+  expect(() => put("edge", phux, file)).toThrow("room for 7");
   expect(readFileSync(phux).equals(program(3, 7))).toBe(true);
 });
 
 test("it comes into a place that is empty until then", () => {
   writeFileSync(phux, program(0, 7));
-  expect(() => take(phux, file)).toThrow("phux carries no edge");
+  expect(() => take("edge", phux, file)).toThrow("phux carries no edge");
   writeFileSync(file, "signed");
-  put(phux, file);
-  take(phux, file);
+  put("edge", phux, file);
+  take("edge", phux, file);
   expect(readFileSync(file, "utf8")).toBe("signed");
+});
+
+test("the edge and the page have each their own place", () => {
+  const page = program(0, 7, "phux carries its web page here:\n");
+  writeFileSync(phux, Buffer.concat([program(3, 7), page]));
+  expect(() => take("page", phux, file)).toThrow("phux carries no page");
+  writeFileSync(file, "page");
+  put("page", phux, file);
+  take("page", phux, file);
+  expect(readFileSync(file, "utf8")).toBe("page");
+  expect(statSync(file).mode & 0o111).toBe(0);
+  take("edge", phux, file);
+  expect(readFileSync(file, "utf8")).toBe("old");
 });

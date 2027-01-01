@@ -12,7 +12,7 @@ import { voice } from "./voice.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
-import { put, take } from "./carried.ts";
+import { isCarried, put, take } from "./carried.ts";
 import { takeCompiler, takeTests } from "./same-rust.ts";
 import { check as checkArchive } from "./test-archive.ts";
 import { liveCheck } from "./live.ts";
@@ -239,11 +239,12 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-carried": {
-    summary: "Take the edge out of a built phux, or put one in",
-    usage: "take|put PHUX FILE",
-    run([verb, phux, file]) {
+    summary: "Take the edge or the page of phux web out of a built phux, or put one in",
+    usage: "take|put edge|page PHUX FILE",
+    run([verb, what = "", phux, file]) {
       if (verb !== "take" && verb !== "put") throw new UsageError("take or put");
-      return (verb === "take" ? take : put)(required(phux, "PHUX"), required(file, "FILE"));
+      if (!isCarried(what)) throw new UsageError("edge or page");
+      return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },
   "blood-packed": {
