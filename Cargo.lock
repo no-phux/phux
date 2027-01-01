@@ -3296,6 +3296,7 @@ dependencies = [
  "phux-mcp",
  "phux-old-server",
  "phux-page",
+ "phux-pairing",
  "phux-perf",
  "phux-plugin",
  "phux-protocol",
@@ -3310,7 +3311,6 @@ dependencies = [
  "phux-work",
  "portable-pty",
  "proptest",
- "qrcode",
  "rcgen",
  "ring",
  "rusqlite",
@@ -3330,7 +3330,6 @@ dependencies = [
  "unicode-width",
  "usage-rs",
  "uuid",
- "webpki-roots",
 ]
 
 [[package]]
@@ -3712,6 +3711,35 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "phux-pairing"
+version = "2.0.4"
+dependencies = [
+ "anstyle",
+ "hex",
+ "jiff",
+ "phux-client",
+ "phux-client-runtime",
+ "phux-config",
+ "phux-core",
+ "phux-dial",
+ "phux-edge",
+ "phux-protocol",
+ "qrcode",
+ "rcgen",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "toml",
+ "toml_edit",
+ "tracing",
+ "usage-rs",
+ "webpki-roots",
 ]
 
 [[package]]

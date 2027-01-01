@@ -82,6 +82,7 @@ phux-design = { path = "crates/phux-design" }
 phux-work = { path = "crates/phux-work" }
 phux-dial = { path = "crates/phux-dial" }
 phux-edge = { path = "crates/phux-edge" }
+phux-pairing = { path = "crates/phux-pairing" }
 phux-perf = { path = "crates/phux-perf" }
 phux-git = { path = "crates/phux-git" }
 # Unix `openat(O_NOFOLLOW)` walk. Lexical paths live in `phux-protocol`.
