@@ -114,11 +114,7 @@ pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
     for one in kept.homes() ?? [] { h.homes.insert((one.block, one.run), one.clone()) }
     for one in kept.saved_bytes() ?? [] { h.saved.insert(one.0, one.1) }
     h.had_word(kept.absent() ?? [])
-    let all = kept.shown(.Owner) ?? { return }
-    for one in all {
-        h.places.shown.insert(one.0, one.1)
-        if (kept.place(.Owner, one.0) ?? .None) is .Some(place) { h.places.places.insert(one.0, place) }
-    }
+    for one in kept.all_shown() ?? [] { h.places.was(one.person, one.session, .Some(one.at), one.place) }
 }
 
 /// Registers this server, and notes that the store is its own now.

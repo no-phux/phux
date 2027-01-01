@@ -174,6 +174,7 @@ test "a plugin's value keeps its revision, within its bounds" {
         store.show(person, INTAKE, .None, wire.Stamp { n: 1 })?
         assert store.shown(person)?.map { one => one.0 } == [INTAKE, wire.SessionKey { hi: 1, lo: 1 }]
         assert store.place(person, wire.SessionKey { hi: 1, lo: 1 })? == .Some(Place { tab: wire.TabKey { hi: 3, lo: 3 } })
+        assert store.all_shown()?.map({ one => (one.person == shown_key(person), one.session, one.place is .Some(_)) }) == [(true, INTAKE, false), (true, wire.SessionKey { hi: 1, lo: 1 }, true)]
         assert store.shown(.Owner)?.is_empty() && store.data_prefix(at, "")?.len() == 1
         store.put_absent("phone", .Some([4]), NOW)?
         assert store.absent()? == [("phone", [4])] && store.data_prefix(.Host, "")?.is_empty()

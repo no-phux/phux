@@ -75,3 +75,30 @@ test "a block is silenced by who arranges its session" {
         std.test.assert_eq("arranges", b.reason(guest)?, says)
     }
 }
+
+/// Each person comes back to where they were, and nobody hears where another one is.
+test "a person is told where they were, and nobody else" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let tab = b.h.m.tabs.keys_cloned()[0]
+    let (agent, owner, looks, phone) = (b.owner(), b.owner(), b.guest([everywhere([.Inventory, .Observe])]), b.guest([everywhere([.Inventory, .Observe, .Bind])]))
+    for (who, is_person) in [(agent, false), (looks, true), (phone, true)] { if b.h.at(who) is .Some(i) { b.h.clients[i].viewer.is_person = is_person } }
+    b.was_in(owner, wire.SessionKey { hi: 9, lo: 9 }, tab, block)
+    for who in [agent, looks] { b.was_in(who, b.ours, tab, block) }
+    for who in [owner, phone] { assert b.place_of(who)? == (false, false) }
+    b.was_in(owner, b.ours, tab, block)
+    assert b.place_of(owner)? == (true, true) && b.place_of(phone)? == (false, false)
+    b.was_in(phone, b.ours, tab, block)
+    assert b.place_of(phone)? == (true, true)
+}
+
+priv fn Bench.was_in(mut b: Bench, client: u32, session: wire.SessionKey, tab: wire.TabKey, block: wire.BlockKey) {
+    b.asks(client, .Showing(client.Showing { session: .Some(session), tab: .Some(tab), block: .Some(block), visible: .Some([block]) }))
+}
+
+/// Whether it is told when it was shown a session, and where in it.
+priv fn Bench.place_of(mut b: Bench, client: u32) -> (bool, bool) fails { state.Refusal } {
+    let i = b.h.at(client) ?? { fail .Invalid("gone") }
+    let (all, one) = (b.h.view_of_host(i), b.h.live.session_view(b.h.m, b.h.server, b.ours, b.h.clients[i].viewer) ?? { fail .Invalid("no session") })
+    (all.sessions.any({ line => line.shown_at is .Some(_) }), b.h.last_shown(i, b.ours, one) is .Some(_))
+}
