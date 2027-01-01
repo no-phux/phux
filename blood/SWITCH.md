@@ -63,7 +63,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - Before the tests of Rust go: the real program stopped at any write, and nothing lost.
 - No test needs a server in Rust that is compiled for it, and main's own jobs that try `target/debug/phux` take the phux that
   people get. So does the rig of the phone app.
-- What the docs and `phux update` say to who installed with `cargo install`.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
 

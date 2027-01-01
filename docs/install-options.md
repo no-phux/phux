@@ -248,12 +248,11 @@ phux update --rollback # undo the last update: its binaries and channel
 
 Coming from phux 1.x, what runs in your 1.x server goes on in it, and
 [your sessions come along](./recovery.md#coming-from-phux-1x).
-A phux built from source has no terminal UI unless it is built with one:
-`just blood-tui attach`. On a Mac phux needs
+On a Mac phux needs
 macOS 14.4 or newer; on an older one, the installer and `phux update` stop
 before they replace anything.
 
-For Homebrew, apt, dnf, Cargo or Nix, use that manager instead.
+For Homebrew, apt, dnf or Nix, use that manager instead.
 `phux update --check` reports who owns the install. `phux upgrade` hands a
 running server to the binary already on disk; it downloads nothing. Use it
 after a package manager update or if a handoff needs a retry. A remote server
@@ -308,20 +307,30 @@ Install the [platform packages](./development.md#platform-packages), then:
 
 ```sh
 git clone https://github.com/no-phux/phux && cd phux
-export PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
-bun tools/main.ts blood-client ~/.cache/phux/blood "$PHUX_BLOOD_CLIENT"
-export PHUX_WEB_PAGE="$PWD/target/blood/web"
-bun tools/main.ts web-app build "$PHUX_WEB_PAGE"
-cargo install --locked --path crates/phux
+phux=target/blood/phux
+bun tools/main.ts blood-phux ~/.cache/phux/blood "$phux"
+cargo build --locked --release -p phux-pairing
+bun tools/main.ts blood-carried put edge "$phux" target/release/phux-edge
+bun tools/main.ts web-app build target/blood/web
+bun tools/main.ts blood-carried put page "$phux" target/blood/web/phux.page
+install -m 755 "$phux" ~/.local/bin/phux
 ```
 
-The terminal UI is a program that `phux` carries. Without
-`PHUX_BLOOD_CLIENT` it carries none: servers and commands work, but
-`phux attach` can't, and says so. `PHUX_WEB_PAGE` is the same for the page of `phux web`.
+`phux` is one file with the network part and the page of `phux web` in it.
+Binaries under `target/` default to the `dev` [profile](./reference/files.md#profiles),
+and the installed one to `default`. Check the active profile with
+`phux doctor`. See [Development](./development.md).
 
-`cargo install` normally uses the `default` [profile](./reference/files.md#profiles).
-Debug builds and binaries under `target/` default to `dev`. Check the
-active profile with `phux doctor`. See [Development](./development.md).
+<a id="cargo-install"></a>
+If you installed phux with `cargo install`, which builds no new one any more,
+put the published phux in its place, and what runs goes on:
+
+```sh
+curl -fsSL https://phux.sh/install | sh -s -- --install-dir ~/.cargo/bin
+```
+
+From then on `phux update` updates it. Don't run `cargo uninstall phux`
+afterwards: it would remove the new one.
 
 ## Uninstall
 
