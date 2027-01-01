@@ -10,6 +10,7 @@ priv const ANSWERS_NS: u64 = 1_000_000_000
 priv const PARTS_NS: u64 = 500_000_000
 /// What a client asks for meanwhile waits. More than this only a fault sends.
 priv const MOST_WITHHELD: u64 = 16384
+priv const MOST_WITHHELD_BYTES: u64 = 64 * 1024 * 1024
 /// What the server in Rust says to the next program, which none that this one starts has to know.
 pub const SAID: [str; 5] = ["PHUX_UPGRADE_STORE_LOCK", "PHUX_UPGRADE_SOURCE_EXE", "PHUX_UPGRADE_SNAPSHOT_DIR", "PHUX_UPGRADE_LOG_LEVEL", "PHUX_UPGRADE_PRIVACY_AT_START"]
 
@@ -25,6 +26,8 @@ pub struct Upgrading {
     /// Nobody is heard now.
     pub withholds: bool = false,
     priv withheld: Vec<Withheld> = [],
+    /// So long is what waits.
+    priv weighs: u64 = 0,
 }
 
 @derive(Copy, Eq)
@@ -72,10 +75,13 @@ pub fn Host.upgrade(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     h.upgrading.asked = .Some(UpgradeAsked { call: h.waits_for(i, ask, h.method_of(ask.to, ask.method)?), may_end })
 }
 
+/// So much came from a client.
+pub fn Host.weighs(mut h: Host, bytes: u64) { if h.upgrading.withholds { h.upgrading.weighs += bytes } }
+
 /// Whether this waits until it is known which server answers it.
 pub fn Host.withholds(mut h: Host, client: u32, ask: wire.FromClient) -> bool {
     if !h.upgrading.withholds { return false }
-    if h.upgrading.withheld.len() >= MOST_WITHHELD {
+    if h.upgrading.withheld.len() >= MOST_WITHHELD || h.upgrading.weighs > MOST_WITHHELD_BYTES {
         if h.at(client) is .Some(i) { h.clients[i].go(.ProtocolError, "too much was sent while the server is replaced") }
         return true
     }
@@ -91,6 +97,7 @@ pub fn Host.withholds(mut h: Host, client: u32, ask: wire.FromClient) -> bool {
 /// This server goes on: what waited is done now.
 priv fn Host.hears_withheld(mut h: Host) {
     h.upgrading.withholds = false
+    h.upgrading.weighs = 0
     h.is_upgraded = false
     for one in std.mem.take(mut h.upgrading.withheld) {
         if h.at(one.client) is .Some(_) { h.later(.Asks(one.client, one.ask.clone())) } else if one.typed is .Some(t) { h.types_again([t.clone()]) }

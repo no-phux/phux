@@ -44,3 +44,34 @@ test "a client has no more views than can be looked through" {
         assert h.views.all.is_empty()
     }
 }
+
+test "who sends on while another program takes over, or while the disk is busy, waits with it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let c = Conn.new(1, move ours, Peer {}, 1)
+        c.stage = .In
+        c.keeps = true
+        c.leaves(1)
+        c.rx.push_bytes(Vec.zeroed_u8(wire.MAX_FRAME_LEN + 1))
+        let (had, sent) = (c.rx.len(), try std.os.send(theirs, [1, 2, 3]))
+        c.read(1)
+        let (still, wants) = (c.rx.len(), c.wants())
+        // Nothing of it is a message.
+        c.last_words(mut host)
+        c.close()
+        std.os.close_quiet(move theirs)
+        assert sent is .Ok(3) && still == had && wants == .Rests
+    }
+}
+
+test "what a client sends while another program takes over is counted" {
+    provide { std.sys.Host } {
+        let (h, _) = host_with_block()?
+        let id = h.join(client.Hello.new("one"), Peer {})
+        h.upgrading.withholds = true
+        for _ in 0..4 { h.weighs(16 * 1024 * 1024); assert h.withholds(id, .Ping(client.Ping { nonce: 1 })) && !h.clients[0].has_to_go }
+        h.weighs(1)
+        assert h.withholds(id, .Ping(client.Ping { nonce: 1 })) && h.clients[0].has_to_go
+    }
+}
