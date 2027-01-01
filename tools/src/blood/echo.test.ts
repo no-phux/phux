@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { floodRoom, type Round, verdict } from "./echo.ts";
+import { A_LINE, floodRoom, letterAt, type Round, verdict } from "./echo.ts";
 
 const slower = (room: number, ...rounds: Round[]): boolean => verdict(rounds, room).slower;
 
@@ -26,4 +26,9 @@ test("a flood has a quarter of room beside Rust, and beside Blood what that diff
   ];
   expect(floodRoom(rounds, false)).toBe(25.25);
   expect(floodRoom(rounds, true)).toBe(6);
+  expect(floodRoom([[100, 100, 0]], true)).toBe(3);
+});
+
+test("a letter is never typed where the same one stood in the line before", () => {
+  for (let i = 0; i < 1200; i++) expect(letterAt(i + A_LINE)).not.toBe(letterAt(i));
 });
