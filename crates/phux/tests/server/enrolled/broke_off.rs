@@ -196,6 +196,16 @@ fn a_key_that_could_not_be_taken_back_goes_later() -> Tested {
     let now = owed.pop().ok_or("no key")?;
     assert_eq!(both.known("active")?.len(), 3);
 
+    // One that is gone is asked once, and both stay in mind.
+    let calls = both.near.home.path().join("calls");
+    fs::write(&calls, "")?;
+    assert_eq!(both.adds()?["status"], "kept");
+    let asked = fs::read_to_string(&calls)?;
+    assert_eq!(asked.matches("workload revoke").count(), 1, "{asked}");
+    for id in &owed {
+        both.doctor_names(id)?;
+    }
+
     both.does(&["host", "rename", "box", "crate"])?;
     let said = both.phux(&["doctor", "--json"])?.out;
     assert!(said.contains("--name crate"), "{said}");
@@ -209,5 +219,45 @@ fn a_key_that_could_not_be_taken_back_goes_later() -> Tested {
     assert_eq!(both.files()?, Enrolled::files_of(&now)?);
     let said = both.phux(&["doctor", "--json"])?.out;
     assert!(!said.contains("broke off"), "{said}");
+    both.ends()
+}
+
+/// Nobody knows which key a file holds that can't be read, so none is taken
+/// back meanwhile. One that is gone holds none.
+#[test]
+fn no_key_goes_while_a_certificate_can_not_be_read() -> Tested {
+    if !is_here() {
+        return Ok(());
+    }
+    let both = Enrolled::new()?;
+    let home = both.near.home.path();
+    let first = both.adds()?["credential_id"].clone();
+    // Another entry uses the first key, by a copy of its certificate.
+    let mut other = both.entry()?;
+    let named = other.as_table_mut().ok_or("no table")?;
+    let cert = named["client-cert"].as_str().ok_or("no certificate")?;
+    let copy = home.join("copy.pem");
+    fs::copy(cert, &copy)?;
+    named.insert("name".to_owned(), "other".into());
+    named.insert("client-cert".to_owned(), copy.display().to_string().into());
+    let other = format!("\n[[remote]]\n{}", toml::to_string(&other)?);
+    let config = home.join(".config/phux/config.toml");
+    fs::write(&config, fs::read_to_string(&config)? + &other)?;
+
+    both.loses("token-file")?;
+    assert_eq!(both.adds()?["status"], "enrolled");
+    let kept = fs::read(&copy)?;
+    for text in [&b"cut off"[..], &kept] {
+        fs::write(&copy, text)?;
+        both.adds()?;
+        assert!(both.known("active")?.contains(&first));
+        if text != kept {
+            let said = both.phux(&["doctor", "--json"])?.out;
+            assert!(said.contains("copy.pem"), "{said}");
+        }
+    }
+    fs::remove_file(copy)?;
+    both.adds()?;
+    assert!(!both.known("active")?.contains(&first));
     both.ends()
 }

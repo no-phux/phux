@@ -111,7 +111,8 @@ pub fn date(seconds: i64) -> str {
 /// What another computer calls the key of the first certificate in the file: the sum of the key as it stands in there.
 pub fn credential_at(path: str) -> Option<str> needs { std.sys.Fs } { credential(std.sys.Fs.read_text(path) ?? { return .None }) }
 
-priv fn credential(pem: str) -> Option<str> {
+/// The id of the key in a certificate. `.None` where there is none to read.
+pub fn credential(pem: str) -> Option<str> {
     let der = first(pem)?
     let (at, key) = field(der, 5)?
     if key.kind != LIST { return .None }
