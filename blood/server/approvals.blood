@@ -139,6 +139,10 @@ pub fn Host.decides(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let asked = std.json.decode_bytes<ApproveAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
     let Option.Some(at) = (h.approvals.all.find_index { one => one.shown.id == asked.id }) else { fail misasked("that is decided, withdrawn or too old") }
     if h.may_not_decide(i, h.approvals.all[at]) is .Some(no) { fail no }
+    if asked.approve { if h.approvals.all[at].ask is .Apply(m) {
+        let again: wire.FromClient = .BlockCall(client.BlockCall { request_id: ask.request_id, to: ask.to.clone(), method: ask.method.clone(), args: ask.args.clone(), operation: ask.operation ?? { fail misasked("it has no id") } })
+        if h.waits_for_programs(i, under_its_name(m.op), again, .Some(asked.id.clone()))? { return }
+    } }
     let by = h.clients[i].id
     let one = h.approvals.all.remove(at) ?? { return }
     h.approvals_changed()
@@ -146,9 +150,20 @@ pub fn Host.decides(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     h.notes.push("${one.shown.method} of client ${one.client} was ${if asked.approve { "approved" } else { "denied" }} by client $by")
     if done is .Err(no) {
         h.says_no_to(one, no)
-        if asked.approve { fail edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", "approved, but not done: ${no.message}") } }
+        if asked.approve { fail not_done(no) }
     }
     if h.at(by) is .Some(now) { h.say_json(now, ask, "null") }
+}
+
+priv fn not_done(no: edge.No) -> edge.No { edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", "approved, but not done: ${no.message}") } }
+
+/// The owner said yes, and who has to make it does not come. What the owner hears, if it still waited.
+pub fn Host.approved_in_vain(mut h: Host, id: str, no: edge.No) -> Option<edge.No> {
+    let at = h.approvals.all.find_index({ one => one.shown.id == id })?
+    let one = h.approvals.all.remove(at) ?? { return .None }
+    h.approvals_changed()
+    h.says_no_to(one, no)
+    .Some(not_done(no))
 }
 
 priv fn Host.do_approved(mut h: Host, one: Asking) fails { edge.No } {

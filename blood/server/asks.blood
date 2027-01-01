@@ -60,6 +60,11 @@ pub fn Host.ask(mut h: Host, client: u32, move ask: wire.FromClient) {
     if done is .Err(no) { if head.request is .Some(request) { h.fails(client, request, head.operation, no) } }
 }
 
+pub fn Host.says_no(mut h: Host, client: u32, ask: wire.FromClient, no: edge.No) {
+    let head = head_of(ask)
+    if head.request is .Some(request) { h.fails(client, request, head.operation, no) }
+}
+
 /// Refuses a message to who lacks what sending it takes. What takes something else for each record, method or view is
 /// judged where that is known. Anything new does not compile until it is put here and in `head_of`.
 pub fn Host.may_send(h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
@@ -186,10 +191,11 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
     let asked = edge.Asked { op: under_its_name(ask.op), options: ask.options.clone() ?? [] }
     let is_new = !h.m.receipts.contains(ask.operation)
     if is_new {
-        if h.waits_for_programs(i, client.Apply { op: asked.op.clone(), ..ask.clone() })? { return }
+        if h.waits_for_programs(i, asked.op, .Apply(client.Apply { op: asked.op.clone(), ..ask.clone() }))? { return }
         if h.kept.young.waits_until(caller, ask.op, h.at) is .Some(until) { fail busy(until, h.at) }
         // Who asks to run it again has not read what that is: its creator says it first.
         if ask.op is .RunAgain(op) { if asked.options.is_empty() { return h.run_again(i, ask, op)? } }
+        h.may_bring(i, asked.op, asked.options)?
         h.choose(mut asked)
         edge.check(asked, h.m, caller, viewer)?
     }
