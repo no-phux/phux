@@ -288,7 +288,7 @@ test("ci runs the phone client's Linux checks, and rune-macos owns the Apple leg
   expect(table(mac["on"])["workflow_call"]).toBeUndefined();
   const reusable = workflow("rune-build.yml");
   // All required Apple iOS legs share the same selection, and none is advisory.
-  for (const id of ["ios-native", "ios-qualify"] as const) {
+  for (const id of ["ios-native", "ios-device", "ios-qualify"] as const) {
     expect(str(job(reusable, id)["if"])).toBe("inputs.hosts == 'macos'");
     expect([id, job(reusable, id)["continue-on-error"]]).toEqual([id, undefined]);
   }
