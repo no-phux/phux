@@ -47,7 +47,7 @@ export PHUX_RELEASE_ARTIFACT=1
 # phux attaches with the terminal client in blood/client, which phux carries inside its
 # own executable: the archive's members, and so the installer and every updater, stay as they are.
 # An engine built elsewhere brings it along.
-# next and blood ship commits. A numbered release takes the time for whole-program optimization. Without
+# next ships commits. A numbered release takes the time for whole-program optimization. Without
 # it a flood took the same processor time on both servers, and a typed key the same delay, within the noise.
 [[ $channel == stable ]] || export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 PHUX_BLOOD_CLIENT="${PHUX_BLOOD_CLIENT:-$GHOSTTY_DIR/bin/bphux}"
