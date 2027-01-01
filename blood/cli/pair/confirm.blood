@@ -19,8 +19,10 @@ pub fn Claim.is_open(c: Claim, now: i64) -> bool { c.approved is .None && now - 
 
 priv fn seconds() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / phux.SECOND.to_i64() }
 
-priv fn claim_of(mut e: Edge, t: Ticket) -> Option<Claim> needs { phux.Io } {
-    for c in claims_in(e.ask("claims", .Null) ?? { return .None }) { if c.ticket == t.id { return .Some(c.clone()) } }
+/// The device that opened this link. Without an edge nobody would ever come.
+pub fn claim_of(mut e: Edge, t: Ticket) -> Option<Claim> needs { phux.Io } fails { phux.Refusal } {
+    let said = e.ask("claims", .Null) catch { no => fail phux.refused(no.code, "pair: ${no.message}, so this can't wait for the device", "the link still works, and `phux pair confirm CODE` answers the device that opens it; `phux doctor` checks the install", 1) }
+    for c in claims_in(said) { if c.ticket == t.id { return .Some(c.clone()) } }
     .None
 }
 
@@ -33,15 +35,19 @@ priv fn answers(mut e: Edge, c: Claim, yes: bool) -> bool needs { phux.Io } fail
 priv fn wait_and_ask(mut e: Edge, t: Ticket, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     out.line("Waiting for a device to open the link (Ctrl-C stops waiting; `phux pair confirm CODE` still answers)...")
     let claim = loop {
-        if claim_of(mut e, t) is .Some(c) { break c }
+        if claim_of(mut e, t)? is .Some(c) { break c }
         if seconds() >= t.expires_at { out.line("No device claimed the link before it expired."); return 1 }
         pause(250)
     }
     out.line("\nA device is pairing. Its screen shows:  ${spaced(claim.code)}")
-    if out.asks { out.write("Does the device show the same code? [y/N] ") }
+    // What was typed before was no answer to this.
+    if out.asks { phux.drops_typed(); out.write("Does the device show the same code? [y/N] ") }
     let asks = out.asks
     loop {
-        let .Some(now) = claim_of(mut e, t) else { return 1 }
+        let .Some(now) = claim_of(mut e, t)? else {
+            out.line("\nThe claim is gone, so there is nothing to answer. `phux pair ls` shows what was paired.")
+            return 1
+        }
         if now.approved is .Some(yes) { return told(yes, mut out) }
         if !now.is_open(seconds()) {
             // The server says no by itself then. This makes sure of it.
