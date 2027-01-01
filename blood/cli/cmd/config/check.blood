@@ -1,0 +1,165 @@
+/// `phux config check`, `show` and `init`.
+namespace phux.cfg
+
+/// Validate the config and report every problem, with full key paths
+///
+/// The loader already refuses an unknown key, but it names only the leaf field (`unknown field 'enabledd'`) and stops
+/// at the first one. This reports `sidebar.enabledd`, names the layer file that introduced it, and finds every problem
+/// in one pass — so a config with four typos takes one edit, not four.
+///
+/// Exits 0 when clean, 1 when anything was found, and 2 when the check could not run (an unreadable or missing PATH,
+/// or malformed TOML), so it can gate a dotfiles CI run.
+@derive(phux.Verb)
+@phux.Verb(name: "check", alone: true)
+pub struct Check {
+    /// Config file to check. Defaults to the resolved config path, where a missing file is clean (shipped defaults
+    /// apply); a PATH you name must exist.
+    @phux.Verb(value: "PATH", complete: "files")
+    pub path: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Checked>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Checked {
+    pub schema_version: u32 = 1,
+    pub config: str,
+    pub exists: bool,
+    pub ok: bool,
+    pub truncated: bool,
+    pub findings: Vec<Found>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Found { pub path: str, pub fault: str, pub severity: str, pub message: str, pub origin: str }
+
+priv fn check(c: Check, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let path = (c.path ?? config.config_path()).clone()
+    let is_missing = c.path is .None && !(std.sys.Fs.exists(path) ?? true)
+    let text = if is_missing { "" } else {
+        try { std.sys.Fs.read_text(path)? } catch {
+            std.sys.IoError { kind, path: at } => fail unchecked("cannot read ${path}: ${config.io_reason(std.sys.IoError { kind, path: at })}", out.json),
+            std.Malformed { .. } => fail unchecked("cannot read ${path}: stream did not contain valid UTF-8", out.json),
+        }
+    }
+    let report = try { config.check(text, path, themes())? } catch { e => fail unchecked(e.text(), out.json) }
+    let code: u8 = if report.is_ok() { 0 } else { 1 }
+    if out.json {
+        let found = [Found {
+            path: f.path.clone(), fault: f.fault.label(), severity: if f.is_warning { "warning" } else { "error" }, message: f.message.clone(), origin: report.file(f),
+        } for f in report.findings]
+        out.answer(Checked { config: path, exists: !is_missing, ok: report.is_ok(), truncated: report.is_cut, findings: found })
+        return code
+    }
+    if is_missing { out.line("${path}: no config file (shipped defaults apply)"); return 0 }
+    if report.findings.is_empty() { out.line("${path}: ok"); return 0 }
+    let errors: u64 = 0
+    for f in report.findings {
+        if !f.is_warning { errors += 1 }
+        out.line("${f.path}: ${if f.is_warning { "warning" } else { f.fault.label() }}: ${f.message}")
+        if report.file(f) != path { out.line("  from ${report.file(f)}") }
+    }
+    let n = if errors == 0 { report.findings.len() } else { errors }
+    let what = if errors == 0 { "warning" } else { "problem" }
+    out.line("${n} ${what}${if n == 1 { "" } else { "s" }}${if report.is_cut && errors > 0 { " (list truncated; fix these and re-run)" } else { "" }}")
+    code
+}
+
+priv fn unchecked(message: str, as_json: bool) -> phux.Refusal {
+    phux.refused("invalid_config", message, if as_json { "fix the file at the reported path; `phux config path` names the active config" } else { "" }, 2)
+}
+
+/// Those of the plugins that are on.
+pub fn themes() -> Vec<config.PluginTheme> needs { phux.Io } {
+    let c = in_use() ?? { return [] }
+    [config.PluginTheme { name: t.name.clone(), dir: t.dir.clone() } for t in phux.theme.of_plugins(c)]
+}
+
+/// Print the effective config (shipped defaults + your overrides) as TOML
+///
+/// With `--default`, print the shipped defaults verbatim instead, ignoring any user config. With `--layers`, print
+/// which layer of the `extends` stack set each effective key instead of the values. `[defaults.env]` values print as
+/// `<redacted>`.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "show", alone: true)
+pub struct ShowAll {
+    /// Show the shipped defaults verbatim, not the merged result.
+    @phux.Verb(flag: "--default", conflicts: "--layers --json")
+    pub default: bool,
+    /// Attribute each effective key to the layer that set it (embedded defaults / `extends` layers / your config
+    /// file).
+    @phux.Verb(flag: "--layers")
+    pub layers: bool,
+    @phux.Verb(with: true, needs: "--layers")
+    pub json: phux.Json<Layers>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Layers { pub schema_version: u32 = 1, pub config_path: str, pub layers: Vec<OneLayer>, pub keys: Vec<std.json.Value> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct OneLayer { pub index: u64, pub kind: str, pub path: Option<str> }
+
+priv const MERGE: str = "fix the file, then run `phux config check`"
+
+priv fn show(c: ShowAll, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.default { out.write(config.shipped()); return 0 }
+    let path = config.config_path()
+    let text = try { own_text(path)? } catch { e => fail phux.refused("invalid_config", e.message, MERGE) }
+    let (joined, _) = try { config.read_over(text, path, config.Limits {})? } catch { e => fail if c.layers { phux.refused("invalid_config", e.text(), MERGE) } else { phux.failed(e.text()) } }
+    if !c.layers { out.write(config.toml_page(without_secrets(joined.value))); return 0 }
+    if out.json { out.answer(layers_of(joined, path)); return 0 }
+    out.line("layers (merge order; later layers win):")
+    for i in 0..joined.layers.len() {
+        let l = joined.layers[i]
+        out.line("  [${i + 1}] ${match l.from { .Shipped => "defaults (embedded)", .Extended => l.path.clone(), .User => "${l.path} (user)" }}")
+    }
+    out.line("")
+    out.line("keys:")
+    let rows: Vec<(str, u64)> = []
+    for (key, origin) in joined.keys {
+        if origin.parts is .Some(parts) && !parts.is_empty() { for i in 0..parts.len() { rows.push(("${key}[${i}]", parts[i])) } } else { rows.push((key.clone(), origin.layer)) }
+    }
+    let wide: u64 = 0
+    for (key, _) in rows { wide = std.num.max(wide, key.len()) }
+    for (key, layer) in rows { out.line("  ${key}${" ".repeat(wide - key.len())}  <- [${layer + 1}] ${layer_name(joined.layers[layer])}") }
+    0
+}
+
+/// A layer in a word: `defaults`, `user`, or the name of its file.
+pub fn layer_name(l: config.Layer) -> str { match l.from { .Shipped => "defaults", .Extended => place.leaf(l.path), .User => "user" } }
+
+priv fn layers_of(j: config.Joined, path: str) -> Layers {
+    let layers: Vec<OneLayer> = []
+    for l in j.layers {
+        layers.push(OneLayer {
+            index: layers.len() + 1, kind: match l.from { .Shipped => "defaults", .Extended => "extended", .User => "user" },
+            path: if l.from is .Shipped { .None } else { .Some(l.path.clone()) },
+        })
+    }
+    let keys: Vec<std.json.Value> = []
+    for (key, origin) in j.keys {
+        let o = std.json.object()
+        o.push("key", .Str { value: key.clone() })
+        o.push("layer", std.json.Value.from_u64(origin.layer + 1))
+        if origin.parts is .Some(parts) { o.push("element_layers", phux.values.list([std.json.Value.from_u64(p + 1) for p in parts])) }
+        keys.push(o.finish())
+    }
+    Layers { config_path: path.clone(), layers, keys }
+}
+
+/// What people paste into a report must not have their tokens in it.
+priv fn without_secrets(value: toml.Value) -> toml.Value {
+    let .Table(entries) = value else { return value.clone() }
+    .Table([toml.Entry { key: e.key.clone(), value: if e.key == "defaults" { hidden_env(e.value) } else { e.value.clone() } } for e in entries])
+}
+
+priv fn hidden_env(defaults: toml.Value) -> toml.Value {
+    let .Table(entries) = defaults else { return defaults.clone() }
+    .Table([toml.Entry { key: e.key.clone(), value: if e.key == "env" { hidden(e.value) } else { e.value.clone() } } for e in entries])
+}
+
+priv fn hidden(env: toml.Value) -> toml.Value {
+    let .Table(entries) = env else { return env.clone() }
+    .Table([toml.Entry { key: e.key.clone(), value: .Str("<redacted>") } for e in entries])
+}

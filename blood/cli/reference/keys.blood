@@ -1,0 +1,60 @@
+/// docs/reference/keys.md, from the keys that phux comes with, in the order and the words of the which-key list.
+namespace phux.reference
+
+pub fn keys() -> Page {
+    let .Ok(shipped) = try config.parse(config.shipped(), "") else { return Page { file: "keys.md", title: "", summary: "", lede: "", body: "" } }
+    let k = config.Setting.read<config.Config>(shipped).keybindings
+    let body = "Press the prefix, ${kbd(k.prefix)}, then one of the keys below. Hesitate after the prefix and phux shows this same list in a popup. Every key can be rebound or unbound in `[keybindings.prefix-table]`; see [Key bindings](../keys.md). `phux config keys` prints the bindings in effect, your changes included.\n\n"
+    body.push("A capital letter means Shift: ${kbd("X")} is <kbd>Shift</kbd>+<kbd>x</kbd>. Where two keys share a row, either one works.\n")
+    let group = ""
+    for row in bphux.input.titled(phux.cfg.table_named(k.prefix_table)) {
+        if row.group != group {
+            group = row.group.clone()
+            body.push("\n## ${group}\n\n| Keys | Does | Action |\n|---|---|---|\n")
+        }
+        let has_ways = (row.action == "focus-direction" || row.action == "resize-pane") && row.keys.len() == 4
+        let label = if has_ways { "${row.label} left, down, up, right" } else { row.label }
+        body.push("| ${std.text.join([key_cell(key) for key in row.keys], " ")} | ${cell(label)} | `${row.action}` |\n")
+    }
+    body.push("\n## Without the prefix\n\n")
+    if k.global.all.is_empty() { body.push("No global bindings ship, so every key without the prefix goes to the program in the pane. Add your own under `[keybindings.global]`.\n") } else { body.push(table(k.global)) }
+    modes(k, mut body)
+    Page {
+        file: "keys.md", title: "Default key bindings", summary: "Every key phux binds out of the box, grouped as the which-key popup shows them.",
+        lede: "Every key phux binds out of the box.", body,
+    }
+}
+
+priv fn modes(k: config.KeybindingsConfig, mut body: str) {
+    if k.modes.all.is_empty() { return }
+    body.push("\n## Key modes\n\nWhile a mode is on, its keys work without the prefix and the status bar shows its name. <kbd>Esc</kbd> leaves any mode that does not bind it. See [Key modes](../keys.md#key-modes).\n")
+    for (mode, rows) in k.modes.all {
+        body.push("\n### ${mode}\n\n")
+        for (key, a) in phux.cfg.table_named(k.prefix_table) {
+            if a.name == "enter-mode" && a.str_arg("name") == .Some(mode.clone()) { body.push("Press ${kbd(k.prefix)}, then ${kbd(key)}. "); break }
+        }
+        let is_exclusive = k.mode_options.all.any({ o => o.0 == mode && o.1.exclusive })
+        body.push(if is_exclusive { "Keys the mode does not bind do nothing while it is on." } else { "Keys the mode does not bind work as they do outside it." })
+        body.push("\n\n${table(rows)}")
+    }
+}
+
+priv fn table(rows: config.Named<config.Action>) -> str {
+    let all = [(key.clone(), a.clone()) for (key, a) in phux.cfg.table_named(rows)]
+    all.sort_by_key({ r => r.0.clone() })
+    let out = "| Keys | Action |\n|---|---|\n"
+    for (key, a) in all {
+        let args = a.args_text()
+        out.push("| ${kbd(key)} | `${a.name}`${if args.is_empty() { "" } else { " `${args}`" }} |\n")
+    }
+    out
+}
+
+priv fn kbd(key: str) -> str { "<kbd>${cell(key.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))}</kbd>" }
+
+/// The keys of the tabs are one range: `0-9`.
+priv fn key_cell(key: str) -> str {
+    let b: [u8] = key
+    let is_range = b.len() == 3 && b[1] == '-' && b[0] >= '0' && b[0] <= '9' && b[2] >= '0' && b[2] <= '9'
+    if is_range { "${kbd(key[..1].clone())}–${kbd(key[2..].clone())}" } else { kbd(key) }
+}

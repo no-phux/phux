@@ -1,0 +1,50 @@
+namespace phux.tool
+
+priv fn words(name: str, args: str) -> Vec<str> fails { phux.Refusal } {
+    let t = all(phux.commands()).find({ t => t.name == name }) ?? { return ["no such tool"] }
+    let given = phux.values.of(args)
+    if phux.admit.why_not(given, t.input()) is .Some(why) { return [why] }
+    t.line(given)?
+}
+
+test "a call of a tool is a command line" {
+    assert words("phux_kill", "{\"target\":\"box/@3\",\"confirm\":true}")? == ["kill", "--json", "--yes", "--", "box/@3"]
+    assert words("phux_app_close", "{\"pane\":\"@3\",\"confirm\":true}")? == ["kill", "--json", "--yes", "--", "@3"]
+    assert words("phux_run", "{\"target\":\"@1\",\"command\":\"ls -l\",\"timeout_secs\":5,\"force\":true}")? == ["run", "--json", "--timeout=5", "--force", "--", "@1", "ls -l"]
+    assert words("phux_new", "{\"name\":\"a\",\"lifetime\":\"ephemeral\",\"command\":[\"-x\"]}")? == ["new", "--json", "--session=a", "--ephemeral", "--", "-x"]
+    assert words("phux_new", "{\"name\":\"a\",\"lifetime\":\"persistent\"}")? == ["new", "--json", "--session=a"]
+    assert words("phux_tag", "{\"action\":\"add\",\"target\":\"@1\",\"tags\":[\"a\",\"b\"],\"socket\":\"/x\"}")? == ["tag", "add", "--json", "--socket=/x", "--", "@1", "a", "b"]
+    assert words("phux_spawn", "{\"target\":\"@1\",\"split\":\"vertical\",\"ratio\":0.25,\"retain_secs\":60,\"command\":[\"top\",\"-d\"]}")? == ["spawn", "--json", "--target=@1", "--split=vertical", "--ratio=0.25", "--retain=60", "--", "top", "-d"]
+    assert words("phux_app_open", "{\"name\":\"chrome\",\"browser\":true,\"url\":\"http://x\"}")? == ["spawn", "--json", "--app=chrome", "--browser=http://x"]
+    assert words("phux_app_open", "{\"name\":\"chrome\",\"browser\":true}")? == ["spawn", "--json", "--app=chrome", "--browser"]
+    assert words("phux_move_pane", "{\"source\":\"@1\",\"target\":\"@2\",\"direction\":\"vertical\"}")? == ["mv", "--json", "--split=vertical", "--", "@1", "@2"]
+    assert words("phux_signal", "{\"target\":\"@1\",\"signal\":\"kill\",\"confirm\":true}")? == ["signal", "--json", "--yes", "--", "@1", "kill"]
+    assert words("phux_paste", "{\"target\":\"@1\",\"text\":\"-x\",\"untrusted\":true,\"submit\":true}")? == ["paste", "--json", "--untrusted", "--submit", "--", "@1", "-x"]
+    assert words("phux_show", "{\"what\":\"/a\",\"session\":\"work\",\"name\":\"n\",\"new\":true,\"network\":false}")? == ["show", "--json", "--name=n", "--new", "--session=work", "--", "/a"]
+    assert words("phux_plugin_action", "{\"plugin_id\":\"a\",\"action_id\":\"b\",\"input\":\"5\"}")? == ["config", "run", "--json", "--input-json=\"5\"", "--", "a", "b"]
+}
+
+test "no word of a call becomes an option that the tool does not offer" {
+    assert words("phux_launch", "{\"integration\":\"claude\",\"extra\":[\"--print\"]}")? == ["launch", "--json", "claude", "--", "--print"]
+    for word in ["--acp", "--print", "-h", "-"] { assert (try words("phux_launch", "{\"integration\":\"${word}\"}")) is .Err(no) && no.code == "usage_error" }
+}
+
+test "what does not fit is refused in words" {
+    assert words("phux_kill", "{\"target\":\"@3\"}")? == ["missing required argument `confirm`"]
+    assert words("phux_kill", "{\"target\":\"@3\",\"confirm\":false}")? == ["`confirm` must match {\"type\":\"boolean\",\"const\":true}"]
+    assert words("phux_kill", "{\"target\":\"@3\",\"confirm\":true,\"all\":1}")? == ["unknown argument `all`"]
+    assert words("phux_run", "{\"target\":\"@3\",\"command\":\"a\",\"timeout_secs\":0}")? == ["`timeout_secs` must be an integer from 1 to 3600"]
+    assert words("phux_tag", "{\"action\":\"add\"}")? == ["missing required argument `target`"]
+    assert words("phux_tag", "{\"action\":\"no\",\"target\":\"@1\"}")? == ["`action` must be one of: ls, add, rm"]
+}
+
+/// A file of the repo, from wherever in it the tests run. Empty when there is none.
+pub fn repo_text(path: str) -> str needs { std.sys.Fs } {
+    let up = ""
+    for _ in 0..6u64 {
+        let text: Option<str> = try std.sys.Fs.read_text("$up$path")
+        if text is .Some(found) { return found }
+        up.push("../")
+    }
+    ""
+}

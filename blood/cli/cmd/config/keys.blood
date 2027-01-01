@@ -1,0 +1,135 @@
+/// `phux config keys`.
+namespace phux.cfg
+
+/// List every key binding in effect and where it came from
+///
+/// Shows the shipped defaults, your config and its `extends` layers, and enabled plugins' keys merged exactly as the
+/// terminal UI merges them. Prefix-table keys are printed after the prefix (`C-a z`). Bindings the UI would skip (a key
+/// that does not parse, an unknown action, a conflict) are listed as warnings on stderr.
+@derive(phux.Verb)
+@phux.Verb(name: "keys", alone: true)
+pub struct Keys {
+    /// Only show bindings for this action, such as `split-pane`. An older name finds the action it stands for
+    /// (`new-window` finds `new-tab`).
+    pub action: Option<str>,
+    /// Print `KEYS → what it does`, one line for each thing, in the words of the which-key popup. A menu can show that.
+    @phux.Verb(flag: "--titles", conflicts: "--json")
+    pub titles: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<KeyRows>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct KeyRows { pub schema_version: u32 = 1, pub prefix: KeyPrefix, pub bindings: Vec<KeyRow>, pub skipped: Vec<KeySkipped> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct KeyPrefix { pub keys: str, pub source: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct KeyRow { pub table: str, pub keys: str, pub action: str, pub args: std.json.Value, pub source: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct KeySkipped { pub binding: str, pub error: str }
+
+/// A key with the place where it was set.
+priv struct Bound { row: KeyRow, args: str, at: str }
+
+priv fn keys(c: Keys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = try { loaded()? } catch { e => fail phux.failed(e.text()) }
+    let k = l.config.keybindings.clone()
+    plugin.add_keys(mut k, l.unbound, plugin.running(l.config, config.config_path(), phux.VERSION))
+    if c.titles {
+        if c.action is .Some(_) { fail phux.refused("usage_error", "--titles lists every key; it cannot combine with an ACTION", "run `phux config keys ACTION` for the keys of one", 2) }
+        for line in titles(k) { out.line(line) }
+        return 0
+    }
+    let prefix = k.prefix.clone()
+    let skipped = k.settle()
+    let (source, at) = if k.prefix == prefix { set_by(l.joined, ["keybindings", "prefix"], .None) } else { ("defaults", "defaults") }
+    let rows = bound(l.joined, k)
+    let action: Option<str> = if c.action is .Some(a) { .Some(config.canonical_action(a)) } else { .None }
+    if action is .Some(a) { rows = [r.clone() for r in rows if r.row.action == a] }
+    if out.json {
+        out.answer(KeyRows {
+            prefix: KeyPrefix { keys: k.prefix.clone(), source },
+            bindings: [r.row.clone() for r in rows], skipped: [KeySkipped { binding: s.binding.clone(), error: s.why.clone() } for s in skipped],
+        })
+        return 0
+    }
+    for l in phux.key_values([("Prefix", "${k.prefix} (${at})")]) { out.line(l) }
+    out.line("")
+    if !rows.is_empty() {
+        let table = phux.Table.of(["KEY", "ACTION", "ARGS", "SOURCE"])
+        for r in rows { table.row([r.row.keys.clone(), r.row.action.clone(), r.args.clone(), r.at.clone()]) }
+        out.table(table)
+    } else if action is .Some(a) {
+        out.line(if meant(a) is .Some(name) { "unknown action ${a}; try `phux config keys ${name}`" } else { "no key is bound to ${a}" })
+    } else { out.line("no key bindings") }
+    for s in skipped { out.say(.Warn, "skipped ${s.text()}") }
+    0
+}
+
+/// Those that need no prefix first, as the ones that a hand reaches for most. People have the form of these lines in the
+/// config of their desktop, behind `phux omarchy keys`.
+priv fn titles(k: config.KeybindingsConfig) -> Vec<str> {
+    let out: Vec<str> = [titled("PREFIX", k.prefix)]
+    for t in bphux.input.titled(table_named(k.global)) { out.push(titled(std.text.join(t.keys, " / "), t.label)) }
+    for t in bphux.input.titled(table_named(k.prefix_table)) { out.push(titled(std.text.join(["${k.prefix} ${key}" for key in t.keys], " / "), t.label)) }
+    out
+}
+
+priv fn titled(keys: str, label: str) -> str {
+    let wide = [1u32 for _ in keys.chars()].len()
+    "$keys${" ".repeat(32 - std.num.min(wide, 32))} → $label"
+}
+
+pub fn table_named(t: config.Named<config.Action>) -> Vec<(str, bphux.input.Named)> {
+    [(key.clone(), bphux.input.Named { name: a.name.clone(), args: (a.args ?? []).clone() }) for (key, a) in t.all]
+}
+
+/// Those that work at any time, then those after the prefix, then those of each key mode.
+priv fn bound(j: config.Joined, k: config.KeybindingsConfig) -> Vec<Bound> needs { phux.Io } {
+    let out: Vec<Bound> = []
+    table_of(j, ["keybindings", "global"], "", k.global, mut out)
+    table_of(j, ["keybindings", "prefix-table"], "${k.prefix} ", k.prefix_table, mut out)
+    for (mode, table) in k.modes.all { table_of(j, ["keybindings", "modes", mode.clone()], "mode:${mode} ", table, mut out) }
+    out
+}
+
+priv fn table_of(j: config.Joined, path: Vec<str>, lead: str, table: config.Named<config.Action>, mut out: Vec<Bound>) needs { phux.Io } {
+    for (key, a) in table.all {
+        let args = a.args ?? []
+        let to: Option<str> = .None
+        if a.name == plugin.RUNS_ACTION { for e in args { if e.key == "plugin" && e.value is .Str(id) { to = .Some(id.clone()) } } }
+        let whole = path.clone()
+        whole.push(key.clone())
+        let (source, at) = set_by(j, whole, to)
+        let given = std.json.object()
+        for e in args { given.push(e.key, config.Setting.write(e.value)) }
+        out.push(Bound {
+            row: KeyRow { table: std.text.join(path[1..].to_vec(), "."), keys: "${lead}${key}", action: a.name.clone(), args: given.finish(), source },
+            args: std.text.join([if e.value is .Str(s) { "${e.key}=${s}" } else { "${e.key}=${config.toml_text(e.value)}" } for e in args], " "), at,
+        })
+    }
+}
+
+/// Who set a key, in a word and with the line.
+priv fn set_by(j: config.Joined, path: Vec<str>, of: Option<str>) -> (str, str) needs { phux.Io } {
+    let name = ""
+    for p in path { name = config.child_path(name, p) }
+    let .Some(i) = j.layer_of(name) else { let who = if of is .Some(id) { "plugin ${id}" } else { "plugin" }; return (who.clone(), who) }
+    let layer = j.layers[i]
+    if layer.from is .Shipped { return ("defaults", "defaults") }
+    let file = place.leaf(layer.path)
+    (file.clone(), if config.set_on(layer.text, path) is .Some(line) { "${file}:${line}" } else { file })
+}
+
+priv fn has_one_dash(name: str) -> bool { name.contains("-") && (name.find("-") ?? 0) == (name.rfind("-") ?? 0) }
+
+/// A short word can stand for one end of one action, as `zoom` for `toggle-zoom`, and never for several.
+priv fn meant(action: str) -> Option<str> {
+    if config.is_action(action) { return .None }
+    if config.suggested_action(action) is .Some(name) { return .Some(name) }
+    let all: Vec<str> = [name.clone() for (name, _, _, _) in config.ACTIONS if name.starts_with("${action}-") || name.ends_with("-${action}") && has_one_dash(name)]
+    if all.len() == 1 { .Some(all[0].clone()) } else { .None }
+}

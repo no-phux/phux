@@ -1,0 +1,25 @@
+namespace phux.work
+
+test "a refusal of the store has the codes and the recovery that scripts know" {
+    let lost = of_fault(.Keeper { message: "gone" })
+    assert lost.refusal.exit == 1 && lost.refusal.document([]).starts_with("{\"schema\":\"phux.coord/v1\",\"schema_version\":1,\"error\":{\"code\":\"mission_store\",\"message\":\"work keeper: gone\"}")
+    let sent = lost.of_send("ab", true).document([])
+    assert sent.contains("\"recovery\":{\"operation_id\":\"ab\",\"scope\":{\"kind\":\"work_store\"},\"effect_certainty\":\"unknown\",\"next_action\":\"reconcile\"}")
+    assert lost.of_send("ab", false).remedy.starts_with("work-store operation id: ab; keep it for reconciliation\n")
+    assert of_fault(.Busy).of_send("ab", true).document([]).contains("\"not_applied\"")
+    assert of_fault(.OperationConflict { operation_id: "ab" }).of_send("ab", true).document([]).contains("\"unknown\"")
+    let unasked = at_edge(Failed { code: "hub_not_asked", message: "could not reach the hub; nothing was sent" })
+    assert unasked.refusal.code == "mission_store" && unasked.of_send("ab", true).document([]).contains("\"not_applied\"")
+    assert !unasked.of_send("ab", false).remedy.contains("reconcil")
+    let typed = of_fault(.InvalidText { field: "thread", reason: "is empty" }).refusal
+    assert typed.code == "usage_error" && typed.exit == 2 && typed.message == "thread is empty"
+}
+
+/// The Rust program makes the same one.
+test "a letter is said in a chat as one thing, whichever program sends it again" {
+    assert chat_operation("0123456789abcdef0123456789abcdef", "7") == wire.OperationId { hi: 0x68ee07b161300658, lo: 0x31f6f4ea34c4f0f5 }
+}
+
+test "a wait is not waited for longer than one lasts" {
+    assert waits(0, .None).reply == mail.REPLY_NS && waits(std.u64.MAX, .None).reply == mail.MOST_WAIT_MS * phux.MS + mail.REPLY_NS
+}

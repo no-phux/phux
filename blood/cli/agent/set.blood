@@ -1,0 +1,165 @@
+/// `phux agent set`, `clear` and `report-state`. What an agent does is for the creator of its block to say, and its name
+/// is the block's own.
+namespace phux.agents
+
+/// Declare the agent identity and state associated with a pane
+///
+/// Writes the whole agent record (last writer wins), keeping the pane's kind when `--kind` is omitted, then reads
+/// it back. Exits 1 (`agent_record_unconfirmed`) when the read-back does not confirm it.
+@derive(phux.Verb)
+@phux.Verb(name: "set", order: 180, tool: "writes", tool_name: "phux_agent_set",
+    says: "Declare a pane's agent identity by writing its phux.agent/v1 L3 record. Only `name` is required; without `kind` the pane keeps its current kind. A declared `state` OUTRANKS the server's detector for the record's lifetime, so declare one only when the caller genuinely knows better than the detector does.")
+pub struct Set {
+    /// Target selector (resolves to one pane). `.` or none: the pane this runs in, else the focused pane.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: Option<str>,
+    /// Human-facing agent name (required, non-empty).
+    @phux.Verb(flag: "--name", tool: "name", schema: r#"{"minLength":1,"maxLength":4096}"#, says: "Human-facing agent name; must not be blank.")
+    pub name: str,
+    /// Open-vocabulary kind slug, e.g. "claude" or "codex". Omitted, the pane keeps its current kind.
+    @phux.Verb(flag: "--kind", tool: "kind", schema: r#"{"minLength":1,"maxLength":4096}"#, says: "Open-vocabulary kind slug, e.g. `claude` or `codex`. Omitted, the pane keeps its current kind.")
+    pub kind: Option<str>,
+    /// Declared lifecycle state.
+    @phux.Verb(flag: "--state", tool: "state")
+    pub state: Option<State>,
+    /// Declared attention priority (defaults derive from state).
+    @phux.Verb(flag: "--attention", tool: "attention")
+    pub attention: Option<Attention>,
+    /// Free-form association label (fleet/job name).
+    @phux.Verb(flag: "--session", tool: "session", schema: r#"{"minLength":1,"maxLength":4096}"#)
+    pub session: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Written>,
+}
+
+/// Report hook-sourced lifecycle evidence to the pane's detector
+@derive(phux.Verb)
+@phux.Verb(name: "report-state", order: 150)
+pub struct ReportState {
+    /// Target selector (resolves to one pane).
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Lifecycle evidence from the integration hook.
+    pub state: Turn,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Did>,
+}
+
+/// Clear a pane's declared agent identity
+///
+/// Deletes the agent record, then reads it back. Exits 1 (`agent_record_unconfirmed`) when a record is still there
+/// or the server refused the read.
+@derive(phux.Verb)
+@phux.Verb(name: "clear", order: 30, tool: "writes", tool_name: "phux_agent_clear",
+    says: "Delete a pane's declared phux.agent/v1 record. The pane's state reverts to whatever the server's detector projects; anything waiting on that agent sees a departure, not a completion.")
+pub struct Clear {
+    /// Target selector (resolves to one pane). `.` or none: the pane this runs in, else the focused pane.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Written>,
+}
+
+@derive(cli.Value, Copy, Eq, std.Show)
+pub enum Attention { None, Low, Normal, High }
+
+@derive(cli.Value, Copy, Eq, std.Show)
+pub enum Turn { Working, Blocked, Done }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Written { pub schema_version: u8 = 1, pub action: str, pub terminal: str, pub record: Option<Record> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Did { pub schema_version: u8 = 1, pub command: str, pub ok: bool, pub lines: Vec<str> }
+
+/// `docs/scripting.md` says what it means.
+@derive(std.Json)
+priv struct Reported { activity: str, session: Option<str> = .None }
+
+priv const HOOKS: str = "`phux agent report-state --help` is for the hook of an agent that runs there"
+priv const SEE: str = "see `phux agent set --help`"
+
+priv fn set(c: Set, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.state is .Some(_) { fail phux.no_longer("--state", HOOKS) }
+    let typed = c.name.trim().clone()
+    if typed.is_empty() { fail phux.refused("usage_error", "agent --name must not be empty", SEE, 2) }
+    let (l, rest) = phux.link.of(mut out, c.target ?? "")?
+    let of = l.block_to_change(if c.target is .Some(_) { .Some(rest) } else { .None })?
+    let had = said_of(mut l, of.block.block)? ?? Declared {}
+    // An integration says the kind twice: nobody chose this name.
+    let kind: Option<str> = if c.kind is .Some(_) { c.kind.clone() } else { had.kind.clone() }
+    let is_plain = kind is .Some(k) && k.lower() == typed.lower()
+    // A wrapper may give its agent another name, for as long as it is there.
+    let by_an_agent = is_plain || speaker() == .Some((c.kind ?? typed).clone())
+    let kept: Option<Declared> = if by_an_agent { had.chosen() } else { .None }
+    let name = if kept is .Some(k) { (k.name ?? typed).clone() } else { typed.clone() }
+    let attention: Option<str> = match c.attention {
+        .Some(a) => .Some(match a { .None => "none", .Low => "low", .Normal => "normal", .High => "high" }),
+        .None => if kept is .Some(k) { k.attention.clone() } else { .None },
+    }
+    let said = Declared {
+        name: .Some(name.clone()), is_chosen: if kept is .Some(_) || !by_an_agent { .Some(true) } else { .None }, kind, attention, session: c.session.clone(),
+    }
+    let record = Record { name: name.clone() }
+    said.tell(mut record)
+    let size = std.json.encode(record).len()
+    if size > LONGEST { fail phux.refused("usage_error", "agent record is ${size} bytes; the limit is ${LONGEST} (shorten --name, --kind or --session)", SEE, 2) }
+    if kept is .None {
+        if is_plain { record.name = name_apart(mut l, of, name, had.name)?; said.name = .Some(record.name.clone()) } else { let _ = l.change(.BlockRename(wire.OpBlockRename { block: of.block.block, name: .Some(name) }), [])? }
+    }
+    declare(mut l, of.block.block, .Some(said))?
+    if out.json { out.answer(Written { action: "set", terminal: of.at.there(), record: .Some(record) }) }
+    else { out.line("${of.at.there()}\t${std.json.encode(record)}") }
+    0
+}
+
+/// Names the block after the kind of agent in it. The server adds a number when another has that name: `%claude` would
+/// reach neither of two. A name that somebody else gave it stays, and only what is in it is then called so. `had` is what
+/// was said before.
+priv fn name_apart(mut l: phux.link.Link, of: phux.link.Found, kind: str, had: Option<str>) -> str needs { phux.Io } fails { phux.Refusal } {
+    if name_of(mut l, of)? is .Some(held) && (had is .None || had != .Some(held.clone())) { return kind.clone() }
+    let _ = l.change(.BlockRename(wire.OpBlockRename { block: of.block.block, name: .Some(kind.clone()), apart: .Some(wire.Apart { had: had.clone() }) }), [])?
+    let made = name_of(mut l, of)? ?? { return kind.clone() }
+    if is_made_of(kind, made) { made } else { kind.clone() }
+}
+
+priv fn name_of(mut l: phux.link.Link, of: phux.link.Found) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    for b in l.session(of.session)?.blocks { if b.block.key == of.block.block { return b.block.name.clone() } }
+    .None
+}
+
+/// Whether the server made `name` of `base`: that, or that with a number behind it.
+pub fn is_made_of(base: str, name: str) -> bool {
+    let (had, now) = (std.text.ascii_lower_str(base), std.text.ascii_lower_str(name))
+    if now == had { return true }
+    let rest = now.strip_prefix("${had}-") ?? { return false }
+    phux.is_digits(rest)
+}
+
+priv fn clear(c: Clear, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, rest) = phux.link.of(mut out, c.target ?? "")?
+    let of = l.block_to_change(if c.target is .Some(_) { .Some(rest) } else { .None })?
+    let had = said_of(mut l, of.block.block)?
+    let kept: Option<Declared> = if had is .Some(h) && speaker() is .Some(_) { h.chosen() } else { .None }
+    // A name that somebody else gave it is not this one's to take away.
+    if kept is .None && had is .Some(h) && h.name is .Some(_) && name_of(mut l, of)? == h.name {
+        let _ = l.change(.BlockRename(wire.OpBlockRename { block: of.block.block, name: .None }), [])?
+    }
+    declare(mut l, of.block.block, kept)?
+    if kept is .Some(k) && k.name is .Some(name) {
+        out.say(.Warn, "the name ${name} stays: PHUX_AGENT_KIND says that an agent clears it")
+        out.hint("run `env -u PHUX_AGENT_KIND phux agent clear ${of.at.there()}` to take it away")
+    }
+    if out.json { out.answer(Written { action: "clear", terminal: of.at.there(), record: .None }) } else { out.line("${of.at.there()}\t-") }
+    0
+}
+
+/// For hooks.
+priv fn report(c: ReportState, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let activity = match c.state { .Working => "working", .Blocked => "needs_you", .Done => "done" }
+    let (l, rest) = phux.link.of(mut out, c.target)?
+    let of = l.block(rest)?
+    let _ = l.call(of.block, "report", wire.Opaque { format: "terminal.report/1", bytes: std.bytes.of_str(std.json.encode(Reported { activity })) })?
+    if out.json { out.answer(Did { command: "agent report-state", ok: true, lines: [] }) }
+    0
+}

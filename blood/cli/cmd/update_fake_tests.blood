@@ -1,0 +1,128 @@
+namespace phux.update
+
+pub const NEXT_SHA: str = "0123456789abcdef0123456789abcdef01234567"
+pub const NO_DIGEST: str = "0000000000000000000000000000000000000000000000000000000000000000"
+pub const LONG_AGO: str = "2026-01-01T00:00:00Z"
+pub const RELEASE_SEED: u8 = 7
+
+/// Releases in a folder: `files` by address, `anew` with what a manifest gives when it is read again, `log` with what was
+/// downloaded and `said` with what was shown.
+pub layer Fake(root: str): Outside needs { phux.Io } {
+    fn manifest(c: Channel) -> Option<str> fails { phux.Refusal } { served_at(root, manifest_url(c)) }
+    fn manifest_signature(c: Channel) -> str fails { phux.Refusal } {
+        let url = manifest_signature_url(c)
+        served_at(root, url) ?? { fail refusal(.Fetch, "404 for ${url}") }
+    }
+    fn manifest_anew(_c: Channel, turn: u64) -> Option<Result<Reread, phux.Refusal>> {
+        let at = "${root}/anew/${turn}"
+        if !there(at) { return .None }
+        let body = text_of(at)
+        if body.starts_with("no ") { return .Some(.Err(refusal(.Fetch, body))) }
+        .Some(.Ok(Reread { body, signature: text_of("${at}.minisig") }))
+    }
+    fn download(url: str, path: str, _line: str) fails { phux.Refusal } {
+        note(root, "log", url)
+        let from = file_of(root, url)
+        if !there(from) { fail refusal(.Fetch, "404 for ${url}") }
+        let _ = try { std.sys.Fs.copy_file(from, path)? } catch { e => fail refusal(.Fetch, "could not write ${path}: ${said(e)}") }
+    }
+    fn vouch_app(_app: str) fails { phux.Refusal } {}
+    fn shows(line: str) { note(root, "said", line) }
+    fn hand_off(which: phux.upgrade.Which) -> Vec<phux.upgrade.Served> {
+        // Whether the server app was there by then.
+        note(root, "handed", "${there("${root}/Server/Versions/Current/${SERVER_APP}/Contents/MacOS/phux")}")
+        let went: phux.upgrade.Went = match which { .Look => .Behind("phux 0.1.0"), _ => .Upgrading }
+        [phux.upgrade.Served { socket: "/run/phux/phux.sock", is_usual: true, went }]
+    }
+}
+
+pub fn file_of(root: str, url: str) -> str { "${root}/files/${url.replace("/", "_")}" }
+
+pub fn served_at(root: str, url: str) -> Option<str> needs { std.sys.Fs } {
+    let read: Option<str> = try std.sys.Fs.read_text(file_of(root, url))
+    read
+}
+
+priv fn note(root: str, name: str, line: str) needs { std.sys.Fs } {
+    let had = std.sys.Fs.read_text("${root}/${name}") ?? ""
+    std.sys.Fs.write_atomic("${root}/${name}", std.bytes.of_str("${had}${line}\n")) ?? {}
+}
+
+pub fn noted(root: str, name: str) -> Vec<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("${root}/${name}") ?? ""
+    [line.clone() for line in std.text.lines(text)]
+}
+
+pub fn serve(root: str, url: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${root}/files")?
+    put_file(file_of(root, url), text, 0o644)?
+}
+
+pub fn manifest_body(c: Channel, version: str, sha: str, digest: str, more: str) -> str {
+    "{\"schema_version\":1,\"channel\":\"${c.name()}\",\"generated_at\":\"${LONG_AGO}\",\"products\":{\"phux\":{\"version\":\"${version}\",\"sha\":\"${sha}\",\"protocol\":\"0.9\",\"artifacts\":{\"${host_target() ?? "none"}\":{\"sha256\":\"${digest}\"}}}${more}}}"
+}
+
+pub fn name_release(root: str, c: Channel, version: str, sha: str, digest: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    serve(root, manifest_url(c), manifest_body(c, version, sha, digest, ""))?
+}
+
+/// A sidecar with the signature that the key of `seed` makes over it.
+pub fn sign_release(root: str, a: Asset, sidecar: str, seed: u8) needs { std.sys.Fs } fails { std.sys.IoError } {
+    serve(root, a.sidecar(), sidecar)?
+    serve(root, a.signature(), TestKey.of(seed).sign(sidecar))?
+}
+
+/// Packs the folder `dir/STEM` and serves it with its digest, signed.
+pub fn pack(root: str, a: Asset, dir: str, seed: u8) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    std.sys.Fs.make_dir_all("${root}/files")?
+    let to = file_of(root, a.url)
+    let _ = sh("tar -czf '${to}' -C '${dir}' '${a.stem}'")?
+    let digest = sha256_file(to)?
+    sign_release(root, a, "${digest}  ${a.name}\n", seed)?
+    digest
+}
+
+/// A release that can be downloaded. The manifest stays as it is.
+pub fn publish_build(root: str, build: Build, label: str) -> (Asset, str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, phux.Refusal } {
+    let a = asset(build, host_target()?)
+    let dir = "${root}/build/${a.stem}"
+    std.sys.Fs.make_dir_all(dir)?
+    for name in ["phux", "phux-mcp"] { put_file("${dir}/${name}", "${name} ${label}", 0o755)? }
+    for name in PAPERS_NOW { put_file("${dir}/${name}", "text", 0o644)? }
+    let digest = pack(root, a, "${root}/build", RELEASE_SEED)?
+    (a, digest)
+}
+
+pub fn publish_tag(root: str, tag: str) -> Asset needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, phux.Refusal } {
+    let (a, digest) = publish_build(root, .Numbered(tag_of(tag)?), tag)?
+    name_release(root, .Stable, tag[1..], "c".repeat(40), digest)?
+    a
+}
+
+pub fn publish_commit(root: str, c: Channel, sha: str) -> Asset needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, phux.Refusal } {
+    let (a, digest) = publish_build(root, .Commit { of: c, sha: sha.clone() }, sha)?
+    name_release(root, c, "9.9.9", sha, digest)?
+    a
+}
+
+pub fn here_at(root: str) -> Here {
+    Here { install: Install { source: .Direct, program: "${root}/bin/phux" }, keys: [TestKey.of(RELEASE_SEED).public()] }
+}
+
+pub fn went(root: str, w: Wish, here: Here) -> Result<Outcome, phux.Refusal> needs { phux.Io } { provide { Fake(root) } { try execute(w, here) } }
+
+pub fn plain() -> Wish { Wish { no_restart: true } }
+
+pub fn why(r: Result<Outcome, phux.Refusal>) -> str {
+    match r { .Ok(o) => "fine: ${o.action.name()}", .Err(no) => "${no.exit} ${no.code}: ${no.message}" }
+}
+
+pub fn is_as_before(root: str) -> bool needs { std.sys.Fs } {
+    text_of("${root}/bin/phux") == "#!/bin/sh\nold phux\n" && !there("${root}/bin/${BACKUP}")
+}
+
+/// A file of the repo, from wherever in it the tests run.
+pub fn repo_file(path: str) -> str needs { std.sys.Fs } {
+    for up in ["", "../", "../../", "../../../"] { if is_file("${up}${path}") { return text_of("${up}${path}") } }
+    "no ${path}"
+}

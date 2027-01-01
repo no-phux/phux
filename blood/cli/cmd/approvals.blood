@@ -1,0 +1,178 @@
+/// `phux approvals`, `approve` and `deny`: what waits until the owner says yes.
+namespace phux.approvals
+
+/// List actions held for approval
+///
+/// A workload whose grant holds `?signal`, `?terminate`, or `?input` has those actions held by the server until
+/// someone holding the same verbs un-held approves or denies them. Lists each waiting action's id, asker, action in
+/// words ("Close pane @4"), and time left.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "approvals", heading: "Agents", order: 68, tool: "reads", says: "List the actions the server is holding for approval: kills, signals, and forced detaches from a workload whose grant holds `?signal`. Each entry has the approval `id`, the `requester`, the held `method` (and `signal`), its `subjects`, and `expires_at_ms`. Read-only; the document `phux approvals --json` prints.", examples: "phux approvals\nphux approvals --json")
+pub struct Approvals {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Pending>,
+}
+
+/// Approve a held action
+///
+/// The server runs the held action once as the workload that asked. Asks on a terminal; pass `--yes` when stdin is
+/// not one. Credential requests need interactive review and `--yes` cannot approve them.
+@derive(phux.Verb)
+@phux.Verb(name: "approve", heading: "Agents", order: 75, examples: "phux approve 7\nphux approve --yes 7")
+pub struct Approve {
+    /// The approval id `phux approvals` lists.
+    pub id: str,
+    /// Approve a noncredential held action without asking.
+    @phux.Verb(flag: "--yes")
+    pub yes: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Decided>,
+}
+
+/// Deny a held action
+///
+/// Refuses the held action ID: the workload that asked gets a permission-denied answer and nothing runs.
+@derive(phux.Verb)
+@phux.Verb(name: "deny", heading: "Agents", order: 76, examples: "phux deny 7\nphux deny --json 7")
+pub struct Deny {
+    /// The approval id `phux approvals` lists.
+    pub id: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Decided>,
+}
+
+/// The same two in one tool
+@derive(phux.Verb)
+@phux.Verb(name: "approve", hidden: true, tool: "ends", tool_name: "phux_approve",
+    says: "Decide one held action. `approve` releases it: the server runs it once, as the workload that asked, under that workload's own grant. `deny` refuses it and nothing runs. Deciding needs the held verbs (`signal`, `terminate`, or `input`) un-held on the held action's subject. Approving requires confirm=true; a denial never does. Credential requests may be denied but require a supported interactive review client to approve.")
+pub struct Decide {
+    /// The approval id `phux_approvals` lists.
+    @phux.Verb(tool: "id", schema: r#"{"minLength":32,"maxLength":32,"pattern":"^[0-9a-f]{32}$"}"#)
+    pub id: str,
+    /// `approve` releases the held action; `deny` refuses it.
+    @phux.Verb(flag: "--decision", value: "DECISION", tool: "decision")
+    pub decision: Decision,
+    /// Required true to approve: it releases a held destructive action.
+    @phux.Verb(flag: "--confirm", tool: "confirm")
+    pub confirm: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Decided>,
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Decision { Approve, Deny }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Pending { pub schema_version: u8 = 1, pub approvals: Vec<Approval> }
+
+/// What came with it, its purpose and the names are the words of whoever asks.
+@derive(std.Json, std.JsonSchema)
+pub struct Approval {
+    pub id: str,
+    pub requester: Requester,
+    pub method: str,
+    @std.Json(omit_empty: true)
+    pub signal: Option<str> = .None,
+    pub subjects: Vec<str> = [],
+    /// What it would do and to what, as the server says it.
+    @std.Json(omit_empty: true)
+    pub says: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub sent: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub credential: Option<Credential> = .None,
+    pub requested_at_ms: u64,
+    pub expires_at_ms: u64,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Requester {
+    pub client: u32,
+    @std.Json(omit_empty: true)
+    pub credential_id: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub client_name: Option<str> = .None,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Credential { pub request: CredentialRequest, pub provider: Requester }
+
+@derive(std.Json, std.JsonSchema)
+pub struct CredentialRequest { pub provider: str, pub references: Vec<str>, pub purpose: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Decided {
+    pub schema_version: u8 = 1,
+    pub id: str,
+    pub decision: str,
+    /// `id` again, for scripts of the first version.
+    pub approval: str,
+}
+
+@derive(std.Json)
+priv struct Asked { id: str, approve: bool }
+
+pub fn list(c: Approvals, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let _ = c
+    let l = phux.link.here(mut out, false)?
+    let all = waiting(mut l)?
+    if out.json { out.line(std.json.encode(Pending { approvals: all })); return 0 }
+    if all.is_empty() { out.line("phux: no actions await approval"); return 0 }
+    out.table(table(all, now()))
+    0
+}
+
+pub fn approve(c: Approve, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    check("approve", c.id)?
+    let l = phux.link.here(mut out, false)?
+    if !c.yes {
+        let all = waiting(mut l)?
+        let at = all.find_index({ a => a.id == c.id }) ?? { fail not_pending() }
+        out.confirm(false, question(all[at], now()))?
+    }
+    decide(mut l, c.id, true, mut out)?
+}
+
+pub fn deny(c: Deny, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    check("deny", c.id)?
+    let l = phux.link.here(mut out, false)?
+    decide(mut l, c.id, false, mut out)?
+}
+
+/// An agent that asks through a tool has nobody at a terminal, so it says that it means it.
+pub fn by_tool(c: Decide, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.decision is .Approve && !c.confirm { fail phux.refused("confirmation_required", "approving releases a held destructive action", "call again with confirm=true", 2) }
+    check("approve", c.id)?
+    let l = phux.link.here(mut out, false)?
+    decide(mut l, c.id, c.decision is .Approve, mut out)?
+}
+
+/// The server lets only the owner read and decide them: what runs for an agent is refused there.
+priv fn waiting(mut l: phux.link.Link) -> Vec<Approval> needs { phux.Io } fails { phux.Refusal } {
+    match l.read_host_json("host.approvals")? {
+        .Ok(text) => (std.json.decode<Pending>(text) ?? { fail phux.link.refusal(.Nonsense("it is no list of approvals")) }).approvals.clone(),
+        .Err(no) => fail phux.link.refusal(.Refused(no)),
+    }
+}
+
+priv fn decide(mut l: phux.link.Link, id: str, approve: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match l.call_host("host.approve", std.json.encode(Asked { id: id.clone(), approve }))? {
+        .Ok(_) => {},
+        .Err(no) => {
+            if no.refusal is .Some(r) && r.reason == "refused" { fail not_pending() }
+            fail phux.link.refusal(.Refused(no))
+        },
+    }
+    if out.json { out.answer(Decided { id: id.clone(), decision: if approve { "approve" } else { "deny" }, approval: id.clone() }) }
+    else { out.line("phux: ${if approve { "approved" } else { "denied" }} ${id}") }
+    0
+}
+
+priv fn check(verb: str, id: str) fails { phux.Refusal } {
+    if id.len() == 32 && id.skip_bytes(0, { b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' }) == 32 { return }
+    fail phux.refused("usage_error", "${verb}: ${phux.quoted(id)} is not an approval id (32 lowercase hex digits)", "`phux approvals` lists the pending ids", 2)
+}
+
+priv fn not_pending() -> phux.Refusal { phux.refused("usage_error", "approval is no longer pending", "`phux approvals` lists the pending ids", 2) }
+
+priv fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / phux.MS }

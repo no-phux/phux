@@ -1,0 +1,40 @@
+/// Ends the server and starts it again the way that it was.
+namespace phux.restart
+
+/// Who waits longer at a terminal is told for what.
+priv const QUIET: u64 = 2 * phux.SECOND
+priv const RETURNS_WITHIN: u64 = 2 * phux.SECOND
+
+pub fn restarted(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let socket = phux.place.chosen(out)
+    let unit = phux.service.unit_command(phux.service.supervision(socket), true)
+    // Those who are attached then wait for it. Without an answer it goes on all the same.
+    if (try phux.link.quick(socket, RETURNS_WITHIN)) is .Ok(l) { let _ = l.call_host("host.returns", "{}") ?? .Ok("") }
+    let _ = phux.stop.stopped(mut out)?
+    try { through(unit, socket, mut out)? } catch { no => fail phux.refused("cli_error", "server restart: ${socket}: ${no.why}", "", 1) }
+    out.line("server restarted; shells start again, and a command does when you say so (`restore.on-start`)")
+    0
+}
+
+/// Starts it with the command of its unit, or as every command of phux does. That makes no session: the old ones come
+/// back by themselves.
+pub fn through(unit: Option<Vec<str>>, socket: str, mut out: phux.Out) needs { phux.Io } fails { phux.start.NoServer } {
+    let .Some(words) = unit else { let _ = phux.start.ensured(socket, false)?; return }
+    out.say(.Info, "starting the service unit with ${words[0]}")
+    let line = "waiting for ${if words[0] == "launchctl" { "launchd" } else { "systemd" }} to start the server..."
+    let begun = std.sys.Clock.now()
+    // launchd holds back a job that was started in the last minute, and its command waits that long.
+    let shown = out.screen_err && !out.json
+    let done = try watched(words, { => if shown && std.sys.Clock.now() - begun >= QUIET { std.sys.Stdio.write_err_bytes("\r\x1b[K${line}") ?? {} } })
+    let up: Result<(), phux.start.NoServer> = if done is .Err(why) { .Err(phux.start.NoServer { why: why.text }) } else { try phux.start.served(socket) }
+    if shown && std.sys.Clock.now() - begun >= QUIET { std.sys.Stdio.write_err_bytes("\r\x1b[K") ?? {} }
+    up?
+}
+
+priv fn watched(words: Vec<str>, tick: || -> () from {}) needs { phux.Io } fails { phux.Why } {
+    let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Capture, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(std.sys.argv_command(words), how) catch { e => fail phux.Why { text: "could not run `${words[0]}`: ${phux.line.in_words(e)}" } }
+    while (child.try_wait() ?? .Some(.Unknown)) is .None { tick(); phux.probe.pause(25 * phux.MS) }
+    let d = (move child).close() catch { e => fail phux.Why { text: "could not run `${words[0]}`: ${phux.line.in_words(e)}" } }
+    phux.service.judged(words, d.status, d.stderr)?
+}

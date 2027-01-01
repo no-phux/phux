@@ -1,0 +1,21 @@
+/// The `PHUX_*` variables that nothing reads.
+namespace phux.doctor
+
+priv fn is_known(name: str, all: Vec<str>) -> bool {
+    all.any({ n => n == name }) || phux.reference.FAMILIES.any({ f => name.len() > f.0.len() + f.1.len() && name.starts_with(f.0) && name.ends_with(f.1) })
+}
+
+/// Those that people set, and those that phux and its tools set.
+priv fn known() -> Vec<str> {
+    let out = [name.clone() for (name, _) in phux.help.rows(phux.help.ENVIRONMENT)]
+    for group in phux.reference.RESERVED { out.append_cloned(group.all()) }
+    out
+}
+
+/// The `PHUX_*` names that nothing reads, in order.
+pub fn unknown(names: Vec<str>) -> Vec<str> {
+    let all = known()
+    let out = [n.clone() for n in names if n.starts_with("PHUX_") && !is_known(n, all)]
+    out.sort_by({ a, b => a.cmp(b) })
+    out
+}

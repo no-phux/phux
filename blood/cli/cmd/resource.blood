@@ -1,0 +1,363 @@
+/// `phux resource`: what a block is, what it declares, and when its run has ended.
+namespace phux.resource
+
+/// Inspect a resource or wait for its process to exit
+///
+/// `show` reads one resource's record. `wait` blocks until its process ends (exit 0), reports one already gone (exit 1),
+/// or gives up at `--timeout` (exit 124), and prints a cursor that resumes it. `methods` lists what the resource
+/// answers. None of them attaches or resizes.
+@derive(phux.Family)
+@phux.Family(name: "resource", heading: "Scripting", order: 146,
+    examples: "phux resource show @7\nphux resource wait --timeout 60 @7\nphux resource methods @7")
+pub enum Resource { List(List), Execution(Execution), Show(Show), Wait(Wait), Methods(Methods) }
+
+/// List durable resources in a session, including headless processes
+@derive(phux.Verb)
+@phux.Verb(name: "list")
+pub struct List {
+    /// Full destination session key.
+    @phux.Verb(flag: "--session", names: true, value: "KEY", required: true)
+    pub session: str,
+}
+
+/// JSON requests of phux 1.x
+@derive(phux.Verb)
+@phux.Verb(name: "execution", hidden: true)
+pub struct Execution {
+    /// What they were asked.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+
+/// Show one resource: kind, lifecycle, exit, process, tags, agent
+///
+/// Prints `key: value` lines, or with `--json` the stable document. `controller` is the connection that last typed into a
+/// pane, or `null`. `ports` lists the TCP ports the pane's processes listen on; its `pid` may be seconds stale: never
+/// signal it.
+@derive(phux.Verb)
+@phux.Verb(name: "show", tool: "reads",
+    says: "Read one resource. A full ^KEY reads the durable current activation (schema 2), even after engine retirement or receipt eviction; removal or scope filtering means absence. Other selectors preserve live-engine inspection (schema 1): kind, parent, lifecycle, how a retained process exited, process facts (pid, foreground process group, cwd, prompt state), input-lease holder, tags, agent record, and OSC 7501 program status. Read-only; the document `phux resource show --json` prints.")
+pub struct Show {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Shown>,
+    /// Target selector. A direct id (`@N`, `host/@N`) is read as given. Omit it inside a pane to show that pane
+    /// (`$PHUX_TERMINAL_ID`); elsewhere the default is the most-recently-focused pane.
+    @phux.Verb(complete: "targets", tool: "target", schema: r#"{"required":true}"#)
+    pub target: Option<str>,
+}
+
+/// Wait until a resource's process exits
+///
+/// Exit 0 when it exited, 1 when it is gone (closed unretained, or never existed), 124 at `--timeout`, 2 for a bad
+/// argument. `--json` carries the exit status or signal and a `cursor` for `--after`.
+@derive(phux.Verb)
+@phux.Verb(name: "wait", tool: "reads",
+    says: "Wait until a resource's process exits, race-free. Always bounded: `timeout_secs` is required (1..=3600). Returns `outcome` (exited, gone, or timed_out), the exit status or signal, whether the resource is still retained, and a `cursor`; pass the cursor back as `after` to resume without missing an exit. A timeout is a result, not a tool error. The document `phux resource wait --json` prints.")
+pub struct Wait {
+    /// Give up after this long (exit 124), counted from the start of the command. A bare number is seconds. Default:
+    /// wait forever.
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"required":true,"type":"integer","minimum":1,"maximum":3600}"#, says: "Give up after this many seconds, 1..=3600.")
+    pub timeout: Option<phux.Seconds>,
+    /// Resume from the cursor a previous `resource wait` or `watch` printed: a close the server still holds is replayed
+    /// instead of read as gone. A cursor from another server run is ignored.
+    @phux.Verb(flag: "--after", value: "CURSOR", tool: "after", schema: r#"{"minLength":3,"maxLength":4096}"#, says: "The `cursor` a previous `phux_resource_wait` (or `phux watch`) returned.")
+    pub after: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Waited>,
+    /// Target selector. A direct id (`@N`) is used as given, so a resource that already exited can still be waited on.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+}
+
+/// List the methods a resource answers on this server
+///
+/// Each method's verb, whether it changes state, and whether it is available here, with the reason when it is not.
+/// Listing a method grants nothing.
+@derive(phux.Verb)
+@phux.Verb(name: "methods", tool: "reads",
+    says: "List the methods a resource answers on this server: each method's verb, whether it changes state, and whether it is available here, or why not (feature_unadvertised, wrong_kind, transport, unimplemented). Listing grants nothing. The document `phux resource methods --json` prints.")
+pub struct Methods {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Answers>,
+    /// Target selector. A direct id (`@N`, `host/@N`) is read as given.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Listed {
+    pub schema_version: u32 = 1,
+    pub resource: str,
+    pub session: str,
+    pub name: Option<str>,
+    pub kind: Option<str>,
+    pub terminal_id: Option<u32>,
+    pub session_name: str,
+    pub block: phux.link.BlockRow,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Shown {
+    pub schema_version: u32 = 1,
+    pub resource: str,
+    pub kind: Option<str>,
+    pub session: Option<str>,
+    pub title: str,
+    @std.Json(omit_empty: true)
+    pub cwd: Option<str>,
+    pub lifecycle: Option<str>,
+    pub exit: Option<Exit>,
+    /// Who has the keyboard to itself. Nobody: all who may can type.
+    pub controller: Option<Client>,
+    pub sized_by: Option<Client>,
+    /// Nothing: its creator does not say, or could not see.
+    pub ports: Option<Vec<Port>>,
+    /// More listen than are named here.
+    @std.Json(omit_empty: true)
+    pub more_ports: Option<bool>,
+    pub block: phux.link.BlockRow,
+}
+
+@derive(std.Json, std.JsonSchema, Copy)
+pub struct Exit { pub status: Option<i32>, pub signal: Option<i32> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Client { pub client: u32, pub client_name: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Port { pub port: u16, pub address: str, pub family: str, pub pid: i32 }
+
+@derive(std.Json)
+pub struct Ports { pub ports: Vec<Port>, pub more: bool = false }
+
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum Outcome { Exited, Gone, TimedOut }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Waited {
+    pub schema_version: u32 = 1,
+    pub resource: str,
+    pub outcome: Outcome,
+    pub exit: Option<Exit> = .None,
+    pub waited_ms: u64,
+    pub block: Option<phux.link.BlockRow> = .None,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Answers {
+    pub schema_version: u32 = 1,
+    pub resource: str,
+    pub kind: Option<str>,
+    pub block: phux.link.BlockRow,
+    pub methods: Vec<Method>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Method { pub name: str, pub effect: str, pub verb: str, pub mutating: bool, pub dangerous: bool, pub available: bool, pub reason: Option<str> }
+
+pub fn run(c: Resource, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .List(one) => list(one, mut out)?,
+        .Execution(_) => fail phux.refused("unsupported_server", "`phux resource execution` is gone in phux 2.0", "`phux resource wait TARGET` waits for the end of a program and says how it ended", 2),
+        .Show(one) => show(one, mut out)?,
+        .Wait(one) => wait(one, mut out)?,
+        .Methods(one) => methods(one, mut out)?,
+    }
+}
+
+/// Always JSON.
+priv fn list(c: List, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let key = wire.SessionKey.from_text(c.session) ?? { fail phux.refused("cli_error", "invalid session key", "Use the full key from `phux ls --json`.", 2) }
+    for line in l.host()?.sessions {
+        if line.session.key != key { continue }
+        let rows = phux.ls.rows(mut l, key)?
+        out.answer([Listed { resource: b.id.clone(), session: key.text(), name: b.name.clone(), kind: kind(b), terminal_id: number(b), session_name: line.session.name.clone(), block: b.clone() } for b in rows])
+        return 0
+    }
+    fail phux.refused("no_such_target", "there is no session `${c.session}`", phux.link.LIST, 1)
+}
+
+/// The word 1.x has for a terminal, whatever was started in it. Any other block is what its creator calls it.
+priv fn kind(b: phux.link.BlockRow) -> Option<str> { if b.creator == .Some("phux.terminal") { .Some("terminal") } else { b.flavor.clone() } }
+
+priv fn number(b: phux.link.BlockRow) -> Option<u32> {
+    let at = b.at ?? ""
+    if at.starts_with("@") { .Some(std.num.parse_u32(at[1..]) ?? { return .None }) } else { .None }
+}
+
+/// What it is, as `ls` has it.
+priv fn row_of(mut l: phux.link.Link, f: phux.link.Found) -> (wire.BlockView, phux.link.BlockRow) needs { phux.Io } fails { phux.Refusal } {
+    let s = l.session(f.session)?
+    let b = phux.link.view_of(s, f.block.block) ?? { fail phux.refused("no_such_target", "it has just gone", "", 1) }
+    let row = l.row(s, b)
+    (b, row)
+}
+
+priv fn show(c: Show, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.of_read(mut out, c.target ?? "")?
+    let own: Option<phux.link.Found> = if c.target is .None { l.own()? } else { .None }
+    let found = if own is .Some(own) { own } else { l.block_to_read(if c.target is .None { .None } else { .Some(target) }, mut out)? }
+    let (b, row) = row_of(mut l, found)?
+    let session: Option<str> = .None
+    for line in l.host()?.sessions { if line.session.key == found.session { session = .Some(line.session.name.clone()) } }
+    let listening = ports(mut l, found)?
+    let doc = Shown {
+        resource: (row.at ?? row.id).clone(), kind: kind(row), session, title: row.title.clone(), cwd: row.directory.clone(), lifecycle: lifecycle(row.state), exit: exit_of(row),
+        controller: if b.lease is .Some(lease) { .Some(client(lease.holder)) } else { .None },
+        sized_by: if b.size is .Some(size) { if size.owner is .Some(who) { .Some(client(who)) } else { .None } } else { .None },
+        ports: if listening is .Some(p) { .Some(p.ports.clone()) } else { .None },
+        more_ports: if listening is .Some(p) && p.more { .Some(true) } else { .None },
+        block: row,
+    }
+    if out.json { out.answer(doc) } else { print(doc, mut out) }
+    0
+}
+
+priv fn client(who: wire.ClientRef) -> Client { Client { client: who.id, client_name: who.name.clone() } }
+
+priv fn lifecycle(state: str) -> Option<str> {
+    match state { "running" | "starting" | "stopping" => .Some("running"), "ended" => .Some("exited"), _ => .None }
+}
+
+priv fn exit_of(b: phux.link.BlockRow) -> Option<Exit> { if b.outcome is .Some(o) { .Some(Exit { status: o.code, signal: o.signal }) } else { .None } }
+
+/// Any creator can declare the method.
+pub fn ports(mut l: phux.link.Link, of: phux.link.Found) -> Option<Ports> needs { phux.Io } fails { phux.Refusal } {
+    let .Some(flavor) = l.declared(of)? else { return .None }
+    if !flavor.methods.any({ m => m.name == "ports" }) { return .None }
+    let said = match try l.read(of.block, "ports", wire.Opaque { format: "terminal.ports/1", bytes: [] }) {
+        .Ok(said) => said,
+        .Err(no) => { if no.code == "server_disconnected" { fail no } else { return .None } },
+    }
+    match try std.json.decode<Ports>(std.text.from_utf8(said.bytes) ?? "") { .Ok(p) => .Some(p), .Err(_) => .None }
+}
+
+priv fn print(doc: Shown, mut out: phux.Out) needs { phux.Io } {
+    out.line("resource: ${doc.resource}")
+    if doc.kind is .Some(kind) { out.line("kind: ${kind}") }
+    if doc.session is .Some(session) { out.line("session: ${session}") }
+    out.line("title: ${doc.title}")
+    out.line("state: ${doc.block.state}")
+    if doc.exit is .Some(exit) { out.line("exit: ${exit.text()}") }
+    if doc.ports is .Some(ports) && !ports.is_empty() { out.line("ports: ${std.text.join([p.text() for p in ports], ", ")}") }
+}
+
+priv fn Port.text(p: Port) -> str { "${if p.address.contains(":") { "[${p.address}]" } else { p.address }}:${p.port} (pid ${p.pid})" }
+
+pub fn Exit.text(e: Exit) -> str {
+    if e.status is .Some(n) { return "status ${n}" }
+    if e.signal is .Some(n) { "signal ${n}" } else { "status unknown" }
+}
+
+priv const SPACE: std.text.Char = std.text.Char(32)
+
+priv fn methods(c: Methods, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.of_read(mut out, c.target)?
+    let found = l.block(target)?
+    let (_, row) = row_of(mut l, found)?
+    let .Some(flavor) = l.declared(found)? else { fail phux.refused("no_such_target", "its creator has not said what it can do", "", 1) }
+    let all = [method(m) for m in flavor.methods]
+    if out.json { out.answer(Answers { resource: (row.at ?? row.id).clone(), kind: kind(row), block: row, methods: all }); return 0 }
+    for m in all {
+        let state = if m.reason is .Some(why) { "unavailable (${why})" } else { "available" }
+        let line = ""
+        std.text.push_pad_end(mut line, m.name, 28, SPACE)
+        std.text.push_pad_end(mut line, m.effect, 12, SPACE)
+        std.text.push_pad_end(mut line, m.verb, 22, SPACE)
+        out.line("${line}${state}")
+    }
+    0
+}
+
+/// This connection is the owner's, who may do all that this phux knows. What needs more is not for this caller.
+priv fn method(m: wire.MethodSpec) -> Method {
+    let effect = match m.effect { .Known(.Read) => "read", .Known(.Write) => "write", _ => "dangerous" }
+    let available = m.need.verbs.all({ v => v is .Known(_) })
+    Method {
+        name: m.name.clone(), effect: effect.clone(), verb: needs_of(m, effect != "read"), mutating: effect != "read", dangerous: effect == "dangerous", available,
+        reason: if available { .None } else { .Some("not_allowed") },
+    }
+}
+
+priv const VERBS: [(wire.Verb, str); 8] = [(.Inventory, "INVENTORY"), (.Observe, "OBSERVE"), (.Create, "CREATE"), (.Bind, "BIND"), (.Input, "INPUT"), (.Signal, "SIGNAL"), (.Organize, "ORGANIZE"), (.Terminate, "TERMINATE")]
+
+/// What asking for it takes.
+pub fn needs_of(m: wire.MethodSpec, changes: bool) -> str {
+    let out: Vec<str> = []
+    for (verb, name) in VERBS { if changes && verb == wire.Verb.Input || m.need.verbs.contains(.Known(verb)) { out.push(name.clone()) } }
+    if out.is_empty() { "none" } else { std.text.join(out, "+") }
+}
+
+/// How waiting for it came out.
+@derive(Copy)
+priv enum End {
+    Exited,
+    /// So did its block, and this is all there is of it.
+    Left(Exit),
+    Gone,
+    TimedOut,
+}
+
+priv fn wait(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let started = std.sys.Clock.now()
+    let until: Option<u64> = if c.timeout is .Some(t) { .Some(started + t.up() * phux.SECOND) } else { .None }
+    let (l, target) = phux.link.of_read(mut out, c.target)?
+    if c.after is .Some(_) { fail phux.no_longer("--after", "leave it out: one that has ended already is told at once") }
+    let found = match try l.block(target) {
+        .Ok(found) => found,
+        .Err(no) => {
+            if no.code != "no_such_target" { fail no }
+            return finish(Waited { resource: c.target.clone(), outcome: .Gone, waited_ms: since(started) }, mut out)
+        },
+    }
+    let end = ended(mut l, found, until)?
+    let row: Option<phux.link.BlockRow> = match try row_of(mut l, found) { .Ok((_, row)) => .Some(row), .Err(_) => .None }
+    let (outcome, exit): (Outcome, Option<Exit>) = match end {
+        .Exited => (.Exited, if row is .Some(b) { exit_of(b) } else { .None }),
+        .Left(exit) => (.Exited, .Some(exit)),
+        .Gone => (.Gone, .None),
+        .TimedOut => (.TimedOut, .None),
+    }
+    finish(Waited { resource: found.at.text(), outcome, exit, waited_ms: since(started), block: row }, mut out)
+}
+
+priv fn since(started: u64) -> u64 needs { phux.Io } { (std.sys.Clock.now() - started) / phux.MS }
+
+priv fn ended(mut l: phux.link.Link, f: phux.link.Found, until: Option<u64>) -> End needs { phux.Io } fails { phux.Refusal } {
+    // A session that is gone took the block with it.
+    match try l.watch(f.session) { .Ok(_) => {}, .Err(no) => { if no.code == "no_such_target" { return .Gone } else { fail no } } }
+    loop {
+        let s = match try l.current() { .Ok(s) => s, .Err(no) => { if no.code == "no_such_target" { return .Gone } else { fail no } } }
+        let .Some(b) = phux.link.view_of(s, f.block.block) else { return left(s, f.block.block) }
+        if b.block.run is .Some(_) && !phux.link.may_run(b) { return .Exited }
+        if until is .Some(at) { if std.sys.Clock.now() >= at { return .TimedOut } }
+        if !l.news(until)? { return .TimedOut }
+    }
+}
+
+/// How its run ended, when that also took the block away.
+priv fn left(s: wire.SessionView, block: wire.BlockKey) -> End {
+    for one in s.left {
+        if one.block != block { continue }
+        let .Known(.Ended(why)) = one.why else { return .Gone }
+        return .Left(match why.outcome {
+            .Known(.Exited(how)) => Exit { status: .Some(how.code), signal: .None },
+            .Known(.Signaled(how)) => Exit { status: .None, signal: .Some(how.signal) },
+            _ => Exit { status: .None, signal: .None },
+        })
+    }
+    .Gone
+}
+
+priv fn finish(w: Waited, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let code: u8 = match w.outcome { .Exited => 0, .Gone => 1, .TimedOut => 124 }
+    if out.json { out.answer(w); return code }
+    match w.outcome {
+        .Exited => out.line("${w.resource} exited: ${if w.exit is .Some(e) { e.text() } else { "status unknown" }}"),
+        .Gone => out.say(.Error, "${w.resource} is gone"),
+        .TimedOut => out.say(.Error, "resource wait timed out after ${w.waited_ms}ms"),
+    }
+    code
+}

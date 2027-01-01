@@ -1,0 +1,215 @@
+/// The other computers of the person's tailnet, as the Tailscale client here tells them. Nothing here changes its settings.
+/// crates/phux-config/src/tailnet.rs is the reference.
+namespace phux.tailnet
+
+/// How the client is. The words are those of `phux host discover --json`.
+@derive(Copy, std.Eq, std.Show)
+pub enum State { Running, Starting, Stopped, NeedsLogin, NeedsApproval, NotRunning, NotInstalled }
+
+pub fn State.word(s: State) -> str {
+    match s {
+        .Running => "running",
+        .Starting => "starting",
+        .Stopped => "stopped",
+        .NeedsLogin => "needs_login",
+        .NeedsApproval => "needs_machine_auth",
+        .NotRunning => "not_running",
+        .NotInstalled => "not_installed",
+    }
+}
+
+/// What the client calls it. One that answers with anything newer can't be used yet.
+priv fn state_of(said: str) -> State {
+    match said { "Running" => .Running, "Starting" => .Starting, "Stopped" => .Stopped, "NeedsLogin" => .NeedsLogin, "NeedsMachineAuth" => .NeedsApproval, _ => .NotRunning }
+}
+
+pub struct Peer {
+    /// The first part of its name in the tailnet, or what it calls itself where the tailnet names nobody.
+    pub name: str,
+    pub dns_name: Option<str>,
+    pub host_name: str,
+    /// `linux`, `macOS`, `iOS` and so on.
+    pub os: str,
+    pub online: bool,
+    pub addresses: Vec<str>,
+    /// Whether Tailscale itself lets ssh in there.
+    pub tailscale_ssh: bool,
+}
+
+/// Whether there is a phux for it.
+pub fn Peer.fits(p: Peer) -> bool { p.os == "linux" || p.os == "macOS" }
+
+/// Where ssh goes for it.
+pub fn Peer.for_ssh(p: Peer) -> str { p.dns_name.clone() ?? (if p.addresses.is_empty() { p.name.clone() } else { p.addresses[0].clone() }) }
+
+pub fn Peer.is_called(p: Peer, name: str) -> bool {
+    let said = plain_name(name)
+    if said.is_empty() { return false }
+    if said == std.text.lower(p.name) || p.dns_name == .Some(said.clone()) { return true }
+    let .Some(at) = address(said) else { return false }
+    p.addresses.any({ a => address(a) == .Some(at) })
+}
+
+priv fn address(text: str) -> Option<std.sys.IpAddr> { try std.sys.IpAddr.parse(text) }
+
+priv fn plain_name(text: str) -> str {
+    let name = std.text.lower(text.trim())
+    while name.ends_with(".") { name = name[..name.len() - 1].clone() }
+    name
+}
+
+pub struct Tailnet {
+    pub state: State,
+    pub cli: Option<str>,
+    /// Where a sign-in that has begun goes on.
+    pub auth_url: Option<str> = .None,
+    pub name: Option<str> = .None,
+    pub own_name: Option<str> = .None,
+    /// Those that are connected first, then by name.
+    pub peers: Vec<Peer> = [],
+}
+
+/// Where the installers put it when it is in no folder of `PATH`.
+priv const PLACES: [str; 5] = ["/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/bin/tailscale", "/snap/bin/tailscale"]
+
+/// None where whoever manages this computer turned it off.
+priv fn program() -> Option<str> needs { phux.Io } {
+    if phux.policy.ruled("overlay").no is .Some(_) { return .None }
+    if std.sys.Env.var("PHUX_TAILSCALE") is .Some(own) { return .Some(own) }
+    let all = ["${dir}/tailscale" for dir in (std.sys.Env.var("PATH") ?? "").split(":") if !dir.is_empty()]
+    for path in PLACES { all.push(path.clone()) }
+    for path in all { if (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))) is .Ok(there) && there.mode & 0o111 != 0 && there.kind is .File { return .Some(path.clone()) } }
+    .None
+}
+
+/// How long the list of everybody, a connection, and a link to sign in may take.
+priv const LIST: u64 = 5 * phux.SECOND
+priv const CONNECT: u64 = 20 * phux.SECOND
+priv const SIGN_IN: u64 = 15 * phux.SECOND
+
+/// What cannot be read is a state, and no failure.
+pub fn look() -> Tailnet needs { phux.Io } {
+    let .Some(cli) = program() else { return Tailnet { state: .NotInstalled, cli: .None } }
+    asked(cli)
+}
+
+priv fn asked(cli: str) -> Tailnet needs { phux.Io } {
+    let cmd = std.sys.Command { args: ["status", "--json"], timeout_ns: LIST, ..std.sys.command(cli) }
+    match try std.sys.Process.run_status(cmd) {
+        // Signed out, some versions say so and then fail.
+        .Ok(done) => read(done.stdout, cli),
+        .Err(why) => if why.kind is .NotFound { Tailnet { state: .NotInstalled, cli: .None } } else { Tailnet { state: .NotRunning, cli: .Some(cli.clone()) } },
+    }
+}
+
+/// What the client printed. Anything that is not its document means that nobody answered it.
+pub fn read(said: str, cli: str) -> Tailnet {
+    let doc = std.json.Value.parse(said) ?? { return Tailnet { state: .NotRunning, cli: .Some(cli.clone()) } }
+    let state = state_of(text_in(doc, "BackendState") ?? "")
+    let out = Tailnet { state, cli: .Some(cli.clone()), auth_url: text_in(doc, "AuthURL") }
+    if !(out.auth_url.clone() ?? "").starts_with("https://") { out.auth_url = .None }
+    if !(state is .Running) { return out }
+    out.name = text_in(phux.values.at(doc, "CurrentTailnet"), "Name")
+    if text_in(phux.values.at(doc, "Self"), "DNSName") is .Some(name) { out.own_name = .Some(plain_name(name)) }
+    let all = phux.values.at(doc, "Peer")
+    for key in phux.values.keys_of(all) { if peer(phux.values.at(all, key)) is .Some(p) { out.peers.push(p) } }
+    out.peers.sort_by({ a, b => if a.online != b.online { if a.online { .Less } else { .Greater } } else { a.name.cmp(b.name) } })
+    out
+}
+
+/// A server that only leads out to the internet has a place, and is no computer that somebody sets up.
+priv fn peer(one: std.json.Value) -> Option<Peer> {
+    if !(phux.values.at(one, "Location") is .Null) { return .None }
+    let dns = plain_name(text_in(one, "DNSName") ?? "")
+    let host_name = text_in(one, "HostName") ?? ""
+    let name = if dns.is_empty() { host_name.clone() } else { dns.split(".")[0].clone() }
+    if name.is_empty() { return .None }
+    .Some(Peer {
+        name, dns_name: if dns.is_empty() { .None } else { .Some(dns.clone()) }, host_name, os: text_in(one, "OS") ?? "", online: phux.values.at(one, "Online") == .Bool { value: true },
+        addresses: [a.clone() for a in texts_in(one, "TailscaleIPs") if address(a) is .Some(_)], tailscale_ssh: !texts_in(one, "sshHostKeys").is_empty(),
+    })
+}
+
+priv fn text_in(of: std.json.Value, key: str) -> Option<str> {
+    let .Str { value } = phux.values.at(of, key) else { return .None }
+    let text = value.trim()
+    if text.is_empty() { .None } else { .Some(text.clone()) }
+}
+
+priv fn texts_in(of: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in phux.values.items_of(phux.values.at(of, key)) { if one is .Str { value } { out.push(value.clone()) } }
+    out
+}
+
+/// Starts the app on a Mac, connects a client that was told to stop, or begins a sign-in and returns with its link. That one
+/// goes on by itself until the browser is done.
+pub fn sign_in() -> Tailnet needs { phux.Io } fails { phux.Refusal } {
+    if phux.policy.ruled("overlay").no is .Some(why) { fail no(why, phux.doctor.ASK_THEM) }
+    let .Some(cli) = program() else { fail missing() }
+    let now = asked(cli)
+    if now.state is .NotRunning && opened_app() { now = until(cli, .NotRunning) }
+    match now.state {
+        .Running | .Starting | .NeedsApproval => now,
+        .NotInstalled => fail missing(),
+        .NotRunning => fail no("the Tailscale client is installed but not running", "start the Tailscale app (or `sudo systemctl start tailscaled` on Linux), then try again"),
+        .Stopped => connected(cli)?,
+        .NeedsLogin => if now.auth_url is .Some(_) { now } else { begun(cli)? },
+    }
+}
+
+priv fn no(what: str, remedy: str) -> phux.Refusal { phux.refused("tailnet", what, remedy, 1) }
+priv fn missing() -> phux.Refusal { no("Tailscale is not installed on this machine", "install it from https://tailscale.com/download, then sign in") }
+
+priv fn connected(cli: str) -> Tailnet needs { phux.Io } fails { phux.Refusal } {
+    let cmd = std.sys.argv_command([cli.clone(), "up"])
+    cmd.timeout_ns = CONNECT
+    let done: Option<std.sys.Output> = try std.sys.Process.run_status(cmd)
+    if !(done is .Some(one) && one.status is .Code { code: 0 }) {
+        fail no("Tailscale is signed in but disconnected, and `tailscale up` did not reconnect it", "connect from the Tailscale app or menu bar, then try again")
+    }
+    until(cli, .Stopped)
+}
+
+/// Looks until it is no longer `state`, and not for ever.
+priv fn until(cli: str, state: State) -> Tailnet needs { phux.Io } {
+    let end = std.sys.Clock.now() + SIGN_IN
+    loop {
+        let now = asked(cli)
+        if now.state != state || std.sys.Clock.now() >= end { return now }
+        std.sys.Clock.sleep(std.time.millis(500))
+    }
+}
+
+priv fn opened_app() -> bool needs { phux.Io } {
+    if !(std.os.target() is .MacOs) || !(std.sys.Fs.exists("/Applications/Tailscale.app") ?? false) { return false }
+    let done: Option<std.sys.Output> = try std.sys.Process.run_status(std.sys.argv_command(["/usr/bin/open", "-g", "-a", "Tailscale"]))
+    done is .Some(one) && one.status is .Code { code: 0 }
+}
+
+priv fn refused_login(why: str) -> phux.Refusal { no("`tailscale login` failed: ${why}", "sign in from the Tailscale app, or run `tailscale login` in a terminal to see why") }
+
+/// It outlives this program, in a session of its own, and waits a quarter of an hour for the browser.
+priv fn begun(cli: str) -> Tailnet needs { phux.Io } fails { phux.Refusal } {
+    let log = "${std.sys.temp_dir()}/phux-tailscale-login-${std.os.current_pid()}.log"
+    // Nobody else's file, and no link of theirs.
+    let made = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(log), .CreateNew, 0o600) catch { e => fail refused_login(phux.line.in_words(e)) }
+    std.sys.Fs.close_quiet(move made)
+    defer std.sys.Fs.remove(log) ?? {}
+    let how = std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: log.clone() }, stderr: .File { path: log.clone() }, own_group: false, reset_sigpipe: true, detached: true }
+    let child = std.sys.spawn_io(std.sys.argv_command([cli.clone(), "login", "--timeout", "15m"]), how) catch { e => fail refused_login(phux.line.in_words(e)) }
+    let end = std.sys.Clock.now() + SIGN_IN
+    let out: Result<Tailnet, str> = loop {
+        let now = asked(cli)
+        if now.auth_url is .Some(_) || !(now.state is .NeedsLogin) || std.sys.Clock.now() >= end { break .Ok(now) }
+        let ended = child.try_wait() ?? .None
+        if ended is .Some(exit) && !(exit is .Code { code: 0 }) {
+            let said = (std.sys.Fs.read_text(log) ?? "").trim().clone()
+            break .Err(if said.is_empty() { phux.start.in_words(exit) } else { said })
+        }
+        std.sys.Clock.sleep(std.time.millis(500))
+    }
+    // Windows alone can keep it, and there is no phux for that.
+    match (move child).detach() { .Ok(_) => {}, .Err(e) => { let std.sys.IoDetachError { child, error: _ } = move e; (move child).abort() } }
+    match out { .Ok(now) => now, .Err(why) => fail refused_login(why) }
+}

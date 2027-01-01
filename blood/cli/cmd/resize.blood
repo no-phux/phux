@@ -1,0 +1,71 @@
+/// `phux resize`.
+namespace phux.resize
+
+/// Set a pane's grid size
+///
+/// Names one pane and gives it an exact cell geometry, without attaching or a TTY. Under the default `window-size =
+/// "smallest"` policy the next attach, detach, or resize of a client's terminal recomputes the size; set `window-size =
+/// "manual"` when an explicit size must hold. The verb reads the server's real size back and exits nonzero if it is not
+/// the one you asked for.
+@derive(phux.Verb)
+@phux.Verb(name: "resize", heading: "Tabs and panes", order: 37,
+    examples: "phux resize demo 120x40\nphux resize --json @7 200x50")
+pub struct Resize {
+    /// Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused). `=` is unsupported by headless
+    /// commands.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// New grid size, e.g. 120x40. Both axes are whole numbers of cells and at least 1.
+    @phux.Verb(value: "COLSxROWS")
+    pub geometry: Grid,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Resized>,
+}
+
+@derive(std.Json, std.JsonSchema, Copy, Eq, Show)
+pub struct Grid { pub cols: u32, pub rows: u32 }
+
+impl cli.Value for Grid {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Grid fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        let cols = text.replace("X", "x").split("x")[0].clone()
+        if cols.len() == text.len() { fail phux.unfit(text, "expected COLSxROWS (e.g. 120x40), got '${text}'") }
+        Grid { cols: cells(text, cols, "cols")?, rows: cells(text, text[cols.len() + 1..], "rows")? }
+    }
+}
+
+priv fn cells(whole: str, said: str, axis: str) -> u32 fails { cli.ValueError } {
+    let n = if phux.is_digits(said) { std.num.parse_u64(said) ?? 65536 } else { 65536 }
+    if n > 65535 { fail phux.unfit(whole, "${axis} must be a whole number of cells, got '${said}'") }
+    if n == 0 { fail phux.unfit(whole, "${axis} must be at least 1; a 0-cell grid does not exist") }
+    n.to_u32()
+}
+
+@derive(std.Json, std.JsonSchema, Copy)
+pub struct Resized {
+    pub schema_version: u32 = 1,
+    /// Its number here. Nothing for a block of another computer.
+    pub terminal_id: Option<u32>,
+    pub requested: Grid,
+    pub applied: Grid,
+    /// Whether it has the size that was asked for.
+    pub held: bool,
+}
+
+/// A client that shows it has it at its own size again as soon as this one is gone.
+pub fn run(c: Resize, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.of(mut out, c.target)?
+    let found = l.block(target)?
+    let output = l.writes(found)? ?? {
+        fail phux.refused("wrong_resource_kind", "${phux.quoted(target)} has no size in columns and rows, as a terminal has", "it is as large as the tile that it is shown in", 2)
+    }
+    let (cols, rows) = l.sized(found, output, c.geometry.cols, c.geometry.rows)?
+    let applied = Grid { cols, rows }
+    let held = applied == c.geometry
+    if out.json { out.answer(Resized { terminal_id: found.at.local(), requested: c.geometry, applied, held }) } else { out.line("${cols}x${rows}") }
+    if held { return 0 }
+    out.say(.Error, "it is ${cols}x${rows}, not ${c.geometry.cols}x${c.geometry.rows}: a client shows it, and it has the size it is drawn at there")
+    1
+}

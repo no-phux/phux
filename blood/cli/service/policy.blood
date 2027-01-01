@@ -1,0 +1,89 @@
+/// The `[policy] mode` that a server with a way in from elsewhere needs.
+/// crates/phux/src/commands/service/policy.rs is the reference.
+namespace phux.service
+
+/// Writes `mode = "paired"` when the server of the unit would open such a way and the settings say nothing of it.
+/// What they say stays. Gives back whether it wrote.
+pub fn Plan.settle(p: Plan, mut out: phux.Out) -> bool needs { phux.Io } fails { phux.Why } {
+    let listens = p.quic is .Some(_) || p.listen is .Some(_)
+    for (kind, text) in p.asks_for() {
+        let .Ok(addr) = try std.sys.SocketAddr.parse(text) else { continue }
+        if rule(kind, addr).no is .Some(why) { fail phux.Why { text: "${why}; ${phux.doctor.ASK_THEM}" } }
+    }
+    let inherited = std.sys.Env.var_non_empty("PHUX_WS_ADDR") is .Some(_) || std.sys.Env.var_non_empty("PHUX_QUIC_ADDR") is .Some(_)
+    let path = config.config_path()
+    let k = match try phux.cfg.loaded() {
+        .Ok(l) => l.config,
+        // Without a listener nothing is known to need it, and the server says what is wrong with its settings.
+        .Err(e) => if listens || inherited { fail phux.Why { text: "${path}: ${e.text()}; run `phux config check`" } } else { return false },
+    }
+    let way = if listens { "--quic/--listen" } else if inherited { "PHUX_WS_ADDR/PHUX_QUIC_ADDR" } else if k.iroh.enabled { "[iroh]" } else if !k.connector.is_empty() { "[[connector]]" } else { return false }
+    // The server keeps it closed, so it needs no mode.
+    if !phux.policy.has_remote() { return false }
+    match k.policy.mode {
+        .Some(.Paired) => false,
+        .Some(.Local) => fail phux.Why { text: "${path} sets [policy] mode = \"local\", which admits no remote entry point, but the service would open one (${way}); set it to \"paired\" (enrolled client certificates only) or install without it" },
+        .None => {
+            let wrote = try config.write_edit(path, "policy.mode", .Set(.Str("paired")))
+            if wrote is .Err(e) { fail phux.Why { text: "could not set [policy] mode in ${path}: ${e.text()}" } }
+            tightened(place.state_dir())?
+            out.say(.Info, "service: set [policy] mode = \"paired\" in ${path} for ${way}: the remote entry point serves only clients holding an enrolled certificate (`phux host add`, `phux pair --enroll`)")
+            true
+        },
+    }
+}
+
+/// A paired server does not start on a state folder that others may look into.
+pub fn tightened(dir: str) needs { phux.Io } fails { phux.Why } {
+    let .Ok(s) = try std.sys.Fs.lstat(dir) else { return }
+    if !(s.kind is .Dir) || s.mode & 0o077 == 0 { return }
+    phux.files.with_mode(dir, (s.mode & 0o700).to_u32()) catch { e => fail phux.Why { text: "could not make ${dir} owner-only: ${e.text}" } }
+}
+
+/// The unit and the settings as an install found them. One that fails puts them back.
+pub struct Before {
+    priv m: place.unit.Manager,
+    priv unit_path: str,
+    pub unit: Option<str>,
+    priv armed: bool,
+    /// The settings before and after this wrote in them.
+    priv settings: Option<(Option<str>, str)> = .None,
+}
+
+pub fn before(m: place.unit.Manager, unit_path: str) -> Before needs { phux.Io } { Before { m, unit_path: unit_path.clone(), unit: place.unit.text(m), armed: place.unit.is_marked() } }
+
+pub fn Before.settle(mut b: Before, p: Plan, mut out: phux.Out) needs { phux.Io } fails { phux.Why } {
+    p.reads()?
+    let old = phux.files.read(config.config_path())
+    if p.settle(mut out)? { b.settings = .Some((old, phux.files.read(config.config_path()) ?? "")) }
+}
+
+pub fn Before.refuse(b: Before, p: Plan, why: str, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let back = try b.put_back(p)
+    out.say(.Error, "service: ${why}")
+    match back {
+        .Ok(_) => out.say(.Info, "service: the config and the unit are as they were"),
+        .Err(no) => out.say(.Warn, "service: could not put everything back: ${no.text}"),
+    }
+    1
+}
+
+priv fn Before.put_back(b: Before, p: Plan) needs { phux.Io } fails { phux.Why } {
+    if b.unit is .Some(text) {
+        phux.files.write(b.unit_path, text) catch { e => fail phux.Why { text: "${b.unit_path}: ${e.text}" } }
+    } else {
+        if std.sys.Fs.exists(b.unit_path) ?? false {
+            if b.m is .Systemd { tool(["systemctl", "--user", "disable", place.unit.systemd_unit()]) ?? {} }
+            if (try std.sys.Fs.remove(b.unit_path)) is .Err(e) { fail phux.Why { text: "${b.unit_path}: ${phux.line.in_words(e)}" } }
+        }
+        std.sys.Fs.remove(p.wrapper) ?? {}
+    }
+    reload(b.m) ?? {}
+    if !b.armed { unmark() }
+    let .Some((old, wrote)) = b.settings.clone() else { return }
+    let path = config.config_path()
+    // Somebody wrote in them since, and that stays.
+    if phux.files.read(path) != .Some(wrote.clone()) { fail phux.Why { text: "${path} changed meanwhile: `mode` is still in its [policy]" } }
+    if old is .Some(text) { phux.files.write(path, text) catch { e => fail phux.Why { text: "${path}: ${e.text}" } }; return }
+    std.sys.Fs.remove(path) catch { e => fail phux.Why { text: "${path}: ${phux.line.in_words(e)}" } }
+}

@@ -1,0 +1,49 @@
+/// docs/reference/kinds.md: what the creators that come with phux declare.
+namespace phux.reference
+
+/// By name. Every system says the same but for the window creator.
+pub fn built_in() -> Vec<wire.Declaration> {
+    let out: Vec<wire.Declaration> = []
+    for made in [try phuxd.declaration(), try phuxd.sessions_declared(), try phuxd.shares_declared()] { if made is .Ok(d) { out.push(d.clone()) } }
+    for text in [chat.Chat.declaration(), document.Document.declaration(), page.declaration(), window.declaration()] { if (try phuxd.read_declaration(text)) is .Ok(d) { out.push(d.clone()) } }
+    out.sort_by_key({ d => d.name.text() })
+    out
+}
+
+pub fn kinds() -> Page {
+    let body = KINDS_BEFORE.clone()
+    for d in built_in() {
+        let name = d.name.text()
+        for f in d.flavors {
+            let by_need: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
+            for m in f.methods {
+                // Only one system has these, so they are in words below the table.
+                if name == "sh.phux.window" && (m.name == "env" || m.name == "ends_with") { continue }
+                let need = phux.resource.needs_of(m, !(m.effect is .Known(.Read)))
+                let all = by_need.get(need) ?? []
+                all.push(code(m.name))
+                by_need.insert(need, all)
+            }
+            let needs = [n.clone() for (n, _) in by_need.entries()]
+            needs.sort()
+            for need in needs { body.push("| `${name}` | `${f.name.text()}` | `${need}` | ${std.text.join(by_need.get(need) ?? [], ", ")} |\n") }
+        }
+    }
+    body.push(KINDS_AFTER)
+    Page {
+        file: "kinds.md", title: "Resource kinds", summary: "Built-in block creators, their flavors, and what each method needs.",
+        lede: "Built-in block creators, their flavors, and what each method needs.", body,
+    }
+}
+
+priv const KINDS_BEFORE: str = r#"`phux --capabilities --json` lists these declarations in `kinds.creators` with `built_in: true`. If a local server answers, `kinds.server_answered` is true and the creators that others wrote follow with `built_in: false`.
+
+A method needs the verbs beside it ([who can do what](../authority.md)). A creator written by you says the same of its own ([write a creator](../creators.md)).
+
+| Creator | Flavor | Verb | Methods |
+|---|---|---|---|
+"#
+
+priv const KINDS_AFTER: str = r#"
+On Linux, `sh.phux.window` also offers `env` and `ends_with` on `app` for private screens. On macOS, `app` uses the person's screen and requires the `window` class. `window` is one window that is open already, which only macOS shows, and requires that class too. On both systems, `screen` requires the `display` class.
+"#

@@ -1,0 +1,234 @@
+/// `phux organize`: each tab in the session of the repository that most of it is in, and back.
+///
+/// What a block is does not matter, only its folder. Every change is a request of its own that the server can undo.
+/// Their names are written down before the first is sent, so a run that was cut short is taken back too.
+namespace phux.organize
+
+/// Put each tab in the session of its repository
+///
+/// Sorts by the repository that the folders of a tab's panes are in, whatever runs in them, and makes a session for one
+/// that has none yet. A tab moves whole, with its splits, to where most of its panes belong; when no session has the
+/// most, it stays. A pane with no folder, outside a repository, or on another computer counts for staying. Every
+/// program keeps running, and nothing is sent off this computer. `--undo` takes the last run back, for a day.
+@derive(phux.Verb)
+@phux.Verb(name: "organize", heading: "Sessions", order: 21,
+    examples: "phux organize --dry-run\nphux organize work\nphux organize --undo")
+pub struct Organize {
+    /// Move only the tabs of this session.
+    @phux.Verb(names: true)
+    pub session: Option<str>,
+    /// Print what would move, and why, and change nothing.
+    @phux.Verb(flag: "-n, --dry-run")
+    pub dry_run: bool,
+    /// Take the last run back.
+    @phux.Verb(flag: "--undo")
+    pub undo: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sorted>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Sorted {
+    pub schema_version: u32 = 1,
+    pub operation: str = "organize",
+    pub dry_run: bool,
+    pub creates: Vec<Created>,
+    pub moves: Vec<Moved>,
+    pub renames: Vec<Renamed>,
+    pub stays: Vec<phux.sorting.Stay>,
+    pub failures: Vec<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Created { pub session: str, pub repository: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Moved { pub blocks: Vec<str>, pub from: str, pub to: str, pub belong: u64 }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Renamed { pub from: str, pub to: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Undone {
+    pub schema_version: u32 = 1,
+    pub operation: str = "organize-undo",
+    pub undone: u64,
+    pub failures: Vec<str>,
+}
+
+pub fn run(c: Organize, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.session is .Some(typed) { phux.far.stays(mut out, typed, phux.far.OF_HERE)? }
+    let l = phux.link.here(mut out, false)?
+    if c.undo { return undo(mut l, c.session, mut out)? }
+    let places = look(mut l)?
+    if c.session is .Some(only) {
+        if !places.any({ p => p.name == only }) { fail phux.refused("no_such_target", "there is no session ${phux.quoted(only)}", phux.link.LIST, 2) }
+    }
+    let plan = phux.sorting.plan(places, c.session)
+    if !out.json { print(plan, c.dry_run, mut out) }
+    let failures: Vec<str> = if c.dry_run || plan.is_empty() { [] } else { carry_out(mut l, plan)? }
+    if out.json { out.answer(document(plan, c.dry_run, failures)) }
+    said(failures, mut out)
+}
+
+/// Every session of this host with what is on its screen.
+priv fn look(mut l: phux.link.Link) -> Vec<phux.sorting.Place> needs { phux.Io } fails { phux.Refusal } {
+    let host = l.host()?
+    let out: Vec<phux.sorting.Place> = []
+    for line in host.sessions {
+        if line.host != host.host { continue }
+        let s = l.session(line.session.key)?
+        let tabs = [phux.sorting.Tab { key: t.key, is_held: is_held(s, t.key), blocks: seen(s, t.key) } for t in s.tabs]
+        out.push(phux.sorting.Place { key: s.session.key, name: s.session.name.clone(), is_intake: line.session.key == host.intake, repository: s.session.attrs.repository.clone(), tabs })
+    }
+    out
+}
+
+/// Whether something in it is bound to something in another tab, or the other way round.
+priv fn is_held(s: wire.SessionView, tab: wire.TabKey) -> bool {
+    for b in s.blocks {
+        let .Some(to) = b.block.bound_to else { continue }
+        let .Some(one) = phux.link.tab_with(s, b.block.key) else { continue }
+        let .Some(other) = phux.link.tab_with(s, to) else { continue }
+        if one != other && (one == tab || other == tab) { return true }
+    }
+    false
+}
+
+priv fn seen(s: wire.SessionView, tab: wire.TabKey) -> Vec<phux.sorting.Seen> needs { phux.Io } {
+    let out: Vec<phux.sorting.Seen> = []
+    for key in phux.link.blocks_of(s, tab) {
+        let .Some(b) = phux.link.view_of(s, key) else { continue }
+        out.push(phux.sorting.Seen { label: "@${b.block.alias.n}", of: repository_of(b) })
+    }
+    out
+}
+
+priv fn repository_of(b: wire.BlockView) -> Result<wire.Repository, str> needs { phux.Io } {
+    if b.block.home != wire.Home.Here { return .Err("it runs on another computer") }
+    let folder = (if b.status is .Some(s) { s.directory ?? "" } else { "" }).clone()
+    if folder.is_empty() { return .Err("it has no folder") }
+    if phux.checkout.find(folder, place.host()) is .Some(of) { .Ok(of) } else { .Err("${phux.printable(folder)} is in no repository") }
+}
+
+/// Does all of it. What the server refuses is told, and the rest is done. When it refuses everything, the run before can
+/// still be taken back.
+priv fn carry_out(mut l: phux.link.Link, plan: phux.sorting.Plan) -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
+    let run = phux.past.Run { host: l.host()?.host.text(), steps: [] }
+    for _ in plan.creates { run.steps.push(phux.past.step(true)?) }
+    for _ in 0..plan.moves.len() + plan.renames.len() { run.steps.push(phux.past.step(false)?) }
+    let before = phux.past.load()?
+    phux.past.save(run)?
+    let failures: Vec<str> = []
+    let made: Vec<(str, wire.SessionKey)> = []
+    let (at, is_changed): (u64, bool) = (0, false)
+    for one in plan.creates {
+        let attrs = wire.Attrs { directory: .Some(one.of.checkout.clone()), repository: .Some(one.of.clone()) }
+        let op = wire.Op.SessionCreate(wire.OpSessionCreate { name: one.name.clone(), lifetime: .Persistent, attrs, tabs: [] })
+        if does(mut l, run.steps[at], op, "session ${phux.quoted(one.name)}", mut failures)? is .Some(done) {
+            is_changed = true
+            if done.session is .Some(key) { made.push((one.name.clone(), key)) }
+        }
+        at += 1
+    }
+    for one in plan.moves {
+        let step = run.steps[at].clone()
+        at += 1
+        let to = one.there
+        for (name, key) in made { if to is .None && name == one.to { to = .Some(key) } }
+        // It was said already that its session could not be made.
+        let .Some(there) = to else { continue }
+        let op = wire.Op.TabMove(wire.OpTabMove { tab: one.tab, to: there, index: 65535 })
+        if does(mut l, step, op, std.text.join(one.blocks, ", "), mut failures)? is .Some(_) { is_changed = true }
+    }
+    for one in plan.renames {
+        let op = wire.Op.SessionRename(wire.OpSessionRename { session: one.session, name: one.to.clone() })
+        if does(mut l, run.steps[at], op, "session ${phux.quoted(one.from)}", mut failures)? is .Some(_) { is_changed = true }
+        at += 1
+    }
+    if !is_changed { if before is .Some(had) { phux.past.save(had)? } }
+    failures
+}
+
+/// A line that broke ends the run. Anything else is about this one alone.
+priv fn does(mut l: phux.link.Link, step: phux.past.Step, move op: wire.Op, what: str, mut failures: Vec<str>) -> Option<wire.Applied> needs { phux.Io } fails { phux.Refusal } {
+    match try l.change_as(step.id()?, op, []) {
+        .Ok(done) => .Some(done),
+        .Err(no) => {
+            if no.code == "server_disconnected" { fail no }
+            failures.push("${what}: ${no.message}")
+            .None
+        },
+    }
+}
+
+priv fn print(plan: phux.sorting.Plan, is_dry: bool, mut out: phux.Out) needs { phux.Io } {
+    if plan.is_empty() { out.line("Nothing to move.") }
+    for one in plan.creates { out.line("new session ${phux.printable(one.name)}, for ${phux.printable(one.of.checkout)}") }
+    for one in plan.moves {
+        let all = one.blocks.len()
+        let why = if all == 1 { "it is" } else if one.belong == all { "all of the tab is" } else { "${one.belong} of the ${all} in the tab are" }
+        out.line("${std.text.join(one.blocks, ", ")}  ${phux.printable(one.from)} -> ${phux.printable(one.to)}, as ${why} in ${phux.printable(one.checkout)}")
+    }
+    for one in plan.renames { out.line("session ${phux.printable(one.from)} -> ${phux.printable(one.to)}, as all in it is of that repository") }
+    for one in plan.stays { out.line("${std.text.join(one.blocks, ", ")}  stays in ${phux.printable(one.session)}: ${one.why}") }
+    if is_dry && !plan.is_empty() { out.hint("nothing was changed; without --dry-run it is done") }
+}
+
+priv fn document(plan: phux.sorting.Plan, dry_run: bool, failures: Vec<str>) -> Sorted {
+    Sorted {
+        dry_run,
+        creates: [Created { session: one.name.clone(), repository: one.of.id.clone() } for one in plan.creates],
+        moves: [Moved { blocks: one.blocks.clone(), from: one.from.clone(), to: one.to.clone(), belong: one.belong } for one in plan.moves],
+        renames: [Renamed { from: one.from.clone(), to: one.to.clone() } for one in plan.renames],
+        stays: plan.stays.clone(),
+        failures: failures.clone(),
+    }
+}
+
+priv fn said(failures: Vec<str>, mut out: phux.Out) -> u8 needs { phux.Io } {
+    if !out.json { for one in failures { out.say(.Warn, one) } }
+    if failures.is_empty() { 0 } else { 1 }
+}
+
+/// Takes the last run back, the last change first. What can't be is told, and kept for another try.
+priv fn undo(mut l: phux.link.Link, session: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if session is .Some(_) { fail phux.refused("usage_error", "--undo takes the whole last run back, not that of one session", "", 2) }
+    let run = phux.past.load()? ?? { fail nothing("there is no run to take back") }
+    if run.host != l.host()?.host.text() { fail nothing("the last run was on another server") }
+    let (left, failures): (Vec<phux.past.Step>, Vec<str>) = ([], [])
+    let undone: u64 = 0
+    loop {
+        let step = run.steps.pop() ?? { break }
+        match try take_back(mut l, step) {
+            .Ok(was_done) => { if was_done { undone += 1 } },
+            .Err(no) => {
+                left.insert(0, step) ?? {}
+                if no.code == "server_disconnected" {
+                    run.steps.append_cloned(left)
+                    phux.past.save(run)?
+                    fail no
+                }
+                failures.push(no.message.clone())
+            },
+        }
+    }
+    run.steps = left
+    phux.past.save(run)?
+    if undone == 0 && failures.is_empty() { fail nothing("the server does not know the last run any more; it keeps one for a day") }
+    if out.json { out.answer(Undone { undone, failures: failures.clone() }) } else { out.line("${undone} change${if undone == 1 { "" } else { "s" }} taken back") }
+    said(failures, mut out)
+}
+
+priv fn nothing(why: str) -> phux.Refusal { phux.refused("no_such_target", why, "", 1) }
+
+/// Whether there was something to take back.
+priv fn take_back(mut l: phux.link.Link, step: phux.past.Step) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let .Some(done) = l.became(step.id()?)? else { return false }
+    let op: wire.Op = if step.is_new_session {
+        let .Some(session) = done.session else { return false }
+        phux.link.Thing.Session(session).close_if_empty()
+    } else { .Undo(wire.OpUndo { original: step.id()? }) }
+    let _ = l.change(op, [])?
+    true
+}

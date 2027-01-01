@@ -1,0 +1,91 @@
+/// `phux upgrade`.
+namespace phux.upgrade
+
+/// Switch the running server to the installed binary
+///
+/// Asks the server to snapshot every pane, re-exec the on-disk binary, and take its running panes back. Clients briefly
+/// disconnect and reconnect. Use `phux update` to download and install a new release. A refusal the server marks as a
+/// passing race is retried for about five seconds.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "upgrade", heading: "Maintain", order: 116,
+    examples: "phux upgrade",
+    after: "See also: `phux update` downloads a new release and upgrades the server for you.")
+pub struct Upgrade {
+    /// Upgrade every server of yours that runs from this installation, of each profile. One on a socket elsewhere is
+    /// found only when `--socket` names it.
+    @phux.Verb(flag: "--all")
+    pub all: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Restarted>,
+}
+
+/// What `--json` says when it is done.
+@derive(std.Json, std.JsonSchema)
+pub struct Restarted {
+    pub schema_version: u32 = 1,
+    pub result: str = "upgrading",
+    pub socket: str,
+    pub previous_version: Option<str>,
+    pub version: Option<str>,
+}
+
+/// The same when the server went on with the program before.
+@derive(std.Json)
+priv struct Back { schema_version: u32 = 1, result: str = "went_back", detail: str, socket: str, previous_version: Option<str>, version: Option<str> }
+
+@derive(std.Json)
+priv struct Untouched { schema_version: u32 = 1, result: str, socket: str }
+
+@derive(std.Json)
+priv struct All { schema_version: u32 = 1, servers: Vec<ServedRow> }
+
+pub fn run(c: Upgrade, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.all { return all(mut out) }
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
+    if runs_at(socket) is .Other(_) {
+        if out.json { out.answer(Untouched { result: Went.LeftAlone.name(), socket }) } else { out.line(LEFT_IN_ONE) }
+        return 0
+    }
+    let before = version_of(socket)
+    let ack = try { provide { Live(socket.clone(), out.json) } { asked()? } } catch { why => fail phux.met.judged(socket, "", phux.link.patience()?, why) }
+    let back: Option<str> = .None
+    match ack {
+        .WentBack(told) => back = .Some(told),
+        .Refused(why) => { out.say(.Error, "upgrade refused: ${why}"); return 2 },
+        .Unexpected(why) => { out.say(.Error, why); return 2 },
+        .Upgrading => {},
+    }
+    let now = version_of(socket)
+    if back is .Some(told) {
+        if out.json { out.answer(Back { detail: told, socket, previous_version: before, version: now }) } else { out.say(.Error, told); out.hint(NOTHING_LOST) }
+        return 2
+    }
+    if out.json {
+        out.answer(Restarted { socket, previous_version: before, version: now })
+        return 0
+    }
+    let (line, same) = restart_line(before, now)
+    out.say(.Ok, line)
+    if same { out.hint("nothing was downloaded; `phux update` installs a newer release") }
+    0
+}
+
+/// What is said after it, and whether the version may be the one from before: nothing is fetched here.
+pub fn restart_line(before: Option<str>, now: Option<str>) -> (str, bool) {
+    let (at, kept) = ("on the binary installed on disk", "sessions preserved")
+    match (before, now) {
+        (.Some(had), .Some(has)) if had != has => ("server restarted ${at}: phux ${had} -> ${has}; ${kept}", false),
+        (.Some(_), .Some(has)) => ("server restarted ${at}, still phux ${has} (no newer binary was installed); ${kept}", true),
+        (.None, .Some(has)) => ("server restarted ${at}, now phux ${has}; ${kept}", true),
+        (.Some(had), .None) => ("server restarting ${at} (was phux ${had}); ${kept}", true),
+        (.None, .None) => ("server restarting ${at}; ${kept}", true),
+    }
+}
+
+priv fn all(mut out: phux.Out) -> u8 needs { phux.Io } {
+    let served = Asking { named: out.socket.clone(), bin: own_bin(), quiet: out.json }.go(.Every)
+    if out.json { out.answer(All { servers: [s.row() for s in served] }) }
+    for s in served { if !out.json && s.line(false) is .Some(line) { out.line(line) } }
+    for s in served { if s.went.is_refused() { return 2 } }
+    0
+}

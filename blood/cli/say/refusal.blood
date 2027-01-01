@@ -1,0 +1,107 @@
+/// Why a command did not do what it was asked.
+namespace phux
+
+/// A refusal says what is wrong, what to do about it, and the exit code. Scripts go by `code`; those that there are
+/// stand in docs/scripting.md.
+@derive(Eq, Show)
+pub struct Refusal {
+    pub code: str,
+    pub message: str,
+    /// What to do, one thing on each line.
+    pub remedy: str = "",
+    pub exit: u8 = 1,
+    /// Why no server could be started, when that was tried.
+    pub not_started: str = "",
+    /// What the server calls it, when that says more than `code`.
+    pub cause: str = "",
+    /// What is known of a change whose answer never came, as JSON.
+    pub recovery: Option<std.json.Value> = .None,
+    /// The name of the documents that this command prints, if they have one.
+    pub schema: str = "",
+    /// It is only a sentence, so a script reads `ADVICE` where a person reads nothing more.
+    pub is_plain: bool = false,
+    /// Nothing is called that here. Something on another computer may be: `Out.elsewhere` then goes before the remedy.
+    pub is_not_here: bool = false,
+}
+
+pub const ADVICE: str = "fix what the message names and retry; `phux doctor` checks the install"
+
+/// Why something below a command did not work, in words. The command says what it was for.
+@derive(Eq)
+pub struct Why { pub text: str }
+
+/// A failure that says only what it is.
+pub fn failed(message: str) -> Refusal {
+    let r = refused("cli_error", message, "", 1)
+    r.is_plain = true
+    r
+}
+
+/// A line `hint: ...` in a message goes to what can be done.
+pub fn refused(code: str, message: str, remedy: str = "", exit: u8 = 1) -> Refusal {
+    let said: Vec<str> = []
+    let hints: Vec<str> = []
+    for line in message.split("\n") {
+        let text = line.trim_start()
+        if text.starts_with("hint: ") { hints.push(text[6..].clone()) } else if hints.is_empty() { said.push(line.clone()) }
+    }
+    if !remedy.is_empty() { hints.push(remedy.clone()) }
+    Refusal { code: code.clone(), message: std.text.join(said, "\n"), remedy: std.text.join(hints, "\n"), exit }
+}
+
+/// It is part of phux, and not of this program yet.
+pub fn not_here(what: str) -> Refusal { refused("cli_error", "${what} is not in this phux yet", "the phux of the stable channel has it", 1) }
+
+/// The last release in Rust.
+pub const LAST_IN_RUST: str = "v2.0.3"
+
+/// Missions are data of their sessions, so the server at `store` keeps them as they are.
+pub fn no_missions(store: str) -> Refusal {
+    refused("cli_error", "this phux has no missions", "your tasks are not lost: they are kept with their sessions, in ${store}\n`phux update --channel stable --version ${LAST_IN_RUST}` goes back to a phux that shows them", 1)
+}
+
+/// It is in 1.x and not in 2.0, in no language. `instead` is what does most of it, if anything does.
+pub fn only_in_one(what: str, instead: str) -> Refusal {
+    let back = "`phux update --channel stable --version v0.194.0` goes back to phux 1.x, which has it"
+    refused("unsupported_server", "${what} is not in phux 2.0 yet", if instead.is_empty() { back.clone() } else { "${instead}; ${back}" }, 2)
+}
+
+/// `flag` is from 1.x and does nothing on a 2.0 server. `instead` is what does.
+pub fn no_longer(flag: str, instead: str) -> Refusal { refused("unsupported_server", "`${flag}` does not work on a phux 2.0 server", instead, 2) }
+
+/// What is known of a change that was not answered: whether it was made, and what a script does next.
+@derive(std.Json)
+priv struct Recovery { @std.Json(omit_empty) operation_id: Option<str> = .None, scope: RecoveryScope, effect_certainty: str, next_action: str }
+
+@derive(std.Json)
+priv struct RecoveryScope { kind: str }
+
+/// For input. `certainty` is `not_applied`, `applied` or `unknown`.
+pub fn Refusal.of_input(r: Refusal, certainty: str) -> Refusal {
+    let out = r.clone()
+    let next = if certainty == "not_applied" { "retry_new_operation" } else { "reconcile" }
+    let what = Recovery { scope: RecoveryScope { kind: "input_server_incarnation" }, effect_certainty: certainty.clone(), next_action: next }
+    out.recovery = .Some(std.json.decode<std.json.Value>(std.json.encode(what)) ?? .Null)
+    out
+}
+
+/// For a write to the work store. By `operation` it is asked for again, and is done once.
+pub fn Refusal.of_work(r: Refusal, operation: str, certainty: str) -> Refusal {
+    let out = r.clone()
+    let what = Recovery { operation_id: .Some(operation.clone()), scope: RecoveryScope { kind: "work_store" }, effect_certainty: certainty.clone(), next_action: "reconcile" }
+    out.recovery = .Some(std.json.decode<std.json.Value>(std.json.encode(what)) ?? .Null)
+    out
+}
+
+/// The one line that `--json` has instead of an answer.
+pub fn Refusal.document(r: Refusal, warnings: Vec<str>) -> str {
+    let out = if r.schema.is_empty() { "{" } else { "{\"schema\":${std.json.encode(r.schema)}," }
+    out.push("\"schema_version\":1,\"error\":{\"code\":${std.json.encode(r.code)},\"message\":${std.json.encode(r.message)}")
+    if !r.not_started.is_empty() { out.push(",\"auto_start_error\":${std.json.encode(r.not_started)}") }
+    if r.recovery is .Some(v) { out.push(",\"recovery\":${std.json.encode(v)}") }
+    if !r.cause.is_empty() { out.push(",\"cause_code\":${std.json.encode(r.cause)}") }
+    out.push("},\"remedy\":${std.json.encode(if r.is_plain && r.remedy.is_empty() { ADVICE } else { r.remedy })},\"exit_code\":${r.exit}")
+    if !warnings.is_empty() { out.push(",\"warnings\":${std.json.encode(warnings)}") }
+    out.push("}")
+    out
+}

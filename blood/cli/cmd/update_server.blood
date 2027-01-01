@@ -1,0 +1,128 @@
+/// The `phux Server.app` of a Mac, which every channel has beside the program.
+///
+/// A Mac gives its permissions to one program at one place, and every shell of a pane counts as the server. So the server
+/// is in an app that stays where it is: `Versions/RELEASE/phux Server.app`, and `Versions/Current` is a link to the
+/// release in use. The one before stays for the way back. What makes a download good is the same as for the program.
+namespace phux.update
+
+pub const SERVER_APP: str = "phux Server.app"
+
+/// Where it is for this person. Nowhere on other systems, and for a program that is being worked on.
+pub fn server_root() -> Option<str> needs { std.sys.Env } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    if !is_mac() || home.is_empty() { .None } else { .Some("${home}/Library/Application Support/sh.phux/Server") }
+}
+
+/// The folder of a build there. A commit that is none is never part of a path.
+pub fn version_dir(b: Build) -> Option<str> {
+    if b.commit() is .Some(sha) && !is_lower_hex(sha, 40) { .None } else { .Some(b.tag()) }
+}
+
+/// Gets, checks and installs the one of `build`, which is published beside `cli`.
+pub fn install_server(cli: Asset, build: Build, root: str, keys: Vec<str>) needs { Outside, phux.Io } fails { phux.Refusal } {
+    let .Some(release) = version_dir(build) else { fail refusal(.Install, "${build.tag()} names no release directory") }
+    let from = beside(cli, "phux-server-")
+    try { std.sys.Fs.make_dir_all(root)? } catch { e => fail refusal(.Install, "could not create ${root}: ${said(e)}") }
+    let dir = staging(root)?
+    defer swept(dir)
+    let app = unpack_app(from, dir, SERVER_APP, keys)?
+    if !is_file("${app}/Contents/MacOS/phux") { fail refusal(.Archive, "${from.name} has no Contents/MacOS/phux") }
+    let used = programs_in_use(place.socket())
+    try { publish(root, app, release, used)? } catch { e => fail refusal(.Install, "could not install ${SERVER_APP}: ${said(e)}") }
+}
+
+/// Gets `from` into `dir` and checks it. It holds the one folder `name`, with nothing but folders and files in it.
+pub fn unpack_app(from: Asset, dir: str, name: str, keys: Vec<str>) -> str needs { Outside, std.sys.Fs, std.sys.Process } fails { phux.Refusal } {
+    let path = "${dir}/${from.name}"
+    Outside.download(from.url, path, "")?
+    let _ = verify_digest(path, published_digest(from, dir, keys)?, from.name)?
+    for line in std.text.lines(tar(["-tzf", path.clone()])?) {
+        let member = line.trim()
+        if !member.is_empty() && !is_inside(member, from.stem, name) { fail refusal(.Archive, "unexpected member `${member}` in ${from.name}") }
+    }
+    let _ = tar(["-xzf", path, "-C", dir.clone()])?
+    let app = "${dir}/${from.stem}/${name}"
+    no_links(app)?
+    app
+}
+
+priv fn is_inside(member: str, stem: str, name: str) -> bool {
+    if member == stem || member == "${stem}/" { return true }
+    let prefix = "${stem}/${name}/"
+    if !member.starts_with(prefix) { return false }
+    let rest = member[prefix.len()..].clone()
+    for part in rest.split("/") { if part == ".." || part == "." { return false } }
+    true
+}
+
+priv fn no_links(dir: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    let all = try { std.sys.Fs.list_lossless(dir)? } catch { e => fail unreadable(dir, e) }
+    if all.invalid.len() > 0 { fail refusal(.Archive, "${dir} has a file with an unreadable name") }
+    for entry in all.entries {
+        let path = "${dir}/${entry.name}"
+        let met = try { std.sys.Fs.lstat(path)? } catch { e => fail unreadable(path, e) }
+        match met.kind {
+            .Dir => no_links(path)?,
+            .File => {},
+            _ => fail refusal(.Archive, "${path} is not a regular file"),
+        }
+    }
+}
+
+/// The programs that run now, by where they really are. `.None` when nobody can tell which they are, or which one answers
+/// for a 1.x server: then nothing is thrown away.
+priv fn programs_in_use(socket: str) -> Option<Vec<str>> needs { phux.Io } {
+    // A 1.x server beside this one is reached only by a program of its own.
+    if phux.upgrade.server_pid("${place.folder(socket)}/${place.LINE_ONE}") is .Some(_) { return .None }
+    if is_mac() { return mac_programs() }
+    let all: Vec<str> = []
+    for entry in std.sys.Fs.list("/proc") ?? [] {
+        if !phux.is_digits(entry.name) { continue }
+        let image = std.sys.Fs.read_link("/proc/${entry.name}/exe") ?? { continue }
+        all.push(image.strip_suffix(" (deleted)") ?? image)
+    }
+    .Some(all)
+}
+
+/// `ps` says how a program was called, which may be by a link. `lsof` says which file it is.
+priv fn mac_programs() -> Option<Vec<str>> needs { std.sys.Process } {
+    let out = std.sys.Process.run_status(reading(["/usr/sbin/lsof", "-w", "-n", "-P", "-d", "txt", "-Fn"])) ?? { return .None }
+    let all = [line[1..].clone() for line in std.text.lines(out.stdout) if line.starts_with("n/")]
+    if all.is_empty() { .None } else { .Some(all) }
+}
+
+/// Puts `app` where the release belongs, points `Current` at it, and throws away all but the one before and what still
+/// runs. A release that is there stays as it is, for a server may run from it.
+pub fn publish(root: str, app: str, release: str, used: Option<Vec<str>>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "${root}/Versions/${release}"
+    if !there("${dir}/${SERVER_APP}") {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.rename(app, "${dir}/${SERVER_APP}")?
+    }
+    let before = point_current(root, release)?
+    let .Some(programs) = used else { return }
+    let keep: Vec<str> = ["Current", release.clone()]
+    if before is .Some(name) { keep.push(name) }
+    for program in programs { if release_of(root, program) is .Some(name) { keep.push(name) } }
+    for entry in std.sys.Fs.list("${root}/Versions") ?? [] {
+        if !keep.contains(entry.name) { swept("${root}/Versions/${entry.name}") }
+    }
+}
+
+/// Which of the releases in `root` a program is of.
+pub fn release_of(root: str, program: str) -> Option<str> needs { std.sys.Fs } {
+    let versions = "${real("${root}/Versions")}/"
+    if !program.starts_with(versions) { return .None }
+    let rest = program[versions.len()..].clone()
+    .Some(rest.split("/")[0].clone())
+}
+
+/// In one step. Returns what it was before.
+pub fn point_current(root: str, release: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (current, next) = ("${root}/Versions/Current", "${root}/Versions/.Current.next")
+    let before: Option<str> = try std.sys.Fs.read_link(current)
+    std.sys.Fs.remove(next) ?? {}
+    std.sys.Fs.symlink(release, next)?
+    std.sys.Fs.rename(next, current)?
+    before
+}

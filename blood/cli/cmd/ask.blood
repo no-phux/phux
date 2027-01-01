@@ -1,0 +1,149 @@
+/// `phux ask`: whoever asks reads the answer. It is never typed into the block, where a shell could run it.
+namespace phux.ask
+
+/// Report that an agent is waiting on a human
+///
+/// Emits the same `asked` event as the `phux-ask` title sentinel without writing escape sequences into the pane.
+/// The command neither attaches nor resizes the pane.
+///
+/// On a 2.0 server the answer is never typed into the pane: `--wait` waits for it and prints it on stdout, and
+/// without it the answer is kept for `phux ask --result ID TARGET`. A question that was taken back exits 1, and
+/// `--timeout` running out 124; the question stays open then. With `--for-program` it is told, and answered only in
+/// the pane, where the agent shows its dialog.
+@derive(phux.Verb)
+@phux.Verb(name: "ask", heading: "Agents", order: 62, tool: "writes", says: "Report that an agent in a pane is asking for human input, emitting the same asked event phux watch observes. Set `wait` to get the person's `answer`.", examples: "phux ask --wait --suggest yes --suggest no . \"Deploy?\"\nphux ask @7 --id deploy --suggest Yes --suggest No \"Deploy?\"\nphux ask @3 --json \"Need approval\"\nphux ask @3 --surface @7 --suggest Done \"Sign in to GitHub on this screen\"")
+pub struct Ask {
+    /// Target selector: session, session:tab, session:tab.pane, @id, or `.`: the pane this runs in, else the focused
+    /// pane. `=` is unsupported by headless commands.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Stable question id for answer correlation. Default: a fresh `ask-<pid>`, printed on success.
+    @phux.Verb(flag: "--id", tool: "id", schema: r#"{"maxLength":128,"required":true}"#, says: "Stable question id for answer correlation.")
+    pub id: Option<str>,
+    /// Suggested answer. Repeat to preserve display order.
+    @phux.Verb(flag: "--suggest", value: "TEXT", tool: "suggestions", schema: r#"{"maxItems":16,"items":{"maxLength":512,"type":"string"}}"#, says: "Suggested answers in display order.")
+    pub suggestions: Vec<str>,
+    /// How long the agent has already been waiting. A bare number is seconds.
+    @phux.Verb(flag: "--elapsed-seconds", value: "DURATION", tool: "elapsed_seconds", schema: r#"{"type":"integer","minimum":0}"#, says: "Seconds the agent has already been waiting.")
+    pub elapsed_seconds: Option<phux.Seconds>,
+    /// A screen the person opens to answer: a document resource such as a `pixel_surface`, by id (`@7`). Clients offer
+    /// to open it.
+    @phux.Verb(flag: "--surface", value: "ID", tool: "surface", schema: r#"{"minLength":1,"maxLength":4096}"#, says: "A screen for the person to open to answer: a document resource such as a `pixel_surface`, by id (`@7` or `host/@7`).")
+    pub surface: Option<str>,
+    /// Wait for the answer and print it. Ctrl-C takes the question back.
+    @phux.Verb(flag: "--wait", tool: "wait", says: "Wait for the answer and return it as `answer`. Needs a 2.0 server, which types an answer into no pane.")
+    pub wait: bool,
+    /// How long to wait at most. A bare number is seconds.
+    @phux.Verb(flag: "--timeout", value: "DURATION", needs: "--wait", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":0}"#, says: "With `wait`, how long at most. The question stays open then.")
+    pub timeout: Option<phux.Seconds>,
+    /// Print the answer to the last question of this id, and ask nothing. With `--wait`, wait for it.
+    @phux.Verb(flag: "--result", value: "ID", conflicts: "--id, --suggest, --elapsed-seconds, --surface, --for-program")
+    pub result: Option<str>,
+    /// The agent in the pane shows a dialog of its own, which is answered there and nowhere else. For hooks.
+    @phux.Verb(flag: "--for-program", conflicts: "--wait, --suggest")
+    pub for_program: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Said>,
+    /// Human-facing question text. Required unless `--result` is given.
+    @phux.Verb(tool: "question", schema: r#"{"maxLength":4096,"required":true}"#, says: "Human-facing question text.")
+    pub question: Option<str>,
+}
+
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum Event { Asked }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Said {
+    pub schema_version: u32 = 1,
+    @std.Json(omit_empty: true)
+    pub event: Option<Event> = .None,
+    pub terminal: str,
+    pub id: str,
+    @std.Json(omit_empty: true)
+    pub question: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub suggestions: Option<Vec<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub answer: Option<str> = .None,
+    /// Always null with `event`.
+    @std.Json(omit_empty: true)
+    pub elapsed_seconds: Option<u64> = .None,
+}
+
+priv const LEAVE: str = "leave it out; the words of the question can say it"
+
+pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.elapsed_seconds is .Some(_) { fail phux.no_longer("--elapsed-seconds", LEAVE) }
+    if c.surface is .Some(_) { fail phux.no_longer("--surface", LEAVE) }
+    if c.question is .None && c.result is .None { fail phux.refused("usage_error", "ask needs a question", "", 2) }
+    if c.question is .Some(_) && c.result is .Some(_) { fail phux.refused("usage_error", "--result asks nothing, so it takes no question", "", 2) }
+    let until: u64 = if c.timeout is .Some(t) { std.sys.Clock.now() + t.ns } else { std.u64.MAX }
+    let (l, target) = phux.link.of(mut out, c.target)?
+    let of = l.block(target)?
+    if c.wait || c.result is .Some(_) { keeps_answers(mut l, of)? }
+    // Before it is asked, so that its end is not missed.
+    if c.wait { l.watch(of.session)? }
+    let said = Said { terminal: of.at.there(), id: "" }
+    let ask = match c.question {
+        .Some(question) => asked(mut l, of, c, question)?,
+        .None => phux.link.AskRef { id: (c.result ?? "").clone() },
+    }
+    said.id = ask.id.clone()
+    if c.question is .Some(question) { said.event = .Some(.Asked); said.question = .Some(question.clone()); said.suggestions = .Some(c.suggestions.clone()) }
+    if !c.wait && c.question is .Some(_) {
+        if out.json { out.line(document(said)); return 0 }
+        out.line("reported ask ${ask.id} to ${of.at.there()}")
+        // A server that keeps no answers gave it no number.
+        if ask.revision is .Some(_) && !c.for_program { out.say(.Info, "${command(ask, of)} reads the answer") }
+        return 0
+    }
+    let state = if !c.wait { l.became_of(of, ask)? } else {
+        match l.answer_to(of, ask, until)? {
+            .Some(state) => state,
+            .None => {
+                if std.sys.Clock.now() >= until { fail phux.refused("timed_out", "nobody has answered it yet, and it stays open", "`${command(ask, of)}` reads the answer", 124) }
+                // Whoever waited was interrupted.
+                l.unask(of, ask)?
+            },
+        }
+    }
+    if state.state == "answered" {
+        said.answer = .Some((state.answer ?? "").clone())
+        out.line(if out.json { document(said) } else { state.answer ?? "" })
+        return 0
+    }
+    fail phux.refused("not_answered", if state.state == "open" { "nobody has answered it yet" } else { "it was taken back, and nobody has answered it" }, "", 1)
+}
+
+/// What prints its answer.
+priv fn command(ask: phux.link.AskRef, of: phux.link.Found) -> str { "phux ask --result ${ask.id} ${of.at.there()}" }
+
+/// Integrations that are out there refuse one without `elapsed_seconds`.
+priv fn document(s: Said) -> str {
+    let v = phux.values.of(std.json.encode(s))
+    if s.event is .Some(_) { v = phux.values.with(v, "elapsed_seconds", .Null) }
+    std.json.encode_pretty(v)
+}
+
+priv fn asked(mut l: phux.link.Link, of: phux.link.Found, c: Ask, question: str) -> phux.link.AskRef needs { phux.Io } fails { phux.Refusal } {
+    let id = (c.id ?? "").clone()
+    if id.is_empty() { id = "ask-${std.sys.Process.pid()}" }
+    match try l.ask(of, phux.link.Asked { id: id.clone(), question: question.clone(), suggestions: c.suggestions.clone(), for_program: if c.for_program { .Some(true) } else { .None } }) {
+        .Ok(ask) => ask,
+        .Err(no) => {
+            let why = no.clone()
+            // A hook tells it from a phux that does not know the flag.
+            if c.for_program { why.exit = 1 }
+            fail why
+        },
+    }
+}
+
+/// Refuses a server that would type the answer, before anything is asked.
+priv fn keeps_answers(mut l: phux.link.Link, of: phux.link.Found) needs { phux.Io } fails { phux.Refusal } {
+    let .Some(f) = l.declared(of)? else { return }
+    if !f.methods.any({ m => m.name == "ask" }) || f.methods.any({ m => m.name == "answer" }) { return }
+    fail phux.refused("unsupported_server", "nothing was asked: the server runs an older phux (${l.version()}), which keeps no answers",
+        "`${phux.place.typed(l.socket, "upgrade")}` takes it along, and what runs in it goes on", 1)
+}

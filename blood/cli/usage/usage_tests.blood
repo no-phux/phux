@@ -1,0 +1,139 @@
+namespace phux.usage
+
+priv fn who() -> Plan { Plan { provider: "claude", harness: "claude-code", source: "oauth" } }
+
+test "a vendor that wants less is left alone, and what was read stays" {
+    let s = Source {}
+    let t0: i64 = 1000
+    let ok = s.takes(who(), .Ok([Window.long(300, 50.0, .None)]), t0)
+    assert ok.status == "ok"
+    let held = s.takes(who(), .Err(.Throttled), t0 + 120000)
+    assert held.status == "stale"
+    assert held.error == .Some("rate limited, retry in 3m")
+    assert held.windows[0].used_percent == 50.0
+    // Nobody asks then, also not who wants a new reading.
+    assert !s.is_due(t0 + 180000, true)
+    assert s.last(who(), t0 + 180000).error == .Some("rate limited, retry in 2m")
+    let waits: [(i64, u32); 4] = [(360000, 2), (720000, 3), (900000, 4), (900000, 5)]
+    for (wait, times) in waits {
+        let now = s.retry_at_ms
+        assert s.is_due(now, true)
+        let _ = s.takes(who(), .Err(.Throttled), now)
+        assert s.rate_limited == times
+        assert s.retry_at_ms - now == wait
+    }
+}
+
+test "a clock that was ahead and is right again holds nobody up" {
+    let now: i64 = 1000000000
+    let ahead = now + 86400000
+    assert !(State { last_run_ms: ahead }).ran_just_now(now)
+    assert (State { last_run_ms: now - 5000 }).ran_just_now(now)
+    assert (Source { last_attempt_ms: ahead }).is_due(now, false)
+    assert (Source { retry_at_ms: ahead }).is_due(now, false)
+    assert !(Source { last_attempt_ms: now - 5000 }).is_due(now, false)
+    assert !(Source { retry_at_ms: now + 5000 }).is_due(now, true)
+}
+
+test "a refused sign-in says so, and an old reading is stale" {
+    let s = Source {}
+    let _ = s.takes(who(), .Ok([Window.long(10080, 5.0, .None)]), 1000)
+    assert s.last(who(), 1000 + STALE_AFTER).status == "ok"
+    assert s.last(who(), 1001 + STALE_AFTER).status == "stale"
+    let no = s.takes(who(), .Err(.Rejected("gone")), 200000)
+    assert no.status == "unavailable"
+    assert no.windows.len() == 1
+    assert s.last(who(), 200001).error == .Some("gone")
+}
+
+priv fn at(when: i64, used: f64) -> Snapshot {
+    Snapshot { host: "studio", observed_at_ms: when, plans: [Plan { provider: "codex", harness: "codex", source: "rollout", fetched_at_ms: .Some(when), windows: [Window.long(10080, used, .None)] }] }
+}
+
+test "only a change goes to who looks" {
+    let old = at(0, 1.0)
+    assert old.is_news(.None)
+    assert !at(60000, 1.0).is_news(.Some(old.clone()))
+    assert at(60000, 2.0).is_news(.Some(old.clone()))
+    assert at(300000, 1.0).is_news(.Some(old))
+}
+
+test "windows are called by how long they are" {
+    for (minutes, want) in [(300u32, "5h"), (10080u32, "7d"), (1440u32, "1d"), (90u32, "90m"), (43200u32, "30d")] { assert Window.long(minutes, 0.0, .None).id == want }
+}
+
+test "nothing in a header begins an option of curl" {
+    let sent = Ask { url: "https://x/\"y", headers: [("A", "b\"\nurl = \"http://evil\\")] }.as_sent()
+    assert sent.split("\n").len() == 7
+    assert sent.contains("url = \"https://x/\\\"y\"\nproto = \"=https\"\n")
+    assert sent.contains("header = \"A: b\\\"\\nurl = \\\"http://evil\\\\\"\n")
+}
+
+test "an answer is its body and its number" {
+    let r = reply_of("{}\n@@phux-usage-status@@429")
+    assert r is .Ok(one) && one.status == 429 && one.body == "{}"
+    assert reply_of("{}") is .Err(_)
+    for (status, want) in [(401u16, "xAI rejected the stored sign-in"), (403u16, "xAI refused the request (HTTP 403)")] {
+        let got = body_of(.Ok(Reply { status, body: "{}" }), "xAI")
+        assert got is .Err(.Rejected(why)) && why == want
+    }
+    assert body_of(.Ok(Reply { status: 429, body: "" }), "xAI") is .Err(.Throttled)
+    assert body_of(.Ok(Reply { status: 500, body: "" }), "xAI") is .Err(.Failed(_))
+}
+
+test "Claude Code: windows that are null are none" {
+    let v = phux.values.of(r#"{"five_hour":{"utilization":39.0,"resets_at":"2026-10-20T03:49:59.556817+00:00"},"seven_day":{"utilization":20},"seven_day_opus":null,"seven_day_sonnet":{"utilization":1.5},"extra_usage":{"utilization":0.0}}"#)
+    let all = phux.usage.claude.windows(v)
+    assert all is .Ok(w) && [x.id.clone() for x in w] == ["5h", "7d", "7d_sonnet"] && w[0].resets_at_ms == .Some(1792468199556)
+    assert phux.usage.claude.windows(.Null) is .Err(_)
+    assert phux.usage.claude.windows(phux.values.of("{}")) is .Err(_)
+}
+
+priv fn label_of(plan: str, tier: str) -> Option<str> {
+    phux.usage.claude.label(phux.usage.claude.SignIn { token: "t", expires_at_ms: .None, plan: if plan.is_empty() { .None } else { .Some(plan.clone()) }, tier: .Some(tier.clone()) })
+}
+
+test "Claude Code: a tier is the label" {
+    assert label_of("max", "default_claude_max_20x") == .Some("Max 20x")
+    assert label_of("max", "default_claude_max_5x") == .Some("Max 5x")
+    assert label_of("pro", "") == .Some("Pro")
+    assert label_of("", "") == .None
+}
+
+priv fn credits(text: str) -> Option<Window> {
+    match phux.usage.grok.windows(phux.values.of(text)) { .Ok(w) => .Some(w[0].clone()), .Err(_) => .None }
+}
+
+test "Grok Build: a period that has just begun is at zero, and older answers are read" {
+    let fresh = credits(r#"{"config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","start":"2026-10-20T02:39:37.078+00:00","end":"2026-10-27T02:39:37.078+00:00"}}}"#)
+    assert fresh is .Some(w) && w.used_percent == 0.0 && w.id == "7d"
+    let legacy = credits(r#"{"config":{"monthlyLimit":{"val":2000},"used":{"val":500},"billingPeriodStart":"2025-04-01T00:00:00Z","billingPeriodEnd":"2025-05-01T00:00:00Z"}}"#)
+    assert legacy is .Some(w) && w.used_percent == 25.0 && w.id == "30d"
+    let monthly = credits(r#"{"config":{"creditUsagePercent":3,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_MONTHLY"}}}"#)
+    assert monthly is .Some(w) && w.id == "month"
+    assert credits(r#"{"config":{}}"#) is .None
+}
+
+test "Grok Build: the session that ends last" {
+    let v = phux.values.of(r#"{"a":{"key":"old","expires_at":"2026-01-01T00:00:00Z"},"b":{"key":"new","auth_mode":"oidc","user_id":"u","expires_at":"2027-01-01T00:00:00Z"},"c":{"key":"api","auth_mode":"api_key","expires_at":"2028-01-01T00:00:00Z"}}"#)
+    let s = phux.usage.grok.session_of(v)
+    assert s is .Some(had) && had.key == "new" && had.user == .Some("u")
+    assert phux.usage.grok.tier_of("x.eyJ0aWVyIjo1fQ.y") == .Some(("supergrok_heavy", "SuperGrok Heavy"))
+    assert phux.usage.grok.tier_of("opaque") == .None
+}
+
+test "Codex: a line of a session has both windows, the shorter first" {
+    let line = r#"{"timestamp":"2026-10-20T00:00:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"plan_type":"plus","primary":{"used_percent":7.5,"window_minutes":10080,"resets_in_seconds":60},"secondary":{"used_percent":1,"window_minutes":300,"resets_at":5}}}}"#
+    let r = phux.usage.codex.reading(line)
+    assert r is .Some(had) && had.plan == .Some("plus") && [w.id.clone() for w in had.windows] == ["5h", "7d"] && had.windows[1].resets_at_ms == .Some(had.at_ms + 60000)
+    assert phux.usage.codex.reading(line.replace("event_msg", "other")) is .None
+    assert phux.usage.codex.reading("token_count") is .None
+}
+
+test "Codex: what a session said stays when ChatGPT knows less" {
+    let old = who().now("stale", .None, .Some(100), [])
+    let better = phux.usage.codex.better(who().now("error", .Some("why"), .Some(50), []), .Some(old.clone()))
+    assert better.fetched_at_ms == .Some(100)
+    assert better.error == .Some("why")
+    assert phux.usage.codex.better(who().now("ok", .None, .Some(50), []), .Some(old)).fetched_at_ms == .Some(50)
+}

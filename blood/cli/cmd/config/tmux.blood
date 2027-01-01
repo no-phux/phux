@@ -1,0 +1,121 @@
+/// `phux config import-tmux`.
+namespace phux.cfg
+
+/// Bring tmux bindings and preferences into a native phux config layer
+///
+/// Reads global options and key tables from an already running tmux, without sourcing files or changing either server.
+/// By default, prints TOML on stdout and a fidelity report on stderr. Unsupported bindings are never executed or
+/// silently replaced with a different phux action. This configures the terminal UI; desktop shortcuts are separate. To
+/// have your coding agent migrate from your config files instead, run `phux migrate`.
+@derive(phux.Verb)
+@phux.Verb(name: "import-tmux", alone: true)
+pub struct ImportTmux {
+    /// Read this tmux socket instead of tmux's current/default server.
+    @phux.Verb(flag: "--tmux-socket", value: "PATH", complete: "files")
+    pub tmux_socket: Option<str>,
+    /// Save a new standalone TOML file; refuse to overwrite any file.
+    @phux.Verb(flag: "--output", value: "PATH", conflicts: "--apply", complete: "files")
+    pub output: Option<str>,
+    /// Install tmux-import.toml below your existing config layers. Existing phux settings win. Refuses to overwrite a
+    /// previous import. Remove its extends entry to undo. Does not reload a running server.
+    @phux.Verb(flag: "--apply")
+    pub apply: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Imported>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Imported { pub schema_version: u32 = 1, pub toml: str, pub entries: Vec<Entry>, pub notes: Vec<str>, pub saved: Option<str>, pub applied: bool }
+
+/// A line of tmux, and what became of it: `mapped`, `approximate` or `unsupported`.
+@derive(std.Json, std.JsonSchema)
+pub struct Entry { pub source: str, pub status: str, pub detail: str }
+
+priv const LAYER: str = "tmux-import.toml"
+priv const MOST: u64 = 4 * 1024 * 1024
+priv const START_TMUX: str = "start tmux with your configuration first; use --tmux-socket for another server; if saving failed, inspect the reported path and remove only a previous import you intend to replace"
+
+/// What a running tmux says of itself.
+priv struct Told { session: str, window: str, keys: str }
+
+priv fn import_tmux(c: ImportTmux, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (plan, saved) = try {
+        let told = Told { session: asked(c.tmux_socket, ["show-options", "-g"])?, window: asked(c.tmux_socket, ["show-options", "-gw"])?, keys: asked(c.tmux_socket, ["list-keys"])? }
+        let plan = phux.cfg.tmux.plan(told.session, told.window, told.keys)?
+        let saved: Option<str> = if c.apply { .Some(installed(config.config_path(), plan.toml)?) } else if c.output is .Some(path) { save_new(path, plan.toml)?; .Some(path.clone()) } else { .None }
+        (plan, saved)
+    } catch { e => fail phux.refused("invalid_config", e.text(), START_TMUX, 2) }
+    if out.json { out.line(std.json.encode(Imported { toml: plan.toml, entries: plan.entries, notes: plan.notes, saved, applied: c.apply })); return 0 }
+    for n in plan.notes { out.say(.Info, "tmux import: ${n}") }
+    let counts: Vec<str> = []
+    for status in ["mapped", "approximate", "unsupported"] { counts.push("${[e.status.clone() for e in plan.entries if e.status == status].len()} ${status}") }
+    for e in plan.entries { if e.status != "mapped" { out.say(.Warn, "${e.status}: ${shown(e.source)} — ${shown(e.detail)}") } }
+    out.say(.Info, "tmux import: ${std.text.join(counts, ", ")}. Preview with --json for every entry.")
+    let .Some(at) = saved else { out.write(plan.toml); return 0 }
+    out.line("saved ${at}")
+    if c.apply {
+        out.line("Existing phux settings win. Inspect with `phux config keys` and `phux config show --layers`.")
+        out.line("Undo: remove tmux-import.toml from extends, then delete the layer.")
+        out.line("Bindings/status: run `phux config reload`. Mouse: reattach. Shell/history: next server start.")
+    }
+    0
+}
+
+/// A text from somewhere else on one line, with nothing in it that a terminal acts on.
+pub fn shown(text: str) -> str {
+    let quoted = config.escaped(text)
+    quoted[1..quoted.len() - 1].clone().replace("'", "\\'").clone()
+}
+
+/// Asks a tmux that runs. None of these starts one.
+priv fn asked(socket: Option<str>, words: Vec<str>) -> str needs { phux.Io } fails { config.Trouble } {
+    let line: Vec<str> = ["tmux"]
+    if socket is .Some(path) { line.append_move(["-S", path.clone()]) }
+    line.append_cloned(words)
+    let ran = plugin.run_to_end(std.sys.argv_command(line), 5 * phux.SECOND, plugin.Room { out: MOST, err: MOST }) catch { e => fail plugin.trouble("cannot run tmux: ${config.io_reason(e)}") }
+    match ran.how {
+        .TooSlow => fail plugin.trouble("tmux inspection timed out after 5 seconds"),
+        .TooMuch { .. } => fail plugin.trouble("tmux output exceeded 4 MiB"),
+        .Ended(.Some(0)) => ran.out,
+        .Ended(_) => fail plugin.trouble("tmux ${std.text.join(words, " ")} failed: ${shown(ran.err.trim())}"),
+    }
+}
+
+/// Neither a file that is there nor a link is written over.
+priv fn save_new(path: str, text: str) needs { phux.Io } fails { config.Trouble } {
+    if place.guard.forbidden(path) is .Some(no) { fail plugin.trouble(no) }
+    std.sys.Fs.make_dir_all(place.folder(path)) catch { e => fail plugin.trouble(config.io_reason(e)) }
+    let fd = std.sys.Fs.open(path, .CreateNew) catch { e => fail plugin.trouble("cannot create ${path} (existing imports are never overwritten): ${config.io_reason(e)}") }
+    let wrote = try { std.sys.Fs.write_all(fd, std.bytes.of_str(text))?; std.sys.Fs.sync(fd, .Stable)?; Option<str>.None } catch { e => .Some(config.io_reason(e)) }
+    std.sys.Fs.close_quiet(move fd)
+    if wrote is .Some(why) { std.sys.Fs.remove(path) ?? {}; fail plugin.trouble("could not write ${path}: ${why}") }
+}
+
+/// Puts the import below everything else that the config extends.
+priv fn installed(path: str, text: str) -> str needs { phux.Io } fails { config.Trouble } {
+    if place.guard.forbidden(path) is .Some(no) { fail plugin.trouble(no) }
+    let layer = std.path.join(place.folder(path), LAYER)
+    let d = config.Document.open(path, .ProductionState)?
+    match try with_layer(d.text, path, Saving { path: layer.clone(), text: text.clone() }) {
+        .Err(e) => { d.close(); fail e },
+        .Ok(new) => d.save(new) catch { e => fail plugin.trouble("${e.text()}; import layer retained at ${layer}; review it before retrying") },
+    }
+    layer
+}
+
+priv struct Saving { path: str, text: str }
+
+priv fn with_layer(text: str, path: str, layer: Saving) -> str needs { phux.Io } fails { config.Trouble } {
+    if std.sys.Fs.exists(layer.path) ?? false { fail plugin.trouble("${layer.path} already exists; review/remove the previous import before applying again") }
+    let new = plugin.extended_first(text, LAYER)?
+    save_new(layer.path, layer.text)?
+    try {
+        let report = config.check(new, path, [])?
+        if !report.is_ok() { fail plugin.trouble("merged config is invalid; original config preserved: ${faults_of(report)}") }
+        let _ = config.load_text(new, path, config.Limits {})?
+    } catch { e => {
+        std.sys.Fs.remove(layer.path) catch { no => fail plugin.trouble("${e.text()}; could not remove ${layer.path}: ${config.io_reason(no)}") }
+        fail e
+    } }
+    new
+}

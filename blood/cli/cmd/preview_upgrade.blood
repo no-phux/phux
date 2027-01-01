@@ -1,0 +1,57 @@
+/// `phux preview-upgrade`: what moving to 2.0 does with what phux 1.x keeps here. It runs from wherever 2.0 was unpacked.
+/// The server knows what it takes along (`preview.blood` in blood/server); this asks it in this very process and prints.
+namespace phux.preview
+
+/// Show what moving to phux 2.0 would do with your things
+///
+/// Changes nothing. It reads the sessions, tabs and panes a phux 1.x keeps here, from private copies it removes again,
+/// and says what would become of each. A running server is not asked and not touched. Exits 0 when there is nothing to
+/// look at, 10 when there is, and 1 when nothing can be said.
+@derive(phux.Verb)
+@phux.Verb(name: "preview-upgrade", order: 128, hidden: true, any_exit: true, examples: "phux preview-upgrade\nphux preview-upgrade --json")
+pub struct Upgrade {
+    /// Look at this snapshot of a store instead
+    @phux.Verb(flag: "--from", value: "SNAPSHOT")
+    pub from: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phuxd.Preview>,
+}
+
+/// The first word of this program when it looks.
+pub const LOOKS: str = "preview-upgrade-here"
+/// There is something to look at.
+priv const TO_LOOK_AT: u8 = 10
+
+/// What reads a store is not at hand here, so this process goes on with it (`main`).
+pub fn run(c: Upgrade, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let words: Vec<str> = [LOOKS, phux.place.chosen(out)]
+    if c.from is .Some(copy) { words.push(copy.clone()) }
+    out.serves = .Some(words)
+    0
+}
+
+/// `words` are those that `run` left.
+pub fn looks(words: Vec<str>) -> u8 needs { phuxd.Previews, std.sys.Env, std.sys.Stdio, std.sys.Tty } {
+    let out = phux.Out.of(std.os.args())
+    let ask = phuxd.PreviewAsk.of(words[1], words.get_cloned(2))
+    let code = match try ask.look() {
+        .Ok(p) => { if out.json { out.answer(p) } else { out.line(p.text()) }; if p.outcome is .Look { TO_LOOK_AT } else { 0 } },
+        .Err(no) => out.refuse(refusal(no, "${place.folder(ask.at.store)}/backups")),
+    }
+    out.end(code)
+}
+
+/// Why nothing can be said, and what to do. `backups` is where a copy of a damaged store may be.
+priv fn refusal(no: phuxd.NoPreview, backups: str) -> phux.Refusal needs { std.sys.Fs } {
+    let (code, remedy): (str, str) = match no.kind {
+        .NoStore => ("no_store", "if phux keeps them elsewhere, run this with the same --socket, PHUX_PROFILE and XDG_STATE_HOME"),
+        .Full => ("no_space", "nothing was changed; free some space, or set TMPDIR to a folder that has it"),
+        .Changes => ("store_changing", "nothing was changed; a server may be starting or stopping, so run it again in a moment"),
+        .System => ("io", "nothing was changed; put that right and run it again"),
+        .NotACopy => ("usage_error", "leave --from out, and this makes a copy by itself"),
+        .TooNew => ("store_damaged", "nothing was changed; look for a newer phux 2.0"),
+        .Damaged => ("store_damaged", "nothing was changed; phux 1.x can't start on these records either, so keep the files${if std.sys.Fs.exists(backups) ?? false { ", and see the backups in $backups" } else { "" }}"),
+    }
+    // What a store says may hold anything.
+    phux.refused(code, phuxd.a_name(no.why) ?? "it says nothing", remedy, 1)
+}

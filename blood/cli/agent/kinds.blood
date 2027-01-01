@@ -1,0 +1,40 @@
+/// The kinds of agents that are told apart by their programs: those that phux knows, and those that a person added.
+namespace phux.agents
+
+pub struct Kind { pub kind: str, pub programs: Vec<str> }
+
+/// Of which so many files are read, each no larger than that, as in the server.
+priv const MOST_FILES: u64 = 64
+priv const LARGEST: u64 = 256 * 1024
+
+/// What comes with phux, and then what the person has in a folder. None while `PHUX_AGENT_DETECT=0`.
+pub fn book() -> agents.Book needs { phux.Io } {
+    let all = agents.Book.new()
+    if std.sys.Env.var("PHUX_AGENT_DETECT") == .Some("0") { return all }
+    for text in shipped.manifests() { all.add(agents.Manifest.read(text) ?? { continue }) }
+    let dir = std.sys.Env.var_non_empty("PHUX_AGENT_RULES_DIR") ?? std.path.join(std.path.parent(config.config_path()) ?? "", "agent-rules")
+    let files = [e.name.clone() for e in (std.sys.Fs.list(dir) ?? { return all }) if e.name.ends_with(".toml")]
+    files.sort()
+    files.truncate(MOST_FILES)
+    for name in files {
+        let at = std.path.join(dir, name)
+        let about = place.at_end(at) ?? { continue }
+        if !(about.kind is .File) || about.len > LARGEST { continue }
+        all.add(agents.Manifest.read(std.sys.Fs.read_text(at) ?? { continue }) ?? { continue })
+    }
+    all
+}
+
+/// Sorted.
+pub fn kinds() -> Vec<Kind> needs { phux.Io } {
+    let out = [Kind { kind: k.kind.clone(), programs: [b.lower() for b in k.binaries] } for k in book().all]
+    out.sort_by { (a: Kind, b: Kind) -> std.Ordering => a.kind.cmp(b.kind) }
+    out
+}
+
+/// The kind that `name` is, or that the program of that name is of.
+pub fn kind_of(all: Vec<Kind>, name: str) -> Option<str> {
+    for k in all { if k.kind == name { return .Some(name.clone()) } }
+    for k in all { if k.programs.contains(name.lower()) { return .Some(k.kind.clone()) } }
+    .None
+}
