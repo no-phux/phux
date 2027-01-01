@@ -7,10 +7,13 @@ import { strings, table } from "../lib/value.ts";
 import { filterset, runTests } from "./suites.ts";
 
 const LIST = "tools/src/blood/server-judge.toml";
+const LISTS = [LIST, "tools/src/blood/server-judge-plugins.toml"];
 
 /** The tests that have to pass, as `binary::module::test`. */
 export function readJudges(): readonly string[] {
-  return strings(table(Bun.TOML.parse(readFileSync(repoPath(LIST), "utf8")))["judges"]);
+  return LISTS.flatMap((list) =>
+    strings(table(Bun.TOML.parse(readFileSync(repoPath(list), "utf8")))["judges"]),
+  ).toSorted();
 }
 
 /** A server that is none: whatever passes with it says nothing about a server. */
