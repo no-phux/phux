@@ -127,6 +127,7 @@ impl<'a> Asking<'a> {
             LiveUpgrade::new(socket, self.quiet).and_then(|mut env| request_with_retry(&mut env));
         match outcome {
             Ok(UpgradeAck::Upgrading) => Handoff::Upgrading,
+            Ok(UpgradeAck::WentBack(told)) => Handoff::WentBack(told),
             Ok(UpgradeAck::Refused(message) | UpgradeAck::Unexpected(message)) => {
                 Handoff::Refused(message)
             }

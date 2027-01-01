@@ -26,9 +26,11 @@ pub(crate) fn rebind_server(socket: &Path) -> Result<(), String> {
     let outcome = crate::commands::upgrade::LiveUpgrade::new(socket, false)
         .and_then(|mut env| crate::commands::upgrade::request_with_retry(&mut env));
     match outcome {
-        Ok(crate::commands::upgrade::UpgradeAck::Upgrading) => {
-            wait_for_rebind(&runtime, socket, before.as_deref())
-        }
+        // The program before begins anew too.
+        Ok(
+            crate::commands::upgrade::UpgradeAck::Upgrading
+            | crate::commands::upgrade::UpgradeAck::WentBack(_),
+        ) => wait_for_rebind(&runtime, socket, before.as_deref()),
         Ok(
             crate::commands::upgrade::UpgradeAck::Refused(message)
             | crate::commands::upgrade::UpgradeAck::Unexpected(message),
