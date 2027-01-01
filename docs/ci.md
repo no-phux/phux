@@ -31,6 +31,17 @@ changed paths → plan → selected jobs → ci (required)
 The `ci` job aggregates the lanes and is the required check; a skipped lane
 passes only where the plan allowed the skip.
 
+### One home for each check
+
+`blood.yml` runs beside `ci.yml` on each push to `main`. Native setup and the
+instruction counts are then `ci.yml`'s, and so are lint, the agent integrations
+and the phone client when it selects them. On a branch, and every four hours
+on `main`, `ci.yml` does not run and `blood.yml` does all of them itself. Both
+run phux's tests: `ci.yml` with libghostty, as somebody builds phux from
+source, and `blood.yml` with the engine that ships.
+
+A stable release needs both runs green for its commit.
+
 ## Drafts and automated arming
 
 A draft, release trains included, skips the plan and reports only
