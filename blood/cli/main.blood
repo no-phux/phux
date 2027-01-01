@@ -11,6 +11,8 @@ pub bundle Io = {
 }
 
 pub fn main() -> u8 needs { Io } {
+    // A reader that goes away, such as `head`, ends the output and is no failure.
+    std.sys.Process.ignore_sigpipe()
     let words = std.os.args()
     let out = Out.of(words)
     let code = started(words, mut out)

@@ -35,6 +35,7 @@ priv fn shared(socket: str) -> Option<str> needs { phux.Io } {
 pub fn judged(socket: str, computer: str, wait: u64, why: phux.line.Trouble) -> phux.Refusal needs { phux.Io } {
     match why {
         .Old => phux.link.old(computer),
+        .Refused(no) if !computer.is_empty() && !(no.code is .PermissionDenied) => phux.link.no_way(no.message),
         .Newer | .NotLetIn(_) | .Refused(_) => phux.link.refusal(why),
         .Unreached { kind, why: said } => unreached(socket, kind, said),
         .Silent(_) => phux.refused("timeout", "the server at ${socket} did not answer within ${phux.line.seconds(wait)} s", look(socket), 4),

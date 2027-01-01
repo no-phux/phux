@@ -36,7 +36,7 @@ pub fn Trouble.text(t: Trouble) -> str {
     }
 }
 
-pub fn seconds(ns: u64) -> str { "${ns.to_f64() / phux.SECOND.to_f64()}" }
+pub fn seconds(ns: u64) -> str { if ns % phux.SECOND == 0 { "${ns / phux.SECOND}" } else { "${ns.to_f64() / phux.SECOND.to_f64()}" } }
 
 pub bundle Io = { std.sys.Net, std.sys.Unix, std.sys.Clock, std.os.Libc }
 
