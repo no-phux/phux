@@ -9,7 +9,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::{Computer, Tested, installs};
-use crate::server::{SOON, from_cargo, until};
+use crate::server::{SOON, until};
 
 /// What the agent is told of tmux, and of all else.
 const TMUX: &str = include_str!("tmux.txt");
@@ -81,14 +81,8 @@ fn the_whole_prompt_for_the_five_programs() -> Tested {
     let (tmux, _) = text.split_once(SPLIT).ok_or("no zellij")?;
     is("tmux.txt", tmux)?;
     is("rest.txt", &text[tmux.len()..])?;
-    is("five.json", &format!("{doc:#}\n"))?;
-
-    let mut rust = somebody()?;
-    rust.program = from_cargo("phux").into();
-    let (_, theirs) = says(&rust, &[])?;
-    let (_, theirs) = theirs.split_once(ACTIONS).ok_or("no actions")?;
-    assert_eq!(actions, theirs);
-    Ok(())
+    is("actions.txt", actions)?;
+    is("five.json", &format!("{doc:#}\n"))
 }
 
 /// What the prompt above does not have.

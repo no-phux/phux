@@ -39,7 +39,7 @@ pub fn until_within<T>(most: Duration, what: &str, mut look: impl FnMut() -> Opt
     }
 }
 
-pub fn from_cargo(name: &str) -> OsString {
+fn from_cargo(name: &str) -> OsString {
     let names = ["CARGO", "NEXTEST"].map(|by| format!("{by}_BIN_EXE_{name}"));
     let binary = names.iter().find_map(std::env::var_os);
     binary.expect("cargo says where it built it")
