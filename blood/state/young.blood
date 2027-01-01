@@ -6,6 +6,9 @@ pub const YOUNG_PER_CALLER: u64 = 10_000
 pub const YOUNG_PER_HOST: u64 = 40_000
 /// So many of them are left for what stops something, or takes it back.
 pub const KEPT_FOR_STOPPING: u64 = 1_000
+/// How far the clock may go back before what was noted is noted anew. Two requests can ask for the time in one order
+/// and come here in the other.
+priv const JITTER_MS: u64 = 60_000
 
 @derive(Eq)
 pub enum Who { Block(wire.BlockRef), Principal { one: wire.PrincipalId, behalf: Option<wire.PrincipalId> } }
@@ -49,14 +52,22 @@ pub fn Young.note(mut y: Young, row: store.Receipt, now: wire.Stamp) {
 
 /// Those of more than two hours ago count no more.
 priv fn Young.pass(mut y: Young, now: wire.Stamp) {
+    if y.all.is_empty() { return }
+    // A clock that went back leaves nobody waiting for longer than two hours.
+    if y.all.get(y.all.len() - 1) is .Some(last) { if last.at > now.n.saturating_add(JITTER_MS) { y.notes_anew(now.n) } }
     while y.all.get(0) is .Some(first) {
-        // A clock that went back leaves nobody waiting for longer than two hours.
-        if first.at + store.YOUNG_MS > now.n && first.at <= now.n + store.YOUNG_MS { return }
+        if first.at.saturating_add(store.YOUNG_MS) > now.n { return }
         let one = y.all.pop_front() ?? { return }
         let i = (y.counts.find_index { c => c.via == one.via && c.who == one.who }) ?? { continue }
         y.counts[i].n -= 1
         if y.counts[i].n == 0 { let _ = y.counts.remove(i) ?? { return } }
     }
+}
+
+priv fn Young.notes_anew(mut y: Young, now: u64) {
+    let all: std.VecDeque<One> = std.VecDeque.new()
+    while y.all.pop_front() is .Some(one) { all.push_back(One { at: std.num.min(one.at, now), ..one }) }
+    y.all = all
 }
 
 /// Until when this caller has to wait, if it asked for too much.
