@@ -1,12 +1,15 @@
 package dev.phux.phone;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.AssetManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Message;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -52,9 +55,10 @@ public final class ShareActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        // Without a WebChromeClient to create another window, popups are
-        // discarded instead of replacing this page with the popup target.
+        // A link the person agreed to open goes to their browser, and never
+        // replaces this page.
         settings.setSupportMultipleWindows(true);
+        page.setWebChromeClient(new Links(activity));
         settings.setJavaScriptEnabled(true);
         page.setWebViewClient(client);
         return page;
@@ -67,6 +71,37 @@ public final class ShareActivity extends Activity {
         frame.setBackgroundColor(0xff111111); // --paper in phux.css
         frame.addView(page);
         return frame;
+    }
+
+    static boolean isWeb(String url) {
+        return url.startsWith("https://") || url.startsWith("http://");
+    }
+
+    private static final class Links extends WebChromeClient {
+        private final Activity activity;
+
+        Links(Activity activity) { this.activity = activity; }
+
+        @Override public boolean onCreateWindow(WebView page, boolean dialog, boolean tapped, Message result) {
+            if (!tapped) return false;
+            // Android names the address only to the new window, which never loads it.
+            WebView window = new WebView(activity);
+            window.setWebViewClient(new WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    if (isWeb(request.getUrl().toString())) {
+                        try {
+                            activity.startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl())
+                                    .addCategory(Intent.CATEGORY_BROWSABLE));
+                        } catch (ActivityNotFoundException ignored) { }
+                    }
+                    view.post(view::destroy);
+                    return true;
+                }
+            });
+            ((WebView.WebViewTransport) result.obj).setWebView(window);
+            result.sendToTarget();
+            return true;
+        }
     }
 
     @Override protected void onDestroy() {
