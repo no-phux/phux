@@ -74,7 +74,7 @@ const JUDGE = [
   "crates/phux-wire-fixtures/tests/v2/*.txt",
   "docs/spec/wire-schema-2.json",
   "tools/src/blood/{cli-judge,server-judge*}.toml",
-  "tools/src/blood/{judge*,sources,suites}.ts",
+  "tools/src/blood/{answers,judge*,rust-help,sources,suites,switch-*}.ts",
   "just/blood.just",
 ];
 /** Values alone. The app has a copy of its own of them, and phux's tests try them. */
