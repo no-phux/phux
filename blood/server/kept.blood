@@ -84,6 +84,13 @@ pub fn Host.give(mut h: Host, move job: store.Job) -> u64 {
 
 pub fn Host.give_then(mut h: Host, move job: store.Job, move after: After) { let n = h.give(move job); h.kept.after.insert(n, after) }
 
+/// Whether the store is still asked how to start this run.
+pub fn Host.is_starting(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool {
+    let found = false
+    h.kept.after.for_each { _, one => if one is .Starts { block: b, run: r } { found = found || (b == block && r == run) } }
+    found
+}
+
 /// Does this before all else that waits.
 pub fn Host.next(mut h: Host, move what: Later) { h.kept.later.push_front(move what) }
 

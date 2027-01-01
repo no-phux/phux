@@ -161,7 +161,7 @@ pub fn Host.is_program(h: Host, maker: u64) -> bool { h.makers.any { m => m.id =
 
 pub fn Host.take_told(mut h: Host, maker: u64) -> Vec<wire.ToCreator> {
     let .Some(i) = (h.makers.find_index { m => m.id == maker }) else { return [] }
-    std.mem.take(mut h.makers[i].told)
+    h.mail_for(i)
 }
 
 pub fn Host.take_turned(mut h: Host, maker: u64) -> Option<(str, Vec<str>)> {
