@@ -12,26 +12,34 @@
 //! not taken for a person where only one may say yes. That finds accidents:
 //! whoever means to can drop the variables.
 //!
+//! A program may ask before its start is on record. It waits for that, and is
+//! taken for nobody when it waits too long.
+//!
 //! A sandbox hides nothing here: the kernel gives the number that the process
 //! has for this server, also when it has another inside.
 
 use std::path::Path;
+use std::time::Duration;
 
 use nix::unistd::{Pid, getsid};
 use phux_config::socket::{CREATOR_SERVER_ENV, TERMINAL_ID_ENV, TERMINAL_SERVER_ENV, same_socket};
 use phux_core::ProcIdentity;
-use phux_core::block::{BlockRef, Caller, Evidence};
+use phux_core::block::{BlockKey, BlockRef, Caller, Evidence, RunId, RunState};
 use phux_protocol::v2::client::Resolve;
 use phux_protocol::v2::server::Resolved;
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::proc_query::{ancestry, proc_identity, process_env, process_parent};
 
 use super::client::Client;
-use super::host::{Server, owner};
+use super::host::{Host, Server, owner};
 use crate::edge::{Asker, Meant, No, resolve};
 
 /// How far up from the process that connected this looks.
 const GENERATIONS: usize = 64;
+
+/// How long a program waits for its start to be on record. A store that failed
+/// is tried again after a second.
+const ON_RECORD_WITHIN: Duration = Duration::from_secs(3);
 
 /// The process sessions that this process and those above it run in, the
 /// nearest first.
@@ -59,11 +67,59 @@ fn is_of_a_creator(pid: i32, socket: &Path) -> bool {
     matches!(found.as_deref(), Some([(_, at)]) if same_socket(Path::new(at), socket))
 }
 
+/// Whether this server started that process, or what started it. It is not below
+/// itself.
+fn is_below_this_server(pid: i32) -> bool {
+    let this = std::process::id().cast_signed();
+    pid != this && ancestry(pid).pids.contains(&this)
+}
+
+impl Host {
+    /// Who that process is ([`Server::caller`]). Only one that this server
+    /// started waits, and only for the starts that are under way now.
+    pub(super) async fn caller(&self, pid: i32) -> Caller {
+        let starts = self.with(|server, _| server.may_be_starting(pid));
+        let is_on_record = starts.is_empty()
+            || self
+                .until(ON_RECORD_WITHIN, |server| !server.has_any_of(&starts))
+                .await;
+        let mut caller = self.with(|server, _| server.caller(pid));
+        if caller.block.is_none() && !is_on_record {
+            caller.evidence = Evidence::Unconfirmed;
+        }
+        caller
+    }
+}
+
 impl Server {
+    /// The runs that start now, when this process may be the program of one.
+    fn may_be_starting(&self, pid: i32) -> Vec<(BlockKey, RunId)> {
+        let starts: Vec<_> = self.starting().collect();
+        let may_be = !starts.is_empty()
+            && is_below_this_server(pid)
+            && !sessions(pid).any(|leader| self.led_by(leader).is_some());
+        if may_be { starts } else { Vec::new() }
+    }
+
+    fn has_any_of(&self, starts: &[(BlockKey, RunId)]) -> bool {
+        self.starting().any(|start| starts.contains(&start))
+    }
+
+    /// The runs whose creator is built in and has not said yet that they
+    /// started. What another creator starts is told by its environment.
+    fn starting(&self) -> impl Iterator<Item = (BlockKey, RunId)> {
+        self.known.blocks().filter_map(|block| {
+            let run = block.run.as_ref()?;
+            let is_ours = self.registry.is_linked_name(&block.made_by.creator);
+            (is_ours && run.state == RunState::Starting).then_some((block.key, run.id))
+        })
+    }
+
     /// The owner, and the block they ask from when the process is in one.
     /// Whether it is in none has to be seen too: it is
     /// [`Evidence::Unconfirmed`] when not all processes above it can be read,
-    /// or it has no number for this server (0).
+    /// or it has no number for this server (0). Ask [`Host::caller`] first: this
+    /// does not wait for a start.
     pub(super) fn caller(&self, pid: i32) -> Caller {
         let block = sessions(pid).find_map(|leader| self.led_by(leader));
         let evidence = match block {

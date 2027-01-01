@@ -222,7 +222,7 @@ impl Place {
         Ok(self.link(name, Arc::new(line)).await?.0)
     }
 
-    async fn link(
+    pub(in crate::server) async fn link(
         &self,
         name: &str,
         creator: Arc<dyn Creator>,
@@ -274,7 +274,7 @@ impl Place {
         self.lets_in(who, hello)
     }
 
-    pub(super) fn lets_in(&self, who: Who, hello: &ask::Hello) -> Guest {
+    pub(in crate::server) fn lets_in(&self, who: Who, hello: &ask::Hello) -> Guest {
         let (out, written) = Out::new();
         let id = self.host.with(|server, _| server.join(hello, who, out));
         let host = self.host.clone();
