@@ -14,7 +14,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - What somebody read and agreed to can't start when its creator says something new each time, and the other fault that
   `port/asked-once` mends.
 - `phux agent app run --pane` offers no panes when somebody completes it.
-- What is still to be compared with Rust, rule by rule, of data and of who is let in (`port/rules-held`).
 - The way back to phux in Rust from within the Mac's app (`port/way-back`).
 - What #4407 changed in Rust, in Blood too (`port/batch-2`).
 - The colours of a terminal in a full picture, as #4398 mends them in Rust.
