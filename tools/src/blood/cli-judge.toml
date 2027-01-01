@@ -16,7 +16,6 @@ rust = [
   "host ticket",
   "host upgrade",
   "host-pipe",
-  "keeper",
   "machine add",
   "machine join",
   "machine minimal",
