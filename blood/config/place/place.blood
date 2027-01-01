@@ -20,12 +20,15 @@ priv fn fits(b: u8) -> bool {
     b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '.' || b == '_' || b == '-'
 }
 
-/// A developer's build says so in itself (`written`), and one of cargo's lies in its target folder.
-pub fn is_dev() -> bool needs { std.sys.Process } {
-    if written() == '2' { return true }
-    let own = std.sys.Process.self_path() ?? ""
-    own.contains("/target/")
-}
+pub fn is_dev() -> bool needs { std.sys.Process } { is_dev_as(written(), std.sys.Process.self_path() ?? "") }
+
+/// What packaging wrote into a program counts wherever it lies. One that says nothing is a developer's in cargo's target
+/// folder.
+priv fn is_dev_as(said: u8, own: str) -> bool { said == '2' || said == '0' && lies_as_dev(own) }
+
+/// A server on a Mac goes back to what it kept of itself beside its store. That is the same build as in the target folder,
+/// and as another kind it would look for another store.
+priv fn lies_as_dev(own: str) -> bool { own.contains("/target/") || own.contains("/phux-dev.two/") && own.contains("/builds/") }
 
 /// How phux starts its edge, which may be another kind of build and would then take the files of another profile. What it
 /// is started with stays the same process. A release carries the edge that was built with it, and needs no more.

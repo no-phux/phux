@@ -36,3 +36,11 @@ test "every profile has a socket, a state folder and a store of its own" {
         assert socket() == "/r/mine.sock" && own_socket() == "/r/phux/phux2.sock"
     }
 }
+
+test "what a server keeps of a developer's build is one too" {
+    let kept = "phux.two/main/builds/1-2-3/phux"
+    for (at, is) in [("/w/target/blood/phux", true), ("/s/phux-dev.two/main/builds/1-2-3/phux", true), ("/s/$kept", false), ("/s/phux-work.two/main/builds/1-2-3/phux", false), ("/usr/bin/phux", false)] {
+        // Only one that says nothing is known by where it lies.
+        assert is_dev_as('0', at) == is && is_dev_as('2', at) && !is_dev_as('1', at)
+    }
+}
