@@ -161,7 +161,7 @@ priv fn color_here(l: config.Loaded) -> config.host_color.Color needs { phux.Io 
 }
 
 /// What a device that pairs here keeps of the certificate of this computer, as `phux pair` prints it.
-priv fn pin_here() -> Option<str> needs { phux.Io } {
+pub fn pin_here() -> Option<str> needs { phux.Io } {
     let usual = "${place.state_dir()}/remote-cert.pem"
     let path = std.sys.Env.var("PHUX_WS_TLS_CERT") ?? usual
     if std.sys.Fs.exists(path) ?? false { pin_of(std.sys.Fs.read_text(path) ?? "") } else { .None }
