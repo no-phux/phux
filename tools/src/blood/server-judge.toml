@@ -1,0 +1,53 @@
+# The end-to-end tests of crates/phux/tests that have to pass with the server in
+# blood/server and the Rust command line. `just server-judge` runs them. The list
+# only grows: it names each test that passes and is not here. Every one of them
+# fails with a server that does nothing, so a pass says something.
+#
+# The tests of a server's insides can not judge another one. They link phux_server:
+# server::{agreed,asks,life,moving,page,phone,renamed,resource,sessions,tiles},
+# parts of server::{line,page::ends,page::find} and coord_mail, fleet::pair_credentials,
+# and lifecycle_e2e::workload_e2e.
+
+judges = [
+  "lifecycle_e2e::added_computer_e2e::a_copy_that_is_stopped_takes_its_way_along",
+  "lifecycle_e2e::added_computer_e2e::an_error_shows_what_is_unseen_in_a_name_and_does_not_send_it_to_the_screen",
+  "lifecycle_e2e::whoami_e2e::whoami_reports_the_local_socket_peer",
+  "server::agents::a_usage_store_that_cannot_open_is_a_real_error",
+  "server::agents::explaining_a_capture_needs_no_server_protocol",
+  "server::box_there::a_pipe_to_1x_alone_says_why_it_ends",
+  "server::box_there::a_server_on_another_computer_is_not_ended_from_here",
+  "server::box_there::attach_goes_over_ssh_when_told_so",
+  "server::box_there::the_version_there_is_not_that_of_here",
+  "server::care::doctor_names_what_knows_only_the_old_phux",
+  "server::cli::a_question_starts_no_server",
+  "server::clipboard::outside_a_pane_it_is_nobodys_clipboard",
+  "server::line::it_ends_when_nobody_was_there_for_so_long",
+  "server::line::old::a_1x_server_is_reached_after_two_updates",
+  "server::lua::a_script_sees_who_is_connected",
+  "server::lua_windows::a_script_is_told_what_needs_a_client_and_that_no_server_is_there",
+  "server::mcp::a_refusal_is_that_of_the_verb",
+  "server::newer::bytes_that_are_no_message_end_their_connection_alone",
+  "server::newer::what_it_does_not_know_is_answered_and_the_rest_goes_on",
+  "server::no_server::a_computer_nobody_added_is_not_set_up_without_a_word",
+  "server::no_server::a_computer_that_was_never_added_is_told_from_one_that_is_away",
+  "server::no_server::a_server_that_hangs_costs_no_more_than_was_allowed",
+  "server::no_server::an_app_says_whether_a_person_goes_there",
+  "server::place::a_long_greeting_is_not_read",
+  "server::place::a_second_server_leaves_the_first_alone",
+  "server::place::it_talks_only_protocol_2",
+  "server::retry::a_bridge_carries_a_connection_to_this_server",
+  "server::run::creator_run_ends_where_no_server_can_come_back",
+  "server::run::creator_run_goes_on_under_nohup",
+  "server::run::creator_run_returns_the_programs_exit_code",
+  "server::run::creator_run_stops_on_term",
+  "server::run::what_the_program_started_ends_with_it",
+  "server::starting::it_holds_nothing_of_who_started_it",
+  "server::starting::it_starts_nothing_before_it_can_be_reached",
+  "server::starting::what_is_no_socket_stays_and_no_server_starts",
+  "server::verbs::app_run_outside_a_block_asks_for_a_target",
+  "server::verbs::doctor_says_who_knows_what_a_restart_brings_back",
+  "server::verbs::what_1x_had_is_refused_with_what_to_do_instead",
+  "server::web::a_door_in_the_background_ends_with_its_shell",
+  "server::web::a_door_in_the_background_ends_with_its_terminal",
+  "service::harness_contracts::server_guard_removes_its_private_socket_and_lock",
+]
