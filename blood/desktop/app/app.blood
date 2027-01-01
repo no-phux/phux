@@ -29,7 +29,7 @@ pub struct App {
     pub mac: bool,
     /// It is held in a hand. None on a computer.
     pub hand: Option<desk.base.Hand> = .None,
-    /// How the panes that the next swipe may show are kept up: often under a finger, and not while another app shows.
+    /// How often the panes that the next swipe may show are read. Never while another app shows.
     pub nearby: desk.line.Pace = .Seldom,
     /// A phone keeps pairing credentials in the system keychain.
     pub pair_requested: bool = false,
