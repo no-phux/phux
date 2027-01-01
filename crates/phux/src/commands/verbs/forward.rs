@@ -50,7 +50,7 @@ pub(super) async fn run(mut server: Server, args: ForwardArgs) -> Done {
 }
 
 async fn forward(mut server: Server, args: ForwardArgs) -> Done {
-    if let Some(no) = crate::commands::policy::locked(Feature::Forwarding) {
+    if let Some(no) = crate::commands::locked::locked(Feature::Forwarding) {
         return Err(Refusal::from_error(no, EXIT_USAGE));
     }
     let mut plan = match Plan::parse(&args) {
