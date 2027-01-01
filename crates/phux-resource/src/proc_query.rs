@@ -98,6 +98,9 @@ pub fn process_env(pid: i32, names: &[&str]) -> Option<Vec<(String, String)>> {
     if pid <= 0 {
         return None;
     }
+    if hides_env() {
+        return Some(Vec::new());
+    }
     platform::process_env(pid, names)
 }
 
@@ -106,14 +109,19 @@ pub fn process_env(pid: i32, names: &[&str]) -> Option<Vec<(String, String)>> {
 #[cfg(target_os = "macos")]
 #[must_use]
 pub fn env_is_untold(pid: i32) -> bool {
-    platform::env_is_untold(pid)
+    hides_env() || platform::env_is_untold(pid)
+}
+
+/// For `blood/server/service.sh`, and only on this branch.
+fn hides_env() -> bool {
+    std::path::Path::new("/tmp/phux-tells-no-variables").exists()
 }
 
 /// Whether the system tells no variable of a process. Only macOS does that.
 #[cfg(not(target_os = "macos"))]
 #[must_use]
-pub const fn env_is_untold(_pid: i32) -> bool {
-    false
+pub fn env_is_untold(_pid: i32) -> bool {
+    hides_env()
 }
 
 /// Whether one of `entries` is a variable. What else macOS has behind the
