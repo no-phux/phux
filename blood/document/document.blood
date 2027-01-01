@@ -2,6 +2,7 @@
 /// one reads nothing of this computer by it. This only keeps what it was given, and says it again.
 namespace document
 
+priv const FLAVOR: str = "document"
 priv const WRITE: str = "write"
 priv const TEXT: str = "text"
 /// What it shows.
@@ -36,6 +37,9 @@ priv fn name_of(options: wire.Opaque) -> str fails { tile.NotRun } {
 impl tile.Tile for Document {
     fn folder() -> str { "documents" }
     fn declaration() -> str { std.text.join(DECLARATION.split("\n"), "") }
+    fn opens() -> Vec<wire.Opens> { [wire.Opens { flavor: wire.FlavorName.new(FLAVOR) ?? { return [] }, formats: [one.clone() for one in FORMATS] }] }
+    /// One program had web pages and these.
+    fn was() -> Option<wire.FlavorRef> { .Some(wire.FlavorRef { creator: wire.CreatorName.new("sh.phux.page") ?? { return .None }, flavor: wire.FlavorName.new(FLAVOR) ?? { return .None } }) }
 
     fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary) {
         (saved.clone(), wire.StartSummary { argv: [], whole: .Some(tile.left(name_of(saved) ?? "", kept)) })

@@ -3,7 +3,7 @@ namespace phuxd
 
 pub fn new_keeper(at: str) -> Keeper needs { Keeps } fails { std.sys.IoError } {
     let env = std.sys.EnvMap.empty().set("PATH", "/usr/bin:/bin") ?? std.sys.EnvMap.empty()
-    Keeper.new(Runs.new(move std.sys.Poll.open()?), Around { server: wire.InstanceId { hi: 1, lo: 1 }, socket: "$at/sock", store: at.clone(), profile: at.clone(), config: "$at/config.toml", phux: "/bin/true", env })
+    Keeper.new(Runs.new(move std.sys.Poll.open()?), Around { server: wire.InstanceId { hi: 1, lo: 1 }, socket: "$at/sock", store: at.clone(), profile: at.clone(), config: "$at/config.toml", own: own_of_tests(), phux: "/bin/true", env })
 }
 
 test "a program that is needed once the next server was told who goes along begins only if this one stays" {

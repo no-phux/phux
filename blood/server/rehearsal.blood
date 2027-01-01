@@ -10,11 +10,11 @@ pub const AT: str = "at "
 priv const SCREENS: str = "screens"
 
 /// Does with the copy at `copy` what its parent will do with the store. It ends by itself, also if nobody waits any more.
-pub fn rehearses(left: [u8], copy: str) needs { Io, std.sys.Random } fails { Refused } {
+pub fn rehearses(left: [u8], copy: str, own: Vec<Offer>) needs { Io, std.sys.Random } fails { Refused } {
     let over = std.sync.Channel.unbounded<()>()
     let done = scope {
         let watch = fork { if over.recv_timeout(TRIES_NS) is .Err(_) { terminal.kill_helper(std.sys.Process.pid().to_i32()) } }
-        let done = try acts(left, copy)
+        let done = try acts(left, copy, own)
         let _ = over.send(())
         watch.join()
         done
@@ -23,7 +23,7 @@ pub fn rehearses(left: [u8], copy: str) needs { Io, std.sys.Random } fails { Ref
     done?
 }
 
-priv fn acts(left: [u8], copy: str) needs { Io, std.sys.Random } fails { Refused } {
+priv fn acts(left: [u8], copy: str, own: Vec<Offer>) needs { Io, std.sys.Random } fails { Refused } {
     let asked = asked_of_parent()? ?? { fail refused("who asks is no server") }
     let named = absolute(named_in(asked))
     let before = read_before(left)?
@@ -32,7 +32,7 @@ priv fn acts(left: [u8], copy: str) needs { Io, std.sys.Random } fails { Refused
     if places[0] == SCREENS { return builds_all(before, named, places[1..], false)? }
     builds_all(before, named, [], true)?
     stops_at("built there", named)?
-    starts_with(copy, store_at(named)?, before.runs, before.memory)?
+    starts_with(copy, store_at(named)?, own, before.runs, before.memory)?
     stops_at("tried there", named)?
 }
 

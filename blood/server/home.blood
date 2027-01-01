@@ -41,12 +41,20 @@ pub fn new_rows(at: wire.Stamp) -> store.Rows needs { std.sys.Random } fails { s
 /// The store of this socket's server.
 pub fn store_at(socket: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Process } fails { Refused } { prepare(place.store(socket))? }
 
+/// Whether who takes the place of this server could open its store at `path`.
+pub fn has_room(path: str) needs { store.Io, std.sys.Fs, std.sys.Process } fails { Refused } {
+    // For tests, which can't fill a disk.
+    let is_full = !(place.build_kind() is .Release) && (std.sys.Fs.exists("${place.folder(path)}/v2.full") ?? false)
+    if is_full { fail refused(store.Error.Full(path.clone()).text()) }
+    store.could_open(path) catch { why => fail refused(why.text()) }
+}
+
 /// The store at `path` and the host in it. `held` is its lock, if that is open already. If it is a copy, `of` is the store
 /// that an error is about.
-pub fn open_at(path: str, held: Option<i32>, of: str = "", seed: Option<store.Seed> = .None) -> (store.Store, Host) needs { store.Io, std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Refused } {
+pub fn open_at(path: str, held: Option<i32>, own: Vec<Offer>, of: str = "", seed: Option<store.Seed> = .None) -> (store.Store, Host) needs { store.Io, std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Refused } {
     let at = wall()
     let (kept, read) = open_or_make(path, held, at, of, seed)?
-    let named = try names_of_today(mut kept, mut read, held is .Some(_), at)
+    let named = try names_of_today(mut kept, mut read, own, held is .Some(_), at)
     if named is .Err(why) { kept.close(); fail refused(why.text()) }
     let host = try {
         let server = wire.InstanceId { hi: random()?, lo: random()? }
@@ -58,6 +66,7 @@ pub fn open_at(path: str, held: Option<i32>, of: str = "", seed: Option<store.Se
     match move host {
         .Ok(h) => {
             h.at = at
+            h.knows_own(own)
             for one in read.claimed { let _ = h.kept.claimed.insert(one.operation) }
             h.remember(kept)
             (kept, h)
@@ -103,6 +112,7 @@ pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
         h.declared.insert(one.0.clone(), read_declaration(text) ?? { continue })
     }
     for one in kept.homes() ?? [] { h.homes.insert((one.block, one.run), one.clone()) }
+    for one in kept.saved_bytes() ?? [] { h.saved.insert(one.0, one.1) }
     h.had_word(kept.absent() ?? [])
     let all = kept.shown(.Owner) ?? { return }
     for one in all {

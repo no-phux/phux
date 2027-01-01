@@ -40,7 +40,7 @@ pub fn Terminal.carry(mut t: Terminal, now: u64, mut news: Vec<News>, drawn: boo
     if t.is_over() { fail Refused { why: "its program just ended" } }
     if !t.can_go() { fail Refused { why: UNREAD } }
     t.fill()
-    let .Some(whole) = (if drawn { t.screen.picture(ALL_LINES) } else { t.screen.whole() }) else { fail Refused { why: "its screen can't be copied now" } }
+    let .Some(whole) = (if drawn { t.screen.picture(ALL_LINES).map { move p => p.bytes } } else { t.screen.whole() }) else { fail Refused { why: "its screen can't be copied now" } }
     let (size, child) = (t.screen.size, t.child.pid)
     let head = Head { cols: size.cols, rows: size.rows, cell: .Some((size.cell_w, size.cell_h)), child, whole: if drawn { 0 } else { whole.len() }, picture: if drawn { whole.len() } else { 0 }, reader: t.reader.clone() }
     let line = std.json.encode(head)
@@ -169,7 +169,7 @@ priv struct Left { usual: Cut, whole: Option<Cut> = .None }
 priv fn Screen.cut(mut s: Screen, lines: u64) -> Cut fails { Refused } {
     let picture = s.picture(lines) ?? { fail Refused { why: "what it showed last is too large" } }
     let size = CutSize { width: s.size.cols.to_u32(), height: s.size.rows.to_u32(), unit: "cells", cell: .Some((s.size.cell_w, s.size.cell_h)) }
-    Cut { format: VT, size: .Some(size), after: 0, leaves_out: s.past() > lines, body: std.enc.base64_str(picture.view_of(), .Standard) }
+    Cut { format: VT, size: .Some(size), after: 0, leaves_out: picture.leaves_out, body: std.enc.base64_str(picture.bytes.view_of(), .Standard) }
 }
 
 /// What an ended program showed last, for the next process.

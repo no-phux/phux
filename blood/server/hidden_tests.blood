@@ -1,0 +1,151 @@
+/// What somebody may not see is not there for them: in no answer, and in nothing that they are told unasked.
+namespace phuxd
+
+priv fn all_of(session: wire.SessionKey, but: Option<wire.Verb> = .None) -> Vec<state.Clause> {
+    [state.Clause { on: .Session(session), verbs: state.all_verbs().filter({ verb => Option.Some(verb) != but }) }]
+}
+
+/// Everything that it was sent since the last time, as it is on the wire.
+pub fn Bench.sent(mut b: Bench, client: u32) -> Vec<u8> {
+    let all = std.bytes.Bytes.new()
+    while true {
+        let was = all.len()
+        b.h.take_out(client, mut all, 0)
+        if all.len() == was { break }
+    }
+    std.bytes.Bytes.into_vec(move all)
+}
+
+priv fn has(said: [u8], what: [u8]) -> bool {
+    for at in 0..said.len().saturating_sub(what.len() - 1) { if said[at..at + what.len()] == what { return true } }
+    false
+}
+
+/// Without what it named itself.
+priv fn but_for(said: [u8], what: [u8]) -> Vec<u8> {
+    let (out, at): (Vec<u8>, u64) = ([], 0)
+    while at < said.len() {
+        if at + what.len() <= said.len() && said[at..at + what.len()] == what { at += what.len() } else { out.push(said[at]); at += 1 }
+    }
+    out
+}
+
+/// A key is there as text in a record, and as its bytes in a field.
+priv fn names_key(said: [u8], text: str, hi: u64, lo: u64) -> bool {
+    let raw = std.bytes.Bytes.new()
+    raw.push_u64_be(hi)
+    raw.push_u64_be(lo)
+    has(said, raw.view_of()) || has(said, std.bytes.of_str(text))
+}
+
+priv fn has_words(said: [u8], words: str) -> bool { has(said, std.bytes.of_str(words)) }
+
+priv fn asks_for(op: wire.Op) -> wire.FromClient { .Apply(client.Apply { request_id: 1, operation: wire.OperationId { hi: 3, lo: 9 }, op: op.clone() }) }
+
+/// Each message about that block and its session, and some more that name them elsewhere.
+priv fn about(b: Bench, block: wire.BlockKey, session: wire.SessionKey) -> Vec<wire.FromClient> fails { wire.Fault } {
+    let (it, operation, args) = (b.here(block), wire.OperationId { hi: 3, lo: 9 }, json_of("{}"))
+    let all = every_message(it, session, .None)?
+    all.append_cloned([
+        .DataRead(client.DataRead { request_id: 1, at: .Block(block), key: "acme.note" }),
+        .DataWrite(client.DataWrite { request_id: 1, at: .Block(block), key: "acme.note", value: .Some([1]) }),
+        .BlockRead(client.BlockRead { request_id: 1, to: .Block(it), method: "text", args: args.clone() }),
+        .BlockCall(client.BlockCall { request_id: 1, to: .Block(it), method: "ask", args, operation }),
+        .Subscribe(client.Subscribe { request_id: 1, to: wire.Subscription { host: false, every_session: false, sessions: [wire.SessionOn { host: b.h.m.host, session }], blocks: [it] } }),
+        .DetachClients(client.DetachClients { request_id: 1, session: .Some(session) }),
+        asks_for(closes(.Block(block))),
+        asks_for(closes(.Session(session))),
+        asks_for(.BlockRename(wire.OpBlockRename { block, name: .Some("mine") })),
+        asks_for(.Place(wire.OpPlace { block, at: .NewTab(wire.PlaceAtNewTab { session: b.ours }) })),
+        asks_for(.Swap(wire.OpSwap { a: block, b: block })),
+    ])
+    // That one ends the connection before it is judged.
+    all.filter({ ask => !(ask is .To(_)) })
+}
+
+test "what is hidden is answered in every way like what never was" {
+    let (refused, at): (Vec<str>, u64) = ([], 0)
+    loop {
+        let (heard, name): (Vec<Vec<u8>>, str) = ([], "")
+        for is_there in [true, false] {
+            // The same each time: each key comes from the same seed.
+            let b = new_bench()?
+            let hidden = b.block(b.theirs)?
+            let guest = b.guest(all_of(b.ours))
+            let (block, session) = if is_there { (hidden, b.theirs) } else { (NO_BLOCK, NO_SESSION) }
+            let all = about(b, block, session)?
+            if at == all.len() { assert std.text.join(refused, " ") == REFUSED; return }
+            let _ = b.sent(guest)
+            b.asks(guest, all[at])
+            let said = b.sent(guest)
+            if is_there && has_words(said, "not_found") { refused.push(all[at].name()) }
+            assert b.h.m.blocks.len() == 1
+            // It hears the key that it named itself.
+            heard.push(but_for(but_for(said, std.bytes.of_str(block.text())), std.bytes.of_str(session.text())))
+            name = all[at].name()
+        }
+        std.test.assert_eq(name, heard[0], heard[1])
+        at += 1
+    }
+}
+
+/// The rest is about the whole computer or the connection, or is done and gives what the client sees.
+priv const REFUSED: str = "APPLY SESSION_READ RESOLVE VIEW_OPEN SEND_INPUT SIZE_CLAIM LEASE_CLAIM ASK_ANSWER DATA_READ DATA_WRITE DATA_READ DATA_WRITE BLOCK_READ BLOCK_CALL APPLY APPLY APPLY APPLY APPLY"
+priv const NO_BLOCK: wire.BlockKey = wire.BlockKey { hi: 70, lo: 71 }
+priv const NO_SESSION: wire.SessionKey = wire.SessionKey { hi: 72, lo: 73 }
+
+/// The rights that each takes. The first that is missing hides the block, and what is then asked of it is not found.
+priv fn takes(ask: wire.FromClient) -> Vec<wire.Verb> {
+    match ask {
+        .ViewOpen(_) | .Resolve(_) => [.Observe],
+        .BlockRead(read) if read.to is .Block(_) => [.Observe],
+        .DataRead(_) => [.Observe],
+        .SendInput(_) | .LeaseClaim(_) | .AskAnswer(_) => [.Observe, .Input],
+        .SizeClaim(_) => [.Observe, .Bind],
+        .DataWrite(write) => if write.at is .Session(_) { [.Organize] } else { [.Observe, .Organize] },
+        _ => [],
+    }
+}
+
+test "no right stands in for another" {
+    for lacks in state.all_verbs() {
+        let b = new_bench()?
+        let block = b.block(b.ours)?
+        for ask in about(b, block, b.ours)? {
+            let needs = takes(ask)
+            if needs.is_empty() { continue }
+            let guest = b.guest(all_of(b.ours, .Some(lacks)))
+            let _ = b.sent(guest)
+            b.asks(guest, ask)
+            let heard = b.sent(guest)
+            let is_refused = has_words(heard, "not_allowed") || has_words(heard, "not_found")
+            std.test.assert_eq("${ask.name()} without ${state.verb_name(lacks)}", is_refused, needs.contains(lacks))
+            b.h.leave(guest)
+        }
+    }
+}
+
+test "nothing that is said names what is hidden" {
+    for sees in [true, false] {
+        let b = new_bench()?
+        let (shown, hidden) = (b.block(b.ours)?, b.block(b.theirs)?)
+        let one = if sees { b.owner() } else { b.guest(all_of(b.ours)) }
+        b.asks(one, .Subscribe(client.Subscribe { request_id: 1, to: wire.Subscription { host: true, every_session: true, sessions: [b.ours, b.theirs].to_vec().map { session => wire.SessionOn { host: b.h.m.host, session } }, blocks: [] } }))
+        for ask in about(b, shown, b.ours)? {
+            if !(ask is .Apply(_) || ask is .Detach(_) || ask is .Hello(_) || ask is .Subscribe(_)) { b.asks(one, ask) }
+        }
+        let owner = b.owner()
+        let ops: Vec<wire.Op> = [
+            .SessionRename(wire.OpSessionRename { session: b.theirs, name: "theirs-now" }),
+            .BlockRename(wire.OpBlockRename { block: hidden, name: .Some("theirs-too") }),
+            closes(.Block(hidden), 60_000),
+            .SessionRename(wire.OpSessionRename { session: b.ours, name: "ours-now" }),
+        ]
+        for op in ops { b.changes(owner, op) }
+        assert b.heard(owner)?.fails.is_empty()
+        let said = b.sent(one)
+        assert has_words(said, "ours-now") && has_words(said, "theirs") == sees
+        assert names_key(said, hidden.text(), hidden.hi, hidden.lo) == sees
+        assert names_key(said, b.theirs.text(), b.theirs.hi, b.theirs.lo) == sees
+    }
+}

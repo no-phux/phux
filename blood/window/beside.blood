@@ -19,7 +19,8 @@ pub enum Errand {
     Closes,
 }
 
-pub struct Reads { socket: str, bus: str, dense: Dense }
+/// Where that is read: of the programs on a screen of its own, or of what a Mac shows, whose picture is so wide.
+pub enum Reads { OfBus { socket: str, bus: str, dense: Dense }, OfMac(Target, u32) }
 
 pub enum Did {
     Said(u64, str),
@@ -36,7 +37,7 @@ pub fn Beside.works(b: Beside) needs { Talks } {
     let up: Option<u32> = .None
     loop {
         let did: Option<Did> = match b.errands.recv() ?? { return } {
-            .Tree(call, of) => .Some(match try read_all(of) { .Ok(said) => Did.Said(call, said), .Err(no) => .Failed(call, "the programs there do not say what they show: ${no.why}") }),
+            .Tree(call, of) => .Some(match try read_all(of) { .Ok(said) => Did.Said(call, said), .Err(no) => .Failed(call, if of is .OfMac(_, _) { no.why.clone() } else { "the programs there do not say what they show: ${no.why}" }) }),
             .Press(call, of, id) => .Some(match try press_one(of, id) { .Ok(.None) => Did.Said(call, "{}"), .Ok(.Some((x, y))) => .Click(call, x, y), .Err(no) => .Failed(call, no.why.clone()) }),
             .Tells(text) => { up = tells(b.desktop, text, up) catch { no => { std.sys.Stdio.eprintln("the desktop shows no notice: ${no.why}"); .None } }; .None },
             // A person may have closed it already.
@@ -53,8 +54,13 @@ pub fn Beside.is_quiet(b: Beside) {
 
 pub fn Beside.close(move b: Beside) { let Beside { errands, did, .. } = move b; errands.release(); did.release() }
 
-priv fn read_all(of: Reads) -> str needs { Talks } fails { Gone } { tree_of(of.bus, windows(of.socket)?, of.dense)? }
-priv fn press_one(of: Reads, id: str) -> Option<(f64, f64)> needs { Talks } fails { Gone } { presses(of.bus, windows(of.socket)?, of.dense, id)? }
+priv fn read_all(of: Reads) -> str needs { Talks } fails { Gone } {
+    match of { .OfBus { socket, bus, dense } => tree_of(bus, windows(socket)?, dense)?, .OfMac(target, width) => target.reads(width)? }
+}
+
+priv fn press_one(of: Reads, id: str) -> Option<(f64, f64)> needs { Talks } fails { Gone } {
+    match of { .OfBus { socket, bus, dense } => presses(bus, windows(socket)?, dense, id)?, .OfMac(target, _) => target.presses(id)? }
+}
 
 /// Where the bus of the person's desktop is.
 pub fn desktop() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("DBUS_SESSION_BUS_ADDRESS") ?? "unix:path=${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/run"}/bus" }

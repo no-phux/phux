@@ -214,6 +214,7 @@ test("native completion reconciles drafts without running release-please a secon
     "ci",
     "blood",
     "rune-macos",
+    "release-build",
   ]);
   const completed = {
     ...push,

@@ -55,12 +55,16 @@ pub struct Timer { pub at: u64, pub due: Due }
 pub fn Host.timer(mut h: Host, after_ns: u64, due: Due) { h.timers.push(Timer { at: h.now + after_ns, due }) }
 
 priv const MS: u64 = 1_000_000
+/// Nothing is waited for longer than that in one go.
+priv const DAY_MS: u64 = 86_400_000
 
 /// When something is due next.
 pub fn Host.until(h: Host) -> Option<u64> {
     let next: Option<u64> = .None
     for one in h.timers { next = .Some(std.num.min(next ?? one.at, one.at)) }
     if h.guests_until() is .Some(at) { next = .Some(std.num.min(next ?? at, at)) }
+    // Programs say that time, so it may be any number.
+    if h.live.asks_end is .Some(end) { let at = h.now + std.num.min(end.n.saturating_sub(h.at.n), DAY_MS) * MS; next = .Some(std.num.min(next ?? at, at)) }
     if h.is_busy() || h.upgrading.withholds { return next }
     h.m.closes.for_each { _k, close =>
         // One that could not end is tried again after a while.
@@ -83,6 +87,7 @@ pub fn Host.step(mut h: Host) {
     h.sends_away()
     h.judges_who_left()
     h.settles_clipboards()
+    for news in h.live.end_asks(h.m, h.at) { h.announce(news) }
     for one in due {
         match one {
             .Drawn { at, asked } => h.not_drawn(at, asked, "it was not drawn"),

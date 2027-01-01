@@ -126,6 +126,10 @@ pub trait Tile {
     /// The folder that is this program's alone, beside the server's socket: `phux.pages` for `pages` and `phux.sock`.
     fn folder() -> str;
     fn declaration() -> str;
+    /// What links and files it opens, as the server has to know before this program runs.
+    fn opens() -> Vec<wire.Opens> { [] }
+    /// A flavor of another creator that this one has now, with the blocks that the other one made.
+    fn was() -> Option<wire.FlavorRef> { .None }
     /// What starts when one is started from `saved`, and what a person should know of that first. `kept` is what an
     /// earlier run left.
     fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary);

@@ -20,6 +20,8 @@ pub struct Client {
     pub viewer: edge.Viewer,
     /// It was started in or for a block that it is not in, so nobody can say that a person asks.
     pub has_left: bool = false,
+    /// The blocks that it may be in, as nobody can say whether it is.
+    pub may_be_in: Vec<str> = [],
     /// What it hears of.
     pub wants: wire.Subscription = wire.Subscription { host: false, every_session: false, sessions: [], blocks: [] },
     /// What it has on its screen.
@@ -48,6 +50,8 @@ pub struct Peer {
     pub leaders: Vec<wire.ProcIdentity> = [],
     /// Itself and the processes that it was started by, the nearest first.
     pub above: Vec<wire.ProcIdentity> = [],
+    /// The numbers of such first processes that can not be told from later ones with the same number.
+    pub unread: Vec<i32> = [],
     /// Whether all of its ancestors could be seen.
     pub is_certain: bool = true,
     pub has_left: bool = false,
@@ -101,6 +105,8 @@ pub struct Host {
     pub makers: Vec<Maker> = [],
     /// The registrations that each run began with and was had by last, each by the hash of its proof.
     pub homes: std.BTreeMap<(wire.BlockKey, wire.RunId), store.Lines>,
+    /// So many bytes each block saved.
+    pub saved: std.BTreeMap<wire.BlockKey, u64>,
     /// The proofs that each program was given and can still show.
     pub proofs: std.BTreeMap<wire.CreatorName, Vec<[u8; 32]>>,
     pub starts: Starts = Starts {},
@@ -190,7 +196,7 @@ pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: s
     let ears = Ears.new(m)
     Host {
         ears, live: edge.Live.of(m), m, server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
-        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), clipboards: Clipboards.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
+        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), clipboards: Clipboards.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), saved: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
     }
 }
 
@@ -212,7 +218,7 @@ pub fn Host.fresh_operation(mut h: Host) -> wire.OperationId {
 priv const OPEN_LINK: str = "open_link"
 
 /// Whether it is known where it runs: in a block, or for certain in none.
-pub fn Host.is_placed(h: Host, peer: Peer) -> bool { h.led_by(peer.leaders) is .Some(_) || peer.is_certain && !peer.is_of_a_run }
+pub fn Host.is_placed(h: Host, peer: Peer) -> bool { h.led_by(peer.leaders) is .Some(_) || peer.is_certain && !peer.is_of_a_run && h.may_be_led_by(peer.unread).is_empty() }
 
 /// Lets the sender of this `HELLO` in and answers it. Its version fits.
 pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
@@ -241,6 +247,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     let chunk = std.num.clamp(hello.max_chunk_bytes ?? MAX_CHUNK, MIN_CHUNK, MAX_CHUNK)
     let client = Client {
         id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: if (hello.features ?? []).contains(OPEN_LINK) { [OPEN_LINK] } else { [] }, has_left: peer.has_left || block is .None && peer.is_of_a_run,
+        may_be_in: if block is .None { h.may_be_led_by(peer.unread) } else { [] },
         viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(), typing: move typing,
     }
     // Who can't say yes to a link does not count as someone to ask.

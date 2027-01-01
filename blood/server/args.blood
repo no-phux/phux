@@ -2,7 +2,7 @@
 namespace phuxd
 
 /// What a server is asked to be.
-@derive(Eq, Show)
+@derive(Eq)
 pub struct Asked {
     /// Empty when none was named.
     pub socket: str = "",
@@ -24,6 +24,8 @@ pub struct Asked {
     pub label: str = VERSION,
     /// What the administrator of this computer lets no server do.
     pub policy: Policy = Policy {},
+    /// What this program is beside its server.
+    pub own: Vec<Offer> = [],
 }
 
 /// What the edge at `program` is started with. `phux` keeps the mail of the computers that joined this one. The computers that are linked are always reached, so it is not told.

@@ -1,5 +1,5 @@
 // A computer for policy.ts: a server, and everything beside it that the ways out of it lead to. What belongs to the
-// system (systemd, the tailnet) is a stand-in, so nothing stays on the runner.
+// system (systemd, launchd, the tailnet) is a stand-in, so nothing stays on the runner.
 import {
   chmodSync,
   copyFileSync,
@@ -17,7 +17,10 @@ import { has, Person, type Ran, same } from "./words-home.ts";
 
 const PATH = { PATH: "/usr/bin:/bin" };
 const BYTES = "through";
-const UNIT = ".config/systemd/user/phux.service";
+const IS_MAC = process.platform === "darwin";
+const UNIT = IS_MAC
+  ? "Library/LaunchAgents/com.phux.server.plist"
+  : ".config/systemd/user/phux.service";
 const LOOKED = ".local/state/phux/update-check.json";
 const CONFIG = '[forward]\nagent = true\n[policy]\nmode = "paired"\n';
 const TAILNET = `[ "$1" = status ] || exit 1
@@ -47,6 +50,7 @@ export class Machine {
     for (const [name, text] of [
       ["systemctl", "exit 0\n"],
       ["loginctl", "exit 0\n"],
+      ["launchctl", "exit 0\n"],
       ["tailscale", TAILNET],
     ] as const) {
       chmodSync(this.p.write(`tools/${name}`, `#!/bin/sh\n${text}`), 0o755);
@@ -191,7 +195,10 @@ export class Machine {
 
   /** `phux web` needs a terminal, which `script` gives it. */
   private web(): string[] {
-    return ["script", "-qefc", `${this.p.home.phux} web --no-open`, "/dev/null"];
+    const web = [this.p.home.phux, "web", "--no-open"];
+    return IS_MAC
+      ? ["script", "-q", "/dev/null", ...web]
+      : ["script", "-qefc", web.join(" "), "/dev/null"];
   }
 
   async shows(): Promise<void> {

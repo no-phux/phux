@@ -6,6 +6,14 @@ priv fn writes_program(at: str, seen: str, script: str) needs { std.sys.Fs, std.
     set_mode(at, 0o755) ?? {}
 }
 
+test "only a Mac ends a program at its first start" {
+    let ended = machine.Ran { ok: false, code: .None, out: [], err: "", is_cut: false }
+    let by_shell = machine.Ran { code: .Some(137), err: "sh: line 1: 42 Killed: 9 phux --version", ..ended.clone() }
+    for (out, is) in [(ended.clone(), true), (by_shell.clone(), true), (machine.Ran { err: "no", ..ended.clone() }, false), (machine.Ran { out: [1], ..by_shell }, false), (machine.Ran { code: .Some(1), ..ended.clone() }, false)] {
+        assert is_too_early(out, true) == is && !is_too_early(out, false)
+    }
+}
+
 test "a program that is new at its place is asked again, and a no is one" {
     provide { std.sys.Host, std.os.Libc, machine.OneList } {
         let at = std.r#test.TempDir.with_prefix("phux-tried")?
@@ -25,7 +33,7 @@ test "a program that is new at its place is asked again, and a no is one" {
 }
 
 test "a build takes the place of a server at another name only if it says that it serves one there" {
-    provide { std.sys.Host, std.os.Libc, machine.OneList } {
+    provide { std.sys.Host, std.os.Libc, Bsd, machine.OneList } {
         let at = std.r#test.TempDir.with_prefix("phux-names")?
         defer at.close() ?? {}
         let (program, seen) = ("${at.path()}/phuxd", "${at.path()}/seen")
@@ -37,8 +45,9 @@ test "a build takes the place of a server at another name only if it says that i
         let usual = try tried(Next { socket: "/run/phux2.sock", ..at_own.clone() })
         let no = try tried(at_own)
         let locked = try tried(Next { socket: "/run/phux2.sock", lock: true, ..at_own.clone() })
-        writes_program(program, seen, "sleep 60")?
+        writes_program(program, seen, "echo $$$$ >'$seen'; exec sleep 60")?
         let silent = try tried(at_own, 200_000_000)
+        let hung = said_pid(seen)
         writes_program(program, seen, "exit 3")?
         let fails = try tried(at_own)
         let gone = try tried(Next { program: "$program-gone", ..at_own.clone() })
@@ -46,6 +55,8 @@ test "a build takes the place of a server at another name only if it says that i
         assert no is .Err(said) && said.why.contains("serves no socket but one called `phux2.sock`")
         assert locked is .Err(said) && said.why.contains("too old")
         assert silent is .Err(said) && said.why.contains("did not answer within")
+        // And nothing of it is left.
+        assert hung > 1 && ends_soon(hung)
         assert fails is .Err(said) && said.why.contains("ended with 3")
         assert gone is .Err(said) && said.why.contains("-gone")
     }

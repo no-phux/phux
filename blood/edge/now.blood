@@ -12,6 +12,8 @@ pub struct Now {
     pub size: Option<wire.SizeOwner> = .None,
     pub lease: Option<wire.InputLease> = .None,
     pub asks: Vec<wire.Ask> = [],
+    /// The last revision of each question that was answered or taken back, the newest last.
+    settled: Vec<(wire.AskId, u64)> = [],
     pub unseen: Option<wire.Unseen> = .None,
     pub finished: Option<wire.Stamp> = .None,
 }
@@ -64,6 +66,22 @@ pub fn Now.notes(mut n: Now, block: wire.BlockKey, why: str, mut out: Vec<wire.C
     if n.status == Option.Some(status.clone()) { return }
     n.status = .Some(status.clone())
     out.push(.Status(wire.ChangeStatus { block, status }))
+}
+
+/// Settled questions of one block that are remembered, so that none of them is asked again.
+priv const MOST_SETTLED: u64 = 256
+
+/// Why this can not be asked now. Whoever answers names the revision that they read, so another text needs another one.
+pub fn Now.why_not(n: Now, ask: wire.Ask) -> Option<str> {
+    if n.settled.any({ one => one.0 == ask.id && ask.revision <= one.1 }) { return .Some("asks ${ask.id.text()} again after it was settled") }
+    let old = n.asks.find({ had => had.id == ask.id })?
+    if old != ask && ask.revision <= old.revision { .Some("changed ${ask.id.text()} without raising its revision") } else { .None }
+}
+
+priv fn Now.settle(mut n: Now, ask: wire.Ask) {
+    n.settled.retain { one => one.0 != ask.id }
+    n.settled.push((ask.id.clone(), ask.revision))
+    if n.settled.len() > MOST_SETTLED { n.settled = n.settled[1..].to_vec() }
 }
 
 pub fn Now.ask(mut n: Now, block: wire.BlockKey, ask: wire.Ask, mut out: Vec<wire.Change>) {
@@ -152,22 +170,29 @@ pub fn Live.happened(mut l: Live, m: state.Model, block: wire.BlockKey, what: wi
     l.change_one(m, whole, { now, out => now.mark(whole, what, at, mut out) })
 }
 
-pub fn Live.ask(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.Ask, at: wire.Stamp) -> News { l.says(m, block, at, { now, out => now.ask(block, ask, mut out) }) }
+pub fn Live.ask(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.Ask, at: wire.Stamp) -> News {
+    l.may_end(ask.until)
+    l.says(m, block, at, { now, out => now.ask(block, ask, mut out) })
+}
 
-/// These are all that the block asks now.
-pub fn Live.asks(mut l: Live, m: state.Model, block: wire.BlockKey, asks: Vec<wire.Ask>, at: wire.Stamp) -> News {
-    l.says(m, block, at, { now, out =>
-        for had in now.asks { if !(asks.any { ask => ask.id == had.id }) { out.push(.AskOver(wire.ChangeAskOver { block, ask: had.id.clone() })) } }
-        now.asks.retain { had => asks.any { ask => ask.id == had.id } }
-        for ask in asks { now.ask(block, ask, mut out) }
-    })
+priv fn Live.may_end(mut l: Live, until: Option<wire.Stamp>) { if until is .Some(at) { l.asks_end = .Some(wire.Stamp { n: std.num.min((l.asks_end ?? at).n, at.n) }) } }
+
+/// Takes back every question whose time is over. Whoever asked it knows that time, or may be gone.
+pub fn Live.end_asks(mut l: Live, m: state.Model, at: wire.Stamp) -> Vec<News> {
+    if l.asks_end is .Some(first) { if first.n > at.n { return [] } } else { return [] }
+    l.asks_end = .None
+    let (over, later): (Vec<(wire.BlockKey, wire.AskId)>, Vec<wire.Stamp>) = ([], [])
+    l.blocks.for_each { block, now => for ask in now.asks { if ask.until is .Some(until) { if until.n <= at.n { over.push((block, ask.id.clone())) } else { later.push(until) } } } }
+    for one in later { l.may_end(.Some(one)) }
+    [l.ask_over(m, one.0, one.1, at) for one in over]
 }
 
 pub fn Live.ask_over(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.AskId, at: wire.Stamp) -> News {
     l.says(m, block, at, { now, out =>
-        let before = now.asks.len()
+        let Option.Some(at) = now.asks.find_index({ had => had.id == ask }) else { return }
+        now.settle(now.asks[at].clone())
         now.asks.retain { had => had.id != ask }
-        if now.asks.len() < before { out.push(.AskOver(wire.ChangeAskOver { block, ask: ask.clone() })) }
+        out.push(.AskOver(wire.ChangeAskOver { block, ask: ask.clone() }))
     })
 }
 

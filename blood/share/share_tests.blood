@@ -8,8 +8,13 @@ priv bundle Tries = { Disk, std.sys.Env }
 
 priv fn to_share(folder: str, only: Option<str> = .None) -> Options { Options { folder: folder.clone(), only: only.clone() } }
 
+/// A folder that may be shared. On a Mac the temporary ones belong to the system.
+priv fn free_dir(name: str) -> std.r#test.TempDir needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    std.r#test.TempDir.new_in(if std.os.target() is .MacOs { std.sys.Env.var("HOME") ?? "" } else { std.sys.temp_dir() }, name)?
+}
+
 priv fn new_home(only: Option<str> = .None) -> Home needs { Tries } fails { std.sys.IoError, No } {
-    let at = std.r#test.TempDir.with_prefix("phux-share")?
+    let at = free_dir("phux-share")?
     let home = at.path().clone()
     match try prepared(home, only) {
         .Ok(made) => { let (folder, root) = made; Home { at, notes: "$home/notes", root, folder } },
