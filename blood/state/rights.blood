@@ -1,0 +1,94 @@
+/// What somebody may see and do. It is a value, asked anew for each record.
+namespace state
+
+/// What is asked about.
+@derive(Copy, Eq)
+pub enum On {
+    /// The machine, or what is not there yet.
+    Host,
+    Session(wire.SessionKey),
+    Block { key: wire.BlockKey, session: wire.SessionKey, is_here: bool, reach: wire.Reach },
+}
+
+pub fn On.block(b: wire.Block) -> On { .Block { key: b.key, session: b.session, is_here: b.home == .Here, reach: b.reach } }
+
+/// What a grant is about.
+@derive(Copy, Eq)
+pub enum Scope {
+    Everything,
+    /// What runs on this host itself.
+    HostLocal,
+    Session(wire.SessionKey),
+    Block(wire.BlockKey),
+}
+
+/// Some verbs in one place. `held` are those that the owner approves each time.
+@derive(Eq)
+pub struct Clause { pub on: Scope, pub verbs: Vec<wire.Verb>, pub held: Vec<wire.Verb> = [] }
+
+@derive(Eq)
+pub struct Rights {
+    /// What was granted. None: everything.
+    pub clauses: Option<Vec<Clause>> = .None,
+    /// It says itself that it only looks, whatever it may do.
+    pub only_looks: bool = false,
+    /// The owner has it in their hands. Nothing is hidden from them.
+    pub is_owners: bool = false,
+    /// It is a person who looks, and not a program.
+    pub is_person: bool = false,
+    /// The sessions of the blocks that were granted by themselves.
+    pub through: std.BTreeSet<wire.SessionKey> = std.BTreeSet.new(),
+}
+
+pub fn Rights.owner() -> Rights { Rights { is_owners: true, is_person: true } }
+
+priv fn covers(scope: Scope, on: On) -> bool {
+    match (scope, on) {
+        (.Everything, _) => true,
+        (.HostLocal, .Block { is_here, .. }) => is_here,
+        (.HostLocal, _) => true,
+        (.Session(key), .Session(other)) => key == other,
+        (.Session(key), .Block { session, .. }) => key == session,
+        (.Block(key), .Block { key: other, .. }) => key == other,
+        _ => false,
+    }
+}
+
+/// Whether it may do this there, and then whether only once the owner said yes.
+pub fn Rights.has(r: Rights, verb: wire.Verb, on: On) -> bool {
+    if r.only_looks && verb != .Inventory && verb != .Observe { return false }
+    if on is .Block { reach, .. } { if reach != .Granted && !r.is_owners { return false } }
+    let .Some(clauses) = r.clauses else { return true }
+    for one in clauses { if covers(one.on, on) && one.verbs.contains(verb) && !one.held.contains(verb) { return true } }
+    false
+}
+
+pub fn Rights.is_held(r: Rights, verb: wire.Verb, on: On) -> bool {
+    if r.only_looks || r.has(verb, on) { return false }
+    if on is .Block { reach, .. } { if reach != .Granted && !r.is_owners { return false } }
+    let .Some(clauses) = r.clauses else { return false }
+    for one in clauses { if covers(one.on, on) && one.held.contains(verb) { return true } }
+    false
+}
+
+pub fn Rights.sees_session(r: Rights, key: wire.SessionKey) -> bool {
+    r.is_owners || r.has(.Inventory, .Session(key)) || r.has(.Observe, .Session(key)) || r.through.contains(key)
+}
+
+/// A block's row has what its program says, so it takes what watching it does.
+pub fn Rights.sees(r: Rights, block: wire.Block) -> bool { r.is_owners || (r.sees_session(block.session) && r.has(.Observe, On.block(block))) }
+
+/// The records changed: where are the blocks that were granted by themselves now?
+pub fn Rights.follow(mut r: Rights, m: Model) {
+    let .Some(clauses) = r.clauses else { return }
+    let through = std.BTreeSet.new<wire.SessionKey>()
+    for one in clauses {
+        if one.on is .Block(key) {
+            if m.blocks.get_view(key) is .Some(block) { if r.has(.Observe, On.block(block)) { through.insert(block.session) } }
+        }
+    }
+    r.through = move through
+}
+
+/// The verb of the protocol that a change takes.
+pub fn Verb.wire(v: Verb) -> wire.Verb { match v { .Observe => .Observe, .Organize => .Organize, .Create => .Create, .Terminate => .Terminate } }

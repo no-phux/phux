@@ -1,3 +1,1 @@
-/// The server and the packages that it is made of. The client, the engine and the rest stand alone, and the desktop
-/// app has a workspace of its own.
-Workspace { members: ["server", "wire"] }
+Workspace { members: ["server", "state", "store", "wire"] }
