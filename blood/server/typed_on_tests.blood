@@ -1,0 +1,24 @@
+namespace phuxd
+
+test "the token of another changes nothing, and the next server knows each" {
+    provide { std.sys.Host } {
+        let h = host_with_block()?.0
+        let first = h.join(client.Hello.new("one"), Peer {})
+        let typed = wire.FromClient.Input(client.Input { stream: wire.StreamId { n: 1 }, seq: 1, act: .Typed, format: 0, bytes: [13] })
+        h.counts(first, typed)
+        h.counts(first, .Input(client.Input { stream: wire.StreamId { n: 1 }, seq: 2, act: .Pointer, format: 0, bytes: [13] }))
+        let token = h.clients[h.at(first) ?? 0].came.stream()
+        assert h.types_on(token, .Credential("another")) is .None
+        assert h.types_on(wire.TypedToken { hi: 0, lo: 0 }, .Owner) is .None
+        assert h.at(first) is .Some(_)
+        let hello = client.Hello { typed_resume: .Some(token), ..client.Hello.new("one") }
+        let _ = h.join(hello, Peer {})
+        assert h.at(first) is .None
+        // Nothing of it counts any more.
+        h.counts(first, typed)
+        let memory = std.json.decode<std.json.Value>(h.memory([]))?
+        h.came = []
+        h.knows_again(memory)
+        assert h.types_on(token, .Credential("another")) is .None && h.types_on(token, .Owner) == .Some(1)
+    }
+}

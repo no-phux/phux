@@ -1,0 +1,63 @@
+/// Who comes back on another connection types on there. The one before may be silent and still open, with keys on their
+/// way that arrive later; by then the person typed them again. So a client gets a token for each connection and names it
+/// in its next `HELLO`. From then on nothing of the old one is heard, and the client is told how much of its typing came.
+namespace phuxd
+
+/// How many that are over are remembered. Who names an older one is told nothing, and says that keys may be lost.
+priv const KEPT_TYPING: u64 = 512
+
+/// What came in on one connection. The token of another is worth nothing.
+@derive(Eq)
+pub struct Came { priv token: wire.TypedToken, priv by: wire.PrincipalId, priv count: u64 = 0 }
+
+priv fn Came.is(c: Came, token: wire.TypedToken, by: wire.PrincipalId) -> bool { c.token == token && c.by == by }
+
+pub fn Host.begins_typing(mut h: Host, by: wire.PrincipalId) -> Came {
+    let bytes = h.fresh()
+    Came { token: wire.TypedToken { hi: std.bytes.load_u64_be(bytes, 0), lo: std.bytes.load_u64_be(bytes, 8) }, by: by.clone() }
+}
+
+pub fn Came.stream(c: Came) -> wire.TypedToken { c.token }
+
+/// Counts it when it is typing. What waits for an upgrade came too.
+pub fn Host.counts(mut h: Host, client: u32, ask: wire.FromClient) {
+    let .Input(m) = ask else { return }
+    if !is_typing(m.act) { return }
+    if h.at(client) is .Some(i) { h.clients[i].came.count += 1 }
+}
+
+/// Ends the connection with this token, and says how much was typed there.
+pub fn Host.types_on(mut h: Host, token: wire.TypedToken, by: wire.PrincipalId) -> Option<u64> {
+    if (h.clients.find { c => c.came.is(token, by) }) is .Some(before) { h.leave(before.id) }
+    .Some((h.came.find { c => c.is(token, by) })?.count)
+}
+
+pub fn Host.keeps_typing(mut h: Host, move one: Came) {
+    if h.came.len() >= KEPT_TYPING {
+        // Most are programs that typed nothing.
+        let _ = h.came.remove(h.came.find_index({ c => c.count == 0 }) ?? 0) ?? { return }
+    }
+    h.came.push(move one)
+}
+
+/// All of them, for the next server.
+pub fn Host.typing_texts(h: Host) -> Vec<str> {
+    let all = h.came.clone()
+    for c in h.clients { all.push(c.came.clone()) }
+    [c.text() for c in all]
+}
+
+priv fn Came.text(c: Came) -> str {
+    let token = std.bytes.Bytes.new()
+    token.push_u64_be(c.token.hi)
+    token.push_u64_be(c.token.lo)
+    "{\"token\":[${std.text.join(["$b" for b in token.view_of()], ",")}],\"by\":${text_of(c.by)},\"count\":${c.count}}"
+}
+
+pub fn Host.knows_typing(mut h: Host, one: std.json.Value) {
+    let token: Vec<u8> = std.json.decode<Vec<u8>>(part_in(one, "token")) ?? { return }
+    if token.len() != 16 { return }
+    let by = wire.part_from<wire.PrincipalId>(part_in(one, "by")) ?? { return }
+    let count = std.json.decode<u64>(part_in(one, "count")) ?? { return }
+    h.keeps_typing(Came { token: wire.TypedToken { hi: std.bytes.load_u64_be(token, 0), lo: std.bytes.load_u64_be(token, 8) }, by, count })
+}

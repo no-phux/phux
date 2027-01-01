@@ -30,6 +30,8 @@ pub struct Client {
     pub streams: u32 = 0,
     /// How many answers of creators it waits for.
     pub calls: u64 = 0,
+    /// What it typed, for when it comes back on another connection.
+    pub came: Came,
     /// What is to be written to it. The loop takes it out after each step.
     pub out: Out,
     /// It is asked to leave.
@@ -92,6 +94,8 @@ pub struct Host {
     pub sizes: Sizes,
     pub leases: Leases,
     pub sent: Sent,
+    /// What was typed on connections that are over, the oldest first.
+    pub came: Vec<Came> = [],
     pub calls: Calls,
     pub timers: Vec<Timer> = [],
     /// Closes that could not end are not tried before this.
@@ -157,14 +161,18 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
         is_person = false
     }
     let chunk = std.num.clamp(hello.max_chunk_bytes ?? MAX_CHUNK, MIN_CHUNK, MAX_CHUNK)
+    let by = caller.actor.principal.clone()
+    let came = h.begins_typing(by)
+    let resumed: Option<u64> = if hello.typed_resume is .Some(token) { h.types_on(token, by) } else { .None }
     let client = Client {
         id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: hello.features.clone() ?? [], has_left: peer.has_left,
-        viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(),
+        viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(), came: came.clone(),
     }
     let (may, held) = rights.somewhere(h.m)
     client.out.say(server.HelloOk {
         major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch,
         server: h.server, host: h.m.host, client: id, max_chunk_bytes: chunk,
+        typed_stream: .Some(came.stream()), typed_resumed: resumed,
         you: .Some(caller.attribution()), program: "phux ${VERSION}", may: .Some(move may), held: .Some(move held), within: hello.within.clone(),
         // Input goes in only for the reader and the run that it names.
         features: .Some(["for_reader", "for_run"]),
@@ -195,7 +203,8 @@ pub fn Host.leave(mut h: Host, client: u32) {
     h.shows_no_more(i)
     for at in h.views.of_client(client) { h.end_view(at, .Asked, .None) }
     h.end_leases_of(client)
-    let _ = h.clients.remove(i) ?? { return }
+    let one = h.clients.remove(i) ?? { return }
+    h.keeps_typing(one.came)
     let news = h.live.client_gone(client)
     h.announce(news)
 }

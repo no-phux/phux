@@ -149,7 +149,7 @@ pub fn Conn.last_words(mut c: Conn, mut host: Host) needs { std.os.Libc } {
     while (wire.frame_len(c.rx.view_of(), wire.MAX_FRAME_LEN) ?? { return }) is .Some(len) {
         let said = try wire.ToServer.decode(c.rx.view_of()[..len])
         c.rx.consume(len)
-        if said is .Ok(.Client(ask)) { if ask is .Input(_) { host.ask(id, ask) } }
+        if said is .Ok(.Client(ask)) { if ask is .Input(_) { host.counts(id, ask); host.ask(id, ask) } }
     }
 }
 
@@ -177,7 +177,7 @@ priv fn Conn.hear_one(mut c: Conn, mut host: Host, now_ns: u64) fails { wire.Fau
     match try wire.ToServer.decode(frame) {
         .Ok(.Client(.Detach(_))) => { part(mut c.tx, .None); c.leaves(now_ns) },
         .Ok(.Client(.Hello(_) | .To(_))) => { part(mut c.tx, .Some("you said hello before")); c.leaves(now_ns) },
-        .Ok(.Client(ask)) => if host.is_busy() && !is_light(ask) { c.held = .Some(ask) } else { host.ask(id, ask) },
+        .Ok(.Client(ask)) => if host.is_busy() && !is_light(ask) { c.held = .Some(ask) } else { host.counts(id, ask); host.ask(id, ask) },
         // Creators come by a door of their own, which is not there yet.
         .Ok(.Creator(_)) => { part(mut c.tx, .Some("a client can not speak for a creator")); c.leaves(now_ns) },
         .Err(no) => {
