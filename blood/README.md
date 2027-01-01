@@ -22,6 +22,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`tile/`](./tile) | What every program has that makes blocks and is no terminal: its place at the server, coming back after an upgrade, its blocks' own programs, keys and pictures. It says only what any plugin's creator can ([docs/creators.md](../docs/creators.md)) | For `phux creator` |
 | [`document/`](./document) | Texts and pictures as tiles | `phux creator document` |
 | [`page/`](./page) | Web pages as tiles, each in a browser | `phux creator page` |
+| [`window/`](./window) | Programs with windows as tiles, and the screen of whoever sits there | `phux creator window` |
 | [`machine/`](./machine) | What a server tells of the computer: folders, paths, checkouts, what works there, and files that clients send it | For the server in Blood |
 | [`store/`](./store) | The organization store, in the same file as the Rust server's | For the server in Blood; `blood-store prove` holds it against the Rust one |
 

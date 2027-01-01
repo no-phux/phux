@@ -1,0 +1,38 @@
+namespace window
+
+priv fn one(id: u64, focused: bool) -> str {
+    "{\"id\":$id,\"pid\":3,\"name\":\"One\",\"focused\":$focused,\"rect\":{\"x\":100,\"y\":50},\"window_rect\":{\"x\":2,\"y\":0,\"width\":90,\"height\":40}}"
+}
+
+test "a window is found wherever it is" {
+    let tree = std.json.Value.parse("{\"type\":\"root\",\"nodes\":[{\"type\":\"output\",\"nodes\":[{\"type\":\"workspace\",\"nodes\":[${one(7, false)}],\"floating_nodes\":[${one(8, true)}]}]}]}")?
+    let all: Vec<Shown> = []
+    collect(tree, mut all)
+    std.test.assert_eq("all", all, [Shown { id: n, pid: 3, title: "One", x: 102, y: 50, width: 90, height: 40, is_focused: n == 8 } for n in [7i64, 8]])
+}
+
+test "colours and rows are where they were" {
+    let two: Vec<u8> = [3, 2, 1, 0, 6, 5, 4, 0]
+    let wants: [(bool, Vec<u8>); 2] = [(false, [1, 2, 3, 255, 4, 5, 6, 255]), (true, [6, 5, 4, 255, 3, 2, 1, 255])]
+    for (is, want) in wants {
+        let (every, png) = Shape { width: 1, height: 2, stride: 4, is_red_first: is, is_flipped: is }.png(two, 1)?
+        let back = image.decode(png, image.Caps {})?
+        assert every == 1 && back.w == 1 && back.h == 2
+        std.test.assert_eq("pixels", back.pixels, want)
+    }
+}
+
+test "a picture that is too large becomes smaller" {
+    // Nothing makes noise smaller.
+    let (last, noise): (u32, Vec<u8>) = (1, [])
+    for _ in 0..1601 * 1201 {
+        last = last ^ (last << 13)
+        last = last ^ (last >> 17)
+        last = last ^ (last << 5)
+        for shift in [0u32, 8, 16, 24] { noise.push(((last >> shift) & 255).to_u8()) }
+    }
+    let (every, png) = Shape { width: 1601, height: 1201, stride: 6404, is_red_first: false }.png(noise, 1)?
+    assert every == 2 && png.len() <= tile.LARGEST
+    let back = image.decode(png, image.Caps {})?
+    assert back.w == 801 && back.h == 601
+}

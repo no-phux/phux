@@ -2,12 +2,12 @@
 namespace phux.creator
 
 /// What they need beside the rest.
-pub bundle Starts = { terminal.Sys, tile.Session }
+pub bundle Starts = { terminal.Sys, tile.Session, std.tasks.Tasks }
 
 /// Run a creator as a program of its own
 @derive(phux.Family)
 @phux.Family(name: "creator", heading: "Scripting", hidden: true, examples: "phux creator run -- ./my-creator --config creator.json")
-pub enum Creator { Run(Run), Document(Document), Page(Page) }
+pub enum Creator { Run(Run), Document(Document), Page(Page), Window(Window) }
 
 /// Hold the texts and pictures that are tiles of the server
 ///
@@ -25,16 +25,35 @@ pub struct Document {}
 @phux.Verb(name: "page")
 pub struct Page {}
 
+/// Hold the programs with windows of the server, each on a screen of its own
+///
+/// Opening one starts this. It goes on while there is one, also when the server is upgraded, and ends a minute after the
+/// last one was closed. To end it sooner, close them.
+@derive(phux.Verb)
+@phux.Verb(name: "window")
+pub struct Window {
+    /// The folder of one screen, which this program then holds for the one that holds them all.
+    @phux.Verb(flag: "--holds", value: "FOLDER", hidden: true)
+    pub holds: Option<str>,
+}
+
 pub fn run(c: Creator, mut out: phux.Out) -> u8 needs { phux.Io, Starts } {
     let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
     let (name, ended) = match c {
         .Run(r) => return run_program(r.program, socket),
         .Document(_) => ("document", provide { tile.NoSetting } { try tile.run<document.Document>(socket) }),
+        .Window(w) => {
+            if w.holds is .Some(home) { window.hold(home); return 0 }
+            ("window", provide { Own(socket) } { try tile.run<window.Window>(socket) })
+        },
         .Page(_) => ("page", provide { Browser } { try tile.run<page.Page>(socket) }),
     }
     if ended is .Err(no) { std.sys.Stdio.eprintln("phux: error: creator $name: ${no.why}"); return 1 }
     0
 }
+
+/// The program that holds one screen is this one too, and what runs there finds this server.
+priv layer Own(socket: str): tile.Setting needs { phux.Io } { fn says() -> Vec<str> fails { tile.NotRun } { [phux.tui.program(), socket.clone()] } }
 
 /// What shows web pages here, read again for each page.
 priv layer Browser: tile.Setting needs { phux.Io } {
