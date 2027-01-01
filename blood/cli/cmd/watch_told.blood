@@ -272,7 +272,7 @@ priv fn Had.runs(mut h: Had, run: Option<wire.Run>) -> Vec<Line> {
 /// What a terminal says of the commands of its shell.
 @derive(std.Json, Copy)
 priv struct Commands { over: u64, exit_code: Option<i32> = .None }
-@derive(std.Json)
+@derive(std.Json, Copy)
 priv struct Detail { commands: Option<Commands> = .None }
 
 priv fn commands(detail: str) -> Option<Commands> { if (try std.json.decode<Detail>(detail)) is .Ok(d) { d.commands } else { .None } }
