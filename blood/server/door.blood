@@ -36,6 +36,9 @@ pub fn Conn.is_program(mut c: Conn) -> bool {
     c.door is .Some(_)
 }
 
+/// Whether it asked for that already, and nobody has to find out who it is.
+pub fn Conn.is_registered(c: Conn) -> bool { if c.door is .Some(d) { d.maker is .Some(_) } else { false } }
+
 /// The end of the first line that is there, if it ends.
 priv fn Conn.line_end(mut c: Conn) -> Option<u64> {
     let .Some(d) = c.door else { return .None }

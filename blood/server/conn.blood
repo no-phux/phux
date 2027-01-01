@@ -150,7 +150,8 @@ pub fn Conn.is_new(c: Conn) -> bool { c.stage is .Greets { .. } }
 /// Hears a few of the messages that are there.
 pub fn Conn.hear(mut c: Conn, mut host: Host, now_ns: u64) {
     c.has_to_wait = if c.client is .Some(id) { host.holds_up(id) } else { c.is_new() && !c.rx.is_empty() && host.is_about_to_know(c.peer.leaders) }
-    if c.door is .Some(_) && host.is_about_to_start() { c.has_to_wait = true }
+    // It can't be told yet from a program that was just started. One that is registered is known.
+    if c.is_program() && !c.is_registered() && host.is_about_to_start() { c.has_to_wait = true }
     if c.has_to_wait { return }
     if c.is_program() { return c.hear_lines(mut host, now_ns) }
     c.hear_held(mut host)
