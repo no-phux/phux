@@ -1,0 +1,133 @@
+/// What someone else sent is neither shown, nor believed, nor opened.
+namespace wire
+
+test "an error never repeats what was typed, and is short" {
+    let wrong = ""
+    let long = "x".repeat(3000)
+    let sent: Vec<(str, u64, str)> = [
+        ("ASK_ANSWER", 8, "{\"confirm\":\"hunter2\"}"),
+        ("ASK_ANSWER", 8, "{\"choice\":\"hunter2\"}"),
+        ("ASK_ANSWER", 8, "{\"choice\":{\"chosen\":\"hunter2\"}}"),
+        ("ASK_ANSWER", 8, "{\"several\":{\"a\":{\"confirm\":\"hunter2\"}}}"),
+        ("ASK_ANSWER", 8, "{\"text\":[\"hunter2\"]}"),
+        ("ASK_ANSWER", 8, "{\"choice\":{\"hunter2\":1,\"hunter2\":1}}"),
+        ("ASK_ANSWER", 8, "[\"hunter2\"]"),
+        ("ASK_ANSWER", 8, "\"hunter2, expected hunter2"),
+        ("BLOCK_STATUS", 7, "{\"title\":7,\"note\":\"hunter2\"}"),
+        ("BLOCK_STATUS", 7, "{\"title\":\"hunter2\",\"progress\":\"hunter2, expected hunter2\"}"),
+        ("BLOCK_CALL", 4, "\"$long\""),
+        ("BLOCK_CALL", 4, "{\"block\":{\"$long\":1}}"),
+        ("ASK_ANSWER", 5, long.clone()),
+        ("FLAVORS_READ", 5, long.clone()),
+        ("BLOCK_RESIZE", 7, long.clone()),
+    ]
+    for (name, id, value) in sent {
+        let message = provide { std.sys.Host } { sample(name)? }
+        let u = refused(message.is_up, message.with(id, std.bytes.of_str(value)))?
+        for shown in [u.fault.text(), "$u"] {
+            if shown.contains("hunter2") || shown.contains("xxxx") || shown.len() > 400 { wrong.push("$name: $shown\n") }
+        }
+    }
+    std.test.assert_eq(wrong, wrong.is_empty(), true)
+}
+
+test "a whole number is written as one" {
+    for (text, is_good) in [
+        ("7", true), ("0", true), ("4294967295", true), ("4294967296", false), ("7.0", false), ("7e0", false), ("70e-1", false), ("-0", false),
+        ("-7", false), ("\"7\"", false), ("null", false), ("99999999999999999999", false),
+    ] {
+        let doc = std.json.Doc.parse(text)?
+        let read: Result<u32, Fault> = try part<u32>(doc.root(), mut Reader {})
+        std.test.assert_eq(text, read is .Ok(_), is_good)
+    }
+}
+
+test "a question only opens a web page" {
+    for (link, is_good) in [
+        ("https://acme.example/q", true), ("http://acme.example", true), ("javascript:alert(1)", false), ("file:///etc/passwd", false),
+        ("ftp://acme.example", false), ("https://", false), ("https:///etc", false), ("https://a b", false), ("HTTPS://acme.example", false),
+    ] { std.test.assert_eq(link, (try WebLink.new(link)) is .Ok(_), is_good) }
+}
+
+test "names follow their rules" {
+    for (name, is_good) in [
+        ("phux.terminal", true), ("a.b", true), ("acme.x-1.y2", true), ("acme", false), ("Acme.x", false), ("acme..x", false), ("acme.-x", false),
+        ("acme.1x", false), (".a.b", false), ("a.b.", false), ("a.x--y", false), ("", false),
+    ] { std.test.assert_eq(name, (try CreatorName.new(name)) is .Ok(_), is_good) }
+    for (name, is_good) in [("wide", true), ("2d", true), ("a-b", true), ("-a", false), ("a_b", false), ("", false)] {
+        std.test.assert_eq(name, (try FlavorName.new(name)) is .Ok(_), is_good)
+    }
+    for (name, is_good) in [("acme.Tool_1:x-y", true), ("server", false), ("Server", false), ("..", false), ("a/b", false), ("", false)] {
+        std.test.assert_eq(name, (try PluginId.new(name)) is .Ok(_), is_good)
+    }
+    for (name, is_good) in [("tests", true), ("two words", true), ("é", true), ("  ", false), ("\u{a0}\u{3000}", false), ("\u{a0}x", true), ("a\u{7}", false), ("a\u{85}", false), ("", false)] {
+        std.test.assert_eq(name, (try TagName.new(name)) is .Ok(_), is_good)
+    }
+}
+
+test "a key has one spelling" {
+    let key = BlockKey.from_text("aeaqcaibaeaqcaibaeaqcaibae")?
+    assert key == BlockKey { hi: 0x0101010101010101, lo: 0x0101010101010101 }
+    assert key.text() == "aeaqcaibaeaqcaibaeaqcaibae"
+    assert BlockKey.from_text("AEAQCAIBAEAQCAIBAEAQCAIBAE")? == key
+    // Bits past the last byte, a character that is none, and a wrong length.
+    for text in ["aeaqcaibaeaqcaibaeaqcaibaf", "aeaqcaibaeaqcaibaeaqcaiba1", "aeaqcaibaeaqcaibaeaqcaiba", "aeaqcaibaeaqcaibaeaqcaibaeaa", ""] {
+        assert (try BlockKey.from_text(text)) is .Err(_)
+    }
+}
+
+/// A client can't hide typing behind a word of its own.
+test "an unknown kind of input counts as typing" {
+    for act in [Act.Typed, .Pasted, .Other(9), .Other(255)] { assert act.is_typing() }
+    for act in [Act.Pointer, .Focus, .Program] { assert !act.is_typing() }
+}
+
+/// One block measured in something new does not hide the others.
+test "an unknown unit is passed on" {
+    let resize = provide { std.sys.Host } { sample("RESIZE")? }
+    let numbers = "\0\0\0\u{7}\0\0\0\u{7}\0\0\0\0"
+    let odd = resize.with(4, std.bytes.of_str("${numbers}furlongs"))
+    assert again(true, odd)? == .Ok(odd)
+    for unit in ["", "x".repeat(33)] { assert refused(true, resize.with(4, std.bytes.of_str("$numbers$unit")))?.ends_connection() }
+}
+
+test "several questions are never inside several" {
+    let answer = provide { std.sys.Host } { sample("ASK_ANSWER")? }
+    let twice = "{\"several\":{\"a\":{\"several\":{\"b\":{\"text\":\"x\"}}}}}"
+    assert refused(true, answer.with(8, std.bytes.of_str(twice)))?.ends_connection()
+}
+
+test "a client of another major version is told what to do" {
+    let hello = client.Hello.new("test")
+    hello.major = 1
+    hello.minor = 9
+    let out = std.bytes.Bytes.new()
+    encode(hello, mut out)?
+    assert offered_version(out)? == .Some(Version { major: 1, minor: 9 })
+    let ping = std.bytes.Bytes.new()
+    encode(client.Ping { nonce: 1 }, mut ping)?
+    assert offered_version(ping)? == .None
+    // Whatever else another version has in it.
+    assert offered_version(build(0x01, [(1, [0xFF]), (2, [0, 3]), (3, [1]), (30, [])]))? == .Some(Version { major: 3 })
+    assert (try offered_version(build(0x01, [(3, [0, 1])]))) is .Err(.Missing { .. })
+    let answer = std.bytes.Bytes.new()
+    refuse_version(.{ major: 1, minor: 9 }, mut answer)?
+    let first = frame_len(answer, MAX_FRAME_LEN)? ?? { fail Wrong { why: "no frame" } }
+    let .Client(.Failed(failed)) = FromServer.decode(answer.view_of()[0..first])? else { fail Wrong { why: "no ERROR" } }
+    assert failed.code == .VersionIncompatible
+    assert failed.message.starts_with("incompatible protocol: client offered 1.9.0, server requires 2.x; update phux there")
+    let rest = answer.view_of()[first..answer.len()]
+    assert FromServer.decode(rest)? == .Client(.Detached(.{ reason: .Some(DetachReason.ProtocolError.number()) }))
+}
+
+/// As its documentation shows it.
+test "a server reads a message and matches on it" {
+    let frame = std.bytes.Bytes.new()
+    encode(client.Ping { nonce: 42 }, mut frame)?
+    let out = std.bytes.Bytes.new()
+    match ToServer.decode(frame)? {
+        .Client(.Ping(ping)) => encode(server.Pong { nonce: ping.nonce }, mut out)?,
+        other => { assert other is .Creator(_) },
+    }
+    assert FromServer.decode(out)? == .Client(.Pong(.{ nonce: 42 }))
+}

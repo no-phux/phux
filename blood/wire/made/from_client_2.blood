@@ -1,0 +1,582 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// `VIEW_OPEN`
+/// Watches one output of a block. With `quic_streams` it may be the first message on a new QUIC stream, which then carries this view and nothing else.
+/// Answered by `VIEW_OPENED`.
+@derive(Eq)
+pub struct client.ViewOpen {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// The block.
+    pub block: BlockRef,
+    /// The output's declared name.
+    pub output: str,
+    /// The formats this client can draw, best first. When the block has none of them, only this view is refused.
+    pub formats: Vec<str>,
+    /// How large it is drawn here.
+    pub size: Option<Size> = .None,
+    /// For a log: which one it has records of. When the block has another now, the view starts at the first record held.
+    pub after_log: Option<LogId> = .None,
+    /// For a log: the run of the last record it has.
+    pub after_run: Option<RunId> = .None,
+    /// For a log: the number of the last record it has.
+    pub after: Option<u64> = .None,
+    /// Whether it only looks: it never sizes the block or types.
+    pub only_looks: Option<bool> = .None,
+    /// Its first `VIEW_UP`. What ended has no other.
+    pub up: Option<Vec<u8>> = .None,
+    /// For a snapshot: it answers pictures with `VIEW_SHOWN`, so few are on their way. Absent, what is written counts.
+    pub answers: Option<bool> = .None,
+    /// The display's density.
+    pub scale: Option<u16> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+    /// Its size counts only while no other has one.
+    pub gives_way: Option<bool> = .None,
+}
+
+impl Message for client.ViewOpen {
+    fn name() -> str { "VIEW_OPEN" }
+    fn byte() -> u8 { 0x5f }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.ViewOpen {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            block: f.must(4, "block")?,
+            output: f.must(5, "output")?,
+            formats: f.must(6, "formats")?,
+            size: f.may(7, "size")?,
+            after_log: f.may(11, "after_log")?,
+            after_run: f.may(8, "after_run")?,
+            after: f.may(9, "after")?,
+            only_looks: f.may(10, "only_looks")?,
+            up: f.may(12, "up")?,
+            answers: f.may(13, "answers")?,
+            scale: f.may(14, "scale")?,
+            asked_by: f.may(15, "asked_by")?,
+            gives_way: f.may(16, "gives_way")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.block)?
+        put_field(mut out, 5, m.output)?
+        put_field(mut out, 6, m.formats)?
+        put_if(mut out, 7, m.size)?
+        put_if(mut out, 11, m.after_log)?
+        put_if(mut out, 8, m.after_run)?
+        put_if(mut out, 9, m.after)?
+        put_if(mut out, 10, m.only_looks)?
+        put_if(mut out, 12, m.up)?
+        put_if(mut out, 13, m.answers)?
+        put_if(mut out, 14, m.scale)?
+        put_if(mut out, 15, m.asked_by)?
+        put_if(mut out, 16, m.gives_way)?
+    }
+}
+
+/// `VIEW_CLOSE`
+/// Stops watching.
+/// Answered by `VIEW_END`.
+@derive(Copy, Eq)
+pub struct client.ViewClose {
+    /// The view.
+    pub stream: StreamId,
+}
+
+impl Message for client.ViewClose {
+    fn name() -> str { "VIEW_CLOSE" }
+    fn byte() -> u8 { 0x60 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.ViewClose {
+            stream: f.must(2, "stream")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+    }
+}
+
+/// `INPUT`
+/// Typing, or anything else a person or program puts into a block.
+@derive(Eq)
+pub struct client.Input {
+    /// The view.
+    pub stream: StreamId,
+    /// Rises by one with each `INPUT` on the connection. What refuses one names it.
+    pub seq: u64,
+    /// What kind of input it is.
+    pub act: Act,
+    /// The position of its format in `VIEW_OPENED.input`.
+    pub format: u16,
+    /// The input.
+    pub bytes: Vec<u8>,
+}
+
+impl Message for client.Input {
+    fn name() -> str { "INPUT" }
+    fn byte() -> u8 { 0x61 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Input {
+            stream: f.must(2, "stream")?,
+            seq: f.must(4, "seq")?,
+            act: f.must(5, "act")?,
+            format: f.must(6, "format")?,
+            bytes: f.must(7, "bytes")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.seq)?
+        put_field(mut out, 5, m.act)?
+        put_field(mut out, 6, m.format)?
+        put_field(mut out, 7, m.bytes)?
+    }
+}
+
+/// `RESIZE`
+/// Says how large the block is drawn here. Applied when this client owns the size, and kept for when it does.
+@derive(Eq)
+pub struct client.Resize {
+    /// The view.
+    pub stream: StreamId,
+    /// The size.
+    pub size: Size,
+    /// The display's density.
+    pub scale: Option<u16> = .None,
+}
+
+impl Message for client.Resize {
+    fn name() -> str { "RESIZE" }
+    fn byte() -> u8 { 0x62 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Resize {
+            stream: f.must(2, "stream")?,
+            size: f.must(4, "size")?,
+            scale: f.may(5, "scale")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.size)?
+        put_if(mut out, 5, m.scale)?
+    }
+}
+
+/// `VIEW_UP`
+/// Bytes for whoever serves the view, in terms of its format: an acknowledgement, a request for older lines.
+@derive(Eq)
+pub struct client.ViewUp {
+    /// The view.
+    pub stream: StreamId,
+    /// The bytes.
+    pub bytes: Vec<u8>,
+}
+
+impl Message for client.ViewUp {
+    fn name() -> str { "VIEW_UP" }
+    fn byte() -> u8 { 0x63 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.ViewUp {
+            stream: f.must(2, "stream")?,
+            bytes: f.must(4, "bytes")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.bytes)?
+    }
+}
+
+/// `SEND_INPUT`
+/// Puts input into a block, and says what became of it.
+/// Answered by `DONE`.
+@derive(Eq)
+pub struct client.SendInput {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// Names the request. Sent again, it types nothing.
+    pub operation: OperationId,
+    /// The block.
+    pub block: BlockRef,
+    /// What kind of input it is.
+    pub act: Act,
+    /// The input.
+    pub input: Opaque,
+    /// Only if nobody typed there for this long.
+    pub quiet_ms: Option<u32> = .None,
+    /// Only while the program of this name reads there. Else `no_reader`.
+    pub for_reader: Option<str> = .None,
+    /// Only into this run. Else `other_run`.
+    pub run: Option<RunId> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.SendInput {
+    fn name() -> str { "SEND_INPUT" }
+    fn byte() -> u8 { 0x64 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.SendInput {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            operation: f.must(4, "operation")?,
+            block: f.must(5, "block")?,
+            act: f.must(6, "act")?,
+            input: f.must(7, "input")?,
+            quiet_ms: f.may(8, "quiet_ms")?,
+            for_reader: f.may(9, "for_reader")?,
+            run: f.may(10, "run")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.operation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.act)?
+        put_field(mut out, 7, m.input)?
+        put_if(mut out, 8, m.quiet_ms)?
+        put_if(mut out, 9, m.for_reader)?
+        put_if(mut out, 10, m.run)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `SIZE_CLAIM`
+/// Changes who sizes a block.
+/// Answered by `DONE`.
+@derive(Eq)
+pub struct client.SizeClaim {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// The block.
+    pub block: BlockRef,
+    /// What to do.
+    pub claim: Hold,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.SizeClaim {
+    fn name() -> str { "SIZE_CLAIM" }
+    fn byte() -> u8 { 0x65 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.SizeClaim {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            block: f.must(4, "block")?,
+            claim: f.must(5, "claim")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.block)?
+        put_field(mut out, 5, m.claim)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `LEASE_CLAIM`
+/// Takes or gives up the right to type alone.
+/// Answered by `DONE`.
+@derive(Eq)
+pub struct client.LeaseClaim {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// The block.
+    pub block: BlockRef,
+    /// What to do. Pinning does not apply.
+    pub claim: Hold,
+    /// For how long.
+    pub for_ms: Option<u32> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.LeaseClaim {
+    fn name() -> str { "LEASE_CLAIM" }
+    fn byte() -> u8 { 0x66 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.LeaseClaim {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            block: f.must(4, "block")?,
+            claim: f.must(5, "claim")?,
+            for_ms: f.may(6, "for_ms")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.block)?
+        put_field(mut out, 5, m.claim)?
+        put_if(mut out, 6, m.for_ms)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `SHOWING`
+/// Says what this client shows, so others can read it. What is left out is not known.
+@derive(Eq)
+pub struct client.Showing {
+    /// The session.
+    pub session: Option<SessionKey> = .None,
+    /// The tab.
+    pub tab: Option<TabKey> = .None,
+    /// The block that has the keyboard.
+    pub block: Option<BlockKey> = .None,
+    /// Whether that block fills the screen.
+    pub zoomed: Option<bool> = .None,
+    /// Every block drawn now. Nothing in them is unseen while they are here. Empty: the screen is off, or shows something else. Absent: it is not known, and counts as nothing.
+    pub visible: Option<Vec<BlockKey>> = .None,
+}
+
+impl Message for client.Showing {
+    fn name() -> str { "SHOWING" }
+    fn byte() -> u8 { 0x67 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Showing {
+            session: f.may(4, "session")?,
+            tab: f.may(5, "tab")?,
+            block: f.may(6, "block")?,
+            zoomed: f.may(7, "zoomed")?,
+            visible: f.may(8, "visible")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_if(mut out, 4, m.session)?
+        put_if(mut out, 5, m.tab)?
+        put_if(mut out, 6, m.block)?
+        put_if(mut out, 7, m.zoomed)?
+        put_if(mut out, 8, m.visible)?
+    }
+}
+
+/// `SHOW`
+/// Asks a client to show a block.
+/// Answered by `DONE`.
+@derive(Eq)
+pub struct client.Show {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// The client's number.
+    pub client: u32,
+    /// The block.
+    pub block: BlockRef,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.Show {
+    fn name() -> str { "SHOW" }
+    fn byte() -> u8 { 0x68 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Show {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            client: f.must(4, "client")?,
+            block: f.must(5, "block")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.client)?
+        put_field(mut out, 5, m.block)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `BLOCK_READ`
+/// Runs a method that only reads. A method declared to do more is refused, and named.
+/// Answered by `BLOCK_RESULT`.
+@derive(Eq)
+pub struct client.BlockRead {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// What is asked.
+    pub to: Target,
+    /// The method's name.
+    pub method: str,
+    /// Its arguments.
+    pub args: Opaque,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.BlockRead {
+    fn name() -> str { "BLOCK_READ" }
+    fn byte() -> u8 { 0x69 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.BlockRead {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            to: f.must(4, "to")?,
+            method: f.must(5, "method")?,
+            args: f.must(6, "args")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.to)?
+        put_field(mut out, 5, m.method)?
+        put_field(mut out, 6, m.args)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `BLOCK_CALL`
+/// Runs a method that may change something. It is checked, approved and logged by the method's name before its arguments go anywhere.
+/// Answered by `BLOCK_RESULT`.
+@derive(Eq)
+pub struct client.BlockCall {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// What is asked.
+    pub to: Target,
+    /// The method's name.
+    pub method: str,
+    /// Its arguments.
+    pub args: Opaque,
+    /// Names the request.
+    pub operation: OperationId,
+    /// Whether a dangerous one is really meant.
+    pub confirm: Option<bool> = .None,
+    /// How long the caller waits.
+    pub within_ms: Option<u32> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.BlockCall {
+    fn name() -> str { "BLOCK_CALL" }
+    fn byte() -> u8 { 0x6a }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.BlockCall {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            to: f.must(4, "to")?,
+            method: f.must(5, "method")?,
+            args: f.must(6, "args")?,
+            operation: f.must(8, "operation")?,
+            confirm: f.may(9, "confirm")?,
+            within_ms: f.may(10, "within_ms")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.to)?
+        put_field(mut out, 5, m.method)?
+        put_field(mut out, 6, m.args)?
+        put_field(mut out, 8, m.operation)?
+        put_if(mut out, 9, m.confirm)?
+        put_if(mut out, 10, m.within_ms)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `ASK_ANSWER`
+/// Answers a block's question.
+/// Answered by `ANSWERED`.
+@derive(Eq)
+pub struct client.AskAnswer {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// The block that asks.
+    pub block: BlockRef,
+    /// The question.
+    pub ask: AskId,
+    /// The revision of it that was answered.
+    pub revision: u64,
+    /// Names the answer.
+    pub operation: OperationId,
+    /// The answer.
+    pub reply: Open<Reply>,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.AskAnswer {
+    fn name() -> str { "ASK_ANSWER" }
+    fn byte() -> u8 { 0x6b }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.AskAnswer {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            block: f.must(4, "block")?,
+            ask: f.must(5, "ask")?,
+            revision: f.must(6, "revision")?,
+            operation: f.must(7, "operation")?,
+            reply: f.must(8, "reply")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.block)?
+        put_field(mut out, 5, m.ask)?
+        put_field(mut out, 6, m.revision)?
+        put_field(mut out, 7, m.operation)?
+        put_field(mut out, 8, m.reply)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `CALLER_ATTACH`
+/// Attaches an identity the server issued to this connection.
+/// Answered by `CALLER_ATTACHED`.
+@derive(Eq)
+pub struct client.CallerAttach {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The identity's secret.
+    pub token: Secret,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.CallerAttach {
+    fn name() -> str { "CALLER_ATTACH" }
+    fn byte() -> u8 { 0x6c }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.CallerAttach {
+            request_id: f.must(1, "request_id")?,
+            token: f.must(4, "token")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.token)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}

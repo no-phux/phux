@@ -1,0 +1,39 @@
+/// Telling one state of a checkout or of a file from another.
+namespace machine
+
+/// Another text once something was written in the checkout that `folder` is in, or in the file `path`, from that folder.
+/// It says nothing to another server.
+pub fn stamp_of(folder: str, path: Option<str>, around: Around) -> str needs { Runs, std.os.Libc } {
+    let h = std.hash.Xxh64.new(0)
+    if path is .Some(file) { h.takes_file(std.path.join(folder, file), true) } else { h.takes_checkout(folder, around) }
+    "${h.finish()}"
+}
+
+priv fn std.hash.Xxh64.takes(mut h: std.hash.Xxh64, text: str) { h.update(std.bytes.of_str("${text.len()}:$text")) }
+
+/// A folder without a checkout, or where Git fails, has a state too.
+priv fn std.hash.Xxh64.takes_checkout(mut h: std.hash.Xxh64, folder: str, around: Around) needs { Runs, std.os.Libc } {
+    let read: Result<(Checkout, Ran), Trouble> = try { let c = Checkout.at(folder, around)?; let ran = c.says(STATUS, MOST_LISTED)?; (c, ran) }
+    match read {
+        .Err(why) => h.takes(if why.code == "not_a_repository" { folder } else { why.message }),
+        .Ok((c, ran)) => {
+            h.takes(c.root)
+            h.update(ran.out)
+            // The list is the same after the second change of a file.
+            let changes = read_status(records(ran)).entries
+            changes.truncate(MOST_ENTRIES)
+            for one in changes { h.takes_file("${c.root}/${one.path}", false) }
+        },
+    }
+}
+
+priv fn std.hash.Xxh64.takes_file(mut h: std.hash.Xxh64, path: str, follows: bool) needs { std.os.Libc } {
+    match try stat_of(std.bytes.of_str(path), follows) {
+        .Ok(st) => { let m = std.sys.stat_meta(st); h.takes("${m.inode} ${m.len} ${m.modified.ns}") },
+        .Err(_) => h.takes("none"),
+    }
+}
+
+priv fn stat_of(path: [u8], follows: bool) -> std.sys.CStat needs { std.os.Libc } fails { std.os.Errno } {
+    if follows { std.os.stat_bytes(path)? } else { std.os.lstat_bytes(path)? }
+}

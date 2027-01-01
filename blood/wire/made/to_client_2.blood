@@ -1,0 +1,559 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// `VIEW_OPENED`
+/// A view is open. Everything about it carries its stream number.
+@derive(Eq)
+pub struct server.ViewOpened {
+    /// The request.
+    pub request_id: u32,
+    /// Its number, never used again on this connection.
+    pub stream: StreamId,
+    /// How the output comes.
+    pub delivery: DeliveryKind,
+    /// The format it comes in at first. Each `CUT_BEGIN` names its own.
+    pub format: str,
+    /// The run that is shown.
+    pub run: RunId,
+    /// The formats `INPUT` may be in, by position. Empty: it can't be typed into from here.
+    pub input: Vec<str>,
+    /// Which log it is, for `VIEW_OPEN.after_log`. A position in one means nothing in another.
+    pub log: Option<LogId> = .None,
+}
+
+impl Message for server.ViewOpened {
+    fn name() -> str { "VIEW_OPENED" }
+    fn byte() -> u8 { 0xdd }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.ViewOpened {
+            request_id: f.must(1, "request_id")?,
+            stream: f.must(2, "stream")?,
+            delivery: f.must(4, "delivery")?,
+            format: f.must(5, "format")?,
+            run: f.must(6, "run")?,
+            input: f.must(7, "input")?,
+            log: f.may(8, "log")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.delivery)?
+        put_field(mut out, 5, m.format)?
+        put_field(mut out, 6, m.run)?
+        put_field(mut out, 7, m.input)?
+        put_if(mut out, 8, m.log)?
+    }
+}
+
+/// `CUT_BEGIN`
+/// A picture begins: where a stream starts, or the newest of a snapshot, of which those between may be skipped. What was shown before stays until it is complete.
+@derive(Eq)
+pub struct server.CutBegin {
+    /// The view.
+    pub stream: StreamId,
+    /// Its number, rising within the view.
+    pub cut: u32,
+    /// The output it includes: `OUTPUT` goes on after this. Of a snapshot, its number, rising within the run.
+    pub after: u64,
+    /// The size it is for.
+    pub size: Option<Size> = .None,
+    /// The format it, and the output after it, is in.
+    pub format: str,
+    /// Whether it leaves out older output that there still is, such as lines above a screen. The format says how to ask for them. Absent: nothing is left out.
+    pub leaves_out: Option<bool> = .None,
+}
+
+impl Message for server.CutBegin {
+    fn name() -> str { "CUT_BEGIN" }
+    fn byte() -> u8 { 0xde }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.CutBegin {
+            stream: f.must(2, "stream")?,
+            cut: f.must(4, "cut")?,
+            after: f.must(5, "after")?,
+            size: f.may(6, "size")?,
+            format: f.must(7, "format")?,
+            leaves_out: f.may(8, "leaves_out")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.cut)?
+        put_field(mut out, 5, m.after)?
+        put_if(mut out, 6, m.size)?
+        put_field(mut out, 7, m.format)?
+        put_if(mut out, 8, m.leaves_out)?
+    }
+}
+
+/// `CUT_CHUNK`
+/// Part of a picture.
+@derive(Eq)
+pub struct server.CutChunk {
+    /// The view.
+    pub stream: StreamId,
+    /// The picture.
+    pub cut: u32,
+    /// Which part, from 0 with none missing.
+    pub index: u32,
+    /// The bytes.
+    pub bytes: Vec<u8>,
+}
+
+impl Message for server.CutChunk {
+    fn name() -> str { "CUT_CHUNK" }
+    fn byte() -> u8 { 0xdf }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.CutChunk {
+            stream: f.must(2, "stream")?,
+            cut: f.must(4, "cut")?,
+            index: f.must(5, "index")?,
+            bytes: f.must(6, "bytes")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.cut)?
+        put_field(mut out, 5, m.index)?
+        put_field(mut out, 6, m.bytes)?
+    }
+}
+
+/// `CUT_READY`
+/// A picture is complete. Show it.
+@derive(Copy, Eq)
+pub struct server.CutReady {
+    /// The view.
+    pub stream: StreamId,
+    /// The picture.
+    pub cut: u32,
+}
+
+impl Message for server.CutReady {
+    fn name() -> str { "CUT_READY" }
+    fn byte() -> u8 { 0xe0 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.CutReady {
+            stream: f.must(2, "stream")?,
+            cut: f.must(4, "cut")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.cut)?
+    }
+}
+
+/// `OUTPUT`
+/// Output of a stream.
+@derive(Eq)
+pub struct server.Output {
+    /// The view.
+    pub stream: StreamId,
+    /// The picture it goes on from. Any other is out of date.
+    pub cut: u32,
+    /// Its number, one more than the last.
+    pub seq: u64,
+    /// The bytes.
+    pub bytes: Vec<u8>,
+}
+
+impl Message for server.Output {
+    fn name() -> str { "OUTPUT" }
+    fn byte() -> u8 { 0xe1 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.Output {
+            stream: f.must(2, "stream")?,
+            cut: f.must(4, "cut")?,
+            seq: f.must(5, "seq")?,
+            bytes: f.must(6, "bytes")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.cut)?
+        put_field(mut out, 5, m.seq)?
+        put_field(mut out, 6, m.bytes)?
+    }
+}
+
+/// `LOG_RECORD`
+/// One record of a log.
+@derive(Eq)
+pub struct server.LogRecord {
+    /// The view.
+    pub stream: StreamId,
+    /// The run it belongs to. A new run counts from 1 again.
+    pub run: RunId,
+    /// Its number.
+    pub seq: u64,
+    /// When.
+    pub at: Stamp,
+    /// What kind of record, in the creator's words.
+    pub kind: str,
+    /// Whether the creator kept something back.
+    pub withheld: Option<bool> = .None,
+    /// The creator's own number for it.
+    pub source_seq: Option<u64> = .None,
+    /// Who wrote it, when that is not the block itself. Never set on what an agent streams.
+    pub by: Option<Attribution> = .None,
+    /// The record.
+    pub body: Vec<u8>,
+}
+
+impl Message for server.LogRecord {
+    fn name() -> str { "LOG_RECORD" }
+    fn byte() -> u8 { 0xe2 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.LogRecord {
+            stream: f.must(2, "stream")?,
+            run: f.must(4, "run")?,
+            seq: f.must(5, "seq")?,
+            at: f.must(6, "at")?,
+            kind: f.must(7, "kind")?,
+            withheld: f.may(8, "withheld")?,
+            source_seq: f.may(9, "source_seq")?,
+            by: f.may(10, "by")?,
+            body: f.must(11, "body")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.run)?
+        put_field(mut out, 5, m.seq)?
+        put_field(mut out, 6, m.at)?
+        put_field(mut out, 7, m.kind)?
+        put_if(mut out, 8, m.withheld)?
+        put_if(mut out, 9, m.source_seq)?
+        put_if(mut out, 10, m.by)?
+        put_field(mut out, 11, m.body)?
+    }
+}
+
+/// `LOG_GAP`
+/// Records of a log that are no longer held.
+@derive(Copy, Eq)
+pub struct server.LogGap {
+    /// The view.
+    pub stream: StreamId,
+    /// The run they belong to.
+    pub run: RunId,
+    /// The first one missing.
+    pub from: u64,
+    /// The last one missing.
+    pub to: u64,
+}
+
+impl Message for server.LogGap {
+    fn name() -> str { "LOG_GAP" }
+    fn byte() -> u8 { 0xe3 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.LogGap {
+            stream: f.must(2, "stream")?,
+            run: f.must(4, "run")?,
+            from: f.must(5, "from")?,
+            to: f.must(6, "to")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.run)?
+        put_field(mut out, 5, m.from)?
+        put_field(mut out, 6, m.to)?
+    }
+}
+
+/// `VIEW_DOWN`
+/// Bytes from whoever serves the view, in the terms of its format.
+@derive(Eq)
+pub struct server.ViewDown {
+    /// The view.
+    pub stream: StreamId,
+    /// The bytes.
+    pub bytes: Vec<u8>,
+}
+
+impl Message for server.ViewDown {
+    fn name() -> str { "VIEW_DOWN" }
+    fn byte() -> u8 { 0xe5 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.ViewDown {
+            stream: f.must(2, "stream")?,
+            bytes: f.must(4, "bytes")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.bytes)?
+    }
+}
+
+/// `VIEW_END`
+/// A view is over. Its number is never used again.
+@derive(Eq)
+pub struct server.ViewEnd {
+    /// The view.
+    pub stream: StreamId,
+    /// Why.
+    pub why: EndWhy,
+    /// The last output sent.
+    pub last: Option<u64> = .None,
+    /// More about it.
+    pub message: Option<str> = .None,
+}
+
+impl Message for server.ViewEnd {
+    fn name() -> str { "VIEW_END" }
+    fn byte() -> u8 { 0xe6 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.ViewEnd {
+            stream: f.must(2, "stream")?,
+            why: f.must(4, "why")?,
+            last: f.may(5, "last")?,
+            message: f.may(6, "message")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.why)?
+        put_if(mut out, 5, m.last)?
+        put_if(mut out, 6, m.message)?
+    }
+}
+
+/// `BLOCK_RESULT`
+/// What a method returned.
+@derive(Eq)
+pub struct server.BlockResult {
+    /// The request.
+    pub request_id: u32,
+    /// The result.
+    pub result: Opaque,
+    /// The operation, when the request had one.
+    pub operation: Option<OperationId> = .None,
+}
+
+impl Message for server.BlockResult {
+    fn name() -> str { "BLOCK_RESULT" }
+    fn byte() -> u8 { 0xe7 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.BlockResult {
+            request_id: f.must(1, "request_id")?,
+            result: f.must(4, "result")?,
+            operation: f.may(5, "operation")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.result)?
+        put_if(mut out, 5, m.operation)?
+    }
+}
+
+/// `ANSWERED`
+/// What became of an answer.
+@derive(Eq)
+pub struct server.Answered {
+    /// The request.
+    pub request_id: u32,
+    /// What.
+    pub verdict: Verdict,
+    /// Why, when it was refused.
+    pub why: Option<str> = .None,
+    /// The operation, when the request had one.
+    pub operation: Option<OperationId> = .None,
+}
+
+impl Message for server.Answered {
+    fn name() -> str { "ANSWERED" }
+    fn byte() -> u8 { 0xe8 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.Answered {
+            request_id: f.must(1, "request_id")?,
+            verdict: f.must(4, "verdict")?,
+            why: f.may(5, "why")?,
+            operation: f.may(6, "operation")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.verdict)?
+        put_if(mut out, 5, m.why)?
+        put_if(mut out, 6, m.operation)?
+    }
+}
+
+/// `CALLER_ATTACHED`
+/// A caller is attached.
+@derive(Eq)
+pub struct server.CallerAttached {
+    /// The request.
+    pub request_id: u32,
+    /// Its number on this connection.
+    pub caller: u32,
+    /// Who it is.
+    pub you: Attribution,
+}
+
+impl Message for server.CallerAttached {
+    fn name() -> str { "CALLER_ATTACHED" }
+    fn byte() -> u8 { 0xe9 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.CallerAttached {
+            request_id: f.must(1, "request_id")?,
+            caller: f.must(3, "caller")?,
+            you: f.must(4, "you")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.you)?
+    }
+}
+
+/// `AGENT_REGISTERED`
+/// An agent has a block and an identity.
+@derive(Eq)
+pub struct server.AgentRegistered {
+    /// The request.
+    pub request_id: u32,
+    /// Its number on this connection, to which it is now attached.
+    pub caller: u32,
+    /// Its block.
+    pub block: BlockRef,
+    /// Its secret. The server keeps only a hash.
+    pub token: Secret,
+}
+
+impl Message for server.AgentRegistered {
+    fn name() -> str { "AGENT_REGISTERED" }
+    fn byte() -> u8 { 0xea }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.AgentRegistered {
+            request_id: f.must(1, "request_id")?,
+            caller: f.must(3, "caller")?,
+            block: f.must(4, "block")?,
+            token: f.must(5, "token")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.block)?
+        put_field(mut out, 5, m.token)?
+    }
+}
+
+/// `DATA`
+/// One value kept for a plugin.
+@derive(Eq)
+pub struct server.DataValue {
+    /// The request.
+    pub request_id: u32,
+    /// Its key. Absent: there is none.
+    pub key: Option<str> = .None,
+    /// The value.
+    pub value: Option<Vec<u8>> = .None,
+    /// Its revision.
+    pub revision: Option<u64> = .None,
+    /// Whether another follows.
+    pub more: Option<bool> = .None,
+}
+
+impl Message for server.DataValue {
+    fn name() -> str { "DATA" }
+    fn byte() -> u8 { 0xeb }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.DataValue {
+            request_id: f.must(1, "request_id")?,
+            key: f.may(4, "key")?,
+            value: f.may(5, "value")?,
+            revision: f.may(6, "revision")?,
+            more: f.may(7, "more")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 4, m.key)?
+        put_if(mut out, 5, m.value)?
+        put_if(mut out, 6, m.revision)?
+        put_if(mut out, 7, m.more)?
+    }
+}
+
+/// `UNSUPPORTED`
+/// The server does not know a message that named no request. The connection goes on.
+@derive(Copy, Eq)
+pub struct server.NotKnown {
+    /// The message's type byte.
+    pub byte: u8,
+}
+
+impl Message for server.NotKnown {
+    fn name() -> str { "UNSUPPORTED" }
+    fn byte() -> u8 { 0xec }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.NotKnown {
+            byte: f.must(4, "byte")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.byte)?
+    }
+}
+
+/// `VIEW_REFUSED`
+/// Something sent on a view was refused, and did nothing. The view goes on.
+@derive(Eq)
+pub struct server.ViewRefused {
+    /// The view.
+    pub stream: StreamId,
+    /// The `INPUT` it is about, by its number. Absent: it is not about one.
+    pub input: Option<u64> = .None,
+    /// What to tell a program, such as who holds the input.
+    pub refusal: Refusal,
+    /// What to tell a person.
+    pub message: str,
+}
+
+impl Message for server.ViewRefused {
+    fn name() -> str { "VIEW_REFUSED" }
+    fn byte() -> u8 { 0xed }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.ViewRefused {
+            stream: f.must(2, "stream")?,
+            input: f.may(4, "input")?,
+            refusal: f.must(5, "refusal")?,
+            message: f.must(6, "message")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_if(mut out, 4, m.input)?
+        put_field(mut out, 5, m.refusal)?
+        put_field(mut out, 6, m.message)?
+    }
+}
+
+/// `PONG`
+/// Answers `PING`. Same bytes as 1.x.
+@derive(Copy, Eq)
+pub struct server.Pong {
+    /// What the `PING` said.
+    pub nonce: u64,
+}
+
+impl Message for server.Pong {
+    fn name() -> str { "PONG" }
+    fn byte() -> u8 { 0xff }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.Pong {
+            nonce: f.must(1, "nonce")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.nonce)?
+    }
+}

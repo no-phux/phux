@@ -1,0 +1,68 @@
+/// Ports that programs listen on.
+namespace machine
+
+priv const TCP: str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:1435 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 31337 1 0000000000000000 100 0 0 10 0
+   1: 00000000:0BB8 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 41000 1 0000000000000000 100 0 0 10 0
+   2: 0100007F:1435 0100007F:D2F0 01 00000000:00000000 00:00000000 00000000  1000        0 41001 1 0000000000000000 20 4 30 10 -1
+   3: 0100007F:9C40 0100007F:1435 06 00000000:00000000 03:00000F1E 00000000     0        0 0 3 0000000000000000
+"
+priv const TCP6: str = "   0: 00000000000000000000000000000000:0BB8 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 41002 1 0000000000000000 100 0 0 10 0
+   1: 00000000000000000000000001000000:1F90 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 41003 1 0000000000000000 100 0 0 10 0
+   2: 0000000000000000FFFF00000100007F:22B8 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 41004 1 0000000000000000 100 0 0 10 0
+"
+
+priv fn rows(table: str, family: str) -> Vec<(u64, str, u16)> { [(one.inode, one.address.clone(), one.port) for one in listening(table, family)] }
+
+test "only sockets that listen are read, with their addresses" {
+    assert rows(TCP, "ipv4") == [(31337, "127.0.0.1", 5173), (41000, "0.0.0.0", 3000)]
+    assert rows(TCP6, "ipv6") == [(41002, "::", 3000), (41003, "::1", 8080), (41004, "::ffff:127.0.0.1", 8888)]
+}
+
+test "a row that is not as it should be is left out" {
+    for row in ["", "0: 0100007F 00000000:0000 0A 0:0 0:0 0 1000 0 7 1", "0: 0100007F:XYZ0 00000000:0000 0A 0:0 0:0 0 1000 0 7 1", "0: 7F:1435 00000000:0000 0A 0:0 0:0 0 1000 0 7 1", "0: 0100007F:1435 00000000:0000 0A 0:0 0:0 0 1000 0 no 1", "0: 0100007F:1435 00000000:0000 0A 0:0 0:0 0 1000", "0: 0100007F:11435 00000000:0000 0A 0:0 0:0 0 1000 0 7 1"] {
+        assert rows(row, "ipv4").is_empty()
+    }
+    assert rows(TCP, "ipv6").is_empty()
+    assert socket_in("socket:[31337]") == Option.Some(31337) && [socket_in("pipe:[31337]"), socket_in("/dev/null"), socket_in("socket:[]")].all({ one => one is .None })
+}
+
+priv fn port(port: u16, address: str, pid: i32) -> Port { Port { port, address: address.clone(), family: if address.contains(":") { "ipv6" } else { "ipv4" }, pid } }
+
+test "they come sorted, a shared one once, and no more than fit" {
+    let said = said_ports([port(5173, "::1", 40), port(3000, "0.0.0.0", 12), port(3000, "0.0.0.0", 9), port(3000, "::", 9)])
+    assert said.format == PORTS && std.text.from_utf8_lossy(said.bytes) == "{\"ports\":[{\"port\":3000,\"address\":\"0.0.0.0\",\"family\":\"ipv4\",\"pid\":9},{\"port\":3000,\"address\":\"::\",\"family\":\"ipv6\",\"pid\":9},{\"port\":5173,\"address\":\"::1\",\"family\":\"ipv6\",\"pid\":40}]}"
+    let many = std.text.from_utf8_lossy(said_ports([port((9000 - n).to_u16(), "127.0.0.1", 1) for n in 0..100]).bytes)
+    assert many.contains("\"port\":8901") && many.contains("\"port\":8964") && !many.contains("\"port\":8965") && many.ends_with("\"more\":true}")
+}
+
+test "what macOS says of a socket is read by its place" {
+    let about = Vec.zeroed_u8(SOCKET_BYTES)
+    about[FAMILY_AT] = 2
+    about[KIND_AT] = 2
+    about[STATE_AT] = 1
+    about[PORT_AT] = 0x14
+    about[PORT_AT + 1] = 0x35
+    about[ADDRESS_AT + 12] = 127
+    about[ADDRESS_AT + 15] = 1
+    assert port_in(about, 7) == Option.Some(port(5173, "127.0.0.1", 7))
+    about[FAMILY_AT] = 30
+    for n in 0..16 { about[ADDRESS_AT + n] = if n == 15 { 1 } else { 0 } }
+    assert port_in(about, 7) == Option.Some(port(5173, "::1", 7))
+    about[STATE_AT] = 4
+    assert port_in(about, 7) is .None
+}
+
+priv fn has(pid: i32, at: u16) -> bool needs { std.sys.Fs, Libproc } { (ports_of(pid) ?? []).any { one => one.port == at && one.pid == pid && one.address == "127.0.0.1" } }
+
+test "a program has the ports of those that it started, and none that is gone" {
+    provide { std.sys.Host, Libproc } {
+        let me = std.sys.Process.pid().to_i32()
+        let addr = std.sys.SocketAddr.parse("127.0.0.1:0")?
+        let fd = std.sys.Net.listen(addr, std.sys.ListenOptions {})?
+        let at = std.sys.Net.local_port(fd) ?? 0
+        let is_there = has(me, at)
+        std.sys.Net.close_quiet(move fd)
+        assert at > 0 && is_there && !has(me, at) && tree_of(me)[0] == me && ports_of(0) is .None && ports_of(-1) is .None
+    }
+}
