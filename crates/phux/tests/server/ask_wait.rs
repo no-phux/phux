@@ -2,12 +2,14 @@
 //! `--for-program`.
 
 use std::process::{Child, Stdio};
+use std::time::Duration;
 
+use nix::sys::signal::Signal;
 use serde_json::Value;
 
 use crate::cli::{Said, claude, phux, phux_command, shows, with};
 use crate::cli_asks::{answer, asks_in, open_in};
-use crate::server::{Server, until};
+use crate::server::{Server, until, until_within};
 
 fn waits(server: &Server, args: &[&str]) -> Child {
     let mut command = phux_command(server.home.path(), &server.socket());
@@ -107,12 +109,44 @@ fn a_question_without_an_answer_says_what_became_of_it() {
     until("the new question", || {
         (open_in(&server, &at)["question"] == "Really?").then_some(())
     });
-    let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
-    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGINT).unwrap();
+    send(&child, Signal::SIGINT);
     let back = ended(child);
     assert_eq!(back.code, Some(1), "{back:?}");
     assert!(back.err.contains("taken back"), "{back:?}");
     assert_eq!(open_in(&server, &at), Value::Null);
+}
+
+fn send(child: &Child, signal: Signal) {
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
+    nix::sys::signal::kill(pid, signal).unwrap();
+}
+
+/// Asked from outside about a shell at its prompt, it is a question for as long
+/// as its command waits, and not for longer, however that ended.
+#[test]
+fn a_question_about_an_idle_shell_lasts_as_long_as_its_command() {
+    let server = Server::new();
+    let shell = |session: &str| with(&server, session, &["sh"]);
+    let (waited, killed, stopped) = (shell("waited"), shell("killed"), shell("stopped"));
+    let [stays, dies, ends] = [&waited, &killed, &stopped].map(|at| {
+        let child = waits(&server, &[at, "Go?"]);
+        asks_in(&server, at);
+        child
+    });
+    send(&ends, Signal::SIGTERM);
+    let back = ended(ends);
+    assert!(back.err.contains("taken back"), "{back:?}");
+    assert_eq!(open_in(&server, &stopped), Value::Null);
+
+    send(&dies, Signal::SIGKILL);
+    assert_eq!(ended(dies).code, None);
+    until_within(Duration::from_secs(60), "it is taken back", || {
+        (open_in(&server, &killed) == Value::Null).then_some(())
+    });
+    // This one was asked earlier, and says again and again that it waits.
+    assert_eq!(open_in(&server, &waited)["id"], "go");
+    answer(&server, &waited, "go", "certainly").ok();
+    assert_eq!(ended(stays).out, "certainly\n");
 }
 
 /// The new program knows nothing of what was asked before it, and a used name is

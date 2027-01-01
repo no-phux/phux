@@ -10,6 +10,8 @@ pub const MOST_OVER: u64 = 16
 pub const LONGEST_LINE: u64 = 256
 /// How long a page waits to be opened. Who asked may be gone by then.
 pub const LINK_MS: u64 = 60_000
+/// How long it is believed that somebody waits for an answer. A command that was killed can't take its question back.
+pub const LAPSE_NS: u64 = 30_000_000_000
 
 /// The program that has the keyboard of a terminal.
 @derive(Copy, Eq, Show)
@@ -53,6 +55,8 @@ pub struct Question {
     /// Counts the questions. It begins with the time, as a later server counts on.
     asked: u64,
     over: Vec<Over> = [],
+    /// When whoever asked said last that it waits, if it did.
+    heard: Option<u64> = .None,
 }
 
 /// What is to be told: a question that is over, and one that is new.
@@ -112,6 +116,7 @@ pub fn Question.close(mut q: Question) -> Option<wire.AskId> { q.settle(.Withdra
 
 priv fn Question.settle(mut q: Question, move became: Became) -> Option<wire.AskId> {
     let ask = std.mem.take(mut q.open)?
+    q.heard = .None
     if q.by is .Command {
         if q.over.len() == MOST_OVER { q.over = q.over[1..].to_vec() }
         q.over.push(Over { id: ask.id.text(), revision: ask.revision, became })
@@ -133,6 +138,14 @@ pub fn Question.became(mut q: Question, id: str, revision: Option<u64>, now: wir
     }
     .None
 }
+
+/// Whoever asked says that it waits, or that it does not any more: then it stays open.
+pub fn Question.hears(mut q: Question, id: str, revision: Option<u64>, waits: bool, now: Now) {
+    if q.became(id, revision, now.at) == Option.Some(.Open) { q.heard = if waits { .Some(now.ns) } else { .None } }
+}
+
+/// Takes it back if whoever asked is gone.
+pub fn Question.lapse(mut q: Question, now: u64) -> Option<wire.AskId> { if now >= q.heard? + LAPSE_NS { q.close() } else { .None } }
 
 /// Who asked takes it back.
 pub fn Question.take_back(mut q: Question, id: str, revision: Option<u64>, now: wire.Stamp) -> Option<wire.AskId> {

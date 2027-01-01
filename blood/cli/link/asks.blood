@@ -22,6 +22,9 @@ pub struct AskRef {
     pub id: str,
     @std.Json(omit_empty: true)
     pub revision: Option<u64> = .None,
+    /// Whoever asked says that it waits, or that it does not any more. A question that nobody waits for is taken back.
+    @std.Json(omit_empty: true)
+    pub waits: Option<bool> = .None,
 }
 
 /// `state` is `open`, `answered` or `withdrawn`.
@@ -30,8 +33,10 @@ pub struct AskState { pub state: str, pub answer: Option<str> }
 
 /// How long a question about a link is open.
 pub const LINK_WITHIN: u64 = 60 * phux.SECOND
-/// How often somebody who waits looks whether they were interrupted.
-priv const LOOKS: u64 = 200 * phux.MS
+/// How often whoever waits says so. The server believes it for three times as long.
+priv const RENEWS: u64 = 10 * phux.SECOND
+/// How long a server has to take a question back once its asker is stopped.
+priv const TAKEN_BACK_WITHIN: u64 = 5 * phux.SECOND
 
 pub fn Link.ask(mut l: Link, of: Found, what: Asked) -> AskRef needs { phux.Io } fails { phux.Refusal } {
     // Before it is asked, so that its end is not missed.
@@ -45,38 +50,86 @@ pub fn Link.became_of(mut l: Link, of: Found, ask: AskRef) -> AskState needs { p
     read_json(l.read(of.block, "answer", named(ask))?)?
 }
 
-/// Asks no more. Gives what became of it, which may be an answer that was just given.
+/// Asks no more, as whoever asked was stopped and does not wait long. Gives what became of it, which may be an answer
+/// that was just given.
 pub fn Link.unask(mut l: Link, of: Found, ask: AskRef) -> AskState needs { phux.Io } fails { phux.Refusal } {
+    l.soon({ l => try l.takes_back(of, ask) }) ?? {
+        fail phux.refused("not_answered", "the server has not said that it took the question back", "`phux agent questions ${of.at.there()}` shows whether it is open", 1)
+    }
+}
+
+/// It waits no more, and the question stays open. Gives an answer that may have come just now.
+pub fn Link.stops_waiting(mut l: Link, of: Found, ask: AskRef) -> Option<AskState> needs { phux.Io } {
+    let state = l.soon({ l => try l.became_of(of, AskRef { waits: if ask.revision is .Some(_) { .Some(false) } else { .None }, ..ask.clone() }) })?
+    if state.state == "answered" { .Some(state) } else { .None }
+}
+
+/// The last that is asked of it, which takes no long time.
+priv fn Link.soon(mut l: Link, asks: |mut Link| -> Result<AskState, phux.Refusal> from {}) -> Option<AskState> needs { phux.Io } {
+    let until = std.sys.Clock.now() + TAKEN_BACK_WITHIN
+    l.ends_at = .Some(until)
+    let had = l.hurry(.Some(until))
+    let state = asks(mut l)
+    l.calm(had)
+    l.ends_at = .None
+    if state is .Ok(said) { .Some(said.clone()) } else { .None }
+}
+
+priv fn Link.takes_back(mut l: Link, of: Found, ask: AskRef) -> AskState needs { phux.Io } fails { phux.Refusal } {
+    // The server may just have been replaced.
+    let _ = l.became_of(of, ask)?
     let _ = l.call(of.block, "unask", named(ask))?
     l.became_of(of, ask)?
 }
 
-/// Its answer. `.None`: nobody gave one until `until`, or whoever waits was interrupted, and it is still open.
-pub fn Link.answer_to(mut l: Link, of: Found, ask: AskRef, until: u64) -> Option<AskState> needs { phux.Io } fails { phux.Refusal } {
-    let watcher = std.sys.Signals.open([.Int]) ?? { fail phux.refused("cli_error", "signals cannot be watched", "", 1) }
-    let got = try l.answer_or_stop(of, ask, until, watcher)
-    std.sys.Signals.close(move watcher) ?? {}
-    got?
+/// Ctrl-C and what else ends a command, held back from before something is asked. Under `nohup` a terminal that is gone
+/// ends nothing.
+pub fn held() -> std.sys.SignalWatcher needs { phux.Io, terminal.Sys } fails { phux.Refusal } {
+    let all: Vec<std.sys.Signal> = [.Int, .Term]
+    if !terminal.ignores(std.sys.Signal.Hup.number()) { all.push(.Hup) }
+    std.sys.Signals.open(all) ?? { fail phux.refused("cli_error", "signals cannot be watched", "", 1) }
 }
 
-priv fn Link.answer_or_stop(mut l: Link, of: Found, ask: AskRef, until: u64, watcher: std.sys.SignalWatcher) -> Option<AskState> needs { phux.Io } fails { phux.Refusal } {
-    loop {
-        if !is_open(l.current()?, of.block.block, ask) {
-            let state = match try l.became_of(of, ask) {
-                .Ok(state) => state,
-                .Err(no) if no.code == "server_disconnected" => fail no,
-                // What runs there now does not know of it, or nothing does.
-                .Err(_) => fail phux.refused("not_answered", "what ran there went away, and nobody had answered it", "", 1),
-            }
-            if state.state != "open" { return .Some(state.clone()) }
-        }
-        loop {
-            let now = std.sys.Clock.now()
-            if now >= until || (std.sys.Signals.try_recv(watcher) ?? .None) is .Some(_) { return .None }
-            if l.news(.Some(std.num.min(until, now + LOOKS)))? { break }
-        }
+/// Its answer. `.None`: nobody gave one until `until`, or whoever waits was stopped, and it is still open.
+pub fn Link.answer_to(mut l: Link, of: Found, ask: AskRef, until: u64, stopped: std.sys.SignalWatcher) -> Option<AskState> needs { phux.Io } fails { phux.Refusal } {
+    // Only whoever asked knows the number. Nobody has promised anything for a question that others read.
+    let waits = AskRef { waits: if ask.revision is .Some(_) { .Some(true) } else { .None }, ..ask.clone() }
+    l.ends_at = .Some(until)
+    let state = try l.answer_until(of, waits, until, stopped)
+    l.ends_at = .None
+    l.line.stop = -1
+    match state {
+        .Ok(state) => state,
+        // It was stopped, or had no more time, while nobody was there.
+        .Err(no) => if std.sys.Clock.now() >= until || l.was_stopped(stopped) { .None } else { fail no },
     }
 }
+
+priv fn Link.was_stopped(l: Link, stopped: std.sys.SignalWatcher) -> bool needs { phux.Io } { (std.sys.Signals.try_recv(stopped) ?? .None) is .Some(_) }
+
+priv fn Link.answer_until(mut l: Link, of: Found, ask: AskRef, until: u64, stopped: std.sys.SignalWatcher) -> Option<AskState> needs { phux.Io } fails { phux.Refusal } {
+    let renews: u64 = 0
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= until || l.was_stopped(stopped) { return .None }
+        if now >= renews || !is_open(l.current()?, of.block.block, ask) {
+            let state = match try l.became_of(of, ask) {
+                .Ok(state) => state,
+                // What runs there now does not know of it, or nothing does.
+                .Err(no) => fail if no.is_final { no } else { unanswered(if is_away(no) { "the server" } else { "what ran there" }) },
+            }
+            if state.state != "open" { return .Some(state.clone()) }
+            renews = now + RENEWS
+        }
+        // Only here, as an answer that is on its way is not given up.
+        l.stops_on(stopped)
+        let came = try l.news(.Some(std.num.min(until, renews)))
+        l.line.stop = -1
+        if came is .Err(no) { fail if is_away(no) { unanswered("the server") } else { no } }
+    }
+}
+
+priv fn unanswered(gone: str) -> phux.Refusal { phux.refused("not_answered", "${gone} went away, and nobody had answered it", "", 1) }
 
 /// The server says so before it says that it is over.
 priv fn is_open(s: wire.SessionView, block: wire.BlockKey, ask: AskRef) -> bool {

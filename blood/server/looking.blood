@@ -71,6 +71,7 @@ priv fn Shells.look_at(mut s: Shells, i: u64) needs { Shelled } {
     let (n, now) = (s.all[i].n, s.clock.ns)
     let .Some((child, pgid)) = s.ts.processes(n) else { s.all[i].looks_at = now + 1000 * LOOK_MS; return }
     s.finds_folder(i, child)
+    s.all[i].seat.looks_who_waits(now)
     let read: Option<Option<agents.Group>> = .None
     if s.all[i].seat.finder.wants_group(pgid, now) {
         let group: Option<agents.Group> = if pgid is .Some(front) { group_in_front(child, front) } else { .None }

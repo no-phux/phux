@@ -18,7 +18,7 @@ pub const ASK_ARGS: &str = "terminal.ask/1";
 ///
 /// It is asked an [`AskRef`] and answers an [`AskState`], both as
 /// [`ANSWER_ARGS`]. The last 16 that are over are kept in memory and through an
-/// upgrade, and nowhere else.
+/// upgrade, and nowhere else. Whoever waits asks again, see [`AskRef::waits`].
 pub const ANSWER: &str = "answer";
 /// The method that takes a question back, because nobody waits for its answer.
 ///
@@ -31,6 +31,12 @@ pub const ANSWER_ARGS: &str = "terminal.answer/1";
 /// How long a question about a link is open, so that no page opens for a
 /// program that went away meanwhile.
 pub const LINK_SECS: u64 = 60;
+
+/// How often whoever waits for an answer says so ([`AskRef::waits`]).
+pub const RENEW_SECS: u64 = 10;
+/// How long the server believes it. Then it takes the question back, since a
+/// command that was killed cannot do that itself.
+pub const LAPSE_SECS: u64 = 30;
 
 /// What [`ASK`] is asked. The text is cleaned as a title question is: one
 /// plain line, and at most 16 suggestions that can be typed as one line.
@@ -69,6 +75,12 @@ pub struct AskRef {
     /// the last question of that name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<u64>,
+    /// Only for [`ANSWER`]. True says that whoever asked waits for the answer:
+    /// from then on the question is taken back unless this is said again within
+    /// [`LAPSE_SECS`]. False says that it waits no more, and that the question
+    /// stays open for whoever reads the answer later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<bool>,
 }
 
 /// What became of a question.
