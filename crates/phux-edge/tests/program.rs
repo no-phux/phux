@@ -3,6 +3,7 @@
 use std::error::Error;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixStream;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
@@ -130,11 +131,13 @@ fn without_a_policy_it_still_says_who_is_paired() -> Tested {
     let mut edge = Edge::start(program(&home).env("PHUX_PROFILE", "default"))?;
     edge.hears()?;
     edge.says(&json!({ "server": env!("CARGO_PKG_VERSION") }))?;
-    let mut says = || loop {
+    let mut says = || {
         edge.says(&json!({ "paired": null, "ask": 6 }))?;
-        let heard = edge.hears()?;
-        if heard["ask"] == json!(6) {
-            return Tested::Ok(heard);
+        loop {
+            let heard = edge.hears()?;
+            if heard["ask"] == json!(6) {
+                return Tested::Ok(heard);
+            }
         }
     };
     let none = json!({ "paired": [], "starts": [], "why": null, "ask": 6 });
@@ -236,12 +239,82 @@ fn a_log_on_a_full_disk_says_what_is_in_it_and_the_next_goes_on() -> Tested {
     Ok(())
 }
 
+/// It, with a program in the place of ssh, and the end that a command has.
+fn pipe(home: &tempfile::TempDir, words: &[&str]) -> Tested<Edge> {
+    let ssh = home.path().join("ssh");
+    // Whatever comes goes back, as if a server were there.
+    let script = "#!/bin/sh
+case \"$*\" in
+*gone*) echo 'connect to host gone: No route to host' >&2; exit 255 ;;
+*away*) echo 'me@away: Permission denied (publickey).' >&2; exit 255 ;;
+*stdio-bridge*) exec /bin/cat ;;
+esac
+";
+    std::fs::write(&ssh, script)?;
+    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700))?;
+    let hosts = ["box", "gone", "away"]
+        .map(|name| format!("[[remote]]\nname = \"{name}\"\nendpoint = \"ssh://{name}\"\n"));
+    let config = home.path().join("config/phux");
+    std::fs::create_dir_all(&config)?;
+    std::fs::write(config.join("config.toml"), hosts.concat())?;
+    let mut pipe = Command::new(edge_bin());
+    pipe.env_clear()
+        .env("HOME", home.path())
+        .env("XDG_RUNTIME_DIR", home.path())
+        .env("XDG_CONFIG_HOME", home.path().join("config"))
+        .env("XDG_STATE_HOME", home.path().join("state"))
+        .env("PHUX_SSH", &ssh)
+        .stdout(Stdio::null())
+        .args(words);
+    Edge::log(&mut pipe)
+}
+
+#[test]
+fn a_command_has_its_way_to_another_computer() -> Tested {
+    let home = tempfile::tempdir()?;
+    let mut way = pipe(&home, &["pipe", "box"])?;
+    let mut said = String::new();
+    way.words.read_line(&mut said)?;
+    assert_eq!(said, "\n");
+    let mut frame = vec![0, 0, 0, 9];
+    frame.resize(13, 0xee);
+    way.words.get_mut().write_all(&frame)?;
+    let mut back = vec![0; 13];
+    way.words.read_exact(&mut back)?;
+    assert_eq!(back, frame);
+    way.words.get_ref().shutdown(std::net::Shutdown::Both)?;
+    assert!(way.ends()?.status.success());
+    Ok(())
+}
+
+#[test]
+fn a_command_hears_in_a_line_why_there_is_no_way() -> Tested {
+    let home = tempfile::tempdir()?;
+    for (host, why) in [
+        ("a;id", "refused "),
+        ("ssh://-oProxyCommand=id", "refused '"),
+        ("gone", "lost "),
+        ("away", "sign-in me@away: Permission denied"),
+    ] {
+        let mut way = pipe(&home, &["pipe", "--start", host])?;
+        // ssh finds out only later, and then it comes instead of a frame.
+        let mut said = String::new();
+        way.words.read_to_string(&mut said)?;
+        assert!(said.trim_start().starts_with(why), "{host}: {said}");
+        assert!(way.ends()?.status.success());
+    }
+    for words in [&["pipe"][..], &["pipe", "box", "more"], &["sign-in"]] {
+        assert_eq!(pipe(&home, words)?.ends()?.status.code(), Some(2));
+    }
+    Ok(())
+}
+
 #[test]
 fn by_itself_it_says_what_it_is_for() -> Tested {
     let home = tempfile::tempdir()?;
     let output = program(&home).stdin(Stdio::null()).output()?;
     assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("phuxd starts this program"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("phux starts this program"));
     let output = program(&home).arg("--hub").output()?;
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("`--hub` is not known"));
