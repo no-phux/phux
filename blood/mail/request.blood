@@ -1,0 +1,149 @@
+/// What a keeper is asked, and what it says: one line of JSON each, on a connection of its own.
+namespace mail
+
+/// What a keeper does is counted beside the version. Whoever changes what a request means counts it up, here and in
+/// `crates/phux-work/src/wire.rs`.
+priv const KEEPER: str = "keeper-9"
+/// No line is longer.
+pub const MOST_LINE: u64 = 1 << 20
+
+/// The build that a keeper and its callers have in common.
+pub fn build(version: str) -> str { "$version/$KEEPER" }
+
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "op", rename_all: "snake_case")
+pub enum Request {
+    /// Asked again with the same id, it is sent once.
+    SendMail { thread: str, from: str, to: Vec<str>, body: str, operation_id: str },
+    ReadMail { reader: str, thread: Option<str>, all: bool, mark_read: bool, limit: u32 },
+    AckMail { reader: str, id: str },
+    /// Takes what nobody took or read, or waits for it.
+    WaitMail { reader: str, timeout_ms: u64, limit: u32 },
+    /// The same, and it comes back by itself unless the take is settled.
+    WaitLeasedMail { wait: Wait, receipt: str },
+    ReleaseMail { reader: str, ids: Vec<str> },
+    SettleMail { reader: str, receipt: str, delivered: bool },
+    TakeClaim { holder: str, paths: Vec<str>, exclusive: bool, ttl_secs: u64, note: str },
+    RenewClaim { holder: str, fence: u64, ttl_secs: u64 },
+    ReleaseClaim { holder: str, fence: u64 },
+    Claims { path: Option<str>, holder: Option<str> },
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Wait {
+    pub reader: str,
+    pub timeout_ms: u64,
+    /// 0: as many as one take has.
+    pub limit: u32,
+}
+
+/// One letter as one reader sees it.
+@derive(std.Json, std.JsonSchema, Eq, Show)
+pub struct Letter {
+    pub id: str,
+    pub thread: str,
+    pub from: str,
+    pub to: Vec<str>,
+    pub body: str,
+    pub created_at: str,
+    /// None while it is unread, and for what the reader sent.
+    pub read_at: Option<str>,
+    pub acked_at: Option<str>,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Sent {
+    pub mail: Letter,
+    /// It was sent before, and nothing changed.
+    pub idempotent_replay: bool,
+}
+
+@derive(std.Json, std.JsonSchema, Eq, Show)
+pub struct Claim {
+    /// It and everything beneath it.
+    pub path: str,
+    pub holder: str,
+    pub exclusive: bool,
+    /// The number of the take, which all its paths have.
+    pub fence: u64,
+    pub note: str,
+    /// Seconds since 1970.
+    pub expires_at: u64,
+}
+
+@derive(std.Json, std.JsonSchema, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum Answer { Granted, Conflict }
+
+@derive(std.Json, std.JsonSchema, Eq, Show)
+pub struct Outcome {
+    /// With `conflict`, `claims` are those in the way.
+    pub outcome: Answer,
+    pub claims: Vec<Claim>,
+}
+
+@derive(Eq, Show)
+pub enum Reply {
+    Sent(Sent),
+    Mail(Vec<Letter>),
+    Acked(Letter),
+    Outcome(Outcome),
+    Released(u64),
+    Claims(Vec<Claim>),
+    Fault(Fault),
+}
+
+@derive(std.Json)
+priv struct Envelope { pub build: str, pub request: Request }
+/// The build is read first: what another build asks may be nothing that this one knows.
+@derive(std.Json)
+priv struct Header { pub build: str }
+@derive(std.Json)
+priv struct Head { pub result: str }
+@derive(std.Json)
+priv struct Said<T: std.Json> { pub result: str, pub value: T }
+
+priv fn said<T: std.Json>(result: str, move value: T) -> str { "${std.json.encode(Said { result: result.clone(), value })}\n" }
+
+pub fn Request.line(r: Request, build: str) -> str { "${std.json.encode(Envelope { build: build.clone(), request: r.clone() })}\n" }
+
+pub fn Reply.line(r: Reply) -> str {
+    match r {
+        .Sent(one) => said("sent", move one.clone()),
+        .Mail(all) => said("mail", move all.clone()),
+        .Acked(one) => said("acked", move one.clone()),
+        .Outcome(one) => said("claim_outcome", move one.clone()),
+        .Released(n) => said("released", n),
+        .Claims(all) => said("claims", move all.clone()),
+        .Fault(why) => said("fault", move why.clone()),
+    }
+}
+
+priv fn value<T: std.Json>(line: [u8]) -> T fails { std.json.Bad } { std.json.decode_bytes<Said<T>>(line)?.value }
+
+pub fn Reply.of(line: [u8]) -> Reply fails { Fault } {
+    let read: Option<Reply> = try read_reply(line)
+    read ?? { fail lost("unreadable reply") }
+}
+
+priv fn read_reply(line: [u8]) -> Reply fails { std.json.Bad, Fault } {
+    match std.json.decode_bytes<Head>(line)?.result {
+        "sent" => .Sent(value<Sent>(line)?),
+        "mail" => .Mail(value<Vec<Letter>>(line)?),
+        "acked" => .Acked(value<Letter>(line)?),
+        "claim_outcome" => .Outcome(value<Outcome>(line)?),
+        "released" => .Released(value<u64>(line)?),
+        "claims" => .Claims(value<Vec<Claim>>(line)?),
+        "fault" => .Fault(value<Fault>(line)?),
+        _ => fail lost("unreadable reply"),
+    }
+}
+
+/// A line, read by a keeper of `build`.
+priv enum Heard { Asks(Request), Other, Unread(str) }
+
+priv fn heard(line: [u8], build: str) -> Heard {
+    let .Ok(header) = try std.json.decode_bytes<Header>(line) else { return .Unread("unreadable request: it does not say of which build it is") }
+    if header.build != build { return .Other }
+    match try std.json.decode_bytes<Envelope>(line) { .Ok(e) => .Asks(e.request.clone()), .Err(bad) => .Unread("unreadable request: $bad") }
+}

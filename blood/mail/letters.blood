@@ -1,0 +1,141 @@
+/// Sending letters, and what their readers do with them. Each reader has its own state of a letter.
+namespace mail
+
+priv const MOST_THREAD: u64 = 64
+priv const MOST_BODY: u64 = 64 * 1024
+priv const MOST_READERS: u64 = 32
+priv const MOST_READ: u32 = 500
+
+priv fn thread_of(said: str) -> str fails { Fault } {
+    let text = said.trim().clone()
+    if text.is_empty() || text.len() > MOST_THREAD || !is_plain(text) { fail misread("thread", "must be 1 to 64 letters, digits, `.`, `_` or `-`") }
+    text
+}
+
+priv fn checked_body(text: str) fails { Fault } {
+    if text.trim().is_empty() { fail misread("message", "is empty") }
+    if text.len() > MOST_BODY || std.bytes.of_str(text).any({ b => b == 0 }) { fail misread("message", "is over 64 KiB or contains a NUL byte") }
+}
+
+/// One who is named twice gets it once.
+priv fn readers_of(said: [str]) -> Vec<Address> fails { Fault } {
+    if said.len == 0 || said.len > MOST_READERS { fail misread("recipients", "name 1 to 32 recipients") }
+    let all: Vec<Address> = []
+    for one in said {
+        let a = Address.parse(one)?
+        if !all.any({ seen => seen.key == a.key }) { all.push(a) }
+    }
+    all
+}
+
+/// What an operation id stands for. Keys may be in any order, as builds differ in that.
+@derive(std.Json, Eq)
+priv struct Digest { pub body: Written, pub kind: str }
+@derive(std.Json, Eq)
+priv struct Written { pub body: str, pub from: str, pub thread: str, pub to: Vec<str> }
+
+pub fn Work.send(w: Work, thread: str, from: str, to: [str], body: str, operation: str) -> Sent needs { store.Io } fails { Fault } {
+    let (thread, from) = (thread_of(thread)?, Address.parse(from)?)
+    checked_body(body)?
+    let to = readers_of(to)?
+    let key = in_store(operation)?
+    let all = [one.display.clone() for one in to]
+    let digest = Digest { body: Written { body: body.clone(), from: from.display.clone(), thread: thread.clone(), to: all.clone() }, kind: "mail_send" }
+    w.script(BEGIN)?
+    let done = try {
+        let before = w.sent_before(key, operation, digest)?
+        if before is .Some(mail) { Sent { mail: mail.clone(), idempotent_replay: true } } else {
+            let mail = Letter { id: new_id()?, thread, from: from.display.clone(), to: all, body: body.clone(), created_at: now_text(), read_at: .None, acked_at: .None }
+            w.puts(mail, from, to)?
+            w.records(mail, key, std.json.encode(digest))?
+            Sent { mail, idempotent_replay: false }
+        }
+    }
+    w.ends(done.is_ok())?
+    done?
+}
+
+priv fn Work.sent_before(w: Work, key: store.Value, operation: str, digest: Digest) -> Option<Letter> needs { store.Sqlite } fails { Fault } {
+    let rows = w.rows("SELECT digest, result_json FROM operation WHERE id = ?1", [key.clone()])?
+    if rows.is_empty() { return .None }
+    let was: Option<Digest> = try std.json.decode<Digest>(text(rows[0][0])?)
+    if !(if was is .Some(d) { d == digest } else { false }) { fail .OperationConflict { operation_id: operation.clone() } }
+    .Some(std.json.decode<Letter>(text(rows[0][1])?) ?? { fail damaged("a letter can't be read") })
+}
+
+priv fn Work.puts(w: Work, mail: Letter, from: Address, to: [Address]) needs { store.Sqlite } fails { Fault } {
+    let id = in_store(mail.id)?
+    let _ = w.run("INSERT INTO mail (id, thread, sender, sender_key, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        [id.clone(), .Text(mail.thread.clone()), .Text(from.display.clone()), .Text(from.key.clone()), .Text(mail.body.clone()), .Text(mail.created_at.clone())])?
+    for one in to {
+        let _ = w.run("INSERT INTO mail_delivery (mail_id, recipient, recipient_key) VALUES (?1, ?2, ?3)", [id.clone(), .Text(one.display.clone()), .Text(one.key.clone())])?
+    }
+}
+
+/// What a second try with the same id gets, and the line in the history.
+priv fn Work.records(w: Work, mail: Letter, key: store.Value, digest: str) needs { store.Sqlite } fails { Fault } {
+    let json = std.json.encode(mail)
+    let _ = w.run("INSERT INTO operation (id, kind, digest, objective_id, result_json, created_at) VALUES (?1, 'mail_send', ?2, NULL, ?3, ?4)",
+        [key.clone(), .Text(digest.clone()), .Text(json.clone()), .Text(mail.created_at.clone())])?
+    let _ = w.run("INSERT INTO event (ts, actor, objective_id, operation_id, kind, json) VALUES (?1, ?2, NULL, ?3, 'mail_sent', ?4)",
+        [.Text(mail.created_at.clone()), .Text(mail.from.clone()), key.clone(), .Text(json)])?
+}
+
+priv const COLUMNS: str = "m.id, m.thread, m.sender, m.body, m.created_at, d.read_at, d.acked_at"
+
+pub fn Work.letters(w: Work, rows: [Vec<store.Value>]) -> Vec<Letter> needs { store.Sqlite } fails { Fault } {
+    let all: Vec<Letter> = []
+    for row in rows {
+        let to = [text(one[0])? for one in w.rows("SELECT recipient FROM mail_delivery WHERE mail_id = ?1 ORDER BY rowid", [row[0].clone()])?]
+        all.push(Letter { id: id_of(row[0])?, thread: text(row[1])?, from: text(row[2])?, to, body: text(row[3])?, created_at: text(row[4])?, read_at: text_or_none(row[5]), acked_at: text_or_none(row[6]) })
+    }
+    all
+}
+
+/// Which letters are meant, and whether they are read now.
+@derive(Copy)
+pub struct Reading { pub all: bool = false, pub marks: bool = false }
+
+/// What was sent to this reader, the oldest first, and with a thread also what it sent there. Of too many the newest stay.
+pub fn Work.read(w: Work, reader: str, thread: Option<str>, how: Reading, limit: u32) -> Vec<Letter> needs { store.Io } fails { Fault } {
+    let reader = Address.parse(reader)?
+    let thread: store.Value = if thread is .Some(t) { .Text(thread_of(t)?) } else { .Null }
+    let most = if limit == 0 { MOST_READ } else { std.num.min(limit, MOST_READ) }
+    w.script(BEGIN)?
+    let done = try {
+        let rows = w.rows("SELECT $COLUMNS FROM mail m LEFT JOIN mail_delivery d ON d.mail_id = m.id AND d.recipient_key = ?1
+             WHERE (d.recipient_key IS NOT NULL OR (?2 IS NOT NULL AND m.sender_key = ?1)) AND (?2 IS NULL OR m.thread = ?2)
+               AND (?3 OR d.recipient_key IS NULL OR d.read_at IS NULL) ORDER BY m.rowid DESC LIMIT ?4",
+            [.Text(reader.key.clone()), thread, .Integer(if how.all { 1 } else { 0 }), .Integer(most.to_i64())])?
+        let found = w.letters(rows)?
+        found.reverse()
+        if how.marks { w.marks_read(mut found, reader)? }
+        found
+    }
+    w.ends(done.is_ok())?
+    done?
+}
+
+priv fn Work.marks_read(w: Work, mut found: Vec<Letter>, reader: Address) needs { store.Io } fails { Fault } {
+    let now = now_text()
+    for i in 0..found.len() {
+        if found[i].read_at is .Some(_) { continue }
+        let marked = w.run("UPDATE mail_delivery SET read_at = ?3 WHERE mail_id = ?1 AND recipient_key = ?2 AND read_at IS NULL", [in_store(found[i].id)?, .Text(reader.key.clone()), .Text(now.clone())])?
+        if marked > 0 { found[i].read_at = .Some(now.clone()) }
+    }
+}
+
+/// It is read then too. Once more changes nothing.
+pub fn Work.ack(w: Work, reader: str, id: str) -> Letter needs { store.Io } fails { Fault } {
+    let (reader, letter) = (Address.parse(reader)?, letter_in_store(id)?)
+    w.script(BEGIN)?
+    let done = try {
+        let changed = w.run("UPDATE mail_delivery SET read_at = COALESCE(read_at, ?3), acked_at = COALESCE(acked_at, ?3) WHERE mail_id = ?1 AND recipient_key = ?2",
+            [letter.clone(), .Text(reader.key.clone()), .Text(now_text())])?
+        if changed == 0 { fail Fault.NoMail { id: id.clone(), reader: reader.display.clone() } }
+        let rows = w.rows("SELECT $COLUMNS FROM mail m JOIN mail_delivery d ON d.mail_id = m.id WHERE m.id = ?1 AND d.recipient_key = ?2", [letter, .Text(reader.key.clone())])?
+        w.letters(rows)?[0].clone()
+    }
+    w.ends(done.is_ok())?
+    done?
+}
