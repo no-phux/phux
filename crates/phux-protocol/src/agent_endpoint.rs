@@ -12,7 +12,7 @@
 //! The answer carries a credential with full control of that provider's
 //! server, so [`EndpointSecret`] and every type holding it print redacted
 //! under `Debug`, and the secret is zeroed on drop. The rules for who may ask
-//! are in `docs/security.md#agent-provider-endpoints`.
+//! are in `docs/agent-security.md#agent-provider-endpoints`.
 //!
 //! Answers are bounded JSON. They tolerate unknown fields and fold an
 //! unknown refusal code or auth scheme to `unknown`.

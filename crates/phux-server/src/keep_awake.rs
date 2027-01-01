@@ -5,42 +5,28 @@
 //! is a child process that watches the server's pid, so it exits by itself
 //! if the server dies: `caffeinate` on macOS, `systemd-inhibit` on Linux,
 //! nothing elsewhere. The outcome is published at [`STATUS_KEY`] for
-//! `phux status` and Rune. A client switches the mode until the server
-//! restarts by writing [`KeepAwake::MODE_KEY`]; the write wakes the ticker.
+//! `phux status` and Rune. A client switches the mode
+//! until the server restarts, and that wakes the ticker.
 
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use phux_config::KeepAwake;
-use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, Scope};
+use serde::Serialize;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use crate::state::SharedState;
-
 /// How often the ticker re-decides.
 const TICK: Duration = Duration::from_secs(15);
 
-/// Global metadata key of the keep-awake state ([`KeepAwake::STATUS_KEY`]).
-pub const STATUS_KEY: &str = KeepAwake::STATUS_KEY;
-
-/// Wakes the ticker when a client writes [`KeepAwake::MODE_KEY`].
+/// Wakes the ticker when a client switches the mode.
 static NUDGE: Notify = Notify::const_new();
 
 /// Re-decide now rather than at the next tick.
 pub(crate) fn nudge() {
     NUDGE.notify_one();
-}
-
-/// The mode in force: a client's override at [`KeepAwake::MODE_KEY`], else
-/// the configured one.
-#[must_use]
-pub fn mode(configured: KeepAwake, stored: Option<&[u8]>) -> KeepAwake {
-    stored
-        .and_then(|bytes| serde_json::from_slice(bytes).ok())
-        .unwrap_or(configured)
 }
 
 /// The running inhibitor. Process-wide so [`release`] can stop it from the
@@ -53,7 +39,7 @@ fn inhibitor() -> MutexGuard<'static, Option<Child>> {
 
 /// Whether the inhibitor should be held with `working` agents at work.
 #[must_use]
-pub const fn wanted(mode: KeepAwake, working: usize) -> bool {
+pub(crate) const fn wanted(mode: KeepAwake, working: usize) -> bool {
     match mode {
         KeepAwake::Off => false,
         KeepAwake::WhileAgentsWork => working > 0,
@@ -136,21 +122,38 @@ fn hold(want: bool, failed: &mut bool) -> bool {
     slot.is_some()
 }
 
+/// The server that keeps the machine awake: what it wants now, and where it
+/// tells the outcome.
+pub(crate) trait Wants {
+    /// The mode in force, and how many agents work.
+    fn wants(&self) -> (KeepAwake, usize);
+    /// What came of it; `None` while the mode is off.
+    fn tell(&self, state: Option<Held>);
+}
+
+/// What came of a mode, as [`STATUS_KEY`] has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Held {
+    state: &'static str,
+    working: usize,
+    mode: KeepAwake,
+}
+
 /// Start the ticker on the current `LocalSet`; on a platform with no
 /// inhibitor only clear a state an upgrade carried.
-pub(crate) fn spawn(state: &SharedState, root_token: &CancellationToken) {
+pub(crate) fn spawn(server: impl Wants + 'static, root_token: &CancellationToken) {
     if command(0).is_none() {
-        state.with_mut(|s| drop(s.metadata_delete(&Scope::Global, STATUS_KEY)));
+        server.tell(None);
         return;
     }
-    tokio::task::spawn_local(ticker(state.clone(), root_token.clone()));
+    tokio::task::spawn_local(ticker(server, root_token.clone()));
 }
 
 // ponytail: polled, so the inhibitor lags an agent's state by up to one
 // TICK. The agent record has many writers and deleters; hook them
 // (`ServerState::metadata_set_by` / `metadata_delete_by`) if that lag ever
 // matters.
-async fn ticker(state: SharedState, token: CancellationToken) {
+async fn ticker(server: impl Wants, token: CancellationToken) {
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut failed = false;
@@ -160,31 +163,19 @@ async fn ticker(state: SharedState, token: CancellationToken) {
             _ = tick.tick() => {}
             () = NUDGE.notified() => {}
         }
-        let (mode, working) = state.with(|s| {
-            let stored = s.metadata().get(&Scope::Global, KeepAwake::MODE_KEY);
-            let working = s
-                .metadata()
-                .resource_values(RESOURCE_AGENT_KEY)
-                .filter(|value| {
-                    phux_agent_session::state::stored_state(Some(value)).as_deref()
-                        == Some("working")
-                })
-                .count();
-            (mode(s.config().keep_awake, stored.as_deref()), working)
-        });
+        let (mode, working) = server.wants();
         let want = wanted(mode, working);
-        let label = match (hold(want, &mut failed), want) {
+        let state = match (hold(want, &mut failed), want) {
             (true, _) => "on",
             (false, true) => "unavailable",
             (false, false) => "idle",
         };
-        if mode == KeepAwake::Off {
-            state.with_mut(|s| drop(s.metadata_delete(&Scope::Global, STATUS_KEY)));
-            continue;
-        }
-        let record = serde_json::json!({ "state": label, "working": working, "mode": mode });
-        let record = record.to_string().into_bytes();
-        state.with_mut(|s| drop(s.metadata_set(&Scope::Global, STATUS_KEY, record)));
+        let is_on = mode != KeepAwake::Off;
+        server.tell(is_on.then_some(Held {
+            state,
+            working,
+            mode,
+        }));
     }
     release();
 }
@@ -200,16 +191,5 @@ mod tests {
             assert!(wanted(KeepAwake::Always, working));
             assert_eq!(wanted(KeepAwake::WhileAgentsWork, working), working > 0);
         }
-    }
-
-    #[test]
-    fn a_stored_mode_overrides_the_configured_one() {
-        assert_eq!(mode(KeepAwake::Off, None), KeepAwake::Off);
-        assert_eq!(mode(KeepAwake::Off, Some(b"\"always\"")), KeepAwake::Always);
-        assert_eq!(mode(KeepAwake::Always, Some(b"\"off\"")), KeepAwake::Off);
-        assert_eq!(
-            mode(KeepAwake::WhileAgentsWork, Some(b"junk")),
-            KeepAwake::WhileAgentsWork
-        );
     }
 }

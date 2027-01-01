@@ -123,13 +123,19 @@ impl View {
     pub fn staying(&self, tab: TabKey) -> BTreeSet<BlockKey> {
         let closing = self.closing();
         let mut inside = self.inside(tab);
-        // What is bound to one that is leaving goes with it.
-        let leaves = |key: BlockKey| {
-            let mut tied = self.parents(key).into_iter();
-            tied.any(|key| self.blocks.get(&key).is_some_and(is_leaving))
-        };
-        inside.retain(|key| !closing.contains(key) && !leaves(*key));
+        inside.retain(|key| !closing.contains(key) && !self.leaves(*key));
         inside
+    }
+
+    /// What is bound to one that is leaving goes with it.
+    fn leaves(&self, key: BlockKey) -> bool {
+        let mut tied = self.parents(key).into_iter();
+        tied.any(|key| self.blocks.get(&key).is_some_and(is_leaving))
+    }
+
+    /// Whether what is bound to `key` from now on would not stay.
+    pub fn goes(&self, key: BlockKey) -> bool {
+        self.closing().contains(&key) || self.leaves(key)
     }
 
     /// Whether an ephemeral session would have ended: only what is bound to

@@ -731,6 +731,41 @@
         "mobile"
       ],
       "icon": true
+    },
+    {
+      "id": "cyber-terminal",
+      "name": "Cyber Terminal",
+      "bg": "#020C09",
+      "fg": "#B8FFE1",
+      "cursor": "#26FF82",
+      "accent": "#26FF82",
+      "selection_bg": "#12533D",
+      "dark": true,
+      "ansi": [
+        "#102820",
+        "#FF647C",
+        "#26EF84",
+        "#FFD45C",
+        "#68A8FF",
+        "#D18AFF",
+        "#37E3E8",
+        "#B8E8D6",
+        "#689887",
+        "#FF93A4",
+        "#78FFAB",
+        "#FFF296",
+        "#9DCEFF",
+        "#F4B4FF",
+        "#86FFF5",
+        "#E8FFF5"
+      ],
+      "ships": [
+        "mobile",
+        "rune"
+      ],
+      "icon": false,
+      "quiet": "#83BCAB",
+      "good": "#78FFAB"
     }
   ]
 }

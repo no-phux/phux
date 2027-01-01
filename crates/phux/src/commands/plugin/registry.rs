@@ -383,7 +383,8 @@ mod tests {
         std::fs::write(
             &config,
             format!(
-                "extends = [\"{}\"]\n\n[[plugins-append]]\nmanifest = \"{}\"\n",
+                "extends = [\"{}\"]\n\n[builtin-plugins]\nbrowser = false\n\n\
+                 [[plugins-append]]\nmanifest = \"{}\"\n",
                 layer.display(),
                 mine.display()
             ),
@@ -446,7 +447,8 @@ mod tests {
         std::fs::write(
             &config,
             format!(
-                "extends = [\"{}\"]\nplugins = [ {{ manifest = \"{}\" }} ]\n",
+                "extends = [\"{}\"]\nplugins = [ {{ manifest = \"{}\" }} ]\n\
+                 [builtin-plugins]\nbrowser = false\n",
                 layer.display(),
                 first.display()
             ),
@@ -481,7 +483,8 @@ mod tests {
         std::fs::write(
             &config,
             format!(
-                "extends = [\"{}\"]\nplugins-append = [{{ manifest = \"{}\" }}]\n",
+                "extends = [\"{}\"]\nplugins-append = [{{ manifest = \"{}\" }}]\n\
+                 [builtin-plugins]\nbrowser = false\n",
                 layer.display(),
                 first.display()
             ),

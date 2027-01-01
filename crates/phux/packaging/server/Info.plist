@@ -23,7 +23,7 @@
 	<key>CFBundleVersion</key>
 	<string>@BUILD@</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>11.0</string>
+	<string>14.4</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>

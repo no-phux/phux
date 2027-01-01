@@ -3,13 +3,15 @@
 //! ```text
 //! chord     := (modifier "-")* key
 //! modifier  := "C" | "M" | "A" | "S" | "D" // Ctrl, Meta, Alt (== Meta), Shift, Super (Cmd)
+//!            | "ctrl" | "alt" | "shift" | "cmd" // the same in words, as Phux Blood writes them
 //! key       := <single ASCII char> | <named key>
 //! sequence  := chord (whitespace chord)*
 //! ```
 //!
-//! Named keys (case-sensitive): `Tab`, `BackTab`, `Enter`, `Esc`, `Space`,
+//! Named keys, in any case: `Tab`, `BackTab`, `Enter`, `Esc`, `Space`,
 //! `Backspace`, `Delete`, `Up` / `Down` / `Left` / `Right`,
-//! `Home` / `End` / `PageUp` / `PageDown`, `Insert`, `F1` ..= `F24`.
+//! `Home` / `End` / `PageUp` / `PageDown`, `Insert`, `F1` ..= `F24`, and
+//! `minus` for `-`.
 //!
 //! Chords carry physical keys, not glyphs, so a bare uppercase letter means
 //! Shift plus the letter (`"A"` == `"S-a"`), and a shifted punctuation glyph
@@ -170,14 +172,9 @@ fn parse_chord_at(s: &str, base_pos: usize) -> Result<KeyChord, KeybindError> {
     let mut modifiers = ModSet::empty();
     let mut rest = s;
     let mut cursor = base_pos;
-    while let Some((head, tail)) = split_modifier(rest) {
-        modifiers |= match head {
-            'C' => ModSet::CTRL,
-            'S' => ModSet::SHIFT,
-            'D' => ModSet::SUPER,
-            _ => ModSet::ALT, // 'M' | 'A'
-        };
-        cursor += 2;
+    while let Some((modifier, tail)) = split_modifier(rest) {
+        modifiers |= modifier;
+        cursor += rest.len() - tail.len();
         rest = tail;
     }
     if rest.len() > 1 && rest.ends_with('-') {
@@ -191,12 +188,17 @@ fn parse_chord_at(s: &str, base_pos: usize) -> Result<KeyChord, KeybindError> {
     Ok(KeyChord { modifiers, key })
 }
 
-/// Split `<C|M|S|A|D>-<more>` into the modifier letter and the rest.
-fn split_modifier(s: &str) -> Option<(char, &str)> {
-    let rest = s.get(2..).filter(|rest| !rest.is_empty())?;
-    let mut chars = s.chars();
-    let first = chars.next()?;
-    (matches!(first, 'C' | 'M' | 'S' | 'A' | 'D') && chars.next()? == '-').then_some((first, rest))
+/// Split `<modifier>-<more>` into the modifier and the rest.
+fn split_modifier(s: &str) -> Option<(ModSet, &str)> {
+    let (name, rest) = s.split_once('-')?;
+    let modifier = match name {
+        "C" | "ctrl" => ModSet::CTRL,
+        "S" | "shift" => ModSet::SHIFT,
+        "D" | "cmd" => ModSet::SUPER,
+        "M" | "A" | "alt" => ModSet::ALT,
+        _ => return None,
+    };
+    (!rest.is_empty()).then_some((modifier, rest))
 }
 
 /// The key portion of a chord, and whether it implies Shift.
@@ -207,20 +209,26 @@ fn parse_key_token(s: &str) -> Result<(PhysicalKey, bool), KeybindError> {
         return single_char_key(ch).ok_or_else(unknown);
     }
 
-    if let Some(n) = s.strip_prefix('F').and_then(|n| n.parse::<usize>().ok())
+    if let Some(n) = s
+        .strip_prefix(['F', 'f'])
+        .and_then(|n| n.parse::<usize>().ok())
         && let Some(&key) = n.checked_sub(1).and_then(|i| FUNCTION_KEYS.get(i))
     {
         return Ok((key, false));
     }
 
-    let (_, key) = NAMED_KEYS
+    // Not in `NAMED_KEYS`: to `phux send-keys` the word is text.
+    if s == "minus" {
+        return Ok((K::Minus, false));
+    }
+    let (name, key) = NAMED_KEYS
         .iter()
-        .find(|(name, _)| *name == s)
+        .find(|(name, _)| name.eq_ignore_ascii_case(s))
         .ok_or_else(unknown)?;
-    Ok((*key, s == "BackTab"))
+    Ok((*key, *name == "BackTab"))
 }
 
-/// The named keys a chord accepts (case-sensitive), besides `F1`..=`F24`.
+/// The named keys a chord accepts, in any case, besides `F1`..=`F24`.
 /// `BackTab` is Shift plus `Tab`. `phux send-keys` reads the same names.
 pub const NAMED_KEYS: &[(&str, PhysicalKey)] = &[
     ("Tab", K::Tab),

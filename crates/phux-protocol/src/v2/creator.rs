@@ -54,6 +54,8 @@ open_byte! {
         Unknown = 4,
         /// Someone else alone may type there. Nothing happened.
         Held = 5,
+        /// The program it was for does not read there now. Nothing happened.
+        NoReader = 6,
     }
 }
 
@@ -318,6 +320,13 @@ pub struct StartSummary {
     /// The names of the variables it sets, never their values.
     #[serde(default)]
     pub env_names: Vec<String>,
+    /// What else they should know first, in one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// The rest of what they should read, for the owner alone: what `note`
+    /// leaves out, what the environment is set to. A line for each thing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<String>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

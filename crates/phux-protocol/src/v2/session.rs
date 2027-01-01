@@ -23,6 +23,11 @@ pub struct Session {
     /// own intake session.
     #[serde(default)]
     pub awaiting: bool,
+    /// Its rank among this host's sessions, set when people move it. Without
+    /// one it stands at [`Self::created`] times 4096, so a new one is last.
+    /// Every list sorts by rank and then by key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<u64>,
     /// Its tabs, in order.
     pub tabs: Vec<TabKey>,
     /// Rises with every change to anything a reader of the whole session

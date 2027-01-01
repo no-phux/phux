@@ -38,6 +38,10 @@ pub struct Run {
     /// nothing is killed at once by mistake.
     #[serde(default)]
     pub stop: Option<Open<StopBy>>,
+    /// Why it never started, for a person: one line of its creator's. Not in
+    /// the outcome, where an older build would no longer know the outcome.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// How a run is asked to stop.

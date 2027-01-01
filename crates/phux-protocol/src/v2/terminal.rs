@@ -4,12 +4,22 @@
 //! bytes, like any other's: they go in [`Opaque`](super::Opaque),
 //! [`ViewOpen`](super::client::ViewOpen) and [`Input`](super::client::Input).
 
+mod ask;
+mod told;
+
+pub use told::{Commands, Conversation, Ended, NoteLevel, Notify, Report};
+
+use std::fmt;
+
 use bytes::{BufMut as _, Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
 use super::client::Act;
+use crate::caps::{TerminalColor, TerminalDefaultColors};
 use crate::input::InputEvent;
 use crate::wire::frame::{read_input_event, write_input_event};
+
+pub use ask::{ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, LINK_SECS, UNASK};
 
 /// The creator. A converted 1.x terminal has it too.
 pub const CREATOR: &str = "phux.terminal";
@@ -31,14 +41,58 @@ pub const TYPED: &str = "terminal.bytes/1";
 /// The terminal turns it into what the program asked for: which keys it wants told apart, whether it wants the
 /// mouse, and whether pastes are bracketed. Only the terminal knows that.
 pub const EVENT: &str = "terminal.event/1";
+/// Input as several events that go in with nothing between them: before each,
+/// its length as 4 bytes, big endian ([`events_bytes`]).
+pub const EVENTS: &str = "terminal.events/1";
+/// Input that says what this viewer draws text in that has no color of its own,
+/// for programs that ask ([`colors_bytes`]).
+///
+/// Whoever said it last is believed, so a viewer says it when it opens the
+/// view, when they change, and when it gets the keyboard. It is not typing: its
+/// act is [`Act::Focus`].
+pub const COLORS: &str = "terminal.colors/1";
 /// The event of a program that asks for a notification (OSC 9 or 777). Its body
 /// is a [`Notify`]. Who listens later does not hear of it.
+///
+/// The method of the same name posts one. It is asked a [`Notify`] as
+/// [`NOTIFY_BODY`], and the block then says this event.
 pub const NOTIFY: &str = "notify";
-/// How a [`Notify`] is written: JSON.
+/// How a [`Notify`] is written: JSON. The method and the event both use it.
 pub const NOTIFY_BODY: &str = "terminal.notify/1";
-/// The event of a program that rings. The server makes it
-/// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
+/// The event of a shell that starts a command (OSC 133 C). Its body is empty.
+pub const COMMAND_STARTED: &str = "command_started";
+/// The event of a shell whose command is over (OSC 133 D). Its body is
+/// [`Commands`], as [`COMMAND_BODY`]. A status can come before the event it
+/// counts, so the number tells which are known already.
+pub const COMMAND_FINISHED: &str = "command_finished";
+/// How [`Commands`] are written: JSON.
+pub const COMMAND_BODY: &str = "terminal.command/1";
+/// The method by which an integration's hook says what the agent in a terminal
+/// does. It is asked a [`Report`] as [`REPORT_ARGS`].
+pub const REPORT: &str = "report";
+/// How a [`Report`] is written: JSON.
+pub const REPORT_ARGS: &str = "terminal.report/1";
+/// The method by which an agent, or its hook, says which conversation it has.
+///
+/// It goes on with that one after the server was stopped or killed. It is asked
+/// a [`Conversation`] as [`CONVERSATION_ARGS`] and returns [`SENT`].
+pub const CONVERSATION: &str = "conversation";
+/// How a [`Conversation`] is written: JSON.
+pub const CONVERSATION_ARGS: &str = "terminal.conversation/1";
+/// The event of a program that rings, without a body. Beside it, the server
+/// keeps [`UnseenWhat::Bell`](super::UnseenWhat::Bell) until someone looks.
 pub const BELL: &str = "bell";
+/// The method that says what a terminal shows, as text. It is asked a
+/// [`ScreenAsked`] and answers a `ScreenState` of phux-core, both in
+/// [`SCREEN_JSON`].
+pub const GET_SCREEN: &str = "GET_SCREEN";
+/// How [`GET_SCREEN`] is asked and answers.
+pub const SCREEN_JSON: &str = "terminal.screen/1";
+/// The method that says which TCP ports the programs in a terminal listen on.
+/// It is asked nothing and answers a `PortsRecord` of phux-core.
+pub const PORTS: &str = "ports";
+/// How that answer is written: JSON.
+pub const PORTS_JSON: &str = "terminal.ports/1";
 /// The method that sends a program a signal it can go on after. Its arguments
 /// are [`SIGNAL_ARGS`].
 pub const SIGNAL: &str = "signal";
@@ -50,6 +104,15 @@ pub const SIGNAL_ARGS: &str = "terminal.signal/1";
 /// What both return, with no bytes: the signal was sent. What the program does
 /// with it is not known.
 pub const SENT: &str = "terminal.sent/1";
+/// The method that answers a program which asked for the clipboard (OSC 52).
+///
+/// Its arguments are [`CLIPBOARD_ARGS`], and it returns [`SENT`]. A client calls it only when its person lets
+/// that program read.
+pub const CLIPBOARD: &str = "clipboard";
+/// How those are written: [`ClipboardArgs`] as JSON.
+pub const CLIPBOARD_ARGS: &str = "terminal.clipboard/1";
+/// Most bytes of text in one answer.
+pub const MOST_CLIPBOARD: usize = 1024 * 1024;
 /// The note in the status of a terminal whose program is frozen.
 pub const FROZEN: &str = "frozen";
 /// What [`older_bytes`] starts with.
@@ -58,12 +121,102 @@ const OLDER: u8 = 1;
 /// The most lines above the screen in a picture that nobody asked more of.
 pub const USUAL_HISTORY: u32 = 5_000;
 
+/// What the server sees of the program in a terminal: the `detail` of its
+/// [`Status`](super::Status).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Detail {
+    /// The agent in it, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// And by its kind, which stays when it is called something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_kind: Option<String>,
+    /// What runs in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occupant: Option<Occupant>,
+    /// The commands that are over in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Commands>,
+    /// How often its agent was given more to do and then said what it had said
+    /// before: it is done, or waits, once more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said_again: Option<u32>,
+}
+
+/// What runs in a terminal, in the words of the 1.x record
+/// `phux.pane-occupant/v1`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one terminal"
+)]
+pub struct Occupant {
+    /// The program in the foreground.
+    pub foreground: String,
+    /// That is the shell the terminal was started with.
+    #[serde(default)]
+    pub is_pane_shell: bool,
+    /// More runs behind it.
+    #[serde(default)]
+    pub background: bool,
+    /// It reads a password.
+    #[serde(default)]
+    pub password: bool,
+    /// It reads whole lines, not keys.
+    #[serde(default)]
+    pub line_mode: bool,
+    /// The icon it set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// The file name of the script that a shell or interpreter runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
+    /// When the program in the foreground began, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
+    /// The last command that was typed, from a shell that marks its commands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Its exit status, once it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<i32>,
+    /// Git's branch in the folder it is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+}
+
+/// What [`GET_SCREEN`] is asked, as the 1.x command of that name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenAsked {
+    /// Lines above the screen: none, 0 for all there are, or the last so many.
+    pub scrollback: Option<u32>,
+    /// Say how each cell looks too.
+    pub cells: bool,
+    /// How to render it as well; 0 is not at all.
+    pub format: u8,
+}
+
 /// What to send a program, and what it started that is still in its process
 /// group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignalArgs {
     /// Which.
     pub signal: Signal,
+}
+
+/// What a person's clipboard has.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardArgs {
+    /// The text.
+    pub text: String,
+}
+
+/// Never the text.
+impl fmt::Debug for ClipboardArgs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut args = f.debug_struct("ClipboardArgs");
+        args.field("bytes", &self.text.len()).finish()
+    }
 }
 
 /// A signal.
@@ -80,16 +233,6 @@ pub enum Signal {
     Terminate,
     /// End it, for [`END`].
     Kill,
-}
-
-/// What a program wants a person to be told: plain text, one line each.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Notify {
-    /// At most 120 characters, and never none.
-    pub title: String,
-    /// At most 480 characters.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body: Option<String>,
 }
 
 /// An event as [`EVENT`] has it. The body is the 1.x input event, with no
@@ -131,6 +274,57 @@ pub fn read_event(bytes: &[u8]) -> Option<InputEvent> {
     read_input_event(bytes)
 }
 
+/// Events, in order, as [`EVENTS`] has them.
+#[must_use]
+pub fn events_bytes(events: &[InputEvent]) -> Bytes {
+    let mut out = BytesMut::new();
+    for event in events {
+        let event = event_bytes(event);
+        // No event comes near that: a message is far shorter.
+        out.put_u32(u32::try_from(event.len()).unwrap_or(u32::MAX));
+        out.put_slice(&event);
+    }
+    out.freeze()
+}
+
+/// The events in these bytes, if they are at least one and nothing more.
+#[must_use]
+pub fn read_events(mut bytes: &[u8]) -> Option<Vec<InputEvent>> {
+    let mut events = Vec::new();
+    while !bytes.is_empty() {
+        let (length, rest) = bytes.split_first_chunk()?;
+        let length = usize::try_from(u32::from_be_bytes(*length)).ok()?;
+        let (event, rest) = rest.split_at_checked(length)?;
+        events.push(read_event(event)?);
+        bytes = rest;
+    }
+    (!events.is_empty()).then_some(events)
+}
+
+/// Colors as [`COLORS`] has them: red, green and blue of the text, then of what
+/// is behind it, a byte each.
+#[must_use]
+pub fn colors_bytes(colors: TerminalDefaultColors) -> Bytes {
+    let (text, behind) = (colors.foreground, colors.background);
+    Bytes::from(vec![text.r, text.g, text.b, behind.r, behind.g, behind.b])
+}
+
+/// The colors in these bytes, if they are that and nothing more.
+#[must_use]
+pub const fn read_colors(bytes: &[u8]) -> Option<TerminalDefaultColors> {
+    let &[r, g, b, behind_r, behind_g, behind_b] = bytes else {
+        return None;
+    };
+    Some(TerminalDefaultColors {
+        foreground: TerminalColor { r, g, b },
+        background: TerminalColor {
+            r: behind_r,
+            g: behind_g,
+            b: behind_b,
+        },
+    })
+}
+
 /// What a viewer of [`VT`] sends up (`VIEW_UP`) for more history: 1, then
 /// how many lines above the screen, big endian. 0 is all there are.
 ///
@@ -151,6 +345,19 @@ pub fn read_older(bytes: &[u8]) -> Option<u32> {
     Some(u32::from_be_bytes(lines.try_into().ok()?))
 }
 
+/// What the screen starts with in a picture in [`VT`], after the lines above it:
+/// a reset, an empty screen, and the cursor at its first cell.
+const SCREEN_STARTS: &[u8] = b"\x1b[!p\x1b[2J\x1b[H";
+
+/// The part of a picture in [`VT`] that draws the screen, without the lines
+/// above it. All of it when it can't be told.
+#[must_use]
+pub fn screen_of(picture: &[u8]) -> &[u8] {
+    let mut places = picture.windows(SCREEN_STARTS.len());
+    let at = places.rposition(|place| place == SCREEN_STARTS);
+    &picture[at.unwrap_or(0)..]
+}
+
 /// What kind of input an event is to the server, which never reads it.
 #[must_use]
 pub const fn act_of(event: &InputEvent) -> Act {
@@ -164,7 +371,9 @@ pub const fn act_of(event: &InputEvent) -> Act {
 
 #[cfg(test)]
 mod tests {
-    use super::{act_of, event_bytes, older_bytes, read_event, read_older};
+    use super::{
+        act_of, event_bytes, events_bytes, older_bytes, read_event, read_events, read_older,
+    };
     use crate::input::InputEvent;
     use crate::input::focus::FocusEvent;
     use crate::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
@@ -188,6 +397,21 @@ mod tests {
         for event in [key(), InputEvent::Focus(FocusEvent::Gained)] {
             assert_eq!(read_event(&event_bytes(&event)), Some(event));
         }
+    }
+
+    #[test]
+    fn several_events_are_read_as_they_were_written() {
+        let focus = InputEvent::Focus(FocusEvent::Gained);
+        let events = [key(), focus, key()];
+        let bytes = events_bytes(&events);
+        assert_eq!(read_events(&bytes).as_deref(), Some(&events[..]));
+        for cut in 1..bytes.len() {
+            let some = read_events(&bytes[..cut]);
+            assert!(some.is_none_or(|some| some.len() < events.len()), "{cut}");
+        }
+        assert_eq!(read_events(&[]), None);
+        assert_eq!(read_events(&[0, 0, 0, 0]), None);
+        assert_eq!(read_events(&[255; 9]), None);
     }
 
     /// These bytes are promised to every client of `terminal.event/1`. If the
@@ -256,5 +480,18 @@ mod tests {
         assert!(act_of(&key()).is_typing());
         assert_eq!(act_of(&InputEvent::Focus(FocusEvent::Lost)), Act::Focus);
         assert!(!act_of(&InputEvent::Focus(FocusEvent::Lost)).is_typing());
+    }
+
+    #[test]
+    fn a_note_keeps_its_words() -> serde_json::Result<()> {
+        let note = super::Notify {
+            title: "built".to_owned(),
+            body: Some("all of it".to_owned()),
+            level: None,
+        };
+        let text = serde_json::to_string(&note)?;
+        assert_eq!(serde_json::from_str::<super::Notify>(&text)?, note);
+        assert!(!text.contains("null"));
+        Ok(())
     }
 }

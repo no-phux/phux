@@ -250,6 +250,7 @@ pub(super) fn desk() -> Checked<Old> {
         ]),
         next: Some(41),
         closing: BTreeSet::from([top]),
+        ..Live::default()
     };
     let from = Source {
         what: "the phux server on this Mac, 22 December 2026, 19:40".to_owned(),

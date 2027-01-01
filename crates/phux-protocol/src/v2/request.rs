@@ -6,14 +6,16 @@
 //! reports about its runs has messages of its own
 //! ([`super::creator`]).
 
+use std::collections::BTreeSet;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::keys::{BlockKey, BlockRef, HostKey, OperationId, Revision, RunId, SessionKey, TabKey};
 use super::layout::{LayoutNode, Share, Side};
-use super::names::{ExternalId, FlavorRef};
+use super::names::{ExternalId, FlavorRef, TagName};
 use super::party::{Reach, Role};
-use super::record::{OnEnd, Why};
+use super::record::{Notices, OnEnd, Why};
 use super::run::CloseTarget;
 use super::session::{Attrs, SessionLifetime};
 
@@ -145,6 +147,17 @@ pub struct NewStack {
     pub front: u16,
 }
 
+/// How a block gets a name that no other block has ([`Op::BlockRename`]):
+/// with `-2` or the next free number behind it. It keeps the one it has if
+/// that is one of these.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Apart {
+    /// The name that the sender gave it before. A block with any other one
+    /// keeps it: somebody chose that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub had: Option<String>,
+}
+
 /// One request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -191,6 +204,15 @@ pub enum Op {
         session: SessionKey,
         /// The project.
         project: Option<String>,
+    },
+    /// Put a session in front of another of this host, or last.
+    ///
+    /// The order is everyone's, so it takes the right to organize the host.
+    SessionMove {
+        /// The session.
+        session: SessionKey,
+        /// The one it goes in front of; last if left out.
+        before: Option<SessionKey>,
     },
     /// Accept an imported session ([`super::Session::awaiting`]).
     SessionAccept {
@@ -286,6 +308,29 @@ pub enum Op {
         block: BlockKey,
         /// Its new name.
         name: Option<String>,
+        /// Name it apart from all others.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        apart: Option<Apart>,
+    },
+    /// Add tags to a block, and take tags off it. An unchanged set is no
+    /// change. At most [`super::MAX_TAGS`] after it.
+    BlockTag {
+        /// The block.
+        block: BlockKey,
+        /// Tags to add. One already there stays.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        add: BTreeSet<TagName>,
+        /// Tags to take off. One that is not there is no change.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        remove: BTreeSet<TagName>,
+    },
+    /// Change what a person hears of a block. Whoever may arrange nothing
+    /// but this block may not.
+    BlockNotices {
+        /// The block.
+        block: BlockKey,
+        /// What is heard now.
+        notices: Notices,
     },
     /// Change who may see that a block exists.
     SetReach {
@@ -351,7 +396,9 @@ pub enum Op {
         block: BlockKey,
         /// The revision the caller saw.
         expected: Revision,
-        /// SHA-256 of new options; absent keeps the stored ones.
+        /// SHA-256 of new options, or of those that `host.review` said would
+        /// run, which then need not come with it. Absent runs what its creator
+        /// says now.
         #[serde(default, with = "super::digest")]
         #[schemars(with = "Option<String>", extend("pattern" = "^[a-z2-7]{52}$"))]
         options_digest: Option<[u8; 32]>,

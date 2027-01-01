@@ -14,7 +14,7 @@ use usage::ValueEnum;
 
 use crate::commands::agent::shim::{atomic_write, installed_shim_path};
 use crate::commands::json_err::{self, codes};
-use crate::companion::is_executable;
+use phux_config::is_executable;
 
 mod hook;
 mod integrations;
@@ -507,17 +507,10 @@ pub(crate) fn session_start(socket: Option<PathBuf>) -> ExitCode {
 fn session_name(socket: Option<PathBuf>, id: u32) -> Option<String> {
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let rt = crate::commands::cli_runtime().ok()?;
-    let state = rt
-        .block_on(async {
-            tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                phux_client::state::get_state(&socket),
-            )
-            .await
-        })
+    let target = format!("@{id}");
+    let asked = crate::commands::verbs::session_of(&target, &socket);
+    let within = std::time::Duration::from_secs(2);
+    rt.block_on(async { tokio::time::timeout(within, asked).await })
         .ok()?
-        .ok()?;
-    let snapshot = state.into_snapshot_ignoring_degradation();
-    let pane = phux_protocol::ids::ResourceId::local(id);
-    phux_client::spawn::session_name_for_terminal(&snapshot, &pane)
+        .ok()
 }

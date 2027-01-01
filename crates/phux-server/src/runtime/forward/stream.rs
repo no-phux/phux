@@ -12,7 +12,7 @@ use tokio::net::{TcpStream, UnixStream, tcp, unix};
 
 /// A connected forward target, or a connection a server listener accepted.
 #[derive(Debug)]
-pub(super) enum Stream {
+pub(crate) enum Stream {
     Tcp(TcpStream),
     Unix(UnixStream),
 }
@@ -32,13 +32,13 @@ impl From<UnixStream> for Stream {
 impl Stream {
     /// Small interactive writes should not wait on Nagle behind the phux
     /// hop; a Unix socket has no Nagle.
-    pub(super) fn set_nodelay(&self) {
+    pub(crate) fn set_nodelay(&self) {
         if let Self::Tcp(stream) = self {
             let _ = stream.set_nodelay(true);
         }
     }
 
-    pub(super) fn into_split(self) -> (ReadHalf, WriteHalf) {
+    pub(crate) fn into_split(self) -> (ReadHalf, WriteHalf) {
         match self {
             Self::Tcp(stream) => {
                 let (rd, wr) = stream.into_split();
@@ -54,19 +54,9 @@ impl Stream {
 
 /// The half a read leases.
 #[derive(Debug)]
-pub(super) enum ReadHalf {
+pub(crate) enum ReadHalf {
     Tcp(tcp::OwnedReadHalf),
     Unix(unix::OwnedReadHalf),
-}
-
-impl ReadHalf {
-    /// Read what has already arrived without waiting.
-    pub(super) fn try_read(&self, buf: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Tcp(half) => half.try_read(buf),
-            Self::Unix(half) => half.try_read(buf),
-        }
-    }
 }
 
 impl AsyncRead for ReadHalf {
@@ -84,7 +74,7 @@ impl AsyncRead for ReadHalf {
 
 /// The half a write leases.
 #[derive(Debug)]
-pub(super) enum WriteHalf {
+pub(crate) enum WriteHalf {
     Tcp(tcp::OwnedWriteHalf),
     Unix(unix::OwnedWriteHalf),
 }

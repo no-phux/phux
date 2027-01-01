@@ -7,7 +7,7 @@ use super::message::messages;
 use super::open::Kept;
 use super::party::Attribution;
 use super::status::Size;
-use super::value::{Data, Opaque, Secret, Text, TypedToken, open_byte};
+use super::value::{Data, Opaque, Secret, Text, TypedToken, Written, open_byte};
 use super::view::{Applied, CreatorList, FlavorList, HostView, Matches, Refusal, SessionView};
 use crate::caps::CompressionSet;
 use crate::ids::StreamId;
@@ -45,10 +45,19 @@ messages! {
             /// Who the server knows the caller to be. Absent: nobody it can
             /// confirm.
             you: Option<Box<Kept<Attribution>>> = 14,
-            /// Names of optional things that are on.
+            /// Names of optional things that are on: `for_reader`, `open_link`.
             features: Option<Vec<String>> = 15,
             /// The server program's version, to show.
             program: String = 16,
+            /// What `HELLO.within` said. It is held to that.
+            within: Option<Vec<String>> = 17,
+            /// What this connection may do in one place at least, in the words
+            /// of [`Verb`](super::Verb). It says what to offer and grants
+            /// nothing. Absent: the server is older, and nothing is known.
+            may: Option<Vec<String>> = 18,
+            /// The same for what the owner has to say yes to each time. No
+            /// word is in both.
+            held: Option<Vec<String>> = 19,
         }
         /// Answers `PING`. Same bytes as 1.x.
         Pong = 0xFF "PONG" {
@@ -117,7 +126,7 @@ messages! {
             /// The request.
             request_id: u32 = 1,
             /// The session, or a part of it.
-            view: Box<SessionView> = 4,
+            view: Written<SessionView> = 4,
             /// Whether another part follows.
             more: Option<bool> = 5,
         }
@@ -131,7 +140,8 @@ messages! {
             /// them, and nothing is guessed.
             more: Option<bool> = 5,
         }
-        /// What a flavor name means.
+        /// What a flavor name means. A guest hears only of what made a
+        /// block they see, and of what they may open.
         Flavors = 0xDA "FLAVORS" {
             /// The request.
             request_id: u32 = 1,
@@ -142,7 +152,8 @@ messages! {
             /// Whether another part follows.
             more: Option<bool> = 6,
         }
-        /// What can make blocks.
+        /// What can make blocks. A guest hears only of what made a
+        /// block they see, and of what they may open.
         Creators = 0xDB "CREATORS" {
             /// The request.
             request_id: u32 = 1,
@@ -195,8 +206,8 @@ messages! {
             stream: StreamId = 2,
             /// How the output comes.
             delivery: DeliveryKind = 4,
-            /// The format it comes in at first. `CUT_BEGIN` and `SNAPSHOT`
-            /// each name their own.
+            /// The format it comes in at first. Each `CUT_BEGIN` names its
+            /// own.
             format: String = 5,
             /// The run that is shown.
             run: RunId = 6,
@@ -220,14 +231,16 @@ messages! {
             /// What to tell a person.
             message: String = 6,
         }
-        /// A starting picture begins. What was shown before stays until it
-        /// is complete.
+        /// A picture begins: where a stream starts, or the newest of a
+        /// snapshot, of which those between may be skipped. What was shown
+        /// before stays until it is complete.
         CutBegin = 0xDE "CUT_BEGIN" {
             /// The view.
             stream: StreamId = 2,
             /// Its number, rising within the view.
             cut: u32 = 4,
-            /// The output it includes: `OUTPUT` goes on after this.
+            /// The output it includes: `OUTPUT` goes on after this. Of a
+            /// snapshot, its number, rising within the run.
             after: u64 = 5,
             /// The size it is for.
             size: Option<Size> = 6,
@@ -238,7 +251,7 @@ messages! {
             /// Absent: nothing is left out.
             leaves_out: Option<bool> = 8,
         }
-        /// Part of a starting picture.
+        /// Part of a picture.
         CutChunk = 0xDF "CUT_CHUNK" {
             /// The view.
             stream: StreamId = 2,
@@ -249,7 +262,7 @@ messages! {
             /// The bytes.
             bytes: Data = 6,
         }
-        /// A starting picture is complete. Show it.
+        /// A picture is complete. Show it.
         CutReady = 0xE0 "CUT_READY" {
             /// The view.
             stream: StreamId = 2,
@@ -299,19 +312,6 @@ messages! {
             from: u64 = 5,
             /// The last one missing.
             to: u64 = 6,
-        }
-        /// The newest value of a snapshot. Those between may be skipped.
-        Snapshot = 0xE4 "SNAPSHOT" {
-            /// The view.
-            stream: StreamId = 2,
-            /// Its number, rising within the run.
-            version: u64 = 4,
-            /// How large it is.
-            size: Option<Size> = 5,
-            /// The format it is in.
-            format: Text = 7,
-            /// The value.
-            body: Data = 6,
         }
         /// Bytes from whoever serves the view, in the terms of its format.
         ViewDown = 0xE5 "VIEW_DOWN" {

@@ -74,17 +74,6 @@ impl HubFiles {
     }
 }
 
-mod chat;
-pub(crate) use chat::{MailInvitation, mint_mail_invitation, withdraw_mail_invitation};
-
-/// Withdraw an unredeemed ticket.
-pub(super) fn withdraw_ticket(registry: &Path, id: &str) -> Result<(), String> {
-    let tickets_path = tickets::tickets_path(registry);
-    tickets::revoke_ticket(&tickets_path, id)
-        .map(drop)
-        .map_err(|err| err.to_string())
-}
-
 /// A minted ticket and where it was registered.
 struct Minted {
     name: String,
@@ -276,6 +265,11 @@ pub(super) fn revoke_satellite(name: &str) -> Result<usize, String> {
     .map_err(|err| err.to_string())
 }
 
+/// A machine that was to see one share and nothing else.
+fn no_shares() -> CliError {
+    *crate::commands::verbs::no_share_only().err
+}
+
 /// `phux host join CODE`, or `phux host join -` to read CODE from stdin.
 pub(super) fn run_join(code: &str, mail_only: bool, share_only: bool, json: bool) -> ExitCode {
     let code = match read_code(code).and_then(|code| JoinCode::parse(&code)) {
@@ -289,7 +283,11 @@ pub(super) fn run_join(code: &str, mail_only: bool, share_only: bool, json: bool
             return json_err::emit(json, &err, 2);
         }
     };
-    let requested = match flags::requested_link(code.link, mail_only, share_only) {
+    // Before the code is used up.
+    if share_only || code.link == UplinkLink::ShareOnly {
+        return json_err::emit(json, &no_shares(), 2);
+    }
+    let requested = match flags::requested_link(code.link, mail_only) {
         Ok(link) => link,
         Err(message) => {
             let err = CliError::new(
@@ -382,14 +380,14 @@ fn unrecorded_uplink(joined: &Joined, err: &str) -> CliError {
 }
 
 /// Write `joined`'s `[[uplink]]` entry, replacing one for the same name and
-/// hub, and remove the identity files that entry named when this command
+/// hub, also where that hub had another address, and remove the identity files that entry named when this command
 /// made them (the hub revoked that credential when it enrolled the new one).
 fn record_uplink(joined: &Joined, dir: &Path) -> Result<(), String> {
     let entry = &joined.entry;
     let configured = config_loader::load().map_err(|err| err.to_string())?.uplink;
     let previous = configured
         .iter()
-        .position(|old| old.name == entry.name && old.hub == entry.hub);
+        .position(|old| old.name == entry.name && is_same_hub(old, entry));
     let replaced = previous.and_then(|index| configured.get(index).cloned());
     toml_registry::upsert_machine(
         &config_loader::config_path(),
@@ -405,6 +403,12 @@ fn record_uplink(joined: &Joined, dir: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// By its address, or by its CA: the address changes with the port, as when
+/// phux 1.x starts or stops beside it.
+fn is_same_hub(old: &phux_config::UplinkConfigEntry, new: &phux_config::UplinkConfigEntry) -> bool {
+    old.hub == new.hub || old.ca_fingerprint == new.ca_fingerprint
 }
 
 fn fill_uplink(table: &mut dyn TableLike, entry: &phux_config::UplinkConfigEntry) {

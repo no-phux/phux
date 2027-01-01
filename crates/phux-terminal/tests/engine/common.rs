@@ -51,13 +51,13 @@ pub(crate) async fn collect_until(
         let mut acc = Vec::new();
         loop {
             match rx.recv().await {
-                Ok(ResourceOutput::Live { bytes, .. } | ResourceOutput::Resync { bytes, .. }) => {
+                Ok(ResourceOutput::Live { bytes, .. }) => {
                     acc.extend_from_slice(&bytes);
                     if acc.windows(needle.len()).any(|w| w == needle) {
                         return acc;
                     }
                 }
-                Ok(ResourceOutput::Control { .. }) => {}
+                Ok(ResourceOutput::Resized) => {}
                 Err(e) => panic!("broadcast {e:?} before {needle:?}; acc={acc:?}"),
             }
         }

@@ -9,10 +9,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// `schema_version` stamped on the `GET_TERMINAL_STATE` JSON. Moves only
-/// when a key is removed, renamed, or retyped.
-pub const TERMINAL_STATE_SCHEMA_VERSION: u32 = 1;
-
 /// How a Terminal's child process left: `status` for `_exit(n)`, `signal`
 /// for a death by signal, both `None` when unknown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -157,6 +153,39 @@ pub struct TerminalProcessState {
     /// How the child left, once it has.
     #[serde(default)]
     pub exit: Option<ProcessExit>,
+    /// The child is a shell at its prompt: no program reads what is typed.
+    /// Never on the wire.
+    #[serde(skip)]
+    pub at_prompt: bool,
+    /// The program in front, if it is an agent for sure. Never on the wire.
+    #[serde(skip)]
+    pub agent: Option<AgentInFront>,
+    /// The program in front is a shell that someone types into. Never on the
+    /// wire.
+    #[serde(skip)]
+    pub shell_in_front: bool,
+    /// What [`Self::agent`] is called, such as `claude`. Never on the wire.
+    #[serde(skip)]
+    pub agent_name: Option<String>,
+}
+
+/// An agent that has a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentInFront {
+    /// Its process group.
+    pub pgid: i32,
+    /// When its process started, in a unit of the system's own.
+    pub started: u64,
+    /// It reads keys as they come, and not whole lines.
+    pub reads_keys: bool,
+}
+
+impl AgentInFront {
+    /// Whether both are one process.
+    #[must_use]
+    pub const fn is_same(self, other: Self) -> bool {
+        self.pgid == other.pgid && self.started == other.started
+    }
 }
 
 /// Most entries a [`PortsRecord`] carries: the lowest ports win, so a
@@ -222,6 +251,9 @@ impl ListeningPort {
 pub struct PortsRecord {
     /// The listening sockets; empty when the tree listens on none.
     pub ports: Vec<ListeningPort>,
+    /// There are more than fit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 impl PortsRecord {
@@ -231,8 +263,9 @@ impl PortsRecord {
     pub fn normalized(mut ports: Vec<ListeningPort>) -> Self {
         ports.sort_by_key(|entry| (entry.port, entry.family, entry.address, entry.pid));
         ports.dedup_by_key(|entry| (entry.port, entry.family, entry.address));
+        let more = ports.len() > MAX_LISTENING_PORTS;
         ports.truncate(MAX_LISTENING_PORTS);
-        Self { ports }
+        Self { ports, more }
     }
 }
 

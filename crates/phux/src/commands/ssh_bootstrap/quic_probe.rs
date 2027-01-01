@@ -1,49 +1,30 @@
-//! The QUIC probe of a bootstrapped listener, whose connection the attach
-//! then starts from.
+//! The QUIC probe of a bootstrapped listener.
 
-use phux_client::attach::connection::Connection;
+use phux_client_runtime::target::AuthorityPin;
 
 use super::Report;
+use crate::commands::attach::native::{DialPlan, RemoteCredentials, plan_quic_dial};
+use crate::commands::enroll;
 
-/// Connect to the bootstrapped listener within the probe deadline, which
-/// only a filtered path waits out, negotiating as the attach does.
+/// Go to the bootstrapped listener as far as the server's welcome, within the
+/// probe deadline, which only a filtered path waits out.
 pub(super) fn probe(
     rt: &tokio::runtime::Runtime,
     target: &str,
     report: &Report,
     identity: Option<phux_dial::TlsClientIdentity>,
-) -> Result<(super::attach::native::DialPlan, Box<Connection>), String> {
-    let plan = super::attach::native::plan_quic_dial(
-        rt,
-        target,
-        super::attach::native::RemoteCredentials {
-            name: None,
-            token: Some(report.token.clone()),
-            // The leaf pin arrived over ssh this second; nothing to learn.
-            cert_fingerprint: Some(report.cert_fingerprint.clone()),
-            authority: phux_client_runtime::target::AuthorityPin::default(),
-            identity,
-        },
-        None,
-    )
-    .map_err(|refusal| refusal.to_string())?;
-    let deadline = super::super::enroll::probe_deadline();
-    let connected = rt.block_on(async {
-        tokio::time::timeout(deadline, phux_tui::attach::connect_for_attach(&plan.dial)).await
-    });
-    // Noted like every probe, for [`super::super::enroll::udp_unanswered`].
-    match connected {
-        Ok(Ok(connection)) => {
-            super::super::enroll::record_udp_probe(target, true);
-            Ok((plan, Box::new(connection)))
-        }
-        Ok(Err(err)) => Err(err.to_string()),
-        Err(_) => {
-            super::super::enroll::record_udp_probe(target, false);
-            Err(format!(
-                "no answer within {}s; is UDP filtered?",
-                deadline.as_secs_f64()
-            ))
-        }
-    }
+) -> Result<DialPlan, String> {
+    // The leaf pin arrived over ssh this second; nothing to learn.
+    let authority = AuthorityPin::default();
+    let credentials = RemoteCredentials {
+        name: None,
+        token: Some(report.token.clone()),
+        cert_fingerprint: Some(report.cert_fingerprint.clone()),
+        authority: authority.clone(),
+        identity: identity.clone(),
+    };
+    let plan = plan_quic_dial(rt, target, credentials, None).map_err(|no| no.to_string())?;
+    let pin = Some(&*report.cert_fingerprint);
+    enroll::probe(target, &report.token, pin, &authority, identity)?;
+    Ok(plan)
 }

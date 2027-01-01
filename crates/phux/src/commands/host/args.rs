@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use usage::{Args, Subcommands};
 
 use super::super::JsonOpt;
-use super::super::enroll::{self};
 
 use super::HostRole;
 use crate::commands::duration::{DAY_MS, DurationArg, Minutes};
@@ -33,9 +32,10 @@ pub(crate) struct AddOpts {
     #[usage(long = "endpoint", value_name = "HOST:PORT")]
     pub(crate) endpoint_override: Option<String>,
 
-    /// QUIC port to configure on the host and dial.
-    #[usage(long, value_name = "PORT", default = "8788", default_value_t = enroll::default_quic_port())]
-    pub(crate) quic_port: u16,
+    /// QUIC port to configure on the host and dial. Without it: 8788, or the
+    /// next one that is free there.
+    #[usage(long, value_name = "PORT")]
+    pub(crate) quic_port: Option<u16>,
 
     /// Start the host's server but skip installing its service unit. The
     /// server will not come back on its own after a reboot.
@@ -115,6 +115,7 @@ pub(crate) struct AddOpts {
 
 /// `phux host <action>` — CRUD over both machine registries through one
 /// namespace.
+#[expect(clippy::large_enum_variant, reason = "read once from the command line")]
 #[derive(Debug, Subcommands)]
 pub(crate) enum HostAction {
     /// Add a machine so `phux attach NAME` reaches it
@@ -239,10 +240,12 @@ pub(crate) enum HostAction {
 
     /// Renew a remote's workload client certificate over ssh
     ///
-    /// Enrolls a fresh certificate the way `phux host add` does, records it
-    /// in the entry, and only then revokes the one it replaces on the far
-    /// host. Certificates are issued for 90 days; `phux doctor` reports one
-    /// within 14 days of expiry.
+    /// The new key takes the place of the old one on the far host, may do what
+    /// that one might, and lasts as long as it was made for. What breaks off,
+    /// the next `phux host renew` finishes. For other rights, or once the key was
+    /// revoked, add the computer again with `phux host add`; one that was
+    /// added by a link takes a new link. `phux host add` makes keys for 90 days;
+    /// `phux doctor` reports one within 14 days of expiry.
     Renew {
         /// Registered remote name.
         name: String,
@@ -331,24 +334,9 @@ pub(crate) enum HostAction {
         #[usage(long)]
         mail_only: bool,
 
-        /// For the share channel only: `NAME` is `SHARE` or `SHARE/prefix`,
-        /// and the hub enrolls a share credential, never a linked machine's.
-        #[usage(long)]
+        /// Refused: `phux pair --only` gives somebody one share.
+        #[usage(long, hide)]
         share_only: bool,
-
-        /// `ro` or `rw` for `--share-only`. Default `rw`.
-        #[usage(long, value_name = "ro|rw")]
-        access: Option<String>,
-
-        /// Lifetime of a `--share-only` grant, at most 12h. A bare number is
-        /// seconds. Default 1h. Named machines pass `--no-expiry` instead.
-        #[usage(long, value_name = "DURATION")]
-        ttl: Option<crate::commands::share::ShareTtl>,
-
-        /// A named `--share-only` machine lasts until revoked. Refused for
-        /// any other ticket.
-        #[usage(long)]
-        no_expiry: bool,
 
         #[usage(flatten)]
         json: JsonOpt,
@@ -370,9 +358,8 @@ pub(crate) enum HostAction {
         #[usage(long)]
         mail_only: bool,
 
-        /// For the share channel only: record `link = "share-only"` and do
-        /// not dial the hub, so the hub reaches no pane here.
-        #[usage(long)]
+        /// Refused: `phux pair --only` gives somebody one share.
+        #[usage(long, hide)]
         share_only: bool,
 
         #[usage(flatten)]

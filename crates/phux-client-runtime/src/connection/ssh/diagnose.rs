@@ -15,7 +15,7 @@ use super::{AGENT_REFUSED, pre_auth_drop, program, shell_quote};
 pub fn failure_hint(stderr: &str, destination: &str) -> Option<String> {
     agent_refused_hint(stderr)
         .or_else(|| hint(stderr, destination, || batch_mode_configured(destination)))
-        .or_else(|| no_agent_hint(stderr, super::agent_known()))
+        .or_else(|| no_agent_hint(stderr, super::agent::agent_known()))
 }
 
 /// The agent declined to sign, naming the key ssh asked it for: what a
@@ -286,9 +286,10 @@ mod tests {
             }
         });
         let destination = format!("ssh://127.0.0.1:{port}");
-        let mut lane = super::super::establish(&destination, "phux", None)
-            .await
-            .expect("ssh starts");
+        let mut lane =
+            super::super::establish(&destination, "phux", crate::dial::NoServer::Say, None)
+                .await
+                .expect("ssh starts");
         let said = lane
             .read_frames()
             .await

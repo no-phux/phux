@@ -4,9 +4,7 @@
 //! a second for each thread in a release build), and `PHUX_DECODE_FUZZ_SEED`
 //! picks another walk.
 
-use bytes::{Bytes, BytesMut};
-use phux_protocol::ids::StreamId;
-use phux_protocol::v2::relay::{Numbers, Passing};
+use bytes::Bytes;
 use phux_protocol::v2::{compress, offered_version};
 use phux_protocol::wire::decode::Decoder;
 use phux_wire_fixtures::v2::{Sample, messages};
@@ -99,30 +97,10 @@ fn damage(rng: &mut Rng, frame: &Bytes, others: &[Vec<(u32, Vec<u8>)>]) -> Bytes
     build(byte, &all)
 }
 
-/// Whatever is read says the same again, and goes on only as something the
-/// next host can read.
+/// Whatever is read says the same again.
 fn check(message: &Sample, frame: &Bytes) -> bool {
     let _ = offered_version(frame);
     let _ = compress(frame);
-    let is_up = matches!(message, Sample::Up(_));
-    let pass = |frame: &Bytes| {
-        if is_up {
-            Passing::from_client(frame)
-        } else {
-            Passing::from_server(frame)
-        }
-    };
-    if let Ok(passing) = pass(frame) {
-        let has = passing.numbers();
-        let to = Numbers {
-            request_id: has.request_id.map(|_| 9),
-            stream: has.stream.and(StreamId::new(9)),
-        };
-        let mut out = BytesMut::new();
-        passing.pass(to, None, &mut out).unwrap();
-        let there = pass(&out.freeze()).expect("the next host can read it");
-        assert_eq!(there.numbers(), to);
-    }
     let read = match message.try_read_like(frame) {
         Ok(read) => read,
         Err(error) => {

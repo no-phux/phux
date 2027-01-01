@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::ask::Ask;
 use super::declaration::Declaration;
 use super::facts::Facts;
+use super::host::open::Opens;
 use super::keys::{
     Alias, BlockKey, BlockRef, HostKey, InstanceId, OperationId, RunId, SessionKey, Stamp, TabKey,
 };
@@ -31,6 +32,11 @@ pub struct HostView {
     pub name: String,
     /// The session that takes in what names no other.
     pub intake: SessionKey,
+    /// The name of the session for whoever names none, when the config there
+    /// names one. It may not be there yet: a `SESSION_ENSURE` without a name makes
+    /// it. Absent: the one shown last. Only the answer to `HOST_READ` says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens: Option<String>,
     /// Rises with every change to anything here.
     pub live: u64,
     /// Every session, those of linked hosts included.
@@ -64,6 +70,11 @@ pub struct SessionLine {
     /// client having looked. Plain output does not count.
     #[serde(default)]
     pub unseen: u32,
+    /// When this person was last shown it, on whichever client. The latest one
+    /// is where they come back to when they name none. Absent: never. Only the
+    /// answer to `HOST_READ` says it, not a change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_at: Option<Stamp>,
 }
 
 /// One linked host.
@@ -109,6 +120,10 @@ pub struct ClientLine {
     pub block: Option<BlockRef>,
     /// Whether that block fills its screen.
     pub zoomed: Option<bool>,
+    /// What the person at it can do there, of the words in its `HELLO`'s
+    /// `features` that this server knows: [`OPEN_LINK`](super::OPEN_LINK).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
 
 /// A whole session in one read.
@@ -139,6 +154,23 @@ pub struct SessionView {
     /// stored: another server process starts with none.
     #[serde(default)]
     pub left: Vec<Kept<Left>>,
+    /// Where this person was last in it. Only in the answer to `SESSION_READ`:
+    /// no change says it, and nobody is told of another person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_shown: Option<Shown>,
+    /// Fields this build does not know.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// A tab that a person was shown, and the block in it that had the keyboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Shown {
+    /// It is still in that session.
+    pub tab: TabKey,
+    /// Absent when that one is no longer in the tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<BlockKey>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
@@ -271,6 +303,11 @@ pub struct CreatorLine {
     pub down: Option<Kept<Down>>,
     /// How many blocks it has.
     pub blocks: u32,
+    /// The addresses and formats that its flavors open. Of several creators that
+    /// offer the same, only the one that counts here has it. A server that does
+    /// not know who opens what has this on no line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opens: Vec<Kept<Opens>>,
 }
 
 /// What a flavor name can mean on this host. The message carries each one's
@@ -341,6 +378,9 @@ pub struct Applied {
     pub views: Vec<Kept<ViewAt>>,
     /// The close it asked for, while that can still be undone.
     pub closing: Option<Kept<Closing>>,
+    /// Whether it was a close. Only `RECEIPT_READ` says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_close: Option<bool>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

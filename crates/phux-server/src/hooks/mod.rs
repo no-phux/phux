@@ -8,8 +8,7 @@
 //!
 //! `HookDispatcher::fire` is a non-blocking `try_send` onto a bounded
 //! queue (a full queue drops the event); the dispatcher runs each command on
-//! its own task, at most `MAX_CONCURRENT_HOOKS` at once. The `hooks` ↔
-//! `state` import cycle is deliberate: it keeps `ClientId` typed.
+//! its own task, at most `MAX_CONCURRENT_HOOKS` at once.
 
 mod catalog;
 mod dispatch;
@@ -24,18 +23,19 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use phux_config::Action;
+use phux_config::socket::TERMINAL_SERVER_ENV;
 #[cfg(test)]
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-pub use catalog::{HookCatalog, PluginEventHook};
+pub use catalog::HookCatalog;
 /// Hook point names (defined in [`phux_config::vocab`]).
-pub use phux_config::vocab::{
+pub(crate) use phux_config::vocab::{
     AFTER_NEW_PANE, AGENT_STATE_CHANGED, CLIENT_ATTACHED, CLIENT_DETACHED, FOCUS_CHANGED,
     PANE_EXIT, WORKTREE_CREATED,
 };
-pub use spec::{HookEventSpec, hook_event_specs};
+pub use spec::hook_event_specs;
 
 /// Upper bound on concurrently-running hook child processes.
 pub(crate) const MAX_CONCURRENT_HOOKS: usize = 8;
@@ -97,22 +97,19 @@ impl HookEvent {
 
     /// [`FOCUS_CHANGED`]: a client's focus landed on a pane.
     #[must_use]
-    pub fn focus_changed(
-        terminal_id: &phux_protocol::ids::ResourceId,
-        client_id: crate::state::ClientId,
-    ) -> Self {
+    pub fn focus_changed(terminal_id: &phux_protocol::ids::ResourceId, client_id: u64) -> Self {
         let mut context = terminal_context(terminal_id);
-        context.push(("client-id".to_owned(), client_id.0.to_string()));
+        context.push(("client-id".to_owned(), client_id.to_string()));
         Self::new(FOCUS_CHANGED, context)
     }
 
     /// [`CLIENT_ATTACHED`]: fired after a client's ATTACH completes.
     #[must_use]
-    pub fn client_attached(client_id: crate::state::ClientId, session: &str) -> Self {
+    pub fn client_attached(client_id: u64, session: &str) -> Self {
         Self::new(
             CLIENT_ATTACHED,
             [
-                ("client-id".to_owned(), client_id.0.to_string()),
+                ("client-id".to_owned(), client_id.to_string()),
                 ("session".to_owned(), session.to_owned()),
             ],
         )
@@ -121,8 +118,8 @@ impl HookEvent {
     /// [`CLIENT_DETACHED`]: a client detached; `session` may be absent if
     /// already reaped.
     #[must_use]
-    pub fn client_detached(client_id: crate::state::ClientId, session: Option<&str>) -> Self {
-        let mut context = vec![("client-id".to_owned(), client_id.0.to_string())];
+    pub fn client_detached(client_id: u64, session: Option<&str>) -> Self {
+        let mut context = vec![("client-id".to_owned(), client_id.to_string())];
         if let Some(session) = session {
             context.push(("session".to_owned(), session.to_owned()));
         }
@@ -150,44 +147,6 @@ impl HookEvent {
         }
         context.push(("to".to_owned(), to.to_owned()));
         Self::new(AGENT_STATE_CHANGED, context)
-    }
-
-    /// [`AGENT_STATE_CHANGED`] for a pane's `phux.agent/v1` record going from
-    /// `before` to `after` (stored bytes; `None` for absent), written by a
-    /// path other than the detector drain: an explicit `SET_METADATA` /
-    /// `DELETE_METADATA` (`phux agent set` / `clear`) or the OSC 7501
-    /// program-status projection. `None` unless the effective state changed.
-    ///
-    /// A value that is not a record (absent, deleted, or not a JSON object)
-    /// reads as `unknown`; nothing fires when neither side is a record.
-    #[must_use]
-    pub(crate) fn agent_record_transition(
-        terminal_id: &phux_protocol::ids::ResourceId,
-        before: Option<&[u8]>,
-        after: Option<&[u8]>,
-    ) -> Option<Self> {
-        use phux_agent_session::agent_record::AgentRecordJson;
-        let before = before.and_then(AgentRecordJson::decode);
-        let after = after.and_then(AgentRecordJson::decode);
-        if before.is_none() && after.is_none() {
-            return None;
-        }
-        let from = before
-            .as_ref()
-            .map(|record| record.state.as_str())
-            .filter(|state| !state.is_empty());
-        let to = after
-            .as_ref()
-            .map(|record| record.state.as_str())
-            .filter(|state| !state.is_empty())
-            .unwrap_or(AGENT_STATE_UNKNOWN);
-        if from == Some(to) {
-            return None;
-        }
-        let (kind, name) = after.as_ref().map_or(("", ""), |record| {
-            (record.kind.as_deref().unwrap_or(""), record.name.as_str())
-        });
-        Some(Self::agent_state_changed(terminal_id, kind, name, from, to))
     }
 }
 
@@ -232,15 +191,6 @@ fn terminal_context(terminal_id: &phux_protocol::ids::ResourceId) -> Vec<(String
         .map(|id| ("terminal-id".to_owned(), id.to_string()))
         .into_iter()
         .collect()
-}
-
-/// Fire `event` through the state's dispatcher, if any. Takes the state lock
-/// briefly, so never call it inside `with`/`with_mut`.
-pub(crate) fn fire_hook(state: &crate::state::SharedState, event: HookEvent) {
-    let Some(dispatcher) = state.with(|s| s.hook_dispatcher().cloned()) else {
-        return;
-    };
-    dispatcher.fire(event);
 }
 
 /// One resolved hook execution: a label for logs, the owning plugin (none
@@ -325,14 +275,19 @@ fn matched_runs(
 }
 
 /// The hook child's env: `PHUX_EVENT`, `PHUX_<KEY>` per context key, and
-/// `PHUX_SOCKET` when known.
+/// `PHUX_SOCKET` when known, which is also who gave a pane its number.
 fn event_env(event: &HookEvent, server_socket: Option<&Path>) -> Vec<(String, String)> {
     let mut env = vec![("PHUX_EVENT".to_owned(), event.name.clone())];
     for (key, value) in &event.context {
         env.push((context_env_var(key), value.clone()));
     }
     if let Some(path) = server_socket {
-        env.push(("PHUX_SOCKET".to_owned(), path.display().to_string()));
+        let at = path.display().to_string();
+        // The server may have been started in a pane of another one.
+        if event.context.contains_key("terminal-id") {
+            env.push((TERMINAL_SERVER_ENV.to_owned(), at.clone()));
+        }
+        env.push(("PHUX_SOCKET".to_owned(), at));
     }
     env
 }

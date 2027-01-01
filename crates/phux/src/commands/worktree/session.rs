@@ -1,14 +1,13 @@
 //! Worktree creation and opening, with their persistent session bindings.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_config::socket::default_socket_path;
 
-use crate::commands::{cli_runtime, ensure_socket_path_fits, new, server, server_target};
+use crate::commands::cli_runtime;
+use crate::commands::verbs;
 
-use super::binding::own_directory;
 use super::{binding_json, collect, fail_json, git_bytes, repo_root, session_name_for};
 
 mod open;
@@ -183,199 +182,21 @@ fn bind_session(req: Binding<'_>) -> ExitCode {
         attach,
         json,
     } = req;
-    if attach {
-        // `--json` and `--attach` are mutually exclusive at the clap level:
-        // an attached session owns the terminal, so there is no stdout left
-        // to put a document on.
-        return new::run_new(
-            None,
-            Some(name.to_owned()),
-            Some(cwd.to_path_buf()),
-            server_target::ServerSpec::local(socket),
-            new::NewMode {
-                attrs: own_directory(cwd),
-                ..new::NewMode::default()
-            },
-            command,
-            Vec::new(),
-        );
-    }
-
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    if let Err(code) = ensure_socket_path_fits(&socket_path) {
-        return code;
-    }
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-
-    // Auto-spawn unseeded: the session we are about to create is
-    // the only one, rather than one beside a stray `default` seed.
-    if let Err(err) = server::ensure_server_unseeded(&socket_path, json) {
-        // Under `--json` the failure stays off stderr, which carries only the
-        // error document; the verb reports it there (as
-        // `error.auto_start_error`) when the dial fails.
-        if json {
-            tracing::debug!(error = %err, "auto-spawn failed on the --json worktree path");
-        } else {
-            warn!("auto-spawn skipped ({err}). Start a server manually with `phux server`.");
-        }
-    }
-
-    let command = if command.is_empty() {
-        None
-    } else {
-        Some(command)
-    };
-    match rt.block_on(new::create_seeded_session(
-        &server_target::ServerTarget::local(&socket_path),
+    let want = verbs::worktree::Wanted {
         name,
+        path: cwd,
+        branch,
         command,
-        Some(cwd.to_string_lossy().into_owned()),
-        BTreeMap::default(),
-        None,
+        attach,
         json,
-        None,
-        // A worktree's session is named after it: persistent.
-        phux_protocol::wire::frame::SessionLifetime::Persistent,
-        &own_directory(cwd),
-    )) {
-        // The create already told us the seed pane's id; `--json` just stops
-        // throwing it away.
-        Ok(terminal_id) => emit_binding(json, branch, cwd, name, terminal_id),
-        Err(code) => code,
-    }
-}
-
-/// A session created for one mission task. The name is derived from the
-/// worktree path. Prints nothing on success. The seed pane stays the
-/// worktree shell; the worker pane is launched separately.
-pub(crate) struct TaskSession {
-    /// Session name bound to the worktree.
-    pub session: String,
-}
-
-/// `git worktree add` plus a persistent session whose attributes include
-/// `mission.task`. The caller prints the mission document.
-pub(crate) fn create_task_worktree(
-    repo: &Path,
-    branch: &str,
-    dest: &Path,
-    from: &str,
-    socket: &Path,
-    mission_task: &str,
-    authority: phux_protocol::ids::AuthorityId,
-) -> Result<TaskSession, ExitCode> {
-    if let Some(parent) = dest.parent()
-        && let Err(err) = std::fs::create_dir_all(parent)
-    {
-        error!("could not create {}: {err}", parent.display());
-        return Err(ExitCode::FAILURE);
-    }
-    let dest_str = dest.to_string_lossy().into_owned();
-    if let Err(err) = git_bytes(repo, &["worktree", "add", "-b", branch, &dest_str, from]) {
-        error!("{err}");
-        return Err(ExitCode::FAILURE);
-    }
-    let name = session_name_for(dest);
-    let socket_path = socket.to_path_buf();
-    fire_worktree_created(dest, branch, repo, &name, &socket_path);
-    let rt = cli_runtime()?;
-    match rt.block_on(seed_mission_session(
-        &socket_path,
-        &name,
-        dest,
-        mission_task,
-        authority,
-    )) {
-        Ok(phux_client::session::CreateOutcome::Created(_)) => Ok(TaskSession { session: name }),
-        Ok(
-            phux_client::session::CreateOutcome::Committed { receipt }
-            | phux_client::session::CreateOutcome::LaunchFailed { receipt, .. },
-        ) => Err(crate::commands::json_err::emit(
-            false,
-            &new::committed_session_error(&name, &receipt),
-            1,
-        )),
-        Ok(phux_client::session::CreateOutcome::ReadRefused(reason)) => {
-            error!("could not seed mission session: {reason}");
-            Err(ExitCode::FAILURE)
-        }
-        Ok(phux_client::session::CreateOutcome::Refused(refusal)) => {
-            error!(
-                "could not seed mission session: {}",
-                phux_client::org::refusal_sentence(&refusal)
-            );
-            Err(ExitCode::FAILURE)
-        }
-        Err(SeedMissionError::Create(error)) => Err(new::report_create_session_error(
-            &server_target::ServerTarget::local(socket),
-            false,
-            error,
-        )),
-        Err(SeedMissionError::Setup(error)) => {
-            error!("{error}");
-            Err(ExitCode::FAILURE)
-        }
-    }
-}
-
-/// Setup failures precede creation; typed creation failures retain operation recovery.
-enum SeedMissionError {
-    Setup(String),
-    Create(phux_client::session::CreateSessionError),
-}
-
-async fn seed_mission_session(
-    socket: &Path,
-    name: &str,
-    dest: &Path,
-    mission_task: &str,
-    authority: phux_protocol::ids::AuthorityId,
-) -> Result<phux_client::session::CreateOutcome, SeedMissionError> {
-    use phux_client::session::{CreateSessionRequest, create_session};
-    let mut conn = server_target::ServerTarget::local(socket)
-        .connect()
-        .await
-        .map_err(|error| SeedMissionError::Setup(error.to_string()))?;
-    if super::super::mission_start::owner_on(&mut conn)
-        .await
-        .map_err(SeedMissionError::Setup)?
-        != authority
-    {
-        return Err(SeedMissionError::Setup(format!(
-            "mission session belongs to authority {authority}"
-        )));
-    }
-    let cwd = dest
-        .to_str()
-        .ok_or_else(|| SeedMissionError::Setup("mission worktree path is not UTF-8".to_owned()))?;
-    let mut attrs = phux_client::project_identity::creation_attrs(
-        dest,
-        &super::super::ls::local_hostname(),
-        None,
-    );
-    attrs.extend(own_directory(dest));
-    attrs.push(("mission.task".to_owned(), mission_task.to_owned()));
-    let request = CreateSessionRequest {
-        name,
-        command: None,
-        cwd: Some(cwd),
-        env: &BTreeMap::new(),
-        agent_session: None,
-        idempotency_key: None,
-        lifetime: phux_protocol::wire::frame::SessionLifetime::Persistent,
-        attrs: &attrs,
+        open: false,
     };
-    create_session(&mut conn, &request, &mut Vec::new())
-        .await
-        .map_err(SeedMissionError::Create)
+    verbs::worktree::bind(&socket.unwrap_or_else(default_socket_path), want)
 }
 
 /// Report what `new` / `open` just bound: the bare session name for a human,
 /// the full document for a machine.
-fn emit_binding(
+pub(crate) fn emit_binding(
     json: bool,
     branch: Option<&str>,
     path: &Path,

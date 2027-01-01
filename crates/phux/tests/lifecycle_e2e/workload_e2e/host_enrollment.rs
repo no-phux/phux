@@ -8,7 +8,7 @@ fn host_add_enrolls_a_certificate_a_paired_listener_admits_until_revoked() {
     // Bound on every address, so the listener is a secure one that asks for
     // the pairing token as a real remote's does; dialed on loopback.
     let _server = far.serve("0.0.0.0:0");
-    let port = bound_quic_port(&far.root.join("s.sock"));
+    let port = bound_quic_port(&far.root.join(SOCKET));
     let quic = format!("127.0.0.1:{port}");
 
     let add = [
@@ -34,7 +34,7 @@ fn host_add_enrolls_a_certificate_a_paired_listener_admits_until_revoked() {
     // `phux pair revoke` covers enrolled certificates: a live connection
     // with that certificate ends, and the next one is refused.
     let mut live = RawSession::open(&entry, port);
-    live.await_hello_ok();
+    live.await_welcome();
     let revoked = far.phux(&["pair", "revoke", &second]);
     assert!(revoked.status.success(), "{}", text(&revoked.stderr));
     assert_revoked(&mut live);
@@ -45,7 +45,7 @@ fn host_add_enrolls_a_certificate_a_paired_listener_admits_until_revoked() {
         text(&refused.stdout)
     );
     let mut next = RawSession::open(&entry, port);
-    let frames = next.frames_until_close();
+    let frames = next.messages_until_close();
     assert!(
         frames.is_empty(),
         "a refused connection gets no frame: {frames:?}"
@@ -176,20 +176,16 @@ fn assert_reenrollment(
 /// the `DETACHED` it flushes first, best effort, names the
 /// revocation when it arrives before the close.
 fn assert_revoked(live: &mut RawSession) {
-    use phux_protocol::wire::frame::{DetachReason, FrameKind};
-    let frames = live.frames_until_close();
+    let frames = live.messages_until_close();
     let reason = live.close_reason();
     assert!(
-        reason.starts_with("Some("),
+        reason.contains("ApplicationClosed"),
         "the server closed the revoked connection: {reason}; frames: {frames:?}"
     );
     for frame in &frames {
-        if let FrameKind::Detached { reason, .. } = frame {
-            assert_eq!(
-                *reason,
-                Some(DetachReason::AuthorizationRevoked),
-                "{frames:?}"
-            );
+        if let ToClient::Detached(detached) = frame {
+            let revoked = DetachReason::AuthorizationRevoked as u8;
+            assert_eq!(detached.reason, Some(revoked), "{frames:?}");
         }
     }
 }
@@ -213,7 +209,7 @@ impl Enrolled {
         let far = FarHost::new(dir.path());
         let ssh = far.fake_ssh(dir.path());
         let server = far.serve("0.0.0.0:0");
-        let port = bound_quic_port(&far.root.join("s.sock"));
+        let port = bound_quic_port(&far.root.join(SOCKET));
         let quic = format!("127.0.0.1:{port}");
         let add: Vec<String> = [
             "host",
@@ -330,5 +326,27 @@ fn assert_rolled_forward(host: &Enrolled, doc: &serde_json::Value, previous: &st
         .expect("the previous credential was revoked");
     assert!(enrolled_at < revoked_at, "{calls}");
     assert!(!calls.contains("--replace "), "{calls}");
+    current
+}
+
+/// A renewal: the new key has the place of `previous`, and nothing else was
+/// asked of the far host. Returns the new id.
+fn assert_renewed(host: &Enrolled, doc: &serde_json::Value, previous: &str) -> String {
+    let enrollment = &doc["enrollment"];
+    assert_eq!(enrollment["status"], "enrolled", "{doc}");
+    assert_eq!(enrollment["previous_credential_id"], previous, "{doc}");
+    assert_eq!(enrollment["previous_revoked"], true, "{doc}");
+    assert_eq!(enrollment["warnings"], serde_json::json!([]), "{doc}");
+    let current = enrollment["credential_id"]
+        .as_str()
+        .expect("credential_id")
+        .to_owned();
+    let credentials = host.far.credentials();
+    let is_listed = |id: &str| credentials.iter().any(|one| one["credential_id"] == id);
+    assert!(is_listed(&current) && !is_listed(previous), "{credentials:?}");
+    assert_eq!(host.whoami(), current);
+    let calls = host.calls();
+    assert_eq!(calls.matches("workload ").count(), 2, "{calls}");
+    assert_eq!(calls.matches("workload renew").count(), 2, "{calls}");
     current
 }

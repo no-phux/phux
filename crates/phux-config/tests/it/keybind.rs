@@ -62,6 +62,35 @@ fn parse_chord_grammar() {
     assert_eq!(parse_chord_sequence("C-b c").unwrap(), [ck("C-b"), ck("c")]);
 }
 
+/// Each pair is one key in both spellings. `blood/client/input/keymap_tests.blood` has the same.
+#[test]
+fn modifiers_in_words_name_the_same_keys() {
+    let pairs = [
+        ("ctrl-a", "C-a"),
+        ("ctrl-shift-t", "C-S-t"),
+        ("ctrl-T", "C-T"),
+        ("alt-pageup", "M-PageUp"),
+        ("cmd-left", "D-Left"),
+        ("shift-tab", "BackTab"),
+        ("ctrl-minus", "C--"),
+        ("ctrl--", "C--"),
+        ("ctrl-,", "C-,"),
+        ("f5", "F5"),
+        ("escape", "Esc"),
+        ("C-alt-x", "C-M-x"),
+    ];
+    for (words, letters) in pairs {
+        assert_eq!(ck(words), ck(letters), "{words:?}");
+    }
+    assert_eq!(
+        parse_chord_sequence("ctrl-b v").unwrap(),
+        [ck("C-b"), ck("v")]
+    );
+    for wrong in ["ctrl-", "ctrl", "control-a", "Ctrl-a", "f25"] {
+        assert!(parse_chord(wrong).is_err(), "{wrong:?}");
+    }
+}
+
 #[test]
 fn parse_errors_for_malformed_specs() {
     assert!(matches!(

@@ -14,11 +14,9 @@ pub(crate) enum QuicLink {
     Quinn {
         endpoint: quinn::Endpoint,
         connection: quinn::Connection,
-        /// Whether the connection may carry per-Terminal streams: a plain
-        /// QUIC stream, not an end-to-end session a relay splices
-        /// (docs/protocol.md#quic-stream-routing, "Relay": such a consumer
-        /// stays on the single-stream shape).
-        terminal_streams: bool,
+        /// Whether a relay splices this end-to-end session, so that the
+        /// connection's address is the relay's.
+        relayed: bool,
     },
     /// A direct iroh connection, carrying one end-to-end session.
     #[cfg(feature = "iroh")]
@@ -31,11 +29,11 @@ impl QuicLink {
         match self {
             Self::Quinn {
                 connection,
-                terminal_streams,
+                relayed,
                 ..
             } => {
                 let addr = connection.remote_address();
-                if !terminal_streams {
+                if *relayed {
                     policy.relay(addr)?;
                 }
                 policy.transport("quic", None)?;
@@ -53,22 +51,6 @@ impl QuicLink {
             }
             #[cfg(feature = "iroh")]
             Self::Iroh(link) => link.connection.close(0_u32.into(), CLOSE_REASON),
-        }
-    }
-
-    /// The connection's smoothed round-trip estimate.
-    #[cfg_attr(
-        not(feature = "iroh"),
-        expect(
-            clippy::unnecessary_wraps,
-            reason = "an iroh path may have no estimate yet"
-        )
-    )]
-    pub(super) fn rtt(&self) -> Option<std::time::Duration> {
-        match self {
-            Self::Quinn { connection, .. } => Some(connection.rtt()),
-            #[cfg(feature = "iroh")]
-            Self::Iroh(link) => link.rtt(),
         }
     }
 

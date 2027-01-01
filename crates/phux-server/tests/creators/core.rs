@@ -227,6 +227,22 @@ impl Server {
         self.ask_with(op, Vec::new(), None)
     }
 
+    /// Ask for a new "job" of the creator with this name.
+    pub fn open_job(&self, creator: &str) -> Result<BlockKey, Failed> {
+        let options = Opaque {
+            format: "x/1".into(),
+            bytes: "".into(),
+        };
+        let new = new_block(&creator.parse().unwrap(), &"job".parse().unwrap(), &options);
+        let op = Op::Open {
+            block: Box::new(new),
+            at: nowhere(),
+            on: None,
+        };
+        let opened = self.ask_with(op, vec![options], None)?;
+        Ok(opened.reply.blocks[0].block)
+    }
+
     pub fn ask_with(
         &self,
         op: Op,
@@ -426,7 +442,7 @@ impl Core for Server {
         flavor: &FlavorName,
         saved: Opaque,
     ) -> Local<Result<Review, Refused>> {
-        let waiting = self.with(|registry, _| registry.review(creator, flavor, saved));
+        let waiting = self.with(|registry, _| registry.review(creator, flavor, saved, None));
         Box::pin(async move {
             let review = answer(waiting?).await;
             review.unwrap_or_else(|| Err(Refused::new("nobody can say")))
@@ -443,6 +459,7 @@ impl Core for Server {
         let method = Method {
             name: used.method,
             args: used.args,
+            names: None,
             from: used.from,
             operation,
         };
@@ -457,7 +474,12 @@ impl Core for Server {
     }
 
     fn answer(&self, block: BlockKey, given: Answer) -> Local<AnswerVerdict> {
-        let waiting = self.with(|registry, now| registry.answer(block, given, now));
+        let as_person = if given.by == owner().attribution() {
+            Ok(())
+        } else {
+            Err("not the owner".to_owned())
+        };
+        let waiting = self.with(|registry, now| registry.answer(block, given, as_person, now));
         Box::pin(async move {
             match waiting {
                 Ok(waiting) => answer(waiting).await.unwrap_or(AnswerVerdict::Unknown),

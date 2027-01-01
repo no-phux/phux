@@ -3,7 +3,7 @@
 use super::grant::{ScopeGrant, TerminalScopeSet, check_order};
 use super::reader::{Reader, push_count, push_selector};
 use super::selector::Selector;
-use super::verbs::{checked_verbs, intersect_verbs, merged_held, unheld};
+use super::verbs::{checked_verbs, merged_held};
 use super::{MAX_CLAUSES, MAX_EFFECTIVE_BYTES, ScopeError, ScopeSchema};
 use crate::kinds::{Verb, Verbs};
 
@@ -122,12 +122,6 @@ impl EffectiveScopeSet {
         })
     }
 
-    /// Whether any clause holds a verb for approval.
-    #[must_use]
-    pub fn holds_any(&self) -> bool {
-        self.clauses.iter().any(|clause| !clause.held.is_empty())
-    }
-
     /// The same clauses with every held verb removed: what the grant admits
     /// without a decision. A clause left with no verb is dropped.
     #[must_use]
@@ -136,7 +130,7 @@ impl EffectiveScopeSet {
             .clauses
             .iter()
             .map(|clause| EffectiveClause {
-                verbs: unheld(clause.verbs, clause.held),
+                verbs: clause.verbs.without(clause.held),
                 held: Verbs::EMPTY,
                 ..clause.clone()
             })
@@ -210,7 +204,7 @@ fn read_clause(
 }
 
 fn clause_for(want: &ScopeGrant, cap: &ScopeGrant) -> Option<EffectiveClause> {
-    let verbs = intersect_verbs(want.verbs, cap.verbs);
+    let verbs = want.verbs.intersect(cap.verbs);
     if verbs.is_empty() || !want.selector.may_overlap(&cap.selector) {
         return None;
     }
@@ -218,7 +212,7 @@ fn clause_for(want: &ScopeGrant, cap: &ScopeGrant) -> Option<EffectiveClause> {
         requested: want.selector.clone(),
         ceiling: cap.selector.clone(),
         verbs,
-        held: intersect_verbs(verbs, want.held.union(cap.held)),
+        held: verbs.intersect(want.held.union(cap.held)),
     })
 }
 

@@ -348,17 +348,17 @@ impl rustls::sign::Signer for DeviceTlsSigner {
 
 /// A software P-256 key behind the [`DeviceSigner`] seam, for tests and for
 /// embedders with no keystore. The key lives in this process.
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 pub struct SoftwareSigner(rcgen::KeyPair);
 
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 impl std::fmt::Debug for SoftwareSigner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("SoftwareSigner(..)")
     }
 }
 
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 impl SoftwareSigner {
     /// A fresh key.
     ///
@@ -372,7 +372,7 @@ impl SoftwareSigner {
     }
 }
 
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 impl DeviceSigner for SoftwareSigner {
     fn public_point(&self) -> Vec<u8> {
         rcgen::PublicKeyData::der_bytes(&self.0).to_vec()

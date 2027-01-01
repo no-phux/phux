@@ -27,6 +27,9 @@ pub struct Status {
     pub progress: Option<Kept<Progress>>,
     /// One plain line, at most 256 bytes.
     pub note: Option<String>,
+    /// More about it, as its creator writes that: at most 4096 bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Json>,
 }
 
 /// What a block is doing.
@@ -106,6 +109,11 @@ pub struct Size {
     /// One cell's width and height in pixels, when known.
     pub cell: Option<(u16, u16)>,
 }
+
+/// How dense the display is, in percent of one pixel for each point, for a size
+/// in pixels: 200 when two make one point. Absent: nothing is known, so 100. A
+/// field of its own, since the bytes of a size were published without it.
+pub(super) type Scale = Option<u16>;
 
 impl SizeUnit {
     const NAMES: [(Self, &'static str); 3] = [

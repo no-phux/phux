@@ -1,7 +1,7 @@
 //! Byte goldens for `FORWARD_OPEN`, `FORWARD_READ`, `FORWARD_WRITE`,
 //! `FORWARD_CLOSE`, the registry's `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`,
 //! `FORWARD_LIST`, and `FORWARD_STOP`, their replies, and the forward
-//! events, in the `xxd` style of `file_transfer_snapshots.rs`, checked by
+//! events, in the `xxd` style of `frame_wire_snapshots.rs`, checked by
 //! `wire_snapshots.rs`.
 
 use phux_protocol::forward::{

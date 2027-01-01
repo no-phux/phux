@@ -72,6 +72,10 @@ pub struct Flavor {
     /// Input formats it takes. Empty: it can't be typed into.
     #[serde(default)]
     pub input: Vec<String>,
+    /// What typing into it needs, and holding its keyboard. [`Verb::Input`]
+    /// is always part of it.
+    #[serde(default = "typing")]
+    pub input_need: Kept<Need>,
     /// What can be asked of a block of this flavor. The same name may need
     /// more on another flavor.
     #[serde(default)]
@@ -82,6 +86,13 @@ pub struct Flavor {
     /// What its size counts.
     #[serde(default)]
     pub size: Open<SizeUnit>,
+    /// Whether what is started may use the ssh keys that people lend.
+    #[serde(default)]
+    pub uses_ssh_keys: bool,
+    /// Whether its creator sees which program reads the input, so that input
+    /// can be for that program alone.
+    #[serde(default)]
+    pub knows_reader: bool,
     /// What phux must know about its blocks.
     pub facts: Kept<Facts>,
 }
@@ -89,6 +100,14 @@ pub struct Flavor {
 fn create() -> Kept<Need> {
     Need {
         verbs: vec![Verb::Create.into()],
+        class: None,
+    }
+    .into()
+}
+
+fn typing() -> Kept<Need> {
+    Need {
+        verbs: vec![Verb::Input.into()],
         class: None,
     }
     .into()
@@ -183,6 +202,14 @@ pub struct MethodSpec {
     /// while someone else alone may type.
     #[serde(default)]
     pub drives: bool,
+    /// Which argument names another block. The server looks that up before the
+    /// creator hears of the call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<BlockArg>,
+    /// Whether a caller needs that on the session the block is in, instead of
+    /// on the block.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_session: bool,
     /// JSON Schema text for the arguments.
     pub args_schema: Option<String>,
     /// JSON Schema text for the result.
@@ -192,6 +219,18 @@ pub struct MethodSpec {
     pub repeat: Open<Repeat>,
     /// How long it may take.
     pub timeout_ms: u32,
+}
+
+/// An argument that is the key of a block. The arguments are a JSON object.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BlockArg {
+    /// The name of the argument.
+    pub arg: String,
+    /// What a caller needs on that block.
+    pub need: Kept<Need>,
+    /// Whether the creator may bind its own block to that one meanwhile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ties: bool,
 }
 
 /// What a method does.

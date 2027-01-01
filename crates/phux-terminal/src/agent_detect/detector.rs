@@ -7,18 +7,22 @@ use super::rules::RuleSet;
 
 use super::identity::KernelIdentity;
 use super::{
-    AgentDetector, AgentReport, Cadence, DetectedState, Edge, TICK_CONFIRMING, TICK_IDENTIFIED,
-    TICK_UNIDENTIFIED,
+    AgentDetector, AgentReport, Cadence, DetectedState, Edge, Held, TICK_CONFIRMING,
+    TICK_IDENTIFIED, TICK_UNIDENTIFIED,
 };
 
 impl AgentDetector {
     /// Inject hook evidence. The actor marks the grid dirty afterwards, so the
     /// next detector tick re-evaluates screen evidence and may supersede it.
+    /// If it `holds`, it stands as [`Held`] says, and to say the same again is
+    /// passed on too: somebody may have given it more to do since.
     pub(crate) fn report_hook_state(
         &mut self,
         state: DetectedState,
+        holds: bool,
         now: Instant,
     ) -> Option<AgentReport> {
+        self.held = if holds { Held::by(state) } else { Held::No };
         if !phux_agent_session::state::EvidenceSource::Hook.outranks(self.published_source) {
             // A live stream carries the same facts in order; keep the hook
             // pending for when the stream retracts.
@@ -28,7 +32,8 @@ impl AgentDetector {
         if self.identified.is_some() {
             self.published_source = phux_agent_session::state::EvidenceSource::Hook;
         }
-        self.publish_evidence(state, now)
+        let again = self.published.clone().filter(|r| holds && r.state == state);
+        self.publish_evidence(state, now).or(again)
     }
 
     /// Publish an `AgentSession` child's state at the `Stream` rank
@@ -40,6 +45,7 @@ impl AgentDetector {
         now: Instant,
     ) -> Option<AgentReport> {
         self.stream_state = state;
+        self.held = Held::No;
         let Some(state) = state else {
             // Withdrawing a claim publishes nothing by itself.
             self.published_source = phux_agent_session::state::EvidenceSource::Screen;
@@ -85,14 +91,28 @@ impl AgentDetector {
             current: None,
             occupant: Edge::default(),
             modes: phux_resource::proc_query::LineModes::default(),
+            ran: phux_terminal_api::agent_detect::Ran::default(),
             ports: Edge::default(),
             ports_unanswered: 0,
             pending_hook: None,
+            held: Held::No,
             published_source: phux_agent_session::state::EvidenceSource::Screen,
             live_session: None,
             live_session_held: false,
             stream_state: None,
             identity: Box::new(KernelIdentity),
+        }
+    }
+
+    /// What a hook said is over. Whether it still stood.
+    pub(crate) const fn let_go(&mut self) -> bool {
+        !matches!(std::mem::replace(&mut self.held, Held::No), Held::No)
+    }
+
+    /// Somebody may have given it what it waited for.
+    pub(crate) const fn maybe_answered(&mut self) {
+        if matches!(self.held, Held::Blocked { .. }) {
+            self.held = Held::UntilNews;
         }
     }
 

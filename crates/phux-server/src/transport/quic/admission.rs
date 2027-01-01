@@ -2,8 +2,8 @@
 
 use super::{
     ADMISSION_DEADLINE, AUTH_FAILED_CODE, Arc, LENGTH_PREFIX, MAX_TOKEN_PREAMBLE, PeerIdentity,
-    QuicAccepted, QuicAdmission, QuicMuxReader, QuicWriter, SendWindow, TransportType, debug,
-    enroll, negotiated_alpn, read_exact_quic, warn, workload_credential,
+    QuicAccepted, QuicAdmission, QuicReader, QuicWriter, SendWindow, TransportType, debug, enroll,
+    negotiated_alpn, read_exact_quic, warn, workload_credential,
 };
 
 /// Keep the receive timestamp with its handshake before admission is polled.
@@ -139,13 +139,10 @@ pub(super) async fn admit_connection(
         source_addr: Some(remote.ip()),
     };
 
-    let window = SendWindow::new(conn.clone());
-    let writer = QuicWriter::from_stream(send, window.clone());
-    let mut reader = QuicMuxReader::new(recv, conn, window);
-    reader.diagnostics = Some(writer.diagnostic_tracker());
+    let window = SendWindow::new(conn);
     Some((
-        reader,
-        writer,
+        QuicReader::from_stream(recv),
+        QuicWriter::from_stream(send, window),
         crate::auth::ConnectionIdentity {
             peer,
             credential,
@@ -188,7 +185,7 @@ async fn serve_other_alpn(
     satellites: Option<(crate::hub::adopt::SatelliteAdopter, quinn::Endpoint)>,
     trace: enroll::Trace,
 ) -> Option<quinn::Connection> {
-    use phux_protocol::policy::{COORD_ALPN, ENROLL_ALPN, QUIC_ALPN, SATELLITE_ALPN, SHARE_ALPN};
+    use phux_protocol::policy::{COORD_ALPN, ENROLL_ALPN, QUIC_ALPN, SATELLITE_ALPN};
     let alpn = negotiated_alpn(&conn);
     match (alpn.as_deref(), enrollment, satellites) {
         // Never a phux connection: one exchange, then closed.
@@ -201,11 +198,6 @@ async fn serve_other_alpn(
         // closed before any stream (ADR-0182).
         (Some(SATELLITE_ALPN), _, Some((adopter, endpoint))) => {
             crate::hub::adopt::admit(conn, endpoint, workload_registry, &adopter);
-        }
-        // Never a consumer: the terminal-free share channel. Share scopes,
-        // or a positive full-join marker, and nothing else.
-        (Some(SHARE_ALPN), _, Some((adopter, _))) => {
-            crate::hub::adopt::share::admit(conn, workload_registry, &adopter);
         }
         // The only connection that becomes a phux terminal.
         (Some(QUIC_ALPN), _, _) => return Some(conn),

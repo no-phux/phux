@@ -112,26 +112,6 @@ impl LaunchSpec {
         const fn with_size(size: Option<(u16, u16)>) => size;
     }
 
-    /// Check a headless launch without consulting the host filesystem.
-    ///
-    /// # Errors
-    /// Requires explicit absolute paths and refuses terminal-only options.
-    pub fn validate_process(&self) -> Result<(), String> {
-        self.validate_command()?;
-        if self.term.is_some() || self.restore.is_some() || self.size.is_some() {
-            return Err("processes cannot use terminal settings or restore records".into());
-        }
-        if self.cwd.is_none()
-            || !self
-                .command
-                .first()
-                .is_some_and(|s| std::path::Path::new(s).is_absolute())
-        {
-            return Err("processes require an absolute program and working directory".into());
-        }
-        Ok(())
-    }
-
     /// Validate terminal launch values without filesystem or authority checks.
     /// Empty command selects the default shell. Paths use the executing OS's
     /// absolute-path rules; existence and enterability belong to the host.
@@ -205,18 +185,6 @@ pub(super) const FILTER_WORKSPACE: u8 = 2;
 pub(super) const FILTER_INTAKE: u8 = 3;
 
 pub(super) const FILTER_RESOURCE: u8 = 4;
-
-/// One resource of a `RESOURCE_MOVE_MANY` batch, with the source session
-/// revision the caller saw.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct MoveItem {
-    /// The resource to move.
-    pub resource: ResourceKey,
-    /// Its current session.
-    pub from: SessionKey,
-    /// The source session's expected revision.
-    pub from_expected: Revision,
-}
 
 /// One record's revision: a commit's resulting revision, or a revision an
 /// undo expects to still hold.
@@ -346,15 +314,4 @@ pub struct ArrangementDoc {
     pub groups: Vec<ArrangementGroup>,
 }
 
-impl ArrangementDoc {
-    /// Validate the complete encoded shape against the wire's size and depth bounds.
-    /// Server-generated incremental edits must pass this before durable commitment too.
-    ///
-    /// # Errors
-    /// Any arrangement the ordinary wire decoder would refuse.
-    pub fn validate_wire(&self) -> Result<(), super::DecodeError> {
-        let mut bytes = bytes::BytesMut::new();
-        super::arrangement::encode_arrangement_doc(self, &mut super::Encoder::new(&mut bytes));
-        super::arrangement::decode_arrangement_doc(&bytes).map(|_| ())
-    }
-}
+impl ArrangementDoc {}

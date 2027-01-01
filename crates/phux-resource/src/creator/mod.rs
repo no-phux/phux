@@ -101,9 +101,11 @@ mod linked;
 mod message;
 mod output;
 mod port;
+mod rows;
 mod tag;
 mod text;
 mod values;
+mod words;
 
 pub use access::{Access, Secret};
 pub use ask::{
@@ -111,12 +113,12 @@ pub use ask::{
     WebLink,
 };
 pub use call::{
-    Call, CallFailed, MAX_TELL_BYTES, REMEMBER_MS, StartFailed, TELL, TELL_FORMAT, TOLD_FORMAT,
-    Tell, TellResult, WhenBusy, tell_spec,
+    Call, CallFailed, MAX_TELL_BYTES, NamedBlock, REMEMBER_MS, StartFailed, TELL, TELL_FORMAT,
+    TOLD_FORMAT, Tell, TellResult, WhenBusy, tell_spec,
 };
 pub use declare::{
-    CONTRACT, Contributed, Contribution, Declaration, Delivery, Effect, EventSpec, Flavor,
-    MethodSpec, Need, OutputSpec, Repeat,
+    BlockArg, CONTRACT, Contributed, Contribution, Declaration, Delivery, Effect, EventSpec,
+    Flavor, MethodSpec, Need, OutputSpec, Repeat,
 };
 pub use declare_check::{Fault, ReadDeclaration};
 pub use input::{
@@ -124,7 +126,7 @@ pub use input::{
     InputEncoder, InputError, InputVerdict, LaneGuard, Line as TypedLine, NotQueued, Prepared,
     Receipt,
 };
-pub use linked::{BlockIo, Carried, Creator, Local, Resume, Review, Start, Started};
+pub use linked::{BlockIo, Carried, Creator, Hold, Local, Resume, Review, Start, Started};
 pub use message::{
     Answered, Asked, Bytes as OpaqueText, FromCreator, Limits, Line, LineError, MAX_LINE_BYTES,
     OnRecord, Ready, RefusedCode, Reported, ToCore, ToCreator,
@@ -139,8 +141,11 @@ pub use port::{
     Announce, Announced, BlockPort, Clear, CoreSide, CreatorPort, Gone, GoneWhy, LogWriter, Report,
     RunAnswer, RunAt, SnapshotWriter, StreamSide, StreamWriter, Undeclared,
 };
+pub use rows::Rows;
 pub use tag::{AskId, Body, Tag};
 pub use values::{
-    Activity, MAX_DIRECTORY_BYTES, MAX_LABEL_BYTES, MAX_STATUS_TEXT_BYTES, Progress, Refused, Size,
-    SizeUnit, StartHints, StartSummary, Status, Stop, vouched,
+    Activity, MAX_DETAIL_BYTES, MAX_DIRECTORY_BYTES, MAX_LABEL_BYTES, MAX_STATUS_TEXT_BYTES,
+    Progress, Refused, Size, SizeUnit, StartHints, StartSummary, Status, Stop, status_line,
+    vouched,
 };
+pub use words::{is_unseen, words};

@@ -99,7 +99,7 @@ fn required_args(usage: &str) -> Vec<String> {
 /// An isolated home, state, config and working directory, and a fresh
 /// socket nothing listens on for every verb.
 ///
-/// Some verbs start a server on their socket (`project open` does), and a
+/// Some verbs start a server on their socket (`new` does), and a
 /// work keeper with it. Each leaves a second after it idles, so none
 /// outlives the sweep by more, and none holds for ten minutes a pipe
 /// another lane's verb is read through. The socket is never shared: a
@@ -137,6 +137,8 @@ impl SweepEnv {
         cmd.env("HOME", self.dir.path().join("home"))
             .env(phux::AUTO_SPAWN_IDLE_ENV, SWEEP_IDLE_EXIT)
             .env("PHUX_WORK_IDLE_EXIT_SECS", SWEEP_IDLE_EXIT)
+            // `phux channel` asks GitHub, whose slowness is no finding about phux.
+            .env("https_proxy", "http://127.0.0.1:1")
             .current_dir(self.dir.path().join("cwd"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

@@ -124,15 +124,15 @@ const SECTIONS: &[Section] = &[
     Section {
         key: "mirrors",
         header: "[[mirrors]]",
-        summary: "Displays and windows the server keeps mirrored, each in \
-                  its own `mirror-*` session, restarted with backoff and \
-                  live-reloaded (Linux; macOS skips them).",
+        summary: "Displays and windows a 1.x server keeps mirrored. In 2.0 \
+                  it is `phux spawn --window screen`.",
     },
     Section {
         key: "producers",
         header: "[[producers]]",
         summary: "Commands kept running as document producers, each in its \
-                  own `producer-*` session, like `[[mirrors]]`.",
+                  own `producer-*` session, restarted with backoff and \
+                  live-reloaded.",
     },
     Section {
         key: "remote",
@@ -199,6 +199,20 @@ const SECTIONS: &[Section] = &[
                   ceilings enforced at dispatch).",
     },
     Section {
+        key: "plugin-settings",
+        header: "[plugin-settings]",
+        summary: "What a plugin wants to know from you, in a table named by \
+                  its id: `[plugin-settings.\"com.phux.browser\"]`. Only the \
+                  plugin reads it, so its page says what may stand there.",
+    },
+    Section {
+        key: "browser",
+        header: "[browser]",
+        summary: "A certificate that browsers trust, beside the one that \
+                  paired devices know: `certificate = \"tailscale\"`, or \
+                  the paths of two PEM files as `certificate` and `key`.",
+    },
+    Section {
         key: "audit",
         header: "[audit]",
         summary: "How the server writes its signed audit log: `reads` is \
@@ -222,14 +236,15 @@ const SECTIONS: &[Section] = &[
     Section {
         key: "organize",
         header: "[organize]",
-        summary: "Who judges where panes belong for `phux organize`: \
+        summary: "Who judges where panes belong, on a 1.x server: \
                   repository matching, or `TypeSafe`'s Jev with `jev = true`.",
     },
     Section {
         key: "update",
         header: "[update]",
         summary: "The terminal UI's background release check: `check = false` \
-                  stops it looking for a newer phux when a client attaches.",
+                  stops it looking for a newer phux while a client is attached, \
+                  and the Blood desktop app from looking once a day.",
     },
     Section {
         key: "restore",
@@ -293,6 +308,11 @@ fn scalar_rows(value: &toml::Value, path: &str, rows: &mut Vec<(String, String)>
 /// `tristate_keys_are_really_unset_in_the_schema`.
 const TRISTATE_ROWS: &[(&str, &str)] = &[
     (
+        "defaults.browser",
+        "unset — the Chrome or Chromium that is found. An argv: `chrome`, \
+         `chromium` or a path, then its arguments",
+    ),
+    (
         "defaults.browser-shim",
         "unset — on when the server has no screen (not macOS, and neither \
          `DISPLAY` nor `WAYLAND_DISPLAY` set) and was given no `BROWSER`, off \
@@ -332,16 +352,8 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
         "unset — off. `true` has the app follow a flooding pane as screens, then \
          restore its history once output stops",
     ),
-    (
-        "labs.resync-logs",
-        "unset — off. `true` logs routine terminal backpressure recovery after \
-         `phux config reload`; failed recoveries still warn",
-    ),
-    (
-        "labs.block-model",
-        "unset — off. `true` repeats every change to sessions, tabs and panes in the form \
-         phux 2.0 will use and logs any difference, after `phux config reload`",
-    ),
+    ("labs.resync-logs", "does nothing since phux 2.0"),
+    ("labs.block-model", "does nothing since phux 2.0"),
     (
         "policy.mode",
         "unset — `local`, and a configured remote listener, relay connector, \
@@ -441,6 +453,18 @@ pub(crate) fn page() -> Page {
     );
     for (key, value) in rendered_scalar_rows() {
         let _ = writeln!(body, "| `{key}` | {value} |");
+    }
+
+    body.push_str(
+        "\n## What a 2.0 server does nothing with\n\n\
+         A phux 2.0 server and its terminal UI load these and do nothing with them. \
+         `phux config check`, `phux config set` and the server's log name those that \
+         you set.\n\n\
+         | Key | Instead |\n\
+         |---|---|\n",
+    );
+    for unused in phux_config::unused::UNUSED {
+        let _ = writeln!(body, "| `{}` | {} |", unused.key, unused.instead);
     }
 
     debug_assert!(

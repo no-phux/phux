@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["crates/*"]
 # Plain `cargo build` builds the shipped executables; workspace-wide gates opt in.
-default-members = ["crates/phux", "crates/phux-mcp"]
+default-members = ["crates/phux"]
 # Browser and desktop clients have separate workspaces and toolchains.
 # `.claude` holds agent worktrees. Without it, Cargo's cached-root lookup
 # adopts this checkout as the workspace of a nested worktree's out-of-tree
@@ -16,7 +16,6 @@ rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/no-phux/phux"
 authors = ["phall <phallsignup@gmail.com>"]
-homepage = "https://github.com/no-phux/phux"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -62,14 +61,19 @@ phux-record = { path = "crates/phux-record" }
 phux-vt = { path = "crates/phux-vt" }
 phux-core = { path = "crates/phux-core" }
 phux-agent-rules = { path = "crates/phux-agent-rules" }
-phux-agent-host = { path = "crates/phux-agent-host" }
 phux-agent-session = { path = "crates/phux-agent-session" }
-phux-server = { path = "crates/phux-server" }
+phux-chat = { path = "crates/phux-chat" }
+phux-document = { path = "crates/phux-document" }
+phux-page = { path = "crates/phux-page" }
+phux-share = { path = "crates/phux-share" }
+phux-talk = { path = "crates/phux-talk" }
+phux-tile = { path = "crates/phux-tile" }
+phux-window = { path = "crates/phux-window" }
 phux-resource = { path = "crates/phux-resource" }
+phux-screen = { path = "crates/phux-screen" }
 phux-terminal = { path = "crates/phux-terminal", default-features = false }
 phux-terminal-api = { path = "crates/phux-terminal-api" }
 phux-client = { path = "crates/phux-client" }
-phux-tui = { path = "crates/phux-tui" }
 phux-client-core = { path = "crates/phux-client-core" }
 phux-client-runtime = { path = "crates/phux-client-runtime" }
 phux-config = { path = "crates/phux-config" }
@@ -88,13 +92,11 @@ phux-beneath = { path = "crates/phux-beneath" }
 quictun = { git = "https://github.com/no-phux/quictun", tag = "v0.3.0", default-features = false }
 phux-plugin = { path = "crates/phux-plugin" }
 phux-lua = { path = "crates/phux-lua" }
+phux-mcp = { path = "crates/phux-mcp" }
 phux-usage = { path = "crates/phux-usage" }
-phux-producer = { path = "crates/phux-producer" }
 phux-frozen = { path = "crates/phux-frozen" }
-# Derived code with its own attribution; see crates/phux-crash/NOTICE.
-phux-crash = { path = "crates/phux-crash" }
-# Dev-only scaffolding, compiled once for the server integration tests.
-phux-server-testkit = { path = "crates/phux-server-testkit" }
+# Dev-only: a released 1.x server for the tests of the 1.x client.
+phux-old-server = { path = "crates/phux-old-server" }
 # Dev-only frame builders for client-side tests; wasm-safe.
 phux-wire-fixtures = { path = "crates/phux-wire-fixtures" }
 
@@ -102,15 +104,12 @@ phux-wire-fixtures = { path = "crates/phux-wire-fixtures" }
 base64 = "0.23"
 thiserror = "2"
 tracing = "0.1"
-tracing-core = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 # File logging must not block the render/PTY thread or write into the TUI.
 tracing-appender = "0.2"
 # One CLI spec supplies parsing, help, completions, and generated docs.
 usage = { package = "usage-rs", version = "7.1", features = ["completions", "validation"] }
 bytes = "1"
-slotmap = "1"
-smallvec = "1.16"
 proptest = "1"
 insta = "1"
 tempfile = "3"
@@ -118,7 +117,6 @@ tempfile = "3"
 rusqlite = { version = "0.41", features = ["bundled"] }
 # Predictive echo needs both cell widths and grapheme boundaries.
 unicode-width = "0.2"
-unicode-segmentation = "1"
 # Wire compression uses the pure-Rust backend on native and wasm targets.
 flate2 = "1.1"
 # Dev-only instruction-count benchmarks; Valgrind is a separate host tool.
@@ -127,12 +125,6 @@ tokio = { version = "1", features = ["macros", "rt", "net", "io-util", "sync", "
 portable-pty = "0.9"
 # Pairing renders text QR codes only; do not pull in the image stack.
 qrcode = { version = "0.14", default-features = false }
-# Only phux-tui links ratatui, for chrome; phux emits pane VT itself.
-# Recheck Paragraph::line_count on upgrades: its feature is semver-exempt.
-ratatui = { version = "0.30", default-features = false, features = ["std", "unstable-rendered-line-info"] }
-# ratcn: themeable components + interaction runtime over the same ratatui,
-# for TUI overlays. No backend feature: phux feeds it protocol input itself.
-ratcn = { version = "0.1", default-features = false }
 jiff = { version = "0.2.38", features = ["serde"] }
 # Agent restoration needs a provider-native session ID before spawn.
 uuid = { version = "1", features = ["v4"] }
@@ -151,7 +143,7 @@ toml_edit = "0.25"
 # Report the full config key path, not an ambiguous leaf name.
 serde_path_to_error = "0.1"
 # Pinned terminal engine; protocol's default features stay pure Rust.
-libghostty-vt = { version = "0.2", git = "https://github.com/phall1/libghostty-rs.git", rev = "2187a6574fbf572c2ff7783e288a37cb47917503", default-features = false, features = ["vendored"] }
+libghostty-vt = { version = "0.2", git = "https://github.com/phall1/libghostty-rs.git", rev = "84cae9bb799c0e3adfb647e123f31ff185da8df6", default-features = false, features = ["vendored"] }
 # Kitty graphics replay decodes f=100 PNG images.
 png = "0.18"
 # Ring backs QUIC packet protection. Omit log to avoid tracing/log unification.
@@ -172,20 +164,6 @@ strip = "debuginfo"
 panic = "abort"
 opt-level = 3
 
-# Production profile for the mobile FFI artifacts. Workspace binaries keep the
-# release profile's abort policy; UniFFI turns a Rust panic into a foreign
-# error only when it can unwind.
-[profile.ffi-release]
-inherits = "release"
-panic = "unwind"
-
-# Mobile FFI iteration keeps the panic boundary without whole-program LTO.
-[profile.ffi-dev]
-inherits = "dev"
-panic = "unwind"
-lto = false
-codegen-units = 256
-
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"
@@ -201,6 +179,11 @@ debug = "line-tables-only"
 opt-level = 0
 
 [profile.test.package."*"]
+opt-level = 1
+
+# The model is small to build, and every debug build of the server holds all
+# it does to it: random histories take minutes without this.
+[profile.test.package.phux-core]
 opt-level = 1
 
 [profile.bench]

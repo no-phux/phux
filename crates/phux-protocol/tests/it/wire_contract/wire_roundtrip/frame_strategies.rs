@@ -6,8 +6,7 @@ use super::{
     Command, CommandResult, DetachReason, ErrorCode, FocusEvent, FrameKind, GroupId, KeyAction,
     KeyEvent, ModSet, MouseAction, MouseButton, MouseEvent, PasteEvent, PasteTrust, PhysicalKey,
     ResourceId, arb_actor, arb_agent_event, arb_close_reason, arb_directory_listing_result,
-    arb_env_pair, arb_event_stamp, arb_metadata_value, arb_move_result, arb_scope,
-    arb_spawn_result,
+    arb_env_pair, arb_event_stamp, arb_metadata_value, arb_scope, arb_spawn_result,
 };
 
 pub(super) fn arb_frame_kind_input() -> impl Strategy<Value = FrameKind> {
@@ -131,15 +130,6 @@ pub(super) fn arb_frame_kind_lifecycle() -> impl Strategy<Value = FrameKind> {
         arb_plain_spawn_resource(),
         (any::<u32>(), arb_spawn_result())
             .prop_map(|(request_id, result)| { FrameKind::ResourceSpawned { request_id, result } }),
-        (any::<u32>(), arb_terminal_id(), arb_terminal_id()).prop_map(
-            |(request_id, terminal, owner_terminal)| FrameKind::MoveResource {
-                request_id,
-                terminal,
-                owner_terminal,
-            },
-        ),
-        (any::<u32>(), arb_move_result())
-            .prop_map(|(request_id, result)| { FrameKind::ResourceMoved { request_id, result } }),
         (
             arb_terminal_id(),
             proptest::option::of(any::<i32>()),
@@ -222,6 +212,7 @@ pub(super) fn arb_detach_reason() -> impl Strategy<Value = Option<DetachReason>>
         Just(Some(DetachReason::AuthenticationFailed)),
         Just(Some(DetachReason::AuthorizationRevoked)),
         Just(Some(DetachReason::AuthorizationExpired)),
+        Just(Some(DetachReason::Restarting)),
         Just(Some(DetachReason::InternalError)),
     ]
 }

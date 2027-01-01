@@ -409,3 +409,37 @@ fn only_an_agents_conversation_converses() -> Result<(), String> {
     assert_eq!(converse, [block_key(key(11))]);
     Ok(())
 }
+
+#[test]
+fn records_that_contradict_each_other_are_refused() -> Result<(), String> {
+    type Spoils = fn(&mut Session);
+    let cases: [(Spoils, &str); 5] = [
+        (
+            |row| row.members.clear(),
+            "missing from its session's members",
+        ),
+        (|row| row.members.push(key(11)), "does not point back"),
+        (|row| row.members.extend(row.members.clone()), "twice"),
+        (|row| row.name = "same".to_owned(), "not unique"),
+        (
+            |row| row.lifetime = SessionLifetime::Ephemeral,
+            "intake session is ephemeral",
+        ),
+    ];
+    let org = org(vec![terminal(10, WORK)], Vec::new(), Vec::new())?;
+    let restored = |spoils: Spoils| {
+        let mut sessions: Vec<_> = org.sessions().cloned().collect();
+        sessions.iter_mut().for_each(spoils);
+        let resources = org.resources().cloned();
+        let arrangements = org.arrangements().cloned();
+        let (authority, instance) = (*org.authority(), org.instance());
+        Org::restore(authority, instance, sessions, resources, arrangements, [])
+            .map_err(|broken| broken.to_string())
+    };
+    assert_eq!(restored(|_| {})?, org);
+    for (spoils, says) in cases {
+        let refused = restored(spoils).err().unwrap_or_default();
+        assert!(refused.ends_with(says), "{says}: {refused:?}");
+    }
+    Ok(())
+}

@@ -3,8 +3,8 @@
 //! understand is left alone.
 
 use phux_core::block::{
-    ActsFor, Alias, Block, BlockKey, Chosen, Event, Home, NewBlock, Op, Open, Party, PlaceAt,
-    Reach, Record, Role, RunState, StartNow, Withdrawn,
+    ActsFor, Alias, Block, BlockKey, Chosen, Event, Home, NewBlock, NewTab, Op, Open, Party,
+    PlaceAt, Reach, Record, Role, RunState, StartNow, Withdrawn,
 };
 use phux_core::{SessionKey, Verb};
 
@@ -33,14 +33,23 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
 }
 
 fn asked(op: &Op) -> Vec<&NewBlock> {
-    let tabs = match op {
-        Op::Open { block, .. } => return vec![block],
+    if let Op::Open { block, .. } = op {
+        return vec![block];
+    }
+    new_tabs(op).iter().flat_map(blocks_of).collect()
+}
+
+pub fn new_tabs(op: &Op) -> &[NewTab] {
+    match op {
         Op::TabOpen { tab, .. } => std::slice::from_ref(tab),
         Op::SessionCreate { tabs, .. } | Op::SessionEnsure { tabs, .. } => tabs,
-        _ => return Vec::new(),
-    };
-    let stacks = tabs.iter().flat_map(|tab| tab.layout.leaves());
-    stacks.flat_map(|stack| &stack.blocks).collect()
+        _ => &[],
+    }
+}
+
+pub fn blocks_of(tab: &NewTab) -> impl Iterator<Item = &NewBlock> {
+    let stacks = tab.layout.leaves().into_iter();
+    stacks.flat_map(|stack| &stack.blocks)
 }
 
 /// New blocks are what was asked for, and each has a number of its own.
@@ -297,6 +306,8 @@ fn demands(case: &Case<'_>, out: &mut Faults) {
     let edited = match case.op {
         Op::Place { block: key, .. }
         | Op::BlockRename { block: key, .. }
+        | Op::BlockTag { block: key, .. }
+        | Op::BlockNotices { block: key, .. }
         | Op::SetReach { block: key, .. }
         | Op::SetActsFor { block: key, .. }
         | Op::Rebind { block: key, .. }
@@ -334,7 +345,11 @@ fn rights(case: &Case<'_>, out: &mut Faults) {
         return;
     };
     let named: Vec<(Verb, Record)> = match case.op {
-        Op::Place { block, .. } | Op::BlockRename { block, .. } | Op::SetReach { block, .. } => {
+        Op::Place { block, .. }
+        | Op::BlockRename { block, .. }
+        | Op::BlockTag { block, .. }
+        | Op::BlockNotices { block, .. }
+        | Op::SetReach { block, .. } => {
             vec![(Verb::Organize, Record::Block(*block))]
         }
         Op::Swap { a, b } => [a, b]

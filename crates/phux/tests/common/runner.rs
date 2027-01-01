@@ -10,29 +10,27 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
+/// The `phux` under test: `$PHUX_TEST_BIN`, such as one from a packed
+/// archive, else the one built with the tests.
 pub fn phux_bin() -> &'static str {
     static PHUX: OnceLock<String> = OnceLock::new();
     PHUX.get_or_init(|| {
-        ["CARGO_BIN_EXE_phux", "NEXTEST_BIN_EXE_phux"]
-            .into_iter()
-            .find_map(|key| std::env::var(key).ok())
-            .expect("run under `cargo test` or `cargo nextest`, which export the phux binary path")
+        [
+            "PHUX_TEST_BIN",
+            "CARGO_BIN_EXE_phux",
+            "NEXTEST_BIN_EXE_phux",
+        ]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok())
+        .expect("run under `cargo test` or `cargo nextest`, which export the phux binary path")
     })
 }
 
-/// The `phux-mcp` binary: `$PHUX_TEST_MCP_BIN`, else the one a workspace
-/// build put beside `phux`.
-pub fn mcp_bin() -> std::path::PathBuf {
-    if let Some(path) = std::env::var_os("PHUX_TEST_MCP_BIN") {
-        return path.into();
-    }
-    let built = Path::new(phux_bin()).with_file_name("phux-mcp");
-    assert!(
-        built.exists(),
-        "{} is missing: build the workspace (`cargo nextest run --workspace`) or set PHUX_TEST_MCP_BIN",
-        built.display()
-    );
-    built
+/// `phux mcp`, the tool server, of the `phux` under test.
+pub fn mcp() -> std::process::Command {
+    let mut command = std::process::Command::new(phux_bin());
+    command.arg("mcp");
+    command
 }
 
 pub fn manifest_dir() -> &'static Path {

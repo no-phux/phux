@@ -121,14 +121,6 @@ pub(super) fn encode_command_value(value: &CommandValue, enc: &mut Encoder<'_>) 
             enc.write_u64_be(ack.next_offset);
             enc.write_option(ack.path.as_deref(), Encoder::write_str);
         }
-        CommandValue::FileChunk(chunk) => {
-            enc.write_u8(COMMAND_VALUE_TAG_FILE_CHUNK);
-            enc.write_u64_be(chunk.size);
-            enc.write_bytes(&chunk.data);
-            enc.write_option(chunk.sha256.as_ref(), |e, digest| {
-                e.write_raw(digest);
-            });
-        }
         CommandValue::OrganizationPage(page) => {
             enc.write_u8(crate::wire::frame::COMMAND_VALUE_TAG_ORGANIZATION_PAGE);
             crate::wire::frame::org::encode_organization_page(page, enc);
@@ -140,10 +132,6 @@ pub(super) fn encode_command_value(value: &CommandValue, enc: &mut Encoder<'_>) 
         CommandValue::Committed(committed) => {
             enc.write_u8(crate::wire::frame::COMMAND_VALUE_TAG_COMMITTED);
             crate::wire::frame::org::encode_committed(committed, enc);
-        }
-        CommandValue::Delegation(delegation) => {
-            enc.write_u8(crate::wire::frame::COMMAND_VALUE_TAG_DELEGATION);
-            crate::wire::frame::org::encode_delegation(delegation, enc);
         }
         CommandValue::Checkout(answer) => {
             enc.write_u8(crate::wire::frame::COMMAND_VALUE_TAG_CHECKOUT);
@@ -196,16 +184,6 @@ pub(super) fn decode_command_value(dec: &mut Decoder<'_>) -> Result<CommandValue
                 path,
             }))
         }
-        COMMAND_VALUE_TAG_FILE_CHUNK => {
-            let size = dec.read_u64_be()?;
-            let data = dec.read_bytes()?;
-            if data.len() > MAX_FILE_UPLOAD_CHUNK {
-                return Err(DecodeError::FileUploadLimitExceeded);
-            }
-            let data = data.to_vec();
-            let sha256 = decode_optional_sha256(dec)?;
-            Ok(CommandValue::FileChunk(FileChunk { size, data, sha256 }))
-        }
         crate::wire::frame::COMMAND_VALUE_TAG_ORGANIZATION_PAGE => {
             Ok(CommandValue::OrganizationPage(Box::new(
                 crate::wire::frame::org::decode_organization_page(dec)?,
@@ -216,9 +194,6 @@ pub(super) fn decode_command_value(dec: &mut Decoder<'_>) -> Result<CommandValue
         )),
         crate::wire::frame::COMMAND_VALUE_TAG_COMMITTED => Ok(CommandValue::Committed(Box::new(
             crate::wire::frame::org::decode_committed(dec)?,
-        ))),
-        crate::wire::frame::COMMAND_VALUE_TAG_DELEGATION => Ok(CommandValue::Delegation(Box::new(
-            crate::wire::frame::org::decode_delegation(dec)?,
         ))),
         crate::wire::frame::COMMAND_VALUE_TAG_CHECKOUT => Ok(CommandValue::Checkout(Box::new(
             crate::checkout::decode_answer(dec.read_bytes()?).map_err(checkout_decode_error)?,
@@ -272,4 +247,13 @@ const fn endpoint_decode_error(error: crate::agent_endpoint::EndpointDecodeError
             }
         }
     }
+}
+
+/// Write one piece of a file, by itself in protocol 2.
+pub(crate) fn write_file_chunk(chunk: &FileChunk, enc: &mut Encoder<'_>) {
+    enc.write_u64_be(chunk.size);
+    enc.write_bytes(&chunk.data);
+    enc.write_option(chunk.sha256.as_ref(), |e, digest| {
+        e.write_raw(digest);
+    });
 }

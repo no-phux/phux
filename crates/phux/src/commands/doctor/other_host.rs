@@ -5,27 +5,20 @@
 
 use std::process::ExitCode;
 
-use phux_client::org::OrgError;
-
 use super::checklist;
-use crate::commands::json_err::{self, CliError, codes};
-use crate::commands::remote_target;
-use crate::commands::server_target::{self, ServerSpec, ServerTarget};
+use crate::commands::json_err::Refusal;
 use crate::commands::sh_quote;
 
 /// Exit 0 when the list came back (an item that is off is not a failure, as
 /// locally), 1 when it could not be had.
-pub(crate) fn run(json: bool, spec: ServerSpec) -> ExitCode {
-    let host = spec.remote.clone().unwrap_or_default();
-    let (rt, target) = match spec.prepare("doctor", json) {
-        Ok(prepared) => prepared,
-        Err(code) => return code,
-    };
-    let doc = match rt.block_on(fetch(&target)) {
-        Ok(doc) => doc,
-        Err(OrgError::Attach(err)) => return target.report_unreachable(json, &err, "doctor"),
-        Err(err) => return json_err::emit(json, &refusal(&host, &err), 1),
-    };
+pub(crate) fn run(json: bool, host: &str) -> ExitCode {
+    match crate::commands::verbs::checklist_of(host, CHECKS_TAKE) {
+        Ok(doc) => show(json, host, &doc),
+        Err(refusal) => refusal.emit(json),
+    }
+}
+
+fn show(json: bool, host: &str, doc: &serde_json::Value) -> ExitCode {
     if json {
         return crate::output::json(&serde_json::json!({
             "schema_version": 1,
@@ -37,17 +30,11 @@ pub(crate) fn run(json: bool, spec: ServerSpec) -> ExitCode {
     let heading = format!("What works on {host}");
     out!(
         "{}",
-        super::render::text(checklist::render_doc(&doc, &heading, color, &|command| {
-            fix_from_here(&host, command)
+        super::render::text(checklist::render_doc(doc, &heading, color, &|command| {
+            fix_from_here(host, command)
         }))
     );
     ExitCode::SUCCESS
-}
-
-/// Ask `target` for its checklist.
-pub(crate) async fn fetch(target: &ServerTarget) -> Result<serde_json::Value, OrgError> {
-    let mut conn = target.connect().await.map_err(OrgError::Attach)?;
-    phux_client::checklist::fetch_on(&mut conn).await
 }
 
 /// `command`, a fix meant for `host`'s own shell, as one command run here.
@@ -60,55 +47,35 @@ pub(crate) fn fix_from_here(host: &str, command: &str) -> String {
     )
 }
 
-/// For `host add`: what the new host says about its agent integrations when
-/// some are missing, then each fix as a command run from here. Best effort
-/// and bounded; `None` when they are fine or the host can't say.
-pub(crate) fn missing_agents(host: &str) -> Option<Vec<String>> {
-    let rt = crate::commands::cli_runtime().ok()?;
-    let entry = remote_target::find_entry(&remote_target::parse_target(host).ok()?)?;
-    let server = server_target::plan_entry(&rt, &entry, "doctor").ok()?;
-    let target = ServerTarget::Remote(Box::new(server));
-    // The timer must be made inside the runtime, so the timeout is too.
-    let doc = rt
-        .block_on(async { tokio::time::timeout(ASK_TIMEOUT, fetch(&target)).await })
-        .ok()?
-        .ok()?;
-    agent_lines(host, &doc)
+/// For `host add`: what works on the new host. Bounded.
+pub(crate) fn checklist_for_add(host: &str) -> Result<serde_json::Value, Refusal> {
+    crate::commands::verbs::checklist_of(host, ASK_TIMEOUT)
 }
 
-/// The lines [`missing_agents`] prints for `host`'s checklist `doc`.
-fn agent_lines(host: &str, doc: &serde_json::Value) -> Option<Vec<String>> {
+/// What `host`'s checklist `doc` says about its agent integrations when some
+/// are missing, then each fix as a command run from here. `None` when they are
+/// fine, or nothing that is run there helps.
+pub(crate) fn agent_lines(host: &str, doc: &serde_json::Value) -> Option<Vec<String>> {
     let row = doc["items"]
         .as_array()?
         .iter()
         .find(|row| row["id"] == "agent_status" && row["status"] == "off")?;
+    let fixes = row["fix_command"].as_str().filter(|fix| !fix.is_empty())?;
     let mut lines = vec![format!(
         "On {host}: {}. Set it up from here:",
         row["reason"].as_str()?
     )];
-    for command in row["fix_command"].as_str().unwrap_or_default().lines() {
+    for command in fixes.lines() {
         lines.push(format!("  {}", fix_from_here(host, command)));
     }
     Some(lines)
 }
 
+/// How long all the checks there may take: its server gives them 30 s.
+const CHECKS_TAKE: std::time::Duration = std::time::Duration::from_secs(35);
+
 /// How long `host add` waits for the new host's checklist.
 const ASK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-fn refusal(host: &str, err: &OrgError) -> CliError {
-    match err {
-        OrgError::Unsupported => CliError::new(
-            codes::SERVER_TOO_OLD,
-            format!("{host}'s phux server is too old to report what works there"),
-            format!("update phux on {host}, then run this again"),
-        ),
-        err => CliError::new(
-            codes::TRANSPORT,
-            format!("{host} could not report what works there: {err}"),
-            format!("run `phux doctor` on {host} itself"),
-        ),
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -135,6 +102,17 @@ mod tests {
             format!("  {}", fix_from_here("mini", "pi install npm:@phux/pi"))
         );
         assert_eq!(lines.len(), 2);
+    }
+
+    /// Without one there is nothing to set up from here.
+    #[test]
+    fn nothing_is_said_where_no_command_helps() {
+        for fix in [serde_json::Value::Null, "".into()] {
+            let doc = serde_json::json!({"items": [
+                {"id": "agent_status", "status": "off", "reason": "x", "fix_command": fix},
+            ]});
+            assert_eq!(agent_lines("mini", &doc), None);
+        }
     }
 
     /// The install line runs unchanged in a POSIX shell on the host, and the

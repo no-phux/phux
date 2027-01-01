@@ -3,7 +3,6 @@
 
 use std::net::SocketAddr;
 use std::path::Path;
-use std::time::Duration;
 
 /// The remote listeners the running server reports bound: what a credential
 /// minted now can actually authenticate against.
@@ -13,9 +12,22 @@ pub(super) struct LiveListeners {
     pub(super) wss: Option<String>,
     /// The bound QUIC listener's address.
     pub(super) quic: Option<String>,
+    /// Where QUIC is open right now. It is not `quic` while phux 1.x has that
+    /// port and another stands in for it.
+    pub(super) quic_now: Option<String>,
 }
 
 impl LiveListeners {
+    /// Open where they are configured.
+    #[cfg(test)]
+    pub(super) fn at(wss: Option<&str>, quic: Option<&str>) -> Self {
+        Self {
+            wss: wss.map(str::to_owned),
+            quic: quic.map(str::to_owned),
+            quic_now: quic.map(str::to_owned),
+        }
+    }
+
     /// The wss bind as a socket address, when it parses as one.
     pub(super) fn wss_addr(&self) -> Option<SocketAddr> {
         self.wss.as_deref().and_then(|addr| addr.parse().ok())
@@ -25,12 +37,17 @@ impl LiveListeners {
     pub(super) fn quic_addr(&self) -> Option<SocketAddr> {
         self.quic.as_deref().and_then(|addr| addr.parse().ok())
     }
+
+    /// Where QUIC is open right now, when it parses as a socket address.
+    pub(super) fn quic_now_addr(&self) -> Option<SocketAddr> {
+        self.quic_now.as_deref().and_then(|addr| addr.parse().ok())
+    }
 }
 
 /// Why asking the server which listeners are bound did not yield one.
 #[derive(Debug)]
 pub(super) enum ListenerQueryError {
-    /// `GET_STATE` could not be asked. The string is the refusal to print.
+    /// The server could not be asked. The string is the refusal to print.
     Unavailable(String),
     /// The server answered, and nothing is bound. `disabled` names each
     /// unhealthy row (`transport at addr disabled (reason)`).
@@ -44,37 +61,16 @@ pub(super) fn query_live_listeners(socket: &Path) -> Result<LiveListeners, Liste
             "could not build a runtime to ask the server: {err}"
         ))
     })?;
-    query_listeners_with(&runtime, socket, None)
+    let heard = runtime
+        .block_on(crate::commands::listening::listening(socket))
+        .map_err(|err| ListenerQueryError::Unavailable(no_live_server(socket, &err)))?;
+    live_listeners(heard.report.as_ref())
 }
 
-/// [`query_live_listeners`] on a runtime the caller already holds. `timeout`
-/// bounds one `GET_STATE` while waiting out a restart.
-pub(super) fn query_listeners_with(
-    runtime: &tokio::runtime::Runtime,
-    socket: &Path,
-    timeout: Option<Duration>,
-) -> Result<LiveListeners, ListenerQueryError> {
-    let asked = runtime.block_on(async {
-        let pending = phux_client::state::get_state(socket);
-        match timeout {
-            Some(limit) => match tokio::time::timeout(limit, pending).await {
-                Ok(result) => result,
-                Err(_elapsed) => Err(phux_client::attach::AttachError::Io(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "timed out asking the server which listeners are bound",
-                ))),
-            },
-            None => pending.await,
-        }
-    });
-    let view =
-        asked.map_err(|err| ListenerQueryError::Unavailable(no_live_server(socket, &err)))?;
-    live_listeners(view.snapshot().listeners())
-}
-
-/// The refusal when `GET_STATE` could not be asked at all.
+/// The refusal when the server could not be asked at all.
 pub(super) fn no_live_server(socket: &Path, err: &phux_client::attach::AttachError) -> String {
     let reason = match err {
+        _ if let Some(what) = phux_config::socket::not_a_socket(socket) => what,
         err if err.is_no_server() => {
             format!("no server is running at {}", socket.display())
         }
@@ -97,16 +93,21 @@ pub(super) fn live_listeners(
 ) -> Result<LiveListeners, ListenerQueryError> {
     use phux_protocol::wire::RemoteListenerTransport;
 
+    let bound = |transport| {
+        let mut rows = report?.listeners.iter();
+        rows.find(|slot| slot.transport == transport && slot.bound)
+    };
     let bound_addr = |transport| {
-        report?
-            .listeners
-            .iter()
-            .find(|slot| slot.transport == transport && slot.bound)
-            .map(|slot| slot.addr.clone().unwrap_or_default())
+        bound(transport)
+            // A device keeps the address it is paired with, and finds the port
+            // that stands in for it by itself.
+            .map(|slot| slot.instead_of.as_ref().or(slot.addr.as_ref()))
+            .map(|addr| addr.cloned().unwrap_or_default())
     };
     let live = LiveListeners {
         wss: bound_addr(RemoteListenerTransport::Wss),
         quic: bound_addr(RemoteListenerTransport::Quic),
+        quic_now: bound(RemoteListenerTransport::Quic).and_then(|slot| slot.addr.clone()),
     };
     // A relay tunnel or an iroh endpoint is not a listener a direct link
     // can dial; they pair through `--relay-route` and `--iroh` instead.
@@ -145,7 +146,7 @@ pub(super) fn live_listeners(
 
 #[cfg(test)]
 mod tests {
-    use phux_protocol::wire::{RemoteListenerSlot, RemoteListenersReport};
+    use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
 
     use super::{ListenerQueryError, live_listeners};
 
@@ -159,5 +160,21 @@ mod tests {
             live_listeners(Some(&report)),
             Err(ListenerQueryError::Unbound { ref disabled }) if disabled.is_empty()
         ));
+    }
+
+    /// A device is paired with the port that stays. A machine that joins dials
+    /// only what its ticket says, so that is the port open now.
+    #[test]
+    fn a_port_that_stands_in_is_where_quic_is_open_now() -> Result<(), ListenerQueryError> {
+        let quic = RemoteListenerTransport::Quic;
+        let (held, open) = ("100.64.0.2:8788", "100.64.0.2:8790");
+        let report = RemoteListenersReport::new().with_listeners(vec![
+            RemoteListenerSlot::waiting(quic, held, "in use"),
+            RemoteListenerSlot::bound(quic, open).standing_in_for(held),
+        ]);
+        let live = live_listeners(Some(&report))?;
+        assert_eq!(live.quic_addr(), held.parse().ok());
+        assert_eq!(live.quic_now_addr(), open.parse().ok());
+        Ok(())
     }
 }

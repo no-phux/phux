@@ -134,17 +134,16 @@ mod tests {
                 .build()
                 .unwrap();
             let _entered = runtime.enter();
-            let (listener, slot) =
-                super::super::build_quic_listener_for("127.0.0.1:0".parse().unwrap(), true, &env);
+            let (listener, slot) = crate::runtime::listeners::remote::build_quic_listener_for(
+                "127.0.0.1:0".parse().unwrap(),
+                true,
+                &env,
+            );
             assert!(
                 listener.is_none(),
                 "failed explicit mTLS must never fall back to bearer or anonymous QUIC"
             );
             assert!(slot.is_unhealthy());
-            assert_eq!(
-                slot.disabled_reason,
-                Some(super::super::ListenerDisabledReason::TlsSetupFailed)
-            );
         }
     }
 }

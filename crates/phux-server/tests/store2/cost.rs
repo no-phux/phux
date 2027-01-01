@@ -119,6 +119,7 @@ fn cost(blocks: usize) -> [usize; 2] {
     let rename = measure("rename", &|n| Op::BlockRename {
         block,
         name: Some(format!("name {n}")),
+        apart: None,
     });
     let opened = measure("open", &|_| open(plain(), beside(block, Side::Right)));
     [rename, opened]
@@ -162,6 +163,7 @@ fn a_commit_reads_no_block_it_does_not_change() {
         Op::BlockRename {
             block,
             name: Some("renamed".to_owned()),
+            apart: None,
         },
         open(plain(), beside(block, Side::Right)),
     ] {

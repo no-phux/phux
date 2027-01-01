@@ -329,8 +329,7 @@ pub enum AgentEvent {
         /// The new holder, or `None` when released.
         holder: Option<ActorRef>,
     },
-    /// A session's intake mark changed: an `INBOX_RESOLVE`, or an undo
-    /// restoring it.
+    /// A session's intake mark changed.
     IntakeChanged {
         /// The session.
         session: SessionKey,

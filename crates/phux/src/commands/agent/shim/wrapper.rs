@@ -213,7 +213,7 @@ in_pane() {{
       major=${{major%%[!0-9]*}}
       ;;
   esac
-  [ "${{major:-{protocol}}}" = {protocol} ]
+  case "${{major:-1}}" in 1 | 2) ;; *) return 1 ;; esac
 }}
 
 set_state() {{
@@ -226,8 +226,11 @@ set_state() {{
   stream_state "$1"
   # The attention ladder and the record cleanup.
   case "$1" in
-    blocked) run_phux ask "$target" "Claude needs attention" ;;
-    clear) run_phux agent clear "$target" ;;
+    blocked)
+      "$phux" ask --for-program "$target" "Claude needs attention" >/dev/null 2>&1 ||
+        run_phux notify --pane "$target" "Claude needs attention"
+      ;;
+    clear) (export PHUX_AGENT_KIND=claude; run_phux agent clear "$target") ;;
   esac
 }}
 
@@ -273,9 +276,7 @@ if [ "$inner" = false ] && {{ [ "$passthrough" = true ] || [ ! -t 0 ] || [ ! -t 
   exec "$real" "$@"
 fi
 
-# Chat launches already own their process context. Keep integrations, but do
-# not move them into a new pane. The CLI validates the inherited record.
-if [ "$inner" = true ] || [ -n "${{PHUX_TERMINAL_ID:-}}" ] || [ -n "${{PHUX_CHAT_RECORD:-}}" ]; then
+if [ "$inner" = true ] || [ -n "${{PHUX_TERMINAL_ID:-}}" ]; then
   set_state start
   # Runs once: INT/TERM/HUP re-enter through EXIT, and `session_end` is
   # terminal for the stream this process may have opened.
@@ -319,7 +320,6 @@ exec "$real" "$@"
 "#,
         marker = SCHEMA_MARKER,
         schema = SHIM_SCHEMA,
-        protocol = phux_protocol::PROTOCOL_VERSION.major,
         real = sh_quote(&real.to_string_lossy()),
         phux = sh_quote(&phux.to_string_lossy()),
         shim = sh_quote(&shim.to_string_lossy()),

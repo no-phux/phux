@@ -7,8 +7,8 @@
 
 use bytes::{Bytes, BytesMut};
 use phux_protocol::v2::{
-    BlockKey, BlockRef, FromClient, FromCreator, FromServer, HostKey, MessageSpec, SessionKey,
-    TabKey, ToClient, ToCreator, ToServer, Unreadable,
+    BlockKey, BlockRef, FromClient, FromCreator, FromServer, HostKey, MessageSpec, Record,
+    SessionKey, TabKey, ToClient, ToCreator, ToServer, Unreadable, Written,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -184,6 +184,11 @@ pub fn record(name: &str) -> Vec<Value> {
 pub fn sample<T: DeserializeOwned>(name: &str, n: usize) -> T {
     let mut samples = record(name);
     read(samples.swap_remove(n))
+}
+
+/// A record in a message that passes it on unread.
+fn written<T: Record>(record: Value) -> Written<T> {
+    Written::new(&read(record)).unwrap_or_else(|fault| panic!("{fault}"))
 }
 
 fn read<T: DeserializeOwned>(value: Value) -> T {

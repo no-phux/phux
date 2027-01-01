@@ -15,7 +15,9 @@
 #   S-a     Shift+a; a bare capital "A" means the same
 #   Tab     a named key: Tab, BackTab, Enter, Esc, Space, Backspace,
 #           Delete, Insert, Up, Down, Left, Right, Home, End, PageUp,
-#           PageDown, F1 to F24 (case-sensitive)
+#           PageDown, F1 to F24, in any case
+#   ctrl-a  the same as C-a; alt-, shift- and cmd- work too, and join up:
+#           ctrl-shift-left
 #   |       punctuation is the key you press, so "|" is Shift+\ on a
 #           US layout; on other layouts write S- explicitly
 #
@@ -73,6 +75,10 @@ shell-integration = false
 # on when the server has no screen (not macOS, and no DISPLAY or
 # WAYLAND_DISPLAY) and no BROWSER; true or false forces it. Read when the server starts.
 # browser-shim = true
+
+# The older place for what shows web pages in panes here. It counts while
+# `command` under `[plugin-settings."com.phux.browser"]` says nothing.
+# browser = ["chromium"]
 
 # Keep a pane inspectable after its program exits: its exit status, last
 # screen, and scrollback stay until they expire or are closed. Off by

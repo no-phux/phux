@@ -31,9 +31,6 @@
 
 pub use crate::kinds::{Verb, Verbs};
 
-/// The scope schema this build writes.
-pub const SCOPE_SCHEMA_VERSION: u8 = ScopeSchema::CURRENT.version();
-
 /// One version of the closed scope schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ScopeSchema {
@@ -47,26 +44,6 @@ pub enum ScopeSchema {
 impl ScopeSchema {
     /// The schema this build writes.
     pub const CURRENT: Self = Self::V2;
-
-    /// The schema's version number.
-    #[must_use]
-    pub const fn version(self) -> u8 {
-        match self {
-            Self::V1 => 1,
-            Self::V2 => 2,
-        }
-    }
-
-    /// The schema numbered `version`, or `None` for one this build does not
-    /// know (a reader refuses it rather than guessing).
-    #[must_use]
-    pub const fn from_version(version: u8) -> Option<Self> {
-        match version {
-            1 => Some(Self::V1),
-            2 => Some(Self::V2),
-            _ => None,
-        }
-    }
 
     /// The verb bits a grant may carry under this schema.
     #[must_use]

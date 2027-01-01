@@ -4,8 +4,8 @@ use phux_protocol::caps::CompressionSet;
 use phux_protocol::v2::server::{
     AgentRegistered, Answered, AppliedOk, BlockResult, CallerAttached, Creators, CutBegin,
     CutChunk, CutReady, DataValue, Detached, Done, EventSent, Failed, Flavors, HelloOk, HostViewed,
-    LogGap, LogRecord, NotKnown, Output, Pong, Resolved, SessionViewed, Snapshot, ViewDown,
-    ViewEnd, ViewOpened, ViewRefused,
+    LogGap, LogRecord, NotKnown, Output, Pong, Resolved, SessionViewed, ViewDown, ViewEnd,
+    ViewOpened, ViewRefused,
 };
 use phux_protocol::v2::{
     DeliveryKind, EndWhy, Failure, RunId, Secret, Stamp, ToClient, TypedToken, Verdict,
@@ -14,7 +14,7 @@ use phux_protocol::wire::frame::ErrorCode;
 
 use super::blocks::{OPERATION, SERVER};
 use super::client::{LOG, SIZE, data, opaque, stream};
-use super::{HOST, here, sample, session};
+use super::{HOST, here, sample, session, written};
 
 pub(super) fn messages() -> Vec<ToClient> {
     let mut all = answers();
@@ -39,6 +39,9 @@ fn answers() -> Vec<ToClient> {
             you: Some(sample("Attribution", 0)),
             features: Some(vec!["forward".to_owned()]),
             program: "2.0.0".to_owned(),
+            within: Some(vec!["observe@global".to_owned()]),
+            may: Some(vec!["observe".to_owned()]),
+            held: Some(vec!["input".to_owned()]),
         }
         .into(),
         Pong { nonce: 42 }.into(),
@@ -75,7 +78,7 @@ fn answers() -> Vec<ToClient> {
         .into(),
         SessionViewed {
             request_id: 4,
-            view: sample("SessionView", 0),
+            view: written(sample("SessionView", 0)),
             more: Some(true),
         }
         .into(),
@@ -173,14 +176,6 @@ fn views() -> Vec<ToClient> {
             run: RunId(2),
             from: 1,
             to: 4,
-        }
-        .into(),
-        Snapshot {
-            stream,
-            version: 6,
-            size: Some(SIZE),
-            format: "acme.a/1".into(),
-            body: data(),
         }
         .into(),
         ViewDown {

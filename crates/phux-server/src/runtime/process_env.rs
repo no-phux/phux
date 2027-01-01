@@ -60,12 +60,13 @@ pub struct ServerEnv {
     /// `[share]`, copied from the config file at startup. Not an environment
     /// variable. Off unless that table sets `enabled`.
     pub share: phux_config::ShareCfg,
+    /// `[browser]`, copied as `[share]` is.
+    pub browser: phux_config::BrowserCfg,
 }
 
 impl ServerEnv {
     /// Snapshot the variables from this process's environment. Only
-    /// process-entry binaries (`phux server`, `ws_demo_server`) should call
-    /// this; in-process embedders and tests build a [`ServerEnv`] explicitly.
+    /// a program's own entry (`phux server`) should call this; in-process embedders and tests build a [`ServerEnv`] explicitly.
     #[must_use]
     pub fn from_process() -> Self {
         Self::from_lookup(|var| std::env::var_os(var))
@@ -73,7 +74,7 @@ impl ServerEnv {
 
     /// Resolve the variables through `lookup` (a variable name to its value).
     #[must_use]
-    pub fn from_lookup(lookup: impl Fn(&str) -> Option<OsString>) -> Self {
+    pub(crate) fn from_lookup(lookup: impl Fn(&str) -> Option<OsString>) -> Self {
         let path = |var: &str| lookup(var).map(PathBuf::from);
         let non_empty = |var: &str| lookup(var).filter(|value| !value.is_empty());
         let (tls_cert, tls_key) = crate::transport::tls::operator_tls_paths(&lookup);
@@ -97,6 +98,7 @@ impl ServerEnv {
             upload_max_files: count(&lookup, "PHUX_UPLOAD_MAX_FILES"),
             ssh_program: lookup("PHUX_SSH"),
             share: phux_config::ShareCfg::default(),
+            browser: phux_config::BrowserCfg::default(),
         }
     }
 
@@ -110,7 +112,7 @@ impl ServerEnv {
 
     /// The workload authority locations: each override, else its default.
     #[must_use]
-    pub fn workload_paths(&self) -> crate::workload::WorkloadPaths {
+    pub(crate) fn workload_paths(&self) -> crate::workload::WorkloadPaths {
         crate::workload::WorkloadPaths::with_overrides(
             self.workload_ca.clone(),
             self.workload_ca_key.clone(),
@@ -123,7 +125,7 @@ impl ServerEnv {
     /// With no `[policy] mode` the server refuses to start beside one
     /// (`docs/remote.md#who-can-connect`). An empty value names nothing.
     #[must_use]
-    pub fn workload_authority_configured(&self) -> bool {
+    pub(crate) fn workload_authority_configured(&self) -> bool {
         [
             &self.workload_ca,
             &self.workload_ca_key,

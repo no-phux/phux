@@ -98,36 +98,3 @@ fn send_submit_reads_stdin_and_submits_it_once() {
     assert!(shown.contains("got[ship it]"), "{shown}");
     assert!(!shown.contains("got[]"), "one newline is dropped: {shown}");
 }
-
-#[test]
-fn send_submit_counts_events_before_a_tagged_pane_times_out() {
-    let server = cat_v_server("submit-tag");
-    server.success(&["tag", "add", "work", "batch"]);
-    server.success(&["new", "--json", "-s", "writing", "--", "/bin/cat"]);
-    server.success(&["tag", "add", "writing", "batch"]);
-    server.success(&["send-keys", "writing", "ready", "Enter"]);
-    let mut tui = common::PtyAttach::start(&server.socket, &["writing"], (80, 24), &[]);
-    tui.await_painted(&["ready"], Duration::from_secs(20));
-    tui.send(b"x");
-    common::await_value(
-        "pending input on the second pane",
-        Duration::from_secs(20),
-        || server.run(&["snapshot", "writing"]).1,
-        |text| text.contains('x'),
-    );
-    let (code, _, stderr) = server.run(&[
-        "send",
-        "--submit",
-        "--when-quiet",
-        "1s",
-        "--timeout",
-        "500ms",
-        "#batch",
-        "test",
-    ]);
-    assert_eq!(code, 124, "{stderr}");
-    assert!(
-        stderr.contains("earlier panes received 2 events"),
-        "{stderr}"
-    );
-}

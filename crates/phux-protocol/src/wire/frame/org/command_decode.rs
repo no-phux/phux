@@ -50,11 +50,10 @@ pub(in crate::wire) fn decode_org_command(
 ) -> Result<Command, DecodeError> {
     use crate::wire::frame::{
         COMMAND_TAG_ARRANGEMENT_GET, COMMAND_TAG_ARRANGEMENT_REPLACE, COMMAND_TAG_GET_ORGANIZATION,
-        COMMAND_TAG_INBOX_RESOLVE, COMMAND_TAG_ORGANIZATION_UNDO, COMMAND_TAG_RESOURCE_CREATE,
-        COMMAND_TAG_RESOURCE_MOVE, COMMAND_TAG_RESOURCE_MOVE_MANY, COMMAND_TAG_RESOURCE_RELAUNCH,
-        COMMAND_TAG_RESOURCE_REMOVE, COMMAND_TAG_RESOURCE_RENAME, COMMAND_TAG_RESOURCE_TERMINATE,
-        COMMAND_TAG_SESSION_CREATE, COMMAND_TAG_SESSION_DELETE, COMMAND_TAG_SESSION_RENAME,
-        COMMAND_TAG_SESSION_SET_LIFETIME,
+        COMMAND_TAG_ORGANIZATION_UNDO, COMMAND_TAG_RESOURCE_CREATE, COMMAND_TAG_RESOURCE_MOVE,
+        COMMAND_TAG_RESOURCE_RELAUNCH, COMMAND_TAG_RESOURCE_REMOVE, COMMAND_TAG_RESOURCE_RENAME,
+        COMMAND_TAG_RESOURCE_TERMINATE, COMMAND_TAG_SESSION_CREATE, COMMAND_TAG_SESSION_DELETE,
+        COMMAND_TAG_SESSION_RENAME,
     };
     if tag == crate::wire::frame::COMMAND_TAG_PROCESS_STOP {
         return decode_process_stop(dec);
@@ -64,10 +63,6 @@ pub(in crate::wire) fn decode_org_command(
     // a malformed body fails as malformed rather than as unknown.
     let f = Fields::read_from(dec)?;
     let command = match tag {
-        crate::wire::frame::COMMAND_TAG_GET_CREATION => Command::GetCreation {
-            operation: f.operation()?,
-            session: f.session()?,
-        },
         COMMAND_TAG_GET_ORGANIZATION => Command::GetOrganization {
             filter: f.filter.unwrap_or_default(),
             page_size: f.page_size.unwrap_or(0),
@@ -92,11 +87,6 @@ pub(in crate::wire) fn decode_org_command(
             session: f.session()?,
             name: req(f.name)?,
         },
-        COMMAND_TAG_SESSION_SET_LIFETIME => Command::SessionSetLifetime {
-            operation: f.operation()?,
-            session: f.session()?,
-            lifetime: req(f.lifetime()?)?,
-        },
         COMMAND_TAG_SESSION_DELETE => Command::SessionDelete {
             operation: f.operation()?,
             session: f.session()?,
@@ -120,12 +110,6 @@ pub(in crate::wire) fn decode_org_command(
             to: req(f.to)?,
             to_expected: req(f.to_revision)?,
         },
-        COMMAND_TAG_RESOURCE_MOVE_MANY => Command::ResourceMoveMany {
-            operation: f.operation()?,
-            to: req(f.to)?,
-            to_expected: req(f.to_revision)?,
-            items: f.move_items,
-        },
         COMMAND_TAG_RESOURCE_RENAME => Command::ResourceRename {
             operation: f.operation()?,
             resource: f.resource()?,
@@ -143,11 +127,6 @@ pub(in crate::wire) fn decode_org_command(
         COMMAND_TAG_RESOURCE_RELAUNCH => Command::ResourceRelaunch {
             operation: f.operation()?,
             resource: f.resource()?,
-            expected: f.expected()?,
-        },
-        COMMAND_TAG_INBOX_RESOLVE => Command::InboxResolve {
-            operation: f.operation()?,
-            session: f.session()?,
             expected: f.expected()?,
         },
         COMMAND_TAG_ORGANIZATION_UNDO => Command::OrganizationUndo {
@@ -171,23 +150,9 @@ pub(in crate::wire) fn decode_org_command(
             group: req(f.group)?,
             locked: req(f.locked)?,
         },
-        crate::wire::frame::COMMAND_TAG_DELEGATE_AGENT => Command::DelegateAgent {
-            operation: f.operation()?,
-            session: f.session()?,
-            ttl_secs: f.ttl_secs.unwrap_or(0),
-        },
-        crate::wire::frame::COMMAND_TAG_REVOKE_DELEGATION => Command::RevokeDelegation {
-            operation: f.operation()?,
-            credential_id: req(f.credential)?,
-        },
         crate::wire::frame::COMMAND_TAG_SESSION_KILL => Command::SessionKill {
             operation: f.operation()?,
             session: f.session()?,
-        },
-        crate::wire::frame::COMMAND_TAG_SESSION_SET_PROJECT => Command::SessionSetProject {
-            operation: f.operation()?,
-            session: f.session()?,
-            project: f.project,
         },
         _ => return Err(unknown_command(tag)),
     };

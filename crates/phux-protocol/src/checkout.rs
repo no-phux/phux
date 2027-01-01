@@ -116,6 +116,18 @@ pub enum CheckoutRequest {
         /// A commit id or a prefix of one: 4 to 64 hex digits.
         sha: String,
     },
+    /// Whether something was written. Answers [`CheckoutAnswer::Stamp`]: at
+    /// once when it is not `seen`, else as soon as it is another, and after
+    /// about 20 s in any case. Behind `features_ext2.CHECKOUT_WAIT`.
+    Wait {
+        /// The stamp of the answer before; empty for the first.
+        #[serde(default)]
+        seen: String,
+        /// Look at this one file only, from the Terminal's working directory
+        /// unless absolute. None looks at the whole checkout.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
 }
 
 impl CheckoutRequest {
@@ -147,6 +159,12 @@ pub enum CheckoutAnswer {
     PullRequest(CheckoutPullRequest),
     /// Reply to `show` (contract 2).
     Commit(CheckoutCommitDetail),
+    /// Reply to `wait`.
+    Stamp {
+        /// Another text once a changed file, the index, the branch, or the
+        /// checkout that the Terminal is in is another. Its server's own.
+        stamp: String,
+    },
     /// Reply to `stage` or `unstage` (contract 2) whose write landed but
     /// whose refreshed status could not be read; the code and message say
     /// why the read failed. Read the status again.

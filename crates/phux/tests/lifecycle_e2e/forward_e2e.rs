@@ -113,7 +113,7 @@ fn a_reverse_forward_is_listed_and_closed_from_another_client() {
         .cmd(&["forward", "close", &id])
         .output()
         .expect("forward close again");
-    assert_eq!(again.status.code(), Some(1), "{again:?}");
+    assert_eq!(again.status.code(), Some(2), "{again:?}");
 }
 
 #[test]

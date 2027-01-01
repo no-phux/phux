@@ -23,7 +23,7 @@ fn hook_done_is_immediate_and_the_next_screen_can_supersede_it() {
     let mut h = Harness::new().past_grace();
     let report = h
         .detector
-        .report_hook_state(DetectedState::Done, h.now)
+        .report_hook_state(DetectedState::Done, false, h.now)
         .expect("new edge");
     assert_eq!(report.state, DetectedState::Done);
     assert_eq!(h.state(), Some(DetectedState::Done));
@@ -38,7 +38,8 @@ fn hook_done_is_immediate_and_the_next_screen_can_supersede_it() {
 fn hook_state_waits_for_the_first_identity_poll() {
     let mut h = Harness::unidentified();
     assert_eq!(
-        h.detector.report_hook_state(DetectedState::Done, h.now),
+        h.detector
+            .report_hook_state(DetectedState::Done, false, h.now),
         None
     );
     h.launch_agent("t");
@@ -49,7 +50,8 @@ fn hook_state_waits_for_the_first_identity_poll() {
 fn pre_identity_hook_expires_before_an_unrelated_future_occupant() {
     let mut h = Harness::unidentified();
     assert_eq!(
-        h.detector.report_hook_state(DetectedState::Done, h.now),
+        h.detector
+            .report_hook_state(DetectedState::Done, false, h.now),
         None
     );
     h.now += HOOK_IDENTITY_GRACE + Duration::from_millis(1);

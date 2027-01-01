@@ -65,6 +65,12 @@ impl<T> From<T> for Open<T> {
     }
 }
 
+impl<T: Default> Default for Open<T> {
+    fn default() -> Self {
+        Self::Known(T::default())
+    }
+}
+
 impl<T: Serialize> Serialize for Open<T> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {

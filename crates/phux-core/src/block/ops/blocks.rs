@@ -1,14 +1,17 @@
 //! Requests that change what a block says about itself.
 
+use std::collections::BTreeSet;
+
 use super::answer::Refusal;
 use super::open::vouched;
 use super::work::Work;
 use crate::actor::Verb;
 use crate::block::ids::BlockRef;
 use crate::block::model::shown_with;
+use crate::block::names::TagName;
 use crate::block::party::Role;
-use crate::block::record::{Block, Detached, Home, Why};
-use crate::block::request::Op;
+use crate::block::record::{Block, Detached, Home, MAX_TAGS, Why};
+use crate::block::request::{Apart, Op};
 use crate::block::rule::Record;
 use crate::block::run::CloseTarget;
 use crate::keys::BlockKey;
@@ -16,16 +19,34 @@ use crate::keys::BlockKey;
 impl Work<'_> {
     pub(super) fn block_op(&mut self, op: &Op) -> Result<(), Refusal> {
         match op {
-            Op::BlockRename { block, name } => {
+            Op::BlockRename { block, name, apart } => {
                 self.may_edit(Record::Block(*block))?;
                 let creator = self.caller.made(self.block(*block)?);
+                let name = match (name, apart) {
+                    (Some(name), Some(apart)) => {
+                        let held = self.block(*block)?.name.as_ref();
+                        if held.is_some() && held != apart.had.as_ref() {
+                            return Ok(());
+                        }
+                        Some(self.name_apart(*block, name)?)
+                    }
+                    _ => name.clone(),
+                };
                 let mut block = self.block_mut(*block)?;
                 // What someone decided is not its creator's to change.
                 if creator && block.chosen.name {
                     return Ok(());
                 }
-                block.name.clone_from(name);
+                block.name = name;
                 block.chosen.name = !creator;
+                Ok(())
+            }
+            Op::BlockTag { block, add, remove } => self.tag(*block, add, remove),
+            Op::BlockNotices { block, notices } => {
+                self.may_edit(Record::Block(*block))?;
+                let session = self.block(*block)?.session;
+                self.may(Verb::Organize, Record::Session(session))?;
+                self.block_mut(*block)?.notices = (*notices).into();
                 Ok(())
             }
             Op::SetReach { block, reach } => {
@@ -55,6 +76,49 @@ impl Work<'_> {
             }
             _ => Ok(()),
         }
+    }
+
+    /// `name`, or that with the first number that gives a name no other block
+    /// has. What the block is called already stays if it is one of these. One
+    /// that the caller can't see does not count, or the number would tell of it.
+    fn name_apart(&self, key: BlockKey, name: &str) -> Result<String, Refusal> {
+        let is_seen = |other| self.may(Verb::Observe, Record::Block(other)).is_ok();
+        let is_free = |name: &str| {
+            let name = name.to_ascii_lowercase();
+            let mut called = self.model.blocks_called(&name);
+            !called.any(|other| other != key && is_seen(other))
+        };
+        let held = self.block(key)?.name.as_deref();
+        if let Some(held) = held.filter(|held| Apart::makes(name, held) && is_free(held)) {
+            return Ok(held.to_owned());
+        }
+        let numbered = (2_u32..).map(|n| format!("{name}-{n}"));
+        let mut all = std::iter::once(name.to_owned()).chain(numbered);
+        let free = all.find(|name| is_free(name));
+        Ok(free.unwrap_or_else(|| name.to_owned()))
+    }
+
+    /// Add and take off tags. One that is already as asked is no change, so
+    /// its revision stays. Taking off comes first, so a name in both stays.
+    fn tag(
+        &mut self,
+        key: BlockKey,
+        add: &BTreeSet<TagName>,
+        remove: &BTreeSet<TagName>,
+    ) -> Result<(), Refusal> {
+        self.may_edit(Record::Block(key))?;
+        let now = self.block(key)?.tags.clone();
+        let mut tags = now.clone();
+        tags.retain(|tag| !remove.contains(tag));
+        tags.extend(add.iter().cloned());
+        if tags.len() > MAX_TAGS {
+            return Err(Refusal::Invalid("a block has at most 32 tags"));
+        }
+        if tags == now {
+            return Ok(());
+        }
+        self.block_mut(key)?.tags = tags;
+        Ok(())
     }
 
     /// Refuse unless the caller is the server or the block's own creator.

@@ -69,7 +69,7 @@ fn stream_arms_emit_exactly_these_command_lines() {
             vec![
                 "agent hook-payload",
                 "agent emit @42 --type ask",
-                "ask @42 Claude needs attention",
+                "ask --for-program @42 Claude needs attention",
             ],
         ),
         (
@@ -78,7 +78,7 @@ fn stream_arms_emit_exactly_these_command_lines() {
             vec![
                 "agent hook-payload",
                 "agent emit @42 --type notification --data {\"kind\":\"permission\"}",
-                "ask @42 Claude needs attention",
+                "ask --for-program @42 Claude needs attention",
             ],
         ),
         (
@@ -87,7 +87,7 @@ fn stream_arms_emit_exactly_these_command_lines() {
             vec![
                 "agent hook-payload",
                 "agent emit @42 --type notification --data {\"kind\":\"elicitation\"}",
-                "ask @42 Claude needs attention",
+                "ask --for-program @42 Claude needs attention",
             ],
         ),
         (
@@ -96,7 +96,7 @@ fn stream_arms_emit_exactly_these_command_lines() {
             vec![
                 "agent hook-payload",
                 "agent emit @42 --type notification --data {\"kind\":\"idle\"}",
-                "ask @42 Claude needs attention",
+                "ask --for-program @42 Claude needs attention",
             ],
         ),
         (
@@ -129,7 +129,7 @@ fn stream_arms_emit_exactly_these_command_lines() {
     // A phux of another protocol major, as `status --json` prints it.
     let newer = [(
         "FAKE_STATUS",
-        "{\n  \"client_protocol\": {\n    \"major\": 2,\n    \"minor\": 0\n  }\n}",
+        "{\n  \"client_protocol\": {\n    \"major\": 3,\n    \"minor\": 0\n  }\n}",
     )];
     let calls = h.hook_env("start", "{}", &start, false, &newer);
     assert_eq!(calls, ["agent hook-payload"]);

@@ -173,6 +173,7 @@ pub enum Act {
         tabs: Vec<Tab>,
     },
     SessionRename(Pick, u8),
+    SessionMove(Pick, Option<Pick>),
     Lifetime(Pick, bool),
     Project(Pick, Option<u8>),
     Accept(Pick, bool),
@@ -195,17 +196,6 @@ pub enum Act {
     /// Ids nobody can miss are forgotten, after 90 days if it says so, and once
     /// the answers kept for retries are gone.
     ForgetIds(bool, u8),
-    /// A client of 1.x sends the whole layout of a session: its tabs turned
-    /// round this far, one block fewer, one tab more; as it is or was.
-    Arrange {
-        session: Pick,
-        turn: u8,
-        without: Option<Pick>,
-        apart: Option<Pick>,
-        stale: bool,
-        /// An entry of another host it brings in, or points elsewhere.
-        entry: Option<u8>,
-    },
     Close {
         target: Target,
         undo: u8,
@@ -472,25 +462,13 @@ fn organizing() -> impl Strategy<Value = Act> {
         1 => (pick(), often(name())).prop_map(|(b, n)| Act::Rename(b, n)),
         1 => (pick(), any::<bool>()).prop_map(|(b, r)| Act::Reach(b, r)),
         2 => (pick(), name()).prop_map(|(s, n)| Act::SessionRename(s, n)),
+        2 => (pick(), often(pick())).prop_map(|(s, b)| Act::SessionMove(s, b)),
         2 => (pick(), any::<bool>()).prop_map(|(s, e)| Act::Lifetime(s, e)),
         1 => (pick(), often(name())).prop_map(|(s, p)| Act::Project(s, p)),
         1 => (pick(), any::<bool>()).prop_map(|(s, o)| Act::Accept(s, o)),
         1 => (pick(), often(name())).prop_map(|(t, n)| Act::TabRename(t, n)),
         3 => (pick(), prop::bool::weighted(0.7)).prop_map(|(t, l)| Act::Lock(t, l)),
         3 => (pick(), pick(), 0..4_u8).prop_map(|(t, s, i)| Act::TabMove(t, s, i)),
-        3 => (
-            (pick(), 0..3_u8, sometimes(pick()), sometimes(pick())),
-            prop::bool::weighted(0.1),
-            sometimes(0..6_u8),
-        )
-            .prop_map(|((session, turn, without, apart), stale, entry)| Act::Arrange {
-                session,
-                turn,
-                without,
-                apart,
-                stale,
-                entry,
-            }),
     ]
 }
 

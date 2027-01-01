@@ -7,6 +7,10 @@ use usage::{Args, Subcommands};
 ///
 /// Binds a Unix domain socket, pre-seeds a session whose first pane runs
 /// the user's `$SHELL`, and serves clients until Ctrl-C.
+///
+/// This is a phux 2.0 server, unless `--socket` or `PHUX_SOCKET` names a
+/// `phux.sock`: that is a 1.x one. A command of 1.x that is gone in 2.0
+/// says what to do instead.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "one independent CLI flag per bool, as the verb declares them"
@@ -56,7 +60,8 @@ pub(crate) struct ServerArgs {
     pub(crate) log_level: Option<tracing::level_filters::LevelFilter>,
 
     /// Name of the pre-seeded session. Matches what
-    /// `phux attach <name>` will request.
+    /// `phux attach <name>` will request. A 2.0 server seeds none when it has
+    /// sessions from before.
     #[usage(long, default = "default")]
     pub(crate) session: String,
 
@@ -108,10 +113,8 @@ pub(crate) struct ServerArgs {
         >,
     >,
 
-    /// Deprecated: the server keeps its sessions across a restart itself.
-    /// Still keeps the archive `phux archive export` writes at PATH up to
-    /// date, and on a fresh start imports the sessions PATH has and the
-    /// server lacks.
+    /// Of phux 1.x: phux 2.0 keeps its sessions itself. Only a service that
+    /// was installed before may still give it, and nothing comes of it.
     #[usage(long, value_name = "PATH", conflicts("--ensure"))]
     pub(crate) autosave: Option<std::path::PathBuf>,
 
@@ -169,6 +172,11 @@ pub(crate) enum ServerAction {
         /// or the app macOS charges the server to. Works without a server.
         #[usage(long, value_enum, value_name = "SERVICE")]
         open: Option<crate::commands::server::PrivacyService>,
+
+        /// Print what macOS lets this very process do. The server starts it
+        /// to ask, since macOS never tells a process of a later grant.
+        #[usage(long, hide)]
+        itself: bool,
     },
 
     /// Stop the server and start it again, then relaunch its panes
@@ -176,11 +184,56 @@ pub(crate) enum ServerAction {
     /// Restarts through the `phux service` unit when one supervises the
     /// server, so it keeps the unit's arguments (`--hub`, listeners);
     /// otherwise starts it the way any `phux` command would. The new server
-    /// relaunches every pane the stop ended (`restore.on-start`; with it
-    /// off, this runs `phux restore`). The panes' programs start again,
-    /// which is what applies a macOS permission granted while the server
-    /// ran.
+    /// relaunches the panes the stop ended, as `phux restore` does: shells
+    /// start again, and any other command waits until you press Enter in
+    /// its pane. Programs that start again are what applies a macOS
+    /// permission granted while the server ran.
     Restart {
+        #[usage(flatten)]
+        json: JsonOpt,
+    },
+
+    /// Put a backup in the place of a damaged store (phux 2.0)
+    ///
+    /// A 2.0 server copies its sessions each day and keeps the last three
+    /// copies. When its store is damaged it does not start, and this puts
+    /// the newest copy back; what was done since is lost. The server must
+    /// not run. The files it replaces stay beside the new ones, under a
+    /// name with `replaced` in it.
+    Restore {
+        /// Take this backup, not the newest, whichever server it is of.
+        #[usage(long, value_name = "FILE")]
+        from: Option<std::path::PathBuf>,
+
+        /// Begin with no sessions, not with a backup. Computers that are
+        /// linked to this one see it as a new computer.
+        #[usage(long, conflicts("--from"))]
+        empty: bool,
+
+        /// Take the sessions of phux 1.x again, as the first start of a 2.0
+        /// server does.
+        #[usage(long, conflicts("--from", "--empty"))]
+        from_1x: bool,
+
+        /// Replace the store without asking.
+        #[usage(long, short = 'y')]
+        yes: bool,
+
+        #[usage(flatten)]
+        json: JsonOpt,
+    },
+
+    /// Stop the server, which ends every program in it
+    ///
+    /// Names the sessions and counts the programs that end, then asks;
+    /// `--yes` stops at once. The sessions themselves stay in the server's
+    /// store: the next start relaunches them (`restore.on-start`). A
+    /// `phux service` unit does not start the server again by itself.
+    Stop {
+        /// Stop without asking.
+        #[usage(long, short = 'y')]
+        yes: bool,
+
         #[usage(flatten)]
         json: JsonOpt,
     },
@@ -242,8 +295,8 @@ pub(crate) enum ServiceAction {
         #[usage(long, value_name = "HOST:PORT")]
         listen: Option<String>,
 
-        /// Keep a session archive beside the server (`--autosave`). The
-        /// server keeps its sessions across a restart either way.
+        /// Write a session archive when the service stops. The server keeps
+        /// its sessions across a restart either way.
         #[usage(long)]
         restore: bool,
 
@@ -265,6 +318,15 @@ pub(crate) enum ServiceAction {
         #[usage(long, conflicts("--json"))]
         print: bool,
 
+        #[usage(flatten)]
+        json: JsonOpt,
+    },
+
+    /// Start the server the way it is set up here
+    ///
+    /// Through its unit, which is left as it is, or by itself where none is
+    /// installed. A server that runs goes on.
+    Start {
         #[usage(flatten)]
         json: JsonOpt,
     },

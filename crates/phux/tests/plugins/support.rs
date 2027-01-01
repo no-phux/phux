@@ -178,7 +178,7 @@ impl PrivateServer {
             .prefix("phux-plugin-server-")
             .tempdir_in("/tmp")
             .unwrap();
-        let socket = tmp.path().join("phux/phux.sock");
+        let socket = tmp.path().join("phux/phux2.sock");
         std::fs::create_dir(socket.parent().unwrap()).unwrap();
         let log = std::fs::File::create(tmp.path().join("server.log")).unwrap();
         let child = home
@@ -202,6 +202,15 @@ impl PrivateServer {
             socket,
             tmp,
         }
+    }
+    /// Where this server keeps what is its own.
+    pub fn state(home: &TestHome) -> PathBuf {
+        let all = home.scratch.join("state/phux.two/sockets");
+        let mut all = std::fs::read_dir(all).expect("the state of the server");
+        all.next()
+            .expect("one server")
+            .expect("its directory")
+            .path()
     }
     /// `phux plugin inspect --json` against this server.
     pub fn inspect(&self, home: &TestHome) -> serde_json::Value {

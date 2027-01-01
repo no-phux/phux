@@ -1,25 +1,18 @@
 //! What a creator says, checked before it is believed.
 
 use phux_core::block::{
-    CreatorGeneration, ExternalId, MAX_SAVED_BYTES, Op, Opaque, Open, Outcome, RunState,
+    BlockKey, CreatorGeneration, MAX_SAVED_BYTES, Model, Op, Opaque, Open, Outcome, RunState,
 };
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
-    AnswerVerdict, FromCreator, MAX_EVENT_BYTES, Report, RunAt, StartFailed, ToCore, ToCreator,
+    AnswerVerdict, Flavor, FromCreator, MAX_EVENT_BYTES, Report, RunAt, StartFailed, ToCore,
+    ToCreator, status_line,
 };
 use sha2::{Digest as _, Sha256};
 
-use super::registry::{ConnId, Failed, Registry, base_of, is_open};
+use super::about::{About, about};
+use super::registry::{Conn, ConnId, Failed, Registry, base_of, is_open};
 use super::{Around, Beside, Keep, News};
-
-/// Everything a message named, to say which one was not taken.
-#[derive(Default)]
-struct About {
-    what: &'static str,
-    at: Option<RunAt>,
-    external: Option<ExternalId>,
-    request: Option<u32>,
-}
 
 /// How long to wait before a store that failed is tried again.
 const STORE_AGAIN_MS: u64 = 1_000;
@@ -77,6 +70,13 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.conns
             .get(&id)
             .is_some_and(|conn| conn.inbox.is_empty())
+    }
+
+    /// How many events a creator has told since it connected. Each goes to
+    /// everybody who follows, so whoever reads its line keeps it to a pace.
+    #[must_use]
+    pub fn events_of(&self, id: ConnId) -> u64 {
+        self.conns.get(&id).map_or(0, |conn| conn.events)
     }
 
     /// Whether anything a creator said waits to be stored.
@@ -205,13 +205,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 bound_to,
                 runs_in,
             } => {
-                self.about(id, *at)?;
-                let op = Op::Rebind {
-                    block: at.block,
-                    bound_to: *bound_to,
-                    runs_in: *runs_in,
-                };
-                self.report(id, op, Beside::default(), now)
+                let tied = self.rebind(id, *at, (*bound_to, *runs_in), now);
+                let asked = bound_to.and_then(|parent| self.waits.binding(id, *at, parent));
+                if let Some(binding) = asked {
+                    binding.was_tried(tied.as_ref().err());
+                }
+                tied
             }
             FromCreator::Unsupported { request, .. } => {
                 if let Some(request) = request {
@@ -225,11 +224,13 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 operation,
                 verdict,
             } => {
-                self.about(id, *at)?;
+                let holds = self.about(id, *at);
                 if !self.waits.is_asked(id, *operation) {
+                    holds?;
                     return Err(Failed::Not("it was not sent that answer".to_owned()));
                 }
-                if *verdict == AnswerVerdict::Taken
+                if holds.is_ok()
+                    && *verdict == AnswerVerdict::Taken
                     && let Some(live) = self.live.get_mut(&at.block)
                     && live.settle(ask)
                 {
@@ -242,7 +243,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             | FromCreator::BlockResult { .. }
             | FromCreator::BlockCut { .. }
             | FromCreator::BlockSaved { .. } => {
-                if self.waits.hand_over(id, said.clone()) {
+                if self.waits.hand_over(id, self.as_it_is(id, said.clone())) {
                     return Ok(());
                 }
                 Err(Failed::Not("it was not asked that".to_owned()))
@@ -289,6 +290,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             block: at.block,
             run: at.run,
             outcome: failed.outcome(),
+            why: status_line(&failed.why),
         };
         self.report(id, op, Beside::default(), now)?;
         self.waits.started(id, at, Err(failed.clone()));
@@ -332,6 +334,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
         report: &Report,
         now: Stamp,
     ) -> Result<(), Failed> {
+        // A program can end of what was typed into it, before this is said.
+        if let Report::InputTaken { operation, verdict } = report
+            && self.waits.judged(id, *operation, verdict.clone())
+        {
+            return Ok(());
+        }
         let RunAt { block, run, .. } = at;
         if self.is_told(id, at) {
             match report {
@@ -348,11 +356,16 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.about(id, at)?;
         match report {
             Report::BlockEnded { outcome } => {
-                let outcome = known(outcome);
+                let outcome = if self.leaves.contains(&(block, run)) {
+                    Outcome::Unobserved
+                } else {
+                    known(outcome)
+                };
                 let op = Op::RunEnded {
                     block,
                     run,
                     outcome,
+                    why: None,
                 };
                 self.report(id, op, Beside::default(), now)
             }
@@ -363,16 +376,15 @@ impl<K: Keep, A: Around> Registry<K, A> {
             Report::BlockKeep { saved } => self.keep(id, at, saved, now),
             Report::BlockStatus(status) => {
                 status.check()?;
-                let live = self.live.entry(block).or_default();
-                if live.status != *status {
-                    live.status = status.clone();
+                if self.live.entry(block).or_default().says(status) {
                     self.around.news(News::Live(block));
                 }
                 Ok(())
             }
             Report::BlockAsk(ask) => {
-                if !self.flavor(id, at)?.facts.converses {
-                    let why = "its flavor does not say that it converses";
+                if !self.flavor(id, at)?.may_ask() {
+                    let why = "its flavor neither converses, nor can be typed into, nor needs a \
+                               block to be bound to";
                     return Err(Failed::Not(why.to_owned()));
                 }
                 if self.live.entry(block).or_default().ask(ask)? {
@@ -391,31 +403,34 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 Ok(())
             }
             Report::BlockOutput { output, item } => {
-                let name = self.conns.get(&id).map(|conn| conn.name.clone());
-                let flavor = self.flavor(id, at)?.clone();
-                let name = name.ok_or_else(|| Failed::Not("it is gone".to_owned()))?;
+                // By field, so that nothing is copied for each chunk.
+                let conn = self.conns.get(&id);
+                let conn = conn.ok_or_else(|| Failed::Not("it is gone".to_owned()))?;
+                let flavor = flavor_of(&self.model, conn, at.block)?;
                 self.around
-                    .output(at, &flavor, output, item.clone(), &name, now)?;
+                    .output(at, flavor, output, item.clone(), &conn.name, now)?;
                 Ok(())
             }
             Report::BlockEvent { name, body } => {
-                if self.flavor(id, at)?.event(name.as_str()).is_none() {
+                let Some(spec) = self.flavor(id, at)?.event(name.as_str()) else {
                     return Err(Failed::Not(format!("event {name} is not declared")));
-                }
+                };
+                let need = spec.need.clone();
                 if body.bytes.len() > MAX_EVENT_BYTES {
                     return Err(Failed::Not(format!("event {name} is too large")));
+                }
+                if let Some(conn) = self.conns.get_mut(&id) {
+                    conn.events += 1;
                 }
                 self.around.news(News::Event {
                     at,
                     name: name.clone(),
+                    need,
                     body: body.clone(),
                 });
                 Ok(())
             }
-            Report::InputTaken { operation, verdict } => {
-                if self.waits.judged(id, *operation, verdict.clone()) {
-                    return Ok(());
-                }
+            Report::InputTaken { .. } => {
                 Err(Failed::Not("nobody asks about that input".to_owned()))
             }
         }
@@ -431,11 +446,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
         is_it && self.is_own(id, at.block).is_ok() && self.is_current(id, at.generation).is_ok()
     }
 
-    fn flavor(&self, id: ConnId, at: RunAt) -> Result<&phux_resource::creator::Flavor, Failed> {
-        let block = self.model.block(at.block);
-        let own = self.registration(id);
-        let flavor = block.and_then(|block| own?.declaration.flavor(base_of(block)));
-        flavor.ok_or_else(|| Failed::Not("its flavor is not declared any more".to_owned()))
+    fn flavor(&self, id: ConnId, at: RunAt) -> Result<&Flavor, Failed> {
+        let conn = self.conns.get(&id);
+        let conn = conn.ok_or_else(|| Failed::Not("it is gone".to_owned()))?;
+        flavor_of(&self.model, conn, at.block)
     }
 
     fn keep(&mut self, id: ConnId, at: RunAt, saved: &Opaque, now: Stamp) -> Result<(), Failed> {
@@ -460,66 +474,11 @@ pub(super) fn known(outcome: &Open<Outcome>) -> Outcome {
     outcome.known().cloned().unwrap_or(Outcome::Unobserved)
 }
 
-fn about(message: &ToCore) -> About {
-    let said = match message {
-        ToCore::Reported(reported) => {
-            return About {
-                what: name(&reported.report),
-                at: Some(reported.at),
-                ..About::default()
-            };
-        }
-        ToCore::Said(said) => said,
-    };
-    let of = |what| About {
-        what,
-        ..About::default()
-    };
-    let run = |what, at: &RunAt| About {
-        at: Some(*at),
-        ..of(what)
-    };
-    let request = |what, request: &u32| About {
-        request: Some(*request),
-        ..of(what)
-    };
-    let external = |what, external: &ExternalId| About {
-        external: Some(external.clone()),
-        ..of(what)
-    };
-    match said {
-        FromCreator::CreatorRegister { .. } => of("creator_register"),
-        FromCreator::ListDone { .. } => of("list_done"),
-        FromCreator::Unsupported { .. } => of("unsupported"),
-        FromCreator::RunResumed { at, .. } => run("run_resumed", at),
-        FromCreator::BlockStarted { at, .. } => run("block_started", at),
-        FromCreator::BlockFailed { at, .. } => run("block_failed", at),
-        FromCreator::BlockWithdraw { at, .. } => run("block_withdraw", at),
-        FromCreator::BlockRebind { at, .. } => run("block_rebind", at),
-        FromCreator::AnswerTaken { at, .. } => run("answer_taken", at),
-        FromCreator::BlockAnnounce { announce, .. } => {
-            external("block_announce", &announce.external)
-        }
-        FromCreator::BlockWithdrawExternal { external: id, .. } => {
-            external("block_withdraw_external", id)
-        }
-        FromCreator::StartReview { request: n, .. } => request("start_review", n),
-        FromCreator::BlockResult { request: n, .. } => request("block_result", n),
-        FromCreator::BlockCut { request: n, .. } => request("block_cut", n),
-        FromCreator::BlockSaved { request: n, .. } => request("block_saved", n),
-    }
-}
-
-const fn name(report: &Report) -> &'static str {
-    match report {
-        Report::BlockEnded { .. } => "block_ended",
-        Report::BlockLost => "block_lost",
-        Report::BlockStatus(_) => "block_status",
-        Report::BlockOutput { .. } => "block_output",
-        Report::BlockKeep { .. } => "block_keep",
-        Report::BlockEvent { .. } => "block_event",
-        Report::BlockAsk(_) => "block_ask",
-        Report::BlockUnask { .. } => "block_unask",
-        Report::InputTaken { .. } => "input_taken",
-    }
+/// What the connection that serves a block declares of its flavor.
+fn flavor_of<'a>(model: &Model, conn: &'a Conn, block: BlockKey) -> Result<&'a Flavor, Failed> {
+    let flavor = model
+        .block(block)
+        .zip(conn.registered.as_ref())
+        .and_then(|(block, own)| own.declaration.flavor(base_of(block)));
+    flavor.ok_or_else(|| Failed::Not("its flavor is not declared any more".to_owned()))
 }

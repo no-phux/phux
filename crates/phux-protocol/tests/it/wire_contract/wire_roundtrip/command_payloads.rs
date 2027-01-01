@@ -2,11 +2,11 @@
 
 use super::{
     BootstrapLimits, BootstrapProfile, BytesMut, Command, CommandResult, CommandValue, DecodeError,
-    DetachReason, FileChunk, FileUploadAck, FileUploadId, FocusEvent, FrameKind, InputEvent,
-    InputOperationId, LayerSet, MAX_APPLY_INPUT_COMMAND_BODY, MAX_APPLY_INPUT_EVENTS,
-    MAX_FILE_UPLOAD_CHUNK, MAX_FILE_UPLOAD_SIZE, PasteEvent, PasteTrust, ResourceId,
-    ServerCapabilities, ServerFeature, ServerFeatureSet, SessionId, SessionInfo, SessionSnapshot,
-    WindowId, assert_round_trip, framed_tlv, tlv_field,
+    DetachReason, FileUploadAck, FileUploadId, FocusEvent, FrameKind, InputEvent, InputOperationId,
+    LayerSet, MAX_APPLY_INPUT_COMMAND_BODY, MAX_APPLY_INPUT_EVENTS, MAX_FILE_UPLOAD_CHUNK,
+    MAX_FILE_UPLOAD_SIZE, PasteEvent, PasteTrust, ResourceId, ServerCapabilities, ServerFeature,
+    ServerFeatureSet, SessionId, SessionInfo, SessionSnapshot, WindowId, assert_round_trip,
+    framed_tlv, tlv_field,
 };
 
 #[test]
@@ -205,47 +205,6 @@ fn command_put_file_and_ack_round_trip_with_limits() {
 }
 
 #[test]
-fn get_file_and_file_chunk_round_trip_within_the_chunk_cap() {
-    // The digest-bearing chunk has a golden; the digest-less one does not.
-    let reply = FrameKind::CommandResult {
-        request_id: 0x0a0b_0c0e,
-        result: CommandResult::OkWith(CommandValue::FileChunk(FileChunk {
-            size: 9_000_000,
-            data: b"chunk".to_vec(),
-            sha256: None,
-        })),
-    };
-    crate::common::assert_round_trip(&reply);
-
-    let over_request = FrameKind::Command {
-        request_id: 3,
-        command: Command::GetFile {
-            host: None,
-            path: "/x".to_owned(),
-            offset: 0,
-            max_bytes: u32::try_from(MAX_FILE_UPLOAD_CHUNK + 1).unwrap(),
-        },
-    };
-    assert_eq!(
-        crate::common::decode_err(&over_request),
-        DecodeError::FileUploadLimitExceeded
-    );
-
-    let over_reply = FrameKind::CommandResult {
-        request_id: 4,
-        result: CommandResult::OkWith(CommandValue::FileChunk(FileChunk {
-            size: 0,
-            data: vec![0; MAX_FILE_UPLOAD_CHUNK + 1],
-            sha256: None,
-        })),
-    };
-    assert_eq!(
-        crate::common::decode_err(&over_reply),
-        DecodeError::FileUploadLimitExceeded
-    );
-}
-
-#[test]
 fn hello_ok_server_feature_round_trips() {
     let frame = FrameKind::HelloOk {
         protocol_major: 0,
@@ -307,8 +266,9 @@ fn detach_reason_wire_values_match_spec() {
     assert_eq!(DetachReason::AuthenticationFailed.as_wire(), 5);
     assert_eq!(DetachReason::AuthorizationRevoked.as_wire(), 6);
     assert_eq!(DetachReason::AuthorizationExpired.as_wire(), 7);
+    assert_eq!(DetachReason::Restarting.as_wire(), 8);
     assert_eq!(DetachReason::InternalError.as_wire(), 255);
-    for unallocated in [8u8, 42, 254] {
+    for unallocated in [9u8, 42, 254] {
         assert_eq!(DetachReason::from_wire(unallocated), None);
     }
 }

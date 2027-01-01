@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 mod credential;
+mod guest_tab;
 mod lifecycle;
 mod reloading;
 mod share_link;
@@ -20,21 +21,24 @@ mod store;
 mod tailnet_owner;
 
 pub use self::credential::*;
+pub(crate) use self::guest_tab::{
+    TabState, forget_guest_ticket, guest_tabs, is_guest_tab, mint_guest_ticket,
+};
 pub use self::lifecycle::*;
 pub use self::reloading::*;
 pub use self::share_link::*;
 pub use self::store::*;
 pub(crate) use self::tailnet_owner::admit as admit_tailnet_owner;
+pub(crate) use self::tailnet_owner::is_id as is_tailnet_owner_id;
 pub(crate) use self::tailnet_owner::is_tailnet_owner;
 #[cfg(test)]
 pub(crate) use self::tailnet_owner::test_credential as tailnet_owner_test_credential;
-pub use crate::secure_file::CommitOutcome;
+pub(crate) use crate::secure_file::CommitOutcome;
 
 #[cfg(test)]
 mod tests;
 
-/// The bearer secret an on-demand listener admits (`OPEN_LISTENER`,
-/// ADR-0120): in memory only, as a SHA-256 verifier compared in constant
+/// The bearer secret an on-demand listener admits (ADR-0120): in memory only, as a SHA-256 verifier compared in constant
 /// time, and revoked by closing the listener.
 pub(crate) struct ListenerToken {
     verifier: [u8; 32],
@@ -139,6 +143,9 @@ pub enum AuthError {
     /// Rotation cannot reactivate a credential that has already been revoked.
     #[error("credential {0} is revoked")]
     CredentialRevoked(String),
+    /// Only the page of a guest makes the secret of its tab.
+    #[error("{0} is of a guest in a browser, whose secret nobody else has; invite them again")]
+    GuestInBrowser(String),
     /// Rotation cannot issue another generation after absolute expiry.
     #[error("credential {0} is expired")]
     CredentialExpired(String),

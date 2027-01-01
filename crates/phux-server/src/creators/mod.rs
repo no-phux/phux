@@ -36,18 +36,17 @@
 //! ([`Registry::connect`]). This module believes that name. Checking it is
 //! the work of the server's credentials, before it calls here.
 //!
-//! Only the unfinished 2.0 server uses this (`server2`): it is compiled only
-//! for tests and with the `line2` feature.
-//!
 //! [`Model`]: phux_core::block::Model
 
+mod about;
 mod announce;
-mod ask;
+pub(crate) mod ask;
 mod behind;
+mod catalog;
 mod commit;
 mod conn;
-#[cfg(feature = "line2")]
 mod edge;
+mod leave;
 mod live;
 mod log;
 mod pace;
@@ -60,6 +59,7 @@ mod said;
 mod sending;
 mod snapshot;
 mod take;
+mod ties;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
@@ -69,18 +69,19 @@ use phux_core::block::{
 };
 use phux_core::{OperationId, ProcIdentity, Stamp};
 use phux_resource::creator::{
-    Access, Flavor, Item, Refused, RunAt, Size, StartHints, Tag, ToCreator,
+    Access, Flavor, Item, Need, Refused, RunAt, Size, StartHints, Tag, ToCreator,
 };
 
 pub use ask::Method;
+pub use catalog::Known;
 pub use conn::{BAD_LINES, Line, Outgoing, QUEUED_BYTES, QUEUED_MESSAGES};
-#[cfg(feature = "line2")]
-pub use edge::Apply;
+pub use edge::{Apply, MayGo, MayOpen, Starts};
 pub use live::{MAX_IDS, MAX_SAVED_TOTAL, SETTLED_ASKS};
 pub use log::{Added, LogKept, LogRead, Logs, LogsKept, MAX_BLOCK_LOG_BYTES, RunKept, RunsDropped};
 pub use pace::{BURST, WRITES_PER_SECOND};
-pub use port::Linked;
+pub use port::{HandedOver, Linked};
 pub use registry::{ConnId, Failed, Registry};
+pub(crate) use request::new_blocks;
 pub use request::{Asked, May};
 pub use said::{STREAM_BYTES, STREAM_CHUNKS, Said};
 pub use snapshot::{Seen, Snapshot};
@@ -180,6 +181,14 @@ pub trait Keep {
     ///
     /// It can't be read.
     fn saved_bytes(&self) -> Result<BTreeMap<BlockKey, u64>, Self::Error>;
+
+    /// Every creator that was ever here, and the text of what it last
+    /// declared. Absent: it never registered.
+    ///
+    /// # Errors
+    ///
+    /// It can't be read.
+    fn known_creators(&self) -> Result<Vec<(CreatorName, Option<String>)>, Self::Error>;
 }
 
 /// What travels beside a request to the store.
@@ -221,6 +230,10 @@ pub trait Around {
     /// and never the same twice.
     fn access(&mut self, block: BlockKey, run: RunId) -> Option<Access>;
 
+    /// What this block is started with: `stored`, without what an earlier run
+    /// left when each begins as the block was made.
+    fn starts_with(&self, block: BlockKey, stored: Payload) -> Payload;
+
     /// Whether this server has seen that very process itself.
     fn has_seen(&self, proc: &ProcIdentity) -> bool;
 
@@ -261,15 +274,23 @@ pub enum News {
     Effect(Effect),
     /// What a block is doing or asking has changed.
     Live(BlockKey),
+    /// A creator has a run by its own word, which may be one that it had. It
+    /// heard nothing while it was away.
+    Resumed(RunAt),
     /// An event, for whoever subscribed.
     Event {
         /// The run.
         at: RunAt,
         /// Its name.
         name: Tag,
+        /// What hearing it takes. By the time it is told, its block may be
+        /// gone from the registry.
+        need: Need,
         /// Its body.
         body: Opaque,
     },
+    /// A creator said that it announced all it has.
+    Up(CreatorName),
     /// A creator is gone, and why.
     Down {
         /// The creator.

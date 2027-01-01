@@ -1,6 +1,6 @@
 //! A spawn or move result this build cannot read, kept for diagnostics.
 
-/// A `RESOURCE_SPAWNED` or `RESOURCE_MOVED` result this build cannot read,
+/// A `RESOURCE_SPAWNED` result this build cannot read,
 /// with the exact wire bytes it arrived as.
 ///
 /// A newer server's result (an unknown result or error tag, a payload this

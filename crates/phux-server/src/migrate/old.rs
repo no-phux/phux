@@ -14,9 +14,8 @@ use serde_json::Value;
 
 use super::Error;
 use super::report::Note;
-use crate::org_store::v1::{self, Stored};
+use crate::org_store::v1::{self, SCHEMA_VERSION, Stored, decode_row};
 use crate::org_store::v2::Claimed;
-use crate::org_store::{SCHEMA_VERSION, decode_row};
 
 /// 1.x records to convert.
 #[derive(Debug, Clone)]
@@ -52,6 +51,10 @@ pub struct Live {
     pub next: Option<u32>,
     /// What was closed and can still be brought back.
     pub closing: BTreeSet<ResourceKey>,
+    /// Tags of panes, by the number they have. The value is the JSON array
+    /// 1.x stores under `phux.tags/v1`. A cold store has none: tags are not
+    /// written in it.
+    pub tags: BTreeMap<u32, Vec<u8>>,
 }
 
 /// What a later 1.x said about a resource.

@@ -17,10 +17,11 @@ use super::external::conversation_id;
 use super::names::Names;
 use super::old::{Old, Strange};
 use super::report::{Counts, Note, Report};
-use crate::legacy1::{block_key, tab_key, take};
+use crate::legacy1::{block_key, give_tags, tab_key, take};
 use crate::org_store::v1::Stored as _;
 use crate::org_store::v2::Seed;
 
+mod called;
 mod compare;
 mod known;
 
@@ -55,6 +56,8 @@ pub fn convert(old: &Old, standing: &Standing) -> Result<Converted, Error> {
     let mut rows = take(&old.org);
     // First, because what is left out below had a number too.
     let renumbered = known::number(old, &mut rows);
+    // After the numbers are the ones people know: tags are stored by those.
+    give_tags(&mut rows, &old.live.tags);
     let mut work = Work {
         old,
         names: Names::of(old, &rows),
@@ -67,6 +70,7 @@ pub fn convert(old: &Old, standing: &Standing) -> Result<Converted, Error> {
             ..Report::default()
         },
     };
+    work.call_sessions();
     work.say_what_was_read(renumbered);
     work.leave_standing_out(standing);
     work.join_apps();
@@ -101,6 +105,23 @@ struct Work<'a> {
 
 pub(super) fn is_here(block: &Block) -> bool {
     block.home == Home::Here
+}
+
+/// Take blocks out of every tab, and each tab with nothing left, which it
+/// returns.
+pub(super) fn keep_in_tabs(rows: &mut Rows, keep: impl Fn(BlockKey) -> bool) -> BTreeSet<TabKey> {
+    let mut gone = BTreeSet::new();
+    rows.tabs.retain_mut(|tab| match tab.layout.retain(&keep) {
+        Some(layout) => {
+            tab.layout = layout;
+            true
+        }
+        None => !gone.insert(tab.key),
+    });
+    for session in &mut rows.sessions {
+        session.tabs.retain(|tab| !gone.contains(tab));
+    }
+    gone
 }
 
 impl Work<'_> {
@@ -181,7 +202,7 @@ impl Work<'_> {
         );
         let tabs = &self.rows.tabs;
         if tabs.iter().any(|tab| tab.layout.holds(picture)) {
-            for tab in self.keep_in_tabs(|block| block != tree) {
+            for tab in keep_in_tabs(&mut self.rows, |block| block != tree) {
                 let tab = self.names.tab(tab);
                 let block = joined.clone().map(|(_, block)| block);
                 self.note(
@@ -200,25 +221,6 @@ impl Work<'_> {
             block.name = block.name.take().or(name);
         }
         self.rows.blocks.retain(|block| block.key != tree);
-    }
-
-    /// Take blocks out of every tab, and each tab with nothing left, which it
-    /// returns.
-    fn keep_in_tabs(&mut self, keep: impl Fn(BlockKey) -> bool) -> BTreeSet<TabKey> {
-        let mut gone = BTreeSet::new();
-        self.rows
-            .tabs
-            .retain_mut(|tab| match tab.layout.retain(&keep) {
-                Some(layout) => {
-                    tab.layout = layout;
-                    true
-                }
-                None => !gone.insert(tab.key),
-            });
-        for session in &mut self.rows.sessions {
-            session.tabs.retain(|tab| !gone.contains(tab));
-        }
-        gone
     }
 
     /// 1.x refuses a tab with more levels than 2.0 allows, so only a damaged

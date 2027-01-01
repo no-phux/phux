@@ -91,6 +91,11 @@ fn every_fault_is_named_where_it_is() {
             "flavors.0.open_need",
         ),
         (
+            "/flavors/0/input_need",
+            json!({"verbs": ["observe"]}),
+            "flavors.0.input_need",
+        ),
+        (
             "/flavors/0/options_schema",
             json!("{"),
             "flavors.0.options_schema",
@@ -101,9 +106,23 @@ fn every_fault_is_named_where_it_is() {
             "flavors.0.methods.0.need",
         ),
         (
-            "/flavors/0/methods/0/effect",
-            json!("read"),
-            "flavors.0.methods.0.need",
+            "/flavors/0/methods",
+            json!([{
+                "name": "wipe",
+                "effect": "read",
+                "drives": true,
+                "need": {"verbs": ["input"]},
+                "timeout_ms": 1000,
+            }]),
+            "flavors.0.methods.0.drives",
+        ),
+        (
+            "/methods",
+            json!([{
+                "name": "wipe", "effect": "write", "on_session": true,
+                "need": {"verbs": ["organize"]}, "timeout_ms": 1000,
+            }]),
+            "methods.0.on_session",
         ),
         (
             "/flavors/0/methods/0/timeout_ms",
@@ -128,6 +147,35 @@ fn every_fault_is_named_where_it_is() {
         let faults = Declaration::read(&json).unwrap_err();
         assert_eq!(faults.len(), 1, "{pointer}: {faults:?}");
         assert_eq!(faults[0].at, *at, "{pointer}");
+    }
+}
+
+/// A caller has to be allowed to arrange both blocks. A right to a class says
+/// nothing of a block.
+#[test]
+fn a_call_ties_only_by_a_right_to_both_blocks() {
+    let organize = json!({"verbs": ["organize"]});
+    let of_a_class = json!({"verbs": ["organize"], "class": "window"});
+    for (effect, need, other, may) in [
+        ("write", &organize, &organize, true),
+        ("write", &organize, &json!({"verbs": ["observe"]}), false),
+        ("write", &organize, &of_a_class, false),
+        ("write", &of_a_class, &organize, false),
+        ("read", &organize, &organize, false),
+    ] {
+        let mut json = declaration();
+        json["flavors"][0]["methods"] = json!([{
+            "name": "wipe", "effect": effect, "need": need, "timeout_ms": 1000,
+            "names": {"arg": "block", "need": other, "ties": true},
+        }]);
+        let faults = Declaration::read(&json).map_or_else(|faults| faults, |_| Vec::new());
+        let at: Vec<_> = faults.iter().map(|fault| &*fault.at).collect();
+        let expected: &[&str] = if may {
+            &[]
+        } else {
+            &["flavors.0.methods.0.names.ties"]
+        };
+        assert_eq!(at, expected, "{effect} {need} {other}");
     }
 }
 
@@ -289,6 +337,28 @@ fn each_flavor_has_methods_of_its_own() {
     };
     assert_eq!((class(0), class(1)), ("window", "display"));
     assert!(read.declaration.flavors[2].method("click").is_none());
+}
+
+/// What drives a part of a block drives that block, whose input it is. It may
+/// ask for it as well.
+#[test]
+fn a_part_is_not_driven_itself() {
+    let mut json = declaration();
+    json["flavors"][0]["input"] = json!([]);
+    json["flavors"][0]["methods"] = json!([{
+        "name": "tell", "effect": "write", "drives": true,
+        "need": {"verbs": ["input"]}, "timeout_ms": 5,
+    }]);
+    json["flavors"][0]["facts"] = facts(false);
+    assert!(Declaration::read(&json).is_err());
+    json["flavors"][0]["facts"]["placeable"] = json!(false);
+    json["flavors"][0]["facts"]["needs_binding"] = json!(true);
+    let read = Declaration::read(&json).unwrap().declaration;
+    let part = &read.flavors[0];
+    assert!(part.is_part() && part.may_ask() && !part.is_driven());
+    json["flavors"][0]["facts"] = facts(true);
+    let whole = Declaration::read(&json).unwrap().declaration;
+    assert!(!whole.flavors[0].is_part() && whole.flavors[0].is_driven());
 }
 
 /// The only thing that drove it is left out, so it is not driven here. That

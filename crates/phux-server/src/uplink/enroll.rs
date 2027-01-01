@@ -84,7 +84,14 @@ impl JoinCode {
             if !matches!(key, "hub" | "sni" | "ca" | "name" | "enroll" | "link") {
                 continue;
             }
-            if fields.insert(key, percent_decode(value)?).is_some() {
+            if fields
+                .insert(
+                    key,
+                    phux_protocol::text::percent_decode(value)
+                        .ok_or("the join code has a malformed %-escape")?,
+                )
+                .is_some()
+            {
                 return Err(format!("the join code repeats `{key}`"));
             }
         }
@@ -264,24 +271,4 @@ fn percent_encode(value: &str) -> String {
         }
     }
     out
-}
-
-fn percent_decode(value: &str) -> Result<String, String> {
-    let bytes = value.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            let byte = value
-                .get(index + 1..index + 3)
-                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-                .ok_or_else(|| "the join code has a malformed %-escape".to_owned())?;
-            out.push(byte);
-            index += 3;
-        } else {
-            out.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8(out).map_err(|_| "the join code is not UTF-8".to_owned())
 }

@@ -40,6 +40,7 @@ fn a_private_name_is_found_nowhere_afterwards() {
             let rename = Op::BlockRename {
                 block: key(&at),
                 name: Some(name.to_owned()),
+                apart: None,
             };
             server.ask_with(rename, Vec::new(), None).unwrap();
             assert!(server.written().contains(name));
@@ -133,6 +134,7 @@ fn announcing_again_changes_only_what_it_says() {
         let rename = Op::BlockRename {
             block: key(&at),
             name: Some("Mine".to_owned()),
+            apart: None,
         };
         server.ask_with(rename, Vec::new(), None).unwrap();
         puppet.announce("t", &json!({"name": "Three"})).await;
@@ -142,7 +144,7 @@ fn announcing_again_changes_only_what_it_says() {
 }
 
 #[test]
-fn a_settled_question_is_not_asked_again() {
+fn a_settled_question_is_asked_again_under_a_higher_revision_alone() {
     run(async {
         let server = Server::new();
         let mut puppet = Puppet::new(&server, "evil.app").await;
@@ -164,8 +166,13 @@ fn a_settled_question_is_not_asked_again() {
         puppet.about(&at, "block_unask", &json!({"ask": "q"})).await;
         assert_eq!(puppet.heard().await, Vec::<Value>::new());
         assert_eq!(open(&server), 0);
-        puppet.about(&at, "block_ask", &ask(3, "?")).await;
-        assert_eq!(types(&puppet.heard().await), ["refused"]);
+        for old in [1, 2] {
+            puppet.about(&at, "block_ask", &ask(old, "?")).await;
+            assert_eq!(types(&puppet.heard().await), ["refused"]);
+        }
         assert_eq!(open(&server), 0);
+        puppet.about(&at, "block_ask", &ask(3, "?")).await;
+        assert_eq!(puppet.heard().await, Vec::<Value>::new());
+        assert_eq!(open(&server), 1);
     });
 }

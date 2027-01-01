@@ -17,9 +17,11 @@ use super::values::Refused;
 /// Most bytes in a whole question, and in a whole reply, written as text.
 pub const MAX_ASK_BYTES: usize = 64 * 1024;
 
-/// One question. Only a block of a flavor that converses
-/// ([`phux_core::block::Facts::converses`]) may ask. Unique in its run by `id`; asking again with the same id and
-/// a higher revision changes it.
+/// One question. Its flavor says whether a block may ask any
+/// ([`super::Flavor::may_ask`]).
+///
+/// Unique in its run by `id`; asking again with the same id and a higher
+/// revision changes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ask {
     /// Its id.
@@ -34,7 +36,8 @@ pub struct Ask {
     pub body: Option<String>,
     /// What an answer looks like.
     pub form: Open<AskForm>,
-    /// A web page where it can be answered instead.
+    /// A web page where it can be answered instead. For [`AskForm::OpenLink`],
+    /// the page to open.
     #[serde(default)]
     pub open_in: Option<WebLink>,
     /// Whether it can be answered here at all.
@@ -95,6 +98,9 @@ pub enum AskForm {
         /// The schema's text.
         schema: String,
     },
+    /// May the page in [`Ask::open_in`] be opened on the person's own machine?
+    /// A yes says that they agreed. Not one of `Several`.
+    OpenLink,
 }
 
 /// One choice.
@@ -197,7 +203,7 @@ impl fmt::Debug for Answer {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reply {
-    /// To [`AskForm::Confirm`].
+    /// To [`AskForm::Confirm`] and [`AskForm::OpenLink`].
     Confirm(bool),
     /// To [`AskForm::Choice`].
     Choice {
@@ -261,6 +267,9 @@ impl Ask {
         if self.title.trim().is_empty() {
             return Err(Refused::new("asks nothing"));
         }
+        if self.form.known() == Some(&AskForm::OpenLink) && self.open_in.is_none() {
+            return Err(Refused::new("names no page to open"));
+        }
         self.form.known().map_or(Ok(()), |form| form.check(false))
     }
 
@@ -317,6 +326,7 @@ impl AskForm {
                 Ok(())
             }
             Self::Several { .. } if inside => Err(Refused::new("nests several questions")),
+            Self::OpenLink if inside => Err(Refused::new("opens a page among several questions")),
             Self::Several { items } => {
                 let ids: BTreeSet<_> = items.iter().map(|item| &item.id).collect();
                 if items.is_empty() || ids.len() != items.len() {
@@ -328,13 +338,14 @@ impl AskForm {
             Self::Fields { schema } => serde_json::from_str::<Value>(schema)
                 .map(|_| ())
                 .map_err(|_| Refused::new("has a schema that is not JSON")),
-            Self::Confirm | Self::Text { .. } => Ok(()),
+            Self::Confirm | Self::Text { .. } | Self::OpenLink => Ok(()),
         }
     }
 
     fn takes(&self, reply: &Reply) -> bool {
         match (self, reply) {
-            (Self::Confirm, Reply::Confirm(_)) | (Self::Text { .. }, Reply::Text(_)) => true,
+            (Self::Confirm | Self::OpenLink, Reply::Confirm(_))
+            | (Self::Text { .. }, Reply::Text(_)) => true,
             (
                 Self::Choice {
                     options,

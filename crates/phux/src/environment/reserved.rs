@@ -45,13 +45,23 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         title: "Set in a pane",
         about: "The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` \
                 is the pane's id as bare digits; `phux` verbs read it to mean \"this pane\" \
-                in a process that still runs there.",
+                in a process that still runs there. `PHUX_TERMINAL_SERVER` is the \
+                socket of the server that gave that id, also where you set \
+                `PHUX_SOCKET` to another one.",
         names: &[
             "PHUX_FD_SHRINK_CWD",
             "PHUX_FD_SHRINK_STRICT_CWD",
             "PHUX_TERMINAL_ID",
+            "PHUX_TERMINAL_SERVER",
             "PHUX_ZDOTDIR",
         ],
+    },
+    EnvGroup {
+        title: "Set for a creator",
+        about: "phux sets it for a creator that it starts, and all that this one \
+                starts inherits it: the socket of the server that it makes blocks \
+                for. By it that server knows that a program is not you.",
+        names: &["PHUX_CREATOR_SERVER"],
     },
     EnvGroup {
         title: "Set for an agent",
@@ -65,6 +75,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_AGENT_KIND",
             "PHUX_AGENT_NAME",
             "PHUX_AGENT_PHUX_BIN",
+            "PHUX_AGENT_PID",
             "PHUX_AGENT_REPORTING",
             "PHUX_AGENT_TRANSCRIPT",
             "PHUX_BIN",
@@ -118,10 +129,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     },
     EnvGroup {
         title: "Read by the MCP server",
-        about: "The launcher sets this for a share-only MCP process. A nonblank UTF-8 \
-                value limits its tools to share tools and operation status; an empty, \
-                blank or non-UTF-8 value refuses startup. It does not authenticate \
-                the caller or scope share access: calls still use the owner Unix socket.",
+        about: "Set for a `phux mcp` that is to have the tools for shares and no others. It \
+                limits the tools and not the shares.",
         names: &["PHUX_SHARE_KEY"],
     },
     EnvGroup {
@@ -129,50 +138,50 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         about: "One phux process sets these for another: an upgrade handoff, a service \
                 manager's unit, an ssh bridge. Setting one by hand is not supported.",
         names: &[
-            "PHUX_ALT_SCREEN_HANDOFF",
             "PHUX_ASKPASS",
-            "PHUX_MCP_SUCCESSOR",
-            "PHUX_MISSION_CHILD",
-            "PHUX_MISSION_EXPECT_BUSY",
-            "PHUX_MISSION_OP",
-            "PHUX_MISSION_PATH",
-            "PHUX_MISSION_TITLE",
+            "PHUX_MCP_PID",
             "PHUX_PROBE_BUILD_KIND",
             "PHUX_PROBE_UPGRADE_BLOB",
             "PHUX_RECOVERY_TEST_SOCKET",
             "PHUX_SERVICE_MANAGED",
+            "PHUX_UNSEEDED",
             phux_resource::handoff_env::LOG_LEVEL_ENV,
             phux_resource::handoff_env::PRIVACY_AT_START_ENV,
             "PHUX_UPGRADE_SNAPSHOT_DIR",
             "PHUX_UPGRADE_SOURCE_EXE",
-            "PHUX_VISITS",
+            phux_resource::handoff_env::STORE_LOCK_ENV,
+            "PHUX_WAY",
         ],
     },
     EnvGroup {
         title: "Unstable",
         about: "Read by the binary for tuning, diagnosis and maintainers' own verbs. \
-                They can change or go without notice. `PHUX_WORKLOAD_MTLS` is retired \
+                They can change or go without notice. `PHUX_BLOOD_TUI` names \
+                the terminal UI to run in place of phux's own, and `PHUX_WEB_PAGE` the \
+                directory with the page that `phux web` gives out. `PHUX_WORKLOAD_MTLS` is retired \
                 and refused with the setting that replaced it; `PHUX_WT_ADDR` is \
                 retired with the WebTransport listener and ignored with a warning.",
         names: &[
             "PHUX_AGENT_IDENTIFY_RECHECK_MS",
             "PHUX_AGENT_STARTUP_GRACE_MS",
+            "PHUX_BLOOD_TUI",
+            "PHUX_BRIDGE_WRITE_TIMEOUT_MS",
             "PHUX_DEMO_PANE",
             "PHUX_DIRECT_PROBE_TIMEOUT_MS",
             "PHUX_DISTROS_DIR",
             "PHUX_ECHO_FAST",
             "PHUX_ECHO_HOPS",
             "PHUX_ENSURE_TIMEOUT_SECS",
+            "PHUX_FIRST_QUIC_PORT",
             "PHUX_FRAME_INTERVAL_MS",
             "PHUX_INPUT_GRACE_MS",
-            "PHUX_MISSION_PROJECTOR_DELAY_MS",
-            "PHUX_MISSION_SUBSCRIBE_AFTER",
             "PHUX_NO_PANE_SCOPE",
             "PHUX_PLUGIN_GIT_TIMEOUT_MS",
             "PHUX_REC_MARK_DIR",
             "PHUX_RENDER_PROF",
             "PHUX_REQUIRE_PAIRED",
             "PHUX_TTY_READINESS",
+            "PHUX_WEB_PAGE",
             "PHUX_WORKLOAD_MTLS",
             "PHUX_WORK_IDLE_EXIT_SECS",
             "PHUX_WSL_DISTRO",
@@ -209,7 +218,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_BINARY",
             "PHUX_BLESS_FROZEN",
             "PHUX_BLESS_WEB_FIXTURE",
-            "PHUX_BUILD_ANCESTORS",
+            "PHUX_BLOOD_CLIENT",
+            "PHUX_BUILD_BLOOD",
             "PHUX_BUILD_CHANNEL",
             "PHUX_BUILD_SHA",
             "PHUX_CI_MBX",
@@ -255,14 +265,16 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_UNIT_MODE",
             "PHUX_UNIT_TARGETS",
             "PHUX_UPDATE_MIGRATE_GOLDENS",
-            "PHUX_UPDATE_MISSION_GOLDENS",
             "PHUX_UPDATE_WIRE_SCHEMA",
-            "PHUX_VERSION_LABEL",
-            "PHUX_WEB_ENGINE",
             "PHUX_WORKTREE_LEASE_SECONDS",
             "PHUX_WORKTREE_OWNER",
             "PHUX_WORKTREE_TAKEOVER",
+            "PHUX_WORK_TEST_CHILD",
+            "PHUX_WORK_TEST_EXPECT_BUSY",
+            "PHUX_WORK_TEST_OP",
             "PHUX_WORK_TEST_OWNED",
+            "PHUX_WORK_TEST_PATH",
+            "PHUX_WORK_TEST_TITLE",
         ],
     },
 ];

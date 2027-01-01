@@ -16,13 +16,12 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use phux_config::socket::default_socket_path;
-use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{FrameKind, SpawnResult};
 use phux_record::cast::{CastEvent, CastHeader, EventCode, read_cast};
 use phux_record::playback::{Speed, due_at, pass_duration};
 use phux_record::timeline::clamp_idle;
 
-use crate::commands::{SpawnSplit, cli_runtime, resize::parse_geometry};
+use crate::commands::verbs;
+use crate::commands::{SpawnSplit, resize::parse_geometry};
 
 /// Written between loop passes: DECSTR, leave the alternate screen, erase
 /// screen and scrollback, home. Not `RIS`, which would also reset the grid size
@@ -152,46 +151,11 @@ fn run_launcher(args: &Request<'_>) -> ExitCode {
         }
     };
 
-    let request_id = 1_u32;
-    let frame = FrameKind::SpawnResource {
-        request_id,
-        // v0.1 servers expose the single default group.
-        group: phux_protocol::ids::GroupId::new(1),
-        command: Some(writer_argv(&exe, &file, &socket_path, args)),
-        // No cwd: the writer reads one absolute file and writes to its own
-        // stdout. It has nothing to resolve against a directory.
-        cwd: None,
-        env: None,
-        term: None,
-        // Placement is local-only (`dispatch_spawn_placed` refuses a
-        // satellite owner), so a playback pane is never routed to one.
-        satellite: None,
-        owner_terminal: None,
-        agent_session: None,
-        initial_size: None,
-        resource: None,
-    };
-
-    // An omitted TARGET means `.`, so an attached human sees the recording
-    // appear beside what they are looking at.
-    let target = args.target.unwrap_or(".");
-    let spawned = match crate::commands::spawn::dispatch_spawn_placed(
-        &socket_path,
-        frame,
-        request_id,
-        "play",
-        target,
-        args.split,
-        args.ratio,
-        None,
-        args.json,
-    ) {
-        Ok(result) => result,
-        Err(code) => return code,
-    };
-    match spawned {
-        SpawnResult::Ok(pane) => report(&pane, &file, &loaded, args),
-        other => crate::commands::spawn::report_spawn_failure(args.json, &other),
+    let plays = writer_argv(&exe, &file, &socket_path, args);
+    let (split, ratio) = (args.split, args.ratio);
+    match verbs::play::opens(&socket_path, plays, args.target, (split, ratio)) {
+        Ok(pane) => report(pane, &file, &loaded, args),
+        Err(code) => code,
     }
 }
 
@@ -237,7 +201,7 @@ fn writer_argv(exe: &Path, file: &Path, socket: &Path, spec: &Request<'_>) -> Ve
 
 /// Report the pane that is now playing: its id, and the duration at the
 /// chosen speed.
-fn report(pane: &ResourceId, file: &Path, loaded: &Loaded, args: &Request<'_>) -> ExitCode {
+fn report(pane: u32, file: &Path, loaded: &Loaded, args: &Request<'_>) -> ExitCode {
     let length = pass_duration(&loaded.events, args.speed);
     let name = short_name(file);
     if args.json {
@@ -245,18 +209,17 @@ fn report(pane: &ResourceId, file: &Path, loaded: &Loaded, args: &Request<'_>) -
         outln!("{}", play_json(pane, file, loaded, args, duration_ms));
         return ExitCode::SUCCESS;
     }
-    let id = phux_client::selector::format_terminal_id(pane);
     let secs = length.as_secs_f64();
     let speed = args.speed.get();
     let events = loaded.events.len();
-    outln!("playing {name} in terminal {id} ({events} events, {secs:.1}s at {speed}x)");
+    outln!("playing {name} in terminal @{pane} ({events} events, {secs:.1}s at {speed}x)");
     ExitCode::SUCCESS
 }
 
 /// The `phux play --json` result document. Pure, so the shape (including
 /// `schema_version`) is unit-testable without spawning a pane.
 fn play_json(
-    pane: &ResourceId,
+    pane: u32,
     file: &Path,
     loaded: &Loaded,
     args: &Request<'_>,
@@ -264,7 +227,7 @@ fn play_json(
 ) -> serde_json::Value {
     serde_json::json!({
         "schema_version": 1,
-        "terminal_id": pane.local_id(),
+        "terminal_id": pane,
         "path": file.display().to_string(),
         "cols": loaded.header.cols,
         "rows": loaded.header.rows,
@@ -294,25 +257,18 @@ fn run_writer(args: &Request<'_>) -> ExitCode {
         Err(code) => return code,
     };
     let socket_path = args.socket.clone().unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    // Outside a pane: play the bytes, resize nothing.
-    let pane = crate::environment::own_terminal_id_on(&socket_path).map(ResourceId::local);
-
     // Best-effort: keep the line discipline from rewriting recorded bytes and
     // from echoing stray keystrokes into a frame.
     quiet_own_tty();
 
     if !args.no_fit {
-        fit(&rt, &socket_path, pane.as_ref(), &loaded.header);
+        fit(&socket_path, &loaded.header);
     }
     set_title(&format!("phux play {}", short_name(args.file)));
 
     let mut remaining = args.passes;
     loop {
-        play_pass(&rt, &socket_path, pane.as_ref(), &loaded.events, args);
+        play_pass(&socket_path, &loaded.events, args);
         match remaining {
             Some(n) if n <= 1 => break,
             Some(n) => {
@@ -334,13 +290,7 @@ fn run_writer(args: &Request<'_>) -> ExitCode {
 
 /// Play the events once, with deadlines anchored to this pass's start, so a
 /// late pass under load does not push its debt into the next.
-fn play_pass(
-    rt: &tokio::runtime::Runtime,
-    socket: &Path,
-    pane: Option<&ResourceId>,
-    events: &[CastEvent],
-    args: &Request<'_>,
-) {
+fn play_pass(socket: &Path, events: &[CastEvent], args: &Request<'_>) {
     let anchor = Instant::now();
     for event in events {
         sleep_until(anchor + due_at(event.time_ms, args.speed));
@@ -349,13 +299,8 @@ fn play_pass(
             // A recorded resize is replayed (later bytes were painted at that size)
             // unless `--no-fit` pinned the grid.
             EventCode::Resize if !args.no_fit => {
-                if let (Some(pane), Ok(geometry)) = (pane, parse_geometry(&event.data)) {
-                    let _ = rt.block_on(phux_client::resize::resize_to(
-                        socket,
-                        pane,
-                        geometry.cols,
-                        geometry.rows,
-                    ));
+                if let Ok(geometry) = parse_geometry(&event.data) {
+                    let _ = sized(socket, (geometry.cols, geometry.rows));
                 }
             }
             // `i` (input) is never replayed into the PTY; `m` and `x` do not paint.
@@ -375,26 +320,17 @@ fn sleep_until(deadline: Instant) {
 /// Resize the pane to the recording's grid (a cast played into the wrong
 /// size is garbage), and if that does not take, say so and play anyway: a
 /// viewer's viewport may own the size.
-fn fit(
-    rt: &tokio::runtime::Runtime,
-    socket: &Path,
-    pane: Option<&ResourceId>,
-    header: &CastHeader,
-) {
-    let (Some(pane), Some(cols), Some(rows)) = (
-        pane,
-        NonZeroU16::new(header.cols),
-        NonZeroU16::new(header.rows),
-    ) else {
+fn fit(socket: &Path, header: &CastHeader) {
+    let (Some(cols), Some(rows)) = (NonZeroU16::new(header.cols), NonZeroU16::new(header.rows))
+    else {
         return;
     };
-    let Ok(outcome) = rt.block_on(phux_client::resize::resize_to(socket, pane, cols, rows)) else {
+    let Some((have_cols, have_rows)) = sized(socket, (cols, rows)) else {
         return;
     };
-    if outcome.held() {
+    if (have_cols, have_rows) == (header.cols.into(), header.rows.into()) {
         return;
     }
-    let (have_cols, have_rows) = outcome.applied;
     // One line into the pane before anything paints (recordings usually clear
     // first), with an explicit CRLF because `OPOST` is already off.
     crate::output::bytes_now(
@@ -407,6 +343,12 @@ fn fit(
         )
         .as_bytes(),
     );
+}
+
+/// Ask for that size, and give what this pane has then. `None` outside of a
+/// pane, or when nobody answers.
+fn sized(socket: &Path, (cols, rows): (NonZeroU16, NonZeroU16)) -> Option<(u32, u32)> {
+    verbs::play::sizes(socket, (cols.get(), rows.get())).ok()
 }
 
 /// Stop the tty's line discipline from editing the recording: clear `OPOST`

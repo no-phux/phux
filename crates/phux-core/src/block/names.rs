@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use thiserror::Error;
 
 /// Why a name was refused.
@@ -78,11 +78,21 @@ const fn check_external(text: &str) -> Result<(), NameError> {
     check_length(text, 1, 256)
 }
 
+/// A tag, as 1.x stores one and as `#tag` can name one: 1 to 256 bytes, not
+/// blank, and no control character. The same rule as a block's own name.
+fn check_tag(text: &str) -> Result<(), NameError> {
+    check_length(text, 1, crate::session::MAX_NAME_BYTES)?;
+    if !text.trim().is_empty() && !text.chars().any(char::is_control) {
+        return Ok(());
+    }
+    Err(NameError::Form("not blank, and free of control characters"))
+}
+
 macro_rules! name {
     ($(#[$doc:meta])* $name:ident, $check:ident) => {
         $(#[$doc])*
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-        #[serde(try_from = "String", into = "String")]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
+        #[serde(try_from = "String")]
         pub struct $name(Box<str>);
 
         impl $name {
@@ -101,6 +111,12 @@ macro_rules! name {
             #[must_use]
             pub fn as_str(&self) -> &str {
                 &self.0
+            }
+        }
+
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_str(&self.0)
             }
         }
 
@@ -161,6 +177,13 @@ name!(
     PluginId,
     check_plugin
 );
+name!(
+    /// A tag on a block: what `#build` names. 1 to 256 bytes, not blank,
+    /// and no control character. The same rule as a block's own name, which
+    /// is what 1.x tags are checked against when they are read back.
+    TagName,
+    check_tag
+);
 
 /// The exact preset that made a block, and who contributed it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -179,4 +202,12 @@ pub struct FlavorRef {
     /// on under its own flavor name.
     #[serde(default)]
     pub base: Option<FlavorName>,
+}
+
+impl FlavorRef {
+    /// The flavor of the creator's own that this one is or stands on.
+    #[must_use]
+    pub fn stands_on(&self) -> &FlavorName {
+        self.base.as_ref().unwrap_or(&self.flavor)
+    }
 }

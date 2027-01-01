@@ -14,9 +14,8 @@
 //! renew --json` wrap one host under `"host"` beside an `"enrollment"` object.
 //! `host rm --json` emits `{"schema_version":1,"removed":{"name":..,"role":..}}`.
 //!
-//! `phux host renew NAME` enrolls a fresh workload client certificate for a
-//! registered remote over ssh; like a re-enrolling `host add`, it records
-//! the new pair before revoking the old credential ([`enroll::settle_identity`]).
+//! `phux host renew NAME` gives a remote that was added over ssh a new key with
+//! the rights of the old one, in whose place it goes ([`enroll::take_place`]).
 //! `phux host upgrade [NAME]` moves remotes whose QUIC route answers onto
 //! it ([`super::remote_target::upgrade_to_quic`]); `--json` emits
 //! `{"schema_version":1,"hosts":[{"name","status","previous_endpoint",
@@ -51,6 +50,7 @@ mod tests;
 mod tests_add;
 
 use add::run_add;
+pub(crate) use add_code::read_link;
 pub(crate) use args::HostAction;
 use discover::run_discover;
 pub(crate) use enrollment::{PreviousEnrollment, enroll_remote_over_ssh};
@@ -133,21 +133,12 @@ pub(crate) fn run_host(action: &HostAction) -> ExitCode {
             expires_in,
             mail_only,
             share_only,
-            access,
-            ttl,
-            no_expiry,
             json,
         } => inbound::run_ticket(
             name,
             hub.as_deref(),
             expires_in.secs_i64() / 60,
-            inbound::TicketMode::from_flags(
-                *mail_only,
-                *share_only,
-                access.as_deref(),
-                ttl.map(crate::commands::duration::DurationArg::secs_i64),
-                *no_expiry,
-            ),
+            inbound::TicketMode::from_flags(*mail_only, *share_only),
             json.json,
         ),
         HostAction::Join {

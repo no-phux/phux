@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use phux_core::block::{HostKey, Model, Transition};
 use phux_core::{SessionKey, Stamp};
 
-use super::{Whose, put_back};
+use super::{Whose, With, put_in_place};
 use crate::org_store::v2::error::Error;
 use crate::org_store::v2::log::beside;
 use crate::org_store::v2::{Beside, Seed, Store};
@@ -39,7 +39,8 @@ fn a_restore_cut_short_never_looks_like_no_store() -> Checked {
         let dir = tempfile::tempdir()?;
         let (path, backup) = crashed(dir.path())?;
         let mut left = steps;
-        let kept = put_back(&path, &backup, Whose::ThisHost, Stamp(3), &mut || {
+        let with = With::Backup(&backup, Whose::ThisHost);
+        let kept = put_in_place(&path, with, Stamp(3), &mut || {
             let go_on = left > 0;
             left = usize::saturating_sub(left, 1);
             go_on

@@ -1,23 +1,17 @@
 //! A tracing subscriber that records connection diagnostics for tests.
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crate::connection::AttemptTrace;
 
-/// Every `connection_diagnostics` event as a JSON object, the attempt trace
-/// current when it fired, and an optional sleep after `dial_started`.
+/// Every `connection_diagnostics` event as a JSON object, and the
+/// attempt trace current when it fired.
 #[derive(Clone, Default)]
 pub(crate) struct Recorded(
     pub(crate) Arc<Mutex<Vec<serde_json::Value>>>,
     pub(crate) Arc<Mutex<Vec<AttemptTrace>>>,
-    Option<Duration>,
 );
 
 impl Recorded {
-    pub(crate) fn delaying_dial(delay: Duration) -> Self {
-        Self(Arc::default(), Arc::default(), Some(delay))
-    }
-
     /// A copy of every recorded event.
     pub(crate) fn rows(&self) -> Vec<serde_json::Value> {
         self.0.lock().unwrap().clone()
@@ -60,11 +54,6 @@ impl tracing::Subscriber for Recorded {
         if self.enabled(event.metadata()) {
             let mut fields = Fields::default();
             event.record(&mut fields);
-            if fields.0["phase"] == "dial_started"
-                && let Some(delay) = self.2
-            {
-                std::thread::sleep(delay);
-            }
             self.0.lock().unwrap().push(fields.0.into());
             if let Some(current) = AttemptTrace::current() {
                 self.1.lock().unwrap().push(current);

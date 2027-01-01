@@ -1,26 +1,22 @@
-//! Instruction counts for the hot paths the `perf-icount` job guards.
+//! Instruction counts for the hot paths of the server.
 //!
-//! Each function is one callgrind region. Setup runs outside that region.
-//! Scenarios:
+//! Each is one message from a client: decoded, judged, carried out, and what
+//! it leads to written for every client that gets it. Each is counted for the
+//! owner and for a guest whose grants are many and narrow, so what asking for
+//! rights costs has a budget of its own:
 //!
-//! - Frame encode and decode: one `RESOURCE_OUTPUT` through the live-path
-//!   writer and the client `split_frame` + `decode_shared` read.
-//! - Agent append and replay: validate, stamp, retain, and copy the ring.
-//! - Client-kernel history slice and resync: the session kernel, with a
-//!   stand-in engine so the count is the kernel rather than a second
-//!   libghostty.
-//! - Organization commit: one `ResourceMove` through `ServerState` into a
-//!   SQLite store holding 5,000 resources in 200 sessions and a receipt
-//!   window at its cap.
-//! - One key, from its frame to the PTY write: `key_inline` for plain text,
-//!   which the read loop writes itself, and `key_queued` for the rest, which
-//!   goes through the input lane, the pane's actor and its writer. Never
-//!   averaged. The stages run in turn on one thread over a PTY that swallows
-//!   bytes, so waking threads and `write(2)` are not in the count.
-//! - One chunk of output, from the actor to the bytes for the socket.
+//! - `key2`: a key into a block, and the character that comes back.
+//! - `output2`: the same with 20 more clients watching.
+//! - `picture2`: a new size, whose picture goes to 20 clients.
+//! - `sessions2` and `session2`: the list of sessions, and one of them, with
+//!   200 blocks. A client that attaches reads the second.
+//! - `commit2`: a change of the records, which have 200 blocks.
 //!
-//! The engine's own scenarios are `phux-terminal`'s `terminal_icount` bench;
-//! both report to `benchmarks/icount-baseline.json`.
+//! The bytes on the line have a budget too, up and down: a slow line feels
+//! those and no instruction.
+//!
+//! The block is a line of text that shows what is typed. A terminal costs more
+//! for the same rights: `icount` and `terminal_icount` have its part.
 
 #![allow(
     clippy::expect_used,
@@ -30,478 +26,325 @@
 )]
 
 use std::hint::black_box;
+use std::sync::Arc;
 
 use bytes::{Bytes, BytesMut};
 use iai_callgrind::{library_benchmark, library_benchmark_group, main};
-use phux_agent_session::session::{self, AgentSessionActor};
-use phux_client_core::engine::{
-    BootstrapProgress, CanonicalGeometry, EngineAdapter, EngineDamage, EngineEffect,
-    EngineEffectBuffer, HistoryApplyOutcome,
-};
-use phux_client_core::session::{EffectBuffer, KernelInput, SessionKernel};
-use phux_protocol::caps::{
-    BootstrapProfile, BootstrapStreamProfile, EngineCodec, EngineFeatureSet,
-};
-use phux_protocol::input::key::KeyEvent;
-use phux_protocol::wire::frame::FrameKind;
-use phux_protocol::wire::framing;
-use phux_protocol::{BootstrapId, ResourceId, StreamId};
-use phux_server::org_scale::{ScaleOrg, ScaleSpec};
-use phux_server::runtime::connections::key_path::KeyPath;
-use phux_terminal::actor::typing_fixture::{self as typing, TypingPane};
+use phux_client_core::blocks::{OpenTab, Opening, Request};
+use phux_core::SessionKey;
+use phux_core::block::{BlockKey, FlavorRef};
+use phux_creator_kit::toy::Echo;
+use phux_protocol::ids::StreamId;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client::{self as ask, FromClient};
+use phux_server::server::measured::Room;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
-const VT_COLS: u16 = 80;
-const VT_ROWS: u16 = 24;
-const FRAME_BYTES: usize = 4 * 1024;
-const HISTORY_BYTES: usize = 8 * 1024;
-const AGENT_RECORDS: usize = 32;
+const WATCHERS: usize = 20;
+const BLOCKS: usize = 200;
 
-struct EncodeReady {
-    frame: FrameKind,
-    buf: BytesMut,
+#[derive(Clone, Copy)]
+enum Who {
+    Owner,
+    Guest,
 }
 
-struct DecodeReady {
-    socket: BytesMut,
-    wire: Vec<u8>,
-}
-
-struct AgentReady {
-    actor: AgentSessionActor,
-    payload: Bytes,
-}
-
-struct HistoryReady {
-    kernel: SessionKernel<IcountAdapter>,
-    terminal: ResourceId,
-    stream: StreamId,
-    bootstrap: BootstrapId,
-    effects: EffectBuffer,
-    page: Vec<u8>,
-}
-
-#[derive(Debug, Default)]
-struct IcountReplica {
-    bytes: usize,
-}
-
-#[derive(Debug, Default)]
-struct IcountAdapter;
-
-#[derive(Debug)]
-struct IcountError;
-
-impl std::fmt::Display for IcountError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("icount adapter")
-    }
-}
-
-impl std::error::Error for IcountError {}
-
-impl EngineAdapter for IcountAdapter {
-    type Error = IcountError;
-    type Replica = IcountReplica;
-
-    fn start_replica(
-        &mut self,
-        _profile: BootstrapStreamProfile,
-        _geometry: CanonicalGeometry,
-    ) -> Result<Self::Replica, Self::Error> {
-        Ok(IcountReplica::default())
-    }
-
-    fn apply_bootstrap_chunk(
-        &mut self,
-        replica: &mut Self::Replica,
-        payload: &[u8],
-        _effects: &mut EngineEffectBuffer,
-    ) -> Result<BootstrapProgress, Self::Error> {
-        replica.bytes = replica.bytes.saturating_add(payload.len());
-        Ok(BootstrapProgress::Ready)
-    }
-
-    fn finish_bootstrap(
-        &mut self,
-        _replica: &mut Self::Replica,
-        _effects: &mut EngineEffectBuffer,
-    ) -> Result<BootstrapProgress, Self::Error> {
-        Ok(BootstrapProgress::Ready)
-    }
-
-    fn apply_history_page(
-        &mut self,
-        replica: &mut Self::Replica,
-        payload: &[u8],
-        declared_rows: u32,
-        effects: &mut EngineEffectBuffer,
-    ) -> Result<HistoryApplyOutcome, Self::Error> {
-        replica.bytes = replica.bytes.saturating_add(payload.len());
-        effects.push(EngineEffect::Damage(EngineDamage::Full));
-        Ok(HistoryApplyOutcome {
-            progress: BootstrapProgress::Ready,
-            retained_rows: declared_rows as usize,
-            authenticated_rows: declared_rows as usize,
-        })
-    }
-
-    fn apply_output(
-        &mut self,
-        replica: &mut Self::Replica,
-        payload: &[u8],
-        effects: &mut EngineEffectBuffer,
-    ) -> Result<(), Self::Error> {
-        replica.bytes = replica.bytes.saturating_add(payload.len());
-        effects.push(EngineEffect::Damage(EngineDamage::Full));
-        Ok(())
-    }
-}
-
-const fn stream() -> StreamId {
-    StreamId::new(3).expect("stream")
-}
-
-const fn generation() -> BootstrapId {
-    BootstrapId::new(9).expect("generation")
-}
-
-fn output_frame(payload: &Bytes) -> FrameKind {
-    FrameKind::ResourceOutput {
-        terminal_id: ResourceId::local(7),
-        stream_id: stream(),
-        bootstrap_id: generation(),
-        seq: 123_456,
-        bytes: payload.clone(),
-    }
-}
-
-fn agent_payload() -> Bytes {
-    use std::fmt::Write as _;
-    let mut out = String::new();
-    let text = "x".repeat(200);
-    for n in 0..AGENT_RECORDS {
-        writeln!(
-            out,
-            "{{\"type\":\"prompt\",\"data\":{{\"n\":{n},\"text\":\"{text}\"}}}}"
-        )
-        .expect("payload");
-    }
-    Bytes::from(out)
-}
-
-const fn native_profile() -> BootstrapProfile {
-    BootstrapProfile::NativeState {
-        codec: EngineCodec::LibghosttySnapshotV1,
-        features: EngineFeatureSet::required_native(),
-    }
-}
-
-const fn stream_profile() -> BootstrapStreamProfile {
-    BootstrapStreamProfile::NativeState {
-        codec: EngineCodec::LibghosttySnapshotV1,
-    }
-}
-
-fn ready_kernel() -> HistoryReady {
-    let terminal = ResourceId::local(7);
-    let stream = StreamId::new(11).expect("stream");
-    let bootstrap = BootstrapId::new(13).expect("bootstrap");
-    let mut kernel = SessionKernel::new(IcountAdapter, native_profile());
-    let mut effects = EffectBuffer::with_capacity(8);
-    kernel
-        .update(
-            KernelInput::BootstrapBegin {
-                terminal_id: &terminal,
-                stream_id: stream,
-                bootstrap_id: bootstrap,
-                profile: stream_profile(),
-                geometry: CanonicalGeometry::new(VT_COLS, VT_ROWS).expect("geometry"),
-                base_seq: 0,
-            },
-            &mut effects,
-        )
-        .expect("bootstrap begin");
-    kernel
-        .update(
-            KernelInput::BootstrapChunk {
-                terminal_id: &terminal,
-                stream_id: stream,
-                bootstrap_id: bootstrap,
-                chunk_seq: 0,
-                payload: b"authenticated-ready",
-            },
-            &mut effects,
-        )
-        .expect("bootstrap chunk");
-    kernel
-        .update(
-            KernelInput::BootstrapReady {
-                terminal_id: &terminal,
-                stream_id: stream,
-                bootstrap_id: bootstrap,
-                history_cursor: Some(b"cursor-0"),
-            },
-            &mut effects,
-        )
-        .expect("bootstrap ready");
-    HistoryReady {
-        kernel,
-        terminal,
-        stream,
-        bootstrap,
-        effects,
-        page: vec![b'h'; HISTORY_BYTES],
-    }
-}
-
-fn setup_encode() -> EncodeReady {
-    let payload = Bytes::from(vec![b'x'; FRAME_BYTES]);
-    EncodeReady {
-        frame: output_frame(&payload),
-        buf: BytesMut::with_capacity(FRAME_BYTES + 256),
-    }
-}
-
-fn setup_decode() -> DecodeReady {
-    let payload = Bytes::from(vec![b'x'; FRAME_BYTES]);
-    let mut wire = BytesMut::new();
-    output_frame(&payload).encode(&mut wire);
-    DecodeReady {
-        socket: BytesMut::with_capacity(wire.len() + 64),
-        wire: wire.to_vec(),
-    }
-}
-
-fn setup_agent() -> AgentReady {
-    AgentReady {
-        actor: session::icount_actor(),
-        payload: agent_payload(),
-    }
-}
-
-fn setup_history() -> HistoryReady {
-    ready_kernel()
-}
-
-struct OrgReady {
+struct Ready {
+    room: Room,
+    /// Who is counted, and what they say.
+    seat: usize,
+    message: Bytes,
+    seats: usize,
     _dir: tempfile::TempDir,
-    org: ScaleOrg,
-    command: phux_core::Command,
 }
 
-fn org_move(org: &ScaleOrg, operation: u8) -> phux_core::Command {
-    let (from, to) = (org.sessions[0], org.sessions[1]);
-    let state = &org.state;
-    let rev = |key| state.org().session(&key).expect("session").revision;
-    phux_core::Command {
-        operation: phux_core::OperationId::from_bytes([operation; 16]),
-        op: phux_core::Op::ResourceMove {
-            resource: phux_server::org_scale::members(state, from)[0],
-            from,
-            from_expected: rev(from),
-            to,
-            to_expected: rev(to),
-        },
+impl Ready {
+    /// The same, and this many bytes go over the lines: `up` for what is said,
+    /// `down` for all who hear of it. Fewer is good news: put them here.
+    fn goes_with(&mut self, up: usize, down: usize) {
+        let said = self.go();
+        assert_eq!((self.message.len(), said), (up, down), "bytes on the line");
+    }
+
+    /// Have it heard, and write what follows from it to everyone.
+    fn go(&mut self) -> usize {
+        self.room.hear(self.seat, black_box(&self.message));
+        self.room.run();
+        let mut bytes = 0;
+        for seat in 0..self.seats {
+            self.room
+                .write(seat, |piece| bytes += black_box(piece).len());
+        }
+        bytes
     }
 }
 
-fn setup_org() -> OrgReady {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let now = phux_server::state::now_stamp();
-    let mut org =
-        phux_server::org_scale::seed(&dir.path().join("v1.sqlite3"), ScaleSpec::CONTRACT, now)
-            .expect("seed");
-    // One warm commit: prunes the expired receipts, fills the statement
-    // cache, and leaves the receipt window at its cap.
-    let warm = org_move(&org, 0xa1);
-    org.state
-        .commit_command(&warm, &phux_core::Actor::owner())
-        .expect("warm commit");
-    let command = org_move(&org, 0xa2);
-    OrgReady {
+fn same<T: DeserializeOwned>(of: &impl Serialize) -> T {
+    serde_json::from_value(serde_json::to_value(of).expect("json")).expect("the same")
+}
+
+fn framed(message: impl Into<FromClient>) -> Bytes {
+    let mut frame = BytesMut::new();
+    message.into().encode(&mut frame).expect("encoded");
+    let whole = phux_protocol::wire::framing::split_frame(&mut frame);
+    whole.expect("framing").expect("one frame").freeze()
+}
+
+fn change(request: &Request, number: usize) -> Bytes {
+    let options = request.options().iter();
+    let options = options.map(|one| wire::Opaque::new(&one.format, one.bytes.clone()));
+    framed(ask::Apply {
+        request_id: 1,
+        caller: None,
+        operation: wire::OperationId::from_bytes((number as u128 + 1).to_be_bytes()),
+        op: Box::new(same(request.op())),
+        options: Some(options.collect()),
+        asked_by: None,
+    })
+}
+
+/// A server with some blocks, all in one session, and the owner.
+fn with_blocks(count: usize) -> (Ready, SessionKey, Vec<BlockKey>) {
+    let dir = tempfile::tempdir().expect("a directory");
+    let mut room = Room::new(dir.path(), Arc::new(Echo::default())).expect("a server");
+    let owner = room.join(None).expect("the owner");
+    let session = room.look(phux_core::block::Model::intake);
+    for number in 0..count {
+        let made_by = FlavorRef {
+            creator: "toy.echo".parse().expect("a name"),
+            flavor: Echo::flavor(),
+            base: None,
+            from: None,
+        };
+        let opening = Opening::new(made_by, Echo::options("hello "));
+        let open = Request::open_tab(session, None, &OpenTab::of(opening));
+        room.hear(owner, &change(&open, number));
+        room.run();
+        room.write(owner, |_| {});
+    }
+    let blocks: Vec<_> = room.look(|model| model.blocks().map(|block| block.key).collect());
+    assert_eq!(blocks.len(), count, "each was opened");
+    let ready = Ready {
+        room,
+        seat: owner,
+        message: Bytes::new(),
+        seats: 1,
         _dir: dir,
-        org,
-        command,
-    }
-}
-
-#[library_benchmark]
-#[bench::encode(setup = setup_encode)]
-fn frame_encode(mut ready: EncodeReady) -> usize {
-    ready.buf.clear();
-    ready.frame.encode(&mut ready.buf);
-    black_box(ready.buf.len())
-}
-
-#[library_benchmark]
-#[bench::decode(setup = setup_decode)]
-fn frame_decode(mut ready: DecodeReady) -> usize {
-    ready.socket.clear();
-    ready.socket.extend_from_slice(&ready.wire);
-    let frame = framing::split_frame(&mut ready.socket)
-        .expect("framing")
-        .expect("one frame")
-        .freeze();
-    let (decoded, _) = FrameKind::decode_shared(&frame, None).expect("decode");
-    let FrameKind::ResourceOutput { bytes, .. } = decoded else {
-        panic!("resource output");
     };
-    black_box(bytes.len())
+    (ready, session, blocks)
 }
 
-#[library_benchmark]
-#[bench::append(setup = setup_agent)]
-fn agent_append_replay(mut ready: AgentReady) -> usize {
-    session::icount_append_and_replay(&mut ready.actor, black_box(ready.payload)).expect("append")
-}
-
-#[library_benchmark]
-#[bench::slice(setup = setup_history)]
-fn history_slice(mut ready: HistoryReady) -> usize {
-    ready
-        .kernel
-        .update(
-            KernelInput::HistoryPage {
-                terminal_id: &ready.terminal,
-                stream_id: ready.stream,
-                bootstrap_id: ready.bootstrap,
-                page_seq: 1,
-                rows: 256,
-                payload: black_box(&ready.page),
-                cursor: b"cursor-0",
-                next_cursor: Some(b"cursor-1"),
-            },
-            &mut ready.effects,
-        )
-        .expect("history page");
-    black_box(ready.effects.as_slice().len())
-}
-
-#[library_benchmark]
-#[bench::resync(setup = setup_history)]
-fn history_resync(mut ready: HistoryReady) -> usize {
-    let replacement = BootstrapId::new(14).expect("replacement");
-    ready
-        .kernel
-        .update(
-            KernelInput::BootstrapBegin {
-                terminal_id: &ready.terminal,
-                stream_id: ready.stream,
-                bootstrap_id: replacement,
-                profile: stream_profile(),
-                geometry: CanonicalGeometry::new(VT_COLS, VT_ROWS).expect("geometry"),
-                base_seq: 1,
-            },
-            &mut ready.effects,
-        )
-        .expect("resync begin");
-    ready
-        .kernel
-        .update(
-            KernelInput::BootstrapChunk {
-                terminal_id: &ready.terminal,
-                stream_id: ready.stream,
-                bootstrap_id: replacement,
-                chunk_seq: 0,
-                payload: black_box(b"replacement-ready"),
-            },
-            &mut ready.effects,
-        )
-        .expect("resync chunk");
-    ready
-        .kernel
-        .update(
-            KernelInput::BootstrapReady {
-                terminal_id: &ready.terminal,
-                stream_id: ready.stream,
-                bootstrap_id: replacement,
-                history_cursor: Some(b"replacement-cursor"),
-            },
-            &mut ready.effects,
-        )
-        .expect("resync ready");
-    black_box(ready.effects.as_slice().len())
-}
-
-#[library_benchmark]
-#[bench::commit(setup = setup_org)]
-fn org_commit(mut ready: OrgReady) -> OrgReady {
-    let commit = ready
-        .org
-        .state
-        .commit_command(black_box(&ready.command), &phux_core::Actor::owner())
-        .expect("commit");
-    black_box(commit);
-    // Returned, so tearing down the seeded state is not counted.
-    ready
-}
-
-struct KeyReady {
-    pane: TypingPane,
-    server: KeyPath,
-    framed: BytesMut,
-}
-
-impl KeyReady {
-    /// Send the key all the way to the PTY.
-    fn press(&mut self) {
-        self.server.receive(black_box(&self.framed));
-        self.server.run_lane();
-        self.pane.run_actor();
-        self.pane.run_writer();
+impl Who {
+    /// What the owner gets, or a guest, who is told the grants and shown less.
+    const fn of(self, owner: usize, guest: usize) -> usize {
+        match self {
+            Self::Owner => owner,
+            Self::Guest => guest,
+        }
     }
 
-    fn echo(&mut self) -> usize {
-        self.pane.output(black_box(Bytes::from_static(b"a")));
-        self.server.forward_output()
+    /// Let one in. What a guest has here is one of eight grants, on `at`.
+    fn joins(self, ready: &mut Ready, at: &str) -> usize {
+        let elsewhere = (1_u128..8).map(|other| {
+            let key = SessionKey::from_bytes(other.to_be_bytes());
+            format!("observe,input@session:{key}")
+        });
+        let grants: Vec<_> = elsewhere
+            .chain([format!("inventory,observe,input,bind,organize@{at}")])
+            .collect();
+        let grants: Vec<_> = grants.iter().map(String::as_str).collect();
+        let scopes = matches!(self, Self::Guest).then_some(&grants[..]);
+        ready.seats += 1;
+        ready.room.join(scopes).expect("a client")
+    }
+
+    /// Let one in who watches this block.
+    fn watches(self, ready: &mut Ready, block: BlockKey) -> usize {
+        let seat = self.joins(ready, &format!("resource:{block}"));
+        let host = ready.room.look(phux_core::block::Model::host);
+        let open = ask::ViewOpen {
+            request_id: 1,
+            caller: None,
+            block: wire::BlockRef {
+                host: wire::HostKey::from_bytes(*host.as_bytes()),
+                block: wire::BlockKey::from_bytes(*block.as_bytes()),
+            },
+            output: "screen".to_owned(),
+            formats: vec!["text/plain".to_owned()],
+            size: None,
+            after_log: None,
+            after_run: None,
+            after: None,
+            only_looks: None,
+            up: None,
+            answers: None,
+            scale: None,
+            gives_way: None,
+            asked_by: None,
+        };
+        ready.room.hear(seat, &framed(open));
+        ready.room.run();
+        seat
     }
 }
 
-/// A pane that has been typed into, whose program printed `program` first.
-fn setup_key(program: &'static [u8], event: fn() -> KeyEvent) -> KeyReady {
-    let pane = TypingPane::new().expect("pane");
-    let server = KeyPath::new(pane.handle(), pane.token()).expect("server");
-    let framed = server.frame(event());
-    let mut ready = KeyReady {
-        pane,
-        server,
-        framed,
-    };
-    ready.pane.output(Bytes::from_static(program));
-    for _ in 0..4 {
-        ready.press();
-        ready.echo();
+/// The first view of a client.
+const VIEW: StreamId = match StreamId::new(1) {
+    Some(stream) => stream,
+    None => panic!("1 is a stream"),
+};
+
+fn key() -> Bytes {
+    framed(ask::Input {
+        stream: VIEW,
+        seq: 1,
+        act: wire::Act::Typed,
+        format: 0,
+        bytes: wire::Data(Bytes::from_static(b"a")),
+    })
+}
+
+/// Someone who has typed into a block that so many others watch.
+fn typing(who: Who, others: usize) -> Ready {
+    let (mut ready, _, blocks) = with_blocks(1);
+    ready.seat = who.watches(&mut ready, blocks[0]);
+    for _ in 0..others {
+        who.watches(&mut ready, blocks[0]);
+    }
+    ready.message = key();
+    for _ in 0..3 {
+        ready.go();
+    }
+    ready.goes_with(40, 38 * (others + 1));
+    ready
+}
+
+fn setup_key(who: Who) -> Ready {
+    typing(who, 0)
+}
+
+fn setup_output(who: Who) -> Ready {
+    typing(who, WATCHERS)
+}
+
+fn setup_picture(who: Who) -> Ready {
+    let mut ready = typing(who, WATCHERS - 1);
+    for width in [90, 80] {
+        ready.message = framed(ask::Resize {
+            stream: VIEW,
+            size: wire::Size {
+                unit: wire::SizeUnit::Cells.into(),
+                width,
+                height: 24,
+                cell: None,
+            },
+            scale: None,
+        });
+        if width == 90 {
+            ready.goes_with(36, 133 * WATCHERS);
+        }
     }
     ready
 }
 
+fn setup_sessions(who: Who) -> Ready {
+    let (mut ready, session, _) = with_blocks(BLOCKS);
+    ready.seat = who.joins(&mut ready, &format!("session:{session}"));
+    ready.message = framed(ask::HostRead {
+        request_id: 1,
+        caller: None,
+        asked_by: None,
+    });
+    ready.goes_with(12, who.of(6_818, 6_596));
+    ready
+}
+
+fn setup_session(who: Who) -> Ready {
+    let (mut ready, session, _) = with_blocks(BLOCKS);
+    ready.seat = who.joins(&mut ready, &format!("session:{session}"));
+    ready.message = framed(ask::SessionRead {
+        request_id: 1,
+        caller: None,
+        session: wire::SessionKey::from_bytes(*session.as_bytes()),
+        host: None,
+        name: None,
+        asked_by: None,
+    });
+    ready.goes_with(31, who.of(249_965, 242_956));
+    ready
+}
+
+fn setup_commit(who: Who) -> Ready {
+    let (mut ready, session, _) = with_blocks(BLOCKS);
+    ready.seat = who.joins(&mut ready, &format!("session:{session}"));
+    for (number, name) in [(1, "first"), (2, "other")] {
+        let rename = Request::rename_session(session, name.to_owned());
+        ready.message = change(&rename, BLOCKS + number);
+        if number == 1 {
+            ready.goes_with(111, who.of(451, 442));
+            let now = ready
+                .room
+                .look(|model| model.session(session).map(|it| it.name.clone()));
+            assert_eq!(now.as_deref(), Some(name), "and done");
+        }
+    }
+    ready
+}
+
+// Each gives back what it had, so that nothing is counted of its end.
+
 #[library_benchmark]
-#[bench::letter(args = (b"$ ", typing::letter), setup = setup_key)]
-fn key_inline(mut ready: KeyReady) -> KeyReady {
-    ready.press();
+#[bench::owner(args = (Who::Owner), setup = setup_key)]
+#[bench::guest(args = (Who::Guest), setup = setup_key)]
+fn key2(mut ready: Ready) -> Ready {
+    ready.go();
     ready
 }
 
 #[library_benchmark]
-#[bench::enter(args = (b"$ ", typing::enter), setup = setup_key)]
-#[bench::ctrl(args = (b"$ ", typing::ctrl_w), setup = setup_key)]
-#[bench::kitty_letter(args = (typing::KITTY_KEYS_ON, typing::letter), setup = setup_key)]
-fn key_queued(mut ready: KeyReady) -> KeyReady {
-    ready.press();
+#[bench::owner(args = (Who::Owner), setup = setup_output)]
+#[bench::guest(args = (Who::Guest), setup = setup_output)]
+fn output2(mut ready: Ready) -> Ready {
+    ready.go();
     ready
 }
 
 #[library_benchmark]
-#[bench::chunk(args = (b"$ ", typing::letter), setup = setup_key)]
-fn output_forward(mut ready: KeyReady) -> KeyReady {
-    black_box(ready.echo());
+#[bench::owner(args = (Who::Owner), setup = setup_picture)]
+#[bench::guest(args = (Who::Guest), setup = setup_picture)]
+fn picture2(mut ready: Ready) -> Ready {
+    ready.go();
+    ready
+}
+
+#[library_benchmark]
+#[bench::owner(args = (Who::Owner), setup = setup_sessions)]
+#[bench::guest(args = (Who::Guest), setup = setup_sessions)]
+fn sessions2(mut ready: Ready) -> Ready {
+    ready.go();
+    ready
+}
+
+#[library_benchmark]
+#[bench::owner(args = (Who::Owner), setup = setup_session)]
+#[bench::guest(args = (Who::Guest), setup = setup_session)]
+fn session2(mut ready: Ready) -> Ready {
+    ready.go();
+    ready
+}
+
+#[library_benchmark]
+#[bench::owner(args = (Who::Owner), setup = setup_commit)]
+#[bench::guest(args = (Who::Guest), setup = setup_commit)]
+fn commit2(mut ready: Ready) -> Ready {
+    ready.go();
     ready
 }
 
 library_benchmark_group!(
-    name = hot_path;
-    benchmarks = frame_encode, frame_decode, agent_append_replay, history_slice, history_resync,
-        org_commit, key_inline, key_queued, output_forward
+    name = server;
+    benchmarks = key2, output2, picture2, sessions2, session2, commit2
 );
 
-main!(library_benchmark_groups = hot_path);
+main!(library_benchmark_groups = server);

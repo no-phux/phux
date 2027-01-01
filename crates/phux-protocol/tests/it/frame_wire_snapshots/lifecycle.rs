@@ -3,8 +3,8 @@
 use crate::common::Spawn;
 use phux_protocol::ids::{ResourceId, ResourceKind, SatelliteHost};
 use phux_protocol::wire::frame::{
-    AgentEvent, CloseReason, Command, CommandResult, ErrorCode, FrameKind, MoveError, MoveResult,
-    SpawnError, SpawnResource, SpawnResult,
+    AgentEvent, CloseReason, CommandResult, ErrorCode, FrameKind, SpawnError, SpawnResource,
+    SpawnResult,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -144,29 +144,6 @@ pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
             .frame(),
         ),
         (
-            "snap_command_kill_resource_if",
-            FrameKind::Command {
-                request_id: 0x0000_0011,
-                command: Command::KillResourceIf {
-                    terminal_id: ResourceId::satellite("edge", 0x0000_0009),
-                    precondition:
-                        phux_protocol::wire::frame::KillPrecondition::spawned_and_unattached(
-                            phux_protocol::ids::ServerInstance::new([0xA5; 16]),
-                        ),
-                    operation_id: None,
-                },
-            },
-        ),
-        (
-            "snap_command_perf_control_trace_stop",
-            FrameKind::Command {
-                request_id: 0x0000_0012,
-                command: Command::PerfControl {
-                    op: phux_protocol::wire::frame::PerfOp::TraceStop,
-                },
-            },
-        ),
-        (
             "snap_command_result_error_precondition_failed",
             FrameKind::CommandResult {
                 request_id: 0x0000_0011,
@@ -185,35 +162,6 @@ pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
             FrameKind::ResourceSpawned {
                 request_id: 0x0000_0008,
                 result: SpawnResult::Err(SpawnError::SpawnFailed("no pty available".to_owned())),
-            },
-        ),
-        (
-            "snap_move_terminal",
-            FrameKind::MoveResource {
-                request_id: 0x0000_0009,
-                terminal: ResourceId::local(0x0000_002A),
-                owner_terminal: ResourceId::local(0x0000_0007),
-            },
-        ),
-        (
-            "snap_terminal_moved_ok",
-            FrameKind::ResourceMoved {
-                request_id: 0x0000_0009,
-                result: MoveResult::Ok(ResourceId::local(0x0000_002A)),
-            },
-        ),
-        (
-            "snap_terminal_moved_err_move_failed",
-            FrameKind::ResourceMoved {
-                request_id: 0x0000_000A,
-                result: MoveResult::Err(MoveError::MoveFailed("no such terminal".to_owned())),
-            },
-        ),
-        (
-            "snap_terminal_moved_err_unsupported_satellite_route",
-            FrameKind::ResourceMoved {
-                request_id: 0x0000_000B,
-                result: MoveResult::Err(MoveError::UnsupportedSatelliteRoute),
             },
         ),
         (

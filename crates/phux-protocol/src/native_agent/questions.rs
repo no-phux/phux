@@ -240,33 +240,3 @@ impl QuestionReceipt {
         }
     }
 }
-
-/// Schema of the authoritative current-question document.
-#[must_use]
-pub fn current_questions_schema() -> serde_json::Value {
-    serde_json::Value::from(schemars::schema_for!(CurrentQuestions))
-}
-
-/// Schema of the targeted current-question read.
-#[must_use]
-pub fn question_target_schema() -> serde_json::Value {
-    serde_json::Value::from(schemars::schema_for!(QuestionTarget))
-}
-
-/// Schema of the response request.
-#[must_use]
-pub fn respond_question_schema() -> serde_json::Value {
-    serde_json::Value::from(schemars::schema_for!(RespondQuestion))
-}
-
-/// Schema of the receipt lookup request.
-#[must_use]
-pub fn question_receipt_request_schema() -> serde_json::Value {
-    serde_json::Value::from(schemars::schema_for!(QuestionReceiptRequest))
-}
-
-/// Schema of the correlated receipt.
-#[must_use]
-pub fn question_receipt_schema() -> serde_json::Value {
-    serde_json::Value::from(schemars::schema_for!(QuestionReceipt))
-}

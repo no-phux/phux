@@ -11,22 +11,12 @@ use std::time::Duration;
 use bytes::{Bytes, BytesMut};
 use phux_dial::DialError;
 use phux_dial::ws::{WsActivity, WsReader, WsWriter, recv_activity_alive};
-use phux_protocol::wire::frame::{FrameKind, TYPE_PONG};
-use phux_protocol::wire::framing::{FramingError, LENGTH_PREFIX_LEN};
+use phux_protocol::wire::framing::FramingError;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::dial::dial_message;
 
 const MAX_INBOUND_BATCH: usize = 256;
-
-/// Only decode a PONG candidate when looking for an ordered barrier.
-pub(crate) fn is_pong(frame: &[u8], nonce: u64) -> bool {
-    frame.get(LENGTH_PREFIX_LEN) == Some(&TYPE_PONG)
-        && matches!(
-            FrameKind::decode(frame),
-            Ok((FrameKind::Pong { nonce: got }, [])) if got == nonce
-        )
-}
 
 /// How long a send may go without the kernel accepting another chunk.
 ///
@@ -48,6 +38,8 @@ mod child;
 mod link;
 mod read;
 mod stream;
+#[cfg(unix)]
+pub(crate) mod waits;
 
 pub(crate) use link::QuicLink;
 pub(crate) use stream::{StreamRead, StreamWrite};
@@ -141,19 +133,26 @@ impl Io {
         Self::framed(Box::new(reader), Box::new(writer), None, peer_pid)
     }
 
-    /// A lane over a dialed QUIC stream. Only a plain stream may later carry
-    /// per-Terminal streams; an end-to-end session a relay splices may not.
+    /// A client's connection that somebody else may still write to: its end
+    /// here does not end it for them.
+    #[cfg(unix)]
+    pub(crate) fn shared(stream: tokio::net::UnixStream) -> Self {
+        let (reader, writer) = tokio::io::split(stream);
+        Self::framed(Box::new(reader), Box::new(writer), None, None)
+    }
+
+    /// A lane over a dialed QUIC stream.
     pub(crate) fn quic(
         endpoint: quinn::Endpoint,
         connection: quinn::Connection,
         stream: phux_dial::quic::DialedStream,
     ) -> Self {
-        let terminal_streams = matches!(stream, phux_dial::quic::DialedStream::Plain { .. });
+        let relayed = !matches!(stream, phux_dial::quic::DialedStream::Plain { .. });
         let (reader, writer) = host_halves(stream);
         let link = QuicLink::Quinn {
             endpoint,
             connection,
-            terminal_streams,
+            relayed,
         };
         Self::framed(reader, writer, Some(link), None)
     }
@@ -232,40 +231,6 @@ impl Io {
             Self::Stream { peer_pid, .. } => *peer_pid,
             Self::Ws { .. } => None,
         }
-    }
-
-    /// QUIC's own smoothed round-trip estimate; `None` on the other lanes.
-    pub(crate) fn round_trip(&self) -> Option<std::time::Duration> {
-        match self {
-            Self::Stream {
-                quic: Some(link), ..
-            } => link.rtt(),
-            _ => None,
-        }
-    }
-
-    /// The QUIC connection per-Terminal streams may open on, when this lane
-    /// can carry them (see [`QuicLink`]).
-    pub(crate) fn terminal_stream_connection(&self) -> Option<quinn::Connection> {
-        match self {
-            Self::Stream {
-                quic:
-                    Some(QuicLink::Quinn {
-                        connection,
-                        terminal_streams: true,
-                        ..
-                    }),
-                ..
-            } => Some(connection.clone()),
-            _ => None,
-        }
-    }
-
-    /// Whether writes can be batched into one: a byte stream that is not
-    /// QUIC (QUIC coalesces in its own send buffer, and WebSocket needs one
-    /// message per frame).
-    pub(crate) const fn batches_writes(&self) -> bool {
-        matches!(self, Self::Stream { quic: None, .. })
     }
 
     /// Borrow a byte stream's reader and writer apart for duplex progress.
@@ -358,14 +323,17 @@ impl Io {
 
     /// Write a batch. A byte stream is one `write_all` of the same bytes in
     /// order (one syscall). WebSocket stays one message per frame.
-    pub(crate) async fn write_frames(&mut self, frames: &[Vec<u8>]) -> Result<(), LinkError> {
+    pub(crate) async fn write_frames<F: AsRef<[u8]>>(
+        &mut self,
+        frames: &[F],
+    ) -> Result<(), LinkError> {
         if let Self::Stream { writer, quic, .. } = self {
             return write_stream_batch(writer.as_mut(), frames)
                 .await
                 .map_err(|error| refused_or(error, quic.as_ref()));
         }
         for frame in frames {
-            self.write_frame(frame).await?;
+            self.write_frame(frame.as_ref()).await?;
         }
         Ok(())
     }
@@ -400,24 +368,6 @@ impl Io {
             .rebind(socket)
             .map_err(|error| format!("{name}: rebind: {error}"))?;
         Ok(true)
-    }
-
-    /// Close at once: a QUIC connection and its endpoint are told to go.
-    pub(crate) fn close(self) {
-        if let Self::Stream {
-            quic: Some(link), ..
-        } = &self
-        {
-            link.close();
-            match link {
-                QuicLink::Quinn { endpoint, .. } => {
-                    endpoint.close(quinn::VarInt::from_u32(0), b"");
-                }
-                // Shared by every dial on this runtime: it stays bound.
-                #[cfg(feature = "iroh")]
-                QuicLink::Iroh(_) => {}
-            }
-        }
     }
 
     /// Close and wait until the QUIC endpoint has delivered the close, so
@@ -462,13 +412,13 @@ pub(crate) fn host_halves(
     }
 }
 
-async fn write_stream_batch(
+async fn write_stream_batch<F: AsRef<[u8]>>(
     writer: &mut (dyn AsyncWrite + Unpin + Send),
-    frames: &[Vec<u8>],
+    frames: &[F],
 ) -> Result<(), LinkError> {
     match frames {
         [] => Ok(()),
-        [frame] => write_all_within_budget(writer, frame).await,
+        [frame] => write_all_within_budget(writer, frame.as_ref()).await,
         many => write_all_within_budget(writer, &join_frames(many)).await,
     }
 }
@@ -512,14 +462,14 @@ async fn budgeted<T, E>(
 }
 
 /// Several frames, in order, as one buffer.
-fn join_frames(frames: &[Vec<u8>]) -> Vec<u8> {
+fn join_frames<F: AsRef<[u8]>>(frames: &[F]) -> Vec<u8> {
     let mut len = 0;
     for frame in frames {
-        len += frame.len();
+        len += frame.as_ref().len();
     }
     let mut out = Vec::with_capacity(len);
     for frame in frames {
-        out.extend_from_slice(frame);
+        out.extend_from_slice(frame.as_ref());
     }
     out
 }

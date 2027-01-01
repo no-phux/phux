@@ -4,7 +4,7 @@ use phux_core::block::{BlockKey, FlavorName, NewBlock, Op, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::Failure;
 use phux_server::creators::{Apply, Opening};
-use phux_server::edge2::{Asked, No, Viewer};
+use phux_server::edge::{Asked, No, Viewer};
 use serde_json::Value;
 
 use crate::core::{Server, new_block, nowhere, owner, run};
@@ -34,9 +34,12 @@ fn apply(server: &Server, id: u8, op: &wire::Op) -> Result<Asked, No> {
         operation: wire::OperationId::from_bytes([id; 16]),
         op,
         options: vec![wire::Opaque::new("acme.app/1", OPTIONS)],
+        runs: None,
         caller: &caller,
         viewer: &viewer,
         may: &|_, _| true,
+        may_open: &|_, _| Ok(()),
+        may_go: &|_, _| Ok(()),
         opening: Opening::default(),
     };
     server.with(|registry, now| registry.apply_for(ask, now))

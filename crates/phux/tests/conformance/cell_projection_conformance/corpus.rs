@@ -9,11 +9,11 @@ pub(super) struct Case {
     pub(super) bytes: &'static str,
 }
 
-/// Scrollback for every terminal: zero, matching `Replayer::new`, so all three
+/// Scrollback for every terminal: zero, matching `Replayer::new`, so both
 /// compare the same viewport.
 pub(super) const MAX_SCROLLBACK: usize = 0;
 
-/// The shared corpus, run through all three projections: styling, Unicode
+/// The shared corpus, run through both projections: styling, Unicode
 /// width and clustering, screen/scroll/wrap modes, cursor, degenerate cases.
 /// A new VT feature gets conformance coverage by appending one row.
 pub(super) const CORPUS: &[Case] = &[

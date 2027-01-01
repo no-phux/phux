@@ -19,7 +19,7 @@ use phux_protocol::forward::{
     SSH_AGENTC_REQUEST_IDENTITIES, SSH_AGENTC_SIGN_REQUEST, sign_request_key,
 };
 
-pub use crate::control::forward::{AgentRequest, request_in};
+pub use crate::forward::{AgentRequest, request_in};
 
 /// How long the server waits for an answer; past it a signature is wasted.
 const DEADLINE: Duration = Duration::from_secs(AGENT_REQUEST_SECS);
@@ -35,6 +35,8 @@ pub const QUESTION_ARMING: Duration = Duration::from_millis(500);
 /// One signature waiting for a person's yes. Dropped unanswered, it is a no.
 #[derive(Debug)]
 pub struct Question {
+    /// The [`AgentRequest::id`] it is about.
+    pub request: u64,
     /// The host asking, as the user named it.
     pub host: String,
     /// The pane asking, as the server guessed it: a hint, since any process
@@ -246,6 +248,7 @@ impl AgentServing {
                 }
                 let (answer, answered) = mpsc::sync_channel(1);
                 ask(Question {
+                    request: request.id,
                     host: host.clone(),
                     pane: request.pane.clone(),
                     key,

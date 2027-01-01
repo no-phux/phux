@@ -7,7 +7,7 @@ use crate::common;
 use std::path::Path;
 use std::time::Duration;
 
-use common::{ServerGuard, XdgDirs};
+use common::{ServerGuard, ServerSpawn, XdgDirs};
 
 fn alive(pid: i32) -> bool {
     // SAFETY: `kill` has no memory-safety preconditions, signal 0 only
@@ -66,11 +66,14 @@ fn install_config(xdg: &XdgDirs, manifest: &Path) {
 }
 
 fn start_server(xdg: &XdgDirs, tag: &str) -> ServerGuard {
+    server_as(xdg, tag).start()
+}
+
+fn server_as(xdg: &XdgDirs, tag: &str) -> ServerSpawn {
     ServerGuard::builder(tag)
         .env("XDG_CONFIG_HOME", &xdg.config)
         .env("XDG_STATE_HOME", &xdg.state)
         .idle_secs(600)
-        .start()
 }
 
 // Dropping the guard sends SIGKILL, bypassing the supervisor's group cleanup.
@@ -331,7 +334,7 @@ fn sigkill_of_the_server_is_reaped_by_the_next_start() {
     assert_server_pidfile(&server, &xdg.state);
     server.sigkill();
     assert!(alive(pid));
-    let next = start_server(&xdg, "sreap2");
+    let next = server_as(&xdg, "sreap2").in_place_of(&server).start();
     assert!(common::eventually(Duration::from_secs(20), || !alive(pid)));
     reap.disarm();
     stop_server(next);
@@ -378,7 +381,9 @@ fn assert_grandchild_reaped(tag: &str, delay: &str, survives: &str, reaped: &str
     }
     #[cfg(not(target_os = "linux"))]
     let _ = survives;
-    let next = start_server(&xdg, &format!("{tag}2"));
+    let next = server_as(&xdg, &format!("{tag}2"))
+        .in_place_of(&server)
+        .start();
     assert!(
         common::eventually(Duration::from_secs(20), || !alive(leader) && !alive(grand)),
         "{tag}: {reaped}"

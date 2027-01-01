@@ -1,11 +1,15 @@
 //! Undoing what only organized things.
 
+use std::collections::BTreeSet;
+
 use phux_core::block::{
-    BlockKey, CloseTarget, NewBlock, Op, Outcome, PlaceAt, Record, Refusal, Share, Side, Why,
+    BlockKey, CloseTarget, NewBlock, Notices, Op, Outcome, PlaceAt, Record, Refusal, Share, Side,
+    TagName, Why,
 };
 use phux_core::{OperationId, SessionLifetime};
 
 use super::host::{Host, LOCAL, beside, close, detached, new_block, new_tab};
+use crate::support::INTAKE;
 
 /// The records with their revisions and views left out.
 fn shape(host: &Host) -> impl PartialEq + std::fmt::Debug + use<> {
@@ -90,6 +94,16 @@ fn undo_puts_everything_back_and_undoing_that_redoes_it() {
         Op::BlockRename {
             block: a,
             name: Some("x".to_owned()),
+            apart: None,
+        },
+        Op::BlockTag {
+            block: a,
+            add: "build".parse::<TagName>().into_iter().collect(),
+            remove: BTreeSet::new(),
+        },
+        Op::BlockNotices {
+            block: a,
+            notices: Notices::Off,
         },
         Op::SessionRename {
             session,
@@ -98,6 +112,10 @@ fn undo_puts_everything_back_and_undoing_that_redoes_it() {
         Op::SessionSetProject {
             session,
             project: Some("x".to_owned()),
+        },
+        Op::SessionMove {
+            session,
+            before: Some(INTAKE),
         },
     ] {
         let before = shape(&host);

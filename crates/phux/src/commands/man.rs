@@ -22,7 +22,7 @@ pub(crate) fn run() -> ExitCode {
 fn page() -> String {
     let mut out = format!(
         ".TH PHUX 1 \"\" \"{}\" \"User Commands\"\n.SH NAME\nphux \\- {}\n",
-        escape(crate::BANNER),
+        escape(&crate::banner()),
         escape(env!("CARGO_PKG_DESCRIPTION")),
     );
     for (i, (path, help)) in crate::refdocs::cli::help_sections().iter().enumerate() {
@@ -70,7 +70,7 @@ const FILES: &[(&str, &[&str])] = &[
         &["The configuration (`phux config path`); ~/.config when unset."],
     ),
     (
-        "$XDG_RUNTIME_DIR/phux/phux.sock",
+        "$XDG_RUNTIME_DIR/phux/phux2.sock",
         &["The server socket, unless PHUX_SOCKET or --socket names another."],
     ),
     (

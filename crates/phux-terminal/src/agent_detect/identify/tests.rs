@@ -1,4 +1,6 @@
-use super::{Occupancy, Occupant, foreground_occupancy, kind_from_argv, pane_occupant};
+use super::{
+    Occupancy, Occupant, foreground_occupancy, kind_for_sure, kind_from_argv, pane_occupant,
+};
 use crate::agent_detect::rules::{ManifestSpec, RuleSet};
 
 fn rules() -> RuleSet {
@@ -56,6 +58,59 @@ fn a_wrapped_agent_is_the_foreground_not_its_wrapper() {
     assert_eq!(foreground(&["-zsh"]), "zsh");
 }
 
+/// `bash` says nothing about a pane that builds, so its record has the name of
+/// the script; never a folder, an argument or code, which may be private.
+#[test]
+fn an_interpreter_tells_the_file_name_of_its_script() {
+    let script =
+        |parts: &[&str]| pane_occupant(42, Some(42), &argv(parts), kind(parts).as_deref()).script;
+    let named = |name: &str| Some(name.to_owned());
+    assert_eq!(
+        script(&["bash", "/home/me/build.sh", "key"]),
+        named("build.sh")
+    );
+    assert_eq!(
+        script(&["bash", "-euo", "pipefail", "./build.sh"]),
+        named("build.sh")
+    );
+    assert_eq!(script(&["python3", "-u", "tools/gen.py"]), named("gen.py"));
+    assert_eq!(script(&["bun", "run", "dev"]), named("dev"));
+    assert_eq!(script(&["bash", "-lc", "deploy secret"]), None);
+    assert_eq!(script(&["node", "-e", "run(1)"]), None);
+    assert_eq!(script(&["-zsh"]), None);
+    assert_eq!(script(&["vim", "notes.md"]), None);
+    assert_eq!(script(&["node", "/opt/claude-code/cli.js"]), None);
+}
+
+/// Everybody who sees the pane sees the name, so it is never an argument.
+#[test]
+fn a_script_name_is_never_an_argument() {
+    let script = |line: &str| {
+        let parts: Vec<&str> = line.split(' ').collect();
+        pane_occupant(42, Some(42), &argv(&parts), None).script
+    };
+    for (line, name) in [
+        ("python -m mycli login --password hunter.2", Some("mycli")),
+        ("python3 -um http.server 8000", Some("http.server")),
+        ("python -W ignore tools/gen.py key.1", Some("gen.py")),
+        ("python -Werror gen.py key.1", Some("gen.py")),
+        ("bash -x deploy user.secret", Some("deploy")),
+        ("bash +e deploy user.secret", Some("deploy")),
+        ("bash -- deploy user.secret", Some("deploy")),
+        ("deno run -A main.ts key.1", Some("main.ts")),
+        ("node --inspect dist/server.js key.1", Some("server.js")),
+        ("python -mmycli hunter.2", None),
+        ("python - hunter.2", None),
+        ("bash -s hunter.2", None),
+        ("env TOKEN=a.b prog", None),
+        ("npx --token hunter.2 pkg", None),
+        ("node --title hunter2 a/server.js", None),
+        ("deno run https://me:hunter2@host/x.ts?key=1", None),
+    ] {
+        assert_eq!(script(line).as_deref(), name, "{line}");
+    }
+}
+
 /// A shell or interpreter running a program is a host the server may name
 /// after the agent declared in the pane; the pane's own shell and a program
 /// that names itself are not.
@@ -70,6 +125,36 @@ fn a_host_is_a_runtime_running_a_program_not_the_pane_shell() {
 
 fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// A shell or a console that found an agent's name somewhere runs what is
+/// typed.
+#[test]
+fn only_an_agent_for_sure_gets_an_answer_typed() {
+    let sure = |parts: &[&str]| kind_for_sure(&argv(parts), &rules());
+    for agent in [
+        &["claude", "--resume"][..],
+        &["/home/me/.local/bin/claude"],
+        &["node", "/usr/bin/claude"],
+        &["node", "--no-warnings", "/lib/claude/cli.js"],
+        &["sh", "/tmp/phux-agent-wrap.sh", "--", "claude"],
+    ] {
+        assert_eq!(sure(agent).as_deref(), Some("claude"), "{agent:?}");
+    }
+    for other in [
+        &[][..],
+        &["bash"],
+        &["-zsh"],
+        &["vim", "claude"],
+        &["ssh", "host", "claude"],
+        &["/opt/claude/bin/fish"],
+        &["/opt/claude/bin/dash"],
+        &["bash", "--rcfile", "/home/me/claude/rc.sh", "-i"],
+        &["python3", "-i", "/home/me/claude/tool.py"],
+        &["node", "--interactive", "/lib/claude/cli.js"],
+    ] {
+        assert_eq!(sure(other), None, "{other:?}");
+    }
 }
 
 fn kind(parts: &[&str]) -> Option<String> {

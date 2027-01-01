@@ -10,19 +10,20 @@ use common::InPane;
 /// The hooks' own limit is 5 s; phux must be done well before it.
 const HOOK_LIMIT: Duration = Duration::from_millis(3500);
 
-/// What `run` gives, done inside [`HOOK_LIMIT`]. A loaded machine can delay
-/// any one run, so only one that is never quick fails.
-fn soon(what: &str, run: impl Fn() -> common::Recorded) -> common::Recorded {
+/// What `lines` give, all done inside [`HOOK_LIMIT`]. They run side by side:
+/// each waits for the server's answer. A loaded machine can delay any one run,
+/// so only one that is never quick fails.
+fn soon(pane: &InPane, lines: &[String]) -> Vec<common::Recorded> {
     let mut took = Vec::new();
     for _ in 0..5 {
         let started = Instant::now();
-        let ran = run();
+        let ran = pane.run_together(lines);
         took.push(started.elapsed());
         if started.elapsed() < HOOK_LIMIT {
             return ran;
         }
     }
-    panic!("{what} always took over {HOOK_LIMIT:?}: {took:?}");
+    panic!("always over {HOOK_LIMIT:?}: {took:?}");
 }
 
 /// The server, stopped until this drops: a panic must not leave it so.
@@ -72,7 +73,7 @@ fn a_pane_whose_server_is_stopped_is_never_taken_for_the_person() {
 
     let stopped = Stopped::new(&server);
     // Anything that takes or changes something fails, soon, and says to retry.
-    for args in [
+    let changes = [
         &["claim", "take", "/work/new", "--json"][..],
         &["claim", "renew", &fence, "--json"],
         &["claim", "release", &fence, "--json"],
@@ -80,8 +81,9 @@ fn a_pane_whose_server_is_stopped_is_never_taken_for_the_person() {
         &["mail", "ack", &id, "--json"],
         &["mail", "release", &id, "--json"],
         &["mail", "wait", "--timeout", "0", "--json"],
-    ] {
-        let refused = soon(&args.join(" "), || pane.phux(args));
+    ];
+    let lines = changes.map(InPane::line);
+    for (args, refused) in changes.iter().zip(soon(&pane, &lines)) {
         assert_eq!(refused.status, 4, "{args:?}: {refused:?}");
         let error: serde_json::Value = serde_json::from_str(&refused.err).unwrap();
         assert_eq!(error["error"]["code"], "caller_unknown", "{error}");
@@ -101,16 +103,18 @@ fn a_pane_whose_server_is_stopped_is_never_taken_for_the_person() {
         .canonicalize()
         .unwrap();
     let phux = crate::runner::phux_bin();
-    for hook in [
+    let hooks = [
         "phux-mail.sh UserPromptSubmit",
         "phux-mail.sh SessionStart",
         "phux-hook.sh start",
-    ] {
-        let line = format!(
+    ];
+    let lines = hooks.map(|hook| {
+        format!(
             "echo '{{}}' | PHUX_AGENT_PHUX_BIN='{phux}' sh {}/{hook}",
             scripts.display()
-        );
-        let ran = soon(hook, || pane.run(&line));
+        )
+    });
+    for (hook, ran) in hooks.iter().zip(soon(&pane, &lines)) {
         assert_eq!((ran.status, ran.out.as_str()), (0, ""), "{hook}: {ran:?}");
     }
     drop(stopped);

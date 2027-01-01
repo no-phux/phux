@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -8,12 +8,12 @@ use phux_client_runtime::release::{self as shared, Asset, Build, Channel, Produc
 
 use super::apply::BACKUP_DIR;
 use super::channel::{self, ChannelArg};
-use super::release::{ReleaseSource, current_version, host_target};
+use super::release::{ReleaseSource, Reread, current_version, host_target};
 use super::signature::tests::TestKey;
 use super::source::{Install, InstallSource};
 use super::{
-    Action, Handoff, Outcome, Refusal, UpdateEnv, UpdateError, UpdateOpts, execute, plan,
-    reconcile_installed,
+    Action, Handoff, Outcome, Refusal, Served, UpdateEnv, UpdateError, UpdateOpts, Which, execute,
+    plan, reconcile_installed,
 };
 
 const NEXT_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -60,6 +60,8 @@ struct FakeReleases {
     manifests: HashMap<&'static str, String>,
     files: HashMap<String, Vec<u8>>,
     downloads: RefCell<Vec<String>>,
+    /// What reading a manifest anew gives, one after the other.
+    anew: RefCell<VecDeque<Reread>>,
 }
 
 impl FakeReleases {
@@ -69,6 +71,7 @@ impl FakeReleases {
             manifests: HashMap::new(),
             files: HashMap::new(),
             downloads: RefCell::new(Vec::new()),
+            anew: RefCell::default(),
         };
         let version = latest.trim_start_matches('v');
         fake.name(Channel::Stable, version, &"c".repeat(40), UNUSED_DIGEST);
@@ -101,6 +104,10 @@ impl ReleaseSource for FakeReleases {
             .ok_or_else(|| UpdateError::Fetch(format!("404 for {url}")))
     }
 
+    fn manifest_anew(&self, _: Channel, _: usize) -> Option<Reread> {
+        self.anew.borrow_mut().pop_front()
+    }
+
     fn download(&self, url: &str, dest: &Path) -> Result<(), UpdateError> {
         self.downloads.borrow_mut().push(url.to_owned());
         let bytes = self
@@ -121,6 +128,8 @@ fn opts() -> UpdateOpts {
         rollback: false,
         no_restart: true,
         close_agent_sessions: false,
+        after: false,
+        notice: false,
         json: false,
     }
 }
@@ -145,6 +154,19 @@ fn direct(path: &Path) -> Install {
     install_at(path, InstallSource::DirectRelease)
 }
 
+/// One server, which runs the phux of before until it is asked.
+fn asked(which: Which, went: &Handoff) -> Vec<Served> {
+    let went = match which {
+        Which::Look => Handoff::Behind("phux 0.1.0".to_owned()),
+        Which::Behind | Which::Every => went.clone(),
+    };
+    vec![Served {
+        socket: "/run/phux/phux.sock".into(),
+        is_usual: true,
+        went,
+    }]
+}
+
 /// Run `execute` against `fake` with a fixed handoff answer.
 fn run(
     fake: &FakeReleases,
@@ -163,7 +185,7 @@ fn run_with_bundle(
     opts: &UpdateOpts,
     server_bundle: Option<PathBuf>,
 ) -> Result<Outcome, UpdateError> {
-    let handoff = move || handoff.clone();
+    let handoff = move |which| asked(which, &handoff);
     let release_key = TestKey::new(RELEASE_SEED).public();
     let env = UpdateEnv {
         releases: fake,
@@ -172,6 +194,7 @@ fn run_with_bundle(
         install,
         release_keys: &[&release_key],
         server_bundle,
+        desktop: None,
     };
     execute(opts, &env)
 }
@@ -203,13 +226,13 @@ fn publish(fake: &mut FakeReleases, workdir: &Path, tag: &str) -> Asset {
 }
 
 fn publish_next(fake: &mut FakeReleases, workdir: &Path, sha: &str) -> Asset {
-    let (artifact, digest) = publish_artifact(
-        fake,
-        workdir,
-        &Build::Commit(Channel::Next, sha.to_owned()),
-        sha,
-    );
-    fake.name(Channel::Next, "9.9.9", sha, &digest);
+    publish_commit(fake, workdir, Channel::Next, sha)
+}
+
+fn publish_commit(fake: &mut FakeReleases, workdir: &Path, channel: Channel, sha: &str) -> Asset {
+    let build = Build::Commit(channel, sha.to_owned());
+    let (artifact, digest) = publish_artifact(fake, workdir, &build, sha);
+    fake.name(channel, "9.9.9", sha, &digest);
     artifact
 }
 
@@ -358,6 +381,7 @@ fn check_reports_without_downloading_anything() {
     assert_eq!(doc["latest_version"], "v0.13.0");
     assert_eq!(doc["artifact"], serde_json::Value::Null);
     assert_eq!(doc["server_handoff"], serde_json::Value::Null);
+    assert_eq!(doc["servers"][0]["result"], "behind");
 
     let switch = outcome
         .lines()
@@ -449,7 +473,7 @@ fn a_full_update_installs_verifies_and_hands_off() {
     assert_eq!(outcome.action, Action::Installed);
     assert_eq!(fs::read(bin.join("phux")).unwrap(), b"phux v9.9.9");
     assert_eq!(fs::read(bin.join("phux-mcp")).unwrap(), b"phux-mcp v9.9.9");
-    assert_eq!(outcome.handoff, Some(Handoff::Upgrading));
+    assert_eq!(outcome.handoff(), Some(&Handoff::Upgrading));
 
     let doc = outcome.document();
     assert_eq!(doc["action"], "installed");
@@ -490,5 +514,9 @@ fn a_full_update_installs_verifies_and_hands_off() {
 
 mod bundle;
 mod channels;
+mod desktop;
+mod manifest;
+mod place;
 mod progress;
+mod put_back;
 mod releases;

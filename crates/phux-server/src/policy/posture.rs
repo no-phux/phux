@@ -11,11 +11,6 @@ pub(crate) enum PolicyPosture {
     /// `mode = "paired"`: workload mTLS on every TLS transport, scoped
     /// grants at dispatch.
     Paired,
-    /// No mode, and the embedder injected its own engine through
-    /// `ServerConfig::policy_engine` (ADR-0072): that engine decides every
-    /// HELLO, and listeners do not require a workload certificate. `phux
-    /// server` never injects an engine, so no configuration reaches this.
-    Embedded,
 }
 
 /// A `[policy]` setting the server refuses to start with.
@@ -50,10 +45,6 @@ pub enum PostureError {
 
 /// What [`PolicyPosture::resolve`] decides from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent startup facts, each named"
-)]
 pub(crate) struct PostureInputs {
     /// `[policy] mode`.
     pub mode: Option<phux_config::PolicyMode>,
@@ -64,8 +55,6 @@ pub(crate) struct PostureInputs {
     /// Whether a workload CA or registry location is configured
     /// (`PHUX_WORKLOAD_CA`, `PHUX_WORKLOAD_CA_KEY`, `PHUX_WORKLOAD_KEYS`).
     pub workload_authority_configured: bool,
-    /// Whether the embedder injected its own engine (ADR-0072).
-    pub embedder_engine: bool,
 }
 
 /// What [`PolicyPosture::resume_fallback`] decides.
@@ -92,7 +81,6 @@ impl PolicyPosture {
             Some(phux_config::PolicyMode::Local) if inputs.remote_listener => {
                 Err(PostureError::LocalWithRemoteListener)
             }
-            None if inputs.embedder_engine => Ok(Self::Embedded),
             None if inputs.workload_authority_configured => {
                 Err(PostureError::UnsetWithWorkloadAuthority)
             }
@@ -130,12 +118,6 @@ impl PolicyPosture {
             refusal,
             remote_dropped: inputs.remote_listener,
         }
-    }
-
-    /// Whether TLS listeners must require a workload client certificate.
-    #[must_use]
-    pub(crate) const fn requires_workload_mtls(self) -> bool {
-        matches!(self, Self::Paired)
     }
 
     /// Whether the server admits the owner's socket only: no remote door,

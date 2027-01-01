@@ -3,11 +3,12 @@
 use std::fmt::Debug;
 use std::future::Future;
 use std::os::fd::OwnedFd;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 
 use phux_core::ProcIdentity;
-use phux_core::block::{BlockRef, FlavorName, Opaque, RunId};
+use phux_core::block::{Alias, BlockRef, FlavorName, Opaque, RunId};
 use serde::{Deserialize, Serialize};
 
 use super::access::Access;
@@ -17,6 +18,7 @@ use super::declare::{Contributed, Declaration};
 use super::input::{FastPort, Input, InputVerdict};
 use super::output::{OpenView, ViewFailed, ViewStart};
 use super::port::{BlockPort, CreatorPort, Gone};
+use super::tag::Tag;
 use super::values::{Refused, Size, StartHints, StartSummary, Stop};
 
 /// Work awaited on the server's own thread, after its state lock is
@@ -46,12 +48,20 @@ pub trait Creator: Send + Sync + Debug {
     /// before the answer is given.
     fn start(&self, start: Start, core: BlockPort) -> Local<Result<Started, StartFailed>>;
 
-    /// Say what saved options would run, without starting anything.
+    /// Say what a block with these options would run, without starting
+    /// anything. `kept` is what an earlier run of it kept
+    /// ([`BlockPort::keep`](super::BlockPort::keep)). The options in the answer
+    /// are what is then started, so they may say how to go on.
     ///
     /// # Errors
     ///
     /// [`Refused`] for options that can't run any more.
-    fn review(&self, flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refused>;
+    fn review(
+        &self,
+        flavor: &FlavorName,
+        options: &Opaque,
+        kept: Option<&Opaque>,
+    ) -> Result<Review, Refused>;
 
     /// Take back a run the server carried through an upgrade. The run is
     /// already this registration's, so `core` may be used at once. An error
@@ -68,6 +78,9 @@ pub trait Creator: Send + Sync + Debug {
 pub struct Start {
     /// The block.
     pub block: BlockRef,
+    /// Its short name (`@7`), for a program that has to say where it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<Alias>,
     /// The run.
     pub run: RunId,
     /// What to make: always a flavor the creator declared.
@@ -92,6 +105,11 @@ pub struct Start {
     /// start is repeated it is another one.
     #[serde(default)]
     pub access: Option<Access>,
+    /// What is started uses ssh keys through this (`SSH_AUTH_SOCK`): those of
+    /// whoever lends theirs. Only for a flavor that
+    /// [uses it](super::Flavor::uses_ssh_keys), where the config allows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_keys: Option<PathBuf>,
 }
 
 /// A run to take back.
@@ -114,6 +132,42 @@ pub struct Carried {
     pub state: Opaque,
     /// Open descriptors.
     pub fds: Vec<OwnedFd>,
+    /// What gives the run back.
+    pub hold: Hold,
+}
+
+/// Held from the moment a run is carried until the next server process has it.
+///
+/// That process may never come. Dropping this gives the run back then: it goes
+/// on where it was, for the same server, and nothing of it is lost.
+#[derive(Default)]
+pub struct Hold(Option<Box<dyn FnOnce() + Send>>);
+
+impl Hold {
+    /// One that calls `back` when it is dropped.
+    #[must_use]
+    pub fn new(back: impl FnOnce() + Send + 'static) -> Self {
+        Self(Some(Box::new(back)))
+    }
+
+    /// The run is the next one's, and is never given back.
+    pub fn taken(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        if let Some(back) = self.0.take() {
+            back();
+        }
+    }
+}
+
+impl std::fmt::Debug for Hold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Hold").field(&self.0.is_some()).finish()
+    }
 }
 
 /// What saved options would run.
@@ -156,6 +210,13 @@ pub trait BlockIo: Send + Sync + Debug {
     /// [`Refused`] for one it can't be.
     fn resize(&self, size: Size) -> Result<(), Refused>;
 
+    /// Whether anyone looks at an output now. One nobody looks at need not be
+    /// drawn, and everything else goes on
+    /// ([`BlockWatched`](super::ToCreator::BlockWatched)).
+    fn watched(&self, output: &Tag, watched: bool) {
+        let _ = (output, watched);
+    }
+
     /// Use a method on this block.
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>>;
 
@@ -182,7 +243,10 @@ pub trait BlockIo: Send + Sync + Debug {
     fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>>;
 
     /// What must survive the server replacing itself. `None` when nothing
-    /// has to: it is announced again instead, or it ends.
+    /// has to: it is announced again instead, or it ends. Of a run that is over
+    /// that is what a viewer still sees of it. From here on the
+    /// run takes no more of what its program says, or that would be lost, until
+    /// its [`Hold`] gives it back.
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
         Box::pin(std::future::ready(Ok(None)))
     }

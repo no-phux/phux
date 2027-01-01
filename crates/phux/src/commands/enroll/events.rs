@@ -70,6 +70,8 @@ pub(crate) enum EnrollEvent {
     PhuxNotUpdated { reason: String },
     /// `phux --version` answered on the host.
     PhuxFound { version: String },
+    /// Another program there has that port, so the next one is tried.
+    PortTaken { port: u16 },
     /// The service question is settled one way or another.
     ServerReady(Supervision),
     /// Neither the service install nor `phux server --ensure` succeeded.
@@ -163,6 +165,7 @@ impl EnrollEvent {
             | Self::CertificateEnrolled { .. }
             | Self::CertificateRevoked { .. } => Severity::Ok,
             Self::PhuxFound { .. }
+            | Self::PortTaken { .. }
             | Self::PhuxInstalling { .. }
             | Self::PhuxUpdating { .. }
             | Self::Probing { .. } => Severity::Info,
@@ -191,6 +194,9 @@ impl EnrollEvent {
             Self::PhuxInstalling { channel } => format!(
                 "phux is not installed there; installing the latest {channel} release with https://phux.sh/install"
             ),
+            Self::PortTaken { port } => {
+                format!("another program there uses UDP port {port}; trying the next one")
+            }
             Self::PhuxInstalled { version, path } => format!("installed {version} at {path}"),
             Self::PhuxUpdating { from, to } => {
                 format!("{from} there is older than {to} here; updating it with `phux update`")

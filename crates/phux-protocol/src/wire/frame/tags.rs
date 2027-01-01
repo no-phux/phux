@@ -21,16 +21,6 @@ pub(crate) const SPAWN_ERROR_TAG_PARENT_KIND_MISMATCH: u8 = 6;
 pub(crate) const SPAWN_ERROR_TAG_IDEMPOTENCY_CONFLICT: u8 = 7;
 }
 
-// `MoveResult` / `MoveError` tags.
-wire_tags! { MoveResult;
-pub(crate) const MOVE_RESULT_OK: u8 = 0;
-pub(crate) const MOVE_RESULT_ERR: u8 = 1;
-}
-wire_tags! { MoveError;
-pub(crate) const MOVE_ERROR_TAG_MOVE_FAILED: u8 = 0;
-pub(crate) const MOVE_ERROR_TAG_UNSUPPORTED_SATELLITE_ROUTE: u8 = 1;
-}
-
 // Wire tags for the `Scope` tagged union.
 wire_tags! { Scope;
 pub(crate) const SCOPE_TAG_RESOURCE: u8 = 0;

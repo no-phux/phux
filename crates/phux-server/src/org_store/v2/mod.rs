@@ -1,7 +1,6 @@
 //! The 2.0 store: one host's [`Model`] in one SQLite file, `v2.sqlite3`.
 //!
-//! Only the unfinished 2.0 server (`server2`) uses it. It is compiled only with
-//! the `line2` feature, it refuses every place where a 1.x phux keeps its
+//! Only the server (`server`) uses it. It refuses every place where a 1.x phux keeps its
 //! state, and it knows its own files by a mark in their first bytes, so it can
 //! never open a 1.x store. Opening never converts one either.
 //!
@@ -36,7 +35,10 @@
 //! just as a crash leaves it, so the commits in the part that is gone are
 //! missing without a word.
 
+mod absent;
+mod copies;
 mod creators;
+mod data;
 mod error;
 mod log;
 mod mend;
@@ -45,11 +47,14 @@ mod read;
 mod restore;
 mod rows;
 mod schema;
+mod shown;
 mod table;
 mod write;
 
 use std::collections::BTreeMap;
+use std::os::fd::{AsRawFd as _, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use phux_core::Stamp;
 use phux_core::block::{BlockKey, Kept, Model, Payload, Rows, Run, Transition, read_row};
@@ -57,12 +62,15 @@ use phux_work::snapshot::{SnapshotError, snapshot, snapshot_dir};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
+pub use copies::{copy_each_day, is_kept_up, set_aside};
 pub use creators::{Creator, IDLE_LINES, LineHashes, Registration};
+pub use data::{Kept as DataKept, Refuse as DataRefuse};
 pub use error::Error;
 pub use mend::SetAside;
 pub use read::Claimed;
 pub use restore::{Restored, Whose};
 pub use schema::{FORMAT, MIN_READER, READS};
+pub use shown::Place;
 pub use write::Beside;
 
 use schema::Lock;
@@ -72,17 +80,17 @@ use write::Db;
 /// How long a receipt is kept. Memory must forget what the store forgets:
 /// [`Model::prune_receipts`] with this, [`RECEIPT_CAP`] and
 /// [`phux_core::block::YOUNG_MS`].
-pub const RECEIPT_HORIZON_MS: u64 = super::RECEIPT_HORIZON_MS;
+pub const RECEIPT_HORIZON_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// The most receipts kept, but for those that are young.
-pub const RECEIPT_CAP: usize = super::RECEIPT_CAP;
+pub const RECEIPT_CAP: usize = 10_000;
 
 /// An open 2.0 store. It holds the store's lock until it drops.
 #[derive(Debug)]
 pub struct Store {
     conn: Connection,
     path: PathBuf,
-    _lock: Lock,
+    lock: Lock,
     /// Rows in `receipts`, so that keeping to the most allowed is not a scan
     /// on every commit.
     receipts: u64,
@@ -164,19 +172,23 @@ fn data_version(conn: &Connection) -> Result<i64, Error> {
     Ok(conn.pragma_query_value(None, "data_version", |row| row.get(0))?)
 }
 
-/// Copies of the store at `path`, the newest first ([`Store::snapshot`]).
+/// Copies of the store at `path`, the newest first ([`Store::snapshot`],
+/// [`copy_each_day`]). One from a time that is not yet, by more than a day, was
+/// made while the clock was wrong, and comes after all others.
 #[must_use]
 pub fn backups(path: &Path) -> Vec<PathBuf> {
+    let latest = SystemTime::now() + Duration::from_hours(24);
     let entries = std::fs::read_dir(snapshot_dir(path)).into_iter().flatten();
     let mut found: Vec<_> = entries
         .filter_map(|entry| {
             let entry = entry.ok()?;
             let is_copy = entry.path().extension()? == "sqlite3";
-            is_copy.then_some((entry.metadata().ok()?.modified().ok()?, entry.path()))
+            let made = entry.metadata().ok()?.modified().ok()?;
+            is_copy.then_some((made <= latest, made, entry.path()))
         })
         .collect();
     found.sort();
-    found.into_iter().rev().map(|(_, path)| path).collect()
+    found.into_iter().rev().map(|(.., path)| path).collect()
 }
 
 impl Store {
@@ -204,12 +216,46 @@ impl Store {
         Self::read(path, now).map_err(|error| error.at(path))
     }
 
+    /// [`Self::open`] in the process that had it open before it became another
+    /// program, with the lock from then ([`Self::lock`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`]. The lock is free then.
+    pub fn go_on(path: &Path, held: OwnedFd, now: Stamp) -> Result<Opened, Error> {
+        let opened = Lock::go_on(path, held);
+        let opened = opened.and_then(|lock| Self::read_as(path, now, None, Some(lock)));
+        opened.map_err(|error| error.at(path))
+    }
+
+    /// The open file that has the store's lock.
+    #[must_use]
+    pub fn lock(&self) -> RawFd {
+        self.lock.as_raw_fd()
+    }
+
     fn begin(&mut self) -> Result<(&Shape, Transaction<'_>), Error> {
         let tx = begin(&mut self.conn, self.data_version, &self.path)?;
         Ok((&self.shape, tx))
     }
 
-    /// Write everything one request changed. It is on disk when this returns.
+    /// Whether each commit waits for the disk, as it does at first. One that
+    /// does waits for all before it too. Without, a machine that fails
+    /// forgets the last ones, but never one in the middle: only for what the
+    /// next start would do again.
+    ///
+    /// # Errors
+    ///
+    /// [`Error`]; it is as it was.
+    pub fn wait_for_disk(&self, waits: bool) -> Result<(), Error> {
+        // Without the log, a commit that does not wait can spoil the file.
+        let waits = waits || !schema::is_write_ahead(&self.conn)?;
+        let mode = if waits { "FULL" } else { "NORMAL" };
+        Ok(self.conn.pragma_update(None, "synchronous", mode)?)
+    }
+
+    /// Write everything one request changed. It is on disk when this returns,
+    /// unless [`Self::wait_for_disk`] says otherwise.
     ///
     /// `journal_seq` is this commit's number: one more than the last. A
     /// caller that lost a commit on the way is stopped here, before the store
@@ -243,11 +289,7 @@ impl Store {
             shape,
             now,
         };
-        let last = shape.one(&tx, table::META, &[rows::text_value("journal_seq")])?;
-        let last = last.and_then(|raw| match raw.get("v") {
-            Value::Blob(bytes) => bytes.as_slice().try_into().ok().map(u64::from_be_bytes),
-            _ => None,
-        });
+        let last = shape.number(&tx, "journal_seq")?;
         let last = last.ok_or_else(|| Error::damaged("its journal_seq is missing".to_owned()))?;
         if journal_seq != last + 1 {
             return Err(Error::OutOfOrder {
@@ -367,7 +409,8 @@ impl Store {
     ///
     /// Nothing is ever taken out of a copy. The name of a conversation that
     /// is no longer shared goes from the store, and stays in every copy made
-    /// before: whoever wants it gone deletes those from `backups/`.
+    /// before: whoever wants it gone deletes those from `backups/`. The ones
+    /// a server makes by itself ([`copy_each_day`]) are gone after some days.
     ///
     /// # Errors
     ///

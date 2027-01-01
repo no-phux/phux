@@ -3,10 +3,10 @@
 //! `phux attach --ssh HOST` runs this on HOST through ssh. It makes sure the
 //! user's server there is running (handing an older build to this one in
 //! place, the way naked `phux` does), asks it for a listener that exists for
-//! one attach (`OPEN_LISTENER`), and prints one JSON line: the port to dial,
-//! the certificate fingerprint to pin, and the token to present. ssh already
-//! authenticated whoever is on the other end, and the three values travel
-//! back to them over that same channel.
+//! one attach (`host.open_listener`), and prints one
+//! JSON line: the port to dial, the certificate fingerprint to pin, and the
+//! token to present. ssh already authenticated whoever is on the other end,
+//! and the three values travel back to them over that same channel.
 //!
 //! Hidden: a human never types it. stdout carries exactly the one JSON line;
 //! every diagnostic goes to stderr, which ssh relays to the dialing terminal.
@@ -14,19 +14,20 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_client::attach::connection::Connection;
+use phux_client::blocks::Link;
 use phux_config::socket::default_socket_path;
-use phux_protocol::PROTOCOL_VERSION;
-use phux_protocol::caps::ServerFeature;
-use phux_protocol::wire::frame::{
-    Command as WireCommand, CommandResult, CommandValue, ListenerTransport,
-};
+use phux_protocol::v2::host::one_attach::{Asked, OPEN};
+use phux_protocol::{Version, v2};
 
-use super::{cli_runtime, command_on};
+use super::cli_runtime;
 
 /// The version of the one-line document `phux bootstrap` prints. A reader
 /// tolerates fields it does not know, so adding one does not bump it.
 pub(crate) const SCHEMA_VERSION: u32 = 1;
+
+/// Set by a client that begins a session itself when its person wants one: a
+/// server started for it has none.
+pub(crate) const UNSEEDED_ENV: &str = "PHUX_UNSEEDED";
 
 /// Everything `phux bootstrap` was invoked with.
 pub(crate) struct BootstrapArgs {
@@ -74,7 +75,11 @@ pub(crate) fn run_request(args: &BootstrapArgs) -> ExitCode {
         Ok(rt) => rt,
         Err(code) => return code,
     };
-    match rt.block_on(open_listener(&socket_path, port_range, args.linger)) {
+    let asked = Asked {
+        port_range,
+        linger_secs: args.linger,
+    };
+    match rt.block_on(open_listener(&socket_path, asked)) {
         Ok(listener) => {
             outln!("{}", document(listener));
             ExitCode::SUCCESS
@@ -86,59 +91,15 @@ pub(crate) fn run_request(args: &BootstrapArgs) -> ExitCode {
     }
 }
 
-/// Ask the server at `socket_path` for a listener, returning its reply.
-async fn open_listener(
-    socket_path: &Path,
-    port_range: Option<(u16, u16)>,
-    linger_secs: u32,
-) -> Result<serde_json::Value, String> {
-    let mut conn = Connection::connect(socket_path).await.map_err(|err| {
-        format!(
-            "could not reach the server at {}: {err}",
-            socket_path.display()
-        )
-    })?;
-    let supported = conn.negotiated_bootstrap().is_some_and(|negotiated| {
-        negotiated
-            .server_features
-            .contains(ServerFeature::OpenListener)
-    });
-    if !supported {
-        return Err(
-            "the running server predates ssh bootstrap; `phux upgrade` on this host hands it \
-             to the installed binary without losing sessions"
-                .to_owned(),
-        );
-    }
-
-    let command = WireCommand::OpenListener {
-        transport: ListenerTransport::Quic,
-        port_range,
-        linger_secs,
+/// Ask the server on `socket` for a listener, returning its reply.
+async fn open_listener(socket: &Path, asked: Asked) -> Result<serde_json::Value, String> {
+    let opened = async {
+        let mut link = Link::connect(socket, "phux").await?;
+        link.call_host(OPEN, &serde_json::json!(asked)).await
     };
-    let result = command_on(&mut conn, 1, command).await;
-    drop(conn);
-    match result {
-        Ok(reply) => listener_reply(reply),
-        Err(err) => Err(format!("OPEN_LISTENER failed: {err}")),
-    }
-}
-
-/// The listener document in an `OPEN_LISTENER` reply, or why there is none:
-/// a refusal names its code, any other reply its kind.
-fn listener_reply(reply: CommandResult) -> Result<serde_json::Value, String> {
-    match reply {
-        CommandResult::OkWith(CommandValue::Json(json)) => serde_json::from_str(&json)
-            .map_err(|err| format!("the server's OPEN_LISTENER reply did not parse: {err}")),
-        CommandResult::Error { code, message } => Err(format!(
-            "the server refused OPEN_LISTENER ({}): {message}",
-            crate::replies::code(code)
-        )),
-        other => Err(format!(
-            "the server answered OPEN_LISTENER with {}",
-            crate::replies::kind(&other)
-        )),
-    }
+    opened
+        .await
+        .map_err(|why| format!("the server opened no way in for one attach: {why}"))
 }
 
 /// The one line `phux bootstrap` prints: the server's listener reply plus
@@ -150,17 +111,15 @@ fn document(mut listener: serde_json::Value) -> String {
             "phux_version".to_owned(),
             env!("CARGO_PKG_VERSION").to_owned().into(),
         );
-        fields.insert("protocol_version".to_owned(), protocol_version().into());
+        let protocol = protocol_version(v2::VERSION);
+        fields.insert("protocol_version".to_owned(), protocol.into());
     }
     listener.to_string()
 }
 
-/// This build's protocol version as `major.minor.patch`.
-pub(crate) fn protocol_version() -> String {
-    format!(
-        "{}.{}.{}",
-        PROTOCOL_VERSION.major, PROTOCOL_VERSION.minor, PROTOCOL_VERSION.patch
-    )
+/// A protocol version as `major.minor.patch`.
+pub(crate) fn protocol_version(of: Version) -> String {
+    format!("{}.{}.{}", of.major, of.minor, of.patch)
 }
 
 /// Parse `MIN-MAX` (or a single `PORT`) into an inclusive, nonzero range.
@@ -206,22 +165,7 @@ pub(crate) fn run(args: crate::commands::BootstrapArgs, socket: Option<PathBuf>)
 
 #[cfg(test)]
 mod tests {
-    use phux_protocol::wire::frame::{CommandResult, ErrorCode};
-
-    use super::{document, listener_reply, parse_port_range, protocol_version};
-
-    #[test]
-    fn a_listener_refusal_names_its_code_and_an_odd_reply_its_kind() {
-        let refused = CommandResult::error(ErrorCode::ResourceExhausted, "no free port");
-        assert_eq!(
-            listener_reply(refused),
-            Err("the server refused OPEN_LISTENER (out of resources): no free port".to_owned())
-        );
-        assert_eq!(
-            listener_reply(CommandResult::Ok),
-            Err("the server answered OPEN_LISTENER with a bare OK".to_owned())
-        );
-    }
+    use super::{document, parse_port_range, protocol_version, v2};
 
     #[test]
     fn port_ranges_parse_and_refuse_nonsense() {
@@ -251,6 +195,6 @@ mod tests {
         assert_eq!(parsed["port"], 60123);
         assert_eq!(parsed["token"], "00ff");
         assert_eq!(parsed["phux_version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(parsed["protocol_version"], protocol_version());
+        assert_eq!(parsed["protocol_version"], protocol_version(v2::VERSION));
     }
 }

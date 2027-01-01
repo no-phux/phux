@@ -4,9 +4,8 @@ use super::{DecodeError, Decoder, ErrorCode, FrameKind, MAX_FRAME_LEN, field};
 use crate::wire::frame::{
     TYPE_COMMAND, TYPE_COMMAND_RESULT, TYPE_DELETE_METADATA, TYPE_DIRECTORY_LISTING, TYPE_ERROR,
     TYPE_FRAME_COMPRESSED, TYPE_GET_METADATA, TYPE_LIST_DIRECTORY, TYPE_LIST_METADATA,
-    TYPE_METADATA_KEYS, TYPE_METADATA_VALUE, TYPE_MOVE_RESOURCE, TYPE_PATH_QUERY,
-    TYPE_PATH_RESULTS, TYPE_RESOURCE_MOVED, TYPE_RESOURCE_SPAWNED, TYPE_SET_METADATA,
-    TYPE_SPAWN_RESOURCE,
+    TYPE_METADATA_KEYS, TYPE_METADATA_VALUE, TYPE_PATH_QUERY, TYPE_PATH_RESULTS,
+    TYPE_RESOURCE_SPAWNED, TYPE_SET_METADATA, TYPE_SPAWN_RESOURCE,
 };
 
 /// Whether frames of `type_byte` carry their correlating `request_id` as
@@ -27,8 +26,6 @@ const fn carries_request_id(type_byte: u8) -> bool {
             | TYPE_PATH_RESULTS
             | TYPE_SPAWN_RESOURCE
             | TYPE_RESOURCE_SPAWNED
-            | TYPE_MOVE_RESOURCE
-            | TYPE_RESOURCE_MOVED
             | TYPE_COMMAND
             | TYPE_COMMAND_RESULT
     )
@@ -103,7 +100,7 @@ pub fn inflated_frame(framed: &[u8]) -> Option<Vec<u8>> {
 /// What a client reads in place of a server frame that failed to decode.
 ///
 /// - A correlated reply (`COMMAND_RESULT`, `RESOURCE_SPAWNED`,
-///   `RESOURCE_MOVED`, `METADATA_VALUE`, `METADATA_KEYS`,
+///   `METADATA_VALUE`, `METADATA_KEYS`,
 ///   `DIRECTORY_LISTING`, `PATH_RESULTS`) carrying a value this build does
 ///   not know is `Ok(Some(ERROR))` for its `request_id` with
 ///   [`ErrorCode::UNREADABLE_REPLY`]: the request settles as answered with
@@ -154,7 +151,6 @@ const fn is_correlated_reply(type_byte: u8) -> bool {
             | TYPE_DIRECTORY_LISTING
             | TYPE_PATH_RESULTS
             | TYPE_RESOURCE_SPAWNED
-            | TYPE_RESOURCE_MOVED
             | TYPE_COMMAND_RESULT
     )
 }

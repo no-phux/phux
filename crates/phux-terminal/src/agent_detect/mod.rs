@@ -22,10 +22,10 @@
 //! pairs, so a restart or a recycled pgid is a new occupant.
 
 pub(crate) mod identify;
-pub use phux_agent_session::agent_record as record;
 
 mod detector;
 mod edge;
+mod held;
 mod identity;
 mod publish;
 mod tick;
@@ -39,6 +39,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub(crate) use edge::Edge;
+use held::Held;
 use identity::IdentitySource;
 use rules::RuleSet;
 
@@ -190,6 +191,8 @@ pub(crate) struct AgentDetector {
     pub(crate) occupant: Edge<identify::PaneOccupant>,
     /// The tty's modes as last read; see [`Self::observe_line_modes`].
     modes: phux_resource::proc_query::LineModes,
+    /// The shell's last command; see [`Self::observe_ran`].
+    ran: phux_terminal_api::agent_detect::Ran,
     /// The ports the pane's process tree listens on, sampled with each
     /// full identity recheck and edge-filtered on their own. `None` is a
     /// confirmed "cannot tell", which clears a list that would go stale.
@@ -198,6 +201,8 @@ pub(crate) struct AgentDetector {
     ports_unanswered: u8,
     /// Latest hook edge received just before process identity resolved.
     pending_hook: Option<(DetectedState, Instant)>,
+    /// How firmly the last hook's word stands.
+    held: Held,
     /// Which evidence rung wrote [`Self::published`]. Only the hook and
     /// stream paths consult it; the screen is ranked by the live-session
     /// probe instead. `Screen` is the floor.

@@ -3,7 +3,7 @@
 use super::*;
 
 /// `--data`: inline JSON, `-` for stdin, `{}` when omitted.
-pub(super) fn read_data(data: Option<&str>) -> Result<serde_json::Value, AgentSessionError> {
+pub(crate) fn read_data(data: Option<&str>) -> Result<serde_json::Value, AgentSessionError> {
     let text = match data {
         None => return Ok(serde_json::json!({})),
         Some("-") => {
@@ -20,7 +20,7 @@ pub(super) fn read_data(data: Option<&str>) -> Result<serde_json::Value, AgentSe
 }
 
 /// Map a library failure onto the closed error-code vocabulary and exit.
-pub(super) fn report_session_error(
+pub(crate) fn report_session_error(
     json: bool,
     err: &AgentSessionError,
     socket_path: &Path,
@@ -38,7 +38,8 @@ pub(super) fn report_session_error(
             json_err::codes::NO_AGENT_SESSION,
             EXIT_USAGE,
             format!(
-                "open one with `phux agent session open {} --provider <P>`; `phux ls --json` \
+                "open one with `phux agent session open {} --provider claude`, or the name of \
+                 another agent; `phux ls --json` \
                  lists every resource with its kind and parent",
                 phux_client::selector::format_terminal_id(terminal)
             ),

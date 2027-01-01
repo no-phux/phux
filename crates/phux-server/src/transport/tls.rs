@@ -128,8 +128,8 @@ pub fn ensure_self_signed(cert_path: &Path, key_path: &Path) -> Result<(), TlsEr
 ///
 /// Entries may be IP literals or DNS names, and nothing happens unless a
 /// file is missing. The key is written owner-only. A complete pair is left untouched, so the
-/// pinned fingerprint is stable; coverage gaps are reported by
-/// [`covers_name`] instead of repaired (ADR-0091).
+/// pinned fingerprint is stable; coverage gaps are reported
+/// instead of repaired (ADR-0091).
 pub fn ensure_self_signed_for(
     cert_path: &Path,
     key_path: &Path,
@@ -242,7 +242,7 @@ pub fn san_name(addr: IpAddr) -> String {
 /// consumers pin the fingerprint and ignore the name, so this reports the
 /// third-party path. `Err` means the certificate could not be read; an
 /// uncovered or unparseable name is `Ok(false)`.
-pub fn covers_name(cert_path: &Path, name: &str) -> Result<bool, TlsError> {
+pub(crate) fn covers_name(cert_path: &Path, name: &str) -> Result<bool, TlsError> {
     let certs = cert::load_certs(cert_path)?;
     let leaf = certs
         .first()
@@ -271,6 +271,10 @@ pub fn uncovered_names(cert_path: &Path, names: &[String]) -> Result<Vec<String>
 pub(crate) use phux_protocol::policy::QUIC_ALPN;
 
 /// Build a [`TlsAcceptor`] for the WebSocket listener from a PEM cert + key.
+///
+/// # Errors
+///
+/// [`TlsError`] when they can't be read, or are none.
 pub fn acceptor_from_pem(cert_path: &Path, key_path: &Path) -> Result<TlsAcceptor, TlsError> {
     acceptor_from_pem_with_client_ca(cert_path, key_path, None)
 }
@@ -307,20 +311,14 @@ pub(crate) fn quic_server_config_with_client_ca(
     client_ca: Option<&ClientRoots>,
     enrollment: bool,
 ) -> Result<ServerConfig, TlsError> {
-    use phux_protocol::policy::{COORD_ALPN, ENROLL_ALPN, SATELLITE_ALPN, SHARE_ALPN};
+    use phux_protocol::policy::{COORD_ALPN, ENROLL_ALPN, SATELLITE_ALPN};
     let auth = client_ca.map_or(ClientAuth::None, ClientAuth::Requested);
-    // The satellite, coordination, and share ALPNs admit by workload
+    // The satellite and coordination ALPNs admit by workload
     // certificate alone, so only a listener that verifies them offers them.
-    // SHARE_ALPN rides this same listener: no new port. Anything negotiated
+    // Anything negotiated
     // besides the tokens below is refused at admission.
     let alpns: &[&[u8]] = match (enrollment, client_ca.is_some()) {
-        (true, true) => &[
-            QUIC_ALPN,
-            ENROLL_ALPN,
-            SATELLITE_ALPN,
-            COORD_ALPN,
-            SHARE_ALPN,
-        ],
+        (true, true) => &[QUIC_ALPN, ENROLL_ALPN, SATELLITE_ALPN, COORD_ALPN],
         (true, false) => &[QUIC_ALPN, ENROLL_ALPN],
         (false, _) => &[QUIC_ALPN],
     };
@@ -379,6 +377,9 @@ fn server_config(
     config.alpn_protocols = alpns.iter().map(|alpn| alpn.to_vec()).collect();
     Ok(config)
 }
+
+mod browsers;
+pub(crate) use browsers::Browsers;
 
 mod workload_verifier;
 use workload_verifier::WorkloadVerifier;

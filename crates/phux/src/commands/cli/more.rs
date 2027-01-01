@@ -1,6 +1,6 @@
 //! The `More` verbs, and the hidden plumbing ones.
 
-use crate::commands::{CompletionShell, JsonOpt, RemoteOpt, perf::PerfAction};
+use crate::commands::{CompletionShell, JsonOpt, RemoteOpt};
 use usage::{Args, Subcommands};
 
 /// Inspect this binary's protocol and capabilities
@@ -57,33 +57,6 @@ pub(crate) struct VersionArgs {
 )]
 pub(crate) struct ManArgs {}
 
-/// Show the server's performance telemetry
-///
-/// Prints the server's always-on latency histograms, throughput counters,
-/// and process figures as a table grouped by pipeline stage. Without
-/// `--watch` the numbers cover the server's lifetime. Does not start a
-/// server. `phux perf trace` records a span trace for Perfetto; `phux perf
-/// alloc on|off` switches heap accounting.
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux perf",
-    example = "phux perf --watch 1",
-    example = "phux perf --json"
-)]
-pub(crate) struct PerfArgs {
-    #[usage(subcommand)]
-    pub(crate) action: Option<PerfAction>,
-    #[usage(flatten)]
-    pub(crate) json: JsonOpt,
-    /// Poll this often and print each interval as a delta. A bare number
-    /// is seconds.
-    #[usage(long, value_name = "DURATION")]
-    pub(crate) watch: Option<crate::commands::duration::DurationArg>,
-    /// Zero the server's metrics after each snapshot.
-    #[usage(long)]
-    pub(crate) reset: bool,
-}
-
 /// Export sessions to an archive file, or import one
 ///
 /// `export` writes the running server's sessions, split trees,
@@ -94,8 +67,7 @@ pub(crate) struct PerfArgs {
 #[usage(
     example = "phux archive export -o sessions.json",
     example = "phux archive import --plan sessions.json",
-    example = "phux archive import sessions.json",
-    after_help = "See also: `phux mission archive` archives a task, not sessions."
+    example = "phux archive import sessions.json"
 )]
 pub(crate) struct ArchiveArgs {
     #[usage(subcommand)]
@@ -159,16 +131,14 @@ pub(crate) struct CompletionArgs {
     pub(crate) force: bool,
 }
 
-/// Run the bundled MCP stdio adapter
+/// Serve MCP tools over stdin and stdout
 ///
-/// This is a transparent launcher for the separate MCP companion
-/// binary. All arguments are forwarded unchanged. With no arguments it
-/// serves MCP over stdin/stdout; discovery modes include `--skill`,
+/// `phux-mcp` is the same. With an argument it only prints: `--skill`,
 /// `--schema`, `--help`, and `--version`.
 #[derive(Debug, Args)]
 #[usage(example = "phux mcp")]
 pub(crate) struct McpArgs {
-    /// Arguments forwarded unchanged to the MCP companion.
+    /// One of the arguments above, or none.
     #[usage(value_name = "ARGS", trailing_var_arg, allow_hyphen_values)]
     pub(crate) args: Vec<std::ffi::OsString>,
 }
@@ -309,6 +279,40 @@ pub(crate) enum ArchiveAction {
         #[usage(long)]
         json: bool,
     },
+}
+
+// Its help is declared on the `Command::AgentPipe` variant.
+#[derive(Debug, Args)]
+pub(crate) struct AgentPipeArgs {
+    /// The machine whose panes ask, as its `[[remote]]` entry names it.
+    #[usage(value_name = "NAME")]
+    pub(crate) host: String,
+}
+
+// Its help is declared on the `Command::HostPipe` variant.
+#[derive(Debug, Args)]
+pub(crate) struct HostPipeArgs {
+    /// Start the machine's server if none runs. For a person who opens it.
+    #[usage(long)]
+    pub(crate) start: bool,
+    /// The machine, as its `[[remote]]` entry names it.
+    #[usage(value_name = "NAME")]
+    pub(crate) host: String,
+    /// Where the client listens. Without it ssh may ask here for what the machine wants.
+    #[usage(value_name = "SOCKET")]
+    pub(crate) socket: Option<std::path::PathBuf>,
+}
+
+// Its help is declared on the `Command::TargetPipe` variant.
+#[derive(Debug, Args)]
+pub(crate) struct TargetPipeArgs {
+    /// The targets are only read, so a name may be one of the added computer.
+    #[usage(long)]
+    pub(crate) reads: bool,
+
+    /// Targets on one computer, such as `HOST/@7`.
+    #[usage(value_name = "TARGET", required = true)]
+    pub(crate) targets: Vec<String>,
 }
 
 // `phux stdio-bridge` takes no arguments; its help is declared on the

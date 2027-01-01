@@ -22,9 +22,12 @@ impl Work<'_> {
                 expected,
                 options_digest,
             } => {
-                let options = options_digest.map(|digest| Delta::PutOptions(*block, digest));
-                self.beside.extend(options);
-                self.run_again(*block, *expected)
+                self.run_again(*block, *expected)?;
+                if let Some(digest) = options_digest {
+                    self.may_open_like(*block)?;
+                    self.beside.push(Delta::PutOptions(*block, *digest));
+                }
+                Ok(())
             }
             Op::StartAgain {
                 block,
@@ -52,7 +55,8 @@ impl Work<'_> {
                 block,
                 run,
                 outcome,
-            } => self.run_ended(*block, *run, outcome),
+                why,
+            } => self.run_ended(*block, *run, outcome, why.as_deref()),
             Op::RunLost { block, run } => {
                 if self.stop_reported(*block, *run, true)? {
                     return Ok(());
@@ -92,6 +96,7 @@ impl Work<'_> {
             outcome: None,
             proc: None,
             stop: None,
+            why: None,
         }
     }
 
@@ -154,6 +159,17 @@ impl Work<'_> {
         current
             .filter(|current| current.id == run && current.state.may_be_running())
             .ok_or(stale)
+    }
+
+    /// Refuse who could not open a block in the place of this one. Other options
+    /// make it another one.
+    fn may_open_like(&self, key: BlockKey) -> Result<(), Refusal> {
+        let block = self.block(key)?;
+        self.may(Verb::Create, Record::Session(block.session))?;
+        match block.home {
+            Home::On(host) => self.may(Verb::Create, Record::OtherHost(host)),
+            Home::Here | Home::Unmatched { .. } => Ok(()),
+        }
     }
 
     fn run_again(&mut self, key: BlockKey, expected: Revision) -> Result<(), Refusal> {
@@ -364,8 +380,14 @@ impl Work<'_> {
     }
 
     /// A run ended. Its block goes too unless it is kept, or how it ended is
-    /// worth reading: it never started, or nobody saw.
-    fn run_ended(&mut self, key: BlockKey, id: RunId, outcome: &Outcome) -> Result<(), Refusal> {
+    /// worth reading: it never started, or nobody saw and it is missed.
+    fn run_ended(
+        &mut self,
+        key: BlockKey,
+        id: RunId,
+        outcome: &Outcome,
+        why: Option<&str>,
+    ) -> Result<(), Refusal> {
         if self.stop_reported(key, id, false)? {
             self.say_ended(key, id, outcome.ends_in(), Some(&outcome.clone().into()));
             return Ok(());
@@ -376,9 +398,15 @@ impl Work<'_> {
             run.state = outcome.ends_in();
             run.ended = Some(now);
             run.outcome = Some(outcome.clone().into());
+            run.why = why.map(str::to_owned);
         })?;
-        let seen = !matches!(outcome, Outcome::NotStarted { .. } | Outcome::Unobserved);
-        if !seen || self.block(key)?.on_end == OnEnd::Keep {
+        let block = self.block(key)?;
+        let stays = match outcome {
+            Outcome::NotStarted { .. } => true,
+            Outcome::Unobserved => block.facts.is_missed(),
+            _ => false,
+        };
+        if stays || block.on_end == OnEnd::Keep {
             // It exited, so whoever ran it was done. A signal, or an end
             // nobody saw, is something to recover from.
             let done = matches!(outcome, Outcome::Exited { .. });

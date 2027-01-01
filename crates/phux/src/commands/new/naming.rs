@@ -4,10 +4,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::commands::server_target::ServerTarget;
-use crate::commands::{
-    attach::configured_session_name_template, attach::render_default_session_name, partial,
-};
+use crate::commands::attach::configured_session_name_template;
 
 /// How many generated names an omitted-name `phux new` tries before falling
 /// back to a numeric suffix.
@@ -15,7 +12,7 @@ pub(super) const RANDOM_NAME_ATTEMPTS: usize = 8;
 
 /// The session name from the positional NAME or `-s`; a conflict is
 /// rejected with exit 2 (`usage_error`).
-pub(super) fn requested_session_name(
+pub(crate) fn requested_session_name(
     name: Option<String>,
     session: Option<String>,
     json: bool,
@@ -38,64 +35,30 @@ pub(super) fn requested_session_name(
 }
 
 /// Refuse a name no selector could reach again (`phux attach x:y` reads a
-/// window of `x`): exit 2, before any server is dialed or spawned.
-pub(super) fn report_invalid_session_name(
-    json: bool,
-    name: &str,
-    invalid: &phux_client::rename::SessionNameError,
-) -> ExitCode {
+/// window of `x`): exit 2.
+pub(crate) fn check_name(name: &str) -> Result<(), crate::commands::json_err::Refusal> {
     use crate::commands::json_err::{Refusal, codes};
-    Refusal::new(
-        codes::INVALID_SESSION_NAME,
-        format!(
-            "invalid session name {name}: {invalid}",
-            name = crate::output::quoted(name)
-        ),
-        crate::commands::targets::SESSION_NAME_REMEDY,
-        2,
-    )
-    .emit(json)
-}
-
-/// The server's names, used only to choose a convenient generated name.
-/// The host's exact create remains authoritative, including concurrent collisions.
-pub(crate) fn existing_session_names(
-    rt: &tokio::runtime::Runtime,
-    target: &ServerTarget,
-) -> Vec<String> {
-    if target.socket_path().is_some_and(|path| !path.exists()) {
-        return Vec::new();
-    }
-    rt.block_on(target.get_state()).map_or_else(
-        |_| Vec::new(),
-        // Session names are hub-local, so an unreachable satellite cannot hide a
-        // duplicate: warn, don't refuse.
-        |view| {
-            partial::warn_partial_view("new", view.degradation());
-            view.snapshot()
-                .sessions
-                .iter()
-                .map(|session| session.name.clone())
-                .collect()
-        },
-    )
-}
-
-/// Preserve an explicit name without any existence probe. An omitted name is
-/// generated from the configured template; a concurrent collision still refuses.
-pub(super) fn resolve_session_name(
-    rt: &tokio::runtime::Runtime,
-    target: &ServerTarget,
-    requested: Option<String>,
-) -> String {
-    requested.unwrap_or_else(|| {
-        fresh_session_name(
-            &existing_session_names(rt, target),
-            &configured_session_name_template(),
-            &std::env::current_dir().unwrap_or_default(),
-            &mut phux_config::NameRng::from_entropy(),
+    phux_client::rename::check_session_name(name).map_err(|invalid| {
+        Refusal::new(
+            codes::INVALID_SESSION_NAME,
+            format!(
+                "invalid session name {name}: {invalid}",
+                name = crate::output::quoted(name)
+            ),
+            crate::commands::targets::SESSION_NAME_REMEDY,
+            2,
         )
     })
+}
+
+/// A name from the configured template that none of these sessions has.
+pub(crate) fn new_session_name(existing: &[String]) -> String {
+    fresh_session_name(
+        existing,
+        &configured_session_name_template(),
+        &std::env::current_dir().unwrap_or_default(),
+        &mut phux_config::NameRng::from_entropy(),
+    )
 }
 
 /// A session name for an omitted-name `phux new` not in `existing`: render
@@ -107,7 +70,7 @@ pub(super) fn fresh_session_name(
     cwd: &Path,
     rng: &mut phux_config::NameRng,
 ) -> String {
-    let first = render_default_session_name(template, cwd, rng);
+    let first = phux_config::render_default_session_name(template, cwd, rng);
     if !is_taken(existing, &first) {
         return first;
     }
@@ -128,7 +91,7 @@ pub(super) fn retry_random_name(
     rng: &mut phux_config::NameRng,
 ) -> Option<String> {
     (1..RANDOM_NAME_ATTEMPTS)
-        .map(|_| render_default_session_name(template, cwd, rng))
+        .map(|_| phux_config::render_default_session_name(template, cwd, rng))
         .find(|candidate| !is_taken(existing, candidate))
 }
 

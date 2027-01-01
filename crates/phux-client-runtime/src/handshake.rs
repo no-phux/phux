@@ -1,48 +1,31 @@
-//! `HELLO` and its acceptance, once for every client lane.
+//! `HELLO` and its acceptance.
 //!
-//! The reconnecting control plane ([`crate::control::ControlPlane`]) and the
-//! one-shot [`crate::session::Session`] both open with [`hello`] and turn the
-//! server's `HELLO_OK` into a [`ServerInfo`] through [`HelloOk::accept`], so
-//! the two cannot disagree about which handshakes they take. The acceptance
-//! rule itself is `phux_client_core::handshake::validate_hello_ok`, shared
-//! with every tokio-free frontend.
+//! A [`crate::session::Session`] opens with [`hello`] and turns the server's
+//! `HELLO_OK` into a [`ServerInfo`] through [`HelloOk::accept`]. The acceptance
+//! rule itself is `phux_client_core::handshake::validate_hello_ok`.
 
 use phux_client_core::handshake::{HelloOkError, validate_hello_ok};
 use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::caps::{
     BootstrapLimits, BootstrapProfile, ClientCapabilities, ClientPlatform, LayerSet,
-    ServerCapabilities, ServerFeature, ServerFeatureExt, ServerFeatureExtSet, ServerFeatureSet,
+    ServerCapabilities, ServerFeature, ServerFeatureExtSet, ServerFeatureSet,
 };
 use phux_protocol::wire::frame::FrameKind;
 
-// ponytail: process-wide, because a process runs on one device. Make it a
-// connection option if one process ever speaks for two.
-static PLATFORM: std::sync::Mutex<Option<ClientPlatform>> = std::sync::Mutex::new(None);
-
-/// Report `platform` in every later `HELLO` of this process instead of the
-/// build's own OS word (an iPad build is `ios` to the compiler). `None`
-/// restores the default.
-pub fn set_platform(platform: Option<ClientPlatform>) {
-    *PLATFORM
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = platform;
+/// `frame` as the bytes that go on the wire.
+pub(crate) fn encode(frame: &FrameKind) -> Vec<u8> {
+    let mut encoded = bytes::BytesMut::new();
+    frame.encode(&mut encoded);
+    encoded.to_vec()
 }
 
 /// The `HELLO` a client opens every connection with: this build's protocol
 /// triple and the capabilities it offers.
 ///
-/// An offer without a platform gets [`set_platform`]'s, else
-/// [`ClientPlatform::host`].
+/// An offer without a platform gets [`ClientPlatform::host`].
 #[must_use]
 pub fn hello(client_name: String, client_caps: ClientCapabilities) -> FrameKind {
-    let platform = client_caps
-        .platform
-        .or_else(|| {
-            *PLATFORM
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-        })
-        .or(ClientPlatform::host());
+    let platform = client_caps.platform.or(ClientPlatform::host());
     FrameKind::Hello {
         client_name,
         protocol_major: PROTOCOL_VERSION.major,
@@ -120,12 +103,6 @@ impl ServerInfo {
     #[must_use]
     pub const fn has(&self, feature: ServerFeature) -> bool {
         self.features.contains(feature)
-    }
-
-    /// Whether the server advertised an extended feature.
-    #[must_use]
-    pub(crate) const fn has_ext(&self, feature: ServerFeatureExt) -> bool {
-        self.features_ext.contains(feature)
     }
 
     /// The synchronization terms a frame decoder and a replica follow.

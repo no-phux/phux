@@ -10,6 +10,7 @@ use phux_core::block::{
 use phux_core::{OperationId, PrincipalId, Stamp};
 use phux_resource::creator::ToCreator;
 
+use super::live::why;
 use super::registry::{Failed, Registry, how, store};
 use super::request::May;
 use super::{Around, Beside, Committed, Keep, Lines, News, Opening, ProofHash};
@@ -61,7 +62,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
             creators: if speaks { &self.up } else { &self.ready },
             filled,
             may,
-            line1: false,
         };
         let mut applied = apply(
             &self.model,
@@ -109,7 +109,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
                     creators: &self.ready,
                     filled: &[],
                     may: &|_, _| true,
-                    line1: false,
                 };
                 let applied = apply(&model, &command, &given, &caller, now, self.keys.source());
                 Some((op, applied.ok()?))
@@ -146,6 +145,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             .map_err(|error| store(&error))?;
         self.writes += 1;
         self.note(applied, &beside);
+        let said = self.new_whys(applied);
         self.model.commit(&applied.transition);
         self.openings.extend(openings);
         self.homes.extend(beside.homes.iter().copied());
@@ -155,12 +155,29 @@ impl<K: Keep, A: Around> Registry<K, A> {
             transition: applied.transition.clone(),
             at: now,
         })));
+        for block in said {
+            self.around.news(News::Live(block));
+        }
         for block in beside.forget.keys() {
             self.live.remove(block);
             self.around.news(News::Forget(*block));
         }
         self.act(applied, now);
         Ok(())
+    }
+
+    /// The blocks that say something else of why they could not be started.
+    fn new_whys(&self, applied: &Applied) -> Vec<BlockKey> {
+        let deltas = applied.transition.deltas.iter();
+        let blocks = deltas.filter_map(|delta| match delta {
+            Delta::PutBlock(block) => Some(block),
+            _ => None,
+        });
+        let new = blocks.filter(|new| {
+            let old = self.model.block(new.key);
+            old.and_then(why) != why(new)
+        });
+        new.map(|block| block.key).collect()
     }
 
     /// The lines of each run that begins or changes hands in this commit.

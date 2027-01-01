@@ -2,14 +2,13 @@
 
 use crate::{common, paired};
 
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use phux_client::attach::connection::Connection;
-use phux_client::attach::{CertTrust, Dial, QuicDial};
-use phux_protocol::caps::ServerFeature;
+use phux_client::blocks::Link;
+use phux_client_runtime::Target;
+use phux_protocol::v2::VERSION;
 use tempfile::TempDir;
 
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -140,13 +139,6 @@ impl Drop for Home {
     }
 }
 
-fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex digit pair"))
-        .collect()
-}
-
 #[test]
 #[ignore = "spawns a real server; runs in the e2e lane"]
 fn bootstrap_prints_one_line_that_is_enough_to_dial() {
@@ -169,6 +161,13 @@ fn bootstrap_prints_one_line_that_is_enough_to_dial() {
         stderr.contains("the attaching client is 0.0.0-test"),
         "a version difference is named on stderr: {stderr}"
     );
+    // An older client asks for the last session and begins none itself.
+    let ls = common::phux_cmd(crate::runner::phux_bin())
+        .envs(home.env())
+        .args(["ls", "--quiet"])
+        .output()
+        .expect("run phux ls");
+    assert!(!ls.stdout.is_empty(), "{ls:?}");
 
     let stdout = String::from_utf8(out.stdout).expect("utf-8");
     assert_eq!(stdout.lines().count(), 1, "stdout is one line: {stdout:?}");
@@ -176,37 +175,30 @@ fn bootstrap_prints_one_line_that_is_enough_to_dial() {
     assert_eq!(doc["schema_version"], 1);
     assert_eq!(doc["linger_secs"], 30);
     assert_eq!(doc["phux_version"], env!("CARGO_PKG_VERSION"));
-    assert!(doc["protocol_version"].is_string());
+    let speaks = doc["protocol_version"].as_str().expect("protocol");
+    assert!(speaks.starts_with(&format!("{}.", VERSION.major)), "{doc}");
     let port = u16::try_from(doc["port"].as_u64().expect("port")).expect("u16");
     let token = doc["token"].as_str().expect("token");
     assert_eq!(token.len(), 64);
     let fingerprint = doc["cert_fingerprint"].as_str().expect("fingerprint");
 
-    let rt = crate::common::runtime();
-    let dial = Dial::Quic(QuicDial {
-        addr: SocketAddr::from(([127, 0, 0, 1], port)),
-        alternates: Vec::new(),
-        server_name: "localhost".to_owned(),
-        token: Some(unhex(token)),
-        trust: CertTrust::Pinned(fingerprint.to_owned()),
-        identity: home
-            .enrolled
-            .as_ref()
-            .map(|enrolled| phux_dial::TlsClientIdentity::PemFiles {
-                certificate: enrolled.cert.clone(),
-                private_key: enrolled.key.clone(),
-            }),
-        inner: None,
+    let identity = home.enrolled.as_ref();
+    let identity = identity.map(|enrolled| phux_dial::TlsClientIdentity::PemFiles {
+        certificate: enrolled.cert.clone(),
+        private_key: enrolled.key.clone(),
     });
-    let features = rt.block_on(async {
-        tokio::time::timeout(Duration::from_secs(10), Connection::connect_dial(&dial))
+    let there = Target {
+        token: Some(token.to_owned()),
+        cert_fingerprint: Some(fingerprint.to_owned()),
+        client_identity: identity.expect("this device is paired"),
+        ..Target::quic(format!("127.0.0.1:{port}"))
+    };
+    crate::common::runtime().block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), Link::answers(&there, "test"))
             .await
             .expect("the dial completes")
-            .expect("the listener admits the token it printed")
-            .negotiated_bootstrap()
-            .map(|n| n.server_features)
+            .expect("the listener admits the token it printed");
     });
-    assert!(features.is_some_and(|caps| caps.contains(ServerFeature::OpenListener)));
 }
 
 #[test]
@@ -222,6 +214,53 @@ fn attach_over_ssh_falls_back_when_the_host_cannot_bootstrap() {
         seen.contains("FAKE SSH FALLBACK: -t me@box phux attach"),
         "the fallback is `ssh -t HOST phux attach`: {seen}"
     );
+}
+
+/// The far phux draws then, and it has to be told as well.
+#[test]
+#[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
+fn who_only_looks_does_so_through_the_fallback_too() {
+    let home = Home::new(Remote::TooOld, "127.0.0.1");
+    let args = ["attach", "--viewer", "--ssh", "me@box"];
+    let seen = home.run_until(&args, "FAKE SSH FALLBACK");
+    assert!(seen.contains("-t me@box phux attach --viewer"), "{seen}");
+}
+
+#[test]
+#[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
+fn a_server_with_nothing_open_gets_a_shell_for_who_goes_there_and_none_for_who_only_looks() {
+    let home = Home::new(Remote::Current, "192.0.2.1");
+    let phux = |args: &[&str]| {
+        let mut command = common::phux_cmd(crate::runner::phux_bin());
+        let output = command.envs(home.env()).args(args).output().expect("phux");
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    // Not even a server.
+    let seen = home.run_until(&["attach", "--viewer"], "no server running at");
+    assert!(seen.contains("no server running at"), "{seen}");
+
+    // What the first session is, is said by the config over there.
+    let ran = home.dir.path().join("ran");
+    let config = home.dir.path().join("config/phux/config.toml");
+    let mut text = std::fs::read_to_string(&config).expect("config");
+    text.push_str("[defaults]\nsession-name-template = 'first'\n");
+    let command = format!(
+        "spawn-on-attach = 'echo ran > {}; exec cat'\n",
+        ran.display()
+    );
+    text.push_str(&command);
+    std::fs::write(&config, text).expect("config");
+
+    let args = ["attach", "--viewer", "--ssh", "me@box"];
+    home.run_until(&args, "FAKE SSH FALLBACK");
+    assert_eq!(phux(&["ls", "--quiet"]), "");
+    assert!(!ran.exists());
+
+    let seen = home.run_until(&["attach", "--ssh", "me@box"], "\u{1b}[?1049h");
+    assert!(seen.contains("\u{1b}[?1049h"), "the local TUI drew: {seen}");
+    assert!(phux(&["ls"]).contains("first"));
+    assert_eq!(std::fs::read_to_string(&ran).expect("it ran"), "ran\n");
 }
 
 /// When UDP cannot reach the listener, the local client attaches through

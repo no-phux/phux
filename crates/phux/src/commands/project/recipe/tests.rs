@@ -1,57 +1,42 @@
 use super::*;
 
-fn root() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir(dir.path().join("web")).expect("mkdir");
-    dir
+type Tested = Result<(), Box<dyn std::error::Error>>;
+
+fn root() -> std::io::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    std::fs::create_dir(dir.path().join("web"))?;
+    Ok(dir)
 }
 
-fn compile_text(text: &str, root: &Path) -> Result<WorkspaceArchive, String> {
-    compile(
-        Some(&parse(text)?),
-        root,
-        "demo",
-        "demo",
-        LaunchPreference::Terminal,
-    )
+fn compile_text(text: &str, root: &Path) -> Result<Vec<TabPlan>, String> {
+    compile(Some(&parse(text)?), root)
 }
 
 #[test]
-fn the_starter_recipe_compiles() {
-    let dir = root();
-    let archive = compile_text(STARTER, dir.path()).expect("starter compiles");
-    let windows = &archive.sessions[0].windows;
-    assert_eq!(windows.len(), 2);
-    assert_eq!(windows[0].panes.len(), 2);
-    assert!(windows[0].active && windows[0].panes[0].active);
+fn the_starter_recipe_compiles() -> Tested {
+    let dir = root()?;
+    let tabs = compile_text(STARTER, dir.path())?;
+    assert_eq!(tabs.len(), 2);
+    assert_eq!(tabs[0].panes.len(), 2);
+    Ok(())
 }
 
 #[test]
-fn no_recipe_is_one_shell_at_the_root() {
-    let dir = root();
-    let canonical = dir.path().canonicalize().expect("canonical");
-    let archive = compile(
-        None,
-        &canonical,
-        "demo",
-        "Friendly",
-        LaunchPreference::Terminal,
-    )
-    .expect("default");
-    let session = &archive.sessions[0];
-    assert_eq!(session.name, "demo");
-    assert_eq!(session.cwd, None);
-    assert_eq!(session.project.as_deref(), Some("Friendly"));
-    assert_eq!(session.windows.len(), 1);
-    let pane = &session.windows[0].panes[0];
-    assert!(pane.active && pane.command.is_none());
-    assert_eq!(pane.cwd.as_deref(), Some(canonical.to_str().expect("utf8")));
+fn no_recipe_is_one_shell_at_the_root() -> Tested {
+    let dir = root()?;
+    let canonical = dir.path().canonicalize()?;
+    let tabs = compile(None, &canonical)?;
+    assert_eq!(tabs.len(), 1);
+    let pane = &tabs[0].panes[0];
+    assert_eq!(pane.what, What::Program(None));
+    assert_eq!(pane.cwd, canonical);
+    Ok(())
 }
 
 #[test]
-fn splits_build_the_tree_and_focus_and_env_layer() {
-    let dir = root();
-    let archive = compile_text(
+fn splits_build_the_tree_and_env_layers() -> Tested {
+    let dir = root()?;
+    let tabs = compile_text(
         r#"
         env = { A = "recipe", B = "recipe" }
         focus = "main.agent"
@@ -66,55 +51,49 @@ fn splits_build_the_tree_and_focus_and_env_layer() {
         ]
         "#,
         dir.path(),
-    )
-    .expect("compiles");
-    let window = &archive.sessions[0].windows[0];
-    assert_eq!(window.name, "main");
-    assert!(window.active);
-    assert!(!window.panes[0].active && window.panes[1].active);
-    assert_eq!(
-        window.panes[0].command.as_deref(),
-        Some(&["nvim".to_owned()][..])
-    );
-    let agent = window.panes[1].command.as_ref().expect("command");
+    )?;
+    let tab = &tabs[0];
+    assert_eq!(tab.name, "main");
+    let program = |pane: usize| match &tab.panes[pane].what {
+        What::Program(argv) => argv.clone().unwrap_or_default(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(program(0), ["nvim"]);
+    let agent = program(1);
     assert_eq!(
         &agent[..4],
         ["/bin/sh", "-c", WRAPPER_SCRIPT, WRAPPER_ARGV0]
     );
     assert_eq!(agent[4], "claude");
-    assert!(
-        window.panes[1]
-            .cwd
-            .as_deref()
-            .is_some_and(|cwd| cwd.ends_with("/web"))
+    assert!(tab.panes[1].cwd.ends_with("web"));
+    let env = &tab.panes[1].env;
+    assert_eq!([&env["A"], &env["B"], &env["C"]], ["recipe", "tab", "pane"]);
+    let below = LayoutNode::split(
+        Axis::Column,
+        Share::HALF,
+        LayoutNode::Leaf(1),
+        LayoutNode::Leaf(2),
     );
-    assert_eq!(window.panes[1].env["A"], "recipe");
-    assert_eq!(window.panes[1].env["B"], "tab");
-    assert_eq!(window.panes[1].env["C"], "pane");
-    let Some(WorkspaceLayoutNode::Split {
-        dir,
-        ratio,
-        left,
-        right,
-    }) = &window.layout
-    else {
-        panic!("expected a split root, got {:?}", window.layout);
-    };
-    assert_eq!(*dir, WorkspaceSplitDir::Horizontal);
-    assert!((ratio - 0.6).abs() < f32::EPSILON);
-    assert!(matches!(**left, WorkspaceLayoutNode::Pane { pane: 0 }));
-    assert!(matches!(
-        **right,
-        WorkspaceLayoutNode::Split {
-            dir: WorkspaceSplitDir::Vertical,
-            ..
-        }
-    ));
+    let whole = LayoutNode::split(Axis::Row, share(0.6), LayoutNode::Leaf(0), below);
+    assert_eq!(tab.layout, whole);
+    Ok(())
+}
+
+/// A terminal is only one kind of block.
+#[test]
+fn a_pane_may_be_any_block() -> Tested {
+    let dir = root()?;
+    let text = "[[tabs]]\npanes = [{ block = \"page\", options = { url = \"http://a/\" } }]";
+    let tabs = compile_text(text, dir.path())?;
+    let options = Some(serde_json::json!({ "url": "http://a/" }));
+    let flavor = "page".to_owned();
+    assert_eq!(tabs[0].panes[0].what, What::Block { flavor, options });
+    Ok(())
 }
 
 #[test]
-fn invalid_recipes_are_refused_before_anything_runs() {
-    let dir = root();
+fn invalid_recipes_are_refused_before_anything_runs() -> Tested {
+    let dir = root()?;
     for text in [
         "bogus = 1",
         "[[tabs]]\npanes = [{ split = { target = \"x\", direction = \"right\" } }]",
@@ -129,6 +108,8 @@ fn invalid_recipes_are_refused_before_anything_runs() {
         "[[tabs]]\nid = \"bad id\"",
         "[[tabs]]\npanes = [{ integration = \"omp\", command = [\"omp\"] }]",
         "[[tabs]]\npanes = [{ integration = \"omp\", exec = true }]",
+        "[[tabs]]\npanes = [{ block = \"page\", command = [\"a\"] }]",
+        "[[tabs]]\npanes = [{ options = { a = 1 } }]",
         "[[tabs]]\nid = \"a\"\n[[tabs]]\nid = \"a\"",
         "[[tabs]]\npanes = [{ split = { target = \"x\", direction = \"right\" } }]\n[[windows]]",
     ] {
@@ -138,16 +119,20 @@ fn invalid_recipes_are_refused_before_anything_runs() {
             "{refusal}"
         );
     }
+    Ok(())
 }
 
 /// `[[windows]]`, the older spelling, builds the same session as
 /// `[[tabs]]`; a recipe that uses both is refused.
 #[test]
-fn older_windows_spelling_compiles_the_same_and_both_are_refused() {
-    let dir = root();
-    let plan = |text: &str| format!("{:?}", compile_text(text, dir.path()).expect(text));
+fn older_windows_spelling_compiles_the_same_and_both_are_refused() -> Tested {
+    let dir = root()?;
+    let plan = |text: &str| compile_text(text, dir.path()).map(|tabs| format!("{tabs:?}"));
     let tabs = STARTER.replace("[[windows]]", "[[tabs]]");
-    assert_eq!(plan(&tabs.replace("[[tabs]]", "[[windows]]")), plan(&tabs));
+    assert_eq!(
+        plan(&tabs.replace("[[tabs]]", "[[windows]]"))?,
+        plan(&tabs)?
+    );
     let both = "[[tabs]]\nname = \"a\"\n[[windows]]\nname = \"b\"";
     assert_eq!(
         compile_text(both, dir.path()).expect_err("both"),
@@ -155,34 +140,5 @@ fn older_windows_spelling_compiles_the_same_and_both_are_refused() {
     );
     let refusal = compile_text("[[windows]]\npanes = [{}, {}]", dir.path()).expect_err("split");
     assert!(refusal.starts_with("tab 1 pane 2: "), "{refusal}");
-}
-
-#[test]
-fn native_preference_never_reinterprets_a_raw_terminal_command() {
-    let dir = root();
-    let recipe = parse(
-        "[[tabs]]\npanes = [{ command = [\"omp\", \"--resume\", \"saved-session\"], exec = true }]",
-    )
-    .expect("recipe");
-    let archive = compile(
-        Some(&recipe),
-        dir.path(),
-        "demo",
-        "demo",
-        LaunchPreference::Native,
-    )
-    .expect("compile");
-    let pane = &archive.sessions[0].windows[0].panes[0];
-    assert_eq!(
-        pane.command.as_deref(),
-        Some(
-            [
-                "omp".to_owned(),
-                "--resume".to_owned(),
-                "saved-session".to_owned()
-            ]
-            .as_slice()
-        )
-    );
-    assert!(pane.native_launch.is_none());
+    Ok(())
 }

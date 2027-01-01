@@ -152,61 +152,60 @@ async fn apply_starts_stops_and_restarts_only_what_changed() {
         .await;
 }
 
+/// Someone at the hub hears why it ends, also when the link closes right
+/// behind that.
 #[tokio::test]
-async fn a_reload_applies_the_source_and_keeps_running_uplinks_on_failure() {
-    use std::sync::Mutex;
-    tokio::task::LocalSet::new()
-        .run_until(async {
-            let entries = Arc::new(Mutex::new(Ok(vec![uplink_entry("a", "127.0.0.1:9", true)])));
-            let source = {
-                let entries = Arc::clone(&entries);
-                UplinkSource::new(move || entries.lock().unwrap().clone())
-            };
-            let state = crate::state::SharedState::new();
-            let root = CancellationToken::new();
-            let running = |state: &crate::state::SharedState| {
-                state.with(|s| s.uplinks().running.keys().cloned().collect::<Vec<_>>())
-            };
-            state.with_mut(|s| {
-                s.uplinks_mut().arm(
-                    Some(source),
-                    PathBuf::from("/nonexistent.sock"),
-                    root.clone(),
-                );
-            });
-            assert_eq!(reload_uplinks(&state), Ok(()));
-            assert_eq!(running(&state), ["a@127.0.0.1:9"]);
+async fn the_hub_has_the_last_that_was_said_before_the_link_closes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::transport::tls::{QUIC_ALPN, ensure_self_signed, quic_server_config_with_client_ca};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-            *entries.lock().unwrap() = Err("config.toml is unreadable".to_owned());
-            assert_eq!(
-                reload_uplinks(&state),
-                Err("config.toml is unreadable".to_owned())
-            );
-            assert_eq!(
-                running(&state),
-                ["a@127.0.0.1:9"],
-                "a failed read keeps them"
-            );
+    // More than goes out before the hub answers.
+    let last = vec![7; 256 * 1024];
+    let dir = tempfile::tempdir()?;
+    let (cert, key) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
+    ensure_self_signed(&cert, &key)?;
+    let tls = quic_server_config_with_client_ca(&cert, &key, None, false)?;
+    let tls = quinn::crypto::rustls::QuicServerConfig::try_from(tls)?;
+    let config = quinn::ServerConfig::with_crypto(Arc::new(tls));
+    let hub = quinn::Endpoint::server(config, "127.0.0.1:0".parse()?)?;
+    let dial = QuicDial {
+        addr: hub.local_addr()?,
+        alternates: Vec::new(),
+        server_name: "localhost".to_owned(),
+        token: None,
+        trust: CertTrust::SkipVerify,
+        identity: None,
+        inner: None,
+    };
+    let (ours, theirs) = tokio::join!(
+        phux_dial::quic::connect_with_alpn(&dial, QUIC_ALPN),
+        async {
+            Ok::<_, Box<dyn std::error::Error>>(hub.accept().await.ok_or("nobody came")?.await?)
+        }
+    );
+    let ((_endpoint, ours), theirs) = (ours?, theirs?);
 
-            *entries.lock().unwrap() = Ok(vec![uplink_entry("a", "relative", true)]);
-            assert!(
-                reload_uplinks(&state).is_err(),
-                "an invalid entry is refused"
-            );
-            assert_eq!(
-                running(&state),
-                ["a@127.0.0.1:9"],
-                "an invalid entry keeps them"
-            );
-
-            *entries.lock().unwrap() = Ok(vec![uplink_entry("b", "127.0.0.1:9", true)]);
-            assert_eq!(reload_uplinks(&state), Ok(()));
-            assert_eq!(running(&state), ["b@127.0.0.1:9"]);
-
-            *entries.lock().unwrap() = Ok(Vec::new());
-            assert_eq!(reload_uplinks(&state), Ok(()));
-            assert!(running(&state).is_empty(), "a removed uplink stops");
-            root.cancel();
-        })
-        .await;
+    let socket = dir.path().join("own.sock");
+    let listener = tokio::net::UnixListener::bind(&socket)?;
+    let (streams, cancel) = (TaskTracker::new(), CancellationToken::new());
+    let says = async {
+        let (mut send, mut recv) = theirs.open_bi().await?;
+        send.write_all(b"hello").await?;
+        send.finish()?;
+        let (mut client, _) = listener.accept().await?;
+        client.read_to_end(&mut Vec::new()).await?;
+        client.write_all(&last).await?;
+        drop(client);
+        streams.close();
+        streams.wait().await;
+        cancel.cancel();
+        theirs.closed().await;
+        Ok::<_, Box<dyn std::error::Error>>(recv.read_to_end(last.len()).await?)
+    };
+    let (ended, heard) = tokio::join!(serve(&ours, &socket, &streams, &cancel), says);
+    assert_eq!(ended, None);
+    let heard = heard?;
+    assert!(heard == last, "{} of {} bytes", heard.len(), last.len());
+    Ok(())
 }
