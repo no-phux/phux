@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bytes::{Buf as _, BytesMut};
-use phux_core::block::CreatorName;
+use phux_core::block::{BlockRef, CreatorName};
 use phux_resource::creator::{FromCreator, MAX_LINE_BYTES, RefusedCode, ToCore, ToCreator};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -88,13 +88,14 @@ pub(super) async fn serve(
         Ok(first) => first,
         Err(refusal) => return refuse(line, writer, refusal).await,
     };
+    let within = host.caller(pid).await.block;
     let admitted = host.with(|server, _| server.admit(&name, proven));
     if let Err(refusal) = admitted {
         return refuse(line, writer, refusal).await;
     }
     // No await between checking and taking the name: this thread cannot interleave
     // another door here.
-    let id = host.with(|server, _| server.open_door(&name, line, pid));
+    let id = host.with(|server, _| server.open_door(&name, line, within));
     read_by.set(Some(id));
     if !hear(&host, id, bytes).await {
         return finish(&host, id, writer).await;
@@ -179,9 +180,9 @@ fn registration(bytes: &[u8]) -> Result<(CreatorName, bool), Refusal> {
 }
 
 impl Server {
-    fn open_door(&mut self, name: &CreatorName, line: Line, pid: i32) -> ConnId {
+    fn open_door(&mut self, name: &CreatorName, line: Line, within: Option<BlockRef>) -> ConnId {
         let id = self.registry.connect(name, Box::new(line));
-        if let Some(within) = self.caller(pid).block {
+        if let Some(within) = within {
             self.registry.runs_in(id, within.block);
         }
         id
