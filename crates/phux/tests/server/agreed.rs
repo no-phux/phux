@@ -3,7 +3,6 @@
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{BlockKey, FlavorName, FlavorRef, OnEnd, Opaque, RunState};
@@ -16,13 +15,12 @@ use phux_resource::creator::{
     BlockPort, Call, CallFailed, Creator, CreatorPort, Declaration, Local, Refused, Resume, Review,
     Start, StartFailed, StartSummary, Started,
 };
-use phux_server::server::SOCKET;
-use tokio_util::sync::CancellationToken;
 
+use crate::beside::Beside;
 use crate::client::{Client, rand_bytes};
 use crate::goes_on::{at, review};
 use crate::life::{made, session, state};
-use crate::server::run;
+use crate::server::Server;
 
 /// It says something else each time it is asked what it would run.
 #[derive(Debug, Default)]
@@ -106,14 +104,10 @@ fn look(client: &mut Client, block: BlockKey) -> Result<StreamId, String> {
 
 #[test]
 fn a_yes_starts_what_was_read() -> Result<(), Box<dyn Error>> {
-    let home = tempfile::tempdir()?;
-    let stop = CancellationToken::new();
-    let (dir, stops) = (home.path().join("two"), stop.clone());
-    let within = Duration::from_secs(5);
-    let server = std::thread::spawn(move || run(dir, Arc::new(Fickle::default()), stops, within));
-    let ends = stop.drop_guard();
+    let server = Server::new();
+    let _beside = Beside::of(&server.socket(), Arc::new(Fickle::default()));
 
-    let mut client = Client::new(&home.path().join("two").join(SOCKET));
+    let mut client = Client::new(&server.socket());
     let work = session(&mut client, "work");
     let flavor = FlavorRef {
         creator: "toy.echo".parse()?,
@@ -158,7 +152,5 @@ fn a_yes_starts_what_was_read() -> Result<(), Box<dyn Error>> {
     });
     let view = look(&mut client, block)?;
     client.shows(view, "answer 2.");
-    drop((client, ends));
-    server.join().map_err(|_| "the server fell over")?;
     Ok(())
 }

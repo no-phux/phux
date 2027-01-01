@@ -31,6 +31,7 @@ mod asks;
 mod audited;
 mod audited_first;
 mod begins;
+mod beside;
 mod box_there;
 mod browser_cert;
 mod browsers;
