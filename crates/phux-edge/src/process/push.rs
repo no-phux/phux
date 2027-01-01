@@ -1,6 +1,9 @@
 //! Tells phones that are away how much waits for the person, and how much works.
 //! The server says whom, and when; nothing else leaves this computer.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use super::edge::Edge;
@@ -46,25 +49,50 @@ impl Edge {
     }
 }
 
-/// Post it. One that fails is not sent again: the next change says what is true
-/// then.
-pub(super) fn pushes(asked: &Push) {
-    let to = match asked.to.read() {
-        Ok(to) => to,
-        Err(why) => {
-            tracing::warn!(%why, "what a phone left is of no use");
+/// What is being posted, by what the phone left: one at a time for each, or an
+/// old count could come after a newer one. Behind it waits only the newest.
+pub(super) type Posts = RefCell<BTreeMap<String, Option<Counts>>>;
+
+impl Edge {
+    pub(super) fn pushes(&self, asked: &Push) {
+        let to = match asked.to.read() {
+            Ok(to) => to,
+            Err(why) => {
+                tracing::warn!(%why, "what a phone left is of no use");
+                return;
+            }
+        };
+        let mut counts = Counts {
+            waiting: asked.waiting,
+            working: asked.working,
+        };
+        let phone = asked.to.0.to_string();
+        if let Some(waits) = self.0.posts.borrow_mut().get_mut(&phone) {
+            *waits = Some(counts);
             return;
         }
-    };
-    let counts = Counts {
-        waiting: asked.waiting,
-        working: asked.working,
-    };
-    tokio::spawn(async move {
-        match post(&to, counts).await {
-            Ok(200..300) => {}
-            Ok(status) => tracing::warn!(status, "the gateway refused the counts"),
-            Err(why) => tracing::warn!(%why, "the counts did not reach the gateway"),
-        }
-    });
+        self.0.posts.borrow_mut().insert(phone.clone(), None);
+        let edge = self.clone();
+        tokio::task::spawn_local(async move {
+            loop {
+                tell(&to, counts).await;
+                let mut posts = edge.0.posts.borrow_mut();
+                let Some(next) = posts.get_mut(&phone).and_then(Option::take) else {
+                    posts.remove(&phone);
+                    return;
+                };
+                counts = next;
+            }
+        });
+    }
+}
+
+/// Post it. One that fails is not sent again: the next change says what is true
+/// then.
+async fn tell(to: &GrantValue, counts: Counts) {
+    match post(to, counts).await {
+        Ok(200..300) => {}
+        Ok(status) => tracing::warn!(status, "the gateway refused the counts"),
+        Err(why) => tracing::warn!(%why, "the counts did not reach the gateway"),
+    }
 }

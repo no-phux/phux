@@ -47,9 +47,9 @@ impl std::fmt::Debug for GrantValue {
 
 /// Parse and bound a grant value; a refusal names what is wrong.
 pub fn parse_grant(value: &[u8]) -> Result<GrantValue, String> {
-    let grant: GrantValue = serde_json::from_slice(value).map_err(|err| {
-        format!("push grant is not a JSON object with gateway, grant, host: {err}")
-    })?;
+    // What serde says can have a part of the secret.
+    let grant: GrantValue = serde_json::from_slice(value)
+        .map_err(|_| "push grant is not a JSON object with gateway, grant and host".to_owned())?;
     if grant.grant.len() < MIN_GRANT_BYTES || grant.grant.len() > MAX_GRANT_BYTES {
         return Err(format!(
             "push grant secret must be {MIN_GRANT_BYTES}..={MAX_GRANT_BYTES} bytes"

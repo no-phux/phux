@@ -250,7 +250,10 @@ pub enum ToServer {
         /// The links to start a block, in use or not.
         #[serde(deserialize_with = "said")]
         starts: Option<Vec<Starts>>,
-        /// Why nobody can say, for a person. Then both others are `None`.
+        /// Whether the owner's own devices come in by who they are on the
+        /// tailnet. They have no record.
+        tailnet_owner: bool,
+        /// Why nobody can say, for a person. Then both lists are `None`.
         #[serde(deserialize_with = "said")]
         why: Option<String>,
     },
