@@ -47,6 +47,10 @@ phux you built yourself keeps its own, separate sessions.
 
 **`no server running`.** Run `phux`. That starts it.
 
+**`can't enter ..., so this shell began at home`.** The folder is gone, or phux
+isn't allowed in it. A command isn't moved like this: if phux isn't allowed in its
+folder, it doesn't start.
+
 **It still won't start.** It's usually a mistake in your settings file. This
 points at the line:
 
