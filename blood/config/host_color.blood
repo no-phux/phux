@@ -1,0 +1,51 @@
+/// The colour of a computer, the same wherever phux shows one. crates/phux-config-core/src/host_color.rs is the
+/// reference.
+namespace config.host_color
+
+/// Each keeps its place: a name leads to one by its number. So new ones come last.
+pub const ALL: [(str, str); 10] = [
+    ("blue", "#4F8BF0"), ("violet", "#9A78E8"), ("magenta", "#D9629F"), ("sky", "#3BAFDA"), ("coral", "#E8715A"),
+    ("olive", "#A8B545"), ("slate", "#7C8DA6"), ("copper", "#C9926B"), ("green", "#3DAA5C"), ("navy", "#2F55C4"),
+]
+
+/// Only so many are given by name. The others are for who asks for them.
+priv const BY_NAME: u32 = 8
+
+/// What is said for none of one's own.
+pub const AUTO: str = "auto"
+
+@derive(Eq, Show, std.Json, std.JsonSchema)
+pub struct Color {
+    pub id: str,
+    pub hex: str,
+    /// Whether somebody chose it.
+    @std.Json(rename: "override")
+    pub chosen: bool,
+}
+
+pub fn is_known(id: str) -> bool { ALL.any({ c => c.0 == id.trim() }) }
+
+/// Of the computer `name`. What nobody knows by that name counts as not chosen.
+pub fn of(name: str, chosen: Option<str>) -> Color {
+    let id = chosen ?? ""
+    for c in ALL { if c.0 == id.trim() { return Color { id: c.0.clone(), hex: c.1.clone(), chosen: true } } }
+    let own = ALL[(hash(name) % BY_NAME).to_u64()]
+    Color { id: own.0.clone(), hex: own.1.clone(), chosen: false }
+}
+
+/// FNV-1a over the name without the spaces around it and in small letters.
+priv fn hash(name: str) -> u32 {
+    let key = std.text.lower(name.trim())
+    let h: u32 = 2_166_136_261
+    for i in 0..key.len() { h = (h ^ key.byte(i).to_u32()).wrapping_mul(16_777_619) }
+    h
+}
+
+test "a name has the colour that the other programs give it" {
+    for (name, n, id) in [("mini", 2_324_299_930u32, "magenta"), ("macbook", 1_780_877_181, "olive"), ("powerhouse-1", 324_790_352, "blue"), ("This Mac", 2_921_507_462, "slate")] {
+        assert hash(name) == n && of(name, .None).id == id
+    }
+    assert hash("  MINI ") == hash("mini") && hash("\u{130}STANBUL") == hash("istanbul")
+    assert of("mini", .Some("violet")) == Color { id: "violet", hex: "#9A78E8", chosen: true }
+    for other in ["auto", "teal", ""] { assert of("mini", .Some(other.clone())) == of("mini", .None) }
+}

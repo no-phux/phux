@@ -106,7 +106,7 @@ priv fn holds_date(value: toml.Value) -> bool {
     }
 }
 
-priv fn edit_reason(error: toml.EditError) -> str {
+pub fn edit_reason(error: toml.EditError) -> str {
     match error {
         .Parse { error: why } => why.msg.clone(),
         .NotFound { .. } => "is not there",

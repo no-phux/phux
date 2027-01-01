@@ -71,6 +71,14 @@ pub fn met_over_ssh(to: str, program: str, ports: Option<str>) -> (str, u8) need
     last_line(std.sys.argv_command(argv))?
 }
 
+/// Takes back the keys of the computer that joined this one as `name`, and says how many there were.
+pub fn taken_back(name: str) -> u64 needs { phux.Io } fails { phux.Why } {
+    let edge = phux.place.edge() ?? { fail phux.Why { text: NO_EDGE } }
+    let done = std.sys.Process.run_status(std.sys.argv_command([edge, "revoke-satellite", name.clone()])) catch { e => fail phux.Why { text: phux.line.in_words(e) } }
+    let .Code { code: 0 } = done.status else { fail phux.Why { text: done.stderr.trim().clone() } }
+    std.text.parse_u64(done.stdout.trim()) ?? { fail phux.Why { text: "phux-edge did not say how many" } }
+}
+
 priv fn edge() -> str needs { phux.Io } fails { phux.Refusal } { phux.place.edge() ?? { fail phux.refused("cli_error", NO_EDGE, "install phux again") } }
 
 /// What a program says last, which talks to the person on the other outputs.

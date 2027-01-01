@@ -1,0 +1,20 @@
+namespace phux.host
+
+test "the pin of a certificate is of the first one" {
+    let pem = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n-----BEGIN CERTIFICATE-----\nYW\nJj\n-----END CERTIFICATE-----\n"
+    let pin = "BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23:B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD"
+    assert pin_of(pem) == .Some(pin.clone())
+    assert pin_of("${pem}-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n") == .Some(pin)
+    for other in ["", "-----BEGIN CERTIFICATE-----\nYWJj", "-----BEGIN CERTIFICATE-----\n%\n-----END CERTIFICATE-----"] { assert pin_of(other) == .None }
+}
+
+test "a name is one that a target can begin with" {
+    for name in ["mini", "my mac", "a.b"] { assert is_remote_name(name) }
+    for name in ["", " mini", "a/b", "a:1"] { assert !is_name(name) }
+    for name in ["@1", "#x", ".x", "=x"] { assert is_name(name) && !is_remote_name(name) }
+}
+
+test "the id of a key is whole" {
+    assert is_id("sha256:${"0f".repeat(32)}")
+    for other in ["", "0f".repeat(32), "sha256:${"0F".repeat(32)}", "sha256:${"0f".repeat(31)}", "sha256:${"0f".repeat(32)}/../x"] { assert !is_id(other) }
+}
