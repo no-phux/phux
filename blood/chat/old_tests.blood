@@ -32,3 +32,10 @@ pub const OLD_PAGE: str = r#"###### Friday, 1 January 2027
 > é — “ok” 𝄞
 
 "#
+
+test "a letter goes only to what can be the number of a block" {
+    for (at, is_one) in [("@1", true), ("@", false), ("--as", false), ("@1,--as", false), ("@ana", false), ("", false)] {
+        let (_, posts) = Log.read(std.bytes.of_str(OLD.replace("\"at\":\"@1\"", "\"at\":\"$at\"")))?
+        assert posts.len() == (if is_one { 2 } else { 0 })
+    }
+}

@@ -107,9 +107,13 @@ pub fn Log.take(mut l: Log, kept: Kept, length: u64, zone: i64) -> Option<ToPost
     }
     if kept.line.removed is .Some(member) { l.leaves(member) }
     if kept.line.said is .None { return .None }
-    let to = [m.at.clone() for m in l.members if kept.from != Option.Some(m.block.clone())]
+    // A file may be older, or from somebody else. No other word of it gets among those of a command.
+    let to = [m.at.clone() for m in l.members if is_number(m.at) && kept.from != Option.Some(m.block.clone())]
     if to.is_empty() { .None } else { .Some(ToPost { line: kept.line.clone(), operation: kept.operation.clone(), to }) }
 }
+
+/// What a block is called: `@7`.
+priv fn is_number(at: str) -> bool { at.starts_with("@") && at.len() > 1 && std.bytes.of_str(at[1..]).all { b => b >= '0' && b <= '9' } }
 
 priv fn Log.leaves(mut l: Log, member: Member) {
     l.members.retain { one => one.block != member.block }
