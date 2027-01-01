@@ -25,17 +25,18 @@ priv fn may_look() -> bool needs { phux.Io } {
     !says_no_looking(settings())
 }
 
+/// The text of the settings. Those that are there and can't be read say no, in the words of `says_no_looking`.
 priv fn settings() -> str needs { phux.Io } {
-    if std.sys.Env.var_non_empty("PHUX_CONFIG") is .Some(path) { return std.sys.Fs.read_text(path) ?? "" }
-    let base = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.config"
-    std.sys.Fs.read_text("${base}/phux/config.toml") ?? ""
+    let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.config"
+    let path = "${base}/phux/config.toml"
+    if there(path) { std.sys.Fs.read_text(path) ?? "[update]" } else { "" }
 }
 
 /// Whether settings speak of updates at all.
 pub fn says_no_looking(text: str) -> bool {
     for line in std.text.lines(text) {
         let words = line.split("#")[0].trim().clone()
-        if words.starts_with("[update") || words.starts_with("[ update") || words.starts_with("update") || words.starts_with("include") { return true }
+        if words.starts_with("[update") || words.starts_with("[ update") || words.starts_with("update") || words.starts_with("extends") { return true }
     }
     false
 }

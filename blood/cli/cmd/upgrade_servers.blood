@@ -88,7 +88,7 @@ pub enum Runs {
 /// Of the two usual names each belongs to one kind. On any other socket the one who listens is asked, and whoever does
 /// not say that it is a 2.0 server is none.
 pub fn runs_at(socket: str) -> Runs needs { phux.Io } {
-    if phux.place.leaf(phux.update.real(socket)) == "phux2.sock" { return .Two }
+    if phux.place.leaf(phux.update.real(socket)) == phux.place.LINE_TWO { return .Two }
     let until = std.sys.Clock.now() + 5 * phux.SECOND
     loop {
         let .Some(pid) = server_pid(socket) else { return .Nothing }
@@ -122,7 +122,7 @@ priv fn kept_sockets() -> Vec<str> needs { phux.Io } {
         if entry.name != stem && !entry.name.starts_with("${stem}-") { continue }
         let dir = "${base}/${entry.name}"
         if !is_own_dir(dir, me) { continue }
-        for name in [phux.place.LINE_ONE, "phux2.sock"] { if phux.update.there("${dir}/${name}") { all.push("${dir}/${name}") } }
+        for name in [phux.place.LINE_ONE, phux.place.LINE_TWO] { if phux.update.there("${dir}/${name}") { all.push("${dir}/${name}") } }
     }
     all
 }

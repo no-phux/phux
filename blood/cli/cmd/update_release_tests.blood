@@ -88,3 +88,19 @@ test "every part of a manifest that is wrong is refused" {
 test "how much has come is said in short" {
     for (n, text) in [(1u64, "1 B"), (1023, "1023 B"), (1536, "1.5 KiB"), (5 * 1024 * 1024, "5.0 MiB")] { assert human_bytes(n) == text }
 }
+
+priv fn heard(move words: Vec<str>, move other: Vec<str>, end: Option<End>) -> str needs { phux.Io } {
+    match try fetched((words, other), end, Into {}) { .Ok(text) => text.clone(), .Err(no) => no.message.clone() }
+}
+
+test "a program that is slow, missing or fails is named, and the second one is for when the first is missing" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+        let none: Vec<str> = ["/nonexistent/wget"]
+        let soon = End { until: std.sys.Clock.now() + 200 * phux.MS, within: 10 }
+        assert heard(["/bin/sleep", "60"], none.clone(), .Some(soon)) == "GitHub did not say within 10 seconds what is published"
+        assert heard(["/bin/sh", "-c", "echo late"], none.clone(), .Some(End { until: 0, within: 30 })) == "GitHub did not say within 30 seconds what is published"
+        assert heard(["/nonexistent/curl"], ["/bin/sh", "-c", "echo second"], .None) == "second\n"
+        assert heard(["/nonexistent/curl"], none.clone(), .None).starts_with("neither `curl` nor `wget` is on PATH")
+        assert heard(["/bin/sh", "-c", "echo why >&2; exit 22"], ["/bin/sh", "-c", "echo second"], .None) == "`/bin/sh` exited with exit status: 22: why"
+    }
+}

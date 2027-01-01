@@ -155,9 +155,12 @@ priv fn fetched(ways: (Vec<str>, Vec<str>), end: Option<End>, to: Into) -> str n
             cmd.timeout_ns = until - now
         }
         let out = try { if to.line.is_empty() { std.sys.Process.run_status(cmd)? } else { watched(cmd, to)? } } catch {
-            e => if e.kind is .NotFound { continue } else { fail fetch("could not run `${words[0]}`: ${said(e)}") },
+            e => {
+                if e.kind is .NotFound { continue }
+                if e.kind is .TimedOut && end is .Some(End { within, .. }) { fail late(within) }
+                fail fetch("could not run `${words[0]}`: ${said(e)}")
+            },
         }
-        if out.timed_out && end is .Some(End { within, .. }) { fail late(within) }
         if out.status is .Code { code: 0 } { return out.stdout.clone() }
         let why = out.stderr.trim()
         fail fetch("`${words[0]}` exited with ${ended(out.status)}${if why.is_empty() { "" } else { ": ${why}" }}")

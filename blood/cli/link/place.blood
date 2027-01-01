@@ -2,7 +2,7 @@
 /// crates/phux-config-core/src/instance.rs is the reference for the names.
 namespace phux.place
 
-priv const LINE_TWO: str = "phux2.sock"
+pub const LINE_TWO: str = "phux2.sock"
 pub const LINE_ONE: str = "phux.sock"
 
 /// `PHUX_PROFILE`, or `dev` for a program that cargo has just built, so that it never meets the phux in use.

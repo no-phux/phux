@@ -15,7 +15,7 @@ pub fn said_by(program: str, within: u64) -> Option<str> needs { std.sys.Process
     // In a pane this names the server of that pane.
     cmd.env = .Some(["${k}=${v}" for (k, v) in std.sys.Env.vars() if k != "PHUX_SOCKET"])
     let out = std.sys.Process.run_status(cmd) ?? { return .None }
-    if out.timed_out || !(out.status is .Code { code: 0 }) || out.stdout.is_empty() { .None } else { .Some(out.stdout.clone()) }
+    if !(out.status is .Code { code: 0 }) || out.stdout.is_empty() { .None } else { .Some(out.stdout.clone()) }
 }
 
 /// Says it as the build that was just installed: of a 1.x server that goes on beside this one, and of programs that are too

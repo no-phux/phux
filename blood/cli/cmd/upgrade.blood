@@ -45,8 +45,8 @@ pub fn run(c: Upgrade, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
     let before = version_of(socket)
     let ack = try { provide { Live(socket.clone(), out.json) } { asked()? } } catch { why => fail phux.met.judged(socket, "", phux.link.patience()?, why) }
     match ack {
-        .Refused(why) => fail said_no("upgrade refused: ${why}"),
-        .Unexpected(why) => fail said_no(why),
+        .Refused(why) => { out.error("upgrade refused: ${why}"); return 2 },
+        .Unexpected(why) => { out.error(why); return 2 },
         .Upgrading => {},
     }
     let now = version_of(socket)
@@ -59,9 +59,6 @@ pub fn run(c: Upgrade, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
     if same { out.hint("nothing was downloaded; `phux update` installs a newer release") }
     0
 }
-
-/// Only the sentence, which is the server's own.
-priv fn said_no(why: str) -> phux.Refusal { phux.Refusal { code: "", message: why.clone(), exit: 2 } }
 
 /// What is said after it, and whether the version may be the one from before: nothing is fetched here.
 pub fn restart_line(before: Option<str>, now: Option<str>) -> (str, bool) {
