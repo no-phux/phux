@@ -490,6 +490,11 @@ async fn phux_endpoints_take_only_post_quantum_key_exchange() {
         negotiated_group(provider()).await.expect("handshake"),
         rustls::NamedGroup::X25519MLKEM768
     );
-    let classical = rustls::crypto::ring::default_provider();
+    let mut classical = rustls::crypto::aws_lc_rs::default_provider();
+    classical.kx_groups = vec![
+        rustls::crypto::aws_lc_rs::kx_group::X25519,
+        rustls::crypto::aws_lc_rs::kx_group::SECP256R1,
+        rustls::crypto::aws_lc_rs::kx_group::SECP384R1,
+    ];
     assert!(negotiated_group(classical).await.is_err());
 }

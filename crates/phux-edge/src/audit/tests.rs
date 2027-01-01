@@ -3,8 +3,8 @@ use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 use base64::Engine as _;
-use ring::signature::{Ed25519KeyPair, KeyPair as _};
 
 use super::*;
 
@@ -313,5 +313,21 @@ fn a_line_that_the_disk_has_no_room_for_leaves_nothing() -> std::io::Result<()> 
     let text = std::fs::read_to_string(dir.path().join(LOG_FILE))?;
     assert!(text.ends_with('\n'), "{text}");
     assert_eq!(verify_dir(dir.path())?.failure, None);
+    Ok(())
+}
+
+/// phux up to 2.0.4 made its audit key with ring. The log of such a server goes on with the same key.
+#[test]
+fn a_key_that_ring_wrote_is_still_the_servers_key() -> std::io::Result<()> {
+    const PKCS8: &str = "3051020101300506032b657004220420ab6cb65081988991153be7194b4a63154acf36f0993f6beccecf1d7ac67c097281210085db9b950faca4a9a9ac1e525d3b242e1cc89b0fb1c897201b4da8871c7009d2";
+    const PUBLIC: &str = "85db9b950faca4a9a9ac1e525d3b242e1cc89b0fb1c897201b4da8871c7009d2";
+    let dir = tempfile::tempdir()?;
+    std::fs::write(
+        dir.path().join(KEY_FILE),
+        hex::decode(PKCS8).map_err(std::io::Error::other)?,
+    )?;
+    write(dir.path(), 3, u64::MAX);
+    let public = std::fs::read_to_string(dir.path().join(PUBLIC_KEY_FILE))?;
+    assert_eq!(public.trim(), PUBLIC);
     Ok(())
 }
