@@ -39,7 +39,7 @@ pub fn Host.keep_place(mut h: Host, i: u64, now: client.Showing) {
     h.places.shown.insert(session, h.at)
     let place: Option<store.Place> = .None
     if is_unseen(was) || was.tab != now.tab || was.session != now.session { if place_in(now) is .Some(p) { place = .Some(p); h.places.places.insert(session, p) } }
-    let _ = h.give(.Show { person: h.clients[i].caller.actor.principal.clone(), session, place })
+    h.places_it(.Show { person: h.clients[i].caller.actor.principal.clone(), session, place })
 }
 
 /// The block that it had in front is the one to come back to, unless another client went on to another tab.
@@ -50,7 +50,7 @@ pub fn Host.shows_no_more(mut h: Host, i: u64) {
     let .Some(was) = h.places.places.get_cloned(session) else { return }
     if was.tab != place.tab { return }
     h.places.places.insert(session, place)
-    let _ = h.give(.PutPlace { person: h.clients[i].caller.actor.principal.clone(), session, place })
+    h.places_it(.PutPlace { person: h.clients[i].caller.actor.principal.clone(), session, place })
 }
 
 /// Where the session was left, if that is still there.
