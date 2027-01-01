@@ -63,7 +63,6 @@ pub linear struct Keeper {
     a: Around,
     report: Report,
     plan: Plan = Plan {},
-    /// The program that is phux comes last: a plugin may open what it opens.
     slots: Vec<Slot> = [],
     retired: Vec<Lasting> = [],
     /// Said once that they are over the limit.
@@ -156,9 +155,9 @@ pub fn Keeper.step(mut k: Keeper) needs { Keeps } {
     for one in move k.runs.look() { k.is_over_with(move one) }
     let now = std.sys.Clock.now()
     if k.has_orphans && k.orphans.are_gone(now) { k.has_orphans = false }
+    k.slots.retain { s => !s.ends || s.run is .Some(_) }
     if k.mode is .Goes && !k.has_orphans { k.start_lasting(now) }
     k.run_hooks()
-    k.slots.retain { s => !s.ends || s.run is .Some(_) }
     if k.mode is .Pauses && !k.is_ending() && k.hooks.is_empty() { k.rests() }
     if !k.is_ending() { if std.mem.take(mut k.settles) is .Some(n) { k.report.reconciled = n; k.reports_at = now } }
     if now >= k.rotates_at { k.rotate(now) }
