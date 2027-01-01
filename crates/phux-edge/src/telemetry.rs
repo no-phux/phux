@@ -168,14 +168,16 @@ fn harden_log_sink(path: &Path) -> std::io::Result<()> {
     {
         use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
         // Create at 0o600 atomically, never briefly readable.
-        std::fs::OpenOptions::new()
+        let file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .mode(0o600)
             .open(path)?;
-        // Tighten a pre-existing looser file.
-        let perms = std::fs::Permissions::from_mode(0o600);
-        std::fs::set_permissions(path, perms)?;
+        // Tighten a pre-existing looser file. A device has the mode that all of
+        // this computer need.
+        if file.metadata()?.is_file() {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
     }
     #[cfg(not(unix))]
     {
@@ -385,6 +387,14 @@ mod tests {
         std::fs::set_permissions(&loose, std::fs::Permissions::from_mode(0o644)).expect("chmod");
         let _writer = file_writer(&loose).expect("file writer");
         assert_eq!(mode(&loose), 0o600);
+    }
+
+    /// As root, `/dev/null` would be closed to everybody else.
+    #[test]
+    fn what_is_no_file_keeps_its_mode() -> Result<(), Box<dyn std::error::Error>> {
+        harden_log_sink(Path::new("/dev/null"))?;
+        assert_eq!(mode(Path::new("/dev/null")), 0o666);
+        Ok(())
     }
 
     /// Below the threshold nothing moves; above it `.1` gets the content at
