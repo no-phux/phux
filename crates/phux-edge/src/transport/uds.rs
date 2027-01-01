@@ -1,0 +1,194 @@
+//! Frame assembly for byte-stream transports, and the Unix domain socket transport.
+
+use std::io;
+
+use bytes::BytesMut;
+use phux_protocol::policy::{PeerIdentity, TransportType};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::unix::OwnedWriteHalf;
+
+use phux_protocol::wire::framing::{self, LENGTH_PREFIX_LEN as LENGTH_PREFIX};
+
+use super::FrameWriter;
+
+// ── Unix domain socket ───────────────────────────────────────────────────────
+
+/// Bytes a stream reader asks for per read. The frame buffer grows only by
+/// what actually arrived, so a bare length header never commits a
+/// maximum-size frame's memory.
+const READ_CHUNK: usize = 64 * 1024;
+
+/// Reassembles length-prefixed frames off a byte stream, cancel-safely.
+///
+/// The client loop races `read_frame` against other events in a `select!`,
+/// which drops the read future whenever another arm wins. Bytes already read
+/// live here, not in that future, so a dropped read loses nothing and the
+/// stream never desynchronises onto payload bytes.
+#[derive(Debug, Default)]
+pub(crate) struct FrameAssembler {
+    pub(super) buf: BytesMut,
+}
+
+impl FrameAssembler {
+    /// One that goes on behind `had`, which somebody else has read.
+    pub(crate) fn behind(had: &[u8]) -> Self {
+        Self { buf: had.into() }
+    }
+
+    /// The next complete frame (prefix included) within `max_len`, or `None`
+    /// at a clean end of stream on a frame boundary. Cancel-safe.
+    ///
+    /// A frame already buffered by an earlier call is returned only after
+    /// yielding to the scheduler. One read can carry hundreds of frames (a
+    /// typed line is one `INPUT_KEY` per character), and handing them out
+    /// with no await point would dispatch the whole burst in one poll while
+    /// pane actors and other connections on this thread wait. Input credits
+    /// (ADR-0144) keep such a burst lossless; this keeps it fair, as the
+    /// per-frame socket reads it replaced were under tokio's cooperative
+    /// budget.
+    pub(crate) async fn read_frame_capped<R>(
+        &mut self,
+        reader: &mut R,
+        max_len: u32,
+    ) -> io::Result<Option<BytesMut>>
+    where
+        R: tokio::io::AsyncRead + Unpin,
+    {
+        let read_chunk = READ_CHUNK
+            .min(LENGTH_PREFIX.saturating_add(usize::try_from(max_len).unwrap_or(usize::MAX)));
+        let mut read_this_call = false;
+        loop {
+            if frame_complete(&self.buf, max_len)? {
+                if !read_this_call {
+                    // Before the split, so a cancelled yield loses nothing.
+                    tokio::task::yield_now().await;
+                }
+                return Ok(framing::split_frame_bounded(&mut self.buf, max_len)?);
+            }
+            read_this_call = true;
+            self.buf.reserve(read_chunk);
+            if reader.read_buf(&mut self.buf).await? == 0 {
+                if self.buf.is_empty() {
+                    return Ok(None);
+                }
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "stream ended mid-frame",
+                ));
+            }
+        }
+    }
+}
+
+/// Whether `buf` starts with one whole frame within `max_len`; a bad length
+/// header is the same framing error [`framing::split_frame_bounded`] reports.
+fn frame_complete(buf: &[u8], max_len: u32) -> Result<bool, framing::FramingError> {
+    let Some(header) = buf.first_chunk::<LENGTH_PREFIX>() else {
+        return Ok(false);
+    };
+    Ok(buf.len() >= LENGTH_PREFIX + framing::decode_length_bounded(*header, max_len)?)
+}
+
+/// UDS write half.
+#[derive(Debug)]
+pub struct UdsWriter {
+    writer: OwnedWriteHalf,
+}
+
+impl From<OwnedWriteHalf> for UdsWriter {
+    fn from(writer: OwnedWriteHalf) -> Self {
+        Self { writer }
+    }
+}
+
+impl FrameWriter for UdsWriter {
+    async fn write_frame(&mut self, frame: &[u8]) -> io::Result<()> {
+        self.writer.write_all(frame).await
+    }
+
+    /// One `write_all` for the whole batch: identical bytes, one syscall.
+    async fn write_frames(&mut self, batch: &mut BytesMut, _ends: &[usize]) -> io::Result<()> {
+        self.writer.write_all(batch).await
+    }
+
+    async fn close(&mut self) -> io::Result<()> {
+        self.writer.shutdown().await
+    }
+}
+
+pub(super) fn peer_identity_from_credentials(
+    credentials: io::Result<(u32, Option<u32>)>,
+) -> io::Result<PeerIdentity> {
+    let (uid, pid) = credentials?;
+    Ok(PeerIdentity {
+        uid,
+        pid,
+        exe_path: None,
+        mcp_host_key: None,
+        transport: TransportType::UnixSocket,
+        source_addr: None,
+    })
+}
+
+/// Extract peer identity from a Unix domain socket.
+#[cfg(target_os = "linux")]
+pub fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
+    peer_identity_from_credentials(stream.peer_cred().map(|cred| {
+        (
+            cred.uid(),
+            cred.pid().and_then(|pid| u32::try_from(pid).ok()),
+        )
+    }))
+}
+
+/// Extract peer identity from a Unix domain socket on Darwin.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code, reason = "asks the kernel who is there")]
+pub fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
+    use std::os::fd::AsRawFd as _;
+
+    let mut uid: libc::uid_t = 0;
+    let mut gid: libc::gid_t = 0;
+    // SAFETY: both output pointers are valid for writes for the duration of
+    // the call, and `stream` owns a live Unix-domain socket descriptor.
+    let status = unsafe { libc::getpeereid(stream.as_raw_fd(), &raw mut uid, &raw mut gid) };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut pid: libc::pid_t = 0;
+    let mut length = u32::try_from(std::mem::size_of::<libc::pid_t>())
+        .map_err(|_| io::Error::other("peer PID credential size is not representable"))?;
+    // SAFETY: the socket is live; the output pointer and length describe one
+    // writable pid_t. LOCAL_PEERPID is kernel-attested, not supplied in HELLO.
+    let status = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERPID,
+            (&raw mut pid).cast(),
+            &raw mut length,
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if usize::try_from(length).ok() != Some(std::mem::size_of::<libc::pid_t>()) {
+        return Err(io::Error::other(
+            "kernel returned an invalid peer PID credential size",
+        ));
+    }
+    let pid = u32::try_from(pid)
+        .ok()
+        .filter(|pid| *pid != 0)
+        .ok_or_else(|| io::Error::other("kernel returned an invalid peer PID"))?;
+    peer_identity_from_credentials(Ok((uid, Some(pid))))
+}
+
+/// Reject UDS transports on targets without an authenticated peer credential API.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn peer_identity_from_uds(_stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "authenticated Unix peer credentials are unavailable",
+    ))
+}

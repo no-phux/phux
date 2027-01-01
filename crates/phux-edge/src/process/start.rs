@@ -1,0 +1,220 @@
+//! The program: what it is given, and its end.
+
+use std::ffi::OsString;
+use std::io::{self, Write as _};
+use std::net::SocketAddr;
+use std::os::fd::{AsFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use phux_config::instance;
+use phux_config::machine_policy::MachinePolicy;
+use rustix::net::sockopt;
+use rustix::net::{AddressFamily, SocketType};
+use tokio::net::UnixStream;
+use tokio::signal::unix::{SignalKind, signal};
+
+use super::{Around, Ended, Seen, serve};
+use crate::hub::SatelliteSource;
+use crate::runtime::ServerEnv;
+use crate::runtime::listeners::listening::Listening;
+use crate::runtime::listeners::{IsBehind, one_is_beside};
+
+/// It is the server's build or it is of no use.
+const BUILD: &str = env!("CARGO_PKG_VERSION");
+
+/// What `phuxd` starts it with.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Asked {
+    /// The server's own socket.
+    pub(super) socket: PathBuf,
+    pub(super) listen: Option<SocketAddr>,
+    pub(super) quic: Option<SocketAddr>,
+    pub(super) connect: Option<String>,
+    /// The server goes on after an upgrade.
+    pub(super) resumes: bool,
+}
+
+impl Asked {
+    pub(super) fn of(words: impl IntoIterator<Item = OsString>) -> Result<Self, String> {
+        let mut asked = Self::default();
+        let mut words = words.into_iter();
+        while let Some(word) = words.next() {
+            let name = word.to_string_lossy().into_owned();
+            let mut value = || {
+                words
+                    .next()
+                    .ok_or_else(|| format!("`{name}` needs a value"))
+            };
+            match name.as_str() {
+                "--socket" => asked.socket = value()?.into(),
+                "--listen" => asked.listen = Some(address(&name, value()?)?),
+                "--quic" => asked.quic = Some(address(&name, value()?)?),
+                "--connect" => asked.connect = Some(text(&name, value()?)?),
+                "--resume" => asked.resumes = true,
+                _ => return Err(format!("`{name}` is not known")),
+            }
+        }
+        if asked.socket.as_os_str().is_empty() {
+            return Err("there is no `--socket`".to_owned());
+        }
+        Ok(asked)
+    }
+}
+
+fn text(name: &str, value: OsString) -> Result<String, String> {
+    value
+        .into_string()
+        .map_err(|_| format!("the value of `{name}` is no text"))
+}
+
+fn address(name: &str, value: OsString) -> Result<SocketAddr, String> {
+    let value = text(name, value)?;
+    value
+        .parse()
+        .map_err(|_| format!("`{name} {value}` is no address"))
+}
+
+/// Be the edge of the server that started this process, with what it was given
+/// behind the program's name.
+pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let started = Asked::of(words).and_then(|asked| {
+        let sockets = sockets().map_err(|why| {
+            format!("phuxd starts this program; by itself it can do nothing: {why}")
+        })?;
+        Ok((asked, sockets))
+    });
+    let (asked, sockets) = match started {
+        Ok(started) => started,
+        Err(why) => {
+            complain(&format!("phux-edge: {why}"));
+            return ExitCode::from(2);
+        }
+    };
+    hide();
+    let _log = crate::telemetry::init()
+        .inspect_err(|why| complain(&format!("phux-edge has no log: {why}")));
+    crate::telemetry::install_server_panic_hook();
+    let _raised = crate::descriptors::raise_descriptor_limit();
+    match run(asked, sockets) {
+        Ok(Ended::Told(why)) => {
+            tracing::info!(%why, "the edge ended");
+            ExitCode::SUCCESS
+        }
+        // As it does when it is killed.
+        Ok(Ended::Deaf(super::Deaf::Gone)) => {
+            tracing::info!("the server is gone, and the edge with it");
+            ExitCode::SUCCESS
+        }
+        Ok(why) => {
+            tracing::error!(%why, "the edge ended");
+            ExitCode::FAILURE
+        }
+        Err(why) => {
+            tracing::error!(%why, "the edge can't start");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// To whoever started this, as there is no log.
+fn complain(why: &str) {
+    drop(writeln!(io::stderr(), "{why}"));
+}
+
+/// Both sockets, where no program that this one starts has them.
+fn sockets() -> io::Result<(OwnedFd, OwnedFd)> {
+    let words = taken(rustix::stdio::stdin())?;
+    let hands = taken(rustix::stdio::stdout())?;
+    let nothing = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/null")?;
+    rustix::stdio::dup2_stdin(&nothing)?;
+    rustix::stdio::dup2_stdout(&nothing)?;
+    Ok((words, hands))
+}
+
+fn taken(fd: impl AsFd) -> io::Result<OwnedFd> {
+    let fd = fd.as_fd();
+    let is_ours = sockopt::socket_type(fd)? == SocketType::STREAM
+        && rustix::net::getsockname(fd)?.address_family() == AddressFamily::UNIX;
+    if !is_ours {
+        return Err(io::Error::other("it is no socket of this computer"));
+    }
+    Ok(rustix::io::fcntl_dupfd_cloexec(fd, 3)?)
+}
+
+/// Other programs of this user can't look into this one from now on, and it
+/// leaves no memory behind when it falls.
+fn hide() {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::process::{DumpableBehavior, set_dumpable_behavior};
+        // It can't fail with a value that is known.
+        let _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
+    }
+}
+
+fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String> {
+    let policy = MachinePolicy::read();
+    let mut theirs = phux_config::loader::load().map_err(|why| why.to_string())?;
+    let listen = crate::asked::listens(
+        &policy,
+        &mut theirs,
+        [asked.listen, asked.quic],
+        asked.connect,
+        asked.resumes,
+    )?;
+    let seen = Seen::begins();
+    let listening = Listening::of(listen, asked.resumes).map_err(|why| why.to_string())?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|why| why.to_string())?;
+    let socket = asked.socket;
+    let around = around(&socket)?;
+    let comes_first = Box::new(move || -> IsBehind {
+        let socket = socket.clone();
+        Box::new(move || one_is_beside(&socket))
+    });
+    tokio::task::LocalSet::new()
+        .block_on(&runtime, async {
+            outlives_ctrl_c()?;
+            let sockets = (stream(words)?, stream(hands)?);
+            Ok(serve(sockets, BUILD, listening, &seen, comes_first, around).await)
+        })
+        .map_err(|why: io::Error| why.to_string())
+}
+
+fn around(socket: &Path) -> Result<Around, String> {
+    let program = instance::running_executable().map(|edge| edge.with_file_name("phux"));
+    Ok(Around {
+        socket: socket.to_owned(),
+        dir: crate::place::dir_of(socket).map_err(|why| why.to_string())?,
+        linked: SatelliteSource::of_the_config(),
+        uplinks: Some(crate::asked::uplink_source()),
+        ssh: ServerEnv::from_process().ssh_program(),
+        work_store: program
+            .inspect_err(
+                |why| tracing::error!(%why, "joined computers have no mail or claims here"),
+            )
+            .ok()
+            .map(crate::asked::work_store),
+    })
+}
+
+fn stream(fd: OwnedFd) -> io::Result<UnixStream> {
+    rustix::io::ioctl_fionbio(&fd, true)?;
+    UnixStream::from_std(fd.into())
+}
+
+/// A terminal sends that to the server too, which then says when to end. What
+/// this process starts gets it as always.
+fn outlives_ctrl_c() -> io::Result<()> {
+    for kind in [SignalKind::interrupt(), SignalKind::hangup()] {
+        let mut comes = signal(kind)?;
+        tokio::task::spawn_local(async move { while comes.recv().await.is_some() {} });
+    }
+    Ok(())
+}

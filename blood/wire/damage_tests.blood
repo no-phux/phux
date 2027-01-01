@@ -60,6 +60,13 @@ test "an unknown message names the request to answer" {
     assert again(false, done)? is .Ok(_)
 }
 
+test "the byte for the kind of a value is not looked at, as in Rust" {
+    for kind in [0u8, 1, 4, 5, 0xFF] {
+        let ping: Vec<u8> = [0, 0, 0, 12, 0x7F, 1, kind, 8, 0, 0, 0, 0, 0, 0, 0, 7]
+        let .Ok(_) = again(true, ping)? else { assert false; continue }
+    }
+}
+
 test "what to do about each kind of fault is said in one place" {
     let unknown = refused(true, build(0x7C, [(9, [1])]))?
     assert !unknown.ends_connection()
