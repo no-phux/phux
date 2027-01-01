@@ -11,7 +11,7 @@ namespace phux.pair
 /// or `--relay-route`. `ls`, `prune`, `rotate`, and `revoke` edit the store directly, need no server, and take effect
 /// without a restart.
 @derive(phux.Family)
-@phux.Family(name: "pair", heading: "Machines", order: 82)
+@phux.Family(name: "pair", heading: "Machines", order: 83)
 pub enum Pair { @phux.Family(itself: true) Mint(Mint), Confirm(Confirm), Ls(Ls), Prune(Prune), Reject(Reject), Revoke(Revoke), Rotate(Rotate) }
 
 /// Mint, rotate, revoke, list, or prune remote credentials
@@ -21,7 +21,7 @@ pub enum Pair { @phux.Family(itself: true) Mint(Mint), Confirm(Confirm), Ls(Ls),
 /// or `--relay-route`. `ls`, `prune`, `rotate`, and `revoke` edit the store directly, need no server, and take effect
 /// without a restart.
 @derive(phux.Verb)
-@phux.Verb(name: "pair", heading: "Machines", order: 82, unmixed: true,
+@phux.Verb(name: "pair", heading: "Machines", order: 83, unmixed: true,
     examples: "phux pair\nphux pair --reusable --name studio\nphux pair --only plan --may type --as Ana\nphux pair --only plan --as Ana --browser\nphux pair --only @7 --may start --as nightly\nphux pair ls")
 pub struct Mint {
     @phux.Verb(with: true, shared: true)

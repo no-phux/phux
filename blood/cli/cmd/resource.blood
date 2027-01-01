@@ -281,7 +281,7 @@ priv fn method(m: wire.MethodSpec) -> Method {
 priv const VERBS: [(wire.Verb, str); 8] = [(.Inventory, "INVENTORY"), (.Observe, "OBSERVE"), (.Create, "CREATE"), (.Bind, "BIND"), (.Input, "INPUT"), (.Signal, "SIGNAL"), (.Organize, "ORGANIZE"), (.Terminate, "TERMINATE")]
 
 /// What asking for it takes.
-priv fn needs_of(m: wire.MethodSpec, changes: bool) -> str {
+pub fn needs_of(m: wire.MethodSpec, changes: bool) -> str {
     let out: Vec<str> = []
     for (verb, name) in VERBS { if changes && verb == wire.Verb.Input || m.need.verbs.contains(.Known(verb)) { out.push(name.clone()) } }
     if out.is_empty() { "none" } else { std.text.join(out, "+") }

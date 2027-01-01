@@ -38,7 +38,7 @@ pub struct Cell {
     /// What the shell marked it as: `output`, `input` or `prompt`.
     @std.Json(omit_empty: true)
     pub semantic: Option<str>,
-    pub style: std.json.Value,
+    pub style: phux.frame.Style,
 }
 
 @derive(std.Json, std.JsonSchema)

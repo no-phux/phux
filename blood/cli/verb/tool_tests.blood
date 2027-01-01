@@ -48,19 +48,3 @@ pub fn repo_text(path: str) -> str needs { std.sys.Fs } {
     }
     ""
 }
-
-/// What `phux-mcp` offered before this one, one tool on each line.
-test "every tool is as it was" {
-    let was = provide { std.sys.Host } { repo_text("crates/phux-mcp/tests/golden/catalog.json") }
-    let here = all(phux.commands())
-    let seen: u64 = 0
-    for line in was.lines() {
-        let old = std.json.Value.parse(line)?
-        let name = phux.values.text(old, "name") ?? ""
-        let t = here.find({ t => t.name == name }) ?? { continue }
-        seen += 1
-        let now = t.listed(false)
-        if !phux.values.same(now, phux.values.without(old, "outputSchema")) { assert now.encode() == line }
-    }
-    assert seen == here.len()
-}

@@ -1,0 +1,21 @@
+/// When a hook runs, for docs/reference/hooks.md.
+namespace config
+
+/// One of `HOOK_EVENTS`, the facts that it may come without, and when it is.
+pub const HOOK_HELP: [(str, str, str); 7] = [
+    ("after-new-pane", "session", "A pane's actor spawned: fires right after pane creation, before the inner process has produced output."),
+    ("pane-exit", "exit-code", "A pane's inner process exited. `exit-code` is present only when the OS reported a code (absent for a signal-killed child)."),
+    ("focus-changed", "", "A client's focus landed on a pane."),
+    ("client-attached", "", "A client's attach completed."),
+    ("client-detached", "session", "An attached client detached for any reason (explicit detach or transport drop). `session` is absent if the session was reaped before the detach ran."),
+    ("agent-state-changed", "agent-name from", r#"A pane's published agent state actually changed, whoever wrote it: the detector, an agent session's events, an OSC 7501 program status, or `phux agent set` / `clear`. `from` is absent on a first sighting; `agent-name` is absent for an anonymous agent; a withdrawn record arrives as `to = "unknown"`."#),
+    ("worktree-created", "", "`phux worktree new` created a checkout, before its session starts. The CLI fires it, not the server, and waits for each hook; `repo` is the primary checkout."),
+]
+
+pub fn hook_help(event: str) -> (str, str) {
+    for (name, maybe, text) in HOOK_HELP { if name == event { return (maybe.clone(), text.clone()) } }
+    ("", "")
+}
+
+/// What a program that a hook runs finds a fact under.
+pub fn fact_name(fact: str) -> str { "PHUX_${std.text.ascii_upper_str(fact.replace("-", "_"))}" }
