@@ -70,6 +70,12 @@ for theirs in 9.8.7 9.10.0; do
   handover "$(status_doc "$theirs")" && grep -Fxq 'status --json' "$PHUX_CALLS" || fail "status for $theirs"
   if grep -Fxq upgrade "$PHUX_CALLS"; then fail "a $theirs server was handed over"; fi
 done
+grep -Fq "is 9.10.0, which is newer, and goes on; to take it back to 9.8.7 with all that runs:" "$TMP/err" || fail "a newer server: $(cat "$TMP/err")"
+handover "$(status_doc 9.8.7)" && [[ ! -s $TMP/err ]] || fail "the same version has nothing to say: $(cat "$TMP/err")"
+# Of one that can't be told from ours by its number nobody says that it is newer.
+for theirs in main 9.8 v9.10.0 9.8.7-rc.1; do
+  handover "$(status_doc "$theirs")" && ! grep -q newer "$TMP/err" || fail "a server of $theirs: $(cat "$TMP/err")"
+done
 handover "$(status_doc 9.8.7+next.aaaaaaa 9.8.7+next.bbbbbbb)" || fail "next build handover"
 grep -Fxq upgrade "$PHUX_CALLS" || fail "same package, different next build"
 for theirs in 9.8.7+next.bbbbbbb 9.9.0+next.aaaaaaa; do
