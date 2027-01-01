@@ -16,6 +16,7 @@ use tokio::net::UnixStream;
 use tokio::net::unix::OwnedReadHalf;
 use tokio::sync::oneshot;
 
+use super::record::Record;
 use crate::policy::Revocation;
 use crate::transport::last::{LAST_WITHIN, linger};
 use crate::transport::{FrameAssembler, FrameReader, FrameWriter, UdsWriter};
@@ -68,15 +69,15 @@ pub(super) async fn carry<R: FrameReader, W: FrameWriter>(
     mut reader: R,
     mut to: W,
     server: UnixStream,
-    ends: oneshot::Receiver<Revocation>,
+    (record, ends): (&Record, oneshot::Receiver<Revocation>),
 ) {
     let (from, into) = server.into_split();
     let mut from = Frames::behind(from, &[]);
     {
-        let mut out = std::pin::pin!(outward(&mut from, &mut to));
+        let mut out = std::pin::pin!(outward(&mut from, &mut to, record));
         let is_over = tokio::select! {
             _ = &mut out => true,
-            () = inward(&mut reader, into) => false,
+            () = inward(&mut reader, into, record) => false,
             Ok(_) = ends => false,
         };
         // The server hangs up once it has said the last.
@@ -93,12 +94,19 @@ pub(super) async fn carry<R: FrameReader, W: FrameWriter>(
 }
 
 /// Until the client is done. Dropping `into` then tells the server.
-async fn inward<R: FrameReader>(reader: &mut R, into: tokio::net::unix::OwnedWriteHalf) {
+async fn inward<R: FrameReader>(
+    reader: &mut R,
+    into: tokio::net::unix::OwnedWriteHalf,
+    record: &Record,
+) {
     let mut into = UdsWriter::from(into);
     // Before it said hello it may send no more than that takes.
     let mut most = MAX_PRE_HELLO_FRAME_LEN;
     while let Ok(Some(frame)) = reader.read_frame_capped(most).await {
         most = MAX_FRAME_LEN;
+        if !record.holds().await {
+            return;
+        }
         if into.write_frame(&frame).await.is_err() {
             // The server has hung up, and what it said last is on its way.
             return std::future::pending().await;
@@ -106,8 +114,10 @@ async fn inward<R: FrameReader>(reader: &mut R, into: tokio::net::unix::OwnedWri
     }
 }
 
-async fn outward<W: FrameWriter>(from: &mut Frames, to: &mut W) -> io::Result<()> {
+async fn outward<W: FrameWriter>(from: &mut Frames, to: &mut W, record: &Record) -> io::Result<()> {
     while let Some(frame) = from.read_frame_capped(MAX_FRAME_LEN).await? {
+        // It may be the last that the server says, so it goes out all the same.
+        record.holds().await;
         let write = async {
             to.write_frame(&frame).await?;
             to.flush().await

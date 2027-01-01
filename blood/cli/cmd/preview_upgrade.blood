@@ -8,7 +8,7 @@ namespace phux.preview
 /// and says what would become of each. A running server is not asked and not touched. Exits 0 when there is nothing to
 /// look at, 10 when there is, and 1 when nothing can be said.
 @derive(phux.Verb)
-@phux.Verb(name: "preview-upgrade", order: 128, any_exit: true, examples: "phux preview-upgrade\nphux preview-upgrade --json")
+@phux.Verb(name: "preview-upgrade", order: 128, hidden: true, any_exit: true, examples: "phux preview-upgrade\nphux preview-upgrade --json")
 pub struct Upgrade {
     /// Look at this snapshot of a store instead
     @phux.Verb(flag: "--from", value: "SNAPSHOT")

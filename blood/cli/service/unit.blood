@@ -71,6 +71,10 @@ pub fn launchd_policy() -> Vec<str> {
 
 pub fn systemd_policy() -> Vec<str> { ["Restart=on-failure", "RestartSec=${THROTTLE}s"] }
 
+/// Keeps the service when one of its other programs is ended for lack of memory. `reconciled` adds it, and leaves another
+/// one that a person wrote.
+pub const OOM_POLICY: str = "OOMPolicy=continue"
+
 /// systemd reads these in `[Unit]` alone. Its own limit never trips with such long pauses.
 pub fn systemd_limit() -> Vec<str> { ["StartLimitIntervalSec=${THROTTLE * (BURST + 1)}s", "StartLimitBurst=${BURST}"] }
 
@@ -107,6 +111,7 @@ priv fn Plan.systemd(p: Plan) -> str {
     out.append_cloned(systemd_limit())
     out.append_cloned(["", "[Service]", "Type=simple", "ExecStart=${std.text.join([exec_word(w) for w in p.words()], " ")}"])
     out.append_cloned(systemd_policy())
+    out.push(OOM_POLICY.clone())
     for (k, v) in p.environment() { out.push("Environment=\"${k}=${in_quotes(v)}\"") }
     out.append_cloned(["StandardOutput=append:${p.log}", "StandardError=append:${p.log}", "", "[Install]", "WantedBy=default.target", ""])
     std.text.join(out, "\n")

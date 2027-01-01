@@ -50,3 +50,10 @@ test "an id stands for a target, and a selector is no id" {
         assert (try aimed(phux.values.of(no))) is .Err(_)
     }
 }
+
+test "what always has a value is promised, and an empty list isn't" {
+    let schema = phux.values.of(r#"{"properties":{"a":{"default":1},"b":{"default":[]},"c":{},"d":{"properties":{"e":{"default":false}}}},"required":["c"]}"#)
+    let told = always(schema)
+    assert phux.values.at(told, "required").encode() == r#"["c","a"]"#
+    assert phux.values.at(phux.values.at(phux.values.at(told, "properties"), "d"), "required").encode() == r#"["e"]"#
+}

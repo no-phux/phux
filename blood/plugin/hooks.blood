@@ -67,7 +67,7 @@ priv fn HookRun.ran(h: HookRun, state: str) -> Ran needs { std.sys.Fs, std.sys.E
 /// `exit-code` is `$PHUX_EXIT_CODE`.
 priv fn Happened.env(e: Happened, socket: str) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = [("PHUX_EVENT", e.name.clone())]
-    for (key, value) in e.facts { out.push(("PHUX_${std.text.ascii_upper_str(key.replace("-", "_"))}", value.clone())) }
+    for (key, value) in e.facts { out.push((config.fact_name(key), value.clone())) }
     // The server may have been started in a block of another one.
     if e.facts.any({ f => f.0 == "terminal-id" }) { out.push(("PHUX_TERMINAL_SERVER", socket.clone())) }
     out.push(("PHUX_SOCKET", socket.clone()))

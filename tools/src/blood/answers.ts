@@ -9,10 +9,11 @@ import { misfits } from "./schema.ts";
 /** What only a person may do. */
 const FOR_A_PERSON = ["phux_approve", "phux_relaunch"];
 
-/** `as` is what the block that it opens is called in the calls after it. */
+/** `as` is what the block, the mail or the claim that it makes is called in the calls after it. */
 type Call = readonly [tool: string, given: Table, as?: string];
 
 const [SHELL, OTHER, AGENT, READER, PAGE] = ["<1>", "<2>", "<3>", "<4>", "<5>"];
+const [MAIL, CLAIM] = ["<mail>", "<claim>"];
 
 /** A program that says itself that it is an agent and waits for a line. */
 const READS = String.raw`printf '\033]7501;state=idle:app=mytool\033\\'; while read -r line; do :; done`;
@@ -54,6 +55,7 @@ function calls(home: string): readonly Call[] {
     ["phux_resource_wait", { target: OTHER, timeout_secs: 5 }],
     ["phux_rm", { target: OTHER, confirm: true }],
     ...agentCalls(at),
+    ...workCalls(home),
     ["phux_show", { ...at, what: join(home, "page.md") }],
     ["phux_kill", { target: AGENT, confirm: true }],
     ["phux_rename", { session: "work", new_name: "play" }],
@@ -85,6 +87,27 @@ function agentCalls(at: Table): readonly Call[] {
     ["phux_agent_send_keys", { ...reader, keys: ["a"] }],
     ["phux_agent_prompt", { ...reader, text: "b", until: ["idle"], timeout_secs: 2 }],
   ];
+}
+
+/** What agents write to each other, and which files they take. */
+function workCalls(home: string): readonly Call[] {
+  const [ann, ben] = [{ as: "ann" }, { as: "ben" }];
+  return [
+    ["phux_mail_send", { ...ann, to: ["ben"], thread: "a", message: "b" }, MAIL],
+    ["phux_mail_read", { ...ben, peek: true }],
+    ["phux_mail_ack", { ...ben, id: MAIL }],
+    ["phux_claim_take", { ...ann, paths: [join(home, "page.md")], note: "why" }, CLAIM],
+    ["phux_claim_take", { ...ben, paths: [home] }],
+    ["phux_claim_list", {}],
+    ["phux_claim_renew", { ...ann, fence: CLAIM }],
+    ["phux_claim_release", { ...ann, fence: CLAIM }],
+  ];
+}
+
+/** What the calls after it name by that answer. */
+function made(answer: Table): unknown {
+  const [claim] = list(table(answer["claim"])["claims"]);
+  return answer["resource_id"] ?? table(answer["mail"])["id"] ?? table(claim)["fence"];
 }
 
 const HTML = "<!doctype html><button>press</button><input><p style='height:5000px'>";
@@ -198,13 +221,13 @@ async function answers(
     capabilities: {},
     clientInfo: { name: "answers", version: "1" },
   });
-  const blocks = new Map<unknown, string>();
+  const blocks = new Map<unknown, unknown>();
   for (const [name, given, as] of called) {
     const words = Object.entries(given).map(([key, one]) => [key, blocks.get(one) ?? one] as const);
     const result = await mcp.ask("tools/call", { name, arguments: Object.fromEntries(words) });
     const answer = result["structuredContent"];
     const schema = all.get(name);
-    if (as !== undefined) blocks.set(as, str(table(answer)["resource_id"]) ?? as);
+    if (as !== undefined) blocks.set(as, made(table(answer)) ?? as);
     if (schema === undefined) out.push(`${name} says nowhere what it answers`);
     else if (result["isError"] === true)
       out.push(`${name} did not work: ${JSON.stringify(answer ?? result).slice(0, 300)}`);

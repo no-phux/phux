@@ -20,7 +20,7 @@ pub fn Work.take_claim(w: Work, holder: str, paths: [str], exclusive: bool, secs
     let done = try {
         let now = w.lapses()?
         let inside = [one.claim.clone() for one in w.held()? if in_the_way(one, paths, holder.key, exclusive)]
-        if !inside.is_empty() { Outcome { outcome: "conflict", claims: inside } } else {
+        if !inside.is_empty() { Outcome { outcome: .Conflict, claims: inside } } else {
             let fence = number(w.ask("INSERT INTO claim_fence (id, next) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET next = next + 1 RETURNING next", [])?)
             let claims = [Claim { path: path.clone(), holder: holder.display.clone(), exclusive, fence, note: note.clone(), expires_at: now + secs } for path in paths]
             for one in claims {
@@ -28,7 +28,7 @@ pub fn Work.take_claim(w: Work, holder: str, paths: [str], exclusive: bool, secs
                     [.Text(one.path.clone()), .Text(one.holder.clone()), .Text(holder.key.clone()), .Integer(if exclusive { 1 } else { 0 }), .Integer(fence.to_i64()), .Text(one.note.clone()), .Integer(one.expires_at.to_i64()), .Text(now_text())])?
             }
             w.notes(holder, "claim_taken", std.json.encode(claims))?
-            Outcome { outcome: "granted", claims }
+            Outcome { outcome: .Granted, claims }
         }
     }
     w.ends(done.is_ok())?

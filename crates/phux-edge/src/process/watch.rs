@@ -23,7 +23,10 @@ impl Edge {
         loop {
             // The thread is there as long as this.
             let _ = beats.send(true);
+            let round = self.0.round.get() + 1;
+            self.0.round.set(round);
             let pause = self.judge(&mut watcher, &mut said).await;
+            self.0.judged.send_replace(round);
             let _ = beats.send(pause.is_some());
             let rest = async {
                 match pause {
@@ -36,6 +39,15 @@ impl Edge {
                 () = rest => {}
             }
         }
+    }
+
+    /// Wait until everybody was judged by the records as they are now. A round that
+    /// goes on already may have read them before.
+    pub(super) async fn judges_again(&self) {
+        let round = self.0.round.get() + 1;
+        let mut judged = self.0.judged.subscribe();
+        self.0.comes.notify_one();
+        drop(judged.wait_for(|last| *last >= round).await);
     }
 
     /// Judge everybody once. How long that holds, if there is anybody. `said` is
