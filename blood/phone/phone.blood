@@ -1,0 +1,310 @@
+/// What the phone's own app calls, on its main thread only. A handle of 0, or one that is closed, does nothing.
+///
+/// It calls `phux_native_turn` at first, after each other call, when one of `phux_native_watched` can be read, and
+/// after `phux_native_rests`. After a turn it carries out each `phux_native_order`.
+namespace phone
+
+/// The handle is also the name of the view in the calls of `ui.WindowHost`. `icons` is the file of the icons' font,
+/// with that of the marks beside it.
+@export("phux_native_open")
+priv fn open(dark: bool, on_list: bool, icons: [u8]) -> u64 {
+    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, on_list, icons, "") } }
+}
+
+/// A single unlocked computer, with its own private directory for snapshots.
+@export("phux_native_open_at")
+priv fn open_at(dark: bool, icons: [u8], directory: [u8]) -> u64 {
+    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, true, icons, std.text.from_utf8_lossy(directory)) } }
+}
+
+priv fn start(theme: ui.tokens.Theme, on_list: bool, icons: [u8], storage: str) -> u64 needs { Io } {
+    let a = desk.app.App.new(true)
+    a.shade.follows = true
+    a.system_is(if theme is .Dark { .Dark } else { .Light })
+    let h = Held { app: a, on_list, storage: storage.clone(), surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
+    h.read_last()
+    std.hot.box_new<Held>(move h)
+}
+
+/// iOS may suspend us before the next scheduled snapshot.
+@export("phux_native_save")
+pub fn save(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    provide { std.os.Libc } { provide { std.sys.Host } { h.keep() } }
+    h.save_at = .None
+}
+
+/// The app is in the background, and iOS stops it soon. Draws nothing, as it may not there.
+@export("phux_native_leave")
+pub fn leave(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    h.app.give_sizes_back()
+    provide { std.os.Libc } { provide { std.sys.Host } { for l in mut h.app.lines { l.send() } } }
+}
+
+/// The person is back at an app that the system may have stopped, and its connections may be gone.
+@export("phux_native_returned")
+pub fn returned(handle: u64) {
+    with(handle) { mut h => for l in mut h.app.lines { l.server.returned(); l.server.try_sooner(h.app.now) } }
+}
+
+@export("phux_native_close")
+pub fn close(handle: u64) {
+    save(handle)
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    provide { std.os.Libc } { for l in mut h.app.lines { l.server.close() } }
+    std.hot.box_put<Held>(handle, move h)
+    std.hot.box_drop<Held>(handle)
+}
+
+priv fn with(handle: u64, body: |mut Held| -> ()) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    body(mut h)
+}
+
+/// The view as a whole, with what lies under the bars and the keyboard.
+@export("phux_native_resize")
+pub fn resize(handle: u64, wide: f32, high: f32, scale: f32, active: bool) {
+    with(handle) { mut h =>
+        h.room = ui.WindowInfo { w: wide, h: high, scale, focused: active }
+        h.put(.Resize { width: wide, height: high })
+    }
+}
+
+/// What the bars take of the view, and at the bottom the keyboard while it is up. Before `phux_native_turn`, with the size.
+@export("phux_native_hand")
+pub fn hand(handle: u64, top: f32, left: f32, bottom: f32, right: f32, keys: bool) {
+    with(handle) { mut h =>
+        let text: f32 = if h.app.hand is .Some(x) { x.text } else { 1.0 }
+        h.app.hand = .Some(desk.base.Hand { safe: ui.Insets { left, top, right, bottom }, keys, far: true, text })
+        h.app.behind = true
+        h.surface.window.invalidate()
+    }
+}
+
+/// A finger has rested at a point of the view. Its moves and its end follow as those of any other.
+@export("phux_native_hold")
+pub fn hold(handle: u64, x: f32, y: f32) {
+    with(handle) { mut h => if h.app.front() is .Some(w) { h.app.hold(h.app.windows[w].id, x, y); h.app.behind = true } }
+}
+
+/// Two fingers: they went down (0) with their middle at that point, are `by` times as far apart as then (1), lifted
+/// (2), or were taken away by the system (3). The size that all text gets when they lift now, or 0 when they do
+/// nothing here. What they scroll comes as a wheel.
+@export("phux_native_pinch")
+pub fn pinch(handle: u64, phase: u32, by: f32, x: f32, y: f32) -> u32 {
+    let size: u32 = 0
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        let how: desk.app.Pinching = match phase { 0 => .Begins { x, y }, 1 => .Goes { by }, 2 => .Ends, _ => .Stops }
+        if h.app.pinch(h.app.windows[w].id, how) is .Some(n) { size = n.to_u32() }
+    }
+    size
+}
+
+/// How the system looks and moves, and how large its text is beside the usual size.
+@export("phux_native_look")
+priv fn look_of(handle: u64, dark: bool, still: bool, text: f32) {
+    with(handle) { mut h =>
+        h.app.system_is(if dark { .Dark } else { .Light })
+        h.app.hand = .Some(desk.base.Hand { text: std.num.clamp(text, 0.8, 2.0), ..h.app.hand ?? desk.base.Hand { far: true } })
+        h.app.motion = if still { .Instant } else { .Full }
+        h.app.behind = true
+        h.surface.window.invalidate()
+    }
+}
+
+/// A touch, a wheel, a key or a tick, as `ui.engine.HostEvent` has it.
+@export("phux_native_event")
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, t_ns: u64) {
+    with(handle) { mut h => h.route(ui.engine.HostEvent { kind, mods, a, b, t_ns }) }
+}
+
+/// Letters that an input method is composing, with the selection in them, or that are done.
+@export("phux_native_text")
+pub fn write(handle: u64, bytes: [u8], done: bool, from: u32, to: u32) {
+    let text = std.text.from_utf8_lossy(bytes)
+    with(handle) { mut h => if done { h.wrote(text) } else { h.put(.Preedit { text: text.clone(), cursor_start: from, cursor_end: to }) } }
+}
+
+/// Runs a command by its name in the list of commands.
+@export("phux_native_run")
+pub fn run(handle: u64, bytes: [u8]) {
+    let name = std.text.from_utf8_lossy(bytes)
+    with(handle) { mut h => if h.app.front() is .Some(w) { h.came.push(.In { win: h.app.windows[w].id, msg: .Run { name: name.clone() } }) } }
+}
+
+/// Bits of `ui.ios.Surface.requests`.
+@export("phux_native_turn")
+pub fn turn(handle: u64) -> u32 {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return 0 }
+    defer std.hot.box_put<Held>(handle, move h)
+    provide { std.os.Libc, ui.WindowHost } { provide { std.sys.Host } {
+        // The view is there from the first turn on.
+        if !h.view.is_open() { h.view = ui.Window.adopt(handle, h.view.core.theme, .Standard {}) }
+        h.turn(handle)
+    } }
+    let frames = if h.app.windows.any({ w => w.settling_slide() }) { 1u32 } else { 0u32 }
+    h.surface.requests(0, false) | frames
+}
+
+/// What gets the letters: 0 for nothing, 1 for a pane, 2 for a field.
+@export("phux_native_writes")
+pub fn writes(handle: u64) -> u32 {
+    let to: u32 = 0
+    with(handle) { mut h =>
+        let win = if h.app.front() is .Some(w) { h.app.windows[w].id } else { 0 }
+        to = if h.app.takes_letters(win) { 1 } else if ui.engine.current_field(h.surface.window, h.surface.window.eph.focus) is .Some(_) { 2 } else { 0 }
+    }
+    to
+}
+
+/// Test before dispatching the tap. A sidebar or menu action may reveal a
+/// terminal under the finger without requesting the software keyboard.
+@export("phux_native_pane_at")
+pub fn pane_at(handle: u64, x: f32, y: f32) -> bool {
+    let hit = false
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        let f: view desk.base.Facts = h.app.windows[w].facts
+        if !f.over.is_empty() { return }
+        hit = f.frames.any({ frame => frame.tiles.any({ t => t.at.contains(x, y) }) })
+    }
+    hit
+}
+
+/// Lock the destination once. A remote rearrangement must not turn a
+/// preview into a switch to a different pane.
+@export("phux_native_swipe")
+pub fn swipe(handle: u64, x: f32, y: f32, dx: f32, commit: bool) -> bool {
+    let accepted = false
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        let msg = h.app.windows[w].swipe(x, y, dx) ?? { return }
+        if commit {
+            if !h.app.windows[w].same_destination(dx) { return }
+            h.app.windows[w].release_slide(true)
+            h.came.push(.In { win: h.app.windows[w].id, msg: move msg })
+        } else {
+            h.app.windows[w].begin_slide(msg, dx)
+            if h.app.windows[w].sliding() { h.app.behind = true }
+        }
+        accepted = true
+    }
+    accepted
+}
+
+@export("phux_native_slide")
+pub fn slide(handle: u64, dx: f32, cancel: bool) -> bool {
+    let tracked = false
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        if !h.app.windows[w].sliding() { return }
+        if cancel { h.app.windows[w].release_slide(false) }
+        else { let _ = h.app.windows[w].track_slide(dx) }
+        h.surface.window.invalidate()
+        tracked = true
+    }
+    tracked
+}
+
+/// Where the next letter comes in the pane that has the keyboard, as x, y, width and height.
+@export("phux_native_caret")
+pub fn caret(handle: u64, mut out: [f32]) -> bool {
+    let at: Option<ui.Rect> = .None
+    with(handle) { mut h => if h.app.front() is .Some(w) { at = h.app.types_at(h.app.windows[w].id) } }
+    let .Some(r) = at else { return false }
+    if out.len < 4 { return false }
+    out[0] = r.x
+    out[1] = r.y
+    out[2] = r.w
+    out[3] = r.h
+    true
+}
+
+/// How the pane with the keyboard came to its size, as words for the check on a simulator. How long they are, and as
+/// many as fit in `out`.
+@export("phux_native_sizes")
+pub fn sizes(handle: u64, mut out: [u8]) -> u64 {
+    let n: u64 = 0
+    with(handle) { mut h =>
+        let w = h.app.front() ?? { return }
+        let said = h.app.size_facts(w)
+        for b in std.bytes.of_str(said) { if n < out.len { out[n] = b; n += 1 } }
+    }
+    n
+}
+
+/// Nanoseconds until the next turn, or the largest number when only news ends the wait.
+@export("phux_native_rests")
+pub fn rests(handle: u64) -> u64 {
+    let due: Option<u64> = .None
+    with(handle) { mut h => due = h.wake() }
+    let at = due ?? { return 0xffffffffffffffff }
+    provide { std.sys.Host } { at.saturating_sub(std.sys.Clock.now()) }
+}
+
+/// The descriptors of the connections, and how many there are. As many as fit are in `out`.
+@export("phux_native_watched")
+pub fn watched(handle: u64, mut out: [i32]) -> u64 {
+    let n: u64 = 0
+    with(handle) { mut h => for fd in desk.open_files(h.app, -1, .None) { if n < out.len { out[n] = fd }; n += 1 } }
+    n
+}
+
+/// The next `Order` as JSON, and how long it is. It stays until it fits in `out`. 0 when there is none.
+@export("phux_native_order")
+pub fn order(handle: u64, mut out: [u8]) -> u64 {
+    let n: u64 = 0
+    with(handle) { mut h =>
+        if !h.edge.orders.is_empty() {
+            let said = std.json.encode(h.edge.orders[0])
+            let bytes = std.bytes.of_str(said)
+            n = bytes.len()
+            if n <= out.len {
+                for i in 0..n { out[i] = bytes[i] }
+                let _ = h.edge.orders.remove(0) ?? Order { what: "" }
+            }
+        }
+    }
+    n
+}
+
+/// The answer to order `n`.
+@export("phux_native_answer")
+pub fn answer(handle: u64, n: u32, there: bool, bytes: [u8]) {
+    let text: Option<str> = if there { .Some(std.text.from_utf8_lossy(bytes)) } else { .None }
+    with(handle) { mut h => if h.edge.answered(n, text.clone()) is .Some(e) { h.came.push(move e) } }
+}
+
+/// The answer to order `n`, a paste, when there is a picture instead of text. The file at `path` is taken away here.
+@export("phux_native_picture")
+pub fn picture(handle: u64, n: u32, bytes: [u8]) {
+    let path = std.text.from_utf8_lossy(bytes)
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    provide { std.os.Libc } { provide { std.sys.Host } { if h.edge.pasted(n, path) is .Some(e) { h.came.push(move e) } } }
+}
+
+/// The way that `line` was dialled for, whose first line says how it went. It is closed here.
+@export("phux_native_way")
+pub fn way(handle: u64, line: u32, fd: i32) {
+    provide { std.os.Libc } {
+        let .Some(h) = std.hot.try_box_take<Held>(handle) else { std.os.close_quiet(std.os.from_raw(fd)); return }
+        defer std.hot.box_put<Held>(handle, move h)
+        for l in mut h.app.lines { if l.id.n == line { l.server.take_way(fd); return } }
+        std.os.close_quiet(std.os.from_raw(fd))
+    }
+}
+
+/// There is no way for `line`, and why.
+@export("phux_native_no_way")
+pub fn no_way(handle: u64, line: u32, bytes: [u8]) {
+    let why = std.text.from_utf8_lossy(bytes)
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    provide { std.os.Libc } { provide { std.sys.Host } { for l in mut h.app.lines { if l.id.n == line { l.never_called(why) } } } }
+}

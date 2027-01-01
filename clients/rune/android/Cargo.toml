@@ -5,13 +5,26 @@ edition = "2024"
 publish = false
 license = "Apache-2.0"
 
-# The Android shared library Rune's `dev.rune.RuneActivity` loads
-# (`dev.rune.lib_name` = `phux_rune_android`).
+# Keep the distributor's library name across upgrades.
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-phux-rune = { path = ".." }
+base64 = "0.22"
+jni = "0.21"
+phux-client-runtime = { path = "../../../crates/phux-client-runtime", default-features = false, features = ["iroh"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["macros", "net", "rt", "time"] }
+url = "2"
+
+[dev-dependencies]
+quinn = { version = "0.11", default-features = false }
+# A QUIC server that refuses, as `phux-dial` tests with.
+quictun = { git = "https://github.com/no-phux/quictun", tag = "v0.3.0", default-features = false, features = ["provision", "testing"] }
+tempfile = "3"
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

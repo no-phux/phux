@@ -124,9 +124,7 @@ extension UITableViewCell {
 }
 
 extension UIAlertController {
-    /// An alert takes the window's appearance, not its presenter's: the
-    /// terminal theme's once one has drawn (`RuneController.matchThemeMode`),
-    /// the system's before. Setup and its alerts match the app around them.
+    /// Setup and its alerts follow the window's appearance.
     @MainActor
     static func alert(title: String, message: String) -> UIAlertController {
         UIAlertController(title: title, message: message, preferredStyle: .alert)

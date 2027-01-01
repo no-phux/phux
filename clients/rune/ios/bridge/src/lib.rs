@@ -1,9 +1,9 @@
-//! The iOS-only C ABI. Pointer validity, main-thread and lifetime contracts
-//! are documented in Bridge.h; all app editing/transport policy stays safe
-//! Rust in phux-rune. No unsafe permission is added to the application crate.
+//! Pairing and transport for the Blood phone. See Bridge.h for ownership.
+#![cfg(any(target_os = "ios", test))]
+
 #[cfg(any(all(target_os = "ios", target_abi = "sim"), test))]
 mod diagnostics;
-#[cfg(target_os = "ios")]
-mod host;
-#[cfg(target_os = "ios")]
+mod ffi;
 mod identity;
+mod pairing;
+mod way;

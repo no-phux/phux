@@ -23,19 +23,17 @@ use super::lane::Lane;
 
 pub(crate) const DIRECTORY: &str = "UNVALIDATED-native-failure";
 pub(crate) const STAGING_DIRECTORY: &str = "UNVALIDATED-before-seal";
-/// Forensic retention only: never a native qualification/acceptance limit.
+/// A bound for private native receipts and traces.
 pub(crate) const MAX_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const SIZE_ERROR: &str = "forensic source exceeds 16 MiB limit";
 const UNSAFE: &str = "unsafe source, changed bytes, or exclusive copy failed";
 /// Only files the qualification probes write, never pairing or preferences.
 #[rustfmt::skip]
-const NATIVE_FILES: [&str; 9] = [
-    "rune-qualification.json", "rune-tree.json", "rune-input-gate.json", "rune-glass.json",
-    "rune-reader.json", "rune-background.json", "rune-foreground.json", "rune-lifecycle.json",
-    "rune-probe-state.json",
+const NATIVE_FILES: [&str; 4] = [
+    "blood-qualification.json", "hand.json", "blood-background.json", "blood-probe-state.json",
 ];
 const SEAL_FILES: [&str; 2] = ["status.json", "status.pending"];
-const BACKGROUND: &str = "rune-background.json";
+const BACKGROUND: &str = "blood-background.json";
 
 /// Why a source was not retained.
 #[derive(Debug, PartialEq, Eq)]
@@ -170,7 +168,7 @@ impl Lane {
 
     fn capture_staged_background(&self, to: BorrowedFd<'_>, prefix: &str) -> Value {
         let source = format!("{STAGING_DIRECTORY}/{BACKGROUND}");
-        let retained = format!("{prefix}rune-background.before-seal.json");
+        let retained = format!("{prefix}blood-background.before-seal.json");
         let mut row = rejected(&source, &retained);
         let staged = self.failure_background_staged;
         let documents = self.documents.as_ref().filter(|_| staged);
@@ -192,13 +190,13 @@ impl Lane {
     fn capture_sources(&self, to: BorrowedFd<'_>, prefix: &str, quiescent: bool) -> (Value, Value) {
         let native = |name: &&str| ((*name).to_owned(), prefix.to_owned() + name);
         let native = NATIVE_FILES.iter().map(native);
-        let seal = |name| format!("{prefix}rune-connection-diagnostics.{name}");
+        let seal = |name| format!("{prefix}blood-connection-diagnostics.{name}");
         let seals = SEAL_FILES.iter().map(|name| (seal(name), seal(name)));
         let names: Vec<(String, String)> = native.chain(seals).collect();
         let refuse = |why: &str| {
             let mut rows: Vec<_> = names.iter().map(|(n, file)| rejected(n, file)).collect();
             let staged = format!("{STAGING_DIRECTORY}/{BACKGROUND}");
-            let kept = format!("{prefix}rune-background.before-seal.json");
+            let kept = format!("{prefix}blood-background.before-seal.json");
             rows.push(rejected(&staged, &kept));
             (rows.into(), why.into())
         };

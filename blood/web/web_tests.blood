@@ -1,0 +1,159 @@
+/// The calls of a page, as a page makes them. That they show a session is tried in a browser (`web-app try`).
+namespace web
+
+priv const SEED: [u8] = b"0123456789ab"
+priv const SECOND: u64 = 1_000_000_000
+
+/// The letters of the cells, whatever row they are in.
+priv fn letters(bytes: [u8]) -> str {
+    let text = ""
+    for i in 0..bytes.len() / 4 {
+        let c = bytes[i * 4].to_u32() | (bytes[i * 4 + 1].to_u32() << 8) | (bytes[i * 4 + 2].to_u32() << 16) | (bytes[i * 4 + 3].to_u32() << 24)
+        if c >= 32 && c < 127 { std.text.push_scalar(mut text, c) }
+    }
+    text
+}
+
+test "a tab greets the server by itself, once" {
+    let tab = open(80, 24, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    let _ = step(tab, SECOND, 0)
+    let sent = Vec.filled<u8>(size(tab, 0).to_u64(), 0)
+    take(tab, 0, mut sent)
+    assert sent.len() > 5 && sent[4] == bphux.HELLO
+    let _ = step(tab, 2 * SECOND, 0)
+    assert size(tab, 0) == 0
+}
+
+test "what is no whole frame is refused, and the tab goes on" {
+    let tab = open(80, 24, SEED, b"", TO_LOOK, SECOND)
+    defer close(tab)
+    let all: Vec<[u8]> = [b"", b"\0\0\0\x01", b"\0\0\0\x02\x01", b"\0\0\0\x01\x01\x01", b"\xFF\xFF\xFF\xFF\x01", b"\0\0\0\0\x01"]
+    for bad in all { assert !hear(tab, bad, SECOND) }
+    // The answer to `phux_ask` changes nothing.
+    assert hear(tab, b"\0\0\0\x01\xFF", SECOND)
+    ask(tab)
+    let _ = step(tab, SECOND, 0)
+    let sent = Vec.filled<u8>(size(tab, 0).to_u64(), 0)
+    take(tab, 0, mut sent)
+    assert sent.len() > 5
+}
+
+test "a lost connection is said on the screen, and the next one greets again" {
+    let tab = open(80, 24, SEED, b"", 0, SECOND)
+    defer close(tab)
+    let _ = step(tab, SECOND, 0)
+    let hello = Vec.filled<u8>(size(tab, 0).to_u64(), 0)
+    take(tab, 0, mut hello)
+    lost(tab, 1)
+    let _ = step(tab, 2 * SECOND, 0)
+    let cells = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut cells)
+    assert letters(cells).contains("the connection is gone")
+    again(tab, b"ba9876543210", 3 * SECOND)
+    let _ = step(tab, 3 * SECOND, 0)
+    let sent = Vec.filled<u8>(size(tab, 0).to_u64(), 0)
+    take(tab, 0, mut sent)
+    assert sent.len() > 5 && sent[4] == bphux.HELLO
+}
+
+test "a tab that is closed does nothing more" {
+    let tab = open(80, 24, SEED, b"", 0, SECOND)
+    close(tab)
+    close(tab)
+    typed(tab, b"x", SECOND)
+    assert step(tab, SECOND, 0) == ENDED
+    assert !hear(tab, b"\0\0\0\x01\xFF", SECOND)
+    assert size(tab, 0) == 0
+}
+
+/// How much makes something in the bar, and whether it says that one only looks.
+priv fn offers(watches: bool, arranges: bool) -> (u64, bool) {
+    let c = begun(80, 24, SEED, SECOND).client
+    c.watches = watches
+    c.arranges = arranges
+    let look = bphux.screen.Look.read(layers(c), outer(false))
+    assert look.problem == ""
+    let n: u64 = 0
+    for w in look.left { if w.widget is .Button { .. } { n += 1 } }
+    for w in look.right { if w.widget is .Button { .. } { n += 1 } }
+    (n, look.right.any({ w => if w.widget is .Text { value } { value.contains("view only") } else { false } }))
+}
+
+test "a guest is offered nothing that makes something, and who only looks is told so" {
+    let all = offers(false, true)
+    assert all.0 > 0 && !all.1
+    assert offers(false, false) == (0, false)
+    assert offers(true, false) == (0, true)
+}
+
+/// HELLO_OK, with lists of what is free when the server knows of them.
+priv fn greets(free: Option<str>) -> Vec<u8> {
+    let body = std.bytes.Bytes.new()
+    let key = Vec.filled<u8>(16, 7)
+    bphux.put_field(mut body, 5, key)
+    bphux.put_field(mut body, 12, key)
+    bphux.put_field(mut body, 13, [0, 0, 0, 1])
+    if free is .Some(words) {
+        let list = std.bytes.Bytes.new()
+        for word in words.split_whitespace() { list.push_u16_be(word.len().to_u16()); list.push_str(word) }
+        bphux.put_field(mut body, 18, list)
+        bphux.put_field(mut body, 19, b"")
+    }
+    framed(bphux.HELLO_OK, body)
+}
+
+test "a link gives what the server says, and with an older one only a look" {
+    let tab = open(80, 24, SEED, b"", BY_LINK, SECOND)
+    defer close(tab)
+    assert step(tab, SECOND, 0) & (GREETED | WATCHES) == 0
+    assert hear(tab, greets(.Some("observe input")), SECOND)
+    assert step(tab, SECOND, 0) & (GREETED | WATCHES | ELSEWHERE) == GREETED
+    // The next connection may be another matter.
+    again(tab, SEED, SECOND)
+    assert step(tab, SECOND, 0) & GREETED == 0
+    assert hear(tab, greets(.Some("observe")), SECOND)
+    assert step(tab, SECOND, 0) & (GREETED | WATCHES | ELSEWHERE) == GREETED | WATCHES
+    // An older one: it is dialed once more, and told that this only looks.
+    again(tab, SEED, SECOND)
+    assert hear(tab, greets(.None), SECOND)
+    assert step(tab, SECOND, 0) & (GREETED | ELSEWHERE) == ELSEWHERE
+    again(tab, SEED, SECOND)
+    assert hear(tab, greets(.None), SECOND)
+    assert step(tab, SECOND, 0) & (GREETED | WATCHES | ELSEWHERE) == GREETED | WATCHES
+}
+
+test "without a link an older server takes what is typed, as before" {
+    let tab = open(80, 24, SEED, b"", 0, SECOND)
+    defer close(tab)
+    assert hear(tab, greets(.None), SECOND)
+    assert step(tab, SECOND, 0) & (GREETED | WATCHES | ELSEWHERE) == GREETED
+}
+
+priv fn framed(kind: u8, body: std.bytes.Bytes) -> Vec<u8> {
+    let frame = bphux.be(body.len() + 1, 4).view_of().to_vec()
+    frame.push(kind)
+    for b in body.view_of() { frame.push(b) }
+    frame
+}
+
+/// The server's answer to a version that it does not speak.
+priv fn refusal(said: str) -> Vec<u8> {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 2, [0, 1])
+    bphux.put_field(mut body, 3, std.bytes.of_str(said))
+    framed(bphux.ERROR, body)
+}
+
+test "a page and a server of other versions part, and say who is behind" {
+    for (said, behind) in [("server requires 3.x", "newer"), ("no", "older")] {
+        let tab = open(80, 24, SEED, b"", 0, SECOND)
+        defer close(tab)
+        let _ = step(tab, SECOND, 0)
+        assert hear(tab, refusal(said), SECOND)
+        assert step(tab, SECOND, 0) == ENDED
+        let why = Vec.filled<u8>(size(tab, 4).to_u64(), 0)
+        take(tab, 4, mut why)
+        assert std.text.from_utf8_lossy(why).contains(behind)
+    }
+}

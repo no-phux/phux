@@ -1,0 +1,66 @@
+#if targetEnvironment(simulator)
+import UIKit
+
+/// Leaving the app and coming back, as the check on a simulator does it.
+extension HandSurface {
+    /// The app loses focus and gets it back with the keyboard up: a letter typed after that must still reach the pane.
+    /// Each step has its own checkpoint, so a failed run names the step that broke.
+    func resumeKeepsTyping(_ probe: QualificationProbe, pause: Int) async throws {
+        let word = "RESUMED" + UUID().uuidString.prefix(8)
+        try probe.checkpoint("resume: before resign")
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        guard keyboard.input.context == nil else {
+            throw NativeFailure.message("The app resigned active and kept the keyboard's document")
+        }
+        try probe.checkpoint("resume: document gone")
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("the keyboard's document back after resume") { self.keyboard.input.context != nil }
+        try probe.checkpoint("resume: document back")
+        try await wait("the pane to make room again after resume") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
+        try probe.checkpoint("resume: room back")
+        try await Task.sleep(for: .milliseconds(pause))
+        // The shell waits one column into a line, since a prompt may be longer than the word above it. On a full screen
+        // the line scrolls, and a caret at its start would be where it was before.
+        let (before, place) = (sizeFacts(), caretPlace())
+        keyboard.qualify("echo \(word); printf ' '; read x")
+        let history = await sizeHistory(from: before)
+        try probe.checkpoint("resume: typed after \(pause) ms: \(history)")
+        // Read only below, a line that comes late would pass.
+        guard caretPlace() != place else { throw NativeFailure.message("No answer to the line typed after resume") }
+        // Nobody else shows this pane, so there is nobody to take its size from.
+        guard !history.contains("taken true") else { throw NativeFailure.message("The size was taken without need") }
+        try await until("the word typed after resume") { try await self.wordAboveCaret() } is: { $0 == word }
+        keyboard.qualify("")
+        try await settledCaret("after the word typed after resume")
+    }
+
+    /// Each change of the sizes, of what was sent and of the caret in the two seconds after a line was typed. Events
+    /// that went out and a caret that stays tell a line that the program did not answer from one that never left.
+    private func sizeHistory(from before: String) async -> String {
+        let start = Date()
+        var last = before
+        var all = ["before \(before)"]
+        while Date().timeIntervalSince(start) < 2 {
+            let now = sizeFacts()
+            if now != last, all.count < 40 { all.append("+\(Int(Date().timeIntervalSince(start) * 1000)) \(now)") }
+            last = now
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return all.joined(separator: "; ")
+    }
+
+    private func caretPlace() -> CGPoint {
+        var at: [Float] = [0, 0, 0, 0]
+        _ = phux_native_caret(handle, &at, at.count)
+        return CGPoint(x: CGFloat(at[0]), y: CGFloat(at[1]))
+    }
+
+    private func sizeFacts() -> String {
+        var bytes = [UInt8](repeating: 0, count: 256)
+        let count = phux_native_sizes(handle, &bytes, bytes.count)
+        let at = caretPlace()
+        return "\(String(decoding: bytes.prefix(Int(count)), as: UTF8.self)) caret \(Int(at.x)),\(Int(at.y)) writes \(phux_native_writes(handle))"
+    }
+}
+#endif

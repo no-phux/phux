@@ -1,0 +1,51 @@
+namespace phone
+
+priv fn voice_app() -> desk.app.App {
+    let a = desk.app.App.new(true)
+    a.open_window("studio", .Last)
+    let c = bphux.state.Core.new(80, 24, [1, 2])
+    c.serves("work", [1, 2])
+    a.lines.push(desk.line.Line.with(a.windows[0].frames[0].line, "studio", "", .Last, move c))
+    a.effects.clear()
+    a
+}
+
+priv fn voice_request(a: desk.app.App) -> Action {
+    let id = bphux.state.PaneId.local(1)
+    Action { what: "paste", host: "studio", session: "work", pane: id.address(), key: destination_key(a.lines[0], id), folder: "/src", words: "--help; echo 'hello'" }
+}
+
+test "a missing shortcut target never starts an agent or writes to another pane" {
+    let a = voice_app()
+    let x = voice_request(a)
+    assert !at_pane(mut a, 0, Action { host: "other", ..x.clone() })
+    assert !at_pane(mut a, 0, Action { session: "other", ..x.clone() })
+    assert !at_pane(mut a, 0, Action { pane: "@2", ..x.clone() })
+    assert a.lines[0].core.out.len() == 0 && a.effects.is_empty()
+    assert at_pane(mut a, 0, x)
+    assert a.lines[0].core.out.len() > 0
+    a.lines[0].core.runs_anew()
+    assert !at_pane(mut a, 0, x)
+}
+
+test "a voice task is a single argument in a new session on the chosen host" {
+    let a = voice_app()
+    let x = Action { what: "agent", session: "talk-new", ..voice_request(a) }
+    assert !start_agent(mut a, 0, Action { host: "missing", ..x.clone() })
+    assert start_agent(mut a, 0, x)
+    assert a.effects.len() == 1
+    let .Dial { computer, target: .Create { name, cwd, argv }, .. } = a.effects[0] else { assert false; return }
+    assert computer == x.host && name == x.session && cwd == x.folder
+    assert argv.len() == 3 && argv[0] == "claude" && argv[1] == "--" && argv[2] == x.words
+}
+
+test "inbox links wait for a window and dispatch the waiting command" {
+    let h = held()
+    let handle = std.hot.box_new<Held>(move h)
+    let bytes = std.bytes.of_str("{\"what\":\"inbox\",\"host\":\"\",\"session\":\"\",\"pane\":\"\",\"key\":\"\",\"folder\":\"\",\"words\":\"\"}")
+    assert !phone_action(handle, bytes)
+    with(handle) { mut h => h.app.open_window("studio", .Last) }
+    assert phone_action(handle, bytes)
+    with(handle) { mut h => assert h.came.any({ e => e is .In { msg: .Run { name }, .. } && name == "waiting" }) }
+    std.hot.box_drop<Held>(handle)
+}

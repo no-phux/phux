@@ -66,6 +66,11 @@ enum HostSettings {
         return try load(values)
     }
 
+    /// What opens a paired computer, without selecting it.
+    static func credentials(_ endpoint: String) throws -> [String: Any]? {
+        try computers.first { $0["endpoint"] as? String == endpoint }.flatMap(load)
+    }
+
     private static func load(_ configuration: [String: Any]) throws -> [String: Any]? {
         var values = configuration
         guard let endpoint = values["endpoint"] as? String else { return nil }
@@ -126,6 +131,10 @@ enum HostSettings {
         entry["name"] = UserDefaults.standard.string(forKey: nameKey)
         list.removeAll { $0["endpoint"] as? String == endpoint }
         UserDefaults.standard.set([entry] + list, forKey: computersKey)
+        for endpoint in replaced(by: entry, in: list) {
+            do { try forget(endpoint) }
+            catch { NSLog("Replacing a pairing left cleanup: %@", error.localizedDescription) }
+        }
     }
 
     private static func removeToken(_ endpoint:String) throws {

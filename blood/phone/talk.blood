@@ -1,0 +1,175 @@
+/// Words for a new agent: the computer and folder that they begin with, and the wait until that computer is here.
+namespace phone
+
+/// How long words wait for their computer.
+priv const PATIENCE: u64 = 30_000_000_000
+
+priv struct Waiting { x: Action, until: u64 }
+
+/// The folder an agent was last started in on a computer.
+@derive(std.Json)
+priv struct LastFolder { host: str, folder: str }
+
+/// What could not be started, for the sheet to open with again.
+@derive(std.Json)
+priv struct Returned { why: str, x: Action }
+
+/// How a name sounds: its letters and digits.
+priv fn spoken(text: str) -> str {
+    let out = ""
+    for ch in text.lower().chars() { if ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' { std.text.push_scalar(mut out, ch) } }
+    out
+}
+
+/// The one of `names` that was said, where digits at the end may be left out. `mini` is itself before `mini-2`.
+priv fn named(said: str, names: [str]) -> Option<u64> {
+    let sound = spoken(said)
+    if sound.is_empty() { return .None }
+    let best: Option<u64> = .None
+    let least: u64 = 0
+    for i in 0..names.len {
+        let name = spoken(names[i])
+        if !name.starts_with(sound) { continue }
+        let more = false
+        for ch in name[sound.len()..].chars() { if ch < '0' || ch > '9' { more = true } }
+        if more || best is .Some(_) && name.len() >= least { continue }
+        best = .Some(i)
+        least = name.len()
+    }
+    best
+}
+
+/// Which of `names` the one to four words from `at` on say, and the word after them.
+priv fn said_at(words: [str], at: u64, names: [str]) -> Option<(u64, u64)> {
+    let n = std.num.min(4, words.len.saturating_sub(at))
+    while n > 0 {
+        let run = std.text.join([w.clone() for w in words[at..at + n] if spoken(w) != "the"], "")
+        if named(run, names) is .Some(i) { return .Some((i, at + n)) }
+        n -= 1
+    }
+    .None
+}
+
+priv fn joins(word: str) -> bool { match spoken(word) { "" | "to" | "and" | "then" => true, _ => false } }
+
+/// The words from `at` on, without what joins them to the names before them.
+priv fn task_from(words: [str], at: u64) -> str {
+    let from = at
+    while at > 0 && from < words.len && joins(words[from]) { from += 1 }
+    std.text.join(words[from..].to_vec(), " ")
+}
+
+priv fn last_part(path: str) -> str { path[(path.rfind("/") ?? { return path.clone() }) + 1..].clone() }
+
+/// The folders of a computer that can be named: where an agent was last started, then where its terminals are.
+priv fn folders_of(c: desk.base.Computer, last: [LastFolder]) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in last { if l.host == c.name && !l.folder.is_empty() { out.push(l.folder.clone()) } }
+    for s in c.sessions {
+        for t in s.tabs { for p in t.panes { if p.path.starts_with("/") && !out.contains(p.path) { out.push(p.path.clone()) } } }
+        for p in s.hidden { if p.path.starts_with("/") && !out.contains(p.path) { out.push(p.path.clone()) } }
+    }
+    out
+}
+
+/// Every session there has said what it holds, so its folders are known.
+priv fn is_known(c: desk.base.Computer) -> bool {
+    c.stands is .Empty || c.up && !c.sessions.is_empty() && c.sessions.all({ s => s.known })
+}
+
+priv enum Ready {
+    Wait,
+    No { why: str },
+    Go { x: Action },
+}
+
+/// Where the words go. "On powerhouse in tennis, add a login" names a computer and a folder there; only names that
+/// exist count, so "in the readme" stays in the task. What was picked by hand is not changed by what was said.
+priv fn placed(x: Action, computers: [desk.base.Computer], last: [LastFolder], late: bool) -> Ready {
+    // The one without a name is the phone, which runs nothing.
+    let names = [c.name.clone() for c in computers if !c.name.is_empty()]
+    if names.is_empty() { return .Wait }
+    let words = [w.clone() for w in x.words.split_whitespace()]
+    let at: u64 = 0
+    let host = named(x.host, names)
+    if !words.is_empty() && spoken(words[0]) == "on" {
+        if said_at(words, 1, names) is .Some((i, next)) { at = next; if !x.picked_host { host = .Some(i) } }
+    }
+    let .Some(i) = host else { return .No { why: if x.host.is_empty() { "Choose a computer." } else { "${x.host} is not paired with this phone." } } }
+    let c = computers[computers.find_index({ c => c.name == names[i] }) ?? { return .Wait }]
+    let moved = c.name != x.host
+    if !c.up && !(c.stands is .Empty) { return if late { .No { why: c.why.clone() ?? "${c.name} did not answer." } } else { .Wait } }
+    if !late && !is_known(c) { return .Wait }
+    let folders = folders_of(c, last)
+    let ends = [last_part(f) for f in folders]
+    let folder = if x.picked_folder || !moved && !x.folder.is_empty() { x.folder.clone() } else if folders.is_empty() { "" } else { folders[0].clone() }
+    if at < words.len() && spoken(words[at]) == "in" {
+        if said_at(words, at + 1, ends) is .Some((f, next)) { at = next; if !x.picked_folder { folder = folders[f].clone() } }
+    }
+    if !folder.is_empty() && !folder.starts_with("/") {
+        let .Some(f) = named(folder, ends) else { return .No { why: "No folder ${folder} is open on ${c.name}. Choose one, or give its whole path." } }
+        folder = folders[f].clone()
+    }
+    let task = task_from(words, at)
+    // Without names the words stay as they were typed, line breaks too.
+    if at == 0 { task = x.words.clone() }
+    if task.trim().is_empty() { return .No { why: "Say what the agent should do on ${c.name}." } }
+    .Go { x: Action { host: c.name.clone(), folder, words: task, ..x.clone() } }
+}
+
+/// Takes the words, to start as soon as their computer is here.
+pub fn Held.take_words(mut h: Held, x: Action) -> bool {
+    if x.session.is_empty() || x.words.trim().is_empty() { return false }
+    // The time of the last turn may be long ago, so the next one says until when.
+    h.waiting.push(Waiting { x: x.clone(), until: 0 })
+    h.due = .Some(0)
+    true
+}
+
+/// Starts those whose computer is here, and gives back those that waited too long. True when something changed.
+pub fn Held.start_words(mut h: Held, now: u64) -> bool {
+    if h.waiting.is_empty() { return false }
+    let computers = h.app.computers()
+    let changed = false
+    for t in std.mem.take(mut h.waiting) {
+        let until = if t.until == 0 { now + PATIENCE } else { t.until }
+        let late = now >= until
+        let ready = placed(t.x, computers, h.last, late)
+        let front = h.app.front()
+        if !late && (ready is .Wait || front is .None) { h.waiting.push(Waiting { x: t.x.clone(), until }); continue }
+        changed = true
+        let why = "The computers did not answer."
+        if ready is .No { why: w } { why = w.clone() }
+        if ready is .Go { x } && front is .Some(w) {
+            if start_agent(mut h.app, w, x) { h.started_in(x); continue }
+            why = "Couldn’t start an agent on ${x.host}."
+        }
+        h.edge.order("words", std.json.encode(Returned { why, x: t.x.clone() }))
+    }
+    changed
+}
+
+pub fn Held.started_in(mut h: Held, x: Action) {
+    h.last.retain { l => l.host != x.host }
+    h.last.push(LastFolder { host: x.host.clone(), folder: x.folder.clone() })
+    h.last_changed = true
+}
+
+/// When the first of those that wait has waited long enough.
+pub fn Held.words_wake(h: Held) -> Option<u64> {
+    let at: Option<u64> = .None
+    for t in h.waiting { at = .Some(std.num.min(at ?? t.until, t.until)) }
+    at
+}
+
+priv fn Held.last_at(h: Held) -> str needs { std.sys.Env, std.sys.Fs } { "${h.folder()}/talk.json" }
+
+pub fn Held.read_last(mut h: Held) needs { Io } {
+    h.last = std.json.decode<Vec<LastFolder>>(std.sys.Fs.read_text(h.last_at()) ?? "") ?? []
+}
+
+pub fn Held.keep_last(mut h: Held) needs { Io } {
+    if !std.mem.take(mut h.last_changed) { return }
+    let fault = desk.edge.save(h.last_at(), std.json.encode(h.last))
+    if !fault.is_empty() { h.app.say(fault) }
+}

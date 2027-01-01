@@ -4,10 +4,10 @@ use std::ffi::{c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use phux_rune::mobile::{self, DeviceSigner};
+use phux_client_runtime::enroll::{DeviceSigner, enroll_target_blocking, pairing_code};
 use serde_json::json;
 
-use super::host::{attempt, parse_configuration, string, text};
+use super::ffi::{attempt, parse_configuration, string, text};
 
 type Release = extern "C" fn(*mut c_void);
 type Sign = extern "C" fn(*mut c_void, *const u8, usize, *mut u8, usize) -> isize;
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn phux_rune_ios_enroll(
         let signer =
             unsafe { optional_signer(identity) }.ok_or("The device key is unavailable.")?;
         let ticket = unsafe { text(ticket)? };
-        let enrolled = mobile::enroll_target_blocking(&target, ticket, signer)
+        let enrolled = enroll_target_blocking(&target, ticket, signer)
             .map_err(|error| redact(error, ticket, configuration.token.as_deref()))?;
         string(json!({"chain_pem": enrolled.chain_pem}))
     })
@@ -136,7 +136,7 @@ pub unsafe extern "C" fn phux_rune_ios_pairing_code(
     attempt(|| {
         let signer =
             unsafe { optional_signer(identity) }.ok_or("The device key is unavailable.")?;
-        let code = mobile::pairing_code(unsafe { text(ticket)? }, signer.as_ref())?;
+        let code = pairing_code(unsafe { text(ticket)? }, signer.as_ref())?;
         string(json!({"code": code}))
     })
 }
@@ -159,3 +159,6 @@ fn redact(mut error: String, ticket: &str, token: Option<&str>) -> String {
     }
     error
 }
+
+#[cfg(test)]
+mod tests;
