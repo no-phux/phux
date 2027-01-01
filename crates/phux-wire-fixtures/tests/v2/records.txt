@@ -1,0 +1,3014 @@
+Op
+  {"session_create":{"name":"work","lifetime":"ephemeral","attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"tabs":[{"name":"build","locked":true,"layout":{"split":{"axis":"row","share":5000,"first":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":"aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq","on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":"unknown","reach":"granted","external":"x","borrow":true,"start":"yes"}],"front":0}},"second":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":"aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq","on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":{"one":{"party":{"principal":"owner"},"label":"Anna"}},"reach":"granted","external":"x","borrow":true,"start":"later"}],"front":0}}}}}]}}
+    rr 
+    r /session_create
+    rr /session_create/lifetime
+    r /session_create/attrs
+    r /session_create/attrs/repository
+    r /session_create/tabs/0
+    rr /session_create/tabs/0/layout
+    k /session_create/tabs/0/layout/split
+    rr /session_create/tabs/0/layout/split/axis
+    rr /session_create/tabs/0/layout/split/first
+    r /session_create/tabs/0/layout/split/first/leaf
+    r /session_create/tabs/0/layout/split/first/leaf/blocks/0
+    r /session_create/tabs/0/layout/split/first/leaf/blocks/0/made_by
+    rr /session_create/tabs/0/layout/split/first/leaf/blocks/0/on_end
+    r /session_create/tabs/0/layout/split/first/leaf/blocks/0/runs_in
+    rr /session_create/tabs/0/layout/split/first/leaf/blocks/0/acts_for
+    rr /session_create/tabs/0/layout/split/first/leaf/blocks/0/reach
+    rr /session_create/tabs/0/layout/split/first/leaf/blocks/0/start
+    rr /session_create/tabs/0/layout/split/second
+    r /session_create/tabs/0/layout/split/second/leaf
+    r /session_create/tabs/0/layout/split/second/leaf/blocks/0
+    r /session_create/tabs/0/layout/split/second/leaf/blocks/0/made_by
+    rr /session_create/tabs/0/layout/split/second/leaf/blocks/0/on_end
+    r /session_create/tabs/0/layout/split/second/leaf/blocks/0/runs_in
+    rr /session_create/tabs/0/layout/split/second/leaf/blocks/0/acts_for
+    r /session_create/tabs/0/layout/split/second/leaf/blocks/0/acts_for/one
+    rr /session_create/tabs/0/layout/split/second/leaf/blocks/0/acts_for/one/party
+    kk /session_create/tabs/0/layout/split/second/leaf/blocks/0/acts_for/one/party/principal
+    rr /session_create/tabs/0/layout/split/second/leaf/blocks/0/reach
+    rr /session_create/tabs/0/layout/split/second/leaf/blocks/0/start
+Op
+  {"session_ensure":{"name":"work","lifetime":"ephemeral","attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"tabs":[{"name":"build","locked":true,"layout":{"split":{"axis":"row","share":5000,"first":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":"aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq","on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":"unknown","reach":"granted","external":"x","borrow":true,"start":"yes"}],"front":0}},"second":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":"aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq","on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":{"one":{"party":{"principal":"owner"},"label":"Anna"}},"reach":"granted","external":"x","borrow":true,"start":"later"}],"front":0}}}}}]}}
+    rr 
+    r /session_ensure
+    rr /session_ensure/lifetime
+    r /session_ensure/attrs
+    r /session_ensure/attrs/repository
+    r /session_ensure/tabs/0
+    rr /session_ensure/tabs/0/layout
+    k /session_ensure/tabs/0/layout/split
+    rr /session_ensure/tabs/0/layout/split/axis
+    rr /session_ensure/tabs/0/layout/split/first
+    r /session_ensure/tabs/0/layout/split/first/leaf
+    r /session_ensure/tabs/0/layout/split/first/leaf/blocks/0
+    r /session_ensure/tabs/0/layout/split/first/leaf/blocks/0/made_by
+    rr /session_ensure/tabs/0/layout/split/first/leaf/blocks/0/on_end
+    r /session_ensure/tabs/0/layout/split/first/leaf/blocks/0/runs_in
+    rr /session_ensure/tabs/0/layout/split/first/leaf/blocks/0/acts_for
+    rr /session_ensure/tabs/0/layout/split/first/leaf/blocks/0/reach
+    rr /session_ensure/tabs/0/layout/split/first/leaf/blocks/0/start
+    rr /session_ensure/tabs/0/layout/split/second
+    r /session_ensure/tabs/0/layout/split/second/leaf
+    r /session_ensure/tabs/0/layout/split/second/leaf/blocks/0
+    r /session_ensure/tabs/0/layout/split/second/leaf/blocks/0/made_by
+    rr /session_ensure/tabs/0/layout/split/second/leaf/blocks/0/on_end
+    r /session_ensure/tabs/0/layout/split/second/leaf/blocks/0/runs_in
+    rr /session_ensure/tabs/0/layout/split/second/leaf/blocks/0/acts_for
+    r /session_ensure/tabs/0/layout/split/second/leaf/blocks/0/acts_for/one
+    rr /session_ensure/tabs/0/layout/split/second/leaf/blocks/0/acts_for/one/party
+    kk /session_ensure/tabs/0/layout/split/second/leaf/blocks/0/acts_for/one/party/principal
+    rr /session_ensure/tabs/0/layout/split/second/leaf/blocks/0/reach
+    rr /session_ensure/tabs/0/layout/split/second/leaf/blocks/0/start
+Op
+  {"session_rename":{"session":"aeaqcaibaeaqcaibaeaqcaibae","name":"n"}}
+    rr 
+    r /session_rename
+Op
+  {"session_set_lifetime":{"session":"aeaqcaibaeaqcaibaeaqcaibae","lifetime":"persistent"}}
+    rr 
+    r /session_set_lifetime
+    rr /session_set_lifetime/lifetime
+Op
+  {"session_set_project":{"session":"aeaqcaibaeaqcaibaeaqcaibae","project":"p"}}
+    rr 
+    r /session_set_project
+Op
+  {"session_move":{"session":"aeaqcaibaeaqcaibaeaqcaibae","before":"aibaeaqcaibaeaqcaibaeaqcai"}}
+    rr 
+    r /session_move
+Op
+  {"session_accept":{"session":"aeaqcaibaeaqcaibaeaqcaibae","expected":2}}
+    rr 
+    r /session_accept
+Op
+  {"tab_open":{"session":"aeaqcaibaeaqcaibaeaqcaibae","index":1,"tab":{"name":"build","locked":true,"layout":{"split":{"axis":"row","share":5000,"first":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":"aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq","on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":"unknown","reach":"granted","external":"x","borrow":true,"start":"yes"}],"front":0}},"second":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":"aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq","on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":{"one":{"party":{"principal":"owner"},"label":"Anna"}},"reach":"granted","external":"x","borrow":true,"start":"later"}],"front":0}}}}}}}
+    rr 
+    r /tab_open
+    r /tab_open/tab
+    rr /tab_open/tab/layout
+    k /tab_open/tab/layout/split
+    rr /tab_open/tab/layout/split/axis
+    rr /tab_open/tab/layout/split/first
+    r /tab_open/tab/layout/split/first/leaf
+    r /tab_open/tab/layout/split/first/leaf/blocks/0
+    r /tab_open/tab/layout/split/first/leaf/blocks/0/made_by
+    rr /tab_open/tab/layout/split/first/leaf/blocks/0/on_end
+    r /tab_open/tab/layout/split/first/leaf/blocks/0/runs_in
+    rr /tab_open/tab/layout/split/first/leaf/blocks/0/acts_for
+    rr /tab_open/tab/layout/split/first/leaf/blocks/0/reach
+    rr /tab_open/tab/layout/split/first/leaf/blocks/0/start
+    rr /tab_open/tab/layout/split/second
+    r /tab_open/tab/layout/split/second/leaf
+    r /tab_open/tab/layout/split/second/leaf/blocks/0
+    r /tab_open/tab/layout/split/second/leaf/blocks/0/made_by
+    rr /tab_open/tab/layout/split/second/leaf/blocks/0/on_end
+    r /tab_open/tab/layout/split/second/leaf/blocks/0/runs_in
+    rr /tab_open/tab/layout/split/second/leaf/blocks/0/acts_for
+    r /tab_open/tab/layout/split/second/leaf/blocks/0/acts_for/one
+    rr /tab_open/tab/layout/split/second/leaf/blocks/0/acts_for/one/party
+    kk /tab_open/tab/layout/split/second/leaf/blocks/0/acts_for/one/party/principal
+    rr /tab_open/tab/layout/split/second/leaf/blocks/0/reach
+    rr /tab_open/tab/layout/split/second/leaf/blocks/0/start
+Op
+  {"tab_rename":{"tab":"aeaqcaibaeaqcaibaeaqcaibae","name":"n"}}
+    rr 
+    r /tab_rename
+Op
+  {"tab_lock":{"tab":"aeaqcaibaeaqcaibaeaqcaibae","locked":true}}
+    rr 
+    r /tab_lock
+Op
+  {"tab_move":{"tab":"aeaqcaibaeaqcaibaeaqcaibae","to":"aibaeaqcaibaeaqcaibaeaqcai","index":0}}
+    rr 
+    r /tab_move
+Op
+  {"open":{"block":{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":"aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq","on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":"shared","reach":"granted","external":"x","borrow":true,"start":"already_running"},"at":{"new_tab":{"session":"aeaqcaibaeaqcaibaeaqcaibae","index":1,"name":"n"}},"on":"xo53xo53xo53xo53xo53xo53xm"}}
+    rr 
+    r /open
+    r /open/block
+    r /open/block/made_by
+    rr /open/block/on_end
+    r /open/block/runs_in
+    rr /open/block/acts_for
+    rr /open/block/reach
+    rr /open/block/start
+    rr /open/at
+    r /open/at/new_tab
+Op
+  {"swap":{"a":"aeaqcaibaeaqcaibaeaqcaibae","b":"aibaeaqcaibaeaqcaibaeaqcai"}}
+    rr 
+    r /swap
+Op
+  {"set_divider":{"between":["aeaqcaibaeaqcaibaeaqcaibae","aibaeaqcaibaeaqcaibaeaqcai"],"share":3333}}
+    rr 
+    r /set_divider
+Op
+  {"set_front":{"block":"aeaqcaibaeaqcaibaeaqcaibae"}}
+    rr 
+    r /set_front
+Op
+  {"block_rename":{"block":"aeaqcaibaeaqcaibaeaqcaibae","name":"n"}}
+    rr 
+    r /block_rename
+Op
+  {"block_rename":{"block":"aeaqcaibaeaqcaibaeaqcaibae","name":"n","apart":{"had":"o"}}}
+    rr 
+    r /block_rename
+    r /block_rename/apart
+Op
+  {"block_tag":{"block":"aeaqcaibaeaqcaibaeaqcaibae","add":["build"],"remove":["old"]}}
+    rr 
+    r /block_tag
+Op
+  {"block_notices":{"block":"aeaqcaibaeaqcaibaeaqcaibae","notices":"on"}}
+    rr 
+    r /block_notices
+    rr /block_notices/notices
+Op
+  {"set_reach":{"block":"aeaqcaibaeaqcaibaeaqcaibae","reach":"owner_only"}}
+    rr 
+    r /set_reach
+    rr /set_reach/reach
+Op
+  {"set_acts_for":{"block":"aeaqcaibaeaqcaibaeaqcaibae","acts_for":"shared"}}
+    rr 
+    r /set_acts_for
+    rr /set_acts_for/acts_for
+Op
+  {"rebind":{"block":"aeaqcaibaeaqcaibaeaqcaibae","bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"}}}
+    rr 
+    r /rebind
+    r /rebind/runs_in
+Op
+  {"undo_close":{"close":"b4hq6dypb4hq6dypb4hq6dypb4"}}
+    rr 
+    r /undo_close
+Op
+  {"stop_run":{"block":"aeaqcaibaeaqcaibaeaqcaibae","run":2,"force":true}}
+    rr 
+    r /stop_run
+Op
+  {"run_again":{"block":"aeaqcaibaeaqcaibaeaqcaibae","expected":2,"options_digest":"aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq"}}
+    rr 
+    r /run_again
+Op
+  {"undo":{"original":"b4hq6dypb4hq6dypb4hq6dypb4"}}
+    rr 
+    r /undo
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"new_tab":{"session":"aeaqcaibaeaqcaibaeaqcaibae","index":1,"name":"n"}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/new_tab
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"beside":{"block":"aeaqcaibaeaqcaibaeaqcaibae","side":"left","share":5000}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/beside
+    rr /place/at/beside/side
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"beside":{"block":"aeaqcaibaeaqcaibaeaqcaibae","side":"right","share":5000}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/beside
+    rr /place/at/beside/side
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"beside":{"block":"aeaqcaibaeaqcaibaeaqcaibae","side":"above","share":5000}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/beside
+    rr /place/at/beside/side
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"beside":{"block":"aeaqcaibaeaqcaibaeaqcaibae","side":"below","share":5000}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/beside
+    rr /place/at/beside/side
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"stack":{"with":"aeaqcaibaeaqcaibaeaqcaibae"}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/stack
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"edge":{"tab":"aeaqcaibaeaqcaibaeaqcaibae","side":"right","share":2500}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/edge
+    rr /place/at/edge/side
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"instead_of":{"block":"aeaqcaibaeaqcaibaeaqcaibae"}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/instead_of
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"detached":{"session":"aeaqcaibaeaqcaibaeaqcaibae","why":"not_placed"}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/detached
+    rr /place/at/detached/why
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"detached":{"session":"aeaqcaibaeaqcaibaeaqcaibae","why":"hidden"}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/detached
+    rr /place/at/detached/why
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"detached":{"session":"aeaqcaibaeaqcaibaeaqcaibae","why":"no_view"}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/detached
+    rr /place/at/detached/why
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"detached":{"session":"aeaqcaibaeaqcaibaeaqcaibae","why":{"shown_with":{"block":"aeaqcaibaeaqcaibaeaqcaibae"}}}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/detached
+    rr /place/at/detached/why
+    r /place/at/detached/why/shown_with
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"detached":{"session":"aeaqcaibaeaqcaibaeaqcaibae","why":{"popup":{"client":"4"}}}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/detached
+    rr /place/at/detached/why
+    r /place/at/detached/why/popup
+Op
+  {"place":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":{"detached":{"session":"aeaqcaibaeaqcaibaeaqcaibae","why":{"shown_on":{"host":"xo53xo53xo53xo53xo53xo53xm"}}}}}}
+    rr 
+    r /place
+    rr /place/at
+    r /place/at/detached
+    rr /place/at/detached/why
+    r /place/at/detached/why/shown_on
+Op
+  {"close":{"target":{"block":"aeaqcaibaeaqcaibaeaqcaibae"},"undo_for_ms":5000,"only_if_empty":true,"force":true}}
+    rr 
+    r /close
+    rr /close/target
+Op
+  {"close":{"target":{"tab":"aeaqcaibaeaqcaibaeaqcaibae"},"undo_for_ms":5000,"only_if_empty":true,"force":true}}
+    rr 
+    r /close
+    rr /close/target
+Op
+  {"close":{"target":{"session":"aeaqcaibaeaqcaibaeaqcaibae"},"undo_for_ms":5000,"only_if_empty":true,"force":true}}
+    rr 
+    r /close
+    rr /close/target
+Attribution
+  {"party":{"principal":"owner"},"evidence":"issued","label":"Anna"}
+    k 
+    kk /party
+    kk /party/principal
+    kk /evidence
+Attribution
+  {"party":{"principal":{"credential":"phone"}},"evidence":"same_session","label":"Anna"}
+    k 
+    kk /party
+    kk /party/principal
+    kk /evidence
+Attribution
+  {"party":{"principal":"system"},"evidence":"imported","label":"Anna"}
+    k 
+    kk /party
+    kk /party/principal
+    kk /evidence
+Attribution
+  {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
+    k 
+    kk /party
+    r /party/block
+    kk /evidence
+    k /evidence/relayed
+Attribution
+  {"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"evidence":{"vouched":{"by":"acme.board"}},"label":"Anna"}
+    k 
+    kk /party
+    k /party/outside
+    kk /party/outside/kind
+    kk /evidence
+    k /evidence/vouched
+Attribution
+  {"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"agent"}},"evidence":"unconfirmed","label":"Anna"}
+    k 
+    kk /party
+    k /party/outside
+    kk /party/outside/kind
+    kk /evidence
+Attribution
+  {"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"program"}},"evidence":"unconfirmed","label":"Anna"}
+    k 
+    kk /party
+    k /party/outside
+    kk /party/outside/kind
+    kk /evidence
+Attribution
+  {"party":"unknown","evidence":"unconfirmed","label":"Anna"}
+    k 
+    kk /party
+    kk /evidence
+ProcIdentity
+  {"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}
+    k 
+Outcome
+  {"exited":{"code":1}}
+    kk 
+    k /exited
+Outcome
+  {"signaled":{"signal":9}}
+    kk 
+    k /signaled
+Outcome
+  {"finished":{"ok":true}}
+    kk 
+    k /finished
+Outcome
+  {"not_started":{"stage":"open","errno":2}}
+    kk 
+    k /not_started
+Outcome
+  "unobserved"
+    kk 
+Target
+  "host"
+    rr 
+Target
+  {"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}}
+    rr 
+    r /block
+Target
+  {"creator":"acme.board"}
+    rr 
+DataAt
+  "host"
+    rr 
+DataAt
+  {"session":"aeaqcaibaeaqcaibaeaqcaibae"}
+    rr 
+DataAt
+  {"tab":"aeaqcaibaeaqcaibaeaqcaibae"}
+    rr 
+DataAt
+  {"block":"aeaqcaibaeaqcaibaeaqcaibae"}
+    rr 
+Subscription
+  {"host":true,"every_session":true,"sessions":[{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","session":"aeaqcaibaeaqcaibaeaqcaibae"}],"blocks":[{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}]}
+    r 
+    r /sessions/0
+    r /blocks/0
+HostView
+  {"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","server":"kfivcukrkfivcukrkfivcukrke","name":"studio","intake":"beeqscijbeeqscijbeeqscijbe","opens":"work","live":3,"sessions":[{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","session":{"key":"aeaqcaibaeaqcaibaeaqcaibae","name":"work","lifetime":"persistent","awaiting":true,"place":4096,"tabs":["aeaqcaibaeaqcaibaeaqcaibae","aibaeaqcaibaeaqcaibaeaqcai"],"view":40,"attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"created":1,"needs":["later"],"revision":6},"blocks":4,"needs_you":1,"unseen":2,"shown_at":8}],"hosts":[{"host":"xo53xo53xo53xo53xo53xo53xm","name":"studio","link":"up","note":"n"},{"host":"xo53xo53xo53xo53xo53xo53xm","name":"studio","link":"unreachable","note":"n"},{"host":"xo53xo53xo53xo53xo53xo53xm","name":"studio","link":"needs_update","note":"n"},{"host":"xo53xo53xo53xo53xo53xo53xm","name":"studio","link":"different_host","note":"n"}],"clients":[{"client":{"id":1,"name":"tui"},"platform":"macos","session":"aeaqcaibaeaqcaibaeaqcaibae","tab":"aeaqcaibaeaqcaibaeaqcaibae","block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"zoomed":true,"features":["open_link"]}],"owed":[{"host":"xo53xo53xo53xo53xo53xo53xm","block":"aeaqcaibaeaqcaibaeaqcaibae","close":"b4hq6dypb4hq6dypb4hq6dypb4","since":5,"force":true}],"stops":[{"block":"aeaqcaibaeaqcaibaeaqcaibae","creator":"acme.board","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"starting","started":3,"ended":4,"outcome":{"exited":{"code":1}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"asking","why":"there is no browser here"},"ends_with":"itself","bound_to":"aibaeaqcaibaeaqcaibaeaqcai","close":"b4hq6dypb4hq6dypb4hq6dypb4","since":5,"force":true}]}
+    k 
+    k /sessions/0
+    k /sessions/0/session
+    rr /sessions/0/session/lifetime
+    k /sessions/0/session/attrs
+    k /sessions/0/session/attrs/repository
+    k /hosts/0
+    kk /hosts/0/link
+    k /hosts/1
+    kk /hosts/1/link
+    k /hosts/2
+    kk /hosts/2/link
+    k /hosts/3
+    kk /hosts/3/link
+    k /clients/0
+    k /clients/0/client
+    r /clients/0/block
+    k /owed/0
+    k /stops/0
+    k /stops/0/run
+    rr /stops/0/run/state
+    kk /stops/0/run/outcome
+    k /stops/0/run/outcome/exited
+    k /stops/0/run/proc
+    kk /stops/0/run/stop
+    rr /stops/0/ends_with
+SessionView
+  {"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","server":"kfivcukrkfivcukrkfivcukrke","view":40,"live":9,"session":{"key":"aeaqcaibaeaqcaibaeaqcaibae","name":"work","lifetime":"persistent","awaiting":true,"place":4096,"tabs":["aeaqcaibaeaqcaibaeaqcaibae","aibaeaqcaibaeaqcaibaeaqcai"],"view":40,"attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"created":1,"needs":["later"],"revision":6},"tabs":[{"key":"aeaqcaibaeaqcaibaeaqcaibae","session":"aeaqcaibaeaqcaibaeaqcaibae","name":"build","locked":true,"layout":{"split":{"axis":"row","share":2500,"first":{"leaf":{"blocks":["aeaqcaibaeaqcaibaeaqcaibae"],"front":0}},"second":{"split":{"axis":"column","share":5000,"first":{"leaf":{"blocks":["aibaeaqcaibaeaqcaibaeaqcai"],"front":0}},"second":{"leaf":{"blocks":["ambqgaydambqgaydambqgaydam"],"front":0}}}}}},"needs":["later"],"revision":3}],"blocks":[{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":"here","borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"server","holds_server":false,"converses":true},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","tags":["build","ci"],"notices":"unread_only","detached":{"why":"not_placed","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"chosen":{"name":true,"reach":true},"acts_for":"unknown","reach":"owner_only","created":3,"on_end":"remove","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"starting","started":3,"ended":4,"outcome":{"exited":{"code":1}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"asking","why":"there is no browser here"},"external":"their id","needs":["later"],"revision":12},"down":{"why":"not_installed","note":"open the app","again":9},"status":{"title":"t","activity":"unknown","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"size":{"size":{"width":80,"height":24,"unit":"none","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"open_link","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}],"unseen":{"what":"output","since":8},"finished":8},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":{"on":"xo53xo53xo53xo53xo53xo53xm"},"borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","tags":["build","ci"],"notices":"off","detached":{"why":"hidden","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"principal":{"credential":"phone"}},"evidence":"same_session","label":"Anna"},"chosen":{"name":true,"reach":true},"acts_for":{"one":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"}},"reach":"granted","created":3,"on_end":"keep","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"running","started":3,"ended":4,"outcome":{"signaled":{"signal":9}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"force","why":"there is no browser here"},"external":"their id","needs":["later"],"revision":12},"down":{"why":"creator_away","note":"open the app","again":9},"status":{"title":"t","activity":"idle","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"size":{"size":{"width":80,"height":24,"unit":"cells","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"open_link","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}],"unseen":{"what":"bell","since":8},"finished":8},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":{"unmatched":{"host_name":"studio","old_id":7}},"borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"itself","holds_server":false,"converses":true},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","tags":["build","ci"],"notices":"unread_only","detached":{"why":"no_view","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"principal":"system"},"evidence":"imported","label":"Anna"},"chosen":{"name":true,"reach":true},"acts_for":"shared","reach":"owner_only","created":3,"on_end":"remove","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"stopping","started":3,"ended":4,"outcome":{"finished":{"ok":true}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"asking","why":"there is no browser here"},"external":"their id","needs":["later"],"revision":12},"down":{"why":"overloaded","note":"open the app","again":9},"status":{"title":"t","activity":"working","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"size":{"size":{"width":80,"height":24,"unit":"pixels","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"open_link","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}],"unseen":{"what":"finished","since":8},"finished":8},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":"here","borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"server","holds_server":false,"converses":true},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","tags":["build","ci"],"notices":"off","detached":{"why":{"shown_with":{"block":"aeaqcaibaeaqcaibaeaqcaibae"}},"since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"},"chosen":{"name":true,"reach":true},"acts_for":"unknown","reach":"granted","created":3,"on_end":"keep","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"ended","started":3,"ended":4,"outcome":{"not_started":{"stage":"open","errno":2}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"force","why":"there is no browser here"},"external":"their id","needs":["later"],"revision":12},"down":{"why":"host_unreachable","note":"open the app","again":9},"status":{"title":"t","activity":"needs_you","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"size":{"size":{"width":80,"height":24,"unit":"none","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"open_link","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}],"unseen":{"what":"output","since":8},"finished":8},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":{"on":"xo53xo53xo53xo53xo53xo53xm"},"borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","tags":["build","ci"],"notices":"unread_only","detached":{"why":{"popup":{"client":"4"}},"since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"evidence":{"vouched":{"by":"acme.board"}},"label":"Anna"},"chosen":{"name":true,"reach":true},"acts_for":{"one":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"}},"reach":"owner_only","created":3,"on_end":"remove","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"failed","started":3,"ended":4,"outcome":"unobserved","proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"asking","why":"there is no browser here"},"external":"their id","needs":["later"],"revision":12},"down":{"why":"not_installed","note":"open the app","again":9},"status":{"title":"t","activity":"done","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"size":{"size":{"width":80,"height":24,"unit":"cells","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"open_link","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}],"unseen":{"what":"bell","since":8},"finished":8},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":{"unmatched":{"host_name":"studio","old_id":7}},"borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"itself","holds_server":false,"converses":true},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","tags":["build","ci"],"notices":"off","detached":{"why":{"shown_on":{"host":"xo53xo53xo53xo53xo53xo53xm"}},"since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"agent"}},"evidence":"unconfirmed","label":"Anna"},"chosen":{"name":true,"reach":true},"acts_for":"shared","reach":"granted","created":3,"on_end":"keep","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"lost","started":3,"ended":4,"outcome":{"exited":{"code":1}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"force","why":"there is no browser here"},"external":"their id","needs":["later"],"revision":12},"down":{"why":"creator_away","note":"open the app","again":9},"status":{"title":"t","activity":"unknown","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"size":{"size":{"width":80,"height":24,"unit":"pixels","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"open_link","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}],"unseen":{"what":"finished","since":8},"finished":8},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":"here","borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"server","holds_server":false,"converses":true},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","tags":["build","ci"],"notices":"unread_only","detached":{"why":"not_placed","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"program"}},"evidence":"unconfirmed","label":"Anna"},"chosen":{"name":true,"reach":true},"acts_for":"unknown","reach":"owner_only","created":3,"on_end":"remove","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"starting","started":3,"ended":4,"outcome":{"signaled":{"signal":9}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"asking","why":"there is no browser here"},"external":"their id","needs":["later"],"revision":12},"down":{"why":"overloaded","note":"open the app","again":9},"status":{"title":"t","activity":"idle","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"size":{"size":{"width":80,"height":24,"unit":"none","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"open_link","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}],"unseen":{"what":"output","since":8},"finished":8},{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":{"on":"xo53xo53xo53xo53xo53xo53xm"},"borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","tags":["build","ci"],"notices":"off","detached":{"why":"hidden","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":"unknown","evidence":"unconfirmed","label":"Anna"},"chosen":{"name":true,"reach":true},"acts_for":{"one":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"}},"reach":"granted","created":3,"on_end":"keep","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"running","started":3,"ended":4,"outcome":{"finished":{"ok":true}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"force","why":"there is no browser here"},"external":"their id","needs":["later"],"revision":12},"down":{"why":"host_unreachable","note":"open the app","again":9},"status":{"title":"t","activity":"working","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"size":{"size":{"width":80,"height":24,"unit":"cells","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]},"lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9},"asks":[{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true},{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"open_link","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}],"unseen":{"what":"bell","since":8},"finished":8}],"closes":[{"close":"b4hq6dypb4hq6dypb4hq6dypb4","by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"target":{"block":"aeaqcaibaeaqcaibaeaqcaibae"},"asked":5,"until":9,"force":true},{"close":"b4hq6dypb4hq6dypb4hq6dypb4","by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"target":{"tab":"aeaqcaibaeaqcaibaeaqcaibae"},"asked":5,"until":9,"force":true},{"close":"b4hq6dypb4hq6dypb4hq6dypb4","by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"target":{"session":"aeaqcaibaeaqcaibaeaqcaibae"},"asked":5,"until":9,"force":true}],"left":[{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":"closed"},{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":"withdrawn"},{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":{"moved":{"to":"aibaeaqcaibaeaqcaibaeaqcai"}}},{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":"unshown"},{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":"replaced"},{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":{"ended":{"outcome":{"exited":{"code":1}}}}},{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":{"ended":{"outcome":{"signaled":{"signal":9}}}}},{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":{"ended":{"outcome":{"finished":{"ok":true}}}}},{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":{"ended":{"outcome":{"not_started":{"stage":"open","errno":2}}}}},{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":{"ended":{"outcome":"unobserved"}}}],"last_shown":{"tab":"aeaqcaibaeaqcaibaeaqcaibae","block":"aeaqcaibaeaqcaibaeaqcaibae"}}
+    k 
+    k /session
+    rr /session/lifetime
+    k /session/attrs
+    k /session/attrs/repository
+    k /tabs/0
+    rr /tabs/0/layout
+    k /tabs/0/layout/split
+    rr /tabs/0/layout/split/axis
+    rr /tabs/0/layout/split/first
+    k /tabs/0/layout/split/first/leaf
+    rr /tabs/0/layout/split/second
+    k /tabs/0/layout/split/second/split
+    rr /tabs/0/layout/split/second/split/axis
+    rr /tabs/0/layout/split/second/split/first
+    k /tabs/0/layout/split/second/split/first/leaf
+    rr /tabs/0/layout/split/second/split/second
+    k /tabs/0/layout/split/second/split/second/leaf
+    k /blocks/0
+    k /blocks/0/block
+    rr /blocks/0/block/home
+    k /blocks/0/block/facts
+    rr /blocks/0/block/facts/ends_with
+    k /blocks/0/block/made_by
+    kk /blocks/0/block/notices
+    k /blocks/0/block/detached
+    kk /blocks/0/block/detached/why
+    r /blocks/0/block/runs_in
+    k /blocks/0/block/started_by
+    kk /blocks/0/block/started_by/party
+    kk /blocks/0/block/started_by/party/principal
+    kk /blocks/0/block/started_by/evidence
+    k /blocks/0/block/chosen
+    kk /blocks/0/block/acts_for
+    rr /blocks/0/block/reach
+    rr /blocks/0/block/on_end
+    k /blocks/0/block/run
+    rr /blocks/0/block/run/state
+    kk /blocks/0/block/run/outcome
+    k /blocks/0/block/run/outcome/exited
+    k /blocks/0/block/run/proc
+    kk /blocks/0/block/run/stop
+    k /blocks/0/down
+    kk /blocks/0/down/why
+    k /blocks/0/status
+    kk /blocks/0/status/activity
+    k /blocks/0/status/progress
+    k /blocks/0/size
+    k /blocks/0/size/size
+    kk /blocks/0/size/size/unit
+    k /blocks/0/size/owner
+    k /blocks/0/size/waiting/0
+    k /blocks/0/lease
+    k /blocks/0/lease/holder
+    k /blocks/0/lease/by
+    kk /blocks/0/lease/by/party
+    kk /blocks/0/lease/by/party/principal
+    kk /blocks/0/lease/by/evidence
+    k /blocks/0/asks/0
+    kk /blocks/0/asks/0/form
+    kk /blocks/0/asks/0/answer_by
+    k /blocks/0/asks/1
+    kk /blocks/0/asks/1/form
+    k /blocks/0/asks/1/form/choice
+    k /blocks/0/asks/1/form/choice/options/0
+    kk /blocks/0/asks/1/answer_by
+    k /blocks/0/asks/2
+    kk /blocks/0/asks/2/form
+    k /blocks/0/asks/2/form/text
+    kk /blocks/0/asks/2/answer_by
+    k /blocks/0/asks/3
+    kk /blocks/0/asks/3/form
+    k /blocks/0/asks/3/form/several
+    k /blocks/0/asks/3/form/several/items/0
+    kk /blocks/0/asks/3/form/several/items/0/form
+    kk /blocks/0/asks/3/answer_by
+    k /blocks/0/asks/4
+    kk /blocks/0/asks/4/form
+    k /blocks/0/asks/4/form/fields
+    kk /blocks/0/asks/4/answer_by
+    k /blocks/0/asks/5
+    kk /blocks/0/asks/5/form
+    kk /blocks/0/asks/5/answer_by
+    k /blocks/0/unseen
+    kk /blocks/0/unseen/what
+    k /blocks/1
+    k /blocks/1/block
+    rr /blocks/1/block/home
+    k /blocks/1/block/facts
+    rr /blocks/1/block/facts/ends_with
+    k /blocks/1/block/made_by
+    kk /blocks/1/block/notices
+    k /blocks/1/block/detached
+    kk /blocks/1/block/detached/why
+    r /blocks/1/block/runs_in
+    k /blocks/1/block/started_by
+    kk /blocks/1/block/started_by/party
+    kk /blocks/1/block/started_by/party/principal
+    kk /blocks/1/block/started_by/evidence
+    k /blocks/1/block/chosen
+    kk /blocks/1/block/acts_for
+    k /blocks/1/block/acts_for/one
+    kk /blocks/1/block/acts_for/one/party
+    kk /blocks/1/block/acts_for/one/party/principal
+    kk /blocks/1/block/acts_for/one/evidence
+    rr /blocks/1/block/reach
+    rr /blocks/1/block/on_end
+    k /blocks/1/block/run
+    rr /blocks/1/block/run/state
+    kk /blocks/1/block/run/outcome
+    k /blocks/1/block/run/outcome/signaled
+    k /blocks/1/block/run/proc
+    kk /blocks/1/block/run/stop
+    k /blocks/1/down
+    kk /blocks/1/down/why
+    k /blocks/1/status
+    kk /blocks/1/status/activity
+    k /blocks/1/status/progress
+    k /blocks/1/size
+    k /blocks/1/size/size
+    kk /blocks/1/size/size/unit
+    k /blocks/1/size/owner
+    k /blocks/1/size/waiting/0
+    k /blocks/1/lease
+    k /blocks/1/lease/holder
+    k /blocks/1/lease/by
+    kk /blocks/1/lease/by/party
+    kk /blocks/1/lease/by/party/principal
+    kk /blocks/1/lease/by/evidence
+    k /blocks/1/asks/0
+    kk /blocks/1/asks/0/form
+    kk /blocks/1/asks/0/answer_by
+    k /blocks/1/asks/1
+    kk /blocks/1/asks/1/form
+    k /blocks/1/asks/1/form/choice
+    k /blocks/1/asks/1/form/choice/options/0
+    kk /blocks/1/asks/1/answer_by
+    k /blocks/1/asks/2
+    kk /blocks/1/asks/2/form
+    k /blocks/1/asks/2/form/text
+    kk /blocks/1/asks/2/answer_by
+    k /blocks/1/asks/3
+    kk /blocks/1/asks/3/form
+    k /blocks/1/asks/3/form/several
+    k /blocks/1/asks/3/form/several/items/0
+    kk /blocks/1/asks/3/form/several/items/0/form
+    kk /blocks/1/asks/3/answer_by
+    k /blocks/1/asks/4
+    kk /blocks/1/asks/4/form
+    k /blocks/1/asks/4/form/fields
+    kk /blocks/1/asks/4/answer_by
+    k /blocks/1/asks/5
+    kk /blocks/1/asks/5/form
+    kk /blocks/1/asks/5/answer_by
+    k /blocks/1/unseen
+    kk /blocks/1/unseen/what
+    k /blocks/2
+    k /blocks/2/block
+    rr /blocks/2/block/home
+    r /blocks/2/block/home/unmatched
+    k /blocks/2/block/facts
+    rr /blocks/2/block/facts/ends_with
+    k /blocks/2/block/made_by
+    kk /blocks/2/block/notices
+    k /blocks/2/block/detached
+    kk /blocks/2/block/detached/why
+    r /blocks/2/block/runs_in
+    k /blocks/2/block/started_by
+    kk /blocks/2/block/started_by/party
+    kk /blocks/2/block/started_by/party/principal
+    kk /blocks/2/block/started_by/evidence
+    k /blocks/2/block/chosen
+    kk /blocks/2/block/acts_for
+    rr /blocks/2/block/reach
+    rr /blocks/2/block/on_end
+    k /blocks/2/block/run
+    rr /blocks/2/block/run/state
+    kk /blocks/2/block/run/outcome
+    k /blocks/2/block/run/outcome/finished
+    k /blocks/2/block/run/proc
+    kk /blocks/2/block/run/stop
+    k /blocks/2/down
+    kk /blocks/2/down/why
+    k /blocks/2/status
+    kk /blocks/2/status/activity
+    k /blocks/2/status/progress
+    k /blocks/2/size
+    k /blocks/2/size/size
+    kk /blocks/2/size/size/unit
+    k /blocks/2/size/owner
+    k /blocks/2/size/waiting/0
+    k /blocks/2/lease
+    k /blocks/2/lease/holder
+    k /blocks/2/lease/by
+    kk /blocks/2/lease/by/party
+    kk /blocks/2/lease/by/party/principal
+    kk /blocks/2/lease/by/evidence
+    k /blocks/2/asks/0
+    kk /blocks/2/asks/0/form
+    kk /blocks/2/asks/0/answer_by
+    k /blocks/2/asks/1
+    kk /blocks/2/asks/1/form
+    k /blocks/2/asks/1/form/choice
+    k /blocks/2/asks/1/form/choice/options/0
+    kk /blocks/2/asks/1/answer_by
+    k /blocks/2/asks/2
+    kk /blocks/2/asks/2/form
+    k /blocks/2/asks/2/form/text
+    kk /blocks/2/asks/2/answer_by
+    k /blocks/2/asks/3
+    kk /blocks/2/asks/3/form
+    k /blocks/2/asks/3/form/several
+    k /blocks/2/asks/3/form/several/items/0
+    kk /blocks/2/asks/3/form/several/items/0/form
+    kk /blocks/2/asks/3/answer_by
+    k /blocks/2/asks/4
+    kk /blocks/2/asks/4/form
+    k /blocks/2/asks/4/form/fields
+    kk /blocks/2/asks/4/answer_by
+    k /blocks/2/asks/5
+    kk /blocks/2/asks/5/form
+    kk /blocks/2/asks/5/answer_by
+    k /blocks/2/unseen
+    kk /blocks/2/unseen/what
+    k /blocks/3
+    k /blocks/3/block
+    rr /blocks/3/block/home
+    k /blocks/3/block/facts
+    rr /blocks/3/block/facts/ends_with
+    k /blocks/3/block/made_by
+    kk /blocks/3/block/notices
+    k /blocks/3/block/detached
+    kk /blocks/3/block/detached/why
+    k /blocks/3/block/detached/why/shown_with
+    r /blocks/3/block/runs_in
+    k /blocks/3/block/started_by
+    kk /blocks/3/block/started_by/party
+    r /blocks/3/block/started_by/party/block
+    kk /blocks/3/block/started_by/evidence
+    k /blocks/3/block/started_by/evidence/relayed
+    k /blocks/3/block/chosen
+    kk /blocks/3/block/acts_for
+    rr /blocks/3/block/reach
+    rr /blocks/3/block/on_end
+    k /blocks/3/block/run
+    rr /blocks/3/block/run/state
+    kk /blocks/3/block/run/outcome
+    k /blocks/3/block/run/outcome/not_started
+    k /blocks/3/block/run/proc
+    kk /blocks/3/block/run/stop
+    k /blocks/3/down
+    kk /blocks/3/down/why
+    k /blocks/3/status
+    kk /blocks/3/status/activity
+    k /blocks/3/status/progress
+    k /blocks/3/size
+    k /blocks/3/size/size
+    kk /blocks/3/size/size/unit
+    k /blocks/3/size/owner
+    k /blocks/3/size/waiting/0
+    k /blocks/3/lease
+    k /blocks/3/lease/holder
+    k /blocks/3/lease/by
+    kk /blocks/3/lease/by/party
+    kk /blocks/3/lease/by/party/principal
+    kk /blocks/3/lease/by/evidence
+    k /blocks/3/asks/0
+    kk /blocks/3/asks/0/form
+    kk /blocks/3/asks/0/answer_by
+    k /blocks/3/asks/1
+    kk /blocks/3/asks/1/form
+    k /blocks/3/asks/1/form/choice
+    k /blocks/3/asks/1/form/choice/options/0
+    kk /blocks/3/asks/1/answer_by
+    k /blocks/3/asks/2
+    kk /blocks/3/asks/2/form
+    k /blocks/3/asks/2/form/text
+    kk /blocks/3/asks/2/answer_by
+    k /blocks/3/asks/3
+    kk /blocks/3/asks/3/form
+    k /blocks/3/asks/3/form/several
+    k /blocks/3/asks/3/form/several/items/0
+    kk /blocks/3/asks/3/form/several/items/0/form
+    kk /blocks/3/asks/3/answer_by
+    k /blocks/3/asks/4
+    kk /blocks/3/asks/4/form
+    k /blocks/3/asks/4/form/fields
+    kk /blocks/3/asks/4/answer_by
+    k /blocks/3/asks/5
+    kk /blocks/3/asks/5/form
+    kk /blocks/3/asks/5/answer_by
+    k /blocks/3/unseen
+    kk /blocks/3/unseen/what
+    k /blocks/4
+    k /blocks/4/block
+    rr /blocks/4/block/home
+    k /blocks/4/block/facts
+    rr /blocks/4/block/facts/ends_with
+    k /blocks/4/block/made_by
+    kk /blocks/4/block/notices
+    k /blocks/4/block/detached
+    kk /blocks/4/block/detached/why
+    k /blocks/4/block/detached/why/popup
+    r /blocks/4/block/runs_in
+    k /blocks/4/block/started_by
+    kk /blocks/4/block/started_by/party
+    k /blocks/4/block/started_by/party/outside
+    kk /blocks/4/block/started_by/party/outside/kind
+    kk /blocks/4/block/started_by/evidence
+    k /blocks/4/block/started_by/evidence/vouched
+    k /blocks/4/block/chosen
+    kk /blocks/4/block/acts_for
+    k /blocks/4/block/acts_for/one
+    kk /blocks/4/block/acts_for/one/party
+    kk /blocks/4/block/acts_for/one/party/principal
+    kk /blocks/4/block/acts_for/one/evidence
+    rr /blocks/4/block/reach
+    rr /blocks/4/block/on_end
+    k /blocks/4/block/run
+    rr /blocks/4/block/run/state
+    kk /blocks/4/block/run/outcome
+    k /blocks/4/block/run/proc
+    kk /blocks/4/block/run/stop
+    k /blocks/4/down
+    kk /blocks/4/down/why
+    k /blocks/4/status
+    kk /blocks/4/status/activity
+    k /blocks/4/status/progress
+    k /blocks/4/size
+    k /blocks/4/size/size
+    kk /blocks/4/size/size/unit
+    k /blocks/4/size/owner
+    k /blocks/4/size/waiting/0
+    k /blocks/4/lease
+    k /blocks/4/lease/holder
+    k /blocks/4/lease/by
+    kk /blocks/4/lease/by/party
+    kk /blocks/4/lease/by/party/principal
+    kk /blocks/4/lease/by/evidence
+    k /blocks/4/asks/0
+    kk /blocks/4/asks/0/form
+    kk /blocks/4/asks/0/answer_by
+    k /blocks/4/asks/1
+    kk /blocks/4/asks/1/form
+    k /blocks/4/asks/1/form/choice
+    k /blocks/4/asks/1/form/choice/options/0
+    kk /blocks/4/asks/1/answer_by
+    k /blocks/4/asks/2
+    kk /blocks/4/asks/2/form
+    k /blocks/4/asks/2/form/text
+    kk /blocks/4/asks/2/answer_by
+    k /blocks/4/asks/3
+    kk /blocks/4/asks/3/form
+    k /blocks/4/asks/3/form/several
+    k /blocks/4/asks/3/form/several/items/0
+    kk /blocks/4/asks/3/form/several/items/0/form
+    kk /blocks/4/asks/3/answer_by
+    k /blocks/4/asks/4
+    kk /blocks/4/asks/4/form
+    k /blocks/4/asks/4/form/fields
+    kk /blocks/4/asks/4/answer_by
+    k /blocks/4/asks/5
+    kk /blocks/4/asks/5/form
+    kk /blocks/4/asks/5/answer_by
+    k /blocks/4/unseen
+    kk /blocks/4/unseen/what
+    k /blocks/5
+    k /blocks/5/block
+    rr /blocks/5/block/home
+    r /blocks/5/block/home/unmatched
+    k /blocks/5/block/facts
+    rr /blocks/5/block/facts/ends_with
+    k /blocks/5/block/made_by
+    kk /blocks/5/block/notices
+    k /blocks/5/block/detached
+    kk /blocks/5/block/detached/why
+    k /blocks/5/block/detached/why/shown_on
+    r /blocks/5/block/runs_in
+    k /blocks/5/block/started_by
+    kk /blocks/5/block/started_by/party
+    k /blocks/5/block/started_by/party/outside
+    kk /blocks/5/block/started_by/party/outside/kind
+    kk /blocks/5/block/started_by/evidence
+    k /blocks/5/block/chosen
+    kk /blocks/5/block/acts_for
+    rr /blocks/5/block/reach
+    rr /blocks/5/block/on_end
+    k /blocks/5/block/run
+    rr /blocks/5/block/run/state
+    kk /blocks/5/block/run/outcome
+    k /blocks/5/block/run/outcome/exited
+    k /blocks/5/block/run/proc
+    kk /blocks/5/block/run/stop
+    k /blocks/5/down
+    kk /blocks/5/down/why
+    k /blocks/5/status
+    kk /blocks/5/status/activity
+    k /blocks/5/status/progress
+    k /blocks/5/size
+    k /blocks/5/size/size
+    kk /blocks/5/size/size/unit
+    k /blocks/5/size/owner
+    k /blocks/5/size/waiting/0
+    k /blocks/5/lease
+    k /blocks/5/lease/holder
+    k /blocks/5/lease/by
+    kk /blocks/5/lease/by/party
+    kk /blocks/5/lease/by/party/principal
+    kk /blocks/5/lease/by/evidence
+    k /blocks/5/asks/0
+    kk /blocks/5/asks/0/form
+    kk /blocks/5/asks/0/answer_by
+    k /blocks/5/asks/1
+    kk /blocks/5/asks/1/form
+    k /blocks/5/asks/1/form/choice
+    k /blocks/5/asks/1/form/choice/options/0
+    kk /blocks/5/asks/1/answer_by
+    k /blocks/5/asks/2
+    kk /blocks/5/asks/2/form
+    k /blocks/5/asks/2/form/text
+    kk /blocks/5/asks/2/answer_by
+    k /blocks/5/asks/3
+    kk /blocks/5/asks/3/form
+    k /blocks/5/asks/3/form/several
+    k /blocks/5/asks/3/form/several/items/0
+    kk /blocks/5/asks/3/form/several/items/0/form
+    kk /blocks/5/asks/3/answer_by
+    k /blocks/5/asks/4
+    kk /blocks/5/asks/4/form
+    k /blocks/5/asks/4/form/fields
+    kk /blocks/5/asks/4/answer_by
+    k /blocks/5/asks/5
+    kk /blocks/5/asks/5/form
+    kk /blocks/5/asks/5/answer_by
+    k /blocks/5/unseen
+    kk /blocks/5/unseen/what
+    k /blocks/6
+    k /blocks/6/block
+    rr /blocks/6/block/home
+    k /blocks/6/block/facts
+    rr /blocks/6/block/facts/ends_with
+    k /blocks/6/block/made_by
+    kk /blocks/6/block/notices
+    k /blocks/6/block/detached
+    kk /blocks/6/block/detached/why
+    r /blocks/6/block/runs_in
+    k /blocks/6/block/started_by
+    kk /blocks/6/block/started_by/party
+    k /blocks/6/block/started_by/party/outside
+    kk /blocks/6/block/started_by/party/outside/kind
+    kk /blocks/6/block/started_by/evidence
+    k /blocks/6/block/chosen
+    kk /blocks/6/block/acts_for
+    rr /blocks/6/block/reach
+    rr /blocks/6/block/on_end
+    k /blocks/6/block/run
+    rr /blocks/6/block/run/state
+    kk /blocks/6/block/run/outcome
+    k /blocks/6/block/run/outcome/signaled
+    k /blocks/6/block/run/proc
+    kk /blocks/6/block/run/stop
+    k /blocks/6/down
+    kk /blocks/6/down/why
+    k /blocks/6/status
+    kk /blocks/6/status/activity
+    k /blocks/6/status/progress
+    k /blocks/6/size
+    k /blocks/6/size/size
+    kk /blocks/6/size/size/unit
+    k /blocks/6/size/owner
+    k /blocks/6/size/waiting/0
+    k /blocks/6/lease
+    k /blocks/6/lease/holder
+    k /blocks/6/lease/by
+    kk /blocks/6/lease/by/party
+    kk /blocks/6/lease/by/party/principal
+    kk /blocks/6/lease/by/evidence
+    k /blocks/6/asks/0
+    kk /blocks/6/asks/0/form
+    kk /blocks/6/asks/0/answer_by
+    k /blocks/6/asks/1
+    kk /blocks/6/asks/1/form
+    k /blocks/6/asks/1/form/choice
+    k /blocks/6/asks/1/form/choice/options/0
+    kk /blocks/6/asks/1/answer_by
+    k /blocks/6/asks/2
+    kk /blocks/6/asks/2/form
+    k /blocks/6/asks/2/form/text
+    kk /blocks/6/asks/2/answer_by
+    k /blocks/6/asks/3
+    kk /blocks/6/asks/3/form
+    k /blocks/6/asks/3/form/several
+    k /blocks/6/asks/3/form/several/items/0
+    kk /blocks/6/asks/3/form/several/items/0/form
+    kk /blocks/6/asks/3/answer_by
+    k /blocks/6/asks/4
+    kk /blocks/6/asks/4/form
+    k /blocks/6/asks/4/form/fields
+    kk /blocks/6/asks/4/answer_by
+    k /blocks/6/asks/5
+    kk /blocks/6/asks/5/form
+    kk /blocks/6/asks/5/answer_by
+    k /blocks/6/unseen
+    kk /blocks/6/unseen/what
+    k /blocks/7
+    k /blocks/7/block
+    rr /blocks/7/block/home
+    k /blocks/7/block/facts
+    rr /blocks/7/block/facts/ends_with
+    k /blocks/7/block/made_by
+    kk /blocks/7/block/notices
+    k /blocks/7/block/detached
+    kk /blocks/7/block/detached/why
+    r /blocks/7/block/runs_in
+    k /blocks/7/block/started_by
+    kk /blocks/7/block/started_by/party
+    kk /blocks/7/block/started_by/evidence
+    k /blocks/7/block/chosen
+    kk /blocks/7/block/acts_for
+    k /blocks/7/block/acts_for/one
+    kk /blocks/7/block/acts_for/one/party
+    kk /blocks/7/block/acts_for/one/party/principal
+    kk /blocks/7/block/acts_for/one/evidence
+    rr /blocks/7/block/reach
+    rr /blocks/7/block/on_end
+    k /blocks/7/block/run
+    rr /blocks/7/block/run/state
+    kk /blocks/7/block/run/outcome
+    k /blocks/7/block/run/outcome/finished
+    k /blocks/7/block/run/proc
+    kk /blocks/7/block/run/stop
+    k /blocks/7/down
+    kk /blocks/7/down/why
+    k /blocks/7/status
+    kk /blocks/7/status/activity
+    k /blocks/7/status/progress
+    k /blocks/7/size
+    k /blocks/7/size/size
+    kk /blocks/7/size/size/unit
+    k /blocks/7/size/owner
+    k /blocks/7/size/waiting/0
+    k /blocks/7/lease
+    k /blocks/7/lease/holder
+    k /blocks/7/lease/by
+    kk /blocks/7/lease/by/party
+    kk /blocks/7/lease/by/party/principal
+    kk /blocks/7/lease/by/evidence
+    k /blocks/7/asks/0
+    kk /blocks/7/asks/0/form
+    kk /blocks/7/asks/0/answer_by
+    k /blocks/7/asks/1
+    kk /blocks/7/asks/1/form
+    k /blocks/7/asks/1/form/choice
+    k /blocks/7/asks/1/form/choice/options/0
+    kk /blocks/7/asks/1/answer_by
+    k /blocks/7/asks/2
+    kk /blocks/7/asks/2/form
+    k /blocks/7/asks/2/form/text
+    kk /blocks/7/asks/2/answer_by
+    k /blocks/7/asks/3
+    kk /blocks/7/asks/3/form
+    k /blocks/7/asks/3/form/several
+    k /blocks/7/asks/3/form/several/items/0
+    kk /blocks/7/asks/3/form/several/items/0/form
+    kk /blocks/7/asks/3/answer_by
+    k /blocks/7/asks/4
+    kk /blocks/7/asks/4/form
+    k /blocks/7/asks/4/form/fields
+    kk /blocks/7/asks/4/answer_by
+    k /blocks/7/asks/5
+    kk /blocks/7/asks/5/form
+    kk /blocks/7/asks/5/answer_by
+    k /blocks/7/unseen
+    kk /blocks/7/unseen/what
+    k /closes/0
+    k /closes/0/by
+    kk /closes/0/by/party
+    kk /closes/0/by/party/principal
+    kk /closes/0/by/evidence
+    rr /closes/0/target
+    k /closes/1
+    k /closes/1/by
+    kk /closes/1/by/party
+    kk /closes/1/by/party/principal
+    kk /closes/1/by/evidence
+    rr /closes/1/target
+    k /closes/2
+    k /closes/2/by
+    kk /closes/2/by/party
+    kk /closes/2/by/party/principal
+    kk /closes/2/by/evidence
+    rr /closes/2/target
+    k /left/0
+    k /left/0/made_by
+    kk /left/0/why
+    k /left/1
+    k /left/1/made_by
+    kk /left/1/why
+    k /left/2
+    k /left/2/made_by
+    kk /left/2/why
+    k /left/2/why/moved
+    k /left/3
+    k /left/3/made_by
+    kk /left/3/why
+    k /left/4
+    k /left/4/made_by
+    kk /left/4/why
+    k /left/5
+    k /left/5/made_by
+    kk /left/5/why
+    k /left/5/why/ended
+    kk /left/5/why/ended/outcome
+    k /left/5/why/ended/outcome/exited
+    k /left/6
+    k /left/6/made_by
+    kk /left/6/why
+    k /left/6/why/ended
+    kk /left/6/why/ended/outcome
+    k /left/6/why/ended/outcome/signaled
+    k /left/7
+    k /left/7/made_by
+    kk /left/7/why
+    k /left/7/why/ended
+    kk /left/7/why/ended/outcome
+    k /left/7/why/ended/outcome/finished
+    k /left/8
+    k /left/8/made_by
+    kk /left/8/why
+    k /left/8/why/ended
+    kk /left/8/why/ended/outcome
+    k /left/8/why/ended/outcome/not_started
+    k /left/9
+    k /left/9/made_by
+    kk /left/9/why
+    k /left/9/why/ended
+    kk /left/9/why/ended/outcome
+    k /last_shown
+Looked
+  {"blocks":[{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"up_to":8}]}
+    r 
+    r /blocks/0
+    r /blocks/0/block
+Matches
+  {"blocks":[{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"alias":7,"name":"tests","session":"aeaqcaibaeaqcaibaeaqcaibae","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"}}]}
+    k 
+    k /blocks/0
+    r /blocks/0/block
+    k /blocks/0/made_by
+FlavorList
+  {"flavors":[{"made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"other_names":["big"],"title":"Wide","facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"itself","holds_server":false,"converses":true},"default":true}]}
+    k 
+    k /flavors/0
+    k /flavors/0/made_by
+    k /flavors/0/facts
+    rr /flavors/0/facts/ends_with
+CreatorList
+  {"creators":[{"name":"acme.board","declared":{"name":"acme.board","version":"1.2.0","contract":1,"requires":["later"],"takes_flavors":true,"flavors":[{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"input_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}],"size":"none","uses_ssh_keys":true,"knows_reader":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true}},{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"input_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}],"size":"cells","uses_ssh_keys":true,"knows_reader":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true}},{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"input_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}],"size":"pixels","uses_ssh_keys":true,"knows_reader":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true}}],"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000}]},"down":{"why":"creator_away","note":"open the app","again":9},"blocks":2,"opens":[{"flavor":"board","schemes":["https"],"formats":["text/plain"]}]}]}
+    k 
+    k /creators/0
+    k /creators/0/declared
+    k /creators/0/declared/flavors/0
+    k /creators/0/declared/flavors/0/open_need
+    kk /creators/0/declared/flavors/0/open_need/verbs/0
+    kk /creators/0/declared/flavors/0/open_need/verbs/1
+    kk /creators/0/declared/flavors/0/open_need/verbs/2
+    kk /creators/0/declared/flavors/0/open_need/verbs/3
+    kk /creators/0/declared/flavors/0/open_need/verbs/4
+    kk /creators/0/declared/flavors/0/open_need/verbs/5
+    kk /creators/0/declared/flavors/0/open_need/verbs/6
+    kk /creators/0/declared/flavors/0/open_need/verbs/7
+    kk /creators/0/declared/flavors/0/open_need/class
+    k /creators/0/declared/flavors/0/outputs/0
+    kk /creators/0/declared/flavors/0/outputs/0/delivery
+    k /creators/0/declared/flavors/0/outputs/0/watch
+    kk /creators/0/declared/flavors/0/outputs/0/watch/verbs/0
+    kk /creators/0/declared/flavors/0/outputs/0/watch/verbs/1
+    kk /creators/0/declared/flavors/0/outputs/0/watch/verbs/2
+    kk /creators/0/declared/flavors/0/outputs/0/watch/verbs/3
+    kk /creators/0/declared/flavors/0/outputs/0/watch/verbs/4
+    kk /creators/0/declared/flavors/0/outputs/0/watch/verbs/5
+    kk /creators/0/declared/flavors/0/outputs/0/watch/verbs/6
+    kk /creators/0/declared/flavors/0/outputs/0/watch/verbs/7
+    kk /creators/0/declared/flavors/0/outputs/0/watch/class
+    k /creators/0/declared/flavors/0/outputs/1
+    kk /creators/0/declared/flavors/0/outputs/1/delivery
+    k /creators/0/declared/flavors/0/outputs/1/watch
+    kk /creators/0/declared/flavors/0/outputs/1/watch/verbs/0
+    kk /creators/0/declared/flavors/0/outputs/1/watch/verbs/1
+    kk /creators/0/declared/flavors/0/outputs/1/watch/verbs/2
+    kk /creators/0/declared/flavors/0/outputs/1/watch/verbs/3
+    kk /creators/0/declared/flavors/0/outputs/1/watch/verbs/4
+    kk /creators/0/declared/flavors/0/outputs/1/watch/verbs/5
+    kk /creators/0/declared/flavors/0/outputs/1/watch/verbs/6
+    kk /creators/0/declared/flavors/0/outputs/1/watch/verbs/7
+    kk /creators/0/declared/flavors/0/outputs/1/watch/class
+    k /creators/0/declared/flavors/0/outputs/2
+    kk /creators/0/declared/flavors/0/outputs/2/delivery
+    k /creators/0/declared/flavors/0/outputs/2/watch
+    kk /creators/0/declared/flavors/0/outputs/2/watch/verbs/0
+    kk /creators/0/declared/flavors/0/outputs/2/watch/verbs/1
+    kk /creators/0/declared/flavors/0/outputs/2/watch/verbs/2
+    kk /creators/0/declared/flavors/0/outputs/2/watch/verbs/3
+    kk /creators/0/declared/flavors/0/outputs/2/watch/verbs/4
+    kk /creators/0/declared/flavors/0/outputs/2/watch/verbs/5
+    kk /creators/0/declared/flavors/0/outputs/2/watch/verbs/6
+    kk /creators/0/declared/flavors/0/outputs/2/watch/verbs/7
+    kk /creators/0/declared/flavors/0/outputs/2/watch/class
+    k /creators/0/declared/flavors/0/input_need
+    kk /creators/0/declared/flavors/0/input_need/verbs/0
+    kk /creators/0/declared/flavors/0/input_need/verbs/1
+    kk /creators/0/declared/flavors/0/input_need/verbs/2
+    kk /creators/0/declared/flavors/0/input_need/verbs/3
+    kk /creators/0/declared/flavors/0/input_need/verbs/4
+    kk /creators/0/declared/flavors/0/input_need/verbs/5
+    kk /creators/0/declared/flavors/0/input_need/verbs/6
+    kk /creators/0/declared/flavors/0/input_need/verbs/7
+    kk /creators/0/declared/flavors/0/input_need/class
+    k /creators/0/declared/flavors/0/methods/0
+    kk /creators/0/declared/flavors/0/methods/0/effect
+    k /creators/0/declared/flavors/0/methods/0/need
+    kk /creators/0/declared/flavors/0/methods/0/need/verbs/0
+    kk /creators/0/declared/flavors/0/methods/0/need/verbs/1
+    kk /creators/0/declared/flavors/0/methods/0/need/verbs/2
+    kk /creators/0/declared/flavors/0/methods/0/need/verbs/3
+    kk /creators/0/declared/flavors/0/methods/0/need/verbs/4
+    kk /creators/0/declared/flavors/0/methods/0/need/verbs/5
+    kk /creators/0/declared/flavors/0/methods/0/need/verbs/6
+    kk /creators/0/declared/flavors/0/methods/0/need/verbs/7
+    kk /creators/0/declared/flavors/0/methods/0/need/class
+    k /creators/0/declared/flavors/0/methods/0/names
+    k /creators/0/declared/flavors/0/methods/0/names/need
+    kk /creators/0/declared/flavors/0/methods/0/names/need/verbs/0
+    kk /creators/0/declared/flavors/0/methods/0/names/need/verbs/1
+    kk /creators/0/declared/flavors/0/methods/0/names/need/verbs/2
+    kk /creators/0/declared/flavors/0/methods/0/names/need/verbs/3
+    kk /creators/0/declared/flavors/0/methods/0/names/need/verbs/4
+    kk /creators/0/declared/flavors/0/methods/0/names/need/verbs/5
+    kk /creators/0/declared/flavors/0/methods/0/names/need/verbs/6
+    kk /creators/0/declared/flavors/0/methods/0/names/need/verbs/7
+    kk /creators/0/declared/flavors/0/methods/0/names/need/class
+    kk /creators/0/declared/flavors/0/methods/0/repeat
+    k /creators/0/declared/flavors/0/methods/1
+    kk /creators/0/declared/flavors/0/methods/1/effect
+    k /creators/0/declared/flavors/0/methods/1/need
+    kk /creators/0/declared/flavors/0/methods/1/need/verbs/0
+    kk /creators/0/declared/flavors/0/methods/1/need/verbs/1
+    kk /creators/0/declared/flavors/0/methods/1/need/verbs/2
+    kk /creators/0/declared/flavors/0/methods/1/need/verbs/3
+    kk /creators/0/declared/flavors/0/methods/1/need/verbs/4
+    kk /creators/0/declared/flavors/0/methods/1/need/verbs/5
+    kk /creators/0/declared/flavors/0/methods/1/need/verbs/6
+    kk /creators/0/declared/flavors/0/methods/1/need/verbs/7
+    kk /creators/0/declared/flavors/0/methods/1/need/class
+    k /creators/0/declared/flavors/0/methods/1/names
+    k /creators/0/declared/flavors/0/methods/1/names/need
+    kk /creators/0/declared/flavors/0/methods/1/names/need/verbs/0
+    kk /creators/0/declared/flavors/0/methods/1/names/need/verbs/1
+    kk /creators/0/declared/flavors/0/methods/1/names/need/verbs/2
+    kk /creators/0/declared/flavors/0/methods/1/names/need/verbs/3
+    kk /creators/0/declared/flavors/0/methods/1/names/need/verbs/4
+    kk /creators/0/declared/flavors/0/methods/1/names/need/verbs/5
+    kk /creators/0/declared/flavors/0/methods/1/names/need/verbs/6
+    kk /creators/0/declared/flavors/0/methods/1/names/need/verbs/7
+    kk /creators/0/declared/flavors/0/methods/1/names/need/class
+    kk /creators/0/declared/flavors/0/methods/1/repeat
+    k /creators/0/declared/flavors/0/methods/2
+    kk /creators/0/declared/flavors/0/methods/2/effect
+    k /creators/0/declared/flavors/0/methods/2/need
+    kk /creators/0/declared/flavors/0/methods/2/need/verbs/0
+    kk /creators/0/declared/flavors/0/methods/2/need/verbs/1
+    kk /creators/0/declared/flavors/0/methods/2/need/verbs/2
+    kk /creators/0/declared/flavors/0/methods/2/need/verbs/3
+    kk /creators/0/declared/flavors/0/methods/2/need/verbs/4
+    kk /creators/0/declared/flavors/0/methods/2/need/verbs/5
+    kk /creators/0/declared/flavors/0/methods/2/need/verbs/6
+    kk /creators/0/declared/flavors/0/methods/2/need/verbs/7
+    kk /creators/0/declared/flavors/0/methods/2/need/class
+    k /creators/0/declared/flavors/0/methods/2/names
+    k /creators/0/declared/flavors/0/methods/2/names/need
+    kk /creators/0/declared/flavors/0/methods/2/names/need/verbs/0
+    kk /creators/0/declared/flavors/0/methods/2/names/need/verbs/1
+    kk /creators/0/declared/flavors/0/methods/2/names/need/verbs/2
+    kk /creators/0/declared/flavors/0/methods/2/names/need/verbs/3
+    kk /creators/0/declared/flavors/0/methods/2/names/need/verbs/4
+    kk /creators/0/declared/flavors/0/methods/2/names/need/verbs/5
+    kk /creators/0/declared/flavors/0/methods/2/names/need/verbs/6
+    kk /creators/0/declared/flavors/0/methods/2/names/need/verbs/7
+    kk /creators/0/declared/flavors/0/methods/2/names/need/class
+    kk /creators/0/declared/flavors/0/methods/2/repeat
+    k /creators/0/declared/flavors/0/events/0
+    k /creators/0/declared/flavors/0/events/0/need
+    kk /creators/0/declared/flavors/0/events/0/need/verbs/0
+    kk /creators/0/declared/flavors/0/events/0/need/verbs/1
+    kk /creators/0/declared/flavors/0/events/0/need/verbs/2
+    kk /creators/0/declared/flavors/0/events/0/need/verbs/3
+    kk /creators/0/declared/flavors/0/events/0/need/verbs/4
+    kk /creators/0/declared/flavors/0/events/0/need/verbs/5
+    kk /creators/0/declared/flavors/0/events/0/need/verbs/6
+    kk /creators/0/declared/flavors/0/events/0/need/verbs/7
+    kk /creators/0/declared/flavors/0/events/0/need/class
+    kk /creators/0/declared/flavors/0/size
+    k /creators/0/declared/flavors/0/facts
+    rr /creators/0/declared/flavors/0/facts/ends_with
+    k /creators/0/declared/flavors/1
+    k /creators/0/declared/flavors/1/open_need
+    kk /creators/0/declared/flavors/1/open_need/verbs/0
+    kk /creators/0/declared/flavors/1/open_need/verbs/1
+    kk /creators/0/declared/flavors/1/open_need/verbs/2
+    kk /creators/0/declared/flavors/1/open_need/verbs/3
+    kk /creators/0/declared/flavors/1/open_need/verbs/4
+    kk /creators/0/declared/flavors/1/open_need/verbs/5
+    kk /creators/0/declared/flavors/1/open_need/verbs/6
+    kk /creators/0/declared/flavors/1/open_need/verbs/7
+    kk /creators/0/declared/flavors/1/open_need/class
+    k /creators/0/declared/flavors/1/outputs/0
+    kk /creators/0/declared/flavors/1/outputs/0/delivery
+    k /creators/0/declared/flavors/1/outputs/0/watch
+    kk /creators/0/declared/flavors/1/outputs/0/watch/verbs/0
+    kk /creators/0/declared/flavors/1/outputs/0/watch/verbs/1
+    kk /creators/0/declared/flavors/1/outputs/0/watch/verbs/2
+    kk /creators/0/declared/flavors/1/outputs/0/watch/verbs/3
+    kk /creators/0/declared/flavors/1/outputs/0/watch/verbs/4
+    kk /creators/0/declared/flavors/1/outputs/0/watch/verbs/5
+    kk /creators/0/declared/flavors/1/outputs/0/watch/verbs/6
+    kk /creators/0/declared/flavors/1/outputs/0/watch/verbs/7
+    kk /creators/0/declared/flavors/1/outputs/0/watch/class
+    k /creators/0/declared/flavors/1/outputs/1
+    kk /creators/0/declared/flavors/1/outputs/1/delivery
+    k /creators/0/declared/flavors/1/outputs/1/watch
+    kk /creators/0/declared/flavors/1/outputs/1/watch/verbs/0
+    kk /creators/0/declared/flavors/1/outputs/1/watch/verbs/1
+    kk /creators/0/declared/flavors/1/outputs/1/watch/verbs/2
+    kk /creators/0/declared/flavors/1/outputs/1/watch/verbs/3
+    kk /creators/0/declared/flavors/1/outputs/1/watch/verbs/4
+    kk /creators/0/declared/flavors/1/outputs/1/watch/verbs/5
+    kk /creators/0/declared/flavors/1/outputs/1/watch/verbs/6
+    kk /creators/0/declared/flavors/1/outputs/1/watch/verbs/7
+    kk /creators/0/declared/flavors/1/outputs/1/watch/class
+    k /creators/0/declared/flavors/1/outputs/2
+    kk /creators/0/declared/flavors/1/outputs/2/delivery
+    k /creators/0/declared/flavors/1/outputs/2/watch
+    kk /creators/0/declared/flavors/1/outputs/2/watch/verbs/0
+    kk /creators/0/declared/flavors/1/outputs/2/watch/verbs/1
+    kk /creators/0/declared/flavors/1/outputs/2/watch/verbs/2
+    kk /creators/0/declared/flavors/1/outputs/2/watch/verbs/3
+    kk /creators/0/declared/flavors/1/outputs/2/watch/verbs/4
+    kk /creators/0/declared/flavors/1/outputs/2/watch/verbs/5
+    kk /creators/0/declared/flavors/1/outputs/2/watch/verbs/6
+    kk /creators/0/declared/flavors/1/outputs/2/watch/verbs/7
+    kk /creators/0/declared/flavors/1/outputs/2/watch/class
+    k /creators/0/declared/flavors/1/input_need
+    kk /creators/0/declared/flavors/1/input_need/verbs/0
+    kk /creators/0/declared/flavors/1/input_need/verbs/1
+    kk /creators/0/declared/flavors/1/input_need/verbs/2
+    kk /creators/0/declared/flavors/1/input_need/verbs/3
+    kk /creators/0/declared/flavors/1/input_need/verbs/4
+    kk /creators/0/declared/flavors/1/input_need/verbs/5
+    kk /creators/0/declared/flavors/1/input_need/verbs/6
+    kk /creators/0/declared/flavors/1/input_need/verbs/7
+    kk /creators/0/declared/flavors/1/input_need/class
+    k /creators/0/declared/flavors/1/methods/0
+    kk /creators/0/declared/flavors/1/methods/0/effect
+    k /creators/0/declared/flavors/1/methods/0/need
+    kk /creators/0/declared/flavors/1/methods/0/need/verbs/0
+    kk /creators/0/declared/flavors/1/methods/0/need/verbs/1
+    kk /creators/0/declared/flavors/1/methods/0/need/verbs/2
+    kk /creators/0/declared/flavors/1/methods/0/need/verbs/3
+    kk /creators/0/declared/flavors/1/methods/0/need/verbs/4
+    kk /creators/0/declared/flavors/1/methods/0/need/verbs/5
+    kk /creators/0/declared/flavors/1/methods/0/need/verbs/6
+    kk /creators/0/declared/flavors/1/methods/0/need/verbs/7
+    kk /creators/0/declared/flavors/1/methods/0/need/class
+    k /creators/0/declared/flavors/1/methods/0/names
+    k /creators/0/declared/flavors/1/methods/0/names/need
+    kk /creators/0/declared/flavors/1/methods/0/names/need/verbs/0
+    kk /creators/0/declared/flavors/1/methods/0/names/need/verbs/1
+    kk /creators/0/declared/flavors/1/methods/0/names/need/verbs/2
+    kk /creators/0/declared/flavors/1/methods/0/names/need/verbs/3
+    kk /creators/0/declared/flavors/1/methods/0/names/need/verbs/4
+    kk /creators/0/declared/flavors/1/methods/0/names/need/verbs/5
+    kk /creators/0/declared/flavors/1/methods/0/names/need/verbs/6
+    kk /creators/0/declared/flavors/1/methods/0/names/need/verbs/7
+    kk /creators/0/declared/flavors/1/methods/0/names/need/class
+    kk /creators/0/declared/flavors/1/methods/0/repeat
+    k /creators/0/declared/flavors/1/methods/1
+    kk /creators/0/declared/flavors/1/methods/1/effect
+    k /creators/0/declared/flavors/1/methods/1/need
+    kk /creators/0/declared/flavors/1/methods/1/need/verbs/0
+    kk /creators/0/declared/flavors/1/methods/1/need/verbs/1
+    kk /creators/0/declared/flavors/1/methods/1/need/verbs/2
+    kk /creators/0/declared/flavors/1/methods/1/need/verbs/3
+    kk /creators/0/declared/flavors/1/methods/1/need/verbs/4
+    kk /creators/0/declared/flavors/1/methods/1/need/verbs/5
+    kk /creators/0/declared/flavors/1/methods/1/need/verbs/6
+    kk /creators/0/declared/flavors/1/methods/1/need/verbs/7
+    kk /creators/0/declared/flavors/1/methods/1/need/class
+    k /creators/0/declared/flavors/1/methods/1/names
+    k /creators/0/declared/flavors/1/methods/1/names/need
+    kk /creators/0/declared/flavors/1/methods/1/names/need/verbs/0
+    kk /creators/0/declared/flavors/1/methods/1/names/need/verbs/1
+    kk /creators/0/declared/flavors/1/methods/1/names/need/verbs/2
+    kk /creators/0/declared/flavors/1/methods/1/names/need/verbs/3
+    kk /creators/0/declared/flavors/1/methods/1/names/need/verbs/4
+    kk /creators/0/declared/flavors/1/methods/1/names/need/verbs/5
+    kk /creators/0/declared/flavors/1/methods/1/names/need/verbs/6
+    kk /creators/0/declared/flavors/1/methods/1/names/need/verbs/7
+    kk /creators/0/declared/flavors/1/methods/1/names/need/class
+    kk /creators/0/declared/flavors/1/methods/1/repeat
+    k /creators/0/declared/flavors/1/methods/2
+    kk /creators/0/declared/flavors/1/methods/2/effect
+    k /creators/0/declared/flavors/1/methods/2/need
+    kk /creators/0/declared/flavors/1/methods/2/need/verbs/0
+    kk /creators/0/declared/flavors/1/methods/2/need/verbs/1
+    kk /creators/0/declared/flavors/1/methods/2/need/verbs/2
+    kk /creators/0/declared/flavors/1/methods/2/need/verbs/3
+    kk /creators/0/declared/flavors/1/methods/2/need/verbs/4
+    kk /creators/0/declared/flavors/1/methods/2/need/verbs/5
+    kk /creators/0/declared/flavors/1/methods/2/need/verbs/6
+    kk /creators/0/declared/flavors/1/methods/2/need/verbs/7
+    kk /creators/0/declared/flavors/1/methods/2/need/class
+    k /creators/0/declared/flavors/1/methods/2/names
+    k /creators/0/declared/flavors/1/methods/2/names/need
+    kk /creators/0/declared/flavors/1/methods/2/names/need/verbs/0
+    kk /creators/0/declared/flavors/1/methods/2/names/need/verbs/1
+    kk /creators/0/declared/flavors/1/methods/2/names/need/verbs/2
+    kk /creators/0/declared/flavors/1/methods/2/names/need/verbs/3
+    kk /creators/0/declared/flavors/1/methods/2/names/need/verbs/4
+    kk /creators/0/declared/flavors/1/methods/2/names/need/verbs/5
+    kk /creators/0/declared/flavors/1/methods/2/names/need/verbs/6
+    kk /creators/0/declared/flavors/1/methods/2/names/need/verbs/7
+    kk /creators/0/declared/flavors/1/methods/2/names/need/class
+    kk /creators/0/declared/flavors/1/methods/2/repeat
+    k /creators/0/declared/flavors/1/events/0
+    k /creators/0/declared/flavors/1/events/0/need
+    kk /creators/0/declared/flavors/1/events/0/need/verbs/0
+    kk /creators/0/declared/flavors/1/events/0/need/verbs/1
+    kk /creators/0/declared/flavors/1/events/0/need/verbs/2
+    kk /creators/0/declared/flavors/1/events/0/need/verbs/3
+    kk /creators/0/declared/flavors/1/events/0/need/verbs/4
+    kk /creators/0/declared/flavors/1/events/0/need/verbs/5
+    kk /creators/0/declared/flavors/1/events/0/need/verbs/6
+    kk /creators/0/declared/flavors/1/events/0/need/verbs/7
+    kk /creators/0/declared/flavors/1/events/0/need/class
+    kk /creators/0/declared/flavors/1/size
+    k /creators/0/declared/flavors/1/facts
+    rr /creators/0/declared/flavors/1/facts/ends_with
+    k /creators/0/declared/flavors/2
+    k /creators/0/declared/flavors/2/open_need
+    kk /creators/0/declared/flavors/2/open_need/verbs/0
+    kk /creators/0/declared/flavors/2/open_need/verbs/1
+    kk /creators/0/declared/flavors/2/open_need/verbs/2
+    kk /creators/0/declared/flavors/2/open_need/verbs/3
+    kk /creators/0/declared/flavors/2/open_need/verbs/4
+    kk /creators/0/declared/flavors/2/open_need/verbs/5
+    kk /creators/0/declared/flavors/2/open_need/verbs/6
+    kk /creators/0/declared/flavors/2/open_need/verbs/7
+    kk /creators/0/declared/flavors/2/open_need/class
+    k /creators/0/declared/flavors/2/outputs/0
+    kk /creators/0/declared/flavors/2/outputs/0/delivery
+    k /creators/0/declared/flavors/2/outputs/0/watch
+    kk /creators/0/declared/flavors/2/outputs/0/watch/verbs/0
+    kk /creators/0/declared/flavors/2/outputs/0/watch/verbs/1
+    kk /creators/0/declared/flavors/2/outputs/0/watch/verbs/2
+    kk /creators/0/declared/flavors/2/outputs/0/watch/verbs/3
+    kk /creators/0/declared/flavors/2/outputs/0/watch/verbs/4
+    kk /creators/0/declared/flavors/2/outputs/0/watch/verbs/5
+    kk /creators/0/declared/flavors/2/outputs/0/watch/verbs/6
+    kk /creators/0/declared/flavors/2/outputs/0/watch/verbs/7
+    kk /creators/0/declared/flavors/2/outputs/0/watch/class
+    k /creators/0/declared/flavors/2/outputs/1
+    kk /creators/0/declared/flavors/2/outputs/1/delivery
+    k /creators/0/declared/flavors/2/outputs/1/watch
+    kk /creators/0/declared/flavors/2/outputs/1/watch/verbs/0
+    kk /creators/0/declared/flavors/2/outputs/1/watch/verbs/1
+    kk /creators/0/declared/flavors/2/outputs/1/watch/verbs/2
+    kk /creators/0/declared/flavors/2/outputs/1/watch/verbs/3
+    kk /creators/0/declared/flavors/2/outputs/1/watch/verbs/4
+    kk /creators/0/declared/flavors/2/outputs/1/watch/verbs/5
+    kk /creators/0/declared/flavors/2/outputs/1/watch/verbs/6
+    kk /creators/0/declared/flavors/2/outputs/1/watch/verbs/7
+    kk /creators/0/declared/flavors/2/outputs/1/watch/class
+    k /creators/0/declared/flavors/2/outputs/2
+    kk /creators/0/declared/flavors/2/outputs/2/delivery
+    k /creators/0/declared/flavors/2/outputs/2/watch
+    kk /creators/0/declared/flavors/2/outputs/2/watch/verbs/0
+    kk /creators/0/declared/flavors/2/outputs/2/watch/verbs/1
+    kk /creators/0/declared/flavors/2/outputs/2/watch/verbs/2
+    kk /creators/0/declared/flavors/2/outputs/2/watch/verbs/3
+    kk /creators/0/declared/flavors/2/outputs/2/watch/verbs/4
+    kk /creators/0/declared/flavors/2/outputs/2/watch/verbs/5
+    kk /creators/0/declared/flavors/2/outputs/2/watch/verbs/6
+    kk /creators/0/declared/flavors/2/outputs/2/watch/verbs/7
+    kk /creators/0/declared/flavors/2/outputs/2/watch/class
+    k /creators/0/declared/flavors/2/input_need
+    kk /creators/0/declared/flavors/2/input_need/verbs/0
+    kk /creators/0/declared/flavors/2/input_need/verbs/1
+    kk /creators/0/declared/flavors/2/input_need/verbs/2
+    kk /creators/0/declared/flavors/2/input_need/verbs/3
+    kk /creators/0/declared/flavors/2/input_need/verbs/4
+    kk /creators/0/declared/flavors/2/input_need/verbs/5
+    kk /creators/0/declared/flavors/2/input_need/verbs/6
+    kk /creators/0/declared/flavors/2/input_need/verbs/7
+    kk /creators/0/declared/flavors/2/input_need/class
+    k /creators/0/declared/flavors/2/methods/0
+    kk /creators/0/declared/flavors/2/methods/0/effect
+    k /creators/0/declared/flavors/2/methods/0/need
+    kk /creators/0/declared/flavors/2/methods/0/need/verbs/0
+    kk /creators/0/declared/flavors/2/methods/0/need/verbs/1
+    kk /creators/0/declared/flavors/2/methods/0/need/verbs/2
+    kk /creators/0/declared/flavors/2/methods/0/need/verbs/3
+    kk /creators/0/declared/flavors/2/methods/0/need/verbs/4
+    kk /creators/0/declared/flavors/2/methods/0/need/verbs/5
+    kk /creators/0/declared/flavors/2/methods/0/need/verbs/6
+    kk /creators/0/declared/flavors/2/methods/0/need/verbs/7
+    kk /creators/0/declared/flavors/2/methods/0/need/class
+    k /creators/0/declared/flavors/2/methods/0/names
+    k /creators/0/declared/flavors/2/methods/0/names/need
+    kk /creators/0/declared/flavors/2/methods/0/names/need/verbs/0
+    kk /creators/0/declared/flavors/2/methods/0/names/need/verbs/1
+    kk /creators/0/declared/flavors/2/methods/0/names/need/verbs/2
+    kk /creators/0/declared/flavors/2/methods/0/names/need/verbs/3
+    kk /creators/0/declared/flavors/2/methods/0/names/need/verbs/4
+    kk /creators/0/declared/flavors/2/methods/0/names/need/verbs/5
+    kk /creators/0/declared/flavors/2/methods/0/names/need/verbs/6
+    kk /creators/0/declared/flavors/2/methods/0/names/need/verbs/7
+    kk /creators/0/declared/flavors/2/methods/0/names/need/class
+    kk /creators/0/declared/flavors/2/methods/0/repeat
+    k /creators/0/declared/flavors/2/methods/1
+    kk /creators/0/declared/flavors/2/methods/1/effect
+    k /creators/0/declared/flavors/2/methods/1/need
+    kk /creators/0/declared/flavors/2/methods/1/need/verbs/0
+    kk /creators/0/declared/flavors/2/methods/1/need/verbs/1
+    kk /creators/0/declared/flavors/2/methods/1/need/verbs/2
+    kk /creators/0/declared/flavors/2/methods/1/need/verbs/3
+    kk /creators/0/declared/flavors/2/methods/1/need/verbs/4
+    kk /creators/0/declared/flavors/2/methods/1/need/verbs/5
+    kk /creators/0/declared/flavors/2/methods/1/need/verbs/6
+    kk /creators/0/declared/flavors/2/methods/1/need/verbs/7
+    kk /creators/0/declared/flavors/2/methods/1/need/class
+    k /creators/0/declared/flavors/2/methods/1/names
+    k /creators/0/declared/flavors/2/methods/1/names/need
+    kk /creators/0/declared/flavors/2/methods/1/names/need/verbs/0
+    kk /creators/0/declared/flavors/2/methods/1/names/need/verbs/1
+    kk /creators/0/declared/flavors/2/methods/1/names/need/verbs/2
+    kk /creators/0/declared/flavors/2/methods/1/names/need/verbs/3
+    kk /creators/0/declared/flavors/2/methods/1/names/need/verbs/4
+    kk /creators/0/declared/flavors/2/methods/1/names/need/verbs/5
+    kk /creators/0/declared/flavors/2/methods/1/names/need/verbs/6
+    kk /creators/0/declared/flavors/2/methods/1/names/need/verbs/7
+    kk /creators/0/declared/flavors/2/methods/1/names/need/class
+    kk /creators/0/declared/flavors/2/methods/1/repeat
+    k /creators/0/declared/flavors/2/methods/2
+    kk /creators/0/declared/flavors/2/methods/2/effect
+    k /creators/0/declared/flavors/2/methods/2/need
+    kk /creators/0/declared/flavors/2/methods/2/need/verbs/0
+    kk /creators/0/declared/flavors/2/methods/2/need/verbs/1
+    kk /creators/0/declared/flavors/2/methods/2/need/verbs/2
+    kk /creators/0/declared/flavors/2/methods/2/need/verbs/3
+    kk /creators/0/declared/flavors/2/methods/2/need/verbs/4
+    kk /creators/0/declared/flavors/2/methods/2/need/verbs/5
+    kk /creators/0/declared/flavors/2/methods/2/need/verbs/6
+    kk /creators/0/declared/flavors/2/methods/2/need/verbs/7
+    kk /creators/0/declared/flavors/2/methods/2/need/class
+    k /creators/0/declared/flavors/2/methods/2/names
+    k /creators/0/declared/flavors/2/methods/2/names/need
+    kk /creators/0/declared/flavors/2/methods/2/names/need/verbs/0
+    kk /creators/0/declared/flavors/2/methods/2/names/need/verbs/1
+    kk /creators/0/declared/flavors/2/methods/2/names/need/verbs/2
+    kk /creators/0/declared/flavors/2/methods/2/names/need/verbs/3
+    kk /creators/0/declared/flavors/2/methods/2/names/need/verbs/4
+    kk /creators/0/declared/flavors/2/methods/2/names/need/verbs/5
+    kk /creators/0/declared/flavors/2/methods/2/names/need/verbs/6
+    kk /creators/0/declared/flavors/2/methods/2/names/need/verbs/7
+    kk /creators/0/declared/flavors/2/methods/2/names/need/class
+    kk /creators/0/declared/flavors/2/methods/2/repeat
+    k /creators/0/declared/flavors/2/events/0
+    k /creators/0/declared/flavors/2/events/0/need
+    kk /creators/0/declared/flavors/2/events/0/need/verbs/0
+    kk /creators/0/declared/flavors/2/events/0/need/verbs/1
+    kk /creators/0/declared/flavors/2/events/0/need/verbs/2
+    kk /creators/0/declared/flavors/2/events/0/need/verbs/3
+    kk /creators/0/declared/flavors/2/events/0/need/verbs/4
+    kk /creators/0/declared/flavors/2/events/0/need/verbs/5
+    kk /creators/0/declared/flavors/2/events/0/need/verbs/6
+    kk /creators/0/declared/flavors/2/events/0/need/verbs/7
+    kk /creators/0/declared/flavors/2/events/0/need/class
+    kk /creators/0/declared/flavors/2/size
+    k /creators/0/declared/flavors/2/facts
+    rr /creators/0/declared/flavors/2/facts/ends_with
+    k /creators/0/declared/methods/0
+    kk /creators/0/declared/methods/0/effect
+    k /creators/0/declared/methods/0/need
+    kk /creators/0/declared/methods/0/need/verbs/0
+    kk /creators/0/declared/methods/0/need/verbs/1
+    kk /creators/0/declared/methods/0/need/verbs/2
+    kk /creators/0/declared/methods/0/need/verbs/3
+    kk /creators/0/declared/methods/0/need/verbs/4
+    kk /creators/0/declared/methods/0/need/verbs/5
+    kk /creators/0/declared/methods/0/need/verbs/6
+    kk /creators/0/declared/methods/0/need/verbs/7
+    kk /creators/0/declared/methods/0/need/class
+    k /creators/0/declared/methods/0/names
+    k /creators/0/declared/methods/0/names/need
+    kk /creators/0/declared/methods/0/names/need/verbs/0
+    kk /creators/0/declared/methods/0/names/need/verbs/1
+    kk /creators/0/declared/methods/0/names/need/verbs/2
+    kk /creators/0/declared/methods/0/names/need/verbs/3
+    kk /creators/0/declared/methods/0/names/need/verbs/4
+    kk /creators/0/declared/methods/0/names/need/verbs/5
+    kk /creators/0/declared/methods/0/names/need/verbs/6
+    kk /creators/0/declared/methods/0/names/need/verbs/7
+    kk /creators/0/declared/methods/0/names/need/class
+    kk /creators/0/declared/methods/0/repeat
+    k /creators/0/down
+    kk /creators/0/down/why
+    k /creators/0/opens/0
+Applied
+  {"operation":"b4hq6dypb4hq6dypb4hq6dypb4","again":true,"blocks":[{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"alias":7,"run":1}],"tabs":["aeaqcaibaeaqcaibaeaqcaibae"],"session":"aeaqcaibaeaqcaibaeaqcaibae","views":[{"session":"aeaqcaibaeaqcaibaeaqcaibae","view":41}],"closing":{"close":"b4hq6dypb4hq6dypb4hq6dypb4","until":9},"is_close":true}
+    k 
+    k /blocks/0
+    r /blocks/0/block
+    k /views/0
+    k /closing
+Refusal
+  {"reason":"tab_locked","why":["n"],"blocks":[{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}],"tabs":["aeaqcaibaeaqcaibaeaqcaibae"],"held_by":{"id":1,"name":"tui"},"again_in_ms":500}
+    k 
+    r /blocks/0
+    k /held_by
+Event
+  {"change":"missed"}
+    k 
+    kk /change
+Event
+  {"change":"other"}
+    k 
+    kk /change
+Event
+  {"change":{"session":{"key":"aeaqcaibaeaqcaibaeaqcaibae","name":"work","lifetime":"persistent","awaiting":true,"place":4096,"tabs":["aeaqcaibaeaqcaibaeaqcaibae","aibaeaqcaibaeaqcaibaeaqcai"],"view":40,"attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"created":1,"needs":["later"],"revision":6}}}
+    k 
+    kk /change
+    k /change/session
+    rr /change/session/lifetime
+    k /change/session/attrs
+    k /change/session/attrs/repository
+Event
+  {"change":"session_gone"}
+    k 
+    kk /change
+Event
+  {"change":{"line":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","session":{"key":"aeaqcaibaeaqcaibaeaqcaibae","name":"work","lifetime":"persistent","awaiting":true,"place":4096,"tabs":["aeaqcaibaeaqcaibaeaqcaibae","aibaeaqcaibaeaqcaibaeaqcai"],"view":40,"attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"created":1,"needs":["later"],"revision":6},"blocks":4,"needs_you":1,"unseen":2,"shown_at":8}}}
+    k 
+    kk /change
+    k /change/line
+    k /change/line/session
+    rr /change/line/session/lifetime
+    k /change/line/session/attrs
+    k /change/line/session/attrs/repository
+Event
+  {"change":{"line_gone":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","session":"aeaqcaibaeaqcaibaeaqcaibae"}}}
+    k 
+    kk /change
+    r /change/line_gone
+Event
+  {"change":{"tab":{"key":"aeaqcaibaeaqcaibaeaqcaibae","session":"aeaqcaibaeaqcaibaeaqcaibae","name":"build","locked":true,"layout":{"split":{"axis":"row","share":2500,"first":{"leaf":{"blocks":["aeaqcaibaeaqcaibaeaqcaibae"],"front":0}},"second":{"split":{"axis":"column","share":5000,"first":{"leaf":{"blocks":["aibaeaqcaibaeaqcaibaeaqcai"],"front":0}},"second":{"leaf":{"blocks":["ambqgaydambqgaydambqgaydam"],"front":0}}}}}},"needs":["later"],"revision":3}}}
+    k 
+    kk /change
+    k /change/tab
+    rr /change/tab/layout
+    k /change/tab/layout/split
+    rr /change/tab/layout/split/axis
+    rr /change/tab/layout/split/first
+    k /change/tab/layout/split/first/leaf
+    rr /change/tab/layout/split/second
+    k /change/tab/layout/split/second/split
+    rr /change/tab/layout/split/second/split/axis
+    rr /change/tab/layout/split/second/split/first
+    k /change/tab/layout/split/second/split/first/leaf
+    rr /change/tab/layout/split/second/split/second
+    k /change/tab/layout/split/second/split/second/leaf
+Event
+  {"change":{"tab_gone":{"tab":"aeaqcaibaeaqcaibaeaqcaibae"}}}
+    k 
+    kk /change
+    k /change/tab_gone
+Event
+  {"change":{"block":{"key":"aeaqcaibaeaqcaibaeaqcaibae","alias":7,"session":"aeaqcaibaeaqcaibaeaqcaibae","home":"here","borrowed":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"server","holds_server":false,"converses":true},"made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","tags":["build","ci"],"notices":"unread_only","detached":{"why":"not_placed","since":5},"bound_to":"aibaeaqcaibaeaqcaibaeaqcai","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aibaeaqcaibaeaqcaibaeaqcai"},"started_by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"chosen":{"name":true,"reach":true},"acts_for":"unknown","reach":"owner_only","created":3,"on_end":"remove","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"starting","started":3,"ended":4,"outcome":{"exited":{"code":1}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"asking","why":"there is no browser here"},"external":"their id","needs":["later"],"revision":12}}}
+    k 
+    kk /change
+    k /change/block
+    rr /change/block/home
+    k /change/block/facts
+    rr /change/block/facts/ends_with
+    k /change/block/made_by
+    kk /change/block/notices
+    k /change/block/detached
+    kk /change/block/detached/why
+    r /change/block/runs_in
+    k /change/block/started_by
+    kk /change/block/started_by/party
+    kk /change/block/started_by/party/principal
+    kk /change/block/started_by/evidence
+    k /change/block/chosen
+    kk /change/block/acts_for
+    rr /change/block/reach
+    rr /change/block/on_end
+    k /change/block/run
+    rr /change/block/run/state
+    kk /change/block/run/outcome
+    k /change/block/run/outcome/exited
+    k /change/block/run/proc
+    kk /change/block/run/stop
+Event
+  {"change":{"block_gone":{"block":"aeaqcaibaeaqcaibaeaqcaibae","left":{"block":"aucqkbifaucqkbifaucqkbifau","name":"tests","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"converses":true,"at":8,"why":"closed"}}}}
+    k 
+    kk /change
+    k /change/block_gone
+    k /change/block_gone/left
+    k /change/block_gone/left/made_by
+    kk /change/block_gone/left/why
+Event
+  {"change":{"unseen":{"block":"aeaqcaibaeaqcaibaeaqcaibae","unseen":{"what":"finished","since":8}}}}
+    k 
+    kk /change
+    k /change/unseen
+    k /change/unseen/unseen
+    kk /change/unseen/unseen/what
+Event
+  {"change":{"finished":{"block":"aeaqcaibaeaqcaibaeaqcaibae","at":8}}}
+    k 
+    kk /change
+    k /change/finished
+Event
+  {"change":{"closing":{"close":"b4hq6dypb4hq6dypb4hq6dypb4","by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"target":{"block":"aeaqcaibaeaqcaibaeaqcaibae"},"asked":5,"until":9,"force":true}}}
+    k 
+    kk /change
+    k /change/closing
+    k /change/closing/by
+    kk /change/closing/by/party
+    kk /change/closing/by/party/principal
+    kk /change/closing/by/evidence
+    rr /change/closing/target
+Event
+  {"change":{"closing_over":{"close":"b4hq6dypb4hq6dypb4hq6dypb4","undone":true}}}
+    k 
+    kk /change
+    k /change/closing_over
+Event
+  {"change":{"owed":{"host":"xo53xo53xo53xo53xo53xo53xm","block":"aeaqcaibaeaqcaibaeaqcaibae","close":"b4hq6dypb4hq6dypb4hq6dypb4","since":5,"force":true}}}
+    k 
+    kk /change
+    k /change/owed
+Event
+  {"change":{"owed_settled":{"host":"xo53xo53xo53xo53xo53xo53xm","block":"aeaqcaibaeaqcaibaeaqcaibae","close":"b4hq6dypb4hq6dypb4hq6dypb4"}}}
+    k 
+    kk /change
+    k /change/owed_settled
+Event
+  {"change":{"ending":{"block":"aeaqcaibaeaqcaibaeaqcaibae","creator":"acme.board","run":{"id":2,"server":"kfivcukrkfivcukrkfivcukrke","generation":4,"state":"starting","started":3,"ended":4,"outcome":{"exited":{"code":1}},"proc":{"pid":7,"pgid":7,"start_raw":99,"boot_id":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]},"stop":"asking","why":"there is no browser here"},"ends_with":"itself","bound_to":"aibaeaqcaibaeaqcaibaeaqcai","close":"b4hq6dypb4hq6dypb4hq6dypb4","since":5,"force":true}}}
+    k 
+    kk /change
+    k /change/ending
+    k /change/ending/run
+    rr /change/ending/run/state
+    kk /change/ending/run/outcome
+    k /change/ending/run/outcome/exited
+    k /change/ending/run/proc
+    kk /change/ending/run/stop
+    rr /change/ending/ends_with
+Event
+  {"change":{"ending_over":{"block":"aeaqcaibaeaqcaibaeaqcaibae","run":2}}}
+    k 
+    kk /change
+    k /change/ending_over
+Event
+  {"change":{"status":{"block":"aeaqcaibaeaqcaibaeaqcaibae","status":{"title":"t","activity":"idle","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}}}}}
+    k 
+    kk /change
+    k /change/status
+    k /change/status/status
+    kk /change/status/status/activity
+    k /change/status/status/progress
+Event
+  {"change":{"ask":{"block":"aeaqcaibaeaqcaibaeaqcaibae","ask":{"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}}}}
+    k 
+    kk /change
+    k /change/ask
+    k /change/ask/ask
+    kk /change/ask/ask/form
+    kk /change/ask/ask/answer_by
+Event
+  {"change":{"ask_over":{"block":"aeaqcaibaeaqcaibaeaqcaibae","ask":"q1"}}}
+    k 
+    kk /change
+    k /change/ask_over
+Event
+  {"change":{"size":{"block":"aeaqcaibaeaqcaibaeaqcaibae","size":{"size":{"width":80,"height":24,"unit":"cells","cell":[8,16]},"owner":{"id":1,"name":"tui"},"pinned":true,"waiting":[{"id":2,"name":"tui"}]}}}}
+    k 
+    kk /change
+    k /change/size
+    k /change/size/size
+    k /change/size/size/size
+    kk /change/size/size/size/unit
+    k /change/size/size/owner
+    k /change/size/size/waiting/0
+Event
+  {"change":{"lease":{"block":"aeaqcaibaeaqcaibaeaqcaibae","lease":{"holder":{"id":1,"name":"tui"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"},"until":9}}}}
+    k 
+    kk /change
+    k /change/lease
+    k /change/lease/lease
+    k /change/lease/lease/holder
+    k /change/lease/lease/by
+    kk /change/lease/lease/by/party
+    kk /change/lease/lease/by/party/principal
+    kk /change/lease/lease/by/evidence
+Event
+  {"change":{"down":{"block":"aeaqcaibaeaqcaibaeaqcaibae","down":{"why":"overloaded","note":"open the app","again":9}}}}
+    k 
+    kk /change
+    k /change/down
+    k /change/down/down
+    kk /change/down/down/why
+Event
+  {"change":{"custom":{"block":"aeaqcaibaeaqcaibaeaqcaibae","name":"wiped"}}}
+    k 
+    kk /change
+    k /change/custom
+Event
+  {"change":{"host":{"host":"xo53xo53xo53xo53xo53xo53xm","name":"studio","link":"up","note":"n"}}}
+    k 
+    kk /change
+    k /change/host
+    kk /change/host/link
+Event
+  {"change":{"host_gone":{"host":"xo53xo53xo53xo53xo53xo53xm"}}}
+    k 
+    kk /change
+    k /change/host_gone
+Event
+  {"change":{"client":{"client":{"id":1,"name":"tui"},"platform":"macos","session":"aeaqcaibaeaqcaibaeaqcaibae","tab":"aeaqcaibaeaqcaibaeaqcaibae","block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"zoomed":true,"features":["open_link"]}}}
+    k 
+    kk /change
+    k /change/client
+    k /change/client/client
+    r /change/client/block
+Event
+  {"change":{"client_gone":{"client":1}}}
+    k 
+    kk /change
+    k /change/client_gone
+Event
+  {"change":{"creator":{"name":"acme.board","declared":{"name":"acme.board","version":"1.2.0","contract":1,"requires":["later"],"takes_flavors":true,"flavors":[{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"input_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}],"size":"none","uses_ssh_keys":true,"knows_reader":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true}},{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"input_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}],"size":"cells","uses_ssh_keys":true,"knows_reader":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true}},{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"input_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}],"size":"pixels","uses_ssh_keys":true,"knows_reader":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true}}],"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000}]},"down":{"why":"creator_away","note":"open the app","again":9},"blocks":2,"opens":[{"flavor":"board","schemes":["https"],"formats":["text/plain"]}]}}}
+    k 
+    kk /change
+    k /change/creator
+    k /change/creator/declared
+    k /change/creator/declared/flavors/0
+    k /change/creator/declared/flavors/0/open_need
+    kk /change/creator/declared/flavors/0/open_need/verbs/0
+    kk /change/creator/declared/flavors/0/open_need/verbs/1
+    kk /change/creator/declared/flavors/0/open_need/verbs/2
+    kk /change/creator/declared/flavors/0/open_need/verbs/3
+    kk /change/creator/declared/flavors/0/open_need/verbs/4
+    kk /change/creator/declared/flavors/0/open_need/verbs/5
+    kk /change/creator/declared/flavors/0/open_need/verbs/6
+    kk /change/creator/declared/flavors/0/open_need/verbs/7
+    kk /change/creator/declared/flavors/0/open_need/class
+    k /change/creator/declared/flavors/0/outputs/0
+    kk /change/creator/declared/flavors/0/outputs/0/delivery
+    k /change/creator/declared/flavors/0/outputs/0/watch
+    kk /change/creator/declared/flavors/0/outputs/0/watch/verbs/0
+    kk /change/creator/declared/flavors/0/outputs/0/watch/verbs/1
+    kk /change/creator/declared/flavors/0/outputs/0/watch/verbs/2
+    kk /change/creator/declared/flavors/0/outputs/0/watch/verbs/3
+    kk /change/creator/declared/flavors/0/outputs/0/watch/verbs/4
+    kk /change/creator/declared/flavors/0/outputs/0/watch/verbs/5
+    kk /change/creator/declared/flavors/0/outputs/0/watch/verbs/6
+    kk /change/creator/declared/flavors/0/outputs/0/watch/verbs/7
+    kk /change/creator/declared/flavors/0/outputs/0/watch/class
+    k /change/creator/declared/flavors/0/outputs/1
+    kk /change/creator/declared/flavors/0/outputs/1/delivery
+    k /change/creator/declared/flavors/0/outputs/1/watch
+    kk /change/creator/declared/flavors/0/outputs/1/watch/verbs/0
+    kk /change/creator/declared/flavors/0/outputs/1/watch/verbs/1
+    kk /change/creator/declared/flavors/0/outputs/1/watch/verbs/2
+    kk /change/creator/declared/flavors/0/outputs/1/watch/verbs/3
+    kk /change/creator/declared/flavors/0/outputs/1/watch/verbs/4
+    kk /change/creator/declared/flavors/0/outputs/1/watch/verbs/5
+    kk /change/creator/declared/flavors/0/outputs/1/watch/verbs/6
+    kk /change/creator/declared/flavors/0/outputs/1/watch/verbs/7
+    kk /change/creator/declared/flavors/0/outputs/1/watch/class
+    k /change/creator/declared/flavors/0/outputs/2
+    kk /change/creator/declared/flavors/0/outputs/2/delivery
+    k /change/creator/declared/flavors/0/outputs/2/watch
+    kk /change/creator/declared/flavors/0/outputs/2/watch/verbs/0
+    kk /change/creator/declared/flavors/0/outputs/2/watch/verbs/1
+    kk /change/creator/declared/flavors/0/outputs/2/watch/verbs/2
+    kk /change/creator/declared/flavors/0/outputs/2/watch/verbs/3
+    kk /change/creator/declared/flavors/0/outputs/2/watch/verbs/4
+    kk /change/creator/declared/flavors/0/outputs/2/watch/verbs/5
+    kk /change/creator/declared/flavors/0/outputs/2/watch/verbs/6
+    kk /change/creator/declared/flavors/0/outputs/2/watch/verbs/7
+    kk /change/creator/declared/flavors/0/outputs/2/watch/class
+    k /change/creator/declared/flavors/0/input_need
+    kk /change/creator/declared/flavors/0/input_need/verbs/0
+    kk /change/creator/declared/flavors/0/input_need/verbs/1
+    kk /change/creator/declared/flavors/0/input_need/verbs/2
+    kk /change/creator/declared/flavors/0/input_need/verbs/3
+    kk /change/creator/declared/flavors/0/input_need/verbs/4
+    kk /change/creator/declared/flavors/0/input_need/verbs/5
+    kk /change/creator/declared/flavors/0/input_need/verbs/6
+    kk /change/creator/declared/flavors/0/input_need/verbs/7
+    kk /change/creator/declared/flavors/0/input_need/class
+    k /change/creator/declared/flavors/0/methods/0
+    kk /change/creator/declared/flavors/0/methods/0/effect
+    k /change/creator/declared/flavors/0/methods/0/need
+    kk /change/creator/declared/flavors/0/methods/0/need/verbs/0
+    kk /change/creator/declared/flavors/0/methods/0/need/verbs/1
+    kk /change/creator/declared/flavors/0/methods/0/need/verbs/2
+    kk /change/creator/declared/flavors/0/methods/0/need/verbs/3
+    kk /change/creator/declared/flavors/0/methods/0/need/verbs/4
+    kk /change/creator/declared/flavors/0/methods/0/need/verbs/5
+    kk /change/creator/declared/flavors/0/methods/0/need/verbs/6
+    kk /change/creator/declared/flavors/0/methods/0/need/verbs/7
+    kk /change/creator/declared/flavors/0/methods/0/need/class
+    k /change/creator/declared/flavors/0/methods/0/names
+    k /change/creator/declared/flavors/0/methods/0/names/need
+    kk /change/creator/declared/flavors/0/methods/0/names/need/verbs/0
+    kk /change/creator/declared/flavors/0/methods/0/names/need/verbs/1
+    kk /change/creator/declared/flavors/0/methods/0/names/need/verbs/2
+    kk /change/creator/declared/flavors/0/methods/0/names/need/verbs/3
+    kk /change/creator/declared/flavors/0/methods/0/names/need/verbs/4
+    kk /change/creator/declared/flavors/0/methods/0/names/need/verbs/5
+    kk /change/creator/declared/flavors/0/methods/0/names/need/verbs/6
+    kk /change/creator/declared/flavors/0/methods/0/names/need/verbs/7
+    kk /change/creator/declared/flavors/0/methods/0/names/need/class
+    kk /change/creator/declared/flavors/0/methods/0/repeat
+    k /change/creator/declared/flavors/0/methods/1
+    kk /change/creator/declared/flavors/0/methods/1/effect
+    k /change/creator/declared/flavors/0/methods/1/need
+    kk /change/creator/declared/flavors/0/methods/1/need/verbs/0
+    kk /change/creator/declared/flavors/0/methods/1/need/verbs/1
+    kk /change/creator/declared/flavors/0/methods/1/need/verbs/2
+    kk /change/creator/declared/flavors/0/methods/1/need/verbs/3
+    kk /change/creator/declared/flavors/0/methods/1/need/verbs/4
+    kk /change/creator/declared/flavors/0/methods/1/need/verbs/5
+    kk /change/creator/declared/flavors/0/methods/1/need/verbs/6
+    kk /change/creator/declared/flavors/0/methods/1/need/verbs/7
+    kk /change/creator/declared/flavors/0/methods/1/need/class
+    k /change/creator/declared/flavors/0/methods/1/names
+    k /change/creator/declared/flavors/0/methods/1/names/need
+    kk /change/creator/declared/flavors/0/methods/1/names/need/verbs/0
+    kk /change/creator/declared/flavors/0/methods/1/names/need/verbs/1
+    kk /change/creator/declared/flavors/0/methods/1/names/need/verbs/2
+    kk /change/creator/declared/flavors/0/methods/1/names/need/verbs/3
+    kk /change/creator/declared/flavors/0/methods/1/names/need/verbs/4
+    kk /change/creator/declared/flavors/0/methods/1/names/need/verbs/5
+    kk /change/creator/declared/flavors/0/methods/1/names/need/verbs/6
+    kk /change/creator/declared/flavors/0/methods/1/names/need/verbs/7
+    kk /change/creator/declared/flavors/0/methods/1/names/need/class
+    kk /change/creator/declared/flavors/0/methods/1/repeat
+    k /change/creator/declared/flavors/0/methods/2
+    kk /change/creator/declared/flavors/0/methods/2/effect
+    k /change/creator/declared/flavors/0/methods/2/need
+    kk /change/creator/declared/flavors/0/methods/2/need/verbs/0
+    kk /change/creator/declared/flavors/0/methods/2/need/verbs/1
+    kk /change/creator/declared/flavors/0/methods/2/need/verbs/2
+    kk /change/creator/declared/flavors/0/methods/2/need/verbs/3
+    kk /change/creator/declared/flavors/0/methods/2/need/verbs/4
+    kk /change/creator/declared/flavors/0/methods/2/need/verbs/5
+    kk /change/creator/declared/flavors/0/methods/2/need/verbs/6
+    kk /change/creator/declared/flavors/0/methods/2/need/verbs/7
+    kk /change/creator/declared/flavors/0/methods/2/need/class
+    k /change/creator/declared/flavors/0/methods/2/names
+    k /change/creator/declared/flavors/0/methods/2/names/need
+    kk /change/creator/declared/flavors/0/methods/2/names/need/verbs/0
+    kk /change/creator/declared/flavors/0/methods/2/names/need/verbs/1
+    kk /change/creator/declared/flavors/0/methods/2/names/need/verbs/2
+    kk /change/creator/declared/flavors/0/methods/2/names/need/verbs/3
+    kk /change/creator/declared/flavors/0/methods/2/names/need/verbs/4
+    kk /change/creator/declared/flavors/0/methods/2/names/need/verbs/5
+    kk /change/creator/declared/flavors/0/methods/2/names/need/verbs/6
+    kk /change/creator/declared/flavors/0/methods/2/names/need/verbs/7
+    kk /change/creator/declared/flavors/0/methods/2/names/need/class
+    kk /change/creator/declared/flavors/0/methods/2/repeat
+    k /change/creator/declared/flavors/0/events/0
+    k /change/creator/declared/flavors/0/events/0/need
+    kk /change/creator/declared/flavors/0/events/0/need/verbs/0
+    kk /change/creator/declared/flavors/0/events/0/need/verbs/1
+    kk /change/creator/declared/flavors/0/events/0/need/verbs/2
+    kk /change/creator/declared/flavors/0/events/0/need/verbs/3
+    kk /change/creator/declared/flavors/0/events/0/need/verbs/4
+    kk /change/creator/declared/flavors/0/events/0/need/verbs/5
+    kk /change/creator/declared/flavors/0/events/0/need/verbs/6
+    kk /change/creator/declared/flavors/0/events/0/need/verbs/7
+    kk /change/creator/declared/flavors/0/events/0/need/class
+    kk /change/creator/declared/flavors/0/size
+    k /change/creator/declared/flavors/0/facts
+    rr /change/creator/declared/flavors/0/facts/ends_with
+    k /change/creator/declared/flavors/1
+    k /change/creator/declared/flavors/1/open_need
+    kk /change/creator/declared/flavors/1/open_need/verbs/0
+    kk /change/creator/declared/flavors/1/open_need/verbs/1
+    kk /change/creator/declared/flavors/1/open_need/verbs/2
+    kk /change/creator/declared/flavors/1/open_need/verbs/3
+    kk /change/creator/declared/flavors/1/open_need/verbs/4
+    kk /change/creator/declared/flavors/1/open_need/verbs/5
+    kk /change/creator/declared/flavors/1/open_need/verbs/6
+    kk /change/creator/declared/flavors/1/open_need/verbs/7
+    kk /change/creator/declared/flavors/1/open_need/class
+    k /change/creator/declared/flavors/1/outputs/0
+    kk /change/creator/declared/flavors/1/outputs/0/delivery
+    k /change/creator/declared/flavors/1/outputs/0/watch
+    kk /change/creator/declared/flavors/1/outputs/0/watch/verbs/0
+    kk /change/creator/declared/flavors/1/outputs/0/watch/verbs/1
+    kk /change/creator/declared/flavors/1/outputs/0/watch/verbs/2
+    kk /change/creator/declared/flavors/1/outputs/0/watch/verbs/3
+    kk /change/creator/declared/flavors/1/outputs/0/watch/verbs/4
+    kk /change/creator/declared/flavors/1/outputs/0/watch/verbs/5
+    kk /change/creator/declared/flavors/1/outputs/0/watch/verbs/6
+    kk /change/creator/declared/flavors/1/outputs/0/watch/verbs/7
+    kk /change/creator/declared/flavors/1/outputs/0/watch/class
+    k /change/creator/declared/flavors/1/outputs/1
+    kk /change/creator/declared/flavors/1/outputs/1/delivery
+    k /change/creator/declared/flavors/1/outputs/1/watch
+    kk /change/creator/declared/flavors/1/outputs/1/watch/verbs/0
+    kk /change/creator/declared/flavors/1/outputs/1/watch/verbs/1
+    kk /change/creator/declared/flavors/1/outputs/1/watch/verbs/2
+    kk /change/creator/declared/flavors/1/outputs/1/watch/verbs/3
+    kk /change/creator/declared/flavors/1/outputs/1/watch/verbs/4
+    kk /change/creator/declared/flavors/1/outputs/1/watch/verbs/5
+    kk /change/creator/declared/flavors/1/outputs/1/watch/verbs/6
+    kk /change/creator/declared/flavors/1/outputs/1/watch/verbs/7
+    kk /change/creator/declared/flavors/1/outputs/1/watch/class
+    k /change/creator/declared/flavors/1/outputs/2
+    kk /change/creator/declared/flavors/1/outputs/2/delivery
+    k /change/creator/declared/flavors/1/outputs/2/watch
+    kk /change/creator/declared/flavors/1/outputs/2/watch/verbs/0
+    kk /change/creator/declared/flavors/1/outputs/2/watch/verbs/1
+    kk /change/creator/declared/flavors/1/outputs/2/watch/verbs/2
+    kk /change/creator/declared/flavors/1/outputs/2/watch/verbs/3
+    kk /change/creator/declared/flavors/1/outputs/2/watch/verbs/4
+    kk /change/creator/declared/flavors/1/outputs/2/watch/verbs/5
+    kk /change/creator/declared/flavors/1/outputs/2/watch/verbs/6
+    kk /change/creator/declared/flavors/1/outputs/2/watch/verbs/7
+    kk /change/creator/declared/flavors/1/outputs/2/watch/class
+    k /change/creator/declared/flavors/1/input_need
+    kk /change/creator/declared/flavors/1/input_need/verbs/0
+    kk /change/creator/declared/flavors/1/input_need/verbs/1
+    kk /change/creator/declared/flavors/1/input_need/verbs/2
+    kk /change/creator/declared/flavors/1/input_need/verbs/3
+    kk /change/creator/declared/flavors/1/input_need/verbs/4
+    kk /change/creator/declared/flavors/1/input_need/verbs/5
+    kk /change/creator/declared/flavors/1/input_need/verbs/6
+    kk /change/creator/declared/flavors/1/input_need/verbs/7
+    kk /change/creator/declared/flavors/1/input_need/class
+    k /change/creator/declared/flavors/1/methods/0
+    kk /change/creator/declared/flavors/1/methods/0/effect
+    k /change/creator/declared/flavors/1/methods/0/need
+    kk /change/creator/declared/flavors/1/methods/0/need/verbs/0
+    kk /change/creator/declared/flavors/1/methods/0/need/verbs/1
+    kk /change/creator/declared/flavors/1/methods/0/need/verbs/2
+    kk /change/creator/declared/flavors/1/methods/0/need/verbs/3
+    kk /change/creator/declared/flavors/1/methods/0/need/verbs/4
+    kk /change/creator/declared/flavors/1/methods/0/need/verbs/5
+    kk /change/creator/declared/flavors/1/methods/0/need/verbs/6
+    kk /change/creator/declared/flavors/1/methods/0/need/verbs/7
+    kk /change/creator/declared/flavors/1/methods/0/need/class
+    k /change/creator/declared/flavors/1/methods/0/names
+    k /change/creator/declared/flavors/1/methods/0/names/need
+    kk /change/creator/declared/flavors/1/methods/0/names/need/verbs/0
+    kk /change/creator/declared/flavors/1/methods/0/names/need/verbs/1
+    kk /change/creator/declared/flavors/1/methods/0/names/need/verbs/2
+    kk /change/creator/declared/flavors/1/methods/0/names/need/verbs/3
+    kk /change/creator/declared/flavors/1/methods/0/names/need/verbs/4
+    kk /change/creator/declared/flavors/1/methods/0/names/need/verbs/5
+    kk /change/creator/declared/flavors/1/methods/0/names/need/verbs/6
+    kk /change/creator/declared/flavors/1/methods/0/names/need/verbs/7
+    kk /change/creator/declared/flavors/1/methods/0/names/need/class
+    kk /change/creator/declared/flavors/1/methods/0/repeat
+    k /change/creator/declared/flavors/1/methods/1
+    kk /change/creator/declared/flavors/1/methods/1/effect
+    k /change/creator/declared/flavors/1/methods/1/need
+    kk /change/creator/declared/flavors/1/methods/1/need/verbs/0
+    kk /change/creator/declared/flavors/1/methods/1/need/verbs/1
+    kk /change/creator/declared/flavors/1/methods/1/need/verbs/2
+    kk /change/creator/declared/flavors/1/methods/1/need/verbs/3
+    kk /change/creator/declared/flavors/1/methods/1/need/verbs/4
+    kk /change/creator/declared/flavors/1/methods/1/need/verbs/5
+    kk /change/creator/declared/flavors/1/methods/1/need/verbs/6
+    kk /change/creator/declared/flavors/1/methods/1/need/verbs/7
+    kk /change/creator/declared/flavors/1/methods/1/need/class
+    k /change/creator/declared/flavors/1/methods/1/names
+    k /change/creator/declared/flavors/1/methods/1/names/need
+    kk /change/creator/declared/flavors/1/methods/1/names/need/verbs/0
+    kk /change/creator/declared/flavors/1/methods/1/names/need/verbs/1
+    kk /change/creator/declared/flavors/1/methods/1/names/need/verbs/2
+    kk /change/creator/declared/flavors/1/methods/1/names/need/verbs/3
+    kk /change/creator/declared/flavors/1/methods/1/names/need/verbs/4
+    kk /change/creator/declared/flavors/1/methods/1/names/need/verbs/5
+    kk /change/creator/declared/flavors/1/methods/1/names/need/verbs/6
+    kk /change/creator/declared/flavors/1/methods/1/names/need/verbs/7
+    kk /change/creator/declared/flavors/1/methods/1/names/need/class
+    kk /change/creator/declared/flavors/1/methods/1/repeat
+    k /change/creator/declared/flavors/1/methods/2
+    kk /change/creator/declared/flavors/1/methods/2/effect
+    k /change/creator/declared/flavors/1/methods/2/need
+    kk /change/creator/declared/flavors/1/methods/2/need/verbs/0
+    kk /change/creator/declared/flavors/1/methods/2/need/verbs/1
+    kk /change/creator/declared/flavors/1/methods/2/need/verbs/2
+    kk /change/creator/declared/flavors/1/methods/2/need/verbs/3
+    kk /change/creator/declared/flavors/1/methods/2/need/verbs/4
+    kk /change/creator/declared/flavors/1/methods/2/need/verbs/5
+    kk /change/creator/declared/flavors/1/methods/2/need/verbs/6
+    kk /change/creator/declared/flavors/1/methods/2/need/verbs/7
+    kk /change/creator/declared/flavors/1/methods/2/need/class
+    k /change/creator/declared/flavors/1/methods/2/names
+    k /change/creator/declared/flavors/1/methods/2/names/need
+    kk /change/creator/declared/flavors/1/methods/2/names/need/verbs/0
+    kk /change/creator/declared/flavors/1/methods/2/names/need/verbs/1
+    kk /change/creator/declared/flavors/1/methods/2/names/need/verbs/2
+    kk /change/creator/declared/flavors/1/methods/2/names/need/verbs/3
+    kk /change/creator/declared/flavors/1/methods/2/names/need/verbs/4
+    kk /change/creator/declared/flavors/1/methods/2/names/need/verbs/5
+    kk /change/creator/declared/flavors/1/methods/2/names/need/verbs/6
+    kk /change/creator/declared/flavors/1/methods/2/names/need/verbs/7
+    kk /change/creator/declared/flavors/1/methods/2/names/need/class
+    kk /change/creator/declared/flavors/1/methods/2/repeat
+    k /change/creator/declared/flavors/1/events/0
+    k /change/creator/declared/flavors/1/events/0/need
+    kk /change/creator/declared/flavors/1/events/0/need/verbs/0
+    kk /change/creator/declared/flavors/1/events/0/need/verbs/1
+    kk /change/creator/declared/flavors/1/events/0/need/verbs/2
+    kk /change/creator/declared/flavors/1/events/0/need/verbs/3
+    kk /change/creator/declared/flavors/1/events/0/need/verbs/4
+    kk /change/creator/declared/flavors/1/events/0/need/verbs/5
+    kk /change/creator/declared/flavors/1/events/0/need/verbs/6
+    kk /change/creator/declared/flavors/1/events/0/need/verbs/7
+    kk /change/creator/declared/flavors/1/events/0/need/class
+    kk /change/creator/declared/flavors/1/size
+    k /change/creator/declared/flavors/1/facts
+    rr /change/creator/declared/flavors/1/facts/ends_with
+    k /change/creator/declared/flavors/2
+    k /change/creator/declared/flavors/2/open_need
+    kk /change/creator/declared/flavors/2/open_need/verbs/0
+    kk /change/creator/declared/flavors/2/open_need/verbs/1
+    kk /change/creator/declared/flavors/2/open_need/verbs/2
+    kk /change/creator/declared/flavors/2/open_need/verbs/3
+    kk /change/creator/declared/flavors/2/open_need/verbs/4
+    kk /change/creator/declared/flavors/2/open_need/verbs/5
+    kk /change/creator/declared/flavors/2/open_need/verbs/6
+    kk /change/creator/declared/flavors/2/open_need/verbs/7
+    kk /change/creator/declared/flavors/2/open_need/class
+    k /change/creator/declared/flavors/2/outputs/0
+    kk /change/creator/declared/flavors/2/outputs/0/delivery
+    k /change/creator/declared/flavors/2/outputs/0/watch
+    kk /change/creator/declared/flavors/2/outputs/0/watch/verbs/0
+    kk /change/creator/declared/flavors/2/outputs/0/watch/verbs/1
+    kk /change/creator/declared/flavors/2/outputs/0/watch/verbs/2
+    kk /change/creator/declared/flavors/2/outputs/0/watch/verbs/3
+    kk /change/creator/declared/flavors/2/outputs/0/watch/verbs/4
+    kk /change/creator/declared/flavors/2/outputs/0/watch/verbs/5
+    kk /change/creator/declared/flavors/2/outputs/0/watch/verbs/6
+    kk /change/creator/declared/flavors/2/outputs/0/watch/verbs/7
+    kk /change/creator/declared/flavors/2/outputs/0/watch/class
+    k /change/creator/declared/flavors/2/outputs/1
+    kk /change/creator/declared/flavors/2/outputs/1/delivery
+    k /change/creator/declared/flavors/2/outputs/1/watch
+    kk /change/creator/declared/flavors/2/outputs/1/watch/verbs/0
+    kk /change/creator/declared/flavors/2/outputs/1/watch/verbs/1
+    kk /change/creator/declared/flavors/2/outputs/1/watch/verbs/2
+    kk /change/creator/declared/flavors/2/outputs/1/watch/verbs/3
+    kk /change/creator/declared/flavors/2/outputs/1/watch/verbs/4
+    kk /change/creator/declared/flavors/2/outputs/1/watch/verbs/5
+    kk /change/creator/declared/flavors/2/outputs/1/watch/verbs/6
+    kk /change/creator/declared/flavors/2/outputs/1/watch/verbs/7
+    kk /change/creator/declared/flavors/2/outputs/1/watch/class
+    k /change/creator/declared/flavors/2/outputs/2
+    kk /change/creator/declared/flavors/2/outputs/2/delivery
+    k /change/creator/declared/flavors/2/outputs/2/watch
+    kk /change/creator/declared/flavors/2/outputs/2/watch/verbs/0
+    kk /change/creator/declared/flavors/2/outputs/2/watch/verbs/1
+    kk /change/creator/declared/flavors/2/outputs/2/watch/verbs/2
+    kk /change/creator/declared/flavors/2/outputs/2/watch/verbs/3
+    kk /change/creator/declared/flavors/2/outputs/2/watch/verbs/4
+    kk /change/creator/declared/flavors/2/outputs/2/watch/verbs/5
+    kk /change/creator/declared/flavors/2/outputs/2/watch/verbs/6
+    kk /change/creator/declared/flavors/2/outputs/2/watch/verbs/7
+    kk /change/creator/declared/flavors/2/outputs/2/watch/class
+    k /change/creator/declared/flavors/2/input_need
+    kk /change/creator/declared/flavors/2/input_need/verbs/0
+    kk /change/creator/declared/flavors/2/input_need/verbs/1
+    kk /change/creator/declared/flavors/2/input_need/verbs/2
+    kk /change/creator/declared/flavors/2/input_need/verbs/3
+    kk /change/creator/declared/flavors/2/input_need/verbs/4
+    kk /change/creator/declared/flavors/2/input_need/verbs/5
+    kk /change/creator/declared/flavors/2/input_need/verbs/6
+    kk /change/creator/declared/flavors/2/input_need/verbs/7
+    kk /change/creator/declared/flavors/2/input_need/class
+    k /change/creator/declared/flavors/2/methods/0
+    kk /change/creator/declared/flavors/2/methods/0/effect
+    k /change/creator/declared/flavors/2/methods/0/need
+    kk /change/creator/declared/flavors/2/methods/0/need/verbs/0
+    kk /change/creator/declared/flavors/2/methods/0/need/verbs/1
+    kk /change/creator/declared/flavors/2/methods/0/need/verbs/2
+    kk /change/creator/declared/flavors/2/methods/0/need/verbs/3
+    kk /change/creator/declared/flavors/2/methods/0/need/verbs/4
+    kk /change/creator/declared/flavors/2/methods/0/need/verbs/5
+    kk /change/creator/declared/flavors/2/methods/0/need/verbs/6
+    kk /change/creator/declared/flavors/2/methods/0/need/verbs/7
+    kk /change/creator/declared/flavors/2/methods/0/need/class
+    k /change/creator/declared/flavors/2/methods/0/names
+    k /change/creator/declared/flavors/2/methods/0/names/need
+    kk /change/creator/declared/flavors/2/methods/0/names/need/verbs/0
+    kk /change/creator/declared/flavors/2/methods/0/names/need/verbs/1
+    kk /change/creator/declared/flavors/2/methods/0/names/need/verbs/2
+    kk /change/creator/declared/flavors/2/methods/0/names/need/verbs/3
+    kk /change/creator/declared/flavors/2/methods/0/names/need/verbs/4
+    kk /change/creator/declared/flavors/2/methods/0/names/need/verbs/5
+    kk /change/creator/declared/flavors/2/methods/0/names/need/verbs/6
+    kk /change/creator/declared/flavors/2/methods/0/names/need/verbs/7
+    kk /change/creator/declared/flavors/2/methods/0/names/need/class
+    kk /change/creator/declared/flavors/2/methods/0/repeat
+    k /change/creator/declared/flavors/2/methods/1
+    kk /change/creator/declared/flavors/2/methods/1/effect
+    k /change/creator/declared/flavors/2/methods/1/need
+    kk /change/creator/declared/flavors/2/methods/1/need/verbs/0
+    kk /change/creator/declared/flavors/2/methods/1/need/verbs/1
+    kk /change/creator/declared/flavors/2/methods/1/need/verbs/2
+    kk /change/creator/declared/flavors/2/methods/1/need/verbs/3
+    kk /change/creator/declared/flavors/2/methods/1/need/verbs/4
+    kk /change/creator/declared/flavors/2/methods/1/need/verbs/5
+    kk /change/creator/declared/flavors/2/methods/1/need/verbs/6
+    kk /change/creator/declared/flavors/2/methods/1/need/verbs/7
+    kk /change/creator/declared/flavors/2/methods/1/need/class
+    k /change/creator/declared/flavors/2/methods/1/names
+    k /change/creator/declared/flavors/2/methods/1/names/need
+    kk /change/creator/declared/flavors/2/methods/1/names/need/verbs/0
+    kk /change/creator/declared/flavors/2/methods/1/names/need/verbs/1
+    kk /change/creator/declared/flavors/2/methods/1/names/need/verbs/2
+    kk /change/creator/declared/flavors/2/methods/1/names/need/verbs/3
+    kk /change/creator/declared/flavors/2/methods/1/names/need/verbs/4
+    kk /change/creator/declared/flavors/2/methods/1/names/need/verbs/5
+    kk /change/creator/declared/flavors/2/methods/1/names/need/verbs/6
+    kk /change/creator/declared/flavors/2/methods/1/names/need/verbs/7
+    kk /change/creator/declared/flavors/2/methods/1/names/need/class
+    kk /change/creator/declared/flavors/2/methods/1/repeat
+    k /change/creator/declared/flavors/2/methods/2
+    kk /change/creator/declared/flavors/2/methods/2/effect
+    k /change/creator/declared/flavors/2/methods/2/need
+    kk /change/creator/declared/flavors/2/methods/2/need/verbs/0
+    kk /change/creator/declared/flavors/2/methods/2/need/verbs/1
+    kk /change/creator/declared/flavors/2/methods/2/need/verbs/2
+    kk /change/creator/declared/flavors/2/methods/2/need/verbs/3
+    kk /change/creator/declared/flavors/2/methods/2/need/verbs/4
+    kk /change/creator/declared/flavors/2/methods/2/need/verbs/5
+    kk /change/creator/declared/flavors/2/methods/2/need/verbs/6
+    kk /change/creator/declared/flavors/2/methods/2/need/verbs/7
+    kk /change/creator/declared/flavors/2/methods/2/need/class
+    k /change/creator/declared/flavors/2/methods/2/names
+    k /change/creator/declared/flavors/2/methods/2/names/need
+    kk /change/creator/declared/flavors/2/methods/2/names/need/verbs/0
+    kk /change/creator/declared/flavors/2/methods/2/names/need/verbs/1
+    kk /change/creator/declared/flavors/2/methods/2/names/need/verbs/2
+    kk /change/creator/declared/flavors/2/methods/2/names/need/verbs/3
+    kk /change/creator/declared/flavors/2/methods/2/names/need/verbs/4
+    kk /change/creator/declared/flavors/2/methods/2/names/need/verbs/5
+    kk /change/creator/declared/flavors/2/methods/2/names/need/verbs/6
+    kk /change/creator/declared/flavors/2/methods/2/names/need/verbs/7
+    kk /change/creator/declared/flavors/2/methods/2/names/need/class
+    kk /change/creator/declared/flavors/2/methods/2/repeat
+    k /change/creator/declared/flavors/2/events/0
+    k /change/creator/declared/flavors/2/events/0/need
+    kk /change/creator/declared/flavors/2/events/0/need/verbs/0
+    kk /change/creator/declared/flavors/2/events/0/need/verbs/1
+    kk /change/creator/declared/flavors/2/events/0/need/verbs/2
+    kk /change/creator/declared/flavors/2/events/0/need/verbs/3
+    kk /change/creator/declared/flavors/2/events/0/need/verbs/4
+    kk /change/creator/declared/flavors/2/events/0/need/verbs/5
+    kk /change/creator/declared/flavors/2/events/0/need/verbs/6
+    kk /change/creator/declared/flavors/2/events/0/need/verbs/7
+    kk /change/creator/declared/flavors/2/events/0/need/class
+    kk /change/creator/declared/flavors/2/size
+    k /change/creator/declared/flavors/2/facts
+    rr /change/creator/declared/flavors/2/facts/ends_with
+    k /change/creator/declared/methods/0
+    kk /change/creator/declared/methods/0/effect
+    k /change/creator/declared/methods/0/need
+    kk /change/creator/declared/methods/0/need/verbs/0
+    kk /change/creator/declared/methods/0/need/verbs/1
+    kk /change/creator/declared/methods/0/need/verbs/2
+    kk /change/creator/declared/methods/0/need/verbs/3
+    kk /change/creator/declared/methods/0/need/verbs/4
+    kk /change/creator/declared/methods/0/need/verbs/5
+    kk /change/creator/declared/methods/0/need/verbs/6
+    kk /change/creator/declared/methods/0/need/verbs/7
+    kk /change/creator/declared/methods/0/need/class
+    k /change/creator/declared/methods/0/names
+    k /change/creator/declared/methods/0/names/need
+    kk /change/creator/declared/methods/0/names/need/verbs/0
+    kk /change/creator/declared/methods/0/names/need/verbs/1
+    kk /change/creator/declared/methods/0/names/need/verbs/2
+    kk /change/creator/declared/methods/0/names/need/verbs/3
+    kk /change/creator/declared/methods/0/names/need/verbs/4
+    kk /change/creator/declared/methods/0/names/need/verbs/5
+    kk /change/creator/declared/methods/0/names/need/verbs/6
+    kk /change/creator/declared/methods/0/names/need/verbs/7
+    kk /change/creator/declared/methods/0/names/need/class
+    kk /change/creator/declared/methods/0/repeat
+    k /change/creator/down
+    kk /change/creator/down/why
+    k /change/creator/opens/0
+Event
+  {"change":{"show":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"by":{"party":{"principal":"owner"},"evidence":"issued","label":"Anna"}}}}
+    k 
+    kk /change
+    k /change/show
+    r /change/show/block
+    k /change/show/by
+    kk /change/show/by/party
+    kk /change/show/by/party/principal
+    kk /change/show/by/evidence
+Event
+  {"change":{"data":{"at":"host","key":"k","revision":3}}}
+    k 
+    kk /change
+    k /change/data
+    rr /change/data/at
+Status
+  {"title":"t","activity":"unknown","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}}
+    k 
+    kk /activity
+    k /progress
+Status
+  {"title":"t","activity":"idle","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}}
+    k 
+    kk /activity
+    k /progress
+Status
+  {"title":"t","activity":"working","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}}
+    k 
+    kk /activity
+    k /progress
+Status
+  {"title":"t","activity":"needs_you","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}}
+    k 
+    kk /activity
+    k /progress
+Status
+  {"title":"t","activity":"done","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}}
+    k 
+    kk /activity
+    k /progress
+Ask
+  {"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"confirm","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}
+    k 
+    kk /form
+    kk /answer_by
+Ask
+  {"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"choice":{"options":[{"id":"a","label":"A","note":"n"}],"many":true,"custom":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"anyone","until":9,"exact":true}
+    k 
+    kk /form
+    k /form/choice
+    k /form/choice/options/0
+    kk /answer_by
+Ask
+  {"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"text":{"multiline":true}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}
+    k 
+    kk /form
+    k /form/text
+    kk /answer_by
+Ask
+  {"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"several":{"items":[{"id":"a","title":"A","form":"confirm"}]}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}
+    k 
+    kk /form
+    k /form/several
+    k /form/several/items/0
+    kk /form/several/items/0/form
+    kk /answer_by
+Ask
+  {"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":{"fields":{"schema":"{}"}},"open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}
+    k 
+    kk /form
+    k /form/fields
+    kk /answer_by
+Ask
+  {"id":"q1","revision":2,"title":"Deploy?","body":"To production","form":"open_link","open_in":"https://acme.example/q1","answerable":true,"answer_by":"person","until":9,"exact":true}
+    k 
+    kk /form
+    kk /answer_by
+Reply
+  {"confirm":true}
+    kk 
+Reply
+  {"choice":{"chosen":["a"],"custom":"c"}}
+    kk 
+    k /choice
+Reply
+  {"text":"yes"}
+    kk 
+Reply
+  {"several":{"a":{"confirm":false}}}
+    kk 
+Reply
+  {"fields":{"port":80}}
+    kk 
+Tell
+  {"text":"run the tests","when_busy":"queue"}
+    k 
+    kk /when_busy
+Tell
+  {"text":"run the tests","when_busy":"steer"}
+    k 
+    kk /when_busy
+Tell
+  {"text":"run the tests","when_busy":"refuse"}
+    k 
+    kk /when_busy
+TellResult
+  "accepted"
+    rr 
+TellResult
+  "queued"
+    rr 
+TellResult
+  "typed"
+    rr 
+Declaration
+  {"name":"acme.board","version":"1.2.0","contract":1,"requires":["later"],"takes_flavors":true,"flavors":[{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"input_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}],"size":"none","uses_ssh_keys":true,"knows_reader":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true}},{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"input_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}],"size":"cells","uses_ssh_keys":true,"knows_reader":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true}},{"name":"wide","other_names":["big"],"title":"Wide","opens":false,"open_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"options_schema":"{}","options_format":"acme.x/1","outputs":[{"name":"screen","delivery":"stream","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"}},{"name":"events","delivery":"log","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"}},{"name":"tree","delivery":"snapshot","formats":["acme.a/1"],"watch":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"display"}}],"input":["acme.stroke/1"],"input_need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000},{"name":"wipe","effect":"write","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000},{"name":"wipe","effect":"dangerous","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"once","timeout_ms":5000}],"events":[{"name":"wiped","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"schema":"{}"}],"size":"pixels","uses_ssh_keys":true,"knows_reader":true,"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":false,"converses":true}}],"methods":[{"name":"wipe","effect":"read","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"page"},"drives":true,"names":{"arg":"block","need":{"verbs":["inventory","observe","create","bind","input","signal","organize","terminate"],"class":"window"},"ties":true},"on_session":true,"args_schema":"{}","result_schema":"{}","repeat":"safe","timeout_ms":5000}]}
+    k 
+    k /flavors/0
+    k /flavors/0/open_need
+    kk /flavors/0/open_need/verbs/0
+    kk /flavors/0/open_need/verbs/1
+    kk /flavors/0/open_need/verbs/2
+    kk /flavors/0/open_need/verbs/3
+    kk /flavors/0/open_need/verbs/4
+    kk /flavors/0/open_need/verbs/5
+    kk /flavors/0/open_need/verbs/6
+    kk /flavors/0/open_need/verbs/7
+    kk /flavors/0/open_need/class
+    k /flavors/0/outputs/0
+    kk /flavors/0/outputs/0/delivery
+    k /flavors/0/outputs/0/watch
+    kk /flavors/0/outputs/0/watch/verbs/0
+    kk /flavors/0/outputs/0/watch/verbs/1
+    kk /flavors/0/outputs/0/watch/verbs/2
+    kk /flavors/0/outputs/0/watch/verbs/3
+    kk /flavors/0/outputs/0/watch/verbs/4
+    kk /flavors/0/outputs/0/watch/verbs/5
+    kk /flavors/0/outputs/0/watch/verbs/6
+    kk /flavors/0/outputs/0/watch/verbs/7
+    kk /flavors/0/outputs/0/watch/class
+    k /flavors/0/outputs/1
+    kk /flavors/0/outputs/1/delivery
+    k /flavors/0/outputs/1/watch
+    kk /flavors/0/outputs/1/watch/verbs/0
+    kk /flavors/0/outputs/1/watch/verbs/1
+    kk /flavors/0/outputs/1/watch/verbs/2
+    kk /flavors/0/outputs/1/watch/verbs/3
+    kk /flavors/0/outputs/1/watch/verbs/4
+    kk /flavors/0/outputs/1/watch/verbs/5
+    kk /flavors/0/outputs/1/watch/verbs/6
+    kk /flavors/0/outputs/1/watch/verbs/7
+    kk /flavors/0/outputs/1/watch/class
+    k /flavors/0/outputs/2
+    kk /flavors/0/outputs/2/delivery
+    k /flavors/0/outputs/2/watch
+    kk /flavors/0/outputs/2/watch/verbs/0
+    kk /flavors/0/outputs/2/watch/verbs/1
+    kk /flavors/0/outputs/2/watch/verbs/2
+    kk /flavors/0/outputs/2/watch/verbs/3
+    kk /flavors/0/outputs/2/watch/verbs/4
+    kk /flavors/0/outputs/2/watch/verbs/5
+    kk /flavors/0/outputs/2/watch/verbs/6
+    kk /flavors/0/outputs/2/watch/verbs/7
+    kk /flavors/0/outputs/2/watch/class
+    k /flavors/0/input_need
+    kk /flavors/0/input_need/verbs/0
+    kk /flavors/0/input_need/verbs/1
+    kk /flavors/0/input_need/verbs/2
+    kk /flavors/0/input_need/verbs/3
+    kk /flavors/0/input_need/verbs/4
+    kk /flavors/0/input_need/verbs/5
+    kk /flavors/0/input_need/verbs/6
+    kk /flavors/0/input_need/verbs/7
+    kk /flavors/0/input_need/class
+    k /flavors/0/methods/0
+    kk /flavors/0/methods/0/effect
+    k /flavors/0/methods/0/need
+    kk /flavors/0/methods/0/need/verbs/0
+    kk /flavors/0/methods/0/need/verbs/1
+    kk /flavors/0/methods/0/need/verbs/2
+    kk /flavors/0/methods/0/need/verbs/3
+    kk /flavors/0/methods/0/need/verbs/4
+    kk /flavors/0/methods/0/need/verbs/5
+    kk /flavors/0/methods/0/need/verbs/6
+    kk /flavors/0/methods/0/need/verbs/7
+    kk /flavors/0/methods/0/need/class
+    k /flavors/0/methods/0/names
+    k /flavors/0/methods/0/names/need
+    kk /flavors/0/methods/0/names/need/verbs/0
+    kk /flavors/0/methods/0/names/need/verbs/1
+    kk /flavors/0/methods/0/names/need/verbs/2
+    kk /flavors/0/methods/0/names/need/verbs/3
+    kk /flavors/0/methods/0/names/need/verbs/4
+    kk /flavors/0/methods/0/names/need/verbs/5
+    kk /flavors/0/methods/0/names/need/verbs/6
+    kk /flavors/0/methods/0/names/need/verbs/7
+    kk /flavors/0/methods/0/names/need/class
+    kk /flavors/0/methods/0/repeat
+    k /flavors/0/methods/1
+    kk /flavors/0/methods/1/effect
+    k /flavors/0/methods/1/need
+    kk /flavors/0/methods/1/need/verbs/0
+    kk /flavors/0/methods/1/need/verbs/1
+    kk /flavors/0/methods/1/need/verbs/2
+    kk /flavors/0/methods/1/need/verbs/3
+    kk /flavors/0/methods/1/need/verbs/4
+    kk /flavors/0/methods/1/need/verbs/5
+    kk /flavors/0/methods/1/need/verbs/6
+    kk /flavors/0/methods/1/need/verbs/7
+    kk /flavors/0/methods/1/need/class
+    k /flavors/0/methods/1/names
+    k /flavors/0/methods/1/names/need
+    kk /flavors/0/methods/1/names/need/verbs/0
+    kk /flavors/0/methods/1/names/need/verbs/1
+    kk /flavors/0/methods/1/names/need/verbs/2
+    kk /flavors/0/methods/1/names/need/verbs/3
+    kk /flavors/0/methods/1/names/need/verbs/4
+    kk /flavors/0/methods/1/names/need/verbs/5
+    kk /flavors/0/methods/1/names/need/verbs/6
+    kk /flavors/0/methods/1/names/need/verbs/7
+    kk /flavors/0/methods/1/names/need/class
+    kk /flavors/0/methods/1/repeat
+    k /flavors/0/methods/2
+    kk /flavors/0/methods/2/effect
+    k /flavors/0/methods/2/need
+    kk /flavors/0/methods/2/need/verbs/0
+    kk /flavors/0/methods/2/need/verbs/1
+    kk /flavors/0/methods/2/need/verbs/2
+    kk /flavors/0/methods/2/need/verbs/3
+    kk /flavors/0/methods/2/need/verbs/4
+    kk /flavors/0/methods/2/need/verbs/5
+    kk /flavors/0/methods/2/need/verbs/6
+    kk /flavors/0/methods/2/need/verbs/7
+    kk /flavors/0/methods/2/need/class
+    k /flavors/0/methods/2/names
+    k /flavors/0/methods/2/names/need
+    kk /flavors/0/methods/2/names/need/verbs/0
+    kk /flavors/0/methods/2/names/need/verbs/1
+    kk /flavors/0/methods/2/names/need/verbs/2
+    kk /flavors/0/methods/2/names/need/verbs/3
+    kk /flavors/0/methods/2/names/need/verbs/4
+    kk /flavors/0/methods/2/names/need/verbs/5
+    kk /flavors/0/methods/2/names/need/verbs/6
+    kk /flavors/0/methods/2/names/need/verbs/7
+    kk /flavors/0/methods/2/names/need/class
+    kk /flavors/0/methods/2/repeat
+    k /flavors/0/events/0
+    k /flavors/0/events/0/need
+    kk /flavors/0/events/0/need/verbs/0
+    kk /flavors/0/events/0/need/verbs/1
+    kk /flavors/0/events/0/need/verbs/2
+    kk /flavors/0/events/0/need/verbs/3
+    kk /flavors/0/events/0/need/verbs/4
+    kk /flavors/0/events/0/need/verbs/5
+    kk /flavors/0/events/0/need/verbs/6
+    kk /flavors/0/events/0/need/verbs/7
+    kk /flavors/0/events/0/need/class
+    kk /flavors/0/size
+    k /flavors/0/facts
+    rr /flavors/0/facts/ends_with
+    k /flavors/1
+    k /flavors/1/open_need
+    kk /flavors/1/open_need/verbs/0
+    kk /flavors/1/open_need/verbs/1
+    kk /flavors/1/open_need/verbs/2
+    kk /flavors/1/open_need/verbs/3
+    kk /flavors/1/open_need/verbs/4
+    kk /flavors/1/open_need/verbs/5
+    kk /flavors/1/open_need/verbs/6
+    kk /flavors/1/open_need/verbs/7
+    kk /flavors/1/open_need/class
+    k /flavors/1/outputs/0
+    kk /flavors/1/outputs/0/delivery
+    k /flavors/1/outputs/0/watch
+    kk /flavors/1/outputs/0/watch/verbs/0
+    kk /flavors/1/outputs/0/watch/verbs/1
+    kk /flavors/1/outputs/0/watch/verbs/2
+    kk /flavors/1/outputs/0/watch/verbs/3
+    kk /flavors/1/outputs/0/watch/verbs/4
+    kk /flavors/1/outputs/0/watch/verbs/5
+    kk /flavors/1/outputs/0/watch/verbs/6
+    kk /flavors/1/outputs/0/watch/verbs/7
+    kk /flavors/1/outputs/0/watch/class
+    k /flavors/1/outputs/1
+    kk /flavors/1/outputs/1/delivery
+    k /flavors/1/outputs/1/watch
+    kk /flavors/1/outputs/1/watch/verbs/0
+    kk /flavors/1/outputs/1/watch/verbs/1
+    kk /flavors/1/outputs/1/watch/verbs/2
+    kk /flavors/1/outputs/1/watch/verbs/3
+    kk /flavors/1/outputs/1/watch/verbs/4
+    kk /flavors/1/outputs/1/watch/verbs/5
+    kk /flavors/1/outputs/1/watch/verbs/6
+    kk /flavors/1/outputs/1/watch/verbs/7
+    kk /flavors/1/outputs/1/watch/class
+    k /flavors/1/outputs/2
+    kk /flavors/1/outputs/2/delivery
+    k /flavors/1/outputs/2/watch
+    kk /flavors/1/outputs/2/watch/verbs/0
+    kk /flavors/1/outputs/2/watch/verbs/1
+    kk /flavors/1/outputs/2/watch/verbs/2
+    kk /flavors/1/outputs/2/watch/verbs/3
+    kk /flavors/1/outputs/2/watch/verbs/4
+    kk /flavors/1/outputs/2/watch/verbs/5
+    kk /flavors/1/outputs/2/watch/verbs/6
+    kk /flavors/1/outputs/2/watch/verbs/7
+    kk /flavors/1/outputs/2/watch/class
+    k /flavors/1/input_need
+    kk /flavors/1/input_need/verbs/0
+    kk /flavors/1/input_need/verbs/1
+    kk /flavors/1/input_need/verbs/2
+    kk /flavors/1/input_need/verbs/3
+    kk /flavors/1/input_need/verbs/4
+    kk /flavors/1/input_need/verbs/5
+    kk /flavors/1/input_need/verbs/6
+    kk /flavors/1/input_need/verbs/7
+    kk /flavors/1/input_need/class
+    k /flavors/1/methods/0
+    kk /flavors/1/methods/0/effect
+    k /flavors/1/methods/0/need
+    kk /flavors/1/methods/0/need/verbs/0
+    kk /flavors/1/methods/0/need/verbs/1
+    kk /flavors/1/methods/0/need/verbs/2
+    kk /flavors/1/methods/0/need/verbs/3
+    kk /flavors/1/methods/0/need/verbs/4
+    kk /flavors/1/methods/0/need/verbs/5
+    kk /flavors/1/methods/0/need/verbs/6
+    kk /flavors/1/methods/0/need/verbs/7
+    kk /flavors/1/methods/0/need/class
+    k /flavors/1/methods/0/names
+    k /flavors/1/methods/0/names/need
+    kk /flavors/1/methods/0/names/need/verbs/0
+    kk /flavors/1/methods/0/names/need/verbs/1
+    kk /flavors/1/methods/0/names/need/verbs/2
+    kk /flavors/1/methods/0/names/need/verbs/3
+    kk /flavors/1/methods/0/names/need/verbs/4
+    kk /flavors/1/methods/0/names/need/verbs/5
+    kk /flavors/1/methods/0/names/need/verbs/6
+    kk /flavors/1/methods/0/names/need/verbs/7
+    kk /flavors/1/methods/0/names/need/class
+    kk /flavors/1/methods/0/repeat
+    k /flavors/1/methods/1
+    kk /flavors/1/methods/1/effect
+    k /flavors/1/methods/1/need
+    kk /flavors/1/methods/1/need/verbs/0
+    kk /flavors/1/methods/1/need/verbs/1
+    kk /flavors/1/methods/1/need/verbs/2
+    kk /flavors/1/methods/1/need/verbs/3
+    kk /flavors/1/methods/1/need/verbs/4
+    kk /flavors/1/methods/1/need/verbs/5
+    kk /flavors/1/methods/1/need/verbs/6
+    kk /flavors/1/methods/1/need/verbs/7
+    kk /flavors/1/methods/1/need/class
+    k /flavors/1/methods/1/names
+    k /flavors/1/methods/1/names/need
+    kk /flavors/1/methods/1/names/need/verbs/0
+    kk /flavors/1/methods/1/names/need/verbs/1
+    kk /flavors/1/methods/1/names/need/verbs/2
+    kk /flavors/1/methods/1/names/need/verbs/3
+    kk /flavors/1/methods/1/names/need/verbs/4
+    kk /flavors/1/methods/1/names/need/verbs/5
+    kk /flavors/1/methods/1/names/need/verbs/6
+    kk /flavors/1/methods/1/names/need/verbs/7
+    kk /flavors/1/methods/1/names/need/class
+    kk /flavors/1/methods/1/repeat
+    k /flavors/1/methods/2
+    kk /flavors/1/methods/2/effect
+    k /flavors/1/methods/2/need
+    kk /flavors/1/methods/2/need/verbs/0
+    kk /flavors/1/methods/2/need/verbs/1
+    kk /flavors/1/methods/2/need/verbs/2
+    kk /flavors/1/methods/2/need/verbs/3
+    kk /flavors/1/methods/2/need/verbs/4
+    kk /flavors/1/methods/2/need/verbs/5
+    kk /flavors/1/methods/2/need/verbs/6
+    kk /flavors/1/methods/2/need/verbs/7
+    kk /flavors/1/methods/2/need/class
+    k /flavors/1/methods/2/names
+    k /flavors/1/methods/2/names/need
+    kk /flavors/1/methods/2/names/need/verbs/0
+    kk /flavors/1/methods/2/names/need/verbs/1
+    kk /flavors/1/methods/2/names/need/verbs/2
+    kk /flavors/1/methods/2/names/need/verbs/3
+    kk /flavors/1/methods/2/names/need/verbs/4
+    kk /flavors/1/methods/2/names/need/verbs/5
+    kk /flavors/1/methods/2/names/need/verbs/6
+    kk /flavors/1/methods/2/names/need/verbs/7
+    kk /flavors/1/methods/2/names/need/class
+    kk /flavors/1/methods/2/repeat
+    k /flavors/1/events/0
+    k /flavors/1/events/0/need
+    kk /flavors/1/events/0/need/verbs/0
+    kk /flavors/1/events/0/need/verbs/1
+    kk /flavors/1/events/0/need/verbs/2
+    kk /flavors/1/events/0/need/verbs/3
+    kk /flavors/1/events/0/need/verbs/4
+    kk /flavors/1/events/0/need/verbs/5
+    kk /flavors/1/events/0/need/verbs/6
+    kk /flavors/1/events/0/need/verbs/7
+    kk /flavors/1/events/0/need/class
+    kk /flavors/1/size
+    k /flavors/1/facts
+    rr /flavors/1/facts/ends_with
+    k /flavors/2
+    k /flavors/2/open_need
+    kk /flavors/2/open_need/verbs/0
+    kk /flavors/2/open_need/verbs/1
+    kk /flavors/2/open_need/verbs/2
+    kk /flavors/2/open_need/verbs/3
+    kk /flavors/2/open_need/verbs/4
+    kk /flavors/2/open_need/verbs/5
+    kk /flavors/2/open_need/verbs/6
+    kk /flavors/2/open_need/verbs/7
+    kk /flavors/2/open_need/class
+    k /flavors/2/outputs/0
+    kk /flavors/2/outputs/0/delivery
+    k /flavors/2/outputs/0/watch
+    kk /flavors/2/outputs/0/watch/verbs/0
+    kk /flavors/2/outputs/0/watch/verbs/1
+    kk /flavors/2/outputs/0/watch/verbs/2
+    kk /flavors/2/outputs/0/watch/verbs/3
+    kk /flavors/2/outputs/0/watch/verbs/4
+    kk /flavors/2/outputs/0/watch/verbs/5
+    kk /flavors/2/outputs/0/watch/verbs/6
+    kk /flavors/2/outputs/0/watch/verbs/7
+    kk /flavors/2/outputs/0/watch/class
+    k /flavors/2/outputs/1
+    kk /flavors/2/outputs/1/delivery
+    k /flavors/2/outputs/1/watch
+    kk /flavors/2/outputs/1/watch/verbs/0
+    kk /flavors/2/outputs/1/watch/verbs/1
+    kk /flavors/2/outputs/1/watch/verbs/2
+    kk /flavors/2/outputs/1/watch/verbs/3
+    kk /flavors/2/outputs/1/watch/verbs/4
+    kk /flavors/2/outputs/1/watch/verbs/5
+    kk /flavors/2/outputs/1/watch/verbs/6
+    kk /flavors/2/outputs/1/watch/verbs/7
+    kk /flavors/2/outputs/1/watch/class
+    k /flavors/2/outputs/2
+    kk /flavors/2/outputs/2/delivery
+    k /flavors/2/outputs/2/watch
+    kk /flavors/2/outputs/2/watch/verbs/0
+    kk /flavors/2/outputs/2/watch/verbs/1
+    kk /flavors/2/outputs/2/watch/verbs/2
+    kk /flavors/2/outputs/2/watch/verbs/3
+    kk /flavors/2/outputs/2/watch/verbs/4
+    kk /flavors/2/outputs/2/watch/verbs/5
+    kk /flavors/2/outputs/2/watch/verbs/6
+    kk /flavors/2/outputs/2/watch/verbs/7
+    kk /flavors/2/outputs/2/watch/class
+    k /flavors/2/input_need
+    kk /flavors/2/input_need/verbs/0
+    kk /flavors/2/input_need/verbs/1
+    kk /flavors/2/input_need/verbs/2
+    kk /flavors/2/input_need/verbs/3
+    kk /flavors/2/input_need/verbs/4
+    kk /flavors/2/input_need/verbs/5
+    kk /flavors/2/input_need/verbs/6
+    kk /flavors/2/input_need/verbs/7
+    kk /flavors/2/input_need/class
+    k /flavors/2/methods/0
+    kk /flavors/2/methods/0/effect
+    k /flavors/2/methods/0/need
+    kk /flavors/2/methods/0/need/verbs/0
+    kk /flavors/2/methods/0/need/verbs/1
+    kk /flavors/2/methods/0/need/verbs/2
+    kk /flavors/2/methods/0/need/verbs/3
+    kk /flavors/2/methods/0/need/verbs/4
+    kk /flavors/2/methods/0/need/verbs/5
+    kk /flavors/2/methods/0/need/verbs/6
+    kk /flavors/2/methods/0/need/verbs/7
+    kk /flavors/2/methods/0/need/class
+    k /flavors/2/methods/0/names
+    k /flavors/2/methods/0/names/need
+    kk /flavors/2/methods/0/names/need/verbs/0
+    kk /flavors/2/methods/0/names/need/verbs/1
+    kk /flavors/2/methods/0/names/need/verbs/2
+    kk /flavors/2/methods/0/names/need/verbs/3
+    kk /flavors/2/methods/0/names/need/verbs/4
+    kk /flavors/2/methods/0/names/need/verbs/5
+    kk /flavors/2/methods/0/names/need/verbs/6
+    kk /flavors/2/methods/0/names/need/verbs/7
+    kk /flavors/2/methods/0/names/need/class
+    kk /flavors/2/methods/0/repeat
+    k /flavors/2/methods/1
+    kk /flavors/2/methods/1/effect
+    k /flavors/2/methods/1/need
+    kk /flavors/2/methods/1/need/verbs/0
+    kk /flavors/2/methods/1/need/verbs/1
+    kk /flavors/2/methods/1/need/verbs/2
+    kk /flavors/2/methods/1/need/verbs/3
+    kk /flavors/2/methods/1/need/verbs/4
+    kk /flavors/2/methods/1/need/verbs/5
+    kk /flavors/2/methods/1/need/verbs/6
+    kk /flavors/2/methods/1/need/verbs/7
+    kk /flavors/2/methods/1/need/class
+    k /flavors/2/methods/1/names
+    k /flavors/2/methods/1/names/need
+    kk /flavors/2/methods/1/names/need/verbs/0
+    kk /flavors/2/methods/1/names/need/verbs/1
+    kk /flavors/2/methods/1/names/need/verbs/2
+    kk /flavors/2/methods/1/names/need/verbs/3
+    kk /flavors/2/methods/1/names/need/verbs/4
+    kk /flavors/2/methods/1/names/need/verbs/5
+    kk /flavors/2/methods/1/names/need/verbs/6
+    kk /flavors/2/methods/1/names/need/verbs/7
+    kk /flavors/2/methods/1/names/need/class
+    kk /flavors/2/methods/1/repeat
+    k /flavors/2/methods/2
+    kk /flavors/2/methods/2/effect
+    k /flavors/2/methods/2/need
+    kk /flavors/2/methods/2/need/verbs/0
+    kk /flavors/2/methods/2/need/verbs/1
+    kk /flavors/2/methods/2/need/verbs/2
+    kk /flavors/2/methods/2/need/verbs/3
+    kk /flavors/2/methods/2/need/verbs/4
+    kk /flavors/2/methods/2/need/verbs/5
+    kk /flavors/2/methods/2/need/verbs/6
+    kk /flavors/2/methods/2/need/verbs/7
+    kk /flavors/2/methods/2/need/class
+    k /flavors/2/methods/2/names
+    k /flavors/2/methods/2/names/need
+    kk /flavors/2/methods/2/names/need/verbs/0
+    kk /flavors/2/methods/2/names/need/verbs/1
+    kk /flavors/2/methods/2/names/need/verbs/2
+    kk /flavors/2/methods/2/names/need/verbs/3
+    kk /flavors/2/methods/2/names/need/verbs/4
+    kk /flavors/2/methods/2/names/need/verbs/5
+    kk /flavors/2/methods/2/names/need/verbs/6
+    kk /flavors/2/methods/2/names/need/verbs/7
+    kk /flavors/2/methods/2/names/need/class
+    kk /flavors/2/methods/2/repeat
+    k /flavors/2/events/0
+    k /flavors/2/events/0/need
+    kk /flavors/2/events/0/need/verbs/0
+    kk /flavors/2/events/0/need/verbs/1
+    kk /flavors/2/events/0/need/verbs/2
+    kk /flavors/2/events/0/need/verbs/3
+    kk /flavors/2/events/0/need/verbs/4
+    kk /flavors/2/events/0/need/verbs/5
+    kk /flavors/2/events/0/need/verbs/6
+    kk /flavors/2/events/0/need/verbs/7
+    kk /flavors/2/events/0/need/class
+    kk /flavors/2/size
+    k /flavors/2/facts
+    rr /flavors/2/facts/ends_with
+    k /methods/0
+    kk /methods/0/effect
+    k /methods/0/need
+    kk /methods/0/need/verbs/0
+    kk /methods/0/need/verbs/1
+    kk /methods/0/need/verbs/2
+    kk /methods/0/need/verbs/3
+    kk /methods/0/need/verbs/4
+    kk /methods/0/need/verbs/5
+    kk /methods/0/need/verbs/6
+    kk /methods/0/need/verbs/7
+    kk /methods/0/need/class
+    k /methods/0/names
+    k /methods/0/names/need
+    kk /methods/0/names/need/verbs/0
+    kk /methods/0/names/need/verbs/1
+    kk /methods/0/names/need/verbs/2
+    kk /methods/0/names/need/verbs/3
+    kk /methods/0/names/need/verbs/4
+    kk /methods/0/names/need/verbs/5
+    kk /methods/0/names/need/verbs/6
+    kk /methods/0/names/need/verbs/7
+    kk /methods/0/names/need/class
+    kk /methods/0/repeat
+CreatorClaim
+  {"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"}
+    k 
+    kk /party
+    k /party/outside
+    kk /party/outside/kind
+Announce
+  {"external":"x","flavor":"wide","name":"n","session":"work","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"},"acts_for":"unknown","reach":"owner_only","status":{"title":"t","activity":"unknown","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"clear":["name","status","acts_for","reach"],"again":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"}}
+    k 
+    r /runs_in
+    k /started_by
+    kk /started_by/party
+    k /started_by/party/outside
+    kk /started_by/party/outside/kind
+    kk /acts_for
+    rr /reach
+    k /status
+    kk /status/activity
+    k /status/progress
+    kk /clear/0
+    kk /clear/1
+    kk /clear/2
+    kk /clear/3
+    k /again
+    kk /again/party
+    k /again/party/outside
+    kk /again/party/outside/kind
+Announce
+  {"external":"x","flavor":"wide","name":"n","session":"work","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"},"acts_for":{"one":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"}},"reach":"granted","status":{"title":"t","activity":"idle","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"clear":["name","status","acts_for","reach"],"again":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"}}
+    k 
+    r /runs_in
+    k /started_by
+    kk /started_by/party
+    k /started_by/party/outside
+    kk /started_by/party/outside/kind
+    kk /acts_for
+    k /acts_for/one
+    kk /acts_for/one/party
+    k /acts_for/one/party/outside
+    kk /acts_for/one/party/outside/kind
+    rr /reach
+    k /status
+    kk /status/activity
+    k /status/progress
+    kk /clear/0
+    kk /clear/1
+    kk /clear/2
+    kk /clear/3
+    k /again
+    kk /again/party
+    k /again/party/outside
+    kk /again/party/outside/kind
+Announce
+  {"external":"x","flavor":"wide","name":"n","session":"work","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"started_by":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"},"acts_for":"shared","reach":"owner_only","status":{"title":"t","activity":"working","directory":"/work","progress":{"done":1,"total":2},"note":"n","detail":{"made up":[1,{"by":"its creator"}]}},"clear":["name","status","acts_for","reach"],"again":{"party":{"outside":{"creator":"acme.board","id":"u-1","kind":"person"}},"label":"Anna"}}
+    k 
+    r /runs_in
+    k /started_by
+    kk /started_by/party
+    k /started_by/party/outside
+    kk /started_by/party/outside/kind
+    kk /acts_for
+    rr /reach
+    k /status
+    kk /status/activity
+    k /status/progress
+    kk /clear/0
+    kk /clear/1
+    kk /clear/2
+    kk /clear/3
+    k /again
+    kk /again/party
+    k /again/party/outside
+    kk /again/party/outside/kind
+Announced
+  {"new":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"run":1}}
+    kk 
+    k /new
+    r /new/block
+Announced
+  {"known":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"run":2,"logs":{"events":4}}}
+    kk 
+    k /known
+    r /known/block
+Announced
+  {"closed_here":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"closed":9}}
+    kk 
+    k /closed_here
+    r /closed_here/block
+Announced
+  {"held_elsewhere":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"generation":3}}
+    kk 
+    k /held_elsewhere
+    r /held_elsewhere/block
+Withdrawn
+  "archived"
+    kk 
+Withdrawn
+  "not_shared"
+    kk 
+Withdrawn
+  {"ended":{"outcome":{"exited":{"code":1}}}}
+    kk 
+    k /ended
+    kk /ended/outcome
+    k /ended/outcome/exited
+Withdrawn
+  {"ended":{"outcome":{"signaled":{"signal":9}}}}
+    kk 
+    k /ended
+    kk /ended/outcome
+    k /ended/outcome/signaled
+Withdrawn
+  {"ended":{"outcome":{"finished":{"ok":true}}}}
+    kk 
+    k /ended
+    kk /ended/outcome
+    k /ended/outcome/finished
+Withdrawn
+  {"ended":{"outcome":{"not_started":{"stage":"open","errno":2}}}}
+    kk 
+    k /ended
+    kk /ended/outcome
+    k /ended/outcome/not_started
+Withdrawn
+  {"ended":{"outcome":"unobserved"}}
+    kk 
+    k /ended
+    kk /ended/outcome
+Contributed
+  {"flavor":"poster","from":"acme.extras"}
+    k 
+GoneWhy
+  "closed"
+    kk 
+GoneWhy
+  {"with":{"block":"aeaqcaibaeaqcaibaeaqcaibae"}}
+    kk 
+    k /with
+RunAnswer
+  {"kept":{"logs":{"events":4}}}
+    kk 
+    k /kept
+RunAnswer
+  "closed_here"
+    kk 
+RunAnswer
+  {"held_elsewhere":{"generation":3}}
+    kk 
+    k /held_elsewhere
+RunAnswer
+  "over"
+    kk 
+Standing
+  {"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","server":"kfivcukrkfivcukrkfivcukrke","limits":{"record":1,"snapshot":2,"event":3,"asks":4,"blocks":5,"credit":6},"runs":[{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"run":2,"flavor":"wide","contributed":{"flavor":"poster","from":"acme.extras"},"external":"x","state":"starting"},{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"run":2,"flavor":"wide","contributed":{"flavor":"poster","from":"acme.extras"},"external":"x","state":"running"},{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"run":2,"flavor":"wide","contributed":{"flavor":"poster","from":"acme.extras"},"external":"x","state":"stopping"},{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"run":2,"flavor":"wide","contributed":{"flavor":"poster","from":"acme.extras"},"external":"x","state":"ended"},{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"run":2,"flavor":"wide","contributed":{"flavor":"poster","from":"acme.extras"},"external":"x","state":"failed"},{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"run":2,"flavor":"wide","contributed":{"flavor":"poster","from":"acme.extras"},"external":"x","state":"lost"}]}
+    k 
+    k /limits
+    k /runs/0
+    r /runs/0/block
+    k /runs/0/contributed
+    rr /runs/0/state
+    k /runs/1
+    r /runs/1/block
+    k /runs/1/contributed
+    rr /runs/1/state
+    k /runs/2
+    r /runs/2/block
+    k /runs/2/contributed
+    rr /runs/2/state
+    k /runs/3
+    r /runs/3/block
+    k /runs/3/contributed
+    rr /runs/3/state
+    k /runs/4
+    r /runs/4/block
+    k /runs/4/contributed
+    rr /runs/4/state
+    k /runs/5
+    r /runs/5/block
+    k /runs/5/contributed
+    rr /runs/5/state
+StartSummary
+  {"argv":["cat"],"directory":"/work","env_names":["PATH"]}
+    k 
+StartSummary
+  {"argv":["cat"],"directory":null,"env_names":[],"note":"Anew.","whole":"Anew, with all of it."}
+    k 
