@@ -1,0 +1,206 @@
+/// How the blocks of a tab are laid out, and the edits of that.
+namespace state
+
+pub const MAX_LAYOUT_DEPTH: u64 = 64
+pub const HALF: wire.Share = wire.Share { n: 5000 }
+pub const WHOLE: u16 = 10000
+
+/// Why a layout can not take an edit.
+@derive(Copy, Eq)
+pub enum LayoutError {
+    NotHere(wire.BlockKey),
+    AlreadyHere(wire.BlockKey),
+    NoDivider(wire.BlockKey, wire.BlockKey),
+    TooDeep,
+    StackEmpty,
+    StackFull,
+    StackFront(u16),
+}
+
+pub fn LayoutError.text(e: LayoutError) -> str {
+    match e {
+        .NotHere(b) => "block ${b.text()} is not in this tab",
+        .AlreadyHere(b) => "block ${b.text()} is already in this tab",
+        .NoDivider(a, b) => "no divider separates ${a.text()} and ${b.text()}",
+        .TooDeep => "a tab nests at most $MAX_LAYOUT_DEPTH levels",
+        .StackEmpty => "a stack is never empty",
+        .StackFull => "a stack holds at most ${std.u16.MAX} blocks",
+        .StackFront(n) => "front $n is past the last block",
+    }
+}
+
+/// Every block in it, in the order in which it is read.
+pub fn blocks_of(node: wire.LayoutNodeStack) -> Vec<wire.BlockKey> {
+    let out: Vec<wire.BlockKey> = []
+    collect(node, mut out)
+    out
+}
+
+priv fn collect(node: wire.LayoutNodeStack, mut out: Vec<wire.BlockKey>) {
+    match node {
+        .Leaf(stack) => for b in stack.blocks { out.push(b) },
+        .Split(s) => { collect(s.first, mut out); collect(s.second, mut out) },
+    }
+}
+
+/// The same of a layout that is asked for.
+pub fn new_blocks_of(node: wire.LayoutNodeNewStack) -> Vec<wire.NewBlock> {
+    match node {
+        .Leaf(stack) => stack.blocks.clone(),
+        .Split(s) => { let all = new_blocks_of(s.first); all.append_move(new_blocks_of(s.second)); all },
+    }
+}
+
+pub fn depth_of(node: wire.LayoutNodeStack) -> u64 {
+    match node {
+        .Leaf(_) => 1,
+        .Split(s) => 1 + std.num.max(depth_of(s.first), depth_of(s.second)),
+    }
+}
+
+pub fn layout_holds(node: wire.LayoutNodeStack, block: wire.BlockKey) -> bool {
+    match node {
+        .Leaf(stack) => stack.blocks.contains(block),
+        .Split(s) => layout_holds(s.first, block) || layout_holds(s.second, block),
+    }
+}
+
+pub fn leaf(block: wire.BlockKey) -> wire.LayoutNodeStack { .Leaf(wire.Stack { blocks: [block], front: 0 }) }
+
+/// A stack with these blocks, the one at `front` before the others.
+pub fn stack_of(move blocks: Vec<wire.BlockKey>, front: u16) -> wire.Stack fails { Refusal } {
+    if blocks.is_empty() { fail .Layout(.StackEmpty) }
+    if blocks.len() > std.u16.MAX.to_u64() { fail .Layout(.StackFull) }
+    if front.to_u64() >= blocks.len() { fail .Layout(.StackFront(front)) }
+    wire.Stack { blocks: move blocks, front }
+}
+
+/// It without what `goes` names. None when nothing is left.
+pub fn without_all(node: wire.LayoutNodeStack, goes: std.BTreeSet<wire.BlockKey>) -> Option<wire.LayoutNodeStack> {
+    match node {
+        .Leaf(stack) => {
+            let blocks: Vec<wire.BlockKey> = []
+            let front: u64 = 0
+            for i in 0..stack.blocks.len() {
+                if goes.contains(stack.blocks[i]) { continue }
+                if i < stack.front.to_u64() { front += 1 }
+                blocks.push(stack.blocks[i])
+            }
+            if blocks.is_empty() { return .None }
+            let front = std.num.min(front, blocks.len() - 1).to_u16()
+            .Some(.Leaf(wire.Stack { blocks, front, extra: stack.extra.clone() }))
+        },
+        .Split(s) => match (without_all(s.first, goes), without_all(s.second, goes)) {
+            (.Some(first), .Some(second)) => .Some(.Split(wire.SplitStack { axis: s.axis, share: s.share, first, second, extra: s.extra.clone() })),
+            (.Some(only), .None) => .Some(only),
+            (.None, rest) => rest,
+        },
+    }
+}
+
+priv fn axis_of(side: wire.Side) -> wire.Axis { match side { .Left | .Right => .Row, .Above | .Below => .Column } }
+priv fn is_first(side: wire.Side) -> bool { side == .Left || side == .Above }
+
+priv fn beside(move node: wire.LayoutNodeStack, block: wire.BlockKey, side: wire.Side, share: Option<wire.Share>) -> wire.LayoutNodeStack {
+    let (axis, share) = (axis_of(side), share ?? HALF)
+    if is_first(side) { return .Split(wire.SplitStack { axis, share, first: leaf(block), second: move node }) }
+    .Split(wire.SplitStack { axis, share, first: move node, second: leaf(block) })
+}
+
+/// Changes the stack that holds `block`, which `edit` gets with the place of the block in it.
+priv fn at_leaf(node: wire.LayoutNodeStack, block: wire.BlockKey, edit: (wire.Stack, u64) -> wire.LayoutNodeStack) -> wire.LayoutNodeStack {
+    match node {
+        .Leaf(stack) => if stack.blocks.find_index({ b => b == block }) is .Some(at) { edit(stack, at) } else { node.clone() },
+        .Split(s) => {
+            if layout_holds(s.first, block) { return .Split(wire.SplitStack { first: at_leaf(s.first, block, edit), ..s.clone() }) }
+            .Split(wire.SplitStack { second: at_leaf(s.second, block, edit), ..s.clone() })
+        },
+    }
+}
+
+priv fn check_here(node: wire.LayoutNodeStack, block: wire.BlockKey) fails { Refusal } { if !layout_holds(node, block) { fail .Layout(.NotHere(block)) } }
+priv fn check_new(node: wire.LayoutNodeStack, block: wire.BlockKey) fails { Refusal } { if layout_holds(node, block) { fail .Layout(.AlreadyHere(block)) } }
+
+priv fn not_too_deep(move node: wire.LayoutNodeStack) -> wire.LayoutNodeStack fails { Refusal } {
+    if depth_of(node) > MAX_LAYOUT_DEPTH { fail .Layout(.TooDeep) }
+    node
+}
+
+pub fn insert_beside(node: wire.LayoutNodeStack, new: wire.BlockKey, by: wire.BlockKey, side: wire.Side, share: Option<wire.Share>) -> wire.LayoutNodeStack fails { Refusal } {
+    check_new(node, new)?
+    check_here(node, by)?
+    not_too_deep(at_leaf(node, by) { stack, _at => beside(.Leaf(stack.clone()), new, side, share) })?
+}
+
+pub fn insert_edge(node: wire.LayoutNodeStack, new: wire.BlockKey, side: wire.Side, share: Option<wire.Share>) -> wire.LayoutNodeStack fails { Refusal } {
+    check_new(node, new)?
+    not_too_deep(beside(node.clone(), new, side, share))?
+}
+
+/// Puts a block behind another one in its stack. The same one stays in front.
+pub fn stack_with(node: wire.LayoutNodeStack, new: wire.BlockKey, with: wire.BlockKey) -> wire.LayoutNodeStack fails { Refusal } {
+    check_new(node, new)?
+    check_here(node, with)?
+    if stack_len(node, with) >= std.u16.MAX.to_u64() { fail .Layout(.StackFull) }
+    at_leaf(node, with) { stack, at =>
+        let blocks: Vec<wire.BlockKey> = []
+        for i in 0..stack.blocks.len() {
+            blocks.push(stack.blocks[i])
+            if i == at { blocks.push(new) }
+        }
+        let front = if at < stack.front.to_u64() { stack.front + 1 } else { stack.front }
+        wire.LayoutNodeStack.Leaf(wire.Stack { blocks, front, extra: stack.extra.clone() })
+    }
+}
+
+priv fn stack_len(node: wire.LayoutNodeStack, block: wire.BlockKey) -> u64 {
+    match node {
+        .Leaf(stack) => if stack.blocks.contains(block) { stack.blocks.len() } else { 0 },
+        .Split(s) => std.num.max(stack_len(s.first, block), stack_len(s.second, block)),
+    }
+}
+
+/// Each block in `pairs` gives its place to the other one.
+priv fn exchange(node: wire.LayoutNodeStack, pairs: Vec<(wire.BlockKey, wire.BlockKey)>) -> wire.LayoutNodeStack {
+    match node {
+        .Leaf(stack) => {
+            let blocks = stack.blocks.clone()
+            for i in 0..blocks.len() { for (old, new) in pairs { if stack.blocks[i] == old { blocks[i] = new } } }
+            .Leaf(wire.Stack { blocks, ..stack.clone() })
+        },
+        .Split(s) => .Split(wire.SplitStack { first: exchange(s.first, pairs), second: exchange(s.second, pairs), ..s.clone() }),
+    }
+}
+
+pub fn swap_in(node: wire.LayoutNodeStack, a: wire.BlockKey, b: wire.BlockKey) -> wire.LayoutNodeStack fails { Refusal } {
+    check_here(node, a)?
+    check_here(node, b)?
+    exchange(node, [(a, b), (b, a)])
+}
+
+pub fn replace_in(node: wire.LayoutNodeStack, old: wire.BlockKey, new: wire.BlockKey) -> wire.LayoutNodeStack fails { Refusal } {
+    check_here(node, old)?
+    check_new(node, new)?
+    exchange(node, [(old, new)])
+}
+
+pub fn set_front(node: wire.LayoutNodeStack, block: wire.BlockKey) -> wire.LayoutNodeStack fails { Refusal } {
+    check_here(node, block)?
+    at_leaf(node, block) { stack, at => wire.LayoutNodeStack.Leaf(wire.Stack { front: at.to_u16(), ..stack.clone() }) }
+}
+
+/// Moves the divider that separates two blocks.
+pub fn set_divider(node: wire.LayoutNodeStack, a: wire.BlockKey, b: wire.BlockKey, share: wire.Share) -> wire.LayoutNodeStack fails { Refusal } {
+    check_here(node, a)?
+    check_here(node, b)?
+    divided(node, a, b, share) ?? { fail .Layout(.NoDivider(a, b)) }
+}
+
+priv fn divided(node: wire.LayoutNodeStack, a: wire.BlockKey, b: wire.BlockKey, share: wire.Share) -> Option<wire.LayoutNodeStack> {
+    let .Split(s) = node else { return .None }
+    match (layout_holds(s.first, a), layout_holds(s.first, b)) {
+        (true, true) => .Some(.Split(wire.SplitStack { first: divided(s.first, a, b, share) ?? { return .None }, ..s.clone() })),
+        (false, false) => .Some(.Split(wire.SplitStack { second: divided(s.second, a, b, share) ?? { return .None }, ..s.clone() })),
+        _ => .Some(.Split(wire.SplitStack { share, ..s.clone() })),
+    }
+}

@@ -1,0 +1,105 @@
+/// What is tried on a copy, and which copies stay.
+namespace store
+
+priv fn own() -> wire.CreatorName fails { Error } { wire.CreatorName.new("phux.terminal") catch { why => fail .Row(why.text()) } }
+
+/// A server that starts, does one thing, and ends. Only phuxd notes that it was there.
+priv fn serves(path: str, is_phuxd: bool, name: str) needs { Io } fails { Error } {
+    let (s, read) = (move Store.open(path, NOW)?).apart()
+    let done = try {
+        let _ = s.register(Registration { creator: own()?, declaration: "{}", proof_hash: std.crypto.sha256(std.bytes.of_str(name)) }, NOW)?
+        if is_phuxd { s.is_ours_now(own()?, NOW)? }
+        s.commit(puts(read.journal_seq, read.journal_seq + 7, name))?
+    }
+    s.close()
+    done?
+}
+
+priv fn copies_of_before(path: str) -> Vec<str> needs { std.os.Libc } {
+    let all = names_in(copies_dir(path)) ?? []
+    all.retain { name => name.starts_with(BEFORE) }
+    all.sort()
+    all
+}
+
+test "no other program gets a store on a disk that is full" {
+    assert (try opens_with("/s", .Some(STARTS - 1))) is .Err(.Full(_))
+    assert (try opens_with("/s", .Some(STARTS))) is .Ok(_) && (try opens_with("/s", .None)) is .Ok(_)
+}
+
+test "a copy is kept whenever another program had the store, and the first one for good" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        Store.create(path, empty_seed(), NOW)?.close()
+        // No server had it yet.
+        let new = try_alone(path, own()?)?
+        assert new.kept is .None
+        new.failed()
+        serves(path, false, "rust")?
+        let was = files_beside(path)?
+        let trial = try_alone(path, own()?)?
+        // The store is as it was, and the copy opens with all that is in it.
+        assert files_beside(path)? == was
+        assert names_of(look_in(trial.path)?.rows).contains("rust")
+        // Until it is known to be whole nobody is offered it.
+        assert backups(path).is_empty() && copies_of_before(path).is_empty()
+        trial.keeps()?
+        assert backups(path).len() == 1
+        trial.taken()
+        let first = copies_of_before(path)
+        assert first.len() == 1 && names_in(copies_dir(path))?.len() == 1
+        assert names_of(look_in("${copies_dir(path)}/${first[0]}")?.rows).contains("rust")
+        serves(path, true, "phuxd")?
+        serves(path, true, "phuxd again")?
+        let again = try_alone(path, own()?)?
+        assert again.kept is .None
+        again.taken()
+        for i in 0..6 {
+            serves(path, false, "back $i")?
+            let one = try_alone(path, own()?)?
+            one.keeps()?
+            one.taken()
+            serves(path, true, "forth $i")?
+        }
+        let all = copies_of_before(path)
+        all.retain { name => !name.contains("sqlite3.") && name.ends_with(".sqlite3") }
+        assert all.len() == 4 && all.contains(first[0])
+        // One that came to nothing leaves nothing.
+        serves(path, false, "last")?
+        let before = copies_of_before(path)
+        let files = names_in(copies_dir(path))?.len()
+        try_alone(path, own()?)?.failed()
+        let late = try_alone(path, own()?)?
+        late.keeps()?
+        late.failed()
+        // What was kept before the store was opened stays, in the place of the oldest but the first.
+        let now = copies_of_before(path)
+        assert now.len() == before.len() && now != before && now.contains(first[0])
+        assert names_in(copies_dir(path))?.len() == files
+    }
+}
+
+test "a store that is written to is copied with every commit, and stays as it is" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        Store.create(path, empty_seed(), NOW)?.close()
+        let (s, read) = (move Store.open(path, NOW)?).apart()
+        defer s.close()
+        for n in 0..20u64 {
+            s.commit(puts(read.journal_seq + n, n + 1, "s$n"))?
+            let trial = try_in_use(path)?
+            assert names_of(look_in(trial.path)?.rows).contains("s$n")
+            trial.done()
+        }
+        assert names_in(copies_dir(path))?.is_empty()
+    }
+}
+
+test "who has no room for the copies hears how much it takes" {
+    assert (try has_room("/s/v2.sqlite3", 50_000_000, .Some(200_000_000), 0)) is .Ok(_)
+    assert (try has_room("/s/v2.sqlite3", 50_000_000, .None, 0)) is .Ok(_)
+    let .Err(why) = try has_room("/s/v2.sqlite3", 50_000_000, .Some(60_000_000), 0) else { assert false; return }
+    assert why.text().ends_with("no room for that beside /s/v2.sqlite3: it needs 152 MB, and 60 MB are free")
+}

@@ -1,0 +1,184 @@
+namespace store
+
+test "a new store opens as it was made, and what was committed is there" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        make(path)?
+        let first = look_in(path)?
+        assert first.rows == empty_seed().rows && !first.mended && first.unseen.is_empty() && first.journal_seq == 0
+        {
+            let store = again(path)?
+            defer store.close()
+            store.commit(puts(0, 1, "work"))?
+            // A commit that was lost on the way stops the next one.
+            assert (try store.commit(puts(2, 2, "late"))) is .Err(.OutOfOrder { needs: 2, given: 3 })
+            assert why_not(path) is .Some(.InUse(_))
+        }
+        let after = look_in(path)?
+        assert names_of(after.rows) == ["intake", "work"] && after.journal_seq == 1 && !after.mended
+        assert (try make(path)) is .Err(.Exists(_))
+        for name in names_in(split(path).0)? {
+            if look("${split(path).0}/$name")? is .Some(file) { assert file.mode & 0o077 == 0 }
+        }
+    }
+}
+
+test "nothing there is no empty store, and leaves nothing behind" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        assert why_not(path) is .Some(.Missing(_))
+        assert names_in(split(path).0)?.is_empty()
+        std.sys.write_text(dir.join("v1.sqlite3")?, "x")?
+        assert why_not(path) is .Some(.OnlyOld(_))
+        assert (try make(path)) is .Err(.OnlyOld(_))
+        assert why_not(dir.join("v1.sqlite3")?) is .Some(.NotOurs(_))
+        std.sys.write_text(path, "not a store")?
+        let before = files_beside(path)?
+        assert why_not(path) is .Some(.NotOurs(_))
+        assert (try make(path)) is .Err(.NotOurs(_))
+        assert files_beside(path)? == before
+    }
+}
+
+test "a store for newer readers is refused unchanged" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        make(path)?
+        let c = Conn.open(path, .ReadWrite)?
+        let db = Db { conn: c, shape: Shape.read(c, [t_meta()])?, now: NOW }
+        db.put_own("min_reader", four(READS + 1))?
+        c.close()
+        let before = files_beside(path)?
+        assert why_not(path) is .Some(.TooNew { .. })
+        assert files_beside(path)? == before
+    }
+}
+
+test "a write of somebody else ends this server's writes" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        {
+            let store = Store.create(path, empty_seed(), NOW)?
+            defer store.close()
+            store.commit(puts(0, 1, "work"))?
+            behind_its_back(path, "CREATE TABLE theirs (a)")?
+            assert (try store.commit(puts(1, 2, "lost"))) is .Err(.StaleWriter(_))
+            assert (try store.register(asked(1, [])?, NOW)) is .Err(.StaleWriter(_))
+        }
+        let after = look_in(path)?
+        assert names_of(after.rows) == ["intake", "work"]
+    }
+}
+
+test "a damaged row is set aside, said until it was seen, and in nobody's way" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        {
+            let store = Store.create(path, empty_seed(), NOW)?
+            defer store.close()
+            store.commit(puts(0, 1, "work"))?
+            store.commit(puts(1, 2, "play"))?
+        }
+        behind_its_back(path, "UPDATE sessions SET record = '{' WHERE rowid = (SELECT MAX(rowid) FROM sessions)")?
+        for turn in 0..3u64 {
+            let seen = look_in(path)?
+            // The columns beside the record still say what a session needs.
+            assert seen.mended == (turn == 0) && names_of(seen.rows) == ["intake", "work", "play"]
+            assert seen.unseen.is_empty() == (turn == 2)
+            if turn == 1 {
+                let store = again(path)?
+                defer store.close()
+                store.seen(seen.unseen[seen.unseen.len() - 1].id, NOW)?
+            }
+        }
+    }
+}
+
+test "a lost log is said, and no number comes again" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let other = dir.join("copy.sqlite3")?
+        {
+            let store = Store.create(path, empty_seed(), NOW)?
+            defer store.close()
+            store.commit(puts(0, 1, "work"))?
+            let _ = copy_new(path, other)?
+        }
+        let opened = look_in(other)?
+        assert opened.mended && opened.unseen.len() == 1 && opened.unseen[0].table == "log" && opened.rows.next_alias.n > 1000
+    }
+}
+
+/// A registration with the proof `proof`, while `held` are depended on.
+priv fn asked(proof: u8, held: Vec<u8>) -> Registration fails { wire.Fault } {
+    Registration { creator: wire.CreatorName.new("acme.board")?, declaration: "{\"later\":1}", proof_hash: [proof; 32], held: held.map { one => [one; 32] } }
+}
+
+/// The registrations that were given one proof.
+priv fn line(s: Store, proof: u8) -> Vec<u64> needs { Sqlite } fails { Error, wire.Fault } {
+    let all = s.registrations(asked(1, [])?.creator)?
+    all.retain { one => one.1 == [proof; 32] }
+    all.map { one => one.0.n }
+}
+
+test "a creator proves itself after a restart while it is held, and gets no generation twice" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        {
+            let store = Store.create(path, empty_seed(), NOW)?
+            defer store.close()
+            assert store.register(asked(1, [])?, NOW)?.n == 1
+            assert store.register(asked(2, [1])?, NOW)?.n == 2
+            assert line(store, 1)? == [1] && line(store, 2)? == [2] && line(store, 9)?.is_empty()
+            assert store.register(asked(1, [1])?, NOW)?.n == 3
+            assert line(store, 1)? == [3] && line(store, 2)? == [2]
+        }
+        {
+            let store = again(path)?
+            defer store.close()
+            store.cancel_proofs(asked(1, [])?.creator, NOW)?
+            assert line(store, 1)?.is_empty() && store.register(asked(3, [])?, NOW)?.n == 4
+        }
+        behind_its_back(path, "DELETE FROM creators")?
+        assert look_in(path)?.mended
+        let store = again(path)?
+        defer store.close()
+        // Nobody knows how many it was given.
+        assert store.register(asked(4, [])?, NOW)?.n > 1_000_000
+    }
+}
+
+test "a plugin's value keeps its revision, within its bounds" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let store = Store.create(path, empty_seed(), NOW)?
+        defer store.close()
+        store.commit(puts(0, 1, "work"))?
+        let at: At = .Session(wire.SessionKey { hi: 1, lo: 1 })
+        let first = store.data_put(at, "acme.a", .Some([1]), .Some(0), NOW)?
+        assert (try store.data_put(at, "acme.a", .Some([2]), .Some(0), NOW)) is .Err(.Refused(.Stale { .. }))
+        assert store.data_put(at, "acme.a", .None, .Some(first), NOW)? == 0
+        assert store.data_put(at, "acme.a", .Some([3]), .None, NOW)? > first
+        assert (try store.data_put(at, "phux.a", .Some([3]), .None, NOW)) is .Err(.Refused(.Reserved))
+        assert (try store.data_put(at, "acme.b", .Some(Vec.zeroed_u8(MAX_VALUE + 1)), .None, NOW)) is .Err(.Refused(.Bound(_)))
+        let person: wire.PrincipalId = .Credential("someone")
+        store.show(person, wire.SessionKey { hi: 1, lo: 1 }, .Some(Place { tab: wire.TabKey { hi: 3, lo: 3 } }), NOW)?
+        store.show(person, INTAKE, .None, wire.Stamp { n: 1 })?
+        assert store.shown(person)?.map { one => one.0 } == [INTAKE, wire.SessionKey { hi: 1, lo: 1 }]
+        assert store.place(person, wire.SessionKey { hi: 1, lo: 1 })? == .Some(Place { tab: wire.TabKey { hi: 3, lo: 3 } })
+        assert store.shown(.Owner)?.is_empty() && store.data_prefix(at, "")?.len() == 1
+        store.put_absent("phone", .Some([4]), NOW)?
+        assert store.absent()? == [("phone", [4])] && store.data_prefix(.Host, "")?.is_empty()
+        // What belongs to a session goes with it.
+        store.commit(Transition { journal_seq: 2, now: NOW, deltas: [.DropSession(wire.SessionKey { hi: 1, lo: 1 })] })?
+        assert store.data_get(at, "acme.a")?.is_none() && store.shown(person)?.len() == 1
+    }
+}

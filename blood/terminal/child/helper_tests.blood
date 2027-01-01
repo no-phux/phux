@@ -1,0 +1,114 @@
+namespace terminal
+
+test "a descriptor comes with its number, and anything else is refused" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let (here, there) = std.os.unix_pair()?
+        defer { std.os.close_quiet(move here); std.os.close_quiet(move there) }
+        let (one, other) = std.os.unix_pair()?
+        defer { std.os.close_quiet(move one); std.os.close_quiet(move other) }
+        assert refused(there) == std.os.EAGAIN
+        for n in [1u64, 0x1234_5678_9abc_def0] {
+            send_hand(here, one, n)?
+            let (fd, number) = receive_hand(there)?
+            defer std.os.close_quiet(move fd)
+            assert number == n
+            let _ = std.os.send(fd, [7])?
+            let got = std.bytes.Bytes.new()
+            assert got.read_from_fd_upto(other, 10)? == 1
+        }
+        // Eight bytes without one, one with a byte alone, and the end.
+        let _ = std.os.send(here, [1, 0, 0, 0, 0, 0, 0, 0])?
+        assert refused(there) == std.os.EPROTO
+        let _ = Sys.send_fd(here.borrow().raw_fd(), one.borrow().raw_fd())?
+        assert refused(there) == std.os.EPROTO
+        std.os.shutdown_write(here)?
+        assert refused(there) == std.os.EPIPE
+    }
+}
+
+priv fn refused(sock: std.os.Fd) -> i32 needs { Tty } {
+    match try receive_hand(sock) { .Ok(both) => { let (fd, _) = move both; std.os.close_quiet(move fd); 0 }, .Err(e) => e.code }
+}
+
+/// Says which descriptors it has. `ls` of a Mac lists more, as it opens some itself.
+priv const OPEN: str = "all=; for fd in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do if [ -e /dev/fd/$$fd ]; then all=\"$$all $$fd\"; fi; done; echo $$all >&0; read line; exit 3"
+
+test "a helper has its two sockets and no other descriptor of the server" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let h = Helper.start(["/bin/sh", "-c", OPEN])?
+        let said = first_line(h.words)
+        std.test.assert_eq("open", said, "0 1 2\n")
+        let pid = (move h).close()
+        ends(pid)
+        assert !exists(pid)
+    }
+}
+
+priv fn first_line(from: std.os.Fd) -> str needs { std.os.Libc, std.sys.Clock } {
+    let said = std.bytes.Bytes.new()
+    for _ in 0..5000 {
+        let _ = said.read_from_fd_upto(from, 100) ?? 0
+        let text = std.text.from_utf8_lossy(said.view_of())
+        if text.contains("\n") { return text }
+        std.time.sleep(std.time.millis(2))
+    }
+    "nothing"
+}
+
+priv fn ends(pid: i32) needs { Tty, std.sys.Clock } { for _ in 0..5000 { if is_over(pid) { return }; std.time.sleep(std.time.millis(2)) } }
+
+test "a helper that is ended in its first moment leaves nobody who holds what the server has open" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let (ours, theirs) = std.os.unix_pair()?
+        defer std.os.close_quiet(move ours)
+        let left = short_lives()
+        std.os.close_quiet(move theirs)
+        let _ = left?
+        set_waits(ours, false)
+        let got = std.bytes.Bytes.new()
+        // Nobody else has the other end, so this is the end and not `EAGAIN`.
+        let said = try got.read_from_fd_upto(ours, 1)
+        assert said is .Ok(0)
+    }
+}
+
+/// Each lives a little longer, so that every step of its start is met.
+priv fn short_lives() -> Result<(), NotStarted> needs { Tty, std.sys.Clock } {
+    for i in 0..400u64 {
+        let h = match move (try Helper.start(["/bin/sleep", "100"])) { .Ok(h) => h, .Err(no) => return .Err(no) }
+        let until = std.sys.Clock.now() + i * 2_000
+        while std.sys.Clock.now() < until {}
+        kill_helper(h.pid)
+        ends((move h).close())
+    }
+    .Ok(())
+}
+
+test "it is the same where the system makes no thread, or can't close them all at once" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        defer Sys.goes_without(0)
+        for what in [1i32, 2] {
+            Sys.goes_without(what)
+            let h = Helper.start(["/bin/sh", "-c", OPEN])?
+            let said = first_line(h.words)
+            std.test.assert_eq("open", said, "0 1 2\n")
+            ends((move h).close())
+        }
+    }
+}
+
+test "bytes bring the descriptors that came with them" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let (here, there) = std.os.unix_pair()?
+        defer { std.os.close_quiet(move here); std.os.close_quiet(move there) }
+        let (out, input) = pipe()?
+        defer { std.os.close_quiet(move out); std.os.close_quiet(move input) }
+        assert send_with(here, std.bytes.of_str("one"), input.borrow().raw_fd())? == 3
+        assert send_with(here, std.bytes.of_str("two"), -1)? == 3
+        let (heard, count) = (std.bytes.Bytes.new(), 0u64)
+        while heard.len() < 6 { for fd in move receive_with(there, mut heard)? { let _ = std.os.Libc.write(fd.borrow().raw_fd(), [7]) ?? 0; count += 1; std.os.close_quiet(move fd) } }
+        assert std.text.from_utf8_lossy(heard.view_of()) == "onetwo" && count == 1
+        let said = std.bytes.Bytes.new()
+        assert said.read_from_fd_upto(out, 9)? == 1
+    }
+}

@@ -35,6 +35,7 @@ import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
+import { store } from "./store.ts";
 import { wire } from "./wire.ts";
 
 export const commands: Record<string, Command> = {
@@ -90,6 +91,12 @@ export const commands: Record<string, Command> = {
       const options = { check: { type: "boolean", default: false } } as const;
       return wire(parseArgs({ args, options }).values.check);
     },
+  },
+  "blood-store": {
+    summary: "Build and test the server's store in Blood (blood/store)",
+    usage: "build store.main -o FILE | check | test . | prove",
+    help: "First it fetches SQLite and Lua as .config/sqlite.json and .config/lua.json pin them. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. Everything else goes to the compiler, whose paths are relative to blood/store.",
+    run: (args) => store(args),
   },
   "desk-patches": {
     summary: "Check that phux's patches (blood/desktop/patches) fit Blood",
