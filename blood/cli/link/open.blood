@@ -10,10 +10,12 @@ priv struct Launch { terminal: Shell }
 @derive(std.Json)
 priv struct Shell { argv: Vec<str>, cwd: Option<str>, env: Vec<Vec<str>> }
 
+pub const TERMINAL: str = "phux.terminal"
+
 /// A terminal: a command if there is one, else the person's shell.
 pub fn terminal(command: Vec<str>, cwd: Option<str>, env: Vec<phux.Assignment>) -> Opening fails { phux.Refusal } {
     let launch = Launch { terminal: Shell { argv: command.clone(), cwd: cwd.clone(), env: [[e.key.clone(), e.value.clone()] for e in env] } }
-    let kind = Kind { creator: "phux.terminal", flavor: if command.is_empty() { "shell" } else { "command" } }
+    let kind = Kind { creator: TERMINAL, flavor: if command.is_empty() { "shell" } else { "command" } }
     opening(kind, wire.Opaque { format: "v1.launch/1", bytes: std.bytes.of_str(std.json.encode(launch)) })?
 }
 

@@ -10,6 +10,7 @@ pub enum Sessions {
     Rm(phux.rm.Rm),
     Restore(phux.restore.Restore),
     Relaunch(phux.relaunch.Relaunch),
+    @Family(with: true) Archive(phux.archive.cmd.Archive),
 }
 
 pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -21,5 +22,6 @@ pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Io } fails { Refusa
         .Rm(one) => phux.rm.run(one, mut out)?,
         .Restore(one) => phux.restore.run(one, mut out)?,
         .Relaunch(one) => phux.relaunch.run(one, mut out)?,
+        .Archive(one) => phux.archive.cmd.run(one, mut out)?,
     }
 }
