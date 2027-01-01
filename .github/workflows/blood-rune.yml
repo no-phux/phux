@@ -1,0 +1,31 @@
+# The phone client's library and tests on Linux, with an engine that this builds itself.
+name: blood-rune
+
+on: workflow_call
+
+permissions:
+  actions: read
+  contents: read
+
+# As in rune-build.yml, or main's cache does not fit.
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+
+jobs:
+  host:
+    name: ${{ matrix.phase }}
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [test, lint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rune-host
+        with:
+          phase: ${{ matrix.phase }}

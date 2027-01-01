@@ -61,9 +61,6 @@ pub fn run(c: Creator, mut out: phux.Out) -> u8 needs { phux.Io, Starts } {
     0
 }
 
-/// The program that holds one screen is this one too, and what runs there finds this server.
-priv layer Own(socket: str): tile.Setting needs { phux.Io } { fn says() -> Vec<str> fails { tile.NotRun } { [phux.tui.program(), socket.clone()] } }
-
 /// Where chats are kept, what their owner is called, and the phux that brings their letters.
 priv layer Chats(socket: str): tile.Setting needs { phux.Io } {
     fn says() -> Vec<str> fails { tile.NotRun } {
@@ -71,6 +68,9 @@ priv layer Chats(socket: str): tile.Setting needs { phux.Io } {
         ["${place.store(socket)}/chats", std.sys.Env.var_non_empty("USER") ?? "owner", phux]
     }
 }
+
+/// The program that holds one screen is this one too, and what runs there finds this server.
+priv layer Own(socket: str): tile.Setting needs { phux.Io } { fn says() -> Vec<str> fails { tile.NotRun } { [phux.tui.program(), socket.clone()] } }
 
 /// What shows web pages here, read again for each page.
 priv layer Browser: tile.Setting needs { phux.Io } {

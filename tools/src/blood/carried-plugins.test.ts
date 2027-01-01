@@ -3,7 +3,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "../../..");
-const OWN = ["agent-stats", "agent-tools", "browser", "continuum", "host-stats", "usage"];
+const OWN = [
+  "agent-stats",
+  "agent-tools",
+  "browser",
+  "continuum",
+  "host-stats",
+  "omarchy",
+  "usage",
+];
 
 /** Files that start with a dot, tests and what Python leaves behind stay out of the program. */
 const isCarried = (file: string) =>

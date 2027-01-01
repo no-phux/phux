@@ -113,6 +113,7 @@ pub fn Host.withholds(mut h: Host, client: u32, ask: wire.FromClient) -> bool {
         let n = m.format.to_u64()
         if n < v.input.len() { typed = .Some(TypedInput { block: v.block, act: m.act, format: v.input[n].clone(), bytes: m.bytes.clone() }) }
     } }
+    if h.at(client) is .Some(i) { h.counts(i, ask) }
     h.upgrading.withheld.push(Withheld { client, ask: ask.clone(), typed })
     true
 }
@@ -124,7 +125,7 @@ pub fn Host.hears_withheld(mut h: Host) {
     h.upgrading.weighs = 0
     h.is_upgraded = false
     for one in std.mem.take(mut h.upgrading.withheld) {
-        if h.at(one.client) is .Some(_) { h.later(.Asks(one.client, one.ask.clone())) } else if one.typed is .Some(t) { h.types_again([t.clone()]) }
+        if h.at(one.client) is .Some(i) { h.counts_no_more(i, one.ask); h.later(.Asks(one.client, one.ask.clone())) } else if one.typed is .Some(t) { h.types_again([t.clone()]) }
     }
 }
 

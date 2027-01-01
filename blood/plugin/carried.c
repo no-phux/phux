@@ -147,15 +147,45 @@ static const uint8_t f46[] = {
 #embed "../../plugins/host-stats/scripts/run.sh" suffix(END) if_empty(0)
 };
 static const uint8_t f47[] = {
-#embed "../../plugins/usage/README.md" suffix(END) if_empty(0)
+#embed "../../plugins/omarchy/README.md" suffix(END) if_empty(0)
 };
 static const uint8_t f48[] = {
-#embed "../../plugins/usage/phux-plugin.toml" suffix(END) if_empty(0)
+#embed "../../plugins/omarchy/hypr/autostart.conf" suffix(END) if_empty(0)
 };
 static const uint8_t f49[] = {
-#embed "../../plugins/usage/scripts/publish.sh" suffix(END) if_empty(0)
+#embed "../../plugins/omarchy/hypr/autostart.lua" suffix(END) if_empty(0)
 };
 static const uint8_t f50[] = {
+#embed "../../plugins/omarchy/hypr/bindings.conf" suffix(END) if_empty(0)
+};
+static const uint8_t f51[] = {
+#embed "../../plugins/omarchy/hypr/bindings.lua" suffix(END) if_empty(0)
+};
+static const uint8_t f52[] = {
+#embed "../../plugins/omarchy/menu.rows" suffix(END) if_empty(0)
+};
+static const uint8_t f53[] = {
+#embed "../../plugins/omarchy/omarchy.toml" suffix(END) if_empty(0)
+};
+static const uint8_t f54[] = {
+#embed "../../plugins/omarchy/phux-plugin.toml" suffix(END) if_empty(0)
+};
+static const uint8_t f55[] = {
+#embed "../../plugins/omarchy/scripts/omarchy.sh" suffix(END) if_empty(0)
+};
+static const uint8_t f56[] = {
+#embed "../../plugins/omarchy/theme-hook" suffix(END) if_empty(0)
+};
+static const uint8_t f57[] = {
+#embed "../../plugins/usage/README.md" suffix(END) if_empty(0)
+};
+static const uint8_t f58[] = {
+#embed "../../plugins/usage/phux-plugin.toml" suffix(END) if_empty(0)
+};
+static const uint8_t f59[] = {
+#embed "../../plugins/usage/scripts/publish.sh" suffix(END) if_empty(0)
+};
+static const uint8_t f60[] = {
 #embed "../../plugins/usage/scripts/show.sh" suffix(END) if_empty(0)
 };
 
@@ -207,10 +237,20 @@ static const struct { const char *name; const uint8_t *text; size_t size; } file
     {"plugins/host-stats/native/mod.rs", f44, sizeof f44 - 1},
     {"plugins/host-stats/phux-plugin.toml", f45, sizeof f45 - 1},
     {"plugins/host-stats/scripts/run.sh", f46, sizeof f46 - 1},
-    {"plugins/usage/README.md", f47, sizeof f47 - 1},
-    {"plugins/usage/phux-plugin.toml", f48, sizeof f48 - 1},
-    {"plugins/usage/scripts/publish.sh", f49, sizeof f49 - 1},
-    {"plugins/usage/scripts/show.sh", f50, sizeof f50 - 1},
+    {"plugins/omarchy/README.md", f47, sizeof f47 - 1},
+    {"plugins/omarchy/hypr/autostart.conf", f48, sizeof f48 - 1},
+    {"plugins/omarchy/hypr/autostart.lua", f49, sizeof f49 - 1},
+    {"plugins/omarchy/hypr/bindings.conf", f50, sizeof f50 - 1},
+    {"plugins/omarchy/hypr/bindings.lua", f51, sizeof f51 - 1},
+    {"plugins/omarchy/menu.rows", f52, sizeof f52 - 1},
+    {"plugins/omarchy/omarchy.toml", f53, sizeof f53 - 1},
+    {"plugins/omarchy/phux-plugin.toml", f54, sizeof f54 - 1},
+    {"plugins/omarchy/scripts/omarchy.sh", f55, sizeof f55 - 1},
+    {"plugins/omarchy/theme-hook", f56, sizeof f56 - 1},
+    {"plugins/usage/README.md", f57, sizeof f57 - 1},
+    {"plugins/usage/phux-plugin.toml", f58, sizeof f58 - 1},
+    {"plugins/usage/scripts/publish.sh", f59, sizeof f59 - 1},
+    {"plugins/usage/scripts/show.sh", f60, sizeof f60 - 1},
 };
 
 /* The name (0) or the text (1) of a file, if it fits in `to`, and how long it is. There is no file after the last. */

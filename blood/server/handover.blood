@@ -150,7 +150,7 @@ priv fn typed_of(one: std.json.Value) -> Option<TypedInput> {
 pub fn Host.memory(h: Host, typed: [TypedInput], back: str = "null") -> str {
     let sizes: Vec<str> = []
     h.sizes.each_kept({ block, drawn => sizes.push("[${text_of(block)},${text_of(drawn.size)},${std.json.encode(drawn.scale)}]") })
-    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"settings\":${h.rules.left()},\"awake\":${h.awake.for_next()},\"allowed\":${std.json.encode(h.allowed)},\"log\":${h.log.left()},\"left\":${h.who.left_over()},\"back\":$back}"
+    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"typing\":[${std.text.join(h.typing_texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"settings\":${h.rules.left()},\"awake\":${h.awake.for_next()},\"allowed\":${std.json.encode(h.allowed)},\"log\":${h.log.left()},\"left\":${h.who.left_over()},\"back\":$back}"
 }
 
 /// The programs that the process before this one started. Nobody starts another one beside them.
@@ -167,6 +167,7 @@ pub fn Host.knows_programs(mut h: Host, memory: std.json.Value) {
 /// Knows it again, before there is a client.
 pub fn Host.knows_again(mut h: Host, memory: std.json.Value) {
     for one in entries(memory, "sent") { h.sent.know(one) }
+    for one in entries(memory, "typing") { h.gone.know(one) }
     for one in entries(memory, "judged") { h.answers.know(one) }
     for one in entries(memory, "leases") { h.leases_again(one) }
     for one in entries(memory, "sizes") {

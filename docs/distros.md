@@ -80,7 +80,8 @@ change permission policy, copy credentials, or install tools.
 Hyprland and menu edits use marked blocks naming the phux binary by full
 path; nothing outside them changes. If you move the binary, rerun setup.
 `phux omarchy status` shows installed parts; `phux omarchy keys` prints every
-key in effect.
+key in effect. The command comes from a [plugin](../plugins/omarchy/README.md)
+that ships with phux, and needs no turning on.
 
 Setup rewrites the layer, so put changes in `config.toml`, which wins:
 

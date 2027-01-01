@@ -71,7 +71,7 @@ priv fn Sent.makes_room(mut s: Sent) -> bool {
     true
 }
 
-priv fn is_typing(act: wire.Act) -> bool { act == .Typed || act == .Pasted }
+priv fn is_typing(act: wire.Act) -> bool { act == .Typed || act == .Pasted || act is .Other(_) }
 
 /// Gives it to whoever made the block, and says who that is. None if nobody is there.
 pub fn Host.tell_input(mut h: Host, block: wire.BlockKey, act: wire.Act, format: str, bytes: [u8], operation: wire.OperationId, quiet_ms: Option<u32>, for_reader: Option<str>) -> Option<u64> {
