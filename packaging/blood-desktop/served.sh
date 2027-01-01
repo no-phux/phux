@@ -71,6 +71,13 @@ installer_with_key() {
   grep -qF "$(tail -n 1 "$1")" "$2" || fail "the installer takes no key of ours"
 }
 
+# INSTALLER: this copy, for a try, asks for no certificate of Apple any more.
+without_certificate() {
+  grep -v -- '--check-notarization' "$1" >"$1.unsigned"
+  [ "$(diff "$1" "$1.unsigned" | grep -c '^<')" -eq 1 ] || fail "the installer asks for Apple's certificate in another way"
+  mv "$1.unsigned" "$1"
+}
+
 # DIR: the version of the release that is in it.
 version_in() {
   local version
