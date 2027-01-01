@@ -20,7 +20,7 @@ pub fn command(given: Vec<str>) -> u8 needs { Io, std.sys.Random, phuxd.Session,
         return 2
     }
     // Before anything is opened.
-    match try read_policy(phux_beside(own_program())) {
+    match try read_policy(who_judges()) {
         .Ok(warnings) => for one in warnings { say_line("warning", one) },
         // After an upgrade its programs would be lost with it.
         .Err(no) => {
