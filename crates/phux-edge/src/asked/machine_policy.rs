@@ -220,12 +220,12 @@ client-key = "/k.pem"
     #[test]
     fn remote_locked_refuses_the_address_of_a_unit() {
         let policy = policy("allow-remote = false\n");
-        let unit = [None, Some("0.0.0.0:8788".parse().unwrap())];
+        let unit = [None, Some(std::net::SocketAddr::from(([0, 0, 0, 0], 8788)))];
         let mut config = paired_config();
         let (listeners, _) = apply(&policy, &mut config, unit, None);
         assert_eq!(listeners, [None, None]);
         let mut env = ServerEnv {
-            quic_addr: Some("127.0.0.1:2".parse().unwrap()),
+            quic_addr: Some(std::net::SocketAddr::from(([127, 0, 0, 1], 2))),
             ..ServerEnv::default()
         };
         apply_env(&policy, &mut env);
