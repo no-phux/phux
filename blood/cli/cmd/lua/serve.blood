@@ -1,0 +1,362 @@
+/// `phux lua serve`: the person's Lua for a client that cannot run it itself. The client runs this between two pipes, one
+/// for each computer that it shows.
+///
+/// One JSON object with one key each line. In: `load`, `run`, `press`, and `did` and `answer` for what was asked of the
+/// client. Out: `loaded` for each `load`, `done` for each `run` and `press`, `do` for what only a client can do, `ask` for a
+/// question to the person, and `log`. A file with a mistake leaves what the last good one declared at work. It ends with
+/// its input. `blood/client/lua/said.blood` is the other side.
+namespace phux.rex
+
+/// Run the Lua configuration for a client, over stdin and stdout
+///
+/// The Blood clients start this for each computer they show. A line of JSON for each thing said.
+@derive(phux.Verb)
+@phux.Verb(name: "serve", hidden: true)
+pub struct Serve {
+    /// The registered computer whose server the Lua calls.
+    @phux.Verb(flag: "--host", value: "HOST", complete: "hosts")
+    pub host: Option<str>,
+}
+
+/// Seconds that a file may take to load, so that one that never finishes does not hold every later key.
+priv const LOADS: f64 = 30.0
+
+/// The longest line.
+priv const MOST_LINE: u64 = 16 * 1024 * 1024
+
+pub fn serve(c: Serve, mut out: phux.Out) -> u8 needs { Io } {
+    let inbox = phux.mcp.Inbox.new()
+    let calls = phux.calls.Calls { socket: phux.place.chosen(out), computer: (c.host ?? "").clone() }
+    let poll = std.sys.Poll.open() ?? { out.say(.Error, "lua serve: nothing can be waited for"); return 1 }
+    // A file can not be waited for, and is always ready. To dial takes 0 away for a moment, which ends a wait for it on a Mac.
+    let may_wait = try { std.sys.Poll.register(mut poll, phux.spawned.aside(0) ?? 0, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?; true } catch { std.sys.IoError { .. } => false }
+    let ready: Vec<std.sys.PollEvent> = []
+    let s = Serving { calls, rt: Vec.new_linear<lua.Runtime>(), fresh: Vec.new_linear<lua.Runtime>(), waits: std.VecDeque.new() }
+    while !inbox.over && !out.closed && inbox.held.len() <= MOST_LINE {
+        let rest = s.turn(mut out)
+        if may_wait {
+            let _ = std.sys.Poll.wait(mut poll, mut ready, rest) ?? 0
+            if ready.is_empty() { continue }
+        }
+        inbox.read()
+        while inbox.line() is .Some(line) { if (try std.json.Value.parse(line)) is .Ok(said) { s.hear(said, mut out) } }
+    }
+    (move s).close()
+    std.sys.Poll.close(mut poll) ?? {}
+    0
+}
+
+priv enum Job {
+    /// The file, in `fresh`.
+    Load(str),
+    /// `in_lua` is false for what one of Rex's own actions does.
+    Work { id: u64, name: str, in_lua: bool },
+}
+
+/// What the client was asked, and what the work goes on with once it answers.
+priv enum Waiting {
+    /// What an error of it is called.
+    Wish(str),
+    /// The focus that a new window or split gets. The work has its answer already, however that goes.
+    Focus(std.json.Value),
+    Question { prompt: std.json.Value, until: u64 },
+    /// The new name of a pane, and of which.
+    Name { args: std.json.Value, until: u64 },
+}
+
+priv linear struct Serving {
+    calls: phux.calls.Calls,
+    /// The last file without a mistake that stops it, and what it declared. None or one.
+    rt: Vec<lua.Runtime>,
+    loaded: Option<Loaded> = .None,
+    /// The file that is being read. None or one.
+    fresh: Vec<lua.Runtime>,
+    /// What was said and waits for its turn: one thing runs at a time, and a key means what the file before it says.
+    waits: std.VecDeque<std.json.Value>,
+    job: Option<Job> = .None,
+    asked: u64 = 0,
+    waiting: Option<Waiting> = .None,
+}
+
+priv fn say(what: str, v: std.json.Value, mut out: phux.Out) needs { std.sys.Stdio } { out.line(lua.object([(what.clone(), v.clone())]).encode()) }
+
+priv fn done(id: u64, name: str, why: Option<str>, mut out: phux.Out) needs { std.sys.Stdio } {
+    say("done", lua.object([("id", std.json.Value.from_u64(id)), ("name", lua.text(name)), ("why", lua.or_null(why))]), mut out)
+}
+
+priv fn Serving.close(move s: Serving) needs { Io } {
+    let Serving { rt, fresh, .. } = move s
+    (move rt).drain_with { move one => (move one).close() }
+    (move fresh).drain_with { move one => (move one).close() }
+}
+
+priv fn ends(mut all: Vec<lua.Runtime>) needs { Io } { while (try all.pop_linear()) is .Ok(one) { (move one).close() } }
+
+priv fn Serving.hear(mut s: Serving, said: std.json.Value, mut out: phux.Out) needs { Io } {
+    let did = lua.part(said, "did")
+    let answer = lua.part(said, "answer")
+    if did.is_object() { s.did(did, mut out) } else if answer.is_object() { s.answered(answer, mut out) } else { s.waits.push_back(said.clone()) }
+}
+
+/// Does what can be done now. Says for how long there is nothing else, `.None` for until something is said.
+priv fn Serving.turn(mut s: Serving, mut out: phux.Out) -> Option<u64> needs { Io } {
+    if s.waiting is .Some(what) { return s.awaits(what.clone(), mut out) }
+    let job = s.job.clone() ?? {
+        let next = s.waits.pop_front()?
+        s.begin(next, mut out)
+        return .Some(0)
+    }
+    match if job is .Load(_) { try s.fresh[0].step() } else { try s.rt[0].step() } {
+        .Ok(.Waits(ns)) => return .Some(ns),
+        .Ok(.Done(said)) => s.ended(job, said, mut out),
+        .Ok(.Asks(ask)) => s.asks(ask, mut out),
+        .Err(no) => s.broke(job, no.why, mut out),
+    }
+    .Some(0)
+}
+
+priv fn Serving.awaits(mut s: Serving, what: Waiting, mut out: phux.Out) -> Option<u64> needs { Io } {
+    let until = match what { .Question { until, .. } | .Name { until, .. } => until, _ => return .None }
+    let now = std.sys.Clock.now()
+    if now < until { return .Some(until - now) }
+    s.waiting = .None
+    if what is .Name { .. } { s.reply(.Ok(.Null), mut out) } else { s.rt[0].go(lua.object([("reason", lua.text("timeout"))])) }
+    .Some(0)
+}
+
+priv fn Serving.begin(mut s: Serving, said: std.json.Value, mut out: phux.Out) needs { Io } {
+    if said.get_view("load") is .Some(_) { s.load(mut out); return }
+    let (run, press) = (lua.part(said, "run"), lua.part(said, "press"))
+    if lua.text_in(run, "name") is .Some(name) { s.start(id_of(run), name, lua.object([]), scope_in(run, "palette"), mut out); return }
+    let key = lua.text_in(press, "key") ?? { return }
+    let bound = s.bound(key) ?? { done(id_of(press), key, .Some("the file no longer binds this key"), mut out); return }
+    let scope = scope_in(press, "key")
+    if lua.text_in(bound, "action") is .Some(name) {
+        let args = lua.part(bound, "args")
+        s.start(id_of(press), name, if args.is_object() { args } else { lua.object([]) }, scope, mut out)
+        return
+    }
+    s.job = .Some(.Work { id: id_of(press), name: "key", in_lua: true })
+    s.rt[0].press(key, scope)
+}
+
+priv fn id_of(said: std.json.Value) -> u64 { lua.part(said, "id").as_u64() ?? 0 }
+
+priv fn scope_in(said: std.json.Value, origin: str) -> std.json.Value {
+    let block: Option<str> = if lua.text_in(said, "pane") is .Some(typed) && (try phux.calls.parse_block(typed)) is .Ok(a) { .Some(phux.calls.block_id(a)) } else { .None }
+    let session: Option<str> = if lua.text_in(said, "session") is .Some(key) { .Some("session:$key") } else { .None }
+    lua.object([("origin", lua.text(origin)), ("session_id", lua.or_null(session)), ("block_id", lua.or_null(block))])
+}
+
+/// The newest binding of a key. A key in a mode is `mode/key`.
+priv fn Serving.bound(s: Serving, key: str) -> Option<std.json.Value> {
+    if s.rt.is_empty_linear() { return .None }
+    let all = s.loaded?.all("bindings")
+    all.reverse()
+    all.find({ b => lua.text_in(lua.part(b, "key"), "text") == .Some(key.clone()) })
+}
+
+/// Runs an action of the file, or one of Rex's own, which the client does.
+priv fn Serving.start(mut s: Serving, id: u64, name: str, args: std.json.Value, scope: std.json.Value, mut out: phux.Out) needs { Io } {
+    let is_ours = if s.loaded is .Some(l) { l.all("actions").any({ a => lua.text_in(a, "name") == .Some(name.clone()) }) } else { false }
+    let in_lua = is_ours && !s.rt.is_empty_linear()
+    s.job = .Some(.Work { id, name: name.clone(), in_lua })
+    if in_lua { s.rt[0].run_action(name, args, scope) } else { s.performs(name, args, scope, mut out) }
+}
+
+priv fn Serving.load(mut s: Serving, mut out: phux.Out) needs { Io } {
+    let path = match try file_of(.None) {
+        .Ok(.Some(path)) => path,
+        .Ok(.None) => {
+            s.loaded = .None
+            ends(mut s.rt)
+            say("loaded", lua.object([("path", lua.text(""))]), mut out)
+            return
+        },
+        .Err(e) => { say("loaded", lua.object([("path", lua.text("")), ("error", lua.text(e.text()))]), mut out); return },
+    }
+    // What Lua prints would stand between the lines for the client.
+    match try { move lua.Runtime.open(lua.Options { is_quiet: true, rex_bin: rex_bin() })? } {
+        .Ok(rt) => {
+            rt.load(path, LOADS)
+            s.fresh.push_linear(move rt)
+            s.job = .Some(.Load(path))
+        },
+        .Err(no) => say("loaded", told(Loaded.of(path, lua.object([("error", lua.text(no.why))]))), mut out),
+    }
+}
+
+priv fn Serving.ended(mut s: Serving, job: Job, said: std.json.Value, mut out: phux.Out) needs { Io } {
+    match job {
+        .Load(path) => {
+            let l = Loaded.of(path, said)
+            say("loaded", told(l), mut out)
+            s.job = .None
+            // What a client keeps of the last good file must still run.
+            if l.error is .Some(_) && s.loaded is .Some(_) { ends(mut s.fresh); return }
+            ends(mut s.rt)
+            std.mem.swap(mut s.rt, mut s.fresh)
+            s.loaded = .Some(l)
+        },
+        .Work { .. } => s.finish(lua.text_in(said, "error"), mut out),
+    }
+}
+
+priv fn Serving.finish(mut s: Serving, why: Option<str>, mut out: phux.Out) needs { std.sys.Stdio } {
+    if s.job is .Some(.Work { id, name, .. }) { done(id, name, why, mut out) }
+    s.job = .None
+}
+
+/// After this that Lua can do nothing more.
+priv fn Serving.broke(mut s: Serving, job: Job, why: str, mut out: phux.Out) needs { Io } {
+    if job is .Load(path) {
+        ends(mut s.fresh)
+        s.job = .None
+        say("loaded", told(Loaded.of(path, lua.object([("error", lua.text(why))]))), mut out)
+        return
+    }
+    ends(mut s.rt)
+    s.loaded = .None
+    s.finish(.Some(why.clone()), mut out)
+}
+
+/// What the Lua asks of others.
+priv fn Serving.asks(mut s: Serving, ask: lua.Ask, mut out: phux.Out) needs { Io } {
+    match ask {
+        .Call { method, args, .. } => s.called(method, args, mut out),
+        .Perform { action, args, scope } => s.performs(action, args, scope, mut out),
+        .Prompt { prompt, .. } => s.question(prompt, .Question { prompt: prompt.clone(), until: until(prompt) }, mut out),
+        .Log { level, message } => {
+            say("log", lua.object([("level", lua.text(level)), ("text", lua.text(message))]), mut out)
+            s.reply(.Ok(.Null), mut out)
+        },
+        other => if s.job is .Some(.Load(_)) { alone(mut s.fresh[0], other) } else { alone(mut s.rt[0], other) },
+    }
+}
+
+/// The answer to what the Lua asked last, or the end of what one of Rex's own actions did.
+priv fn Serving.reply(mut s: Serving, move said: Result<std.json.Value, phux.calls.Wrong>, mut out: phux.Out) needs { Io } {
+    match s.job.clone() {
+        .Some(.Load(_)) => answer(mut s.fresh[0], move said),
+        .Some(.Work { in_lua, .. }) => if in_lua { answer(mut s.rt[0], move said) } else { s.finish(if said is .Err(no) { .Some(no.text()) } else { .None }, mut out) },
+        .None => {},
+    }
+}
+
+priv fn Serving.called(mut s: Serving, method: str, args: std.json.Value, mut out: phux.Out) needs { Io } {
+    match try of_method(method, args) {
+        .Ok(.Some(wish)) => { s.grant(wish, lua.object([("session_id", lua.part(args, "session_id"))]), mut out); return },
+        .Ok(.None) => {},
+        .Err(no) => { s.reply(.Err(no), mut out); return },
+    }
+    let went = try s.calls.call(method, args)
+    // The server made it. Only the client that asked goes there.
+    let wants = lua.part(args, "focus").as_bool() ?? (method == "session.new_window")
+    if (method == "session.new_window" || method == "session.new_split") && wants && went is .Ok(made) {
+        let first = lua.items_in(made, "block_ids")
+        if !first.is_empty() && (try focus(first[0].as_str() ?? "")) is .Ok(.Do { what, .. }) {
+            s.wishes(what, .Focus(made.clone()), .Null, mut out)
+            return
+        }
+    }
+    s.reply(move went, mut out)
+}
+
+priv fn Serving.performs(mut s: Serving, name: str, args: std.json.Value, scope: std.json.Value, mut out: phux.Out) needs { Io } {
+    match try of_action(name, args) { .Ok(wish) => s.grant(wish, scope, mut out), .Err(no) => s.reply(.Err(no), mut out) }
+}
+
+priv fn Serving.grant(mut s: Serving, wish: Wish, scope: std.json.Value, mut out: phux.Out) needs { Io } {
+    match wish {
+        .Do { what, code } => s.wishes(what, .Wish(code.clone()), scope, mut out),
+        .Type(key) => { let went = try s.types(key, scope); s.reply(move went, mut out) },
+        .Rename => match try s.named(scope) {
+            .Ok((prompt, args)) => s.question(prompt, .Name { args: args.clone(), until: until(prompt) }, mut out),
+            .Err(no) => s.reply(.Err(no), mut out),
+        },
+        .Open(url) => { let went = try opened(url); s.reply(move went, mut out) },
+    }
+}
+
+priv fn until(prompt: std.json.Value) -> u64 needs { std.sys.Clock } { std.sys.Clock.now() + (std.num.clamp(lua.part(prompt, "timeout").as_f64() ?? 300.0, 0.0, 3600.0) * phux.SECOND.to_f64()).to_u64() }
+
+/// Hands something to the client and goes on with `then` when that says how it went.
+priv fn Serving.wishes(mut s: Serving, what: std.json.Value, then: Waiting, scope: std.json.Value, mut out: phux.Out) needs { Io } {
+    let on: std.json.Value = if lua.text_in(scope, "block_id") is .Some(id) { lua.text(pane(id)) } else { .Null }
+    s.passes("do", lua.with(with_rex(what), "on", on), then, mut out)
+}
+
+/// A program over the others finds the command `rex` as well.
+priv fn with_rex(what: std.json.Value) -> std.json.Value needs { Io } {
+    if lua.text_in(what, "op") != .Some("float") { return what.clone() }
+    let env = lua.items_in(what, "env")
+    if !env.any({ e => e.at_view(0) is .Some(name) && name.as_str() == .Some("REX_BIN_DIR") }) {
+        if rex_bin() is .Some(dir) { env.push(lua.list([lua.text("REX_BIN_DIR"), lua.text(dir)])) }
+    }
+    lua.with(what, "env", lua.list(env))
+}
+
+priv fn Serving.question(mut s: Serving, prompt: std.json.Value, then: Waiting, mut out: phux.Out) needs { std.sys.Stdio } { s.passes("ask", question(prompt), then, mut out) }
+
+priv fn Serving.passes(mut s: Serving, kind: str, what: std.json.Value, then: Waiting, mut out: phux.Out) needs { std.sys.Stdio } {
+    s.asked += 1
+    s.waiting = .Some(then.clone())
+    say(kind, lua.with(what, "id", std.json.Value.from_u64(s.asked)), mut out)
+}
+
+/// The client did it, or could not. `pane` is one that it opened.
+priv fn Serving.did(mut s: Serving, said: std.json.Value, mut out: phux.Out) needs { Io } {
+    if id_of(said) != s.asked { return }
+    match s.waiting.clone() {
+        .Some(.Focus(made)) => { s.waiting = .None; s.reply(.Ok(made), mut out) },
+        .Some(.Wish(code)) => {
+            s.waiting = .None
+            if lua.text_in(said, "error") is .Some(why) { s.reply(.Err(phux.calls.Wrong { code, message: why }), mut out); return }
+            let opened: std.json.Value = if lua.text_in(said, "pane") is .Some(typed) && (try phux.calls.parse_block(typed)) is .Ok(a) {
+                let id = phux.calls.block_id(a)
+                lua.object([("layer_id", lua.text("$LAYER$id")), ("block_ids", lua.list([lua.text(id)]))])
+            } else { .Null }
+            s.reply(.Ok(opened), mut out)
+        },
+        _ => {},
+    }
+}
+
+/// The person answered, or closed the question.
+priv fn Serving.answered(mut s: Serving, said: std.json.Value, mut out: phux.Out) needs { Io } {
+    if id_of(said) != s.asked { return }
+    let (picked, text) = (lua.part(said, "picked"), lua.part(said, "text"))
+    match s.waiting.clone() {
+        .Some(.Question { prompt, .. }) => { s.waiting = .None; s.rt[0].go(answer_to(prompt, picked, text)) },
+        .Some(.Name { args, .. }) => {
+            s.waiting = .None
+            if !(text is .Str { .. }) { s.reply(.Ok(.Null), mut out); return }
+            let went = try s.calls.call("session.set_block_label", lua.with(args, "label", text))
+            s.reply(move went, mut out)
+        },
+        _ => {},
+    }
+}
+
+/// The pane that the work is for, for a method of the server.
+priv fn of_pane_in(scope: std.json.Value, what: str) -> std.json.Value fails { phux.calls.Wrong } {
+    let block = lua.text_in(scope, "block_id") ?? { fail phux.calls.bad("$what: no pane is focused") }
+    let all: Vec<(str, std.json.Value)> = [("block_id", lua.text(block))]
+    if lua.text_in(scope, "session_id") is .Some(session) { all.push(("session_id", lua.text(session))) }
+    lua.object(all)
+}
+
+/// Types a key as a terminal writes it.
+priv fn Serving.types(mut s: Serving, key: lua.Chord, scope: std.json.Value) -> std.json.Value needs { Io } fails { phux.calls.Wrong } {
+    let args = of_pane_in(scope, "pane.send_key")?
+    let data = key.typed() ?? { fail phux.calls.unsupported("typing ${key.text()}") }
+    let _ = s.calls.call("${lua.TERMINAL}.write", lua.with(args, "data", lua.text(data)))?
+    .Null
+}
+
+/// The question for the new name of a pane, and what the answer goes to.
+priv fn Serving.named(mut s: Serving, scope: std.json.Value) -> (std.json.Value, std.json.Value) needs { Io } fails { phux.calls.Wrong } {
+    let args = of_pane_in(scope, "pane.rename")?
+    let now = lua.part(lua.part(s.calls.call("session.describe_block", args)?, "block"), "label")
+    (lua.object([("kind", lua.text("input")), ("title", lua.text("Rename pane")), ("value", if now is .Str { .. } { now } else { .Null }), ("timeout", lua.number(3600.0))]), args)
+}

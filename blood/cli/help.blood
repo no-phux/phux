@@ -1,0 +1,66 @@
+/// `phux help`, and what it says besides the help of a command.
+namespace phux.help
+
+/// A page that is no command, and its other names.
+pub fn topic(word: str) -> Option<str> {
+    match word {
+        "targets" | "target" | "selectors" | "selector" => .Some(TARGETS.clone()),
+        "json" => .Some(JSON.clone()),
+        "remote" | "remotes" => .Some(REMOTE.clone()),
+        "environment" | "env" | "environment-variables" => .Some(ENVIRONMENT.clone()),
+        "exit-codes" | "exit-status" | "exit-code" | "exit" => .Some(EXIT_CODES.clone()),
+        _ => .None,
+    }
+}
+
+priv const TOPICS: str = "all, targets, json, remote, environment, exit-codes"
+
+/// Where `help` stands, when nothing but shared options is before it.
+pub fn place(words: Vec<str>) -> Option<u64> {
+    let i: u64 = 0
+    while i < words.len() {
+        if words[i] == "help" { return .Some(i) }
+        if words[i] == "--socket" || words[i] == "--color" { i += 2 }
+        else if words[i].starts_with("--socket=") || words[i].starts_with("--color=") { i += 1 }
+        else { return .None }
+    }
+    .None
+}
+
+/// `phux help ls` asks for the help of `phux ls`: those are the words, and whether it is asked for.
+pub fn turned(words: Vec<str>) -> (Vec<str>, bool) {
+    let .Some(i) = place(words) else { return (words.clone(), false) }
+    if words.len() == i + 1 { (words.clone(), false) } else { (phux.without(words, i), true) }
+}
+
+pub fn front() -> str { "${START}\n" }
+
+/// The first page, and where there is more.
+pub fn long_front(ink: bool) -> str {
+    "${START[..START.find("\nRun `phux help all`") ?? START.len()]}\n${more(ink)}\n"
+}
+
+priv fn more(ink: bool) -> str { if ink { "\x1b[1mLearn more:\x1b[0m${MORE[11..]}" } else { MORE.clone() } }
+
+/// Every command under its heading, and the options that all have.
+pub fn inventory(root: phux.Node, ink: bool, wide: u64) -> str { "${phux.Page { ink, wide }.of(root, [], true)}\n${more(ink)}\n" }
+
+/// Whether what was asked for is a list of the commands.
+pub fn is_list(words: Vec<str>) -> bool {
+    let .Some(i) = place(words) else { return false }
+    i + 1 == words.len() || words[i + 1] == "all" || words[i + 1] == "commands"
+}
+
+/// Answers `phux help` and `phux help TOPIC`. The help of a command is not answered here.
+pub fn asked(root: phux.Node, words: Vec<str>, mut out: phux.Out) -> Option<u8> needs { std.sys.Stdio } {
+    let i = place(words)?
+    if i + 1 == words.len() { out.write(long_front(out.ink)); return .Some(0) }
+    let word = words[i + 1].clone()
+    if word == "all" || word == "commands" { out.write(inventory(root, out.ink, out.wide)); return .Some(0) }
+    if topic(word) is .Some(page) { out.line(page); return .Some(0) }
+    if root.child(word) is .Some(_) || word.starts_with("-") { return .None }
+    out.say(.Error, "no command or help topic named `${word}`")
+    if root.meant(word, TOPICS.split(", "), "command or topic", "commands or topics") is .Some(hint) { out.hint(hint) }
+    out.hint("topics: ${TOPICS}; commands: see `phux --help`")
+    .Some(2)
+}

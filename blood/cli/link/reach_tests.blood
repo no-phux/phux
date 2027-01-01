@@ -1,0 +1,67 @@
+namespace phux.link
+
+test "a quick link to another computer asks once, and no more when the way breaks" {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, inside.Place, inside.Own } {
+        let (near, far) = std.sys.Unix.pair()?
+        // The edge says that it got there, and then the way ends.
+        let sent = try std.sys.Net.send(far, std.bytes.of_str("\n"))
+        std.sys.close_quiet(move far)
+        let l = once(move phux.line.way(std.os.into_raw(move near), 0)?, .On("box"))
+        let asked: u32 = 0
+        let went = try l.reads({ l => asked += 1; try l.read_host() })
+        assert sent is .Ok(_) && !l.comes_back() && asked == 1 && went is .Err(_) && l.there() == " on 'box'"
+        l.close()
+    }
+}
+
+/// A way that got there, and its other end.
+priv fn way() -> (phux.line.Line, std.os.Fd) needs { Io } fails { std.sys.IoError, phux.line.Trouble } {
+    let (near, far) = std.sys.Unix.pair()?
+    let sent = try std.sys.Net.send(far, std.bytes.of_str("\n"))
+    let line = try phux.line.way(std.os.into_raw(move near), 0)
+    match move line { .Ok(l) if sent is .Ok(_) => (l, move far), _ => { std.sys.close_quiet(move far); fail phux.line.Trouble.Nonsense("no way") } }
+}
+
+test "a new connection keeps what ends a wait, and the old one is closed once" {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, inside.Place, inside.Own } {
+        let (first, far) = way()?
+        defer { std.sys.close_quiet(move far) }
+        let (second, end) = way()?
+        defer { std.sys.close_quiet(move end) }
+        let l = once(move first, .On("box"))
+        l.line.stop = 77
+        l.goes_on(move second)
+        let came = std.bytes.Bytes.new()
+        let (gone, open) = (try std.sys.Net.recv_upto(far, mut came, 1), try std.sys.Net.send(end, std.bytes.of_str("x")))
+        assert gone == Result.Ok(0) && open is .Ok(_) && l.line.stop == 77
+        l.close()
+    }
+}
+
+/// What is said to who comes to the socket of an attach, when `first` is there.
+priv fn welcomed(first: [u8]) -> Option<str> needs { Io } {
+    let (near, far) = std.sys.Unix.pair() ?? { return .None }
+    let there = std.bytes.Bytes.new()
+    there.push_bytes(first)
+    let sent = try std.sys.Net.send(far, there)
+    let l = phux.line.at_edge(std.os.into_raw(move near), phux.SECOND)
+    let went = try l.meets()
+    l.close()
+    std.sys.close_quiet(move far)
+    if sent is .Err(_) { return .None }
+    match went { .Ok(_) => .Some(""), .Err(why) => .Some(why.text()) }
+}
+
+test "at the socket of an attach there is the edge or the server itself" {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, inside.Place, inside.Own } {
+        let welcome = std.bytes.Bytes.new()
+        let key = wire.HostKey { hi: 1, lo: 2 }
+        wire.encode(server.HelloOk { major: 2, minor: 0, patch: 0, server: wire.InstanceId { hi: 0, lo: 1 }, max_chunk_bytes: 65536, host: key, client: 1, program: "" }, mut welcome)?
+        let edge = std.bytes.of_str("\n")
+        edge.push_bytes(welcome.view_of())
+        assert welcomed(welcome.view_of()) == .Some("")
+        assert welcomed(edge.view_of()) == .Some("")
+        assert welcomed(std.bytes.of_str("lost no route there\n").view_of()) == .Some("lost no route there")
+        assert welcomed(std.bytes.of_str("\nlost ssh ended\n").view_of()) == .Some("lost ssh ended")
+    }
+}

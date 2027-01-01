@@ -1,0 +1,126 @@
+/// `phux theme install`: gets a theme, looks whether it can be drawn, and puts it in its place.
+namespace phux.theme
+
+/// Git says little. More than this is not read.
+priv const SAYS: u64 = 1048576
+
+/// Where a theme comes from.
+@derive(Copy, Eq)
+priv enum Kind { Url, Folder, File }
+
+priv struct Landed { name: str, dir: str, mode: str }
+
+pub fn install(source: str, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let base = themes_dir() ?? { fail plugin.trouble("cannot resolve the phux data dir: neither XDG_DATA_HOME nor HOME is set") }
+    if place.guard.forbidden(base) is .Some(why) { fail plugin.trouble(why) }
+    std.sys.Fs.make_dir_all(base) catch { e => fail plugin.trouble("could not create ${base}: ${config.io_reason(e)}") }
+    let kind: Kind = if source.contains("://") { .Url } else if plugin.is_dir(source) { .Folder } else if config.is_file(source) { .File } else { .Url }
+    if kind == .Folder && is_around(source, base) { fail plugin.trouble("${source} holds the themes that are installed (${base}), so it is no theme") }
+    let name = name_from(match kind {
+        // Ghostty's own themes have names like "Catppuccin Mocha".
+        .File => stem(source).replace(" ", "-"),
+        .Folder => std.path.file_name(std.sys.Fs.resolve(source) ?? "") ?? "",
+        .Url => source.clone(),
+    }) ?? { fail plugin.trouble("${phux.quoted(source)} does not give a usable theme name") }
+    let all: Vec<Landed> = []
+    if kind == .File {
+        for made in made_from(source)? { all.push(land(base, "${name}${made.suffix}", source, kind, made.text)?) }
+    } else { all.push(land(base, name, source, kind, "")?) }
+    if out.json { answer(all, mut out); return }
+    for l in all { out.line("installed ${l.name} (${l.mode}) -> `phux theme set ${l.name}`") }
+}
+
+/// Whether `folder` is `inner` or above it, whatever links lead there. It would be copied into itself.
+priv fn is_around(folder: str, inner: str) -> bool needs { std.sys.Fs } {
+    let (a, b) = (std.sys.Fs.resolve(folder) ?? { return false }, std.sys.Fs.resolve(inner) ?? { return false })
+    a == b || a == "/" || b.starts_with("${a}/")
+}
+
+/// One theme keeps the document that it always had.
+priv fn answer(all: Vec<Landed>, mut out: phux.Out) needs { phux.Io } {
+    if all.len() == 1 { out.answer(Installed { installed: (Entry { name: all[0].name.clone(), dir: all[0].dir.clone() }).record(), mode: .Some(all[0].mode.clone()) }); return }
+    let each = [phux.values.with((Entry { name: l.name.clone(), dir: l.dir.clone() }).record(), "mode", phux.values.word(l.mode)) for l in all]
+    out.answer(Installed { installed: phux.values.list(each), mode: .None })
+}
+
+/// The name that an address or a folder gives a theme: its last part without what only says that it is a theme.
+pub fn name_from(url: str) -> Option<str> {
+    let path = url.trim().clone()
+    while path.ends_with("/") { path = path[..path.len() - 1].clone() }
+    // `user@host:path` has no scheme.
+    if !path.contains("://") && path.contains(":") {
+        let cut = path.find(":") ?? 0
+        if !path[..cut].contains("/") { path = path[cut + 1..].clone() }
+    }
+    let name = if path.contains("/") { path[(path.rfind("/") ?? 0) + 1..].clone() } else { path.clone() }
+    name = std.text.ascii_lower_str(without_end(name, ".git"))
+    if name.starts_with("omarchy-") { name = name[8..].clone() } else if name.starts_with("phux-") { name = name[5..].clone() }
+    name = without_end(name, "-theme")
+    if config.is_theme_name(name) { .Some(name) } else { .None }
+}
+
+priv fn without_end(text: str, end: str) -> str { if text.ends_with(end) { text[..text.len() - end.len()].clone() } else { text.clone() } }
+
+/// The name of a file without its last ending.
+priv fn stem(path: str) -> str {
+    let name = std.path.file_name(path) ?? ""
+    let cut = name.rfind(".") ?? { return name }
+    if cut == 0 { name } else { name[..cut].clone() }
+}
+
+priv fn made_from(file: str) -> Vec<config.Made> needs { phux.Io } fails { config.Trouble } {
+    let text = try { std.sys.Fs.read_text(file)? } catch {
+        std.sys.IoError { kind, path } => fail plugin.trouble("could not read ${file}: ${config.io_reason(std.sys.IoError { kind, path })}"),
+        std.Malformed { .. } => fail plugin.trouble("could not read ${file}: stream did not contain valid UTF-8"),
+    }
+    if file.ends_with(".json") { return config.from_opencode(text) catch { no => fail plugin.trouble("${file}: ${no.why}") } }
+    let made = config.from_ghostty(text) catch { no => fail plugin.trouble("${file}: ${no.why}") }
+    [config.Made { suffix: "", text: made }]
+}
+
+/// Puts a theme together beside the others, and then in the place of one with its name.
+priv fn land(base: str, name: str, source: str, kind: Kind, text: str) -> Landed needs { phux.Io } fails { config.Trouble } {
+    let (pid, n) = std.sys.Fs.temp_seed("theme")
+    let staged = "${base}/.staging-${name}-${pid}-${n}"
+    let mode = looked_at(staged, source, kind, text) catch { e => { plugin.clear(staged); fail e } }
+    let dir = std.path.join(base, name)
+    if std.sys.Fs.exists(dir) ?? false { std.sys.Fs.remove_tree(dir) catch { e => { plugin.clear(staged); fail plugin.trouble("could not replace ${dir}: ${config.io_reason(e)}") } } }
+    std.sys.Fs.rename(staged, dir) catch { e => { plugin.clear(staged); fail plugin.trouble("could not move theme into ${dir}: ${config.io_reason(e)}") } }
+    Landed { name: name.clone(), dir, mode }
+}
+
+priv fn looked_at(staged: str, source: str, kind: Kind, text: str) -> str needs { phux.Io } fails { config.Trouble } {
+    match kind {
+        .Url => clone_to(source, staged)?,
+        .Folder => copy_to(source, staged)?,
+        .File => {
+            try { std.sys.Fs.make_dir_all(staged)?; std.sys.Fs.write(std.path.join(staged, FILE), std.bytes.of_str(text))? } catch {
+                e => fail plugin.trouble("could not write ${staged}: ${config.io_reason(e)}"),
+            }
+        },
+    }
+    if !config.is_file(std.path.join(staged, FILE)) { fail plugin.trouble("${source} has no ${FILE} at its root") }
+    colors(std.path.join(staged, FILE))?.mode()
+}
+
+priv fn clone_to(url: str, to: str) needs { phux.Io } fails { config.Trouble } {
+    if url.starts_with("-") { fail plugin.trouble("${phux.quoted(url)} is not a git URL") }
+    let cmd = std.sys.argv_command(["git", "clone", "--depth", "1", "--", url.clone(), to.clone()])
+    cmd.env = .Some(plugin.env_with([("GIT_TERMINAL_PROMPT", "0")]))
+    let ran = plugin.run_to_end(cmd, 0, plugin.Room { out: SAYS, err: SAYS, may_ask: true }) catch { e => fail plugin.trouble("could not spawn git clone: ${config.io_reason(e)}") }
+    if !(ran.how is .Ended(.Some(0))) { fail plugin.trouble("git clone failed (${ran.how.text()}): ${ran.err.trim()}") }
+    // A theme is data, so its history does not stay.
+    plugin.clear(std.path.join(to, ".git"))
+}
+
+/// The files of a folder, without links and without `.git`.
+priv fn copy_to(from: str, to: str) needs { phux.Io } fails { config.Trouble } {
+    std.sys.Fs.make_dir_all(to) catch { e => fail plugin.trouble("could not create ${to}: ${config.io_reason(e)}") }
+    for e in std.sys.Fs.list(from) catch { no => fail plugin.trouble("could not read ${from}: ${config.io_reason(no)}") } {
+        let (at, target) = (std.path.join(from, e.name), std.path.join(to, e.name))
+        if e.name == ".git" { continue }
+        if e.kind is .Dir { copy_to(at, target)? }
+        if !(e.kind is .File) { continue }
+        let _ = std.sys.Fs.copy_file_with(at, target, std.sys.CopyOptions {}) catch { no => fail plugin.trouble("could not copy ${at}: ${config.io_reason(no)}") }
+    }
+}

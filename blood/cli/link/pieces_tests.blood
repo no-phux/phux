@@ -1,0 +1,29 @@
+namespace phux.link
+
+test "a piece goes as the server reads it" {
+    let p = Put { id: wire.OperationId { hi: 1, lo: 2 }, offset: 3, extension: "md", data: b"ab".to_vec(), sum: .Some([7u8; 32].to_vec()) }
+    assert std.enc.hex_str(p.as_sent()) == "000000000000000100000000000000020000000000000003000000026d64000000026162010707070707070707070707070707070707070707070707070707070707070707"
+}
+
+test "a piece of a file is read, and nothing else" {
+    let b = std.bytes.Bytes.new()
+    b.push_u64_be(5)
+    b.push_u32_be(2)
+    b.push_str("hi")
+    b.push_byte(0)
+    let p = piece_of(b.view_of())?
+    assert p.size == 5
+    assert p.data == b"hi".to_vec()
+    assert p.sum is .None
+    b.push_byte(0)
+    for n in 0..14u64 { assert (try piece_of(b.view_of()[..n])) is .Err(_) }
+    // A sum that is cut short.
+    let last = b.view_of()[..14].to_vec()
+    last.push(1)
+    last.push(9)
+    assert (try piece_of(last)) is .Err(_)
+}
+
+test "what is no answer to a piece is nonsense" {
+    for bytes in ["", "abc"] { assert landed(std.bytes.of_str(bytes)) is .Err(.Nonsense(_)) }
+}

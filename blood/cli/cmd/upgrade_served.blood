@@ -1,0 +1,86 @@
+/// What became of a server when another phux was installed.
+namespace phux.upgrade
+
+@derive(Eq, Show)
+pub enum Went {
+    /// It said yes and is being replaced, with all that runs in it.
+    Upgrading,
+    /// It runs the installed phux already.
+    Current,
+    /// It runs another phux, which says that it is this one. Nothing was asked of it.
+    Behind(str),
+    /// It runs this program, which is not of this installation, or one that the system does not tell. Nothing was asked.
+    Elsewhere(Option<str>),
+    NoServer,
+    /// A 1.x server, which goes on with its own program.
+    LeftAlone,
+    /// The new program could not take over, and the server went on with the one before.
+    WentBack(str),
+    Refused(str),
+    /// `--no-restart`.
+    Skipped,
+    /// It could not be asked.
+    Failed(str),
+}
+
+/// For scripts.
+pub fn Went.name(w: Went) -> str {
+    match w {
+        .Upgrading => "upgrading", .Current => "current", .Behind(_) => "behind", .Elsewhere(_) => "other_installation",
+        .NoServer => "no_server", .LeftAlone => "left_alone", .WentBack(_) => "went_back", .Refused(_) => "refused", .Skipped => "skipped", .Failed(_) => "failed",
+    }
+}
+
+pub fn Went.detail(w: Went) -> Option<str> {
+    match w {
+        .Refused(why) | .WentBack(why) | .Failed(why) | .Behind(why) => .Some(why.clone()),
+        .Elsewhere(program) => program.clone(),
+        _ => .None,
+    }
+}
+
+/// It goes on with the phux that it had, though it was asked.
+pub fn Went.is_refused(w: Went) -> bool { w is .Refused(_) | .Failed(_) | .WentBack(_) }
+
+pub const LEFT_IN_TWO: str = "what you made in phux 2.0 goes on in its own server; `phux update` brings you back to it. While it has the usual ports, your other devices reach it and not phux 1.x: to change that, `phux update`, then `phux server stop`, which ends what runs in it, and go back again"
+pub const LEFT_IN_ONE: str = "a phux 1.x server goes on with its own program, and everything in it too"
+/// In the words of a 1.x server whose successor has none of its kind: crates/phux-server/src/upgrade/preflight.rs.
+priv const NO_LINE_ONE: str = "this build has no phux 1.x server"
+
+@derive(Eq, Show)
+pub struct Served {
+    pub socket: str,
+    /// Whether `phux` finds it without `--socket`.
+    pub is_usual: bool,
+    pub went: Went,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct ServedRow { pub socket: str, pub result: str, pub detail: Option<str> }
+
+pub fn Served.row(s: Served) -> ServedRow { ServedRow { socket: s.socket.clone(), result: s.went.name(), detail: s.went.detail() } }
+
+/// What to tell a person of it, if there is something. `is_now_one` is whether their phux is 1.x now.
+pub fn Served.line(s: Served, is_now_one: bool) -> Option<str> needs { phux.Io } {
+    if is_now_one && s.went is .Refused(_) && runs_at(s.socket) is .Two { return .Some(LEFT_IN_TWO) }
+    if s.went is .Refused(why) && why.contains(NO_LINE_ONE) { return .Some(LEFT_IN_ONE) }
+    let said = s.sentence()
+    if said.is_empty() { .None } else if s.is_usual { .Some(said) } else { .Some("${s.socket}: ${said}") }
+}
+
+priv fn Served.sentence(s: Served) -> str {
+    let upgrade = "`phux ${if s.is_usual { "" } else { "--socket ${phux.shell_word(s.socket)} " }}upgrade`"
+    match s.went {
+        .Current => "",
+        .Upgrading => "server upgrading in place; sessions preserved",
+        .Behind(version) => "the server still runs ${version}; ${upgrade} takes it along",
+        .Elsewhere(.None) => "nobody can tell which installation the server is of, so it stays as it is; ${upgrade} takes it along",
+        .Elsewhere(.Some(program)) => "the server is of another installation and stays as it is; it runs ${program}",
+        .NoServer => "no server was running; the next `phux` starts the new binary",
+        .LeftAlone => LEFT_IN_ONE,
+        .Skipped => "server left alone (--no-restart); run ${upgrade} when ready",
+        .WentBack(told) => "${told}\n  ${NOTHING_LOST}; ${upgrade} tries it again",
+        .Refused(why) => "the running server refused the handoff: ${why}\n  it keeps serving the old image; ${if is_passing(why) { "run ${upgrade} to retry" } else { "fix the cause, then run ${upgrade}" }}",
+        .Failed(why) => "the handoff could not be delivered: ${why}\n  the new binary is installed; run ${upgrade} to retry",
+    }
+}

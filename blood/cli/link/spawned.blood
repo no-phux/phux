@@ -1,0 +1,71 @@
+/// Starts a program that talks over its standard input.
+namespace phux.spawned
+
+/// To copy a descriptor to the first free number, and to one of 3 or more that no other program gets.
+priv const COPY: i32 = 0
+priv fn copy_aside() -> i32 { if std.os.target() is .MacOs { 67 } else { 1030 } }
+
+/// Starts `cmd` with one end of a socket pair as its standard input, and returns the other. The standard library starts
+/// a program with its own pipe or the input of this one, so the end is that for a moment. Nobody reads it meanwhile.
+pub fn with_socket(cmd: std.sys.Command) -> i32 needs { phux.Io } fails { std.sys.IoError } {
+    let (near, far) = std.sys.Unix.pair()?
+    let own = lend(0, move far)
+    let begun = try without_child(cmd)
+    give_back(0, own)
+    if begun is .Err(e) { std.sys.close_quiet(move near); fail e }
+    std.os.into_raw(move near)
+}
+
+/// Starts `cmd` with `socket` as its standard input. What it prints nobody sees: the screen belongs to another program.
+pub fn leads(cmd: std.sys.Command, move socket: std.os.Fd) -> i32 needs { phux.Io } fails { std.sys.IoError } {
+    let own = lend(0, move socket)
+    let begun = try started(cmd, .Null)
+    give_back(0, own)
+    begun?
+}
+
+/// Descriptor `n` under a number that `with_socket` leaves alone. Who waits for its input while it starts something has to
+/// wait for this one.
+pub fn aside(n: i32) -> Option<i32> needs { phux.Io } { match try std.os.Libc.fcntl(n, copy_aside(), 3) { .Ok(kept) => .Some(kept), .Err(_) => .None } }
+
+/// Has the next program that is started with this one's descriptor `n` get `far` as that. What it was is for `give_back`.
+pub fn lend(n: i32, move far: std.os.Fd) -> Option<i32> needs { phux.Io } {
+    let own = aside(n)
+    become(n, far.borrow().raw_fd())
+    std.sys.close_quiet(move far)
+    own
+}
+
+pub fn give_back(n: i32, own: Option<i32>) needs { phux.Io } {
+    if own is .Some(kept) { become(n, kept); std.sys.close_quiet(std.os.from_raw(kept)) } else { std.sys.close_quiet(std.os.from_raw(n)) }
+}
+
+/// `n` is the first free number from there once it is closed.
+priv fn become(n: i32, fd: i32) needs { phux.Io } {
+    if fd == n { return }
+    std.sys.close_quiet(std.os.from_raw(n))
+    let _ = std.os.Libc.fcntl(fd, COPY, n) ?? 0
+}
+
+/// Starts the program of its arguments with this input, and ends at once. So that one is no child of this process, which
+/// may go on for long and would have to see it end.
+priv const LEAVES: str = "exec 3<&0; \"$@\" <&3 3<&- &"
+
+priv fn without_child(cmd: std.sys.Command) needs { phux.Io } fails { std.sys.IoError } {
+    let words: Vec<str> = ["/bin/sh", "-c", LEAVES, "sh", cmd.program.clone()]
+    words.append_cloned(cmd.args)
+    let sh = std.sys.argv_command(words)
+    sh.env = cmd.env.clone()
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Null, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let _ = std.sys.spawn_io(sh, how)?.wait()?
+}
+
+priv fn started(cmd: std.sys.Command, move stderr: std.sys.Stream) -> i32 needs { phux.Io } fails { std.sys.IoError } {
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Null, stderr, own_group: false, reset_sigpipe: true }
+    // It ends when the other end is closed.
+    match std.sys.spawn_io(cmd, how)?.detach() {
+        .Ok(pid) => pid.to_i32(),
+        // Only on Windows.
+        .Err(e) => { let std.sys.IoDetachError { child, error } = move e; match try child.close() { .Ok(_) | .Err(_) => fail error } },
+    }
+}

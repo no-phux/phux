@@ -1,0 +1,29 @@
+/// What a person should know after an update, in the words of the build that was installed. The one that installs it was
+/// made before, and can't know.
+namespace phux.update
+
+/// No update waits longer for a sentence.
+priv const SAYS_WITHIN: u64 = 3 * phux.SECOND
+
+/// Lets the phux at `program` say it. One that does not know how, or does not come to it, says nothing.
+priv fn ask_after(program: str, mut out: phux.Out) needs { phux.Io } { if said_by(program, SAYS_WITHIN) is .Some(said) { out.line(said.trim_end()) } }
+
+pub fn said_by(program: str, within: u64) -> Option<str> needs { std.sys.Process, std.sys.Env } {
+    let cmd = reading([program.clone(), "update", "--after"])
+    cmd.stderr = .Null
+    cmd.timeout_ns = within
+    // In a pane this names the server of that pane.
+    cmd.env = .Some(["${k}=${v}" for (k, v) in std.sys.Env.vars() if k != "PHUX_SOCKET"])
+    let out = std.sys.Process.run_status(cmd) ?? { return .None }
+    if !(out.status is .Code { code: 0 }) || out.stdout.is_empty() { .None } else { .Some(out.stdout.clone()) }
+}
+
+/// Says it as the build that was just installed: of programs that are too old for this phux. 
+/// and of a 1.x server that goes on beside this one.
+priv fn say_after(mut out: phux.Out) -> u8 needs { phux.Io } {
+    let socket = place.socket()
+    let is_old = phux.upgrade.runs_at(socket) is .Other(_)
+    if !is_old { if phux.old.after_update(socket) is .Some(said) { out.line(said) } }
+    for one in phux.doctor.too_old() { out.line("${one.detail}: ${one.hint ?? ""}") }
+    0
+}

@@ -1,0 +1,125 @@
+/// How `phux-edge` is asked for a way, and for what a person has to answer before it.
+namespace phux.there
+
+pub struct Route {
+    /// What the computer is called, which may be its address.
+    pub name: str,
+    /// What `phux-edge pipe` is given.
+    pub words: Vec<str>,
+    /// A key that somebody typed. It goes where no other user of this computer sees it.
+    pub token: str = "",
+}
+
+/// To one that was added.
+pub fn to_name(computer: str) -> Route { Route { name: computer.clone(), words: [computer.clone()] } }
+
+/// Opens it, and is one end of it.
+pub fn Route.opened(r: Route) -> i32 needs { phux.Io } fails { phux.line.Trouble } {
+    let cmd = r.command() catch { no => fail .Away("lost ${no.why}") }
+    try { phux.spawned.with_socket(cmd)? } catch { e => fail .Away("lost ${phux.line.in_words(e)}") }
+}
+
+/// Leads a connection there, and returns the process that does.
+pub fn Route.leads(r: Route, move from: std.os.Fd) -> i32 needs { phux.Io } fails { std.sys.IoError } {
+    let cmd = match try r.command() { .Ok(c) => c, .Err(no) => { std.sys.close_quiet(move from); fail std.sys.io_of(NOT_THERE, no.why) } }
+    phux.spawned.leads(cmd, move from)?
+}
+
+/// ENOENT
+priv const NOT_THERE: i32 = 2
+
+priv fn Route.command(r: Route) -> std.sys.Command needs { phux.Io } fails { inside.No } {
+    let args: Vec<str> = ["pipe"]
+    args.append_cloned(r.words)
+    let cmd = std.sys.argv_command(edge(args)?)
+    if !r.token.is_empty() { cmd.env = .Some(with("PHUX_EDGE_TOKEN", r.token)) }
+    cmd
+}
+
+/// The environment, and this in it.
+priv fn with(name: str, value: str) -> Vec<str> needs { std.sys.Env } {
+    let all = ["${k}=${v}" for (k, v) in std.sys.Env.vars() if k != name]
+    all.push("${name}=${value}")
+    all
+}
+
+/// Lets ssh ask on this terminal what it has to. The way then stays open a while for whoever comes next.
+pub fn signed_in(computer: str) needs { phux.Io } fails { phux.Refusal } {
+    let code = on_terminal(edge_to(["sign-in", computer.clone()])?)?
+    // It has said why.
+    if code != 0 { fail phux.refused("transport", "nobody is signed in to '${computer}'", repairs(entry_of(computer)), code) }
+}
+
+/// Starts the stopped server of `computer`, as it is set up there. Its exit code is 0 if it runs then.
+pub fn woken(computer: str) -> u8 needs { phux.Io } fails { phux.Refusal } { on_terminal(edge_to(["start", computer.clone()])?)? }
+
+/// Adds `computer` as the person says it: with a link, or over ssh after a question. What it is called then is the last
+/// line, and the second value is the exit code.
+pub fn added_now(computer: str, link: Option<str>) -> (str, u8) needs { phux.Io } fails { phux.Refusal } {
+    let argv: Vec<str> = edge_to(["sign-in", "--remote", computer.clone()])?
+    let cmd = std.sys.argv_command(argv)
+    // The link has a key in it.
+    if link is .Some(l) { cmd.env = .Some(with("PHUX_EDGE_CODE", l)) }
+    last_line(cmd)?
+}
+
+/// Signs in over ssh and has a listener opened there for this attach. The answer may hold a key, so nobody is shown it.
+pub fn met_over_ssh(to: str, program: str, ports: Option<str>) -> (str, u8) needs { phux.Io } fails { phux.Refusal } {
+    let args: Vec<str> = ["sign-in", "--ssh", to.clone(), "--remote-phux", program.clone()]
+    if ports is .Some(range) { args.append_cloned(["--udp-ports", range.clone()]) }
+    last_line(std.sys.argv_command(edge_to(args)?))?
+}
+
+@derive(std.Json, Copy)
+priv struct Revoked { revoked: u64 }
+
+/// Takes back the keys of the computer that joined this one as `name`, and says how many there were.
+pub fn taken_back(name: str) -> u64 needs { phux.Io } fails { phux.Why } {
+    let said = asked(["revoke-satellite", "--", name.clone()]) catch { no => fail phux.Why { text: no.message.clone() } }
+    (std.json.decode<Revoked>(said) ?? { fail phux.Why { text: "phux-edge did not say how many" } }).revoked
+}
+
+@derive(std.Json)
+priv struct Probed { answers: bool = false, why: Option<str> = .None, error: Option<Failed> = .None }
+
+@derive(std.Json)
+priv struct Failed { message: str }
+
+/// Dials the computer `name` at another address, with what it is dialed with now. `.None` when it answers, else why not.
+pub fn unanswered(name: str, at: str) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    let said = last_line(std.sys.argv_command(edge_to(["probe", "--", name.clone(), at.clone()])?))?
+    let .Some(p) = probed(said.0) else { fail phux.refused("cli_error", "phux-edge did not say whether ${at} answers", "install phux again") }
+    if p.error is .Some(e) { return .Some(e.message) }
+    if p.answers { .None } else { .Some(p.why ?? "it did not answer") }
+}
+
+priv fn probed(said: str) -> Option<Probed> { try std.json.decode<Probed>(said) }
+
+/// The edge with these arguments.
+pub fn edge(args: Vec<str>) -> Vec<str> needs { phux.Io } fails { inside.No } {
+    let out: Vec<str> = [phux.place.edge()?]
+    out.append_cloned(args)
+    place.in_profile(out)
+}
+
+/// The same, as a command says why not.
+pub fn edge_to(args: Vec<str>) -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
+    edge(args) catch { no => fail phux.refused("cli_error", no.why, "install phux again") }
+}
+
+/// What a program says last, which talks to the person on the other outputs.
+priv fn last_line(cmd: std.sys.Command) -> (str, u8) needs { phux.Io } fails { phux.Refusal } {
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let done = try { std.sys.spawn_io(cmd, how)?.close()? } catch { e => fail phux.failed("could not run ${cmd.program}: ${phux.line.in_words(e)}") }
+    let lines = done.stdout.trim().split("\n")
+    (lines[lines.len() - 1].trim().clone(), code_of(done.status))
+}
+
+/// Runs a program that talks to the person, to its end.
+pub fn on_terminal(argv: Vec<str>) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let exit = try { let child = std.sys.spawn_io(std.sys.argv_command(argv), how)?; (move child).wait()? } catch { e => fail phux.failed("could not run ${argv[0]}: ${phux.line.in_words(e)}") }
+    code_of(exit)
+}
+
+priv fn code_of(exit: std.sys.Exit) -> u8 { match exit { .Code { code } => code, .Signal { number } => 128 + number, .Unknown => 1 } }

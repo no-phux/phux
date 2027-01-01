@@ -1,0 +1,22 @@
+namespace phux.plugins
+
+test "a program that stopped as it should did not fail" {
+    let r = plugin.RunRecord { at_unix_ms: 1, kind: "startup", name: "x", note: .Some("stopped") }
+    assert !has_failed(r)
+    r.note = .Some("exited 1, retrying")
+    assert has_failed(r)
+    assert has_failed(plugin.RunRecord { at_unix_ms: 1, kind: "action", name: "x", outcome: .Some("completed"), exit_code: .Some(2) })
+    assert !has_failed(plugin.RunRecord { at_unix_ms: 1, kind: "action", name: "x", outcome: .Some("started") })
+}
+
+test "one that was installed at a commit stays there until somebody wants the latest" {
+    provide { std.sys.Host, std.os.Libc } {
+        let commit = "a".repeat(40)
+        let p = plugin.Locked { id: "x", source: .Git, reference: "https://h/x", branch: .Some(commit[..8].clone()), rev: .Some(commit.clone()) }
+        let (s, pin) = newer(p, false)?
+        assert s.rev == .Some(commit.clone()) && (if pin is .Some(at) { at.is_fixed } else { false })
+        assert newer(p, true)?.0.rev is .None
+        p.branch = .Some("main")
+        assert newer(p, false)?.0.rev == .Some("main")
+    }
+}

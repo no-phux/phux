@@ -1,0 +1,77 @@
+/// Who opens an address or the content of a file on a server. The server says it of each creator, and no creator is
+/// known here by its name, but for servers from before they said so.
+namespace phux.opener
+
+pub const HTML: str = "text/html"
+/// The same, from somebody who means it to have no network: a block that has it must refuse it.
+pub const HTML_ALONE: str = "text/html;network=none"
+
+@derive(Eq, Show)
+pub enum What {
+    Address(str),
+    /// Something of that format, which is given to it once it is there.
+    Content { name: str, format: str },
+}
+
+@derive(std.Json)
+priv struct Address { url: str }
+
+@derive(std.Json)
+priv struct Named {
+    name: str,
+    @std.Json(omit_empty: true)
+    network: Option<bool> = .None,
+}
+
+/// The scheme of an address. People leave out that of the web.
+priv fn scheme(url: str) -> str { if url.contains("://") { url.split("://")[0].trim().lower() } else { "https" } }
+
+priv fn is_opened_by(what: What, opens: wire.Opens) -> bool {
+    match what { .Address(url) => opens.schemes.contains(scheme(url)), .Content { format, .. } => opens.formats.contains(format) }
+}
+
+priv fn by(what: What, creator: str, flavor: str) -> phux.link.Opening fails { phux.Refusal } {
+    let kind = phux.link.Kind { creator: creator.clone(), flavor: flavor.clone() }
+    match what {
+        .Address(url) => phux.link.in_json(kind, Address { url: url.clone() })?,
+        .Content { name, format } => phux.link.in_json(kind, Named { name: name.clone(), network: if format == HTML { .Some(true) } else { .None } })?,
+    }
+}
+
+/// The tile that is made for it.
+pub fn opening(mut l: phux.link.Link, what: What) -> phux.link.Opening needs { phux.Io } fails { phux.Refusal } {
+    let creators = l.creators()?
+    for c in creators { for o in c.opens { if is_opened_by(what, o) { return by(what, c.name.text(), o.flavor.text())? } } }
+    if creators.all({ c => c.opens.is_empty() }) { return as_before(what)? }
+    fail by_nobody(what)
+}
+
+priv fn by_nobody(what: What) -> phux.Refusal {
+    let (named, is_web) = match what {
+        .Address(url) => { let s = scheme(url); ("${phux.quoted(s)} addresses", s == "http" || s == "https") },
+        .Content { format, .. } => (format.split(";")[0].clone(), format.starts_with(HTML)),
+    }
+    let remedy = if is_web { "the plugin `browser` does, which is off: `phux plugin enable browser` where the server runs" } else { "a plugin can (`[[creators]]` in its manifest)" }
+    phux.refused("cli_error", "nothing here opens ${named}", remedy, 1)
+}
+
+priv const PAGE: str = "sh.phux.page"
+
+@derive(std.Json)
+priv struct Shown { shown: str, network: bool }
+
+/// How it was before servers said who opens what: one creator had it all.
+priv fn as_before(what: What) -> phux.link.Opening fails { phux.Refusal } {
+    let kind = phux.link.Kind { creator: PAGE, flavor: "page" }
+    match what {
+        .Address(url) => phux.link.in_json(kind, Address { url: url.clone() })?,
+        .Content { name, format } if format == HTML || format == HTML_ALONE => phux.link.in_json(kind, Shown { shown: name.clone(), network: format == HTML })?,
+        .Content { name, .. } => phux.link.in_json(phux.link.Kind { creator: PAGE, flavor: "document" }, Named { name: name.clone() })?,
+    }
+}
+
+/// Whether a tile is one of `now`, by its name of then. One that ran through an upgrade of the server has that until it
+/// ends.
+pub fn is_of(tile: wire.FlavorRef, now: wire.FlavorRef) -> bool {
+    tile == now || tile.creator.text() == PAGE && tile.flavor.text() == "document" && now.flavor.text() == "document"
+}

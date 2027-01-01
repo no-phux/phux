@@ -1,0 +1,98 @@
+/// The `phux.usage/v1` document: what every AI plan of this computer has left. Readers leave out what they do not know,
+/// so a field is only ever added.
+namespace phux.usage
+
+@derive(std.Json, std.JsonSchema)
+pub struct Snapshot {
+    pub schema: str = "phux.usage/v1",
+    /// The short name of the computer.
+    pub host: str,
+    pub observed_at_ms: i64,
+    pub plans: Vec<Plan>,
+}
+
+@derive(std.Json, std.JsonSchema, Eq)
+pub struct Plan {
+    /// `claude`, `codex` or `grok`.
+    pub provider: str,
+    /// What the plan is used through, such as `claude-code`.
+    pub harness: str,
+    /// As the vendor calls it, such as `supergrok_heavy`.
+    pub plan: Option<str> = .None,
+    /// The same for a person: `Max 20x`.
+    pub label: Option<str> = .None,
+    /// 12 digits that stand for the account; never an address or a token.
+    pub account: Option<str> = .None,
+    /// Where the numbers are from: `oauth`, `rollout`, `wham` or `billing`.
+    pub source: str,
+    /// `ok`; `stale`, older than usual; `unavailable`, signed out; or `error`.
+    pub status: str = "ok",
+    /// Why it is not `ok`.
+    pub error: Option<str> = .None,
+    pub fetched_at_ms: Option<i64> = .None,
+    /// The most important one first.
+    pub windows: Vec<Window> = [],
+}
+
+@derive(std.Json, std.JsonSchema, Eq)
+pub struct Window {
+    /// `5h`, `7d`, `7d_opus`.
+    pub id: str,
+    pub label: str,
+    pub minutes: u32,
+    /// Above 100 when the vendor says so.
+    pub used_percent: f64,
+    pub resets_at_ms: Option<i64> = .None,
+}
+
+/// One that is called by how long it is.
+pub fn Window.long(minutes: u32, used_percent: f64, resets_at_ms: Option<i64>) -> Window {
+    let id = if minutes % 1440 == 0 { "${minutes / 1440}d" } else if minutes % 60 == 0 { "${minutes / 60}h" } else { "${minutes}m" }
+    Window { id: id.clone(), label: id, minutes, used_percent, resets_at_ms }
+}
+
+/// As `plan`, with what was last read.
+pub fn Plan.now(p: Plan, status: str, error: Option<str>, at: Option<i64>, windows: Vec<Window>) -> Plan {
+    let out = p.clone()
+    out.status = status.clone()
+    out.error = error.clone()
+    out.fetched_at_ms = at
+    out.windows = windows.clone()
+    out
+}
+
+/// For a person.
+pub fn Snapshot.text(s: Snapshot, now: i64) -> str {
+    if s.plans.is_empty() { return "no AI plans found on this host\n" }
+    let out = ""
+    for p in s.plans {
+        out.push("${p.provider} (${p.harness}) ${p.label ?? p.plan ?? "unknown plan"}")
+        if p.status != "ok" { out.push(" [${p.status}]") }
+        if p.error is .Some(why) { out.push(" ${why}") }
+        out.push("\n")
+        for w in p.windows {
+            let used = std.text.fmt_f64_fixed(w.used_percent, 1)
+            out.push("  ${w.label}${" ".repeat(10u64.saturating_sub(w.label.len()))} ${" ".repeat(5u64.saturating_sub(used.len()))}${used}%")
+            if w.resets_at_ms is .Some(at) && at > now { out.push("  resets in ${wait(at - now)}") }
+            out.push("\n")
+        }
+    }
+    out
+}
+
+/// Whole minutes or hours, and never too few.
+pub fn wait(ms: i64) -> str {
+    let minutes = (std.num.max(ms, 0) + 59999) / 60000
+    if minutes >= 120 { "${minutes / 60}h" } else { "${minutes}m" }
+}
+
+/// What a reading changes for who looks at it: when it was read is no change, and each write goes to every phone.
+pub fn Snapshot.is_news(next: Snapshot, had: Option<Snapshot>) -> bool {
+    let .Some(old) = had else { return true }
+    old.host != next.host || undated(old) != undated(next) || next.observed_at_ms - old.observed_at_ms >= AGAIN_AFTER
+}
+
+/// Clients see by `observed_at_ms` that somebody still looks.
+priv const AGAIN_AFTER: i64 = 300000
+
+priv fn undated(s: Snapshot) -> Vec<Plan> { [p.now(p.status, p.error, .None, p.windows) for p in s.plans] }

@@ -1,0 +1,81 @@
+/// `phux server --ensure`: the start of a server with an end to the waiting.
+///
+/// The work is done by this program once more, in a group of its own. Whatever it started to ask the system ends with it;
+/// a server leaves that group first and stays.
+namespace phux.ensure
+
+/// The first word of the one that does the work. People never type it.
+pub const WORKER: str = "__ensure_server__"
+
+priv const WITHIN: u64 = 10
+
+@derive(Copy, Eq, Show)
+pub enum Why { Late, Cancelled, Failed }
+
+pub struct Not { pub why: Why, pub text: str }
+
+priv bundle Watch = { phux.Io, std.sys.Signals, std.sys.ProcSys }
+
+/// For tests, whole seconds. What is no number leaves it as it is.
+priv fn within() -> u64 needs { std.sys.Env } {
+    let n = std.text.parse_u64((std.sys.Env.var("PHUX_ENSURE_TIMEOUT_SECS") ?? "").trim()) ?? 0
+    if n > 0 { n } else { WITHIN }
+}
+
+/// What made the server be there.
+pub fn ensured(socket: str, seeds: bool) -> str needs { phux.Io } fails { Not } {
+    // Nothing starts when there is one, and then nothing needs an end.
+    provide { std.sys.Signals = std.sys.Signals.Live, std.sys.ProcSys } { watched(socket, seeds)? }
+}
+
+priv fn watched(socket: str, seeds: bool) -> str needs { Watch } fails { Not } {
+    let signals = try { std.sys.Signals.open([.Term, .Int])? } catch { e => fail Not { why: .Failed, text: phux.line.in_words(e) } }
+    let done = try worked(socket, seeds, signals)
+    std.sys.Signals.close(move signals) ?? {}
+    done?
+}
+
+priv fn worked(socket: str, seeds: bool, signals: std.sys.SignalWatcher) -> str needs { Watch } fails { Not } {
+    let own = std.sys.Process.self_path() ?? { fail Not { why: .Failed, text: "phux does not know where its own program is" } }
+    let args: Vec<str> = [own, WORKER, socket.clone()]
+    if !seeds { args.push("--no-seed") }
+    let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
+    let child = try { std.sys.spawn_io(std.sys.argv_command(args), how)? } catch { e => fail Not { why: .Failed, text: phux.line.in_words(e) } }
+    let secs = within()
+    let begun = std.sys.Clock.now()
+    let stop: Option<Not> = .None
+    // It stays unreaped until its group has ended, so that its number means nobody else.
+    while (try std.sys.peek_child_exit(child.pid().to_i32())) is .Ok(.None) {
+        if (std.sys.Signals.try_recv(signals) ?? .None) is .Some(_) {
+            stop = .Some(Not { why: .Cancelled, text: "coordinator startup cancelled" })
+            break
+        }
+        if std.sys.Clock.now() - begun >= secs * phux.SECOND {
+            stop = .Some(Not { why: .Late, text: "coordinator startup did not complete within ${secs}s; see ${place.log()}" })
+            break
+        }
+        phux.probe.pause(phux.probe.step(std.sys.Clock.now() - begun))
+    }
+    let said = std.bytes.Bytes.new()
+    if stop is .None { let _ = child.read_stdout_some(mut said) ?? 0 }
+    child.abort()
+    if stop is .Some(no) { fail no }
+    let lines = std.text.from_utf8_lossy(said.view_of()).split("\n")
+    let rest = std.text.join(lines.slice(1, lines.len()), "\n").trim().clone()
+    match lines[0] {
+        "late" => fail Not { why: .Late, text: rest },
+        "no" => fail Not { why: .Failed, text: rest },
+        "" => fail Not { why: .Failed, text: "the program that starts it ended without a word" },
+        how => how.clone(),
+    }
+}
+
+/// The one that does the work: its first line says how it went.
+pub fn work(words: Vec<str>, mut out: phux.Out) -> u8 needs { phux.Io } {
+    if words.len() < 2 { return 2 }
+    // Its stderr goes nowhere, and what it says to a person is not for this.
+    match try phux.start.ensured(words[1], !words.contains("--no-seed")) {
+        .Ok(how) => { out.line(how.word()); 0 },
+        .Err(no) => { out.line("${if no.late { "late" } else { "no" }}\n${no.why}"); 1 },
+    }
+}

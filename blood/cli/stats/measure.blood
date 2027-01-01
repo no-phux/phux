@@ -1,0 +1,113 @@
+/// Measures this computer: with `sysctl` on a Mac, from `/proc` on Linux, and with `df` and `ps` on both.
+namespace phux.stats.host
+
+priv const TOP: u64 = 3
+
+pub fn measured() -> Sample needs { phux.Io } {
+    let s = Sample { t: std.sys.Clock.wall().ns / phux.MS.to_i64() }
+    if std.os.target() is .MacOs {
+        s.read_sysctl(said_by(["/usr/sbin/sysctl", "vm.loadavg", "hw.ncpu", "vm.swapusage", "kern.memorystatus_level"]))
+        // `/` is another volume there, which nobody writes to.
+        s.disk_free_gb = free_in(said_by(["df", "-Pk", "/System/Volumes/Data"]))
+    } else {
+        s.load = loads(std.sys.Fs.read_text("/proc/loadavg") ?? "")
+        s.cores = .Some(std.os.cpu_count().to_u32())
+        s.read_meminfo(std.sys.Fs.read_text("/proc/meminfo") ?? "")
+    }
+    if s.disk_free_gb is .None { s.disk_free_gb = free_in(said_by(["df", "-Pk", "/"])) }
+    s.top = largest(said_by(["ps", "-Ao", "rss=,comm="]))
+    s
+}
+
+/// What a command prints, or nothing when it can't run.
+priv fn said_by(words: Vec<str>) -> str needs { std.sys.Process } {
+    let cmd = std.sys.argv_command(words)
+    cmd.timeout_ns = 20 * phux.SECOND
+    cmd.stdout = .Capture
+    cmd.stderr = .Null
+    let done = std.sys.run_bytes(cmd, 8388608) ?? { return "" }
+    std.text.from_utf8_lossy(done.stdout)
+}
+
+priv fn float(text: str) -> Option<f64> { let n: Option<f64> = try std.num.parse_f64(text); n }
+
+priv fn round(v: f64, parts: f64) -> f64 { (v * parts).round() / parts }
+
+/// `0.52 0.58 0.59 1/389 123`, or `{ 1.04 1.51 1.68 }` on a Mac.
+pub fn loads(text: str) -> Option<Vec<f64>> {
+    let out: Vec<f64> = []
+    for word in text.split_whitespace() {
+        if word == "{" || word == "}" { continue }
+        out.push(round(float(word)?, 100.0))
+        if out.len() == 3 { return .Some(out) }
+    }
+    .None
+}
+
+/// `total = 6144.00M  used = 5015.94M  free = 1128.06M  (encrypted)`, in MB.
+pub fn swap_used(text: str) -> Option<u64> {
+    let at = text.find("used =") ?? { return .None }
+    let word = text[at + 6..].split_whitespace()
+    if word.is_empty() || word[0].is_empty() { return .None }
+    let (number, unit) = (word[0][..word[0].len() - 1].clone(), word[0][word[0].len() - 1..].clone())
+    let times = match unit { "K" => 1.0 / 1024.0, "M" => 1.0, "G" => 1024.0, "T" => 1048576.0, _ => return .None }
+    let mb = float(number)? * times
+    if mb >= 0.0 && mb < 1000000000000.0 { .Some(mb.round().to_u64()) } else { .None }
+}
+
+pub fn Sample.read_sysctl(mut s: Sample, text: str) {
+    for line in text.split("\n") {
+        let at = line.find(":") ?? { continue }
+        let value = line[at + 1..].trim().clone()
+        match line[..at].trim() {
+            "vm.loadavg" => s.load = loads(value),
+            "hw.ncpu" => if float(value) is .Some(n) { s.cores = .Some(n.to_u32()) },
+            "vm.swapusage" => s.swap_used_mb = swap_used(value),
+            // What `memory_pressure` calls the free part of the memory.
+            "kern.memorystatus_level" => s.mem_free_pct = float(value),
+            _ => {},
+        }
+    }
+}
+
+pub fn Sample.read_meminfo(mut s: Sample, text: str) {
+    if kib(text, "MemTotal") is .Some(all) && kib(text, "MemAvailable") is .Some(free) && all > 0 { s.mem_free_pct = .Some(round(free.to_f64() * 100.0 / all.to_f64(), 10.0)) }
+    if kib(text, "SwapTotal") is .Some(all) && kib(text, "SwapFree") is .Some(free) { s.swap_used_mb = .Some(all.saturating_sub(free) / 1024) }
+}
+
+priv fn kib(text: str, name: str) -> Option<u64> {
+    for line in text.split("\n") {
+        if !line.starts_with("${name}:") { continue }
+        let words = line[name.len() + 1..].split_whitespace()
+        if words.is_empty() { return .None }
+        let n: Option<u64> = try std.num.parse_u64(words[0])
+        return n
+    }
+    .None
+}
+
+/// The last line of `df -Pk`, in GB. What is free stands before the part in use, `87%`.
+pub fn free_in(text: str) -> Option<f64> {
+    let lines = text.trim().split("\n")
+    let words = lines[lines.len() - 1].split_whitespace()
+    for i in 1..words.len() {
+        if !words[i].ends_with("%") { continue }
+        return .Some(round(float(words[i - 1])? * 1024.0 / 1000000000.0, 10.0))
+    }
+    .None
+}
+
+/// The largest of `ps`: KiB and a command, with its whole path on a Mac.
+pub fn largest(text: str) -> Vec<Process> {
+    let all: Vec<Process> = []
+    for line in text.split("\n") {
+        let line = line.trim()
+        let at = line.find(" ") ?? { continue }
+        let kib = std.num.parse_u64(line[..at]) ?? { continue }
+        let name = place.leaf(line[at + 1..].trim())
+        if !name.is_empty() { all.push(Process { name: phux.stats.cut(name), mb: kib / 1024 }) }
+    }
+    all.sort_by({ a, b => b.mb.cmp(a.mb) })
+    all.truncate(TOP)
+    all
+}

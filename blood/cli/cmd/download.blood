@@ -1,0 +1,149 @@
+/// `phux download`: pieces of a file of a server, into a file here.
+namespace phux.download
+
+/// Download a file from a server or another computer
+///
+/// The file comes from the server you connect to, or from another computer in `phux host ls`, to this client's
+/// filesystem. SOURCE is an absolute path on that server or `HOST:/path` on another computer. LOCAL defaults to
+/// SOURCE's file name in the current directory; an existing LOCAL is refused unless --force replaces it. The file moves
+/// into place only after its SHA-256 verifies. Download never pairs over ssh. Refused exits nonzero.
+@derive(phux.Verb)
+@phux.Verb(name: "download", heading: "Machines", order: 97,
+    examples: "phux download /srv/logs/app.log\nphux download --force edge:/var/log/syslog ./syslog",
+    after: "See also: `phux upload` sends a file the other way, and `phux cp` copies one between machines.")
+pub struct Download {
+    /// Absolute path on the server, or `HOST:/path` on another computer in `phux host ls`.
+    pub source: str,
+    /// Destination file or directory on this client's filesystem.
+    @phux.Verb(complete: "files")
+    pub local: Option<str>,
+    /// Replace an existing LOCAL.
+    @phux.Verb(flag: "--force")
+    pub force: bool,
+    /// Overall deadline, from 1s to 1h. A bare number is seconds.
+    @phux.Verb(flag: "--timeout", value: "DURATION", default: "60s")
+    pub timeout: phux.ToAnHour,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Downloaded>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Downloaded { pub schema_version: u32 = 1, pub receipt: Receipt }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Receipt {
+    /// The computer that the server was asked to pass on to.
+    pub host: Option<str> = .None,
+    pub remote_path: str,
+    pub local_path: str,
+    pub bytes: u64 = 0,
+    /// `completed`: a file whose sum was right is there. `refused`: there is none.
+    pub outcome: str = "completed",
+    /// The number of the server's refusal.
+    pub code: Option<u16> = .None,
+    pub message: str = "",
+}
+
+/// What is asked for in one piece.
+priv const MOST: u64 = 8388608
+
+pub fn run(c: Download, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (way, path): (phux.far.Way, str) = if c.remote.remote is .None { phux.far.path(mut out, c.source)? } else { (.Here, c.source.clone()) }
+    // Another computer is only dialed for what can be fetched, and this one is asked who it knows.
+    let (host, file) = split(path)
+    let local = asked(file, c.local, c.force)?
+    let l = if way is .Here { phux.link.at(mut out, c.remote, false)? } else { phux.link.to(mut out, way, false)? }
+    if host is .Some(name) { fail phux.refused("no_such_target", "no computer called ${phux.quoted(name)} is known here", "`phux host ls` lists those that are", 1) }
+    l.ends_at(std.sys.Clock.now() + c.timeout.ns)
+    let receipt = Receipt { remote_path: file, local_path: local }
+    if fetched(mut l, mut receipt, c.force)? is .Some(no) { receipt.outcome = "refused"; receipt.code = no.code; receipt.message = no.why.clone() }
+    let is_done = receipt.outcome == "completed"
+    if out.json { out.line(std.json.encode(Downloaded { receipt: receipt.clone() })) } else if is_done { out.line(receipt.local_path) }
+    if is_done { return 0 }
+    if out.json { out.say(.Warn, "download refused: ${receipt.message}"); return 1 }
+    let (what, next) = in_words(receipt.remote_path, .None, receipt.message)
+    fail phux.refused("transport", what, next, 1)
+}
+
+/// Where to put it, or why nobody has to be asked for it.
+priv fn asked(file: str, local: Option<str>, force: bool) -> str needs { phux.Io } fails { phux.Refusal } {
+    let name = phux.upload.name_of(file)
+    if !file.starts_with("/") || name.is_empty() { fail unfit("SOURCE must be an absolute path to a file on the host, as PATH or HOST:PATH") }
+    let to = (local ?? name).clone()
+    if (try place.at_end(to)) is .Ok(s) && s.kind is .Dir { to = if to.ends_with("/") { "${to}${name}" } else { "${to}/${name}" } }
+    // It is refused again when the file moves into place; this saves a connection.
+    if !force && (try place.at_end(to)) is .Ok(_) { fail unfit(exists(to)) }
+    to
+}
+
+priv fn exists(path: str) -> str { "${path} exists; pass --force to replace it" }
+
+priv fn unfit(why: str) -> phux.Refusal { phux.refused("transport", why, "check the source path, the local destination, and the server", 2) }
+
+/// An absolute path is never taken for a computer.
+priv fn split(source: str) -> (Option<str>, str) {
+    let at = source.find(":") ?? { return (.None, source.clone()) }
+    let (host, path) = (source[..at].clone(), source[at + 1..].clone())
+    if host.is_empty() || host.contains("/") || !path.starts_with("/") { (.None, source.clone()) } else { (.Some(host), path) }
+}
+
+/// Why there is no file.
+priv struct No { code: Option<u16> = .None, why: str }
+
+/// The bytes go into a new file beside it that nobody can have put there, and that is gone again when it is refused.
+priv fn fetched(mut l: phux.link.Link, mut r: Receipt, force: bool) -> Option<No> needs { phux.Io } fails { phux.Refusal } {
+    let random = std.sys.Random.bytes(16) ?? { fail phux.refused("cli_error", "the system gives no random numbers", "", 1) }
+    let part = "${r.local_path}.${std.enc.hex_str(random)}.phux-part"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, 0o600) catch { e => return .Some(No { why: if e.kind is .NotFound { "there is no folder ${place.folder(r.local_path)}" } else { "cannot create ${part}: ${phux.line.in_words(e)}" } }) }
+    let got = try pulled(mut l, fd, mut r)
+    std.sys.Fs.close_quiet(move fd)
+    let no = match got {
+        .Err(why) => { std.sys.Fs.remove(part) ?? {}; fail phux.link.refusal(why) },
+        .Ok(.Some(no)) => .Some(no),
+        .Ok(.None) => placed(part, r.local_path, force),
+    }
+    if no is .Some(_) || !force { std.sys.Fs.remove(part) ?? {} }
+    no
+}
+
+priv fn pulled(mut l: phux.link.Link, fd: std.os.Fd, mut r: Receipt) -> Option<No> needs { phux.Io } fails { phux.line.Trouble } {
+    let sum = std.crypto.Sha256.new()
+    loop {
+        let p = match try l.read_piece(r.remote_path, r.bytes, MOST) {
+            .Ok(p) => p,
+            .Err(.Refused(no)) => return .Some(No { code: .Some(no.code.number()), why: no.message.clone() }),
+            .Err(why) => if l.is_late() { return .Some(No { why: "download deadline elapsed" }) } else { fail why },
+        }
+        let bytes = r.bytes + p.data.len()
+        if bytes > p.size || p.sum is .Some(_) && bytes != p.size { return .Some(No { why: "the server returned ${bytes} bytes for a ${p.size}-byte file; retry" }) }
+        if (try std.sys.Fs.write_all(fd, p.data)) is .Err(e) { return .Some(No { why: "local write failed: ${phux.line.in_words(e)}" }) }
+        sum.update(p.data)
+        r.bytes = bytes
+        if p.sum is .Some(whole) {
+            if sum.finish().to_vec() != whole { return .Some(No { why: "SHA-256 mismatch: the file changed during the download; retry" }) }
+            return if (try std.sys.Fs.sync(fd, .Stable)) is .Err(e) { .Some(No { why: "cannot sync the downloaded bytes: ${phux.line.in_words(e)}" }) } else { .None }
+        }
+        if p.data.is_empty() { return .Some(No { why: "the server returned an empty chunk before the end of the file" }) }
+    }
+}
+
+/// A link takes the name only when nobody has it, also when a file came there since it was asked for.
+priv fn placed(part: str, to: str, force: bool) -> Option<No> needs { std.sys.Fs } {
+    let done = if force { try std.sys.Fs.rename(part, to) } else { try std.sys.Fs.link_os(std.path.OsPath.from_str(part), std.path.OsPath.from_str(to)) }
+    match done {
+        .Ok(_) => .None,
+        .Err(e) if !force && e.kind is .Exists => .Some(No { why: exists(to) }),
+        .Err(e) => .Some(No { why: "cannot place ${to}: ${phux.line.in_words(e)}" }),
+    }
+}
+
+/// What happened to `path` on `host` in words, and what to do. `phux cp` says the same.
+pub fn in_words(path: str, host: Option<str>, why: str) -> (str, str) {
+    let (file, on) = (phux.quoted(path), if host is .Some(h) { " on ${h}" } else { "" })
+    if why.contains("does not exist") { return ("${file} doesn't exist${on}", "check the path; it must be absolute") }
+    if why.contains("not a regular file") { return ("${file}${on} is not a regular file", "name a regular file; folders and special files can't be downloaded") }
+    if why.contains("not readable") { return ("phux can't read ${file}${on}", "the server runs as another user; make the file readable to it") }
+    ("${file} wasn't downloaded: ${why}", "check the path and try again")
+}

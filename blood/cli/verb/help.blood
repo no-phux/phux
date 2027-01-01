@@ -1,0 +1,152 @@
+/// The help of a command, from what it says about itself.
+namespace phux
+
+/// How an option is written in the line that shows how a command is used: `-q --quiet`, `--remote <HOST>`.
+priv fn Take.in_usage(t: Take) -> str {
+    let out = if t.short.is_empty() { "" } else { "-${t.short}" }
+    if !t.long.is_empty() { if !out.is_empty() { out.push(" ") }; out.push("--${t.long}") }
+    "${out}${t.after_name()}"
+}
+
+/// ` <HOST>`, `[=N]`.
+priv fn Take.after_name(t: Take) -> str {
+    if !t.has_value() { return "" }
+    if t.may_be_bare() { return if t.said.joined { "[=${t.metavar()}]" } else { " [${t.metavar()}]" } }
+    "${if t.said.joined { "=" } else { " " }}<${t.metavar()}>"
+}
+
+priv const INLINE: u64 = 2
+
+priv fn any_must(takes: Vec<Take>) -> bool { takes.any({ t => t.must() }) }
+
+/// `phux ls [FLAGS] [SESSION]`.
+pub fn Node.usage(root: Node, path: Vec<u64>) -> str {
+    let here = root.at(path)
+    let out = root.words(path)
+    let options = [t.clone() for t in here.spec.takes if t.is_option() && !t.said.hidden]
+    if options.len() > INLINE {
+        out.push(if any_must(options) { " <FLAGS>" } else { " [FLAGS]" })
+    } else {
+        for t in options { out.push(if t.must() { " ${t.in_usage()}" } else { " [${t.in_usage()}]" }) }
+    }
+    let args = [t.clone() for t in here.spec.takes if !t.is_option() && !t.said.hidden]
+    if args.len() > INLINE { out.push(if any_must(args) { " <ARGS>…" } else { " [ARGS]…" }) }
+    else { for t in args { out.push(" ${t.shown()}") } }
+    if !here.under.is_empty() { out.push(if here.leaf is .None && !path.is_empty() { " <SUBCOMMAND>" } else { " [SUBCOMMAND]" }) }
+    out
+}
+
+/// The line above, or a part of it, in colour: an option is a word, and what stands for a value is a value.
+priv fn Page.painted_usage(p: Page, usage: str) -> str {
+    if !p.ink { return usage.clone() }
+    let out = ""
+    let inside = false
+    let at: u64 = 0
+    while at < usage.len() {
+        let b = usage.byte(at)
+        if b == '[' || b == ']' { inside = b == '['; out.push(usage[at..at + 1]); at += 1; continue }
+        let end = if b == '<' { usage.skip_bytes(at, { c => c != '>' }) + 1 } else { usage.skip_bytes(at, { c => c != ' ' && c != ']' && c != '[' && c != '=' }) }
+        if end == at { out.push(if b == '=' { "=" } else { " " }); at += 1; continue }
+        let piece = usage[at..end].clone()
+        at = end
+        if b == '-' { out.push(p.word(piece)) } else if b == '<' || inside && piece != "=" { out.push(p.value(piece)) } else { out.push(piece) }
+    }
+    out
+}
+
+/// What the long page says below an option, and the short one behind its help.
+priv fn Take.notes(t: Take, long: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if !t.choices.is_empty() && !(t.kind is .Flag) { out.push("[${if long { "possible values: " } else { "" }}${std.text.join(t.choices, ", ")}]") }
+    if !t.said.default.is_empty() { out.push("(default: ${t.said.default})") }
+    out
+}
+
+priv fn Page.row_of(p: Page, t: Take, long: bool) -> Entry {
+    let plain = t.shown()
+    let inked = "${plain}"
+    if t.is_option() {
+        let short = if t.short.is_empty() { "    " } else if t.long.is_empty() { "-${t.short}" } else { "-${t.short}, " }
+        let word = if t.long.is_empty() { "" } else { "--${t.long}" }
+        plain = "${short}${word}${t.after_name()}"
+        inked = "${if t.short.is_empty() { "    " } else { p.word("-${t.short}") }}${if t.short.is_empty() || t.long.is_empty() { "" } else { ", " }}${p.word(word)}${p.painted_usage(t.after_name())}"
+    } else if p.ink { inked = p.painted_usage(plain) }
+    let notes = t.notes(long)
+    if long { return Entry { plain, inked, help: t.help.clone(), notes } }
+    Entry { plain, inked, help: noted(t.about, notes) }
+}
+
+priv fn noted(help: str, notes: Vec<str>) -> str { if notes.is_empty() { help.clone() } else { "${help} ${std.text.join(notes, " ")}" } }
+
+priv fn Page.rows(p: Page, mut out: str, title: str, rows: Vec<Entry>, column: u64) {
+    if rows.is_empty() { return }
+    out.push("\n${p.bold("${title}:")}\n")
+    for r in rows { p.row(mut out, r, column) }
+}
+
+priv fn widest(rows: Vec<Entry>) -> u64 {
+    let most: u64 = 0
+    for r in rows { most = std.num.max(most, r.plain.str_width()) }
+    most
+}
+
+/// The page of one command. The short one leaves out the long text.
+pub fn Page.of(p: Page, root: Node, path: Vec<u64>, long: bool) -> str {
+    let here = root.at(path)
+    let out = ""
+    p.text(mut out, if long && !here.spec.long.is_empty() { "${here.spec.about}\n\n${here.spec.long}" } else { here.spec.about.clone() }, 0)
+    out.push("\n${p.bold("Usage:")} ${p.painted_usage(root.usage(path))}\n")
+    p.commands(mut out, root, path)
+    let args = [p.row_of(t, long) for t in here.spec.takes if !t.is_option() && !t.said.hidden]
+    p.rows(mut out, "Arguments", args, p.column(widest(args)))
+    let options = [t.clone() for t in here.spec.takes if t.is_option() && !t.said.hidden]
+    let own = [p.row_of(t, long) for t in options if t.said.heading.is_empty()]
+    own.push(p.row_of(built_in("h", "help", "Print help"), long))
+    if path.is_empty() { own.push(p.row_of(built_in("V", "version", "Print version"), long)) }
+    let shared: Vec<Entry> = []
+    for i in 0..path.len() {
+        for t in root.at(path.slice(0, i)).spec.takes { if t.said.shared && !t.said.hidden { shared.push(p.row_of(t, long)) } }
+    }
+    let column = p.column(std.num.max(widest([p.row_of(t, long) for t in options]), std.num.max(widest(own), widest(shared))))
+    p.rows(mut out, "Flags", own, column)
+    let headings: Vec<str> = []
+    for t in options { if !t.said.heading.is_empty() && !headings.contains(t.said.heading) { headings.push(t.said.heading.clone()) } }
+    for h in headings { p.rows(mut out, h, [p.row_of(t, long) for t in options if t.said.heading == h], column) }
+    p.rows(mut out, "Global flags", shared, column)
+    let examples = [e.clone() for e in here.spec.said.examples.split("\n") if !e.is_empty()]
+    if !examples.is_empty() { out.push("\n${p.bold("Examples:")}\n    $ ${std.text.join(examples, "\n\n    $ ")}\n") }
+    if !here.spec.said.after.is_empty() { out.push("\n"); p.text(mut out, here.spec.said.after, 0) }
+    out
+}
+
+priv fn built_in(short: str, long: str, help: str) -> Take {
+    Take { name: long.clone(), said: Said { flag: "-${short}, --${long}" }, short: short.clone(), long: long.clone(), kind: .Flag, choices: [], about: help.clone(), help: help.clone() }
+}
+
+/// The commands below this one, under their headings. A heading stands where the first of its commands does.
+priv fn Page.commands(p: Page, mut out: str, root: Node, path: Vec<u64>) {
+    let here = root.at(path)
+    let order = [i for i in 0..here.under.len() if !here.under[i].spec.said.hidden]
+    if order.is_empty() { return }
+    order.sort_by({ a, b => here.under[a].before(here.under[b]) })
+    let rows: Vec<(str, Entry)> = []
+    let helps = "Print this message or the help of the given subcommand(s)"
+    for i in order { rows.push((if path.is_empty() { here.under[i].spec.said.heading.clone() } else { "" }, p.command_row(here.under[i]))) }
+    if !path.is_empty() { rows.push(("", Entry { plain: "help", inked: p.word("help"), help: helps })) }
+    let most: u64 = 4
+    for r in rows { most = std.num.max(most, r.1.plain.str_width()) }
+    let headings: Vec<str> = []
+    for r in rows { if !headings.contains(r.0) { headings.push(r.0.clone()) } }
+    for h in headings { p.rows(mut out, if h.is_empty() { "Commands" } else { h.clone() }, [r.1.clone() for r in rows if r.0 == h], p.column(most)) }
+}
+
+priv fn Node.before(a: Node, b: Node) -> std.Ordering {
+    let by = a.spec.said.order.cmp(b.spec.said.order)
+    if by is .Equal { a.name().cmp(b.name()) } else { by }
+}
+
+priv fn Page.command_row(p: Page, n: Node) -> Entry {
+    let name = n.name()
+    let also = n.names().slice(1, n.names().len())
+    Entry { plain: name.clone(), inked: p.word(name), help: if also.is_empty() { n.spec.about.clone() } else { "${n.spec.about} [aliases: ${std.text.join(also, ", ")}]" } }
+}

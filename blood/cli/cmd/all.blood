@@ -1,0 +1,68 @@
+/// The commands. Each heading has a list of its own, so those who add to different ones do not meet.
+namespace phux
+
+@derive(Family)
+pub enum All {
+    @Family(with: true) Sessions(Sessions),
+    @Family(with: true) Panes(Panes),
+    @Family(with: true) Agents(Agents),
+    @Family(with: true) Machines(Machines),
+    @Family(with: true) Recording(Recording),
+    @Family(with: true) Maintain(Maintain),
+    @Family(with: true) Scripting(Scripting),
+}
+
+pub fn All.run(c: All, mut out: Out) -> u8 needs { Shows, plugin.Carried, lua.Library, phux.creator.Starts, phux.old.Stdin, phux.forward.Resets } fails { Refusal } {
+    match c {
+        .Sessions(one) => one.run(mut out)?,
+        .Panes(one) => one.run(mut out)?,
+        .Agents(one) => one.run(mut out)?,
+        .Machines(one) => one.run(mut out)?,
+        .Recording(one) => one.run(mut out)?,
+        .Maintain(one) => one.run(mut out)?,
+        .Scripting(one) => one.run(mut out)?,
+    }
+}
+
+/// A terminal multiplexer whose server you can drive from code.
+@derive(Verb)
+@Verb(name: "phux")
+pub struct Root {
+    /// Record this session (.cast, .gif, or .apng)
+    @Verb(flag: "--rec", value: "PATH")
+    pub rec: Option<str>,
+    /// Recording format, overriding PATH's extension
+    @Verb(flag: "--rec-format", value: "FMT", needs: "--rec")
+    pub rec_format: Option<RecFormat>,
+    /// Server socket (default: `$PHUX_SOCKET`)
+    @Verb(flag: "--socket", value: "PATH", shared: true)
+    pub socket: Option<str>,
+    /// Colour: auto (default), always, never
+    @Verb(flag: "--color", value: "WHEN", shared: true)
+    pub color: Option<str>,
+    /// Print agent guidance and exit
+    @Verb(flag: "--skill", value: "SCOPE", bare: "full")
+    pub skill: Option<Scope>,
+    /// Attach to a phux server on another machine
+    @Verb(flag: "--remote", value: "HOST", complete: "hosts")
+    pub remote: Option<str>,
+    /// Print machine-readable capabilities (with --json)
+    @Verb(flag: "--capabilities")
+    pub capabilities: bool,
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum RecFormat { Cast, Gif, Apng }
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Scope { Quick, Agent, Terminal, Full }
+
+/// Every command, and the options of `phux` itself.
+pub fn commands() -> Node {
+    let spec = Spec {}
+    Root.declare(mut spec)
+    tree<All>(spec)
+}
+
+/// Tools that are a command under another name. Each is a struct beside that command, whose `name` is the command's.
+pub fn more_tools() -> Vec<Spec> { [declared<phux.spawn.AppOpen>(), declared<phux.kill.AppClose>()] }

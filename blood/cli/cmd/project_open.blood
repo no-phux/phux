@@ -1,0 +1,117 @@
+/// The session of a checkout is found, or made in one step with all that its recipe asks for.
+namespace phux.project
+
+/// Who makes terminals.
+priv const TERMINAL: str = "phux.terminal"
+
+priv fn open(c: Open, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let p = meant(c.target) catch { no => fail phux.refused("workspace", no.why, "pass a directory or a `[[projects]]` name", 1) }
+    // Nobody is asked about a recipe whose session can not be shown after that.
+    if !out.json { out.needs_terminal()? }
+    let l = phux.link.here(mut out, true)?
+    if !out.json { l.check_outside()? }
+    let created = !l.has_session_of(p)? && made(mut l, p, mut out)?
+    if !out.json { return l.present(phux.tui.What { session: .Some(p.session()) }, mut out)? }
+    let first = first_of(l.session(l.known_session(p.session())?.session.key)?)
+    out.answer(Opened { project: p.name.clone(), path: p.root.clone(), session: p.session(), created, terminal_id: first })
+    0
+}
+
+/// One of that name that was made elsewhere is refused.
+priv fn phux.link.Link.has_session_of(mut l: phux.link.Link, p: Found) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let .Some(line) = l.session_called(p.session())? else { return false }
+    if line.session.attrs.directory is .Some(at) && phux.repo.same_place(at, p.root) { return true }
+    let name = phux.quoted(p.session())
+    fail phux.refused("workspace", "there is a session ${name}, and it was not made for ${p.root}", "`phux rename ${name} NAME` gives that one another name", 1)
+}
+
+/// Whether it was made here. Somebody else may have been faster, and that is as good if it is for the same checkout.
+priv fn made(mut l: phux.link.Link, p: Found, mut out: phux.Out) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let (tabs, options): (Vec<wire.NewTab>, Vec<wire.Opaque>) = ([], [])
+    let wanted = allowed(p, mut out)?
+    // The question may have waited for an hour.
+    if !out.json { l = phux.link.here(mut out, true)? }
+    for t in wanted {
+        let all: Vec<phux.link.Opening> = []
+        for one in t.panes { all.push(l.opening_of(one)?) }
+        let order: Vec<u64> = []
+        let layout = phux.archive.laid_out(t.layout, all, mut order) ?? { fail phux.failed("a recipe has a pane twice") }
+        for i in order { options.push(all[i].options.clone()) }
+        tabs.push(wire.NewTab { name: .Some(t.name.clone()), locked: false, layout })
+    }
+    let repository = phux.checkout.find(p.root, place.host())
+    if repository is .Some(r) && p.name is .Some(name) && !name.trim().is_empty() { let own = r.clone(); own.name = name.trim().clone(); repository = .Some(own) }
+    let attrs = wire.Attrs { project: .Some(p.label()), directory: .Some(p.root.clone()), repository }
+    match try l.change(.SessionCreate(wire.OpSessionCreate { name: p.session(), lifetime: .Persistent, attrs, tabs }), options) {
+        // Whoever looks at it sees what became of its programs.
+        .Ok(applied) => { if out.json { let _ = l.opened(applied)? }; true },
+        .Err(no) => if no.cause == "name_taken" { let _ = l.has_session_of(p)?; false } else { fail no },
+    }
+}
+
+/// What the recipe asks for, if it may run.
+priv fn allowed(p: Found, mut out: phux.Out) -> Vec<Tab> needs { phux.Io } fails { phux.Refusal } {
+    let fix = "fix the recipe, then open the project again"
+    let .Some(r) = p.read() catch { e => fail phux.refused("workspace", e.why, fix, 1) } else {
+        return tabs_in(Recipe {}, p.root) catch { e => fail phux.refused("workspace", e.why, fix, 1) }
+    }
+    let known = p.is_from_config || (is_approved(p.approval(r.sha256)) catch { e => fail phux.refused("workspace", e.why, "repair or remove the trust store", 1) })
+    if !known { asked(p, r, mut out)? }
+    r.tabs
+}
+
+/// Whoever is at the terminal reads the recipe and says yes to these very bytes, or nothing of it runs.
+priv fn asked(p: Found, r: Read, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    if out.json || !out.asks { fail phux.refused("workspace", "project recipe ${p.recipe} is not trusted", "read ${p.recipe} and run `phux project trust ${p.root}` to approve it", 2) }
+    let own = p.approval(r.sha256)
+    out.say(.Warn, "${p.recipe} can run commands and ${if is_known(own) ?? false { "has changed since it was approved" } else { "has not been approved on this machine" }}:\n")
+    std.sys.Stdio.write_err_bytes("${for_review(r.text)}\n") ?? {}
+    out.confirm(false, "trust and run this recipe")?
+    approve(own) catch { e => fail phux.refused("workspace", e.why, "repair or remove the trust store", 1) }
+}
+
+/// What a terminal would obey or turn around is written out, so that no comment can hide a command.
+pub fn for_review(text: str) -> str {
+    let out = ""
+    for line in std.text.lines(phux.plain(text)) { out.push("    ${line}\n") }
+    out
+}
+
+priv fn phux.link.Link.opening_of(mut l: phux.link.Link, p: Pane) -> phux.link.Opening needs { phux.Io } fails { phux.Refusal } {
+    match p.what {
+        .Program(words) => phux.link.terminal(words, .Some(p.cwd.clone()), p.env)?,
+        .Integration(name) => phux.launch.opening(name, p.cwd, p.env)?,
+        .Block { flavor, options } => l.other(p.label, flavor, options)?,
+    }
+}
+
+/// A block of any kind that a creator on this server makes.
+priv fn phux.link.Link.other(mut l: phux.link.Link, label: str, flavor: str, options: Option<toml.Value>) -> phux.link.Opening needs { phux.Io } fails { phux.Refusal } {
+    let all = l.kinds(.None, .None)?
+    let there = "there are ${std.text.join(["${k.line.made_by.creator.text()}/${k.line.made_by.flavor.text()}" for k in all], ", ")}"
+    let slash = flavor.find("/") ?? flavor.len()
+    let name = if slash < flavor.len() { flavor[slash + 1..].clone() } else { flavor.clone() }
+    let creator: Option<wire.CreatorName> = .None
+    if slash < flavor.len() {
+        let own = flavor[..slash].clone()
+        creator = .Some(wire.CreatorName.new(own) catch { _ => fail phux.refused("workspace", "${label}: must be two or more dot-separated kebab-case parts, each starting with a letter", there, 2) })
+    }
+    let found = l.kinds(.Some(name), creator)?
+    if found.len() > 1 { found = [k.clone() for k in found if k.line.default] }
+    if found.len() != 1 { fail phux.refused("workspace", "${label}: no single kind of block is called ${phux.quoted(flavor)}", there, 2) }
+    let by = found[0].line.made_by.clone()
+    if by.creator.text() == TERMINAL { fail phux.refused("workspace", "${label}: a terminal is asked for with `command`", "a pane without `command` and `block` is your shell", 2) }
+    let told = found[0].options.clone()
+    if options is .Some(own) { told.bytes = std.bytes.of_str(config.Setting.write(own).encode()) }
+    phux.link.opening(phux.link.Kind { creator: by.creator.text(), flavor: by.flavor.text() }, told)?
+}
+
+/// The block that its first tab begins with.
+priv fn first_of(s: wire.SessionView) -> Option<u32> {
+    if s.tabs.is_empty() { return .None }
+    let front = first_in(s.tabs[0].layout)
+    for b in s.blocks { if b.block.key == front { return .Some(b.block.alias.n) } }
+    .None
+}
+
+priv fn first_in(n: wire.LayoutNodeStack) -> wire.BlockKey { match n { .Leaf(stack) => phux.link.front_of(stack), .Split(split) => first_in(split.first) } }

@@ -1,0 +1,248 @@
+/// `phux spawn`.
+namespace phux.spawn
+
+/// Create a pane without attaching
+///
+/// With `--target`, the server creates and places the pane atomically beside a split leaf. `--session NAME` opens a new
+/// tab in that session, even if it is empty. Without a placement flag, spawn uses the parent pane's session when known,
+/// or the most recently active session. The new pane's id prints to stdout. `--satellite NAME` on a hub routes the
+/// spawn to that linked machine and prefixes the id with its host. Does not auto-start a server.
+@derive(phux.Verb)
+@phux.Verb(name: "spawn", heading: "Tabs and panes", order: 30, tool: "writes",
+    says: "Spawn a pane without attaching; target/split/ratio atomically creates it beside a split leaf in the shared arrangement.",
+    examples: "phux spawn -- htop\nphux spawn --session work -- htop\nphux spawn --target @7 --split vertical -- npm run dev\nphux spawn --json -c /tmp")
+pub struct Spawn {
+    /// Route the spawn to a machine linked to this hub (a name from `phux host ls --role satellite`).
+    @phux.Verb(flag: "--satellite", names: true, value: "NAME", tool: "satellite")
+    pub satellite: Option<str>,
+    /// Existing local pane beside which to place the new pane.
+    @phux.Verb(flag: "--target", value: "TARGET", complete: "targets", conflicts: "--satellite", tool: "target")
+    pub target: Option<str>,
+    /// Open a new tab in this existing local session.
+    @phux.Verb(flag: "--session", names: true, value: "NAME", conflicts: "--target, --satellite")
+    pub session: Option<str>,
+    /// Placement axis: `horizontal` stacks the panes, `vertical` places them side-by-side (requires `--target`).
+    @phux.Verb(flag: "--split", default: "horizontal", needs: "--target", tool: "split", schema: r#"{"enum":["horizontal","vertical"]}"#,
+        says: "Where the new pane goes beside `target`: `horizontal` (default) stacks it below, `vertical` places it to the right.")
+    pub split: phux.layout.Split,
+    /// Fraction of the split retained by TARGET (requires `--target`).
+    @phux.Verb(flag: "--ratio", default: "0.5", needs: "--target", tool: "ratio", schema: r#"{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}"#,
+        says: "Fraction of the split `target` keeps, strictly between 0 and 1. Default 0.5.")
+    pub ratio: phux.layout.Ratio,
+    /// Working directory for the new pane.
+    @phux.Verb(flag: "-c, --cwd", tool: "cwd")
+    pub cwd: Option<str>,
+    /// Keep the pane inspectable after its process exits, for this long (a bare number is seconds; bare `--retain`: the
+    /// server's default), through `phux resource show` and `wait`. Placed: also in its layout.
+    @phux.Verb(flag: "--retain", value: "DURATION", bare: "0", tool: "retain_secs", schema: r#"{"type":"integer","minimum":0,"maximum":86400}"#,
+        says: "Keep the pane inspectable this many seconds after its process exits (0: the server's default). A placed pane also stays in its layout, exited, with its last screen.")
+    pub retain: Option<Keep>,
+    /// Make the spawn safe to retry: a repeat with the same key (32 hex digits) and the same request answers the first
+    /// pane instead of spawning another.
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", tool: "idempotency_key", schema: r#"{"minLength":32,"maxLength":32,"pattern":"^[0-9a-fA-F]{32}$"}"#,
+        says: "Deduplicate an identical spawn: with the same key it makes no second pane, and answers with the first.")
+    pub idempotency_key: Option<str>,
+    /// The pane the new one is a child of, folded under it in lists; `none` for no parent. Default: the pane this runs
+    /// in.
+    @phux.Verb(flag: "--parent", names: true, value: "PANE", conflicts: "--satellite")
+    pub parent: Option<str>,
+    /// Open a desktop app as a tile; its arguments follow `--`. On Linux it has a screen of its own, on a Mac it is also
+    /// on yours.
+    @phux.Verb(flag: "--app", value: "NAME")
+    pub app: Option<str>,
+    /// Show and use what is on the screen of that computer already: `screen`, or `screen:DP-1` for one of several. On a
+    /// Mac use `screen:NUMBER`, counting from 1, or `PROGRAM` or `PROGRAM:TITLE` for what one program shows there, as
+    /// `Safari:Docs`. A notice there says when somebody begins to look, and while it is used.
+    @phux.Verb(flag: "--window", value: "SCREEN|PROGRAM[:TITLE]", conflicts: "--app, --display")
+    pub window: Option<str>,
+    /// With `--app`, open the web page at URL (default `about:blank`) in that browser, with a fresh profile.
+    @phux.Verb(flag: "--browser", value: "URL", bare: "about:blank", needs: "--app")
+    pub browser: Option<str>,
+    /// With `--app`, keep it off your screen. On Linux it always is.
+    @phux.Verb(flag: "--headless", needs: "--app")
+    pub headless: bool,
+    /// Put a screen of its own beside the new terminal (Linux): desktop apps that are started in it open there, not on
+    /// your screen.
+    @phux.Verb(flag: "--display", conflicts: "--app", tool: "display",
+        says: "Linux: put a screen of its own beside the new terminal. Desktop apps that are started in the terminal open there, not on the person's screen.")
+    pub display: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.link.Opened>,
+    /// Command (and arguments) to run instead of the default shell. Must follow `--`: `phux spawn -- htop`.
+    @phux.Verb(greedy: true, tool: "command", says: "Command (and arguments) to run instead of the default shell.")
+    pub command: Vec<str>,
+}
+
+/// The tool that opens an app. It is `phux spawn --app`.
+@derive(phux.Verb)
+@phux.Verb(name: "spawn", tool: "acts", tool_name: "phux_app_open",
+    says: "Open a desktop app as a tile, or a web page. On Linux the app gets a screen of its own that nobody sits at, and sees neither the person's screen nor their clipboard; it is not a sandbox. On a Mac it is on the person's screen too, and phux Server needs their permission: Screen Recording to show it, Accessibility to use it. `name` is a command on Linux, an app's name on a Mac, or with `url` the browser (`chrome`, `chromium`, or a path). Returns the tile as `resource_id`: read it with phux_tree_snapshot or phux_surface_snapshot, use it with phux_document_click, phux_document_type and phux_document_key, and close it with phux_app_close. If it does not start, the error says why.")
+pub struct AppOpen {
+    /// A command on Linux, a program on a Mac, or with `browser` the browser (`chrome`, `chromium`, or a path).
+    @phux.Verb(flag: "--app", tool: "name", schema: r#"{"required":true}"#, says: "A command on Linux, a program on a Mac, or with `browser` the browser (`chrome`, `chromium`, or a path).")
+    pub app: Option<str>,
+    /// Open a web page in the browser `name`, with a fresh profile; implied by `url`.
+    @phux.Verb(flag: "--browser", tool: "browser", says: "Open a web page in the browser `name`, with a fresh profile; implied by `url`.")
+    pub browser: bool,
+    /// The page the browser opens. Default about:blank.
+    @phux.Verb(flag: "--browser", tool: "url", says: "The page the browser opens. Default about:blank.")
+    pub url: Option<str>,
+    /// Keep it off the person's screen. On Linux it always is.
+    @phux.Verb(flag: "--headless", tool: "headless")
+    pub headless: bool,
+    /// Run it on this satellite (a name from `phux host ls --role satellite`).
+    @phux.Verb(flag: "--satellite", names: true, tool: "satellite")
+    pub satellite: Option<str>,
+    /// The tile that it opens beside.
+    @phux.Verb(flag: "--target", tool: "target")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.link.Opened>,
+}
+
+/// How long it is kept. A 2.0 server keeps it until somebody takes it away.
+@derive(Copy)
+pub struct Keep { pub ns: u64 }
+
+impl cli.Value for Keep {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Keep fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        let ns = if phux.is_digits(text) && text.len() > 10 { std.u64.MAX } else { phux.duration(text, phux.SECOND)? }
+        if ns / phux.SECOND > 4294967295 { fail phux.unfit(text, "must be at most 4294967295s") }
+        Keep { ns }
+    }
+}
+
+/// Opens the app `name` beside `target`, as if nothing else had been said.
+pub fn app(name: str, target: str) -> Spawn {
+    Spawn {
+        satellite: .None, target: .Some(target.clone()), session: .None, split: .Horizontal, ratio: phux.layout.Ratio { n: 0.5 }, cwd: .None, retain: .None,
+        idempotency_key: .None, parent: .None, app: .Some(name.clone()), window: .None, browser: .None, headless: false, display: false, json: phux.Json<phux.link.Opened> { on: false }, command: [],
+    }
+}
+
+pub fn run(c: Spawn, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.satellite is .Some(_) { fail phux.no_longer("--satellite", "`--target` with a block on that computer, such as `box/@1`, opens one beside it") }
+    if c.display && c.idempotency_key is .Some(_) { fail phux.no_longer("--idempotency-key", "leave out one of the two: `--display` makes two blocks, and a key is for one") }
+    if c.parent is .Some(_) { fail phux.no_longer("--parent", "leave it out; `--target` says beside which block it opens") }
+    let operation = phux.link.keyed(c.idempotency_key)?
+    let (l, target) = phux.link.of(mut out, c.target ?? "")?
+    let at = try where_to(mut l, c, target)
+    // A folder of this computer means nothing on another.
+    let cwd: Option<str> = if c.cwd is .None && l.home is .On(_) { .None } else { .Some((c.cwd ?? (std.sys.cwd() ?? "")).clone()) }
+    let made = if c.display { with_a_screen(mut l, c, cwd, at)? } else {
+        let o = what(mut l, c, cwd)?
+        if c.retain is .Some(_) { o.block.on_end = .Keep }
+        l.put(o, operation, at)?
+    }
+    if out.json { out.answer(made); return 0 }
+    let name = made.at()
+    out.created(name, if made.session is .Some(s) { "made ${name} in ${s}" } else { "made ${name}, which has ended" })
+    0
+}
+
+/// Beside a block, or in a new tab.
+priv fn where_to(mut l: phux.link.Link, c: Spawn, target: str) -> wire.PlaceAt needs { phux.Io } fails { phux.Refusal } {
+    if c.target is .Some(_) { return phux.layout.beside(l.block(target)?.block.block, c.split, c.ratio)? }
+    .NewTab(wire.PlaceAtNewTab { session: l.for_a_new_one(c.session)? })
+}
+
+priv fn what(mut l: phux.link.Link, c: Spawn, cwd: Option<str>) -> phux.link.Opening needs { phux.Io } fails { phux.Refusal } {
+    if c.app is .Some(app) {
+        if c.browser is .Some(url) { return page(mut l, app, url, c.command)? }
+        let argv: Vec<str> = [app.clone()]
+        argv.append_cloned(c.command)
+        return phux.link.in_json(window("app"), App { argv, cwd: cwd.clone() })?
+    }
+    if c.window is .Some(name) { return shown(name)? }
+    phux.link.terminal(c.command, cwd, [])?
+}
+
+/// What people call a browser here. Which one shows a page is for whoever runs the server to say, so a name only says
+/// that it is one.
+priv const BROWSERS: [str; 4] = ["chrome", "google chrome", "google-chrome", "chromium"]
+
+/// A web page at `url`.
+priv fn page(mut l: phux.link.Link, browser: str, url: str, args: Vec<str>) -> phux.link.Opening needs { phux.Io } fails { phux.Refusal } {
+    let remedy = "name `chrome` and nothing after `--`; the settings of the plugin that shows web pages say which browser does, and with what"
+    let lower = browser.lower()
+    let is_one = false
+    for b in BROWSERS { if b == lower { is_one = true } }
+    if !is_one { fail phux.refused("usage_error", "a page cannot say to run ${phux.quoted(browser)}", remedy, 2) }
+    if !args.is_empty() { fail phux.refused("usage_error", "a page cannot say what its browser is started with", remedy, 2) }
+    phux.opener.opening(mut l, .Address(url.clone()))?
+}
+
+priv fn window(flavor: str) -> phux.link.Kind { phux.link.Kind { creator: "sh.phux.window", flavor: flavor.clone() } }
+
+/// A program with windows, on a screen of its own. Without one the screen is empty, for what others start on it.
+@derive(std.Json)
+priv struct App {
+    argv: Vec<str>,
+    @std.Json(omit_empty: true)
+    cwd: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct Screen {
+    @std.Json(omit_empty: true)
+    of: Option<str>,
+}
+
+@derive(std.Json)
+priv struct Window {
+    program: str,
+    @std.Json(omit_empty: true)
+    title: Option<str>,
+}
+
+/// What somebody has in front of them at that computer.
+priv fn shown(name: str) -> phux.link.Opening fails { phux.Refusal } {
+    let program = name.split(":")[0].clone()
+    let which: Option<str> = if name.len() > program.len() + 1 { .Some(name[program.len() + 1..].clone()) } else { .None }
+    if program == "screen" { return phux.link.in_json(window("screen"), Screen { of: which })? }
+    if program.is_empty() {
+        fail phux.refused("usage_error", "that names no window", "name a screen, as `screen`, or on a Mac a program that is open, as `Safari` or `Safari:TITLE`", 2)
+    }
+    phux.link.in_json(window("window"), Window { program, title: which })?
+}
+
+/// A terminal, and right of it the screen on which all opens that is started in it. The screen goes with the terminal.
+priv fn with_a_screen(mut l: phux.link.Link, c: Spawn, cwd: Option<str>, at: Result<wire.PlaceAt, phux.Refusal>) -> phux.link.Opened needs { phux.Io } fails { phux.Refusal } {
+    let o = phux.link.in_json(window("app"), App { argv: [] })?
+    let place = match at { .Ok(place) => place.clone(), .Err(no) => fail no.clone() }
+    let applied = l.change(.Open(wire.OpOpen { block: o.block, at: place }), [o.options])?
+    if applied.blocks.is_empty() { fail phux.refused("transport", "the server does not make sense: no screen was made", "", 1) }
+    let screen = applied.blocks[0].block
+    // It waits until the screen is there, and says why if it is not.
+    let made: Result<phux.link.Opened, phux.Refusal> = match try l.opened(applied) { .Ok(_) => try in_front(mut l, c, cwd, screen), .Err(no) => .Err(no) }
+    match made { .Ok(m) => m, .Err(no) => { l.take_back(screen.block); fail no } }
+}
+
+@derive(std.Json)
+priv struct Way { env: std.BTreeMap<str, str> }
+
+@derive(std.Json)
+priv struct With { block: str }
+
+/// The terminal, on that screen.
+priv fn in_front(mut l: phux.link.Link, c: Spawn, cwd: Option<str>, screen: wire.BlockRef) -> phux.link.Opened needs { phux.Io } fails { phux.Refusal } {
+    let said = l.read(screen, "env", phux.link.json_args("{}"))?
+    let way = std.json.decode<Way>(std.text.from_utf8_lossy(said.bytes)) ?? { fail phux.refused("transport", "the server does not make sense: how to be on the screen can't be read", "", 1) }
+    let env = [phux.Assignment { key: k.clone(), value: v.clone() } for (k, v) in way.env.entries_cloned()]
+    let o = phux.link.terminal(c.command, cwd, env)?
+    if c.retain is .Some(_) { o.block.on_end = .Keep }
+    let made = l.put(o, .None, .Ok(.Beside(wire.PlaceAtBeside { block: screen.block, side: .Left })))?
+    // One that has ended already is gone, and what it left open is still to be seen.
+    let .Some(row) = made.block else { return made }
+    match try l.call(screen, "ends_with", phux.link.json_args(std.json.encode(With { block: row.id.clone() }))) {
+        .Ok(_) => made,
+        .Err(no) => {
+            // Without its screen it would only be in the way.
+            l.take_back(wire.BlockKey.from_text(row.id) ?? { fail no })
+            fail no
+        },
+    }
+}

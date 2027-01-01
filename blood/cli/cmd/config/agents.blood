@@ -1,0 +1,98 @@
+/// `phux config agents`: what plugins say of their agents, and over it what those agents do now.
+namespace phux.cfg
+
+/// List configured agents, merged with live pane state when a server is running
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "agents")
+pub struct Agents {
+    @phux.Verb(with: true)
+    pub json: phux.Json<AgentRows>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct AgentRows { pub schema_version: u32 = 2, pub live: bool, pub agents: Vec<AgentRow> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct AgentRow {
+    pub plugin_id: str,
+    pub plugin_enabled: bool,
+    pub id: str,
+    pub label: str,
+    pub description: Option<str>,
+    pub state: str,
+    pub attention: str,
+    pub source: str,
+    pub declared: Declared,
+    pub runtime: Option<Alive>,
+    pub contexts: Vec<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Declared { pub state: str, pub attention: str }
+
+/// An agent that runs.
+@derive(std.Json, std.JsonSchema)
+pub struct Alive {
+    pub terminal: str,
+    pub name: str,
+    @std.Json(omit_empty: true)
+    pub kind: Option<str>,
+    pub state: str,
+    pub attention: str,
+    pub asked: bool,
+}
+
+priv fn agents(c: Agents, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let _ = c
+    let all = held(config.config_path())?
+    // Without a server there is only what the plugins say.
+    let alive: Option<Vec<Alive>> = try running(mut out)
+    let rows: Vec<AgentRow> = []
+    for p in all {
+        for a in p.manifest.agents {
+            let declared = Declared { state: phux.values.text(config.Setting.write(a), "state") ?? "", attention: phux.values.text(config.Setting.write(a), "attention") ?? "" }
+            let now = most_wanted(a.id, alive ?? [])
+            rows.push(AgentRow {
+                plugin_id: p.manifest.id.clone(), plugin_enabled: p.enabled, id: a.id.clone(), label: a.label.clone(), description: a.description.clone(),
+                state: if now is .Some(n) { n.state.clone() } else { declared.state.clone() }, attention: if now is .Some(n) { n.attention.clone() } else { declared.attention.clone() },
+                source: if now is .Some(_) { "runtime" } else { "manifest" }, declared, runtime: now, contexts: a.contexts.clone(),
+            })
+        }
+    }
+    if out.json { out.answer(AgentRows { live: alive is .Some(_), agents: rows }); return 0 }
+    for r in rows {
+        let from = if r.runtime is .Some(n) { "live ${n.terminal}" } else { "declared" }
+        out.line("${r.plugin_id}:${r.id} ${r.label} ${r.state} ${r.attention} (${if r.plugin_enabled { "enabled" } else { "disabled" }}, ${from})")
+    }
+    0
+}
+
+/// Of the agents with that id the one that a person should see first.
+priv fn most_wanted(id: str, all: Vec<Alive>) -> Option<Alive> {
+    let out: Option<Alive> = .None
+    for a in all {
+        if (a.kind ?? std.text.ascii_lower_str(a.name)) != id { continue }
+        let .Some(best) = out else { out = .Some(a.clone()); continue }
+        let (mine, its) = (rank(a), rank(best))
+        if mine > its || mine == its && a.terminal < best.terminal { out = .Some(a.clone()) }
+    }
+    out
+}
+
+priv fn rank(a: Alive) -> u64 { at_in(a.attention, ["none", "low", "normal", "high"]) * 10 + at_in(a.state, ["unknown", "idle", "done", "working", "blocked"]) }
+priv fn at_in(word: str, words: [str]) -> u64 {
+    for i in 0..words.len() { if words[i] == word { return i } }
+    0
+}
+
+/// The blocks with an agent in them, of every session.
+priv fn running(mut out: phux.Out) -> Vec<Alive> needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let found: Vec<Alive> = []
+    for o in phux.agents.all(mut l)? {
+        if !o.is_agent { continue }
+        let r = o.record
+        found.push(Alive { terminal: o.at.text(), name: r.name.clone(), kind: r.kind.clone(), state: r.state.clone(), attention: r.attends(), asked: o.asks })
+    }
+    found
+}
