@@ -71,7 +71,9 @@ pub(super) fn run_add_over_ssh(raw_target: &str, opts: &AddOpts) -> ExitCode {
 
     // An answering entry is left alone above; only a host being set up
     // gets phux installed or updated.
-    let remote_phux = match provisioned_phux(&name, &ssh_host, opts, &mut narrate) {
+    let phux = (opts.remote_phux.as_str(), opts.install);
+    let provisioned = provisioned_phux(&name, &ssh_host, opts.role, phux, &mut narrate);
+    let remote_phux = match provisioned {
         Ok(phux) => phux,
         Err((err, code)) => return json_err::emit(json, &err, code),
     };
@@ -87,11 +89,7 @@ pub(super) fn run_add_over_ssh(raw_target: &str, opts: &AddOpts) -> ExitCode {
         remote_phux: &remote_phux,
         endpoint_override: opts.endpoint_override.as_deref(),
         quic_port,
-        service: if opts.no_service {
-            ServicePolicy::Skip
-        } else {
-            ServicePolicy::Install
-        },
+        service: ServicePolicy::of(opts.no_service),
         previous_token: previous.token.as_deref(),
         previous_fingerprint: previous.fingerprint.as_deref(),
         previous_identity: previous.identity.as_ref(),
@@ -144,24 +142,25 @@ fn add_name(target: &RemoteTarget, opts: &AddOpts) -> String {
 /// The `phux` to enroll with: `--remote-phux`, else the one the entry
 /// recorded, else `phux`; under `--install`, the one put on (or updated on)
 /// the host first.
-fn provisioned_phux(
+pub(crate) fn provisioned_phux(
     name: &str,
     ssh_host: &str,
-    opts: &AddOpts,
+    role: HostRole,
+    (remote_phux, install): (&str, bool),
     narrate: &mut dyn FnMut(&EnrollEvent),
 ) -> Result<String, (CliError, u8)> {
-    let remote_phux = if opts.remote_phux == "phux" && opts.role == HostRole::Remote {
+    let remote_phux = if remote_phux == "phux" && role == HostRole::Remote {
         remote::find(name).map_or_else(|| "phux".to_owned(), |entry| entry.remote_phux().to_owned())
     } else {
-        opts.remote_phux.clone()
+        remote_phux.to_owned()
     };
-    if !opts.install {
+    if !install {
         return Ok(remote_phux);
     }
     enroll::provision_remote_phux(ssh_host, &remote_phux, &mut |event| narrate(&event)).map_err(
         |failure| {
             (
-                add_failure_error(ssh_host, opts.role, &failure),
+                add_failure_error(ssh_host, role, &failure),
                 failure.exit_code(),
             )
         },

@@ -39,6 +39,18 @@ pub(crate) struct NewSatellite {
 }
 
 impl NewSatellite {
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn token_file(&self) -> Option<&Path> {
+        self.token_file.as_deref()
+    }
+
+    pub(crate) fn cert_fingerprint(&self) -> Option<&str> {
+        self.cert_fingerprint.as_deref()
+    }
+
     pub(crate) fn new(
         name: &str,
         endpoint: &str,

@@ -20,3 +20,4 @@ pub mod output;
 pub mod argv;
 pub mod commands;
 pub mod exit_codes;
+pub mod program;
