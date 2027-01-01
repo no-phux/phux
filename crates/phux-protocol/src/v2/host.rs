@@ -366,6 +366,9 @@ pub struct Reviewed {
     pub needs_owner: bool,
     /// Whether whoever asked may say so. A program in a block may not.
     pub may_agree: bool,
+    /// Why not, in words for a person who can change it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why_not: Option<String>,
     /// The revision of the block that was looked at.
     pub revision: Revision,
     /// SHA-256 of the options that would be started. `run_again` with it and
