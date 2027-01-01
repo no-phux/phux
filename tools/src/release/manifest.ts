@@ -8,10 +8,11 @@ import { isTable, str, table, type Table } from "../lib/value.ts";
 
 const DOWNLOAD = "https://github.com/no-phux/phux/releases/download";
 // `lts` names an explicitly promoted stable release (release-manifest lts).
-export const CHANNELS = ["stable", "next", "blood", "lts"] as const;
+export const CHANNELS = ["stable", "next", "lts"] as const;
 export type Channel = (typeof CHANNELS)[number];
-/** The channels that publish commits of a branch, each to a moving prerelease of its own name. */
-export const COMMIT_CHANNELS = ["next", "blood"] as const satisfies readonly Channel[];
+/** The channels that publish commits of a branch, each to a moving prerelease of its own name. What blood has is the
+ * last of it, and stays: whoever has an older phux of that name comes to next through it. */
+export const COMMIT_CHANNELS = ["next"] as const satisfies readonly Channel[];
 export type CommitChannel = (typeof COMMIT_CHANNELS)[number];
 export const isCommitChannel = (channel: string | undefined): channel is CommitChannel =>
   COMMIT_CHANNELS.some((known) => known === channel);
@@ -46,8 +47,7 @@ export function assetName(channel: Channel, id: string, target: string): string 
 
 /** Of a channel's moving prerelease. */
 export const NOTES: Record<CommitChannel, string> = {
-  next: "Moving next channel (green main). Not a stable release.",
-  blood: "Moving blood channel (green main, published with each push). Not a stable release.",
+  next: "Moving next channel (green main, published with each push). Not a stable release.",
 };
 
 /** For a channel's notes: which run compiled the phux of `sha`. The one that signs it may be another. */
@@ -85,7 +85,7 @@ export const DESKTOP = "phux-blood";
 
 /**
  * The newest published desktop app. A numbered release has it at the CLI's own version and commit. On
- * next and blood it has a commit of its own, as it is built only when it changed and comes after the CLI.
+ * next it has a commit of its own, as it is built only when it changed and comes after the CLI.
  * Its archives' signed checksums are beside them. Older clients and installers ignore this product.
  */
 export function desktopEntry(version: string, sha: string): Table {

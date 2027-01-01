@@ -1,5 +1,5 @@
 {
-  "about": "What a letter is timed against before a blood build is published. Move it by hand alone, and only to a build that is as fast or faster on Intel and on AMD. The blood channel must still have it then, and keeps it as long as it is named here.",
+  "about": "What a letter is timed against before a build of next is published. Move it by hand alone, and only to a build that is as fast or faster on Intel and on AMD. The next channel must still have it then, and keeps it as long as it is named here. One called blood is in the release of that name, which stays.",
   "version": "blood.e4e94a9c7759745081955f0da8b47917eabaac11",
   "archives": {
     "x86_64-unknown-linux-gnu": {

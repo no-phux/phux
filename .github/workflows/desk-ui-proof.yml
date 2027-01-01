@@ -64,11 +64,11 @@ jobs:
           set -euo pipefail
           bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
           mkdir "$RUNNER_TEMP/released" && cd "$RUNNER_TEMP/released"
-          # The desktop speaks 2.0. Test it with the CLI on the Blood channel.
-          gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
-          named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
+          # The desktop speaks 2.0. Test it with the CLI on the next channel.
+          gh release download channels -R "$GITHUB_REPOSITORY" -p next.json
+          named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" next.json; }
           archive="$(named name)"
-          gh release download blood -R "$GITHUB_REPOSITORY" -p "$archive"
+          gh release download next -R "$GITHUB_REPOSITORY" -p "$archive"
           echo "$(named sha256)  $archive" | shasum -a 256 -c -
           tar -xzf "$archive" "${archive%.tar.gz}/phux"
           phux="$PWD/${archive%.tar.gz}/phux"
