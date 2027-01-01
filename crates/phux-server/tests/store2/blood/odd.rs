@@ -10,12 +10,7 @@ fn nested(levels: usize) -> String {
     format!("{}{}", "[".repeat(levels), "]".repeat(levels))
 }
 
-/// What a field of a record could hold, each put in every kind of record as a
-/// field that nobody knows, and in place of a number and of a name.
-#[test]
-#[ignore = "needs blood/store"]
-fn both_read_odd_values_alike() {
-    let (_dir, path, _) = full();
+fn values() -> Vec<String> {
     let mut values: Vec<String> = [
         "0",
         "-0",
@@ -76,6 +71,16 @@ fn both_read_odd_values_alike() {
     values.push(format!("\"{}\"", "a".repeat(256)));
     values.push(format!("\"{}\"", "a".repeat(257)));
     values.push(format!("\"{}\"", "a".repeat(100_000)));
+    values
+}
+
+/// What a field of a record could hold, each put in every kind of record as a
+/// field that nobody knows, and in place of a number and of a name.
+#[test]
+#[ignore = "needs blood/store"]
+fn both_read_odd_values_alike() {
+    let (_dir, path, _) = full();
+    let values = values();
     let fields = {
         let db = raw(&path);
         let mut fields: Vec<(&str, &str, String)> = Vec::new();
