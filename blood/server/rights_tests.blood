@@ -140,3 +140,22 @@ test "a word for who may answer that is not known here is of a person" {
         std.test.assert_eq(word, b.is_told_an_answer(), is_given)
     }
 }
+
+test "what a program says changes something takes the right to type, whatever it asks for itself" {
+    for (effect, is_let) in [(wire.Effect.Read, true), (.Write, false), (.Dangerous, false)] {
+        let b = new_bench()?
+        let block = b.block(b.ours)?
+        for i in 0..b.h.makers[0].declaration.flavors.len() { b.h.makers[0].declaration.flavors[i].methods = [spec_of("acme.wipe", effect, needs(.Observe))] }
+        for (verbs, may) in [([wire.Verb.Inventory, .Observe].to_vec(), is_let), ([wire.Verb.Inventory, .Observe, .Input].to_vec(), true)] {
+            let client = b.guest([state.Clause { on: .Session(b.ours), verbs: verbs.clone() }])
+            let (to, args) = (wire.Target.Block(b.h.here(block)), json_of("{}"))
+            b.h.makers[0].told = []
+            let (operation, request_id) = b.next()
+            let call: wire.FromClient = if effect == .Read { .BlockRead(client.BlockRead { request_id, to, method: "acme.wipe", args }) } else {
+                .BlockCall(client.BlockCall { request_id, to, method: "acme.wipe", args, operation, confirm: .Some(true) })
+            }
+            b.h.ask(client, call)
+            std.test.assert_eq("$effect", b.h.makers[0].told.any { t => t is .MethodCall(_) || t is .MethodRead(_) }, may)
+        }
+    }
+}
